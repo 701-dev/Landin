@@ -312,10 +312,10 @@ The library covers:
   the IANA database's files or POSIX rules, `core/date/tz`;
 - structured logging with levels, typed key-value fields, `key_value`
   and `json_lines` formatters and caller-supplied sinks, `core/log`;
-- the reader and writer every serialization format provides, code
-  written once over them for any format, and a tree of values in the
+- shared reader and writer concepts, generic conversion and a tree in the
   caller's storage, `core/data`, with JSON, CBOR and MessagePack in
-  `core/json`, `core/cbor` and `core/msgpack`, and XML 1.0 streaming,
+  `core/json`, `core/cbor` and `core/msgpack`, a retained TOML cursor and
+  record writer in `core/toml`, CSV rows in `core/csv`, and XML 1.0 streaming,
   retained DOM and `core/data` projection in `core/data/xml`;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
@@ -3381,6 +3381,111 @@ the DOM (call `write_declaration` before them when wanted).
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-xml/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/data-xml/main.ldn).
 
+## core/toml
+
+Read TOML 1.0 with `toml.read(input, nodes, store, keep)`. The reader
+borrows the UTF-8 input and two separate writable slices. With `keep`
+false, pull one event at a time with `toml.next`. It returns an index and
+a closing flag. Zero ends the document. A header selects a table, a
+scalar supplies a value and an array or inline table gives both an opening
+and a closing event. Inspect each event before advancing. Use
+`toml.finish` to check the rest of the input.
+
+With `keep` true, call `toml.finish` before looking up values in any
+order. Start at index zero, the root table. `toml.member` looks up a
+decoded key, returning zero if absent. To visit a container's children
+in order, scan indices from one up to but excluding `toml.count` and
+select those whose `toml.parent` is the container. `toml.key` gives the
+decoded name. `toml.value` gives the kind tag and the decoded `i64`,
+`f64` or boolean. `toml.content` gives decoded string bytes or the source
+spelling of a bare value, preserving time offsets and fractional digits.
+Offset date-times with second 60 must match a UTC leap second in the
+[IERS table](https://hpiers.obspm.fr/iers/bul/bulc/Leap_Second.dat)
+through Bulletin C 72. Later insertions need a table update. Local times
+and local date-times have no offset, so seconds from 0 to 60 are accepted.
+The reader refuses a leading UTF-8 byte order mark.
+
+Both modes index names to detect redefinitions. Allow one node for the
+root, one per named value or implicit parent and one per array element.
+Immediate mode reuses ordinary array item storage and the children of
+closed inline tables. It keeps entries for each `[[table]]` element and
+its named members. Lookup scans siblings, so checking distinct keys in
+one wide table can take quadratic time. Keep room in the byte store for decoded names and
+retained strings plus the longest bare token or temporary decoded string.
+A shortage reports `data.full`. Syntax and range errors report
+`data.refused`. Stop on failure. `toml.position` gives the reader's byte,
+line and byte column by scanning the consumed prefix. The initial UTF-8 check happens at byte zero.
+
+Start a writer with `toml.write(output)`. Append individual assignments
+with `toml.write_string` and `toml.write_scalar`, or use `toml.copy` on
+a fresh reader to preserve comments and layout while rewriting scalar
+values. `toml.write_document` emits a retained document as root assignments
+with quoted keys, nested inline tables and arrays. Only `toml.copy`
+reproduces headers. Take the first `toml.written` bytes
+only on success.
+
+For [cross-format conversion](../compiler/tests/fixtures/runtime/codec-toml-cross/main.ldn),
+`toml.data_read(addr doc)` finishes a retaining reader and returns a
+`data.reader` cursor. Keep the document and its storage intact while
+using the cursor. Tables become records and arrays of tables become
+lists of records. Dates and times become text with the original spelling.
+Copying that text back produces a string. Use the native writer to keep
+temporal types.
+
+To write a nested document with `data.copy`, start with an empty TOML
+writer and call `toml.data_write_over(addr out, frames, keys)`. Supply
+one `toml.write_frame` per open container and one `toml.key_span` per
+key already written in all open records. A short workspace reports
+`data.full`. The writer requires one root record. It refuses duplicate
+keys, byte strings, null and unsigned values above the `i64` maximum.
+
+To reproduce the TOML 1.0 checks, run the following from the repository
+root in the development shell, with a built compiler.
+
+```sh
+git clone https://github.com/toml-lang/toml-test.git /tmp/toml-test
+git -C /tmp/toml-test checkout 96fd088448ec0f4d9f061c730ed7854399c46faf
+scripts/toml/check.sh "compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine" /tmp/toml-test
+```
+
+The check compares each mode's output with the typed JSON expectations
+and requires a syntax refusal for every invalid input. It also runs a
+[one-program adapter](../scripts/toml/manifest.ldn) that reads TOML
+`owner` and `program` strings. Each must start with a lowercase ASCII
+letter and contain 1 to 64 lowercase ASCII letters or digits. The adapter
+accepts up to 4,095 input bytes. The driver checks reserved names.
+It writes a [native manifest](refine.md) for `refine build`. The driver
+continues to read the keyword syntax of `landin.package`.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-toml/main.ldn)
+
+## core/csv
+
+Use `csv.read(input, scratch, delimiter)` and `csv.write(output, delimiter)`
+for RFC 4180 rows. Pass `u8(',')` for comma. For another separator,
+pass a printable ASCII byte other than double quote, such as `u8(';')`,
+or use `u8('\t')` for tab. While `csv.has_row` holds, `data.copy`
+streams one row, a list of UTF-8 text fields. Use `data.read` and
+`data.write` to keep a row in a caller-supplied tree. The caller interprets
+headers and checks column counts.
+
+For individual fields, call `csv.begin_row`, then `csv.field` while
+`csv.more` holds and finally `csv.end_row`. A doubled quote decodes into
+scratch, which must fit that entire decoded field. Other fields borrow
+the input. The reader accepts CRLF and a final row without a terminator.
+Bare LF and bare CR are refused as row endings. Quoted fields may
+include either. Both reader and writer refuse DEL and other ASCII
+controls, including tab even in quotes unless tab is the delimiter.
+A malformed row or short scratch
+reports `data.refused`. Inspect `csv.position` on error. It scans the
+consumed prefix, so calling it for every field can take quadratic time.
+
+Call `csv.start_row` with a positive count or `data.unknown`, then
+`csv.write_field` for each field. `csv.finish_row` emits CRLF. Use the first
+`csv.written` bytes on success and discard partial output on failure.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-csv/main.ldn)
+
 ## core/json
 
 Use `json.validate(input)` to check a whole RFC 8259 document without
@@ -4991,11 +5096,9 @@ takes Lehmer's steps, a limb's worth of Euclid's algorithm decided from
 the numbers' top bits and applied at once. On firmware every product is
 schoolbook, every division Algorithm D, every decimal text written nine
 digits a pass, and a greatest common divisor is Euclid's by division,
-which keeps the code small and gives the same results (D4152). On x86-64,
-a product of two million-bit numbers takes about 60 ms, a division of two
-million bits by one million about 150 ms, and the decimal text of a
-million bits about 210 ms;
-[the measurements](../compiler/tests/big/README.md#timing) have the table. The
+which keeps the code small and gives the same results (D4152). See the
+[timings for large integers](../compiler/tests/big/README.md#timing)
+for multiplication, division and decimal conversion. The
 module has no floating point of any precision, which the layers leave
 room for, no FFT or Toom variant above three, no primality test or
 factoring, and no constant-time operation: Landin writes no cryptography.
@@ -5123,22 +5226,23 @@ product with no columns gives `β·y`, where the reference BLAS returns
 early and leaves `y` as it was. A step is never negative, so the BLAS's
 negative increments have no counterpart.
 
-`dense.multiply` packs its operands into `scratch`, storage the caller
-gives, as Goto and van de Geijn describe: a panel of `B` in slivers two
-columns wide, kept in the outer cache, and blocks of `A` in slivers four
-rows high, kept in the inner one, multiplied by a kernel that holds its
-eight sums in registers. `dense.product_scratch(rows, columns, depth)` is
-the length it is fastest with, at most 294,912 elements. A shorter scratch
-cuts smaller blocks, and one that holds less than eight elements per row
-of the depth, an empty slice included, multiplies without packing. On one
-core of an AMD EPYC 7302 the `f64` product of two 1000 by 1000 matrices
-takes 0.41 seconds, 4.9 GFLOP/s at `--optimize speed`. OpenBLAS 0.3.33
-takes 0.049 seconds, an eighth of that, with the vector instructions
-refine does not emit yet. [The timing](../compiler/tests/dense/README.md) says how it is
-measured.
+`dense.multiply` packs a panel of `B` and a block of `A` into the
+caller's `scratch`. The scalar kernel computes four rows by two columns
+at a time. The vector kernels use two vectors of rows and four columns,
+or six columns at `x86-64-v3`. Each sum follows the depth in order,
+fusing each product with its addition. When `beta` is zero, the first
+block adds the scaled sum to positive zero without reading the output.
 
-The other third-level routines are loops over the second level's and the
-vectors', not blocked. Every routine is written from the mathematics:
+`dense.product_scratch(rows, columns, depth)` gives the recommended
+length in elements, at most 294,912. A shorter slice gives smaller
+blocks. With fewer than six elements the product runs without packing.
+The [product timings](../compiler/tests/dense/README.md) compare
+1,000 by 1,000 matrices of `f64` with OpenBLAS.
+
+On hosted targets the triangular solve, triangular product and symmetric
+rank-k update use `dense.multiply` for rectangular blocks. The diagonal
+blocks use only the selected triangle. Firmware keeps the unblocked
+BLAS routines. The library implements
 `norm_two` and `rotation` by Blue's scaling in Anderson's form, which
 neither overflows nor underflows unless the result does. The `dense-blas-*`
 fixtures translate the reference BLAS's own test programs and hold every
@@ -5434,13 +5538,12 @@ them, unpreconditioned and with each of its preconditioners wherever the
 case converges in ten thousand iterations, on every hosted target, and
 the first matrices' cases on the Cortex-M7 and Xtensa emulators. On
 HB/orsirr_1, of order 1,030, BiCGSTAB with ILU(0) takes 31 iterations
-and 9.7 ms on one core of an AMD EPYC 7302, and unpreconditioned 1451
-iterations and 104 ms; on HB/nos6 conjugate gradients take 666
+against 1,451 without preconditioning. On HB/nos6 conjugate gradients take 666
 iterations unpreconditioned and 25 with IC(0). Cortex-M0 solves a
 Poisson problem of 64 rows at `f32`, one fixture per solver so that each
 image fits its 32 KiB at `size`. [The
-measurements](../compiler/tests/sparse/README.md) give every case's
-iterations and times.
+measurements](../compiler/tests/sparse/README.md) give the iteration counts
+and show how to time each case.
 
 Sparse direct factorizations and fill-reducing orderings, algebraic
 multigrid, sparse eigensolvers, block and hierarchical formats,

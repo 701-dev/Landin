@@ -1849,3 +1849,7 @@ because writing the text layer is what forced them.
 | [D6506](decisions/D6506.md) | Retained mode is a `data.tree` in two slices the caller gives, which copies what it is written and is read in any order |
 | [D6507](decisions/D6507.md) | A reader that refuses stays at the byte it refused, and says where in a `data.position` |
 | [D6565](decisions/D6565.md) | XML 1.0 is `core/data/xml`: immediate pull-parser and streaming writer, retained caller-storage DOM, and optional `core/data` projection |
+| [D6566](decisions/D6566.md) | CSV rows are CRLF-delimited lists of UTF-8 fields |
+| [D6567](decisions/D6567.md) | TOML keeps a name index across pull events and writes retained tables inline |
+| [D6568](decisions/D6568.md) | TOML offset leap seconds must match a recorded UTC insertion |
+| [D6569](decisions/D6569.md) | A retained TOML cursor projects tables to records and temporal values to text |

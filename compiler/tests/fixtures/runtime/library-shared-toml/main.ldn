@@ -1,0 +1,16 @@
+import core/toml
+
+public main: () -> (code: i32) =
+    input: []u8 = "\"\\u002a\""
+    mut scratch: [1]u8 = zeroed
+    code = 1
+    (after, count) := toml.decode_string(input, 0, false, scratch) else begin
+        return
+    end
+    return when after <> lenof input or count <> 1 or scratch[0] <> 42
+    code = 2
+    _ = toml.decode_string(input[0..<6], 0, false, scratch) else begin
+        code = 42
+        return
+    end
+end main

@@ -4270,6 +4270,52 @@ class EmissionOrder(unittest.TestCase):
             "      IR.Emit_Number (Unit, 2));\nend Go;\n"})
         self.assertEqual(len(said), 1)
 
+    def test_ada_literals_do_not_join_or_hide_calls(self):
+        source = """procedure Go is
+begin
+   Put (C = '"', "Emit_Dummy (X), Emit_Other (Y)");
+   Put ('(', ')', ',', "a ""quote"" -- (", ']');
+   Use_Both (IR.Emit_Number (Unit, 1), -- a comment
+             Lower_Value (Node));
+end Go;
+"""
+        said = reasons(checker.check_emission_order, written={
+            self.SAMPLE: source})
+        self.assertEqual(len(said), 1)
+        self.assertIn("Emit_Number and Lower_Value", said[0])
+
+    def test_qualified_character_keeps_sibling_emissions_visible(self):
+        for gap in ("", " ", " -- comment with ' and )\n   "):
+            with self.subTest(gap=gap):
+                source = ("procedure Go is\nbegin\n"
+                          f"   Use_Both (Emit_A (Character{gap}'('a')), Emit_B ('b'));\n"
+                          "   Use_Both (Emit_A ('('), Emit_B ('b'));\nend Go;\n")
+                found = faults(checker.check_emission_order, written={
+                    self.SAMPLE: source})
+                self.assertEqual([line for _, line, _ in found],
+                                 [3, 4 + gap.count("\n")])
+                for _, _, why in found:
+                    self.assertIn("Emit_A and Emit_B", why)
+
+    def test_character_after_then_keeps_sibling_emissions_visible(self):
+        source = """procedure Go is
+begin
+   Use_Both (Emit_A ((if True then '('&'a' else "ab")), Emit_B ('b'));
+end Go;
+"""
+        said = reasons(checker.check_emission_order, written={
+            self.SAMPLE: source})
+        self.assertEqual(len(said), 1)
+        self.assertIn("Emit_A and Emit_B", said[0])
+
+    def test_tick_depends_on_the_previous_significant_token(self):
+        for prefix in ("T", "P.All", "A (I)", "A [I]"):
+            self.assertEqual(checker.ada_emission_text(prefix + " '('a')"),
+                             prefix + " '( )")
+        for word in ("ThEn", "else", "return", "when", "is", "and"):
+            self.assertEqual(checker.ada_emission_text(word + " '('&'a'"),
+                             word + "  & ")
+
     def test_emissions_bound_first_pass(self):
         self.assertEqual(reasons(checker.check_emission_order, written={
             self.SAMPLE: "procedure Go is\n"

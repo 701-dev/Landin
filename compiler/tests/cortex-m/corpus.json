@@ -1266,6 +1266,11 @@
       "profile_limit": "selected-image",
       "reason": "At size/auto the three codecs and the retained tree take 79,540 bytes of flash. The conversion executes on the M7."
     },
+    "runtime/codec-csv": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The retained tree and immediate CSV round trips exceed 32 KiB of flash at none/off. The optimized profiles fit."
+    },
     "runtime/codec-json": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -1286,6 +1291,16 @@
       "mode": "execute",
       "profile_limit": "selected-image",
       "reason": "The immediate and retained MessagePack round trips need 53,784 bytes of flash at none/off. All three optimized profiles fit and execute."
+    },
+    "runtime/codec-toml": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The full reader, retained tables and binary64 writer exceed 32 KiB of flash in every reference profile. The small consumer exercises escape decoding separately."
+    },
+    "runtime/codec-toml-cross": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The two-way JSON and TOML conversion links both codecs and exceeds 32 KiB of flash at every reference profile. It executes on the M7."
     },
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
@@ -3717,6 +3732,9 @@
     "runtime/library-shared-complex": {
       "mode": "execute"
     },
+    "runtime/library-shared-csv": {
+      "mode": "execute"
+    },
     "runtime/library-shared-data": {
       "mode": "execute"
     },
@@ -3906,6 +3924,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-time": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-toml": {
       "mode": "execute"
     },
     "runtime/library-shared-tree": {

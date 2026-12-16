@@ -304,12 +304,13 @@ what each selects.
   x86-64 that is 16 bytes in an XMM register at every level and 32 in a
   YMM register from `x86-64-v3`, which writes them, and every scalar SSE
   instruction beside them, in the VEX forms (D4560, D4983); on arm64, 16
-  bytes in a NEON V register, never held across a call (D4720). Such an
+  bytes in one of 29 NEON V registers between calls (D4720). Such an
   array read or written whole through an address, `core/mem`'s
   `load_each` and `store_each` among them, moves as one vector (D4980,
   D4982), and `compiler.fused_multiply_add` of three such arrays, from
-  `x86-64-v3` and on arm64, is one `vfmadd` or `fmla` (D5174). Every
-  other target keeps the loop.
+  `x86-64-v3` and on arm64, is one `vfmadd` or `fmla` (D5174). On
+  arm64, `fmla` can read a factor directly from a constant lane of a
+  vector of either float width. Every other target keeps the loop.
 - At `--optimize speed` on those targets a counted loop over slices runs
   its iterations a vector at a time, behind run-time guards, with the
   loop itself running the iterations left over and every iteration when a
@@ -1275,6 +1276,10 @@ module, and no `core` module is in an import cycle or reaches half of
   value types, subject to the [format limits](library.md).
   JSON checks UTF-8 and surrogate pairs and uses `core/text` for floats.
   CBOR accepts indefinite lengths. MessagePack exposes extension payloads.
+  `core/toml` reads and writes TOML 1.0 with pull events and retained
+  tables. A retained cursor and a record writer support `data.copy`.
+  Dates and times project to text. `core/csv` streams RFC 4180 rows with
+  configurable delimiters and retains each row as a list of text fields.
   `runtime/codec-cross` checks both streaming and retained conversion.
 - **XML 1.0.** `core/data/xml` implements XML 1.0 (Fifth Edition) and
   Namespaces in XML 1.0 with zero heap allocation (D6565): an immediate
@@ -1988,7 +1993,11 @@ over `core/text`, whose `utf8` they read and write.
   product by a power of two is a shift (D1624, D2251). On x86-64, arm64
   and RV64 the high word of a `u64` product formed from four products of
   32-bit halves, `bits.multiply_wide`'s, is the target's one high-multiply
-  instruction (D4820), and a float's bits read through its own address,
+  instruction (D4820). On x86-64 and arm64 a wrapping `u64` sum or
+  difference can supply the carry or borrow directly to an unsigned
+  comparison. In the single-limb product loops, arm64 and BMI2 x86-64
+  keep the carry in one register across iterations. A float's bits read
+  through its own address,
   `ptr(usize(addr x)).val` as `core/math` reads them, are one move between
   the float and integer registers (D5141). SHA-256's majority
   and choice take gcc's shorter forms on every target, the second with an

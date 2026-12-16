@@ -2191,9 +2191,9 @@ Decisions: D496, D505, D772. Diagnostics: L0314, L0328, L0347.
 
 ## THE DECISIONS THIS DOCUMENT TOOK
 
-A rule above is a transcription of what `tour.md` already said or a decision taken
-because it said nothing. Each decision is one file under `docs/decisions/`,
-indexed by subject in [`docs/decisions.md`](docs/decisions.md): what the tour said
-before, what was chosen and why, what could have been chosen instead, and the
-fixture that pins it. A decision leaves the register only when new evidence closes
-it, not when its implementation is complete.
+A rule above transcribes the tour or decides what it left open. Each decision
+under `docs/decisions/`, [indexed by subject](docs/decisions.md), gives the
+prior wording, choice, reasons, alternatives and pinning fixture. Only new
+evidence can close a decision. Implementation alone leaves it open.
+
+Decisions: D6566 (CSV), D6567 (TOML), D6568 (leap seconds), D6569 (conversion).

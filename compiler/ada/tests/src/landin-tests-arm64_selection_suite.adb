@@ -66,6 +66,7 @@ package body Landin.Tests.Arm64_Selection_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
    procedure Strides_Multiply_Add (Item : in out Landin.Testing.Context);
+   procedure Carry_Flags (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
    procedure Fused_Products_And_Bits
      (Item : in out Landin.Testing.Context);
@@ -1250,6 +1251,36 @@ package body Landin.Tests.Arm64_Selection_Suite is
       return Emitted (Work, Objective);
    end Converted;
 
+   procedure Carry_Flags (Item : in out Landin.Testing.Context) is
+      Source : constant String :=
+        "public carry: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a +% b mut k: u64 = h "
+        & "if s < a then k = k +% 1 end if r = k end carry "
+        & "public borrow: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a -% b mut k: u64 = h "
+        & "if a < b then k = k -% 1 end if r = k +% s end borrow "
+        & "public broken: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a +% b mut k: u64 = h *% b "
+        & "if s < a then k = k +% 1 end if r = k end broken";
+      Text : constant String := Converted (Item, Source, Opt.Speed);
+      Sum : constant String := Routine (Text, "carry");
+      Difference : constant String := Routine (Text, "borrow");
+   begin
+      Landin.Testing.Check
+        (Item, Contains (Sum, "adds ")
+               and then Contains (Sum, ", hs")
+               and then not Contains (Sum, "cmp "),
+         "a wrapping sum supplies its carry");
+      Landin.Testing.Check
+        (Item, Contains (Difference, "subs ")
+               and then Contains (Difference, "sbc x")
+               and then not Contains (Difference, "cmp "),
+         "a wrapping difference supplies its borrow");
+      Landin.Testing.Check
+        (Item, Contains (Routine (Text, "broken"), "cmp "),
+         "an intervening product keeps the comparison");
+   end Carry_Flags;
+
    --  D338: counting the elements a comparison holds for adds the flag
    --  cset takes from the comparison, and keeps the addition's check.
    --  A `usize` count that never passes its `usize` loop's counter has
@@ -1438,6 +1469,35 @@ package body Landin.Tests.Arm64_Selection_Suite is
    --  a call does not keep.
    procedure Arrays_In_V_Registers (Item : in out Landin.Testing.Context)
    is
+      function Image (N : Natural) return String
+        is (Ada.Strings.Fixed.Trim (Natural'Image (N), Ada.Strings.Both));
+
+      --  Keep 28 independent sums live on the back edge, with one
+      --  register left for the scalar result.
+      function Pressure return String;
+      function Pressure return String is
+         Text : US.Unbounded_String;
+      begin
+         US.Append (Text, "public pressure: (n: usize) -> (r: f64) =" & LF);
+         for I in 1 .. 28 loop
+            US.Append (Text, "    mut s" & Image (I)
+                       & ": [2]f64 = zeroed" & LF);
+         end loop;
+         US.Append (Text, "    for k in 0..<n do" & LF);
+         for I in 1 .. 28 loop
+            declare
+               S : constant String := "s" & Image (I);
+            begin
+               US.Append (Text, "        " & S & " = " & S & " + " & S & LF);
+            end;
+         end loop;
+         US.Append (Text, "    end for" & LF & "    r = s1[0]");
+         for I in 2 .. 28 loop
+            US.Append (Text, " + s" & Image (I) & "[0]");
+         end loop;
+         return US.To_String (Text) & LF & "end pressure" & LF;
+      end Pressure;
+
       Source : constant String :=
         "public lanes: (a: [2]f64, b: [4]f32, c: [16]u8, e: [4]i32,"
         & " h: [8]u16, l: [2]i64) -> (r: f64) =" & LF
@@ -1468,71 +1528,124 @@ package body Landin.Tests.Arm64_Selection_Suite is
         & "        s = s + t(a[p])" & LF
         & "    end for" & LF
         & "    r = s[0] + s[1]" & LF
-        & "end across" & LF;
+        & "end across" & LF
+        & Pressure
+        & "public indexed: (a: [2]f64, b: [4]f32) -> (r: f64) =" & LF
+        & "    x := a + a" & LF
+        & "    y := b + b" & LF
+        & "    u: [2]f64 = [of x[1]]" & LF
+        & "    v: [4]f32 = [of y[3]]" & LF
+        & "    f := compiler.fused_multiply_add(x, u, x)" & LF
+        & "    g := compiler.fused_multiply_add(v, y, y)" & LF
+        & "    r = f[0] + f64(g[1])" & LF
+        & "end indexed" & LF;
 
       function Held_Whole (Text : String) return Boolean
         is (Contains (Text, "ldr q") or else Contains (Text, "ldur q")
             or else Contains (Text, "str q")
             or else Contains (Text, "stur q"));
-   begin
-      for Objective in Opt.Size .. Opt.Speed loop
+
+      procedure Check_Target
+        (Target : Landin.Targets.Target_Facts; Prefix, System : String;
+         Objective : Opt.Objective);
+      procedure Check_Target
+        (Target : Landin.Targets.Target_Facts; Prefix, System : String;
+         Objective : Opt.Objective) is
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Target);
+         Where : constant String :=
+           System & " at " & Opt.Objective'Image (Objective);
+      begin
+         Lower (Item, Work, Source);
          declare
-            Work : Landin.Stages.Compilation :=
-              Landin.Stages.Create (Landin.Targets.Linux_Arm64);
-            Where : constant String :=
-              " at " & Opt.Objective'Image (Objective);
+            Evidence : Landin.Build_Reports.Report;
          begin
-            Lower (Item, Work, Source);
-            declare
-               Evidence : Landin.Build_Reports.Report;
+            Landin.IR.Pipeline.Run_On_Verified
+              (Landin.Stages.Code (Work).all,
+               Landin.Stages.Target (Work), (Objective, Opt.Off),
+               Evidence);
+         end;
+         declare
+            Text : constant String := Emitted (Work, Objective);
+            function Body_Of (Name : String) return String;
+            function Body_Of (Name : String) return String is
+               Start : constant Positive := Ada.Strings.Fixed.Index
+                 (Text, LF & Prefix & Name & ":" & LF);
+               Last : constant Positive := Ada.Strings.Fixed.Index
+                 (Text (Start .. Text'Last), HT & "brk #1");
             begin
-               Landin.IR.Pipeline.Run_On_Verified
-                 (Landin.Stages.Code (Work).all,
-                  Landin.Stages.Target (Work), (Objective, Opt.Off),
-                  Evidence);
-            end;
-            declare
-               Text : constant String := Emitted (Work, Objective);
-               Lanes : constant String := Routine (Text, "lanes");
-               Sums : constant String := Routine (Text, "sums");
-               Across : constant String := Routine (Text, "across");
-               High_Halves : Boolean := False;
-            begin
+               return Text (Start .. Last);
+            end Body_Of;
+            Hot : constant String := Body_Of ("pressure");
+            Fused : constant String := Body_Of ("indexed");
+            Lanes : constant String := Body_Of ("lanes");
+            Sums : constant String := Body_Of ("sums");
+            Across : constant String := Body_Of ("across");
+            Added : Boolean := False;
+         begin
+            Landin.Testing.Check
+              (Item, Contains (Lanes, HT & "fmul v")
+                       and then Contains (Lanes, ".2d, v")
+                       and then Contains (Lanes, HT & "fadd v")
+                       and then Contains (Lanes, HT & "fneg v")
+                       and then Contains (Lanes, HT & "fsub v")
+                       and then Contains (Lanes, ".4s, v")
+                       and then Contains (Lanes, HT & "add v")
+                       and then Contains (Lanes, ".16b, v")
+                       and then Count (Lanes, HT & "mul v") = 2
+                       and then Contains (Lanes, ".8h, v"),
+               "16-byte arrays are NEON arithmetic" & Where);
+            Landin.Testing.Check
+              (Item, Count (Lanes, HT & "add v") = 1
+                       and then Contains (Lanes, HT & "mul x"),
+               "a 64-bit lane's multiply and a checked add keep their "
+               & "element loops" & Where);
+            Landin.Testing.Check
+              (Item, Contains (Sums, HT & "fadd v")
+                       and then not Held_Whole (Sums),
+               "a loop's sums stay in a V register" & Where);
+            if Objective = Opt.Speed then
                Landin.Testing.Check
-                 (Item, Contains (Lanes, HT & "fmul v")
-                          and then Contains (Lanes, ".2d, v")
-                          and then Contains (Lanes, HT & "fadd v")
-                          and then Contains (Lanes, HT & "fneg v")
-                          and then Contains (Lanes, HT & "fsub v")
-                          and then Contains (Lanes, ".4s, v")
-                          and then Contains (Lanes, HT & "add v")
-                          and then Contains (Lanes, ".16b, v")
-                          and then Count (Lanes, HT & "mul v") = 2
-                          and then Contains (Lanes, ".8h, v"),
-                  "16-byte arrays are NEON arithmetic" & Where);
-               Landin.Testing.Check
-                 (Item, Count (Lanes, HT & "add v") = 1
-                          and then Contains (Lanes, HT & "mul x"),
-                  "a 64-bit lane's multiply and a checked add keep their "
-                  & "element loops" & Where);
-               Landin.Testing.Check
-                 (Item, Contains (Sums, HT & "fadd v")
-                          and then not Held_Whole (Sums),
-                  "a loop's sums stay in a V register" & Where);
-               for Number in 8 .. 15 loop
-                  High_Halves := High_Halves
-                    or else Contains
-                      (Across, " v" & Ada.Strings.Fixed.Trim
-                         (Natural'Image (Number), Ada.Strings.Both) & ".");
+                 (Item, Count (Hot, HT & "fadd v") = 28
+                  and then not Held_Whole (Hot)
+                  and then Contains (Hot, "fadd v6."),
+                  "28 live sums without a vector spill" & Where);
+               for I in 0 .. 3 loop
+                  declare
+                     Pair : constant String :=
+                       " d" & Image (9 + 2 * I) & ", d" & Image (8 + 2 * I);
+                  begin
+                     Landin.Testing.Check
+                       (Item, Contains (Hot, "stp" & Pair)
+                        and then Contains (Hot, "ldp" & Pair),
+                        "save and restore" & Pair & Where);
+                  end;
                end loop;
                Landin.Testing.Check
-                 (Item, Contains (Across, HT & "fadd v")
-                          and then Held_Whole (Across)
-                          and then not High_Halves,
-                  "sums a call is made among stay in their cell" & Where);
-            end;
+                 (Item, Count (Fused, HT & "fmla v") = 2
+                  and then Contains (Fused, ".d[1]")
+                  and then Contains (Fused, ".s[3]")
+                  and then not Contains (Fused, HT & "dup "),
+                  "both widths use indexed fmla" & Where);
+            end if;
+            for Number in 0 .. 15 loop
+               Added := Added
+                 or else Contains
+                   (Across, " v" & Ada.Strings.Fixed.Trim
+                      (Natural'Image (Number), Ada.Strings.Both) & ".");
+            end loop;
+            Landin.Testing.Check
+              (Item, Contains (Across, HT & "fadd v")
+                       and then Held_Whole (Across)
+                       and then not Added,
+               "sums a call is made among stay in their cell" & Where);
          end;
-      end loop;
+      end Check_Target;
+   begin
+      Check_Target (Landin.Targets.Linux_Arm64, "", " Linux", Opt.Size);
+      Check_Target (Landin.Targets.Linux_Arm64, "", " Linux", Opt.Speed);
+      Check_Target (Landin.Targets.Darwin_Arm64, "_", " Darwin", Opt.Speed);
+      Check_Target (Landin.Targets.Windows_Arm64, "", " Windows", Opt.Speed);
    end Arrays_In_V_Registers;
 
    --  D4711: at speed a float difference stored in a variable read in
@@ -1871,6 +1984,8 @@ package body Landin.Tests.Arm64_Selection_Suite is
       Landin.Testing.Register
         (Into, "arm64 selection", "shifts that rotate",
          Shifts_Rotate'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "carry flags", Carry_Flags'Access);
       Landin.Testing.Register
         (Into, "arm64 selection", "high products", High_Products'Access);
       Landin.Testing.Register

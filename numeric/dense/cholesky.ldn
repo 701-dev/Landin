@@ -141,29 +141,70 @@ subtract_lower_products: (item: type is math.floating, c: matrix(item),
     end while
 end subtract_lower_products
 
---  The factorization of the lower triangle, blocked when the scratch
---  holds a diagonal block and the matrix is larger than one.
-factor_lower_cholesky: (item: type is math.floating, a: matrix(item),
-                        scratch: []mut item) -> none ! not_positive_definite =
-    n := a.rows
-    width := cholesky_width(n, lenof scratch)
-    if width == 0 then
-        try factor_panel_cholesky(a)
-        return
-    end if
-    mut first: usize = 0
-    while first < n do
-        size := lesser(width, n - first)
-        try factor_panel_cholesky(block(a, first, first, n - first, size))
-        rest := n - first - size
-        if rest > 0 then
-            panel := block(a, first + size, first, rest, size)
-            subtract_lower_products(block(a, first + size, first + size, rest, rest),
-                                    panel, panel, width, scratch)
+fixed if compiler.os == freestanding then
+    --  The factorization of the lower triangle, blocked when the scratch
+    --  holds a diagonal block and the matrix is larger than one.
+    factor_lower_cholesky: (item: type is math.floating, a: matrix(item),
+                            scratch: []mut item) -> none ! not_positive_definite =
+        n := a.rows
+        width := cholesky_width(n, lenof scratch)
+        if width == 0 then
+            try factor_panel_cholesky(a)
+            return
         end if
-        first += size
-    end while
-end factor_lower_cholesky
+        mut first: usize = 0
+        while first < n do
+            size := lesser(width, n - first)
+            try factor_panel_cholesky(block(a, first, first, n - first, size))
+            rest := n - first - size
+            if rest > 0 then
+                panel := block(a, first + size, first, rest, size)
+                subtract_lower_products(block(a, first + size, first + size, rest, rest),
+                                        panel, panel, width, scratch)
+            end if
+            first += size
+        end while
+    end factor_lower_cholesky
+else
+    --  Factor only the diagonal square by columns.  The rows below
+    --  solve L₂₁·L₁₁ᵀ = A₂₁, then L₂₁·L₂₁ᵀ updates the trailing triangle.
+    --  If pivot j fails, the first j columns must still be complete
+    --  below the square, so solve for those columns before reporting it.
+    factor_lower_cholesky: (item: type is math.floating, a: matrix(item),
+                            scratch: []mut item) -> none ! not_positive_definite =
+        n := a.rows
+        width := cholesky_width(n, lenof scratch)
+        if width == 0 then
+            try factor_panel_cholesky(a)
+            return
+        end if
+        require(matrix_within(a))
+        mut first: usize = 0
+        while first < n do
+            size := lesser(width, n - first)
+            square := block(a, first, first, size, size)
+            rest := n - first - size
+            factor_panel_cholesky(square) else (problem)
+                mut j: usize = 0
+                while j < size and element(square, j, j) > item(0) do
+                    inc j
+                end while
+                if rest > 0 and j > 0 then
+                    triangular_by_blocks(transposed(block(a, first + size, first, rest, j)),
+                                         block(square, 0, 0, j, j), lower, stored, true, scratch)
+                end if
+                fail problem
+            end
+            if rest > 0 then
+                panel := block(a, first + size, first, rest, size)
+                triangular_by_blocks(transposed(panel), square, lower, stored, true, scratch)
+                rank_k_by_blocks(block(a, first + size, first + size, rest, rest),
+                                 item(-1), panel, item(1), scratch)
+            end if
+            first += size
+        end while
+    end factor_lower_cholesky
+end if
 
 --- Factor the symmetric positive definite `into`, of which the triangle
 --- `part` is read, as `L·Lᵀ` when `part` is `lower` or `Uᵀ·U` when it

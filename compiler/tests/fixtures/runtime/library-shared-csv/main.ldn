@@ -1,0 +1,17 @@
+import core/csv
+
+public main: () -> (code: i32) =
+    input: []u8 = "\"*\"\"\",\r\n"
+    mut scratch: [2]u8 = zeroed
+    mut r := csv.read(input, scratch, 44)
+    code = 1
+    frame := csv.begin_row(addr r) else begin return end
+    s := csv.field(addr r) else begin return end
+    return when lenof s <> 2 or s[0] <> 42 or s[1] <> 34
+    empty := csv.field(addr r) else begin return end
+    return when lenof empty <> 0
+    csv.end_row(addr r, frame) else begin return end
+    at := csv.position(addr r)
+    return when at.offset <> lenof input or at.line <> 2 or csv.has_row(addr r)
+    code = 42
+end main

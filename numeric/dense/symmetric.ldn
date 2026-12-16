@@ -62,16 +62,10 @@ public multiply_symmetric: (item: type is math.floating, into: matrix(item),
     end for
 end multiply_symmetric
 
---- `C ← α·A·Aᵀ + β·C` on the triangle `part` of a symmetric `C`, the
---- other triangle neither read nor written, the BLAS's `syrk`; `α·Aᵀ·A`
---- is this with `dense.transposed(a)`.  When `beta` is 0 `into` is not
---- read, and when `alpha` is 0 `a` is not.  Stops the program when `a`
---- has not as many rows as `into`, or `into` is not square.
-public add_symmetric_product: (item: type is math.floating, into: matrix(item),
-                               part: triangle, alpha: item, a: matrix(item),
-                               beta: item, caller where: site) -> none =
+rank_k_triangle: (item: type is math.floating, into: matrix(item),
+                  part: triangle, alpha: item, a: matrix(item),
+                  beta: item) -> none =
     n := into.rows
-    require(into.columns == n and a.rows == n, where: where)
     zero: item = item(0)
     for j in 0..<n do
         first: usize = if part == upper then 0 else j end if
@@ -95,7 +89,157 @@ public add_symmetric_product: (item: type is math.floating, into: matrix(item),
             end if
         end for
     end for
-end add_symmetric_product
+end rank_k_triangle
+
+fixed if compiler.os == freestanding then
+    --- `C ← α·A·Aᵀ + β·C` on the triangle `part` of a symmetric `C`, the
+    --- other triangle neither read nor written, the BLAS's `syrk`; `α·Aᵀ·A`
+    --- is this with `dense.transposed(a)`.  When `beta` is 0 `into` is not
+    --- read, and when `alpha` is 0 `a` is not.  Stops the program when `a`
+    --- has not as many rows as `into`, or `into` is not square.
+    public add_symmetric_product: (item: type is math.floating, into: matrix(item),
+                                   part: triangle, alpha: item, a: matrix(item),
+                                   beta: item, caller where: site) -> none =
+        n := into.rows
+        require(into.columns == n and a.rows == n, where: where)
+        rank_k_triangle(into, part, alpha, a, beta)
+    end add_symmetric_product
+else
+    --  A multiple of both four and six, so a rectangle's columns
+    --  fill the product kernel at either width.
+    rank_k_block: usize = 24
+
+    --  Update two columns of the lower triangle at a time. The
+    --  diagonal of the first column stands alone. Both columns use
+    --  the same rows below it and visit the depth in increasing order.
+    subtract_diagonal: (item: type is math.floating, fixed lanes: usize,
+                        c: matrix(item), a: matrix(item)) -> none =
+        n := c.rows
+        mut j: usize = 0
+        xs := a.values
+        ys := c.values
+        step := a.column_step
+        stride := c.column_step
+        --  Both views are checked, with unit row step. The two
+        --  columns are present and each vector ends before row n.
+        unchecked begin
+            while j + 1 < n do
+                mut diag := ys[j * stride + j]
+                mut p := j
+                for k in 0..<a.columns do
+                    diag = diag - xs[p] * xs[p]
+                    p += step
+                end for
+                ys[j * stride + j] = diag
+                mut i := j + 1
+                while i + lanes <= n do
+                    at := j * stride + i
+                    left: ptr mut [lanes]item = ptr(usize(addr ys[at]))
+                    right: ptr mut [lanes]item = ptr(usize(addr ys[at + stride]))
+                    mut lo := left.val
+                    mut hi := right.val
+                    mut offset: usize = 0
+                    for k in 0..<a.columns do
+                        v: ptr [lanes]item = ptr(usize(addr xs[offset + i]))
+                        lo = lo - xs[offset + j] * v.val
+                        hi = hi - xs[offset + j + 1] * v.val
+                        offset += step
+                    end for
+                    left.val = lo
+                    right.val = hi
+                    i += lanes
+                end while
+                while i < n do
+                    at := j * stride + i
+                    mut lo := ys[at]
+                    mut hi := ys[at + stride]
+                    mut offset: usize = 0
+                    for k in 0..<a.columns do
+                        lo = lo - xs[offset + j] * xs[offset + i]
+                        hi = hi - xs[offset + j + 1] * xs[offset + i]
+                        offset += step
+                    end for
+                    ys[at] = lo
+                    ys[at + stride] = hi
+                    inc i
+                end while
+                j += 2
+            end while
+            if j < n then
+                mut diag := ys[j * stride + j]
+                mut p := j
+                for k in 0..<a.columns do
+                    diag = diag - xs[p] * xs[p]
+                    p += step
+                end for
+                ys[j * stride + j] = diag
+            end if
+        end unchecked
+    end subtract_diagonal
+
+    --  Cut the stored triangle into strips.  Each has one small
+    --  triangle, and a rectangle below it for the packed product.
+    --  Only the stored entries of the diagonal blocks are formed.
+    rank_k_by_blocks: (item: type is math.floating, c: matrix(item),
+                       alpha: item, a: matrix(item), beta: item,
+                       scratch: []mut item) -> none =
+        n := c.rows
+        depth := a.columns
+        mut first: usize = 0
+        while first < n do
+            size := lesser(rank_k_block, n - first)
+            panel := block(a, first, 0, size, depth)
+            if vector_kernel and alpha == item(-1) and beta == item(1)
+               and a.row_step == 1 and c.row_step == 1 then
+                square := block(c, first, first, size, size)
+                lanes := lanes_of(item: item)
+                if lanes == 8 then
+                    subtract_diagonal(item: item, lanes: 8, c: square, a: panel)
+                elsif lanes == 4 then
+                    subtract_diagonal(item: item, lanes: 4, c: square, a: panel)
+                else
+                    subtract_diagonal(item: item, lanes: 2, c: square, a: panel)
+                end if
+            elsif alpha == item(-1) and beta == item(1) then
+                --  Cholesky takes just the suffix of each diagonal
+                --  column, using the same gemv as the factorization.
+                for j in 0..<size do
+                    target := segment(column(c, first + j), first + j, size - j)
+                    multiply_vector(target, alpha, block(panel, j, 0, size - j, depth),
+                                    row(panel, j), beta)
+                end for
+            else
+                rank_k_triangle(block(c, first, first, size, size), lower,
+                                alpha, panel, beta)
+            end if
+            below := first + size
+            if below < n then
+                multiply(block(c, below, first, n - below, size), alpha,
+                         block(a, below, 0, n - below, depth),
+                         transposed(panel), beta, scratch)
+            end if
+            first = below
+        end while
+    end rank_k_by_blocks
+
+    --- `C ← α·A·Aᵀ + β·C` on the triangle `part` of a symmetric `C`, the
+    --- other triangle neither read nor written, the BLAS's `syrk`; `α·Aᵀ·A`
+    --- is this with `dense.transposed(a)`.  When `beta` is 0 `into` is not
+    --- read, and when `alpha` is 0 `a` is not.  Stops the program when `a`
+    --- has not as many rows as `into`, or `into` is not square.
+    public add_symmetric_product: (item: type is math.floating, into: matrix(item),
+                                   part: triangle, alpha: item, a: matrix(item),
+                                   beta: item, caller where: site) -> none =
+        n := into.rows
+        require(into.columns == n and a.rows == n, where: where)
+        if n <= rank_k_block or alpha == item(0) or a.columns == 0 then
+            rank_k_triangle(into, part, alpha, a, beta)
+        else
+            require(matrix_within(a) and matrix_within(into), where: where)
+            rank_k_by_blocks(lower_view(into, part), alpha, a, beta, into.values[0..<0])
+        end if
+    end add_symmetric_product
+end if
 
 --- `C ← α·A·Bᵀ + α·B·Aᵀ + β·C` on the triangle `part` of a symmetric
 --- `C`, the other triangle neither read nor written, the BLAS's
@@ -137,77 +281,281 @@ public add_symmetric_products: (item: type is math.floating,
     end for
 end add_symmetric_products
 
---- `B ← α·A·B` when `on` is `left`, or `B ← α·B·A` when it is `right`,
---- in place, for a triangular `A`, the triangle `part` and its diagonal
---- as `diagonal` says, the BLAS's `trmm`; a transposed `A` is a
---- transposed view with the other triangle.  When `alpha` is 0 `into`
---- is set to zeros and `a` is not read.  Stops the program when `a` is
---- not square of `into`'s rows on the left or its columns on the right.
-public multiply_triangular: (item: type is math.floating, into: matrix(item),
-                             on: side, alpha: item, a: matrix(item),
-                             part: triangle, diagonal: diagonal_kind,
-                             caller where: site) -> none =
-    order := if on == left then into.rows else into.columns end if
-    require(a.rows == order and a.columns == order, where: where)
-    if alpha == item(0) then
-        fill_matrix(into, item(0))
-        return
-    end if
-    if on == left then
-        for j in 0..<into.columns do
-            x := column(into, j)
-            multiply_triangular_vector(x, a, part, diagonal)
-            if alpha <> item(1) then
-                scale(x, alpha)
-            end if
-        end for
-    else
-        --  A row of `B·A` is `Aᵀ` times that row of `B`.
-        t := transposed(a)
-        for i in 0..<into.rows do
-            x := row(into, i)
-            multiply_triangular_vector(x, t, opposite(part), diagonal)
-            if alpha <> item(1) then
-                scale(x, alpha)
-            end if
-        end for
-    end if
-end multiply_triangular
+--  The height of the diagonal blocks, chosen by counting instructions
+--  in LU at n = 256.  Blocks of 8 and 32 cost 3% and 4% more than 16.
+substitution_block: usize = 16
 
---- `B ← α·A⁻¹·B` when `on` is `left`, or `B ← α·B·A⁻¹` when it is
---- `right`, in place, solving `A·X = α·B` or `X·A = α·B` for a
---- triangular `A`, the triangle `part` and its diagonal as `diagonal`
---- says, the BLAS's `trsm`; `A` is not checked for singularity.  When
---- `alpha` is 0 `into` is set to zeros and `a` is not read.  Stops the
---- program when `a` is not square of `into`'s rows on the left or its
---- columns on the right.
-public solve_triangular: (item: type is math.floating, into: matrix(item),
-                          on: side, alpha: item, a: matrix(item),
-                          part: triangle, diagonal: diagonal_kind,
-                          caller where: site) -> none =
-    order := if on == left then into.rows else into.columns end if
-    require(a.rows == order and a.columns == order, where: where)
-    if alpha == item(0) then
-        fill_matrix(into, item(0))
-        return
-    end if
-    if on == left then
-        for j in 0..<into.columns do
-            x := column(into, j)
-            if alpha <> item(1) then
-                scale(x, alpha)
-            end if
-            solve_triangular_vector(x, a, part, diagonal)
+fixed if compiler.os == freestanding then
+    --- `B ← α·A·B` when `on` is `left`, or `B ← α·B·A` when it is `right`,
+    --- in place, for a triangular `A`, the triangle `part` and its diagonal
+    --- as `diagonal` says, the BLAS's `trmm`; a transposed `A` is a
+    --- transposed view with the other triangle.  When `alpha` is 0 `into`
+    --- is set to zeros and `a` is not read.  Stops the program when `a` is
+    --- not square of `into`'s rows on the left or its columns on the right.
+    public multiply_triangular: (item: type is math.floating, into: matrix(item),
+                                 on: side, alpha: item, a: matrix(item),
+                                 part: triangle, diagonal: diagonal_kind,
+                                 caller where: site) -> none =
+        order := if on == left then into.rows else into.columns end if
+        require(a.rows == order and a.columns == order, where: where)
+        if alpha == item(0) then
+            fill_matrix(into, item(0))
+            return
+        end if
+        if on == left then
+            for j in 0..<into.columns do
+                x := column(into, j)
+                multiply_triangular_vector(x, a, part, diagonal)
+                if alpha <> item(1) then
+                    scale(x, alpha)
+                end if
+            end for
+        else
+            --  A row of `B·A` is `Aᵀ` times that row of `B`.
+            t := transposed(a)
+            for i in 0..<into.rows do
+                x := row(into, i)
+                multiply_triangular_vector(x, t, opposite(part), diagonal)
+                if alpha <> item(1) then
+                    scale(x, alpha)
+                end if
+            end for
+        end if
+    end multiply_triangular
+
+    --- `B ← α·A⁻¹·B` when `on` is `left`, or `B ← α·B·A⁻¹` when it is
+    --- `right`, in place, solving `A·X = α·B` or `X·A = α·B` for a
+    --- triangular `A`, the triangle `part` and its diagonal as `diagonal`
+    --- says, the BLAS's `trsm`; `A` is not checked for singularity.  When
+    --- `alpha` is 0 `into` is set to zeros and `a` is not read.  Stops the
+    --- program when `a` is not square of `into`'s rows on the left or its
+    --- columns on the right.
+    public solve_triangular: (item: type is math.floating, into: matrix(item),
+                              on: side, alpha: item, a: matrix(item),
+                              part: triangle, diagonal: diagonal_kind,
+                              caller where: site) -> none =
+        order := if on == left then into.rows else into.columns end if
+        require(a.rows == order and a.columns == order, where: where)
+        if alpha == item(0) then
+            fill_matrix(into, item(0))
+            return
+        end if
+        if on == left then
+            for j in 0..<into.columns do
+                x := column(into, j)
+                if alpha <> item(1) then
+                    scale(x, alpha)
+                end if
+                solve_triangular_vector(x, a, part, diagonal)
+            end for
+        else
+            --  A row of `X` solves `Aᵀ·xᵀ = α·bᵀ`.
+            t := transposed(a)
+            for i in 0..<into.rows do
+                x := row(into, i)
+                if alpha <> item(1) then
+                    scale(x, alpha)
+                end if
+                solve_triangular_vector(x, t, opposite(part), diagonal)
+            end for
+        end if
+    end solve_triangular
+else
+    --  In a transposed Cholesky panel each row of B is contiguous.
+    --  Update whole rows, so each coefficient of A serves all the
+    --  right-hand sides. Divide only after all earlier rows were used.
+    forward_rows: (item: type is math.floating, b: matrix(item),
+                   a: matrix(item)) -> none =
+        for i in 0..<b.rows do
+            x := row(b, i)
+            for j in 0..<i do
+                add_scaled_contiguous(x.values, -a.values[i * a.row_step + j * a.column_step],
+                                      b.values, j * b.row_step, b.columns)
+            end for
+            diagonal := a.values[i * a.row_step + i * a.column_step]
+            for j in 0..<b.columns do
+                x.values[j] = x.values[j] / diagonal
+            end for
         end for
-    else
-        --  A row of `X` solves `Aᵀ·xᵀ = α·bᵀ`.
-        t := transposed(a)
-        for i in 0..<into.rows do
-            x := row(into, i)
-            if alpha <> item(1) then
-                scale(x, alpha)
+    end forward_rows
+
+    --  Multiply or solve with one diagonal block from the left.  Four
+    --  right-hand sides share a pass along each row of A.  The diagonal
+    --  is applied first for a product, last for a solve.  As in trmv and
+    --  trsv each row reads only rows of B still holding the values it
+    --  needs, with the columns of A visited in increasing order.
+    triangular_diagonal: (item: type is math.floating, b: matrix(item),
+                          a: matrix(item), part: triangle,
+                          diagonal: diagonal_kind, solve: bool) -> none =
+        n := b.rows
+        forward := (part == lower) == solve
+        elements := a.values
+        x := b.values
+        rs := b.row_step
+        cs := b.column_step
+        mut col: usize = 0
+        if vector_kernel and solve and part == lower and diagonal == stored and cs == 1 then
+            forward_rows(b, a)
+            return
+        end if
+        --  The caller checked the two views.  All four columns are
+        --  present, and the indices of A and the rows of B are below n.
+        unchecked begin
+            while col + 4 <= b.columns do
+                base := col * cs
+                for step in 0..<n do
+                    i := if forward then step else n - step - 1 end if
+                    at := base + i * rs
+                    mut x0 := x[at]
+                    mut x1 := x[at + cs]
+                    mut x2 := x[at + 2 * cs]
+                    mut x3 := x[at + 3 * cs]
+                    if not solve and diagonal == stored then
+                        factor := elements[i * a.row_step + i * a.column_step]
+                        x0 = factor * x0
+                        x1 = factor * x1
+                        x2 = factor * x2
+                        x3 = factor * x3
+                    end if
+                    first: usize = if part == lower then 0 else i + 1 end if
+                    last := if part == lower then i else n end if
+                    mut at_a := i * a.row_step + first * a.column_step
+                    mut at_x := base + first * rs
+                    for j in first..<last do
+                        factor := if solve then -elements[at_a] else elements[at_a] end if
+                        x0 = x0 + factor * x[at_x]
+                        x1 = x1 + factor * x[at_x + cs]
+                        x2 = x2 + factor * x[at_x + 2 * cs]
+                        x3 = x3 + factor * x[at_x + 3 * cs]
+                        at_a += a.column_step
+                        at_x += rs
+                    end for
+                    if solve and diagonal == stored then
+                        factor := elements[i * a.row_step + i * a.column_step]
+                        x0 = x0 / factor
+                        x1 = x1 / factor
+                        x2 = x2 / factor
+                        x3 = x3 / factor
+                    end if
+                    x[at] = x0
+                    x[at + cs] = x1
+                    x[at + 2 * cs] = x2
+                    x[at + 3 * cs] = x3
+                end for
+                col += 4
+            end while
+        end unchecked
+        for j in col..<b.columns do
+            if solve then
+                solve_triangular_vector(column(b, j), a, part, diagonal)
+            else
+                multiply_triangular_vector(column(b, j), a, part, diagonal)
             end if
-            solve_triangular_vector(x, t, opposite(part), diagonal)
         end for
-    end if
-end solve_triangular
+    end triangular_diagonal
+
+    --  B ← A⁻¹·B or B ← A·B.  A lower solve works down the diagonal,
+    --  using each solved strip to update all rows below.  An upper
+    --  product also works down, adding the contribution of the rows
+    --  below before those rows change.  The other two cases work up.
+    --  Factorizations lend their packing space to the rectangles.  The
+    --  public calls have none and use the unpacked product.
+    triangular_by_blocks: (item: type is math.floating, b: matrix(item),
+                           a: matrix(item), part: triangle,
+                           diagonal: diagonal_kind, solve: bool,
+                           scratch: []mut item) -> none =
+        n := b.rows
+        columns := b.columns
+        if n == 0 or columns == 0 then
+            return
+        end if
+        require(matrix_within(a) and matrix_within(b))
+        --  In the transposed panel put the short dimension along the
+        --  product's columns, in complete groups of four or six.
+        width := if b.column_step == 1 then usize(12) else substitution_block end if
+        if columns < 4 or n <= width then
+            triangular_diagonal(b, a, part, diagonal, solve)
+            return
+        end if
+        forward := (part == lower) == solve
+        mut done: usize = 0
+        while done < n do
+            size := lesser(width, n - done)
+            rest := n - done - size
+            at := if forward then done else rest end if
+            here := block(b, at, 0, size, columns)
+            triangular_diagonal(here, block(a, at, at, size, size),
+                                part, diagonal, solve)
+            if rest > 0 then
+                next := if forward then done + size else 0 end if
+                other := block(b, next, 0, rest, columns)
+                if solve and b.column_step == 1 then
+                    multiply(transposed(other), item(-1), transposed(here),
+                             transposed(block(a, next, at, rest, size)), item(1), scratch)
+                elsif solve then
+                    multiply(other, item(-1), block(a, next, at, rest, size),
+                             here, item(1), scratch)
+                else
+                    multiply(here, item(1), block(a, at, next, size, rest),
+                             other, item(1), scratch)
+                end if
+            end if
+            done += size
+        end while
+    end triangular_by_blocks
+
+    --- `B ← α·A·B` when `on` is `left`, or `B ← α·B·A` when it is `right`,
+    --- in place, for a triangular `A`, the triangle `part` and its diagonal
+    --- as `diagonal` says, the BLAS's `trmm`; a transposed `A` is a
+    --- transposed view with the other triangle.  When `alpha` is 0 `into`
+    --- is set to zeros and `a` is not read.  Stops the program when `a` is
+    --- not square of `into`'s rows on the left or its columns on the right.
+    public multiply_triangular: (item: type is math.floating, into: matrix(item),
+                                 on: side, alpha: item, a: matrix(item),
+                                 part: triangle, diagonal: diagonal_kind,
+                                 caller where: site) -> none =
+        order := if on == left then into.rows else into.columns end if
+        require(a.rows == order and a.columns == order, where: where)
+        if alpha == item(0) then
+            fill_matrix(into, item(0))
+            return
+        end if
+        if on == left then
+            triangular_by_blocks(into, a, part, diagonal, false, into.values[0..<0])
+        else
+            triangular_by_blocks(transposed(into), transposed(a), opposite(part),
+                                 diagonal, false, into.values[0..<0])
+        end if
+        if alpha <> item(1) then
+            scale_matrix(into, alpha)
+        end if
+    end multiply_triangular
+
+    --- `B ← α·A⁻¹·B` when `on` is `left`, or `B ← α·B·A⁻¹` when it is
+    --- `right`, in place, solving `A·X = α·B` or `X·A = α·B` for a
+    --- triangular `A`, the triangle `part` and its diagonal as `diagonal`
+    --- says, the BLAS's `trsm`; `A` is not checked for singularity.  When
+    --- `alpha` is 0 `into` is set to zeros and `a` is not read.  Stops the
+    --- program when `a` is not square of `into`'s rows on the left or its
+    --- columns on the right.
+    public solve_triangular: (item: type is math.floating, into: matrix(item),
+                              on: side, alpha: item, a: matrix(item),
+                              part: triangle, diagonal: diagonal_kind,
+                              caller where: site) -> none =
+        order := if on == left then into.rows else into.columns end if
+        require(a.rows == order and a.columns == order, where: where)
+        if alpha == item(0) then
+            fill_matrix(into, item(0))
+            return
+        end if
+        if alpha <> item(1) then
+            scale_matrix(into, alpha)
+        end if
+        if on == left then
+            triangular_by_blocks(into, a, part, diagonal, true, into.values[0..<0])
+        else
+            triangular_by_blocks(transposed(into), transposed(a), opposite(part),
+                                 diagonal, true, into.values[0..<0])
+        end if
+    end solve_triangular
+end if

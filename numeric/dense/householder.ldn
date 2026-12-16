@@ -176,6 +176,24 @@ form_block_factor: (item: type is math.floating, t: matrix(item),
     end for
 end form_block_factor
 
+--  W ← W·A in the compact WY update.  The same space packs this
+--  product as the two rectangular ones, with Wᵀ as the right-hand sides.
+fixed if compiler.os == freestanding then
+    multiply_block_triangle: (item: type is math.floating, w: matrix(item),
+                              a: matrix(item), part: triangle,
+                              diagonal: diagonal_kind, scratch: []mut item) -> none =
+        _ = scratch
+        multiply_triangular(w, right, item(1), a, part, diagonal)
+    end multiply_block_triangle
+else
+    multiply_block_triangle: (item: type is math.floating, w: matrix(item),
+                              a: matrix(item), part: triangle,
+                              diagonal: diagonal_kind, scratch: []mut item) -> none =
+        triangular_by_blocks(transposed(w), transposed(a), opposite(part),
+                             diagonal, false, scratch)
+    end multiply_block_triangle
+end if
+
 --  `C ← (I - V·T·Vᵀ)·C`, or with `Tᵀ` when `transpose`, the block of
 --  reflectors in the columns of `v` applied from the left, LAPACK's
 --  larfb: `W = Cᵀ·V`, then `C ← C - V·(W·Tᵀ)ᵀ`, the work in the two
@@ -195,21 +213,21 @@ apply_block: (item: type is math.floating, c: matrix(item), v: matrix(item),
     work := rows_over(w[0..<n * k], n, k)
     one: item = item(1)
     copy_matrix(work, transposed(c1))
-    multiply_triangular(work, right, one, v1, lower, unit)
+    multiply_block_triangle(work, v1, lower, unit, rest)
     if below > 0 then
         multiply(work, one, transposed(block(c, k, 0, below, n)),
                  block(v, k, 0, below, k), one, rest)
     end if
     if transpose then
-        multiply_triangular(work, right, one, t, upper, stored)
+        multiply_block_triangle(work, t, upper, stored, rest)
     else
-        multiply_triangular(work, right, one, transposed(t), lower, stored)
+        multiply_block_triangle(work, transposed(t), lower, stored, rest)
     end if
     if below > 0 then
         multiply(block(c, k, 0, below, n), -one, block(v, k, 0, below, k),
                  transposed(work), one, rest)
     end if
-    multiply_triangular(work, right, one, transposed(v1), upper, unit)
+    multiply_block_triangle(work, transposed(v1), upper, unit, rest)
     add_matrices(c1, one, c1, -one, transposed(work))
 end apply_block
 

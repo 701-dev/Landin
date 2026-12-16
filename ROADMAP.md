@@ -175,10 +175,10 @@ targets.
 
 ### R16.93 — Carry flags chained and wide multiplies scheduled
 
-Status: planned
+Status: complete
 Depends on: none
 
-Takes SR-3664. `core/big`'s `multiply_limb`, `add_multiply_limb` and
+Takes `SR-3664`. `core/big`'s `multiply_limb`, `add_multiply_limb` and
 `subtract_multiply_limb` take 13, 18 and 20 instructions a limb on x86-64 and
 11, 15 and 15 on arm64, against GMP's 3.75 and 4.5 to 6.5: each carry is
 computed again by a compare after the addition that already set it, and the
@@ -199,12 +199,24 @@ and arm64 against the item's base, at 1 to 5, 16, 28, 29 and 1,000 limbs with
 no short length slower; backend cases for a chained carry, a chained borrow
 and a clobbered flag that is not chained; `core/big`'s operations against GMP
 (`library_costs.py --part numbers`) and `pidigits` against C timed again; the
-integer oracle and the `big-*` fixtures passing unchanged; SR-3664 deleted,
+integer oracle and the `big-*` fixtures passing unchanged; `SR-3664` deleted,
 or reopened with what remains and why.
+
+Done: at `97bbf7341` against `061970fc6`, taking the flags directly and
+keeping the carry in its register cut the three loops from 14/18/20 to
+10/12/13 instructions per limb on x86-64-v3 and from 11/15/15 to 9/12/12
+on arm64. No short length lost on median paired time, though individual
+x86-64 layouts varied. At 1,000 limbs the three took 77/78/83% and
+67/76/70% of the original time. Multiply and divide went from 4.77/3.56
+to 4.03/3.09 times GMP on x86-64 and from 4.72/3.54 to 3.98/2.97 on
+arm64. Pidigits fell from 2.99 to 2.46 and 3.72 to 2.86 times C.
+This settles `SR-3664`. The emission-order check now ignores Ada literals
+that made it join unrelated calls. `SR-4051` records the scaling script's
+assembler mismatch on arm64.
 
 ### R16.94 — Arm64's leaf vector registers and lane-indexed `fmla`
 
-Status: planned
+Status: complete
 Depends on: none
 
 The arm64 backend gives whole vectors fourteen registers, `v18` to `v31`,
@@ -226,6 +238,15 @@ registers, and for the indexed `fmla` at both widths; a debugger case reading
 a local held in an added register; the `numeric/dense` and `numeric/fourier`
 workloads no slower and the size baselines held. The larger kernel these
 registers allow is judged by `R22.113`.
+
+Done: Arm64 now has 29 vector registers between calls. Linux, Darwin
+and Windows selection cases keep 28 sums without spilling, check the
+low-half saves and restores and read both lane widths with indexed
+`fmla`. GDB and LLDB read both elements of a local in `v0`. Across 15
+dense and Fourier workloads the median paired times on Linux arm64
+were within 0.4% of the base. Of 612 Linux and Windows arm64 sizes,
+12 fell by 432 bytes each and the rest held. SR-3050 stays open for
+the missing explanation of allocation choices.
 
 ### R16.95 — x86-64 broadcasts and fused adds reading memory
 
@@ -303,7 +324,7 @@ kept and pinned by `runtime/statistics-moments`; SR-3785 deleted.
 
 ### R22.112 — `numeric/dense`'s packing, first write and panels
 
-Status: planned
+Status: complete
 Depends on: none
 
 Against OpenBLAS on one core the product of two 1000 by 1000 `f64` matrices
@@ -340,6 +361,18 @@ operation slower; `dense-multiply-fused`, the `dense-blas-level-*` and LAPACK
 fixtures passing with `library_kernels` true and false, with added cases for
 `beta == 0` over a `c` holding NaN and for column counts either side of a
 multiple of six; firmware images within their size limits.
+
+Done: The padded panel fits the existing scratch and halves the counted
+packing of `a` at 256 and 1,000 columns. The first write skips the read
+even over NaN. Tests cover six-column boundaries and a one-row view whose
+unused stride could overflow. Unit-stride vectors preserve the sum order,
+and hosted factorizations use blocked updates. In nine paired runs against
+the base, the 256-square products took 39% and 27% less time on x86-64
+(`f64`, `f32`) and 9% and 13% less on arm64. LU, Cholesky and QR won
+every pair on both hosts. No slowdown reproduced in follow-up runs.
+All 63 dense fixtures passed with kernels on and off. Firmware keeps
+the small fill loop to fit SiFive E flash. Removed stale
+single-host figures and corrected the scratch reference (`SR-3828`).
 
 ### R22.113 — Wider `numeric/dense` kernels
 
@@ -1098,7 +1131,7 @@ records size and speed. Tier 2 gate run 49874604127 (batch-47) passed.
 
 ### R28.30 — TOML and CSV
 
-Status: planned
+Status: complete
 Depends on: R28.20
 
 Implement **TOML** (v1.0.0) and **CSV** (RFC 4180, configurable delimiter,
@@ -1107,6 +1140,20 @@ quoted fields, streaming row reader/writer) in immediate and retained modes.
 Exit evidence: `toml-test` conformance suite and RFC 4180 edge-case fixtures
 passing; `refine build`'s manifest reader able to parse through the library's
 own TOML module.
+
+Done: `core/toml` reads pull events and retained tables. Both writers
+passed the 208 valid and 509 invalid TOML 1.0 cases of `toml-test`
+at `96fd0884`, including typed value checks. `scripts/toml/check.sh`
+also builds and runs a program through a TOML adapter. The bootstrap
+driver's `landin.package` uses keyword statements, so the adapter
+writes that syntax (Q-1269). `core/csv` streams configurable-delimiter
+rows and retains them as `core/data` lists. The codec fixtures cover
+quoting, empty and multiline fields, malformed input, scoped keys,
+typed values and storage limits. The small consumers exercise doubled
+quotes and Unicode escapes. D6566-D6569 record the CSV dialect, TOML
+index and UTC leap-second checks and the retained cursor and writer
+that `runtime/codec-toml-cross` uses to copy JSON both ways. The adapter
+rejects digit-leading name segments before emitting the manifest.
 
 ### R28.40 — XML (immediate streaming + retained DOM layer)
 

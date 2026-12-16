@@ -1,0 +1,126 @@
+import core/data
+import core/text
+
+write_state: type = struct
+    buffer: []mut u8
+    delimiter: u8
+    used: usize
+    opened: bool
+    count: usize
+    fields: usize
+end write_state
+
+--- Emit a sequence of rows as CRLF-terminated core/data lists of text.
+public writer: type = write_state
+
+--- Write rows into the caller's output. Discard partial output on failure.
+public write: (output: []mut u8, delimiter: u8) -> (w: writer from output) =
+    w = (buffer: output, delimiter: delimiter, used: 0, opened: false,
+         count: 0, fields: 0)
+end write
+
+--- Number of bytes emitted.
+public written: (w: ptr writer) -> (n: usize) =
+    n = w.val.used
+end written
+
+put: (w: ptr mut writer, b: u8) -> none ! data.full =
+    fail data.full when w.val.used == lenof w.val.buffer
+    w.val.buffer[w.val.used] = b
+    inc w.val.used
+end put
+
+--- Start a nonempty row of known or unknown field count.
+public start_row: (w: ptr mut writer, count: usize) -> none ! data.refused | data.full =
+    fail data.refused when w.val.opened or count == 0 or not valid_delimiter(w.val.delimiter)
+    w.val.opened = true
+    w.val.fields = 0
+    w.val.count = count
+end start_row
+
+--- Emit one field, quoting delimiters, CR, LF and quotes.
+public write_field: (w: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    fail data.refused when not w.val.opened or w.val.fields == w.val.count or not text.valid(value)
+    mut quote := false
+    for i in 0..<lenof value do
+        b := value[i]
+        fail data.refused when (b < 32 and b <> 13 and b <> 10 and b <> w.val.delimiter) or b == 127
+        if b == w.val.delimiter or b == 34 or b == 13 or b == 10 then
+            quote = true
+        end if
+    end for
+    if w.val.fields > 0 then
+        try put(w, w.val.delimiter)
+    end if
+    if quote then
+        try put(w, 34)
+    end if
+    for i in 0..<lenof value do
+        if value[i] == 34 then
+            try put(w, 34)
+        end if
+        try put(w, value[i])
+    end for
+    if quote then
+        try put(w, 34)
+    end if
+    inc w.val.fields
+end write_field
+
+--- Finish the row with CRLF.
+public finish_row: (w: ptr mut writer) -> none ! data.refused | data.full =
+    fail data.refused when not w.val.opened or w.val.fields == 0
+    fail data.refused when w.val.count <> data.unknown and w.val.fields <> w.val.count
+    try put(w, 13)
+    try put(w, 10)
+    w.val.opened = false
+end finish_row
+
+refuse_writer_begin_record: (self: ptr mut writer, count: usize) -> none ! data.refused | data.full =
+    fail data.refused
+end refuse_writer_begin_record
+
+refuse_writer_key: (self: ptr mut writer, name: []u8) -> none ! data.refused | data.full =
+    fail data.refused
+end refuse_writer_key
+
+refuse_writer_end_record: (self: ptr mut writer) -> none ! data.refused | data.full =
+    fail data.refused
+end refuse_writer_end_record
+
+refuse_writer_bytes: (self: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    fail data.refused
+end refuse_writer_bytes
+
+refuse_writer_integer: (self: ptr mut writer, value: i64) -> none ! data.refused | data.full =
+    fail data.refused
+end refuse_writer_integer
+
+refuse_writer_unsigned: (self: ptr mut writer, value: u64) -> none ! data.refused | data.full =
+    fail data.refused
+end refuse_writer_unsigned
+
+refuse_writer_float: (self: ptr mut writer, value: f64) -> none ! data.refused | data.full =
+    fail data.refused
+end refuse_writer_float
+
+refuse_writer_boolean: (self: ptr mut writer, value: bool) -> none ! data.refused | data.full =
+    fail data.refused
+end refuse_writer_boolean
+
+refuse_writer_nothing: (self: ptr mut writer) -> none ! data.refused | data.full =
+    fail data.refused
+end refuse_writer_nothing
+
+writer is data.writer (begin_list: start_row,
+                       end_list: finish_row,
+                       text: write_field,
+                       begin_record: refuse_writer_begin_record,
+                       key: refuse_writer_key,
+                       end_record: refuse_writer_end_record,
+                       bytes: refuse_writer_bytes,
+                       integer: refuse_writer_integer,
+                       unsigned: refuse_writer_unsigned,
+                       float: refuse_writer_float,
+                       boolean: refuse_writer_boolean,
+                       nothing: refuse_writer_nothing)

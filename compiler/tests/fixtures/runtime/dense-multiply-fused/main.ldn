@@ -126,7 +126,8 @@ run: (item: type is math.floating, s: shape, state: u64, hash: u64,
     for i in 0..<s.m * s.n do
         drawn := step(st)
         st = drawn.next
-        c_values[i] = item.from_f64(draw(drawn.value))
+        c_values[i] = if s.beta == 0.0 then math.nan(item: item)
+                      else item.from_f64(draw(drawn.value)) end if
     end for
     a := if s.transpose_a then dense.transposed(dense.columns_over(a_values[0..<s.m * s.k], s.k, s.m))
          else dense.columns_over(a_values[0..<s.m * s.k], s.m, s.k) end if
@@ -163,14 +164,14 @@ run: (item: type is math.floating, s: shape, state: u64, hash: u64,
 end run
 
 public main: () -> (code: i32) =
-    mut a64: [2700]f64 = zeroed
-    mut b64: [1820]f64 = zeroed
+    mut a64: [4400]f64 = zeroed
+    mut b64: [3400]f64 = zeroed
     mut c64: [256]f64 = zeroed
-    mut s64: [6000]f64 = zeroed
-    mut a32: [2700]f32 = zeroed
-    mut b32: [1820]f32 = zeroed
+    mut s64: [10000]f64 = zeroed
+    mut a32: [4400]f32 = zeroed
+    mut b32: [3400]f32 = zeroed
     mut c32: [256]f32 = zeroed
-    mut s32: [6000]f32 = zeroed
+    mut s32: [10000]f32 = zeroed
     mut state: u64 = 0x5eed
     mut wide: u64 = 0xcbf29ce484222325
     mut narrow: u64 = 0xcbf29ce484222325
@@ -178,20 +179,78 @@ public main: () -> (code: i32) =
     for t in usize(0)..<10 do
         s := cases[t]
         one := run(item: f64, s: s, state: state, hash: wide,
-                   a_values: a64[0..<2700], b_values: b64[0..<1820],
-                   c_values: c64[0..<256], scratch: s64[0..<6000])
+                   a_values: a64[0..<4400], b_values: b64[0..<3400],
+                   c_values: c64[0..<256], scratch: s64[0..<10000])
         state = one.next
         wide = one.mixed
         return when not one.ok
         code += 1
         other := run(item: f32, s: s, state: state, hash: narrow,
-                     a_values: a32[0..<2700], b_values: b32[0..<1820],
-                     c_values: c32[0..<256], scratch: s32[0..<6000])
+                     a_values: a32[0..<4400], b_values: b32[0..<3400],
+                     c_values: c32[0..<256], scratch: s32[0..<10000])
         state = other.next
         narrow = other.mixed
         return when not other.ok
         code += 1
     end for
+    --  Either side of twelve columns, a full tile and a fringe over
+    --  two depth blocks. The first must ignore NaNs, the second must
+    --  keep the first block's sums. Leave the original record intact.
+    for n in usize(11)..<14 do
+        edge: shape = (m: 17, n: n, k: 257, by_rows: true, transpose_a: false,
+                       full: true, room: 0, alpha: -1.0, beta: -0.0)
+        code = 30
+        wider := run(item: f64, s: edge, state: state, hash: wide,
+                     a_values: a64[0..<4400], b_values: b64[0..<3400],
+                     c_values: c64[0..<256], scratch: s64[0..<10000])
+        return when not wider.ok
+        code = 31
+        narrower := run(item: f32, s: edge, state: state, hash: narrow,
+                        a_values: a32[0..<4400], b_values: b32[0..<3400],
+                        c_values: c32[0..<256], scratch: s32[0..<10000])
+        return when not narrower.ok
+    end for
+    --  Three diagonal blocks and a short last one. A is unit lower
+    --  triangular with every entry below the diagonal one. Neither
+    --  operation may look at its diagonal or its other triangle.
+    code = 32
+    a := dense.columns_over(a64[0..<2401], 49, 49)
+    b := dense.columns_over(b64[0..<245], 49, 5)
+    dense.fill_matrix(a, math.nan(item: f64))
+    dense.fill_matrix(b, 1.0)
+    for i in usize(0)..<49 do
+        for j in usize(0)..<i do
+            dense.set_element(a, i, j, 1.0)
+        end for
+    end for
+    dense.multiply_triangular(b, dense.left, 1.0, a, dense.lower, dense.unit)
+    for i in usize(0)..<49 do
+        for j in usize(0)..<5 do
+            return when dense.element(b, i, j) <> f64(i + 1)
+        end for
+    end for
+    code = 33
+    dense.solve_triangular(dense.transposed(b), dense.right, 1.0,
+                           dense.transposed(a), dense.upper, dense.unit)
+    for i in usize(0)..<245 do
+        return when b64[i] <> 1.0
+    end for
+    code = 34
+    dense.add_symmetric_product(a, dense.upper, 1.0, b, 0.0)
+    for i in usize(0)..<49 do
+        for j in usize(0)..<49 do
+            want: f64 = if i > j then 1.0 else 5.0 end if
+            return when dense.element(a, i, j) <> want
+        end for
+    end for
+    --  The stride to a second row is unused. Even the largest stride
+    --  is valid, including when the destination is laid out by columns.
+    code = 35
+    source := dense.matrix_over(b64[0..<2], 1, 2, 0 -% usize(1), 1)
+    target := dense.matrix_over(c64[0..<3], 1, 2, 1, 2)
+    dense.copy_matrix(target, source)
+    dense.add_matrices(target, 1.0, target, 1.0, source)
+    return when c64[0] <> 2.0 or c64[2] <> 2.0
     --  The record: every target, level and kernel computes these bits.
     code = 40
     return when wide <> 0x709a58ca2690169d
