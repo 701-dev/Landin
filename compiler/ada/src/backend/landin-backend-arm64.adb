@@ -591,7 +591,10 @@ package body Landin.Backend.Arm64 is
                end if;
                if Float then
                   if Free then
-                     if Vector then
+                     --  Leave d18-d31 free for scalars in a leaf.
+                     --  In a caller keep the usual order around calls,
+                     --  where changing a float's home can cost a move.
+                     if Vector and then not Calls_In (1, Value_Count) then
                         for Number in Leaf_Vector loop
                            Try (Number);
                         end loop;
@@ -599,6 +602,11 @@ package body Landin.Backend.Arm64 is
                      for Number in Free_Float loop
                         Try (Number);
                      end loop;
+                     if Vector and then Calls_In (1, Value_Count) then
+                        for Number in Leaf_Vector loop
+                           Try (Number);
+                        end loop;
+                     end if;
                   end if;
                   if Saving and then (not Vector or else Free) then
                      for Number in Saved_Float loop
