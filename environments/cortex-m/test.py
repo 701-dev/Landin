@@ -238,7 +238,9 @@ class ProbeFailures(unittest.TestCase):
         self.assertEqual(imports('import core/mem\nimport platform/cortex_m\n'), {'core/mem', 'platform/cortex_m'})
         self.assertEqual(imports('import core/io'), {'core/io'})
         self.assertEqual(imports('import core/io/fake'), {'core/io/fake'})
-        for name in ('heap', 'c', '../heap'):
+        self.assertEqual(imports('import core/text as words'), {'core/text'})
+        self.assertEqual(imports('import core/io/fake as fake_io'), {'core/io/fake'})
+        for name in ('heap', 'c', '../heap', 'heap as text', 'text as ../heap'):
             with self.assertRaises(RuntimeError):
                 imports('import core/'+name)
         helper = '/tools/thumb/v6-m/nofp/libgcc.a'

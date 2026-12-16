@@ -911,6 +911,7 @@ Done: `core/json`, `core/cbor` and `core/msgpack` implement both
 Appendix A examples, MessagePack round trips and three-way conversion ran
 on Linux x86-64, Darwin arm64 and the emulated Cortex-M7. The Cortex-M0
 ran the smaller JSON inputs and optimized CBOR and MessagePack fixtures.
+The freestanding probes now stage aliased imports by module path.
 [The conversion baseline](docs/library.md)
 records size and speed.
 

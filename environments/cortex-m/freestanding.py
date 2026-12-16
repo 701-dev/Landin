@@ -52,7 +52,9 @@ def imports(program):
         if not line.startswith('import '):
             continue
         #  A submodule, `core/io/fake`, is staged with the module it is in.
-        match = re.fullmatch(r'import ((?:core|numeric|strings|platform)/\w+)((?:/\w+)*)', line)
+        #  An alias changes the local name, never the directory to stage.
+        match = re.fullmatch(r'import ((?:core|numeric|strings|platform)/\w+)((?:/\w+)*)'
+                             r'(?: as [a-z_]\w*)?', line)
         require(match is not None and match[1] in MODULES,
                 'undeclared freestanding module: '+line)
         result.add(match[1] + match[2])
