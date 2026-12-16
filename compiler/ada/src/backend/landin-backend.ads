@@ -391,6 +391,12 @@ package Landin.Backend is
                  and then References'Last
                    = Landin.IR.Slot_Count (Of_Unit, Item);
 
+   --  Mark blocks entered only by the jump from the preceding block.
+   procedure Find_Fallthroughs
+     (Of_Unit : Landin.IR.Unit;
+      Item : Landin.IR.Item_Id;
+      Only_From_Previous : out Use_Counts);
+
    --  The unsigned comparison whose result the wrapping operation at
    --  Position already sets. Only scalar moves may separate them.
    function Flag_Test
@@ -414,7 +420,7 @@ package Landin.Backend is
      (Of_Unit : Landin.IR.Unit;
       Item : Landin.IR.Item_Id;
       First : Landin.IR.Block_Id;
-      Uses, References : Use_Counts) return Product_Chain;
+      Uses, References, Only_From_Previous : Use_Counts) return Product_Chain;
 
    --  D3175: the call whose failure register still holds the status the
    --  failure test after the load at Position reads.  The load reads the

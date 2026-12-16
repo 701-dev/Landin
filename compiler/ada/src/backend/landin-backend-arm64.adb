@@ -1190,6 +1190,9 @@ package body Landin.Backend.Arm64 is
             Reference_Data : Use_Buffers.Buffer (Slot_Count);
             Value_Uses : Use_Counts renames Use_Data.Data.all;
             References : Use_Counts renames Reference_Data.Data.all;
+         Previous_Data : Use_Buffers.Buffer
+           (if Optimized then Landin.IR.Block_Count (Of_Unit, Item) else 0);
+         Only_From_Previous : Use_Counts renames Previous_Data.Data.all;
          begin
             Count_Uses (Of_Unit, Item, Value_Uses, References);
             for Block in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
@@ -3500,6 +3503,9 @@ package body Landin.Backend.Arm64 is
          Reference_Data : Use_Buffers.Buffer
            (if Optimized then Landin.IR.Slot_Count (Of_Unit, Item) else 0);
          References : Use_Counts renames Reference_Data.Data.all;
+         Previous_Data : Use_Buffers.Buffer
+           (if Optimized then Landin.IR.Block_Count (Of_Unit, Item) else 0);
+         Only_From_Previous : Use_Counts renames Previous_Data.Data.all;
          Current_Block : Landin.IR.Block_Id := 1;
          Current_Position : Positive := 1;
          --  Under debugging, the line holding the current value's row.
@@ -5615,7 +5621,8 @@ package body Landin.Backend.Arm64 is
          procedure Select_Chain (First : Landin.IR.Block_Id);
          procedure Select_Chain (First : Landin.IR.Block_Id) is
             C : constant Product_Chain :=
-              Chain_At (Of_Unit, Item, First, Uses, References);
+              Chain_At (Of_Unit, Item, First, Uses, References,
+                        Only_From_Previous);
             function Reg (S : Landin.IR.Slot_Id) return Natural is
               (Plan.Slots (Positive (S)).Register);
          begin
@@ -5625,6 +5632,8 @@ package body Landin.Backend.Arm64 is
               or else Reg (C.Source) = No_Register
               or else Reg (C.Destination) = No_Register
               or else Reg (C.Factor) = No_Register
+              or else Reg (C.Carry) in Reg (C.Index) | Reg (C.Source)
+                | Reg (C.Destination) | Reg (C.Factor)
             then
                return;
             end if;
@@ -8787,6 +8796,7 @@ package body Landin.Backend.Arm64 is
          end if;
          if Optimized then
             Count_Uses (Of_Unit, Item, Uses, References);
+            Find_Fallthroughs (Of_Unit, Item, Only_From_Previous);
          end if;
          if Align_Loops then
             Landin.Backend.Placement.Find_Loop_Heads

@@ -1456,6 +1456,38 @@ package body Landin.Backend is
             Assembly_Registers (Of_Unit, Item, Value, Names, Facts),
             Landin.IR.Firmware_Profile (Of_Unit).Float));
 
+   procedure Find_Fallthroughs
+     (Of_Unit : Landin.IR.Unit;
+      Item : Landin.IR.Item_Id;
+      Only_From_Previous : out Use_Counts) is
+      --  Zero is unseen, one is a single fall-through, two disqualifies.
+      procedure Edge (Target : IR.Block_Id; Falls : Boolean := False);
+      procedure Edge (Target : IR.Block_Id; Falls : Boolean := False) is
+         Mark : Natural renames Only_From_Previous (Positive (Target));
+      begin
+         Mark := (if Falls and then Mark = 0 then 1 else 2);
+      end Edge;
+   begin
+      Only_From_Previous := [others => 0];
+      for Index in Only_From_Previous'Range loop
+         declare
+            B : constant IR.Block_Id := IR.Block_Id (Index);
+            V : constant IR.Value_Id := IR.Nth_Value
+              (Of_Unit, Item, B, IR.Length (Of_Unit, Item, B));
+         begin
+            case IR.Op_Of (Of_Unit, Item, V) is
+               when IR.Jump =>
+                  Edge (IR.Target_Of (Of_Unit, Item, V),
+                        Natural (IR.Target_Of (Of_Unit, Item, V)) = Index + 1);
+               when IR.Branch =>
+                  Edge (IR.Target_Of (Of_Unit, Item, V));
+                  Edge (IR.Alternative_Of (Of_Unit, Item, V));
+               when others => null;
+            end case;
+         end;
+      end loop;
+   end Find_Fallthroughs;
+
    function Flag_Test
      (Of_Unit : IR.Unit;
       Item : IR.Item_Id;
@@ -1546,7 +1578,7 @@ package body Landin.Backend is
      (Of_Unit : IR.Unit;
       Item : IR.Item_Id;
       First : IR.Block_Id;
-      Uses, References : Use_Counts) return Product_Chain
+      Uses, References, Only_From_Previous : Use_Counts) return Product_Chain
    is
       use type IR.Block_Id;
       use type IR.Opcode;
@@ -1646,6 +1678,7 @@ package body Landin.Backend is
       begin
          Require (IR.Target_Of (Of_Unit, Item, Jump) = Block + 1);
          Block := Block + 1;
+         Require (Only_From_Previous (Positive (Block)) = 1);
          Position := 1;
       end Advance;
 
@@ -1725,28 +1758,6 @@ package body Landin.Backend is
                and then IR.Op_Of (Of_Unit, Item, IR.Nth_Value
                  (Of_Unit, Item, Block, Position)) = IR.Jump);
 
-      --  Exclude side entrances to the interior labels. Each already has
-      --  its fall-through jump. A branch to either invalidates the run.
-      for I in 1 .. IR.Block_Count (Of_Unit, Item) loop
-         declare
-            B : constant IR.Block_Id := IR.Block_Id (I);
-            V : constant IR.Value_Id := IR.Nth_Value
-              (Of_Unit, Item, B, IR.Length (Of_Unit, Item, B));
-         begin
-            case IR.Op_Of (Of_Unit, Item, V) is
-               when IR.Jump =>
-                  Require (IR.Target_Of (Of_Unit, Item, V)
-                             not in First + 1 .. Block
-                           or else B in First .. Block - 1);
-               when IR.Branch =>
-                  Require (IR.Target_Of (Of_Unit, Item, V)
-                             not in First + 1 .. Block
-                           and then IR.Alternative_Of (Of_Unit, Item, V)
-                             not in First + 1 .. Block);
-               when others => null;
-            end case;
-         end;
-      end loop;
       return Chain;
    exception
       when Miss => return (others => <>);

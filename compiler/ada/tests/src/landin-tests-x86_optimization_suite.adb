@@ -2413,8 +2413,8 @@ package body Landin.Tests.X86_Optimization_Suite is
    end Shifts_Rotate;
 
    --  D4820: core/bits' high word of a u64 product, four products of
-   --  32-bit halves, is one `mulq` at size and speed, its high half moved
-   --  out of %rdx.  None keeps the four products.
+   --  32-bit halves, is one wide multiply at size and speed.
+   --  None keeps the four products.
    procedure High_Products (Item : in out Landin.Testing.Context) is
       use type Opt.Objective;
       M : constant String := "0xffffffff";
@@ -2442,11 +2442,11 @@ package body Landin.Tests.X86_Optimization_Suite is
             else
                Check_Assembly
                  (Item, Text,
-                  Ada.Strings.Fixed.Count (Text, HT & "mulq ") = 1
-                  and then Contains (Text, HT & "movq %rdx, ")
+                  Ada.Strings.Fixed.Count (Text, HT & "mulq ")
+                    + Ada.Strings.Fixed.Count (Text, HT & "mulxq ") = 1
                   and then not Contains (Text, HT & "imul")
                   and then not Contains (Text, HT & "shrq"),
-                  "size and speed select one mulq and nothing of the"
+                  "size and speed select one multiply and nothing of the"
                   & " products");
             end if;
          end;
@@ -3429,7 +3429,7 @@ package body Landin.Tests.X86_Optimization_Suite is
    end Counted_Flag_Adds;
 
    --  D5340: a wrapping product of the two registers a high product's
-   --  `mulq` just multiplied takes the low half from %rax, across the
+   --  multiply used takes the low half from %rax, across the
    --  label of an inlined helper's block, which one jump enters; a
    --  product of other registers, or one after %rax is written, keeps
    --  its own `imul`.
@@ -3473,21 +3473,24 @@ package body Landin.Tests.X86_Optimization_Suite is
          begin
             Check_Assembly
               (Item, Row,
-               Contains (Row, "mulq ") and then not Contains (Row, "imulq"),
-               "a row's low half comes from the high product's mulq"
+               Contains (Row, "mulxq ")
+                 and then not Contains (Row, "imulq"),
+               "a row takes both halves from one mulxq"
                & Where);
             Check_Assembly
               (Item, Other,
-               Contains (Other, "mulq ") and then Contains (Other, "imulq"),
+               (Contains (Other, "mulq ") or else Contains (Other, "mulxq "))
+                 and then Contains (Other, "imulq"),
                "a product of another register keeps its imul" & Where);
             if Objective = Opt.Speed then
                --  The helper's copy is a block of its own, which the
                --  jump that ends the row's block alone enters.
                Check_Assembly
                  (Item, Helped,
-                  Contains (Helped, "mulq ")
+                  (Contains (Helped, "mulq ")
+                   or else Contains (Helped, "mulxq "))
                     and then not Contains (Helped, "imulq"),
-                  "an inlined helper's mulq gives the low half" & Where);
+                  "an inlined helper's multiply gives the low half" & Where);
             end if;
          end;
       end loop;

@@ -549,7 +549,7 @@ package body Landin.Backend.X86_64 is
       --  block's label: padding placed there is never executed.  Labels the
       --  debugger alone needs leave it alone, so a debug build pads alike.
       Transferred : Boolean := False;
-      --  D5340: after the `mulq` of a high product, %rax holds the low
+      --  D5340: after a high product, %rax holds the low
       --  half of the same product, which a wrapping product of the same two
       --  registers takes rather than multiplying again, while nothing
       --  emitted since names %rax, writes either register or is a label
@@ -2671,7 +2671,8 @@ package body Landin.Backend.X86_64 is
          procedure Select_Chain (First : Landin.IR.Block_Id);
          procedure Select_Chain (First : Landin.IR.Block_Id) is
             C : constant Product_Chain :=
-              Chain_At (Of_Unit, Item, First, Uses, References);
+              Chain_At (Of_Unit, Item, First, Uses, References,
+                        Only_From_Previous);
             function GP (S : Landin.IR.Slot_Id) return Boolean is
               (Allocation_Plan.Slot (Positive (S)).Kind = Allocation.GP);
          begin
@@ -2693,6 +2694,11 @@ package body Landin.Backend.X86_64 is
                Low : constant String :=
                  (if C.Mode = Minus_Product then "%rdx" else "%rax");
             begin
+               if K = I or else K = Slot_Cell (C.Destination)
+                 or else K = P or else K = Slot_Cell (C.Factor)
+               then
+                  return;
+               end if;
                --  The three scratch registers have no allocated homes.
                --  mulx reads its address before writing its high result.
                if not GP (C.Source) then
@@ -7657,22 +7663,38 @@ package body Landin.Backend.X86_64 is
                      & ", ",
                      Check => "");
                when Landin.IR.Multiply_High =>
-                  --  D4820: `mul` leaves the 128-bit product's high word
-                  --  in %rdx; the accumulator and %rdx are selection's
-                  --  scratch, so neither operand is held there.
-                  Emit ("movq " & Value_Operand (Operand (1)) & ", %rax");
-                  Emit ("mulq " & Value_Operand (Operand (2)));
-                  if Optimized
-                    and then Value_Operand (Operand (1)) (1) = '%'
-                    and then Value_Operand (Operand (2)) (1) = '%'
-                  then
-                     Low_In_Rax := True;
-                     Low_Left := Unbounded.To_Unbounded_String
-                       (Value_Operand (Operand (1)));
-                     Low_Right := Unbounded.To_Unbounded_String
-                       (Value_Operand (Operand (2)));
-                  end if;
-                  Store_Value (Value, "%rdx");
+                  declare
+                     Left : constant String := Value_Operand (Operand (1));
+                     Right : constant String := Value_Operand (Operand (2));
+                     Pair : constant Boolean := Optimized
+                       and then Left (1) = '%' and then Right (1) = '%';
+                     High : constant String := Value_Operand (Value);
+                  begin
+                     --  Both products leave the low word in %rax. With
+                     --  BMI2 the high word can go directly to its home
+                     --  without destroying either remembered operand.
+                     if Pair and then Has_BMI2 and then Left /= Right
+                       and then Allocation_Plan.Value (Positive (Value)).Kind
+                         = Allocation.GP
+                       and then High /= Left
+                       and then High /= Right
+                     then
+                        Emit ("movq " & Left & ", %rdx");
+                        Emit ("mulxq " & Right & ", %rax, " & High);
+                        Low_Left := +Left;
+                        Low_Right := +Right;
+                        Low_In_Rax := True;
+                     else
+                        Emit ("movq " & Left & ", %rax");
+                        Emit ("mulq " & Right);
+                        if Pair then
+                           Low_Left := +Left;
+                           Low_Right := +Right;
+                        end if;
+                        Low_In_Rax := Pair;
+                        Store_Value (Value, "%rdx");
+                     end if;
+                  end;
                when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
                   --  Two rules the hardware does not give.  [0320] fills with
                   --  zeros beyond the width for any amount, and x86-64 masks
@@ -9434,7 +9456,7 @@ package body Landin.Backend.X86_64 is
                      Held : constant Held_Size := Size_Of_Value (Value);
                   begin
                      --  D5340: the low half the last high product's
-                     --  `mulq` left in %rax, when its registers are these.
+                     --  multiply left in %rax, when its registers are these.
                      if Low_In_Rax and then Held = Landin.Targets.Byte_8
                        and then
                          ((Value_Operand (Operand (1))
@@ -10795,45 +10817,7 @@ package body Landin.Backend.X86_64 is
          --  block before them, across whose labels %rax keeps the low half
          --  of a high product.
          if Optimized then
-            Only_From_Previous := [others => 0];
-            declare
-               Ways_In : array (1 .. Only_From_Previous'Length)
-                 of Natural := [others => 0];
-            begin
-               for Index in Ways_In'Range loop
-                  declare
-                     Block : constant Landin.IR.Block_Id :=
-                       Landin.IR.Block_Id (Index);
-                     Last : constant Landin.IR.Value_Id := Landin.IR.Nth_Value
-                       (Of_Unit, Item, Block,
-                        Landin.IR.Length (Of_Unit, Item, Block));
-                  begin
-                     case Landin.IR.Op_Of (Of_Unit, Item, Last) is
-                        when Landin.IR.Jump =>
-                           declare
-                              Into : constant Positive := Positive
-                                (Landin.IR.Target_Of (Of_Unit, Item, Last));
-                           begin
-                              Ways_In (Into) := Ways_In (Into) + 1;
-                              if Into = Index + 1 then
-                                 Only_From_Previous (Into) := 1;
-                              end if;
-                           end;
-                        when Landin.IR.Branch =>
-                           Ways_In (Positive (Landin.IR.Target_Of
-                             (Of_Unit, Item, Last))) := 2;
-                           Ways_In (Positive (Landin.IR.Alternative_Of
-                             (Of_Unit, Item, Last))) := 2;
-                        when others => null;
-                     end case;
-                  end;
-               end loop;
-               for Index in Ways_In'Range loop
-                  if Ways_In (Index) /= 1 then
-                     Only_From_Previous (Index) := 0;
-                  end if;
-               end loop;
-            end;
+            Find_Fallthroughs (Of_Unit, Item, Only_From_Previous);
          end if;
          for Index in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
             declare
