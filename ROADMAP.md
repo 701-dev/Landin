@@ -303,7 +303,7 @@ kept and pinned by `runtime/statistics-moments`; SR-3785 deleted.
 
 ### R22.112 — `numeric/dense`'s packing, first write and panels
 
-Status: planned
+Status: active
 Depends on: none
 
 Against OpenBLAS on one core the product of two 1000 by 1000 `f64` matrices
