@@ -1276,8 +1276,9 @@ module, and no `core` module is in an import cycle or reaches half of
   JSON checks UTF-8 and surrogate pairs and uses `core/text` for floats.
   CBOR accepts indefinite lengths. MessagePack exposes extension payloads.
   `core/toml` reads and writes TOML 1.0 with pull events and retained
-  tables. `core/csv` streams RFC 4180 rows with configurable delimiters
-  and retains each row as a list of text fields.
+  tables. A retained cursor and a record writer support `data.copy`.
+  Dates and times project to text. `core/csv` streams RFC 4180 rows with
+  configurable delimiters and retains each row as a list of text fields.
   `runtime/codec-cross` checks both streaming and retained conversion.
 - **XML 1.0.** `core/data/xml` implements XML 1.0 (Fifth Edition) and
   Namespaces in XML 1.0 with zero heap allocation (D6565): an immediate

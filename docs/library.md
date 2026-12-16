@@ -314,8 +314,8 @@ The library covers:
   and `json_lines` formatters and caller-supplied sinks, `core/log`;
 - shared reader and writer concepts, generic conversion and a tree in the
   caller's storage, `core/data`, with JSON, CBOR and MessagePack in
-  `core/json`, `core/cbor` and `core/msgpack`, TOML and CSV in
-  `core/toml` and `core/csv`, and XML 1.0 streaming,
+  `core/json`, `core/cbor` and `core/msgpack`, a retained TOML cursor and
+  record writer in `core/toml`, CSV rows in `core/csv`, and XML 1.0 streaming,
   retained DOM and `core/data` projection in `core/data/xml`;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
@@ -3399,23 +3399,45 @@ select those whose `toml.parent` is the container. `toml.key` gives the
 decoded name. `toml.value` gives the kind tag and the decoded `i64`,
 `f64` or boolean. `toml.content` gives decoded string bytes or the source
 spelling of a bare value, preserving time offsets and fractional digits.
-A second of 60 is accepted without checking a leap-second history.
+Offset date-times with second 60 must match a UTC leap second in the
+[IERS table](https://hpiers.obspm.fr/iers/bul/bulc/Leap_Second.dat)
+through Bulletin C 72. Later insertions need a table update. Local times
+and local date-times have no offset, so seconds from 0 to 60 are accepted.
+The reader refuses a leading UTF-8 byte order mark.
 
 Both modes index names to detect redefinitions. Allow one node for the
 root, one per named value or implicit parent and one per array element.
 Immediate mode reuses ordinary array item storage and the children of
-closed inline tables. Keep room in the byte store for decoded names and
+closed inline tables. It keeps entries for each `[[table]]` element and
+its named members. Lookup scans siblings, so checking distinct keys in
+one wide table can take quadratic time. Keep room in the byte store for decoded names and
 retained strings plus the longest bare token or temporary decoded string.
 A shortage reports `data.full`. Syntax and range errors report
 `data.refused`. Stop on failure. `toml.position` gives the reader's byte,
-line and byte column. The initial UTF-8 check happens at byte zero.
+line and byte column by scanning the consumed prefix. The initial UTF-8 check happens at byte zero.
 
 Start a writer with `toml.write(output)`. Append individual assignments
 with `toml.write_string` and `toml.write_scalar`, or use `toml.copy` on
 a fresh reader to preserve comments and layout while rewriting scalar
 values. `toml.write_document` emits a retained document as root assignments
-with nested inline tables and arrays. Take the first `toml.written` bytes
+with quoted keys, nested inline tables and arrays. Only `toml.copy`
+reproduces headers. Take the first `toml.written` bytes
 only on success.
+
+For [cross-format conversion](../compiler/tests/fixtures/runtime/codec-toml-cross/main.ldn),
+`toml.data_read(addr doc)` finishes a retaining reader and returns a
+`data.reader` cursor. Keep the document and its storage intact while
+using the cursor. Tables become records and arrays of tables become
+lists of records. Dates and times become text with the original spelling.
+Copying that text back produces a string. Use the native writer to keep
+temporal types.
+
+To write a nested document with `data.copy`, start with an empty TOML
+writer and call `toml.data_write_over(addr out, frames, keys)`. Supply
+one `toml.write_frame` per open container and one `toml.key_span` per
+key already written in all open records. A short workspace reports
+`data.full`. The writer requires one root record. It refuses duplicate
+keys, byte strings, null and unsigned values above the `i64` maximum.
 
 To reproduce the TOML 1.0 checks, run the following from the repository
 root in the development shell, with a built compiler.
@@ -3429,7 +3451,9 @@ scripts/toml/check.sh "compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine" /t
 The check compares each mode's output with the typed JSON expectations
 and requires a syntax refusal for every invalid input. It also runs a
 [one-program adapter](../scripts/toml/manifest.ldn) that reads TOML
-`owner` and `program` strings of lowercase ASCII letters and digits.
+`owner` and `program` strings. Each must start with a lowercase ASCII
+letter and contain 1 to 64 lowercase ASCII letters or digits. The adapter
+accepts up to 4,095 input bytes. The driver checks reserved names.
 It writes a [native manifest](refine.md) for `refine build`. The driver
 continues to read the keyword syntax of `landin.package`.
 
@@ -3438,8 +3462,9 @@ continues to read the keyword syntax of `landin.package`.
 ## core/csv
 
 Use `csv.read(input, scratch, delimiter)` and `csv.write(output, delimiter)`
-for RFC 4180 rows. Use 44 for comma, or choose another printable ASCII
-byte except double quote, or tab. While `csv.has_row` holds, `data.copy`
+for RFC 4180 rows. Pass `u8(',')` for comma. For another separator,
+pass a printable ASCII byte other than double quote, such as `u8(';')`,
+or use `u8('\t')` for tab. While `csv.has_row` holds, `data.copy`
 streams one row, a list of UTF-8 text fields. Use `data.read` and
 `data.write` to keep a row in a caller-supplied tree. The caller interprets
 headers and checks column counts.
@@ -3448,8 +3473,12 @@ For individual fields, call `csv.begin_row`, then `csv.field` while
 `csv.more` holds and finally `csv.end_row`. A doubled quote decodes into
 scratch, which must fit that entire decoded field. Other fields borrow
 the input. The reader accepts CRLF and a final row without a terminator.
-Quoted fields may include line breaks. A malformed row or short scratch
-reports `data.refused`. Inspect `csv.position` before discarding the reader.
+Bare LF and bare CR are refused as row endings. Quoted fields may
+include either. Both reader and writer refuse DEL and other ASCII
+controls, including tab even in quotes unless tab is the delimiter.
+A malformed row or short scratch
+reports `data.refused`. Inspect `csv.position` on error. It scans the
+consumed prefix, so calling it for every field can take quadratic time.
 
 Call `csv.start_row` with a positive count or `data.unknown`, then
 `csv.write_field` for each field. `csv.finish_row` emits CRLF. Use the first

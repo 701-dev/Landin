@@ -1114,10 +1114,13 @@ at `96fd0884`, including typed value checks. `scripts/toml/check.sh`
 also builds and runs a program through a TOML adapter. The bootstrap
 driver's `landin.package` uses keyword statements, so the adapter
 writes that syntax (Q-1269). `core/csv` streams configurable-delimiter
-rows and retains them as `core/data` lists. The two codec fixtures cover
+rows and retains them as `core/data` lists. The codec fixtures cover
 quoting, empty and multiline fields, malformed input, scoped keys,
 typed values and storage limits. The small consumers exercise doubled
-quotes and Unicode escapes.
+quotes and Unicode escapes. D6566-D6569 record the CSV dialect, TOML
+index and UTC leap-second checks and the retained cursor and writer
+that `runtime/codec-toml-cross` uses to copy JSON both ways. The adapter
+rejects digit-leading name segments before emitting the manifest.
 
 ### R28.40 — XML (immediate streaming + retained DOM layer)
 
