@@ -3368,7 +3368,7 @@ or `u64` for nonnegative integers. The float reader and writer use
 `core/text` for binary64 round trips. JSON has no representation for
 infinities, NaNs or byte strings.
 
-[Reading and writing a document](../compiler/tests/fixtures/runtime/codec-json/main.ldn)
+[Executable example](../compiler/tests/fixtures/runtime/codec-json/main.ldn)
 shows both immediate and retained use.
 
 ## core/cbor
@@ -3389,8 +3389,8 @@ represents text-keyed maps, lists, bytes, text, numbers, booleans and
 null. When you expect exactly one item, compare the offset from
 `cbor.position` after reading it with the input length.
 
-[The Appendix A examples](../compiler/tests/fixtures/runtime/codec-cbor/main.ldn)
-exercise the distinction between skipping and converting.
+[Executable example](../compiler/tests/fixtures/runtime/codec-cbor/main.ldn)
+contrasts skipping and converting the Appendix A examples.
 
 ## core/msgpack
 
@@ -3412,6 +3412,36 @@ To go from JSON to MessagePack, read into a `data.tree` so the writer
 gets the counts that JSON omits. [The conversion example](../compiler/tests/fixtures/runtime/codec-cross/main.ldn)
 does this for definite-length CBOR, then uses `data.copy` directly
 from CBOR to MessagePack and from MessagePack to JSON.
+
+### What the conversion example costs
+
+One round converts a map with a five-element list through all three
+formats, checking the bytes after each conversion. On Linux x86-64
+(EPYC 7302), the median process CPU time of five runs of a million rounds
+each gave these figures. The sizes are the executable's text, data and
+BSS in bytes as reported by GNU `size`, including the checks and the tree.
+
+| Optimization | Text | Data | BSS | CPU time per round |
+| --- | ---: | ---: | ---: | ---: |
+| `size` | 133980 | 1176 | 128 | 4.425 µs |
+| `speed` | 159242 | 1176 | 128 | 2.268 µs |
+
+From the repository root, build each with the corresponding optimization
+and run the resulting program. Exit status 42 means all checks passed.
+
+```sh
+refine compile --optimize=size --option=bench=true \
+    compiler/tests/fixtures/runtime/codec-cross/main.ldn -o convert
+size convert
+time ./convert
+```
+
+On the emulated Cortex-M7 (MPS2 AN500), the single-round fixture at
+`size` with automatic specialization used 71,140 bytes of flash and
+2,412 observed stack bytes. This includes the floating-point conversions
+reachable through the generic readers and writers.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-msgpack/main.ldn)
 
 ## core/tree
 

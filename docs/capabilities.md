@@ -1272,7 +1272,7 @@ module, and no `core` module is in an import cycle or reaches half of
   and `runtime/library-shared-data` and `runtime/library-shared-data-tree`
   one mode each on Cortex-M0. The library supplies `core/json`,
   `core/cbor` and `core/msgpack`. All three read and write the shared
-  value types, subject to the [format limits](library.md#corejson).
+  value types, subject to the [format limits](library.md).
   JSON checks UTF-8 and surrogate pairs and uses `core/text` for floats.
   CBOR accepts indefinite lengths. MessagePack exposes extension payloads.
   `runtime/codec-cross` checks both streaming and retained conversion.

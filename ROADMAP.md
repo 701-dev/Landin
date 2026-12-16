@@ -893,7 +893,7 @@ parameter's `data.rows` for `core/data`'s. Tier 2 gate run 49787685993
 
 ### R28.20 — JSON, CBOR and MessagePack
 
-Status: active
+Status: complete
 Depends on: R28.10
 
 Implement spec-compliant **JSON** (RFC 8259: escapes, surrogate pairs, exact
@@ -905,6 +905,14 @@ Exit evidence: JSONTestSuite, RFC 8949 Appendix A CBOR vectors, and
 MessagePack round-trip & cross-format (MessagePack <-> JSON <-> CBOR)
 fixtures passing on hosted and firmware targets; size/speed baselines
 recorded.
+
+Done: `core/json`, `core/cbor` and `core/msgpack` implement both
+`core/data` modes. The 283 mandatory JSONTestSuite inputs, 81 RFC 8949
+Appendix A examples, MessagePack round trips and three-way conversion ran
+on Linux x86-64, Darwin arm64 and the emulated Cortex-M7. The Cortex-M0
+ran the smaller JSON inputs and optimized CBOR and MessagePack fixtures.
+[The conversion baseline](docs/library.md)
+records size and speed.
 
 ### R28.30 — TOML and CSV
 
