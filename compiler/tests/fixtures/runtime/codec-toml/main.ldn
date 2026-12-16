@@ -1,0 +1,67 @@
+import core/data
+import core/toml
+
+roundtrip: () -> none ! data.refused | data.full =
+    input: []u8 = "a.b=0x2a\n[[p]]\nx=[nan, 'a', {d=2000-02-29}]\n[[p]]\nx=true"
+    mut store: [128]u8 = zeroed
+    mut nodes: [16]toml.node = zeroed
+    mut output: [256]u8 = zeroed
+    mut r := toml.read(input, nodes, store, false)
+    mut w := toml.write(output)
+    try toml.copy(addr w, addr r)
+    fail data.refused when not data.named(output[0..<toml.written(addr w)],
+        "a.b=42\n[[p]]\nx=[nan, \"a\", {d=2000-02-29}]\n[[p]]\nx=true")
+
+    mut doc := toml.read(input, nodes, store, true)
+    try toml.finish(addr doc)
+    a := toml.member(addr doc, 0, "a")
+    b := toml.member(addr doc, a, "b")
+    v := toml.value(addr doc, b)
+    fail data.refused when v.tag <> 1 or v.whole <> 42
+    mut saved := toml.write(output)
+    try toml.write_document(addr saved, addr doc)
+    fail data.refused when not data.named(output[0..<toml.written(addr saved)],
+        "\"a\"={\"b\"=42}\n\"p\"=[{\"x\"=[nan,\"a\",{\"d\"=2000-02-29}]},{\"x\"=true}]\n")
+
+    mut fields := toml.write(output)
+    try toml.write_string(addr fields, "k", "a\"b")
+    try toml.write_scalar(addr fields, "t", "12:00:00", store)
+    fail data.refused when not data.named(output[0..<toml.written(addr fields)],
+        "\"k\"=\"a\\\"b\"\n\"t\"=12:00:00\n")
+end roundtrip
+
+rejects: (input: []u8) -> (yes: bool) =
+    mut nodes: [12]toml.node = zeroed
+    mut store: [64]u8 = zeroed
+    mut r := toml.read(input, nodes, store, false)
+    yes = false
+    toml.finish(addr r) else (problem)
+        yes = problem == data.refused
+    end
+end rejects
+
+public main: () -> (code: i32) =
+    code = 1
+    roundtrip() else begin
+        return
+    end
+    code = 2
+    return when not rejects("a=1\n\"\\u0061\"=2") or not rejects("a.b=1\n[a]")
+    return when not rejects("[a.b]\n[a]\nb.x=1") or not rejects("a={x=2,}")
+    return when not rejects("a=2023-02-29") or not rejects("a=[0_0]")
+    return when not rejects("a=\"\\ud800\"") or not rejects("a=1\rb=2")
+    code = 3
+    mut nodes: [3]toml.node = zeroed
+    mut store: [4]u8 = zeroed
+    input: []u8 = "a=[1,2,3,4,5]"
+    mut r := toml.read(input, nodes, store, false)
+    toml.finish(addr r) else begin
+        return
+    end
+    mut doc := toml.read(input, nodes, store, true)
+    toml.finish(addr doc) else (problem)
+        if problem == data.full then
+            code = 42
+        end if
+    end
+end main
