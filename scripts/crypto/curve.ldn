@@ -1,0 +1,43 @@
+--  Native test callers provide disjoint buffers of the indicated lengths,
+--  with at least one addressable byte even for a zero-length slice.
+import core/curve25519
+
+public extern(c) candidate_x25519: (
+    scalar: ptr [32]u8, peer: ptr [32]u8, output: ptr mut [32]u8) -> (status: i32) =
+    status = 0
+    if not curve25519.x25519(scalar.val[0..<32], peer.val[0..<32], output.val[0..<32]) then
+        status = 1
+    end if
+end candidate_x25519
+
+public extern(c) candidate_ed_public: (seed: ptr [32]u8, output: ptr mut [32]u8) -> none =
+    curve25519.ed_public(seed.val[0..<32], output.val[0..<32])
+end candidate_ed_public
+
+public extern(c) candidate_ed_sign: (
+    seed: ptr [32]u8, message: ptr [1]u8, count: u32, signature: ptr mut [64]u8) -> none =
+    mut data := message.val[0..<1]
+    unchecked begin
+        data = data[0..<usize(count)]
+    end unchecked
+    curve25519.ed_sign(seed.val[0..<32], data, signature.val[0..<64])
+end candidate_ed_sign
+
+public extern(c) candidate_ed_verify: (
+    key: ptr [32]u8, message: ptr [1]u8, count: u32,
+    signature: ptr [1]u8, size: u32) -> (status: i32) =
+    mut data := message.val[0..<1]
+    mut sig := signature.val[0..<1]
+    unchecked begin
+        data = data[0..<usize(count)]
+        sig = sig[0..<usize(size)]
+    end unchecked
+    status = 0
+    if not curve25519.ed_verify(key.val[0..<32], data, sig) then
+        status = 1
+    end if
+end candidate_ed_verify
+
+public main: () -> (code: i32) =
+    code = 0
+end main
