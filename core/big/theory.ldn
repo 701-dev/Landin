@@ -168,57 +168,9 @@ else
         end for
     end word_of
 
-    --  Lehmer's inner loop (Knuth, The Art of Computer Programming, volume
-    --  2, section 4.5.2, Algorithm L) over `high` and `low`, the same 62-bit
-    --  window of two numbers, the larger's top bit in it: the steps of
-    --  Euclid's algorithm the two numbers are sure to share, those whose
-    --  quotient is the same at both ends of the interval the windows leave
-    --  them in, stopped also before a cofactor outgrows a limb.  The
-    --  cofactors' magnitudes are those of the matrix (a, b; c, d) whose signs
-    --  alternate: after an even count of steps the numbers become
-    --  a x - b y and d y - c x, after an odd count b y - a x and c x - d y.
-    lehmer_steps: (high: u64, low: u64)
-                  -> (steps: usize, a: u64, b: u64, c: u64, d: u64) =
-        most: u64 = 0xffffffff
-        mut x: u64 = high
-        mut y: u64 = low
-        a = 1
-        b = 0
-        c = 0
-        d = 1
-        steps = 0
-        loop do
-            --  The windows' interval: with an even count, x - b to x + a over
-            --  y - c to y + d, the other way round with an odd one.
-            even: bool = steps % 2 == 0
-            top_one: u64 = if even then x + a else x - a end if
-            bottom_one: u64 = if even then y - c else y + c end if
-            top_two: u64 = if even then x - b else x + b end if
-            bottom_two: u64 = if even then y + d else y - d end if
-            break when even and (y < c or x < b)
-            break when not even and (x < a or y < d)
-            break when bottom_one == 0 or bottom_two == 0
-            q: u64 = top_one / bottom_one
-            break when q <> top_two / bottom_two
-            --  Each new cofactor is the old one above it plus q times it.
-            break when c > 0 and q > (most - a) / c
-            break when d > 0 and q > (most - b) / d
-            next_c: u64 = a + q * c
-            next_d: u64 = b + q * d
-            a = c
-            b = d
-            c = next_c
-            d = next_d
-            rest: u64 = x - q * y
-            x = y
-            y = rest
-            inc steps
-        end loop
-    end lehmer_steps
-
     --  `into[0..<n+1]` = `plus` times `times` less `minus` times `by`, which
     --  is not negative, `n` the longer operand's length.
-    --  The cofactors are below 2^32, so each is a limb.
+    --  Both cofactors fit a target limb.
     lehmer_combine: (into: []mut limbs.limb, plus: []limbs.limb, times: u64,
                      minus: []limbs.limb, by: u64) -> none =
         count: usize = lenof into - 1
@@ -293,8 +245,7 @@ else
             end if
             offset: usize = bit_length(first) - 62
             (steps: steps, a: a, b: b, c: c, d: d) :=
-                lehmer_steps(bits_at(magnitude(first), offset),
-                             bits_at(magnitude(second), offset))
+                lehmer_batch(magnitude(first), magnitude(second), offset)
             if steps == 0 then
                 --  The top bits decide nothing: one step by division, whose
                 --  quotient is large.  The handles move round: first takes
@@ -380,31 +331,36 @@ else
     --  the limbs added along the diagonal.
     square_schoolbook: (into: []mut limbs.limb, value: []limbs.limb) -> none =
         n: usize = lenof value
-        limbs.clear(into[0..<2 * n])
-        for at in usize(0)..<n - 1 do
-            into[at + n] = limbs.add_multiply_limb(into[2 * at + 1..<at + n],
-                                                   value[at + 1..<n], value[at])
-        end for
-        out := limbs.shift_left(into[0..<2 * n], into[0..<2 * n], 1)
-        _ = out
+        into[0] = 0
+        into[2 * n - 1] = 0
+        into[n] = limbs.multiply_limb(into[1..<n], value[1..<n], value[0])
+        mut shift_bit: limbs.limb = 0
         mut carry: limbs.limb = 0
+        back: limbs.limb = limbs.limb(limbs.limb_bits - 1)
         unchecked begin
-            --  Every index is below 2n.  A square and two limbs fit two
-            --  limbs, so each of the two sums carries at most one.
+            --  Row at starts at 2*at + 1 and writes through at + n.
+            --  The next row starts two places later, so finish the two
+            --  low limbs immediately, keeping the bit and the carry out.
             for at in usize(0)..<n do
-                upper: limbs.limb = high_limb(value[at], value[at])
-                lower: limbs.limb = value[at] *% value[at]
-                have: limbs.limb = into[2 * at]
-                part: limbs.limb = have +% lower
-                low: limbs.limb = part +% carry
-                mut over: limbs.limb = upper
-                if part < have then over = over +% 1 end if
-                if low < part then over = over +% 1 end if
-                top: limbs.limb = into[2 * at + 1]
-                high: limbs.limb = top +% over
-                into[2 * at] = low
-                into[2 * at + 1] = high
-                carry = if high < top then 1 else 0 end if
+                if at > 0 and at + 1 < n then
+                    into[at + n] = limbs.add_multiply_limb(into[2 * at + 1..<at + n],
+                                                           value[at + 1..<n], value[at])
+                end if
+                index: usize = 2 * at
+                first: limbs.limb = into[index]
+                second: limbs.limb = into[index + 1]
+                low: limbs.limb = (first << 1) | shift_bit
+                high: limbs.limb = (second << 1) | (first >> back)
+                shift_bit = second >> back
+                item: limbs.limb = value[at]
+                lower: limbs.limb = item *% item
+                mut upper: limbs.limb = high_limb(item, item)
+                part: limbs.limb = lower +% carry
+                if part < lower then upper = upper +% 1 end if
+                into[index] = low +% part
+                if into[index] < part then upper = upper +% 1 end if
+                into[index + 1] = high +% upper
+                carry = if into[index + 1] < high then 1 else 0 end if
             end for
         end unchecked
     end square_schoolbook
@@ -676,4 +632,120 @@ else
     high_limb: (x: u32, y: u32) -> (high: u32) =
         high = u32((u64(x) * u64(y)) >> 32)
     end high_limb
+end if
+
+fixed if compiler.os <> freestanding and compiler.word_size == 64 then
+    --  The word just below bit `offset`, padded on the right when the
+    --  operand ends within the two-word window.  The caller has offset > 0.
+    lehmer_tail: (digits: []limbs.limb, offset: usize) -> (tail: u64) =
+        if offset >= 64 then
+            tail = bits_at(digits, offset - 64)
+        else
+            tail = digits[0] << u64(64 - offset)
+        end if
+    end lehmer_tail
+
+    --  Apply Euclid to the leading 126 bits.  A discarded suffix changes
+    --  each window by less than one unit of its low word.  After a step
+    --  this error lies between the two oppositely signed row cofactors.
+    lehmer_batch: (first: []limbs.limb, second: []limbs.limb, offset: usize)
+                  -> (steps: usize, a: u64, b: u64, c: u64, d: u64) =
+        mut x: u64 = bits_at(first, offset)
+        mut y: u64 = bits_at(second, offset)
+        mut x_low: u64 = lehmer_tail(first, offset)
+        mut y_low: u64 = lehmer_tail(second, offset)
+        a = 1
+        b = 0
+        c = 0
+        d = 1
+        steps = 0
+        while y >= 2 do
+            --  floor(x/y) can overestimate the two-word quotient.  Form
+            --  the remainder exactly and stop if it would be negative.
+            mut q: u64 = 1
+            mut rest: u64 = x - y
+            mut product: u64 = y_low
+            if rest >= y then
+                q = x / y
+                rest = x - q * y
+                upper: u64 = high_limb(q, y_low)
+                break when rest < upper
+                rest = rest - upper
+                product = q *% y_low
+            end if
+            if x_low < product then
+                break when rest == 0
+                dec rest
+            end if
+            --  Leave two high-word units on each side.  Inverting the
+            --  Euclidean matrix expresses each input as a positive sum of
+            --  the new pair times its cofactors.  The inputs are below
+            --  2^126 and both results at least 2^65, so every cofactor
+            --  fits 61 bits.  Even both rows' errors together cannot
+            --  change the order or the sign of the accepted remainder.
+            break when rest < 2 or y < rest + 2
+            next_c: u64 = a + q * c
+            next_d: u64 = b + q * d
+            a = c
+            b = d
+            c = next_c
+            d = next_d
+            rest_low: u64 = x_low -% product
+            x = y
+            x_low = y_low
+            y = rest
+            y_low = rest_low
+            inc steps
+        end while
+    end lehmer_batch
+end if
+
+fixed if compiler.os <> freestanding and compiler.word_size <> 64 then
+    --  Lehmer's inner loop (Knuth, The Art of Computer Programming, volume
+    --  2, section 4.5.2, Algorithm L) over `first` and `second`, the same 62-bit
+    --  window of two numbers, the larger's top bit in it: the steps of
+    --  Euclid's algorithm the two numbers are sure to share, those whose
+    --  quotient is the same at both ends of the interval the windows leave
+    --  them in, stopped also before a cofactor outgrows a limb.  The
+    --  cofactors' magnitudes are those of the matrix (a, b; c, d) whose signs
+    --  alternate: after an even count of steps the numbers become
+    --  a x - b y and d y - c x, after an odd count b y - a x and c x - d y.
+    lehmer_batch: (first: []limbs.limb, second: []limbs.limb, offset: usize)
+                  -> (steps: usize, a: u64, b: u64, c: u64, d: u64) =
+        most: u64 = 0xffffffff
+        mut x: u64 = bits_at(first, offset)
+        mut y: u64 = bits_at(second, offset)
+        a = 1
+        b = 0
+        c = 0
+        d = 1
+        steps = 0
+        loop do
+            --  The windows' interval: with an even count, x - b to x + a over
+            --  y - c to y + d, the other way round with an odd one.
+            even: bool = steps % 2 == 0
+            top_one: u64 = if even then x + a else x - a end if
+            bottom_one: u64 = if even then y - c else y + c end if
+            top_two: u64 = if even then x - b else x + b end if
+            bottom_two: u64 = if even then y + d else y - d end if
+            break when even and (y < c or x < b)
+            break when not even and (x < a or y < d)
+            break when bottom_one == 0 or bottom_two == 0
+            q: u64 = top_one / bottom_one
+            break when q <> top_two / bottom_two
+            --  Each new cofactor is the old one above it plus q times it.
+            break when c > 0 and q > (most - a) / c
+            break when d > 0 and q > (most - b) / d
+            next_c: u64 = a + q * c
+            next_d: u64 = b + q * d
+            a = c
+            b = d
+            c = next_c
+            d = next_d
+            rest: u64 = x - q * y
+            x = y
+            y = rest
+            inc steps
+        end loop
+    end lehmer_batch
 end if

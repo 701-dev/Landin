@@ -1565,7 +1565,7 @@ because writing the text layer is what forced them.
 | [D4400](decisions/D4400.md) | On hosted targets `core/big` divides by Burnikel and Ziegler's recursion and writes decimal text by halves |
 | [D5269](decisions/D5269.md) | On hosted targets Algorithm D shifts neither operand, and a quotient of one limb takes one pass |
 | [D5337](decisions/D5337.md) | `core/big`'s limbs are as wide as the target's word |
-| [D5338](decisions/D5338.md) | The thresholds of 64-bit limbs are 40, 150, 48 and 30 limbs |
+| [D5338](decisions/D5338.md) | The original thresholds for 64-bit limbs |
 | [D5339](decisions/D5339.md) | `big.add_product` and `big.subtract_product` take a product by one limb in one pass |
 | [D5340](decisions/D5340.md) | On x86-64 a wrapping product takes the low half of the high product just formed |
 | [D5341](decisions/D5341.md) | A 64-bit limb's quotients by one limb take a reciprocal |
@@ -1853,3 +1853,5 @@ because writing the text layer is what forced them.
 | [D6567](decisions/D6567.md) | TOML keeps a name index across pull events and writes retained tables inline |
 | [D6568](decisions/D6568.md) | TOML offset leap seconds must match a recorded UTC insertion |
 | [D6569](decisions/D6569.md) | A retained TOML cursor projects tables to records and temporal values to text |
+| [D6590](decisions/D6590.md) | `big.quotient_truncating` takes just the quotient rounded toward zero |
+| [D6591](decisions/D6591.md) | Hosted big integers use a wider GCD window and split decimal digits with powers of five |

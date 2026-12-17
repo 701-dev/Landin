@@ -361,7 +361,6 @@ else
                       scratch: []mut limb) -> none =
         total: usize = lenof left + lenof right
         panic.require(lenof into >= total)
-        panic.require(lenof scratch >= multiply_scratch(lenof left, lenof right))
         if lenof left == 0 or lenof right == 0 then
             clear(into[0..<total])
             return
@@ -377,6 +376,7 @@ else
             schoolbook(into[0..<total], long, short)
             return
         end if
+        panic.require(lenof scratch >= multiply_scratch(lenof left, lenof right))
         if lenof long == size then
             balanced(into[0..<total], long, short, scratch)
             return

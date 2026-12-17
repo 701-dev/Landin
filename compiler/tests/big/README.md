@@ -87,19 +87,19 @@ there, and the `mps2-an500` lane, with 4 MiB, runs every profile.
 
 | fixture | what it checks | Cortex-M0 at `size/auto` |
 |---|---|---|
-| `big-limbs` | every routine of `core/big/limbs` but multiplication and division, results over an operand among them, decimal and hexadecimal text both ways, and text that is no number refused | 22,824 bytes; none/off over |
-| `big-limbs-products` | products, quotients and decimal text of drawn operands from 1 to 320 limbs, on each side of the Karatsuba, Toom-3, recursive division and decimal halving thresholds, operands of all one bits among them, and quotients whose divisor's top limb is cut to three bits, a shift of 29 to 31, or 61 to 63 with 64-bit limbs, with quotients of one and two limbs that hosted targets divide without shifting (D5269) | 17,100 bytes, every profile |
+| `big-limbs` | every routine of `core/big/limbs` but multiplication and division, results over an operand among them, decimal and hexadecimal text both ways, and text that is no number refused | 22,124 bytes; none/off over |
+| `big-limbs-products` | products, quotients and decimal text of drawn operands from 1 to 320 limbs, on each side of the Karatsuba, Toom-3, recursive division and decimal halving thresholds, operands of all one bits among them, and quotients whose divisor's top limb is cut to three bits, a shift of 29 to 31, or 61 to 63 with 64-bit limbs, with quotients of one and two limbs that hosted targets divide without shifting (D5269) | 16,620 bytes, every profile |
 | `big-integer` | sums, differences, comparison, sign, negation, absolute value | 17,108 bytes, every profile |
-| `big-integer-products` | products, and products of drawn operands to 160 by 151 limbs of 32 bits, and by one limb at 64, 65 and 151 (D5270), or of 64-bit limbs on each side of both of their thresholds | 16,308 bytes, every profile |
-| `big-integer-quotients` | both divisions, those of drawn operands, and those at which Algorithm D adds the divisor back, with a shift and without one | 24,900 bytes; none/off over |
+| `big-integer-products` | products, and products of drawn operands to 160 by 151 limbs of 32 bits, and by one limb at 64, 65 and 151 (D5270), or of 64-bit limbs on each side of both of their thresholds | 15,640 bytes, every profile |
+| `big-integer-quotients` | quotients alone over either operand, both divisions, those of drawn operands, and those at which Algorithm D adds the divisor back, with a shift and without one | 25,784 bytes; none/off over |
 | `big-integer-powers` | powers | 14,684 bytes, every profile |
 | `big-integer-roots` | integer roots, of negative values at odd degrees | 25,576 bytes; none/off over |
-| `big-integer-gcd` | the greatest common divisor, of numbers of three to seventeen limbs with common factors and of consecutive Fibonacci numbers among them, which take Lehmer's steps on the hosted targets, a 64-bit limb or two 32-bit ones at a time, at odd and even lengths (D5100) | 17,632 bytes, every profile |
+| `big-integer-gcd` | the greatest common divisor, of numbers of three to seventeen limbs with common factors and of consecutive Fibonacci numbers among them, which take Lehmer's steps on the hosted targets, a 126-bit window on a 64-bit host, at odd and even lengths (D6591) | 17,048 bytes, every profile |
 | `big-integer-modular` | the inverse modulo a modulus, the power modulo one | 28,336 bytes; none/off over |
 | `big-integer-power-modulo` | powers modulo a modulus, in Montgomery's form on hosted targets: exponents at each window width's edges, even moduli and one of a single limb, and moduli of 17 to 64 limbs drawn in the program, or of 9 to 48 limbs of 64 bits | 30,084 bytes; none/off over |
 | `big-integer-bits` | and, or, exclusive or, complement, shifts, single bits, bit lengths, of negative values among them | 24,528 bytes; none/off over |
 | `big-integer-conversion` | to and from `i64`, `u64`, `f64` and `f32`: the limits of each, ties to even, overflow to infinity | 21,240 bytes; none/off over |
-| `big-integer-text` | decimal and hexadecimal text written and read back, and refusals | 20,688 bytes; none/off over |
+| `big-integer-text` | decimal and hexadecimal text written and read back, and refusals | 19,324 bytes; none/off over |
 | `big-rational` | lowest terms, sums, differences, comparison, sign, negation | 29,692 bytes; none/off over |
 | `big-rational-products` | products and quotients | 25,660 bytes; none/off over |
 | `big-rational-powers` | powers | 26,448 bytes; none/off over |
@@ -140,6 +140,34 @@ does one that converts rationals to floats, or floats to rationals, as
 well. On RV32's lanes, whose code is larger, none of those fits 32 KiB.
 
 ## Timing
+
+### Hosted integer operations, 2026-12-17
+
+The same compiler built the library at `22ab3b6e53ba` and at `dd6f931c8`
+with `--optimize speed`. Each column gives the median of five runs on
+one pinned Linux core. The first five rows are microseconds per operation
+from `library_costs.py run --part numbers`. The last is seconds to print
+10,000 digits, checked byte for byte against the C program using GMP.
+
+| operation | x86-64 before | after | GMP | arm64 before | after | GMP |
+|---|---:|---:|---:|---:|---:|---:|
+| multiply | 412.21 | 415.65 | 103.12 | 264.33 | 264.19 | 65.53 |
+| divide | 282.56 | 279.58 | 91.96 | 172.75 | 173.18 | 57.56 |
+| power modulo | 1070.24 | 1011.01 | 371.61 | 541.17 | 492.71 | 218.63 |
+| GCD | 176.69 | 66.19 | 47.56 | 83.71 | 38.39 | 27.86 |
+| decimal | 1159.92 | 897.50 | 301.10 | 699.38 | 544.34 | 181.16 |
+| `pidigits` | 1.229 | 1.029 | 0.490 | 0.996 | 0.858 | 0.347 |
+
+Measured separately, fusing the diagonal and doubling into each square
+cut power time by 5% on x86-64 and 8% on arm64. At four limbs the inline
+quotient estimate cut division time by 7% and 4%, and the cached reciprocal
+cut decimal time by 22% and 20%. Splitting at powers of five alone cut
+the large decimal workload by 20% on both hosts. In five interleaved
+sweeps of `timing.ldn`, decimal conversion improved at every length
+through a million bits, where it took 54.7 ms and 34.3 ms, down from
+68.9 ms and 43.2 ms. D6591 records the cutoffs and discarded alternatives.
+
+### Earlier limb measurements
 
 Measured on `2026-12-12` with a release `refine` of `main` at `18f2ee254`,
 at `--optimize speed`, with 64-bit limbs (D5337), from 64 bits (one limb)
@@ -223,7 +251,7 @@ Multiplication grows as Toom-3's n^1.47 above its threshold, whereas GMP
 uses hand-tuned assembly kernels and switches to higher-order Toom and
 FFT at large sizes; that is why the multiple of GMP widens across the
 size range rather than staying flat. Division, by Burnikel and Ziegler's
-recursion above 16 limbs, takes about two to two and a half
-multiplications' time at large sizes. Decimal text, by halves above 20
+recursion from 48 limbs of 64 bits, takes about two to two and a half
+multiplications' time at large sizes. Decimal text in these runs, by halves from 30
 limbs over that division, takes about one to one and a third divisions'
 time (D4400).
