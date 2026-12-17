@@ -11,7 +11,7 @@ entry_limit: u64 = 4294967296
 --  Buckets are always initialized. Keys and values occupy two independent
 --  dense initialized prefixes, and each used/dead bucket names its prefix
 --  position. Used buckets also form a doubly linked walk in insertion order;
---  the slot count is the end marker for every link. Reusing a tombstone
+--  the slot count ends the walk in either direction. Reusing a tombstone
 --  replaces its dense position and appends it to that walk.
 --  At the entry limit a three-quarter load policy needs 2^33 slots.
 --  Each link's high byte fits beside the state and can also represent
@@ -131,8 +131,7 @@ public removed: (key: type is cmp.hashable, item: type,
     count = value.tombstones
 end removed
 
---- Return the number of hash slots, the table size `capacity` is three
---- quarters of.
+--- Return the number of hash slots, including free and removed slots.
 public slots: (key: type is cmp.hashable, item: type,
                value: map(key, item)) -> (count: usize) =
     count = mem.capacity(value.buckets)
@@ -274,33 +273,23 @@ index_of: (key: type is cmp.hashable, value: key, slots: usize,
            seed: cmp.hash_seed) -> (index: usize) =
     --  A program's own hash may still be a key's value, so that keys
     --  sharing a stride would share their low bits and one probe chain.
-    --  MurmurHash3's finalizer spreads every input bit over the word first. Every
-    --  library-created nonempty table is a power of two; mask in u64 before
-    --  narrowing, so the same full-width reduction applies on a 32-bit
-    --  target. Publicly composed maps may have other sizes.
+    --  MurmurHash3's finalizer spreads every input bit over the word first.
+    --  Every nonempty table has a power of two slots. Mask in u64 before
+    --  narrowing so the same full-width reduction applies on 32-bit targets.
     mut hash: u64 = key.hash(value, seed)
     hash ^= hash >> 33
     hash *%= 18397679294719823053
     hash ^= hash >> 33
     hash *%= 14181476777654086739
     hash ^= hash >> 33
-    if (slots & (slots - 1)) == 0 then
-        index = usize(hash & u64(slots - 1))
-    else
-        index = usize(hash % u64(slots))
-    end if
+    index = usize(hash & u64(slots - 1))
 end index_of
 
 next_index: (index: usize, slots: usize) -> (next: usize) =
-    if index == slots - 1 then
-        next = 0
-    else
-        next = index + 1
-    end if
+    next = (index + 1) & (slots - 1)
 end next_index
 
---  This is equivalent to `(count + tombstones + 1) * 4 > slots * 3`
---  without overflowing either addition or multiplication. Corrupt counters
+--  Check the load and dense index limits without overflow. Corrupt counters
 --  conservatively report pressure rather than wrapping to "not crowded".
 --  Insert consults this whenever a new key would take a free bucket, so
 --  tombstones count towards the pressure as live entries do.
@@ -660,14 +649,18 @@ locate: (key: type is cmp.hashable, item: type,
     fail mem.not_found when slots == 0
     mut slot: usize = index_of(wanted, slots, value.seed)
     mut probed: usize = 0
-    buckets := mem.used(value.buckets)
-    keys := mem.used(value.keys)
     while probed < slots do
-        state := buckets[slot].state
-        fail mem.not_found when state == slot_free
-        if state == slot_used then
-            dense := usize(buckets[slot].dense_index)
-            existing: key = keys[dense]
+        record: bucket = mem.get(value.buckets, slot) else (problem)
+            _ = problem
+            fail mem.not_found
+        end
+        fail mem.not_found when record.state == slot_free
+        if record.state == slot_used then
+            dense := usize(record.dense_index)
+            existing: key = mem.get(value.keys, dense) else (problem)
+                _ = problem
+                fail mem.not_found
+            end
             if key.equal(existing, wanted) then
                 found = dense
                 return
