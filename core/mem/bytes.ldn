@@ -67,3 +67,12 @@ public release_bytes: (provider: type is allocator, memory: provider,
     value.extent = 0
     provider.free(memory, block, extent)
 end release_bytes
+
+--- Overwrite every byte with a volatile zero store before returning.
+--- The address and length must be public. Copies elsewhere are unaffected.
+public zero_explicit: (bytes: []mut u8) -> none =
+    for i in 0..<lenof bytes do
+        compiler.volatile_store(addr bytes[i], 0)
+    end for
+    compiler.compiler_barrier()
+end zero_explicit

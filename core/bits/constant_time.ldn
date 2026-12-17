@@ -1,0 +1,18 @@
+--- Select yes for an all-ones mask and no for zero. Other masks
+--- select the corresponding bits from each word.
+public ct_select: (mask: u32, yes: u32, no: u32) -> (word: u32) =
+    word = no ^ ((yes ^ no) & mask)
+end ct_select
+
+--- All ones when x equals y, zero otherwise.
+public ct_eq: (x: u32, y: u32) -> (mask: u32) =
+    different: u32 = x ^ y
+    mask = ((different | (u32(0) -% different)) >> 31) -% 1
+end ct_eq
+
+--- All ones when x is less than y, zero otherwise.
+public ct_lt: (x: u32, y: u32) -> (mask: u32) =
+    --  Borrow out of the top bit of x - y.
+    borrow: u32 = (~x & y) | (~(x ^ y) & (x -% y))
+    mask = u32(0) -% (borrow >> 31)
+end ct_lt
