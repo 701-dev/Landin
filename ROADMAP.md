@@ -308,7 +308,7 @@ baselines and landed its first optimization rounds.
 
 ### R22.110 — `core/map`'s buckets in 16 bytes
 
-Status: active
+Status: complete
 Depends on: none
 
 Carried from the third roadmap, planned on Q-1046 (2026-12-10): a map holds
@@ -322,6 +322,14 @@ Exit evidence: `library_costs.py` showing the map operations lower than their
 baselines and `k-nucleotide` timed; the `2^32` limit refused as documented;
 every firmware image reaching `core/map` within its size limit; no other
 workload regressed.
+
+Done: D6653 keeps each bucket in 16 bytes, including the high bits
+needed to link 2^33 slots. Module tests pin the 2^32 entry limit and
+replacement at the limit. Paired x86-64 timings against 6658a73d9055 cut
+map removal by 19%, integer counting by 8% and k-nucleotide by 9%.
+The tour now describes the private fields. One 800-byte arena fixture
+tests rollback on both word widths, and its RV32 limits no longer quote
+stale sizes. SR-2746 and SR-3070 remain open.
 
 ### R22.111 — `numeric/statistics`'s `descriptive_sum` loop
 
