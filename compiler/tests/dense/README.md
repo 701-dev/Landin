@@ -60,7 +60,24 @@ registers (D4560); `--level=x86-64-v1` builds at the baseline.
 (D4980), so one run of each times the kernel on vector arrays against the
 scalar one on one machine.
 
-### Current two-machine measurements (`2026-12-12`, `18f2ee254`)
+### Wider arm64 kernel (17 December 2026)
+
+The timing script selects this checkout's library with `--library` even
+when `--refine` names a compiler built elsewhere. On core 9 of the
+Cortex-X925, 19 interleaved runs of the speed builds gave these medians
+for the same 1000 by 1000 product.
+
+| kernel | time | multiple of OpenBLAS |
+|---|---:|---:|
+| four rows by four columns at `69727ac064c0` | 65.2 ms | 2.02 |
+| eight rows by four columns | 49.2 ms | 1.52 |
+| OpenBLAS | 32.4 ms | 1.00 |
+
+[The kernel trials](../../../docs/decisions/D5177.md) also compare the
+packed operands at both widths and explain the choice to keep the
+existing shape on x86-64.
+
+### Earlier two-machine measurements (`2026-12-12`, `18f2ee254`)
 
 Measured on `2026-12-12` with a release `refine` of `main` at `18f2ee254`
 (using the fused vector kernel, D5177) at `--optimize speed` and each

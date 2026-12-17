@@ -388,7 +388,7 @@ Tier 2 gate run 49934263124 (batch-48) passed.
 
 ### R22.113 — Wider `numeric/dense` kernels
 
-Status: active
+Status: complete
 Depends on: R16.94, R16.95
 
 The arm64 kernel keeps eight vector sums, too few to fill the fused units of
@@ -410,6 +410,14 @@ base, with arm64's products faster and no operation slower;
 `dense-multiply-fused`'s recorded bits unchanged on every hosted target, at
 every level and with `library_kernels` false; D5177 amended with the shapes
 chosen and those rejected.
+
+Done: Arm64 keeps sixteen sums without spills. The 1000 by 1000
+`f64` product fell from 65.2 to 49.2 ms, 1.52 times OpenBLAS, and
+the two 256 by 256 products took 26% and 30% less time. Six columns
+spilled. At `x86-64-v3` the spill-free twelve by four lost to eight
+by six. D5177 records the trials. The timing script now selects the
+checkout's library even with another tree's compiler. SR-4092 records
+the extra copies and lane arguments needed for indexed `fmla`.
 
 ### R22.114 — `core/big`'s base cases, GCD, decimal and quotients
 

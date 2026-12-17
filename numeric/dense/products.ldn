@@ -985,8 +985,8 @@ end scale_result_matrix
 --- packing.  A sliver of each takes as many elements a row of the depth
 --- block as the kernel has rows and columns: 6 for the scalar kernel, 8
 --- and 12 for `f64` and `f32` at x86-64's baseline, 12 and 20 on arm64,
---- and 14 and 22 at `x86-64-v3`.  When `beta` is 0 `into` is not read, and when
---- `alpha` is 0 `a` and `b` are not.  Each element of the product is a
+--- and 14 and 22 at `x86-64-v3`.  When `beta` is 0 `into` is not read.
+--- When `alpha` is 0 `a` and `b` are not. Each element of the product is a
 --- sum in order of depth within each block of `depth_block`, each
 --- product and its add rounded once, the same bits on every target and
 --- level.  `into` must not overlap `a`, `b` or `scratch`.

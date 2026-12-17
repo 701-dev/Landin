@@ -5232,8 +5232,9 @@ negative increments have no counterpart.
 
 `dense.multiply` packs a panel of `B` and a block of `A` into the
 caller's `scratch`. The scalar kernel computes four rows by two columns
-at a time. The vector kernels use two vectors of rows and four columns,
-or six columns at `x86-64-v3`. Each sum follows the depth in order,
+at a time. The arm64 kernel uses four vectors of rows and four columns.
+The x86-64 kernel uses two vectors of rows and four columns at the
+baseline or six at `x86-64-v3`. Each sum follows the depth in order,
 fusing each product with its addition. When `beta` is zero, the first
 block adds the scaled sum to positive zero without reading the output.
 

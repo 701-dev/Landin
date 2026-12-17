@@ -37,6 +37,7 @@ class Building(unittest.TestCase):
             built = dense_timing.build("refine", "cc", Path("/l"), Path("/h"), Path(out),
                                        "x86-64-v3", ["library_kernels=false"])
         landin = built["commands"]["landin"]
+        self.assertEqual(landin[landin.index("--library") + 1], str(dense_timing.ROOT))
         self.assertIn("--level=x86-64-v3", landin)
         self.assertIn("--option=library_kernels=false", landin)
         self.assertEqual(len(commands), 2)
