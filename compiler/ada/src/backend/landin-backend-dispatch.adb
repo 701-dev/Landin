@@ -1,3 +1,4 @@
+with Landin.Backend.Wasm;
 with Landin.Backend.Trap_Reports;
 with Landin.Backend.X86_64;
 with Landin.Backend.Arm64;
@@ -29,8 +30,9 @@ package body Landin.Backend.Dispatch is
             "32-bit address budget of the Cortex-M backend",
          when Landin.Targets.Capabilities.Xtensa_ELF =>
             "32-bit frame budget of the Xtensa backend",
-         when Landin.Targets.Capabilities.Wasm_Module
-            | Landin.Targets.Capabilities.No_Backend =>
+         when Landin.Targets.Capabilities.Wasm_Module =>
+            "wasm32 shadow stack budget",
+         when Landin.Targets.Capabilities.No_Backend =>
             "frame encoding of an unavailable backend");
 
    function Frame_Is_Addressable
@@ -59,8 +61,9 @@ package body Landin.Backend.Dispatch is
          when Landin.Targets.Capabilities.Xtensa_ELF =>
             return Landin.Backend.Xtensa.Frame_Is_Addressable
               (Of_Unit, Item, Facts, Options);
-         when Landin.Targets.Capabilities.Wasm_Module
-            | Landin.Targets.Capabilities.No_Backend => return False;
+         when Landin.Targets.Capabilities.Wasm_Module =>
+            return Wasm.Frame_Fits (Of_Unit, Item);
+         when Landin.Targets.Capabilities.No_Backend => return False;
       end case;
    end Frame_Is_Addressable;
 
@@ -225,8 +228,16 @@ package body Landin.Backend.Dispatch is
             Landin.Backend.Xtensa.Emit
               (Of_Unit, Meanings, Names, Facts, Options, Assembly, Report,
                Hosted_Entry, Debug, Panic, Level, Firmware_Entry);
-         when Landin.Targets.Capabilities.Wasm_Module
-            | Landin.Targets.Capabilities.No_Backend =>
+         when Landin.Targets.Capabilities.Wasm_Module =>
+            Wasm.Emit
+              (Of_Unit, Hosted_Entry,
+               Kept_Evidence_Entries
+                 (Of_Unit, (if Panic = null then Landin.IR.No_Item
+                            else Landin.Panics.Handler (Panic.all)),
+                  Meanings, Names),
+               Panic, Assembly, Report);
+            return;
+         when Landin.Targets.Capabilities.No_Backend =>
             raise Compiler_Defect with "target has no assembly emitter";
       end case;
       --  D810: the assembler puts the file symbol first in the object

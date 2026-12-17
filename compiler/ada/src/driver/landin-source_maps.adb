@@ -4,11 +4,13 @@ with Landin.Byte_Encoding;
 with Landin.Library;
 with Landin.IR;
 with Landin.Modules;
+with Landin.Targets;
 with Landin.Backend.Toolchain;
 
 package body Landin.Source_Maps is
    package US renames Ada.Strings.Unbounded;
    use type Landin.Source.Line_Number;
+   use type Landin.Targets.Target_Facts;
    LF : constant Character := Character'Val (10);
 
    function Hex (Value : String) return String
@@ -131,11 +133,13 @@ package body Landin.Source_Maps is
       GNAT.SHA256.Update (Build_Hash, String'(1 => LF));
       Update_Assembly (Build_Hash, Assembly);
       Result.Build_Id := GNAT.SHA256.Digest (Build_Hash);
-      --  Even a path-only or comment-only source change must distinguish
-      --  the assembly artifacts. This comment allocates no runtime bytes.
-      US.Append (Assembly, "# Landin caller files " & Result.Build_Id & LF);
-      US.Append (Assembly, Landin.Backend.Toolchain.Identity_Section
-        (Result.Build_Id, Landin.Stages.Target (Context)));
+      --  Keep paths and the path-dependent identity out of core Wasm.
+      --  The sidecar still records the exact hash of the binary.
+      if Landin.Stages.Target (Context) /= Landin.Targets.Wasm32 then
+         US.Append (Assembly, "# Landin caller files " & Result.Build_Id & LF);
+         US.Append (Assembly, Landin.Backend.Toolchain.Identity_Section
+           (Result.Build_Id, Landin.Stages.Target (Context)));
+      end if;
       Update_Assembly (Assembly_Hash, Assembly);
       Result.JSON := US.To_Unbounded_String
         ("{" & LF & "  ""build_id"":""" & Result.Build_Id & """," & LF

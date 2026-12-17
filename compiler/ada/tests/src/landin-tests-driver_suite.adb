@@ -219,13 +219,14 @@ package body Landin.Tests.Driver_Suite is
            (Text,
             "backends: linux-x86-64, linux-arm64, darwin-arm64, "
             & "freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, rv32,"
-            & " xtensa, windows-x86-64 and windows-arm64 assembly"),
-         "identity names the assembly backend it has");
+            & " xtensa, windows-x86-64, windows-arm64 and wasm32"),
+         "identity names the available backends");
       Landin.Testing.Check
         (Item,
          Contains
            (Text,
-            "executable output: assembled and linked by a"
+            "executable output: direct wasm32 binary or assembled and"
+            & " linked by a"
             & " target-selected native toolchain"),
          "identity explains how executable output is produced");
       Landin.Testing.Check
@@ -4105,6 +4106,111 @@ package body Landin.Tests.Driver_Suite is
            (Item, not Host.Exists ("wide.s"), "and writes nothing");
       end;
    end A_Frame_Outside_Its_Encoding_Is_Reported;
+
+   procedure Wasm_Output (Item : in out Landin.Testing.Context);
+   procedure Wasm_Output (Item : in out Landin.Testing.Context) is
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Header : constant String :=
+        ASCII.NUL & "asm" & ASCII.SOH & ASCII.NUL & ASCII.NUL & ASCII.NUL;
+
+      function Compile (Path, Mode : String) return Landin.Driver.Outcome
+        is (Landin.Driver.Execute
+              (["--target=wasm32", Mode, "-o", Path, "main.ldn"],
+               Host, Tools));
+   begin
+      Host.Add_File ("main.ldn", Entry_Program);
+      declare
+         First : constant Landin.Driver.Outcome :=
+           Compile ("a.wasm", "--emit=exe");
+         Second : constant Landin.Driver.Outcome :=
+           Compile ("b.wasm", "--emit=exe");
+      begin
+         Landin.Testing.Check
+           (Item, First.Status = Landin.Driver.Status_Success
+            and then Second.Status = Landin.Driver.Status_Success
+            and then Tools.Run_Count = 0 and then not Host.Exists ("a.wasm.s")
+            and then Host.Exists ("a.wasm") and then Host.Exists ("b.wasm")
+            and then Host.Written ("a.wasm") = Host.Written ("b.wasm")
+            and then Ada.Strings.Fixed.Index
+              (Host.Written ("a.wasm"), Header) = 1
+            and then Contains (Host.Written ("a.wasm"), "landin_main")
+            and then Contains (Host.Written ("a.wasm"), "memory")
+            and then Contains (Host.Written ("a.wasm"), "__heap_base"),
+            "deterministic binary with no toolchain: "
+            & Unbounded.To_String (First.Report));
+      end;
+      Landin.Testing.Check
+        (Item, Compile ("out.s", "--emit=asm").Status /= 0
+         and then not Host.Exists ("out.s") and then Tools.Run_Count = 0,
+         "a binary target refuses assembly without publishing anything");
+      Host.Add_File
+        ("module.ldn", "public answer: () -> (n: i32) =" & LF
+         & "    n = 1" & LF & "end answer" & LF);
+      declare
+         Library : constant Landin.Driver.Outcome := Landin.Driver.Execute
+           (["--target=wasm32", "--emit=exe", "-o", "module.wasm",
+             "module.ldn"],
+            Host, Tools);
+         Mapped : constant Landin.Driver.Outcome := Landin.Driver.Execute
+           (["--target=wasm32", "--emit=exe", "--panic-map", "-o",
+             "map.wasm", "main.ldn"],
+            Host, Tools);
+      begin
+         Landin.Testing.Check
+           (Item, Library.Status = Landin.Driver.Status_Success
+            and then Host.Exists ("module.wasm")
+            and then Contains (Host.Written ("module.wasm"), "memory")
+            and then not Contains
+              (Host.Written ("module.wasm"), "landin_main")
+            and then Tools.Run_Count = 0,
+            "no entry export without main: "
+            & Unbounded.To_String (Library.Report));
+         Landin.Testing.Check
+           (Item, Mapped.Status = Landin.Driver.Status_Success
+            and then Host.Exists ("map.wasm.sources.json")
+            and then Host.Exists ("map.wasm") and then Host.Exists ("a.wasm")
+            and then Host.Written ("map.wasm") = Host.Written ("a.wasm"),
+            "source maps leave binary bytes intact: "
+            & Unbounded.To_String (Mapped.Report));
+      end;
+      --  Top-level scalars use flat values. A recursive descriptor
+      --  instead carries a repeat count or selected case in its value.
+      Host.Add_File
+        ("record.ldn",
+         "cell: type = struct" & LF
+         & "    tag: u8" & LF
+         & "    value: u8" & LF
+         & "end cell" & LF
+         & "cells: [3]cell = [of cell(tag: 65, value: 66)]" & LF
+         & "choice: type = struct" & LF
+         & "    which: variant" & LF
+         & "        empty |" & LF
+         & "        selected: (sum: u8)" & LF
+         & "    end which" & LF
+         & "end choice" & LF
+         & "stored: choice = (which: selected(sum: 67))" & LF
+         & "public main: () -> (code: i32) =" & LF
+         & "    code = i32(cells[2].tag)" & LF
+         & "    match stored.which" & LF
+         & "        empty: code = 1" & LF
+         & "        selected: code = 42" & LF
+         & "    end match" & LF
+         & "end main" & LF);
+      declare
+         Image : constant Landin.Driver.Outcome := Landin.Driver.Execute
+           (["--target=wasm32", "--emit=exe", "-o", "record.wasm",
+             "record.ldn"], Host, Tools);
+      begin
+         Landin.Testing.Check
+           (Item, Image.Status = Landin.Driver.Status_Success
+            and then Host.Exists ("record.wasm")
+            and then Contains (Host.Written ("record.wasm"), "ABABAB")
+            and then Contains (Host.Written ("record.wasm"), ASCII.SOH & "C"),
+            "recursive array and variant data: "
+            & Unbounded.To_String (Image.Report));
+      end;
+   end Wasm_Output;
 
    --  A target with no backend cannot be asked for a file at all, which is
    --  the same fact Landin.Targets.Capabilities already states.
@@ -10784,6 +10890,8 @@ package body Landin.Tests.Driver_Suite is
       Landin.Testing.Register
         (Into, "driver", "a frame outside its encoding is reported",
          A_Frame_Outside_Its_Encoding_Is_Reported'Access);
+      Landin.Testing.Register
+        (Into, "driver", "wasm32 direct binary", Wasm_Output'Access);
       Landin.Testing.Register
         (Into, "driver", "a target with no backend emits nothing",
          A_Target_With_No_Backend_Emits_Nothing'Access);

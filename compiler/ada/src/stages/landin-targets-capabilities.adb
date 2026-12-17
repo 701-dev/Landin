@@ -73,7 +73,8 @@ package body Landin.Targets.Capabilities is
             when Xtensa =>
                "platform/xtensa's critical section, disable_interrupts to"
                & " restore_interrupts",
-            when X86_64 | Arm64 | RV64 | Wasm32 | Synthetic_32_Architecture => "");
+            when X86_64 | Arm64 | RV64 | Wasm32
+              | Synthetic_32_Architecture => "");
 
    function Square_Root
      (Facts : Target_Facts; Level : Landin.Targets.Levels.Feature_Level;

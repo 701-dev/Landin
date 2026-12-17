@@ -323,7 +323,11 @@ package body Landin.Backend.Toolchain is
       Triplet : constant String :=
         Landin.Targets.Capabilities.Triplet (Facts);
    begin
-      if Named /= "" then
+      if Landin.Targets.Capabilities.Backend_For (Facts)
+        = Landin.Targets.Capabilities.Wasm_Module
+      then
+         return "";
+      elsif Named /= "" then
          return Named;
       elsif Landin.Targets.Capabilities.Backend_For (Facts)
         = Landin.Targets.Capabilities.Xtensa_ELF

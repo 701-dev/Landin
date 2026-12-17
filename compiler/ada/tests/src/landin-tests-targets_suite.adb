@@ -3006,8 +3006,39 @@ package body Landin.Tests.Targets_Suite is
       end;
    end Xtensa_Configurations_Are_Exact;
 
+   procedure Wasm_Facts (Item : in out Landin.Testing.Context);
+   procedure Wasm_Facts (Item : in out Landin.Testing.Context) is
+      Facts : constant Target_Facts := Selection.Described ("wasm32");
+      Level : constant Levels.Feature_Level := Levels.Default_Level (Facts);
+   begin
+      Check_Description (Item, Facts, "wasm32", 32, 4, 16, 8, 4);
+      Landin.Testing.Check
+        (Item, Facts = Wasm32 and then Architecture_Of (Facts) = Wasm32
+         and then Atom (Architecture_Of (Facts)) = "wasm32"
+         and then not Is_Firmware (Facts)
+         and then Capabilities.Hosted_System_Of (Facts)
+           = Capabilities.No_Hosted_System
+         and then Capabilities.Backend_For (Facts) = Capabilities.Wasm_Module
+         and then Capabilities.Emits (Facts)
+         and then not Capabilities.C_Signatures (Facts)
+         and then not Assembly.Has_Registers (Facts)
+         and then Landin.Backend.Toolchain.Driver_For (Facts, "") = "",
+         "wasm32 is freestanding and emits a complete module");
+      Landin.Testing.Check
+        (Item, Levels.Name (Level) = "wasm32"
+         and then Levels.Vector_Bytes (Level) = 0
+         and then not Capabilities.Stack_Switching (Facts)
+         and then not Capabilities.Memory_Access
+           (Facts, Level, Landin.Memory.Stack_Prepare, Byte_4)
+         and then Capabilities.Memory_Access
+           (Facts, Level, Landin.Memory.Atomic_Load, Byte_8),
+         "private linear memory without suspension or vector intrinsics");
+   end Wasm_Facts;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
+      Landin.Testing.Register
+        (Into, "targets", "wasm32 freestanding facts", Wasm_Facts'Access);
       Landin.Testing.Register
         (Into, "targets", "Xtensa configurations are exact",
          Xtensa_Configurations_Are_Exact'Access);

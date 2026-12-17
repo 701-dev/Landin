@@ -29,8 +29,8 @@ package Landin.Source_Maps is
       JSON : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
-   --  Append the identity to Assembly in place.  Its original bytes enter
-   --  Build_Id; the complete result enters assembly_sha256.
+   --  Append the identity to native assembly only. The original bytes
+   --  enter Build_Id and the published bytes enter assembly_sha256.
    function Create
      (Context : in out Landin.Stages.Compilation;
       Assembly : in out Ada.Strings.Unbounded.Unbounded_String;

@@ -80,15 +80,7 @@ package body Landin.Backend.Xtensa is
    subtype Held_Size is Landin.Targets.Scalar_Size
      range Landin.Targets.Byte_1 .. Landin.Targets.Byte_8;
 
-   --  A datum's value, held as the bit pattern the target will store.  A
-   --  module value is folded rather than run [1940].  Checking already
-   --  folded with target facts to validate it; this backend folds the
-   --  verified scalar datum instructions to make the stored image.
-   --
-   --  The widest enabled type is 64 bits, so one modular type covers every
-   --  fold and narrower ones are masked back to their own width after each
-   --  operation.  This asks the host nothing: the modulus is written out,
-   --  exactly as `Landin.Types.Folded`'s bound is.
+   --  Target bit patterns used in immediate operands and static data.
    type Pattern is mod 2 ** 64;
 
    function Mask
@@ -96,12 +88,6 @@ package body Landin.Backend.Xtensa is
      is (if Bits >= 64 then Value
          else Value and (2 ** Natural (Bits) - 1));
 
-   --  A number read as the pattern the target stores, and back again.  A
-   --  fold works in numbers, because a module value has no moment in which
-   --  to trap [1460] and so the whole expression is worked out before any
-   --  type is asked to hold it; these two are for the operators that are
-   --  about a width rather than about a number -- the wrapping forms, the
-   --  bitwise set and the shifts.
    function To_Pattern
      (Value : Landin.Types.Folded;
       Bits  : Landin.Targets.Bit_Width) return Pattern
@@ -5752,9 +5738,9 @@ package body Landin.Backend.Xtensa is
       end Emit_Routine;
 
       package Images is new Landin.Backend.Scalar_Images
-        (Of_Unit, Facts, Atoms_Ranked);
+        (Landin.IR.Item_Count (Of_Unit), Facts, Atoms_Ranked);
       function Folded (Item : Landin.IR.Item_Id) return Landin.Types.Folded
-        renames Images.Folded;
+        is (Images.Folded (Of_Unit, Item));
 
       --  How wide a store the assembler is asked for, at each size.
       function Directive (Size : Held_Size) return String

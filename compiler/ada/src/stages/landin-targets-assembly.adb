@@ -235,7 +235,8 @@ package body Landin.Targets.Assembly is
 
    function Register_Width (Facts : Target_Facts) return Bit_Width
      is (case Architecture_Of (Facts) is
-            when Cortex_M0 | RV32 | Xtensa | Wasm32 | Synthetic_32_Architecture => 32,
+            when Cortex_M0 | RV32 | Xtensa | Wasm32
+              | Synthetic_32_Architecture => 32,
             when X86_64 | Arm64 | RV64 => 64);
 
    function Has_Registers (Facts : Target_Facts) return Boolean

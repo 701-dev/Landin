@@ -66,7 +66,7 @@ package body Landin.Backend.Scalar_Images is
    --  what that carries.
 
    --  Only a cache miss needs the value and slot scratch buffers.
-   function Evaluate (Item : Landin.IR.Item_Id)
+   function Evaluate (Of_Unit : IR.Unit; Item : IR.Item_Id)
      return Landin.Types.Folded;
 
    --  Each datum is folded once.  [0130] makes a module a set, so one
@@ -85,13 +85,13 @@ package body Landin.Backend.Scalar_Images is
    package Fold_State_Buffers is new Landin.Backend.Work_Arrays
      (Fold_State, Fold_States, Unseen);
    Fold_Data : Item_Fold_Buffers.Buffer
-     (Landin.IR.Item_Count (Of_Unit));
+     (Count);
    Fold_State_Data : Fold_State_Buffers.Buffer
-     (Landin.IR.Item_Count (Of_Unit));
+     (Count);
    Fold_Of : Item_Folds renames Fold_Data.Data.all;
    Fold_At : Fold_States renames Fold_State_Data.Data.all;
 
-   function Evaluate (Item : Landin.IR.Item_Id)
+   function Evaluate (Of_Unit : IR.Unit; Item : IR.Item_Id)
      return Landin.Types.Folded
    is
       Answer : Landin.Types.Folded := 0;
@@ -205,7 +205,7 @@ package body Landin.Backend.Scalar_Images is
                      --  may name another written below it.
                      Held (Natural (Value)) :=
                        Folded
-                         (Landin.IR.Datum_Of (Of_Unit, Item, Value));
+                         (Of_Unit, Landin.IR.Datum_Of (Of_Unit, Item, Value));
 
                   when Landin.IR.Load =>
                      Held (Natural (Value)) :=
@@ -587,7 +587,8 @@ package body Landin.Backend.Scalar_Images is
       return Answer;
    end Evaluate;
 
-   function Folded (Item : Landin.IR.Item_Id) return Landin.Types.Folded is
+   function Folded
+     (Of_Unit : IR.Unit; Item : IR.Item_Id) return Landin.Types.Folded is
    begin
       --  D177 resolves every module bool through the shared static-image
       --  folder.  In particular, a short-circuit Branch is routine CFG
@@ -609,7 +610,7 @@ package body Landin.Backend.Scalar_Images is
             Fold_At (Natural (Item)) := Running;
       end case;
 
-      return Evaluate (Item);
+      return Evaluate (Of_Unit, Item);
    end Folded;
 
 end Landin.Backend.Scalar_Images;

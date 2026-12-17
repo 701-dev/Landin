@@ -11,6 +11,7 @@ with Landin.Backend.Firmware;
 with Landin.Backend.Images;
 with Landin.Backend.Toolchain;
 with Landin.Backend.Dispatch;
+with Landin.Backend.Wasm;
 with Landin.Build_Identity;
 with Landin.Build_Reports;
 with Landin.Build_Reports.Firmware;
@@ -230,8 +231,9 @@ package body Landin.Driver is
         & "language frontend: scanner, parser, names, types,"
         & " definite assignment" & LF
         & "target-neutral IR: lowered and verified" & LF
-        & "backends: " & Unbounded.To_String (Backends) & " assembly" & LF
-        & "executable output: assembled and linked by a"
+        & "backends: " & Unbounded.To_String (Backends) & LF
+        & "executable output: direct wasm32 binary or assembled and"
+        & " linked by a"
         & " target-selected native toolchain" & LF
         & "targets described: " & Unbounded.To_String (Described) & LF
         & Unbounded.To_String (Levels);
@@ -1637,6 +1639,8 @@ package body Landin.Driver is
            is (Landin.Targets.Capabilities.Hosted_System_Of (Facts)
                  = Landin.Targets.Capabilities.Linux
                and then Link_Mode /= Link_Libc);
+
+         Direct_Binary : constant Boolean := Facts = Landin.Targets.Wasm32;
 
          --  D364: the drivers a link may use, in the order tried; the
          --  host's own `gcc` among them only for the compiler's own host.
@@ -4888,7 +4892,8 @@ package body Landin.Driver is
          --  whether the Unit is worth reading.
          procedure Emit_Requested is
             Assembly_Path : constant String :=
-              (if Emit = Emit_Executable
+              (if Direct_Binary then Artifact_Output
+               elsif Emit = Emit_Executable
                then Assembly_Beside
                       (if Unbounded.Length (Output) > 0
                        then Unbounded.To_String (Output)
@@ -5044,7 +5049,9 @@ package body Landin.Driver is
          begin
             --  All destinations are checked before the first artifact write,
             --  including source files discovered through module roots.
-            Destinations.Append (Assembly_Path);
+            if not Direct_Binary or else Emit /= Emit_Executable then
+               Destinations.Append (Assembly_Path);
+            end if;
             if Depfile /= "" then
                Destinations.Append (Depfile);
             end if;
@@ -5401,6 +5408,7 @@ package body Landin.Driver is
             --  program that could never be linked does not leave a file
             --  behind on the way to saying so.
             if Emit = Emit_Executable and then not On_Firmware
+              and then not Direct_Binary
               and then Landin.Backend.Entry_Point.Hosted_Main
                          (Landin.Stages.Code (Context).all,
                           Landin.Stages.Meanings (Context).all,
@@ -5602,7 +5610,9 @@ package body Landin.Driver is
 
             --  The program needs nothing it cannot have; whether the host
             --  can link it is asked now, before anything is written.
-            if Emit = Emit_Executable and then not Dry_Run then
+            if Emit = Emit_Executable and then not Direct_Binary
+              and then not Dry_Run
+            then
                Chosen_Driver := Unbounded.To_Unbounded_String
                  (Available_Driver);
                if Unbounded.Length (Chosen_Driver) = 0 then
@@ -5732,7 +5742,7 @@ package body Landin.Driver is
                      Unbounded.Append (Result.Output,
                        "write " & Landin.Json.Quoted (Stack_Path) & LF);
                   end if;
-                  if Emit = Emit_Executable then
+                  if Emit = Emit_Executable and then not Direct_Binary then
                      declare
                         Driver : constant String := Planned_Driver;
                         Libraries : Landin.Platform.Path_List;
@@ -5794,7 +5804,7 @@ package body Landin.Driver is
                   return;
                end if;
 
-               if Emit = Emit_Executable then
+               if Emit = Emit_Executable and then not Direct_Binary then
                   Emission_Began ("text check");
                   Check_Assembly_Text
                     (Unbounded.To_String (Emitted), Assembly_Path, 0,
@@ -5812,7 +5822,8 @@ package body Landin.Driver is
                   return;
                end if;
                if Emit = Emit_Executable and then not On_Firmware
-                 and then not Keep_Assembly and then not Emit_Map
+                 and then not Direct_Binary and then not Keep_Assembly
+                 and then not Emit_Map
                then
                   Intermediate_Assembly :=
                     Unbounded.To_Unbounded_String (Assembly_Path);
@@ -5828,7 +5839,7 @@ package body Landin.Driver is
                end if;
             end;
 
-            if Emit /= Emit_Executable then
+            if Emit /= Emit_Executable or else Direct_Binary then
                Write_Build_Report;
                Write_Stack_Report;
                return;
@@ -5840,6 +5851,12 @@ package body Landin.Driver is
                Destinations);
             Write_Build_Report;
             Write_Stack_Report;
+         exception
+            when Landin.Backend.Wasm.Image_Too_Large =>
+               Note_Failure
+                 (Rows.Code (Rows.Image_Budget_Exceeded),
+                  "wasm32 data and stacks exceed linear memory"
+                  & " or the binary image limit; reduce static storage");
          end Emit_Requested;
 
          --  D383: what a check says beyond the program's acceptance when
@@ -6495,7 +6512,17 @@ package body Landin.Driver is
                On_Firmware : constant Boolean :=
                  Landin.Targets.Is_Firmware (Facts);
             begin
-               if Emit /= Emit_Nothing and then Debug_Enabled and then
+               if Direct_Binary
+                 and then (Emit = Emit_Assembly or else Keep_Assembly
+                   or else Linker_Seen or else Toolchain_Seen
+                   or else Assembly_Operand)
+               then
+                  Note_No_Toolchain
+                    ("wasm32 emits a binary module directly",
+                     "compile Landin source without assembly or linker"
+                     & " options: refine compile --target=wasm32 -o FILE");
+                  Target_Option_Refused := True;
+               elsif Emit /= Emit_Nothing and then Debug_Enabled and then
                  (Landin.Targets.Capabilities.Debug_Format_Of (Facts)
                     = Landin.Targets.Capabilities.No_Debug_Format
                   or else Lines_Debug /= On_Firmware)
@@ -6647,6 +6674,7 @@ package body Landin.Driver is
            and then not Dry_Run
            and then not Bad_Use
            and then not Landin.Stages.Failed (Context)
+           and then not Direct_Binary
            and then Candidates.Is_Empty
          then
             Note_No_Toolchain
