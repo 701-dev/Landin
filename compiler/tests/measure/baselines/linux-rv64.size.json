@@ -79,11 +79,11 @@
   "rv64gc/none-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1684848,
-    ".rodata": 4791,
+    ".text": 1912292,
+    ".rodata": 4824,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1312,
+    ".got": 1320,
     ".got.plt": 16,
     ".data": 432,
     ".bss": 408
@@ -92,8 +92,8 @@
   "rv64gc/none-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1465440,
-    ".rodata": 13942,
+    ".text": 1572300,
+    ".rodata": 13967,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3392,
@@ -292,11 +292,11 @@
   "rv64gc/none-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1686208,
-    ".rodata": 4791,
+    ".text": 1913652,
+    ".rodata": 4824,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1256,
+    ".got": 1264,
     ".got.plt": 16,
     ".data": 432,
     ".bss": 408
@@ -305,8 +305,8 @@
   "rv64gc/none-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1465576,
-    ".rodata": 13942,
+    ".text": 1572436,
+    ".rodata": 13967,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3352,
@@ -505,11 +505,11 @@
   "rv64gc/none-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1686608,
-    ".rodata": 4791,
+    ".text": 1914052,
+    ".rodata": 4824,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1104,
+    ".got": 1112,
     ".got.plt": 16,
     ".data": 432,
     ".bss": 408
@@ -518,8 +518,8 @@
   "rv64gc/none-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1467648,
-    ".rodata": 13942,
+    ".text": 1574508,
+    ".rodata": 13967,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3048,
@@ -718,8 +718,8 @@
   "rv64gc/size-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 525956,
-    ".rodata": 4170,
+    ".text": 545284,
+    ".rodata": 4195,
     ".tbss": 4,
     ".data.rel.ro": 720,
     ".got": 544,
@@ -731,8 +731,8 @@
   "rv64gc/size-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 461352,
-    ".rodata": 13613,
+    ".text": 468168,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".got": 2800,
@@ -931,8 +931,8 @@
   "rv64gc/size-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 531580,
-    ".rodata": 4170,
+    ".text": 550908,
+    ".rodata": 4195,
     ".tbss": 4,
     ".data.rel.ro": 1128,
     ".got": 552,
@@ -944,8 +944,8 @@
   "rv64gc/size-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 464772,
-    ".rodata": 13613,
+    ".text": 471588,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".got": 2800,
@@ -1144,8 +1144,8 @@
   "rv64gc/size-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 535004,
-    ".rodata": 4170,
+    ".text": 554332,
+    ".rodata": 4195,
     ".tbss": 4,
     ".data.rel.ro": 1208,
     ".got": 560,
@@ -1157,8 +1157,8 @@
   "rv64gc/size-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 475172,
-    ".rodata": 13613,
+    ".text": 481988,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 2808,
@@ -1357,8 +1357,8 @@
   "rv64gc/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 663752,
-    ".rodata": 4204,
+    ".text": 693556,
+    ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 656,
     ".got": 536,
@@ -1370,8 +1370,8 @@
   "rv64gc/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 511012,
-    ".rodata": 13613,
+    ".text": 521128,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 512,
     ".got": 2784,
@@ -1570,8 +1570,8 @@
   "rv64gc/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 663752,
-    ".rodata": 4204,
+    ".text": 693556,
+    ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 656,
     ".got": 536,
@@ -1583,8 +1583,8 @@
   "rv64gc/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 511012,
-    ".rodata": 13613,
+    ".text": 521128,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 512,
     ".got": 2784,
@@ -1783,8 +1783,8 @@
   "rv64gc/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 668392,
-    ".rodata": 4204,
+    ".text": 698276,
+    ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 1208,
     ".got": 560,
@@ -1796,8 +1796,8 @@
   "rv64gc/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 518624,
-    ".rodata": 13613,
+    ".text": 528544,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 2808,
@@ -1996,11 +1996,11 @@
   "rv64gc_xtheadba/none-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1682472,
-    ".rodata": 4791,
+    ".text": 1908908,
+    ".rodata": 4824,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1312,
+    ".got": 1320,
     ".got.plt": 16,
     ".data": 432,
     ".bss": 408
@@ -2009,8 +2009,8 @@
   "rv64gc_xtheadba/none-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1463360,
-    ".rodata": 13942,
+    ".text": 1569724,
+    ".rodata": 13967,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3392,
@@ -2209,11 +2209,11 @@
   "rv64gc_xtheadba/none-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1683832,
-    ".rodata": 4791,
+    ".text": 1910268,
+    ".rodata": 4824,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1256,
+    ".got": 1264,
     ".got.plt": 16,
     ".data": 432,
     ".bss": 408
@@ -2222,8 +2222,8 @@
   "rv64gc_xtheadba/none-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1463496,
-    ".rodata": 13942,
+    ".text": 1569860,
+    ".rodata": 13967,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3352,
@@ -2422,11 +2422,11 @@
   "rv64gc_xtheadba/none-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1684232,
-    ".rodata": 4791,
+    ".text": 1910668,
+    ".rodata": 4824,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1104,
+    ".got": 1112,
     ".got.plt": 16,
     ".data": 432,
     ".bss": 408
@@ -2435,8 +2435,8 @@
   "rv64gc_xtheadba/none-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1465564,
-    ".rodata": 13942,
+    ".text": 1571928,
+    ".rodata": 13967,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3048,
@@ -2635,8 +2635,8 @@
   "rv64gc_xtheadba/size-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 521504,
-    ".rodata": 4170,
+    ".text": 540500,
+    ".rodata": 4195,
     ".tbss": 4,
     ".data.rel.ro": 720,
     ".got": 544,
@@ -2648,8 +2648,8 @@
   "rv64gc_xtheadba/size-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 457496,
-    ".rodata": 13613,
+    ".text": 464176,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".got": 2800,
@@ -2848,8 +2848,8 @@
   "rv64gc_xtheadba/size-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 527128,
-    ".rodata": 4170,
+    ".text": 546124,
+    ".rodata": 4195,
     ".tbss": 4,
     ".data.rel.ro": 1128,
     ".got": 552,
@@ -2861,8 +2861,8 @@
   "rv64gc_xtheadba/size-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 460916,
-    ".rodata": 13613,
+    ".text": 467596,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".got": 2800,
@@ -3061,8 +3061,8 @@
   "rv64gc_xtheadba/size-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 530544,
-    ".rodata": 4170,
+    ".text": 549540,
+    ".rodata": 4195,
     ".tbss": 4,
     ".data.rel.ro": 1208,
     ".got": 560,
@@ -3074,8 +3074,8 @@
   "rv64gc_xtheadba/size-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 471332,
-    ".rodata": 13613,
+    ".text": 478012,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 2808,
@@ -3274,8 +3274,8 @@
   "rv64gc_xtheadba/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 656824,
-    ".rodata": 4204,
+    ".text": 686228,
+    ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 656,
     ".got": 536,
@@ -3287,8 +3287,8 @@
   "rv64gc_xtheadba/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 506140,
-    ".rodata": 13613,
+    ".text": 516140,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 512,
     ".got": 2784,
@@ -3487,8 +3487,8 @@
   "rv64gc_xtheadba/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 656824,
-    ".rodata": 4204,
+    ".text": 686228,
+    ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 656,
     ".got": 536,
@@ -3500,8 +3500,8 @@
   "rv64gc_xtheadba/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 506140,
-    ".rodata": 13613,
+    ".text": 516140,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 512,
     ".got": 2784,
@@ -3700,8 +3700,8 @@
   "rv64gc_xtheadba/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 661424,
-    ".rodata": 4204,
+    ".text": 690908,
+    ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 1208,
     ".got": 560,
@@ -3713,8 +3713,8 @@
   "rv64gc_xtheadba/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 513740,
-    ".rodata": 13613,
+    ".text": 523552,
+    ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 2808,
@@ -3913,11 +3913,11 @@
   "rv64gc_zba/none-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1683900,
-    ".rodata": 4923,
+    ".text": 1910336,
+    ".rodata": 4956,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1384,
+    ".got": 1392,
     ".got.plt": 16,
     ".data": 448,
     ".bss": 408
@@ -3926,8 +3926,8 @@
   "rv64gc_zba/none-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1464788,
-    ".rodata": 14078,
+    ".text": 1571152,
+    ".rodata": 14103,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3464,
@@ -4126,11 +4126,11 @@
   "rv64gc_zba/none-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1685260,
-    ".rodata": 4923,
+    ".text": 1911696,
+    ".rodata": 4956,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1328,
+    ".got": 1336,
     ".got.plt": 16,
     ".data": 448,
     ".bss": 408
@@ -4139,8 +4139,8 @@
   "rv64gc_zba/none-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1464924,
-    ".rodata": 14078,
+    ".text": 1571288,
+    ".rodata": 14103,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3424,
@@ -4339,11 +4339,11 @@
   "rv64gc_zba/none-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1685660,
-    ".rodata": 4923,
+    ".text": 1912096,
+    ".rodata": 4956,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1176,
+    ".got": 1184,
     ".got.plt": 16,
     ".data": 448,
     ".bss": 408
@@ -4352,8 +4352,8 @@
   "rv64gc_zba/none-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1466992,
-    ".rodata": 14078,
+    ".text": 1573356,
+    ".rodata": 14103,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3120,
@@ -4552,8 +4552,8 @@
   "rv64gc_zba/size-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 522564,
-    ".rodata": 4286,
+    ".text": 541560,
+    ".rodata": 4311,
     ".tbss": 4,
     ".data.rel.ro": 720,
     ".got": 600,
@@ -4565,8 +4565,8 @@
   "rv64gc_zba/size-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 458556,
-    ".rodata": 13733,
+    ".text": 465236,
+    ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".got": 2856,
@@ -4765,8 +4765,8 @@
   "rv64gc_zba/size-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 528188,
-    ".rodata": 4286,
+    ".text": 547184,
+    ".rodata": 4311,
     ".tbss": 4,
     ".data.rel.ro": 1128,
     ".got": 608,
@@ -4778,8 +4778,8 @@
   "rv64gc_zba/size-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 461976,
-    ".rodata": 13733,
+    ".text": 468656,
+    ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".got": 2856,
@@ -4978,8 +4978,8 @@
   "rv64gc_zba/size-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 531604,
-    ".rodata": 4286,
+    ".text": 550600,
+    ".rodata": 4311,
     ".tbss": 4,
     ".data.rel.ro": 1208,
     ".got": 616,
@@ -4991,8 +4991,8 @@
   "rv64gc_zba/size-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 472392,
-    ".rodata": 13733,
+    ".text": 479072,
+    ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 2864,
@@ -5191,8 +5191,8 @@
   "rv64gc_zba/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 658648,
-    ".rodata": 4320,
+    ".text": 688052,
+    ".rodata": 4345,
     ".tbss": 4,
     ".data.rel.ro": 656,
     ".got": 592,
@@ -5204,8 +5204,8 @@
   "rv64gc_zba/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 507948,
-    ".rodata": 13733,
+    ".text": 517948,
+    ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 512,
     ".got": 2840,
@@ -5404,8 +5404,8 @@
   "rv64gc_zba/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 658648,
-    ".rodata": 4320,
+    ".text": 688052,
+    ".rodata": 4345,
     ".tbss": 4,
     ".data.rel.ro": 656,
     ".got": 592,
@@ -5417,8 +5417,8 @@
   "rv64gc_zba/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 507948,
-    ".rodata": 13733,
+    ".text": 517948,
+    ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 512,
     ".got": 2840,
@@ -5617,8 +5617,8 @@
   "rv64gc_zba/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 663244,
-    ".rodata": 4320,
+    ".text": 692728,
+    ".rodata": 4345,
     ".tbss": 4,
     ".data.rel.ro": 1208,
     ".got": 616,
@@ -5630,8 +5630,8 @@
   "rv64gc_zba/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 515556,
-    ".rodata": 13733,
+    ".text": 525368,
+    ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 2864,
@@ -5830,11 +5830,11 @@
   "rv64gc_zba_xtheadba/none-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1683900,
-    ".rodata": 4931,
+    ".text": 1910336,
+    ".rodata": 4964,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1384,
+    ".got": 1392,
     ".got.plt": 16,
     ".data": 448,
     ".bss": 408
@@ -5843,8 +5843,8 @@
   "rv64gc_zba_xtheadba/none-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1464788,
-    ".rodata": 14086,
+    ".text": 1571152,
+    ".rodata": 14111,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3464,
@@ -6043,11 +6043,11 @@
   "rv64gc_zba_xtheadba/none-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1685260,
-    ".rodata": 4931,
+    ".text": 1911696,
+    ".rodata": 4964,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1328,
+    ".got": 1336,
     ".got.plt": 16,
     ".data": 448,
     ".bss": 408
@@ -6056,8 +6056,8 @@
   "rv64gc_zba_xtheadba/none-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1464924,
-    ".rodata": 14086,
+    ".text": 1571288,
+    ".rodata": 14111,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3424,
@@ -6256,11 +6256,11 @@
   "rv64gc_zba_xtheadba/none-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1685660,
-    ".rodata": 4931,
+    ".text": 1912096,
+    ".rodata": 4964,
     ".tbss": 4,
     ".data.rel.ro": 1208,
-    ".got": 1176,
+    ".got": 1184,
     ".got.plt": 16,
     ".data": 448,
     ".bss": 408
@@ -6269,8 +6269,8 @@
   "rv64gc_zba_xtheadba/none-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1466992,
-    ".rodata": 14086,
+    ".text": 1573356,
+    ".rodata": 14111,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 3120,
@@ -6469,8 +6469,8 @@
   "rv64gc_zba_xtheadba/size-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 522564,
-    ".rodata": 4294,
+    ".text": 541560,
+    ".rodata": 4319,
     ".tbss": 4,
     ".data.rel.ro": 720,
     ".got": 600,
@@ -6482,8 +6482,8 @@
   "rv64gc_zba_xtheadba/size-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 458556,
-    ".rodata": 13741,
+    ".text": 465236,
+    ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".got": 2856,
@@ -6682,8 +6682,8 @@
   "rv64gc_zba_xtheadba/size-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 528188,
-    ".rodata": 4294,
+    ".text": 547184,
+    ".rodata": 4319,
     ".tbss": 4,
     ".data.rel.ro": 1128,
     ".got": 608,
@@ -6695,8 +6695,8 @@
   "rv64gc_zba_xtheadba/size-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 461976,
-    ".rodata": 13741,
+    ".text": 468656,
+    ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".got": 2856,
@@ -6895,8 +6895,8 @@
   "rv64gc_zba_xtheadba/size-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 531604,
-    ".rodata": 4294,
+    ".text": 550600,
+    ".rodata": 4319,
     ".tbss": 4,
     ".data.rel.ro": 1208,
     ".got": 616,
@@ -6908,8 +6908,8 @@
   "rv64gc_zba_xtheadba/size-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 472392,
-    ".rodata": 13741,
+    ".text": 479072,
+    ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 2864,
@@ -7108,8 +7108,8 @@
   "rv64gc_zba_xtheadba/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 658648,
-    ".rodata": 4328,
+    ".text": 688052,
+    ".rodata": 4353,
     ".tbss": 4,
     ".data.rel.ro": 656,
     ".got": 592,
@@ -7121,8 +7121,8 @@
   "rv64gc_zba_xtheadba/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 507948,
-    ".rodata": 13741,
+    ".text": 517948,
+    ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 512,
     ".got": 2840,
@@ -7321,8 +7321,8 @@
   "rv64gc_zba_xtheadba/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 658648,
-    ".rodata": 4328,
+    ".text": 688052,
+    ".rodata": 4353,
     ".tbss": 4,
     ".data.rel.ro": 656,
     ".got": 592,
@@ -7334,8 +7334,8 @@
   "rv64gc_zba_xtheadba/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 507948,
-    ".rodata": 13741,
+    ".text": 517948,
+    ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 512,
     ".got": 2840,
@@ -7534,8 +7534,8 @@
   "rv64gc_zba_xtheadba/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 663244,
-    ".rodata": 4328,
+    ".text": 692728,
+    ".rodata": 4353,
     ".tbss": 4,
     ".data.rel.ro": 1208,
     ".got": 616,
@@ -7547,8 +7547,8 @@
   "rv64gc_zba_xtheadba/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 515556,
-    ".rodata": 13741,
+    ".text": 525368,
+    ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 1064,
     ".got": 2864,
