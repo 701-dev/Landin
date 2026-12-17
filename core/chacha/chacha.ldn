@@ -157,19 +157,20 @@ poly_feed: (inout s: poly_state, data: []u8) -> none =
 end poly_feed
 
 poly_finish: (inout s: poly_state, v: ptr [16]u32, tag: []mut u8) -> none =
-    --  Fold the high carry. A second pass covers the case where
-    --  adding five to limb zero carries back through every limb.
-    for pass in usize(0)..<2 do
-        mut carry: u32 = 0
+    --  Fold the high carry into the next pass. If adding five
+    --  ripples through every limb, a third pass adds five to the
+    --  small remainder. No carry can remain after that.
+    mut carry: u32 = 0
+    for pass in usize(0)..<3 do
         for i in usize(0)..<10 do
             total := s.h[i] +% carry
             s.h[i] = total & 8191
             carry = total >> 13
         end for
-        s.h[0] = s.h[0] +% (carry *% 5)
+        carry = carry *% 5
     end for
     --  h >= 2^130 - 5 exactly when h + 5 carries out of bit 129.
-    mut carry: u32 = 5
+    carry = 5
     for i in usize(0)..<10 do
         total := s.h[i] +% carry
         s.d[i] = total & 8191
