@@ -3827,6 +3827,34 @@ distributions.
 
 [Executable example](../compiler/tests/fixtures/runtime/random-draws/main.ldn)
 
+## core/curve25519
+
+For X25519 key exchange, call
+`curve25519.x25519(scalar, peer, output)` with three separate 32-byte
+buffers. Choose a uniformly random secret scalar. To derive your public
+key, use a peer buffer whose first byte is 9 and whose remaining bytes
+are zero. To agree on a secret, supply the other party’s public key
+instead. **Abort if the call returns false.** The result was all zero.
+On success pass the result to your protocol’s key derivation step.
+X25519 alone does not authenticate either party. Wrong lengths trap.
+
+For pure Ed25519 signatures, choose an independent random 32-byte seed.
+`curve25519.ed_public(seed, key)` writes the 32-byte public key.
+`curve25519.ed_sign(seed, message, signature)` writes a deterministic
+64-byte signature. Both calls trap on wrong buffer lengths. Keep the
+inputs stable and separate from the output. Signing reads the message
+twice. Erase secret buffers you own with `mem.zero_explicit` after use.
+
+`curve25519.ed_verify(key, message, signature)` returns false for a
+wrong key or signature length, a noncanonical encoding, a small-order
+public key or commitment, or a failed signature equation. Use an
+authenticated public key. These calls implement the pure variant only,
+without a context or prehash. See the [verification limits](crypto-verification.md#curve25519).
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-curve25519/main.ldn)
+· [Signing](../compiler/tests/fixtures/runtime/crypto-ed25519-sign/main.ldn)
+· [Verification](../compiler/tests/fixtures/runtime/crypto-ed25519-verify/main.ldn)
+
 ## core/chacha
 
 Use `chacha.seal(key, nonce, aad, input, output, tag)` for ChaCha20-Poly1305.

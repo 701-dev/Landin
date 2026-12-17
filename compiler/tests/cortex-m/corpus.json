@@ -1814,6 +1814,12 @@
     "runtime/counted-loops-step-as-the-scalar-loop-does": {
       "mode": "execute"
     },
+    "runtime/crypto-ed25519-sign": {
+      "mode": "execute"
+    },
+    "runtime/crypto-ed25519-verify": {
+      "mode": "execute"
+    },
     "runtime/crypto-hkdf-512": {
       "mode": "execute"
     },
@@ -3751,6 +3757,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-csv": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-curve25519": {
       "mode": "execute"
     },
     "runtime/library-shared-data": {

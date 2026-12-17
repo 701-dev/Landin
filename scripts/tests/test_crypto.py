@@ -1,6 +1,7 @@
 """Offline regression controls for the compiler and reference harnesses."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -69,6 +70,150 @@ class EmissionTests(unittest.TestCase):
             for change in changes:
                 with self.subTest(change=change), self.assertRaises(ValueError):
                     controls.check_leaf(target, code.replace(original, change), name)
+
+
+class CurveFlowTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("LANDIN_REFINE"), "set LANDIN_REFINE for compiled leaks")
+    def test_compiled_curve_leaks(self):
+        from scripts.crypto.curve_flow import MODULE, TARGETS, check_kernel, routines
+
+        root = Path(__file__).resolve().parents[2]
+        fixture = root / "scripts/crypto/curve.ldn"
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            for tree in ("core", "platform"):
+                shutil.copytree(root / tree, folder / tree)
+            module = folder / "core/curve25519"
+
+            def change(file, original, replacement):
+                source = module / file
+                text = source.read_text()
+                self.assertIn(original, text)
+                source.write_text(text.replace(original, replacement, 1))
+
+            # One compile per target. Each independent leak must fail in
+            # its own kernel even if a different leak also gets inlined.
+            change("x.ldn", "mask: u32) -> none =",
+                   "renamed: u32) -> none =\n    if renamed == 7 then return end if")
+            change("x.ldn", "change := mask", "change := renamed")
+            change("x.ldn", "        diff = diff |",
+                   "        if output[i] == 1 then ok = false return end if\n        diff = diff |")
+            change("ed.ldn", "ed_point: type", "mut leak: [2]u32 = zeroed\ned_point: type")
+            change("ed.ldn", "        delta :=", "        leak[usize(mask & 1)] = mask\n        delta :=")
+            change("ed.ldn", "    ed_base_encoded(expanded[0..<32], key)",
+                   "    if expanded[0] == 7 then return end if\n    ed_base_encoded(expanded[0..<32], key)")
+            change("field.ldn", "    dst[0] = a[0]", "    leak[0] = a[0]\n    dst[0] = a[0]")
+            change("field.ldn", "product := a[i] *% b[j]",
+                   "product := u32((u64(a[i]) *% u64(b[j])) & 0xffffffff)")
+            change("scalar.ldn", "u32(ed_order[i])", "u32(ed_order[usize(a[i] & 31)])")
+            change("scalar.ldn", "total +% u32(r[i])", "total / u32(r[i])")
+
+            ir = folder / "test.ir"
+            for target in TARGETS:
+                subprocess.run([os.environ["LANDIN_REFINE"], "compile", "--target=" + target,
+                                "--library=" + work, "--optimize=speed", "--emit=ir-annotated",
+                                fixture, "-o", ir], check=True)
+                kernels = dict(routines(ir.read_text()))
+                for name, sink in (("x_swap", "EQUAL_TO"), ("x25519", "EQUAL_TO"),
+                                   ("ed_swap", "unresolved secret store .*STORE_ELEMENT"),
+                                   ("ed_sign", "EQUAL_TO"),
+                                   ("fe_sub", "unresolved secret store .*STORE_FIELD datum"),
+                                   ("fe_mul", "WRAPPING_MULTIPLY u64"),
+                                   ("ed_borrow", "LOAD_ELEMENT"), ("ed_mul_add", "DIVIDE")):
+                    with self.subTest(target=target, routine=name):
+                        body = kernels[MODULE + name]
+                        if name == "ed_sign":
+                            self.assertIn("LOAD_FIELD u8", body)
+                        with self.assertRaisesRegex(ValueError, sink):
+                            check_kernel(body)
+
+    def test_mask_signature_and_sinks(self):
+        from scripts.crypto.curve_flow import check_kernel
+
+        prefix = ("1 ROUTINE core.curve25519.x_swap result none signature 1 params 3 values 2\n"
+                  "  slot 1 - address of [17]u32 param 1\n"
+                  "  slot 2 - address of [17]u32 param 2\n"
+                  "  slot 7 renamed u32 param 3\n"
+                  "    1 LOAD u32 slot 7\n    2 ")
+        check_kernel(prefix + "BITWISE_XOR u32 <- 1 1")
+        with self.assertRaisesRegex(ValueError, "signature"):
+            check_kernel(prefix.replace("u32 param 3", "u64 param 3") + "LEAVE")
+        for op in ("BRANCH target 1 alternative 2 <- 1",
+                   "LOAD_ELEMENT u32 slot 3 <- 1",
+                   "STORE_ELEMENT slot 3 <- 1 1",
+                   "STORE slot 9 <- 1",
+                   "STORE_FIELD datum 4 t field 1 <- 1",
+                   "STORE_VARIANT_FIELD destination slot 3 field 1 case 1 payload field 1 <- 1",
+                   "STORE_INDIRECT address slot 9 <- 1 1",
+                   "CALL none callee 1 core.curve25519.x_swap signature 1 <- 1 1 1",
+                   "CALL none callee 2 other.x_swap signature 1 <- 1 1 1"):
+            with self.subTest(op=op), self.assertRaises(ValueError):
+                check_kernel(prefix + op)
+
+    def test_field_and_multiply(self):
+        from scripts.crypto.curve_flow import check_kernel
+
+        prefix = ("1 ROUTINE core.curve25519.fe_reduce result none signature 1 params 1 values 2\n"
+                  "  slot 1 - address of [17]u32 param 1\n"
+                  "    1 LOAD_FIELD u32 slot 2 field 1\n    2 ")
+        check_kernel(prefix + "WRAPPING_MULTIPLY u32 <- 1 1")
+        for op in ("WRAPPING_MULTIPLY u64", "MULTIPLY u32", "DIVIDE u32", "EQUAL_TO bool"):
+            with self.subTest(op=op), self.assertRaisesRegex(ValueError, op):
+                check_kernel(prefix + op + " <- 1 1")
+
+    def test_inventory_and_public_calls(self):
+        from scripts.crypto.curve_flow import check_dump, check_kernel
+
+        with self.assertRaisesRegex(ValueError, "missing kernels"):
+            check_dump("")
+        with self.assertRaisesRegex(ValueError, "unexpected or duplicate"):
+            check_dump("item 1 ROUTINE core.curve25519.unknown result none")
+
+        body = ("1 ROUTINE core.curve25519.fe_sq result none signature 1 params 2 values 1\n"
+                "  slot 1 - address of [17]u32 param 1\n"
+                "  slot 2 - elements 2 of usize param 2\n"
+                "    1 CALL none callee 2 core.curve25519.fe_mul signature 2 <- 1 2 2")
+        check_kernel(body)
+        with self.assertRaisesRegex(ValueError, "new call"):
+            check_kernel(body.replace("fe_mul", "ed_verify"))
+        with self.assertRaisesRegex(ValueError, "inline call"):
+            check_kernel(body + "\n  inline 1 callee 3 core.curve25519.ed_decode_negative")
+
+    def test_field_store_reaches_reload(self):
+        from scripts.crypto.curve_flow import check_kernel
+
+        body = ("1 ROUTINE core.curve25519.fe_reduce result none signature 1 params 1 values 5\n"
+                "  slot 1 - address of [17]u32 param 1\n"
+                "  slot 2 - elements 2 of usize\n"
+                "    1 LOAD_INDIRECT u32 address slot 3 <- 9\n"
+                "    2 CONVERSION usize <- 1\n"
+                "    3 STORE_FIELD slot 2 field 1 <- 2\n"
+                "    4 LOAD_FIELD usize slot 2 field 1\n"
+                "    5 EQUAL_TO bool <- 4 9")
+        with self.assertRaisesRegex(ValueError, "EQUAL_TO"):
+            check_kernel(body)
+        with self.assertRaisesRegex(ValueError, "unresolved secret store"):
+            check_kernel(body.replace("elements 2 of usize", "address of [2]usize"))
+
+    def test_hoisted_store_destination(self):
+        from scripts.crypto.hash_flow import audit
+
+        body = ("1 ROUTINE compress values 8\n"
+                "  slot 1 - elements 2 of usize\n"
+                "  slot 2 - address of [2]usize\n"
+                "  slot 3 - address of [2]usize\n"
+                "    1 STORAGE_ADDRESS usize storage slot 1\n"
+                "    2 STORE slot 2 <- 1\n"
+                "    3 STORE slot 3 <- 1\n"
+                "    4 LOAD_INDIRECT u32 address slot 4 <- 9\n"
+                "    5 CONVERSION usize <- 4\n"
+                "    6 STORE_ELEMENT slot 2 <- 9 5 unchecked\n"
+                "    7 LOAD_ELEMENT usize slot 3 <- 9 unchecked\n"
+                "    8 EQUAL_TO bool <- 7 9")
+        with self.assertRaisesRegex(ValueError, "EQUAL_TO"):
+            audit(body)
+        with self.assertRaisesRegex(ValueError, "unresolved secret store"):
+            audit(body.replace("storage slot 1", "storage datum 1 table"))
 
 
 class HashFlowTests(unittest.TestCase):
@@ -217,6 +362,7 @@ class HashFlowTests(unittest.TestCase):
 
         prefix = ("1 ROUTINE permute values 4\n"
                   "  slot 1 - address of u32\n"
+                  "  slot 2 - u32\n"
                   "    1 LOAD_INDIRECT u32 address slot 1 <- 9\n"
                   "    2 STORE slot 2 <- 1\n"
                   "    3 LOAD u32 slot 2\n    4 ")

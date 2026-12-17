@@ -1,0 +1,54 @@
+--  Scalars are little endian. The order of the Ed25519 base point is
+--  L = 2^252 + 27742317777372353535851937790883648493.
+ed_order: [32]u8 = [
+    237, 211, 245, 92, 26, 99, 18, 88, 214, 156, 247, 162, 222, 249, 222, 20,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16]
+
+--  The high bit of a wrapped byte difference is the borrow.
+ed_borrow: (a: []u8) -> (borrow: u32) =
+    borrow = 0
+    for i in usize(0)..<32 do
+        borrow = (u32(a[i]) -% u32(ed_order[i]) -% borrow) >> 31
+    end for
+end ed_borrow
+
+--  Shift in one bit at a time, keeping the prefix modulo L. Each
+--  shifted value is below 2L, so it fits and needs at most one subtraction.
+ed_reduce: (output: []mut u8, wide: []u8) -> none =
+    for i in usize(0)..<32 do
+        output[i] = 0
+    end for
+    for step in usize(0)..<512 do
+        bit := 511 - step
+        mut carry := (u32(wide[bit >> 3]) >> u32(bit & 7)) & 1
+        for i in usize(0)..<32 do
+            total := (u32(output[i]) << 1) | carry
+            output[i] = u8(total & 255)
+            carry = total >> 8
+        end for
+        mask := ed_borrow(output) -% 1
+        mut borrow: u32 = 0
+        for i in usize(0)..<32 do
+            diff := u32(output[i]) -% (u32(ed_order[i]) & mask) -% borrow
+            output[i] = u8(diff & 255)
+            borrow = diff >> 31
+        end for
+    end for
+end ed_reduce
+
+--  Form r + k*s in the caller's 64-byte scratch. Each column has
+--  at most 32 byte products, one byte of r and a carry below 8192.
+ed_mul_add: (wide: []mut u8, r: []u8, k: []u8, s: []u8) -> none =
+    mut carry: u32 = 0
+    for i in usize(0)..<64 do
+        mut total := carry
+        if i < 32 then total = total +% u32(r[i]) end if
+        for j in usize(0)..<32 do
+            if j <= i and i - j < 32 then
+                total = total +% (u32(k[j]) *% u32(s[i - j]))
+            end if
+        end for
+        wide[i] = u8(total & 255)
+        carry = total >> 8
+    end for
+end ed_mul_add

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if (( $# == 0 )); then
-    echo "usage: $0 [--aead] OBJECT [extra linker arguments ...]" >&2
+    echo "usage: $0 [--aead|--curve] OBJECT [extra linker arguments ...]" >&2
     exit 2
 fi
 if [[ $(uname -sm) != "Linux x86_64" ]]; then
@@ -14,6 +14,9 @@ fi
 source=timing.c
 if [[ $1 == --aead ]]; then
     source=timing_aead.c
+    shift
+elif [[ $1 == --curve ]]; then
+    source=timing_curve.c
     shift
 fi
 

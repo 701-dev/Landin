@@ -329,3 +329,94 @@ retained 79,978 raw samples. The largest reported absolute t statistic
 was 3.70, with 2,133.72 for the delayed control. This sample detected
 no difference for the selected classes. It says nothing about other
 processors, compiler settings or physical side channels.
+
+## Curve25519
+
+The [curve module](library.md#corecurve25519) implements
+[X25519](https://www.rfc-editor.org/rfc/rfc7748#section-5) and
+[pure Ed25519](https://www.rfc-editor.org/rfc/rfc8032#section-5.1).
+Treat scalar and seed bytes, intermediate coordinates and signing
+nonces as secret. Addresses and lengths are public. X25519 masks the
+peer’s top bit, reduces the coordinate and reveals whether the complete
+result was zero. Its ladder takes 255 steps. Ed25519 uses complete
+extended-coordinate addition, conditional swaps and fixed-length
+scalar reduction. Signing derives the public key from the seed itself.
+The public verification path checks the original scalar against the
+group order and compares the encoded point [S]B − [k]A with R. It uses
+all 512 challenge bits and rejects small-order A and R. It does not
+require prime-subgroup membership.
+
+Field elements have 17 limbs of 15 bits. Splitting each 30-bit product
+before column accumulation keeps the arithmetic within 32 bits. The
+Z3 script matches the source loops, checks the bounds, and proves the
+integer identities for addition, biased subtraction, multiplication,
+squaring and reduction modulo 2²⁵⁵ − 19. It also checks byte packing and
+the exponent for inversion. A deliberately narrowed 29-bit product
+bound must produce a counterexample. These checks assume the language
+operations behave as specified. They do not prove the group formulas,
+signature algorithm or generated machine code.
+
+Run in the development shell with the same `REFINE` and `WOLFSSL` as
+above. The long iteration test compares both words at every boundary
+between 10,000-step segments of the million-step chain.
+
+```sh
+nix shell --inputs-from . nixpkgs#z3 --command python3 scripts/crypto/field.py
+python3 scripts/crypto/curve_flow.py "$REFINE"
+LANDIN_REFINE="$REFINE" python3 scripts/script_tests.py test_crypto test_crypto_curve
+work=$(mktemp -d)
+rev=cb2308fa39a7451e03405ef4796d62dc9924d82d
+for file in x25519_test.json ed25519_test.json; do
+    curl -fsSL "https://raw.githubusercontent.com/C2SP/wycheproof/$rev/testvectors_v1/$file" -o "$work/$file"
+done
+"$REFINE" compile --library=. --optimize=speed --emit=asm \
+    scripts/crypto/curve.ldn -o "$work/curve.s"
+cc -shared "$work/curve.s" -o "$work/curve.so"
+python3 scripts/crypto/curve.py --candidate "$work/curve.so" --wolfssl "$WOLFSSL" --wycheproof "$work"
+python3 scripts/crypto/curve.py --candidate "$work/curve.so" --wolfssl "$WOLFSSL" --million
+scripts/crypto/timing.sh --curve "$work/curve.so"
+```
+
+On Linux x86-64 the speed build passed the two X25519 function vectors,
+the key exchange and the iteration tests, and all five pure Ed25519
+examples. All 518 Wycheproof X25519 outputs matched, including the 31
+all-zero results refused by the API. Ed25519 accepted all 117 valid
+cases and refused all 64 invalid cases. Of 29 marked acceptable,
+seven met the verification policy above. Differential tests compared
+112 cases per algorithm with wolfSSL 5.9.1.
+
+The table reports median microseconds per call on a shared AMD EPYC
+7302, five samples of 16 calls including wrappers. Signing and verification
+used a 64-byte message. These are sample costs on that machine.
+
+| Operation | Landin | wolfSSL |
+|---|---:|---:|
+| X25519 | 1895.65 | 46.87 |
+| Ed25519 public key | 3317.53 | 27.46 |
+| Ed25519 signing | 6955.68 | 47.86 |
+| Ed25519 verification | 9761.07 | 62.10 |
+
+The dudect run compared fixed and random private inputs for exchange,
+public key derivation and signing. Each class had over 12,000 raw
+measurements per operation. The largest reported absolute t statistic
+was 1.89. The delayed control reached 2102.61. Only the first-order test
+had enough samples. This run cannot establish constant time on other
+processors. Check in particular that
+the target’s 32-bit multiply has operand-independent timing.
+
+Separate exchange, signing and verification examples fit the 32 KiB
+firmware profile even without optimization. The deepest observed
+Cortex-M and RV32 stack was 3,456 of 4,096 bytes during signing.
+The largest compiler-reported Xtensa depth was 2,608 bytes. Allow
+space for your own callers and interrupts.
+
+The IR audit checks the curve routines and the equality mask used in
+verification at four profiles on eleven targets. Lowered parameter
+positions identify secret scalar arguments. Slice addresses and lengths
+are public, and the audit follows secret data through field loads and
+stores. It rejects unresolved secret writes. Verification inputs are
+public. The checker separates the routines that branch on them from
+the signing and exchange paths. X25519 releases a single status bit
+after combining every byte. The module explicitly erases the clamped
+scalar, expanded seed, private scalar buffers, working points and
+field scratch. The limits on registers and compiler spills still apply.

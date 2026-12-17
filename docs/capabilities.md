@@ -1335,6 +1335,9 @@ module, and no `core` module is in an import cycle or reaches half of
   `core/blake3` unkeyed hashing with extendable output. `core/hmac` and
   `core/hkdf` use either SHA-2 width. See the [examples](library.md#coresha2)
   and [verification limits](crypto-verification.md).
+- **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
+  implements X25519 and pure Ed25519, including public key derivation,
+  signing and verification. See the [checks and limits](crypto-verification.md#curve25519).
 - **Authenticated encryption.** [`core/chacha`](library.md#corechacha)
   implements ChaCha20-Poly1305 and [`core/gcm`](library.md#coregcm)
   implements AES-GCM at all three key sizes. Both use a 12-byte nonce

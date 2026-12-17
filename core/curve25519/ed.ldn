@@ -1,0 +1,292 @@
+--  Pure Ed25519 (RFC 8032 section 5.1). Extended Edwards coordinates
+--  (X:Y:Z:T) represent (X/Z, Y/Z) with XY = ZT.
+import core/bits
+import core/mem
+import core/panic
+import core/sha2
+
+ed_point: type = struct
+    x: [17]u32
+    y: [17]u32
+    z: [17]u32
+    t: [17]u32
+end ed_point
+
+--  d = -121665/121666, sqrt(-1) = 2^((p-1)/4), and the base point.
+ed_d: [17]u32 = [
+    30883, 9906, 14120, 12122, 2743, 10299, 4944, 14341, 6144,
+    29649, 26077, 14851, 14540, 32718, 2779, 13943, 20995]
+ed_sqrt_m1: [17]u32 = [
+    8368, 5149, 27805, 10096, 18316, 9724, 427, 8588, 10031,
+    30639, 25847, 26628, 12980, 15329, 5104, 4672, 11139]
+ed_bx: [17]u32 = [
+    21786, 7755, 13698, 19121, 31532, 9396, 22565, 5731, 23657,
+    11704, 18423, 10001, 27658, 19071, 29531, 7017, 8553]
+ed_by: [17]u32 = [
+    26200, 19660, 6553, 13107, 26214, 19660, 6553, 13107, 26214,
+    19660, 6553, 13107, 26214, 19660, 6553, 13107, 26214]
+
+ed_wipe: (inout p: ed_point) -> none =
+    raw: ptr mut [272]u8 = ptr(usize(addr p))
+    mem.zero_explicit(raw.val[0..<sizeof ed_point])
+end ed_wipe
+
+--  Complete addition (section 5.1.4). The pointers may coincide for
+--  doubling. Reuse coordinates only after the last read of both inputs.
+ed_add: (p: ptr mut ed_point, q: ptr ed_point) -> none =
+    mut a: [17]u32 = zeroed
+    mut b: [17]u32 = zeroed
+    mut c: [17]u32 = zeroed
+    fe_sub(a, p.val.y, p.val.x)
+    fe_sub(b, q.val.y, q.val.x)
+    fe_mul(c, a, b)
+    fe_add(a, p.val.y, p.val.x)
+    fe_add(b, q.val.y, q.val.x)
+    fe_mul(p.val.x, a, b)
+    fe_mul(a, p.val.t, q.val.t)
+    fe_mul(b, a, ed_d)
+    fe_add(p.val.t, b, b)
+    fe_mul(a, p.val.z, q.val.z)
+    fe_add(p.val.y, a, a)
+
+    --  A, B, C, D are in c, X, T, Y. Form E, H, F, G in a, Z, b, X.
+    fe_sub(a, p.val.x, c)
+    fe_add(p.val.z, p.val.x, c)
+    fe_sub(b, p.val.y, p.val.t)
+    fe_add(p.val.x, p.val.y, p.val.t)
+    fe_mul(p.val.y, p.val.x, p.val.z)
+    fe_mul(p.val.t, a, p.val.z)
+    fe_mul(p.val.z, b, p.val.x)
+    fe_mul(p.val.x, a, b)
+    first: ptr mut [68]u8 = ptr(usize(addr a))
+    second: ptr mut [68]u8 = ptr(usize(addr b))
+    third: ptr mut [68]u8 = ptr(usize(addr c))
+    mem.zero_explicit(first.val[0..<68])
+    mem.zero_explicit(second.val[0..<68])
+    mem.zero_explicit(third.val[0..<68])
+end ed_add
+
+ed_swap: (inout a: [17]u32, inout b: [17]u32, mask: u32) -> none =
+    for i in usize(0)..<17 do
+        delta := (a[i] ^ b[i]) & mask
+        a[i] = a[i] ^ delta
+        b[i] = b[i] ^ delta
+    end for
+end ed_swap
+
+ed_swap_points: (inout p: ed_point, inout q: ed_point, mask: u32) -> none =
+    ed_swap(p.x, q.x, mask)
+    ed_swap(p.y, q.y, mask)
+    ed_swap(p.z, q.z, mask)
+    ed_swap(p.t, q.t, mask)
+end ed_swap_points
+
+--  Starting at (0,Q), maintain consecutive multiples of Q. Leave
+--  the pair swapped across iterations until the next bit differs.
+ed_mul: (inout p: ed_point, inout q: ed_point, scalar: []u8) -> none =
+    ed_wipe(p)
+    p.y[0] = 1
+    p.z[0] = 1
+    mut previous: u32 = 0
+    mut bit := lenof scalar << 3
+    while bit > 0 do
+        bit = bit - 1
+        digit := (u32(scalar[bit >> 3]) >> u32(bit & 7)) & 1
+        mask := u32(0) -% digit
+        ed_swap_points(p, q, previous ^ mask)
+        ed_add(addr q, addr p)
+        ed_add(addr p, addr p)
+        previous = mask
+    end while
+    ed_swap_points(p, q, previous)
+    ed_wipe(q)
+end ed_mul
+
+ed_base: (inout p: ed_point, scalar: []u8) -> none =
+    mut q: ed_point = zeroed
+    q.x = ed_bx
+    q.y = ed_by
+    q.z[0] = 1
+    fe_mul(q.t, ed_bx, ed_by)
+    ed_mul(p, q, scalar)
+end ed_base
+
+ed_encode: (p: ptr ed_point, output: []mut u8) -> none =
+    mut inverse: [17]u32 = zeroed
+    mut coord: [17]u32 = zeroed
+    fe_inv(inverse, p.val.z)
+    fe_mul(coord, p.val.y, inverse)
+    fe_encode(output, coord)
+    fe_mul(coord, p.val.x, inverse)
+    output[31] = output[31] | u8((coord[0] & 1) << 7)
+    first: ptr mut [68]u8 = ptr(usize(addr inverse))
+    second: ptr mut [68]u8 = ptr(usize(addr coord))
+    mem.zero_explicit(first.val[0..<68])
+    mem.zero_explicit(second.val[0..<68])
+end ed_encode
+
+ed_base_encoded: (scalar: []u8, output: []mut u8) -> none =
+    mut p: ed_point = zeroed
+    ed_base(p, scalar)
+    ed_encode(addr p, output)
+    ed_wipe(p)
+end ed_base_encoded
+
+ed_hash: (a: []u8, b: []u8, message: []u8, digest: []mut u8) -> none =
+    mut state := sha2.new_512()
+    sha2.update_512(state, a)
+    sha2.update_512(state, b)
+    sha2.update_512(state, message)
+    sha2.finalize_512(state, digest)
+end ed_hash
+
+ed_expand: (seed: []u8, expanded: []mut u8) -> none =
+    mut state := sha2.new_512()
+    sha2.update_512(state, seed)
+    sha2.finalize_512(state, expanded)
+    expanded[0] = expanded[0] & 248
+    expanded[31] = (expanded[31] & 63) | 64
+end ed_expand
+
+--- Derive the Ed25519 public key from a 32-byte secret seed.
+--- Supply a separate 32-byte output buffer.
+public ed_public: (seed: []u8, output: []mut u8) -> none =
+    panic.require(lenof seed == 32 and lenof output == 32)
+    mut expanded: [64]u8 = zeroed
+    ed_expand(seed, expanded)
+    ed_base_encoded(expanded[0..<32], output)
+    mem.zero_explicit(expanded)
+end ed_public
+
+--- Sign the message with pure Ed25519. Supply a 32-byte secret seed
+--- and a separate 64-byte signature buffer. Keep the message unchanged
+--- throughout both passes.
+public ed_sign: (seed: []u8, message: []u8, signature: []mut u8) -> none =
+    panic.require(lenof seed == 32 and lenof signature == 64)
+    mut expanded: [64]u8 = zeroed
+    mut wide: [64]u8 = zeroed
+    mut r: [32]u8 = zeroed
+    mut k: [32]u8 = zeroed
+    mut key: [32]u8 = zeroed
+    ed_expand(seed, expanded)
+    ed_base_encoded(expanded[0..<32], key)
+    ed_hash(expanded[32..<64], message[0..<0], message, wide)
+    ed_reduce(r, wide)
+    ed_base_encoded(r, signature[0..<32])
+    ed_hash(signature[0..<32], key, message, wide)
+    ed_reduce(k, wide)
+    ed_mul_add(wide, r, k, expanded[0..<32])
+    --  Keep partial remainders private until S is complete.
+    ed_reduce(r, wide)
+    for i in usize(0)..<32 do
+        signature[32 + i] = r[i]
+    end for
+    mem.zero_explicit(expanded)
+    mem.zero_explicit(wide)
+    mem.zero_explicit(r)
+    mem.zero_explicit(k)
+    mem.zero_explicit(key)
+end ed_sign
+
+ed_diff: (a: []u32, b: []u32) -> (diff: u32) =
+    diff = 0
+    for i in usize(0)..<17 do
+        diff = diff | (a[i] ^ b[i])
+    end for
+end ed_diff
+
+--  Decode the public key as -A. Check the original y before solving
+--  x^2 = (y^2 - 1)/(d*y^2 + 1). The denominator cannot vanish since
+--  -d is a nonsquare. Branches here depend only on the public key.
+ed_decode_negative: (inout p: ed_point, key: []u8) -> (ok: bool) =
+    ok = false
+    mut encoded: [32]u8 = zeroed
+    fe_decode(p.y, key)
+    fe_encode(encoded, p.y)
+    encoded[31] = encoded[31] | (key[31] & 128)
+    for i in usize(0)..<32 do
+        return when key[i] <> encoded[i]
+    end for
+    p.z = zeroed
+    p.z[0] = 1
+    mut check: [17]u32 = zeroed
+    mut u: [17]u32 = zeroed
+    fe_sq(p.x, p.y)
+    fe_mul(check, p.x, ed_d)
+    fe_add(p.t, check, p.z)
+    fe_sub(u, p.x, p.z)
+    fe_inv(check, p.t)
+    fe_mul(p.t, u, check)
+
+    --  Raise x^2 to (p+3)/8 = 2^252 - 2. A square root of the
+    --  negation can be corrected by multiplication by sqrt(-1).
+    p.x = p.t
+    for i in usize(0)..<250 do
+        fe_sq(check, p.x)
+        fe_mul(p.x, check, p.t)
+    end for
+    fe_sq(u, p.x)
+    fe_sq(check, u)
+    if ed_diff(check, p.t) <> 0 then
+        fe_mul(p.x, u, ed_sqrt_m1)
+        fe_sq(check, p.x)
+        return when ed_diff(check, p.t) <> 0
+    else
+        p.x = u
+    end if
+    if (p.x[0] & 1) == (u32(key[31]) >> 7) then
+        check = zeroed
+        u = p.x
+        fe_sub(p.x, check, u)
+    end if
+    fe_mul(p.t, p.x, p.y)
+    ok = true
+end ed_decode_negative
+
+--  [8]P is the identity iff [4]P has x = 0. This also excludes
+--  both sign encodings of points whose own x is zero.
+ed_small_mask: (inout p: ed_point) -> (mask: u32) =
+    ed_add(addr p, addr p)
+    ed_add(addr p, addr p)
+    mut x: u32 = 0
+    for i in usize(0)..<17 do
+        x = x | p.x[i]
+    end for
+    mask = bits.ct_eq(x, 0)
+end ed_small_mask
+
+--  Compare R against the canonical encoding of [S]B - [k]A.
+--  Use all 512 bits of k since A need not have prime order.
+ed_equation: (key: []u8, signature: []u8, k: []u8) -> (ok: bool) =
+    ok = false
+    mut q: ed_point = zeroed
+    return when not ed_decode_negative(q, key)
+    mut p := q
+    return when ed_small_mask(p) <> 0
+    ed_mul(p, q, k)
+    ed_base(q, signature[32..<64])
+    ed_add(addr p, addr q)
+    ed_wipe(q)
+    mut encoded: [32]u8 = zeroed
+    ed_encode(addr p, encoded)
+    mut diff := ed_small_mask(p)
+    ed_wipe(p)
+    for i in usize(0)..<32 do
+        diff = diff | u32(encoded[i] ^ signature[i])
+    end for
+    mem.zero_explicit(encoded)
+    ok = diff == 0
+end ed_equation
+
+--- Verify a pure Ed25519 signature. Reject wrong lengths, noncanonical
+--- encodings, small-order public keys and small-order R. The public key
+--- has 32 bytes and the signature has 64.
+public ed_verify: (key: []u8, message: []u8, signature: []u8) -> (ok: bool) =
+    ok = false
+    return when lenof key <> 32 or lenof signature <> 64
+    return when ed_borrow(signature[32..<64]) == 0
+    mut k: [64]u8 = zeroed
+    ed_hash(signature[0..<32], key, message, k)
+    ok = ed_equation(key, signature, k)
+    mem.zero_explicit(k)
+end ed_verify
