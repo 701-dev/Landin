@@ -6461,6 +6461,81 @@ The program runs a server fibre and a client fibre over one loopback
 connection; each waits in `receive` while the other runs, so their lines
 interleave.
 
+## hosted/http
+
+An HTTP/1.1 client connects with `net.connect` and sends a request. A
+server takes a connection from `net.accept`, reads a request and sends
+a response. Either can use `hosted/blocking` or `hosted/events`. To put
+TLS beneath HTTP, pass a provider whose `io.reader` and `io.writer`
+transfer the plaintext of that connection. HTTP never opens or closes
+a socket itself.
+
+Both clients pipeline two requests before reading the responses.
+The blue connection stays open for a third exchange.
+
+```landin
+    if state.second then
+        try http.send(tx, host, fd, false, false,
+                      "POST /blue HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "blue")
+        try http.send(tx, host, fd, false, false, "GET /more HTTP/1.1\r\nHost: localhost\r\n\r\n", "")
+    else
+        try http.send(tx, host, fd, false, false,
+                      "POST /red HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "red")
+        try http.send(tx, host, fd, false, false,
+                      "GET /last HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
+    end if
+    a := try http.receive(rx, host, fd, true, false, head, data)
+```
+
+The first flag selects a response (`true`) or a request (`false`).
+For a response the second flag must say whether its request was HEAD.
+Keep that fact for each request in pipeline order. After a successful
+informational reply, read again for the same request until its final
+response arrives. An informational response with `Connection: close`
+would end the stream before the final response. Both calls refuse it
+with `http.invalid` and retire the stream. The writer emits none of
+that head. The reader treats the exchange as incomplete even if it has
+buffered another response. Close without retrying.
+
+A server reads with both flags false. The method is `head[0..<request.method_end]` and the
+origin-form target is `head[request.method_end + 1..<request.target_end]`.
+
+- Keep one zeroed stream per direction for the life of each connection.
+  Read and write in order, with only one operation per direction at a
+  time. The reader retains bytes of later messages. On any failure close
+  the connection and discard both streams. A write may already have sent
+  part of the message. When either stream is `retired` after success,
+  finish the current exchange and close. Set transport time limits for
+  untrusted peers.
+- Give `send` a complete head, including the empty line. Construct it from
+  trusted fields only. Validation cannot tell an injected, well-formed
+  field from one the caller intended. Supply the decoded body separately.
+  Use Content-Length or Transfer-Encoding chunked for nonempty requests.
+  For chunked messages the writer adds chunk sizes and the terminator.
+  A response that permits a body and has neither field ends at EOF.
+- `receive` fills separate caller buffers. Only the first `head_size`
+  and `size` bytes belong to this message. The head includes the empty
+  line. The body has no chunk framing. The head limit is 32768 bytes,
+  each line at most 8192 before CRLF, and a chunk size line at most
+  128 including CRLF. Chunk extensions are checked and ignored.
+  Buffer and line limits give `http.too_large`.
+- Only HTTP/1.1 is accepted. HTTP/1.0 requests and responses are refused.
+  This interface accepts origin-form requests with one Host (up to
+  1024 bytes), just chunked as a transfer coding, and only close or
+  keep-alive as a Connection value. It refuses absolute-form targets,
+  `OPTIONS *`, leading blank lines, Connection lists, duplicate lengths, mixed
+  framing, bare line endings, folded fields, trailers, Expect, upgrades
+  and CONNECT. Unsupported or malformed input and premature EOF give
+  `http.invalid`, as does EOF while waiting for the next request.
+  Transport failures, including a writer reporting zero progress on
+  nonempty input, give `io.io_failed`.
+
+[Executable example](../compiler/tests/fixtures/runtime/http-events/main.ldn)
+
+Two clients and two servers run as fibres. A separate blocking exchange
+checks that the server refuses a request with conflicting length fields
+and discards the next request on that connection.
+
 ## hosted/system
 
 What a hosted program needs that does not wait, the same under either

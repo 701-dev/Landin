@@ -1420,7 +1420,7 @@ Compiling `refine` itself to WebAssembly stays outside and non-blocking.
 
 ### R30.10 — Wasm design and concurrency spike
 
-Status: planned
+Status: complete
 Depends on: R26.20
 
 Study recent Linux-on-Wasm prior art (**Unkernel**, **LinuxOnTab 2.0**, Joel
@@ -1432,12 +1432,18 @@ against Landin's stackful-fibre and thread model in `wasmtime` and V8:
 
 Record the binary encoding strategy (direct `.wasm` emitter vs `.wat`),
 linear memory layout, call/shadow-stack ABI, trap semantics, and host bridge
-contract under proposed `roadmap/inputs/wasm-design.md`.
+contract in `roadmap/inputs/wasm-design.md`.
 
-Exit evidence: proposed `roadmap/inputs/wasm-design.md` with measured JSPI switch and
+Exit evidence: `roadmap/inputs/wasm-design.md` with measured JSPI switch and
 Worker overhead in `wasmtime` and V8, ABI/memory layout contract, and
 maintainer questions filed for any open target choices; cross-provider review
 passed.
+
+Done: [The proposal](roadmap/inputs/wasm-design.md) specifies direct binary
+emission, memory, calls, traps and host adapters. The paired probes measure
+JSPI and Workers in Chromium and the distinct native equivalents in
+Wasmtime. Q-1290 asks about the separate engine stack limit. Batch 53 lean
+gate run `50160639658` passed on `74dc0be55c2d`.
 
 ### R30.20 — `wasm32` freestanding backend
 
@@ -1491,7 +1497,7 @@ without blocking R25-R30.
 
 ### R31.10 — HTTP/1.1 client and server
 
-Status: planned
+Status: complete
 Depends on: R27.20, R28.20
 
 Implement an HTTP/1.1 client and server over `core/net`, `hosted/blocking` /
@@ -1501,6 +1507,15 @@ transport so TLS can wrap connections without changing HTTP code).
 Exit evidence: client/server integration fixtures (pipelining, chunked
 transfer, keep-alive, malformed-request refusals, concurrent fibre server)
 passing on Linux, macOS and Windows.
+
+Done: `hosted/http` reads and writes HTTP/1.1 over replaceable byte
+streams. The client and server share framing checks and retire a stream
+after failure. The two HTTP fixtures cover pipelined fibre exchanges,
+blocking refusals, chunked bodies and short transfers on Linux, macOS
+and Windows. Review found that a closing informational response left
+no way to finish the exchange. Both directions now reject it, with
+Linux checks for that refusal, exact errors and distinct fibre traffic.
+SR-4184 records the remaining interoperability and buffering limits.
 
 ### R31.20 — Threaded `numeric/dense` level-3 routines
 

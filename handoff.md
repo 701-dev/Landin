@@ -270,7 +270,7 @@ release or version decision stay outside it, owned by the successor families
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Next roadmap item: R30.10 — Wasm design and concurrency spike (planned).**
+**Next roadmap item: R30.20 — `wasm32` freestanding backend (planned).**
 
 ## Versions
 

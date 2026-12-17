@@ -1,0 +1,371 @@
+-- HTTP/1.1 over a connected byte stream. One grammar for both directions.
+import core/io
+import core/mem
+import core/text
+import strings/url
+
+--- invalid HTTP message or retired stream
+public invalid: atom
+--- message line, head or body exceeds its limit
+public too_large: atom
+--- Close the connection after any failure, including partial output.
+public failure: type = invalid | too_large | io.io_failed
+
+--- Zero once per connection. Keep across messages for pipelined input.
+public stream: type = struct
+    bytes: [2048]u8
+    first: usize
+    past: usize
+    retired: bool
+end stream
+
+--- Sizes of the complete head and decoded body, method and target offsets
+--- (method starts at zero), response status and framing facts.
+public message: type = struct
+    head_size: usize
+    size: usize
+    method_end: usize
+    target_end: usize
+    status: usize
+    chunked: bool
+    closing: bool
+    has_length: bool
+    head_only: bool
+end message
+
+fold: (c: u8) -> (b: u8) =
+    b = c
+    if c >= 65 and c <= 90 then b += 32 end if
+end fold
+
+same: (s: []u8, lower: []u8) -> (yes: bool) =
+    yes = false
+    if lenof s <> lenof lower then return end if
+    for i in usize(0)..<lenof s do
+        if fold(s[i]) <> lower[i] then return end if
+    end for
+    yes = true
+end same
+
+number: (s: []u8, base: usize) -> (n: usize) ! invalid =
+    maximum: usize = 0 -% 1
+    fail invalid when lenof s == 0
+    n = 0
+    for c in s do
+        mut d: usize = 0
+        if c >= 48 and c <= 57 then d = usize(c) - 48
+        elsif fold(c) >= 97 and fold(c) <= 102 then d = usize(fold(c)) - 87
+        else fail invalid
+        end if
+        fail invalid when d >= base or n > (maximum - d) / base
+        n = n * base + d
+    end for
+end number
+
+token: (s: []u8) -> none ! invalid =
+    extra: []u8 = "!#$%&'*+-.^_`|~"
+    fail invalid when lenof s == 0
+    for c in s do
+        fail invalid when not ((fold(c) >= 97 and fold(c) <= 122)
+                               or (c >= 48 and c <= 57) or mem.find(extra, c) < lenof extra)
+    end for
+end token
+
+authority: (s: []u8) -> none ! invalid =
+    mut buf: [1026]u8 = zeroed
+    fail invalid when lenof s == 0 or lenof s > 1024
+    buf[0] = 47
+    buf[1] = 47
+    for i in usize(0)..<lenof s do
+        fail invalid when s[i] == 37 or s[i] == 44
+        buf[i + 2] = s[i]
+    end for
+    r := url.parse(buf[0..<lenof s + 2]) else (problem)
+        _ = problem
+        fail invalid
+    end
+    fail invalid when r.userinfo.present or r.host.first == r.host.past
+      or r.authority.past <> lenof s + 2
+    if r.port.present then
+        port := try number(buf[r.port.first..<r.port.past], 10)
+        fail invalid when port > 65535
+    end if
+end authority
+
+start_line: (s: []u8, response: bool, inout m: message) -> none ! invalid =
+    if response then
+        fail invalid when lenof s < 13 or not text.equal_bytes(s[0..<9], "HTTP/1.1 ") or s[12] <> 32
+        m.status = try number(s[9..<12], 10)
+        fail invalid when m.status < 100 or m.status > 599 or m.status == 101
+        m.head_only = m.head_only or m.status < 200 or m.status == 204 or m.status == 304
+    else
+        a := mem.find(s, 32)
+        try token(s[0..<a])
+        fail invalid when lenof s - a < 11
+        b := lenof s - 9
+        fail invalid when not text.equal_bytes(s[b..<lenof s], " HTTP/1.1")
+        fail invalid when s[a + 1] <> 47 or text.equal_bytes(s[0..<a], "CONNECT")
+        r := url.parse(s[a + 1..<b]) else (problem)
+            _ = problem
+            fail invalid
+        end
+        fail invalid when r.fragment.present or r.authority.present
+        m.method_end = a
+        m.target_end = b
+    end if
+end start_line
+
+ows: (c: u8) -> (yes: bool) =
+    yes = c == 32 or c == 9
+end ows
+
+field: (name: []u8, value: []u8, inout m: message, inout host_seen: bool) -> none ! invalid =
+    try token(name)
+    if same(name, "host") then
+        fail invalid when host_seen
+        host_seen = true
+        try authority(value)
+    elsif same(name, "content-length") then
+        fail invalid when m.has_length or m.chunked
+        m.has_length = true
+        m.size = try number(value, 10)
+    elsif same(name, "transfer-encoding") then
+        fail invalid when m.has_length or m.chunked or not same(value, "chunked")
+        m.chunked = true
+    elsif same(name, "connection") then
+        if same(value, "close") then m.closing = true
+        else fail invalid when not same(value, "keep-alive")
+        end if
+    elsif same(name, "upgrade") or same(name, "expect") or same(name, "trailer") then
+        fail invalid
+    end if
+end field
+
+parse: (head: []u8, response: bool, for_head: bool) -> (m: message) ! failure =
+    m = zeroed
+    m.head_size = lenof head
+    m.head_only = response and for_head
+    mut host_seen := false
+    mut i: usize = 0
+    while i < lenof head do
+        a := i
+        while i < lenof head and head[i] <> 13 do
+            fail invalid when (head[i] < 32 and head[i] <> 9) or head[i] == 127
+            inc i
+        end while
+        fail invalid when lenof head - i < 2 or head[i + 1] <> 10
+        b := i
+        i += 2
+        fail too_large when b - a > 8192
+        if a == 0 then
+            try start_line(head[a..<b], response, m)
+        elsif a == b then
+            fail invalid when i <> lenof head or (not response and not host_seen)
+            if response then
+                -- An interim reply requires a final one on this stream.
+                fail invalid when m.status < 200 and m.closing
+                fail invalid when (m.status < 200 or m.status == 204) and (m.has_length or m.chunked)
+                if m.head_only then m.size = 0
+                elsif not m.has_length and not m.chunked then m.closing = true
+                end if
+            end if
+            return
+        else
+            colon := a + mem.find(head[a..<b], 58)
+            fail invalid when colon == b
+            mut lo := colon + 1
+            mut hi := b
+            while lo < hi and ows(head[lo]) do inc lo end while
+            while lo < hi and ows(head[hi - 1]) do dec hi end while
+            try field(head[a..<colon], head[lo..<hi], m, host_seen)
+        end if
+    end while
+    fail invalid
+end parse
+
+more: (inout s: stream, reader: any io.reader, fd: io.file) -> (ready: bool) ! failure =
+    if s.first == s.past then
+        s.first = 0
+        s.past = try reader.read(fd, s.bytes)
+        fail invalid when s.past > lenof s.bytes
+    end if
+    ready = s.first < s.past
+end more
+
+take: (inout s: stream, reader: any io.reader, fd: io.file) -> (c: u8) ! failure =
+    ready := try more(s, reader, fd)
+    fail invalid when not ready
+    c = s.bytes[s.first]
+    inc s.first
+end take
+
+line: (inout s: stream, reader: any io.reader, fd: io.file, out: []mut u8)
+      -> (n: usize) ! failure =
+    n = 0
+    loop do
+        fail too_large when n >= 8194 or n == lenof out
+        c := try take(s, reader, fd)
+        out[n] = c
+        inc n
+        if c == 13 then
+            fail too_large when n >= 8194 or n == lenof out
+            out[n] = try take(s, reader, fd)
+            fail invalid when out[n] <> 10
+            inc n
+            return
+        end if
+        fail invalid when c == 10
+    end loop
+end line
+
+payload: (inout s: stream, reader: any io.reader, fd: io.file, out: []mut u8,
+          until_eof: bool) -> (n: usize) ! failure =
+    n = 0
+    while until_eof or n < lenof out do
+        ready := try more(s, reader, fd)
+        if not ready then
+            fail invalid when not until_eof
+            return
+        end if
+        fail too_large when n == lenof out
+        mut count := s.past - s.first
+        if count > lenof out - n then count = lenof out - n end if
+        for i in usize(0)..<count do out[n + i] = s.bytes[s.first + i] end for
+        n += count
+        s.first += count
+    end while
+end payload
+
+-- Check each extension even though none changes the decoded payload.
+-- Whitespace is allowed before separators but never at end of line.
+skip_space: (s: []u8, at: usize) -> (i: usize) =
+    i = at
+    while i < lenof s and ows(s[i]) do inc i end while
+end skip_space
+
+word: (s: []u8, at: usize) -> (i: usize) ! invalid =
+    i = at
+    while i < lenof s and s[i] <> 59 and s[i] <> 61 and not ows(s[i]) do inc i end while
+    try token(s[at..<i])
+end word
+
+chunk_size: (s: []u8) -> (count: usize) ! invalid =
+    mut i: usize = 0
+    while i < lenof s and s[i] <> 59 and not ows(s[i]) do inc i end while
+    count = try number(s[0..<i], 16)
+    while i < lenof s do
+        i = skip_space(s, i)
+        fail invalid when i == lenof s or s[i] <> 59
+        i = try word(s, skip_space(s, i + 1))
+        eq := skip_space(s, i)
+        if eq < lenof s and s[eq] == 61 then
+            i = skip_space(s, eq + 1)
+            if i < lenof s and s[i] == 34 then
+                inc i
+                while i < lenof s and s[i] <> 34 do
+                    if s[i] == 92 then inc i end if
+                    fail invalid when i == lenof s or (s[i] < 32 and s[i] <> 9) or s[i] == 127
+                    inc i
+                end while
+                fail invalid when i == lenof s
+                inc i
+            else
+                i = try word(s, i)
+            end if
+        end if
+    end while
+end chunk_size
+
+chunks: (inout s: stream, reader: any io.reader, fd: io.file, out: []mut u8)
+        -> (n: usize) ! failure =
+    mut buf: [128]u8 = zeroed
+    n = 0
+    loop do
+        used := try line(s, reader, fd, buf)
+        count := try chunk_size(buf[0..<used - 2])
+        fail too_large when count > lenof out - n
+        _ = try payload(s, reader, fd, out[n..<n + count], false)
+        n += count
+        ending := try line(s, reader, fd, buf)
+        fail invalid when ending <> 2
+        if count == 0 then return end if
+    end loop
+end chunks
+
+--- Read one request (response false) or one response. For responses set
+--- for_head from the corresponding request. Consume informational replies
+--- separately. Supply disjoint head and body buffers. Close on failure.
+public receive: (provider: type is io.reader, inout s: stream, host: provider, fd: io.file,
+                 response: bool, for_head: bool, head: []mut u8, body: []mut u8)
+                -> (m: message) ! failure =
+    reader: any io.reader = any(addr host)
+    fail invalid when s.retired
+    s.retired = true
+    mut n: usize = 0
+    mut limit := lenof head
+    if limit > 32768 then limit = 32768 end if
+    loop do
+        got := try line(s, reader, fd, head[n..<limit])
+        n += got
+        if got == 2 then break end if
+    end loop
+    m = try parse(head[0..<n], response, for_head)
+    if not m.head_only then
+        if m.chunked then
+            m.size = try chunks(s, reader, fd, body)
+        elsif response and not m.has_length then
+            m.size = try payload(s, reader, fd, body, true)
+        else
+            fail too_large when m.size > lenof body
+            _ = try payload(s, reader, fd, body[0..<m.size], false)
+        end if
+    end if
+    s.retired = m.closing
+end receive
+
+put: (writer: any io.writer, fd: io.file, bytes: []u8) -> none ! failure =
+    mut i: usize = 0
+    while i < lenof bytes do
+        n := try writer.write_some(fd, bytes[i..<lenof bytes])
+        fail io.io_failed when n == 0 or n > lenof bytes - i
+        i += n
+    end while
+end put
+
+--- Validate a complete CRLF-terminated head (including the empty line)
+--- and send the body with its declared framing. Use a separate stream per
+--- direction. Close after the exchange if either direction retires.
+public send: (provider: type is io.writer, inout s: stream, host: provider, fd: io.file,
+              response: bool, for_head: bool, head: []u8, body: []u8) -> none ! failure =
+    writer: any io.writer = any(addr host)
+    fail invalid when s.retired
+    s.retired = true
+    fail too_large when lenof head > 32768
+    m := try parse(head, response, for_head)
+    if m.head_only or (not m.chunked and (m.has_length or not response)) then
+        fail invalid when m.size <> lenof body
+    end if
+    try put(writer, fd, head)
+    if m.chunked and not m.head_only then
+        mut n := lenof body
+        if n > 0 then
+            digits: []u8 = "0123456789abcdef"
+            mut buf: [18]u8 = zeroed
+            buf[16] = 13
+            buf[17] = 10
+            mut i: usize = 16
+            while n > 0 do
+                dec i
+                buf[i] = digits[n % 16]
+                n = n / 16
+            end while
+            try put(writer, fd, buf[i..<18])
+            try put(writer, fd, body)
+            try put(writer, fd, "\r\n")
+        end if
+        try put(writer, fd, "0\r\n\r\n")
+    else
+        try put(writer, fd, body)
+    end if
+    s.retired = m.closing
+end send
