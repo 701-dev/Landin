@@ -1,4 +1,4 @@
-"""Offline checks for the native Curve25519 vector runner."""
+"""Offline checks for the Curve25519 field model and native vector runner."""
 from pathlib import Path
 import sys
 import tempfile
@@ -6,7 +6,23 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.crypto import curve
+from scripts.crypto import curve, field
+
+
+class FieldTests(unittest.TestCase):
+    def test_source_translation(self):
+        # Gate the correspondence even on hosts without Z3.
+        actual = field.constants(field.SOURCE)
+        self.assertEqual(actual, dict(first=65498, rest=65534, high=19,
+                                      fold=19, test=19, select=19, rounds=249))
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work, "field.ldn")
+            text = field.SOURCE.read_text()
+            source.write_text(text.replace("product >> 15", "product >> 14"))
+            with self.assertRaisesRegex(ValueError, "arithmetic changed"):
+                field.constants(source)
+            source.write_text(text.replace("fold +% 19", "fold +% 18"))
+            self.assertEqual(field.constants(source)["test"], 18)
 
 
 class CurveTests(unittest.TestCase):
