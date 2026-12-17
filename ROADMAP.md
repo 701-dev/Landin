@@ -212,7 +212,7 @@ to 4.03/3.09 times GMP on x86-64 and from 4.72/3.54 to 3.98/2.97 on
 arm64. Pidigits fell from 2.99 to 2.46 and 3.72 to 2.86 times C.
 This settles `SR-3664`. The emission-order check now ignores Ada literals
 that made it join unrelated calls. `SR-4051` records the scaling script's
-assembler mismatch on arm64.
+assembler mismatch on arm64. Tier 2 gate run 49934263124 (batch-48) passed.
 
 ### R16.94 — Arm64's leaf vector registers and lane-indexed `fmla`
 
@@ -246,7 +246,8 @@ low-half saves and restores and read both lane widths with indexed
 dense and Fourier workloads the median paired times on Linux arm64
 were within 0.4% of the base. Of 612 Linux and Windows arm64 sizes,
 12 fell by 432 bytes each and the rest held. SR-3050 stays open for
-the missing explanation of allocation choices.
+the missing explanation of allocation choices. Tier 2 gate run 49934263124
+(batch-48) passed.
 
 ### R16.95 — x86-64 broadcasts and fused adds reading memory
 
@@ -373,6 +374,7 @@ every pair on both hosts. No slowdown reproduced in follow-up runs.
 All 63 dense fixtures passed with kernels on and off. Firmware keeps
 the small fill loop to fit SiFive E flash. Removed stale
 single-host figures and corrected the scratch reference (`SR-3828`).
+Tier 2 gate run 49934263124 (batch-48) passed.
 
 ### R22.113 — Wider `numeric/dense` kernels
 
@@ -1153,7 +1155,8 @@ typed values and storage limits. The small consumers exercise doubled
 quotes and Unicode escapes. D6566-D6569 record the CSV dialect, TOML
 index and UTC leap-second checks and the retained cursor and writer
 that `runtime/codec-toml-cross` uses to copy JSON both ways. The adapter
-rejects digit-leading name segments before emitting the manifest.
+rejects digit-leading name segments before emitting the manifest. Tier 2
+gate run 49934263124 (batch-48) passed.
 
 ### R28.40 — XML (immediate streaming + retained DOM layer)
 
