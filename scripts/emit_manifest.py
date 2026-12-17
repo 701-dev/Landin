@@ -148,7 +148,7 @@ import library_roots  # noqa: E402
 
 TARGETS = ("linux-x86-64", "linux-arm64", "darwin-arm64", "cortex-m0",
            "freebsd-x86-64", "freebsd-arm64", "windows-x86-64",
-           "windows-arm64", "linux-rv64", "rv32", "xtensa")
+           "windows-arm64", "linux-rv64", "rv32", "xtensa", "wasm32")
 MODES = ("debug", "release")
 OPTIMIZATIONS = ("none", "size", "speed")
 SPECIALIZATIONS = ("off", "auto", "all")
@@ -437,7 +437,8 @@ def compile_one(job):
         + ["--optimize=" + optimize, "--specialize=" + specialize]
         + (["--debug=" + debug] if debug else [])
         + (["--library=" + LIBRARY[0]] if LIBRARY else [])
-        + ["--emit=asm", "-o", str(asm)] + sources,
+        + ([] if target == "wasm32" else ["--emit=asm"])
+        + ["-o", str(asm)] + sources,
         capture_output=True, cwd=fixture)
     try:
         if result.returncode != 0 or not asm.exists():
@@ -495,7 +496,7 @@ def emit(refine, root, out, workers=None, targets=TARGETS, corpora=("positive",)
             requested = requested_entries(name, directory)
             for target in wanted:
                 for selected_level in configured_levels(target, level.get(target)):
-                    for debug in (None, debug_information(target)) if debug_info else (None,):
+                    for debug in (None, debug_information(target)) if debug_info and target != "wasm32" else (None,):
                         for mode in build_modes:
                             for optimize, specialize in profiles:
                                 key = (f"{shown}|{target}|{mode}|"

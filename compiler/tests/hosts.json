@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Where refine runs, and what each of those hosts builds for. A row is a host refine is built for, as compiler/tests/test_default_target.py names them; `archive` is its release archive as install.sh spells it, absent where refine is built from source. A cell's state is the strongest evidence the gate has for emitting that target on that host: `runs`, linked there and the image run, natively, under an emulator, in a guest or on another runner; `links`, linked there and measured, never run; `emits`, its assembly emitted there and held byte for byte to the other hosts'; `outside`, linked and run there in a named run that is no gate lane; `unchecked`, nothing. `lanes` are the lanes of .github/gate-lanes.json that give the state. `drivers` says what a link of each target asks the host for; emitting assembly or IR, and checking, ask for nothing. check.py holds the hosts, targets, archives and lanes to their sources (docs/site/matrix.py, host_faults).",
+ "about": "Where refine runs, and what each of those hosts builds for. A row is a host refine is built for, as compiler/tests/test_default_target.py names them; `archive` is its release archive as install.sh spells it, absent where refine is built from source. A cell's state is the strongest evidence the gate has for emitting that target on that host: `runs`, linked there and the image run, natively, under an emulator, in a guest or on another runner; `links`, linked there and measured, never run; `emits`, its assembly or WebAssembly module emitted there and held byte for byte to the other hosts'; `outside`, linked and run there in a named run that is no gate lane; `unchecked`, nothing. `lanes` are the lanes of .github/gate-lanes.json that give the state. `drivers` says what a link of each target asks the host for; emitting assembly or IR, and checking, ask for nothing. check.py holds the hosts, targets, archives and lanes to their sources (docs/site/matrix.py, host_faults).",
  "drivers": {
   "linux-x86-64": "`x86_64-pc-linux-gnu-gcc` or `x86_64-linux-gnu-gcc`; `gcc` on its own host",
   "linux-arm64": "`aarch64-linux-gnu-gcc`; `gcc` on its own host",
@@ -12,7 +12,8 @@
   "windows-arm64": "`aarch64-w64-mingw32-clang`, llvm-mingw's",
   "cortex-m0": "`arm-eabi-gcc` or `arm-none-eabi-gcc`, the Arm embedded GCC",
   "rv32": "`riscv64-elf-gcc` or `riscv64-unknown-elf-gcc`, a bare-metal RISC-V GCC",
-  "xtensa": "`xtensa-esp32-elf-gcc` or `xtensa-esp32s3-elf-gcc`, Espressif's"
+  "xtensa": "`xtensa-esp32-elf-gcc` or `xtensa-esp32s3-elf-gcc`, Espressif's",
+  "wasm32": "none, the compiler writes the complete module"
  },
  "hosts": {
   "linux-x86-64": {
@@ -87,6 +88,12 @@
       "xtensa-esp32",
       "xtensa-esp32s3"
      ]
+    },
+    "wasm32": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (x86_64-linux)"
+     ]
     }
    }
   },
@@ -154,6 +161,12 @@
      ]
     },
     "xtensa": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "wasm32": {
      "state": "emits",
      "lanes": [
       "determinism / manifest (aarch64-linux)"
@@ -230,6 +243,12 @@
      "lanes": [
       "determinism / manifest (aarch64-darwin)"
      ]
+    },
+    "wasm32": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
     }
    }
   },
@@ -271,6 +290,9 @@
     },
     "xtensa": {
      "state": "unchecked"
+    },
+    "wasm32": {
+     "state": "unchecked"
     }
    }
   },
@@ -307,6 +329,9 @@
      "state": "unchecked"
     },
     "xtensa": {
+     "state": "unchecked"
+    },
+    "wasm32": {
      "state": "unchecked"
     }
    }

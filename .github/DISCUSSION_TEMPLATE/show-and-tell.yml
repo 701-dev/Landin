@@ -32,6 +32,7 @@ body:
         - xtensa
         - windows-x86-64
         - windows-arm64
+        - wasm32
         - Not applicable
   - type: textarea
     id: hard

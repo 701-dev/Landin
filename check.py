@@ -3460,7 +3460,7 @@ TARGET_SELECTION = "compiler/ada/src/stages/landin-targets-selection.adb"
 #  harness's own and is no place a program runs.
 TARGET_FAMILIES = {"linux": "Linux", "darwin": "macOS", "freebsd": "FreeBSD",
                    "windows": "Windows", "cortex-m0": "Cortex-M",
-                   "rv32": "RV32", "xtensa": "Xtensa"}
+                   "rv32": "RV32", "xtensa": "Xtensa", "wasm32": "WebAssembly"}
 TARGET_ARCHITECTURES = {"x86-64": "x86-64", "arm64": "arm64", "rv64": "RV64"}
 UNLISTED_TARGETS = {"synthetic-32"}
 

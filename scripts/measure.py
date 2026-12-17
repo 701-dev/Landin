@@ -193,6 +193,9 @@ def targets(refine: Path) -> dict[str, dict[str, list[str]]]:
     require(listed.get("schema") == 1, "unknown `refine targets --json` schema")
     found = {}
     for one in listed["targets"]:
+        # Module sizes use the two-engine corpus in compiler/tests/wasm.py.
+        if one["name"] == "wasm32":
+            continue
         if not (one["emission"] and one["levels"]):
             continue
         require("features" in one, "this refine's `targets --json` gives no"
