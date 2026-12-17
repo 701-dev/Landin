@@ -147,7 +147,7 @@ package body Landin.Targets is
       Pointer_Align    => 4,
       Stack_Align      => 16,
       Order            => Little,
-      Keeps_Frame      => False,
+      Keeps_Frame      => True,
       Widest_Alignment => 8);
 
    function Synthetic_32 return Target_Facts is

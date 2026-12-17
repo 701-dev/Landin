@@ -235,7 +235,7 @@ package body Landin.Targets.Assembly is
 
    function Register_Width (Facts : Target_Facts) return Bit_Width
      is (case Architecture_Of (Facts) is
-            when Cortex_M0 | RV32 | Xtensa | Synthetic_32_Architecture => 32,
+            when Cortex_M0 | RV32 | Xtensa | Wasm32 | Synthetic_32_Architecture => 32,
             when X86_64 | Arm64 | RV64 => 64);
 
    function Has_Registers (Facts : Target_Facts) return Boolean
@@ -278,7 +278,7 @@ package body Landin.Targets.Assembly is
                           elsif Index <= 16 then Index + 1
                           else Index + 11),
             when Cortex_M0 => Index - 1,
-            when RV32 | Xtensa | Synthetic_32_Architecture =>
+            when RV32 | Xtensa | Wasm32 | Synthetic_32_Architecture =>
               raise Compiler_Defect with "the target has no float registers");
       Image : constant String := Natural'Image (Number);
       Digits_Of : constant String := Image (Image'First + 1 .. Image'Last);
@@ -300,7 +300,7 @@ package body Landin.Targets.Assembly is
             when Cortex_M0 =>
               (if Landin.Targets.Firmware.Double_Precision (Unit) then 64
                else 32),
-            when RV32 | Xtensa | Synthetic_32_Architecture =>
+            when RV32 | Xtensa | Wasm32 | Synthetic_32_Architecture =>
               raise Compiler_Defect with "the target has no float registers");
 
    function Canonical
