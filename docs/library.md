@@ -3824,6 +3824,41 @@ distributions.
 
 [Executable example](../compiler/tests/fixtures/runtime/random-draws/main.ldn)
 
+## core/chacha
+
+Use `chacha.seal(key, nonce, aad, input, output, tag)` for ChaCha20-Poly1305.
+Choose a secret 32-byte key and a 12-byte nonce. **Never reuse a nonce
+with the same key.** For example, allocate a distinct counter value for
+each message and keep it across restarts. The associated data `aad` is
+authenticated and stays in the clear. It can be empty.
+
+Pass separate byte slices. Supply writable space for exactly as many
+bytes as the input and another 16 bytes for the tag. The input may
+contain at most 274,877,906,880 bytes. Invalid lengths trap.
+
+To decrypt, call `chacha.open` with the same arguments, passing the
+ciphertext as input and the received tag last. Check its boolean result.
+Only `true` means the output holds authenticated plaintext. A mismatch
+leaves the entire output unchanged, including any previous message there.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-chacha/main.ldn)
+
+## core/gcm
+
+`gcm.seal` and `gcm.open` implement AES-GCM with a 16-, 24- or 32-byte
+key. Use the same argument order and separate buffers as for
+ChaCha20-Poly1305. Use a fresh 12-byte nonce for every
+encryption under a key and the full 16-byte tag. Reusing a nonce can
+expose plaintext and allow forgery.
+
+The input limit is 2^36 − 32 bytes and the associated data limit is
+2^61 − 1 bytes. Invalid lengths trap. A failed authentication returns
+`false` and leaves the output unchanged. Both modules clear their
+working buffers. Clear your own key with `mem.zero_explicit` when you
+finish using it. See the [verification limits](crypto-verification.md#authenticated-encryption).
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-gcm/main.ldn)
+
 ## core/sha2
 
 Start SHA-256 with `sha2.new_256()`. Pass its state and a slice of bytes to

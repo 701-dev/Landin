@@ -253,3 +253,79 @@ the linked Landin equality routine. Keep sample counts and the largest
 absolute t statistic. Investigate any detection or inconclusive run
 before relying on the result. A clean smoke only means this sample did
 not distinguish those classes. Design new classes for each new routine.
+
+## Authenticated encryption
+
+The two [library modules](library.md#corechacha) take public buffer
+addresses and lengths. The nonce and associated data may be public.
+Treat the key, plaintext, working words and unverified tag comparison
+as secret. Sealing releases ciphertext and a tag. Opening combines all
+16 byte differences with bitwise OR before revealing a single success
+bit. Only success starts decryption. Keep all buffers disjoint and
+stable throughout the call. Neither operation prevents replay.
+
+ChaCha20 reads its starting words again after the rounds. Poly1305
+uses ten 13-bit limbs so products fit in 32 bits. A wide product can
+call a helper that branches on its operands on Cortex-M0. AES computes
+the substitution in four byte lanes with field arithmetic, including
+in the key schedule. GHASH uses a fixed sequence of shifts and masks.
+No [CPU level](targets.md) currently guarantees AES-NI or the Arm
+Crypto extension, so every level uses the portable code. The modules
+wipe the working blocks, Poly1305 state, temporary tag and expanded
+AES state. The limits on erasing individual words and spills apply here too.
+
+The runtime fixtures include [RFC 8439 section 2.8.2](https://www.rfc-editor.org/rfc/rfc8439#section-2.8.2)
+and NIST CAVS 14.0 `gcmEncryptExtIV128.rsp` count zero with a 96-bit
+IV, 128-bit tag and plaintext/AAD lengths of 408/384 and 0/0 bits.
+They flip each tag byte separately and check the destination after
+each refusal. Run the following in the development shell with
+`WOLFSSL` set to the shared library path.
+
+```sh
+python3 scripts/crypto/aead_flow.py "$REFINE"
+LANDIN_REFINE="$REFINE" python3 scripts/script_tests.py test_crypto
+work=$(mktemp -d)
+rev=cb2308fa39a7451e03405ef4796d62dc9924d82d
+for file in aes_gcm_test.json chacha20_poly1305_test.json; do
+    curl -fsSL "https://raw.githubusercontent.com/C2SP/wycheproof/$rev/testvectors_v1/$file" -o "$work/$file"
+done
+"$REFINE" compile --library=. --optimize=speed --emit=asm \
+    scripts/crypto/aead.ldn -o "$work/aead.s"
+cc -shared "$work/aead.s" -o "$work/aead.so"
+python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" --wycheproof "$work"
+scripts/crypto/timing.sh --aead "$work/aead.so"
+```
+
+The IR check covers 22 kernels on eleven targets at the default level
+with none/off, size/off, size/auto and speed/auto. It shares the hash
+checker’s rules and checks the four AES scalar signatures. It treats
+word results as secret, including calls inside key expansion. A store
+through an indexed reference to caller state cannot alias a local scalar.
+The checker follows single-definition copies of that reference and
+treats indirect reads as secret. Compiled controls exercise a renamed
+operand, a field read, a module store and a branch on a tag byte.
+Review the public wrappers, the final disclosure, calling conventions,
+implicit checks and machine instructions separately. In particular,
+check multiplication timing on the intended processor.
+
+On Linux x86-64 (AMD EPYC 7302), the speed build passed 513 Wycheproof
+cases including 141 invalid cases. The other 128 cases use different
+IV lengths. The adapter also checked 112 messages per algorithm against
+wolfSSL 5.9.1, including decryption and rejection with unchanged output.
+Median sealing rates include the wrappers and key setup, five samples
+of 16 calls with 4 KiB messages and 13 bytes of associated data.
+
+| Algorithm | Landin MiB/s | wolfSSL MiB/s |
+|---|---:|---:|
+| ChaCha20-Poly1305 | 31.135 | 225.822 |
+| AES-128-GCM | 1.666 | 213.071 |
+| AES-192-GCM | 1.391 | 213.399 |
+| AES-256-GCM | 1.190 | 194.777 |
+
+The native dudect run used 32-byte messages and 13 bytes of associated
+data. For each row it compared fixed and random keys when sealing,
+then first and last tag-byte mismatches when opening. Each comparison
+retained 79,978 raw samples. The largest reported absolute t statistic
+was 3.70, with 2,133.72 for the delayed control. This sample detected
+no difference for the selected classes. It says nothing about other
+processors, compiler settings or physical side channels.

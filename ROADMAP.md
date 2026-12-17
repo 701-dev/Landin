@@ -1322,7 +1322,7 @@ comparison with wolfSSL. Gate `50018152986` passed.
 
 ### R29.30 — Authenticated encryption (AEAD)
 
-Status: active
+Status: complete
 Depends on: R29.20
 
 Implement pure-Landin **ChaCha20-Poly1305** (RFC 8439) and **AES-GCM**
@@ -1333,6 +1333,12 @@ Exit evidence: RFC 8439, NIST GCM and Wycheproof AEAD test vectors passing;
 static CT check clean on every target/profile; `dudect` timing run showing no
 detectable leakage; differential and performance comparison against wolfSSL
 recorded.
+
+Done: Two freestanding modules authenticate before releasing plaintext.
+Poly1305 uses 32-bit products to avoid a branching wide multiply helper.
+Every current CPU level uses table-free AES. [Verification](docs/crypto-verification.md#authenticated-encryption)
+covers the vectors, 22 kernels across eleven targets and four profiles,
+dudect and wolfSSL. Both fixtures fit their firmware stacks.
 
 ### R29.40 — Asymmetric primitives and SMT arithmetic proofs
 

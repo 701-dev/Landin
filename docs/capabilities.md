@@ -1334,6 +1334,10 @@ module, and no `core` module is in an import cycle or reaches half of
   `core/blake3` unkeyed hashing with extendable output. `core/hmac` and
   `core/hkdf` use either SHA-2 width. See the [examples](library.md#coresha2)
   and [verification limits](crypto-verification.md).
+- **Authenticated encryption.** [`core/chacha`](library.md#corechacha)
+  implements ChaCha20-Poly1305 and [`core/gcm`](library.md#coregcm)
+  implements AES-GCM at all three key sizes. Both use a 12-byte nonce
+  and check the full 16-byte tag before writing plaintext.
 - **Secret data.** `core/bits` provides `ct_eq`, `ct_lt` and `ct_select` for
   unsigned 32-bit words. `core/mem.zero_explicit` clears a mutable byte
   slice with volatile stores. The [verification contract](crypto-verification.md)
