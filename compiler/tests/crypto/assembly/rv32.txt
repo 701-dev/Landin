@@ -3,9 +3,9 @@ addi sp, sp, -16
 sw x8, 8(sp)
 sw ra, 12(sp)
 addi x8, sp, 16
-addi sp, sp, -32
-sw x9, 4(sp)
-sw x18, 0(sp)
+addi sp, sp, -16
+sw x9, 12(sp)
+sw x18, 8(sp)
 mv x6, x10
 mv x9, x6
 mv x6, x11
@@ -19,9 +19,9 @@ srli x17, x16, 31
 addi x16, x17, -1
 mv x10, x16
 li x31, 0
-lw x9, 4(sp)
-lw x18, 0(sp)
-lw ra, 44(sp)
+lw x9, 12(sp)
+lw x18, 8(sp)
+lw ra, 28(sp)
 addi sp, x8, -16
 lw x8, 8(sp)
 addi sp, sp, 16
@@ -34,7 +34,7 @@ addi sp, sp, -16
 sw x8, 8(sp)
 sw ra, 12(sp)
 addi x8, sp, 16
-addi sp, sp, -48
+addi sp, sp, -16
 sw x9, 12(sp)
 sw x18, 8(sp)
 mv x6, x10
@@ -60,7 +60,7 @@ mv x10, x17
 li x31, 0
 lw x9, 12(sp)
 lw x18, 8(sp)
-lw ra, 60(sp)
+lw ra, 28(sp)
 addi sp, x8, -16
 lw x8, 8(sp)
 addi sp, sp, 16
@@ -73,10 +73,10 @@ addi sp, sp, -16
 sw x8, 8(sp)
 sw ra, 12(sp)
 addi x8, sp, 16
-addi sp, sp, -32
-sw x9, 16(sp)
-sw x18, 12(sp)
-sw x19, 8(sp)
+addi sp, sp, -16
+sw x9, 12(sp)
+sw x18, 8(sp)
+sw x19, 4(sp)
 mv x6, x10
 mv x18, x6
 mv x6, x11
@@ -90,10 +90,10 @@ and x15, x16, x18
 xor x16, x17, x15
 mv x10, x16
 li x31, 0
-lw x9, 16(sp)
-lw x18, 12(sp)
-lw x19, 8(sp)
-lw ra, 44(sp)
+lw x9, 12(sp)
+lw x18, 8(sp)
+lw x19, 4(sp)
+lw ra, 28(sp)
 addi sp, x8, -16
 lw x8, 8(sp)
 addi sp, sp, 16
@@ -171,10 +171,10 @@ addi sp, sp, -16
 sw x8, 8(sp)
 sw ra, 12(sp)
 addi x8, sp, 16
-addi sp, sp, -48
-sw x9, 16(sp)
-sw x18, 12(sp)
-sw x19, 8(sp)
+addi sp, sp, -32
+sw x9, 12(sp)
+sw x18, 8(sp)
+sw x19, 4(sp)
 addi x29, x8, -20
 mv x19, x10
 srli x18, x19, 0
@@ -196,25 +196,25 @@ sb x18, 2(x29)
 srli x18, x19, 24
 sb x18, 3(x29)
 .L2_1:
-lw x5, 44(sp)
+lw x5, 28(sp)
 mv x9, x5
-lw x5, 40(sp)
+lw x5, 24(sp)
 mv x18, x5
 mv x10, x9
 mv x11, x18
 call ct_lt
 mv x19, x10
-lw x5, 44(sp)
+lw x5, 28(sp)
 mv x9, x5
-lw x5, 40(sp)
+lw x5, 24(sp)
 mv x18, x5
 mv x11, x9
 mv x12, x18
 call ct_select
-sw x10, 20(sp)
+sw x10, 16(sp)
 mv x5, x10
-sw x5, 36(sp)
-addi x29, x8, -44
+sw x5, 20(sp)
+addi x29, x8, -32
 li x19, 0
 lbu x18, 0(x29)
 slli x18, x18, 0
@@ -230,10 +230,10 @@ slli x18, x18, 24
 or x19, x19, x18
 mv x10, x19
 li x31, 0
-lw x9, 16(sp)
-lw x18, 12(sp)
-lw x19, 8(sp)
-lw ra, 60(sp)
+lw x9, 12(sp)
+lw x18, 8(sp)
+lw x19, 4(sp)
+lw ra, 44(sp)
 addi sp, x8, -16
 lw x8, 8(sp)
 addi sp, sp, 16
@@ -246,15 +246,15 @@ addi sp, sp, -16
 sw x8, 8(sp)
 sw ra, 12(sp)
 addi x8, sp, 16
-addi sp, sp, -32
+addi sp, sp, -16
 sw x9, 4(sp)
 mv x6, x10
 mv x9, x6
 bnez x6, .Llandin_step_474
-addi x5, x8, -40
+addi x5, x8, -24
 sw zero, 0(x5)
 sw zero, 4(x5)
-addi x6, x8, -40
+addi x6, x8, -24
 mv x9, x6
 .Llandin_step_474:
 .L72_1:
@@ -281,7 +281,7 @@ bltu x17, x15, .L72_2
 .L72_5:
 li x31, 0
 lw x9, 4(sp)
-lw ra, 44(sp)
+lw ra, 28(sp)
 addi sp, x8, -16
 lw x8, 8(sp)
 addi sp, sp, 16
@@ -294,10 +294,10 @@ addi sp, sp, -16
 sw x8, 8(sp)
 sw ra, 12(sp)
 addi x8, sp, 16
-addi sp, sp, -48
-sw x9, 12(sp)
-sw x18, 8(sp)
-sw x19, 4(sp)
+addi sp, sp, -32
+sw x9, 16(sp)
+sw x18, 12(sp)
+sw x19, 8(sp)
 addi x29, x8, -20
 mv x19, x10
 srli x18, x19, 0
@@ -309,7 +309,7 @@ sb x18, 2(x29)
 srli x18, x19, 24
 sb x18, 3(x29)
 .L3_1:
-lw x5, 44(sp)
+lw x5, 28(sp)
 mv x16, x5
 mv x17, x16
 mv x5, x17
@@ -321,7 +321,7 @@ bltu x17, x14, .L3_1_trap
 bltu x14, x15, .L3_1_trap
 add x13, x16, x15
 li x17, 16
-sw x13, 36(sp)
+sw x13, 20(sp)
 addi x6, x8, -28
 addi x6, x6, 4
 sw x17, 0(x6)
@@ -330,10 +330,10 @@ mv x9, x5
 mv x10, x9
 call zero_explicit
 li x31, 0
-lw x9, 12(sp)
-lw x18, 8(sp)
-lw x19, 4(sp)
-lw ra, 60(sp)
+lw x9, 16(sp)
+lw x18, 12(sp)
+lw x19, 8(sp)
+lw ra, 44(sp)
 addi sp, x8, -16
 lw x8, 8(sp)
 addi sp, sp, 16
@@ -346,10 +346,10 @@ addi sp, sp, -16
 sw x8, 8(sp)
 sw ra, 12(sp)
 addi x8, sp, 16
-addi sp, sp, -48
-sw x9, 8(sp)
-sw x18, 4(sp)
-sw x19, 0(sp)
+addi sp, sp, -32
+sw x9, 12(sp)
+sw x18, 8(sp)
+sw x19, 4(sp)
 addi x29, x8, -17
 mv x19, x10
 srli x18, x19, 0
@@ -378,7 +378,7 @@ bltu x16, x14, .L4_1_trap
 bltu x14, x15, .L4_1_trap
 add x13, x17, x15
 li x17, 4
-sw x13, 32(sp)
+sw x13, 16(sp)
 addi x6, x8, -32
 addi x6, x6, 4
 sw x17, 0(x6)
@@ -387,10 +387,10 @@ mv x9, x5
 mv x10, x9
 call zero_explicit
 li x31, 0
-lw x9, 8(sp)
-lw x18, 4(sp)
-lw x19, 0(sp)
-lw ra, 60(sp)
+lw x9, 12(sp)
+lw x18, 8(sp)
+lw x19, 4(sp)
+lw ra, 44(sp)
 addi sp, x8, -16
 lw x8, 8(sp)
 addi sp, sp, 16

@@ -10285,6 +10285,42 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end RISCV_Keeps_Values_In_Registers;
 
+   --  Forwarding the last load of a named step removes its store.  The
+   --  remaining slot must not cost a frame cell either.  Use enough
+   --  steps that stack alignment cannot conceal their combined size.
+   procedure RV32_Unused_Homes (Item : in out Landin.Testing.Context);
+
+   procedure RV32_Unused_Homes (Item : in out Landin.Testing.Context) is
+      Facts : constant Landin.Targets.Target_Facts := Landin.Targets.RV32;
+      Level : constant Landin.Targets.Levels.Feature_Level :=
+        Landin.Targets.Levels.Level_Named (Facts, "rv32imac");
+      Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+      Ran : Natural;
+      Report : Landin.Build_Reports.Report;
+      Assembly : Ada.Strings.Unbounded.Unbounded_String;
+      Options : constant Landin.Optimization.Options :=
+        (Landin.Optimization.Speed, Landin.Optimization.Auto);
+   begin
+      Lower
+        (Work, "public direct: (x: u64) -> (r: u64) = r = x end direct "
+         & "public steps: (x: u64) -> (r: u64) = "
+         & "a := x b := a c := b d := c r = d end steps", Ran);
+      Landin.Testing.Check_Equal (Item, Ran, 5, "named steps lower");
+      if Landin.Stages.Failed (Work) then
+         return;
+      end if;
+      Landin.IR.Pipeline.Run_On_Verified
+        (Landin.Stages.Code (Work).all, Facts, Level, Options, Report);
+      Landin.Backend.RiscV.Emit
+        (Landin.Stages.Code (Work).all, Landin.Stages.Meanings (Work).all,
+         Landin.Stages.Identities (Work).all, Facts, Options, Assembly,
+         Report, Level => Level);
+      Landin.Testing.Check
+        (Item, Landin.Build_Reports.Nth_Routine (Report, 1).Frame_Bytes
+           = Landin.Build_Reports.Nth_Routine (Report, 2).Frame_Bytes,
+         "forwarded steps need no extra RV32 frame space");
+   end RV32_Unused_Homes;
+
    --  D5150: RISC-V shifts by a constant count with immediates at every
    --  objective: one slli, srli or srai on RV64 with no test of the
    --  count, and a 64-bit pair on RV32 in one to four instructions, the
@@ -13599,6 +13635,8 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RV64 jumps are near within a routine",
          RV64_Jumps_Are_Near_Within_A_Routine'Access);
+      Landin.Testing.Register
+        (Into, "backend", "RV32 unused homes", RV32_Unused_Homes'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V keeps values in registers",
          RISCV_Keeps_Values_In_Registers'Access);

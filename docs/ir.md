@@ -1351,7 +1351,12 @@ registers, and a float operation reads and writes them in place; a
 float's bits cross to an integer register with `fmv` only where an
 integer one is read, as at a call (D3696). The routine is emitted again with
 that plan and its writes checked against it, and keeps its first emission
-if any meets a held register. Held operands are read in place, and a
+if any meets a held register. The RV32 register plan also omits a frame
+cell for a private scalar slot with no uses left after simplification.
+This includes the pieces of a named local whose stores D6632 removed.
+Placement counts parameters at entry and the result at return, and
+excludes addressable storage and failure carriers. Assembly routines
+keep the original frame. Held operands are read in place, and a
 result is computed into its own register where selection writes it last.
 At speed a value whose last use stores it into a slot already holding a
 register is made in that register when nothing reads the slot's old
