@@ -4003,8 +4003,10 @@ package body Landin.Tests.IR_Optimization_Suite is
          Found : Natural := 0;
       begin
          Lower (Item, Work, Source);
-         IR.Simplification.Run
-           (Landin.Stages.Code (Work).all, Facts, Opt.Speed);
+         --  Keep the stores whose motion this case isolates.
+         IR.Simplification.Run_On_Verified
+           (Landin.Stages.Code (Work).all, Facts, Opt.Speed,
+            Keep_Locals => True);
          IR.Hoisting.Run (Landin.Stages.Code (Work).all, Facts, Opt.Speed);
          declare
             Code : IR.Unit renames Landin.Stages.Code (Work).all;

@@ -56,7 +56,7 @@ ret
 [ct_eq]
 pushq %rbp
 movq %rsp, %rbp
-subq $48, %rsp
+subq $64, %rsp
 subq $16, %rsp
 movq %rdi, 0(%rsp)
 movq %rsi, 8(%rsp)
@@ -77,10 +77,10 @@ orl %edi, %esi
 shrl $31, %esi
 subl $1, %esi
 .L1_3:
-movl %esi, -48(%rbp)
-movl -48(%rbp), %eax
+movl %esi, -52(%rbp)
+movl -52(%rbp), %eax
 movl %eax, -12(%rbp)
-leaq -48(%rbp), %r11
+leaq -52(%rbp), %r11
 movl 0(%r11), %r10d
 movq %r10, %rax
 movq %rbp, %rsp
@@ -124,10 +124,10 @@ xorl -8(%rbp), %r8d
 andl %edi, %r8d
 xorl %r8d, %esi
 .L2_5:
-movl %esi, -84(%rbp)
-movl -84(%rbp), %eax
+movl %esi, -88(%rbp)
+movl -88(%rbp), %eax
 movl %eax, -12(%rbp)
-leaq -84(%rbp), %r11
+leaq -88(%rbp), %r11
 movl 0(%r11), %r10d
 movq %r10, %rax
 movq %rbp, %rsp

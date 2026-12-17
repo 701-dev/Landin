@@ -66,7 +66,7 @@ brk #1
 [ct_eq]
 stp x29, x30, [sp, #-16]!
 mov x29, sp
-sub sp, sp, #48
+sub sp, sp, #64
 str xzr, [sp]
 sub x13, x29, #4
 str w0, [x13]
@@ -85,10 +85,10 @@ sub w6, w7, #1
 mov x7, x6
 L1_3:
 mov x9, x7
-stur w9, [x29, #-48]
-ldur w9, [x29, #-48]
+stur w9, [x29, #-52]
+ldur w9, [x29, #-52]
 stur w9, [x29, #-12]
-sub x13, x29, #48
+sub x13, x29, #52
 ldr w0, [x13]
 mov w8, #0
 mov sp, x29
@@ -137,10 +137,10 @@ and w5, w3, w7
 eor w7, w6, w5
 L2_5:
 mov x9, x7
-stur w9, [x29, #-84]
-ldur w9, [x29, #-84]
+stur w9, [x29, #-88]
+ldur w9, [x29, #-88]
 stur w9, [x29, #-12]
-sub x13, x29, #84
+sub x13, x29, #88
 ldr w0, [x13]
 mov w8, #0
 mov sp, x29

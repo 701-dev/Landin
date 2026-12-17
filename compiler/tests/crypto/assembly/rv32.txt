@@ -4,8 +4,8 @@ sw x8, 8(sp)
 sw ra, 12(sp)
 addi x8, sp, 16
 addi sp, sp, -32
-sw x9, 8(sp)
-sw x18, 4(sp)
+sw x9, 4(sp)
+sw x18, 0(sp)
 mv x6, x10
 mv x9, x6
 mv x6, x11
@@ -19,8 +19,8 @@ srli x17, x16, 31
 addi x16, x17, -1
 mv x10, x16
 li x31, 0
-lw x9, 8(sp)
-lw x18, 4(sp)
+lw x9, 4(sp)
+lw x18, 0(sp)
 lw ra, 44(sp)
 addi sp, x8, -16
 lw x8, 8(sp)
@@ -35,8 +35,8 @@ sw x8, 8(sp)
 sw ra, 12(sp)
 addi x8, sp, 16
 addi sp, sp, -48
-sw x9, 16(sp)
-sw x18, 12(sp)
+sw x9, 12(sp)
+sw x18, 8(sp)
 mv x6, x10
 mv x9, x6
 mv x6, x11
@@ -58,8 +58,8 @@ srli x15, x17, 31
 sub x17, x16, x15
 mv x10, x17
 li x31, 0
-lw x9, 16(sp)
-lw x18, 12(sp)
+lw x9, 12(sp)
+lw x18, 8(sp)
 lw ra, 60(sp)
 addi sp, x8, -16
 lw x8, 8(sp)

@@ -871,27 +871,28 @@ package body Landin.Tests.Optimization_Driver_Suite is
          Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
          Args : Landin.Platform.Path_List :=
            ["--target=linux-x86-64", "--optimize=" & Mode,
-            "--emit=ir", "main.ldn"];
+            "--link=libc", "--emit=asm", "main.ldn"];
          Result : Landin.Driver.Outcome;
       begin
          Host.Add_File ("main.ldn",
-           "public main: () -> (code: i32) = step: i32 = 42 "
-           & "code = step end main");
+           "public f: (x: u32) -> (r: u32) = step: u32 = x *% 37 "
+           & "r = x end f");
          if Debug /= "" then
             Args.Append ("--debug=" & Debug);
          end if;
          Result := Landin.Driver.Execute (Args, Host, Tools);
          Landin.Testing.Check_Equal
            (Item, Result.Status, 0, US.To_String (Result.Report));
+         --  Only the local needs the multiply. Full debug should both
+         --  compute its value and describe it to the debugger.
          declare
-            Dump : constant String := Host.Written ("a.ir");
+            Code : constant String := Host.Written ("a.s");
          begin
             Landin.Testing.Check
-              (Item, Ada.Strings.Fixed.Index (Dump, "slot 2 step i32") > 0
-               and then Ada.Strings.Fixed.Index (Dump, "STORE slot 1 ") > 0
-               and then (Ada.Strings.Fixed.Index (Dump, "STORE slot 2 ") > 0)
-                 = Retained,
-               Mode & " debug " & Debug & ": result and local homes");
+              (Item, (Ada.Strings.Fixed.Index (Code, "$37,") > 0) = Retained
+               and then (Ada.Strings.Fixed.Index (Code, """step""") > 0)
+                 = (Debug = "full"),
+               Mode & " debug " & Debug & ": named intermediate and DWARF");
          end;
       end Check;
    begin

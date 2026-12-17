@@ -131,9 +131,9 @@ addi sp, sp, -16
 sd x8, 0(sp)
 sd ra, 8(sp)
 addi x8, sp, 16
-addi sp, sp, -64
-sd x18, 8(sp)
-addi x5, x8, -80
+addi sp, sp, -80
+sd x18, 16(sp)
+addi x5, x8, -88
 sd x19, 0(x5)
 addi x29, x8, -20
 mv x19, x10
@@ -178,10 +178,10 @@ addi x17, x16, -1
 slli x17, x17, 32
 srli x17, x17, 32
 .L1_3:
-sw x17, 16(sp)
-lwu x5, -64(x8)
-sw x5, 52(sp)
-addi x29, x8, -64
+sw x17, 28(sp)
+lwu x5, -68(x8)
+sw x5, 68(sp)
+addi x29, x8, -68
 li x19, 0
 lbu x18, 0(x29)
 slli x18, x18, 0
@@ -198,10 +198,10 @@ or x19, x19, x18
 sext.w x19, x19
 mv x10, x19
 li x31, 0
-ld x18, 8(sp)
-addi x5, x8, -80
+ld x18, 16(sp)
+addi x5, x8, -88
 ld x19, 0(x5)
-ld ra, 72(sp)
+ld ra, 88(sp)
 addi sp, x8, -16
 ld x8, 0(sp)
 addi sp, sp, 16
@@ -299,10 +299,10 @@ xor x17, x16, x15
 slli x17, x17, 32
 srli x17, x17, 32
 .L2_5:
-sw x17, 28(sp)
-lwu x5, -100(x8)
+sw x17, 24(sp)
+lwu x5, -104(x8)
 sw x5, 100(sp)
-addi x29, x8, -100
+addi x29, x8, -104
 li x19, 0
 lbu x18, 0(x29)
 slli x18, x18, 0
