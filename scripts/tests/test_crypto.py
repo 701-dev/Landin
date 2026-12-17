@@ -129,12 +129,13 @@ class HashFlowTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, sink):
                     audit(body)
 
+            array = "mut t: [2]usize = zeroed"
+            indexed = ("t[usize(flags & 1)] = usize(words.val[2])\n"
+                       "    if t[0] == 0 then v[0] = 1 end if")
             stores = (
                 ("STORE_INDIRECT", "mut t: u32 = 0\n    p := addr t\n"
                  "    p.val = words.val[3]\n    if t == 0 then v[0] = 1 end if"),
-                ("STORE_ELEMENT", "mut t: [2]usize = zeroed\n"
-                 "    t[usize(flags & 1)] = usize(words.val[2])\n"
-                 "    if t[0] == 0 then v[0] = 1 end if"),
+                ("STORE_ELEMENT slot", array + "\n    " + indexed),
             )
             for target in ("linux-x86-64", "cortex-m0"):
                 for op, mutant in stores:
@@ -145,6 +146,15 @@ class HashFlowTests(unittest.TestCase):
                         self.assertIn(op, body)
                         with self.assertRaisesRegex(ValueError, "EQUAL_TO"):
                             audit(body)
+
+                with self.subTest(target=target, op="STORE_ELEMENT datum"):
+                    leak = blake3.replace("iv: [8]u32", array + "\niv: [8]u32", 1)
+                    leak = leak.replace("    v[15] = flags", "    v[15] = flags\n    " + indexed)
+                    body = compile_body("blake3", "compress", leak, target)
+                    self.assertIn("STORE_ELEMENT datum", body)
+                    with self.assertRaisesRegex(
+                            ValueError, "unresolved secret store .*STORE_ELEMENT datum"):
+                        audit(body)
 
     def test_constant_index(self):
         from scripts.crypto.hash_flow import audit
@@ -165,6 +175,10 @@ class HashFlowTests(unittest.TestCase):
                   "    2 STORE slot 2 <- 1\n"
                   "    3 LOAD u32 slot 2\n    4 ")
         audit(prefix + "STORE_INDIRECT address slot 1 <- 9 3")
+        for op in ("STORE datum 4 t <- 3", "STORE_FIELD datum 4 t field 1 <- 3",
+                   "STORE_ELEMENT datum 4 t <- 9 3"):
+            with self.subTest(op=op), self.assertRaisesRegex(ValueError, "unresolved secret store"):
+                audit(prefix + op)
         for op in ("STORE_INDIRECT address slot 1 <- 3 9",
                    "STORE_INDIRECT address slot 8 <- 9 3",
                    "LOAD_ELEMENT u32 slot 1 <- 3",

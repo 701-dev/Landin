@@ -119,6 +119,9 @@ def audit(body):
                 continue
             if not secret:
                 continue
+            # Module data have no slot whose reloads we can follow.
+            if op.startswith("STORE") and len(storage) != 1:
+                raise ValueError(f"{name}: unresolved secret store {line}")
             if op == "STORE":
                 slots.update(storage)
             elif op in ("STORE_ELEMENT", "STORE_INDIRECT"):
@@ -126,7 +129,7 @@ def audit(body):
                     raise ValueError(f"{name}: secret address {line}")
                 if op == "STORE_ELEMENT":
                     slots.update(storage)
-                elif len(storage) == 1 and storage[0] in pointees:
+                elif storage[0] in pointees:
                     values.update(reloads.get(pointees[storage[0]], ()))
                 else:
                     raise ValueError(f"{name}: unresolved secret store {line}")
