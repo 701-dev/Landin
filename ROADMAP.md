@@ -1219,7 +1219,7 @@ and a continuous validation/benchmarking lane against **wolfSSL**.
 
 ### R29.10 — Constant-time discipline and verification contract
 
-Status: planned
+Status: active
 Depends on: R27.20
 
 Establish the compiler and testing foundation before writing any cipher:
