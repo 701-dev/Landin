@@ -3741,6 +3741,9 @@
     "runtime/library-shared-cbor": {
       "mode": "execute"
     },
+    "runtime/library-shared-chacha": {
+      "mode": "execute"
+    },
     "runtime/library-shared-cmp": {
       "mode": "execute"
     },
@@ -3805,6 +3808,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-fractional": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-gcm": {
       "mode": "execute"
     },
     "runtime/library-shared-geometry": {

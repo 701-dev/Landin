@@ -74,9 +74,9 @@ and nothing else.
 
 The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/big` with its submodule `core/big/limbs`, `core/bits`, `core/blake3`, `core/cache`,
-`core/cbor`, `core/cmp`, `core/csv`, `core/data` with its submodule `core/data/xml`, `core/date` with its submodule `core/date/tz`, `core/diag`,
+`core/cbor`, `core/chacha`, `core/cmp`, `core/csv`, `core/data` with its submodule `core/data/xml`, `core/date` with its submodule `core/date/tz`, `core/diag`,
 `core/fault`, `core/fibre` with its submodule
-`core/fibre/stacks`, `core/hkdf`, `core/hmac`, `core/io` with its submodules `core/io/fake` and
+`core/fibre/stacks`, `core/gcm`, `core/hkdf`, `core/hmac`, `core/io` with its submodules `core/io/fake` and
 `core/io/signal`, `core/iter`, `core/json`, `core/line`, `core/log`, `core/map`, `core/math`,
 `core/mem`, `core/msgpack`, `core/net`, `core/panic`, `core/pool`, `core/random`,
 `core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text`, `core/time`, `core/toml`,

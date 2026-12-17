@@ -1,0 +1,43 @@
+--  The native callers provide non-null, disjoint buffers of at least
+--  the stated lengths (one byte for empty buffers). Algorithm 0 selects
+--  ChaCha20-Poly1305. Otherwise the value is the AES key length in bytes.
+import core/chacha
+import core/gcm
+
+public extern(c) candidate_aead: (
+    algorithm: u32, decrypt: u32, key: ptr [1]u8, nonce: ptr [12]u8,
+    header: ptr [1]u8, header_size: u32, source: ptr [1]u8, count: u32,
+    output: ptr mut [1]u8, tag: ptr mut [16]u8) -> (status: i32) =
+    status = -1
+    mut width := usize(algorithm)
+    if algorithm == 0 then width = 32 end if
+    return when width <> 16 and width <> 24 and width <> 32
+    mut k := key.val[0..<1]
+    mut aad := header.val[0..<1]
+    mut data := source.val[0..<1]
+    mut dest: []mut u8 = output.val[0..<1]
+    unchecked begin
+        k = k[0..<width]
+        aad = aad[0..<usize(header_size)]
+        data = data[0..<usize(count)]
+        dest = dest[0..<usize(count)]
+    end unchecked
+    iv := nonce.val[0..<12]
+    mac: []mut u8 = tag.val[0..<16]
+    status = 0
+    if algorithm == 0 then
+        if decrypt == 0 then
+            chacha.seal(k, iv, aad, data, dest, mac)
+        elsif not chacha.open(k, iv, aad, data, dest, mac) then
+            status = 1
+        end if
+    elsif decrypt == 0 then
+        gcm.seal(k, iv, aad, data, dest, mac)
+    elsif not gcm.open(k, iv, aad, data, dest, mac) then
+        status = 1
+    end if
+end candidate_aead
+
+public main: () -> (code: i32) =
+    code = 0
+end main
