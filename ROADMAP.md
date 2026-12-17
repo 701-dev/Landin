@@ -129,12 +129,12 @@ triaged into continuous `R16`/`R22` items as their measured gains warrant.
 
 ### R16.87 — A named local's stores at `speed`
 
-Status: active
+Status: complete
 Depends on: none
 
 Carried from the third roadmap, planned on Q-1043 (2026-12-10): unused stores
 to a named local go at `speed` unless `--debug=full` asks for locals. Takes
-SR-3170's second clause. At `speed` a named local keeps every store to its
+`SR-3170`'s second clause. At `speed` a named local keeps every store to its
 slot for the debugger, as at `none`, so a step written as its own binding
 pays for a store nothing reads. Removing stores no load reads takes
 Cortex-M0's fannkuch-redux 5.5% fewer instructions at `speed` and `size`, its
@@ -148,6 +148,17 @@ Exit evidence: Cortex-M counts and firmware/hosted size baselines against the
 base, including `core/big` Cortex-M0 counts; a debugging case showing what a
 `speed` build keeps of such a local with and without `--debug=full`; boards
 re-recorded under the rig's lock.
+
+Done: D6632 drops unread stores to private named slots at size and speed.
+Full debug keeps their homes, checked in assembly and with GDB. The
+volatile wipe and compiler barrier survived on all eleven targets.
+Against `69727ac064c0`, ARMv6-M speed/auto cut library-integer and
+fourier-q31 instructions by 0.95% and 0.91%, all 22 big fixtures together
+by 2.33% and the 18 workloads' text by 0.55%. Fannkuch saved only two
+instructions because its swap already used register offsets. Text fell
+in aggregate on all eight measured targets. This settles `SR-3170`.
+SR-4102 records larger frames and a 0.14% RV64 speed instruction increase.
+Board measurements remain for the batch under the rig lock.
 
 ### R16.91 — A routine weighed on its body after simplification (held for R16.92)
 

@@ -1193,6 +1193,7 @@ contract an optimization has to keep.
 | [D6401](decisions/D6401.md) | `refine doc` checks a project's packages and writes their pages whole into `.landin/doc/` |
 | [D6402](decisions/D6402.md) | A project's pages show each module's public declarations as written, with their doc comments |
 | [D6403](decisions/D6403.md) | A doc reference names what its name names in the declaration's file, and a broken one is L0709 |
+| [D6632](decisions/D6632.md) | Full debug information keeps a named local's unread stores |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

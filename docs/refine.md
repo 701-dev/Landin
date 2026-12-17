@@ -1479,7 +1479,12 @@ compiles takes them, as the last column shows.
 | `--warnings`, `--warn`, `--allow`, `--deny` | see [Warnings](#warnings) | check, compile, run, test, build, doc, fix |
 
 Build mode, optimization, specialization and debug information are
-independent: any combination is allowed, and none implies another.
+independent. At `--optimize=size` and `--optimize=speed`, the compiler can
+use a named local's value directly and omit stores to its slot when no
+load remains. Use `--debug=full` to keep those stores for the debugger.
+Line information alone does not keep them. At `--optimize=none` this
+optimization is off.
+
 `--build-report`'s fields are listed under
 [the build report](../compiler/ada/README.md#the-build-report); among them
 are `sources`, every file the program was read from with its SHA-256, and
