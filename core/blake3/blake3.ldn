@@ -56,11 +56,13 @@ mix: (inout v: [16]u32, a: usize, b: usize, c: usize, d: usize,
     v[b] = (fourth >> 7) | (fourth << 25)
 end mix
 
-compress: (cv: [8]u32, words: [16]u32, counter: u64, size: usize,
+--  Borrow both arrays. A by-value block would leave a complete copy
+--  below the caller even after its state has been cleared.
+compress: (cv: ptr [8]u32, words: ptr [16]u32, counter: u64, size: usize,
            flags: u32) -> (v: [16]u32) =
     v = zeroed
     for i in usize(0)..<8 do
-        v[i] = cv[i]
+        v[i] = cv.val[i]
     end for
     for i in usize(0)..<4 do
         v[i + 8] = iv[i]
@@ -71,25 +73,25 @@ compress: (cv: [8]u32, words: [16]u32, counter: u64, size: usize,
     v[15] = flags
     for round in usize(0)..<7 do
         base := round * 16
-        mix(v, 0, 4, 8, 12, words[schedule[base + 0]], words[schedule[base + 1]])
-        mix(v, 1, 5, 9, 13, words[schedule[base + 2]], words[schedule[base + 3]])
-        mix(v, 2, 6, 10, 14, words[schedule[base + 4]], words[schedule[base + 5]])
-        mix(v, 3, 7, 11, 15, words[schedule[base + 6]], words[schedule[base + 7]])
-        mix(v, 0, 5, 10, 15, words[schedule[base + 8]], words[schedule[base + 9]])
-        mix(v, 1, 6, 11, 12, words[schedule[base + 10]], words[schedule[base + 11]])
-        mix(v, 2, 7, 8, 13, words[schedule[base + 12]], words[schedule[base + 13]])
-        mix(v, 3, 4, 9, 14, words[schedule[base + 14]], words[schedule[base + 15]])
+        mix(v, 0, 4, 8, 12, words.val[schedule[base + 0]], words.val[schedule[base + 1]])
+        mix(v, 1, 5, 9, 13, words.val[schedule[base + 2]], words.val[schedule[base + 3]])
+        mix(v, 2, 6, 10, 14, words.val[schedule[base + 4]], words.val[schedule[base + 5]])
+        mix(v, 3, 7, 11, 15, words.val[schedule[base + 6]], words.val[schedule[base + 7]])
+        mix(v, 0, 5, 10, 15, words.val[schedule[base + 8]], words.val[schedule[base + 9]])
+        mix(v, 1, 6, 11, 12, words.val[schedule[base + 10]], words.val[schedule[base + 11]])
+        mix(v, 2, 7, 8, 13, words.val[schedule[base + 12]], words.val[schedule[base + 13]])
+        mix(v, 3, 4, 9, 14, words.val[schedule[base + 14]], words.val[schedule[base + 15]])
     end for
     for i in usize(0)..<8 do
         v[i] = v[i] ^ v[i + 8]
-        v[i + 8] = v[i + 8] ^ cv[i]
+        v[i + 8] = v[i + 8] ^ cv.val[i]
     end for
 end compress
 
 --  Replace the current node with the parent of the last saved subtree
 --  and this node. Keep the parent uncompressed until its role is known.
 join: (inout s: state, counter: u64, flags: u32) -> none =
-    right := compress(s.cv, s.words, counter, s.used, flags)
+    right := compress(addr s.cv, addr s.words, counter, s.used, flags)
     s.depth = s.depth - 1
     for i in usize(0)..<8 do
         s.words[i] = s.stack[s.depth * 8 + i]
@@ -112,7 +114,7 @@ advance: (inout s: state) -> none =
             flags = parent
             total = total >> 1
         end while
-        top := compress(s.cv, s.words, counter, 64, flags)
+        top := compress(addr s.cv, addr s.words, counter, 64, flags)
         for i in usize(0)..<8 do
             s.stack[s.depth * 8 + i] = top[i]
         end for
@@ -121,7 +123,7 @@ advance: (inout s: state) -> none =
         s.blocks = 0
     else
         flags: u32 = if s.blocks == 0 then chunk_start else 0 end if
-        next := compress(s.cv, s.words, s.chunks, 64, flags)
+        next := compress(addr s.cv, addr s.words, s.chunks, 64, flags)
         for i in usize(0)..<8 do
             s.cv[i] = next[i]
         end for
@@ -156,7 +158,7 @@ public finalize: (inout s: state, output: []mut u8) -> none =
     counter = 0
     mut at: usize = 0
     while at < lenof output do
-        block := compress(s.cv, s.words, counter, s.used, flags | root)
+        block := compress(addr s.cv, addr s.words, counter, s.used, flags | root)
         mut i: usize = 0
         while i < 64 and at < lenof output do
             shift := u32(i & 3) << 3
