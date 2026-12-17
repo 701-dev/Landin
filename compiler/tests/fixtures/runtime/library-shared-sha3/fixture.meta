@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: NIST CAVP SHA3 and SHAKE ShortMsg cases at 16 input bits
+summary: NIST CAVP SHA3 and SHAKE ShortMsg cases, SHA3-256 LongMsg and SHAKE256 VariableOut across rate boundaries
 root: ../../../../..
 constructs: 0150, 0570, 1030
 program: main.ldn

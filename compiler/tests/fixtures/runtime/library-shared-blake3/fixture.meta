@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: BLAKE3 official 3073-byte tree vector with 131 output bytes
+summary: BLAKE3 official 3072- and 3073-byte tree vectors with 131 output bytes
 root: ../../../../..
 constructs: 0150, 0570, 1030
 program: main.ldn

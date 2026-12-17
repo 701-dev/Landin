@@ -4,7 +4,16 @@ import core/mem
 
 iv: [8]u32 = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
               0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
-permutation: [16]usize = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8]
+--  Each row applies the BLAKE3 permutation once to the preceding
+--  indices. Read the original block directly, without stack copies.
+schedule: [112]usize = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8,
+    3, 4, 10, 12, 13, 2, 7, 14, 6, 5, 9, 0, 11, 15, 8, 1,
+    10, 7, 12, 9, 14, 3, 13, 15, 4, 0, 11, 2, 5, 8, 1, 6,
+    12, 13, 9, 11, 15, 10, 14, 8, 7, 2, 5, 3, 0, 1, 6, 4,
+    9, 14, 11, 5, 8, 12, 15, 1, 13, 3, 0, 10, 2, 6, 4, 7,
+    11, 15, 5, 0, 1, 9, 8, 6, 14, 10, 2, 12, 3, 4, 7, 13]
 chunk_start: u32 = 1
 chunk_end: u32 = 2
 parent: u32 = 4
@@ -60,22 +69,16 @@ compress: (cv: [8]u32, words: [16]u32, counter: u64, size: usize,
     v[13] = u32(counter >> 32)
     v[14] = u32(size)
     v[15] = flags
-    mut m := words
-    for round in 0..<7 do
-        mix(v, 0, 4, 8, 12, m[0], m[1])
-        mix(v, 1, 5, 9, 13, m[2], m[3])
-        mix(v, 2, 6, 10, 14, m[4], m[5])
-        mix(v, 3, 7, 11, 15, m[6], m[7])
-        mix(v, 0, 5, 10, 15, m[8], m[9])
-        mix(v, 1, 6, 11, 12, m[10], m[11])
-        mix(v, 2, 7, 8, 13, m[12], m[13])
-        mix(v, 3, 4, 9, 14, m[14], m[15])
-        if round < 6 then
-            previous := m
-            for i in usize(0)..<16 do
-                m[i] = previous[permutation[i]]
-            end for
-        end if
+    for round in usize(0)..<7 do
+        base := round * 16
+        mix(v, 0, 4, 8, 12, words[schedule[base + 0]], words[schedule[base + 1]])
+        mix(v, 1, 5, 9, 13, words[schedule[base + 2]], words[schedule[base + 3]])
+        mix(v, 2, 6, 10, 14, words[schedule[base + 4]], words[schedule[base + 5]])
+        mix(v, 3, 7, 11, 15, words[schedule[base + 6]], words[schedule[base + 7]])
+        mix(v, 0, 5, 10, 15, words[schedule[base + 8]], words[schedule[base + 9]])
+        mix(v, 1, 6, 11, 12, words[schedule[base + 10]], words[schedule[base + 11]])
+        mix(v, 2, 7, 8, 13, words[schedule[base + 12]], words[schedule[base + 13]])
+        mix(v, 3, 4, 9, 14, words[schedule[base + 14]], words[schedule[base + 15]])
     end for
     for i in usize(0)..<8 do
         v[i] = v[i] ^ v[i + 8]
