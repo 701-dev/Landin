@@ -1380,7 +1380,8 @@ the exchange, signing and verification examples kept all three within
 covers source-linked Z3 checks and their failing bound, the RFC and
 Wycheproof vectors, secret flow on eleven targets, native dudect samples
 and the wolfSSL comparison. SR-4134 records the citation check’s refusal
-of the key exchange function name.
+of the key exchange function name. Tier 2 gate run 50092723280 (batch-52)
+passed.
 
 ### Continuous crypto validation and hardening
 
