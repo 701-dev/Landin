@@ -30,7 +30,7 @@ compiler being evaluated. Keep the commit, target, level, optimization
 and specialization settings with the results.
 
 ```sh
-python3 scripts/crypto/ct_test.py
+python3 scripts/script_tests.py test_crypto
 python3 scripts/crypto/controls.py "$REFINE"
 work=$(mktemp -d)
 "$REFINE" compile --library=. --optimize=speed --emit=ir \
@@ -46,23 +46,37 @@ until another pass adds nothing, including across loop edges. Once a slot
 holds a secret, every read counts as secret. An indirect read returns
 secret data even at a public address. This can reject safe code.
 
-A secret branch condition, address, division operand or shift count
-fails the check. Unsupported operations such as calls left after
-inlining, assembly and indirect stores also stop the check. Run it on
-scalar routines. Review the surrounding program separately, including
-how it uses the result. The checker trusts the compiler's dump and
-cannot detect a branch introduced later by instruction selection.
+The checker rejects secret branch conditions, addresses, division
+and remainder operands, shift counts, comparisons and logical negation.
+Even returning `x < y` can introduce a branch when the backend turns
+the comparison into a boolean on Cortex-M0 or Xtensa. Use a word mask
+and keep it as a word. The same restriction applies on every target.
+Unsupported operations such as calls left after inlining, assembly and
+indirect stores also stop the check. Run it on scalar routines and review
+the surrounding program separately, including how it uses the result.
 
-The controls compile at speed for each native target at its default
-level. They require the three word routines to pass and deliberately
-leaky branches, lookups and divisions to fail for the expected reason.
-For the three leaf routines an instruction list flags new branches,
-calls, division and unexpected address forms in assembly. The Xtensa
-shift guard must compare the literal counts 31 and 32. This inspection
-assumes the normal stack frame and does not track register contents.
-The controls also check the volatile operation and barrier in IR and the zero
-and byte store in assembly, including the caller when inlined. A change
-in register allocation can require inspecting that sequence again.
+The first Linux x86-64 debug compiler shard runs the controls at speed
+for all eleven native targets at their default levels. The sources and
+reviewed output live under `compiler/tests/crypto` so changes to them
+invalidate a previous compiler pass. The commands under `scripts/crypto`
+link there. The three word routines must pass and the leaky controls must
+fail for the expected reason. The IR must keep the volatile byte store
+and compiler barrier in the wipe and both inlined callers. A caller that
+does not inline must still call the wipe. One caller clears a local
+array that nobody reads again.
+
+For these controls the gate compares complete assembly bodies with the
+records under `compiler/tests/crypto/assembly`. It includes the exported
+equality and minimum routines, the three word operations, the wipe and
+both callers. Local label numbers may change if their uses move with
+them. The two FreeBSD targets share the corresponding Linux records.
+When a comparison fails, trace the input registers, branches and
+addresses through the printed diff before editing a record. In particular,
+check the literal shift count, including the register loaded with 31 on
+Xtensa, and follow the wipe from entry through its loop test, byte store,
+increment and exit. A changed register allocation also needs this review.
+The general IR checker cannot see a later instruction selection change
+in a routine outside these records.
 
 For each shipping configuration, inspect the final machine code too.
 Trace conditions, effective addresses and variable-latency instructions
@@ -86,7 +100,9 @@ nix shell --inputs-from . nixpkgs#z3 --command python3 scripts/crypto/limb_math.
 ```
 
 The differential run compares SHA-256 with Python's hashlib and reports
-median throughput including wrapper costs. To measure a candidate,
+median throughput including wrapper costs. The reference runs first.
+Each native invocation receives a private copy and fails if the input
+differs on return. To measure a candidate,
 add `--candidate FILE` with a shared library exporting
 `int candidate_sha256(const unsigned char *, uint32_t, unsigned char *)`.
 It must write 32 bytes and return zero on success. Record the library
@@ -94,8 +110,12 @@ versions, hardware, input sizes and repetitions. Compare identical inputs
 on an idle host.
 
 The vector smoke uses embedded excerpts. Supply `--nist SHA256ShortMsg.rsp`
-and `--wycheproof hmac_sha256_test.json` for full byte-oriented SHA-256
-and HMACSHA256 files. Record their hashes and case counts. Use
+or `--nist SHA256LongMsg.rsp` for the NIST byte-oriented SHA-256 files.
+The runner requires the pinned file digest after normalizing line endings
+and checks the count of 65 short or 64 long cases. Only explicit
+`excerpt=True` calls to `run_nist` skip the full-file checks. Supply
+`--wycheproof hmac_sha256_test.json` for the HMACSHA256 file. Record
+hashes and case counts. Use
 `run_nist` with the candidate digest and `run_wycheproof` with its tag
 verifier. Check rejection as well as acceptance. Passing examples gives
 no certification.
