@@ -129,7 +129,7 @@ triaged into continuous `R16`/`R22` items as their measured gains warrant.
 
 ### R16.87 — A named local's stores at `speed`
 
-Status: planned
+Status: active
 Depends on: none
 
 Carried from the third roadmap, planned on Q-1043 (2026-12-10): unused stores
