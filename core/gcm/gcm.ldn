@@ -1,0 +1,231 @@
+--  AES (FIPS 197) and GCM (SP 800-38D). The AES state uses one
+--  big-endian word per column. All four bytes of a word go through
+--  the S-box together, including during key expansion.
+import core/mem
+import core/panic
+
+gcm_state: type = struct
+    keys: [60]u32
+    block: [4]u32
+    h: [2]u64
+    sum: [2]u64
+end gcm_state
+
+--  Multiply by x in each byte, reducing by x^8 + x^4 + x^3 + x + 1.
+gcm_double: (x: u32) -> (result: u32) =
+    top := (x >> 7) & 0x01010101
+    result = ((x << 1) & 0xfefefefe) ^ (top << 4) ^ (top << 3) ^ (top << 1) ^ top
+end gcm_double
+
+gcm_multiply: (x: u32, y: u32) -> (result: u32) =
+    mut a := x
+    mut b := y
+    result = 0
+    for i in usize(0)..<8 do
+        --  Each selected low bit contributes 256 - 1 in its byte.
+        bit := b & 0x01010101
+        result = result ^ (a & ((bit << 8) -% bit))
+        a = gcm_double(a)
+        b = b >> 1
+    end for
+end gcm_multiply
+
+--  Raising to 254 inverts every nonzero byte and leaves zero at zero.
+--  The affine map xors in the first four rotations within each byte.
+gcm_subword: (x: u32) -> (result: u32) =
+    p2 := gcm_multiply(x, x)
+    p3 := gcm_multiply(p2, x)
+    p6 := gcm_multiply(p3, p3)
+    p12 := gcm_multiply(p6, p6)
+    p15 := gcm_multiply(p12, p3)
+    p30 := gcm_multiply(p15, p15)
+    p60 := gcm_multiply(p30, p30)
+    p120 := gcm_multiply(p60, p60)
+    p240 := gcm_multiply(p120, p120)
+    p252 := gcm_multiply(p240, p12)
+    z := gcm_multiply(p252, p2)
+    result = z ^ 0x63636363
+             ^ ((z << 1) & 0xfefefefe) ^ ((z >> 7) & 0x01010101)
+             ^ ((z << 2) & 0xfcfcfcfc) ^ ((z >> 6) & 0x03030303)
+             ^ ((z << 3) & 0xf8f8f8f8) ^ ((z >> 5) & 0x07070707)
+             ^ ((z << 4) & 0xf0f0f0f0) ^ ((z >> 4) & 0x0f0f0f0f)
+end gcm_subword
+
+gcm_word: (data: []u8, at: usize) -> (word: u32) =
+    word = (u32(data[at]) << 24) | (u32(data[at + 1]) << 16)
+           | (u32(data[at + 2]) << 8) | u32(data[at + 3])
+end gcm_word
+
+gcm_expand: (inout s: gcm_state, key: []u8, rounds: usize) -> none =
+    width := lenof key / 4
+    for i in 0..<width do
+        s.keys[i] = gcm_word(key, 4 * i)
+    end for
+    mut rc: u32 = 0x01000000
+    for i in width..<(4 * (rounds + 1)) do
+        mut word := s.keys[i - 1]
+        if i % width == 0 then
+            word = gcm_subword((word << 8) | (word >> 24)) ^ rc
+            rc = gcm_double(rc)
+        elsif width == 8 and i % width == 4 then
+            word = gcm_subword(word)
+        end if
+        s.keys[i] = s.keys[i - width] ^ word
+    end for
+end gcm_expand
+
+gcm_mix: (x: u32) -> (result: u32) =
+    next := (x << 8) | (x >> 24)
+    pair := x ^ next
+    result = x ^ pair ^ ((pair << 16) | (pair >> 16)) ^ gcm_double(pair)
+end gcm_mix
+
+gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
+    for i in usize(0)..<4 do
+        s.block[i] = s.block[i] ^ s.keys[i]
+    end for
+    for round in usize(1)..<(rounds + 1) do
+        --  ShiftRows takes row r from column (i + r) mod 4.
+        a := gcm_subword(s.block[0])
+        b := gcm_subword(s.block[1])
+        c := gcm_subword(s.block[2])
+        d := gcm_subword(s.block[3])
+        s.block[0] = (a & 0xff000000) | (b & 0x00ff0000) | (c & 0xff00) | (d & 0xff)
+        s.block[1] = (b & 0xff000000) | (c & 0x00ff0000) | (d & 0xff00) | (a & 0xff)
+        s.block[2] = (c & 0xff000000) | (d & 0x00ff0000) | (a & 0xff00) | (b & 0xff)
+        s.block[3] = (d & 0xff000000) | (a & 0x00ff0000) | (b & 0xff00) | (c & 0xff)
+        for i in usize(0)..<4 do
+            mut column := s.block[i]
+            if round < rounds then column = gcm_mix(column) end if
+            s.block[i] = column ^ s.keys[round * 4 + i]
+        end for
+    end for
+end gcm_encrypt
+
+gcm_counter: (inout s: gcm_state, rounds: usize, nonce: []u8, value: u32) -> none =
+    for i in usize(0)..<3 do
+        s.block[i] = gcm_word(nonce, 4 * i)
+    end for
+    s.block[3] = value
+    gcm_encrypt(s, rounds)
+end gcm_counter
+
+gcm_crypt: (inout s: gcm_state, rounds: usize, nonce: []u8,
+            input: []u8, output: []mut u8) -> none =
+    mut counter: u32 = 1
+    for i in 0..<lenof input do
+        if i & 15 == 0 then
+            counter = counter + 1
+            gcm_counter(s, rounds, nonce, counter)
+        end if
+        shift := u32(3 - (i & 3)) << 3
+        output[i] = input[i] ^ u8((s.block[(i >> 2) & 3] >> shift) & 255)
+    end for
+end gcm_crypt
+
+--  GHASH represents the constant term at the high bit of the first
+--  word. A right shift multiplies by x, reducing by x^128 + x^7 + x^2 + x + 1.
+gcm_product: (inout s: gcm_state) -> none =
+    mut high := s.h[0]
+    mut low := s.h[1]
+    mut a: u64 = 0
+    mut b: u64 = 0
+    for i in usize(0)..<2 do
+        mut word := s.sum[i]
+        for j in usize(0)..<64 do
+            mask := u64(0) -% (word >> 63)
+            a = a ^ (mask & high)
+            b = b ^ (mask & low)
+            reduce := u64(0) -% (low & 1)
+            low = (low >> 1) | (high << 63)
+            high = (high >> 1) ^ (reduce & 0xe100000000000000)
+            word = word << 1
+        end for
+    end for
+    s.sum[0] = a
+    s.sum[1] = b
+end gcm_product
+
+--  XOR only the available bytes, implicitly padding the tail with zero.
+gcm_absorb: (inout s: gcm_state, data: []u8) -> none =
+    for i in 0..<lenof data do
+        at := (i >> 3) & 1
+        shift := u64(7 - (i & 7)) << 3
+        s.sum[at] = s.sum[at] ^ (u64(data[i]) << shift)
+        if i & 15 == 15 then gcm_product(s) end if
+    end for
+    if lenof data & 15 <> 0 then gcm_product(s) end if
+end gcm_absorb
+
+gcm_authenticate: (inout s: gcm_state, rounds: usize, nonce: []u8,
+                   aad: []u8, ciphertext: []u8) -> none =
+    s.block = zeroed
+    gcm_encrypt(s, rounds)
+    for i in usize(0)..<2 do
+        s.h[i] = (u64(s.block[2 * i]) << 32) | u64(s.block[2 * i + 1])
+    end for
+    gcm_absorb(s, aad)
+    gcm_absorb(s, ciphertext)
+    s.sum[0] = s.sum[0] ^ (u64(lenof aad) << 3)
+    s.sum[1] = s.sum[1] ^ (u64(lenof ciphertext) << 3)
+    gcm_product(s)
+    gcm_counter(s, rounds, nonce, 1)
+    for i in usize(0)..<2 do
+        s.sum[i] = s.sum[i] ^ (u64(s.block[2 * i]) << 32) ^ u64(s.block[2 * i + 1])
+    end for
+end gcm_authenticate
+
+gcm_check: (key: usize, nonce: usize, aad: usize, input: usize,
+            output: usize, tag: usize) -> none =
+    panic.require(key == 16 or key == 24 or key == 32)
+    panic.require(nonce == 12 and tag == 16)
+    panic.require(output == input)
+    panic.require(u64(aad) <= 0x1fffffffffffffff)
+    panic.require(u64(input) <= 0xfffffffe0)
+end gcm_check
+
+gcm_wipe: (inout s: gcm_state) -> none =
+    raw: ptr mut [288]u8 = ptr(usize(addr s))
+    mem.zero_explicit(raw.val[0..<sizeof gcm_state])
+end gcm_wipe
+
+--- Encrypt input and authenticate aad and the ciphertext with AES-GCM.
+--- Use a 16-, 24- or 32-byte key. Never reuse a 12-byte nonce with that key.
+--- Keep the 16-byte tag and input-sized output separate from each other
+--- and all inputs. Supply at most 2^36 - 32 input and 2^61 - 1 aad bytes.
+public seal: (key: []u8, nonce: []u8, aad: []u8, input: []u8,
+              output: []mut u8, tag: []mut u8) -> none =
+    gcm_check(lenof key, lenof nonce, lenof aad, lenof input, lenof output, lenof tag)
+    mut s: gcm_state = zeroed
+    rounds := lenof key / 4 + 6
+    gcm_expand(s, key, rounds)
+    gcm_crypt(s, rounds, nonce, input, output)
+    gcm_authenticate(s, rounds, nonce, aad, output)
+    for i in usize(0)..<16 do
+        shift := u64(7 - (i & 7)) << 3
+        tag[i] = u8((s.sum[i >> 3] >> shift) & 255)
+    end for
+    gcm_wipe(s)
+end seal
+
+gcm_difference: (inout s: gcm_state, tag: []u8) -> (difference: u64) =
+    difference = 0
+    for i in usize(0)..<16 do
+        shift := u64(7 - (i & 7)) << 3
+        difference = difference | (u64(tag[i]) ^ ((s.sum[i >> 3] >> shift) & 255))
+    end for
+end gcm_difference
+
+--- Verify the full tag before decrypting. On failure return false and leave
+--- output unchanged. Use the same lengths and separate buffers as for seal.
+public open: (key: []u8, nonce: []u8, aad: []u8, input: []u8,
+              output: []mut u8, tag: []u8) -> (ok: bool) =
+    gcm_check(lenof key, lenof nonce, lenof aad, lenof input, lenof output, lenof tag)
+    mut s: gcm_state = zeroed
+    rounds := lenof key / 4 + 6
+    gcm_expand(s, key, rounds)
+    gcm_authenticate(s, rounds, nonce, aad, input)
+    ok = gcm_difference(s, tag) == 0
+    if ok then gcm_crypt(s, rounds, nonce, input, output) end if
+    gcm_wipe(s)
+end open

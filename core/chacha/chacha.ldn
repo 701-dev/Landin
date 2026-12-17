@@ -1,0 +1,252 @@
+--  ChaCha20-Poly1305 with a 96-bit nonce (RFC 8439, section 2.8).
+--  Lengths and addresses are public. Only open reveals the aggregate
+--  authentication result. No input byte selects an address or a branch.
+import core/bits
+import core/mem
+import core/panic
+
+chacha_constants: [4]u32 = [0x61707865, 0x3320646e, 0x79622d32, 0x6b206574]
+
+chacha_quarter: (inout v: [16]u32, a: usize, b: usize, c: usize, d: usize) -> none =
+    v[a] = v[a] +% v[b]
+    x := v[d] ^ v[a]
+    v[d] = (x << 16) | (x >> 16)
+    v[c] = v[c] +% v[d]
+    y := v[b] ^ v[c]
+    v[b] = (y << 12) | (y >> 20)
+    v[a] = v[a] +% v[b]
+    z := v[d] ^ v[a]
+    v[d] = (z << 8) | (z >> 24)
+    v[c] = v[c] +% v[d]
+    w := v[b] ^ v[c]
+    v[b] = (w << 7) | (w >> 25)
+end chacha_quarter
+
+--  Reread the inputs for the final addition instead of copying a block.
+chacha_block: (inout v: [16]u32, key: []u8, nonce: []u8, counter: u32) -> none =
+    v = zeroed
+    for pass in usize(0)..<2 do
+        if pass == 1 then
+            for round in usize(0)..<10 do
+                chacha_quarter(v, 0, 4, 8, 12)
+                chacha_quarter(v, 1, 5, 9, 13)
+                chacha_quarter(v, 2, 6, 10, 14)
+                chacha_quarter(v, 3, 7, 11, 15)
+                chacha_quarter(v, 0, 5, 10, 15)
+                chacha_quarter(v, 1, 6, 11, 12)
+                chacha_quarter(v, 2, 7, 8, 13)
+                chacha_quarter(v, 3, 4, 9, 14)
+            end for
+        end if
+        for i in usize(0)..<4 do
+            v[i] = v[i] +% chacha_constants[i]
+        end for
+        mut at: usize = 0
+        for i in usize(4)..<12 do
+            word := bits.read_u32(key, at, bits.little) else 0
+            v[i] = v[i] +% word
+        end for
+        v[12] = v[12] +% counter
+        at = 0
+        for i in usize(13)..<16 do
+            word := bits.read_u32(nonce, at, bits.little) else 0
+            v[i] = v[i] +% word
+        end for
+    end for
+end chacha_block
+
+chacha_xor: (key: []u8, nonce: []u8, input: []u8, output: []mut u8) -> none =
+    mut v: [16]u32 = zeroed
+    mut counter: u32 = 0
+    mut at: usize = 0
+    while at < lenof input do
+        counter = counter + 1
+        chacha_block(v, key, nonce, counter)
+        mut i: usize = 0
+        while i < 64 and at < lenof input do
+            shift := u32(i & 3) << 3
+            output[at] = input[at] ^ u8((v[i >> 2] >> shift) & 255)
+            i = i + 1
+            at = at + 1
+        end while
+    end while
+    raw: ptr mut [64]u8 = ptr(usize(addr v))
+    mem.zero_explicit(raw.val[0..<64])
+end chacha_xor
+
+--  Radix 2^13 keeps products in u32 even on targets whose wide
+--  multiplication helper has data-dependent branches. The extra byte
+--  of each padded block holds its implicit bit at position 128.
+poly_state: type = struct
+    h: [10]u32
+    d: [10]u32
+    factors: [19]u32
+    block: [17]u8
+end poly_state
+
+poly_init: (inout s: poly_state, v: ptr [16]u32) -> none =
+    for i in usize(0)..<16 do
+        shift := u32(i & 3) << 3
+        s.block[i] = u8((v.val[i >> 2] >> shift) & 255)
+    end for
+    --  Clamp r (section 2.5), then put 5*r[1..9] before r[0..9].
+    for i in usize(0)..<4 do
+        s.block[4 * i + 3] = s.block[4 * i + 3] & 15
+    end for
+    for i in usize(1)..<4 do
+        s.block[4 * i] = s.block[4 * i] & 252
+    end for
+    for i in usize(0)..<10 do
+        at := (13 * i) >> 3
+        word := u32(s.block[at]) | (u32(s.block[at + 1]) << 8)
+                | (u32(s.block[at + 2]) << 16)
+        s.factors[9 + i] = (word >> u32((13 * i) & 7)) & 8191
+    end for
+    for i in usize(0)..<9 do
+        s.factors[i] = s.factors[i + 10] *% 5
+    end for
+    s.block[16] = 1
+end poly_init
+
+poly_block: (inout s: poly_state) -> none =
+    --  Add the message before multiplying. The previous folded carry
+    --  makes limb zero less than 52*8192. Only one bit can reach bit 130.
+    mut carry: u32 = 0
+    for i in usize(0)..<10 do
+        at := (13 * i) >> 3
+        word := u32(s.block[at]) | (u32(s.block[at + 1]) << 8)
+                | (u32(s.block[at + 2]) << 16)
+        limb := (word >> u32((13 * i) & 7)) & 8191
+        total := s.h[i] +% limb +% carry
+        s.h[i] = total & 8191
+        carry = total >> 13
+    end for
+    s.h[0] = s.h[0] +% (carry *% 5)
+
+    --  At degree ten and above, 2^130 is congruent to 5. Even
+    --  50*8196*8191 plus a carry below 51*8192 fits in a u32.
+    carry = 0
+    for i in usize(0)..<10 do
+        mut total := carry
+        for j in usize(0)..<10 do
+            total = total +% (s.h[j] *% s.factors[9 + i - j])
+        end for
+        s.d[i] = total & 8191
+        carry = total >> 13
+    end for
+    --  The last column has no factors of five.
+    for i in usize(0)..<10 do
+        s.h[i] = s.d[i]
+    end for
+    s.h[0] = s.h[0] +% (carry *% 5)
+end poly_block
+
+poly_feed: (inout s: poly_state, data: []u8) -> none =
+    mut at: usize = 0
+    while at < lenof data do
+        for i in usize(0)..<16 do
+            if at < lenof data then
+                s.block[i] = data[at]
+                at = at + 1
+            else
+                s.block[i] = 0
+            end if
+        end for
+        poly_block(s)
+    end while
+end poly_feed
+
+poly_finish: (inout s: poly_state, v: ptr [16]u32, tag: []mut u8) -> none =
+    --  Fold the high carry into the next pass. If adding five
+    --  ripples through every limb, a third pass adds five to the
+    --  small remainder. No carry can remain after that.
+    mut carry: u32 = 0
+    for pass in usize(0)..<3 do
+        for i in usize(0)..<10 do
+            total := s.h[i] +% carry
+            s.h[i] = total & 8191
+            carry = total >> 13
+        end for
+        carry = carry *% 5
+    end for
+    --  h >= 2^130 - 5 exactly when h + 5 carries out of bit 129.
+    carry = 5
+    for i in usize(0)..<10 do
+        total := s.h[i] +% carry
+        s.d[i] = total & 8191
+        carry = total >> 13
+    end for
+    mask := u32(0) -% carry
+    --  Serialize the low 128 bits, adding the pad from block zero.
+    carry = 0
+    mut packed: u32 = 0
+    mut available: u32 = 0
+    mut at: usize = 0
+    for i in usize(0)..<10 do
+        digit := s.h[i] ^ ((s.h[i] ^ s.d[i]) & mask)
+        packed = packed | (digit << available)
+        available = available + 13
+        while available >= 8 do
+            shift := u32(at & 3) << 3
+            pad := (v.val[4 + (at >> 2)] >> shift) & 255
+            total := (packed & 255) +% pad +% carry
+            tag[at] = u8(total & 255)
+            carry = total >> 8
+            packed = packed >> 8
+            available = available - 8
+            at = at + 1
+        end while
+    end for
+end poly_finish
+
+chacha_auth: (key: []u8, nonce: []u8, aad: []u8, ciphertext: []u8, tag: []mut u8) -> none =
+    mut v: [16]u32 = zeroed
+    mut s: poly_state = zeroed
+    chacha_block(v, key, nonce, 0)
+    poly_init(s, addr v)
+    poly_feed(s, aad)
+    poly_feed(s, ciphertext)
+    for i in usize(0)..<8 do
+        shift := u64(i) << 3
+        s.block[i] = u8((u64(lenof aad) >> shift) & 255)
+        s.block[i + 8] = u8((u64(lenof ciphertext) >> shift) & 255)
+    end for
+    poly_block(s)
+    poly_finish(s, addr v, tag)
+    raw: ptr mut [64]u8 = ptr(usize(addr v))
+    mem.zero_explicit(raw.val[0..<64])
+    scratch: ptr mut [176]u8 = ptr(usize(addr s))
+    mem.zero_explicit(scratch.val[0..<sizeof poly_state])
+end chacha_auth
+
+chacha_diff: (actual: []u8, expected: []u8) -> (diff: u32) =
+    diff = 0
+    for i in usize(0)..<16 do
+        diff = diff | u32(actual[i] ^ expected[i])
+    end for
+end chacha_diff
+
+chacha_lengths: (key: usize, nonce: usize, input: usize, output: usize, tag: usize) -> none =
+    panic.require(key == 32 and nonce == 12 and tag == 16)
+    panic.require(output == input and u64(input) <= 274877906880)
+end chacha_lengths
+
+--- Seal with a 32-byte key and a 12-byte nonce never reused with this key.
+--- Supply separate buffers for output (input length) and the 16-byte tag.
+--- Input is at most 274877906880 bytes. The associated data stays public.
+public seal: (key: []u8, nonce: []u8, aad: []u8, input: []u8, output: []mut u8, tag: []mut u8) -> none =
+    chacha_lengths(lenof key, lenof nonce, lenof input, lenof output, lenof tag)
+    chacha_xor(key, nonce, input, output)
+    chacha_auth(key, nonce, aad, output, tag)
+end seal
+
+--- Verify the complete tag before decrypting. False leaves output
+--- unchanged. Use the same lengths and separate buffers as for seal.
+public open: (key: []u8, nonce: []u8, aad: []u8, input: []u8, output: []mut u8, tag: []u8) -> (ok: bool) =
+    chacha_lengths(lenof key, lenof nonce, lenof input, lenof output, lenof tag)
+    mut expected: [16]u8 = zeroed
+    chacha_auth(key, nonce, aad, input, expected)
+    ok = chacha_diff(tag, expected) == 0
+    mem.zero_explicit(expected)
+    if ok then chacha_xor(key, nonce, input, output) end if
+end open

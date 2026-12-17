@@ -3,12 +3,18 @@
 set -euo pipefail
 
 if (( $# == 0 )); then
-    echo "usage: $0 OBJECT [extra linker arguments ...]" >&2
+    echo "usage: $0 [--aead] OBJECT [extra linker arguments ...]" >&2
     exit 2
 fi
 if [[ $(uname -sm) != "Linux x86_64" ]]; then
     echo "Run the dudect smoke on native Linux x86-64." >&2
     exit 2
+fi
+
+source=timing.c
+if [[ $1 == --aead ]]; then
+    source=timing_aead.c
+    shift
 fi
 
 work=$(mktemp -d)
@@ -23,5 +29,5 @@ else
 fi
 (cd "$work"; echo "$digest  dudect.h" | sha256sum --check)
 "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -I"$work" \
-    "$(dirname "$0")/timing.c" "$@" -lm -o "$work/timing"
+    "$(dirname "$0")/$source" "$@" -lm -o "$work/timing"
 "$work/timing"

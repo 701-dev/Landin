@@ -1,4 +1,4 @@
-"""Audit scalar secret flow inside the hash kernels in compact speed IR.
+"""Audit scalar secret flow in the hash and AEAD kernels in compact IR.
 
 The checked kernels have public indices, loop bounds and addresses. Mark
 indirect word loads, array and field reads, the SHA-3 input byte and
@@ -31,6 +31,10 @@ KERNELS = {
 # slots are only debug information. Validate the entire signature when it
 # carries secret scalars so a changed calling convention cannot drop one.
 SCALAR_SECRETS = {
+    "gcm_double": (("u32",), (1,)),
+    "gcm_multiply": (("u32", "u32"), (1, 2)),
+    "gcm_mix": (("u32",), (1,)),
+    "gcm_subword": (("u32",), (1,)),
     "absorb": (("address of struct ([25]u64,usize,usize,usize)", "usize", "u8"), (3,)),
     "mix": (("address of [16]u32", "usize", "usize", "usize", "usize", "u32", "u32"),
             (6, 7)),
@@ -50,7 +54,7 @@ def secret_parameters(body, name):
     return {params[i - 1][0] for i in positions}
 
 
-def audit(body):
+def audit(body, *, kernels=()):
     name = body.split()[2]
     slots = secret_parameters(body, name)
     values = set()
@@ -77,9 +81,33 @@ def audit(body):
                 public.add(slot)
     # PLACE_ADDRESS omits the base object in compact IR. A secret indirect
     # write can therefore reach any scalar load of the pointee type.
-    pointees = dict(re.findall(r"^  slot (\d+) \S+ address of (\w+)$", body, re.M))
+    pointees = dict(re.findall(r"^  slot (\d+) \S+ address of (\w+)(?: inline \d+ from \d+)?$", body, re.M))
     # Compiler-generated call status slots cannot be addressed by the kernel.
     status = set(re.findall(r" CALL .* failure slot (\d+) <-", body))
+    # An indexed address into caller-owned state cannot name a local
+    # scalar. Require a direct, single definition from the original
+    # reference parameter. Every indirect load remains secret.
+    external = set()
+    if kernels:
+        # Inlining can forward that parameter through scalar copies.
+        refs = set(re.findall(
+            r"^  slot (\d+) \S+ address of (?:struct .+|\[16\]u32) param \d+$", body, re.M))
+        stores = {}
+        for slot, value in re.findall(r"^    \d+ STORE slot (\d+) <- (\d+)$", body, re.M):
+            stores.setdefault(slot, []).append(value)
+        refs.difference_update(stores)
+        loads = dict(re.findall(r"^    (\d+) LOAD usize slot (\d+)$", body, re.M))
+        while True:
+            new = {slot for slot, defs in stores.items()
+                   if len(defs) == 1 and loads.get(defs[0]) in refs}
+            if new <= refs:
+                break
+            refs.update(new)
+        for param in refs:
+            for value in re.findall(
+                    rf"^    (\d+) STORAGE_ADDRESS usize storage address slot {param} "
+                    r"(?:field \d+ )?<- \d+$", body, re.M):
+                external.update(slot for slot, defs in stores.items() if defs == [value])
     reloads = {}
     instructions = []
     for line in body.splitlines():
@@ -90,7 +118,13 @@ def audit(body):
         before, _, after = detail.partition("<-")
         refs = re.findall(r"\b\d+\b", after.split(" range ")[0])
         storage = re.findall(r"\bslot (\d+)", before)
-        if op == "CALL":
+        if op == "CALL" and kernels:
+            match = re.fullmatch(r" (\w+) callee \d+ (\w+) signature \d+(?: failure slot \d+)? ", before)
+            if not match or match[2] not in (*kernels, "read_u32", "zero_explicit"):
+                raise ValueError(f"{name}: review new call {line}")
+            if match[1] != "none":
+                values.add(number)
+        elif op == "CALL":
             if not re.search(r" (read_u32|read_u64|mix|zero_explicit|"
                              r"(?:init|new|update|finalize)_(?:256|512)) signature ", before):
                 raise ValueError(f"{name}: review new call {line}")
@@ -105,7 +139,11 @@ def audit(body):
                 if op != "LOAD" and kind in ("u8", "u32", "u64"):
                     values.add(number)
         instructions.append((number, op, storage, refs, line))
-    if len(instructions) != int(re.search(r" values (\d+)", body)[1]) or not values:
+    # This orchestration routine passes secret buffers by address and
+    # writes public length fields. Its callees consume the secret bytes.
+    by_reference = kernels and name == "chacha_auth" and " poly_finish signature " in body
+    if (len(instructions) != int(re.search(r" values (\d+)", body)[1])
+            or not (values or slots or by_reference)):
         raise ValueError(f"{name}: missing instructions or secret inputs")
     while True:
         size = len(values) + len(slots)
@@ -120,7 +158,9 @@ def audit(body):
             if not secret:
                 continue
             # Module data have no slot whose reloads we can follow.
-            if op.startswith("STORE") and len(storage) != 1:
+            if op.startswith("STORE") and (
+                    len(storage) != 1 or op not in ("STORE", "STORE_ELEMENT", "STORE_INDIRECT")
+                    or len(refs) != (1 if op == "STORE" else 2)):
                 raise ValueError(f"{name}: unresolved secret store {line}")
             if op == "STORE":
                 slots.update(storage)
@@ -130,9 +170,24 @@ def audit(body):
                 if op == "STORE_ELEMENT":
                     slots.update(storage)
                 elif storage[0] in pointees:
-                    values.update(reloads.get(pointees[storage[0]], ()))
+                    if storage[0] not in external:
+                        values.update(reloads.get(pointees[storage[0]], ()))
                 else:
                     raise ValueError(f"{name}: unresolved secret store {line}")
+            elif kernels and op == "CALL":
+                callee = line.split(" signature ")[0].split()[-1]
+                types, positions = SCALAR_SECRETS.get(callee, ((), ()))
+                if len(refs) != len(types) or any(
+                        ref in values and i not in positions for i, ref in enumerate(refs, 1)):
+                    raise ValueError(f"{name}: unexpected secret argument {line}")
+            elif kernels and op == "LEAVE" and name in (
+                    *SCALAR_SECRETS, "gcm_word", "gcm_difference", "chacha_diff"):
+                # The caller marks the whole result secret.
+                continue
+            elif op == "WRAPPING_MULTIPLY" and name in ("poly_block", "poly_init", "poly_finish") and (
+                    " WRAPPING_MULTIPLY u32 " in line):
+                # Never allow wide products lowered to a variable-time helper.
+                pass
             elif op == "CALL" and " mix signature " in line:
                 if not values.isdisjoint(refs[:-2]):
                     raise ValueError(f"{name}: secret mix index {line}")

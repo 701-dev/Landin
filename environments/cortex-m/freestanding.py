@@ -23,8 +23,8 @@ import lane_refine  # noqa: E402
 #  `strings` (D4800).
 EVERYWHERE = ('core/', 'numeric/', 'strings/')
 MODULES = tuple('core/'+name for name in
-                ('args', 'arena', 'atomic', 'big', 'bits', 'blake3', 'cache', 'cbor', 'cmp', 'csv', 'data', 'date', 'diag', 'fault',
-                 'fibre', 'hkdf', 'hmac', 'io', 'iter', 'json', 'line', 'log', 'map', 'math', 'mem', 'msgpack', 'net', 'panic',
+                ('args', 'arena', 'atomic', 'big', 'bits', 'blake3', 'cache', 'cbor', 'chacha', 'cmp', 'csv', 'data', 'date', 'diag', 'fault',
+                 'fibre', 'gcm', 'hkdf', 'hmac', 'io', 'iter', 'json', 'line', 'log', 'map', 'math', 'mem', 'msgpack', 'net', 'panic',
                  'pool', 'random', 'region', 'sha2', 'sha3', 'sort', 'spill', 'test', 'text', 'time', 'toml', 'tree',
                  'vec', 'zone')) + tuple('numeric/'+name for name in
                 ('calculus', 'complex', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
