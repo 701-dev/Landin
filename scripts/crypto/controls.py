@@ -27,11 +27,51 @@ STORES = {
 
 
 def function(assembly, name):
-    start = re.search(rf"^_?{name}:$", assembly, re.M)
+    start = re.search(rf"^_?{re.escape(name)}:$", assembly, re.M)
     if not start:
         raise ValueError(f"missing {name}")
     return re.split(r"^(?!L)[a-zA-Z_]\S*:$", assembly[start.end():],
                     maxsplit=1, flags=re.M)[0]
+
+
+# The three leaf bodies need only register operations and frame accesses.
+# Keep this small list independent of the IR taint propagation. In
+# particular a new branch, div instruction or helper call needs review.
+LEAF_OPS = set("""
+and brk eor ldp lsr mov movz mvn orr ret stp str sub
+andl leaq movl movq notl orl popq pushq shrl subl subq xorl
+add ands bx eors ldr lsrs movs mvns orrs pop push stmia subs
+addi ld li mv not or sd slli srli unimp xor lw sw
+entry ill j movi retw s32e srl ssr
+""".split())
+
+
+def check_leaf(target, assembly, name):
+    lines = [line.strip() for line in function(assembly, name).splitlines()
+             if line.strip() and not line.strip().endswith(":")
+             and not line.strip().startswith(".")]
+    for index, line in enumerate(lines):
+        op = line.split()[0]
+        if op == "bltu" and target == "xtensa":
+            # The Xtensa shift guard compares the literal count to 32.
+            guard = re.fullmatch(r"bltu (a\d+), (a\d+), \.Llandin_step_\d+_shift", line)
+            if guard and index >= 2 and lines[index-2:index] == [
+                    f"movi {guard[1]}, 31", f"movi {guard[2]}, 32"]:
+                continue
+        if op not in LEAF_OPS or (op == "bx" and line != "bx lr"):
+            raise ValueError(f"{target}: inspect {name}: {line}")
+        if "(" in line and not re.fullmatch(
+                r"(?:l[wd]|s[wd]) \w+, \d+\(sp\)|leaq \(%rbp\), %rsp", line):
+            raise ValueError(f"{target}: inspect address in {name}: {line}")
+        if "[" in line and not re.search(r"\[sp(?:, #-?\d+)?\]", line):
+            raise ValueError(f"{target}: inspect address in {name}: {line}")
+        if op == "s32e" and line != "s32e a8, a1, -12":
+            raise ValueError(f"{target}: inspect spill in {name}: {line}")
+        if op == "stmia" and (not index or lines[index-1] != "mov r6, sp"
+                              or not line.startswith("stmia r6!, ")):
+            raise ValueError(f"{target}: inspect spill in {name}: {line}")
+    if not lines:
+        raise ValueError(f"{target}: empty body for {name}")
 
 
 def check_wipe(target, assembly, ir):
@@ -73,7 +113,10 @@ def check(refine, target, directory):
         issues = findings(bad, name, [secret])
         if not any(f"secret {sink} " in issue for issue in issues):
             raise ValueError(f"{target}: missed {name} via {secret}")
-    store = check_wipe(target, emit("control", "asm"), good)
+    assembly = emit("control", "asm")
+    for name in ("core.bits.ct_eq", "ct_lt", "ct_select"):
+        check_leaf(target, assembly, name)
+    store = check_wipe(target, assembly, good)
     print(f"{target}: masks clean, branch/address/division rejected, wipe {store}",
           flush=True)
 

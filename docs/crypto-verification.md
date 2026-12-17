@@ -30,6 +30,7 @@ compiler being evaluated. Keep the commit, target, level, optimization
 and specialization settings with the results.
 
 ```sh
+python3 scripts/crypto/ct_test.py
 python3 scripts/crypto/controls.py "$REFINE"
 work=$(mktemp -d)
 "$REFINE" compile --library=. --optimize=speed --emit=ir \
@@ -55,7 +56,11 @@ cannot detect a branch introduced later by instruction selection.
 The controls compile at speed for each native target at its default
 level. They require the three word routines to pass and deliberately
 leaky branches, lookups and divisions to fail for the expected reason.
-They also check the volatile operation and barrier in IR and the zero
+For the three leaf routines an instruction list flags new branches,
+calls, division and unexpected address forms in assembly. The Xtensa
+shift guard must compare the literal counts 31 and 32. This inspection
+assumes the normal stack frame and does not track register contents.
+The controls also check the volatile operation and barrier in IR and the zero
 and byte store in assembly, including the caller when inlined. A change
 in register allocation can require inspecting that sequence again.
 
