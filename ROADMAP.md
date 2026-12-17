@@ -1250,7 +1250,7 @@ and a continuous validation/benchmarking lane against **wolfSSL**.
 
 ### R29.10 — Constant-time discipline and verification contract
 
-Status: planned
+Status: complete
 Depends on: R27.20
 
 Establish the compiler and testing foundation before writing any cipher:
@@ -1260,7 +1260,7 @@ Establish the compiler and testing foundation before writing any cipher:
 - Add a **static IR/backend constant-time check** (taint analysis verifying
   that values marked secret never drive a branch condition, division
   instruction, or memory-index lookup in the lowered IR/assembly).
-- Write a plain-language verification contract (proposed `docs/crypto-verification.md`)
+- Write a plain-language verification contract (`docs/crypto-verification.md`)
   and set up the **wolfSSL reference harness** (differential testing +
   benchmarking), **Wycheproof/NIST test-vector runner**, **SMT limb-math
   checker** (Z3 script verifying overflow freedom and modular equivalence),
@@ -1270,6 +1270,12 @@ Exit evidence: `mem.zero_explicit` pinned by assembly inspection on every
 backend at `--optimize=speed`; static CT check passing on constant-time
 controls and failing on deliberately leaky branch/lookup controls; wolfSSL
 harness and `dudect` smoke running cleanly; cross-provider review passed.
+
+Done: `mem.zero_explicit` uses volatile byte stores and a compiler
+barrier. The speed controls inspect all eleven native targets, including
+an unread local, and check secret flow through the three `core/bits`
+word operations and leaky controls. [The contract](docs/crypto-verification.md)
+covers the wolfSSL, vector, Z3 and dudect harnesses and their limits.
 
 ### R29.20 — Cryptographic hashes and KDFs
 

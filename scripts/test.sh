@@ -128,6 +128,14 @@ LANDIN_REFINE="$LANDIN_BUILD_DIR/bin/refine"
 export LANDIN_REFINE
 landin_test_allocator_environment
 
+#  One debug compiler emits IR and assembly for every backend. Run the
+#  controls once in the Linux x86-64 gate and its unsharded equivalent.
+case "$LANDIN_BUILD_TAG:$LANDIN_BUILD_MODE:$#:${1:-}" in
+    linux-amd64:debug:0: | linux-amd64:debug:1:--shard=1/*)
+        python3 "$LANDIN_ROOT/compiler/tests/crypto/controls.py" "$LANDIN_REFINE"
+        ;;
+esac
+
 if [ "$Record_And_Run" = "yes" ]; then
     "$LANDIN_BUILD_DIR/bin/landin_tests" --record
     "$LANDIN_BUILD_DIR/bin/landin_tests"

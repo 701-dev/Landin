@@ -1,0 +1,528 @@
+[core.bits.ct_eq]
+addi sp, sp, -16
+sd x8, 0(sp)
+sd ra, 8(sp)
+addi x8, sp, 16
+addi sp, sp, -32
+mv x6, x10
+slli x10, x6, 32
+srli x10, x10, 32
+mv x6, x11
+slli x11, x6, 32
+srli x11, x11, 32
+.L66_1:
+xor x17, x10, x11
+slli x17, x17, 32
+srli x17, x17, 32
+li x16, 0
+sub x15, x16, x17
+slli x15, x15, 32
+srli x15, x15, 32
+or x16, x17, x15
+slli x16, x16, 32
+srli x16, x16, 32
+srli x17, x16, 31
+slli x17, x17, 32
+srli x17, x17, 32
+addi x16, x17, -1
+slli x16, x16, 32
+srli x16, x16, 32
+mv x10, x16
+li x31, 0
+ld ra, 40(sp)
+addi sp, x8, -16
+ld x8, 0(sp)
+addi sp, sp, 16
+ret
+.L66_1_trap:
+unimp
+
+[ct_lt]
+addi sp, sp, -16
+sd x8, 0(sp)
+sd ra, 8(sp)
+addi x8, sp, 16
+addi sp, sp, -32
+mv x6, x10
+slli x10, x6, 32
+srli x10, x10, 32
+mv x6, x11
+slli x11, x6, 32
+srli x11, x11, 32
+.L67_1:
+mv x5, x10
+not x5, x5
+slli x17, x5, 32
+srli x17, x17, 32
+and x16, x17, x11
+slli x16, x16, 32
+srli x16, x16, 32
+xor x17, x10, x11
+slli x17, x17, 32
+srli x17, x17, 32
+mv x5, x17
+not x5, x5
+slli x15, x5, 32
+srli x15, x15, 32
+sub x17, x10, x11
+slli x17, x17, 32
+srli x17, x17, 32
+and x14, x15, x17
+slli x14, x14, 32
+srli x14, x14, 32
+or x17, x16, x14
+slli x17, x17, 32
+srli x17, x17, 32
+li x16, 0
+srli x15, x17, 31
+slli x15, x15, 32
+srli x15, x15, 32
+sub x17, x16, x15
+slli x17, x17, 32
+srli x17, x17, 32
+mv x10, x17
+li x31, 0
+ld ra, 40(sp)
+addi sp, x8, -16
+ld x8, 0(sp)
+addi sp, sp, 16
+ret
+.L67_1_trap:
+unimp
+
+[ct_select]
+addi sp, sp, -16
+sd x8, 0(sp)
+sd ra, 8(sp)
+addi x8, sp, 16
+addi sp, sp, -16
+mv x6, x10
+slli x10, x6, 32
+srli x10, x10, 32
+mv x6, x11
+slli x11, x6, 32
+srli x11, x11, 32
+mv x6, x12
+slli x12, x6, 32
+srli x12, x12, 32
+.L65_1:
+mv x17, x12
+xor x16, x11, x12
+slli x16, x16, 32
+srli x16, x16, 32
+and x15, x16, x10
+slli x15, x15, 32
+srli x15, x15, 32
+xor x16, x17, x15
+slli x16, x16, 32
+srli x16, x16, 32
+mv x10, x16
+li x31, 0
+ld ra, 24(sp)
+addi sp, x8, -16
+ld x8, 0(sp)
+addi sp, sp, 16
+ret
+.L65_1_trap:
+unimp
+
+[ct_eq]
+addi sp, sp, -16
+sd x8, 0(sp)
+sd ra, 8(sp)
+addi x8, sp, 16
+addi sp, sp, -64
+sd x18, 8(sp)
+addi x5, x8, -80
+sd x19, 0(x5)
+addi x29, x8, -20
+mv x19, x10
+srli x18, x19, 0
+sb x18, 0(x29)
+srli x18, x19, 8
+sb x18, 1(x29)
+srli x18, x19, 16
+sb x18, 2(x29)
+srli x18, x19, 24
+sb x18, 3(x29)
+addi x29, x8, -24
+mv x19, x11
+srli x18, x19, 0
+sb x18, 0(x29)
+srli x18, x19, 8
+sb x18, 1(x29)
+srli x18, x19, 16
+sb x18, 2(x29)
+srli x18, x19, 24
+sb x18, 3(x29)
+.L1_1:
+.L1_2:
+lwu x5, -20(x8)
+mv x17, x5
+lwu x5, -24(x8)
+mv x16, x5
+xor x15, x17, x16
+slli x15, x15, 32
+srli x15, x15, 32
+li x17, 0
+sub x16, x17, x15
+slli x16, x16, 32
+srli x16, x16, 32
+or x17, x15, x16
+slli x17, x17, 32
+srli x17, x17, 32
+srli x16, x17, 31
+slli x16, x16, 32
+srli x16, x16, 32
+addi x17, x16, -1
+slli x17, x17, 32
+srli x17, x17, 32
+.L1_3:
+sw x17, 16(sp)
+lwu x5, -64(x8)
+sw x5, 52(sp)
+addi x29, x8, -64
+li x19, 0
+lbu x18, 0(x29)
+slli x18, x18, 0
+or x19, x19, x18
+lbu x18, 1(x29)
+slli x18, x18, 8
+or x19, x19, x18
+lbu x18, 2(x29)
+slli x18, x18, 16
+or x19, x19, x18
+lbu x18, 3(x29)
+slli x18, x18, 24
+or x19, x19, x18
+sext.w x19, x19
+mv x10, x19
+li x31, 0
+ld x18, 8(sp)
+addi x5, x8, -80
+ld x19, 0(x5)
+ld ra, 72(sp)
+addi sp, x8, -16
+ld x8, 0(sp)
+addi sp, sp, 16
+ret
+.L1_1_trap:
+unimp
+
+[minimum]
+addi sp, sp, -16
+sd x8, 0(sp)
+sd ra, 8(sp)
+addi x8, sp, 16
+addi sp, sp, -112
+sd x18, 16(sp)
+addi x5, x8, -120
+sd x19, 0(x5)
+addi x29, x8, -20
+mv x19, x10
+srli x18, x19, 0
+sb x18, 0(x29)
+srli x18, x19, 8
+sb x18, 1(x29)
+srli x18, x19, 16
+sb x18, 2(x29)
+srli x18, x19, 24
+sb x18, 3(x29)
+addi x29, x8, -24
+mv x19, x11
+srli x18, x19, 0
+sb x18, 0(x29)
+srli x18, x19, 8
+sb x18, 1(x29)
+srli x18, x19, 16
+sb x18, 2(x29)
+srli x18, x19, 24
+sb x18, 3(x29)
+.L2_1:
+.L2_2:
+lwu x5, -20(x8)
+not x5, x5
+slli x16, x5, 32
+srli x16, x16, 32
+lwu x5, -24(x8)
+mv x17, x5
+and x15, x16, x17
+slli x15, x15, 32
+srli x15, x15, 32
+lwu x5, -20(x8)
+mv x17, x5
+lwu x5, -24(x8)
+mv x16, x5
+xor x14, x17, x16
+slli x14, x14, 32
+srli x14, x14, 32
+mv x5, x14
+not x5, x5
+slli x17, x5, 32
+srli x17, x17, 32
+lwu x5, -20(x8)
+mv x16, x5
+lwu x5, -24(x8)
+mv x14, x5
+sub x13, x16, x14
+slli x13, x13, 32
+srli x13, x13, 32
+and x16, x17, x13
+slli x16, x16, 32
+srli x16, x16, 32
+or x17, x15, x16
+slli x17, x17, 32
+srli x17, x17, 32
+li x16, 0
+srli x15, x17, 31
+slli x15, x15, 32
+srli x15, x15, 32
+sub x17, x16, x15
+slli x17, x17, 32
+srli x17, x17, 32
+.L2_3:
+mv x16, x17
+.L2_4:
+lwu x5, -24(x8)
+mv x16, x5
+lwu x5, -20(x8)
+mv x15, x5
+lwu x5, -24(x8)
+mv x14, x5
+xor x13, x15, x14
+slli x13, x13, 32
+srli x13, x13, 32
+and x15, x13, x17
+slli x15, x15, 32
+srli x15, x15, 32
+xor x17, x16, x15
+slli x17, x17, 32
+srli x17, x17, 32
+.L2_5:
+sw x17, 28(sp)
+lwu x5, -100(x8)
+sw x5, 100(sp)
+addi x29, x8, -100
+li x19, 0
+lbu x18, 0(x29)
+slli x18, x18, 0
+or x19, x19, x18
+lbu x18, 1(x29)
+slli x18, x18, 8
+or x19, x19, x18
+lbu x18, 2(x29)
+slli x18, x18, 16
+or x19, x19, x18
+lbu x18, 3(x29)
+slli x18, x18, 24
+or x19, x19, x18
+sext.w x19, x19
+mv x10, x19
+li x31, 0
+ld x18, 16(sp)
+addi x5, x8, -120
+ld x19, 0(x5)
+ld ra, 120(sp)
+addi sp, x8, -16
+ld x8, 0(sp)
+addi sp, sp, 16
+ret
+.L2_1_trap:
+unimp
+
+[zero_explicit]
+addi sp, sp, -16
+sd x8, 0(sp)
+sd ra, 8(sp)
+addi x8, sp, 16
+addi sp, sp, -48
+mv x6, x10
+bnez x6, .Llandin_step_961
+addi x5, x8, -64
+sd zero, 0(x5)
+sd zero, 8(x5)
+addi x6, x8, -64
+mv x10, x6
+.Llandin_step_961:
+.L80_1:
+ld x14, 0(x10)
+mv x6, x10
+addi x6, x6, 8
+ld x15, 0(x6)
+mv x13, x15
+li x17, 0
+j .L80_4
+.L80_2:
+add x16, x14, x17
+mv x5, x16
+mv x12, x5
+li x16, 0
+mv x6, x12
+mv x5, x16
+sb x5, 0(x6)
+.L80_3:
+addi x17, x17, 1
+.L80_4:
+bltu x17, x15, .L80_2
+.L80_5:
+li x31, 0
+ld ra, 56(sp)
+addi sp, x8, -16
+ld x8, 0(sp)
+addi sp, sp, 16
+ret
+.L80_1_trap:
+unimp
+
+[wipe]
+addi sp, sp, -16
+sd x8, 0(sp)
+sd ra, 8(sp)
+addi x8, sp, 16
+addi sp, sp, -128
+sd x18, 8(sp)
+addi x5, x8, -144
+sd x19, 0(x5)
+addi x29, x8, -24
+mv x19, x10
+srli x18, x19, 0
+sb x18, 0(x29)
+srli x18, x19, 8
+sb x18, 1(x29)
+srli x18, x19, 16
+sb x18, 2(x29)
+srli x18, x19, 24
+sb x18, 3(x29)
+srli x18, x19, 32
+sb x18, 4(x29)
+srli x18, x19, 40
+sb x18, 5(x29)
+srli x18, x19, 48
+sb x18, 6(x29)
+srli x18, x19, 56
+sb x18, 7(x29)
+.L3_1:
+ld x5, 120(sp)
+mv x16, x5
+mv x17, x16
+mv x5, x17
+mv x16, x5
+li x17, 16
+li x15, 0
+li x14, 16
+bltu x17, x14, .Llandin_step_17
+bltu x14, x15, .Llandin_step_18
+add x13, x16, x15
+li x15, 16
+.L3_2:
+li x17, 0
+mv x14, x15
+j .L3_5
+.L3_3:
+add x16, x13, x17
+mv x5, x16
+mv x12, x5
+li x16, 0
+mv x6, x12
+mv x5, x16
+sb x5, 0(x6)
+.L3_4:
+addi x17, x17, 1
+.L3_5:
+bltu x17, x14, .L3_3
+.L3_6:
+.L3_7:
+li x31, 0
+ld x18, 8(sp)
+addi x5, x8, -144
+ld x19, 0(x5)
+ld ra, 136(sp)
+addi sp, x8, -16
+ld x8, 0(sp)
+addi sp, sp, 16
+ret
+.Llandin_step_17:
+call .Llandin_trap_report
+.4byte 13*4096+23
+.2byte 5+0*8192
+.Llandin_step_18:
+call .Llandin_trap_report
+.4byte 13*4096+23
+.2byte 5+0*8192
+.L3_1_trap:
+unimp
+
+[forget]
+addi sp, sp, -16
+sd x8, 0(sp)
+sd ra, 8(sp)
+addi x8, sp, 16
+addi sp, sp, -128
+sd x18, 8(sp)
+addi x5, x8, -144
+sd x19, 0(x5)
+addi x29, x8, -17
+mv x19, x10
+srli x18, x19, 0
+sb x18, 0(x29)
+.L4_1:
+lbu x5, -17(x8)
+mv x17, x5
+sb x17, -21(x8)
+lbu x5, -17(x8)
+mv x17, x5
+sb x17, -20(x8)
+lbu x5, -17(x8)
+mv x17, x5
+sb x17, -19(x8)
+lbu x5, -17(x8)
+mv x17, x5
+addi x6, x8, -21
+addi x6, x6, 3
+sb x17, 0(x6)
+addi x5, x8, -21
+mv x17, x5
+li x16, 4
+li x15, 0
+li x14, 4
+bltu x16, x14, .Llandin_step_24
+bltu x14, x15, .Llandin_step_25
+add x13, x17, x15
+li x15, 4
+.L4_2:
+li x17, 0
+mv x14, x15
+j .L4_5
+.L4_3:
+add x16, x13, x17
+mv x5, x16
+mv x12, x5
+li x16, 0
+mv x6, x12
+mv x5, x16
+sb x5, 0(x6)
+.L4_4:
+addi x17, x17, 1
+.L4_5:
+bltu x17, x14, .L4_3
+.L4_6:
+.L4_7:
+li x31, 0
+ld x18, 8(sp)
+addi x5, x8, -144
+ld x19, 0(x5)
+ld ra, 136(sp)
+addi sp, x8, -16
+ld x8, 0(sp)
+addi sp, sp, 16
+ret
+.Llandin_step_24:
+call .Llandin_trap_report
+.4byte 19*4096+23
+.2byte 5+0*8192
+.Llandin_step_25:
+call .Llandin_trap_report
+.4byte 19*4096+23
+.2byte 5+0*8192
+.L4_1_trap:
+unimp

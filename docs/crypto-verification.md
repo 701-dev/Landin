@@ -1,0 +1,147 @@
+# Checking secret-dependent code
+
+For each routine, write down which arguments and memory contents are
+secret, which sizes and addresses are public, and where a result may be
+revealed. Keep the public inputs fixed and vary the secrets. The sequence
+of branches and memory addresses must stay the same. Neither operand of
+division or remainder may depend on a secret. Include error paths, implicit
+checks and calls in that review. A mask stays secret even when its only
+possible values are zero and all ones.
+
+For example, `bits.ct_select(bits.ct_lt(x, y), x, y)` returns the smaller
+unsigned word. The comparison returns all ones when `x < y` and zero
+otherwise. `bits.ct_eq` does the same for equality. The three operations in
+`core/bits` work on `u32`. Selection takes each set bit from the first
+choice and each clear bit from the second. Branching on the answer or
+using it to pick a table entry can undo the protection.
+
+Clear caller-owned scratch on every normal and error return with
+`mem.zero_explicit(bytes)` from `core/mem`. The mutable slice must be
+valid, its address and length public. A volatile store writes each byte
+once, even if nothing reads it afterwards. A compiler barrier follows
+the loop, including for an empty slice. This gives no device fence and
+clears no other copy, register spill or saved context. A trap can prevent
+cleanup.
+
+## Inspect the compiler output
+
+Run from the checkout in the development shell. Set `REFINE` to the
+compiler being evaluated. Keep the commit, target, level, optimization
+and specialization settings with the results.
+
+```sh
+python3 scripts/script_tests.py test_crypto
+python3 scripts/crypto/controls.py "$REFINE"
+work=$(mktemp -d)
+"$REFINE" compile --library=. --optimize=speed --emit=ir \
+    scripts/crypto/control.ldn -o "$work/control.ir"
+python3 scripts/crypto/ct.py "$work/control.ir" @ct_select mask yes no
+```
+
+The last command marks the three parameters secret in the compact IR
+that the backend receives. Use a link name for an export or prefix a
+unique internal routine name with `@`. An unlisted scalar argument is
+public. The checker propagates secrets through values and local slots
+until another pass adds nothing, including across loop edges. Once a slot
+holds a secret, every read counts as secret. An indirect read returns
+secret data even at a public address. This can reject safe code.
+
+The checker rejects secret branch conditions, addresses, division
+and remainder operands, shift counts, comparisons and logical negation.
+Even returning `x < y` can introduce a branch when the backend turns
+the comparison into a boolean on Cortex-M0 or Xtensa. Use a word mask
+and keep it as a word. The same restriction applies on every target.
+Unsupported operations such as calls left after inlining, assembly and
+indirect stores also stop the check. Run it on scalar routines and review
+the surrounding program separately, including how it uses the result.
+
+The first Linux x86-64 debug compiler shard runs the controls at speed
+for all eleven native targets at their default levels. The sources and
+reviewed output live under `compiler/tests/crypto` so changes to them
+invalidate a previous compiler pass. The commands under `scripts/crypto`
+link there. The three word routines must pass and the leaky controls must
+fail for the expected reason. The IR must keep the volatile byte store
+and compiler barrier in the wipe and both inlined callers. A caller that
+does not inline must still call the wipe. One caller clears a local
+array that nobody reads again.
+
+For these controls the gate compares complete assembly bodies with the
+records under `compiler/tests/crypto/assembly`. It includes the exported
+equality and minimum routines, the three word operations, the wipe and
+both callers. Local label numbers may change if their uses move with
+them. The two FreeBSD targets share the corresponding Linux records.
+When a comparison fails, trace the input registers, branches and
+addresses through the printed diff before editing a record. In particular,
+check the literal shift count, including the register loaded with 31 on
+Xtensa, and follow the wipe from entry through its loop test, byte store,
+increment and exit. A changed register allocation also needs this review.
+The general IR checker cannot see a later instruction selection change
+in a routine outside these records.
+
+For each shipping configuration, inspect the final machine code too.
+Trace conditions, effective addresses and variable-latency instructions
+back to their inputs. Check the actual processor's instruction timings.
+Repeat after changing the compiler, options or target. Neither this
+discipline nor a timing sample rules out speculative execution, power
+or electromagnetic leakage.
+
+## Check the test equipment
+
+These commands exercise the adapters before there is a Landin hash to
+compare. The separate wolfSSL pin supplies a test dependency outside
+the compiler toolchain.
+
+```sh
+wolf=$(nix build --no-link --print-out-paths github:NixOS/nixpkgs/b6018f87da91d19d0ab4cf979885689b469cdd41#wolfssl.lib)
+python3 scripts/crypto/reference.py --wolfssl "$wolf/lib/libwolfssl.so"
+python3 scripts/crypto/vectors.py
+python3 scripts/crypto/vectors_test.py
+nix shell --inputs-from . nixpkgs#z3 --command python3 scripts/crypto/limb_math.py
+```
+
+The differential run compares SHA-256 with Python's hashlib and reports
+median throughput including wrapper costs. The reference runs first.
+Each native invocation receives a private copy and fails if the input
+differs on return. To measure a candidate,
+add `--candidate FILE` with a shared library exporting
+`int candidate_sha256(const unsigned char *, uint32_t, unsigned char *)`.
+It must write 32 bytes and return zero on success. Record the library
+versions, hardware, input sizes and repetitions. Compare identical inputs
+on an idle host.
+
+The vector smoke uses embedded excerpts. Supply `--nist SHA256ShortMsg.rsp`
+or `--nist SHA256LongMsg.rsp` for the NIST byte-oriented SHA-256 files.
+The runner requires the pinned file digest after normalizing line endings
+and checks the count of 65 short or 64 long cases. Only explicit
+`excerpt=True` calls to `run_nist` skip the full-file checks. Supply
+`--wycheproof hmac_sha256_test.json` for the HMACSHA256 file. Record
+hashes and case counts. Use
+`run_nist` with the candidate digest and `run_wycheproof` with its tag
+verifier. Check rejection as well as acceptance. Passing examples gives
+no certification.
+
+The Z3 script models add with carry at 8, 16, 32 and 64 bits and a
+widened modular addition with two reduced inputs. It checks bounds and
+equivalence, requires satisfiable assumptions and demands counterexamples
+to broken variants. For each new arithmetic routine, map every intermediate
+to the model and justify its input bounds. The solver checks the stated
+formulas only.
+
+## Sample native timing
+
+On Linux x86-64, use the same work directory and compiler as above.
+
+```sh
+"$REFINE" compile --library=. --optimize=speed --emit=asm \
+    scripts/crypto/control.ldn -o "$work/control.s"
+cc -c "$work/control.s" -o "$work/control.o"
+scripts/crypto/timing.sh "$work/control.o"
+```
+
+The script verifies the pinned dudect header after download or reads
+a local copy named by `DUDECT_HEADER`. It must detect a deliberately
+delayed control. It then compares equal and unequal random pairs using
+the linked Landin equality routine. Keep sample counts and the largest
+absolute t statistic. Investigate any detection or inconclusive run
+before relying on the result. A clean smoke only means this sample did
+not distinguish those classes. Design new classes for each new routine.

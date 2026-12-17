@@ -1,0 +1,406 @@
+[core.bits.ct_eq]
+.seh_proc core.bits.ct_eq
+pushq %rbp
+.seh_pushreg %rbp
+movq %rsp, %rbp
+.seh_setframe %rbp, 0
+.seh_endprologue
+subq $32, %rsp
+.L66_1:
+xorl %edi, %esi
+movl $0, %edi
+subl %esi, %edi
+orl %edi, %esi
+shrl $31, %esi
+subl $1, %esi
+movl %esi, %eax
+leaq (%rbp), %rsp
+popq %rbp
+ret
+
+[ct_lt]
+.seh_proc ct_lt
+pushq %rbp
+.seh_pushreg %rbp
+movq %rsp, %rbp
+.seh_setframe %rbp, 0
+.seh_endprologue
+subq $32, %rsp
+.L67_1:
+movl %edi, %r8d
+notl %r8d
+andl %esi, %r8d
+movl %edi, %r9d
+xorl %esi, %r9d
+notl %r9d
+movl %edi, %eax
+subl %esi, %eax
+movl %eax, %esi
+andl %esi, %r9d
+orl %r9d, %r8d
+movl $0, %esi
+shrl $31, %r8d
+subl %r8d, %esi
+movl %esi, %eax
+leaq (%rbp), %rsp
+popq %rbp
+ret
+
+[ct_select]
+.seh_proc ct_select
+pushq %rbp
+.seh_pushreg %rbp
+movq %rsp, %rbp
+.seh_setframe %rbp, 0
+.seh_endprologue
+subq $16, %rsp
+movl %edx, %r8d
+.L65_1:
+movl %r8d, %r9d
+xorl %r8d, %esi
+andl %edi, %esi
+xorl %esi, %r9d
+movl %r9d, %eax
+leaq (%rbp), %rsp
+popq %rbp
+ret
+
+[ct_eq]
+.seh_proc ct_eq
+pushq %rbp
+.seh_pushreg %rbp
+movq %rsp, %rbp
+.seh_setframe %rbp, 0
+.seh_endprologue
+subq $48, %rsp
+subq $176, %rsp
+movq %rdi, 0(%rsp)
+movq %rsi, 8(%rsp)
+vmovups %xmm6, 16(%rsp)
+vmovups %xmm7, 32(%rsp)
+vmovups %xmm8, 48(%rsp)
+vmovups %xmm9, 64(%rsp)
+vmovups %xmm10, 80(%rsp)
+vmovups %xmm11, 96(%rsp)
+vmovups %xmm12, 112(%rsp)
+vmovups %xmm13, 128(%rsp)
+vmovups %xmm14, 144(%rsp)
+vmovups %xmm15, 160(%rsp)
+subq $16, %rsp
+movq %rcx, 0(%rsp)
+movq %rdx, 8(%rsp)
+leaq -4(%rbp), %r11
+movq 0(%rsp), %r10
+movl %r10d, 0(%r11)
+leaq -8(%rbp), %r11
+movq 8(%rsp), %r10
+movl %r10d, 0(%r11)
+addq $16, %rsp
+.L1_1:
+.L1_2:
+movl -4(%rbp), %esi
+xorl -8(%rbp), %esi
+movl $0, %edi
+subl %esi, %edi
+orl %edi, %esi
+shrl $31, %esi
+subl $1, %esi
+.L1_3:
+movl %esi, -48(%rbp)
+movl -48(%rbp), %eax
+movl %eax, -12(%rbp)
+leaq -48(%rbp), %r11
+movl 0(%r11), %r10d
+movq %r10, %rax
+movq -224(%rbp), %rdi
+movq -216(%rbp), %rsi
+vmovups -208(%rbp), %xmm6
+vmovups -192(%rbp), %xmm7
+vmovups -176(%rbp), %xmm8
+vmovups -160(%rbp), %xmm9
+vmovups -144(%rbp), %xmm10
+vmovups -128(%rbp), %xmm11
+vmovups -112(%rbp), %xmm12
+vmovups -96(%rbp), %xmm13
+vmovups -80(%rbp), %xmm14
+vmovups -64(%rbp), %xmm15
+leaq (%rbp), %rsp
+popq %rbp
+ret
+
+[minimum]
+.seh_proc minimum
+pushq %rbp
+.seh_pushreg %rbp
+movq %rsp, %rbp
+.seh_setframe %rbp, 0
+.seh_endprologue
+subq $96, %rsp
+subq $176, %rsp
+movq %rdi, 0(%rsp)
+movq %rsi, 8(%rsp)
+vmovups %xmm6, 16(%rsp)
+vmovups %xmm7, 32(%rsp)
+vmovups %xmm8, 48(%rsp)
+vmovups %xmm9, 64(%rsp)
+vmovups %xmm10, 80(%rsp)
+vmovups %xmm11, 96(%rsp)
+vmovups %xmm12, 112(%rsp)
+vmovups %xmm13, 128(%rsp)
+vmovups %xmm14, 144(%rsp)
+vmovups %xmm15, 160(%rsp)
+subq $16, %rsp
+movq %rcx, 0(%rsp)
+movq %rdx, 8(%rsp)
+leaq -4(%rbp), %r11
+movq 0(%rsp), %r10
+movl %r10d, 0(%r11)
+leaq -8(%rbp), %r11
+movq 8(%rsp), %r10
+movl %r10d, 0(%r11)
+addq $16, %rsp
+.L2_1:
+.L2_2:
+movl -4(%rbp), %esi
+notl %esi
+andl -8(%rbp), %esi
+movl -4(%rbp), %edi
+xorl -8(%rbp), %edi
+notl %edi
+movl -4(%rbp), %r8d
+subl -8(%rbp), %r8d
+andl %r8d, %edi
+orl %edi, %esi
+movl $0, %edi
+shrl $31, %esi
+subl %esi, %edi
+.L2_3:
+.L2_4:
+movl -8(%rbp), %esi
+movl -4(%rbp), %r8d
+xorl -8(%rbp), %r8d
+andl %edi, %r8d
+xorl %r8d, %esi
+.L2_5:
+movl %esi, -84(%rbp)
+movl -84(%rbp), %eax
+movl %eax, -12(%rbp)
+leaq -84(%rbp), %r11
+movl 0(%r11), %r10d
+movq %r10, %rax
+movq -272(%rbp), %rdi
+movq -264(%rbp), %rsi
+vmovups -256(%rbp), %xmm6
+vmovups -240(%rbp), %xmm7
+vmovups -224(%rbp), %xmm8
+vmovups -208(%rbp), %xmm9
+vmovups -192(%rbp), %xmm10
+vmovups -176(%rbp), %xmm11
+vmovups -160(%rbp), %xmm12
+vmovups -144(%rbp), %xmm13
+vmovups -128(%rbp), %xmm14
+vmovups -112(%rbp), %xmm15
+leaq (%rbp), %rsp
+popq %rbp
+ret
+
+[zero_explicit]
+.seh_proc zero_explicit
+pushq %rbp
+.seh_pushreg %rbp
+movq %rsp, %rbp
+.seh_setframe %rbp, 0
+.seh_endprologue
+subq $48, %rsp
+movq %rdi, %rsi
+testq %rsi, %rsi
+jnz .L80_1_zero_arg_1_done
+leaq -48(%rbp), %rdi
+xorl %eax, %eax
+movq %rax, 0(%rdi)
+movq %rax, 8(%rdi)
+leaq -48(%rbp), %rax
+movq %rax, %rsi
+.L80_1_zero_arg_1_done:
+.L80_1:
+movq (%rsi), %r9
+movq 8(%rsi), %r10
+movq $0, %rsi
+movq %r10, %r8
+jmp .L80_4
+.p2align 5
+.L80_2:
+leaq (%r9,%rsi), %rdi
+movl $0, %r11d
+movq %rdi, %rcx
+movb %r11b, %al
+movb %al, (%rcx)
+.L80_3:
+addq $1, %rsi
+.L80_4:
+cmpq %r8, %rsi
+jb .L80_2
+.L80_5:
+leaq (%rbp), %rsp
+popq %rbp
+ret
+
+[wipe]
+.seh_proc wipe
+pushq %rbp
+.seh_pushreg %rbp
+movq %rsp, %rbp
+.seh_setframe %rbp, 0
+.seh_endprologue
+subq $112, %rsp
+subq $176, %rsp
+movq %rdi, 0(%rsp)
+movq %rsi, 8(%rsp)
+vmovups %xmm6, 16(%rsp)
+vmovups %xmm7, 32(%rsp)
+vmovups %xmm8, 48(%rsp)
+vmovups %xmm9, 64(%rsp)
+vmovups %xmm10, 80(%rsp)
+vmovups %xmm11, 96(%rsp)
+vmovups %xmm12, 112(%rsp)
+vmovups %xmm13, 128(%rsp)
+vmovups %xmm14, 144(%rsp)
+vmovups %xmm15, 160(%rsp)
+subq $16, %rsp
+movq %rcx, 0(%rsp)
+leaq -8(%rbp), %r11
+movq 0(%rsp), %r10
+movq %r10, 0(%r11)
+addq $16, %rsp
+.L3_1:
+movq -8(%rbp), %rsi
+movq $16, %rdi
+movq $0, %r8
+movq $16, %r9
+cmpq %rdi, %r9
+ja .L3_V8_trap_range
+cmpq %r9, %r8
+ja .L3_V8_trap_range
+leaq (%rsi,%r8), %r9
+movq $16, %rdi
+.L3_2:
+movq $0, %rsi
+movq %rdi, %r8
+jmp .L3_5
+.p2align 5
+.L3_3:
+leaq (%r9,%rsi), %r10
+movl $0, %r11d
+movq %r10, %rcx
+movb %r11b, %al
+movb %al, (%rcx)
+.L3_4:
+addq $1, %rsi
+.L3_5:
+cmpq %r8, %rsi
+jb .L3_3
+.L3_6:
+.L3_7:
+movq -288(%rbp), %rdi
+movq -280(%rbp), %rsi
+vmovups -272(%rbp), %xmm6
+vmovups -256(%rbp), %xmm7
+vmovups -240(%rbp), %xmm8
+vmovups -224(%rbp), %xmm9
+vmovups -208(%rbp), %xmm10
+vmovups -192(%rbp), %xmm11
+vmovups -176(%rbp), %xmm12
+vmovups -160(%rbp), %xmm13
+vmovups -144(%rbp), %xmm14
+vmovups -128(%rbp), %xmm15
+leaq (%rbp), %rsp
+popq %rbp
+ret
+.L3_V8_trap_range:
+call .Llandin_trap_report
+.4byte 13*4096+23
+.2byte 5+0*8192
+
+[forget]
+.seh_proc forget
+pushq %rbp
+.seh_pushreg %rbp
+movq %rsp, %rbp
+.seh_setframe %rbp, 0
+.seh_endprologue
+subq $112, %rsp
+subq $176, %rsp
+movq %rdi, 0(%rsp)
+movq %rsi, 8(%rsp)
+vmovups %xmm6, 16(%rsp)
+vmovups %xmm7, 32(%rsp)
+vmovups %xmm8, 48(%rsp)
+vmovups %xmm9, 64(%rsp)
+vmovups %xmm10, 80(%rsp)
+vmovups %xmm11, 96(%rsp)
+vmovups %xmm12, 112(%rsp)
+vmovups %xmm13, 128(%rsp)
+vmovups %xmm14, 144(%rsp)
+vmovups %xmm15, 160(%rsp)
+subq $16, %rsp
+movq %rcx, 0(%rsp)
+leaq -1(%rbp), %r11
+movq 0(%rsp), %r10
+movb %r10b, 0(%r11)
+addq $16, %rsp
+.L4_1:
+movzbl -1(%rbp), %esi
+movb %sil, -5(%rbp)
+movzbl -1(%rbp), %esi
+movb %sil, -4(%rbp)
+movzbl -1(%rbp), %esi
+movb %sil, -3(%rbp)
+movzbl -1(%rbp), %esi
+movb %sil, -2(%rbp)
+leaq -5(%rbp), %rsi
+movq $4, %rdi
+movq $0, %r8
+movq $4, %r9
+cmpq %rdi, %r9
+ja .L4_V13_trap_range
+cmpq %r9, %r8
+ja .L4_V13_trap_range
+leaq (%rsi,%r8), %r9
+movq $4, %rdi
+.L4_2:
+movq $0, %rsi
+movq %rdi, %r8
+jmp .L4_5
+.p2align 5
+.L4_3:
+leaq (%r9,%rsi), %r10
+movl $0, %r11d
+movq %r10, %rcx
+movb %r11b, %al
+movb %al, (%rcx)
+.L4_4:
+addq $1, %rsi
+.L4_5:
+cmpq %r8, %rsi
+jb .L4_3
+.L4_6:
+.L4_7:
+movq -288(%rbp), %rdi
+movq -280(%rbp), %rsi
+vmovups -272(%rbp), %xmm6
+vmovups -256(%rbp), %xmm7
+vmovups -240(%rbp), %xmm8
+vmovups -224(%rbp), %xmm9
+vmovups -208(%rbp), %xmm10
+vmovups -192(%rbp), %xmm11
+vmovups -176(%rbp), %xmm12
+vmovups -160(%rbp), %xmm13
+vmovups -144(%rbp), %xmm14
+vmovups -128(%rbp), %xmm15
+leaq (%rbp), %rsp
+popq %rbp
+ret
+.L4_V13_trap_range:
+call .Llandin_trap_report
+.4byte 19*4096+23
+.2byte 5+0*8192

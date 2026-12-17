@@ -1,0 +1,304 @@
+[core.bits.ct_eq]
+stp x29, x30, [sp, #-16]!
+mov x29, sp
+sub sp, sp, #32
+str xzr, [sp]
+L66_1:
+eor w7, w0, w1
+movz x9, #0
+sub w6, w9, w7
+orr w5, w7, w6
+lsr w7, w5, #31
+sub w6, w7, #1
+mov x0, x6
+mov w8, #0
+mov sp, x29
+ldp x29, x30, [sp], #16
+ret
+L66_1_trap:
+brk #1
+.p2align 2
+
+[ct_lt]
+stp x29, x30, [sp, #-16]!
+mov x29, sp
+sub sp, sp, #32
+str xzr, [sp]
+L67_1:
+mvn w7, w0
+and w6, w7, w1
+eor w7, w0, w1
+mvn w5, w7
+sub w7, w0, w1
+and w4, w5, w7
+orr w7, w6, w4
+lsr w6, w7, #31
+movz x9, #0
+sub w7, w9, w6
+mov x0, x7
+mov w8, #0
+mov sp, x29
+ldp x29, x30, [sp], #16
+ret
+L67_1_trap:
+brk #1
+.p2align 2
+
+[ct_select]
+stp x29, x30, [sp, #-16]!
+mov x29, sp
+sub sp, sp, #16
+str xzr, [sp]
+L65_1:
+mov x7, x2
+eor w6, w1, w2
+and w5, w6, w0
+eor w6, w7, w5
+mov x0, x6
+mov w8, #0
+mov sp, x29
+ldp x29, x30, [sp], #16
+ret
+L65_1_trap:
+brk #1
+.p2align 2
+
+[ct_eq]
+stp x29, x30, [sp, #-16]!
+mov x29, sp
+sub sp, sp, #48
+str xzr, [sp]
+sub x13, x29, #4
+str w0, [x13]
+sub x13, x29, #8
+str w1, [x13]
+L1_1:
+L1_2:
+ldur w7, [x29, #-4]
+ldur w6, [x29, #-8]
+eor w5, w7, w6
+movz x9, #0
+sub w7, w9, w5
+orr w6, w5, w7
+lsr w7, w6, #31
+sub w6, w7, #1
+mov x7, x6
+L1_3:
+mov x9, x7
+stur w9, [x29, #-48]
+ldur w9, [x29, #-48]
+stur w9, [x29, #-12]
+sub x13, x29, #48
+ldr w0, [x13]
+mov w8, #0
+mov sp, x29
+ldp x29, x30, [sp], #16
+ret
+L1_1_trap:
+brk #1
+.globl _minimum
+.p2align 2
+
+[minimum]
+stp x29, x30, [sp, #-16]!
+mov x29, sp
+sub sp, sp, #96
+str xzr, [sp]
+sub x13, x29, #4
+str w0, [x13]
+sub x13, x29, #8
+str w1, [x13]
+L2_1:
+L2_2:
+ldur w7, [x29, #-4]
+mvn w6, w7
+ldur w7, [x29, #-8]
+and w5, w6, w7
+ldur w7, [x29, #-4]
+ldur w6, [x29, #-8]
+eor w4, w7, w6
+mvn w7, w4
+ldur w6, [x29, #-4]
+ldur w4, [x29, #-8]
+sub w3, w6, w4
+and w6, w7, w3
+orr w7, w5, w6
+lsr w6, w7, #31
+movz x9, #0
+sub w7, w9, w6
+L2_3:
+mov x6, x7
+L2_4:
+ldur w6, [x29, #-8]
+ldur w5, [x29, #-4]
+ldur w4, [x29, #-8]
+eor w3, w5, w4
+and w5, w3, w7
+eor w7, w6, w5
+L2_5:
+mov x9, x7
+stur w9, [x29, #-84]
+ldur w9, [x29, #-84]
+stur w9, [x29, #-12]
+sub x13, x29, #84
+ldr w0, [x13]
+mov w8, #0
+mov sp, x29
+ldp x29, x30, [sp], #16
+ret
+L2_1_trap:
+brk #1
+.globl _wipe
+.p2align 2
+
+[zero_explicit]
+stp x29, x30, [sp, #-16]!
+mov x29, sp
+sub sp, sp, #48
+str xzr, [sp]
+cbnz x0, Llandin_step_700
+sub x9, x29, #48
+stp xzr, xzr, [x9], #16
+sub x10, x29, #48
+mov x0, x10
+Llandin_step_700:
+L80_1:
+ldr x4, [x0]
+ldr x5, [x0, #8]
+mov x3, x5
+movz x7, #0
+b L80_4
+.p2align 5
+L80_2:
+add x6, x4, x7
+mov x2, x6
+mov x10, x2
+movz x9, #0
+strb w9, [x10]
+L80_3:
+add x7, x7, #1
+L80_4:
+cmp x7, x5
+b.lo L80_2
+L80_5:
+mov w8, #0
+mov sp, x29
+ldp x29, x30, [sp], #16
+ret
+L80_1_trap:
+brk #1
+.p2align 2
+
+[wipe]
+stp x29, x30, [sp, #-16]!
+mov x29, sp
+sub sp, sp, #112
+str xzr, [sp]
+sub x13, x29, #8
+str x0, [x13]
+L3_1:
+ldur x7, [x29, #-8]
+mov x6, x7
+movz x11, #16
+movz x10, #0
+movz x9, #16
+cmp x11, x9
+b.hi Llandin_step_2
+cmp x10, x11
+b.hi Llandin_step_4
+add x3, x6, x10
+movz x5, #16
+L3_2:
+movz x7, #0
+mov x4, x5
+b L3_5
+.p2align 5
+L3_3:
+add x6, x3, x7
+mov x2, x6
+mov x10, x2
+movz x9, #0
+strb w9, [x10]
+L3_4:
+add x7, x7, #1
+L3_5:
+cmp x7, x4
+b.lo L3_3
+L3_6:
+L3_7:
+mov w8, #0
+mov sp, x29
+ldp x29, x30, [sp], #16
+ret
+Llandin_step_2:
+bl llandin_trap_report
+.4byte 13*4096+23
+.4byte 5+0*8192
+Llandin_step_4:
+bl llandin_trap_report
+.4byte 13*4096+23
+.4byte 5+0*8192
+L3_1_trap:
+brk #1
+.globl _forget
+.p2align 2
+
+[forget]
+stp x29, x30, [sp, #-16]!
+mov x29, sp
+sub sp, sp, #112
+str xzr, [sp]
+sub x13, x29, #1
+strb w0, [x13]
+L4_1:
+ldurb w7, [x29, #-1]
+sturb w7, [x29, #-5]
+ldurb w7, [x29, #-1]
+sturb w7, [x29, #-4]
+ldurb w7, [x29, #-1]
+sturb w7, [x29, #-3]
+ldurb w7, [x29, #-1]
+sturb w7, [x29, #-2]
+sub x7, x29, #5
+movz x11, #4
+movz x10, #0
+movz x9, #4
+cmp x11, x9
+b.hi Llandin_step_9
+cmp x10, x11
+b.hi Llandin_step_11
+add x3, x7, x10
+movz x5, #4
+L4_2:
+movz x7, #0
+mov x4, x5
+b L4_5
+.p2align 5
+L4_3:
+add x6, x3, x7
+mov x2, x6
+mov x10, x2
+movz x9, #0
+strb w9, [x10]
+L4_4:
+add x7, x7, #1
+L4_5:
+cmp x7, x4
+b.lo L4_3
+L4_6:
+L4_7:
+mov w8, #0
+mov sp, x29
+ldp x29, x30, [sp], #16
+ret
+Llandin_step_9:
+bl llandin_trap_report
+.4byte 19*4096+23
+.4byte 5+0*8192
+Llandin_step_11:
+bl llandin_trap_report
+.4byte 19*4096+23
+.4byte 5+0*8192
+L4_1_trap:
+brk #1
+.p2align 2
