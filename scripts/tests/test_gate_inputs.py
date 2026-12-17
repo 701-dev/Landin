@@ -4052,6 +4052,11 @@ class KeptWorkflow(unittest.TestCase):
         listing = {"total_count": len(names),
                    "jobs": [{"name": name, "conclusion": "success"} for name in names]}
         for path, job in (("scripts/test.sh", "compiler"),
+                          ("compiler/tests/crypto/controls.py", "compiler"),
+                          ("compiler/tests/crypto/ct.py", "compiler"),
+                          ("compiler/tests/crypto/leaks.ldn", "compiler"),
+                          ("compiler/tests/crypto/control.ldn", "compiler"),
+                          ("compiler/tests/crypto/assembly/xtensa.txt", "compiler"),
                           ("scripts/noise.py", "cortex-m"),
                           ("scripts/scaling.py", "darwin-host"),
                           ("scripts/library_roots.py", "build-modes")):

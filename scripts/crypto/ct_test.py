@@ -36,6 +36,23 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(findings(public, "f", ["key"]), [])
         self.assertTrue(findings(public, "f", ["flag"]))
 
+    def test_returned_secret_boolean(self):
+        for op in ("EQUAL_TO", "NOT_EQUAL_TO", "LESS_THAN", "GREATER_THAN",
+                   "LESS_OR_EQUAL", "GREATER_OR_EQUAL", "LOGICAL_NOT"):
+            args = "1" if op == "LOGICAL_NOT" else "1 2"
+            dump = f"""item 1 ROUTINE same result bool signature 1 link same params 2 slots 2 blocks 1 values 4
+  slot 1 x bool param 1
+  slot 2 y bool param 2
+  block 1 scope 1 BLOCK length 4
+    1 LOAD bool slot 1
+    2 LOAD bool slot 2
+    3 {op} bool <- {args}
+    4 LEAVE <- 3
+"""
+            with self.subTest(op=op):
+                self.assertEqual(findings(dump, "same", ["x"]),
+                                 [f"same:3: secret comparison ({op})"])
+
     def test_refusals(self):
         for dump in (LOOP + LOOP, LOOP.replace("LOAD", "CALL"),
                      LOOP.split("    8 JUMP")[0], LOOP.replace("key", "other")):

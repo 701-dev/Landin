@@ -12,7 +12,13 @@ import json
 from pathlib import Path
 
 
-# NIST CAVP shabytetestvectors.zip, SHA256ShortMsg.rsp, first two cases.
+# NIST CAVP shabytetestvectors.zip, SHA-256 of each file with LF endings.
+NIST_COUNTS = {
+    "aaf8115ef18263c52a7d2478d72b37dea30b25a1f7d0497136fbf7950715c587": 65,  # ShortMsg
+    "b1f63358201511b72aa8e21234df37cf3287e95337dc2adb3d219968bedfa6a2": 64,  # LongMsg
+}
+
+# SHA256ShortMsg.rsp, first two cases.
 NIST = """[L = 32]
 
 Len = 0
@@ -46,7 +52,11 @@ WYCHEPROOF = {
 }
 
 
-def run_nist(text, digest):
+def run_nist(text, digest, *, excerpt=False):
+    if not excerpt:
+        fingerprint = hashlib.sha256(text.replace("\r\n", "\n").encode()).hexdigest()
+        if fingerprint not in NIST_COUNTS:
+            raise ValueError("expected complete CAVP SHA256ShortMsg.rsp or SHA256LongMsg.rsp")
     lines = (line.strip() for line in text.splitlines())
     data = iter(line for line in lines if line and not line.startswith("#"))
     if next(data, None) != "[L = 32]":
@@ -71,6 +81,8 @@ def run_nist(text, digest):
             raise ValueError(f"NIST SHA-256 mismatch at case {count}")
     if not count:
         raise ValueError("empty NIST file")
+    if not excerpt and count != NIST_COUNTS[fingerprint]:
+        raise ValueError("incomplete NIST case coverage")
     return count
 
 
@@ -108,7 +120,8 @@ def main():
     try:
         if args.nist or not args.wycheproof:
             text = args.nist.read_text() if args.nist else NIST
-            count = run_nist(text, lambda msg: hashlib.sha256(msg).digest())
+            count = run_nist(text, lambda msg: hashlib.sha256(msg).digest(),
+                             excerpt=args.nist is None)
             print(f"PASS {count} NIST SHA-256 cases (hashlib control)")
         if args.wycheproof or not args.nist:
             doc = json.loads(args.wycheproof.read_text()) if args.wycheproof else WYCHEPROOF

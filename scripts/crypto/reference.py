@@ -16,14 +16,18 @@ import timeit
 
 
 def native_hash(function):
-    function.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p]
+    function.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
     function.restype = ctypes.c_int
 
     def digest(message):
         if len(message) > 0xffffffff:
             raise ValueError("message too long for the one-shot adapter")
+        # A native write must never alter the Python bytes shared by the callers.
+        source = ctypes.create_string_buffer(message)
         output = ctypes.create_string_buffer(32)
-        status = function(message, len(message), output)
+        status = function(source, len(message), output)
+        if source.raw != message + b"\0":
+            raise ValueError(f"{function.__name__} modified its input")
         if status:
             raise ValueError(f"{function.__name__} returned {status}")
         return output.raw
@@ -37,7 +41,8 @@ def differential(reference, candidate):
     lengths.extend(rng.randrange(4097) for _ in range(100))
     for index, length in enumerate(lengths):
         message = rng.randbytes(length)
-        if candidate(message) != reference(message):
+        expected = reference(message)
+        if candidate(message) != expected:
             raise ValueError(f"SHA-256 mismatch at case {index}, {length} bytes")
     return len(lengths)
 

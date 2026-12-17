@@ -1053,7 +1053,35 @@ path.write_text("-- generated at " + str(path) + "\\n"
 
 
 class DeveloperScripts(unittest.TestCase):
-    """What the developer wrappers do before any build or interpreter."""
+    """Exercise the developer wrappers without a compiler build."""
+
+    def test_crypto_controls_run_once_and_fail_the_compiler_lane(self):
+        with tempfile.TemporaryDirectory(prefix="landin-shards-") as tmp:
+            root = Path(tmp)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            shutil.copy(ROOT / "scripts/test.sh", scripts)
+            shutil.copy(ROOT / "scripts/env.sh", scripts)
+            (scripts / "build_lock.py").write_text("")  # lock already held
+            binary = root / "compiler/ada/build/linux-amd64/debug/bin"
+            binary.mkdir(parents=True)
+            for path in (scripts / "build.sh", binary / "landin_tests"):
+                path.write_text("#!/bin/sh\nexit 0\n")
+                path.chmod(0o755)
+            controls = root / "compiler/tests/crypto/controls.py"
+            controls.parent.mkdir(parents=True)
+            controls.write_text("import sys\nprint(sys.argv[1])\nsys.exit(23)\n")
+            for args, runs in [([], True), (["--shard=1/4"], True),
+                               (["--shard=2/4"], False), (["--host"], False),
+                               (["--suite=checking"], False)]:
+                with self.subTest(args=args):
+                    result = subprocess.run(
+                        ["sh", scripts / "test.sh", *args],
+                        env={"PATH": os.environ["PATH"], "LANDIN_BUILD_TAG": "linux-amd64"},
+                        capture_output=True, text=True, timeout=HANG)
+                    self.assertEqual(result.returncode, 23 if runs else 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(),
+                                     [str(binary / "refine")] if runs else [])
 
     def bare_path(self, directory):
         # The tools env.sh and the usage need, without python3.
