@@ -2333,6 +2333,8 @@ runtime/counted-loop-inner-index-difference-traps | linux-x86-64, linux-arm64, d
 runtime/counted-loop-stepped-slot-overflow-traps | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/counted-loops-on-lanes | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/counted-loops-step-as-the-scalar-loop-does | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+runtime/crypto-ed25519-sign | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, rv32, xtensa, windows-x86-64, windows-arm64
+runtime/crypto-ed25519-verify | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, rv32, xtensa, windows-x86-64, windows-arm64
 runtime/crypto-hkdf-512 | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, rv32, xtensa, windows-x86-64, windows-arm64
 runtime/crypto-hmac-512 | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, rv32, xtensa, windows-x86-64, windows-arm64
 runtime/crypto-sha2-512 | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, rv32, xtensa, windows-x86-64, windows-arm64
