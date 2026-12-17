@@ -7,9 +7,9 @@ import core/mem
 public too_long: atom
 
 --- Start HKDF-Extract with HMAC-SHA-256.
-public new_256: (salt: []u8) -> (result: hmac.state_256) =
-    result = hmac.new_256(salt)
-end new_256
+public init_256: (inout result: hmac.state_256, salt: []u8) -> none =
+    hmac.init_256(result, salt)
+end init_256
 
 --- Append input key material.
 public update_256: (inout s: hmac.state_256, data: []u8) -> none =
@@ -28,7 +28,7 @@ public finalize_256: (inout s: hmac.state_256, info: []u8,
     mut counter: [1]u8 = zeroed
     mut at: usize = 0
     while at < lenof output do
-        s = hmac.new_256(prk)
+        hmac.init_256(s, prk)
         if at <> 0 then
             hmac.update_256(s, block)
         end if
@@ -47,9 +47,9 @@ public finalize_256: (inout s: hmac.state_256, info: []u8,
 end finalize_256
 
 --- Start HKDF-Extract with HMAC-SHA-512.
-public new_512: (salt: []u8) -> (result: hmac.state_512) =
-    result = hmac.new_512(salt)
-end new_512
+public init_512: (inout result: hmac.state_512, salt: []u8) -> none =
+    hmac.init_512(result, salt)
+end init_512
 
 --- Append input key material.
 public update_512: (inout s: hmac.state_512, data: []u8) -> none =
@@ -68,7 +68,7 @@ public finalize_512: (inout s: hmac.state_512, info: []u8,
     mut counter: [1]u8 = zeroed
     mut at: usize = 0
     while at < lenof output do
-        s = hmac.new_512(prk)
+        hmac.init_512(s, prk)
         if at <> 0 then
             hmac.update_512(s, block)
         end if

@@ -13,7 +13,7 @@ end pair_256
 public state_256: type = pair_256
 
 --- Start a new MAC. Hash keys longer than one SHA-256 block first.
-public new_256: (key: []u8) -> (result: state_256) =
+public init_256: (inout result: state_256, key: []u8) -> none =
     mut pad: [64]u8 = zeroed
     if lenof key > 64 then
         mut digest := sha2.new_256()
@@ -35,7 +35,7 @@ public new_256: (key: []u8) -> (result: state_256) =
     result.outer = sha2.new_256()
     sha2.update_256(result.outer, pad)
     mem.zero_explicit(pad)
-end new_256
+end init_256
 
 --- Append message bytes.
 public update_256: (inout s: state_256, data: []u8) -> none =
@@ -61,7 +61,7 @@ end pair_512
 public state_512: type = pair_512
 
 --- Start a new MAC. Hash keys longer than one SHA-512 block first.
-public new_512: (key: []u8) -> (result: state_512) =
+public init_512: (inout result: state_512, key: []u8) -> none =
     mut pad: [128]u8 = zeroed
     if lenof key > 128 then
         mut digest := sha2.new_512()
@@ -83,7 +83,7 @@ public new_512: (key: []u8) -> (result: state_512) =
     result.outer = sha2.new_512()
     sha2.update_512(result.outer, pad)
     mem.zero_explicit(pad)
-end new_512
+end init_512
 
 --- Append message bytes.
 public update_512: (inout s: state_512, data: []u8) -> none =

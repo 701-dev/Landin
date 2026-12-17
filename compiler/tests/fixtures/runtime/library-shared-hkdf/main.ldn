@@ -1,5 +1,6 @@
 --  RFC 5869 case 1
 import core/hkdf
+import core/hmac
 
 same: (actual: []u8, expected: []u8) -> (ok: bool) =
     ok = false
@@ -21,7 +22,8 @@ public main: () -> (code: i32) =
         0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
         0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
         0x0b, 0x0b]
-    mut s := hkdf.new_256(salt)
+    mut s: hmac.state_256 = zeroed
+    hkdf.init_256(s, salt)
     hkdf.update_256(s, data[0..<1])
     hkdf.update_256(s, data[1..<22])
     mut output: [42]u8 = zeroed

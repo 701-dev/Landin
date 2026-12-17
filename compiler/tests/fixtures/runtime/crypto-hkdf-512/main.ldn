@@ -1,5 +1,6 @@
 --  RFC 5869 case 1 inputs with SHA-512 and 74 output bytes against Python hmac
 import core/hkdf
+import core/hmac
 
 same: (actual: []u8, expected: []u8) -> (ok: bool) =
     ok = false
@@ -21,7 +22,8 @@ public main: () -> (code: i32) =
         0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
         0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
         0x0b, 0x0b]
-    mut s := hkdf.new_512(salt)
+    mut s: hmac.state_512 = zeroed
+    hkdf.init_512(s, salt)
     hkdf.update_512(s, data[0..<1])
     hkdf.update_512(s, data[1..<22])
     mut output: [74]u8 = zeroed
