@@ -13,7 +13,7 @@ docs/site/matrix.py` prints the library's table as text.
 ## Where refine runs
 
 `refine` runs on five hosts, the rows, and on each of them it builds for
-every target, the columns: it emits the same assembly for a target
+every target, the columns: it emits the same assembly or WebAssembly module
 whatever host it runs on, and the gate compares three hosts' output byte
 for byte. A build that names no target is for the host itself, in bold,
 and `--target=NAME` names another.

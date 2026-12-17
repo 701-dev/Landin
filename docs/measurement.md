@@ -12,7 +12,7 @@ register under the toolchain, and the data is under
 A **configuration** is a target, one of its CPU feature levels, a firmware
 profile where the target has them, an optimization profile (`--optimize`
 `none`, `size` or `speed`) and a specialization policy (`--specialize`
-`off`, `auto` or `all`). Every supported target is measured at every level
+`off`, `auto` or `all`). Every native machine target is measured at every level
 `refine targets --json` gives it, with the features each level assumes, and
 at all nine profiles. Nothing in the data lists the levels: a level the
 compiler adds is measured from the commit that adds it, and fails the
@@ -492,3 +492,24 @@ armv6-m, the library's erased tables and formatting, the counterpart's
 flash against 32 KiB, list growth through `resize`, any cost attributable
 to assembly's fixed memory effect, and x86-64's two-instruction reach of a
 thread instance.
+
+## Freestanding WebAssembly
+
+Measure complete module bytes, including data, tables and section headers.
+The fixed linear memory reservation takes no corresponding space in the
+file. These baselines use the default compile options and are separate
+from the native linked-image size comparisons.
+
+| Runtime fixture | Bytes | Wasmtime and Node |
+| --- | ---: | --- |
+| `recursive-fibonacci` | 800 | 42 |
+| `checked-overflow-traps` | 335 | unreachable |
+| `library-shared-sort` | 3,213 | 42 |
+| `library-shared-interpolation` | 14,498 | 42 |
+| `library-shared-unicode` | 18,060 | 42 |
+
+With Node on PATH and the Python package `wasmtime==51.0.0` installed,
+run `python3 compiler/tests/wasm.py DEBUG RELEASE` with the paths of two
+builds of `refine`. The script compares the files byte for byte, checks
+the exports and results in both engines and prints sizes and SHA-256
+digests. Give just one compiler path to check repeat emission.

@@ -303,6 +303,31 @@ nullable callbacks and bounded incoming-varargs schemas cannot be refused
 wholesale as a completion shortcut. This rule states the generator's contract; it
 is not a claim that its implementation or differential evidence is complete.
 
+## FREESTANDING WEBASSEMBLY
+
+On `wasm32` a compilation produces one core WebAssembly module (D6794).
+The designated module's public entry of [1970]'s shape, when present,
+is exported as `landin_main`, with no arguments and one i32 result.
+There is no start function and no import. Instantiation initializes the
+data once. Successive calls share the instance's storage. A trap ends
+execution and the embedding must discard the instance.
+
+The other exports are `memory` and the immutable i32 global `__heap_base`.
+Pointers and sizes occupy four bytes, scalars align naturally up to eight
+bytes and memory is little-endian. A slice holds the address then the
+count. Routine addresses are nonzero indices into a private fixed table.
+Indirect calls check the signature. There is no C ABI, assembly, absolute
+placement or stack switching.
+
+The first 64 KiB page is reserved. Static data, zero storage and thread
+storage precede a 64 KiB panic reserve and an 8 MiB downward-growing
+shadow stack. Its frames are aligned to 16 bytes. The stack check precedes
+frame allocation and a normal return restores the caller's stack pointer.
+The aligned end of these reservations is `__heap_base`. Memory has a fixed
+page count rounded up to cover it. The engine can exhaust its own call
+stack independently. A failed Landin check invokes the selected terminal
+panic handler with kind and site, if present, and cannot resume.
+
 ## HOSTED START AND THE HOST LIBRARY
 
 This section continues [1970] and [1975]: how foreign failure detail reaches a

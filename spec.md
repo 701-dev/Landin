@@ -1953,7 +1953,7 @@ starts `public main: () -> (code: i32) =`. The returned code is passed to the ho
 as the program's status through the system C ABI [1650]. Every hosted target takes
 this one shape, and any other `main` is refused: the arguments reach the program
 through its hosted world, not as parameters, and C's `argc` and `argv` are what
-`_landin_host_initialize_arguments` hands that world [1650]. A freestanding
+`_landin_host_initialize_arguments` hands that world [1650]. A firmware
 program does not use this rule; its build description names the entry [1650]. The
 hosted entry is infallible: this boundary has no host mapping for a declared
 Landin error. In a rooted program, only a declaration in the designated entry
@@ -1968,7 +1968,7 @@ it leaves the program without an entry, which is refused. A `public main` in the
 entry module that is not this shape is refused when the program is checked or
 emitted as assembly, as when it is linked.
 
-Decisions: D279, D443, D1113. Diagnostics: L0502.
+Decisions: D279, D443, D1113, D6794. Diagnostics: L0502.
 
 ## 10. LOW-LEVEL AND CONCURRENCY PRIMITIVES
 

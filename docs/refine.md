@@ -1195,6 +1195,12 @@ Windows image built so, run on a processor without it, stops before `main`,
 writes one line naming the missing feature, and exits 127. Build with
 `--level=x86-64-v1` for older processors.
 
+For a freestanding WebAssembly module, run
+`refine compile --target=wasm32 main.ldn -o program.wasm`. The compiler
+writes the binary directly. Omit assembly, linker and debug options.
+Instantiate without imports and call the exported `landin_main()` for
+the status. See [the module contract](../spec-targets.md#freestanding-webassembly).
+
 A firmware target, `cortex-m0`, `rv32` or `xtensa`, builds an image with no
 operating system under it. Its entry is an ordinary routine that takes and
 returns nothing, named on the command line:

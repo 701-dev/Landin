@@ -5677,7 +5677,12 @@ calls `void _landin_host_initialize_command_line(void);` instead. It reads
 and splits the command line and the environment as the entry does, and
 takes nothing from C. A second call changes nothing.
 
-**Freestanding.** There is no `main`. The compiler request names the
+**Freestanding WebAssembly.** On `wasm32`, use the same public `main` as
+a hosted program. The embedding calls `landin_main()` and receives the
+returned `i32` directly. A module without that entry exports just its
+memory and the offset `__heap_base`.
+
+**Firmware.** There is no `main`. The compiler request names the
 entry: an infallible ordinary `() -> none` or `() -> noreturn` function, or
 a naked `() -> none` one, in the entry module ([1630] shows the request).
 The compiler's reset initializes RAM before calling it. Returning from it,
