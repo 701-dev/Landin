@@ -332,8 +332,11 @@ package body Landin.Tests.IR_Optimization_Suite is
             Before : constant Natural := Count (Code, IR.Store);
             Numbers : constant Natural := Count (Code, IR.Number);
          begin
-            IR.Simplification.Run (Code, Landin.Targets.Linux_X86_64,
-                                   Opt.Size);
+            --  With debugger homes enabled, a surviving named store
+            --  distinguishes an overwrite from an unread slot.
+            IR.Simplification.Run_On_Verified
+              (Code, Landin.Targets.Linux_X86_64, Opt.Size,
+               Keep_Locals => True);
             Landin.Testing.Check_Equal
               (Item, Count (Code, IR.Store) + Removed, Before,
                "only overwritten stores and unread temporaries disappear");
@@ -4000,8 +4003,10 @@ package body Landin.Tests.IR_Optimization_Suite is
          Found : Natural := 0;
       begin
          Lower (Item, Work, Source);
-         IR.Simplification.Run
-           (Landin.Stages.Code (Work).all, Facts, Opt.Speed);
+         --  Keep the stores whose motion this case isolates.
+         IR.Simplification.Run_On_Verified
+           (Landin.Stages.Code (Work).all, Facts, Opt.Speed,
+            Keep_Locals => True);
          IR.Hoisting.Run (Landin.Stages.Code (Work).all, Facts, Opt.Speed);
          declare
             Code : IR.Unit renames Landin.Stages.Code (Work).all;

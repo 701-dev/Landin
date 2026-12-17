@@ -3924,7 +3924,10 @@ Two independent switches control code generation:
 | `--optimize` | `none`, `size`, `speed` | `size` |
 | `--specialize` | `off`, `auto`, `all` | `auto` |
 
-Neither depends on `--build-mode`.
+Neither depends on `--build-mode`. At `size` and `speed` you can name a
+step in a calculation without paying for a store when the compiler can
+use the value directly and nothing else reads the slot. With
+`--debug=full` it keeps that store so you can inspect the local.
 
 A call is never specialized merely because its source type is known: the
 compiler needs proof of the table that actually arrives. A call stays

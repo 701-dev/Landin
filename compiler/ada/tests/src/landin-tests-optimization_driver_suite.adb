@@ -862,6 +862,47 @@ package body Landin.Tests.Optimization_Driver_Suite is
       end;
    end Stage_Reports;
 
+   procedure Named_Stores (Item : in out Landin.Testing.Context);
+
+   procedure Named_Stores (Item : in out Landin.Testing.Context) is
+      procedure Check (Mode, Debug : String; Retained : Boolean);
+      procedure Check (Mode, Debug : String; Retained : Boolean) is
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Args : Landin.Platform.Path_List :=
+           ["--target=linux-x86-64", "--optimize=" & Mode,
+            "--link=libc", "--emit=asm", "main.ldn"];
+         Result : Landin.Driver.Outcome;
+      begin
+         Host.Add_File ("main.ldn",
+           "public f: (x: u32) -> (r: u32) = step: u32 = x *% 37 "
+           & "r = x end f");
+         if Debug /= "" then
+            Args.Append ("--debug=" & Debug);
+         end if;
+         Result := Landin.Driver.Execute (Args, Host, Tools);
+         Landin.Testing.Check_Equal
+           (Item, Result.Status, 0, US.To_String (Result.Report));
+         --  Only the local needs the multiply. Full debug should both
+         --  compute its value and describe it to the debugger.
+         declare
+            Code : constant String := Host.Written ("a.s");
+         begin
+            Landin.Testing.Check
+              (Item, (Ada.Strings.Fixed.Index (Code, "$37,") > 0) = Retained
+               and then (Ada.Strings.Fixed.Index (Code, """step""") > 0)
+                 = (Debug = "full"),
+               Mode & " debug " & Debug & ": named intermediate and DWARF");
+         end;
+      end Check;
+   begin
+      Check ("none", "", True);
+      Check ("size", "", False);
+      Check ("speed", "", False);
+      Check ("size", "full", True);
+      Check ("speed", "full", True);
+   end Named_Stores;
+
    procedure Annotated_IR (Item : in out Landin.Testing.Context);
 
    procedure Annotated_IR (Item : in out Landin.Testing.Context) is
@@ -913,6 +954,8 @@ package body Landin.Tests.Optimization_Driver_Suite is
 
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
+      Landin.Testing.Register
+        (Into, "opt driver", "named local stores", Named_Stores'Access);
       Landin.Testing.Register
         (Into, "opt driver", "annotated IR retains provenance",
          Annotated_IR'Access);

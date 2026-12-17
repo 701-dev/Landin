@@ -18,5 +18,6 @@ package Landin.IR.Simplification is
    procedure Run_On_Verified
      (Into : in out Unit;
       Facts : Landin.Targets.Target_Facts;
-      Objective : Landin.Optimization.Objective);
+      Objective : Landin.Optimization.Objective;
+      Keep_Locals : Boolean := False);
 end Landin.IR.Simplification;

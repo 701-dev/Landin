@@ -1985,7 +1985,9 @@ over `core/text`, whose `utf8` they read and write.
   backend (D791). Build mode remains independent.
 - **The simplifier.** At size and speed it forwards a slot's value across
   writes that cannot reach it and computes identical operations and checks
-  within a block once. Immutable module values fold, a check a dominating
+  within a block once. It drops unread stores to a private named local
+  unless `--debug=full` needs the local's home (D6632). Immutable module
+  values fold, a check a dominating
   comparison proves is removed, and a callee reads an aggregate argument
   where its caller keeps it when nothing can change it. A slot stored once
   with a constant, such as a `for` loop's constant end, is read as that

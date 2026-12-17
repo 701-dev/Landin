@@ -795,8 +795,11 @@ the bits, and a pointer's pointee, are the ones the store verified; so do
 a function value's slot and an atom's, whose code its own load from memory
 checked, so a comparison of `record.state` checks it once (D5920). A
 compiler temporary whose loads were all forwarded, such as the slot that
-carries a binary operation's left operand, loses its stores; a declared
-slot keeps them as its variable's home. A slot is eligible only while
+carries a binary operation's left operand, loses its stores. At `size` and
+`speed` the same rule applies to a named local and the pieces scalar
+replacement makes of it (D6632). With `--debug=full` these keep their
+stores as the variable's home. A result slot always keeps its stores.
+A slot is eligible only while
 nothing names it except as a load or store target: any instruction that
 addresses it, reads or writes it through another opcode, or names it as an
 assembly output leaves it in memory. So no call, element or indirect store,
@@ -820,8 +823,9 @@ outside these rewrites.
 
 What nothing reads goes in one demand after every other rewrite of
 simplification, on every target (D5920). It starts from the instructions
-an observer sees and keeps the operands of each it keeps. A store to a
-compiler temporary is kept only when a kept load reads the slot, and a
+an observer sees and keeps the operands of each it keeps. A store to an
+eligible slot other than a result or debugger home is kept only when a
+kept load reads the slot, and a
 load kept later keeps that slot's stores then, so a function's or an
 evidence table's address stored for a copy's parameter that
 specialization made direct goes with its load. A field, a referent or a

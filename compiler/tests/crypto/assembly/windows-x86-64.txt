@@ -72,7 +72,7 @@ pushq %rbp
 movq %rsp, %rbp
 .seh_setframe %rbp, 0
 .seh_endprologue
-subq $48, %rsp
+subq $64, %rsp
 subq $176, %rsp
 movq %rdi, 0(%rsp)
 movq %rsi, 8(%rsp)
@@ -106,24 +106,24 @@ orl %edi, %esi
 shrl $31, %esi
 subl $1, %esi
 .L1_3:
-movl %esi, -48(%rbp)
-movl -48(%rbp), %eax
+movl %esi, -52(%rbp)
+movl -52(%rbp), %eax
 movl %eax, -12(%rbp)
-leaq -48(%rbp), %r11
+leaq -52(%rbp), %r11
 movl 0(%r11), %r10d
 movq %r10, %rax
-movq -224(%rbp), %rdi
-movq -216(%rbp), %rsi
-vmovups -208(%rbp), %xmm6
-vmovups -192(%rbp), %xmm7
-vmovups -176(%rbp), %xmm8
-vmovups -160(%rbp), %xmm9
-vmovups -144(%rbp), %xmm10
-vmovups -128(%rbp), %xmm11
-vmovups -112(%rbp), %xmm12
-vmovups -96(%rbp), %xmm13
-vmovups -80(%rbp), %xmm14
-vmovups -64(%rbp), %xmm15
+movq -240(%rbp), %rdi
+movq -232(%rbp), %rsi
+vmovups -224(%rbp), %xmm6
+vmovups -208(%rbp), %xmm7
+vmovups -192(%rbp), %xmm8
+vmovups -176(%rbp), %xmm9
+vmovups -160(%rbp), %xmm10
+vmovups -144(%rbp), %xmm11
+vmovups -128(%rbp), %xmm12
+vmovups -112(%rbp), %xmm13
+vmovups -96(%rbp), %xmm14
+vmovups -80(%rbp), %xmm15
 leaq (%rbp), %rsp
 popq %rbp
 ret
@@ -182,10 +182,10 @@ xorl -8(%rbp), %r8d
 andl %edi, %r8d
 xorl %r8d, %esi
 .L2_5:
-movl %esi, -84(%rbp)
-movl -84(%rbp), %eax
+movl %esi, -88(%rbp)
+movl -88(%rbp), %eax
 movl %eax, -12(%rbp)
-leaq -84(%rbp), %r11
+leaq -88(%rbp), %r11
 movl 0(%r11), %r10d
 movq %r10, %rax
 movq -272(%rbp), %rdi

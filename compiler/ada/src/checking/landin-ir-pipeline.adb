@@ -40,7 +40,8 @@ package body Landin.IR.Pipeline is
       Facts   : Landin.Targets.Target_Facts;
       Level   : Landin.Targets.Levels.Feature_Level;
       Options : Landin.Optimization.Options;
-      Report  : in out Landin.Build_Reports.Report) is
+      Report  : in out Landin.Build_Reports.Report;
+      Keep_Locals : Boolean := False) is
    begin
       Landin.IR.Distinct_Scalars.Run_On_Verified
         (Into, Facts, Options.Optimize);
@@ -50,7 +51,7 @@ package body Landin.IR.Pipeline is
         (Into, Facts, Options.Optimize, Report);
       Landin.IR.Vector_Slots.Run_On_Verified (Into, Facts, Options.Optimize);
       Landin.IR.Simplification.Run_On_Verified
-        (Into, Facts, Options.Optimize);
+        (Into, Facts, Options.Optimize, Keep_Locals);
       Landin.IR.If_Conversion.Run_On_Verified
         (Into, Facts, Options.Optimize);
       Landin.IR.Hoisting.Run_On_Verified (Into, Facts, Options.Optimize);

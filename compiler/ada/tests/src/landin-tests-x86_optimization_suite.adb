@@ -182,7 +182,8 @@ package body Landin.Tests.X86_Optimization_Suite is
    procedure Lower
      (Item : in out Landin.Testing.Context;
       Work : in out Landin.Stages.Compilation; Text : String;
-      Options : Opt.Options := Opt.Default_Options);
+      Options : Opt.Options := Opt.Default_Options;
+      Keep_Locals : Boolean := False);
    function Emitted
      (Work : Landin.Stages.Compilation;
       Options : Opt.Options := Opt.Default_Options) return String;
@@ -262,7 +263,8 @@ package body Landin.Tests.X86_Optimization_Suite is
    procedure Lower
      (Item : in out Landin.Testing.Context;
       Work : in out Landin.Stages.Compilation; Text : String;
-      Options : Opt.Options := Opt.Default_Options)
+      Options : Opt.Options := Opt.Default_Options;
+      Keep_Locals : Boolean := False)
    is
       Order : Landin.Stages.Pipeline;
       Written : constant Landin.Source.Source_Id :=
@@ -284,9 +286,11 @@ package body Landin.Tests.X86_Optimization_Suite is
             declare
                Evidence : Reports.Report;
             begin
-               Landin.IR.Pipeline.Run_On_Verified
+               Landin.IR.Pipeline.Run_Passes
                  (Landin.Stages.Code (Work).all, Landin.Stages.Target (Work),
-                  Options, Evidence);
+                  Landin.Stages.Level (Work), Options, Evidence, Keep_Locals);
+               Landin.IR.Pipeline.Verify_Passes
+                 (Landin.Stages.Code (Work).all, Landin.Stages.Target (Work));
             end;
          end if;
       end;
@@ -792,7 +796,7 @@ package body Landin.Tests.X86_Optimization_Suite is
          & "working: f64 = value "
          & "result = working * 2.0 + working end twice "
          & "public caller: (value: f64) -> (result: f64) = "
-         & "result = twice(value) + value end caller");
+         & "result = twice(value) + value end caller", Keep_Locals => True);
       declare
          Code : IR.Unit renames Landin.Stages.Code (Work).all;
          Facts : constant Landin.Targets.Target_Facts :=
@@ -3130,7 +3134,8 @@ package body Landin.Tests.X86_Optimization_Suite is
          & "saved: u8 = values[left]" & LF
          & "values[left] = values[right]" & LF
          & "values[right] = saved" & LF
-         & "inc left dec right end while end reverse_prefix");
+         & "inc left dec right end while end reverse_prefix",
+         Keep_Locals => True);
       declare
          Code : IR.Unit renames Landin.Stages.Code (Work).all;
          Facts : constant Landin.Targets.Target_Facts :=

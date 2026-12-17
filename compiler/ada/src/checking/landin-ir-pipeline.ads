@@ -43,7 +43,8 @@ package Landin.IR.Pipeline is
       Facts   : Landin.Targets.Target_Facts;
       Level   : Landin.Targets.Levels.Feature_Level;
       Options : Landin.Optimization.Options;
-      Report  : in out Landin.Build_Reports.Report);
+      Report  : in out Landin.Build_Reports.Report;
+      Keep_Locals : Boolean := False);
 
    procedure Verify_Passes
      (Into  : in out Unit;
