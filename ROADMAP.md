@@ -1396,6 +1396,22 @@ speeds.
 checks, Z3 arithmetic proofs, `dudect` runs and wolfSSL differential
 comparisons passing across hosted and firmware targets.
 
+Claimed after `R29.40` on `327c192c7220` (over `4c275ca44bc5`): all four
+`R29` items (`R29.10`, `R29.20`, `R29.30`, `R29.40`) are complete with their
+NIST/RFC/Wycheproof vectors, static CT checks across all eleven native
+targets, source-linked Z3 field-arithmetic proofs, `dudect` timing runs and
+wolfSSL differential and benchmark comparisons recorded in
+`docs/crypto-verification.md`; `python3 scripts/records.py check --fail-stale`
+passed (`compiler/tests/records/math-f32-exhaustive.json` renewed on
+`463491d9ff2b` for `4c275ca44bc5` after re-hashing all 72 changed
+`(routine, target)` digests bit-for-bit across all 30 routines on
+`linux-x86-64`, `linux-arm64` and `linux-rv64`); and full Tier 3 + boards
+`scope=full` gate run `50124334161` passed (113 succeeded, 8 skipped, 0
+failed; rebuilt board bundles bit-identical to `50018157632` on
+`e07e4d2459c4`, plus `measure-time-*` and cross-host `determinism`, with
+every measured figure recorded after recording Darwin arm64 and FreeBSD
+amd64/arm64 size baselines on `327c192c7220` from run `50106293228`).
+
 ## R30 — WebAssembly (`wasm32`) target
 
 Adds a native Landin backend emitting WebAssembly (`wasm32`, preserving RP5:
