@@ -232,6 +232,10 @@ else
         end divide_chunk
     end if
 
+    --  Three independent chains help on arm64. On x86-64 they slow
+    --  the short conversions, so keep its single chain.
+    grouped_digits: bool = compiler.arch == arm64
+
     --  Write exactly `lenof into` digits of `value`, which is below
     --  10^lenof into, leading zeros included, by the passes of a chunk,
     --  dividing them out of `scratch`, at least `lenof value` limbs.
@@ -245,6 +249,28 @@ else
             if length > 0 then
                 chunk = divide_chunk(rest[0..<length])
                 length = significant(rest[0..<length])
+            end if
+            --  A full nineteen-digit chunk fits three independent
+            --  groups of six, six and seven digits. Extract their digits
+            --  together with short chains of word divisions.
+            if grouped_digits and end_at >= 19 then
+                high: limb = chunk / 1000000
+                mut upper: u32 = u32(high / 1000000)
+                mut middle: u32 = u32(high % 1000000)
+                mut lower: u32 = u32(chunk % 1000000)
+                unchecked begin
+                    for at in usize(1)..<7 do
+                        into[end_at - at] = u8('0') + u8(lower % 10)
+                        into[end_at - at - 6] = u8('0') + u8(middle % 10)
+                        into[end_at - at - 12] = u8('0') + u8(upper % 10)
+                        lower = lower / 10
+                        middle = middle / 10
+                        upper = upper / 10
+                    end for
+                end unchecked
+                end_at = end_at - 19
+                into[end_at] = u8('0') + u8(upper)
+                continue
             end if
             mut digits: usize = 0
             while digits < chunk_digits and end_at > 0 do
