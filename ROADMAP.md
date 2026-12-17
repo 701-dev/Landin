@@ -388,7 +388,7 @@ Tier 2 gate run 49934263124 (batch-48) passed.
 
 ### R22.113 — Wider `numeric/dense` kernels
 
-Status: planned
+Status: active
 Depends on: R16.94, R16.95
 
 The arm64 kernel keeps eight vector sums, too few to fill the fused units of
