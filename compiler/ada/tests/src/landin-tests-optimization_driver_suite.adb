@@ -862,6 +862,46 @@ package body Landin.Tests.Optimization_Driver_Suite is
       end;
    end Stage_Reports;
 
+   procedure Named_Stores (Item : in out Landin.Testing.Context);
+
+   procedure Named_Stores (Item : in out Landin.Testing.Context) is
+      procedure Check (Mode, Debug : String; Retained : Boolean);
+      procedure Check (Mode, Debug : String; Retained : Boolean) is
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Args : Landin.Platform.Path_List :=
+           ["--target=linux-x86-64", "--optimize=" & Mode,
+            "--emit=ir", "main.ldn"];
+         Result : Landin.Driver.Outcome;
+      begin
+         Host.Add_File ("main.ldn",
+           "public main: () -> (code: i32) = step: i32 = 42 "
+           & "code = step end main");
+         if Debug /= "" then
+            Args.Append ("--debug=" & Debug);
+         end if;
+         Result := Landin.Driver.Execute (Args, Host, Tools);
+         Landin.Testing.Check_Equal
+           (Item, Result.Status, 0, US.To_String (Result.Report));
+         declare
+            Dump : constant String := Host.Written ("a.ir");
+         begin
+            Landin.Testing.Check
+              (Item, Ada.Strings.Fixed.Index (Dump, "slot 2 step i32") > 0
+               and then Ada.Strings.Fixed.Index (Dump, "STORE slot 1 ") > 0
+               and then (Ada.Strings.Fixed.Index (Dump, "STORE slot 2 ") > 0)
+                 = Retained,
+               Mode & " debug " & Debug & ": result and local homes");
+         end;
+      end Check;
+   begin
+      Check ("none", "", True);
+      Check ("size", "", False);
+      Check ("speed", "", False);
+      Check ("size", "full", True);
+      Check ("speed", "full", True);
+   end Named_Stores;
+
    procedure Annotated_IR (Item : in out Landin.Testing.Context);
 
    procedure Annotated_IR (Item : in out Landin.Testing.Context) is
@@ -913,6 +953,8 @@ package body Landin.Tests.Optimization_Driver_Suite is
 
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
+      Landin.Testing.Register
+        (Into, "opt driver", "named local stores", Named_Stores'Access);
       Landin.Testing.Register
         (Into, "opt driver", "annotated IR retains provenance",
          Annotated_IR'Access);
