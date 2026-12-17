@@ -1,0 +1,57 @@
+import core/arena
+import core/cmp
+import core/fault
+import core/mem
+import core/test
+
+test_bucket: (inout each: test.case) -> none =
+    test.equal_u64(each, u64(sizeof bucket), 16)
+    return when sizeof usize < 8
+    for index in u64(4294967295)..<u64(4294967298) do
+        slot := usize(index)
+        test.equal_u64(each, u64(link_slot(link_high(slot), link_low(slot))),
+                       u64(slot))
+    end for
+    limit := usize(entry_limit)
+    slots := limit * 2
+    test.equal_u64(each, u64(link_slot(link_high(slots), link_low(slots))),
+                   u64(slots))
+    test.equal_u64(each, u64(crowding_threshold(limit)), 3221225472)
+    test.equal_u64(each, u64(crowding_threshold(slots)), entry_limit)
+end test_bucket
+
+test_limit: (inout each: test.case) -> none ! mem.out_of_memory | mem.not_found =
+    return when sizeof usize < 8
+    mut backing: [512]u8 = zeroed
+    mut space: arena.space = zeroed
+    memory := arena.over_unchecked(space, addr backing[0], lenof backing)
+    mut state: fault.space = zeroed
+    counted := fault.over(state, memory, usize(0))
+    mut table := new(key: u32, item: u32, seed: cmp.seed_from(1, 2))
+    try insert(table, memory, u32(7), u32(1))
+    limit := usize(entry_limit)
+    mut refused := false
+    reserve(table, counted, limit + 1) else (problem)
+        refused = problem == mem.out_of_memory
+    end
+    test.check(each, refused, "reserve above the limit fails")
+    test.equal_u64(each, u64(fault.attempts(counted)), 0)
+    reserve(table, counted, limit) else none
+    test.equal_u64(each, u64(fault.attempts(counted)), 1)
+
+    --  Simulate a full map at the count check. The real probe chain
+    --  still distinguishes a replacement from a new key.
+    table.count = limit
+    try insert(table, counted, u32(7), u32(2))
+    refused = false
+    insert(table, counted, u32(8), u32(3)) else (problem)
+        refused = problem == mem.out_of_memory
+    end
+    test.check(each, refused, "only new keys fail at the limit")
+    test.equal_u64(each, u64(fault.attempts(counted)), 1)
+    test.equal_u64(each, u64(length(table)), entry_limit)
+    table.count = 1
+    test.equal_u64(each, u64(try get(table, u32(7))), 2)
+    test.check(each, not contains(table, u32(8)), "no extra key")
+    release(table, memory)
+end test_limit
