@@ -3228,7 +3228,14 @@ class RoadmapStructure(unittest.TestCase):
                             for why in said))
 
     def test_a_row_scheduled_on_an_item_that_does_not_name_it(self):
-        later = next(work for work in UNFINISHED if work != SCHEDULED)
+        row_id = SCHEDULED_ROW[:-len(".md")]
+        sections = dict(re.findall(r"^### (R\d+\.\d+) — [^\n]*\n(.*?)(?=^##)",
+                                   real_roadmap() + "\n##", re.M | re.S))
+        later = next(work for work in UNFINISHED
+                     if work != SCHEDULED
+                     and not re.search(r"(?<![\w-])%s(?![\w-])"
+                                       % re.escape(row_id),
+                                       sections.get(work, "")))
         said = register_faults(rows={SCHEDULED_ROW: lambda text: text.replace(
             "status: scheduled " + SCHEDULED,
             "status: scheduled %s, %s" % (SCHEDULED, later))})
