@@ -1,10 +1,11 @@
-import core/http
+import hosted/http
 import core/text
 import core/fibre
 import core/io
 import core/mem
 import core/net
 import hosted/events
+import hosted/blocking
 
 --- What the work here fails with.
 failures: type = mem.out_of_memory | io.io_failed | net.disconnected
@@ -26,15 +27,15 @@ serve: (inout state: serving) -> none ! failures =
     mut tx: http.stream = zeroed
     mut head: [512]u8 = zeroed
     mut data: [64]u8 = zeroed
-    a := try http.receive(rx, any(addr host), fd, false, false, head, data)
+    a := try http.receive(rx, host, fd, false, false, head, data)
     fail io.io_failed when not a.chunked or a.closing or not text.equal_bytes(data[0..<a.size], "abc")
-    b := try http.receive(rx, any(addr host), fd, false, false, head, data)
+    b := try http.receive(rx, host, fd, false, false, head, data)
     fail io.io_failed when b.chunked or not b.closing or b.size <> 0
     fail io.io_failed when not text.equal_bytes(head[b.method_end + 1..<b.target_end], "/next")
-    try http.send(tx, any(addr host), fd, true, false,
-        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", "abcdefghij")
-    try http.send(tx, any(addr host), fd, true, false,
-        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n", "ok")
+    try http.send(tx, host, fd, true, false,
+                  "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", "abcdefghij")
+    try http.send(tx, host, fd, true, false,
+                  "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n", "ok")
 end serve
 
 asking: type = struct
@@ -50,13 +51,13 @@ ask: (inout state: asking) -> none ! failures =
     mut tx: http.stream = zeroed
     mut head: [512]u8 = zeroed
     mut data: [64]u8 = zeroed
-    try http.send(tx, any(addr host), fd, false, false,
-        "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "abc")
-    try http.send(tx, any(addr host), fd, false, false,
-        "GET /next HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
-    a := try http.receive(rx, any(addr host), fd, true, false, head, data)
+    try http.send(tx, host, fd, false, false,
+                  "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "abc")
+    try http.send(tx, host, fd, false, false,
+                  "GET /next HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
+    a := try http.receive(rx, host, fd, true, false, head, data)
     fail io.io_failed when a.status <> 200 or not a.chunked or not text.equal_bytes(data[0..<a.size], "abcdefghij")
-    b := try http.receive(rx, any(addr host), fd, true, false, head, data)
+    b := try http.receive(rx, host, fd, true, false, head, data)
     fail io.io_failed when not b.closing or not text.equal_bytes(data[0..<b.size], "ok")
 end ask
 
@@ -83,6 +84,31 @@ run: (host: events.host) -> none ! failures =
     try fibre.join(tasks)
 end run
 
+-- A blocking peer pipelines a valid request behind conflicting framing.
+-- Neither request may reach the application.
+reject: (host: blocking.host) -> none ! ... =
+    listener := try net.listen(host, net.loopback(net.ipv4, 0))
+    defer net.close(host, listener) else none
+    peer := try net.local_address(host, listener)
+    client := try net.connect(host, peer)
+    defer net.close(host, client) else none
+    server := try net.accept(host, listener)
+    defer net.close(host, server) else none
+    try net.send(host, client, "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nGET / HTTP/1.1\r\nHost: x\r\n\r\n")
+    mut rx: http.stream = zeroed
+    mut head: [512]u8 = zeroed
+    mut data: [64]u8 = zeroed
+    for i in usize(0)..<2 do
+        _ = i
+        mut rejected := false
+        _ = http.receive(rx, host, server, false, false, head, data) else (problem)
+            rejected = problem == http.invalid
+            zeroed
+        end
+        fail io.io_failed when not rejected or not rx.retired
+    end for
+end reject
+
 public main: () -> (code: i32) =
     code = 1
     mut state: events.space = zeroed
@@ -93,6 +119,11 @@ public main: () -> (code: i32) =
     end
     code = 2
     run(host) else (problem)
+        _ = problem
+        return
+    end
+    code = 3
+    reject(blocking.new()) else (problem)
         _ = problem
         return
     end

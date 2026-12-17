@@ -1,4 +1,4 @@
-import core/http
+import hosted/http
 import core/io
 import core/text
 
@@ -9,10 +9,10 @@ refused: (wire: []u8) -> (yes: bool) =
     mut head: [512]u8 = zeroed
     mut data: [16]u8 = zeroed
     yes = false
-    _ = http.receive(rx, any(addr host), io.input(host), false, false, head, data) else (problem)
+    _ = http.receive(rx, host, io.input(host), false, false, head, data) else (problem)
         _ = problem
         if not rx.retired then return end if
-        _ = http.receive(rx, any(addr host), io.input(host), false, false, head, data) else (again)
+        _ = http.receive(rx, host, io.input(host), false, false, head, data) else (again)
             _ = again
             yes = true
             return
@@ -24,7 +24,7 @@ end refused
 exercise: () -> none ! http.failure =
     mut state: io.memory_space = zeroed
     mut output: [512]u8 = zeroed
-    wire: []u8 = "HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\n\r\n1\r\na\r\n2\r\nbc\r\n0\r\n\r\nHTTP/1.1 204 OK\r\n\r\n"
+    wire: []u8 = "HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\n\r\n1;x=y\r\na\r\n2 ; ext = \"a;b\"\r\nbc\r\n0\r\n\r\nHTTP/1.1 204 OK\r\n\r\n"
     host := io.memory_over(state, [], [], wire, output, [])
     state.read_limit = 1
     state.write_limit = 1
@@ -32,19 +32,42 @@ exercise: () -> none ! http.failure =
     mut tx: http.stream = zeroed
     mut head: [512]u8 = zeroed
     mut data: [16]u8 = zeroed
-    a := try http.receive(rx, any(addr host), io.input(host), true, false, head, data)
+    a := try http.receive(rx, host, io.input(host), true, false, head, data)
     fail http.invalid when not text.equal_bytes(data[0..<a.size], "abc")
-    b := try http.receive(rx, any(addr host), io.input(host), true, false, head, data)
+    b := try http.receive(rx, host, io.input(host), true, false, head, data)
     fail http.invalid when b.status <> 204 or b.size <> 0 or b.chunked
-    try http.send(tx, any(addr host), io.out(host), false, false,
-        "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\n", "abc")
+    try http.send(tx, host, io.out(host), false, false,
+                  "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\n", "abc")
     fail http.invalid when not text.equal_bytes(io.written(host),
-        "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nabc")
+                                                "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nabc")
+    http.send(tx, host, io.out(host), false, false,
+              "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\n\r\n", "") else (problem)
+        fail http.invalid when problem <> http.invalid or not tx.retired
+        return
+    end
+    fail http.invalid
 end exercise
+
+pipeline: () -> none ! http.failure =
+    mut state: io.memory_space = zeroed
+    wire: []u8 = "HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\nHTTP/1.1 200 OK\r\n\r\nlast"
+    host := io.memory_over(state, [], [], wire, [], [])
+    mut rx: http.stream = zeroed
+    mut head: [512]u8 = zeroed
+    mut data: [16]u8 = zeroed
+    a := try http.receive(rx, host, io.input(host), true, true, head, data)
+    fail http.invalid when not a.head_only or a.size <> 0 or a.closing
+    b := try http.receive(rx, host, io.input(host), true, false, head, data)
+    fail http.invalid when b.head_only or not rx.retired or not text.equal_bytes(data[0..<b.size], "last")
+end pipeline
 
 public main: () -> (code: i32) =
     code = 1
     exercise() else (problem)
+        _ = problem
+        return
+    end
+    pipeline() else (problem)
         _ = problem
         return
     end
@@ -79,7 +102,7 @@ public main: () -> (code: i32) =
     code = 16
     return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n+0\r\n\r\n")
     code = 17
-    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0;x\r\n\r\n")
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0;x=\r\n\r\n")
     code = 18
     return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n10000000000000000\r\n\r\n")
     code = 19

@@ -4,9 +4,9 @@ import core/mem
 import core/text
 import strings/url
 
---- Invalid or unsupported framing, premature EOF or a retired stream.
+--- invalid HTTP message or retired stream
 public invalid: atom
---- A line, head or decoded body exceeds its limit.
+--- message line, head or body exceeds its limit
 public too_large: atom
 --- Close the connection after any failure, including partial output.
 public failure: type = invalid | too_large | io.io_failed
@@ -67,7 +67,7 @@ token: (s: []u8) -> none ! invalid =
     fail invalid when lenof s == 0
     for c in s do
         fail invalid when not ((fold(c) >= 97 and fold(c) <= 122)
-            or (c >= 48 and c <= 57) or mem.find(extra, c) < lenof extra)
+                               or (c >= 48 and c <= 57) or mem.find(extra, c) < lenof extra)
     end for
 end token
 
@@ -85,7 +85,7 @@ authority: (s: []u8) -> none ! invalid =
         fail invalid
     end
     fail invalid when r.userinfo.present or r.host.first == r.host.past
-        or r.authority.past <> lenof s + 2
+      or r.authority.past <> lenof s + 2
     if r.port.present then
         port := try number(buf[r.port.first..<r.port.past], 10)
         fail invalid when port > 65535
@@ -234,14 +234,53 @@ payload: (inout s: stream, reader: any io.reader, fd: io.file, out: []mut u8,
     end while
 end payload
 
+-- Check each extension even though none changes the decoded payload.
+-- Whitespace is allowed before separators but never at end of line.
+skip_space: (s: []u8, at: usize) -> (i: usize) =
+    i = at
+    while i < lenof s and ows(s[i]) do inc i end while
+end skip_space
+
+word: (s: []u8, at: usize) -> (i: usize) ! invalid =
+    i = at
+    while i < lenof s and s[i] <> 59 and s[i] <> 61 and not ows(s[i]) do inc i end while
+    try token(s[at..<i])
+end word
+
+chunk_size: (s: []u8) -> (count: usize) ! invalid =
+    mut i: usize = 0
+    while i < lenof s and s[i] <> 59 and not ows(s[i]) do inc i end while
+    count = try number(s[0..<i], 16)
+    while i < lenof s do
+        i = skip_space(s, i)
+        fail invalid when i == lenof s or s[i] <> 59
+        i = try word(s, skip_space(s, i + 1))
+        eq := skip_space(s, i)
+        if eq < lenof s and s[eq] == 61 then
+            i = skip_space(s, eq + 1)
+            if i < lenof s and s[i] == 34 then
+                inc i
+                while i < lenof s and s[i] <> 34 do
+                    if s[i] == 92 then inc i end if
+                    fail invalid when i == lenof s or (s[i] < 32 and s[i] <> 9) or s[i] == 127
+                    inc i
+                end while
+                fail invalid when i == lenof s
+                inc i
+            else
+                i = try word(s, i)
+            end if
+        end if
+    end while
+end chunk_size
+
 chunks: (inout s: stream, reader: any io.reader, fd: io.file, out: []mut u8)
         -> (n: usize) ! failure =
     mut buf: [128]u8 = zeroed
     n = 0
     loop do
         used := try line(s, reader, fd, buf)
-        -- Only bare hex sizes. Extensions and trailers are unsupported.
-        count := try number(buf[0..<used - 2], 16)
+        count := try chunk_size(buf[0..<used - 2])
         fail too_large when count > lenof out - n
         _ = try payload(s, reader, fd, out[n..<n + count], false)
         n += count
@@ -254,9 +293,10 @@ end chunks
 --- Read one request (response false) or one response. For responses set
 --- for_head from the corresponding request. Consume informational replies
 --- separately. Supply disjoint head and body buffers. Close on failure.
-public receive: (inout s: stream, reader: any io.reader, fd: io.file,
+public receive: (provider: type is io.reader, inout s: stream, host: provider, fd: io.file,
                  response: bool, for_head: bool, head: []mut u8, body: []mut u8)
                 -> (m: message) ! failure =
+    reader: any io.reader = any(addr host)
     fail invalid when s.retired
     s.retired = true
     mut n: usize = 0
@@ -293,8 +333,9 @@ end put
 --- Validate a complete CRLF-terminated head (including the empty line)
 --- and send the body with its declared framing. Use a separate stream per
 --- direction. Close after the exchange if either direction retires.
-public send: (inout s: stream, writer: any io.writer, fd: io.file,
+public send: (provider: type is io.writer, inout s: stream, host: provider, fd: io.file,
               response: bool, for_head: bool, head: []u8, body: []u8) -> none ! failure =
+    writer: any io.writer = any(addr host)
     fail invalid when s.retired
     s.retired = true
     fail too_large when lenof head > 32768
