@@ -1460,11 +1460,12 @@ buffer, as `core`'s is.
   with the vector kernels off (D5177). Where refine holds an array in a
   vector register, the kernel keeps its sums in them: twelve, two arrays
   of rows by six columns of `[4]f64` or `[8]f32`, at `x86-64-v3`, and
-  eight, two by four of `[2]f64` or `[4]f32`, on arm64 and at x86-64's
-  baseline, where `fma_each` is emulated exactly and slowly; every other
-  target, and `--option=library_kernels=false`, runs the scalar 4 by 2
-  kernel (D4980, D4981, D5177). The `f64` product at n=1000 takes 2.1
-  times OpenBLAS's time on an arm64 core, 1.4 times on an x86-64 core at
+  sixteen, four by four of `[2]f64` or `[4]f32`, on arm64. The x86-64
+  baseline keeps eight, two by four, and emulates `fma_each` exactly
+  and slowly. Every other target runs the scalar 4 by 2 kernel, as
+  does any target with `--option=library_kernels=false` (D4980, D4981, D5177).
+  The `f64` product at n=1000 takes 1.5 times OpenBLAS's time on an
+  arm64 core, 1.3 times on an x86-64 core at
   `x86-64-v3`, and over a hundred times at x86-64's baseline (D2703,
   D4981, D5177).
   On the products stand LAPACK's linear equations and least squares,

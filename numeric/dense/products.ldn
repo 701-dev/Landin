@@ -14,8 +14,9 @@
 import core/math
 import core/mem
 
---  The kernel's sums are arrays of the level's vector registers, two
---  arrays of rows by four columns, or by six at `x86-64-v3`, wherever
+--  The kernel's sums are arrays of the level's vector registers, four
+--  by four on arm64, two by six at `x86-64-v3` and two by four at the
+--  x86-64 baseline. The vector kernel runs wherever
 --  refine holds an array in a vector register and the library's kernels
 --  are not switched off (`mem.library_kernels`); elsewhere the scalar
 --  kernel keeps 4 by 2.  Each sum is the same either way (D5177): the
@@ -35,9 +36,15 @@ lanes_of: (item: type is math.floating) -> (lanes: usize) =
 end lanes_of
 
 --  The rows and columns of the kernel's block of sums for `item`.
+fixed if compiler.arch == arm64 then
+    row_vectors: usize = 4
+else
+    row_vectors: usize = 2
+end if
+
 register_rows: (item: type is math.floating) -> (rows: usize) =
     lanes := lanes_of(item: item)
-    rows = if lanes == 0 then 4 else 2 * lanes end if
+    rows = if lanes == 0 then 4 else row_vectors * lanes end if
 end register_rows
 
 --  Six at `x86-64-v3`, where twelve arrays of sums, two of `a`'s rows and
@@ -132,24 +139,32 @@ choose_blocking: (item: type is math.floating, room: usize, rows: usize,
          tall: tall, wide: wide, vector: vector)
 end choose_blocking
 
---  A whole contiguous sliver, two vectors per depth step. The caller
+--  A whole contiguous sliver, two or four vectors per depth step. The caller
 --  has checked the stride and the height, including the last step.
-pack_pairs: (item: type is math.floating, fixed lanes: usize,
-             into: []mut item, to: usize, source: []item, base: usize,
-             step: usize, depth: usize) -> none =
+pack_vectors: (item: type is math.floating, fixed lanes: usize,
+               into: []mut item, to: usize, source: []item, base: usize,
+               step: usize, depth: usize) -> none =
     unchecked begin
         for p in 0..<depth do
             at := base + p * step
-            out := to + p * (2 * lanes)
+            out := to + p * (row_vectors * lanes)
             lo: ptr [lanes]item = ptr(usize(addr source[at]))
             hi: ptr [lanes]item = ptr(usize(addr source[at + lanes]))
             first: ptr mut [lanes]item = ptr(usize(addr into[out]))
             second: ptr mut [lanes]item = ptr(usize(addr into[out + lanes]))
             first.val = lo.val
             second.val = hi.val
+            if row_vectors == 4 then
+                src2: ptr [lanes]item = ptr(usize(addr source[at + 2 * lanes]))
+                dst2: ptr mut [lanes]item = ptr(usize(addr into[out + 2 * lanes]))
+                dst2.val = src2.val
+                src3: ptr [lanes]item = ptr(usize(addr source[at + 3 * lanes]))
+                dst3: ptr mut [lanes]item = ptr(usize(addr into[out + 3 * lanes]))
+                dst3.val = src3.val
+            end if
         end for
     end unchecked
-end pack_pairs
+end pack_vectors
 
 --  Copy the block of `a` from (`row`, `first`), `rows` by `depth`, into
 --  `into` in slivers `tall` high: sliver `s` holds, for each column in
@@ -167,15 +182,15 @@ pack_rows: (item: type is math.floating, into: []mut item, a: matrix(item),
         base := (row + sliver) * a.row_step + first * a.column_step
         if height == tall and a.row_step == 1 and vector_kernel
           and tall == register_rows(item: item) then
-            if tall == 16 then
-                pack_pairs(item: item, lanes: 8, into: into, to: to, source: a.values,
-                           base: base, step: a.column_step, depth: depth)
-            elsif tall == 8 then
-                pack_pairs(item: item, lanes: 4, into: into, to: to, source: a.values,
-                           base: base, step: a.column_step, depth: depth)
+            if tall == 8 * row_vectors then
+                pack_vectors(item: item, lanes: 8, into: into, to: to, source: a.values,
+                             base: base, step: a.column_step, depth: depth)
+            elsif tall == 4 * row_vectors then
+                pack_vectors(item: item, lanes: 4, into: into, to: to, source: a.values,
+                             base: base, step: a.column_step, depth: depth)
             else
-                pack_pairs(item: item, lanes: 2, into: into, to: to, source: a.values,
-                           base: base, step: a.column_step, depth: depth)
+                pack_vectors(item: item, lanes: 2, into: into, to: to, source: a.values,
+                             base: base, step: a.column_step, depth: depth)
             end if
             to += depth * tall
         elsif height == tall then
@@ -303,67 +318,105 @@ end add_sums
 --  which a copied call's blocks would keep in memory.
 fixed if compiler.arch == arm64 then
     --  The vector kernel: `alpha` times the product of the packed sliver of
-    --  `a` at `at_a`, `2 * lanes` rows, and of `b` at `at_b`, four columns,
+    --  `a` at `at_a`, `4 * lanes` rows, and of `b` at `at_b`, four columns,
     --  over `depth`, added to the `height` by `width` block of `c` from
     --  (`row`, `column`).  Each of the eight arrays of sums holds `lanes`
     --  rows of one column, and each lane adds its row's products in order
     --  of depth, as the scalar kernel's sums do, each step fused:
     --  NEON's `fmla` on arm64.
     kernel_lanes: (item: type is math.floating, fixed lanes: usize,
+                   fixed third: usize, fixed fourth: usize,
                    packed: []mut item, at_a: usize, at_b: usize, depth: usize,
                    alpha: item, c: matrix(item), row: usize, column: usize,
                    height: usize, width: usize, clear: bool) -> none =
         mut s00: [lanes]item = zeroed
         mut s10: [lanes]item = zeroed
+        mut s20: [lanes]item = zeroed
+        mut s30: [lanes]item = zeroed
         mut s01: [lanes]item = zeroed
         mut s11: [lanes]item = zeroed
+        mut s21: [lanes]item = zeroed
+        mut s31: [lanes]item = zeroed
         mut s02: [lanes]item = zeroed
         mut s12: [lanes]item = zeroed
+        mut s22: [lanes]item = zeroed
+        mut s32: [lanes]item = zeroed
         mut s03: [lanes]item = zeroed
         mut s13: [lanes]item = zeroed
-        mut pb := at_b
-        --  The sliver of `a` as `2 * depth` arrays of `lanes` rows, each read
+        mut s23: [lanes]item = zeroed
+        mut s33: [lanes]item = zeroed
+        --  Each step of the right panel holds four columns in two
+        --  f64 vectors or one f32 vector. The last two columns use
+        --  lanes (third, fourth) of the last vector in either case.
+        _ = addr packed[at_b + 4 * depth - 1]
+        right: ptr [1][lanes]item = ptr(usize(addr packed[at_b]))
+        mut panel: [][lanes]item = right.val[0..<1]
+        mut pb: usize = 0
+        --  The sliver of `a` as `4 * depth` arrays of `lanes` rows, each read
         --  whole: the packing put every row of a step next to the last.
-        _ = addr packed[at_a + 2 * depth * lanes - 1]
+        _ = addr packed[at_a + 4 * depth * lanes - 1]
         start: ptr [1][lanes]item = ptr(usize(addr packed[at_a]))
         mut steps: [][lanes]item = start.val[0..<1]
         unchecked begin
             --  The packing guarantees every index the loop reads, the last
             --  array's checked above.
-            steps = steps[0..<2 * depth]
+            panel = panel[0..<4 * depth / lanes]
+            steps = steps[0..<4 * depth]
             mut q: usize = 0
-            while q < 2 * depth do
+            while q < 4 * depth do
                 a0 := steps[q]
                 a1 := steps[q + 1]
-                b0: [lanes]item = [of packed[pb]]
+                a2 := steps[q + 2]
+                a3 := steps[q + 3]
+                --  Starting each pair from a vector tells refine to load
+                --  the replacement whole. The initial copies disappear
+                --  and the constant lanes feed indexed fmla directly.
+                mut cols0 := a0
+                cols0 = panel[pb]
+                b0: [lanes]item = [of cols0[0]]
                 s00 = compiler.fused_multiply_add(a0, b0, s00)
                 s10 = compiler.fused_multiply_add(a1, b0, s10)
-                b1: [lanes]item = [of packed[pb + 1]]
+                s20 = compiler.fused_multiply_add(a2, b0, s20)
+                s30 = compiler.fused_multiply_add(a3, b0, s30)
+                b1: [lanes]item = [of cols0[1]]
                 s01 = compiler.fused_multiply_add(a0, b1, s01)
                 s11 = compiler.fused_multiply_add(a1, b1, s11)
-                b2: [lanes]item = [of packed[pb + 2]]
+                s21 = compiler.fused_multiply_add(a2, b1, s21)
+                s31 = compiler.fused_multiply_add(a3, b1, s31)
+                mut cols2 := a1
+                cols2 = panel[pb + 2 / lanes]
+                b2: [lanes]item = [of cols2[third]]
                 s02 = compiler.fused_multiply_add(a0, b2, s02)
                 s12 = compiler.fused_multiply_add(a1, b2, s12)
-                b3: [lanes]item = [of packed[pb + 3]]
+                s22 = compiler.fused_multiply_add(a2, b2, s22)
+                s32 = compiler.fused_multiply_add(a3, b2, s32)
+                b3: [lanes]item = [of cols2[fourth]]
                 s03 = compiler.fused_multiply_add(a0, b3, s03)
                 s13 = compiler.fused_multiply_add(a1, b3, s13)
-                pb += 4
-                q += 2
+                s23 = compiler.fused_multiply_add(a2, b3, s23)
+                s33 = compiler.fused_multiply_add(a3, b3, s33)
+                pb += 4 / lanes
+                q += 4
             end while
         end unchecked
-        --  The sums copied out before anything that may call, which no vector
-        --  register outlives, so that the loop keeps them in registers.
+        --  Copy the sums before any call can clobber their registers.
         t00 := s00
         t10 := s10
+        t20 := s20
+        t30 := s30
         t01 := s01
         t11 := s11
+        t21 := s21
+        t31 := s31
         t02 := s02
         t12 := s12
+        t22 := s22
+        t32 := s32
         t03 := s03
         t13 := s13
-        if height == 2 * lanes and width == 4 and c.row_step == 1 then
-            --  A whole block of a matrix stored by columns: each array of
-            --  sums is added to its column whole, from the registers.
+        t23 := s23
+        t33 := s33
+        if height == 4 * lanes and width == 4 and c.row_step == 1 then
             mut at := row + column * c.column_step
             if clear then
                 old: [lanes]item = zeroed
@@ -371,21 +424,37 @@ fixed if compiler.arch == arm64 then
                                value: old + t00 * alpha)
                 mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
                                value: old + t10 * alpha)
+                mem.store_each(item: item, n: lanes, into: c.values, at: at + 2 * lanes,
+                               value: old + t20 * alpha)
+                mem.store_each(item: item, n: lanes, into: c.values, at: at + 3 * lanes,
+                               value: old + t30 * alpha)
                 at += c.column_step
                 mem.store_each(item: item, n: lanes, into: c.values, at: at,
                                value: old + t01 * alpha)
                 mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
                                value: old + t11 * alpha)
+                mem.store_each(item: item, n: lanes, into: c.values, at: at + 2 * lanes,
+                               value: old + t21 * alpha)
+                mem.store_each(item: item, n: lanes, into: c.values, at: at + 3 * lanes,
+                               value: old + t31 * alpha)
                 at += c.column_step
                 mem.store_each(item: item, n: lanes, into: c.values, at: at,
                                value: old + t02 * alpha)
                 mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
                                value: old + t12 * alpha)
+                mem.store_each(item: item, n: lanes, into: c.values, at: at + 2 * lanes,
+                               value: old + t22 * alpha)
+                mem.store_each(item: item, n: lanes, into: c.values, at: at + 3 * lanes,
+                               value: old + t32 * alpha)
                 at += c.column_step
                 mem.store_each(item: item, n: lanes, into: c.values, at: at,
                                value: old + t03 * alpha)
                 mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
                                value: old + t13 * alpha)
+                mem.store_each(item: item, n: lanes, into: c.values, at: at + 2 * lanes,
+                               value: old + t23 * alpha)
+                mem.store_each(item: item, n: lanes, into: c.values, at: at + 3 * lanes,
+                               value: old + t33 * alpha)
                 return
             end if
             mut old := mem.load_each(item: item, n: lanes, source: c.values, at: at)
@@ -394,6 +463,12 @@ fixed if compiler.arch == arm64 then
             old = mem.load_each(item: item, n: lanes, source: c.values, at: at + lanes)
             mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
                            value: old + t10 * alpha)
+            old = mem.load_each(item: item, n: lanes, source: c.values, at: at + 2 * lanes)
+            mem.store_each(item: item, n: lanes, into: c.values, at: at + 2 * lanes,
+                           value: old + t20 * alpha)
+            old = mem.load_each(item: item, n: lanes, source: c.values, at: at + 3 * lanes)
+            mem.store_each(item: item, n: lanes, into: c.values, at: at + 3 * lanes,
+                           value: old + t30 * alpha)
             at += c.column_step
             old = mem.load_each(item: item, n: lanes, source: c.values, at: at)
             mem.store_each(item: item, n: lanes, into: c.values, at: at,
@@ -401,6 +476,12 @@ fixed if compiler.arch == arm64 then
             old = mem.load_each(item: item, n: lanes, source: c.values, at: at + lanes)
             mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
                            value: old + t11 * alpha)
+            old = mem.load_each(item: item, n: lanes, source: c.values, at: at + 2 * lanes)
+            mem.store_each(item: item, n: lanes, into: c.values, at: at + 2 * lanes,
+                           value: old + t21 * alpha)
+            old = mem.load_each(item: item, n: lanes, source: c.values, at: at + 3 * lanes)
+            mem.store_each(item: item, n: lanes, into: c.values, at: at + 3 * lanes,
+                           value: old + t31 * alpha)
             at += c.column_step
             old = mem.load_each(item: item, n: lanes, source: c.values, at: at)
             mem.store_each(item: item, n: lanes, into: c.values, at: at,
@@ -408,6 +489,12 @@ fixed if compiler.arch == arm64 then
             old = mem.load_each(item: item, n: lanes, source: c.values, at: at + lanes)
             mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
                            value: old + t12 * alpha)
+            old = mem.load_each(item: item, n: lanes, source: c.values, at: at + 2 * lanes)
+            mem.store_each(item: item, n: lanes, into: c.values, at: at + 2 * lanes,
+                           value: old + t22 * alpha)
+            old = mem.load_each(item: item, n: lanes, source: c.values, at: at + 3 * lanes)
+            mem.store_each(item: item, n: lanes, into: c.values, at: at + 3 * lanes,
+                           value: old + t32 * alpha)
             at += c.column_step
             old = mem.load_each(item: item, n: lanes, source: c.values, at: at)
             mem.store_each(item: item, n: lanes, into: c.values, at: at,
@@ -415,21 +502,41 @@ fixed if compiler.arch == arm64 then
             old = mem.load_each(item: item, n: lanes, source: c.values, at: at + lanes)
             mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
                            value: old + t13 * alpha)
+            old = mem.load_each(item: item, n: lanes, source: c.values, at: at + 2 * lanes)
+            mem.store_each(item: item, n: lanes, into: c.values, at: at + 2 * lanes,
+                           value: old + t23 * alpha)
+            old = mem.load_each(item: item, n: lanes, source: c.values, at: at + 3 * lanes)
+            mem.store_each(item: item, n: lanes, into: c.values, at: at + 3 * lanes,
+                           value: old + t33 * alpha)
             return
         end if
-        --  A block at an edge, or of a matrix stored by rows.
-        first := lesser(height, lanes)
-        second := height - first
-        for j in 0..<lesser(width, 4) do
-            top := if j == 0 then t00 elsif j == 1 then t01 elsif j == 2 then t02
-                   else t03 end if
-            add_sums(item: item, lanes: lanes, s: top, alpha: alpha, c: c,
-                     row: row, column: column + j, rows: first, clear: clear)
-            if second > 0 then
-                bottom := if j == 0 then t10 elsif j == 1 then t11
+        --  A partial block or a matrix stored by rows.
+        for j in 0..<width do
+            first := if j == 0 then t00 elsif j == 1 then t01
+                     elsif j == 2 then t02 else t03 end if
+            add_sums(item: item, lanes: lanes, s: first, alpha: alpha, c: c,
+                     row: row, column: column + j,
+                     rows: lesser(height, lanes), clear: clear)
+            if height > lanes then
+                second := if j == 0 then t10 elsif j == 1 then t11
                           elsif j == 2 then t12 else t13 end if
-                add_sums(item: item, lanes: lanes, s: bottom, alpha: alpha, c: c,
-                         row: row + lanes, column: column + j, rows: second, clear: clear)
+                add_sums(item: item, lanes: lanes, s: second, alpha: alpha, c: c,
+                         row: row + lanes, column: column + j,
+                         rows: lesser(height - lanes, lanes), clear: clear)
+            end if
+            if height > 2 * lanes then
+                third_part := if j == 0 then t20 elsif j == 1 then t21
+                              elsif j == 2 then t22 else t23 end if
+                add_sums(item: item, lanes: lanes, s: third_part, alpha: alpha, c: c,
+                         row: row + 2 * lanes, column: column + j,
+                         rows: lesser(height - 2 * lanes, lanes), clear: clear)
+            end if
+            if height > 3 * lanes then
+                last := if j == 0 then t30 elsif j == 1 then t31
+                        elsif j == 2 then t32 else t33 end if
+                add_sums(item: item, lanes: lanes, s: last, alpha: alpha, c: c,
+                         row: row + 3 * lanes, column: column + j,
+                         rows: lesser(height - 3 * lanes, lanes), clear: clear)
             end if
         end for
     end kernel_lanes
@@ -442,6 +549,7 @@ else
     --  of depth, as the scalar kernel's sums do, each step fused:
     --  `math.fma_each`'s exact emulation at x86-64's baseline.
     kernel_lanes: (item: type is math.floating, fixed lanes: usize,
+                   fixed third: usize, fixed fourth: usize,
                    packed: []mut item, at_a: usize, at_b: usize, depth: usize,
                    alpha: item, c: matrix(item), row: usize, column: usize,
                    height: usize, width: usize, clear: bool) -> none =
@@ -762,12 +870,14 @@ elsif library_kernels and compiler.arch == x86_64 or library_kernels and compile
                      c: matrix(item), row: usize, column: usize,
                      height: usize, width: usize, clear: bool) -> none =
         if sizeof item == 8 then
-            kernel_lanes(item: item, lanes: 2, packed: packed, at_a: at_a,
+            kernel_lanes(item: item, lanes: 2, third: 0, fourth: 1,
+                         packed: packed, at_a: at_a,
                          at_b: at_b, depth: depth, alpha: alpha, c: c,
                          row: row, column: column, height: height,
                          width: width, clear: clear)
         else
-            kernel_lanes(item: item, lanes: 4, packed: packed, at_a: at_a,
+            kernel_lanes(item: item, lanes: 4, third: 2, fourth: 3,
+                         packed: packed, at_a: at_a,
                          at_b: at_b, depth: depth, alpha: alpha, c: c,
                          row: row, column: column, height: height,
                          width: width, clear: clear)
@@ -874,9 +984,9 @@ end scale_result_matrix
 --- sliver of each operand, an empty one included, multiplies without
 --- packing.  A sliver of each takes as many elements a row of the depth
 --- block as the kernel has rows and columns: 6 for the scalar kernel, 8
---- and 12 for `f64` and `f32` at x86-64's baseline and on arm64, 14 and
---- 22 at `x86-64-v3`.  When `beta` is 0 `into` is not read, and when
---- `alpha` is 0 `a` and `b` are not.  Each element of the product is a
+--- and 12 for `f64` and `f32` at x86-64's baseline, 12 and 20 on arm64,
+--- and 14 and 22 at `x86-64-v3`.  When `beta` is 0 `into` is not read.
+--- When `alpha` is 0 `a` and `b` are not. Each element of the product is a
 --- sum in order of depth within each block of `depth_block`, each
 --- product and its add rounded once, the same bits on every target and
 --- level.  `into` must not overlap `a`, `b` or `scratch`.
