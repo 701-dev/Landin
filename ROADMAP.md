@@ -1442,7 +1442,8 @@ passed.
 Done: [The proposal](roadmap/inputs/wasm-design.md) specifies direct binary
 emission, memory, calls, traps and host adapters. The paired probes measure
 JSPI and Workers in Chromium and the distinct native equivalents in
-Wasmtime. Q-1290 asks about the separate engine stack limit.
+Wasmtime. Q-1290 asks about the separate engine stack limit. Batch 53 lean
+gate run `50160639658` passed on `74dc0be55c2d`.
 
 ### R30.20 — `wasm32` freestanding backend
 
