@@ -31,11 +31,11 @@ end capacity
 dispatch: (self: team, batch: any dense.batch, count: usize) -> none =
     mut group := thread.group_over(self.host, self.backing, count - 1,
                                    failure_type: mem.out_of_memory) else begin
-        for i in usize(0)..<count do
-            batch.perform(i, count)
-        end for
-        return
-    end
+                                       for i in usize(0)..<count do
+                                           batch.perform(i, count)
+                                       end for
+                                       return
+                                   end
     for i in usize(0)..<count - 1 do
         part: share = (batch: batch, index: i, count: count)
         thread.admit(group, perform, part) else begin

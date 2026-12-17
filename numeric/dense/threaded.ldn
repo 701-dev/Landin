@@ -88,8 +88,9 @@ solve_share: (item: type is math.floating, self: ptr mut solve_batch(item),
               index: usize, count: usize) -> none =
     job := self.val
     b := if job.on == left then job.b else transposed(job.b) end if
-    (first, size) := portion(b.columns, index, count)
-    strip := block(b, 0, first, b.rows, size)
+    (first, size) := portion(b.columns / 4, index, count)
+    tail := if index + 1 == count then b.columns % 4 else usize(0) end if
+    strip := block(b, 0, first * 4, b.rows, size * 4 + tail)
     solve_triangular(if job.on == left then strip else transposed(strip) end if,
                      job.on, job.alpha, job.a, job.part, job.diagonal)
 end solve_share
@@ -104,8 +105,10 @@ public solve_triangular_threaded: (provider: type is workers, team: provider,
                                    caller where: site) -> none =
     order := if on == left then into.rows else into.columns end if
     require(a.rows == order and a.columns == order, where: where)
-    count := lesser(provider.capacity(team),
-                    if on == left then into.columns else into.rows end if)
+    --  Fewer than four RHS select a different substitution order.
+    --  Keep groups of four intact, including the serial routine's tail.
+    rhs := if on == left then into.columns else into.rows end if
+    count := lesser(provider.capacity(team), rhs / 4)
     if count < 2 or order == 0 or alpha == item(0) then
         solve_triangular(into, on, alpha, a, part, diagonal, where: where)
         return
