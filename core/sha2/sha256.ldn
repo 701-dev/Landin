@@ -1,0 +1,151 @@
+--  SHA-256, FIPS 180-4, section 6.2. The initial words and
+--  round constants use the fractional bits of the square and cube
+--  roots of successive primes, respectively.
+
+import core/bits
+import core/mem
+import core/panic
+
+initial_256: [8]u32 = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+
+rounds_256: [64]u32 = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
+    0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+    0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+    0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+    0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5,
+    0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]
+
+context_256: type = struct
+    hash: [8]u32
+    block: [64]u8
+    used: usize
+    bytes: u64
+end context_256
+
+--- An incremental SHA-256 computation. A copy continues independently.
+public state_256: type = context_256
+
+--- Start a new SHA-256 message.
+public new_256: () -> (s: state_256) =
+    s = zeroed
+    s.hash = initial_256
+end new_256
+
+compress_256: (inout s: state_256) -> none =
+    --  Only the preceding sixteen schedule words are live.
+    mut words: [16]u32 = zeroed
+    mut at: usize = 0
+    for i in usize(0)..<16 do
+        words[i] = bits.read_u32(s.block, at, bits.big) else 0
+    end for
+    mut a: u32 = s.hash[0]
+    mut b: u32 = s.hash[1]
+    mut c: u32 = s.hash[2]
+    mut d: u32 = s.hash[3]
+    mut e: u32 = s.hash[4]
+    mut f: u32 = s.hash[5]
+    mut g: u32 = s.hash[6]
+    mut h: u32 = s.hash[7]
+    for i in usize(0)..<64 do
+        j: usize = i & 15
+        if i >= 16 then
+            x: u32 = words[(i - 15) & 15]
+            y: u32 = words[(i - 2) & 15]
+            small0: u32 = ((x >> 7) | (x << 25))
+              ^ ((x >> 18) | (x << 14))
+              ^ (x >> 3)
+            small1: u32 = ((y >> 17) | (y << 15))
+              ^ ((y >> 19) | (y << 13))
+              ^ (y >> 10)
+            words[j] = words[j] +% small0 +% words[(i - 7) & 15] +% small1
+        end if
+        big0: u32 = ((a >> 2) | (a << 30))
+          ^ ((a >> 13) | (a << 19))
+          ^ ((a >> 22) | (a << 10))
+        big1: u32 = ((e >> 6) | (e << 26))
+          ^ ((e >> 11) | (e << 21))
+          ^ ((e >> 25) | (e << 7))
+        choose: u32 = g ^ (e & (f ^ g))
+        majority: u32 = (a & b) ^ (c & (a ^ b))
+        t1: u32 = h +% big1 +% choose +% rounds_256[i] +% words[j]
+        t2: u32 = big0 +% majority
+        h = g
+        g = f
+        f = e
+        e = d +% t1
+        d = c
+        c = b
+        b = a
+        a = t1 +% t2
+    end for
+    s.hash[0] = s.hash[0] +% a
+    s.hash[1] = s.hash[1] +% b
+    s.hash[2] = s.hash[2] +% c
+    s.hash[3] = s.hash[3] +% d
+    s.hash[4] = s.hash[4] +% e
+    s.hash[5] = s.hash[5] +% f
+    s.hash[6] = s.hash[6] +% g
+    s.hash[7] = s.hash[7] +% h
+    schedule: ptr mut [64]u8 = ptr(usize(addr words))
+    mem.zero_explicit(schedule.val[0..<64])
+    s.used = 0
+end compress_256
+
+--- Append bytes. The message length is public and must stay below
+--- 2^61 bytes. An empty slice leaves the state unchanged.
+public update_256: (inout s: state_256, data: []u8) -> none =
+    panic.require(u64(lenof data) <= 0x1fffffffffffffff - s.bytes)
+    s.bytes = s.bytes + u64(lenof data)
+    for i in 0..<lenof data do
+        s.block[s.used] = data[i]
+        s.used = s.used + 1
+        if s.used == 64 then compress_256(s) end if
+    end for
+end update_256
+
+store_256: (output: []mut u8, inout at: usize, value: u32) -> none =
+    bits.write_u32(output, at, value, bits.big) else (problem)
+        _ = problem
+        panic.require(false)
+    end
+end store_256
+
+--- Write the digest to exactly 32 bytes and erase the state.
+--- Start again with new_256 before using the state for another message.
+public finalize_256: (inout s: state_256, output: []mut u8) -> none =
+    panic.require(lenof output == 32)
+    s.block[s.used] = 0x80
+    s.used = s.used + 1
+    if s.used > 56 then
+        mem.fill(s.block[s.used..<64], 0)
+        compress_256(s)
+    end if
+    mem.fill(s.block[s.used..<56], 0)
+    mut at: usize = 56
+    bits.write_u64(s.block, at, s.bytes << 3, bits.big) else (problem)
+        _ = problem
+        panic.require(false)
+    end
+    compress_256(s)
+    at = 0
+    for i in usize(0)..<8 do
+        store_256(output, at, s.hash[i])
+    end for
+    raw: ptr mut [32]u8 = ptr(usize(addr s.hash))
+    mem.zero_explicit(raw.val[0..<32])
+    mem.zero_explicit(s.block[0..<64])
+    s.bytes = 0
+end finalize_256
