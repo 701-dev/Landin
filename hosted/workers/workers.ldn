@@ -28,7 +28,8 @@ capacity: (self: team) -> (count: usize) =
     count = self.participants
 end capacity
 
-dispatch: (self: team, batch: any dense.batch, count: usize) -> none =
+run: (self: team, batch: any dense.batch, count: usize) -> (started: usize) =
+    started = 0
     mut group := thread.group_over(self.host, self.backing, count - 1,
                                    failure_type: mem.out_of_memory) else begin
                                        for i in usize(0)..<count do
@@ -40,11 +41,43 @@ dispatch: (self: team, batch: any dense.batch, count: usize) -> none =
         part: share = (batch: batch, index: i, count: count)
         thread.admit(group, perform, part) else begin
             batch.perform(i, count)
+            continue
         end
+        inc started
     end for
     batch.perform(count - 1, count)
     --  perform never fails.
     thread.join(group) else none
+end run
+
+dispatch: (self: team, batch: any dense.batch, count: usize) -> none =
+    _ = run(self, batch, count)
 end dispatch
 
 team is dense.workers (capacity: capacity, dispatch: dispatch)
+
+--- Cumulative starts and shares run locally because a start failed.
+--- Only the caller writes these counters, after each join.
+public counts: type = struct
+    started: usize
+    local: usize
+end counts
+
+--- A team with a caller-owned record of thread starts. Zero the counts
+--- before the operations to measure, and read them after they return.
+public measured: type = struct
+    pool: team
+    totals: ptr mut counts
+end measured
+
+measured_capacity: (self: measured) -> (count: usize) =
+    count = self.pool.participants
+end measured_capacity
+
+measured_dispatch: (self: measured, batch: any dense.batch, count: usize) -> none =
+    started := run(self.pool, batch, count)
+    self.totals.val.started += started
+    self.totals.val.local += count - 1 - started
+end measured_dispatch
+
+measured is dense.workers (capacity: measured_capacity, dispatch: measured_dispatch)

@@ -15,6 +15,19 @@ import library_costs  # noqa: E402
 WORKLOADS = library_costs.MEASURE / "workloads.json"
 
 
+class Dense(unittest.TestCase):
+    def test_pairs_keep_serial_first_and_compare_medians(self):
+        rows = library_costs.dense_results(["100 50\n" * 5, "60 10\n" * 5, "90 60\n" * 5])
+        self.assertEqual(rows["multiply"]["speedup"], 90 / 50)
+        self.assertEqual(rows["factor_qr"]["samples_ns"][1], [60, 10])
+        self.assertEqual(rows["solve_triangular"]["order"], 512)
+
+    def test_reject_incomplete_or_failed_timing(self):
+        for text in ("1 2\n" * 4, "0 1\n" * 5, "1 -2\n" * 5, "1\n" * 5):
+            with self.assertRaises(library_costs.Failure):
+                library_costs.dense_results([text])
+
+
 class Parts(unittest.TestCase):
     def test_each_part_names_its_fixture_reference_and_operations(self):
         found = library_costs.parts([])

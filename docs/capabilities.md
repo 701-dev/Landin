@@ -1482,6 +1482,10 @@ buffer, as `core`'s is.
   arm64 core, 1.3 times on an x86-64 core at
   `x86-64-v3`, and over a hundred times at x86-64's baseline (D2703,
   D4981, D5177).
+  Matrix multiplication, triangular solves and LU, Cholesky and QR
+  factorizations default to one thread. Their `_threaded` forms take
+  a worker provider. On hosted systems `hosted/workers` runs shares on
+  stacks the caller lends, joining before the next panel.
   On the products stand LAPACK's linear equations and least squares,
   blocked over the matrix product (D3455, D3458): LU with partial
   pivoting, Cholesky, the symmetric indefinite LDLᵀ with Bunch and

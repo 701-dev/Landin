@@ -16,7 +16,7 @@ mut room: [4 * 400000]f64 = zeroed
 mut pivots: [n]usize = zeroed
 mut scales: [n]f64 = zeroed
 
-measure: (host: blocking.host, team: workers.team, op: usize,
+measure: (host: blocking.host, team: workers.measured, op: usize,
           a: dense.matrix(f64), b: dense.matrix(f64), parallel: bool)
          -> (ns: u64) ! dense.singular | dense.not_positive_definite =
     dense.copy_matrix(b, a)
@@ -53,7 +53,9 @@ end measure
 
 public main: () -> (code: i32) =
     host := blocking.new()
-    team: workers.team = (host: system.new(), backing: stacks[0..<1048576], participants: 4)
+    pool: workers.team = (host: system.new(), backing: stacks[0..<1048576], participants: 4)
+    mut totals: workers.counts = zeroed
+    team: workers.measured = (pool: pool, totals: addr totals)
     a := dense.columns_over(input, n, n)
     b := dense.columns_over(first, n, n)
     c := dense.columns_over(second, n, n)
@@ -66,9 +68,10 @@ public main: () -> (code: i32) =
     code = 1
     reverse := io.arguments_length(host) > 0
     for op in usize(0)..<5 do
+        totals = zeroed
         left := measure(host, team, op, a, b, reverse) else 0
         right := measure(host, team, op, a, c, not reverse) else 0
-        return when left == 0 or right == 0
+        return when left == 0 or right == 0 or totals.started < 3 or totals.local <> 0
         for i in usize(0)..<n * n do
             return when first[i] <> second[i]
         end for

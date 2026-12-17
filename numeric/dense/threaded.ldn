@@ -84,13 +84,24 @@ solve_batch: type (item: type is math.floating) = struct
     diagonal: diagonal_kind
 end solve_batch
 
+--  Both substitution and QR's triangular products change the order of
+--  operations below four RHS. Keep the serial groups and their last tail.
+rhs_portion: (columns: usize, index: usize, count: usize)
+             -> (first: usize, size: usize) =
+    (first: start, size: groups) := portion(columns / 4, index, count)
+    first = start * 4
+    size = groups * 4
+    if index + 1 == count then
+        size += columns % 4
+    end if
+end rhs_portion
+
 solve_share: (item: type is math.floating, self: ptr mut solve_batch(item),
               index: usize, count: usize) -> none =
     job := self.val
     b := if job.on == left then job.b else transposed(job.b) end if
-    (first, size) := portion(b.columns / 4, index, count)
-    tail := if index + 1 == count then b.columns % 4 else usize(0) end if
-    strip := block(b, 0, first * 4, b.rows, size * 4 + tail)
+    (first, size) := rhs_portion(b.columns, index, count)
+    strip := block(b, 0, first, b.rows, size)
     solve_triangular(if job.on == left then strip else transposed(strip) end if,
                      job.on, job.alpha, job.a, job.part, job.diagonal)
 end solve_share
@@ -105,8 +116,6 @@ public solve_triangular_threaded: (provider: type is workers, team: provider,
                                    caller where: site) -> none =
     order := if on == left then into.rows else into.columns end if
     require(a.rows == order and a.columns == order, where: where)
-    --  Fewer than four RHS select a different substitution order.
-    --  Keep groups of four intact, including the serial routine's tail.
     rhs := if on == left then into.columns else into.rows end if
     count := lesser(provider.capacity(team), rhs / 4)
     if count < 2 or order == 0 or alpha == item(0) then
@@ -172,7 +181,7 @@ end qr_batch
 qr_share: (item: type is math.floating, self: ptr mut qr_batch(item),
            index: usize, count: usize) -> none =
     job := self.val
-    (first, size) := portion(job.c.columns, index, count)
+    (first, size) := rhs_portion(job.c.columns, index, count)
     room := private_room(job.scratch, index, count)
     split := size * job.panel.columns
     apply_block(block(job.c, 0, first, job.c.rows, size), job.panel, job.t,
@@ -207,7 +216,7 @@ public factor_qr_threaded: (provider: type is workers, team: provider,
         c := block(into, i, i + width, m - i, n - i - width)
         mut job: qr_batch(item) = (c: c, panel: panel, t: t,
                                    scratch: scratch[t_length..<lenof scratch])
-        shares := lesser(count, c.columns)
+        shares := lesser(count, c.columns / 4)
         if shares > 1 then
             provider.dispatch(team, any(addr job), shares)
         else

@@ -4,7 +4,6 @@ import core/math
 import numeric/dense
 import hosted/workers
 import hosted/system
-import hosted/thread/lock
 
 mut stacks: [1048576]u8 = zeroed
 mut pivots: [149]usize = zeroed
@@ -15,10 +14,9 @@ mut large: [4 * 149 * 149]f64 = zeroed
 mut room32: [300000]f32 = zeroed
 mut room64: [300000]f64 = zeroed
 
-check: (item: type is math.floating, team: workers.team, data: []mut item,
-        room: []mut item) -> (ok: bool) ! dense.singular | dense.not_positive_definite =
+check: (item: type is math.floating, team: workers.measured, data: []mut item,
+        room: []mut item, n: usize) -> (ok: bool) ! dense.singular | dense.not_positive_definite =
     ok = false
-    n: usize = 149
     k := n * n
     a := dense.columns_over(data[0..<k], n, n)
     b := dense.rows_over(data[k..<2 * k], n, n)
@@ -69,12 +67,25 @@ check: (item: type is math.floating, team: workers.team, data: []mut item,
 end check
 
 public main: () -> (code: i32) =
-    team: workers.team = (host: system.new(), backing: stacks[0..<1048576], participants: 4)
+    pool: workers.team = (host: system.new(), backing: stacks[0..<1048576], participants: 4)
+    mut totals: workers.counts = zeroed
+    team: workers.measured = (pool: pool, totals: addr totals)
     code = 1
-    first := check(team, small, room32) else false
-    return when not first or not lock.threads_started()
+    first := check(team, small, room32, 149) else false
+    return when not first or totals.started == 0 or totals.local <> 0
     code = 2
-    second := check(team, large, room64) else false
+    second := check(team, large, room64, 149) else false
     return when not second
+    --  The last QR panel updates just five columns. Splitting them
+    --  into single RHS would select a different triangular product.
+    code = 3
+    edge := check(team, large, room64, 37) else false
+    return when not edge
+    code = 4
+    empty: workers.team = (host: system.new(), backing: stacks[0..<0], participants: 4)
+    totals = zeroed
+    fallback: workers.measured = (pool: empty, totals: addr totals)
+    local := check(fallback, small, room32, 41) else false
+    return when not local or totals.started <> 0 or totals.local == 0
     code = 42
 end main

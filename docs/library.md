@@ -5303,6 +5303,22 @@ element-wise operations, reductions and norms, the products of the
 BLAS's three levels, and on those the factorizations LAPACK solves
 linear systems and least-squares problems with.
 
+The usual calls run on the calling thread. For parallel work pass a
+`dense.workers` provider as the first argument of `dense.multiply_threaded`,
+`dense.solve_triangular_threaded`, `dense.factor_lu_threaded`,
+`dense.factor_cholesky_threaded` (hosted) or `dense.factor_qr_threaded`.
+The other arguments and failures are the same. Supply the serial scratch
+length per participant. With less space the factorizations can use the
+serial path. The product keeps each depth sum together even with short
+scratch. Give every output entry its own address, and keep scratch and
+worker stacks separate from each other and the operands.
+
+A provider reports its capacity including the caller. Its `dispatch`
+calls `perform(index, count)` on the supplied `dense.batch` once for each
+index from zero up to but excluding `count`. It waits for all shares
+before returning. Each share writes separate columns, right hand sides
+or strips of the stored triangle. On a hosted system use `hosted/workers`.
+
 | Call | What it does |
 |---|---|
 | `dense.vector_over`, `dense.strided_over` | A vector of a whole slice, or of every `step`-th element of one. |
@@ -6656,6 +6672,24 @@ The program uses `hosted/system` alone: it counts its arguments, finds a
 variable of its environment, makes and removes a directory, and asks for
 random bytes and the time, answering with its exit status since it has
 nothing to write with.
+
+## hosted/workers
+
+`workers.team` provides `dense.workers` over `hosted/thread`. For example,
+with a mutable byte slice `stacks`, use
+`team: workers.team = (host: system.new(), backing: stacks, participants: 4)`
+and call `dense.multiply_threaded(team, c, 1.0, a, b, 0.0, scratch)`.
+The caller runs one share and starts up to three threads. Lend the
+backing exclusively for the call, allowing space for the group header,
+alignment and the threads' stacks. If the group cannot be made or a thread cannot start,
+the caller runs the affected shares. Wrap the team in `workers.measured`
+with a pointer to a zeroed `workers.counts` to count successful starts
+and shares the caller took over.
+
+[Executable example](../compiler/tests/fixtures/runtime/dense-threaded/main.ldn)
+
+The program lends 1 MiB for stacks, checks both precisions against the
+serial calls and repeats with an empty backing to exercise local fallback.
 
 ## hosted/thread
 
