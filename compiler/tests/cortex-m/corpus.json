@@ -3750,6 +3750,9 @@
     "runtime/library-shared-complex": {
       "mode": "execute"
     },
+    "runtime/library-shared-curve25519": {
+      "mode": "execute"
+    },
     "runtime/library-shared-csv": {
       "mode": "execute"
     },

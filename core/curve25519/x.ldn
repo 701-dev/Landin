@@ -1,0 +1,87 @@
+--  Montgomery ladder, RFC 7748 section 5. All mutable field elements
+--  and the clamped scalar share a single wipe at the end of the ladder.
+import core/mem
+import core/panic
+
+x_state: type = struct
+    u: [17]u32
+    x2: [17]u32
+    z2: [17]u32
+    x3: [17]u32
+    z3: [17]u32
+    a: [17]u32
+    b: [17]u32
+    t: [17]u32
+    scalar: [32]u8
+    swap: u32
+end x_state
+
+x_swap: (inout x: [17]u32, inout y: [17]u32, mask: u32) -> none =
+    for i in usize(0)..<17 do
+        change := mask & (x[i] ^ y[i])
+        x[i] = x[i] ^ change
+        y[i] = y[i] ^ change
+    end for
+end x_swap
+
+x_step: (inout s: x_state) -> none =
+    --  a24 = 121665 in radix 2^15
+    a24: [17]u32 = [23361, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    fe_add(s.a, s.x2, s.z2)
+    fe_sub(s.b, s.x2, s.z2)
+    fe_add(s.t, s.x3, s.z3)
+    fe_sub(s.x2, s.x3, s.z3)
+    fe_mul(s.x3, s.x2, s.a)
+    fe_mul(s.z3, s.t, s.b)
+    --  x3 and z3 now hold DA and CB.
+    fe_add(s.t, s.x3, s.z3)
+    fe_sub(s.x2, s.x3, s.z3)
+    fe_sq(s.x3, s.t)
+    fe_sq(s.t, s.x2)
+    fe_mul(s.z3, s.u, s.t)
+    fe_sq(s.t, s.a)
+    fe_sq(s.z2, s.b)
+    --  t and z2 hold AA and BB. Compute E before reusing z2.
+    fe_sub(s.a, s.t, s.z2)
+    fe_mul(s.x2, s.t, s.z2)
+    fe_mul(s.z2, s.a, a24)
+    fe_add(s.b, s.t, s.z2)
+    fe_mul(s.z2, s.a, s.b)
+end x_step
+
+--- Compute X25519 into a separate output buffer. All three buffers
+--- must have 32 bytes. Use peer [9, 0, ..., 0] to derive a public key.
+--- Reject the exchange if this returns false (all-zero output).
+public x25519: (scalar: []u8, peer: []u8, output: []mut u8) -> (ok: bool) =
+    panic.require(lenof scalar == 32 and lenof peer == 32 and lenof output == 32)
+    mut s: x_state = zeroed
+    for i in usize(0)..<32 do
+        s.scalar[i] = scalar[i]
+    end for
+    s.scalar[0] = s.scalar[0] & 248
+    s.scalar[31] = (s.scalar[31] & 127) | 64
+    fe_decode(s.u, peer)
+    s.x2[0] = 1
+    s.x3 = s.u
+    s.z3[0] = 1
+    for k in usize(0)..<255 do
+        i := 254 - k
+        bit := (u32(s.scalar[i >> 3]) >> u32(i & 7)) & 1
+        mask := u32(0) -% (s.swap ^ bit)
+        x_swap(s.x2, s.x3, mask)
+        x_swap(s.z2, s.z3, mask)
+        s.swap = bit
+        x_step(s)
+    end for
+    --  The low bit was cleared, so the final swap is the identity.
+    fe_inv(s.t, s.z2)
+    fe_mul(s.a, s.x2, s.t)
+    fe_encode(output, s.a)
+    raw: ptr mut [580]u8 = ptr(usize(addr s))
+    mem.zero_explicit(raw.val[0..<sizeof x_state])
+    mut diff: u32 = 0
+    for i in usize(0)..<32 do
+        diff = diff | u32(output[i])
+    end for
+    ok = diff <> 0
+end x25519
