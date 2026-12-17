@@ -1395,7 +1395,7 @@ Compiling `refine` itself to WebAssembly stays outside and non-blocking.
 
 ### R30.10 — Wasm design and concurrency spike
 
-Status: planned
+Status: active
 Depends on: R26.20
 
 Study recent Linux-on-Wasm prior art (**Unkernel**, **LinuxOnTab 2.0**, Joel
