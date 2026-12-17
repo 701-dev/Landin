@@ -441,7 +441,8 @@ package body Landin.IR.Simplification is
    procedure Run_On_Verified
      (Into : in out Unit;
       Facts : Landin.Targets.Target_Facts;
-      Objective : Landin.Optimization.Objective)
+      Objective : Landin.Optimization.Objective;
+      Keep_Locals : Boolean := False)
    is
       use type Landin.Source.Names.Name_Id;
 
@@ -2281,8 +2282,8 @@ package body Landin.IR.Simplification is
          --  An eligible slot is read only by its loads.  Once forwarding
          --  has replaced the last of them, a compiler temporary's stores
          --  have no observer: lowering's carried left operand is the
-         --  common case.  A declared slot keeps its stores, because they
-         --  are its variable's home for the debugger, and so do the
+         --  common case.  With full debug information a declared slot keeps
+         --  its stores as the variable's home for the debugger.  So do the
          --  pieces scalar replacement split a declared slot into.
          for V in Alias'Range loop
             if Keep (Held.Values.First + V)
@@ -2292,6 +2293,7 @@ package body Landin.IR.Simplification is
             end if;
          end loop;
          for S in 1 .. Held.Slots.Count loop
+            exit when not Keep_Locals;
             declare
                First : constant Slot_Id :=
                  First_Piece (Into, Item, Slot_Id (S));
@@ -4507,14 +4509,13 @@ package body Landin.IR.Simplification is
          --  D5920: one demand, from the instructions an observer sees, over
          --  what copies, specialization and every rewrite above left.  A
          --  value is kept when a kept instruction reads it; a store to a
-         --  compiler temporary, an eligible slot no declaration names and
-         --  no result, is kept only when a kept load reads the slot, and a
+         --  slot eligible for removal, neither watched by the debugger nor
+         --  a result, is kept only when a kept load reads the slot, and a
          --  load kept later keeps the slot's stores then.  So a function's
          --  or an evidence table's address stored for a copy's parameter
          --  that specialization made direct goes with its load, and so do
          --  the sums D4820 replaced, proved unchecked where it formed the
-         --  high product.  A declared slot keeps its stores for the
-         --  debugger.  Work: each value and each store once.
+         --  high product.  Work: each value and each store once.
          declare
             Slot_Total : constant Natural := Held.Slots.Count;
             Temporary_Owner : constant Flags.Owner :=

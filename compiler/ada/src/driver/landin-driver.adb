@@ -5424,7 +5424,8 @@ package body Landin.Driver is
             Emission_Began ("optimization");
             Landin.IR.Pipeline.Run_Passes
               (Landin.Stages.Code (Context).all, Facts,
-               Landin.Stages.Level (Context), Optimization, Evidence);
+               Landin.Stages.Level (Context), Optimization, Evidence,
+               Keep_Locals => Debug_Enabled and then not Lines_Debug);
             Emission_Began ("verification");
             Landin.IR.Pipeline.Verify_Passes
               (Landin.Stages.Code (Context).all, Facts);
