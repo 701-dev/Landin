@@ -1,0 +1,155 @@
+--  FIPS 202, byte-oriented SHA-3 and SHAKE.  Lane (x, y) occupies
+--  index x + 5*y.  Bytes within a lane start at its low end on every
+--  target.  Only public lengths and the chosen function govern control
+--  flow and memory addresses.
+import core/bits
+import core/mem
+import core/panic
+
+sponge: type = struct
+    lanes: [25]u64
+    rate: usize
+    used: usize
+    digest: usize
+end sponge
+
+--- Caller-owned incremental hash. Start with a constructor, absorb zero
+--- or more chunks with update and call finalize once. A copy retains
+--- the entire intermediate state independently of the original.
+public state: type = sponge
+
+start: (rate: usize, digest: usize) -> (s: state) =
+    empty: [25]u64 = zeroed
+    s = (lanes: empty, rate: rate, used: 0, digest: digest)
+end start
+
+--- Start SHA3-224 (28 output bytes).
+public new_224: () -> (s: state) =
+    s = start(144, 28)
+end new_224
+
+--- Start SHA3-256 (32 output bytes).
+public new_256: () -> (s: state) =
+    s = start(136, 32)
+end new_256
+
+--- Start SHA3-384 (48 output bytes).
+public new_384: () -> (s: state) =
+    s = start(104, 48)
+end new_384
+
+--- Start SHA3-512 (64 output bytes).
+public new_512: () -> (s: state) =
+    s = start(72, 64)
+end new_512
+
+--- Start SHAKE128 with the output length chosen at finalize.
+public shake_128: () -> (s: state) =
+    s = start(168, 0)
+end shake_128
+
+--- Start SHAKE256 with the output length chosen at finalize.
+public shake_256: () -> (s: state) =
+    s = start(136, 0)
+end shake_256
+
+round_constants: [24]u64 = [
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808a,
+    0x8000000080008000, 0x000000000000808b, 0x0000000080000001,
+    0x8000000080008081, 0x8000000000008009, 0x000000000000008a,
+    0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
+    0x000000008000808b, 0x800000000000008b, 0x8000000000008089,
+    0x8000000000008003, 0x8000000000008002, 0x8000000000000080,
+    0x000000000000800a, 0x800000008000000a, 0x8000000080008081,
+    0x8000000000008080, 0x0000000080000001, 0x8000000080008008]
+
+--  Pi maps (x, y) to (y, 2*x + 3*y mod 5). Starting at (1, 0)
+--  visits all lanes except the fixed (0, 0) in a single cycle.
+destinations: [24]usize = [
+    10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4,
+    15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1]
+rotations: [24]u32 = [
+    1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14,
+    27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44]
+
+permute: (inout a: [25]u64) -> none =
+    mut row: [5]u64 = zeroed
+    for rc in round_constants do
+        --  Theta mixes each column with its neighbours' parities.
+        for x in 0..<lenof row do
+            row[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20]
+        end for
+        for x in 0..<lenof row do
+            delta := row[(x + 4) % 5] ^ bits.rotate_left(row[(x + 1) % 5], 1)
+            for y in 0..<lenof row do
+                a[x + 5 * y] = a[x + 5 * y] ^ delta
+            end for
+        end for
+        --  Rho and pi rotate and move each lane in place.
+        mut carry: u64 = a[1]
+        for i in 0..<lenof rotations do
+            target := destinations[i]
+            saved := a[target]
+            a[target] = bits.rotate_left(carry, rotations[i])
+            carry = saved
+        end for
+        --  Chi reads the original row throughout.
+        for y in 0..<lenof row do
+            for x in 0..<lenof row do
+                row[x] = a[x + 5 * y]
+            end for
+            for x in 0..<lenof row do
+                a[x + 5 * y] = row[x] ^ (~row[(x + 1) % 5] & row[(x + 2) % 5])
+            end for
+        end for
+        --  Iota.
+        a[0] = a[0] ^ rc
+    end for
+end permute
+
+absorb: (inout s: state, at: usize, byte: u8) -> none =
+    i := at / 8
+    s.lanes[i] = s.lanes[i] ^ (u64(byte) << u64(8 * (at % 8)))
+end absorb
+
+--- Absorb data in order. Chunk lengths are public and may be zero.
+public update: (inout s: state, data: []u8) -> none =
+    panic.require(s.rate <> 0)
+    for byte in data do
+        absorb(s, s.used, byte)
+        s.used = s.used + 1
+        if s.used == s.rate then
+            permute(s.lanes)
+            s.used = 0
+        end if
+    end for
+end update
+
+--- Write the digest and erase the sponge. SHA-3 requires exactly its
+--- digest length, SHAKE accepts any public output length, including zero.
+--- Using this state again without reinitializing it traps.
+public finalize: (inout s: state, output: []mut u8) -> none =
+    panic.require(s.rate <> 0)
+    panic.require(s.digest == 0 or lenof output == s.digest)
+    --  Domain suffix and first padding bit may share the last byte
+    --  with the final padding bit.
+    suffix: u8 = if s.digest == 0 then 0x1f else 0x06 end if
+    absorb(s, s.used, suffix)
+    absorb(s, s.rate - 1, 0x80)
+    s.used = s.rate
+    for i in 0..<lenof output do
+        if s.used == s.rate then
+            permute(s.lanes)
+            s.used = 0
+        end if
+        shift := u64(8 * (s.used % 8))
+        output[i] = u8((s.lanes[s.used / 8] >> shift) & 0xff)
+        s.used = s.used + 1
+    end for
+    --  The 25 contiguous u64 lanes occupy exactly 200 bytes.
+    bytes: ptr mut [200]u8 = ptr(usize(addr s.lanes))
+    mem.zero_explicit(bytes.val[0..<200])
+    s.rate = 0
+    s.used = 0
+    s.digest = 0
+end finalize
