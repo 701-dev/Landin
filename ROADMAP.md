@@ -329,7 +329,7 @@ replacement at the limit. Paired x86-64 timings against 6658a73d9055 cut
 map removal by 19%, integer counting by 8% and k-nucleotide by 9%.
 The tour now describes the private fields. One 800-byte arena fixture
 tests rollback on both word widths, and its RV32 limits no longer quote
-stale sizes. SR-2746 and SR-3070 remain open.
+stale sizes. SR-2746 and SR-3070 remain open. Gate `50052199607` passed.
 
 ### R22.111 — `numeric/statistics`'s `descriptive_sum` loop
 
@@ -361,7 +361,7 @@ kept the unoptimized SiFive E image within flash. Paired variance times
 5.964, 5.328 to 2.854, 2.711 ms on x86-64. Both matched or beat the earlier
 loop on each host. All 150 sampled result words per architecture matched
 the base, including D5743's edges. Deleted `SR-3785`. SR-2543 records the
-comparison and retains the compiler work.
+comparison and retains the compiler work. Gate `50052199607` passed.
 
 ### R22.112 — `numeric/dense`'s packing, first write and panels
 
@@ -1356,7 +1356,8 @@ Done: Two freestanding modules authenticate before releasing plaintext.
 Poly1305 uses 32-bit products to avoid a branching wide multiply helper.
 Every current CPU level uses table-free AES. [Verification](docs/crypto-verification.md#authenticated-encryption)
 covers the vectors, 22 kernels across eleven targets and four profiles,
-dudect and wolfSSL. Both fixtures fit their firmware stacks.
+dudect and wolfSSL. Both fixtures fit their firmware stacks. Gate
+`50052199607` passed.
 
 ### R29.40 — Asymmetric primitives and SMT arithmetic proofs
 
