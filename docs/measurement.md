@@ -504,6 +504,12 @@ from the native linked-image size comparisons.
 | --- | ---: | --- |
 | `recursive-fibonacci` | 800 | 42 |
 | `checked-overflow-traps` | 335 | unreachable |
+| `module-mixed-array-repetition-holds-hybrid` | 1,311 | 42 |
+| `declared-errors-indirect-abi` | 1,840 | 42 |
+| `generic-erased-aggregate-try` | 4,282 | 42 |
+| `any-converts-to-parents` | 3,356 | 71 |
+| `checked-i64-product-carries-out-traps` | 358 | unreachable |
+| `float-to-integer-nan-traps` | 328 | unreachable |
 | `library-shared-sort` | 3,213 | 42 |
 | `library-shared-interpolation` | 14,498 | 42 |
 | `library-shared-unicode` | 18,060 | 42 |

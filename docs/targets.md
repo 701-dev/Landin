@@ -120,6 +120,29 @@ does not escape the platform prefix. The same mapping applies to explicit
 native names and C imports/exports, the argument initializer among them. Local labels
 are allocated separately.
 
+## Freestanding WebAssembly
+
+`Landin.Backend.Wasm` emits the [core module](../spec-targets.md#freestanding-webassembly)
+in memory. The driver publishes that buffer through the same platform
+interface it uses for other artifacts. There is no assembly file or
+external linker. Instantiation installs active data segments, then a
+private initializer copies repeated array elements in doubling steps.
+Only the embedding calls `landin_main`.
+
+A pointer, a routine slot and an integer through 32 bits each use an i32.
+Wider integers use i64. Floating values keep their width. A slice in memory
+holds two words. An aggregate argument travels by address of a caller copy,
+a reference by address of its original. One scalar result returns directly.
+For multiple results or an aggregate the first parameter points to caller
+storage. A fallible call uses that storage for success values and returns
+an i32 status, zero on success or the failure ordinal.
+
+Each routine dispatches its basic blocks with a loop and `br_table`.
+Wasm locals hold the program counter and frame pointer. The shadow stack
+resides in private linear memory. Atomic operations on it have no other
+thread to synchronize with. An indirect call checks a private table slot
+against the interned signature. Slot zero is empty.
+
 ## Linux link modes
 
 `--link=static|libc` chooses how a hosted executable is linked (D280), and

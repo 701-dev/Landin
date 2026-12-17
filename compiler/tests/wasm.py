@@ -14,6 +14,12 @@ import fixture_meta
 CASES = (
     "recursive-fibonacci",
     "checked-overflow-traps",
+    "module-mixed-array-repetition-holds-hybrid",
+    "declared-errors-indirect-abi",
+    "generic-erased-aggregate-try",
+    "any-converts-to-parents",
+    "checked-i64-product-carries-out-traps",
+    "float-to-integer-nan-traps",
     "library-shared-sort",
     "library-shared-interpolation",
     "library-shared-unicode",
