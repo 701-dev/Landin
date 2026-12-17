@@ -2,7 +2,6 @@
 --  index x + 5*y.  Bytes within a lane start at its low end on every
 --  target.  Only public lengths and the chosen function govern control
 --  flow and memory addresses.
-import core/bits
 import core/mem
 import core/panic
 
@@ -80,7 +79,8 @@ permute: (inout a: [25]u64) -> none =
             row[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20]
         end for
         for x in 0..<lenof row do
-            delta := row[(x + 4) % 5] ^ bits.rotate_left(row[(x + 1) % 5], 1)
+            right := row[(x + 1) % 5]
+            delta := row[(x + 4) % 5] ^ ((right << 1) | (right >> 63))
             for y in 0..<lenof row do
                 a[x + 5 * y] = a[x + 5 * y] ^ delta
             end for
@@ -90,7 +90,8 @@ permute: (inout a: [25]u64) -> none =
         for i in 0..<lenof rotations do
             target := destinations[i]
             saved := a[target]
-            a[target] = bits.rotate_left(carry, rotations[i])
+            shift := u64(rotations[i])
+            a[target] = (carry << shift) | (carry >> (64 - shift))
             carry = saved
         end for
         --  Chi reads the original row throughout.

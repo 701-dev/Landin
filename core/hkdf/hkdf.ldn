@@ -3,7 +3,7 @@
 import core/hmac
 import core/mem
 
---- The output would need more than 255 blocks.
+--- the output would need more than 255 blocks
 public too_long: atom
 
 --- Start HKDF-Extract with HMAC-SHA-256.
@@ -28,14 +28,14 @@ public finalize_256: (inout s: hmac.state_256, info: []u8,
     mut counter: [1]u8 = zeroed
     mut at: usize = 0
     while at < lenof output do
-        mut mac := hmac.new_256(prk)
+        s = hmac.new_256(prk)
         if at <> 0 then
-            hmac.update_256(mac, block)
+            hmac.update_256(s, block)
         end if
-        hmac.update_256(mac, info)
+        hmac.update_256(s, info)
         counter[0] = counter[0] + 1
-        hmac.update_256(mac, counter)
-        hmac.finalize_256(mac, block)
+        hmac.update_256(s, counter)
+        hmac.finalize_256(s, block)
         for byte in block do
             break when at == lenof output
             output[at] = byte
@@ -68,14 +68,14 @@ public finalize_512: (inout s: hmac.state_512, info: []u8,
     mut counter: [1]u8 = zeroed
     mut at: usize = 0
     while at < lenof output do
-        mut mac := hmac.new_512(prk)
+        s = hmac.new_512(prk)
         if at <> 0 then
-            hmac.update_512(mac, block)
+            hmac.update_512(s, block)
         end if
-        hmac.update_512(mac, info)
+        hmac.update_512(s, info)
         counter[0] = counter[0] + 1
-        hmac.update_512(mac, counter)
-        hmac.finalize_512(mac, block)
+        hmac.update_512(s, counter)
+        hmac.finalize_512(s, block)
         for byte in block do
             break when at == lenof output
             output[at] = byte
