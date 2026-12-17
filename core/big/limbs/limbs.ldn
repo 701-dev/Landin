@@ -299,22 +299,11 @@ fixed if compiler.word_size <> 64 then
         high = u32((u64(x) * u64(y)) >> 32)
     end high_product
 
-    --  What `divide_by_reciprocal` takes of a divisor whose top bit is
+    --  What `estimate_limb` takes of a divisor whose top bit is
     --  set; a 32-bit target divides two limbs as a `u64` and needs none.
     reciprocal: (divisor: limb) -> (inverse: limb) =
         inverse = divisor
     end reciprocal
-
-    --  The quotient and remainder of the two limbs `high` and `low` by
-    --  `divisor`, whose top bit is set and which is above `high`.
-    divide_by_reciprocal: (high: limb, low: limb, divisor: limb, inverse: limb)
-                          -> (quotient: limb, remainder: limb) =
-        _ = inverse
-        whole: u64 = (u64(high) << 32) | u64(low)
-        part: u64 = whole / u64(divisor)
-        quotient = u32(part)
-        remainder = u32(whole - part * u64(divisor))
-    end divide_by_reciprocal
 
     --- A limb: a `u32` on a 32-bit target.
     public limb: type = u32
@@ -626,35 +615,11 @@ else
     end divide_slowly
 
     --  The reciprocal of the limb `divisor`, whose top bit is set, that
-    --  `divide_by_reciprocal` takes: floor((2^128 - 1) / `divisor`) - 2^64.
+    --  the division steps take: floor((2^128 - 1) / `divisor`) - 2^64.
     reciprocal: (divisor: limb) -> (inverse: limb) =
         panic.require(divisor >> 63 == 1)
         inverse = divide_slowly(~divisor, 0xffffffffffffffff, divisor)
     end reciprocal
-
-    --  The quotient and remainder of the two limbs `high` and `low` by
-    --  `divisor`, whose top bit is set and which is above `high`, through
-    --  its `reciprocal`, `inverse`: two products and no division, as
-    --  Möller and Granlund give it ("Improved division by invariant
-    --  integers", 2011).
-    divide_by_reciprocal: (high: limb, low: limb, divisor: limb, inverse: limb)
-                          -> (quotient: limb, remainder: limb) =
-        product_low: u64 = inverse *% high
-        sum: u64 = product_low +% low
-        mut whole: u64 = high_product(inverse, high) +% high +% 1
-        if sum < product_low then whole = whole +% 1 end if
-        mut left: u64 = low -% whole *% divisor
-        if left > sum then
-            whole = whole -% 1
-            left = left +% divisor
-        end if
-        if left >= divisor then
-            whole = whole +% 1
-            left = left - divisor
-        end if
-        quotient = whole
-        remainder = left
-    end divide_by_reciprocal
 
     --- Divide `value` by the nonzero limb `divisor`, writing the quotient
     --- into `quotient`'s first `lenof value` limbs, and return the
@@ -681,7 +646,7 @@ else
                 below: u64 = if at > 0 then value[at - 1] else 0 end if
                 low: u64 = if shift == 0 then current
                            else (current << shift) | (below >> back) end if
-                --  `divide_by_reciprocal`'s step, written out, since a
+                --  Möller and Granlund's reciprocal step, written out since a
                 --  routine of two results stays a call.
                 product_low: u64 = inverse *% rest
                 sum: u64 = product_low +% low
@@ -722,7 +687,7 @@ else
                 below: u64 = if at > 0 then value[at - 1] else 0 end if
                 low: u64 = if shift == 0 then current
                            else (current << shift) | (below >> back) end if
-                --  `divide_by_reciprocal`'s step, written out, since a
+                --  Möller and Granlund's reciprocal step, written out since a
                 --  routine of two results stays a call.
                 product_low: u64 = inverse *% rest
                 sum: u64 = product_low +% low

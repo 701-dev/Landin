@@ -544,7 +544,7 @@ class LimbShapes:
                         (t + 1, t), (s + 1, s), (2 * t, s - 1), (100, 2),
                         (5 * s, 2 * s + 1), (2 * t + 1, t)]
         self.decimals = [c - 2, c - 1, c, c + 1, 2 * c - 1, 2 * c, 2 * c + 1,
-                         64, 79, 80]
+                         63, 64, 65, 79, 80]
         self.seeds = 10000
 
 
@@ -689,10 +689,12 @@ class Decimal:
         self.digits_part = width.constant(path, 'digits_part')
         self.limbs_part = width.constant(path, 'limbs_part')
         self.fraction = width.constant(path, 'power_fraction')
+        self.odd_fraction = width.constant(path, 'odd_power_fraction')
 
-    def power_length(self, level):
-        """text.ldn's power_length: the limbs of 10^(c 2^level)."""
-        return 1 if level == 0 else (self.fraction >> (64 - level)) + 1
+    def power_length(self, level, odd=False):
+        """text.ldn's power_length: the limbs of 10^(c 2^level) or its odd part."""
+        fraction = self.odd_fraction if odd else self.fraction
+        return 1 if level == 0 else (fraction >> (64 - level)) + 1
 
     def level_of(self, digits):
         level = 0
@@ -709,9 +711,13 @@ class Decimal:
         size = self.power_length(level)
         if length < size:
             return self.padded_scratch(low, length)
-        whole = length - size + 1
+        words, shift = divmod(low, self.width.bits)
+        numerator = length - words
+        divisor = self.power_length(level, odd=True)
+        whole = numerator - divisor + 1
+        room = divide_scratch(numerator, divisor, self.width) + (numerator if shift else 0)
         kept = min(whole, self.limbs_part * (digits - low) // 10000 + 1)
-        return whole + size + max(divide_scratch(length, size, self.width),
+        return whole + size + max(room,
                                   self.padded_scratch(digits - low, kept),
                                   self.padded_scratch(low, size))
 
@@ -722,10 +728,10 @@ def decimal_scratch(count, width=W32):
     if count < text.convert_from:
         return count
     digits = text.digits_whole * count + text.digits_part * count // 1000 + 1
-    powers = 1 + sum(text.power_length(level) for level in range(text.level_of(digits) + 1))
+    powers = 1 + sum(text.power_length(level, odd=True) for level in range(text.level_of(digits) + 1))
     slots = powers + text.padded_scratch(digits, count)
     for level in range(1, text.level_of(digits) + 1):
-        below = text.power_length(level - 1)
+        below = text.power_length(level - 1, odd=True)
         slots = max(slots, powers + multiply_scratch(below, below, width))
     return slots
 

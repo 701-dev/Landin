@@ -8,11 +8,12 @@
 --
 --  On hosted targets a number of `convert_from` limbs or more is written
 --  by halves instead: divided by the power of ten of a chunk times 2^j
---  digits with the most digits below the number's, its quotient's digits
---  come before its remainder's, each written the same way, down to
---  numbers short enough for the passes.  Over `divide`'s recursive
---  division the work is about that of a multiplication times the square
---  of the logarithm of the length.  On firmware, where a product is
+--  digits with the most digits below the number's. The twos in that
+--  power are handled by shifting, so the division uses only its odd part.
+--  The quotient's digits come before the remainder's, each written the
+--  same way, down to numbers short enough for the passes. Over `divide`'s
+--  recursive division the work is about that of a multiplication times
+--  the square of the logarithm of the length.  On firmware, where a product is
 --  schoolbook, the passes write every number.
 
 import core/bits
@@ -57,7 +58,7 @@ end move_down
 fixed if compiler.os == freestanding then
     --- The length of scratch `write_decimal` needs for a number of `count`
     --- limbs: as many limbs, and on hosted targets from 20 limbs room for
-    --- the powers of ten and the halves as well.
+    --- the powers of five and the halves as well.
     public decimal_scratch: (count: usize) -> (slots: usize) =
         slots = count
     end decimal_scratch
@@ -66,7 +67,7 @@ fixed if compiler.os == freestanding then
     --- significant first with no leading zero, `0` for zero, and return how
     --- many.  `into` is at least `decimal_length(lenof value)` bytes, and
     --- `scratch`, which the digits are divided out of, and on hosted
-    --- targets holds the powers of ten as well, at least
+    --- targets holds the powers of five as well, at least
     --- `decimal_scratch(lenof value)` limbs.
     public write_decimal: (into: []mut u8, value: []limb, scratch: []mut limb)
                           -> (count: usize) =
@@ -100,11 +101,7 @@ fixed if compiler.os == freestanding then
     end write_decimal
 else
     --  The limbs from which writing by halves beats a chunk's passes.
-    fixed if compiler.word_size == 64 then
-        convert_from: usize = 30
-    else
-        convert_from: usize = 20
-    end if
+    convert_from: usize = 20
 
     --  The most levels of powers: 10^(9 2^64) is longer than any slice.
     most_levels: usize = 64
@@ -120,12 +117,12 @@ else
         count = usize(limbs_part * u64(digits) / 10000 + 1)
     end limb_bound
 
-    --  The limbs of 10^(c 2^`level`), c a chunk's digits: the top `level`
-    --  bits of `power_fraction`, c log2(10) / `limb_bits`, and one.
-    power_length: (level: usize) -> (count: usize) =
+    --  The limbs of b^(c 2^`level`), b five or ten and c a chunk's digits:
+    --  one plus the top `level` bits of c log2(b) / `limb_bits`.
+    power_length: (level: usize, fraction: u64) -> (count: usize) =
         count = 1
         return when level == 0
-        count = usize(power_fraction >> u64(64 - level)) + 1
+        count = usize(fraction >> u64(64 - level)) + 1
     end power_length
 
     --  The level of the power that splits `digits` digits: the highest
@@ -151,15 +148,18 @@ else
         return when short(digits, length)
         level: usize = level_of(digits)
         low: usize = chunk_digits << level
-        size: usize = power_length(level)
+        size: usize = power_length(level, power_fraction)
         if length < size then
             slots = padded_scratch(low, length)
             return
         end if
-        whole: usize = length - size + 1
+        numerator: usize = length - low / usize(limb_bits)
+        divisor: usize = power_length(level, odd_power_fraction)
+        whole: usize = numerator - divisor + 1
         kept: usize = if whole < limb_bound(digits - low) then whole
                       else limb_bound(digits - low) end if
-        slots = divide_scratch(length, size)
+        slots = divide_scratch(numerator, divisor)
+        if low % usize(limb_bits) <> 0 then slots = slots + numerator end if
         upper: usize = padded_scratch(digits - low, kept)
         if upper > slots then slots = upper end if
         lower: usize = padded_scratch(low, size)
@@ -167,19 +167,19 @@ else
         slots = slots + whole + size
     end padded_scratch
 
-    --  The limbs the powers below `digits` digits take, each at its own
+    --  The limbs the odd powers below `digits` digits take, each at its own
     --  length, and one more, which squaring the last writes past it.
     powers_scratch: (digits: usize) -> (slots: usize) =
         slots = 1
         top: usize = level_of(digits)
         for level in usize(0)..<top + 1 do
-            slots = slots + power_length(level)
+            slots = slots + power_length(level, odd_power_fraction)
         end for
     end powers_scratch
 
     --- The length of scratch `write_decimal` needs for a number of `count`
     --- limbs: as many limbs, and on hosted targets from 20 limbs room for
-    --- the powers of ten and the halves as well.
+    --- the powers of five and the halves as well.
     public decimal_scratch: (count: usize) -> (slots: usize) =
         slots = count
         return when count < convert_from
@@ -189,11 +189,48 @@ else
         --  Each square is made past the powers before it, in room past
         --  itself.
         for level in usize(1)..<level_of(digits) + 1 do
-            below: usize = power_length(level - 1)
+            below: usize = power_length(level - 1, odd_power_fraction)
             squaring: usize = powers + multiply_scratch(below, below)
             if squaring > slots then slots = squaring end if
         end for
     end decimal_scratch
+
+    fixed if compiler.word_size == 64 then
+        --  Divide the chunks' remaining limbs in place by 10^19, whose
+        --  top bit is set. The reciprocal is floor((2^128 - 1) / 10^19)
+        --  less 2^64. This is divide_limb's reciprocal step with a fixed
+        --  divisor, so it needs neither normalization nor divide_slowly.
+        divide_chunk: (value: []mut limb) -> (remainder: limb) =
+            inverse: limb = 0xd83c94fb6d2ac34a
+            remainder = 0
+            mut at: usize = lenof value
+            unchecked begin
+                while at > 0 do
+                    dec at
+                    low: limb = value[at]
+                    product_low: limb = inverse *% remainder
+                    sum: limb = product_low +% low
+                    mut part: limb = high_product(inverse, remainder) +% remainder +% 1
+                    if sum < product_low then part = part +% 1 end if
+                    mut left: limb = low -% part *% chunk_power
+                    if left > sum then
+                        part = part -% 1
+                        left = left +% chunk_power
+                    end if
+                    if left >= chunk_power then
+                        part = part +% 1
+                        left = left - chunk_power
+                    end if
+                    value[at] = part
+                    remainder = left
+                end while
+            end unchecked
+        end divide_chunk
+    else
+        divide_chunk: (value: []mut limb) -> (remainder: limb) =
+            remainder = divide_limb(value, value, chunk_power)
+        end divide_chunk
+    end if
 
     --  Write exactly `lenof into` digits of `value`, which is below
     --  10^lenof into, leading zeros included, by the passes of a chunk,
@@ -206,8 +243,7 @@ else
         while end_at > 0 do
             mut chunk: limb = 0
             if length > 0 then
-                chunk = divide_limb(rest[0..<length], rest[0..<length],
-                                    chunk_power)
+                chunk = divide_chunk(rest[0..<length])
                 length = significant(rest[0..<length])
             end if
             mut digits: usize = 0
@@ -225,7 +261,7 @@ else
     --  by the power that splits them, then those of its remainder, each
     --  written the same way, taking room from `scratch`, at least
     --  `padded_scratch(lenof into, lenof value)` limbs.  `powers` holds
-    --  10^(c 2^j) from `starts[j]` to `starts[j + 1]`.
+    --  5^(c 2^j) from `starts[j]` to `starts[j + 1]`.
     write_padded: (into: []mut u8, value: []limb, powers: []limb,
                    starts: []usize, scratch: []mut limb) -> none =
         digits: usize = lenof into
@@ -238,7 +274,7 @@ else
         low: usize = chunk_digits << level
         high: usize = digits - low
         power: []limb = powers[starts[level]..<starts[level + 1]]
-        size: usize = lenof power
+        size: usize = power_length(level, power_fraction)
         if length < size then
             --  Below the power: its high digits are zeros.
             for at in usize(0)..<high do
@@ -247,13 +283,33 @@ else
             write_padded(into[high..<digits], value, powers, starts, scratch)
             return
         end if
-        whole: usize = length - size + 1
+        words: usize = low / usize(limb_bits)
+        shift: u32 = u32(low % usize(limb_bits))
+        numerator: usize = length - words
+        divisor: usize = lenof power
+        whole: usize = numerator - divisor + 1
         kept: usize = if whole < limb_bound(high) then whole
                       else limb_bound(high) end if
         quotient: []mut limb = scratch[0..<whole]
         remainder: []mut limb = scratch[whole..<whole + size]
         deeper: []mut limb = scratch[whole + size..<lenof scratch]
-        divide(quotient, remainder, value, power, deeper)
+        --  If value = shifted * 2^low + bottom, divide shifted by 5^low.
+        --  The quotient is unchanged and the remainder is the odd
+        --  division's remainder times 2^low plus bottom.
+        odd_end: usize = words + divisor
+        odd_remainder: []mut limb = remainder[words..<odd_end]
+        if shift == 0 then
+            divide(quotient, odd_remainder, value[words..<length], power, deeper)
+        else
+            shifted: []mut limb = deeper[0..<numerator]
+            bottom: limb = shift_right(shifted, value[words..<length], shift)
+            divide(quotient, odd_remainder, shifted, power,
+                   deeper[numerator..<lenof deeper])
+            carry: limb = shift_left(odd_remainder, odd_remainder, shift)
+            if odd_end < size then remainder[odd_end] = carry end if
+            remainder[words] = remainder[words] | (bottom >> limb(limb_bits - shift))
+        end if
+        if words > 0 then copy(remainder[0..<words], value[0..<words]) end if
         write_padded(into[0..<high], quotient[0..<kept], powers, starts, deeper)
         write_padded(into[high..<digits], remainder, powers, starts, deeper)
     end write_padded
@@ -273,7 +329,7 @@ else
     --- significant first with no leading zero, `0` for zero, and return how
     --- many.  `into` is at least `decimal_length(lenof value)` bytes, and
     --- `scratch`, which the digits are divided out of, and on hosted
-    --- targets holds the powers of ten as well, at least
+    --- targets holds the powers of five as well, at least
     --- `decimal_scratch(lenof value)` limbs.
     public write_decimal: (into: []mut u8, value: []limb, scratch: []mut limb)
                           -> (count: usize) =
@@ -297,13 +353,13 @@ else
         end if
         digits: usize = digit_bound(length)
         top: usize = level_of(digits)
-        --  A chunk's power, then each power the square of the one before.
+        --  The odd part of a chunk's power, then successive squares.
         mut starts: [65]usize = zeroed
         starts[1] = 1
-        scratch[0] = chunk_power
+        scratch[0] = odd_chunk_power
         for level in usize(1)..<top + 1 do
             below: usize = starts[level] - starts[level - 1]
-            size: usize = power_length(level)
+            size: usize = power_length(level, odd_power_fraction)
             starts[level + 1] = starts[level] + size
             last: []limb = scratch[starts[level - 1]..<starts[level]]
             square: []mut limb = scratch[starts[level]..<starts[level] + 2 * below]
@@ -350,9 +406,9 @@ fixed if compiler.word_size <> 64 then
 end if
 --  A chunk of decimal digits, the most below a limb's base, and its power
 --  of ten; the bounds on digits and limbs `digit_bound` and `limb_bound`
---  take; and log2(10) times a chunk's digits over a limb's bits, the
---  fraction's 64 bits, from which `power_length` counts the limbs of each
---  power of ten.
+--  take; the chunk's power of five; and log2(10) and log2(5) times a
+--  chunk's digits over a limb's bits, the fractions' 64 bits from which
+--  `power_length` counts the limbs of each power.
 fixed if compiler.word_size == 64 then
     chunk_digits: usize = 19
     chunk_power: limb = 10000000000000000000
@@ -360,6 +416,8 @@ fixed if compiler.word_size == 64 then
     digits_part: u64 = 266
     limbs_part: u64 = 520
     power_fraction: u64 = 0xfc776eda0390b50d
+    odd_chunk_power: limb = 19073486328125
+    odd_power_fraction: u64 = 0xb0776eda0390b50d
 
     --- The most bytes `write_decimal` writes for a number of `count` limbs:
     --- as many a limb as a limb's base has decimal digits, and one for
@@ -422,4 +480,6 @@ else
     digits_part: u64 = 633
     limbs_part: u64 = 1039
     power_fraction: u64 = 0xef2dc75546befc5e
+    odd_chunk_power: limb = 1953125
+    odd_power_fraction: u64 = 0xa72dc75546befc5e
 end if

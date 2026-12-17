@@ -115,10 +115,27 @@ else
             left = middle +% top
             more = left >= top
         else
-            (quotient: part, remainder: rest) :=
-                divide_by_reciprocal(upper, middle, top, inverse)
-            estimate = part
-            left = rest
+            --  The reciprocal step in place, as in divide_limb.
+            if limb_bits == 32 then
+                whole: u64 = (u64(upper) << 32) | u64(middle)
+                part: u64 = whole / u64(top)
+                estimate = limb(part)
+                left = limb(whole - part * u64(top))
+            else
+                product_low: limb = inverse *% upper
+                sum: limb = product_low +% middle
+                estimate = high_product(inverse, upper) +% upper +% 1
+                if sum < product_low then estimate = estimate +% 1 end if
+                left = middle -% estimate *% top
+                if left > sum then
+                    estimate = estimate -% 1
+                    left = left +% top
+                end if
+                if left >= top then
+                    estimate = estimate +% 1
+                    left = left - top
+                end if
+            end if
         end if
         while more do
             high: limb = high_product(estimate, next)
