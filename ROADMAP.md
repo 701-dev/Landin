@@ -403,7 +403,7 @@ chosen and those rejected.
 
 ### R22.114 — `core/big`'s base cases, GCD, decimal and quotients
 
-Status: active
+Status: complete
 Depends on: none
 
 `core/big` takes 2.8 to 5.1 times GMP's time on the library's five integer
@@ -440,6 +440,16 @@ oracle passing with added cases for carries through both limbs, Fibonacci
 and coprime GCDs, quotient estimates that need correcting and aliased
 operands; `big.quotient_truncating` documented with a fixture; firmware
 images within their size limits.
+
+Done: Against `22ab3b6e53ba` on x86-64 and arm64 respectively, the wider
+Lehmer window cut GCD time by 63% and 54%, decimal conversion took 23%
+and 22% less time and fused squaring cut modular power time by 6% and 9%.
+`pidigits` took 16% and 14% less time with `big.quotient_truncating`.
+The two-row product and reduction lost on at least one host. Small
+products skip the scratch calculation. The oracle covers carries,
+Fibonacci pairs, corrected estimates and aliases. The timing sweep now
+allows for intermediate lengths needing more scratch than its endpoint,
+and the library guide distinguishes 32-bit and 64-bit limbs.
 
 ### R22 gate
 
