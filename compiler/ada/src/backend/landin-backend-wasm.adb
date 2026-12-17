@@ -144,7 +144,7 @@ package body Landin.Backend.Wasm is
       Evidence : array (Tables) of Bytes := [others => 0];
       Definitions, Segments : Natural := 0;
       Type_Map : Type_Maps.Map;
-      Types_Body, Declarations, Code, Data, Section : Buffer;
+      Types_Body, Declarations, Code, Data, Section, Repeats : Buffer;
       TLS_Base, Stack_Limit, Heap_Base : Bytes;
 
       function Measure (Shape : Field_Shape)
@@ -162,6 +162,17 @@ package body Landin.Backend.Wasm is
 
       function Extra (Sig : Signature_Id) return Natural
         is (Boolean'Pos (Fallible (Sig) and then Scalar_Result (Sig)));
+
+      function Type_Index (Key : Buffer) return Natural;
+      function Type_Index (Key : Buffer) return Natural is
+         Name : constant String := To_String (Key);
+      begin
+         if not Type_Map.Contains (Name) then
+            Type_Map.Insert (Name, Natural (Type_Map.Length));
+            Append (Types_Body, Key);
+         end if;
+         return Type_Map.Element (Name);
+      end Type_Index;
 
       function Intern (Sig : Signature_Id) return Natural;
       function Intern (Sig : Signature_Id) return Natural is
@@ -193,15 +204,7 @@ package body Landin.Backend.Wasm is
          else
             Put (Key, 0);
          end if;
-         declare
-            Name : constant String := To_String (Key);
-         begin
-            if not Type_Map.Contains (Name) then
-               Type_Map.Insert (Name, Natural (Type_Map.Length));
-               Append (Types_Body, Key);
-            end if;
-            return Type_Map.Element (Name);
-         end;
+         return Type_Index (Key);
       end Intern;
 
       procedure Finish (Id : Octet);
@@ -502,11 +505,36 @@ package body Landin.Backend.Wasm is
                   if Is_Repeated_Image (U, Item)
                     and then Repeated_Image_Value (U, Item) /= 0
                   then
-                     for I in Prefix + 1 .. Array_Length (U, Item) loop
-                        Write (Next, Pattern
-                          (Repeated_Image_Value (U, Item)), N);
-                        Next := Next + Bytes (N);
-                     end loop;
+                     --  Seed one element in the data section. Each
+                     --  memory.copy doubles the filled prefix, so even
+                     --  billion-element images need only logarithmic code.
+                     declare
+                        Total : constant Bytes :=
+                          Bytes (Array_Length (U, Item) - Prefix) * Bytes (N);
+                        Filled : Bytes := Bytes (N);
+                        Count : Bytes;
+                        procedure Operand (Value : Bytes) is
+                        begin
+                           Put (Repeats, 16#41#);
+                           Signed_LEB (Repeats, Bits (Value), False);
+                        end Operand;
+                     begin
+                        if Total > 0 then
+                           Write (Next, Pattern
+                             (Repeated_Image_Value (U, Item)), N);
+                        end if;
+                        while Filled < Total loop
+                           Count := Bytes'Min (Filled, Total - Filled);
+                           Operand (Next + Filled);
+                           Operand (Next);
+                           Operand (Count);
+                           Put (Repeats, 16#FC#);
+                           Put (Repeats, 10);
+                           Put (Repeats, 0);
+                           Put (Repeats, 0);
+                           Filled := Filled + Count;
+                        end loop;
+                     end;
                   end if;
                end;
             elsif Signature_Of (U, Item) /= No_Signature then
@@ -1922,6 +1950,21 @@ package body Landin.Backend.Wasm is
          end if;
       end loop;
 
+      if Length (Repeats) > 0 then
+         declare
+            Key, Init : Buffer;
+         begin
+            Put (Key, 16#60#);
+            Put (Key, 0);
+            Put (Key, 0);
+            Unsigned (Declarations, Type_Index (Key));
+            Put (Init, 0);
+            Append (Init, Repeats);
+            Put (Init, 16#0B#);
+            Sized (Code, Init);
+            Definitions := Definitions + 1;
+         end;
+      end if;
       Binary := Null_Unbounded_String;
       Little (Binary, 16#6D73_6100#, 4);
       Little (Binary, 1, 4);
@@ -1952,6 +1995,10 @@ package body Landin.Backend.Wasm is
          Export ("landin_main", 0, Functions (Main));
       end if;
       Finish (7);
+      if Length (Repeats) > 0 then
+         Unsigned (Section, Definitions - 1);
+         Finish (8);
+      end if;
       if Slots_Used > 0 then
          Put (Section, 1);
          Put (Section, 0);

@@ -308,7 +308,8 @@ is not a claim that its implementation or differential evidence is complete.
 On `wasm32` a compilation produces one core WebAssembly module (D6794).
 The designated module's public entry of [1970]'s shape, when present,
 is exported as `landin_main`, with no arguments and one i32 result.
-There is no start function and no import. Instantiation initializes the
+There are no imports. A private start function expands repeated array
+initializers when needed. Instantiation initializes the
 data once. Successive calls share the instance's storage. A trap ends
 execution and the embedding must discard the instance.
 
