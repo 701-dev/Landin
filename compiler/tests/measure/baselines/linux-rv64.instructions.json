@@ -15,16 +15,16 @@
    "instructions": 4466190
   },
   "rv64gc/none-all/k-nucleotide": {
-   "instructions": 162229513
+   "instructions": 144186355
   },
   "rv64gc/none-all/library-data": {
-   "instructions": 166156215
+   "instructions": 160840310
   },
   "rv64gc/none-all/library-linalg": {
    "instructions": 51818922
   },
   "rv64gc/none-all/library-methods": {
-   "instructions": 70878578
+   "instructions": 70390053
   },
   "rv64gc/none-all/library-numbers": {
    "instructions": 135153226
@@ -66,16 +66,16 @@
    "instructions": 4466190
   },
   "rv64gc/none-auto/k-nucleotide": {
-   "instructions": 162229513
+   "instructions": 144186355
   },
   "rv64gc/none-auto/library-data": {
-   "instructions": 166262229
+   "instructions": 160946023
   },
   "rv64gc/none-auto/library-linalg": {
    "instructions": 52018204
   },
   "rv64gc/none-auto/library-methods": {
-   "instructions": 71224850
+   "instructions": 70736325
   },
   "rv64gc/none-auto/library-numbers": {
    "instructions": 136206068
@@ -117,16 +117,16 @@
    "instructions": 4466190
   },
   "rv64gc/none-off/k-nucleotide": {
-   "instructions": 162230365
+   "instructions": 144186871
   },
   "rv64gc/none-off/library-data": {
-   "instructions": 166277229
+   "instructions": 160961023
   },
   "rv64gc/none-off/library-linalg": {
    "instructions": 52060449
   },
   "rv64gc/none-off/library-methods": {
-   "instructions": 71456042
+   "instructions": 70967517
   },
   "rv64gc/none-off/library-numbers": {
    "instructions": 136328096
@@ -168,16 +168,16 @@
    "instructions": 2468786
   },
   "rv64gc/size-all/k-nucleotide": {
-   "instructions": 85383331
+   "instructions": 69100885
   },
   "rv64gc/size-all/library-data": {
-   "instructions": 63172749
+   "instructions": 58135528
   },
   "rv64gc/size-all/library-linalg": {
    "instructions": 18803814
   },
   "rv64gc/size-all/library-methods": {
-   "instructions": 25024802
+   "instructions": 24740437
   },
   "rv64gc/size-all/library-numbers": {
    "instructions": 42180180
@@ -219,16 +219,16 @@
    "instructions": 2468786
   },
   "rv64gc/size-auto/k-nucleotide": {
-   "instructions": 85383949
+   "instructions": 69101503
   },
   "rv64gc/size-auto/library-data": {
-   "instructions": 63942557
+   "instructions": 58890837
   },
   "rv64gc/size-auto/library-linalg": {
    "instructions": 20097262
   },
   "rv64gc/size-auto/library-methods": {
-   "instructions": 27133231
+   "instructions": 26842866
   },
   "rv64gc/size-auto/library-numbers": {
    "instructions": 48422318
@@ -270,16 +270,16 @@
    "instructions": 2468792
   },
   "rv64gc/size-off/k-nucleotide": {
-   "instructions": 89490432
+   "instructions": 73133506
   },
   "rv64gc/size-off/library-data": {
-   "instructions": 64084161
+   "instructions": 59032441
   },
   "rv64gc/size-off/library-linalg": {
    "instructions": 20332311
   },
   "rv64gc/size-off/library-methods": {
-   "instructions": 28296063
+   "instructions": 28005698
   },
   "rv64gc/size-off/library-numbers": {
    "instructions": 49079863
@@ -321,16 +321,16 @@
    "instructions": 2278713
   },
   "rv64gc/speed-all/k-nucleotide": {
-   "instructions": 38392716
+   "instructions": 31747773
   },
   "rv64gc/speed-all/library-data": {
-   "instructions": 36818940
+   "instructions": 34698070
   },
   "rv64gc/speed-all/library-linalg": {
    "instructions": 11921688
   },
   "rv64gc/speed-all/library-methods": {
-   "instructions": 13192299
+   "instructions": 13077074
   },
   "rv64gc/speed-all/library-numbers": {
    "instructions": 20746357
@@ -372,16 +372,16 @@
    "instructions": 2278713
   },
   "rv64gc/speed-auto/k-nucleotide": {
-   "instructions": 38392716
+   "instructions": 31747773
   },
   "rv64gc/speed-auto/library-data": {
-   "instructions": 36818940
+   "instructions": 34698070
   },
   "rv64gc/speed-auto/library-linalg": {
    "instructions": 11921688
   },
   "rv64gc/speed-auto/library-methods": {
-   "instructions": 13192299
+   "instructions": 13077074
   },
   "rv64gc/speed-auto/library-numbers": {
    "instructions": 20746357
@@ -423,16 +423,16 @@
    "instructions": 2278857
   },
   "rv64gc/speed-off/k-nucleotide": {
-   "instructions": 49893030
+   "instructions": 39263991
   },
   "rv64gc/speed-off/library-data": {
-   "instructions": 40108522
+   "instructions": 37188560
   },
   "rv64gc/speed-off/library-linalg": {
    "instructions": 12819621
   },
   "rv64gc/speed-off/library-methods": {
-   "instructions": 15994781
+   "instructions": 15819541
   },
   "rv64gc/speed-off/library-numbers": {
    "instructions": 26141892
@@ -474,16 +474,16 @@
    "instructions": 4450169
   },
   "rv64gc_xtheadba/none-all/k-nucleotide": {
-   "instructions": 161946485
+   "instructions": 143903401
   },
   "rv64gc_xtheadba/none-all/library-data": {
-   "instructions": 165876343
+   "instructions": 160560505
   },
   "rv64gc_xtheadba/none-all/library-linalg": {
    "instructions": 51293848
   },
   "rv64gc_xtheadba/none-all/library-methods": {
-   "instructions": 70462747
+   "instructions": 69974224
   },
   "rv64gc_xtheadba/none-all/library-numbers": {
    "instructions": 134965325
@@ -525,16 +525,16 @@
    "instructions": 4450169
   },
   "rv64gc_xtheadba/none-auto/k-nucleotide": {
-   "instructions": 161946485
+   "instructions": 143903401
   },
   "rv64gc_xtheadba/none-auto/library-data": {
-   "instructions": 165982357
+   "instructions": 160666218
   },
   "rv64gc_xtheadba/none-auto/library-linalg": {
    "instructions": 51493130
   },
   "rv64gc_xtheadba/none-auto/library-methods": {
-   "instructions": 70809019
+   "instructions": 70320496
   },
   "rv64gc_xtheadba/none-auto/library-numbers": {
    "instructions": 136018167
@@ -576,16 +576,16 @@
    "instructions": 4450169
   },
   "rv64gc_xtheadba/none-off/k-nucleotide": {
-   "instructions": 161947337
+   "instructions": 143903917
   },
   "rv64gc_xtheadba/none-off/library-data": {
-   "instructions": 165997357
+   "instructions": 160681218
   },
   "rv64gc_xtheadba/none-off/library-linalg": {
    "instructions": 51535375
   },
   "rv64gc_xtheadba/none-off/library-methods": {
-   "instructions": 71040211
+   "instructions": 70551688
   },
   "rv64gc_xtheadba/none-off/library-numbers": {
    "instructions": 136140195
@@ -627,16 +627,16 @@
    "instructions": 2452765
   },
   "rv64gc_xtheadba/size-all/k-nucleotide": {
-   "instructions": 85100303
+   "instructions": 68817931
   },
   "rv64gc_xtheadba/size-all/library-data": {
-   "instructions": 62892893
+   "instructions": 57855739
   },
   "rv64gc_xtheadba/size-all/library-linalg": {
    "instructions": 18278727
   },
   "rv64gc_xtheadba/size-all/library-methods": {
-   "instructions": 24608974
+   "instructions": 24324611
   },
   "rv64gc_xtheadba/size-all/library-numbers": {
    "instructions": 41992187
@@ -678,16 +678,16 @@
    "instructions": 2452765
   },
   "rv64gc_xtheadba/size-auto/k-nucleotide": {
-   "instructions": 85100921
+   "instructions": 68818549
   },
   "rv64gc_xtheadba/size-auto/library-data": {
-   "instructions": 63662701
+   "instructions": 58611048
   },
   "rv64gc_xtheadba/size-auto/library-linalg": {
    "instructions": 19572175
   },
   "rv64gc_xtheadba/size-auto/library-methods": {
-   "instructions": 26717403
+   "instructions": 26427040
   },
   "rv64gc_xtheadba/size-auto/library-numbers": {
    "instructions": 48234325
@@ -729,16 +729,16 @@
    "instructions": 2452771
   },
   "rv64gc_xtheadba/size-off/k-nucleotide": {
-   "instructions": 89207404
+   "instructions": 72850552
   },
   "rv64gc_xtheadba/size-off/library-data": {
-   "instructions": 63804305
+   "instructions": 58752652
   },
   "rv64gc_xtheadba/size-off/library-linalg": {
    "instructions": 19807224
   },
   "rv64gc_xtheadba/size-off/library-methods": {
-   "instructions": 27880235
+   "instructions": 27589872
   },
   "rv64gc_xtheadba/size-off/library-numbers": {
    "instructions": 48891870
@@ -780,16 +780,16 @@
    "instructions": 2262692
   },
   "rv64gc_xtheadba/speed-all/k-nucleotide": {
-   "instructions": 38109888
+   "instructions": 31465019
   },
   "rv64gc_xtheadba/speed-all/library-data": {
-   "instructions": 36573918
+   "instructions": 34453115
   },
   "rv64gc_xtheadba/speed-all/library-linalg": {
    "instructions": 11398454
   },
   "rv64gc_xtheadba/speed-all/library-methods": {
-   "instructions": 12783267
+   "instructions": 12668044
   },
   "rv64gc_xtheadba/speed-all/library-numbers": {
    "instructions": 20604603
@@ -831,16 +831,16 @@
    "instructions": 2262692
   },
   "rv64gc_xtheadba/speed-auto/k-nucleotide": {
-   "instructions": 38109888
+   "instructions": 31465019
   },
   "rv64gc_xtheadba/speed-auto/library-data": {
-   "instructions": 36573918
+   "instructions": 34453115
   },
   "rv64gc_xtheadba/speed-auto/library-linalg": {
    "instructions": 11398454
   },
   "rv64gc_xtheadba/speed-auto/library-methods": {
-   "instructions": 12783267
+   "instructions": 12668044
   },
   "rv64gc_xtheadba/speed-auto/library-numbers": {
    "instructions": 20604603
@@ -882,16 +882,16 @@
    "instructions": 2262836
   },
   "rv64gc_xtheadba/speed-off/k-nucleotide": {
-   "instructions": 49610202
+   "instructions": 38981237
   },
   "rv64gc_xtheadba/speed-off/library-data": {
-   "instructions": 39863500
+   "instructions": 36943605
   },
   "rv64gc_xtheadba/speed-off/library-linalg": {
    "instructions": 12296432
   },
   "rv64gc_xtheadba/speed-off/library-methods": {
-   "instructions": 15585749
+   "instructions": 15410511
   },
   "rv64gc_xtheadba/speed-off/library-numbers": {
    "instructions": 26000138
@@ -933,16 +933,16 @@
    "instructions": 4450537
   },
   "rv64gc_zba/none-all/k-nucleotide": {
-   "instructions": 161946824
+   "instructions": 143903740
   },
   "rv64gc_zba/none-all/library-data": {
-   "instructions": 165876682
+   "instructions": 160560844
   },
   "rv64gc_zba/none-all/library-linalg": {
    "instructions": 51294187
   },
   "rv64gc_zba/none-all/library-methods": {
-   "instructions": 70463086
+   "instructions": 69974563
   },
   "rv64gc_zba/none-all/library-numbers": {
    "instructions": 134965664
@@ -984,16 +984,16 @@
    "instructions": 4450537
   },
   "rv64gc_zba/none-auto/k-nucleotide": {
-   "instructions": 161946824
+   "instructions": 143903740
   },
   "rv64gc_zba/none-auto/library-data": {
-   "instructions": 165982696
+   "instructions": 160666557
   },
   "rv64gc_zba/none-auto/library-linalg": {
    "instructions": 51493469
   },
   "rv64gc_zba/none-auto/library-methods": {
-   "instructions": 70809358
+   "instructions": 70320835
   },
   "rv64gc_zba/none-auto/library-numbers": {
    "instructions": 136018506
@@ -1035,16 +1035,16 @@
    "instructions": 4450537
   },
   "rv64gc_zba/none-off/k-nucleotide": {
-   "instructions": 161947676
+   "instructions": 143904256
   },
   "rv64gc_zba/none-off/library-data": {
-   "instructions": 165997696
+   "instructions": 160681557
   },
   "rv64gc_zba/none-off/library-linalg": {
    "instructions": 51535714
   },
   "rv64gc_zba/none-off/library-methods": {
-   "instructions": 71040550
+   "instructions": 70552027
   },
   "rv64gc_zba/none-off/library-numbers": {
    "instructions": 136140534
@@ -1086,16 +1086,16 @@
    "instructions": 2453019
   },
   "rv64gc_zba/size-all/k-nucleotide": {
-   "instructions": 85100539
+   "instructions": 68818167
   },
   "rv64gc_zba/size-all/library-data": {
-   "instructions": 62893129
+   "instructions": 57855975
   },
   "rv64gc_zba/size-all/library-linalg": {
    "instructions": 18278812
   },
   "rv64gc_zba/size-all/library-methods": {
-   "instructions": 24606077
+   "instructions": 24322715
   },
   "rv64gc_zba/size-all/library-numbers": {
    "instructions": 41975423
@@ -1137,16 +1137,16 @@
    "instructions": 2453019
   },
   "rv64gc_zba/size-auto/k-nucleotide": {
-   "instructions": 85101157
+   "instructions": 68818785
   },
   "rv64gc_zba/size-auto/library-data": {
-   "instructions": 63662937
+   "instructions": 58611284
   },
   "rv64gc_zba/size-auto/library-linalg": {
    "instructions": 19572260
   },
   "rv64gc_zba/size-auto/library-methods": {
-   "instructions": 26714506
+   "instructions": 26425144
   },
   "rv64gc_zba/size-auto/library-numbers": {
    "instructions": 48217561
@@ -1188,16 +1188,16 @@
    "instructions": 2453025
   },
   "rv64gc_zba/size-off/k-nucleotide": {
-   "instructions": 89207640
+   "instructions": 72850788
   },
   "rv64gc_zba/size-off/library-data": {
-   "instructions": 63804541
+   "instructions": 58752888
   },
   "rv64gc_zba/size-off/library-linalg": {
    "instructions": 19807309
   },
   "rv64gc_zba/size-off/library-methods": {
-   "instructions": 27877338
+   "instructions": 27587976
   },
   "rv64gc_zba/size-off/library-numbers": {
    "instructions": 48875106
@@ -1239,16 +1239,16 @@
    "instructions": 2262899
   },
   "rv64gc_zba/speed-all/k-nucleotide": {
-   "instructions": 38110083
+   "instructions": 31465214
   },
   "rv64gc_zba/speed-all/library-data": {
-   "instructions": 36574113
+   "instructions": 34453310
   },
   "rv64gc_zba/speed-all/library-linalg": {
    "instructions": 11398498
   },
   "rv64gc_zba/speed-all/library-methods": {
-   "instructions": 12780329
+   "instructions": 12666107
   },
   "rv64gc_zba/speed-all/library-numbers": {
    "instructions": 20587798
@@ -1290,16 +1290,16 @@
    "instructions": 2262899
   },
   "rv64gc_zba/speed-auto/k-nucleotide": {
-   "instructions": 38110083
+   "instructions": 31465214
   },
   "rv64gc_zba/speed-auto/library-data": {
-   "instructions": 36574113
+   "instructions": 34453310
   },
   "rv64gc_zba/speed-auto/library-linalg": {
    "instructions": 11398498
   },
   "rv64gc_zba/speed-auto/library-methods": {
-   "instructions": 12780329
+   "instructions": 12666107
   },
   "rv64gc_zba/speed-auto/library-numbers": {
    "instructions": 20587798
@@ -1341,16 +1341,16 @@
    "instructions": 2263043
   },
   "rv64gc_zba/speed-off/k-nucleotide": {
-   "instructions": 49610397
+   "instructions": 38981432
   },
   "rv64gc_zba/speed-off/library-data": {
-   "instructions": 39863695
+   "instructions": 36943800
   },
   "rv64gc_zba/speed-off/library-linalg": {
    "instructions": 12296476
   },
   "rv64gc_zba/speed-off/library-methods": {
-   "instructions": 15582811
+   "instructions": 15408574
   },
   "rv64gc_zba/speed-off/library-numbers": {
    "instructions": 25983333
@@ -1392,16 +1392,16 @@
    "instructions": 4450537
   },
   "rv64gc_zba_xtheadba/none-all/k-nucleotide": {
-   "instructions": 161946824
+   "instructions": 143903740
   },
   "rv64gc_zba_xtheadba/none-all/library-data": {
-   "instructions": 165876682
+   "instructions": 160560844
   },
   "rv64gc_zba_xtheadba/none-all/library-linalg": {
    "instructions": 51294187
   },
   "rv64gc_zba_xtheadba/none-all/library-methods": {
-   "instructions": 70463086
+   "instructions": 69974563
   },
   "rv64gc_zba_xtheadba/none-all/library-numbers": {
    "instructions": 134965664
@@ -1443,16 +1443,16 @@
    "instructions": 4450537
   },
   "rv64gc_zba_xtheadba/none-auto/k-nucleotide": {
-   "instructions": 161946824
+   "instructions": 143903740
   },
   "rv64gc_zba_xtheadba/none-auto/library-data": {
-   "instructions": 165982696
+   "instructions": 160666557
   },
   "rv64gc_zba_xtheadba/none-auto/library-linalg": {
    "instructions": 51493469
   },
   "rv64gc_zba_xtheadba/none-auto/library-methods": {
-   "instructions": 70809358
+   "instructions": 70320835
   },
   "rv64gc_zba_xtheadba/none-auto/library-numbers": {
    "instructions": 136018506
@@ -1494,16 +1494,16 @@
    "instructions": 4450537
   },
   "rv64gc_zba_xtheadba/none-off/k-nucleotide": {
-   "instructions": 161947676
+   "instructions": 143904256
   },
   "rv64gc_zba_xtheadba/none-off/library-data": {
-   "instructions": 165997696
+   "instructions": 160681557
   },
   "rv64gc_zba_xtheadba/none-off/library-linalg": {
    "instructions": 51535714
   },
   "rv64gc_zba_xtheadba/none-off/library-methods": {
-   "instructions": 71040550
+   "instructions": 70552027
   },
   "rv64gc_zba_xtheadba/none-off/library-numbers": {
    "instructions": 136140534
@@ -1545,16 +1545,16 @@
    "instructions": 2453019
   },
   "rv64gc_zba_xtheadba/size-all/k-nucleotide": {
-   "instructions": 85100539
+   "instructions": 68818167
   },
   "rv64gc_zba_xtheadba/size-all/library-data": {
-   "instructions": 62893129
+   "instructions": 57855975
   },
   "rv64gc_zba_xtheadba/size-all/library-linalg": {
    "instructions": 18278812
   },
   "rv64gc_zba_xtheadba/size-all/library-methods": {
-   "instructions": 24606077
+   "instructions": 24322715
   },
   "rv64gc_zba_xtheadba/size-all/library-numbers": {
    "instructions": 41975423
@@ -1596,16 +1596,16 @@
    "instructions": 2453019
   },
   "rv64gc_zba_xtheadba/size-auto/k-nucleotide": {
-   "instructions": 85101157
+   "instructions": 68818785
   },
   "rv64gc_zba_xtheadba/size-auto/library-data": {
-   "instructions": 63662937
+   "instructions": 58611284
   },
   "rv64gc_zba_xtheadba/size-auto/library-linalg": {
    "instructions": 19572260
   },
   "rv64gc_zba_xtheadba/size-auto/library-methods": {
-   "instructions": 26714506
+   "instructions": 26425144
   },
   "rv64gc_zba_xtheadba/size-auto/library-numbers": {
    "instructions": 48217561
@@ -1647,16 +1647,16 @@
    "instructions": 2453025
   },
   "rv64gc_zba_xtheadba/size-off/k-nucleotide": {
-   "instructions": 89207640
+   "instructions": 72850788
   },
   "rv64gc_zba_xtheadba/size-off/library-data": {
-   "instructions": 63804541
+   "instructions": 58752888
   },
   "rv64gc_zba_xtheadba/size-off/library-linalg": {
    "instructions": 19807309
   },
   "rv64gc_zba_xtheadba/size-off/library-methods": {
-   "instructions": 27877338
+   "instructions": 27587976
   },
   "rv64gc_zba_xtheadba/size-off/library-numbers": {
    "instructions": 48875106
@@ -1698,16 +1698,16 @@
    "instructions": 2262899
   },
   "rv64gc_zba_xtheadba/speed-all/k-nucleotide": {
-   "instructions": 38110083
+   "instructions": 31465214
   },
   "rv64gc_zba_xtheadba/speed-all/library-data": {
-   "instructions": 36574113
+   "instructions": 34453310
   },
   "rv64gc_zba_xtheadba/speed-all/library-linalg": {
    "instructions": 11398498
   },
   "rv64gc_zba_xtheadba/speed-all/library-methods": {
-   "instructions": 12780329
+   "instructions": 12666107
   },
   "rv64gc_zba_xtheadba/speed-all/library-numbers": {
    "instructions": 20587798
@@ -1749,16 +1749,16 @@
    "instructions": 2262899
   },
   "rv64gc_zba_xtheadba/speed-auto/k-nucleotide": {
-   "instructions": 38110083
+   "instructions": 31465214
   },
   "rv64gc_zba_xtheadba/speed-auto/library-data": {
-   "instructions": 36574113
+   "instructions": 34453310
   },
   "rv64gc_zba_xtheadba/speed-auto/library-linalg": {
    "instructions": 11398498
   },
   "rv64gc_zba_xtheadba/speed-auto/library-methods": {
-   "instructions": 12780329
+   "instructions": 12666107
   },
   "rv64gc_zba_xtheadba/speed-auto/library-numbers": {
    "instructions": 20587798
@@ -1800,16 +1800,16 @@
    "instructions": 2263043
   },
   "rv64gc_zba_xtheadba/speed-off/k-nucleotide": {
-   "instructions": 49610397
+   "instructions": 38981432
   },
   "rv64gc_zba_xtheadba/speed-off/library-data": {
-   "instructions": 39863695
+   "instructions": 36943800
   },
   "rv64gc_zba_xtheadba/speed-off/library-linalg": {
    "instructions": 12296476
   },
   "rv64gc_zba_xtheadba/speed-off/library-methods": {
-   "instructions": 15582811
+   "instructions": 15408574
   },
   "rv64gc_zba_xtheadba/speed-off/library-numbers": {
    "instructions": 25983333
