@@ -1491,7 +1491,7 @@ without blocking R25-R30.
 
 ### R31.10 — HTTP/1.1 client and server
 
-Status: active
+Status: complete
 Depends on: R27.20, R28.20
 
 Implement an HTTP/1.1 client and server over `core/net`, `hosted/blocking` /
@@ -1501,6 +1501,12 @@ transport so TLS can wrap connections without changing HTTP code).
 Exit evidence: client/server integration fixtures (pipelining, chunked
 transfer, keep-alive, malformed-request refusals, concurrent fibre server)
 passing on Linux, macOS and Windows.
+
+Done: `hosted/http` reads and writes HTTP/1.1 over replaceable byte
+streams. The client and server share framing checks and retire a stream
+after failure. The two HTTP fixtures cover pipelined fibre exchanges,
+blocking refusals, chunked bodies and short transfers on Linux, macOS
+and Windows.
 
 ### R31.20 — Threaded `numeric/dense` level-3 routines
 

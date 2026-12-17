@@ -6445,6 +6445,76 @@ The program runs a server fibre and a client fibre over one loopback
 connection; each waits in `receive` while the other runs, so their lines
 interleave.
 
+## hosted/http
+
+An HTTP/1.1 client connects with `net.connect` and sends a request. A
+server takes a connection from `net.accept`, reads a request and sends
+a response. Either can use `hosted/blocking` or `hosted/events`. To put
+TLS beneath HTTP, pass a provider whose `io.reader` and `io.writer`
+transfer the plaintext of that connection. HTTP never opens or closes
+a socket itself.
+
+The client below pipelines two requests before reading the responses.
+
+```landin
+ask: (inout state: asking) -> none ! failures =
+    host := state.host
+    fd := try net.connect(host, state.peer)
+    defer net.close(host, fd) else none
+    mut rx: http.stream = zeroed
+    mut tx: http.stream = zeroed
+    mut head: [512]u8 = zeroed
+    mut data: [64]u8 = zeroed
+    try http.send(tx, host, fd, false, false,
+                  "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "abc")
+    try http.send(tx, host, fd, false, false,
+                  "GET /next HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
+    a := try http.receive(rx, host, fd, true, false, head, data)
+    fail io.io_failed when a.status <> 200 or not a.chunked or not text.equal_bytes(data[0..<a.size], "abcdefghij")
+    b := try http.receive(rx, host, fd, true, false, head, data)
+    fail io.io_failed when not b.closing or not text.equal_bytes(data[0..<b.size], "ok")
+end ask
+```
+
+The first flag selects a response (`true`) or a request (`false`).
+For a response the second flag must say whether its request was HEAD.
+Keep that fact for each request in pipeline order. Read again after
+each informational reply until the final response. A server reads with
+both flags false. The method is `head[0..<request.method_end]` and the
+origin-form target is `head[request.method_end + 1..<request.target_end]`.
+
+- Keep one zeroed stream per direction for the life of each connection.
+  Read and write in order, with only one operation per direction at a
+  time. The reader retains bytes of later messages. On any failure close
+  the connection and discard both streams. A write may already have sent
+  part of the message. When either stream is `retired` after success,
+  finish the current exchange and close. Set transport time limits for
+  untrusted peers.
+- Give `send` a complete head, including the empty line. Construct it from
+  trusted fields only. Validation cannot tell an injected, well-formed
+  field from one the caller intended. Supply the decoded body separately.
+  Use Content-Length or Transfer-Encoding chunked for nonempty requests.
+  For chunked messages the writer adds chunk sizes and the terminator.
+  A response that permits a body and has neither field ends at EOF.
+- `receive` fills separate caller buffers. Only the first `head_size`
+  and `size` bytes belong to this message. The head includes the empty
+  line. The body has no chunk framing. The head limit is 32768 bytes,
+  each line at most 8192 before CRLF, and a chunk size line at most
+  128 including CRLF. Chunk extensions are checked and ignored.
+  Buffer and line limits give `http.too_large`.
+- This interface accepts origin-form requests with one Host (up to
+  1024 bytes), just chunked as a transfer coding, and only close or
+  keep-alive as a Connection value. It refuses duplicate lengths, mixed
+  framing, bare line endings, folded fields, trailers, Expect, upgrades
+  and CONNECT. Unsupported or malformed input and premature EOF give
+  `http.invalid`. Transport failures give `io.io_failed`.
+
+[Executable example](../compiler/tests/fixtures/runtime/http-events/main.ldn)
+
+Two clients and two servers run as fibres. A separate blocking exchange
+checks that the server refuses a request with conflicting length fields
+and discards the next request on that connection.
+
 ## hosted/system
 
 What a hosted program needs that does not wait, the same under either

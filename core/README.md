@@ -110,7 +110,7 @@ read-modify-write, and refuses `core/atomic`'s where a program uses them
 cached provider, `platform/cortex_m/l1`, only a cached firmware profile
 (D970, D972). Their providers retain caller-supplied authority.
 
-`hosted/heap`, `hosted/system`, `hosted/blocking`, `hosted/events` and
+`hosted/heap`, `hosted/system`, `hosted/blocking`, `hosted/events`, `hosted/http` and
 `hosted/thread/lock`, the lock threads share state behind, require a hosted
 system. Import the I/O provider, `blocking`, or `events`
 for one whose fibres take turns over the system's event mechanism,
