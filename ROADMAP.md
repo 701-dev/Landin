@@ -1447,7 +1447,7 @@ gate run `50160639658` passed on `74dc0be55c2d`.
 
 ### R30.20 — `wasm32` freestanding backend
 
-Status: planned
+Status: active
 Depends on: R30.10
 
 Implement `--target=wasm32` emitting WebAssembly modules directly from
