@@ -1,0 +1,13 @@
+public extern(c) branch_leak: (x: u32) -> (word: u32) =
+    word = 0
+    return when (x ^ 42) == 1
+    word = 7
+end branch_leak
+
+public extern(c) lookup_leak: (x: usize, p: ptr [16]u8) -> (word: u8) =
+    word = p.val[x & 15]
+end lookup_leak
+
+public extern(c) divide_leak: (x: u32, y: u32) -> (word: u32) =
+    word = x / (y | 1)
+end divide_leak

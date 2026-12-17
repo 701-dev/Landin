@@ -1324,6 +1324,10 @@ module, and no `core` module is in an import cycle or reaches half of
   rounds once, to nearest with ties to even (D2598), and a rational is
   always in lowest terms (D2600). The `big-*` fixtures check every
   routine against Python's integers and fractions on every target.
+- **Secret data.** `core/bits` provides `ct_eq`, `ct_lt` and `ct_select` for
+  unsigned 32-bit words. `core/mem.zero_explicit` clears a mutable byte
+  slice with volatile stores. The [verification contract](crypto-verification.md)
+  describes the checks and their limits.
 - **Bits and byte order.** `core/bits` has the bit operations of `u8`,
   `u16`, `u32` and `u64`, written from shifts and masks so every target
   gives the same answer; integers in either byte order and LEB128 read

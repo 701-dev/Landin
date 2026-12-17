@@ -1524,6 +1524,9 @@
     "runtime/constant-return-exits-with-its-code": {
       "mode": "execute"
     },
+    "runtime/constant-time-words": {
+      "mode": "execute"
+    },
     "runtime/constant-wide-shifts": {
       "mode": "execute"
     },
