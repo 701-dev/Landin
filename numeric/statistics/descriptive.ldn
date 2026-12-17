@@ -140,12 +140,15 @@ end combine
 --  The rounding error of running + x, with the larger term first.
 descriptive_error: (item: type is math.floating, running: item, x: item, total: item)
                    -> (error: item) =
-    error = if math.abs(running) >= math.abs(x) then (running - total) + x
-            else (x - total) + running end if
+    if math.abs(running) >= math.abs(x) then
+        error = (running - total) + x
+    else
+        error = (x - total) + running
+    end if
 end descriptive_error
 
---  Neumaier's compensated sum of nonempty values, whether every
---  value is finite, and whether all are equal.
+--  Neumaier's compensated sum of nonempty values, whether the
+--  sum is finite, and whether all the values are equal.
 descriptive_sum: (item: type is math.floating, values: []item)
                  -> (sum: item, finite: bool, same: bool) =
     first := values[0]
@@ -161,20 +164,8 @@ descriptive_sum: (item: type is math.floating, values: []item)
     if math.is_finite(running) then
         running = running + compensation
     end if
-    --  No addition can turn an infinity or NaN back into a finite
-    --  sum. Only a non-finite result needs a scan to distinguish an
-    --  overflowing sum of finite values from a non-finite input.
-    mut all_finite := true
-    if not math.is_finite(running) then
-        for x in values do
-            if not math.is_finite(x) then
-                all_finite = false
-                break
-            end if
-        end for
-    end if
     sum = running
-    finite = all_finite
+    finite = math.is_finite(running)
     same = equal
 end descriptive_sum
 
@@ -201,20 +192,27 @@ end descriptive_scaled_sum
 descriptive_mean: (item: type is math.floating, values: []item) -> (mean: item) =
     n := item(lenof values)
     (sum: total, finite: finite, same: same) := descriptive_sum(values)
-    if not math.is_finite(total) and finite then
-        mut factor := item(1)
-        mut left := lenof values
-        while left > 0 do
-            factor = factor / item(2)
-            left = left / 2
-        end while
-        scaled := descriptive_scaled_sum(values, factor)
-        mean = scaled / n / factor
-    else
-        mean = if not math.is_finite(total) then total
-               elsif same then values[0]
-               else total / n end if
+    if finite then
+        mean = if same then values[0] else total / n end if
+        return
     end if
+    --  No addition can turn an infinity or NaN back into a finite
+    --  sum. Only a non-finite result needs a scan to distinguish an
+    --  overflowing sum of finite values from a non-finite input.
+    for x in values do
+        if not math.is_finite(x) then
+            mean = total
+            return
+        end if
+    end for
+    mut factor := item(1)
+    mut left := lenof values
+    while left > 0 do
+        factor = factor / item(2)
+        left = left / 2
+    end while
+    scaled := descriptive_scaled_sum(values, factor)
+    mean = scaled / n / factor
 end descriptive_mean
 
 --- The moments of `values` in two passes, the more accurate way when
