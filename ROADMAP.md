@@ -1282,7 +1282,7 @@ Gate run 49978149886 (batch-49) passed.
 
 ### R29.20 — Cryptographic hashes and KDFs
 
-Status: active
+Status: complete
 Depends on: R29.10
 
 Implement pure-Landin SHA-2 (SHA-256, SHA-512), SHA-3 / SHAKE, BLAKE3, HMAC
@@ -1291,6 +1291,13 @@ and HKDF, freestanding and streaming (incremental `update`/`finalize`).
 Exit evidence: NIST CAVP/ACVP and RFC test vectors passing on all hosted and
 firmware targets; differential test and speed/size benchmark against wolfSSL
 recorded; zero static CT findings.
+
+Done: Five freestanding modules stream the hashes, HMAC and HKDF with
+caller-owned storage. In-place initialization fixed stack overruns in
+BLAKE3 and HKDF-SHA-512 on constrained firmware. Eight runtime fixtures
+cover all eleven targets. [Verification](docs/crypto-verification.md)
+records the vectors, ten speed-IR checks per target and the SHA-256
+comparison with wolfSSL.
 
 ### R29.30 — Authenticated encryption (AEAD)
 

@@ -68,5 +68,25 @@ class EmissionTests(unittest.TestCase):
                     controls.check_leaf(target, code.replace(original, change), name)
 
 
+class HashFlowTests(unittest.TestCase):
+    def test_hash_sinks(self):
+        from scripts.crypto.hash_flow import audit
+
+        prefix = ("1 ROUTINE mix values 4\n"
+                  "    1 LOAD_INDIRECT u32 address slot 1 <- 9\n"
+                  "    2 STORE slot 2 <- 1\n"
+                  "    3 LOAD u32 slot 2\n    4 ")
+        audit(prefix + "STORE_INDIRECT address slot 1 <- 9 3")
+        for op in ("STORE_INDIRECT address slot 1 <- 3 9",
+                   "LOAD_ELEMENT u32 slot 1 <- 3",
+                   "STORE_ELEMENT slot 1 <- 3 9",
+                   "SHIFT_LEFT u32 <- 9 3",
+                   "BRANCH target 1 alternative 2 <- 3",
+                   "REMAINDER u32 <- 3 9",
+                   "LESS_THAN bool <- 3 9"):
+            with self.subTest(op=op), self.assertRaises(ValueError):
+                audit(prefix + op)
+
+
 if __name__ == "__main__":
     unittest.main()

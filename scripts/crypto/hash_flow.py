@@ -1,0 +1,121 @@
+"""Audit scalar secret flow inside the hash kernels in compact speed IR.
+
+The checked kernels have public indices, loop bounds and addresses. Mark
+all indirectly loaded words, local word array reads and the two BLAKE3
+message parameters secret. Tables in immutable module data are public.
+This is a local check. Review call boundaries and memory layouts separately.
+"""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+if __package__:
+    from .controls import TARGETS
+    from .ct import SINK, routine
+else:
+    from controls import TARGETS
+    from ct import SINK, routine
+
+
+KERNELS = {
+    "library-shared-hkdf": ("compress_256",),
+    "crypto-hkdf-512": ("compress_512",),
+    "library-shared-sha3": ("permute", "absorb"),
+    "library-shared-blake3": ("mix", "compress"),
+}
+
+
+def audit(body):
+    name = body.split()[2]
+    slots = set(re.findall(r"^  slot (\d+) (?:x|y|byte) u(?:8|32) param ", body, re.M))
+    values = set()
+    # Some backends materialize the address of the constant rotation
+    # table in a temporary. Require that to be its only definition.
+    public = set()
+    for address in re.findall(r"^    (\d+) STORAGE_ADDRESS usize storage datum \d+ rotations$", body, re.M):
+        for slot in re.findall(rf"^    \d+ STORE slot (\d+) <- {address}$", body, re.M):
+            if len(re.findall(rf" STORE slot {slot} <-", body)) == 1:
+                public.add(slot)
+    instructions = []
+    for line in body.splitlines():
+        match = re.fullmatch(r"    (\d+) (\w+)(.*)", line)
+        if not match:
+            continue
+        number, op, detail = match.groups()
+        before, _, after = detail.partition("<-")
+        refs = re.findall(r"\b\d+\b", after.split(" range ")[0])
+        storage = re.findall(r"\bslot (\d+)", before)
+        if op == "CALL":
+            if not re.search(r" (read_u32|read_u64|mix|zero_explicit|"
+                             r"(?:init|new|update|finalize)_(?:256|512)) signature ", before):
+                raise ValueError(f"{name}: review new call {line}")
+            if " read_u" in before:
+                values.add(number)
+        if (op == "LOAD_INDIRECT" or op == "LOAD_ELEMENT" and storage and storage[0] not in public):
+            if before.split()[0] in ("u8", "u32", "u64"):
+                values.add(number)
+        instructions.append((number, op, storage, refs, line))
+    if len(instructions) != int(re.search(r" values (\d+)", body)[1]) or not values:
+        raise ValueError(f"{name}: missing instructions or secret inputs")
+    while True:
+        size = len(values) + len(slots)
+        for number, op, storage, refs, line in instructions:
+            secret = not values.isdisjoint(refs)
+            if op == "LOAD":
+                secret |= not slots.isdisjoint(storage)
+            if not secret:
+                continue
+            if op == "STORE":
+                slots.update(storage)
+            elif op in ("STORE_ELEMENT", "STORE_INDIRECT"):
+                if refs[0] in values:
+                    raise ValueError(f"{name}: secret address {line}")
+            elif op == "CALL" and " mix signature " in line:
+                if not values.isdisjoint(refs[:-2]):
+                    raise ValueError(f"{name}: secret mix index {line}")
+            elif op.startswith(("SHIFT_", "ROTATE_")):
+                if refs[-1] in values:
+                    raise ValueError(f"{name}: secret shift {line}")
+            elif op in SINK or op not in {
+                "LOAD", "BITWISE_XOR", "BITWISE_OR", "BITWISE_AND", "COMPLEMENT",
+                "WRAPPING_ADD", "WRAPPING_SUBTRACT", "CONVERSION", "CHOOSE",
+            }:
+                raise ValueError(f"{name}: review secret operand {line}")
+            elif op == "CHOOSE" and refs[0] in values:
+                raise ValueError(f"{name}: secret choice {line}")
+            values.add(number)
+        if size == len(values) + len(slots):
+            return
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("refine")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as work:
+        ir = Path(work) / "hash.ir"
+        for target in TARGETS:
+            for fixture, names in KERNELS.items():
+                source = Path("compiler/tests/fixtures/runtime") / fixture / "main.ldn"
+                subprocess.run([args.refine, "compile", "--library=.", "--optimize=speed",
+                                "--target=" + target, "--emit=ir", source, "-o", ir], check=True)
+                dump = ir.read_text()
+                for name in names:
+                    audit(routine(dump, "@" + name))
+                if "hkdf" in fixture:
+                    # HKDF and HMAC use the same local names. Select the
+                    # HMAC constructor by its pad, HKDF by its three inputs.
+                    bodies = re.split(r"^item ", dump, flags=re.M)
+                    for function, marker in (("init", " pad elements "), ("finalize", " params 3 ")):
+                        matches = [body for body in bodies if f" ROUTINE {function}_" in
+                                   body.partition("\n")[0] and marker in body]
+                        if len(matches) != 1:
+                            raise ValueError(f"{target}: missing or ambiguous {function}")
+                        audit(matches[0])
+            print(target, "ten hash and KDF kernels checked")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,53 @@
+--  Hosted boundary probe. The largest destination alone exceeds the
+--  constrained firmware RAM budget. Expected last blocks from Python
+--  hmac.digest with empty salt, empty info and one input byte (0x01).
+import core/hmac
+import core/hkdf
+
+public main: () -> (code: i32) =
+    code = 1
+    data: [1]u8 = [1]
+    empty := data[0..<0]
+    mut output: [16321]u8 = zeroed
+    mut s256: hmac.state_256 = zeroed
+    hkdf.init_256(s256, empty)
+    hkdf.update_256(s256, data)
+    mut refused256 := false
+    output[0] = 0xff
+    hkdf.finalize_256(s256, empty, output[0..<8161]) else (problem)
+        refused256 = problem == hkdf.too_long
+    end
+    return when not refused256 or output[0] <> 0xff
+    hkdf.finalize_256(s256, empty, output[0..<8160]) else begin return end
+    last256: [32]u8 = [
+        0xa9, 0x8f, 0x7e, 0x7e, 0x8e, 0xcc, 0xe2, 0x75,
+        0x4a, 0xf2, 0x81, 0x90, 0x34, 0x95, 0xa3, 0x98,
+        0x94, 0x1a, 0x62, 0x7b, 0xb8, 0x38, 0x9d, 0xb8,
+        0x77, 0xe8, 0x95, 0x02, 0x2c, 0xd2, 0xbb, 0x92]
+    for byte, i in last256 do
+        return when output[8128 + i] <> byte
+    end for
+    mut s512: hmac.state_512 = zeroed
+    hkdf.init_512(s512, empty)
+    hkdf.update_512(s512, data)
+    mut refused512 := false
+    output[0] = 0xff
+    hkdf.finalize_512(s512, empty, output[0..<16321]) else (problem)
+        refused512 = problem == hkdf.too_long
+    end
+    return when not refused512 or output[0] <> 0xff
+    hkdf.finalize_512(s512, empty, output[0..<16320]) else begin return end
+    last512: [64]u8 = [
+        0x5c, 0x9b, 0x2d, 0x05, 0x93, 0x72, 0xed, 0x5d,
+        0xe1, 0x47, 0x6e, 0x18, 0xa0, 0x94, 0x67, 0x56,
+        0xcd, 0x38, 0x45, 0xcc, 0xfd, 0x4f, 0xde, 0xca,
+        0x5a, 0x1b, 0x57, 0x73, 0x82, 0xbd, 0xd0, 0x61,
+        0x57, 0x7e, 0x3f, 0x1e, 0x01, 0x6f, 0x1f, 0x5a,
+        0xab, 0x87, 0xa2, 0xe1, 0xeb, 0xe1, 0x95, 0xef,
+        0x78, 0xdc, 0xaf, 0xbd, 0x51, 0xce, 0x6a, 0x7d,
+        0xe6, 0xb1, 0xd5, 0x85, 0x5e, 0x4f, 0x04, 0x22]
+    for byte, i in last512 do
+        return when output[16256 + i] <> byte
+    end for
+    code = 0
+end main

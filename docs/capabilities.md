@@ -1328,6 +1328,12 @@ module, and no `core` module is in an import cycle or reaches half of
   rounds once, to nearest with ties to even (D2598), and a rational is
   always in lowest terms (D2600). The `big-*` fixtures check every
   routine against Python's integers and fractions on every target.
+- **Hashes and key derivation.** Five freestanding modules stream bytes
+  into caller-owned state. `core/sha2` implements SHA-256 and SHA-512,
+  `core/sha3` all four SHA-3 digests and SHAKE128 and SHAKE256, and
+  `core/blake3` unkeyed hashing with extendable output. `core/hmac` and
+  `core/hkdf` use either SHA-2 width. See the [examples](library.md#coresha2)
+  and [verification limits](crypto-verification.md).
 - **Secret data.** `core/bits` provides `ct_eq`, `ct_lt` and `ct_select` for
   unsigned 32-bit words. `core/mem.zero_explicit` clears a mutable byte
   slice with volatile stores. The [verification contract](crypto-verification.md)

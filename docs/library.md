@@ -3824,6 +3824,67 @@ distributions.
 
 [Executable example](../compiler/tests/fixtures/runtime/random-draws/main.ldn)
 
+## core/sha2
+
+Start SHA-256 with `sha2.new_256()`. Pass its state and a slice of bytes to
+`sha2.update_256` as often as needed, including for an empty slice.
+`sha2.finalize_256` takes the state and a mutable slice of exactly 32 bytes.
+For SHA-512 use the suffix `_512` throughout and supply 64 bytes.
+A message must be shorter than 2^61 bytes for SHA-256 or 2^125 for SHA-512.
+
+All five hash and key derivation modules below use caller-owned memory.
+Keep inputs, state and output separate. Finalization consumes the state.
+Start a fresh computation before adding more bytes. Addresses, lengths
+and the algorithm choice are public. Read the
+[verification limits](crypto-verification.md) before using secret data.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-sha2/main.ldn)
+
+## core/sha3
+
+Choose `sha3.new_224()`, `new_256()`, `new_384()` or `new_512()` for a
+fixed digest of 28, 32, 48 or 64 bytes. Use `sha3.shake_128()` or
+`sha3.shake_256()` for extendable output. All six take input through
+`sha3.update`. Pass the entire destination to `sha3.finalize` once.
+For SHAKE its length determines how many bytes to squeeze.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-sha3/main.ldn)
+
+## core/blake3
+
+For unkeyed BLAKE3, reserve a zeroed `blake3.state` and call
+`blake3.init` on it. Its tree stack alone takes 1,728 bytes. On a
+microcontroller with a small call stack, reserve the state in static
+storage as in the example and give each concurrent computation its own.
+Use `blake3.update` for each input slice and `blake3.finalize` once
+with a destination of 32 bytes for a digest or any length for extended
+output. Keep the total input below 2^64 bytes.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-blake3/main.ldn)
+
+## core/hmac
+
+Start with a zeroed `hmac.state_256`. Call `hmac.init_256(s, key)`,
+append message bytes with
+`hmac.update_256` and write the full 32-byte tag with `hmac.finalize_256`.
+Use the suffix `_512` for HMAC-SHA-512 and a 64-byte tag. Keep the state
+as private as the key. The equality test in the example is for public
+test vectors only.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-hmac/main.ldn)
+
+## core/hkdf
+
+Start with a zeroed `hmac.state_256`. Pass it and the salt to `hkdf.init_256`
+and input key material in chunks to
+`hkdf.update_256`. An empty salt selects the RFC 5869 default.
+`hkdf.finalize_256` finishes extraction and expands with the supplied
+context bytes into a destination of up to 8,160 bytes. Use the suffix
+`_512` for SHA-512 and up to 16,320 bytes. A longer request fails with
+`hkdf.too_long` and leaves the state and output intact for a retry.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-hkdf/main.ldn)
+
 ## core/bits
 
 The bit operations of the unsigned integers, integers read from and

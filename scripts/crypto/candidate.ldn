@@ -1,0 +1,20 @@
+--  reference.py supplies a non-null input with at least count bytes
+--  and a separate writable 32-byte output.
+import core/sha2
+
+public extern(c) candidate_sha256: (source: ptr [1]u8, count: u32,
+                                    output: ptr mut [32]u8) -> (status: i32) =
+    mut data := source.val[0..<1]
+    unchecked begin
+        data = data[0..<usize(count)]
+    end unchecked
+    mut s := sha2.new_256()
+    sha2.update_256(s, data)
+    sha2.finalize_256(s, output.val[0..<32])
+    status = 0
+end candidate_sha256
+
+--  Resolve the hosted startup reference in the shared object.
+public main: () -> (code: i32) =
+    code = 0
+end main
