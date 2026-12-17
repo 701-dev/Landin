@@ -137,30 +137,50 @@ public combine: (item: type is math.floating, inout m: moments(item), other: mom
     m.count = count
 end combine
 
---  Neumaier's compensated sum of `values`, each times `factor` where
---  `scaled`, whether every value is finite, and whether all are equal.
-descriptive_sum: (item: type is math.floating, values: []item, scaled: bool, factor: item)
+--  Neumaier's compensated sum of nonempty values, whether the
+--  sum is finite, and whether all the values are equal.
+descriptive_sum: (item: type is math.floating, values: []item)
                  -> (sum: item, finite: bool, same: bool) =
-    sum = item(0)
-    finite = true
-    same = true
+    first := values[0]
+    mut running := item(0)
+    mut compensation := item(0)
+    mut equal := true
+    for x in values do
+        total := running + x
+        if math.abs(running) >= math.abs(x) then
+            compensation = compensation + ((running - total) + x)
+        else
+            compensation = compensation + ((x - total) + running)
+        end if
+        running = total
+        equal = equal and x == first
+    end for
+    if math.is_finite(running) then
+        running = running + compensation
+    end if
+    sum = running
+    finite = math.is_finite(running)
+    same = equal
+end descriptive_sum
+
+--  Retry the same additions with a power-of-two scale only after
+--  overflow. The caller already knows that the inputs are finite.
+descriptive_scaled_sum: (item: type is math.floating, values: []item, factor: item)
+                        -> (sum: item) =
+    mut running := item(0)
     mut compensation := item(0)
     for value in values do
-        x := if scaled then value * factor else value end if
-        total := sum + x
-        if math.abs(sum) >= math.abs(x) then
-            compensation = compensation + ((sum - total) + x)
+        x := value * factor
+        total := running + x
+        if math.abs(running) >= math.abs(x) then
+            compensation = compensation + ((running - total) + x)
         else
-            compensation = compensation + ((x - total) + sum)
+            compensation = compensation + ((x - total) + running)
         end if
-        sum = total
-        finite = finite and math.is_finite(x)
-        same = same and value == values[0]
+        running = total
     end for
-    if math.is_finite(sum) then
-        sum = sum + compensation
-    end if
-end descriptive_sum
+    sum = running + compensation
+end descriptive_scaled_sum
 
 --  The mean of `values` by Neumaier's compensated sum: the sum itself
 --  where it is not finite and a value is not, the values' common value
@@ -169,21 +189,28 @@ end descriptive_sum
 --  a power of 2 at most 1/n, which cannot, scaled back.
 descriptive_mean: (item: type is math.floating, values: []item) -> (mean: item) =
     n := item(lenof values)
-    (sum: total, finite: finite, same: same) := descriptive_sum(values, false, item(1))
-    if not math.is_finite(total) and finite then
-        mut factor := item(1)
-        mut left := lenof values
-        while left > 0 do
-            factor = factor / item(2)
-            left = left / 2
-        end while
-        (sum: scaled, finite: kept, same: alike) := descriptive_sum(values, true, factor)
-        mean = scaled / n / factor
-    else
-        mean = if not math.is_finite(total) then total
-               elsif same then values[0]
-               else total / n end if
+    (sum: total, finite: finite, same: same) := descriptive_sum(values)
+    if finite then
+        mean = if same then values[0] else total / n end if
+        return
     end if
+    --  No addition can turn an infinity or NaN back into a finite
+    --  sum. Only a non-finite result needs a scan to distinguish an
+    --  overflowing sum of finite values from a non-finite input.
+    for x in values do
+        if not math.is_finite(x) then
+            mean = total
+            return
+        end if
+    end for
+    mut factor := item(1)
+    mut left := lenof values
+    while left > 0 do
+        factor = factor / item(2)
+        left = left / 2
+    end while
+    scaled := descriptive_scaled_sum(values, factor)
+    mean = scaled / n / factor
 end descriptive_mean
 
 --- The moments of `values` in two passes, the more accurate way when

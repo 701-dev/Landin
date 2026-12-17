@@ -5156,16 +5156,15 @@
       "reason": "Selected Cortex-M0 profile: 32 KiB flash, 16 KiB RAM with 4 KiB stack. Every profile is attempted; only actual flash/RAM overflow or a measured minimum frame/static extent outside this map is a retained limit. Larger profiles and general large-image placement remain open work."
     },
     "runtime/r420-map-arena": {
-      "counterpart": "r420-map-arena",
       "mode": "execute",
       "lanes": {
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: since D3175 every Cortex-M0 profile fits the reference's 32 KiB, the largest at none/off with about 31 KiB; on RV32 none/off still needs FLASH 36,120 of this lane's 32 KiB, over by 3,352, while size and speed fit at 22 to 24 KiB and execute."
+          "reason": "D698: the unoptimized arena rollback program exceeds this RV32 lane's 32 KiB of flash at none/off. The size and speed profiles fit and execute, as do all four profiles on Cortex-M0."
         },
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: since D3175 every Cortex-M0 profile fits the reference's 32 KiB, the largest at none/off with about 31 KiB; on RV32 none/off still needs FLASH 35,624 of this lane's 32 KiB, over by 2,856, while size and speed fit at 22 to 24 KiB and execute."
+          "reason": "D698: the unoptimized arena rollback program exceeds this RV32 lane's 32 KiB of flash at none/off. The size and speed profiles fit and execute, as do all four profiles on Cortex-M0."
         }
       }
     },

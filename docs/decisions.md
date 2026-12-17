@@ -1856,3 +1856,4 @@ because writing the text layer is what forced them.
 | [D6569](decisions/D6569.md) | A retained TOML cursor projects tables to records and temporal values to text |
 | [D6590](decisions/D6590.md) | `big.quotient_truncating` takes just the quotient rounded toward zero |
 | [D6591](decisions/D6591.md) | Hosted big integers use a wider GCD window and split decimal digits with powers of five |
+| [D6653](decisions/D6653.md) | A map holds at most 2^32 entries in 16-byte buckets |

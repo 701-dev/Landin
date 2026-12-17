@@ -308,7 +308,7 @@ baselines and landed its first optimization rounds.
 
 ### R22.110 — `core/map`'s buckets in 16 bytes
 
-Status: planned
+Status: complete
 Depends on: none
 
 Carried from the third roadmap, planned on Q-1046 (2026-12-10): a map holds
@@ -323,15 +323,23 @@ baselines and `k-nucleotide` timed; the `2^32` limit refused as documented;
 every firmware image reaching `core/map` within its size limit; no other
 workload regressed.
 
+Done: D6653 keeps each bucket in 16 bytes, including the high bits
+needed to link 2^33 slots. Module tests pin the 2^32 entry limit and
+replacement at the limit. Paired x86-64 timings against 6658a73d9055 cut
+map removal by 19%, integer counting by 8% and k-nucleotide by 9%.
+The tour now describes the private fields. One 800-byte arena fixture
+tests rollback on both word widths, and its RV32 limits no longer quote
+stale sizes. SR-2746 and SR-3070 remain open.
+
 ### R22.111 — `numeric/statistics`'s `descriptive_sum` loop
 
-Status: planned
+Status: complete
 Depends on: none
 
 Carried from the third roadmap (planned on the maintainer's word of
-2026-12-12 for the library half of SR-3783, split into SR-3785; the compiler
+2026-12-12 for the library half of `SR-3783`, split into `SR-3785`; the compiler
 half — promoting named results to registers across a loop — stays open in
-SR-3783). Bounded to `numeric/statistics/descriptive.ldn` (no compiler or
+SR-2543). Bounded to `numeric/statistics/descriptive.ldn` (no compiler or
 backend change): keep `sum`, `finite` and `same` in locals inside
 `descriptive_sum` and assign the named results after the loop; hoist the
 per-element scaled select (`value * factor`) out of the unscaled loop where
@@ -341,9 +349,19 @@ final sum proves every element finite; rescan only on a non-finite sum).
 Exit evidence: by `library_costs.py --part methods`, measured base against
 change on one machine of each recorded kind (x86-64 and arm64),
 `statistics-variance-f64` and `statistics-variance-f32` back to at most
-their earlier times — or stating what remains for SR-3783's compiler half;
+their earlier times — or stating what remains for SR-2543's compiler work;
 results bit-identical; non-finite and overflow-handling behaviour (D5743)
-kept and pinned by `runtime/statistics-moments`; SR-3785 deleted.
+kept and pinned by `runtime/statistics-moments`; `SR-3785` deleted.
+
+Done: The ordinary sum keeps its running values local and checks finiteness
+after the loop. Only a non-finite result calls for a scan, and only overflow
+of finite inputs calls for scaling. Moving that scan into the mean also
+kept the unoptimized SiFive E image within flash. Paired variance times
+(f64, f32) fell from 3.010, 2.984 to 2.025, 1.997 ms on arm64 and from
+5.964, 5.328 to 2.854, 2.711 ms on x86-64. Both matched or beat the earlier
+loop on each host. All 150 sampled result words per architecture matched
+the base, including D5743's edges. Deleted `SR-3785`. SR-2543 records the
+comparison and retains the compiler work.
 
 ### R22.112 — `numeric/dense`'s packing, first write and panels
 
