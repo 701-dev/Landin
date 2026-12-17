@@ -513,6 +513,7 @@ package body Landin.Backend.Wasm is
                           Bytes (Array_Length (U, Item) - Prefix) * Bytes (N);
                         Filled : Bytes := Bytes (N);
                         Count : Bytes;
+                        procedure Operand (Value : Bytes);
                         procedure Operand (Value : Bytes) is
                         begin
                            Put (Repeats, 16#41#);
