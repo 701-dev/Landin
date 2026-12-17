@@ -526,7 +526,7 @@ class LimbShapes:
         #  quotient that long, and the decimal halving's of text.ldn.
         karatsuba, toom = width.thresholds()
         split_from = width.constant('core/big/limbs/divide.ldn', 'split_from')
-        convert_from = width.constant('core/big/limbs/text.ldn', 'convert_from')
+        convert_from, x86 = decimal_cutoffs(width)
         k, t, s, c = karatsuba, toom, split_from, convert_from
         self.products = [(1, 1), (2, 1), (1, 3), (3, 3), (5, 2),
                          (k - 2, k - 2), (k - 1, k - 1), (k, k), (k + 1, k + 1), (k + 1, k),
@@ -544,7 +544,7 @@ class LimbShapes:
                         (t + 1, t), (s + 1, s), (2 * t, s - 1), (100, 2),
                         (5 * s, 2 * s + 1), (2 * t + 1, t)]
         self.decimals = [c - 2, c - 1, c, c + 1, 2 * c - 1, 2 * c, 2 * c + 1,
-                         63, 64, 65, 79, 80]
+                         x86 - 1, x86, x86 + 1, 63, 64, 65, 79, 80]
         self.seeds = 10000
 
 
@@ -675,15 +675,23 @@ def divide_scratch(numerator, divisor, width=W32):
     return slots + deeper
 
 
+def decimal_cutoffs(width):
+    path = 'core/big/limbs/text.ldn'
+    usual = width.constant(path, 'convert_from')
+    if width.bits == 32:
+        return (usual,)
+    return usual, width.constant(path, 'x86_convert_from')
+
+
 class Decimal:
     """What text.ldn's hosted decimal text takes for limbs of WIDTH: a
     chunk's digits, the bounds on digits and limbs, and the fraction the
     powers' lengths are counted from."""
 
-    def __init__(self, width):
+    def __init__(self, width, cutoff):
         path = 'core/big/limbs/text.ldn'
         self.width = width
-        self.convert_from = width.constant(path, 'convert_from')
+        self.convert_from = cutoff
         self.chunk = width.constant(path, 'chunk_digits')
         self.digits_whole = width.constant(path, 'digits_whole')
         self.digits_part = width.constant(path, 'digits_part')
@@ -724,7 +732,11 @@ class Decimal:
 
 def decimal_scratch(count, width=W32):
     """text.ldn's hosted decimal_scratch, step for step."""
-    text = Decimal(width)
+    return max(decimal_room(count, Decimal(width, cutoff)) for cutoff in decimal_cutoffs(width))
+
+
+def decimal_room(count, text):
+    width = text.width
     if count < text.convert_from:
         return count
     digits = text.digits_whole * count + text.digits_part * count // 1000 + 1

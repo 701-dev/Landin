@@ -1308,8 +1308,9 @@ module, and no `core` module is in an import cycle or reaches half of
   Karatsuba and Toom-3 by size on hosted targets, from 40 and 150 limbs
   of 64 bits (D5338), and schoolbook alone on
   firmware, and division Knuth's Algorithm D, with Burnikel and Ziegler's
-  recursion from 48 limbs on hosted targets, where decimal text from
-  20 limbs splits by shifts and powers of five (D6591) and
+  recursion from 48 limbs on hosted targets, where decimal text splits
+  by shifts and powers of five from 30 limbs on x86-64 and 20 elsewhere
+  (D6591) and
   Algorithm D shifts neither operand, a quotient of one limb taking one
   pass (D5269); a 64-bit limb's products take the target's high multiply
   and its quotients by one limb a reciprocal (D5341); `big.add_product`

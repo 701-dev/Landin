@@ -6,7 +6,7 @@
 --  a limb's base, nine or nineteen, and each step is one pass over the
 --  limbs, so the work grows with the square of the length.
 --
---  On hosted targets a number of `convert_from` limbs or more is written
+--  On hosted targets a number of `cutoff` limbs or more is written
 --  by halves instead: divided by the power of ten of a chunk times 2^j
 --  digits with the most digits below the number's. The twos in that
 --  power are handled by shifting, so the division uses only its odd part.
@@ -57,7 +57,7 @@ end move_down
 
 fixed if compiler.os == freestanding then
     --- The length of scratch `write_decimal` needs for a number of `count`
-    --- limbs: as many limbs, and on hosted targets from 20 limbs room for
+    --- limbs: as many limbs, and on hosted targets from the cutoff room for
     --- the powers of five and the halves as well.
     public decimal_scratch: (count: usize) -> (slots: usize) =
         slots = count
@@ -102,6 +102,12 @@ fixed if compiler.os == freestanding then
 else
     --  The limbs from which writing by halves beats a chunk's passes.
     convert_from: usize = 20
+    x86_convert_from: usize = 30
+    fixed if compiler.arch == x86_64 then
+        cutoff: usize = x86_convert_from
+    else
+        cutoff: usize = convert_from
+    end if
 
     --  The most levels of powers: 10^(9 2^64) is longer than any slice.
     most_levels: usize = 64
@@ -138,7 +144,7 @@ else
     --  Whether `write_padded` writes `digits` digits of `length` limbs by
     --  the passes of a chunk.
     short: (digits: usize, length: usize) -> (yes: bool) =
-        yes = length < convert_from or digits <= 2 * chunk_digits
+        yes = length < cutoff or digits <= 2 * chunk_digits
     end short
 
     --  The scratch `write_padded` takes for `digits` digits of a number in
@@ -178,11 +184,11 @@ else
     end powers_scratch
 
     --- The length of scratch `write_decimal` needs for a number of `count`
-    --- limbs: as many limbs, and on hosted targets from 20 limbs room for
+    --- limbs: as many limbs, and on hosted targets from the cutoff room for
     --- the powers of five and the halves as well.
     public decimal_scratch: (count: usize) -> (slots: usize) =
         slots = count
-        return when count < convert_from
+        return when count < cutoff
         digits: usize = digit_bound(count)
         powers: usize = powers_scratch(digits)
         slots = powers + padded_scratch(digits, count)
@@ -232,28 +238,26 @@ else
         end divide_chunk
     end if
 
-    --  Three independent chains help on arm64. On x86-64 they slow
-    --  the short conversions, so keep its single chain.
-    grouped_digits: bool = compiler.arch == arm64
-
     --  Write exactly `lenof into` digits of `value`, which is below
     --  10^lenof into, leading zeros included, by the passes of a chunk,
     --  dividing them out of `scratch`, at least `lenof value` limbs.
-    write_chunks: (into: []mut u8, value: []limb, scratch: []mut limb) -> none =
-        mut length: usize = significant(value)
-        rest: []mut limb = scratch[0..<length]
-        copy(rest, value[0..<length])
-        mut end_at: usize = lenof into
-        while end_at > 0 do
-            mut chunk: limb = 0
-            if length > 0 then
-                chunk = divide_chunk(rest[0..<length])
-                length = significant(rest[0..<length])
-            end if
-            --  A full nineteen-digit chunk fits three independent
-            --  groups of six, six and seven digits. Extract their digits
-            --  together with short chains of word divisions.
-            if grouped_digits and end_at >= 19 then
+    --  Three independent chains help on arm64. Keeping the two loops
+    --  separate leaves the single chain's frame small on other targets.
+    fixed if compiler.arch == arm64 then
+        write_chunks: (into: []mut u8, value: []limb, scratch: []mut limb) -> none =
+            mut length: usize = significant(value)
+            rest: []mut limb = scratch[0..<length]
+            copy(rest, value[0..<length])
+            mut end_at: usize = lenof into
+            while end_at >= 19 do
+                mut chunk: limb = 0
+                if length > 0 then
+                    chunk = divide_chunk(rest[0..<length])
+                    length = significant(rest[0..<length])
+                end if
+                --  A full nineteen-digit chunk fits three independent
+                --  groups of six, six and seven digits. Extract their digits
+                --  together with short chains of word divisions.
                 high: limb = chunk / 1000000
                 mut upper: u32 = u32(high / 1000000)
                 mut middle: u32 = u32(high % 1000000)
@@ -270,17 +274,39 @@ else
                 end unchecked
                 end_at = end_at - 19
                 into[end_at] = u8('0') + u8(upper)
-                continue
-            end if
-            mut digits: usize = 0
-            while digits < chunk_digits and end_at > 0 do
-                dec end_at
-                into[end_at] = u8('0') + u8(chunk % 10)
-                chunk = chunk / 10
-                inc digits
             end while
-        end while
-    end write_chunks
+            if end_at > 0 then
+                mut chunk: limb = 0
+                if length > 0 then chunk = divide_chunk(rest[0..<length]) end if
+                while end_at > 0 do
+                    dec end_at
+                    into[end_at] = u8('0') + u8(chunk % 10)
+                    chunk = chunk / 10
+                end while
+            end if
+        end write_chunks
+    else
+        write_chunks: (into: []mut u8, value: []limb, scratch: []mut limb) -> none =
+            mut length: usize = significant(value)
+            rest: []mut limb = scratch[0..<length]
+            copy(rest, value[0..<length])
+            mut end_at: usize = lenof into
+            while end_at > 0 do
+                mut chunk: limb = 0
+                if length > 0 then
+                    chunk = divide_chunk(rest[0..<length])
+                    length = significant(rest[0..<length])
+                end if
+                mut digits: usize = 0
+                while digits < chunk_digits and end_at > 0 do
+                    dec end_at
+                    into[end_at] = u8('0') + u8(chunk % 10)
+                    chunk = chunk / 10
+                    inc digits
+                end while
+            end while
+        end write_chunks
+    end if
 
     --  Write exactly `lenof into` digits of `value`, which is below
     --  10^lenof into, leading zeros included: the digits of its quotient
@@ -368,7 +394,7 @@ else
             count = 1
             return
         end if
-        if significant(value) < convert_from then
+        if significant(value) < cutoff then
             --  The passes of a chunk over the digits the significant limbs
             --  allow.
             length = significant(value)
