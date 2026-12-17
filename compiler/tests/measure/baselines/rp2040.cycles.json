@@ -562,22 +562,22 @@
    "checksum": "0x05b0c76f"
   },
   "armv6-m/size-all/fourier-q15": {
-   "cycles": 277419,
+   "cycles": 274688,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "1a8850ac4a15802b1c2de58068d1b6b6a1854158953ae50467a0484048d244f3",
+   "image": "23e54d8906778958466ce8cde6f0bb525709f76732cb302fee4a0df4976b4d83",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv6-m/size-all/fourier-q31": {
-   "cycles": 262975,
+   "cycles": 259007,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "3d5fba295114e9adc9342b073fcb0a28712fb308feb41814d9b5285d438ededf",
+   "image": "1ebbbdd6b64d2da06996a254f5243bd4c67f90e215b360e9ba71ab5895846145",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
@@ -592,52 +592,52 @@
    "checksum": "0xfba6d045"
   },
   "armv6-m/size-all/fractional-angle-q15": {
-   "cycles": 16019,
+   "cycles": 15928,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "e81675998ca170e3ec51f11664cde765216097e71c392398c70a820af9a7cf07",
+   "image": "a2e9cec0ec43dd2fe49d7da721185e55f7f61faba372d4f124f55fbd1b4ad3fb",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv6-m/size-all/fractional-angle-q31": {
-   "cycles": 15649,
+   "cycles": 15558,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "5ae1f0ab9551bec679199ac18e8352fb69ac312082c9f152b5e55dbf95ab078a",
+   "image": "b0ad76c47ef18d4864ad1e857dbfb083d9ba6a9f5872fbc883cbe72098778efc",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv6-m/size-all/fractional-f32": {
-   "cycles": 81730,
+   "cycles": 81095,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "8f199402302a9d6d0f35ed9749f1c0328e8ae84bbd89bcdbe3a5e72bbeb29b6e",
+   "image": "346262b3442ac2b77429007e1e799d88fea67cdaf5952fbaed242d195f8ad056",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv6-m/size-all/fractional-q15": {
-   "cycles": 55119,
+   "cycles": 54893,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "40104aabc19866022503b80c768edd9a94eb3629180c456b17580074ecb93be9",
+   "image": "2cc880159482cc3830e6efe6ae59c59368975cc60929e25250628a2c29620777",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv6-m/size-all/fractional-q31": {
-   "cycles": 77714,
+   "cycles": 77125,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "d1bb02c33a88f12a003c0fe73b11d990dfef4332db5641a440212d97b5424a26",
+   "image": "bf7c25dae844a8103d519ed8d597a6554f1b7b9b43930dd1adcc36768287331c",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
@@ -662,22 +662,22 @@
    "checksum": "0x9558faa5"
   },
   "armv6-m/size-all/library-float": {
-   "cycles": 32884,
+   "cycles": 32687,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "b1dd8d905d68914696e2c34a89927786ab829161bdfe6774778c54ee102cca63",
+   "image": "226403559422f6e31c93bcb07a5373ba4835d5865b29e970ee4baee9f0ce9a05",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv6-m/size-all/library-integer": {
-   "cycles": 52741,
+   "cycles": 52161,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "972c9f027f1f5fa45411cc07cf6fcaf787c1db1c4fa68e0ce25c7ec1ecde5205",
+   "image": "d6557d07ef00cd7862b916a8d6ee93c7d250986450a091184bc14692235023b6",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -738,22 +738,22 @@
    "checksum": "0x05b0c76f"
   },
   "armv6-m/size-auto/fourier-q15": {
-   "cycles": 277419,
+   "cycles": 274688,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "1a8850ac4a15802b1c2de58068d1b6b6a1854158953ae50467a0484048d244f3",
+   "image": "23e54d8906778958466ce8cde6f0bb525709f76732cb302fee4a0df4976b4d83",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv6-m/size-auto/fourier-q31": {
-   "cycles": 262975,
+   "cycles": 259007,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "3d5fba295114e9adc9342b073fcb0a28712fb308feb41814d9b5285d438ededf",
+   "image": "1ebbbdd6b64d2da06996a254f5243bd4c67f90e215b360e9ba71ab5895846145",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
@@ -768,52 +768,52 @@
    "checksum": "0xfba6d045"
   },
   "armv6-m/size-auto/fractional-angle-q15": {
-   "cycles": 16019,
+   "cycles": 15928,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "e81675998ca170e3ec51f11664cde765216097e71c392398c70a820af9a7cf07",
+   "image": "a2e9cec0ec43dd2fe49d7da721185e55f7f61faba372d4f124f55fbd1b4ad3fb",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv6-m/size-auto/fractional-angle-q31": {
-   "cycles": 15649,
+   "cycles": 15558,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "5ae1f0ab9551bec679199ac18e8352fb69ac312082c9f152b5e55dbf95ab078a",
+   "image": "b0ad76c47ef18d4864ad1e857dbfb083d9ba6a9f5872fbc883cbe72098778efc",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv6-m/size-auto/fractional-f32": {
-   "cycles": 81730,
+   "cycles": 81095,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "8f199402302a9d6d0f35ed9749f1c0328e8ae84bbd89bcdbe3a5e72bbeb29b6e",
+   "image": "346262b3442ac2b77429007e1e799d88fea67cdaf5952fbaed242d195f8ad056",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv6-m/size-auto/fractional-q15": {
-   "cycles": 55119,
+   "cycles": 54893,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "40104aabc19866022503b80c768edd9a94eb3629180c456b17580074ecb93be9",
+   "image": "2cc880159482cc3830e6efe6ae59c59368975cc60929e25250628a2c29620777",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv6-m/size-auto/fractional-q31": {
-   "cycles": 77714,
+   "cycles": 77125,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "d1bb02c33a88f12a003c0fe73b11d990dfef4332db5641a440212d97b5424a26",
+   "image": "bf7c25dae844a8103d519ed8d597a6554f1b7b9b43930dd1adcc36768287331c",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
@@ -838,22 +838,22 @@
    "checksum": "0x9558faa5"
   },
   "armv6-m/size-auto/library-float": {
-   "cycles": 32884,
+   "cycles": 32687,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "b1dd8d905d68914696e2c34a89927786ab829161bdfe6774778c54ee102cca63",
+   "image": "226403559422f6e31c93bcb07a5373ba4835d5865b29e970ee4baee9f0ce9a05",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv6-m/size-auto/library-integer": {
-   "cycles": 52996,
+   "cycles": 52416,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "fc699c25ea4acdb5684afd3fbe627861b7496432d0a8e7a20f9b793fd5ed10e9",
+   "image": "e1b55263200a8e7f0d279efec5625ff79e0db5b3bd36c7db8357fcf0eb04c99f",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -914,22 +914,22 @@
    "checksum": "0x05b0c76f"
   },
   "armv6-m/size-off/fourier-q15": {
-   "cycles": 277601,
+   "cycles": 274871,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "567b4fe18edb5fde94ba81c87f0e4b1c125fb5a21d7da086fa242daafd5a11f5",
+   "image": "03ce848fc1929d7fa403ee973b3c118e1d442ef9026949ce3437f1adcf077fb6",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv6-m/size-off/fourier-q31": {
-   "cycles": 263180,
+   "cycles": 259211,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "a0bcbc1dd30e40a5f56aa524da35f527f162694f061d84ecb479e0230cc0618d",
+   "image": "f0bba5a39498e8c17597de1cff956a30d42449f01ffcb2c937af0d1644a9d6d0",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
@@ -944,52 +944,52 @@
    "checksum": "0xfba6d045"
   },
   "armv6-m/size-off/fractional-angle-q15": {
-   "cycles": 16035,
+   "cycles": 15944,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "e0cdaa3567f5f1025d9827c6845d6dbb204bad23dd9d74f93adb5552e4d4ce42",
+   "image": "d70c35475efcc5e2ff1d63da1988f94ada8f1def6757e52f080295dbd261d38e",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv6-m/size-off/fractional-angle-q31": {
-   "cycles": 15670,
+   "cycles": 15579,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "8c5d28a82298dcfec0d1c1b25a3d66795e45ccbc0429836a50eb0a18e2278f5e",
+   "image": "fc1176fa2d0e7ab340658d517e50300c46b161a78f845a2064bab9db62842d1e",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv6-m/size-off/fractional-f32": {
-   "cycles": 81810,
+   "cycles": 81174,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "0cdab3a70eae62e25920923eb35f863d42602d6c8220189df7d8731ff32235df",
+   "image": "fc45dc0da588ebe88140a44bd5ea6c42bae6b7768196d5279dfbc8035f1750d6",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv6-m/size-off/fractional-q15": {
-   "cycles": 55174,
+   "cycles": 54948,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "4547d135bd4e9d7b79a8f7bb8b60601f9f3b43056e058a13e83f3c179b32bb87",
+   "image": "907d07e65181f5232bb45966c19372fdcd12ae83ff25f851ceaef177412ee356",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv6-m/size-off/fractional-q31": {
-   "cycles": 77806,
+   "cycles": 77218,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "042474eb41aeee566ab4a3cf0a77fde8e96201fc542498b5026ec0c2735b8fe7",
+   "image": "a657e49778dd3d1bda3b86e2f2d6cbe083fa751d2e8843f33907d0b5381e7cf0",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
@@ -1014,22 +1014,22 @@
    "checksum": "0x9558faa5"
   },
   "armv6-m/size-off/library-float": {
-   "cycles": 32913,
+   "cycles": 32716,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "0be98a77a1b4419681d29a01de80bfd34536edda69af3c2a5a480272e1830bf0",
+   "image": "5c3204dae409bb45168fb6b23330b97aa4d09dbd52fef4d1818041875f375465",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv6-m/size-off/library-integer": {
-   "cycles": 53461,
+   "cycles": 52881,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "cf9bbb7384958d24a4d5865230e319337d875707dade10caa356d60d652bddb2",
+   "image": "f2699ffd85d9614a0c6f5817801076c8cbc2f32d5f7ff5c5ddae18c104eb9b99",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -1090,22 +1090,22 @@
    "checksum": "0x05b0c76f"
   },
   "armv6-m/speed-all/fourier-q15": {
-   "cycles": 259426,
+   "cycles": 256620,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "db083c8aa3afa6d8c3728d586513a207813cdd7d1055b0c21be1b27575bfa57e",
+   "image": "f8ab471a93119ef807493e5f3511e055c32f5e83e3667a640f4d6e3d052712e0",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv6-m/speed-all/fourier-q31": {
-   "cycles": 259163,
+   "cycles": 255194,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "29e6dd4e492a3676dc8cdd3f44d91c8d33a95802bba8494fdb8a9f01cb33df0a",
+   "image": "02c110c71329969c3235a5b544d278f5b89cdf9f1b9c6616b69e55014f33b7a9",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
@@ -1120,62 +1120,62 @@
    "checksum": "0xfba6d045"
   },
   "armv6-m/speed-all/fractional-angle-q15": {
-   "cycles": 15949,
+   "cycles": 15821,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "87a791a888bd9663c461521aae2c481b06321d93b183786bc73d2d42e04ee419",
+   "image": "99e485afc97c2fcbdbb728944e85fd16e1f1ab0df9c0df0a9424574699585a12",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv6-m/speed-all/fractional-angle-q31": {
-   "cycles": 15558,
+   "cycles": 15462,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "6becfc97625b885c6a5cdeaa732aa20aa8f54384e9ca2045b59ec538cf1754b1",
+   "image": "5db014aea05f5a9425bb9294fa5c7cb1dacfd4cbee3e45b23e3d2bd98cefe36d",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv6-m/speed-all/fractional-f32": {
-   "cycles": 81360,
+   "cycles": 80734,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "e605d64adf41b77e6ede6fe35447d9305d7c7b4f1d78fc6284898363a2223fa2",
+   "image": "3f16dcdbebcf6e2cb378ec1114351cb4a74fd633ac965f2eecc47a8296a50e05",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv6-m/speed-all/fractional-q15": {
-   "cycles": 52700,
+   "cycles": 52517,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "934cfdb3294efe9251a9e806dfa79b4d87c6405c27f3a34a4fb8ef2213ad5beb",
+   "image": "3397bd7c62308383f774230963ffaa8c4497139fbf88e4ad1f6da2eb8bfccfb8",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv6-m/speed-all/fractional-q31": {
-   "cycles": 76935,
+   "cycles": 76390,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "165659d63a47deb04e1e452a0af24e8eccbd58539fb2789d037c833417a2e298",
+   "image": "8c899f71c3f14985ea8a89947e89f1a6b737c40e14b8e112a2663cd2e34acdcf",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "armv6-m/speed-all/fractional-sine-q15": {
-   "cycles": 8103,
+   "cycles": 8081,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "2dac8c2f5ca90d828e8efbf29f87d832d631561ad875cbf88110bef549ce7169",
+   "image": "754df39c747338decfb6f008e99677d7e62ebea2fc0347774cfa8720e610d286",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
@@ -1190,22 +1190,22 @@
    "checksum": "0x9558faa5"
   },
   "armv6-m/speed-all/library-float": {
-   "cycles": 32774,
+   "cycles": 32583,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "51147b924ebca9fc64550b41108fe203dfc8750f251a7c6c78b493ccf0b1325a",
+   "image": "53c504eb129cc1c02f0418782ccf2d488d68c773d4f62575a87aa4652c0cfc4e",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv6-m/speed-all/library-integer": {
-   "cycles": 51443,
+   "cycles": 50863,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "60e46d6bb39c4f86f81e501eaf262da7f9bff80a0a9bf6ca12e4a8a6cb336990",
+   "image": "b0308beff9cbe3aefb05e8a07d4f535903d529fac955ae6eb9f64cbef6dba2d5",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -1266,22 +1266,22 @@
    "checksum": "0x05b0c76f"
   },
   "armv6-m/speed-auto/fourier-q15": {
-   "cycles": 259426,
+   "cycles": 256620,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "db083c8aa3afa6d8c3728d586513a207813cdd7d1055b0c21be1b27575bfa57e",
+   "image": "f8ab471a93119ef807493e5f3511e055c32f5e83e3667a640f4d6e3d052712e0",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv6-m/speed-auto/fourier-q31": {
-   "cycles": 259163,
+   "cycles": 255194,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "29e6dd4e492a3676dc8cdd3f44d91c8d33a95802bba8494fdb8a9f01cb33df0a",
+   "image": "02c110c71329969c3235a5b544d278f5b89cdf9f1b9c6616b69e55014f33b7a9",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
@@ -1296,62 +1296,62 @@
    "checksum": "0xfba6d045"
   },
   "armv6-m/speed-auto/fractional-angle-q15": {
-   "cycles": 15949,
+   "cycles": 15821,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "87a791a888bd9663c461521aae2c481b06321d93b183786bc73d2d42e04ee419",
+   "image": "99e485afc97c2fcbdbb728944e85fd16e1f1ab0df9c0df0a9424574699585a12",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv6-m/speed-auto/fractional-angle-q31": {
-   "cycles": 15558,
+   "cycles": 15462,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "6becfc97625b885c6a5cdeaa732aa20aa8f54384e9ca2045b59ec538cf1754b1",
+   "image": "5db014aea05f5a9425bb9294fa5c7cb1dacfd4cbee3e45b23e3d2bd98cefe36d",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv6-m/speed-auto/fractional-f32": {
-   "cycles": 81360,
+   "cycles": 80734,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "e605d64adf41b77e6ede6fe35447d9305d7c7b4f1d78fc6284898363a2223fa2",
+   "image": "3f16dcdbebcf6e2cb378ec1114351cb4a74fd633ac965f2eecc47a8296a50e05",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv6-m/speed-auto/fractional-q15": {
-   "cycles": 52700,
+   "cycles": 52517,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "934cfdb3294efe9251a9e806dfa79b4d87c6405c27f3a34a4fb8ef2213ad5beb",
+   "image": "3397bd7c62308383f774230963ffaa8c4497139fbf88e4ad1f6da2eb8bfccfb8",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv6-m/speed-auto/fractional-q31": {
-   "cycles": 76935,
+   "cycles": 76390,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "165659d63a47deb04e1e452a0af24e8eccbd58539fb2789d037c833417a2e298",
+   "image": "8c899f71c3f14985ea8a89947e89f1a6b737c40e14b8e112a2663cd2e34acdcf",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "armv6-m/speed-auto/fractional-sine-q15": {
-   "cycles": 8103,
+   "cycles": 8081,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "2dac8c2f5ca90d828e8efbf29f87d832d631561ad875cbf88110bef549ce7169",
+   "image": "754df39c747338decfb6f008e99677d7e62ebea2fc0347774cfa8720e610d286",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
@@ -1366,22 +1366,22 @@
    "checksum": "0x9558faa5"
   },
   "armv6-m/speed-auto/library-float": {
-   "cycles": 32774,
+   "cycles": 32583,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "51147b924ebca9fc64550b41108fe203dfc8750f251a7c6c78b493ccf0b1325a",
+   "image": "53c504eb129cc1c02f0418782ccf2d488d68c773d4f62575a87aa4652c0cfc4e",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv6-m/speed-auto/library-integer": {
-   "cycles": 51443,
+   "cycles": 50863,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "60e46d6bb39c4f86f81e501eaf262da7f9bff80a0a9bf6ca12e4a8a6cb336990",
+   "image": "b0308beff9cbe3aefb05e8a07d4f535903d529fac955ae6eb9f64cbef6dba2d5",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -1442,22 +1442,22 @@
    "checksum": "0x05b0c76f"
   },
   "armv6-m/speed-off/fourier-q15": {
-   "cycles": 259609,
+   "cycles": 256803,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "a00f0d2522b53357d6dca44d18e1d9aaefbf886a98bce345f5ac716a6925e7a9",
+   "image": "638a9c3d837d74cb29b31e2b4593f58038c8ebcf0a6ac8605c7c0aeaf4baca97",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv6-m/speed-off/fourier-q31": {
-   "cycles": 259367,
+   "cycles": 255399,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "591d4f7c579226da2ad127bb05c685bab73607ee3a6103f26d16f70f3afa60e6",
+   "image": "4cbcac44dbaba1e5e7b932c1bbb8f5a3ce0d0a2c3ce5971815be301794b39d1e",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
@@ -1472,62 +1472,62 @@
    "checksum": "0xfba6d045"
   },
   "armv6-m/speed-off/fractional-angle-q15": {
-   "cycles": 15966,
+   "cycles": 15837,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "a74286b9acc5f02bb493b07bab6464e9920570f4c0e5d3f48a75d467e9a7dbf6",
+   "image": "4193ac630156df309fa6154b1e721f2120dde0417c2d1c82acbf3a0a97012b3b",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv6-m/speed-off/fractional-angle-q31": {
-   "cycles": 15579,
+   "cycles": 15483,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "c75e81b4356b6d0fe04a398a8ffcf69a7e22fb0ccfd6bd904192475f292df992",
+   "image": "58280a2d92af92f2593440493a1a816630c6da711911d7407d0a5501e2338c49",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv6-m/speed-off/fractional-f32": {
-   "cycles": 81440,
+   "cycles": 80815,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "ebb02274ffe73fb6050073c4a40e613706cdf0d57ec8323acb022c0ee6d1b550",
+   "image": "234f648ba91502dfc9b1090ad95b19188d1486c274d48ad2b87f86e3535d7d30",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv6-m/speed-off/fractional-q15": {
-   "cycles": 52755,
+   "cycles": 52572,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "ab2d0d6951ca828a4e3b244e0464482886469c736a26e34318aafde810ef269e",
+   "image": "db11ac8657ebaafde58ccba27536743b4e612b5880f7b6803ec726d5ceb3261f",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv6-m/speed-off/fractional-q31": {
-   "cycles": 77028,
+   "cycles": 76482,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "bb106158c453f8acb5fac99a349ad0b22509f9e50744bd78f7a809d4db682ba0",
+   "image": "b56a01b46e21d19ad63b8bc28713333eb955d491b9a07ac3b75b91a08435270f",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "armv6-m/speed-off/fractional-sine-q15": {
-   "cycles": 8113,
+   "cycles": 8092,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "5c64cc970e5ab6a19538bc2f0913486fa002caef756b375d517764adc1815419",
+   "image": "69b8c69a2e5c1f2163dc5988cd59d3440329f5f97c9d9d2d3fbe5b02789f9cb8",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
@@ -1542,22 +1542,22 @@
    "checksum": "0x9558faa5"
   },
   "armv6-m/speed-off/library-float": {
-   "cycles": 32803,
+   "cycles": 32612,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "17c0540ae561da1da25fd762fba5dbb54b2c1cfeac2bbd101f3c841b067b96f2",
+   "image": "3e0529b4b05912611016b6a87f77c6e2fdf74a298513049b420e81a7a612731f",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv6-m/speed-off/library-integer": {
-   "cycles": 52163,
+   "cycles": 51583,
    "unit": "microseconds",
    "counter": "TIMERAWL",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "26a1f83c8b55ca23ae7146122a358de691aede1e4586c898cf12ee8d0cf2f14f",
+   "image": "954d162cf808668f22ab70b7af83072bcbe7afc0811b42dfa15ddd564940b45e",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
