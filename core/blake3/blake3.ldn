@@ -1,0 +1,173 @@
+--  BLAKE3, unkeyed hash mode. See sections 2–5 of
+--  https://www.ietf.org/archive/id/draft-aumasson-blake3-00.html.
+import core/mem
+
+iv: [8]u32 = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+              0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+permutation: [16]usize = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8]
+chunk_start: u32 = 1
+chunk_end: u32 = 2
+parent: u32 = 4
+root: u32 = 8
+
+context: type = struct
+    cv: [8]u32
+    words: [16]u32
+    used: usize
+    blocks: usize
+    chunks: u64
+    --  One eight-word chaining value for each set bit of chunks.
+    stack: [432]u32
+    depth: usize
+end context
+
+--- Caller-owned streaming BLAKE3 state for messages up to 2^64 - 1 bytes.
+--- Input and output lengths are public. Copying a state forks the stream.
+public state: type = context
+
+--- Start an unkeyed BLAKE3 hash.
+public new: () -> (result: state) =
+    result = zeroed
+    result.cv = iv
+end new
+
+mix: (inout v: [16]u32, a: usize, b: usize, c: usize, d: usize,
+      x: u32, y: u32) -> none =
+    v[a] = v[a] +% v[b] +% x
+    first := v[d] ^ v[a]
+    v[d] = (first >> 16) | (first << 16)
+    v[c] = v[c] +% v[d]
+    second := v[b] ^ v[c]
+    v[b] = (second >> 12) | (second << 20)
+    v[a] = v[a] +% v[b] +% y
+    third := v[d] ^ v[a]
+    v[d] = (third >> 8) | (third << 24)
+    v[c] = v[c] +% v[d]
+    fourth := v[b] ^ v[c]
+    v[b] = (fourth >> 7) | (fourth << 25)
+end mix
+
+compress: (cv: [8]u32, words: [16]u32, counter: u64, size: usize,
+           flags: u32) -> (v: [16]u32) =
+    v = zeroed
+    for i in usize(0)..<8 do
+        v[i] = cv[i]
+    end for
+    for i in usize(0)..<4 do
+        v[i + 8] = iv[i]
+    end for
+    v[12] = u32(counter & 0xffffffff)
+    v[13] = u32(counter >> 32)
+    v[14] = u32(size)
+    v[15] = flags
+    mut m := words
+    for round in 0..<7 do
+        mix(v, 0, 4, 8, 12, m[0], m[1])
+        mix(v, 1, 5, 9, 13, m[2], m[3])
+        mix(v, 2, 6, 10, 14, m[4], m[5])
+        mix(v, 3, 7, 11, 15, m[6], m[7])
+        mix(v, 0, 5, 10, 15, m[8], m[9])
+        mix(v, 1, 6, 11, 12, m[10], m[11])
+        mix(v, 2, 7, 8, 13, m[12], m[13])
+        mix(v, 3, 4, 9, 14, m[14], m[15])
+        if round < 6 then
+            previous := m
+            for i in usize(0)..<16 do
+                m[i] = previous[permutation[i]]
+            end for
+        end if
+    end for
+    for i in usize(0)..<8 do
+        v[i] = v[i] ^ v[i + 8]
+        v[i + 8] = v[i + 8] ^ cv[i]
+    end for
+end compress
+
+--  Replace the current node with the parent of the last saved subtree
+--  and this node. Keep the parent uncompressed until its role is known.
+join: (inout s: state, counter: u64, flags: u32) -> none =
+    right := compress(s.cv, s.words, counter, s.used, flags)
+    s.depth = s.depth - 1
+    for i in usize(0)..<8 do
+        s.words[i] = s.stack[s.depth * 8 + i]
+        s.words[i + 8] = right[i]
+    end for
+    s.cv = iv
+    s.used = 64
+end join
+
+--  Another byte is available, so this full block cannot be the root.
+advance: (inout s: state) -> none =
+    if s.blocks == 15 then
+        mut counter := s.chunks
+        mut flags := chunk_end
+        s.chunks = s.chunks + 1
+        mut total := s.chunks
+        while total & 1 == 0 do
+            join(s, counter, flags)
+            counter = 0
+            flags = parent
+            total = total >> 1
+        end while
+        top := compress(s.cv, s.words, counter, 64, flags)
+        for i in usize(0)..<8 do
+            s.stack[s.depth * 8 + i] = top[i]
+        end for
+        s.depth = s.depth + 1
+        s.cv = iv
+        s.blocks = 0
+    else
+        flags: u32 = if s.blocks == 0 then chunk_start else 0 end if
+        next := compress(s.cv, s.words, s.chunks, 64, flags)
+        for i in usize(0)..<8 do
+            s.cv[i] = next[i]
+        end for
+        s.blocks = s.blocks + 1
+    end if
+    s.words = zeroed
+    s.used = 0
+end advance
+
+--- Append data, retaining the last block even at a chunk boundary.
+public update: (inout s: state, data: []u8) -> none =
+    for i in usize(0)..<lenof data do
+        if s.used == 64 then advance(s) end if
+        at := s.used >> 2
+        shift := u32(s.used & 3) << 3
+        s.words[at] = s.words[at] | (u32(data[i]) << shift)
+        s.used = s.used + 1
+    end for
+end update
+
+--- Fill output from the beginning of the extendable output stream.
+--- Use 32 bytes for the usual digest. This wipes s, so start again with new.
+public finalize: (inout s: state, output: []mut u8) -> none =
+    mut flags := chunk_end
+    if s.blocks == 0 then flags = flags | chunk_start end if
+    mut counter := s.chunks
+    while s.depth > 0 do
+        join(s, counter, flags)
+        flags = parent
+        counter = 0
+    end while
+    counter = 0
+    mut at: usize = 0
+    while at < lenof output do
+        block := compress(s.cv, s.words, counter, s.used, flags | root)
+        mut i: usize = 0
+        while i < 64 and at < lenof output do
+            shift := u32(i & 3) << 3
+            output[at] = u8((block[i >> 2] >> shift) & 255)
+            i = i + 1
+            at = at + 1
+        end while
+        counter = counter + 1
+    end while
+    first: ptr mut [1]u8 = ptr(usize(addr s))
+    mut bytes := first.val[0..<1]
+    unchecked begin
+        --  The view starts at s and spans its complete representation.
+        bytes = bytes[0..<sizeof state]
+    end unchecked
+    mem.zero_explicit(bytes)
+end finalize
