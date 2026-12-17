@@ -1776,10 +1776,13 @@ package body Landin.Backend.X86_64.Allocation is
             Id : constant Landin.IR.Value_Id := Landin.IR.Value_Id (Value);
             Op : constant Landin.IR.Opcode :=
               Landin.IR.Op_Of (Of_Unit, Item, Id);
+            Vector : constant Boolean :=
+              Op = Landin.IR.Load_Indirect
+              and then Landin.IR.Is_Vector (Of_Unit, Item, Id);
          begin
             if Has_Assembly or else Result.Value (Value).Address_Required
-              or else Landin.IR.Result_Of (Of_Unit, Item, Id)
-                not in Landin.Types.Float_Name
+              or else (not Vector and then Landin.IR.Result_Of
+                         (Of_Unit, Item, Id) not in Landin.Types.Float_Name)
               or else Lasts (Value) <= Starts (Value)
               or else Op not in Landin.IR.Load | Landin.IR.Load_Datum
                 | Landin.IR.Load_Element | Landin.IR.Load_Field
@@ -1827,6 +1830,16 @@ package body Landin.Backend.X86_64.Allocation is
                      Read_At := Position;
                   end if;
                end loop;
+               --  A packed FMA may first move the addend, but never
+               --  writes a register in the factor's address. Only one
+               --  factor can pass the intervening-instructions test.
+               if Vector then
+                  return Reads = 1 and then Read_At in 1 | 2
+                    and then Landin.IR.Op_Of (Of_Unit, Item, User)
+                      = Landin.IR.Lanewise
+                    and then Landin.IR.Lane_Op_Of (Of_Unit, Item, User)
+                      = Landin.IR.Fused_Multiply_Add;
+               end if;
                return Reads = 1
                  and then Takes_Memory (Of_Unit, Item, User, Read_At);
             end;

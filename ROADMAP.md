@@ -251,7 +251,7 @@ the missing explanation of allocation choices. Tier 2 gate run 49934263124
 
 ### R16.95 — x86-64 broadcasts and fused adds reading memory
 
-Status: planned
+Status: complete
 Depends on: none
 
 A broadcast of a loaded element is two instructions at `x86-64-v3`, a scalar
@@ -270,6 +270,15 @@ kernel's step counted at six broadcast instructions; a routine of twelve
 sums by four columns compiled with no spill; `library_costs.py --part linalg`
 and the 1000 by 1000 product timed against the item's base, none slower, with
 results bit-identical.
+
+Done: The base already reads all six broadcasts from memory in the dense
+kernel. At both float widths a packed fused add now reads a single-use
+vector factor through its address when no intervening instruction is
+emitted. The twelve-row by four-column loop went from three spills to
+none. Against `22ab3b6e53ba` the linalg and 1000 by 1000 product executables
+were byte-identical. The latter took 63.08 and 62.40 ms respectively on
+the base and candidate over 32 paired runs. SR-3050 stays open for an
+explanation of placement choices beyond instruction selection.
 
 ### R16 gate
 
