@@ -1,8 +1,8 @@
 {
   "status": "passed",
-  "image_sha256": "78ca60ad6839ec91e967f086ac2c04abefd6fef64d863814c91523c36e88041c",
+  "image_sha256": "119ff780e906283a676003b82c6c286231372b978ca026163101c5b483432c9b",
   "image_name": "board.elf.bin",
-  "elf_sha256": "7a3836c524f3ad5f093654fa4bdbc2776ce2522bfed7cdb266e9193609187b42",
+  "elf_sha256": "daad609fb079796d7d2119f0ecec8cd796fd23a770979ee61144ff93112cac55",
   "image": {
     "chip": 0,
     "revisions": [
@@ -12,12 +12,12 @@
     "entry": "0x40080400",
     "segments": [
       "0x40080000+0x404",
-      "0x40080404+0x4f38",
+      "0x40080404+0x4f08",
       "0x3ffb0000+0x28",
       "0x3ffb0028+0x58"
     ],
-    "checksum": "0x51",
-    "sha256": "88e9e05f29b450a14ff81510c608277a89a30e48a68cee9382aaba9b34535227"
+    "checksum": "0x2b",
+    "sha256": "16c6038b04b40f27e4355351f74979831650309c6b997a57f4856a39b5c53952"
   },
   "instructions": [
     "call8",
@@ -34,8 +34,8 @@
     "boot_reason": 1,
     "app_state": 2,
     "timer_events": [
-      839,
-      1255
+      840,
+      1254
     ],
     "trap_count": 0,
     "startup_reset": "CHIP_PU",
@@ -48,7 +48,7 @@
     "boot": "SPI_FAST_FLASH_BOOT",
     "loads": [
       "0x40080000+0x404",
-      "0x40080404+0x4f38",
+      "0x40080404+0x4f08",
       "0x3ffb0000+0x28",
       "0x3ffb0028+0x58"
     ],
@@ -72,7 +72,7 @@
     },
     "interrupts": {
       "receive_pending": "0x18042",
-      "timer_pending": "0x818040"
+      "timer_pending": "0x818042"
     },
     "atomics": {
       "x": 116,
@@ -94,7 +94,7 @@
       "timer_interrupts_meanwhile": 100
     },
     "stream": {
-      "timer_events": 4805,
+      "timer_events": 4829,
       "receive_interrupts": 6630,
       "echoed": 3014,
       "sent": 3614
@@ -156,7 +156,7 @@
     "recoveries": 2,
     "dropped": 44,
     "overflows": 1,
-    "entries": 6973,
+    "entries": 6974,
     "boot_reason": 1,
     "byte_cell": 116,
     "half_cell": 29789,
@@ -164,10 +164,10 @@
   },
   "readback": [
     "0x40080000+0x404",
-    "0x40080404+0x4f38",
+    "0x40080404+0x4f08",
     "0x3ffb0000+0x28"
   ],
-  "uart_sha256": "f048f8f4aefe3914c1ce67ea9ba457c153ec3ccb480f5a3cd0d1929c865e5e98",
+  "uart_sha256": "718f0744cd500a5aed24ae09e44d634e28f0aff08b014b63063796c590ced006",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -187,33 +187,33 @@
       }
     }
   },
-  "seconds": 28.574,
+  "seconds": 28.034,
   "kernel_usb": {
-    "since": 1797030475.9020255,
-    "until": 1797030504.445474,
+    "since": 1797498631.1821024,
+    "until": 1797498659.1876347,
     "lines": [
       {
-        "time": 1797030481.226901,
-        "text": "rigpi kernel: usb 1-1.2.3.4.4: USB disconnect, device number 121"
+        "time": 1797498636.602951,
+        "text": "rigpi kernel: usb 1-1.2.3.4.4: USB disconnect, device number 23"
       },
       {
-        "time": 1797030483.836685,
-        "text": "rigpi kernel: usb 1-1.2.3.4.4: new full-speed USB device number 21 using xhci_hcd"
+        "time": 1797498639.208681,
+        "text": "rigpi kernel: usb 1-1.2.3.4.4: new full-speed USB device number 40 using xhci_hcd"
       },
       {
-        "time": 1797030483.956694,
+        "time": 1797498639.310515,
         "text": "rigpi kernel: usb 1-1.2.3.4.4: ch341-uart converter now attached to ttyUSB4"
       },
       {
-        "time": 1797030500.314983,
-        "text": "rigpi kernel: usb 1-1.2.3.4.4: USB disconnect, device number 21"
+        "time": 1797498655.083027,
+        "text": "rigpi kernel: usb 1-1.2.3.4.4: USB disconnect, device number 40"
       },
       {
-        "time": 1797030502.864685,
-        "text": "rigpi kernel: usb 1-1.2.3.4.4: new full-speed USB device number 22 using xhci_hcd"
+        "time": 1797498657.660677,
+        "text": "rigpi kernel: usb 1-1.2.3.4.4: new full-speed USB device number 41 using xhci_hcd"
       },
       {
-        "time": 1797030502.966202,
+        "time": 1797498657.764478,
         "text": "rigpi kernel: usb 1-1.2.3.4.4: ch341-uart converter now attached to ttyUSB4"
       }
     ],
@@ -239,8 +239,8 @@
       "tag": "t",
       "h": "00000c9a",
       "c": "00000002",
-      "i": "00001b3d",
-      "m": "00001a02",
+      "i": "00001b3e",
+      "m": "00001a39",
       "p": "00018042",
       "q": "00818040",
       "k": "00000064",
@@ -259,7 +259,6 @@
     "power-off",
     "hub-status",
     "power-on",
-    "hub-wait",
     "hub-wait",
     "jtag-cold-reset-cause",
     "jtag-cold-boot-reason",

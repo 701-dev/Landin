@@ -1,10 +1,10 @@
 {
   "status": "passed",
-  "image_sha256": "6e59ca29968e5b10469e95d71be6526b81cc0d077ad6e24841d2d465039e65d7",
+  "image_sha256": "05f7116335499b4eef5c1ec892dfe4a1280156bacef861240db94d3bcf814f36",
   "image_name": "board.elf",
   "amoadd": [
     {
-      "address": "200012dc",
+      "address": "200012bc",
       "function": "add_u32"
     }
   ],
@@ -34,7 +34,7 @@
       "held_by_fifo": 32,
       "restarts": 3,
       "dma_completions": 2,
-      "timer_events": 1635,
+      "timer_events": 1627,
       "echoed": 11202,
       "sent": 11572
     },
@@ -62,7 +62,7 @@
     "reports": 7,
     "trans_count": 1094
   },
-  "uart_sha256": "1883d332f15550a1be7f6373a74ce8de367298d17777603fd5942ca806f195a3",
+  "uart_sha256": "b4a8194cb6301f68b85fb513a2805b1a8e8992d5b472c90e8893edd6ada0f4cf",
   "mode": "ram",
   "warm_load": {
     "board": "rp2350_hazard3",
@@ -94,7 +94,7 @@
       "rom_reset": false,
       "timer0_debug_pause": 2
     },
-    "elf_sha256": "6e59ca29968e5b10469e95d71be6526b81cc0d077ad6e24841d2d465039e65d7",
+    "elf_sha256": "05f7116335499b4eef5c1ec892dfe4a1280156bacef861240db94d3bcf814f36",
     "entry": 536870912,
     "flash_written": false,
     "format_version": 1,
@@ -109,11 +109,11 @@
       },
       {
         "address": 536871696,
-        "bytes": 15524,
-        "sha256": "a8b431cc8272cf18ead4a834ef16891904bb57b697c5cb25cef2e43d546317ba"
+        "bytes": 15468,
+        "sha256": "b4f76eee8e17441c5c2eeab1bec330db40f7d3ef011a2d4908f62051101e6c91"
       },
       {
-        "address": 536887224,
+        "address": 536887168,
         "bytes": 24,
         "sha256": "0baeda3ef5f538e158d6ac7360696feeb17ae6c79c7051b93d129730e8a806e2"
       }
@@ -122,10 +122,10 @@
     "status": "passed",
     "vector": 536871424
   },
-  "seconds": 11.828,
+  "seconds": 11.988,
   "kernel_usb": {
-    "since": 1797030075.6025634,
-    "until": 1797030087.4103425,
+    "since": 1797498225.075097,
+    "until": 1797498237.0425084,
     "lines": [],
     "status": "captured"
   },
@@ -143,7 +143,7 @@
       "h": "00002bc2",
       "c": "00000003",
       "d": "00000002",
-      "m": "00000663",
+      "m": "0000065b",
       "u": "00000001",
       "p": "8000000b",
       "n": "00000446",

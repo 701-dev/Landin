@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "image_sha256": "cedcb6bcba0fb67e475bab2db79eea202ea480bffa07eff3258cc50d2d32aba7",
+  "image_sha256": "1d7a71d97fe1e8575be1343e69f4612e71d85d4efe6734c55775d5dbc9d2c11d",
   "image_name": "board.elf",
   "second_stage_crc32": "e5e96a65",
   "second_stage_sha256": "bb2162f7be7e4aeb609c398074206139e53a83696702a404021297271f3cd140",
@@ -33,7 +33,7 @@
       "held_by_fifo": 32,
       "restarts": 3,
       "dma_completions": 2,
-      "timer_events": 10054,
+      "timer_events": 10061,
       "echoed": 11202,
       "sent": 11572
     },
@@ -48,7 +48,7 @@
     "usb_events": 1,
     "trans_count": 1094
   },
-  "uart_sha256": "a031ca6d1f3399608b72135447fe731341149a24587aca570f88121863fb58ef",
+  "uart_sha256": "7b00b39cc3eafbab46599563f516e07a4a2d49b9143220dbe945b53e566dbf04",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -60,10 +60,10 @@
       "elf_sha256": "9badb062ed95e960626b0a7e0d5381e4c869c4b13f91c16146dc8aeaa239a0f8"
     }
   },
-  "seconds": 28.91,
+  "seconds": 29.039,
   "kernel_usb": {
-    "since": 1797030036.4132032,
-    "until": 1797030065.3051362,
+    "since": 1797498186.1180334,
+    "until": 1797498215.138602,
     "lines": [],
     "status": "captured"
   },
@@ -80,7 +80,7 @@
       "h": "00002bc2",
       "c": "00000003",
       "d": "00000002",
-      "m": "00002746",
+      "m": "0000274d",
       "u": "00000001",
       "p": "00000015",
       "n": "00000446",
