@@ -203,6 +203,7 @@ package body Landin.Tests.X86_Optimization_Suite is
    procedure Arrays_In_Vector_Registers
      (Item : in out Landin.Testing.Context);
 
+   procedure Vector_Memory_Sources (Item : in out Landin.Testing.Context);
    procedure Vector_Copies_And_VEX_Forms
      (Item : in out Landin.Testing.Context);
    procedure AVX_Forms_Write_Their_Destination
@@ -1289,6 +1290,61 @@ package body Landin.Tests.X86_Optimization_Suite is
          end;
       end loop;
    end Arrays_In_Vector_Registers;
+
+   procedure Vector_Memory_Sources (Item : in out Landin.Testing.Context) is
+      Facts : constant Landin.Targets.Target_Facts :=
+        Landin.Targets.Linux_X86_64;
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create
+          (Facts, Landin.Targets.Levels.Level_Named (Facts, "x86-64-v3"));
+      Source : constant String :=
+        "public doubles: (p: ptr f64, a: ptr [4]f64) -> (r: f64) = "
+        & "mut s: [4]f64 = zeroed b: [4]f64 = [of p.val] "
+        & "s = compiler.fused_multiply_add(b, a.val, s) "
+        & "r = s[0] + b[1] end doubles "
+        & "public singles: (p: ptr f32, a: ptr [8]f32) -> (r: f32) = "
+        & "mut s: [8]f32 = zeroed b: [8]f32 = [of p.val] "
+        & "s = compiler.fused_multiply_add(a.val, b, s) "
+        & "r = s[0] end singles "
+        & "public shared: (a: ptr [4]f64) -> (r: f64) = "
+        & "mut s: [4]f64 = zeroed x := a.val "
+        & "s = compiler.fused_multiply_add(x, x, s) "
+        & "r = s[0] end shared "
+        & "public changed: (a: ptr mut [4]f64, b: [4]f64) -> (r: f64) = "
+        & "mut s: [4]f64 = zeroed x := a.val a.val = b "
+        & "s = compiler.fused_multiply_add(x, b, s) "
+        & "r = s[0] end changed";
+   begin
+      Lower (Item, Work, Source, (Opt.Speed, Opt.Off));
+      declare
+         Text : constant String := Emitted (Work, (Opt.Speed, Opt.Off));
+         D : constant String := Routine (Text, "doubles");
+         S : constant String := Routine (Text, "singles");
+      begin
+         Check_Assembly
+           (Item, D, Contains (D, "vbroadcastsd (")
+            and then Contains (D, "vfmadd231pd ("),
+            "broadcast and fused product read f64 memory operands");
+         Check_Assembly
+           (Item, S, Contains (S, "vbroadcastss (")
+            and then Contains (S, "vfmadd231ps ("),
+            "broadcast and fused product read f32 memory operands");
+         for Changed in Boolean
+         loop
+            declare
+               Body_Text : constant String :=
+                 Routine (Text, (if Changed then "changed" else "shared"));
+            begin
+               Check_Assembly
+                 (Item, Body_Text, Contains (Body_Text, "vmovupd (")
+                  and then Contains (Body_Text, "vfmadd")
+                  and then not Contains (Body_Text, "vfmadd231pd (")
+                  and then not Contains (Body_Text, "vfmadd132pd ("),
+                  "a second read or a store keeps the vector load");
+            end;
+         end loop;
+      end;
+   end Vector_Memory_Sources;
 
    --  D4982: a whole array of a vector register's size read through an
    --  address, an element of a `[][2]f64` slice here, is one vector load.
@@ -3924,6 +3980,9 @@ package body Landin.Tests.X86_Optimization_Suite is
       Landin.Testing.Register
         (Into, "x86 opt", "arrays in vector registers",
          Arrays_In_Vector_Registers'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "vector memory sources",
+         Vector_Memory_Sources'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "vector copies, VEX forms and broadcasts",
          Vector_Copies_And_VEX_Forms'Access);

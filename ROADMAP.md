@@ -251,7 +251,7 @@ the missing explanation of allocation choices. Tier 2 gate run 49934263124
 
 ### R16.95 — x86-64 broadcasts and fused adds reading memory
 
-Status: planned
+Status: complete
 Depends on: none
 
 A broadcast of a loaded element is two instructions at `x86-64-v3`, a scalar
@@ -270,6 +270,15 @@ kernel's step counted at six broadcast instructions; a routine of twelve
 sums by four columns compiled with no spill; `library_costs.py --part linalg`
 and the 1000 by 1000 product timed against the item's base, none slower, with
 results bit-identical.
+
+Done: The base already reads all six broadcasts from memory in the dense
+kernel. At both float widths a packed fused add now reads a single-use
+vector factor through its address when no intervening instruction is
+emitted. The twelve-row by four-column loop went from three spills to
+none. Against `22ab3b6e53ba` the linalg and 1000 by 1000 product executables
+were byte-identical. The latter took 63.08 and 62.40 ms respectively on
+the base and candidate over 32 paired runs. SR-3050 stays open for an
+explanation of placement choices beyond instruction selection.
 
 ### R16 gate
 
@@ -403,7 +412,7 @@ chosen and those rejected.
 
 ### R22.114 — `core/big`'s base cases, GCD, decimal and quotients
 
-Status: planned
+Status: complete
 Depends on: none
 
 `core/big` takes 2.8 to 5.1 times GMP's time on the library's five integer
@@ -440,6 +449,16 @@ oracle passing with added cases for carries through both limbs, Fibonacci
 and coprime GCDs, quotient estimates that need correcting and aliased
 operands; `big.quotient_truncating` documented with a fixture; firmware
 images within their size limits.
+
+Done: Against `22ab3b6e53ba` on x86-64 and arm64 respectively, the wider
+Lehmer window cut GCD time by 63% and 54%, decimal conversion took 23%
+and 22% less time and fused squaring cut modular power time by 6% and 9%.
+`pidigits` took 16% and 14% less time with `big.quotient_truncating`.
+The two-row product and reduction lost on at least one host. Small
+products skip the scratch calculation. The oracle covers carries,
+Fibonacci pairs, corrected estimates and aliases. The timing sweep now
+allows for intermediate lengths needing more scratch than its endpoint,
+and the library guide distinguishes 32-bit and 64-bit limbs.
 
 ### R22 gate
 
@@ -1209,6 +1228,18 @@ run 49874604127 (batch-47) passed.
 All five format families (JSON, CBOR/MessagePack, TOML/CSV, XML) pass their
 conformance suites in both immediate and retained modes across hosted and
 firmware targets, with baselines recorded and the full matrix green.
+
+Claimed after `R28.40` on `c70c05087cdf` (over `22ab3b6e53ba`): all four
+`R28` items (`R28.10`, `R28.20`, `R28.30`, `R28.40`) are complete with their
+conformance fixtures, firmware probes, guide sections and recorded baselines,
+`python3 scripts/records.py check --fail-stale` passed
+(`compiler/tests/records/math-f32-exhaustive.json` fresh across 30 routines
+on `linux-x86-64`, `linux-arm64` and `linux-rv64`, unchanged since
+`e6cbc601a08f`), and full Tier 3 + boards `scope=full` gate run
+`49958755453` passed (113 succeeded, 8 skipped, 0 failed; rebuilt board
+bundles bit-identical to `49828143034` on `7a931971cdec`, plus
+`measure-time-*` and cross-host `determinism`, after recording the FreeBSD
+amd64 and arm64 size baselines on `c70c05087cdf` from run `49946528330`).
 
 ## R29 — Pure-Landin Cryptography and Verification
 

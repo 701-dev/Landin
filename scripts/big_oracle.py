@@ -526,7 +526,7 @@ class LimbShapes:
         #  quotient that long, and the decimal halving's of text.ldn.
         karatsuba, toom = width.thresholds()
         split_from = width.constant('core/big/limbs/divide.ldn', 'split_from')
-        convert_from = width.constant('core/big/limbs/text.ldn', 'convert_from')
+        convert_from, x86 = decimal_cutoffs(width)
         k, t, s, c = karatsuba, toom, split_from, convert_from
         self.products = [(1, 1), (2, 1), (1, 3), (3, 3), (5, 2),
                          (k - 2, k - 2), (k - 1, k - 1), (k, k), (k + 1, k + 1), (k + 1, k),
@@ -544,7 +544,7 @@ class LimbShapes:
                         (t + 1, t), (s + 1, s), (2 * t, s - 1), (100, 2),
                         (5 * s, 2 * s + 1), (2 * t + 1, t)]
         self.decimals = [c - 2, c - 1, c, c + 1, 2 * c - 1, 2 * c, 2 * c + 1,
-                         64, 79, 80]
+                         x86 - 1, x86, x86 + 1, 63, 64, 65, 79, 80]
         self.seeds = 10000
 
 
@@ -675,24 +675,34 @@ def divide_scratch(numerator, divisor, width=W32):
     return slots + deeper
 
 
+def decimal_cutoffs(width):
+    path = 'core/big/limbs/text.ldn'
+    usual = width.constant(path, 'convert_from')
+    if width.bits == 32:
+        return (usual,)
+    return usual, width.constant(path, 'x86_convert_from')
+
+
 class Decimal:
     """What text.ldn's hosted decimal text takes for limbs of WIDTH: a
     chunk's digits, the bounds on digits and limbs, and the fraction the
     powers' lengths are counted from."""
 
-    def __init__(self, width):
+    def __init__(self, width, cutoff):
         path = 'core/big/limbs/text.ldn'
         self.width = width
-        self.convert_from = width.constant(path, 'convert_from')
+        self.convert_from = cutoff
         self.chunk = width.constant(path, 'chunk_digits')
         self.digits_whole = width.constant(path, 'digits_whole')
         self.digits_part = width.constant(path, 'digits_part')
         self.limbs_part = width.constant(path, 'limbs_part')
         self.fraction = width.constant(path, 'power_fraction')
+        self.odd_fraction = width.constant(path, 'odd_power_fraction')
 
-    def power_length(self, level):
-        """text.ldn's power_length: the limbs of 10^(c 2^level)."""
-        return 1 if level == 0 else (self.fraction >> (64 - level)) + 1
+    def power_length(self, level, odd=False):
+        """text.ldn's power_length: the limbs of 10^(c 2^level) or its odd part."""
+        fraction = self.odd_fraction if odd else self.fraction
+        return 1 if level == 0 else (fraction >> (64 - level)) + 1
 
     def level_of(self, digits):
         level = 0
@@ -709,23 +719,31 @@ class Decimal:
         size = self.power_length(level)
         if length < size:
             return self.padded_scratch(low, length)
-        whole = length - size + 1
+        words, shift = divmod(low, self.width.bits)
+        numerator = length - words
+        divisor = self.power_length(level, odd=True)
+        whole = numerator - divisor + 1
+        room = divide_scratch(numerator, divisor, self.width) + (numerator if shift else 0)
         kept = min(whole, self.limbs_part * (digits - low) // 10000 + 1)
-        return whole + size + max(divide_scratch(length, size, self.width),
+        return whole + size + max(room,
                                   self.padded_scratch(digits - low, kept),
                                   self.padded_scratch(low, size))
 
 
 def decimal_scratch(count, width=W32):
     """text.ldn's hosted decimal_scratch, step for step."""
-    text = Decimal(width)
+    return max(decimal_room(count, Decimal(width, cutoff)) for cutoff in decimal_cutoffs(width))
+
+
+def decimal_room(count, text):
+    width = text.width
     if count < text.convert_from:
         return count
     digits = text.digits_whole * count + text.digits_part * count // 1000 + 1
-    powers = 1 + sum(text.power_length(level) for level in range(text.level_of(digits) + 1))
+    powers = 1 + sum(text.power_length(level, odd=True) for level in range(text.level_of(digits) + 1))
     slots = powers + text.padded_scratch(digits, count)
     for level in range(1, text.level_of(digits) + 1):
-        below = text.power_length(level - 1)
+        below = text.power_length(level - 1, odd=True)
         slots = max(slots, powers + multiply_scratch(below, below, width))
     return slots
 
@@ -813,6 +831,17 @@ def integer_cases(draw, width=W32):
                 x = y
         return -x if value < 0 else x
 
+    # Carries across adjacent rows, and estimates either side of an exact
+    # multiple. Exercise both destinations, including a multi-limb quotient.
+    radix = 1 << bits
+    record(3, radix**4 - 1, radix**3 - 1, r=(radix**4 - 1) * (radix**3 - 1))
+    by = 3 * radix**2 - 1
+    for a, b in [(0, by), (-7, 2), (by - 1, by), (3 * by - 1, -by),
+                 (-3 * by, by), (radix**2 + 1, -by),
+                 (radix**3, by), (radix**5, by), (radix - 1, 1)]:
+        q, _ = truncating(a, b)
+        record(0x120, a, b, r=q)
+        record(0x121, b, a, r=q)
     sizes = (0, 1, 2, 4)
     for la in sizes:
         for lb in sizes:
@@ -931,6 +960,8 @@ def integer_cases(draw, width=W32):
     while fibonacci[-1].bit_length() < bits * 6:
         fibonacci.append(fibonacci[-1] + fibonacci[-2])
     record(8, fibonacci[-1], fibonacci[-2], r=1)
+    record(0x108, -fibonacci[-2], fibonacci[-3], r=1)
+    record(8, radix**5 + 1, radix**5, r=1)
     a = lehmer.getrandbits(bits * 4)
     record(8, a * 0x123456789, a, r=a)
     # Long enough that a hosted target's Lehmer steps take two 32-bit limbs
@@ -1515,6 +1546,8 @@ INTEGER_ARMS = {
 }
 for kind, call in ((1, 'add(r, memory, r, b)'), (2, 'subtract(r, memory, r, b)'),
                    (3, 'multiply(r, memory, r, b)'),
+                   (32, 'quotient_truncating(r, memory, r, b)'),
+                   (33, 'quotient_truncating(r, memory, b, r)'),
                    (4, 'divide_truncating(r, memory, s, r, b)'),
                    (5, 'divide_floor(r, memory, s, r, b)'), (8, 'gcd(r, memory, r, b)'),
                    (10, 'power_modulo(r, memory, r, b, c)'),
@@ -2033,7 +2066,7 @@ INTEGER_GROUPS = {
                                    "core/big's integers against Python's: a product "
                                    "by one limb added or taken off in one pass, of "
                                    "either sign and in place"),
-    'big-integer-quotients': ({4, 5, 0x104, 0x105}, {2}, False,
+    'big-integer-quotients': ({4, 5, 0x104, 0x105, 0x120, 0x121}, {2}, False,
                               "core/big's integers against Python's: quotients and "
                               "remainders rounded toward zero and down, and those of "
                               "drawn operands"),

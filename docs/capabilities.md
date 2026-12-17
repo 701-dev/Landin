@@ -1301,19 +1301,23 @@ module, and no `core` module is in an import cycle or reaches half of
   A limb, `limbs.limb`, is as wide as the target's word: a `u64` on
   x86-64, arm64 and RV64 and a `u32` on the 32-bit firmware targets, whose
   code and images are as they were (D2594, D5337). A destination may be one
-  of the operands, and the routines that loop keep their temporaries, so
-  an arena holds them (D2595, D2596). Multiplication is schoolbook,
+  of the operands. `big.quotient_truncating` gives just the quotient rounded
+  toward zero, often from the leading limbs alone (D6590). The routines
+  that loop keep their temporaries, so an arena holds them (D2595, D2596).
+  Multiplication is schoolbook,
   Karatsuba and Toom-3 by size on hosted targets, from 40 and 150 limbs
   of 64 bits (D5338), and schoolbook alone on
   firmware, and division Knuth's Algorithm D, with Burnikel and Ziegler's
-  recursion from 48 limbs on hosted targets, where decimal text of 30
-  limbs or more is written by halves over it (D2601, D4152, D4400, D5338) and
+  recursion from 48 limbs on hosted targets, where decimal text splits
+  by shifts and powers of five from 30 limbs on x86-64 and 20 elsewhere
+  (D6591) and
   Algorithm D shifts neither operand, a quotient of one limb taking one
   pass (D5269); a 64-bit limb's products take the target's high multiply
   and its quotients by one limb a reciprocal (D5341); `big.add_product`
   and `big.subtract_product` add or take off a product by one limb in one
   pass (D5339); the
-  greatest common divisor is Lehmer's (D4151), and a power modulo an odd
+  greatest common divisor uses Lehmer's steps on a 126-bit window
+  with 64-bit limbs (D6591), and a power modulo an odd
   modulus of two limbs or more is taken in Montgomery's form over a
   sliding window on hosted targets (D4860); the integers add powers,
   roots, the greatest common divisor, modular inverse and power, two's

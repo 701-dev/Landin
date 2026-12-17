@@ -5456,7 +5456,6 @@ spigot: type = struct
     product: big.integer
     sum: big.integer
     quotient: big.integer
-    remainder: big.integer
     small: big.integer
 end spigot
 
@@ -5473,8 +5472,8 @@ extract_digit: (inout state: spigot, memory: memory_of, nth: u64)
                -> (digit: u64) ! mem.out_of_memory | text.number_overflow =
     try scale(memory, state.product, state.numerator, state.small, nth)
     try big.add(state.sum, memory, state.product, state.accumulator)
-    try big.divide_truncating(state.quotient, memory, state.remainder,
-                              state.sum, state.denominator)
+    try big.quotient_truncating(state.quotient, memory,
+                                state.sum, state.denominator)
     digit = try big.to_u64(state.quotient)
 end extract_digit
 
@@ -5506,7 +5505,6 @@ release_all: (inout state: spigot, memory: memory_of) -> none =
     big.release(state.product, memory)
     big.release(state.sum, memory)
     big.release(state.quotient, memory)
-    big.release(state.remainder, memory)
     big.release(state.small, memory)
 end release_all
 
@@ -5532,7 +5530,7 @@ pidigits: (host: blocking.host, n: usize)
     mut state: spigot = (numerator: big.new(), accumulator: big.new(),
                          denominator: big.new(), product: big.new(),
                          sum: big.new(), quotient: big.new(),
-                         remainder: big.new(), small: big.new())
+                         small: big.new())
     defer release_all(state, memory)
     try big.set_u64(state.numerator, memory, 1)
     try big.set_u64(state.denominator, memory, 1)

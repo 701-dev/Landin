@@ -55,6 +55,11 @@ timed: (host: blocking.host, step: u32, work: []mut limbs.limb, digits: []mut u8
     each = spent / rounds
 end timed
 
+next_length: (count: usize, most: usize) -> (next: usize) =
+    next = if count < 8 then 2 * count else count + count / 2 end if
+    if next > most then next = most end if
+end next_length
+
 public main: () -> (code: i32) =
     host := blocking.new()
     memory := heap.new()
@@ -63,11 +68,20 @@ public main: () -> (code: i32) =
     mut most: usize = usize(argument(host, 0, 0))
     if most == 0 then most = (1000000 + width - 1) / width end if
     spend: u64 = argument(host, 1, 200000000)
-    mut room: usize = limbs.multiply_scratch(most, most)
-    divide_room: usize = limbs.divide_scratch(2 * most, most)
-    if divide_room > room then room = divide_room end if
-    decimal_room: usize = limbs.decimal_scratch(most)
-    if decimal_room > room then room = decimal_room end if
+    --  Scratch need not grow monotonically. For example, a division
+    --  just below a power of two can need more than the last one.
+    mut room: usize = 0
+    mut count: usize = 1
+    loop do
+        product_room: usize = limbs.multiply_scratch(count, count)
+        divide_room: usize = limbs.divide_scratch(2 * count, count)
+        decimal_room: usize = limbs.decimal_scratch(count)
+        if product_room > room then room = product_room end if
+        if divide_room > room then room = divide_room end if
+        if decimal_room > room then room = decimal_room end if
+        break when count == most
+        count = next_length(count, most)
+    end loop
     slots: usize = 7 * most + 1 + room
     mut block := mem.allocate_bytes(memory, width / 8 * slots) else (problem)
         _ = problem
@@ -93,7 +107,7 @@ public main: () -> (code: i32) =
         slot = if width == 64 then limbs.limb(random.next(source))
                else limbs.limb(random.next_u32(source)) end if
     end for
-    mut count: usize = 1
+    count = 1
     while count <= most do
         if work[3 * count - 1] == 0 then work[3 * count - 1] = 1 end if
         multiplied: u64 = timed(host, 0, work, digits, count, spend)
@@ -107,8 +121,7 @@ public main: () -> (code: i32) =
         if count == most then
             break
         end if
-        count = if count < 8 then 2 * count else count + count / 2 end if
-        if count > most then count = most end if
+        count = next_length(count, most)
     end while
     code = 0
 end main
