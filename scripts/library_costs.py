@@ -27,6 +27,12 @@ compute different things by design.
     library_costs.py run --refine PATH --core N --output DIR [--part P ...] [--only OP ...] [--reps R]
                          [--level LEVEL] [--option NAME=VALUE ...]
     library_costs.py report DIR [DIR ...]
+    library_costs.py dense --refine PATH --cores 0-3 --output DIR [--runs 5]
+
+The separate dense command times serial and four-participant f64 calls on
+the given CPU set. Each fresh process checks every matrix entry and times
+the operations internally, including thread starts and joins. It alternates
+which call comes first and records the pairs and medians in results.json.
 
 `--level` builds the Landin programs at a CPU feature level, such as
 `x86-64-v1`, rather than refine's default, and `--option` overrides a
@@ -157,7 +163,7 @@ def build_reference(part: dict, out: Path, cc: str, cxx: str) -> tuple[Path, str
 last_usage: dict = {}
 
 
-def run(image: Path, arguments: list[str], core: int | None, scratch: Path,
+def run(image: Path, arguments: list[str], core: int | str | None, scratch: Path,
         env: dict | None = None, prefix: list[str] = ()) -> tuple[float, str]:
     """One run of a fresh copy of IMAGE: (wall seconds, standard output).
     PREFIX, such as strace's command, runs it."""
@@ -494,6 +500,50 @@ def report_command(args) -> int:
     return 0
 
 
+DENSE = ("multiply", "solve_triangular", "factor_lu", "factor_cholesky", "factor_qr")
+
+
+def dense_results(samples):
+    """Serial and four-participant medians of the same operations in ns."""
+    rows = {name: [] for name in DENSE}
+    for sample in samples:
+        lines = sample.splitlines()
+        require(len(lines) == len(DENSE), "incomplete dense timing")
+        for name, line in zip(DENSE, lines):
+            fields = line.split()
+            require(len(fields) == 2 and all(x.isascii() and x.isdigit() and int(x) > 0
+                                             for x in fields), f"bad {name} timing: {line}")
+            rows[name].append(list(map(int, fields)))
+    results = {}
+    for name, pairs in rows.items():
+        serial, threaded = map(median, zip(*pairs))
+        results[name] = dict(order=512 if name == "solve_triangular" else 1536,
+                             samples_ns=pairs, serial_ns=serial, threaded_ns=threaded,
+                             speedup=serial / threaded)
+    return results
+
+
+def dense_command(args):
+    require(args.runs > 0, "dense needs at least one run")
+    out = Path(args.output).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    image = out / "dense"
+    command = [str(args.refine.resolve()), "compile", "--optimize=speed",
+               "--library", str(ROOT), str(ROOT / "compiler/tests/dense/threaded.ldn"),
+               "-o", str(image)]
+    require(subprocess.run(command).returncode == 0, "dense build failed")
+    samples = [run(image, ["reverse"] if i % 2 else [], args.cores, out)[1]
+               for i in range(args.runs)]
+    results = dense_results(samples)
+    data = dict(host=host(), cores=args.cores, participants=4, operations=results,
+                refine=identity([str(args.refine), "--version"]))
+    (out / "results.json").write_text(json.dumps(data, indent=2) + "\n")
+    for name, row in results.items():
+        print(f"{name} {row['order']}: {row['serial_ns'] / 1e6:.3f} ms serial,"
+              f" {row['threaded_ns'] / 1e6:.3f} ms threaded, {row['speedup']:.2f}x")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -519,8 +569,15 @@ def main(argv=None) -> int:
     two = sub.add_parser("report", help="write the ranked list from result directories")
     two.add_argument("directories", nargs="+")
     two.add_argument("--output")
+    dense = sub.add_parser("dense", help="compare serial and threaded dense operations")
+    lane_refine.argument(dense)
+    dense.add_argument("--cores", required=True, help="taskset CPU list for both calls")
+    dense.add_argument("--runs", type=int, default=5)
+    dense.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "dense":
+            return dense_command(args)
         return run_command(args) if args.command == "run" else report_command(args)
     except (Failure, subprocess.TimeoutExpired) as error:
         print(f"library_costs.py: {error}", file=sys.stderr)

@@ -1,0 +1,86 @@
+--  Timed by library_costs.py dense. Alternate which call comes first.
+--  The clock brackets only the operation including all starts and joins.
+import core/io
+import core/time
+import hosted/blocking
+import hosted/system
+import hosted/workers
+import numeric/dense
+
+n: usize = 1536
+mut input: [n * n]f64 = zeroed
+mut first: [n * n]f64 = zeroed
+mut second: [n * n]f64 = zeroed
+mut stacks: [1048576]u8 = zeroed
+mut room: [4 * 400000]f64 = zeroed
+mut pivots: [n]usize = zeroed
+mut scales: [n]f64 = zeroed
+
+measure: (host: blocking.host, team: workers.measured, op: usize,
+          a: dense.matrix(f64), b: dense.matrix(f64), parallel: bool)
+         -> (ns: u64) ! dense.singular | dense.not_positive_definite =
+    dense.copy_matrix(b, a)
+    triangle := dense.block(a, 0, 0, 512, 512)
+    rhs := dense.block(b, 0, 0, 512, 512)
+    start := time.now(host)
+    if parallel then
+        if op == 0 then
+            dense.multiply_threaded(team, b, 1.0, a, a, 0.0, room)
+        elsif op == 1 then
+            dense.solve_triangular_threaded(team, rhs, dense.left, 1.0, triangle, dense.lower, dense.stored)
+        elsif op == 2 then
+            try dense.factor_lu_threaded(team, b, pivots, room)
+        elsif op == 3 then
+            try dense.factor_cholesky_threaded(team, b, dense.lower, room)
+        else
+            dense.factor_qr_threaded(team, b, dense.vector_over(scales), room)
+        end if
+    else
+        if op == 0 then
+            dense.multiply(b, 1.0, a, a, 0.0, room)
+        elsif op == 1 then
+            dense.solve_triangular(rhs, dense.left, 1.0, triangle, dense.lower, dense.stored)
+        elsif op == 2 then
+            try dense.factor_lu(b, pivots, room)
+        elsif op == 3 then
+            try dense.factor_cholesky(b, dense.lower, room)
+        else
+            dense.factor_qr(b, dense.vector_over(scales), room)
+        end if
+    end if
+    ns = u64(time.elapsed(start, time.now(host)))
+end measure
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    pool: workers.team = (host: system.new(), backing: stacks[0..<1048576], participants: 4)
+    mut totals: workers.counts = zeroed
+    team: workers.measured = (pool: pool, totals: addr totals)
+    a := dense.columns_over(input, n, n)
+    b := dense.columns_over(first, n, n)
+    c := dense.columns_over(second, n, n)
+    for j in usize(0)..<n do
+        for i in usize(0)..<n do
+            value := f64(i64((i * j + i + j) % 17) - 8) / 97.0
+            dense.set_element(a, i, j, if i == j then 100.0 else value end if)
+        end for
+    end for
+    code = 1
+    reverse := io.arguments_length(host) > 0
+    for op in usize(0)..<5 do
+        totals = zeroed
+        left := measure(host, team, op, a, b, reverse) else 0
+        right := measure(host, team, op, a, c, not reverse) else 0
+        return when left == 0 or right == 0 or totals.started < 3 or totals.local <> 0
+        for i in usize(0)..<n * n do
+            return when first[i] <> second[i]
+        end for
+        serial := if reverse then right else left end if
+        threaded := if reverse then left else right end if
+        io.write_format(host, io.out(host), "{} {}\n", [any(addr serial), any(addr threaded)]) else (problem)
+            _ = problem
+            return
+        end
+    end for
+    code = 0
+end main
