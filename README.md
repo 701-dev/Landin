@@ -692,7 +692,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R30.10 — Wasm design and concurrency spike (planned).**
+**Next roadmap item: R30.20 — `wasm32` freestanding backend (planned).**
 
 ## Questions, bugs and ideas
 
