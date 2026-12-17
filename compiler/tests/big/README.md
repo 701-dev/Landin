@@ -91,10 +91,10 @@ there, and the `mps2-an500` lane, with 4 MiB, runs every profile.
 | `big-limbs-products` | products, quotients and decimal text of drawn operands from 1 to 320 limbs, on each side of the Karatsuba, Toom-3, recursive division and decimal halving thresholds, operands of all one bits among them, and quotients whose divisor's top limb is cut to three bits, a shift of 29 to 31, or 61 to 63 with 64-bit limbs, with quotients of one and two limbs that hosted targets divide without shifting (D5269) | 17,100 bytes, every profile |
 | `big-integer` | sums, differences, comparison, sign, negation, absolute value | 17,108 bytes, every profile |
 | `big-integer-products` | products, and products of drawn operands to 160 by 151 limbs of 32 bits, and by one limb at 64, 65 and 151 (D5270), or of 64-bit limbs on each side of both of their thresholds | 16,308 bytes, every profile |
-| `big-integer-quotients` | both divisions, those of drawn operands, and those at which Algorithm D adds the divisor back, with a shift and without one | 24,900 bytes; none/off over |
+| `big-integer-quotients` | quotients alone over either operand, both divisions, those of drawn operands, and those at which Algorithm D adds the divisor back, with a shift and without one | 24,900 bytes; none/off over |
 | `big-integer-powers` | powers | 14,684 bytes, every profile |
 | `big-integer-roots` | integer roots, of negative values at odd degrees | 25,576 bytes; none/off over |
-| `big-integer-gcd` | the greatest common divisor, of numbers of three to seventeen limbs with common factors and of consecutive Fibonacci numbers among them, which take Lehmer's steps on the hosted targets, a 64-bit limb or two 32-bit ones at a time, at odd and even lengths (D5100) | 17,632 bytes, every profile |
+| `big-integer-gcd` | the greatest common divisor, of numbers of three to seventeen limbs with common factors and of consecutive Fibonacci numbers among them, which take Lehmer's steps on the hosted targets, a 126-bit window on a 64-bit host, at odd and even lengths (D6591) | 17,632 bytes, every profile |
 | `big-integer-modular` | the inverse modulo a modulus, the power modulo one | 28,336 bytes; none/off over |
 | `big-integer-power-modulo` | powers modulo a modulus, in Montgomery's form on hosted targets: exponents at each window width's edges, even moduli and one of a single limb, and moduli of 17 to 64 limbs drawn in the program, or of 9 to 48 limbs of 64 bits | 30,084 bytes; none/off over |
 | `big-integer-bits` | and, or, exclusive or, complement, shifts, single bits, bit lengths, of negative values among them | 24,528 bytes; none/off over |
@@ -223,7 +223,7 @@ Multiplication grows as Toom-3's n^1.47 above its threshold, whereas GMP
 uses hand-tuned assembly kernels and switches to higher-order Toom and
 FFT at large sizes; that is why the multiple of GMP widens across the
 size range rather than staying flat. Division, by Burnikel and Ziegler's
-recursion above 16 limbs, takes about two to two and a half
-multiplications' time at large sizes. Decimal text, by halves above 20
+recursion from 48 limbs of 64 bits, takes about two to two and a half
+multiplications' time at large sizes. Decimal text in these runs, by halves from 30
 limbs over that division, takes about one to one and a third divisions'
 time (D4400).

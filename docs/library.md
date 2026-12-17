@@ -5040,8 +5040,8 @@ Integers and rationals of any size, for a number no machine integer
 holds. A `big.integer` is a signed integer, a handle to limbs taken from
 the caller's allocator; a `big.rational` is a numerator over a positive
 denominator, always in lowest terms. Both are written in Landin over
-`core/big/limbs`, whose limb is 32 bits on every target, so a result is
-the same limbs everywhere, Cortex-M0 included.
+`core/big/limbs`, whose limb is one target word. The same integer can
+take twice as many limbs on Cortex-M0 as on a 64-bit host.
 
 Each routine writes a destination passed `inout` as its first argument,
 grows it through `memory`, an allocator, and takes its operands after:
@@ -5051,7 +5051,7 @@ grows it through `memory`, an allocator, and takes its operands after:
 | Call | What it does |
 |---|---|
 | `big.new`, `big.release` | Zero, which allocates nothing, and giving a value's block back to `memory`. |
-| `big.set`, `big.set_i64`, `big.set_u64`, `big.set_limbs`, `big.limbs_of` | A copy of another integer, a machine integer, or a magnitude in limbs with a sign; `limbs_of` is a `[]u32` view of the magnitude, for `core/big/limbs`. |
+| `big.set`, `big.set_i64`, `big.set_u64`, `big.set_limbs`, `big.limbs_of` | A copy of another integer, a machine integer, or a magnitude in limbs with a sign; `limbs_of` is a `[]limbs.limb` view of the magnitude, for `core/big/limbs`. |
 | `big.to_i64`, `big.to_u64` | The machine integer, failing `text.number_overflow` when the value is outside the type. |
 | `big.to_f64`, `big.to_f32`, `big.set_f64`, `big.set_f32` | The nearest float, ties to even, rounded once, and infinity beyond the float's range; `set_f64` and `set_f32` take a float's integer part, rounded toward zero, and fail `big.not_finite`. |
 | `big.sign`, `big.compare`, `big.negate`, `big.absolute` | The sign as -1, 0 or 1, the order as a `cmp.order`, and the negation and magnitude in place. |
@@ -5102,7 +5102,7 @@ which keeps the code small and gives the same results (D4152). See the
 for multiplication, division and decimal conversion. The
 module has no floating point of any precision, which the layers leave
 room for, no FFT or Toom variant above three, no primality test or
-factoring, and no constant-time operation: Landin writes no cryptography.
+factoring, and no constant-time arithmetic guarantee.
 
 On Cortex-M0's 32 KiB reference, a program that adds and compares
 integers fits with room, and so does one that multiplies and divides, as
@@ -5121,11 +5121,12 @@ written.
 
 ## core/big/limbs
 
-Natural numbers in slices of `u32` limbs the caller supplies, least
+Natural numbers in slices of `limbs.limb` the caller supplies, least
 significant limb first, as GMP's `mpn` layer has them. Nothing allocates,
 and nothing is kept between calls. `core/big` is built on it, and
-`big.limbs_of` and `big.set_limbs` pass between the two. A limb is 32
-bits on every target, so a result is the same limbs everywhere.
+`big.limbs_of` and `big.set_limbs` pass between the two. A limb is a
+`u64` on a 64-bit target and a `u32` on a 32-bit target. Use
+`limbs.limb_bits` for its width.
 
 | Call | What it does |
 |---|---|
@@ -5133,21 +5134,23 @@ bits on every target, so a result is the same limbs everywhere.
 | `limbs.clear`, `limbs.copy` | Zero, and a copy. |
 | `limbs.add`, `limbs.add_limb`, `limbs.subtract`, `limbs.subtract_limb` | The sum or difference with a number or one limb, returning the carry or the borrow; the left operand is at least as long as the right. |
 | `limbs.multiply_limb`, `limbs.add_multiply_limb`, `limbs.subtract_multiply_limb` | A number times one limb, written, added to or subtracted from the destination, returning the high limb; the last two are GMP's `addmul_1` and `submul_1`. |
-| `limbs.shift_left`, `limbs.shift_right` | A shift by a count below 32, returning the bits shifted out. |
+| `limbs.shift_left`, `limbs.shift_right` | A shift by a count below `limbs.limb_bits`, returning the bits shifted out. |
 | `limbs.divide_limb`, `limbs.remainder_limb` | Division by one limb, returning the remainder, with or without the quotient. |
-| `limbs.multiply`, `limbs.multiply_scratch` | The product, of `lenof left + lenof right` limbs: schoolbook below 48 limbs, Karatsuba below 150 and Toom-3 above, and schoolbook at every length on firmware. `multiply_scratch` is the scratch length it needs, 0 on firmware. |
-| `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder, for a divisor whose top limb is not zero and which is no longer than the numerator: by Knuth's Algorithm D, and where the divisor and the quotient both reach 16 limbs on a hosted target by Burnikel and Ziegler's recursion. `divide_scratch` is the scratch length it needs. |
-| `limbs.write_decimal`, `limbs.decimal_length`, `limbs.decimal_scratch`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. The lengths are what the bytes must hold: 10 a limb and one for decimal, 8 a limb and one for hex. Decimal text of 20 limbs or more on a hosted target is written by halves, dividing by powers of ten; `decimal_scratch` is the scratch length it needs. |
-| `limbs.decimal_limbs`, `limbs.hex_limbs` | The limbs digits read into need, which `big.read_decimal` and `big.read_hex` take: for decimal, one limb for every nine digits and one more, and for hex one for every eight and one more. The readers are in `core/big`, since they fail `text.invalid_number` and `core/text` imports this module (D5061). |
+| `limbs.multiply`, `limbs.multiply_scratch` | The product, of `lenof left + lenof right` limbs: on hosted targets Karatsuba starts at 40 limbs of 64 bits or 48 limbs of 32 bits, and Toom-3 at 150. Shorter products and all firmware products use schoolbook multiplication. `multiply_scratch` is the scratch length it needs, 0 on firmware. |
+| `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder, for a divisor whose top limb is not zero and which is no longer than the numerator: by Knuth's Algorithm D, and where the divisor and the quotient both reach 48 limbs of 64 bits or 16 limbs of 32 bits on a hosted target by Burnikel and Ziegler's recursion. `divide_scratch` is the scratch length it needs. |
+| `limbs.write_decimal`, `limbs.decimal_length`, `limbs.decimal_scratch`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. Allow one extra byte plus 20 decimal or 16 hex digits per 64-bit limb, 10 or 8 per 32-bit limb. From 20 limbs on a hosted target, decimal output splits the digits by shifting and dividing by powers of five. |
+| `limbs.decimal_limbs`, `limbs.hex_limbs` | The limbs digits read into need, which `big.read_decimal` and `big.read_hex` take: one plus the number of complete groups of 19 decimal or 16 hex digits for 64-bit limbs, nine or eight for 32-bit limbs. The readers are in `core/big`, since they fail `text.invalid_number` and `core/text` imports this module (D5061). |
 
 Each routine says how long its destination must be. `limbs.multiply`
 writes `lenof left + lenof right` limbs; `limbs.divide` writes a quotient
 of `lenof numerator - lenof divisor + 1` limbs and a remainder as long as
 the divisor, with scratch of the two lengths and one more, and more where
 the recursion runs; `limbs.write_decimal` takes scratch as long as the
-value on firmware and below 20 limbs, and four to seven times as
-long above. A requirement
-not met stops the program, as `panic.require` does.
+value on firmware and below 20 limbs. Use `limbs.decimal_scratch` for
+the length to allocate. When reusing scratch across several operations,
+take the largest requirement over the lengths you will actually use.
+A shorter division can need more scratch than a longer one. An unmet
+requirement stops the program, as `panic.require` does.
 
 A destination may be an operand's own slice for `add`, `add_limb`,
 `subtract`, `subtract_limb`, `multiply_limb`, `shift_left`, `shift_right`
