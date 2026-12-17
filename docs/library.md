@@ -6454,33 +6454,34 @@ TLS beneath HTTP, pass a provider whose `io.reader` and `io.writer`
 transfer the plaintext of that connection. HTTP never opens or closes
 a socket itself.
 
-The client below pipelines two requests before reading the responses.
+Both clients pipeline two requests before reading the responses.
+The blue connection stays open for a third exchange.
 
 ```landin
-ask: (inout state: asking) -> none ! failures =
-    host := state.host
-    fd := try net.connect(host, state.peer)
-    defer net.close(host, fd) else none
-    mut rx: http.stream = zeroed
-    mut tx: http.stream = zeroed
-    mut head: [512]u8 = zeroed
-    mut data: [64]u8 = zeroed
-    try http.send(tx, host, fd, false, false,
-                  "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "abc")
-    try http.send(tx, host, fd, false, false,
-                  "GET /next HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
+    if state.second then
+        try http.send(tx, host, fd, false, false,
+                      "POST /blue HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "blue")
+        try http.send(tx, host, fd, false, false, "GET /more HTTP/1.1\r\nHost: localhost\r\n\r\n", "")
+    else
+        try http.send(tx, host, fd, false, false,
+                      "POST /red HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "red")
+        try http.send(tx, host, fd, false, false,
+                      "GET /last HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
+    end if
     a := try http.receive(rx, host, fd, true, false, head, data)
-    fail io.io_failed when a.status <> 200 or not a.chunked or not text.equal_bytes(data[0..<a.size], "abcdefghij")
-    b := try http.receive(rx, host, fd, true, false, head, data)
-    fail io.io_failed when not b.closing or not text.equal_bytes(data[0..<b.size], "ok")
-end ask
 ```
 
 The first flag selects a response (`true`) or a request (`false`).
 For a response the second flag must say whether its request was HEAD.
-Keep that fact for each request in pipeline order. Read again after
-each informational reply until the final response. A server reads with
-both flags false. The method is `head[0..<request.method_end]` and the
+Keep that fact for each request in pipeline order. After a successful
+informational reply, read again for the same request until its final
+response arrives. An informational response with `Connection: close`
+would end the stream before the final response. Both calls refuse it
+with `http.invalid` and retire the stream. The writer emits none of
+that head. The reader treats the exchange as incomplete even if it has
+buffered another response. Close without retrying.
+
+A server reads with both flags false. The method is `head[0..<request.method_end]` and the
 origin-form target is `head[request.method_end + 1..<request.target_end]`.
 
 - Keep one zeroed stream per direction for the life of each connection.
@@ -6502,12 +6503,16 @@ origin-form target is `head[request.method_end + 1..<request.target_end]`.
   each line at most 8192 before CRLF, and a chunk size line at most
   128 including CRLF. Chunk extensions are checked and ignored.
   Buffer and line limits give `http.too_large`.
-- This interface accepts origin-form requests with one Host (up to
+- Only HTTP/1.1 is accepted. HTTP/1.0 requests and responses are refused.
+  This interface accepts origin-form requests with one Host (up to
   1024 bytes), just chunked as a transfer coding, and only close or
-  keep-alive as a Connection value. It refuses duplicate lengths, mixed
+  keep-alive as a Connection value. It refuses absolute-form targets,
+  `OPTIONS *`, leading blank lines, Connection lists, duplicate lengths, mixed
   framing, bare line endings, folded fields, trailers, Expect, upgrades
   and CONNECT. Unsupported or malformed input and premature EOF give
-  `http.invalid`. Transport failures give `io.io_failed`.
+  `http.invalid`, as does EOF while waiting for the next request.
+  Transport failures, including a writer reporting zero progress on
+  nonempty input, give `io.io_failed`.
 
 [Executable example](../compiler/tests/fixtures/runtime/http-events/main.ldn)
 

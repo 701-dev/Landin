@@ -11,11 +11,11 @@ import hosted/blocking
 failures: type = mem.out_of_memory | io.io_failed | net.disconnected
     | net.timed_out | io.no_access | net.address_in_use
     | net.address_unavailable | net.refused | net.unreachable
-
     | http.invalid | http.too_large
 
 serving: type = struct
     host: events.host
+    second: bool
     listener: io.file
 end serving
 
@@ -28,18 +28,38 @@ serve: (inout state: serving) -> none ! failures =
     mut head: [512]u8 = zeroed
     mut data: [64]u8 = zeroed
     a := try http.receive(rx, host, fd, false, false, head, data)
-    fail io.io_failed when not a.chunked or a.closing or not text.equal_bytes(data[0..<a.size], "abc")
+    fail io.io_failed when not a.chunked or a.closing
+    if state.second then
+        fail io.io_failed when not text.equal_bytes(head[a.method_end + 1..<a.target_end], "/blue")
+        fail io.io_failed when not text.equal_bytes(data[0..<a.size], "blue")
+    else
+        fail io.io_failed when not text.equal_bytes(head[a.method_end + 1..<a.target_end], "/red")
+        fail io.io_failed when not text.equal_bytes(data[0..<a.size], "red")
+    end if
     b := try http.receive(rx, host, fd, false, false, head, data)
-    fail io.io_failed when b.chunked or not b.closing or b.size <> 0
-    fail io.io_failed when not text.equal_bytes(head[b.method_end + 1..<b.target_end], "/next")
-    try http.send(tx, host, fd, true, false,
-                  "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", "abcdefghij")
-    try http.send(tx, host, fd, true, false,
-                  "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n", "ok")
+    fail io.io_failed when b.chunked or b.size <> 0 or rx.retired == state.second
+    if state.second then
+        fail io.io_failed when not text.equal_bytes(head[b.method_end + 1..<b.target_end], "/more")
+        try http.send(tx, host, fd, true, false,
+                      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", "blue reply")
+        try http.send(tx, host, fd, true, false,
+                      "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n", "more")
+        c := try http.receive(rx, host, fd, false, false, head, data)
+        fail io.io_failed when not c.closing or not text.equal_bytes(head[c.method_end + 1..<c.target_end], "/end")
+        try http.send(tx, host, fd, true, false, "HTTP/1.1 204 Done\r\nConnection: close\r\n\r\n", "")
+    else
+        fail io.io_failed when not text.equal_bytes(head[b.method_end + 1..<b.target_end], "/last")
+        try http.send(tx, host, fd, true, false,
+                      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", "red reply")
+        try http.send(tx, host, fd, true, false,
+                      "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n", "ok")
+    end if
+    fail io.io_failed when not tx.retired or not rx.retired
 end serve
 
 asking: type = struct
     host: events.host
+    second: bool
     peer: net.address
 end asking
 
@@ -51,14 +71,35 @@ ask: (inout state: asking) -> none ! failures =
     mut tx: http.stream = zeroed
     mut head: [512]u8 = zeroed
     mut data: [64]u8 = zeroed
-    try http.send(tx, host, fd, false, false,
-                  "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "abc")
-    try http.send(tx, host, fd, false, false,
-                  "GET /next HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
+    if state.second then
+        try http.send(tx, host, fd, false, false,
+                      "POST /blue HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "blue")
+        try http.send(tx, host, fd, false, false, "GET /more HTTP/1.1\r\nHost: localhost\r\n\r\n", "")
+    else
+        try http.send(tx, host, fd, false, false,
+                      "POST /red HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "red")
+        try http.send(tx, host, fd, false, false,
+                      "GET /last HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
+    end if
     a := try http.receive(rx, host, fd, true, false, head, data)
-    fail io.io_failed when a.status <> 200 or not a.chunked or not text.equal_bytes(data[0..<a.size], "abcdefghij")
+    fail io.io_failed when a.status <> 200 or not a.chunked or a.closing
+    if state.second then
+        fail io.io_failed when not text.equal_bytes(data[0..<a.size], "blue reply")
+    else
+        fail io.io_failed when not text.equal_bytes(data[0..<a.size], "red reply")
+    end if
     b := try http.receive(rx, host, fd, true, false, head, data)
-    fail io.io_failed when not b.closing or not text.equal_bytes(data[0..<b.size], "ok")
+    fail io.io_failed when b.status <> 200 or b.chunked or b.closing == state.second
+    if state.second then
+        fail io.io_failed when not text.equal_bytes(data[0..<b.size], "more")
+        try http.send(tx, host, fd, false, false,
+                      "GET /end HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
+        c := try http.receive(rx, host, fd, true, false, head, data)
+        fail io.io_failed when c.status <> 204 or not c.closing
+    else
+        fail io.io_failed when not text.equal_bytes(data[0..<b.size], "ok")
+    end if
+    fail io.io_failed when not tx.retired or not rx.retired
 end ask
 
 mut backing: [4 * 131072]u8 = zeroed
@@ -76,9 +117,9 @@ run: (host: events.host) -> none ! failures =
         mut listener := listener1
         if i == 1 then listener = listener2 end if
         peer := try net.local_address(host, listener)
-        server: serving = (host: host, listener: listener)
+        server: serving = (host: host, second: i == 1, listener: listener)
         try fibre.admit(tasks, serve, server)
-        client: asking = (host: host, peer: peer)
+        client: asking = (host: host, second: i == 1, peer: peer)
         try fibre.admit(tasks, ask, client)
     end for
     try fibre.join(tasks)

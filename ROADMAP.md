@@ -1506,7 +1506,10 @@ Done: `hosted/http` reads and writes HTTP/1.1 over replaceable byte
 streams. The client and server share framing checks and retire a stream
 after failure. The two HTTP fixtures cover pipelined fibre exchanges,
 blocking refusals, chunked bodies and short transfers on Linux, macOS
-and Windows.
+and Windows. Review found that a closing informational response left
+no way to finish the exchange. Both directions now reject it, with
+Linux checks for that refusal, exact errors and distinct fibre traffic.
+SR-4184 records the remaining interoperability and buffering limits.
 
 ### R31.20 — Threaded `numeric/dense` level-3 routines
 

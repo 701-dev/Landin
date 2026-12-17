@@ -162,6 +162,8 @@ parse: (head: []u8, response: bool, for_head: bool) -> (m: message) ! failure =
         elsif a == b then
             fail invalid when i <> lenof head or (not response and not host_seen)
             if response then
+                -- An interim reply requires a final one on this stream.
+                fail invalid when m.status < 200 and m.closing
                 fail invalid when (m.status < 200 or m.status == 204) and (m.has_length or m.chunked)
                 if m.head_only then m.size = 0
                 elsif not m.has_length and not m.chunked then m.closing = true
@@ -325,7 +327,7 @@ put: (writer: any io.writer, fd: io.file, bytes: []u8) -> none ! failure =
     mut i: usize = 0
     while i < lenof bytes do
         n := try writer.write_some(fd, bytes[i..<lenof bytes])
-        fail invalid when n == 0 or n > lenof bytes - i
+        fail io.io_failed when n == 0 or n > lenof bytes - i
         i += n
     end while
 end put
