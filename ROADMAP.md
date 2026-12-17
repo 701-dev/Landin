@@ -308,7 +308,7 @@ baselines and landed its first optimization rounds.
 
 ### R22.110 — `core/map`'s buckets in 16 bytes
 
-Status: planned
+Status: active
 Depends on: none
 
 Carried from the third roadmap, planned on Q-1046 (2026-12-10): a map holds
