@@ -73,6 +73,7 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-1269 — How should TOML meet the build manifest?](questions/Q-1269.md) | Build the adapter's output with the existing driver. | Any change to the native package format. |
+| [Q-1290 — Which stack guarantee should browser fibres have?](questions/Q-1290.md) | Design for separate Landin and engine limits. | Nothing in the spike. Confirm the guarantee before making the browser stack contract normative. |
 
 Answered:
 
