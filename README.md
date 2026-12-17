@@ -692,7 +692,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R29.30 — Authenticated encryption (AEAD) (planned).**
+**Current roadmap work: R29.30 — Authenticated encryption (AEAD).**
 
 ## Questions, bugs and ideas
 

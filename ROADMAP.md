@@ -1322,7 +1322,7 @@ comparison with wolfSSL. Gate `50018152986` passed.
 
 ### R29.30 — Authenticated encryption (AEAD)
 
-Status: planned
+Status: active
 Depends on: R29.20
 
 Implement pure-Landin **ChaCha20-Poly1305** (RFC 8439) and **AES-GCM**
