@@ -10,9 +10,11 @@ same: (actual: []u8, expected: []u8) -> (ok: bool) =
     ok = true
 end same
 
+mut s: blake3.state = zeroed
+
 public main: () -> (code: i32) =
     code = 1
-    mut s := blake3.new()
+    blake3.init(s)
     mut data: [251]u8 = zeroed
     for i in usize(0)..<251 do data[i] = u8(i) end for
     for i in 0..<12 do blake3.update(s, data) end for

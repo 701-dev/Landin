@@ -26,10 +26,10 @@ end context
 public state: type = context
 
 --- Start an unkeyed BLAKE3 hash.
-public new: () -> (result: state) =
+public init: (inout result: state) -> none =
     result = zeroed
     result.cv = iv
-end new
+end init
 
 mix: (inout v: [16]u32, a: usize, b: usize, c: usize, d: usize,
       x: u32, y: u32) -> none =
@@ -140,7 +140,7 @@ public update: (inout s: state, data: []u8) -> none =
 end update
 
 --- Fill output from the beginning of the extendable output stream.
---- Use 32 bytes for the usual digest. This wipes s, so start again with new.
+--- Use 32 bytes for the usual digest. This wipes s, so start again with init.
 public finalize: (inout s: state, output: []mut u8) -> none =
     mut flags := chunk_end
     if s.blocks == 0 then flags = flags | chunk_start end if
