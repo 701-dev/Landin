@@ -219,6 +219,9 @@ package body Landin.Tests.Fixture_Execution_Suite is
          & Label & " --chip=esp32 --tools=TOOLS --refine=REFINE"
          & " --output=DIR; repeat with --chip=esp32s3 and a new output"
          & " directory, or the gate's xtensa jobs"
+      elsif Target = "wasm32" then
+         "python3 compiler/tests/wasm.py REFINE runs the freestanding"
+         & " corpus under Wasmtime and Node (docs/measurement.md)"
       elsif Target = "rv32" then
          "environments/cortex-m/backend_corpus.py --lane=esp32c3 --case="
          & Label & " --refine=REFINE --output=DIR at rv32imc, or"
