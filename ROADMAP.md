@@ -1361,7 +1361,7 @@ dudect and wolfSSL. Both fixtures fit their firmware stacks. Gate
 
 ### R29.40 — Asymmetric primitives and SMT arithmetic proofs
 
-Status: planned
+Status: active
 Depends on: R29.30
 
 Implement pure-Landin **Curve25519 key exchange** (RFC 7748) and **Ed25519**
