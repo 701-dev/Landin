@@ -4656,6 +4656,8 @@ package body Landin.Backend.X86_64 is
             begin
                if Place.Kind = Allocation.SSE then
                   return Register_Name (Place);
+               elsif Place.Forwarded and then Forwarded_Load = Of_Value then
+                  return Unbounded.To_String (Forwarded_Operand);
                elsif Place.Kind = Allocation.Stack then
                   return Cell (Value_Offset (Layout, Of_Value));
                end if;
@@ -5263,7 +5265,13 @@ package body Landin.Backend.X86_64 is
             end if;
             case Op is
                when Landin.IR.Load_Indirect =>
-                  Move (Through, Operand (Value));
+                  if Allocation_Plan.Value (Positive (Value)).Forwarded then
+                     Forwarded_Load := Value;
+                     Forwarded_Operand := Unbounded.To_Unbounded_String
+                       (Through);
+                  else
+                     Move (Through, Operand (Value));
+                  end if;
                when Landin.IR.Store_Indirect =>
                   Move (Operand (Nth (2)), Through);
                when Landin.IR.Any_Lane =>
