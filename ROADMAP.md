@@ -1420,7 +1420,7 @@ Compiling `refine` itself to WebAssembly stays outside and non-blocking.
 
 ### R30.10 — Wasm design and concurrency spike
 
-Status: planned
+Status: complete
 Depends on: R26.20
 
 Study recent Linux-on-Wasm prior art (**Unkernel**, **LinuxOnTab 2.0**, Joel
@@ -1432,12 +1432,17 @@ against Landin's stackful-fibre and thread model in `wasmtime` and V8:
 
 Record the binary encoding strategy (direct `.wasm` emitter vs `.wat`),
 linear memory layout, call/shadow-stack ABI, trap semantics, and host bridge
-contract under proposed `roadmap/inputs/wasm-design.md`.
+contract in `roadmap/inputs/wasm-design.md`.
 
-Exit evidence: proposed `roadmap/inputs/wasm-design.md` with measured JSPI switch and
+Exit evidence: `roadmap/inputs/wasm-design.md` with measured JSPI switch and
 Worker overhead in `wasmtime` and V8, ABI/memory layout contract, and
 maintainer questions filed for any open target choices; cross-provider review
 passed.
+
+Done: [The proposal](roadmap/inputs/wasm-design.md) specifies direct binary
+emission, memory, calls, traps and host adapters. The paired probes measure
+JSPI and Workers in Chromium and the distinct native equivalents in
+Wasmtime. Q-1290 asks about the separate engine stack limit.
 
 ### R30.20 — `wasm32` freestanding backend
 
