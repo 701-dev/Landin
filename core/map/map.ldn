@@ -651,15 +651,10 @@ public insert: (key: type is cmp.hashable, item: type,
     fail mem.out_of_memory when not inserted
 end insert
 
---  Where a present key lives: its bucket and its dense position.
-location: type = struct
-    slot: usize
-    dense: usize
-end location
-
+--  Return the dense position. Callers need no bucket link or slot.
 locate: (key: type is cmp.hashable, item: type,
          value: map(key, item), wanted: key)
-        -> (found: location) ! mem.not_found =
+        -> (found: usize) ! mem.not_found =
     fail mem.not_found when value.count == 0
     slots: usize = slots(value)
     fail mem.not_found when slots == 0
@@ -674,7 +669,7 @@ locate: (key: type is cmp.hashable, item: type,
             dense := usize(buckets[slot].dense_index)
             existing: key = keys[dense]
             if key.equal(existing, wanted) then
-                found = (slot: slot, dense: dense)
+                found = dense
                 return
             end if
         end if
@@ -689,8 +684,8 @@ end locate
 public get: (key: type is cmp.hashable, item: type,
              value: map(key, item), wanted: key)
             -> (result: item from held value) ! mem.not_found =
-    found: location = try locate(value, wanted)
-    result = mem.get(value.values, found.dense) else (problem)
+    found: usize = try locate(value, wanted)
+    result = mem.get(value.values, found) else (problem)
         _ = problem
         fail mem.not_found
     end
@@ -703,10 +698,10 @@ end get
 public at: (key: type is cmp.hashable, item: type,
             inout value: map(key, item), wanted: key)
            -> (slot: ptr mut item from value) ! mem.not_found =
-    found: location = try locate(value, wanted)
+    found: usize = try locate(value, wanted)
     view: []mut item = mem.used(value.values)
-    fail mem.not_found when found.dense >= lenof view
-    slot = addr view[found.dense]
+    fail mem.not_found when found >= lenof view
+    slot = addr view[found]
 end at
 
 --- Lend a writable pointer to the key's item.  When the key is absent, it
@@ -723,7 +718,7 @@ public at_or_insert: (key: type is cmp.hashable, item: type,
                       escaping into value wanted: key,
                       escaping into value initial: item)
                      -> (slot: ptr mut item from value) ! mem.out_of_memory =
-    found: location = locate(value, wanted) else (problem)
+    found: usize = locate(value, wanted) else (problem)
         _ = problem
         try insert(value, memory, wanted, initial)
         --  The new key is the last of the walk, wherever it was placed.
@@ -732,11 +727,11 @@ public at_or_insert: (key: type is cmp.hashable, item: type,
             _ = lost
             fail mem.out_of_memory
         end
-        (slot: value.last_used, dense: usize(record.dense_index))
+        usize(record.dense_index)
     end
     view: []mut item = mem.used(value.values)
-    fail mem.out_of_memory when found.dense >= lenof view
-    slot = addr view[found.dense]
+    fail mem.out_of_memory when found >= lenof view
+    slot = addr view[found]
 end at_or_insert
 
 --- Append a copy of every entry to the list `into`, in insertion order,
