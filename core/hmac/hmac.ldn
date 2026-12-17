@@ -1,0 +1,101 @@
+--  RFC 2104. Only lengths and addresses are public. Keep each state
+--  private and finalize it once, into a separate full-length tag.
+import core/sha2
+import core/mem
+import core/panic
+
+pair_256: type = struct
+    inner: sha2.state_256
+    outer: sha2.state_256
+end pair_256
+
+--- A partial HMAC-SHA-256, including both keyed chaining states.
+public state_256: type = pair_256
+
+--- Start a new MAC. Hash keys longer than one SHA-256 block first.
+public new_256: (key: []u8) -> (result: state_256) =
+    mut pad: [64]u8 = zeroed
+    if lenof key > 64 then
+        mut digest := sha2.new_256()
+        sha2.update_256(digest, key)
+        sha2.finalize_256(digest, pad[0..<32])
+    else
+        for byte, i in key do
+            pad[i] = byte
+        end for
+    end if
+    for i in usize(0)..<64 do
+        pad[i] = pad[i] ^ 0x36
+    end for
+    result.inner = sha2.new_256()
+    sha2.update_256(result.inner, pad)
+    for i in usize(0)..<64 do
+        pad[i] = pad[i] ^ 0x6a
+    end for
+    result.outer = sha2.new_256()
+    sha2.update_256(result.outer, pad)
+    mem.zero_explicit(pad)
+end new_256
+
+--- Append message bytes.
+public update_256: (inout s: state_256, data: []u8) -> none =
+    sha2.update_256(s.inner, data)
+end update_256
+
+--- Consume the state and write exactly 32 bytes.
+public finalize_256: (inout s: state_256, output: []mut u8) -> none =
+    panic.require(lenof output == 32)
+    mut inner: [32]u8 = zeroed
+    sha2.finalize_256(s.inner, inner)
+    sha2.update_256(s.outer, inner)
+    mem.zero_explicit(inner)
+    sha2.finalize_256(s.outer, output)
+end finalize_256
+
+pair_512: type = struct
+    inner: sha2.state_512
+    outer: sha2.state_512
+end pair_512
+
+--- A partial HMAC-SHA-512, including both keyed chaining states.
+public state_512: type = pair_512
+
+--- Start a new MAC. Hash keys longer than one SHA-512 block first.
+public new_512: (key: []u8) -> (result: state_512) =
+    mut pad: [128]u8 = zeroed
+    if lenof key > 128 then
+        mut digest := sha2.new_512()
+        sha2.update_512(digest, key)
+        sha2.finalize_512(digest, pad[0..<64])
+    else
+        for byte, i in key do
+            pad[i] = byte
+        end for
+    end if
+    for i in usize(0)..<128 do
+        pad[i] = pad[i] ^ 0x36
+    end for
+    result.inner = sha2.new_512()
+    sha2.update_512(result.inner, pad)
+    for i in usize(0)..<128 do
+        pad[i] = pad[i] ^ 0x6a
+    end for
+    result.outer = sha2.new_512()
+    sha2.update_512(result.outer, pad)
+    mem.zero_explicit(pad)
+end new_512
+
+--- Append message bytes.
+public update_512: (inout s: state_512, data: []u8) -> none =
+    sha2.update_512(s.inner, data)
+end update_512
+
+--- Consume the state and write exactly 64 bytes.
+public finalize_512: (inout s: state_512, output: []mut u8) -> none =
+    panic.require(lenof output == 64)
+    mut inner: [64]u8 = zeroed
+    sha2.finalize_512(s.inner, inner)
+    sha2.update_512(s.outer, inner)
+    mem.zero_explicit(inner)
+    sha2.finalize_512(s.outer, output)
+end finalize_512

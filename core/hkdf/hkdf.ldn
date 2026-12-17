@@ -1,0 +1,87 @@
+--  RFC 5869. Stream the input key material through update. An empty
+--  salt yields the same padded HMAC key as HashLen zero bytes.
+import core/hmac
+import core/mem
+
+--- The output would need more than 255 blocks.
+public too_long: atom
+
+--- Start HKDF-Extract with HMAC-SHA-256.
+public new_256: (salt: []u8) -> (result: hmac.state_256) =
+    result = hmac.new_256(salt)
+end new_256
+
+--- Append input key material.
+public update_256: (inout s: hmac.state_256, data: []u8) -> none =
+    hmac.update_256(s, data)
+end update_256
+
+--- Finish extraction and expand with info. Keep output disjoint from
+--- info and state. Refuse more than 8160 bytes before consuming either
+--- state or output. On success discard the consumed state.
+public finalize_256: (inout s: hmac.state_256, info: []u8,
+                      output: []mut u8) -> none ! too_long =
+    fail too_long when lenof output > 8160
+    mut prk: [32]u8 = zeroed
+    hmac.finalize_256(s, prk)
+    mut block: [32]u8 = zeroed
+    mut counter: [1]u8 = zeroed
+    mut at: usize = 0
+    while at < lenof output do
+        mut mac := hmac.new_256(prk)
+        if at <> 0 then
+            hmac.update_256(mac, block)
+        end if
+        hmac.update_256(mac, info)
+        counter[0] = counter[0] + 1
+        hmac.update_256(mac, counter)
+        hmac.finalize_256(mac, block)
+        for byte in block do
+            break when at == lenof output
+            output[at] = byte
+            at = at + 1
+        end for
+    end while
+    mem.zero_explicit(block)
+    mem.zero_explicit(prk)
+end finalize_256
+
+--- Start HKDF-Extract with HMAC-SHA-512.
+public new_512: (salt: []u8) -> (result: hmac.state_512) =
+    result = hmac.new_512(salt)
+end new_512
+
+--- Append input key material.
+public update_512: (inout s: hmac.state_512, data: []u8) -> none =
+    hmac.update_512(s, data)
+end update_512
+
+--- Finish extraction and expand with info. Keep output disjoint from
+--- info and state. Refuse more than 16320 bytes before consuming either
+--- state or output. On success discard the consumed state.
+public finalize_512: (inout s: hmac.state_512, info: []u8,
+                      output: []mut u8) -> none ! too_long =
+    fail too_long when lenof output > 16320
+    mut prk: [64]u8 = zeroed
+    hmac.finalize_512(s, prk)
+    mut block: [64]u8 = zeroed
+    mut counter: [1]u8 = zeroed
+    mut at: usize = 0
+    while at < lenof output do
+        mut mac := hmac.new_512(prk)
+        if at <> 0 then
+            hmac.update_512(mac, block)
+        end if
+        hmac.update_512(mac, info)
+        counter[0] = counter[0] + 1
+        hmac.update_512(mac, counter)
+        hmac.finalize_512(mac, block)
+        for byte in block do
+            break when at == lenof output
+            output[at] = byte
+            at = at + 1
+        end for
+    end while
+    mem.zero_explicit(block)
+    mem.zero_explicit(prk)
+end finalize_512
