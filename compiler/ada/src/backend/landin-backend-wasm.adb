@@ -349,6 +349,34 @@ package body Landin.Backend.Wasm is
             Write (Pos + 4, Count);
          end Slice_Data;
 
+         --  Seed one element in the data section. Each memory.copy
+         --  doubles the filled prefix, so even billion-element images
+         --  need only logarithmic code. Nested seeds finish first.
+         procedure Repeat (Base, Step, Copies : Bytes);
+         procedure Repeat (Base, Step, Copies : Bytes) is
+            Total : constant Bytes := Step * Copies;
+            Filled : Bytes := Step;
+            Count : Bytes;
+            procedure Operand (Value : Bytes);
+            procedure Operand (Value : Bytes) is
+            begin
+               Put (Repeats, 16#41#);
+               Signed_LEB (Repeats, Bits (Value), False);
+            end Operand;
+         begin
+            while Filled < Total loop
+               Count := Bytes'Min (Filled, Total - Filled);
+               Operand (Base + Filled);
+               Operand (Base);
+               Operand (Count);
+               Put (Repeats, 16#FC#);
+               Put (Repeats, 10);
+               Put (Repeats, 0);
+               Put (Repeats, 0);
+               Filled := Filled + Count;
+            end loop;
+         end Repeat;
+
          procedure Initialize (Item : Item_Id);
          procedure Initialize (Item : Item_Id) is
             Base : constant Bytes := Addresses (Item);
@@ -444,13 +472,12 @@ package body Landin.Backend.Wasm is
                                 (if I = Image.Count then Bytes (Value) else 1);
                            begin
                               if not Is_Zero_Image (U, Item, Leaf, Child) then
-                                 for J in 1 .. Copies loop
+                                 if Copies > 0 then
                                     Field (Next, Leaf, Child, Child.Value);
-                                    Next := Next + Step;
-                                 end loop;
-                              else
-                                 Next := Next + Step * Copies;
+                                    Repeat (Next, Step, Copies);
+                                 end if;
                               end if;
+                              Next := Next + Step * Copies;
                            end;
                         end loop;
                      else
@@ -461,13 +488,12 @@ package body Landin.Backend.Wasm is
                            Next := Next + Step;
                         end loop;
                         if Image.Form in Repeated | Hybrid and Value /= 0 then
-                           for I in Bytes (Image.Count) + 1
-                             .. Bytes (Shape.Length)
-                           loop
+                           if Bytes (Shape.Length) > Bytes (Image.Count) then
                               Write (Next, Pattern (Value),
-                                Size (Leaf.Element));
-                              Next := Next + Step;
-                           end loop;
+                                     Size (Leaf.Element));
+                              Repeat (Next, Step, Bytes (Shape.Length)
+                                      - Bytes (Image.Count));
+                           end if;
                         end if;
                      end if;
                   end;
@@ -505,37 +531,12 @@ package body Landin.Backend.Wasm is
                   if Is_Repeated_Image (U, Item)
                     and then Repeated_Image_Value (U, Item) /= 0
                   then
-                     --  Seed one element in the data section. Each
-                     --  memory.copy doubles the filled prefix, so even
-                     --  billion-element images need only logarithmic code.
-                     declare
-                        Total : constant Bytes :=
-                          Bytes (Array_Length (U, Item) - Prefix) * Bytes (N);
-                        Filled : Bytes := Bytes (N);
-                        Count : Bytes;
-                        procedure Operand (Value : Bytes);
-                        procedure Operand (Value : Bytes) is
-                        begin
-                           Put (Repeats, 16#41#);
-                           Signed_LEB (Repeats, Bits (Value), False);
-                        end Operand;
-                     begin
-                        if Total > 0 then
-                           Write (Next, Pattern
-                             (Repeated_Image_Value (U, Item)), N);
-                        end if;
-                        while Filled < Total loop
-                           Count := Bytes'Min (Filled, Total - Filled);
-                           Operand (Next + Filled);
-                           Operand (Next);
-                           Operand (Count);
-                           Put (Repeats, 16#FC#);
-                           Put (Repeats, 10);
-                           Put (Repeats, 0);
-                           Put (Repeats, 0);
-                           Filled := Filled + Count;
-                        end loop;
-                     end;
+                     if Prefix < Array_Length (U, Item) then
+                        Write (Next, Pattern
+                          (Repeated_Image_Value (U, Item)), N);
+                        Repeat (Next, Bytes (N),
+                                Bytes (Array_Length (U, Item) - Prefix));
+                     end if;
                   end if;
                end;
             elsif Signature_Of (U, Item) /= No_Signature then

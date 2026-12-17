@@ -4205,7 +4205,8 @@ package body Landin.Tests.Driver_Suite is
          Landin.Testing.Check
            (Item, Image.Status = Landin.Driver.Status_Success
             and then Host.Exists ("record.wasm")
-            and then Contains (Host.Written ("record.wasm"), "ABABAB")
+            and then Contains (Host.Written ("record.wasm"), "AB")
+            and then not Contains (Host.Written ("record.wasm"), "ABABAB")
             and then Contains (Host.Written ("record.wasm"), ASCII.SOH & "C"),
             "recursive array and variant data: "
             & Unbounded.To_String (Image.Report));
