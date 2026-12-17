@@ -13,7 +13,7 @@ linked or run.
     python3 scripts/assemble_targets.py REFINE ROOT [TARGETS] [options]
 
 REFINE is the compiler, ROOT the checkout whose fixtures are compiled, and
-TARGETS a comma-separated list, by default every target but the host's.
+TARGETS a comma-separated list, by default every assembly target but the host's.
 Run it inside `nix develop`, which carries each assembler; one that is
 missing is named before anything is compiled.
 
@@ -261,7 +261,7 @@ def main(argv):
     parser.add_argument("--jobs", type=lambda text: emit_manifest.jobs(text))
     parser.add_argument("--keep", type=Path)
     args = parser.parse_args(argv[1:])
-    known = tuple(emit_manifest.TARGETS)
+    known = tuple(t for t in emit_manifest.TARGETS if t != "wasm32")
     host = host_target()
     if args.targets is None:
         targets = tuple(target for target in known if target != host)

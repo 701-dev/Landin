@@ -4130,8 +4130,8 @@ class TargetLists(unittest.TestCase):
             "DEBUG_FLAG names rv32, which is not a target the compiler describes with a backend"])
 
     def test_a_target_the_manifest_leaves_out_is_reported(self):
-        said = self.broken(checker.EMIT_MANIFEST, ', "rv32", "xtensa")',
-                           ', "rv32")')
+        said = self.broken(checker.EMIT_MANIFEST, ', "rv32", "xtensa", "wasm32")',
+                           ', "rv32", "xtensa")')
         self.assertTrue(any(why.startswith("TARGETS names") for why in said),
                         said)
 
