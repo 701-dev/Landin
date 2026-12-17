@@ -604,9 +604,7 @@ class CitationTable(unittest.TestCase):
         #  build identity's digest, which covers every source and project
         #  the build manifest has a row for, is the one it was.
         identity = runpy.run_path(str(ROOT / "scripts/build_identity.py"))
-        with tree(copied=self.INPUTS + ["compiler/ada", "scripts",
-                                        "environments",
-                                        "docs/diagnostics.md"]) as root:
+        with tree(copied=self.INPUTS + ["docs/diagnostics.md"]) as root:
             before = identity["identity"](root, "debug")[1]
             inputs = set(identity["inputs"](root))
             explained = checker.explanations_dump()
