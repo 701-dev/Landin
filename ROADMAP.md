@@ -1504,7 +1504,7 @@ passing on Linux, macOS and Windows.
 
 ### R31.20 — Threaded `numeric/dense` level-3 routines
 
-Status: active
+Status: complete
 Depends on: R26.10
 
 Planned on Q-768: add threaded forms of `numeric/dense`'s level-3 routines
@@ -1514,6 +1514,14 @@ provider, while keeping the single-threaded routines unchanged and default.
 Exit evidence: numerical agreement with single-threaded routines within
 existing ulp bounds, measured multi-core speedup on hosted Linux x86-64 and
 arm64 via `library_costs.py`, and single-threaded/firmware builds unchanged.
+
+Done: Opt-in worker teams share products, triangular solves and LU,
+Cholesky and QR updates. The fixture checks both precisions element by
+element, including QR's short final update and local fallback. Five
+paired runs of `library_costs.py dense` with four participants and no
+fallback gave 1.49–3.73× on Linux x86-64 and 2.32–3.93× on Linux arm64.
+The serial product executable matched the base byte for byte and all 32
+linked images in the focused firmware comparison loaded identically.
 
 ### R31 gate
 
