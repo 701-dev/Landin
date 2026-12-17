@@ -10,6 +10,10 @@ each concurrently running thread. Starting even a pair of Workers took
 milliseconds here, while handing control to another ready fibre took a
 fraction of a microsecond.
 
+R30.20 owns the binary, call and memory rules and freestanding entry.
+R30.30 adds the WASI entry and providers. R30.40 adds browser entry,
+shared memory, switching and joining.
+
 ## What carries over from Linux
 
 - [Joel Severin's port](https://github.com/joelseverin/linux-wasm)
@@ -49,6 +53,12 @@ completion by 20,000. Each browser call parks on a promise and wakes
 its peer, with the last also releasing itself. The test checks the turn
 and total count. No external I/O intervenes.
 
+Those two JSPI instances have separate globals. The probe leaves the
+single-instance design untested. R30.40 should first suspend two
+`promising` entries in one instance with distinct shadow stacks. Alternate
+resumption and check each entry's SP, limit and frame contents after
+every switch, since both entries share the SP and limit globals.
+
 Wasmtime supplies neither a JS promise API nor Web Workers.
 Its [async C API](https://docs.wasmtime.dev/c-api/async_8h.html)
 runs each call on a separate stack. Alternate two futures on one OS
@@ -70,6 +80,10 @@ scheduling noise and turns that needed no sleep. No browser Worker
 teardown is charged. The measurements establish feasibility of the
 primitives only. They exclude Landin stack bookkeeping, event delivery,
 failure propagation and the complete Prototype 5 workload.
+
+The native atomic handoff varied substantially between runs. An
+independent rerun measured 0.81–6.58 µs per turn. Treat the table's
+range as the spread within one run. It gives no performance bound.
 
 ## Binary and call boundary
 
@@ -153,6 +167,34 @@ reject unsupported widths and recheck conditions after every wake.
   Copy async inputs or retain a live provider-owned buffer until delivery.
   Return expected I/O failures as status codes. The host grants opaque
   handles through the root provider and checks them on use.
+
+### Why start with Preview 1
+
+The first CLI needs synchronous calls over byte buffers. Preview 1
+lets the freestanding emitter supply those calls as ordinary core
+imports and keeps the ABI conversion in `platform/wasi`. Its cost is
+dependence on a legacy interface. The alternative, WASI 0.2 (Preview 2),
+provides typed WIT interfaces and composable commands but requires
+Component Model packaging and Canonical ABI bindings or a
+[Preview 1 adapter](https://component-model.bytecodealliance.org/reference/faq.html).
+Keep that packaging outside the first CLI so its tests can run the
+emitted module directly.
+
+### Why require JSPI for browser fibres
+
+JSPI ships in V8 ([Chrome 137](https://developer.chrome.com/release-notes/137)),
+SpiderMonkey ([Firefox 153](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/153))
+and JavaScriptCore ([Safari 27](https://webkit.org/blog/18325/webkit-features-for-safari-27-0/)).
+Check for both `WebAssembly.Suspending` and `WebAssembly.promising` in
+the application Worker. If either is absent, refuse fibre programs
+before entry and report the missing API. There is no automatic fallback.
+JSPI preserves ordinary calls across a switch. Supporting older browsers
+would require another strategy, such as lowering every potentially
+suspending call chain to explicit continuations. That would also change
+which frames the caller's backing must hold, the resource question in
+[Q-1290](../questions/Q-1290.md).
+
+### Terminal failures
 
 Preserve [1960] at the failing operation. Check bounds, integer overflow,
 division and conversions before a native instruction could wrap, trap
