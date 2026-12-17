@@ -542,6 +542,7 @@ package body Landin.Backend.RiscV is
    --  register holds it everywhere.
    --  High is the high word's register of a pair (Partner).
    type Slot_Location is record
+      Unused : Boolean := False;
       Register : Natural := 0;
       High : Natural := 0;
       From, Through : Landin.IR.Value_Id := Landin.IR.No_Value;
@@ -1404,7 +1405,16 @@ package body Landin.Backend.RiscV is
             end Place;
          begin
             for Index in 1 .. Slot_Count loop
-               if Eligible (Index) and then Uses (Index) >= 2
+               --  D6632 can leave a scalar slot without a single use.
+               --  RV32 has line information only. Placement counts entry
+               --  and return and excludes storage reached by other means.
+               --  Assembly routines never reach this allocator.
+               if Pairs and then Eligible (Index) and then Uses (Index) = 0
+                 and then not Landin.IR.Is_Address
+                   (Of_Unit, Item, Landin.IR.Slot_Id (Index))
+               then
+                  Result.Slots (Index).Unused := True;
+               elsif Eligible (Index) and then Uses (Index) >= 2
                  and then not Deferred (Index)
                  and then not Landin.IR.Liveness.Is_Empty (Spans (Index))
                then
@@ -2578,8 +2588,9 @@ package body Landin.Backend.RiscV is
          --  A slot held in a register has no frame cell, unless it gives
          --  the register up across a loop (D3535).
          for Index in 1 .. Natural (Plan.Slots.Length) loop
-            Slots_Data.Data (Index) := Plan.Slots (Index).Register = 0
-              or else Plan.Slots (Index).Gap_From /= 0;
+            Slots_Data.Data (Index) := not Plan.Slots (Index).Unused
+              and then (Plan.Slots (Index).Register = 0
+                        or else Plan.Slots (Index).Gap_From /= 0);
          end loop;
          for Index in Values'Range loop
             declare
