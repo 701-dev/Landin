@@ -184,12 +184,18 @@ and both HKDF finalizers. It checks the lowered signatures of Keccak
 absorption and BLAKE3 mixing and marks their secret scalar arguments
 by position. The compiled tests rename the input byte and introduce a
 branch on it. They also introduce a branch and a lookup on message
-words read at constant indices. Each must fail. Without `LANDIN_REFINE`
-the script tests skip compilation.
+words read at constant indices. On Linux x86-64 and Cortex-M0 they
+branch on a local written through a pointer and on an array element
+written at a computed index after conversion to `usize`. Each must fail.
+Without `LANDIN_REFINE` the script tests skip compilation.
 
-The check tracks indirect reads and array reads at both constant and
-computed indices for `u8`, `u32` and `u64`. It follows scalar values and
-slots across loops and checks computed indices for secret flow. Public
+The check treats indirect reads and local array reads of `u8`, `u32` and
+`u64` as secret. It follows scalar values and slots across loops and
+checks computed indices for secret flow. An indexed secret write marks
+the whole destination slot secret, regardless of element type. Compact
+IR omits the base object of a place address, so an indirect secret write
+marks all potential local reloads of the pointee type secret, even in
+unrelated locals. An unknown pointee type stops the check. Public
 inputs include the immutable rotation table and HKDF's one-byte block
 counter, passed to HMAC for reading only. Calls to the byte readers
 return secret data. Calls passing slices and state use public addresses.

@@ -95,14 +95,14 @@ class HashFlowTests(unittest.TestCase):
             module = folder / "mutant"
             module.mkdir()
 
-            def compile_body(name, function, source):
+            def compile_body(name, function, source, target="linux-x86-64"):
                 (module / "kernel.ldn").write_text(source)
                 fixture = root / "compiler/tests/fixtures/runtime" / ("library-shared-" + name)
                 main = (fixture / "main.ldn").read_text()
                 (folder / "main.ldn").write_text(
                     main.replace("import core/" + name, "import mutant as " + name))
                 ir = folder / "test.ir"
-                subprocess.run([os.environ["LANDIN_REFINE"], "compile", "--target=linux-x86-64",
+                subprocess.run([os.environ["LANDIN_REFINE"], "compile", "--target=" + target,
                                 "--library=" + str(root), "--root=" + work, "--optimize=speed",
                                 "--emit=ir", folder / "main.ldn", "-o", ir], check=True)
                 return routine(ir.read_text(), "@" + function)
@@ -129,6 +129,23 @@ class HashFlowTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, sink):
                     audit(body)
 
+            stores = (
+                ("STORE_INDIRECT", "mut t: u32 = 0\n    p := addr t\n"
+                 "    p.val = words.val[3]\n    if t == 0 then v[0] = 1 end if"),
+                ("STORE_ELEMENT", "mut t: [2]usize = zeroed\n"
+                 "    t[usize(flags & 1)] = usize(words.val[2])\n"
+                 "    if t[0] == 0 then v[0] = 1 end if"),
+            )
+            for target in ("linux-x86-64", "cortex-m0"):
+                for op, mutant in stores:
+                    with self.subTest(target=target, op=op):
+                        leak = blake3.replace("    v[15] = flags",
+                                              "    v[15] = flags\n    " + mutant)
+                        body = compile_body("blake3", "compress", leak, target)
+                        self.assertIn(op, body)
+                        with self.assertRaisesRegex(ValueError, "EQUAL_TO"):
+                            audit(body)
+
     def test_constant_index(self):
         from scripts.crypto.hash_flow import audit
 
@@ -143,11 +160,13 @@ class HashFlowTests(unittest.TestCase):
         from scripts.crypto.hash_flow import audit
 
         prefix = ("1 ROUTINE permute values 4\n"
+                  "  slot 1 - address of u32\n"
                   "    1 LOAD_INDIRECT u32 address slot 1 <- 9\n"
                   "    2 STORE slot 2 <- 1\n"
                   "    3 LOAD u32 slot 2\n    4 ")
         audit(prefix + "STORE_INDIRECT address slot 1 <- 9 3")
         for op in ("STORE_INDIRECT address slot 1 <- 3 9",
+                   "STORE_INDIRECT address slot 8 <- 9 3",
                    "LOAD_ELEMENT u32 slot 1 <- 3",
                    "STORE_ELEMENT slot 1 <- 3 9",
                    "SHIFT_LEFT u32 <- 9 3",

@@ -75,6 +75,12 @@ def audit(body):
                          rf"    \d+ STORE_FIELD slot {slot} field 1 <- \3$")
             if re.search(increment, body, re.M):
                 public.add(slot)
+    # PLACE_ADDRESS omits the base object in compact IR. A secret indirect
+    # write can therefore reach any scalar load of the pointee type.
+    pointees = dict(re.findall(r"^  slot (\d+) \S+ address of (\w+)$", body, re.M))
+    # Compiler-generated call status slots cannot be addressed by the kernel.
+    status = set(re.findall(r" CALL .* failure slot (\d+) <-", body))
+    reloads = {}
     instructions = []
     for line in body.splitlines():
         match = re.fullmatch(r"    (\d+) (\w+)(.*)", line)
@@ -90,10 +96,14 @@ def audit(body):
                 raise ValueError(f"{name}: review new call {line}")
             if " read_u" in before:
                 values.add(number)
-        if (op == "LOAD_INDIRECT" or
-                op in ("LOAD_ELEMENT", "LOAD_FIELD") and storage and storage[0] not in public):
-            if before.split()[0] in ("u8", "u32", "u64"):
-                values.add(number)
+        if op == "LOAD_INDIRECT":
+            values.add(number)
+        elif op in ("LOAD", "LOAD_ELEMENT", "LOAD_FIELD"):
+            kind = before.split()[0]
+            if storage and public.isdisjoint(storage) and status.isdisjoint(storage):
+                reloads.setdefault(kind, set()).add(number)
+                if op != "LOAD" and kind in ("u8", "u32", "u64"):
+                    values.add(number)
         instructions.append((number, op, storage, refs, line))
     if len(instructions) != int(re.search(r" values (\d+)", body)[1]) or not values:
         raise ValueError(f"{name}: missing instructions or secret inputs")
@@ -101,8 +111,12 @@ def audit(body):
         size = len(values) + len(slots)
         for number, op, storage, refs, line in instructions:
             secret = not values.isdisjoint(refs)
-            if op == "LOAD":
-                secret |= not slots.isdisjoint(storage)
+            if op in ("LOAD", "LOAD_ELEMENT", "LOAD_FIELD", "LOAD_INDIRECT"):
+                if secret:
+                    raise ValueError(f"{name}: secret address {line}")
+                if op != "LOAD_INDIRECT" and not slots.isdisjoint(storage):
+                    values.add(number)
+                continue
             if not secret:
                 continue
             if op == "STORE":
@@ -110,6 +124,12 @@ def audit(body):
             elif op in ("STORE_ELEMENT", "STORE_INDIRECT"):
                 if refs[0] in values:
                     raise ValueError(f"{name}: secret address {line}")
+                if op == "STORE_ELEMENT":
+                    slots.update(storage)
+                elif len(storage) == 1 and storage[0] in pointees:
+                    values.update(reloads.get(pointees[storage[0]], ()))
+                else:
+                    raise ValueError(f"{name}: unresolved secret store {line}")
             elif op == "CALL" and " mix signature " in line:
                 if not values.isdisjoint(refs[:-2]):
                     raise ValueError(f"{name}: secret mix index {line}")
@@ -117,7 +137,7 @@ def audit(body):
                 if refs[-1] in values:
                     raise ValueError(f"{name}: secret shift {line}")
             elif op in SINK or op not in {
-                "LOAD", "BITWISE_XOR", "BITWISE_OR", "BITWISE_AND", "COMPLEMENT",
+                "BITWISE_XOR", "BITWISE_OR", "BITWISE_AND", "COMPLEMENT",
                 "WRAPPING_ADD", "WRAPPING_SUBTRACT", "CONVERSION", "CHOOSE",
             }:
                 raise ValueError(f"{name}: review secret operand {line}")
