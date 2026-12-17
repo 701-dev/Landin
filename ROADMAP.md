@@ -278,7 +278,8 @@ emitted. The twelve-row by four-column loop went from three spills to
 none. Against `22ab3b6e53ba` the linalg and 1000 by 1000 product executables
 were byte-identical. The latter took 63.08 and 62.40 ms respectively on
 the base and candidate over 32 paired runs. SR-3050 stays open for an
-explanation of placement choices beyond instruction selection.
+explanation of placement choices beyond instruction selection. Gate run
+49978149886 (batch-49) passed.
 
 ### R16 gate
 
@@ -458,7 +459,8 @@ The two-row product and reduction lost on at least one host. Small
 products skip the scratch calculation. The oracle covers carries,
 Fibonacci pairs, corrected estimates and aliases. The timing sweep now
 allows for intermediate lengths needing more scratch than its endpoint,
-and the library guide distinguishes 32-bit and 64-bit limbs.
+and the library guide distinguishes 32-bit and 64-bit limbs. Gate run
+49978149886 (batch-49) passed.
 
 ### R22 gate
 
@@ -1276,6 +1278,7 @@ barrier. The speed controls inspect all eleven native targets, including
 an unread local, and check secret flow through the three `core/bits`
 word operations and leaky controls. [The contract](docs/crypto-verification.md)
 covers the wolfSSL, vector, Z3 and dudect harnesses and their limits.
+Gate run 49978149886 (batch-49) passed.
 
 ### R29.20 — Cryptographic hashes and KDFs
 
