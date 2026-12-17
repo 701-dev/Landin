@@ -5056,6 +5056,7 @@ grows it through `memory`, an allocator, and takes its operands after:
 | `big.to_f64`, `big.to_f32`, `big.set_f64`, `big.set_f32` | The nearest float, ties to even, rounded once, and infinity beyond the float's range; `set_f64` and `set_f32` take a float's integer part, rounded toward zero, and fail `big.not_finite`. |
 | `big.sign`, `big.compare`, `big.negate`, `big.absolute` | The sign as -1, 0 or 1, the order as a `cmp.order`, and the negation and magnitude in place. |
 | `big.add`, `big.subtract`, `big.multiply` | The sum, difference and product. |
+| `big.quotient_truncating(quotient, memory, numerator, divisor)` | Just the quotient rounded toward zero. Either operand may be the destination. A zero divisor stops the program. |
 | `big.divide_truncating`, `big.divide_floor` | A quotient and a remainder: rounded toward zero, the remainder with the numerator's sign, as `/` and `%` do, or rounded down, the remainder with the divisor's sign. The remainder's destination follows `memory`: `big.divide_floor(quotient, memory, remainder, numerator, divisor)`. |
 | `big.power`, `big.root` | A power by a `u64` exponent, and the root of a `u32` degree, rounded toward zero. |
 | `big.gcd`, `big.inverse_modulo`, `big.power_modulo` | The greatest common divisor, never negative; the inverse for a modulus, failing `big.not_invertible`; and a power for a modulus, from 0 to the modulus less one. |

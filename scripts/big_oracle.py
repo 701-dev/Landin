@@ -813,6 +813,17 @@ def integer_cases(draw, width=W32):
                 x = y
         return -x if value < 0 else x
 
+    # Carries across adjacent rows, and estimates either side of an exact
+    # multiple. Exercise both destinations, including a multi-limb quotient.
+    radix = 1 << bits
+    record(3, radix**4 - 1, radix**3 - 1, r=(radix**4 - 1) * (radix**3 - 1))
+    by = 3 * radix**2 - 1
+    for a, b in [(0, by), (-7, 2), (by - 1, by), (3 * by - 1, -by),
+                 (-3 * by, by), (radix**2 + 1, -by),
+                 (radix**3, by), (radix**5, by), (radix - 1, 1)]:
+        q, _ = truncating(a, b)
+        record(0x120, a, b, r=q)
+        record(0x121, b, a, r=q)
     sizes = (0, 1, 2, 4)
     for la in sizes:
         for lb in sizes:
@@ -931,6 +942,8 @@ def integer_cases(draw, width=W32):
     while fibonacci[-1].bit_length() < bits * 6:
         fibonacci.append(fibonacci[-1] + fibonacci[-2])
     record(8, fibonacci[-1], fibonacci[-2], r=1)
+    record(0x108, -fibonacci[-2], fibonacci[-3], r=1)
+    record(8, radix**5 + 1, radix**5, r=1)
     a = lehmer.getrandbits(bits * 4)
     record(8, a * 0x123456789, a, r=a)
     # Long enough that a hosted target's Lehmer steps take two 32-bit limbs
@@ -1515,6 +1528,8 @@ INTEGER_ARMS = {
 }
 for kind, call in ((1, 'add(r, memory, r, b)'), (2, 'subtract(r, memory, r, b)'),
                    (3, 'multiply(r, memory, r, b)'),
+                   (32, 'quotient_truncating(r, memory, r, b)'),
+                   (33, 'quotient_truncating(r, memory, b, r)'),
                    (4, 'divide_truncating(r, memory, s, r, b)'),
                    (5, 'divide_floor(r, memory, s, r, b)'), (8, 'gcd(r, memory, r, b)'),
                    (10, 'power_modulo(r, memory, r, b, c)'),
@@ -2033,7 +2048,7 @@ INTEGER_GROUPS = {
                                    "core/big's integers against Python's: a product "
                                    "by one limb added or taken off in one pass, of "
                                    "either sign and in place"),
-    'big-integer-quotients': ({4, 5, 0x104, 0x105}, {2}, False,
+    'big-integer-quotients': ({4, 5, 0x104, 0x105, 0x120, 0x121}, {2}, False,
                               "core/big's integers against Python's: quotients and "
                               "remainders rounded toward zero and down, and those of "
                               "drawn operands"),

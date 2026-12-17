@@ -1301,7 +1301,9 @@ module, and no `core` module is in an import cycle or reaches half of
   A limb, `limbs.limb`, is as wide as the target's word: a `u64` on
   x86-64, arm64 and RV64 and a `u32` on the 32-bit firmware targets, whose
   code and images are as they were (D2594, D5337). A destination may be one
-  of the operands, and the routines that loop keep their temporaries, so
+  of the operands. `big.quotient_truncating` gives just the quotient rounded
+  toward zero, often from the leading limbs alone (D6590). The routines
+  that loop keep their temporaries, so
   an arena holds them (D2595, D2596). Multiplication is schoolbook,
   Karatsuba and Toom-3 by size on hosted targets, from 40 and 150 limbs
   of 64 bits (D5338), and schoolbook alone on

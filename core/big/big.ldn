@@ -536,3 +536,50 @@ public subtract_product: (provider: type is mem.allocator, inout into: integer,
                          -> none ! mem.out_of_memory =
     try combine_product(into, memory, value, factor, true)
 end subtract_product
+
+--- Divide numerator by divisor, rounding toward zero and keeping only
+--- the quotient. Either operand may be the destination. A zero divisor
+--- stops the program.
+public quotient_truncating: (provider: type is mem.allocator, inout quotient: integer,
+                             memory: provider, numerator: integer, divisor: integer)
+                            -> none ! mem.out_of_memory =
+    panic.require(divisor.length > 0)
+    n: usize = numerator.length
+    d: usize = divisor.length
+    if n < d then
+        quotient.length = 0
+        quotient.negative = false
+        return
+    end if
+    if n - d <= 1 then
+        --  Discard d - 1 limbs from both magnitudes. If the remaining
+        --  numerator is q * top + rest, the missing fraction of the
+        --  divisor can add less than q to that product. Thus rest >= q
+        --  proves the digit, and the discarded numerator cannot raise it.
+        top: limbs.limb = divisor.limbs[d - 1]
+        high: limbs.limb = if n == d then 0 else numerator.limbs[d] end if
+        if high < top then
+            low: limbs.limb = numerator.limbs[d - 1]
+            mut digit: limbs.limb = 0
+            mut rest: limbs.limb = 0
+            if high == 0 then
+                digit = low / top
+                rest = low % top
+            else
+                mut pair: [2]limbs.limb = [low, high]
+                rest = limbs.divide_limb(pair, pair, top)
+                digit = pair[0]
+            end if
+            if d == 1 or rest >= digit then
+                negative: bool = numerator.negative <> divisor.negative
+                try reserve(quotient, memory, 1)
+                quotient.limbs[0] = digit
+                settle(quotient, 1, negative)
+                return
+            end if
+        end if
+    end if
+    mut remainder := new()
+    defer release(remainder, memory)
+    try divide_truncating(quotient, memory, remainder, numerator, divisor)
+end quotient_truncating
