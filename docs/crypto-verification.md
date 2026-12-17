@@ -399,8 +399,9 @@ used a 64-byte message. These are sample costs on that machine.
 The dudect run compared fixed and random private inputs for exchange,
 public key derivation and signing. Each class had over 12,000 raw
 measurements per operation. The largest reported absolute t statistic
-was 1.89. The delayed control reached 2102.61. Only the first-order test had enough samples. This run cannot
-establish constant time on other processors. Check in particular that
+was 1.89. The delayed control reached 2102.61. Only the first-order test
+had enough samples. This run cannot establish constant time on other
+processors. Check in particular that
 the target’s 32-bit multiply has operand-independent timing.
 
 Separate exchange, signing and verification examples fit the 32 KiB

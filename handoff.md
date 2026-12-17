@@ -270,7 +270,7 @@ release or version decision stay outside it, owned by the successor families
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Current roadmap work: R29.40 — Asymmetric primitives and SMT arithmetic proofs.**
+**Next roadmap item: R30.10 — Wasm design and concurrency spike (planned).**
 
 ## Versions
 

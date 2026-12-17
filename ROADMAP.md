@@ -1361,7 +1361,7 @@ dudect and wolfSSL. Both fixtures fit their firmware stacks. Gate
 
 ### R29.40 — Asymmetric primitives and SMT arithmetic proofs
 
-Status: active
+Status: complete
 Depends on: R29.30
 
 Implement pure-Landin **Curve25519 key exchange** (RFC 7748) and **Ed25519**
@@ -1373,6 +1373,14 @@ Exit evidence: RFC 7748, RFC 8032 and Wycheproof Curve25519/Ed25519 test suites
 passing; Z3 SMT proof script checking the field arithmetic with a
 mutated-bound control that fails; static CT check and `dudect` clean; wolfSSL
 differential & benchmark comparison recorded.
+
+Done: `core/curve25519` implements key exchange and pure Ed25519. Splitting
+the exchange, signing and verification examples kept all three within
+32 KiB of flash at every profile. [Verification](docs/crypto-verification.md#curve25519)
+covers source-linked Z3 checks and their failing bound, the RFC and
+Wycheproof vectors, secret flow on eleven targets, native dudect samples
+and the wolfSSL comparison. SR-4134 records the citation check’s refusal
+of the key exchange function name.
 
 ### Continuous crypto validation and hardening
 
