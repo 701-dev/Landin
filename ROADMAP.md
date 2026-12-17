@@ -403,7 +403,7 @@ chosen and those rejected.
 
 ### R22.114 — `core/big`'s base cases, GCD, decimal and quotients
 
-Status: planned
+Status: active
 Depends on: none
 
 `core/big` takes 2.8 to 5.1 times GMP's time on the library's five integer
