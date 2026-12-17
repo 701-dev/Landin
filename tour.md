@@ -4285,8 +4285,9 @@ When you use the containers directly:
   The compiler does not check any of this.
 - A map's entry cursor is just a position. Start a new walk after any
   change to the map, and never resume one on a different map.
-- A map's fields are public. Code that works below its operations must
-  keep the map's invariants itself.
+- The map keeps its fields private. It holds at most 2^32 entries.
+  Reserving more or adding a new key at the limit fails with
+  `mem.out_of_memory`. You can still update an existing key.
 - A spill list's `spill.used` lends its items `from` the list, so the
   list cannot spill or be released while that view is still used
   ([0830]). Its first spill doubles the inline capacity, checking that

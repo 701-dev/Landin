@@ -588,7 +588,10 @@ source; `item` hands out a value of its own, never a view of the source.
 
 ## core/map
 
-An insertion-ordered hash map with explicit entry walks.
+An insertion-ordered hash map with explicit entry walks. A map holds at
+most 2^32 entries. Memory can run out sooner. Reserving more or adding a
+new key at the limit fails with `mem.out_of_memory` and leaves the map
+unchanged. You can still update an existing key.
 
 | Call | What it does |
 |---|---|

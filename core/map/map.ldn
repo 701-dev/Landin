@@ -3,22 +3,39 @@ import core/iter
 import core/mem
 import core/vec
 
-slot_free: atom
-slot_used: atom
-slot_dead: atom
-slot_state: type = slot_free | slot_used | slot_dead
+slot_free: u8 = 0
+slot_used: u8 = 1
+slot_dead: u8 = 2
+entry_limit: u64 = 4294967296
 
 --  Buckets are always initialized. Keys and values occupy two independent
 --  dense initialized prefixes, and each used/dead bucket names its prefix
 --  position. Used buckets also form a doubly linked walk in insertion order;
---  the map's capacity is the end marker for every link. Reusing a tombstone
+--  the slot count ends the walk in either direction. Reusing a tombstone
 --  replaces its dense position and appends it to that walk.
+--  At the entry limit a three-quarter load policy needs 2^33 slots.
+--  Each link's high byte fits beside the state and can also represent
+--  the end marker. The dense prefix has at most 2^32 positions.
 bucket: type = struct
-    state: slot_state
-    dense_index: usize
-    previous_used: usize
-    next_used: usize
+    state: u8
+    previous_high: u8
+    next_high: u8
+    dense_index: u32
+    previous_used: u32
+    next_used: u32
 end bucket
+
+link_high: (slot: usize) -> (high: u8) =
+    high = u8(u64(slot) >> 32)
+end link_high
+
+link_low: (slot: usize) -> (low: u32) =
+    low = u32(slot & 0xffffffff)
+end link_low
+
+link_slot: (high: u8, low: u32) -> (slot: usize) =
+    slot = usize((u64(high) << 32) | u64(low))
+end link_slot
 
 map_value: type (key: type is cmp.hashable, item: type) = struct
     buckets: mem.storage(bucket)
@@ -40,6 +57,11 @@ end position_value
 --- prefixes. Providers are supplied per operation. Its representation is the
 --- module's own, so nothing outside `core/map` can break the invariants its
 --- operations keep.
+---
+--- A map holds at most 2^32 entries on every target. Memory or address
+--- space can run out sooner. Reserving more or adding another key at
+--- that limit fails with `mem.out_of_memory` and leaves the map intact.
+--- Existing keys can still be updated.
 ---
 --- A map hashes its keys under the seed it was made with, and the hashes
 --- `core/cmp` ships are SipHash-1-3 keyed by it, so whoever does not know
@@ -94,9 +116,9 @@ public length: (key: type is cmp.hashable, item: type,
 end length
 
 --- Return how many entries the map holds before inserting a new key
---- rebuilds it: three quarters of its hash slots. Removed entries occupy
---- their slots until a rebuild, so after a removal the rebuild can come
---- sooner.
+--- rebuilds it. This is three quarters of its hash slots, capped at 2^32.
+--- Removed entries occupy their slots until a rebuild, so after a
+--- removal the rebuild can come sooner.
 public capacity: (key: type is cmp.hashable, item: type,
                   value: map(key, item)) -> (count: usize) =
     count = crowding_threshold(slots(value))
@@ -109,8 +131,7 @@ public removed: (key: type is cmp.hashable, item: type,
     count = value.tombstones
 end removed
 
---- Return the number of hash slots, the table size `capacity` is three
---- quarters of.
+--- Return the number of hash slots, including free and removed slots.
 public slots: (key: type is cmp.hashable, item: type,
                value: map(key, item)) -> (count: usize) =
     count = mem.capacity(value.buckets)
@@ -171,13 +192,13 @@ public next_entry: (key: type is cmp.hashable, item: type,
     if record.state <> slot_used then
         compiler.unreachable()
     end if
-    at.next_slot = record.next_used
-    found_key: key = mem.get(value.keys, record.dense_index)
+    at.next_slot = link_slot(record.next_high, record.next_used)
+    found_key: key = mem.get(value.keys, usize(record.dense_index))
         else (problem)
         _ = problem
         compiler.unreachable()
     end
-    found_item: item = mem.get(value.values, record.dense_index)
+    found_item: item = mem.get(value.values, usize(record.dense_index))
         else (problem)
         _ = problem
         compiler.unreachable()
@@ -212,11 +233,11 @@ walk_item: (key: type is cmp.hashable, item: type,
         _ = problem
         compiler.unreachable()
     end
-    found_key: key = mem.get(s.val.keys, record.dense_index) else (problem)
+    found_key: key = mem.get(s.val.keys, usize(record.dense_index)) else (problem)
         _ = problem
         compiler.unreachable()
     end
-    found_item: item = mem.get(s.val.values, record.dense_index)
+    found_item: item = mem.get(s.val.values, usize(record.dense_index))
         else (problem)
         _ = problem
         compiler.unreachable()
@@ -230,7 +251,7 @@ walk_next: (key: type is cmp.hashable, item: type,
         _ = problem
         compiler.unreachable()
     end
-    c2 = (next_slot: record.next_used)
+    c2 = (next_slot: link_slot(record.next_high, record.next_used))
 end walk_next
 
 (key: type is cmp.hashable, item: type) map_value(key, item) is iter.iterable
@@ -252,33 +273,23 @@ index_of: (key: type is cmp.hashable, value: key, slots: usize,
            seed: cmp.hash_seed) -> (index: usize) =
     --  A program's own hash may still be a key's value, so that keys
     --  sharing a stride would share their low bits and one probe chain.
-    --  MurmurHash3's finalizer spreads every input bit over the word first. Every
-    --  library-created nonempty table is a power of two; mask in u64 before
-    --  narrowing, so the same full-width reduction applies on a 32-bit
-    --  target. Publicly composed maps may have other sizes.
+    --  MurmurHash3's finalizer spreads every input bit over the word first.
+    --  Every nonempty table has a power of two slots. Mask in u64 before
+    --  narrowing so the same full-width reduction applies on 32-bit targets.
     mut hash: u64 = key.hash(value, seed)
     hash ^= hash >> 33
     hash *%= 18397679294719823053
     hash ^= hash >> 33
     hash *%= 14181476777654086739
     hash ^= hash >> 33
-    if (slots & (slots - 1)) == 0 then
-        index = usize(hash & u64(slots - 1))
-    else
-        index = usize(hash % u64(slots))
-    end if
+    index = usize(hash & u64(slots - 1))
 end index_of
 
 next_index: (index: usize, slots: usize) -> (next: usize) =
-    if index == slots - 1 then
-        next = 0
-    else
-        next = index + 1
-    end if
+    next = (index + 1) & (slots - 1)
 end next_index
 
---  This is equivalent to `(count + tombstones + 1) * 4 > slots * 3`
---  without overflowing either addition or multiplication. Corrupt counters
+--  Check the load and dense index limits without overflow. Corrupt counters
 --  conservatively report pressure rather than wrapping to "not crowded".
 --  Insert consults this whenever a new key would take a free bucket, so
 --  tombstones count towards the pressure as live entries do.
@@ -297,11 +308,14 @@ crowded: (key: type is cmp.hashable, item: type,
     yes = occupied >= crowding_threshold(slots)
 end crowded
 
---  Three quarters of the slots, computed without overflow.
+--  Cap occupied slots too, since tombstones retain their dense indices.
 crowding_threshold: (slots: usize) -> (threshold: usize) =
     quarter: usize = slots / 4
     remainder: usize = slots % 4
     threshold = quarter * 3 + (remainder * 3) / 4
+    if u64(threshold) > entry_limit then
+        threshold = usize(entry_limit)
+    end if
 end crowding_threshold
 
 install_at: (key: type is cmp.hashable, item: type,
@@ -317,7 +331,7 @@ install_at: (key: type is cmp.hashable, item: type,
             placed = false
             return
         end
-        dense = record.dense_index
+        dense = usize(record.dense_index)
         if not replace_value(value.keys, dense, added_key) then
             placed = false
             return
@@ -350,24 +364,14 @@ install_at: (key: type is cmp.hashable, item: type,
     end if
 
     replacement_bucket: bucket =
-        (state: slot_used, dense_index: dense,
-         previous_used: value.last_used, next_used: slots)
-    if not replace_value(value.buckets, at, replacement_bucket) then
-        placed = false
-        return
-    end if
+        (state: slot_used, dense_index: u32(dense),
+         previous_high: link_high(value.last_used), next_high: link_high(slots),
+         previous_used: link_low(value.last_used), next_used: link_low(slots))
+    buckets := mem.used(value.buckets)
+    buckets[at] = replacement_bucket
     if value.last_used < slots then
-        mut tail: bucket = mem.get(value.buckets, value.last_used)
-            else (problem)
-            _ = problem
-            placed = false
-            return
-        end
-        tail.next_used = at
-        if not replace_value(value.buckets, value.last_used, tail) then
-            placed = false
-            return
-        end if
+        buckets[value.last_used].next_high = link_high(at)
+        buckets[value.last_used].next_used = link_low(at)
     else
         value.first_used = at
     end if
@@ -401,12 +405,11 @@ search_for_insert: (key: type is cmp.hashable, item: type,
     mut at: usize = index_of(wanted, slots, value.seed)
     mut first_dead: usize = slots
     mut probed: usize = 0
+    buckets := mem.used(value.buckets)
+    keys := mem.used(value.keys)
     while probed < slots do
-        record: bucket = mem.get(value.buckets, at) else (problem)
-            _ = problem
-            fail mem.out_of_memory
-        end
-        if record.state == slot_free then
+        state := buckets[at].state
+        if state == slot_free then
             if first_dead < slots then
                 result = (updated: false, slot_index: first_dead,
                           was_dead: true)
@@ -415,18 +418,15 @@ search_for_insert: (key: type is cmp.hashable, item: type,
             end if
             return
         end if
-        if record.state == slot_dead then
+        if state == slot_dead then
             if first_dead == slots then
                 first_dead = at
             end if
-        elsif record.state == slot_used then
-            existing: key = mem.get(value.keys, record.dense_index)
-                else (problem)
-                _ = problem
-                fail mem.out_of_memory
-            end
+        elsif state == slot_used then
+            dense := usize(buckets[at].dense_index)
+            existing: key = keys[dense]
             if key.equal(existing, wanted) then
-                if not replace_value(value.values, record.dense_index,
+                if not replace_value(value.values, dense,
                                      replacement)
                 then
                     fail mem.out_of_memory
@@ -509,7 +509,7 @@ rehash: (key: type is cmp.hashable, item: type,
 
     empty_bucket: bucket =
         (state: slot_free, dense_index: 0,
-         previous_used: want, next_used: want)
+         previous_high: 0, next_high: 0, previous_used: 0, next_used: 0)
     try mem.admit_copies(new_buckets, empty_bucket, want)
 
     key_block: ptr mut u8 = try provider.alloc
@@ -527,6 +527,7 @@ rehash: (key: type is cmp.hashable, item: type,
     mut migrated: usize = 0
     mut new_first: usize = want
     mut new_last: usize = want
+    buckets := mem.used(new_buckets)
     while migrated < value.count do
         fail mem.out_of_memory when old_at >= old_slots
         old_bucket: bucket = mem.get(value.buckets, old_at) else (problem)
@@ -534,7 +535,7 @@ rehash: (key: type is cmp.hashable, item: type,
             fail mem.out_of_memory
         end
         fail mem.out_of_memory when old_bucket.state <> slot_used
-        old_key: key = mem.get(value.keys, old_bucket.dense_index)
+        old_key: key = mem.get(value.keys, usize(old_bucket.dense_index))
             else (problem)
             _ = problem
             fail mem.out_of_memory
@@ -542,51 +543,38 @@ rehash: (key: type is cmp.hashable, item: type,
         mut target: usize = index_of(old_key, want, value.seed)
         mut searched: usize = 0
         while searched < want do
-            target_bucket: bucket = mem.get(new_buckets, target)
-                else (problem)
-                _ = problem
-                fail mem.out_of_memory
-            end
-            break when target_bucket.state == slot_free
+            break when buckets[target].state == slot_free
             target = next_index(target, want)
             inc searched
         end while
         fail mem.out_of_memory when searched == want
 
         key_dense: usize = mem.transfer
-            (new_keys, value.keys, old_bucket.dense_index)
+            (new_keys, value.keys, usize(old_bucket.dense_index))
             else (problem)
             _ = problem
             fail mem.out_of_memory
         end
         value_dense: usize = mem.transfer
-            (new_values, value.values, old_bucket.dense_index)
+            (new_values, value.values, usize(old_bucket.dense_index))
             else (problem)
             _ = problem
             fail mem.out_of_memory
         end
         fail mem.out_of_memory when key_dense <> value_dense
         moved_bucket: bucket =
-            (state: slot_used, dense_index: key_dense,
-             previous_used: new_last, next_used: want)
-        if not replace_value(new_buckets, target, moved_bucket) then
-            fail mem.out_of_memory
-        end if
+            (state: slot_used, dense_index: u32(key_dense),
+             previous_high: link_high(new_last), next_high: link_high(want),
+             previous_used: link_low(new_last), next_used: link_low(want))
+        buckets[target] = moved_bucket
         if new_last < want then
-            mut tail: bucket = mem.get(new_buckets, new_last)
-                else (problem)
-                _ = problem
-                fail mem.out_of_memory
-            end
-            tail.next_used = target
-            if not replace_value(new_buckets, new_last, tail) then
-                fail mem.out_of_memory
-            end if
+            buckets[new_last].next_high = link_high(target)
+            buckets[new_last].next_used = link_low(target)
         else
             new_first = target
         end if
         new_last = target
-        old_at = old_bucket.next_used
+        old_at = link_slot(old_bucket.next_high, old_bucket.next_used)
         inc migrated
     end while
     fail mem.out_of_memory when old_at <> old_slots
@@ -617,21 +605,25 @@ public insert: (key: type is cmp.hashable, item: type,
     position: insert_search = try search_for_insert
         (value, added_key, added_item)
     return when position.updated
+    fail mem.out_of_memory when u64(value.count) >= entry_limit
 
     --  A dead bucket on the key's own chain is reused without extending
     --  either dense prefix or rebuilding. A new key taking a free bucket
     --  counts against the threshold with the tombstones. The table is
-    --  rebuilt at its size, emptying them, only while the live entries with
+    --  rebuilt at its size, emptying them, when the live entries with
     --  the new key fit in half its capacity, and grows otherwise: tombstones
     --  then make up at least half the pressure, so at least half a capacity
     --  of removals and insertions separates two rebuilds, and a map churned
-    --  just below its capacity does not rebuild on every new key.
+    --  just below its capacity does not rebuild on every new key. At the
+    --  largest table we can only reclaim tombstones, never double again.
     if not position.was_dead and crowded(value) then
         old_slots: usize = slots(value)
         mut want: usize = 8
         if old_slots > 0 then
             want = old_slots
-            if value.count >= crowding_threshold(old_slots) / 2 then
+            if u64(old_slots) < entry_limit * 2
+              and value.count >= crowding_threshold(old_slots) / 2
+            then
                 maximum: usize = 0 -% 1
                 fail mem.out_of_memory when old_slots > maximum / 2
                 want = old_slots * 2
@@ -648,15 +640,10 @@ public insert: (key: type is cmp.hashable, item: type,
     fail mem.out_of_memory when not inserted
 end insert
 
---  Where a present key lives: its bucket and its dense position.
-location: type = struct
-    slot: usize
-    dense: usize
-end location
-
+--  Return the dense position. Callers need no bucket link or slot.
 locate: (key: type is cmp.hashable, item: type,
          value: map(key, item), wanted: key)
-        -> (found: location) ! mem.not_found =
+        -> (found: usize) ! mem.not_found =
     fail mem.not_found when value.count == 0
     slots: usize = slots(value)
     fail mem.not_found when slots == 0
@@ -669,13 +656,13 @@ locate: (key: type is cmp.hashable, item: type,
         end
         fail mem.not_found when record.state == slot_free
         if record.state == slot_used then
-            existing: key = mem.get(value.keys, record.dense_index)
-                else (problem)
+            dense := usize(record.dense_index)
+            existing: key = mem.get(value.keys, dense) else (problem)
                 _ = problem
                 fail mem.not_found
             end
             if key.equal(existing, wanted) then
-                found = (slot: slot, dense: record.dense_index)
+                found = dense
                 return
             end if
         end if
@@ -690,8 +677,8 @@ end locate
 public get: (key: type is cmp.hashable, item: type,
              value: map(key, item), wanted: key)
             -> (result: item from held value) ! mem.not_found =
-    found: location = try locate(value, wanted)
-    result = mem.get(value.values, found.dense) else (problem)
+    found: usize = try locate(value, wanted)
+    result = mem.get(value.values, found) else (problem)
         _ = problem
         fail mem.not_found
     end
@@ -704,10 +691,10 @@ end get
 public at: (key: type is cmp.hashable, item: type,
             inout value: map(key, item), wanted: key)
            -> (slot: ptr mut item from value) ! mem.not_found =
-    found: location = try locate(value, wanted)
+    found: usize = try locate(value, wanted)
     view: []mut item = mem.used(value.values)
-    fail mem.not_found when found.dense >= lenof view
-    slot = addr view[found.dense]
+    fail mem.not_found when found >= lenof view
+    slot = addr view[found]
 end at
 
 --- Lend a writable pointer to the key's item.  When the key is absent, it
@@ -724,7 +711,7 @@ public at_or_insert: (key: type is cmp.hashable, item: type,
                       escaping into value wanted: key,
                       escaping into value initial: item)
                      -> (slot: ptr mut item from value) ! mem.out_of_memory =
-    found: location = locate(value, wanted) else (problem)
+    found: usize = locate(value, wanted) else (problem)
         _ = problem
         try insert(value, memory, wanted, initial)
         --  The new key is the last of the walk, wherever it was placed.
@@ -733,11 +720,11 @@ public at_or_insert: (key: type is cmp.hashable, item: type,
             _ = lost
             fail mem.out_of_memory
         end
-        (slot: value.last_used, dense: record.dense_index)
+        usize(record.dense_index)
     end
     view: []mut item = mem.used(value.values)
-    fail mem.out_of_memory when found.dense >= lenof view
-    slot = addr view[found.dense]
+    fail mem.out_of_memory when found >= lenof view
+    slot = addr view[found]
 end at_or_insert
 
 --- Append a copy of every entry to the list `into`, in insertion order,
@@ -784,47 +771,51 @@ public remove: (key: type is cmp.hashable, item: type,
         end
         fail mem.not_found when record.state == slot_free
         if record.state == slot_used then
-            existing: key = mem.get(value.keys, record.dense_index)
+            existing: key = mem.get(value.keys, usize(record.dense_index))
                 else (problem)
                 _ = problem
                 fail mem.not_found
             end
             if key.equal(existing, wanted) then
-                if record.previous_used < slots then
+                next_slot := link_slot(record.next_high, record.next_used)
+                previous_slot := link_slot(record.previous_high, record.previous_used)
+                if previous_slot < slots then
                     mut previous: bucket =
-                        mem.get(value.buckets, record.previous_used)
+                        mem.get(value.buckets, previous_slot)
                         else (problem)
                             _ = problem
                             fail mem.not_found
                         end
+                    previous.next_high = record.next_high
                     previous.next_used = record.next_used
                     if not replace_value(value.buckets,
-                                         record.previous_used, previous)
+                                         previous_slot, previous)
                     then
                         fail mem.not_found
                     end if
                 else
-                    value.first_used = record.next_used
+                    value.first_used = next_slot
                 end if
-                if record.next_used < slots then
+                if next_slot < slots then
                     mut next: bucket =
-                        mem.get(value.buckets, record.next_used)
+                        mem.get(value.buckets, next_slot)
                         else (problem)
                             _ = problem
                             fail mem.not_found
                         end
+                    next.previous_high = record.previous_high
                     next.previous_used = record.previous_used
-                    if not replace_value(value.buckets, record.next_used,
+                    if not replace_value(value.buckets, next_slot,
                                          next)
                     then
                         fail mem.not_found
                     end if
                 else
-                    value.last_used = record.previous_used
+                    value.last_used = previous_slot
                 end if
                 dead_bucket: bucket =
                     (state: slot_dead, dense_index: record.dense_index,
-                     previous_used: slots, next_used: slots)
+                     previous_high: 0, next_high: 0, previous_used: 0, next_used: 0)
                 if not replace_value(value.buckets, at, dead_bucket) then
                     fail mem.not_found
                 end if
@@ -862,7 +853,7 @@ public clear: (key: type is cmp.hashable, item: type,
     mut slot: usize = 0
     while slot < slots do
         free_bucket: bucket = (state: slot_free, dense_index: 0,
-                               previous_used: slots, next_used: slots)
+                               previous_high: 0, next_high: 0, previous_used: 0, next_used: 0)
         return when not replace_value(value.buckets, slot, free_bucket)
         inc slot
     end while
@@ -890,6 +881,7 @@ public reserve: (key: type is cmp.hashable, item: type,
                  inout value: map(key, item), memory: provider,
                  want: usize) -> none ! mem.out_of_memory =
     return when want == 0
+    fail mem.out_of_memory when u64(want) > entry_limit
     maximum: usize = 0 -% 1
     mut want_slots: usize = 8
     while want > crowding_threshold(want_slots) do
