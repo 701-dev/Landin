@@ -1210,6 +1210,18 @@ All five format families (JSON, CBOR/MessagePack, TOML/CSV, XML) pass their
 conformance suites in both immediate and retained modes across hosted and
 firmware targets, with baselines recorded and the full matrix green.
 
+Claimed after `R28.40` on `c70c05087cdf` (over `22ab3b6e53ba`): all four
+`R28` items (`R28.10`, `R28.20`, `R28.30`, `R28.40`) are complete with their
+conformance fixtures, firmware probes, guide sections and recorded baselines,
+`python3 scripts/records.py check --fail-stale` passed
+(`compiler/tests/records/math-f32-exhaustive.json` fresh across 30 routines
+on `linux-x86-64`, `linux-arm64` and `linux-rv64`, unchanged since
+`e6cbc601a08f`), and full Tier 3 + boards `scope=full` gate run
+`49958755453` passed (113 succeeded, 8 skipped, 0 failed; rebuilt board
+bundles bit-identical to `49828143034` on `7a931971cdec`, plus
+`measure-time-*` and cross-host `determinism`, after recording the FreeBSD
+amd64 and arm64 size baselines on `c70c05087cdf` from run `49946528330`).
+
 ## R29 — Pure-Landin Cryptography and Verification
 
 Pure-Landin cryptography running identically on every target (32 KB firmware
