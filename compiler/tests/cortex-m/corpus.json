@@ -3445,6 +3445,18 @@
     "runtime/hosted-text-views": {
       "mode": "execute"
     },
+    "runtime/http-events": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/http-stream": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/if-numeric-branch-context": {
       "mode": "execute"
     },
