@@ -692,7 +692,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Current roadmap work: R29.10 — Constant-time discipline and verification contract.**
+**Next roadmap item: R29.20 — Cryptographic hashes and KDFs (planned).**
 
 ## Questions, bugs and ideas
 
