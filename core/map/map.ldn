@@ -116,9 +116,9 @@ public length: (key: type is cmp.hashable, item: type,
 end length
 
 --- Return how many entries the map holds before inserting a new key
---- rebuilds it: three quarters of its hash slots, capped at 2^32. Removed entries occupy
---- their slots until a rebuild, so after a removal the rebuild can come
---- sooner.
+--- rebuilds it. This is three quarters of its hash slots, capped at 2^32.
+--- Removed entries occupy their slots until a rebuild, so after a
+--- removal the rebuild can come sooner.
 public capacity: (key: type is cmp.hashable, item: type,
                   value: map(key, item)) -> (count: usize) =
     count = crowding_threshold(slots(value))
