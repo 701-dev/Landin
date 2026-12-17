@@ -1504,7 +1504,7 @@ passing on Linux, macOS and Windows.
 
 ### R31.20 — Threaded `numeric/dense` level-3 routines
 
-Status: planned
+Status: active
 Depends on: R26.10
 
 Planned on Q-768: add threaded forms of `numeric/dense`'s level-3 routines
