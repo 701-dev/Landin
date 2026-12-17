@@ -1282,7 +1282,7 @@ Gate run 49978149886 (batch-49) passed.
 
 ### R29.20 — Cryptographic hashes and KDFs
 
-Status: planned
+Status: active
 Depends on: R29.10
 
 Implement pure-Landin SHA-2 (SHA-256, SHA-512), SHA-3 / SHAKE, BLAKE3, HMAC
