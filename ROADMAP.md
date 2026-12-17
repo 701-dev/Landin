@@ -251,7 +251,7 @@ the missing explanation of allocation choices. Tier 2 gate run 49934263124
 
 ### R16.95 — x86-64 broadcasts and fused adds reading memory
 
-Status: planned
+Status: active
 Depends on: none
 
 A broadcast of a loaded element is two instructions at `x86-64-v3`, a scalar
