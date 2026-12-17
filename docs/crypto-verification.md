@@ -134,9 +134,9 @@ bytes are in the programs so a firmware run needs no host oracle.
 
 | Source | Cases |
 |---|---|
-| [NIST CAVP](https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/secure-hashing) | SHA256ShortMsg at 448 bits, SHA512ShortMsg at 896 bits and all four SHA3 and both SHAKE ShortMsg files at 16 bits |
+| [NIST CAVP](https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/secure-hashing) | SHA256ShortMsg at 448 bits, SHA512ShortMsg at 896 bits and all four SHA3 and both SHAKE ShortMsg files at 16 bits, SHA3_256LongMsg at 2,184 bits and SHAKE256VariableOut case 675 (137 output bytes) |
 | [NIST ACVP](https://github.com/usnistgov/ACVP-Server/tree/master/gen-val/json-files/SHA2-256-1.0) | SHA2-256-1.0 AFT group 1 case 62, including an empty update after one block |
-| [BLAKE3](https://github.com/BLAKE3-team/BLAKE3/blob/master/test_vectors/test_vectors.json) | Unkeyed hash of 3,073 bytes, checking 131 output bytes across three output blocks |
+| [BLAKE3](https://github.com/BLAKE3-team/BLAKE3/blob/master/test_vectors/test_vectors.json) | Unkeyed hashes of 3,072 and 3,073 bytes, checking 131 output bytes across three output blocks |
 | [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231#section-4.6) | Case 6 for HMAC-SHA-256 and HMAC-SHA-512 with a key longer than either block |
 | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869#appendix-A.1) | Case 1 for HKDF-SHA-256, plus the same inputs with SHA-512 and 74 output bytes calculated with Python hmac |
 
@@ -144,6 +144,7 @@ Use the pinned development shell on Linux x86-64, with the compiler
 and wolfSSL paths from the preceding sections.
 
 ```sh
+LANDIN_REFINE="$REFINE" python3 scripts/script_tests.py test_crypto
 python3 scripts/crypto/hash_flow.py "$REFINE"
 "$REFINE" run --library=. scripts/crypto/hkdf_limits.ldn
 "$REFINE" compile --library=. --optimize=speed --emit=asm \
@@ -169,13 +170,28 @@ counts are public. The HMAC long-key path depends on key length. HKDF
 refuses by output length alone. Keep the output separate from all inputs
 and wipe any state abandoned before finalization.
 
+Always reinitialize a consumed state. SHA-3 and SHAKE trap on reuse.
+Other modules can silently give an invalid result. BLAKE3 reads the
+original message block through a pointer and permutes public indices.
+This avoids leaving a whole block in schedule arrays or argument copies.
+Wiping the caller's state does not guarantee erasure of local working
+words, chaining values, output blocks, Keccak rows or register spills.
+
 The hash flow check inspects speed IR at the default level on eleven
 targets. It tracks words in the two SHA-2 compressors, Keccak absorption
 and permutation, BLAKE3 mixing and compression, both HMAC initializers
-and both HKDF finalizers. It treats indirect byte and word reads as
-secret and follows scalar values and slots across loops. It assumes
-public array positions and checks their computed indices for secret
-flow. The immutable rotation table is public. Calls to the byte readers
+and both HKDF finalizers. It checks the lowered signatures of Keccak
+absorption and BLAKE3 mixing and marks their secret scalar arguments
+by position. The compiled tests rename the input byte and introduce a
+branch on it. They also introduce a branch and a lookup on message
+words read at constant indices. Each must fail. Without `LANDIN_REFINE`
+the script tests skip compilation.
+
+The check tracks indirect reads and array reads at both constant and
+computed indices for `u8`, `u32` and `u64`. It follows scalar values and
+slots across loops and checks computed indices for secret flow. Public
+inputs include the immutable rotation table and HKDF's one-byte block
+counter, passed to HMAC for reading only. Calls to the byte readers
 return secret data. Calls passing slices and state use public addresses.
 Review those contracts, wrapper control flow, checked conversions and
 final machine code separately. This check neither tracks arbitrary
@@ -192,6 +208,22 @@ and dispatch. The timing covers the whole call and does not identify
 which transform wolfSSL selected. Treat it as a local sample on a shared
 host. The adapter also passed the 65 short and 64 long CAVP messages
 and all 512 AFT cases in the cited ACVP group.
+
+A separate Linux x86-64 speed run fed 61-byte chunks through a test
+adapter and compared all 4,428 cases in the byte-oriented NIST files
+below. The counts include both ShortMsg and LongMsg and, for SHAKE,
+VariableOut. The firmware fixtures use the selections above.
+
+| Algorithm | ShortMsg | LongMsg | VariableOut |
+|---|---:|---:|---:|
+| SHA-256 | 65 | 64 | — |
+| SHA-512 | 129 | 128 | — |
+| SHA3-224 | 145 | 100 | — |
+| SHA3-256 | 137 | 100 | — |
+| SHA3-384 | 105 | 100 | — |
+| SHA3-512 | 73 | 100 | — |
+| SHAKE128 | 337 | 100 | 1,126 |
+| SHAKE256 | 273 | 100 | 1,246 |
 
 ## Sample native timing
 

@@ -1,8 +1,8 @@
 """Audit scalar secret flow inside the hash kernels in compact speed IR.
 
 The checked kernels have public indices, loop bounds and addresses. Mark
-all indirectly loaded words, local word array reads and the two BLAKE3
-message parameters secret. Tables in immutable module data are public.
+indirect word loads, array and field reads, the SHA-3 input byte and
+the two BLAKE3 message parameters secret. Immutable tables are public.
 This is a local check. Review call boundaries and memory layouts separately.
 """
 import argparse
@@ -27,9 +27,32 @@ KERNELS = {
 }
 
 
+# Positions in the lowered signature, including hidden parameters. Names of
+# slots are only debug information. Validate the entire signature when it
+# carries secret scalars so a changed calling convention cannot drop one.
+SCALAR_SECRETS = {
+    "absorb": (("address of struct ([25]u64,usize,usize,usize)", "usize", "u8"), (3,)),
+    "mix": (("address of [16]u32", "usize", "usize", "usize", "usize", "u32", "u32"),
+            (6, 7)),
+}
+
+
+def secret_parameters(body, name):
+    if name not in SCALAR_SECRETS:
+        return set()
+    types, positions = SCALAR_SECRETS[name]
+    params = re.findall(r"^  slot (\d+) \S+ (.+?) param (\d+)(?: home \d+)?$", body, re.M)
+    expected = [(kind, str(i)) for i, kind in enumerate(types, 1)]
+    if (f" params {len(types)} " not in body.partition("\n")[0]
+            or [(kind, index) for _, kind, index in params] != expected
+            or len({slot for slot, _, _ in params}) != len(types)):
+        raise ValueError(f"{name}: unexpected secret parameter signature")
+    return {params[i - 1][0] for i in positions}
+
+
 def audit(body):
     name = body.split()[2]
-    slots = set(re.findall(r"^  slot (\d+) (?:x|y|byte) u(?:8|32) param ", body, re.M))
+    slots = secret_parameters(body, name)
     values = set()
     # Some backends materialize the address of the constant rotation
     # table in a temporary. Require that to be its only definition.
@@ -37,6 +60,20 @@ def audit(body):
     for address in re.findall(r"^    (\d+) STORAGE_ADDRESS usize storage datum \d+ rotations$", body, re.M):
         for slot in re.findall(rf"^    \d+ STORE slot (\d+) <- {address}$", body, re.M):
             if len(re.findall(rf" STORE slot {slot} <-", body)) == 1:
+                public.add(slot)
+    # HKDF passes its public one-byte block number as a read-only
+    # slice. Only exempt a cleared counter with one direct increment.
+    # A secret reaching STORE_FIELD or ADD still fails the check.
+    if name in ("finalize_256", "finalize_512"):
+        for slot in re.findall(r"^  slot (\d+) \S+ elements 1 of u8$", body, re.M):
+            uses = re.findall(rf"^    \d+ (\w+).*?\bslot {slot}\b.*$", body, re.M)
+            if sorted(uses) != ["CLEAR_ARRAY", "LOAD_FIELD", "STORAGE_ADDRESS", "STORE_FIELD"]:
+                continue
+            increment = (rf"^    (\d+) LOAD_FIELD u8 slot {slot} field 1\n"
+                         r"    (\d+) NUMBER u8 1\n"
+                         r"    (\d+) ADD u8 <- \1 \2\n"
+                         rf"    \d+ STORE_FIELD slot {slot} field 1 <- \3$")
+            if re.search(increment, body, re.M):
                 public.add(slot)
     instructions = []
     for line in body.splitlines():
@@ -53,7 +90,8 @@ def audit(body):
                 raise ValueError(f"{name}: review new call {line}")
             if " read_u" in before:
                 values.add(number)
-        if (op == "LOAD_INDIRECT" or op == "LOAD_ELEMENT" and storage and storage[0] not in public):
+        if (op == "LOAD_INDIRECT" or
+                op in ("LOAD_ELEMENT", "LOAD_FIELD") and storage and storage[0] not in public):
             if before.split()[0] in ("u8", "u32", "u64"):
                 values.add(number)
         instructions.append((number, op, storage, refs, line))
