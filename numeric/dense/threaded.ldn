@@ -1,0 +1,298 @@
+--  Only the opt-in routines use workers. Every share has exclusive
+--  output entries and private packing. Keep the whole reduction on the
+--  same worker so depth blocking and rounding follow the serial routine.
+import core/math
+
+--- A synchronous batch. The descriptor is shared read-only.
+public batch: type = concept (job: type)
+    --- Execute share index of count.
+    perform: (self: ptr mut job, index: usize, count: usize) -> none
+end batch
+
+--- A caller's worker provider. Dense calls dispatch only for count >= 2.
+public workers: type = concept (provider: type)
+    --- Maximum number of participants including the caller, at least one.
+    capacity: (self: provider) -> (count: usize)
+    --- Execute each share 0..<count exactly once and join before returning.
+    dispatch: (self: provider, batch: any batch, count: usize) -> none
+end workers
+
+--  Balanced consecutive ranges without multiplying two dimensions.
+portion: (length: usize, index: usize, count: usize)
+         -> (first: usize, size: usize) =
+    first = index * (length / count) + lesser(index, length % count)
+    size = length / count
+    if index < length % count then
+        inc size
+    end if
+end portion
+
+private_room: (item: type is math.floating, scratch: []mut item,
+               index: usize, count: usize) -> (room: []mut item from scratch) =
+    size := lenof scratch / count
+    room = scratch[index * size..<(index + 1) * size]
+end private_room
+
+product_batch: type (item: type is math.floating) = struct
+    c: matrix(item)
+    a: matrix(item)
+    b: matrix(item)
+    alpha: item
+    beta: item
+    scratch: []mut item
+end product_batch
+
+product_share: (item: type is math.floating, self: ptr mut product_batch(item),
+                index: usize, count: usize) -> none =
+    job := self.val
+    (first, size) := portion(job.c.columns, index, count)
+    multiply(block(job.c, 0, first, job.c.rows, size), job.alpha, job.a,
+             block(job.b, 0, first, job.b.rows, size), job.beta,
+             private_room(job.scratch, index, count))
+end product_share
+
+(item: type is math.floating) product_batch(item) is batch (perform: product_share)
+
+--- As multiply, sharing columns. Supply product_scratch per participant.
+--- Writable views must have distinct entries and scratch must be disjoint.
+public multiply_threaded: (provider: type is workers, team: provider,
+                           item: type is math.floating, into: matrix(item),
+                           alpha: item, a: matrix(item), b: matrix(item), beta: item,
+                           scratch: []mut item, caller where: site) -> none =
+    count := lesser(provider.capacity(team), into.columns)
+    if count < 2 or alpha == item(0) or a.columns == 0 or into.rows == 0 then
+        multiply(into, alpha, a, b, beta, scratch, where: where)
+        return
+    end if
+    if lenof scratch / count < 6 * lesser(a.columns, depth_block) then
+        multiply(into, alpha, a, b, beta, scratch, where: where)
+        return
+    end if
+    require(a.rows == into.rows and b.columns == into.columns
+            and a.columns == b.rows, where: where)
+    mut job: product_batch(item) = (c: into, a: a, b: b, alpha: alpha,
+                                    beta: beta, scratch: scratch)
+    provider.dispatch(team, any(addr job), count)
+end multiply_threaded
+
+solve_batch: type (item: type is math.floating) = struct
+    b: matrix(item)
+    on: side
+    alpha: item
+    a: matrix(item)
+    part: triangle
+    diagonal: diagonal_kind
+end solve_batch
+
+solve_share: (item: type is math.floating, self: ptr mut solve_batch(item),
+              index: usize, count: usize) -> none =
+    job := self.val
+    b := if job.on == left then job.b else transposed(job.b) end if
+    (first, size) := portion(b.columns, index, count)
+    strip := block(b, 0, first, b.rows, size)
+    solve_triangular(if job.on == left then strip else transposed(strip) end if,
+                     job.on, job.alpha, job.a, job.part, job.diagonal)
+end solve_share
+
+(item: type is math.floating) solve_batch(item) is batch (perform: solve_share)
+
+--- As solve_triangular, sharing independent right hand sides.
+public solve_triangular_threaded: (provider: type is workers, team: provider,
+                                   item: type is math.floating, into: matrix(item),
+                                   on: side, alpha: item, a: matrix(item),
+                                   part: triangle, diagonal: diagonal_kind,
+                                   caller where: site) -> none =
+    order := if on == left then into.rows else into.columns end if
+    require(a.rows == order and a.columns == order, where: where)
+    count := lesser(provider.capacity(team),
+                    if on == left then into.columns else into.rows end if)
+    if count < 2 or order == 0 or alpha == item(0) then
+        solve_triangular(into, on, alpha, a, part, diagonal, where: where)
+        return
+    end if
+    mut job: solve_batch(item) = (b: into, on: on, alpha: alpha, a: a,
+                                  part: part, diagonal: diagonal)
+    provider.dispatch(team, any(addr job), count)
+end solve_triangular_threaded
+
+--- As factor_lu. Factor and pivot each panel before sharing its update.
+--- Supply lu_scratch per participant.
+public factor_lu_threaded: (provider: type is workers, team: provider,
+                            item: type is math.floating, into: matrix(item),
+                            pivots: []mut usize, scratch: []mut item,
+                            caller where: site) -> none ! singular =
+    m := into.rows
+    n := into.columns
+    k := lesser(m, n)
+    require(lenof pivots >= k, where: where)
+    count := lesser(provider.capacity(team), n)
+    if count < 2 or lenof scratch / count < lu_scratch(m, n) then
+        try factor_lu(into, pivots, scratch, where: where)
+        return
+    end if
+    mut zero_pivot := false
+    mut j: usize = 0
+    while j < k do
+        jb := lesser(lu_block, k - j)
+        panel := block(into, j, j, m - j, jb)
+        if factor_panel(panel, pivots[j..<j + jb], scratch) then
+            zero_pivot = true
+        end if
+        for i in j..<j + jb do
+            pivots[i] += j
+        end for
+        if j > 0 then
+            swap_rows(block(into, 0, 0, m, j), pivots, j, j + jb)
+        end if
+        if j + jb < n then
+            swap_rows(block(into, 0, j + jb, m, n - j - jb), pivots, j, j + jb)
+            a12 := block(into, j, j + jb, jb, n - j - jb)
+            solve_lower_by_blocks(a12, block(into, j, j, jb, jb), unit, scratch)
+            if j + jb < m then
+                multiply_threaded(team, block(into, j + jb, j + jb, m - j - jb, n - j - jb),
+                                  item(-1), block(into, j + jb, j, m - j - jb, jb),
+                                  a12, item(1), scratch)
+            end if
+        end if
+        j += jb
+    end while
+    fail singular when zero_pivot
+end factor_lu_threaded
+
+qr_batch: type (item: type is math.floating) = struct
+    c: matrix(item)
+    panel: matrix(item)
+    t: matrix(item)
+    scratch: []mut item
+end qr_batch
+
+qr_share: (item: type is math.floating, self: ptr mut qr_batch(item),
+           index: usize, count: usize) -> none =
+    job := self.val
+    (first, size) := portion(job.c.columns, index, count)
+    room := private_room(job.scratch, index, count)
+    split := size * job.panel.columns
+    apply_block(block(job.c, 0, first, job.c.rows, size), job.panel, job.t,
+                true, room[0..<split], room[split..<lenof room])
+end qr_share
+
+(item: type is math.floating) qr_batch(item) is batch (perform: qr_share)
+
+--- As factor_qr. Share the compact reflector across trailing columns.
+--- Supply qr_scratch per participant.
+public factor_qr_threaded: (provider: type is workers, team: provider,
+                            item: type is math.floating, into: matrix(item),
+                            scales: vector(item), scratch: []mut item,
+                            caller where: site) -> none =
+    m := into.rows
+    n := into.columns
+    k := lesser(m, n)
+    require(scales.length == k, where: where)
+    width := least_of(qr_block, k)
+    count := lesser(provider.capacity(team), n)
+    if count < 2 or width < 2 or lenof scratch / count < qr_scratch(m, n) then
+        factor_qr(into, scales, scratch, where: where)
+        return
+    end if
+    t_length := width * width
+    mut i: usize = 0
+    while k - i > width do
+        panel := block(into, i, i, m - i, width)
+        factor_qr_unblocked(panel, segment(scales, i, width))
+        t := columns_over(scratch[0..<t_length], width, width)
+        form_block_factor(t, panel, segment(scales, i, width))
+        c := block(into, i, i + width, m - i, n - i - width)
+        mut job: qr_batch(item) = (c: c, panel: panel, t: t,
+                                   scratch: scratch[t_length..<lenof scratch])
+        shares := lesser(count, c.columns)
+        if shares > 1 then
+            provider.dispatch(team, any(addr job), shares)
+        else
+            qr_share(addr job, 0, 1)
+        end if
+        i += width
+    end while
+    factor_qr_unblocked(block(into, i, i, m - i, n - i), segment(scales, i, k - i))
+end factor_qr_threaded
+
+fixed if compiler.os <> freestanding then
+    lower_batch: type (item: type is math.floating) = struct
+        c: matrix(item)
+        panel: matrix(item)
+        scratch: []mut item
+    end lower_batch
+
+    --  Round-robin strips balance the long first columns against the
+    --  short last ones. Preserve rank_k_by_blocks' diagonal boundaries.
+    lower_share: (item: type is math.floating, self: ptr mut lower_batch(item),
+                  index: usize, count: usize) -> none =
+        job := self.val
+        n := job.c.rows
+        depth := job.panel.columns
+        room := private_room(job.scratch, index, count)
+        mut first := index * rank_k_block
+        while first < n do
+            size := lesser(rank_k_block, n - first)
+            panel := block(job.panel, first, 0, size, depth)
+            rank_k_by_blocks(block(job.c, first, first, size, size),
+                             item(-1), panel, item(1), room)
+            below := first + size
+            if below < n then
+                multiply(block(job.c, below, first, n - below, size), item(-1),
+                         block(job.panel, below, 0, n - below, depth),
+                         transposed(panel), item(1), room)
+            end if
+            first += count * rank_k_block
+        end while
+    end lower_share
+
+    (item: type is math.floating) lower_batch(item) is batch (perform: lower_share)
+
+    --- As factor_cholesky. Share the stored triangle after each panel.
+    --- Supply cholesky_scratch per participant.
+    public factor_cholesky_threaded: (provider: type is workers, team: provider,
+                                      item: type is math.floating, into: matrix(item),
+                                      part: triangle, scratch: []mut item,
+                                      caller where: site) -> none ! not_positive_definite =
+        n := into.rows
+        require(n == into.columns, where: where)
+        a := lower_view(into, part)
+        count := lesser(provider.capacity(team), n)
+        width := cholesky_width(n, lenof scratch)
+        if count < 2 or width == 0 or lenof scratch / count < cholesky_scratch(n) then
+            try factor_lower_cholesky(a, scratch)
+            return
+        end if
+        require(matrix_within(a))
+        mut first: usize = 0
+        while first < n do
+            size := lesser(width, n - first)
+            square := block(a, first, first, size, size)
+            rest := n - first - size
+            factor_panel_cholesky(square) else (problem)
+                mut j: usize = 0
+                while j < size and element(square, j, j) > item(0) do
+                    inc j
+                end while
+                if rest > 0 and j > 0 then
+                    triangular_by_blocks(transposed(block(a, first + size, first, rest, j)),
+                                         block(square, 0, 0, j, j), lower, stored, true, scratch)
+                end if
+                fail problem
+            end
+            if rest > 0 then
+                panel := block(a, first + size, first, rest, size)
+                triangular_by_blocks(transposed(panel), square, lower, stored, true, scratch)
+                c := block(a, first + size, first + size, rest, rest)
+                shares := lesser(count, 1 + (rest - 1) / rank_k_block)
+                if shares > 1 then
+                    mut job: lower_batch(item) = (c: c, panel: panel, scratch: scratch)
+                    provider.dispatch(team, any(addr job), shares)
+                else
+                    rank_k_by_blocks(c, item(-1), panel, item(1), scratch)
+                end if
+            end if
+            first += size
+        end while
+    end factor_cholesky_threaded
+end if

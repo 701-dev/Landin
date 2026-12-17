@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: threaded dense products, left and right triangular solves, pivoted LU, QR and Cholesky agree element for element with their serial forms at both precisions on uneven blocks
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 1380, 1620, 1675, 1910
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64

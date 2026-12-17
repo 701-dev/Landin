@@ -1,0 +1,50 @@
+--  Synchronous batches over caller-owned stacks. The caller runs the last
+--  share and any share for which the system refused a thread.
+import core/mem
+import hosted/system
+import hosted/thread
+import numeric/dense
+
+--- A provider for dense operations. Use one batch at a time. Lend the
+--- backing exclusively until the operation returns. For n participants
+--- allow n - 1 thread stacks plus the group header and alignment padding.
+public team: type = struct
+    host: system.host
+    backing: []mut u8
+    participants: usize
+end team
+
+share: type = struct
+    batch: any dense.batch
+    index: usize
+    count: usize
+end share
+
+perform: (inout state: share) -> none ! mem.out_of_memory =
+    state.batch.perform(state.index, state.count)
+end perform
+
+capacity: (self: team) -> (count: usize) =
+    count = self.participants
+end capacity
+
+dispatch: (self: team, batch: any dense.batch, count: usize) -> none =
+    mut group := thread.group_over(self.host, self.backing, count - 1,
+                                   failure_type: mem.out_of_memory) else begin
+        for i in usize(0)..<count do
+            batch.perform(i, count)
+        end for
+        return
+    end
+    for i in usize(0)..<count - 1 do
+        part: share = (batch: batch, index: i, count: count)
+        thread.admit(group, perform, part) else begin
+            batch.perform(i, count)
+        end
+    end for
+    batch.perform(count - 1, count)
+    --  perform never fails.
+    thread.join(group) else none
+end dispatch
+
+team is dense.workers (capacity: capacity, dispatch: dispatch)

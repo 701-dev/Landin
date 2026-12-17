@@ -1,0 +1,80 @@
+--  Every stored element, including the unused triangle, must agree.
+--  The odd order leaves partial panels and uneven shares in all routines.
+import core/math
+import numeric/dense
+import hosted/workers
+import hosted/system
+import hosted/thread/lock
+
+mut stacks: [1048576]u8 = zeroed
+mut pivots: [149]usize = zeroed
+mut expected: [149]usize = zeroed
+
+mut small: [4 * 149 * 149]f32 = zeroed
+mut large: [4 * 149 * 149]f64 = zeroed
+mut room32: [300000]f32 = zeroed
+mut room64: [300000]f64 = zeroed
+
+check: (item: type is math.floating, team: workers.team, data: []mut item,
+        room: []mut item) -> (ok: bool) ! dense.singular | dense.not_positive_definite =
+    ok = false
+    n: usize = 149
+    k := n * n
+    a := dense.columns_over(data[0..<k], n, n)
+    b := dense.rows_over(data[k..<2 * k], n, n)
+    c := dense.rows_over(data[2 * k..<3 * k], n, n)
+    x := dense.vector_over(data[3 * k..<3 * k + n])
+    y := dense.vector_over(data[3 * k + n..<3 * k + 2 * n])
+    for j in usize(0)..<n do
+        for i in usize(0)..<n do
+            value := item(i64((i * j + i + j) % 17) - 8) / item(97)
+            dense.set_element(a, i, j, if i == j then item(20) else value end if)
+        end for
+    end for
+    for op in usize(0)..<6 do
+        dense.copy_matrix(b, a)
+        dense.copy_matrix(c, a)
+        if op == 0 then
+            dense.multiply(b, item(-2), a, a, item(1), room)
+            dense.multiply_threaded(team, c, item(-2), a, a, item(1), room)
+        elsif op == 1 then
+            dense.solve_triangular(b, dense.left, item(2), a, dense.upper, dense.stored)
+            dense.solve_triangular_threaded(team, c, dense.left, item(2), a, dense.upper, dense.stored)
+        elsif op == 2 then
+            dense.solve_triangular(b, dense.right, item(1), a, dense.lower, dense.unit)
+            dense.solve_triangular_threaded(team, c, dense.right, item(1), a, dense.lower, dense.unit)
+        elsif op == 3 then
+            dense.swap(dense.row(b, 0), dense.row(b, n - 1))
+            dense.copy_matrix(c, b)
+            try dense.factor_lu(b, expected, room)
+            try dense.factor_lu_threaded(team, c, pivots, room)
+            for i in usize(0)..<n do
+                return when pivots[i] <> expected[i]
+            end for
+        elsif op == 4 then
+            dense.factor_qr(b, x, room)
+            dense.factor_qr_threaded(team, c, y, room)
+            for i in usize(0)..<n do
+                return when dense.get(x, i) <> dense.get(y, i)
+            end for
+        else
+            try dense.factor_cholesky(b, dense.upper, room)
+            try dense.factor_cholesky_threaded(team, c, dense.upper, room)
+        end if
+        for i in usize(0)..<k do
+            return when b.values[i] <> c.values[i]
+        end for
+    end for
+    ok = true
+end check
+
+public main: () -> (code: i32) =
+    team: workers.team = (host: system.new(), backing: stacks[0..<1048576], participants: 4)
+    code = 1
+    first := check(team, small, room32) else false
+    return when not first or not lock.threads_started()
+    code = 2
+    second := check(team, large, room64) else false
+    return when not second
+    code = 42
+end main
