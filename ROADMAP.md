@@ -158,7 +158,8 @@ by 2.33% and the 18 workloads' text by 0.55%. Fannkuch saved only two
 instructions because its swap already used register offsets. Text fell
 in aggregate on all eight measured targets. This settles `SR-3170`.
 SR-4102 records larger frames and a 0.14% RV64 speed instruction increase.
-Board measurements remain for the batch under the rig lock.
+Board records and cycles passed in batch-50 (gate `50018152986`, boards
+`50018157632`).
 
 ### R16.91 — A routine weighed on its body after simplification (held for R16.92)
 
@@ -428,7 +429,8 @@ the two 256 by 256 products took 26% and 30% less time. Six columns
 spilled. At `x86-64-v3` the spill-free twelve by four lost to eight
 by six. D5177 records the trials. The timing script now selects the
 checkout's library even with another tree's compiler. SR-4092 records
-the extra copies and lane arguments needed for indexed `fmla`.
+the extra copies and lane arguments needed for indexed `fmla`. Gate
+`50018152986` passed.
 
 ### R22.114 — `core/big`'s base cases, GCD, decimal and quotients
 
@@ -1316,7 +1318,7 @@ caller-owned storage. In-place initialization fixed stack overruns in
 BLAKE3 and HKDF-SHA-512 on constrained firmware. Eight runtime fixtures
 cover all eleven targets. [Verification](docs/crypto-verification.md)
 records the vectors, ten speed-IR checks per target and the SHA-256
-comparison with wolfSSL.
+comparison with wolfSSL. Gate `50018152986` passed.
 
 ### R29.30 — Authenticated encryption (AEAD)
 
