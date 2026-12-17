@@ -29,7 +29,8 @@ package body Landin.Backend.Dispatch is
             "32-bit address budget of the Cortex-M backend",
          when Landin.Targets.Capabilities.Xtensa_ELF =>
             "32-bit frame budget of the Xtensa backend",
-         when Landin.Targets.Capabilities.No_Backend =>
+         when Landin.Targets.Capabilities.Wasm_Module
+            | Landin.Targets.Capabilities.No_Backend =>
             "frame encoding of an unavailable backend");
 
    function Frame_Is_Addressable
@@ -58,7 +59,8 @@ package body Landin.Backend.Dispatch is
          when Landin.Targets.Capabilities.Xtensa_ELF =>
             return Landin.Backend.Xtensa.Frame_Is_Addressable
               (Of_Unit, Item, Facts, Options);
-         when Landin.Targets.Capabilities.No_Backend => return False;
+         when Landin.Targets.Capabilities.Wasm_Module
+            | Landin.Targets.Capabilities.No_Backend => return False;
       end case;
    end Frame_Is_Addressable;
 
@@ -172,7 +174,8 @@ package body Landin.Backend.Dispatch is
                     Report_Foreign => False,
                     Limit_Margin => Margin, Unchecked => Unchecked,
                     Handler_Entry => Before);
-         when Landin.Targets.Capabilities.No_Backend =>
+         when Landin.Targets.Capabilities.Wasm_Module
+            | Landin.Targets.Capabilities.No_Backend =>
             return (others => <>);
       end case;
    end Stack_Facts_Of;
@@ -222,7 +225,8 @@ package body Landin.Backend.Dispatch is
             Landin.Backend.Xtensa.Emit
               (Of_Unit, Meanings, Names, Facts, Options, Assembly, Report,
                Hosted_Entry, Debug, Panic, Level, Firmware_Entry);
-         when Landin.Targets.Capabilities.No_Backend =>
+         when Landin.Targets.Capabilities.Wasm_Module
+            | Landin.Targets.Capabilities.No_Backend =>
             raise Compiler_Defect with "target has no assembly emitter";
       end case;
       --  D810: the assembler puts the file symbol first in the object

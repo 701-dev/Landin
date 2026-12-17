@@ -78,10 +78,12 @@ package body Landin.Targets.Levels is
                     when Cortex_M0 => Armv6_M,
                     when RV32 => RV32IMC,
                     when Xtensa => Xtensa_ESP32,
+                    when Wasm32 => Wasm_Core,
                     when Synthetic_32_Architecture => No_Level)));
 
    function Spelled (Id : Level_Id) return String
      is (case Id is
+            when Wasm_Core => "wasm32",
             when No_Level  => "none",
             when X86_64_V1 => "x86-64-v1",
             when X86_64_V2 => "x86-64-v2",
@@ -110,6 +112,7 @@ package body Landin.Targets.Levels is
             when Cortex_M0 => Id in M_Profile_Level,
             when RV32 => Id in RV32_Level,
             when Xtensa => Id in Xtensa_Level,
+            when Wasm32 => Id = Wasm_Core,
             when Synthetic_32_Architecture => False);
 
    function Is_Level_Of (Facts : Target_Facts; Name : String) return Boolean

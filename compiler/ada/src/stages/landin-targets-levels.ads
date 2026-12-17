@@ -122,7 +122,7 @@ private
       Armv8_A, Armv8_1_A,
       Armv6_M, Armv7_M, Armv7E_M, Armv8_M_Main,
       RV64GC, RV64GC_Zba, RV64GC_Xtheadba, RV64GC_Zba_Xtheadba,
-      RV32IMC, RV32IMAC, Xtensa_ESP32, Xtensa_ESP32S3);
+      RV32IMC, RV32IMAC, Xtensa_ESP32, Xtensa_ESP32S3, Wasm_Core);
 
    type Feature_Level is record
       Id : Level_Id;

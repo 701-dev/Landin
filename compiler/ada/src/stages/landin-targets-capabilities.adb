@@ -30,6 +30,8 @@ package body Landin.Targets.Capabilities is
                           | Atomic_Compare_Exchange
                         or else Landin.Targets.Levels.Has
                           (Level, Landin.Targets.Levels.A));
+         when Wasm32 =>
+            return Op in Atomic_Load .. Thread_Fence;
          when Synthetic_32_Architecture =>
             return False;
       end case;
@@ -71,7 +73,7 @@ package body Landin.Targets.Capabilities is
             when Xtensa =>
                "platform/xtensa's critical section, disable_interrupts to"
                & " restore_interrupts",
-            when X86_64 | Arm64 | RV64 | Synthetic_32_Architecture => "");
+            when X86_64 | Arm64 | RV64 | Wasm32 | Synthetic_32_Architecture => "");
 
    function Square_Root
      (Facts : Target_Facts; Level : Landin.Targets.Levels.Feature_Level;
@@ -84,7 +86,7 @@ package body Landin.Targets.Capabilities is
          return False;
       end if;
       case Architecture_Of (Facts) is
-         when X86_64 | Arm64 =>
+         when X86_64 | Arm64 | Wasm32 =>
             return True;
          when RV64 | RV32 =>
             return Levels.Has
@@ -120,7 +122,7 @@ package body Landin.Targets.Capabilities is
             return (if Width = Byte_4
                     then Landin.Targets.Firmware.Single_Precision (Unit)
                     else Landin.Targets.Firmware.Double_Precision (Unit));
-         when Xtensa | Synthetic_32_Architecture =>
+         when Xtensa | Wasm32 | Synthetic_32_Architecture =>
             return False;
       end case;
    end Fused_Multiply_Add;
@@ -134,7 +136,7 @@ package body Landin.Targets.Capabilities is
          when X86_64_ELF | Darwin_Arm64_Mach_O | Arm64_ELF | RV64_ELF
             | Cortex_M0_ELF | RV32_ELF | X86_64_COFF | Arm64_COFF => True,
          when Xtensa_ELF => True,
-         when No_Backend => False);
+         when Wasm_Module | No_Backend => False);
 
 
    --  Every described C ABI supports fixed signatures and C records.
@@ -167,7 +169,7 @@ package body Landin.Targets.Capabilities is
         or else Facts = RV32 or else Facts = Xtensa
       then
          return ELF;
-      elsif Facts = Synthetic_32 then
+      elsif Facts = Synthetic_32 or else Facts = Wasm32 then
          return No_Object_Format;
       else
          raise Compiler_Defect with "target has no stated object format";
@@ -181,7 +183,7 @@ package body Landin.Targets.Capabilities is
          when Darwin_Arm64_Mach_O => Mach_O_DWARF,
          when Arm64_ELF | RV64_ELF => ELF_DWARF,
          when Cortex_M0_ELF | RV32_ELF | Xtensa_ELF => ELF_DWARF_Lines,
-         when No_Backend => No_Debug_Format);
+         when Wasm_Module | No_Backend => No_Debug_Format);
 
    function Link_Symbol (Facts : Target_Facts; Name : String) return String is
    begin
@@ -216,6 +218,8 @@ package body Landin.Targets.Capabilities is
          return RV32_ELF;
       elsif Facts = Xtensa then
          return Xtensa_ELF;
+      elsif Facts = Wasm32 then
+         return Wasm_Module;
       elsif Facts = Synthetic_32 then
          return No_Backend;
       else
@@ -232,7 +236,7 @@ package body Landin.Targets.Capabilities is
          --  refuses past, whatever ADRP would reach.
          when Arm64_COFF => 2 ** 31,
          when Arm64_ELF => 2 ** 32,
-         when Cortex_M0_ELF | RV32_ELF | Xtensa_ELF =>
+         when Cortex_M0_ELF | RV32_ELF | Xtensa_ELF | Wasm_Module =>
             Maximum_Object_Size (Facts),
          when No_Backend =>
             raise Compiler_Defect with "no backend, so no reach");
@@ -245,7 +249,7 @@ package body Landin.Targets.Capabilities is
          when Arm64_ELF => "arm64's ADRP reaches",
          when Arm64_COFF => "a Windows image holds",
          when RV64_ELF => "RV64's AUIPC reaches",
-         when Cortex_M0_ELF | RV32_ELF | Xtensa_ELF =>
+         when Cortex_M0_ELF | RV32_ELF | Xtensa_ELF | Wasm_Module =>
             "the 32-bit address space holds",
          when No_Backend =>
             raise Compiler_Defect with "no backend, so no reach");
@@ -302,6 +306,8 @@ package body Landin.Targets.Capabilities is
          return "riscv64-elf";
       elsif Facts = Xtensa then
          return "xtensa-esp32-elf";
+      elsif Facts = Wasm32 then
+         return "wasm32-unknown-unknown";
       elsif Facts = Synthetic_32 then
          return "";
       else

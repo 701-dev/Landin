@@ -145,7 +145,7 @@ package body Landin.Targets.Assembly is
                --  its output as zero, so only the text names x0.
                return Never_Named;
             end if;
-         when Synthetic_32_Architecture =>
+         when Wasm32 | Synthetic_32_Architecture =>
             null;
       end case;
       return Not_A_Register;
@@ -171,7 +171,7 @@ package body Landin.Targets.Assembly is
               or else Number_In (Name, "f", 0, 7)
               or else Number_In (Name, "f", 10, 17)
               or else Number_In (Name, "f", 28, 31),
-            when Synthetic_32_Architecture => False);
+            when Wasm32 | Synthetic_32_Architecture => False);
 
    function In_General_Class (Facts : Target_Facts; Name : String)
      return Boolean
@@ -186,7 +186,7 @@ package body Landin.Targets.Assembly is
             when Arm64 => 18,
             when RV64 | RV32 => 15,
             when Xtensa => 6,
-            when Synthetic_32_Architecture => 0);
+            when Wasm32 | Synthetic_32_Architecture => 0);
 
    function General_Register (Facts : Target_Facts; Index : Positive)
      return String
@@ -228,7 +228,7 @@ package body Landin.Targets.Assembly is
             begin
                return "x" & Wide (Wide'First + 1 .. Wide'Last);
             end;
-         when Synthetic_32_Architecture =>
+         when Wasm32 | Synthetic_32_Architecture =>
             raise Compiler_Defect with "the synthetic model has no registers";
       end case;
    end General_Register;
@@ -239,7 +239,7 @@ package body Landin.Targets.Assembly is
             when X86_64 | Arm64 | RV64 => 64);
 
    function Has_Registers (Facts : Target_Facts) return Boolean
-     is (Architecture_Of (Facts) /= Synthetic_32_Architecture);
+     is (Architecture_Of (Facts) not in Wasm32 | Synthetic_32_Architecture);
 
    function Has_Float_Registers
      (Facts : Target_Facts; Unit : Float_Unit := No_Float_Unit)
@@ -262,7 +262,7 @@ package body Landin.Targets.Assembly is
             when RV64 => 20,
             when Cortex_M0 => (if Unit = No_Float_Unit then 0 else 8),
             when RV32 | Xtensa => 0,
-            when Synthetic_32_Architecture => 0);
+            when Wasm32 | Synthetic_32_Architecture => 0);
 
    function Float_Class_Register
      (Facts : Target_Facts; Index : Positive;
@@ -412,7 +412,7 @@ package body Landin.Targets.Assembly is
                   return "f" & Image (Image'First + 1 .. Image'Last);
                end;
             end if;
-         when Synthetic_32_Architecture =>
+         when Wasm32 | Synthetic_32_Architecture =>
             null;
       end case;
       return "";
@@ -448,7 +448,7 @@ package body Landin.Targets.Assembly is
             when RV64 | RV32 =>
                Number_In (Word, "x", 1, 4) or else Word in "x8"
                  | "ra" | "sp" | "gp" | "tp" | "fp" | "s0",
-            when Synthetic_32_Architecture => False);
+            when Wasm32 | Synthetic_32_Architecture => False);
 
    function Lowered (Word : String) return String
      is (Ada.Characters.Handling.To_Lower (Word));
@@ -589,7 +589,7 @@ package body Landin.Targets.Assembly is
                   when 17 .. 32 => "d",
                   when others => "");
             end if;
-         when Synthetic_32_Architecture =>
+         when Wasm32 | Synthetic_32_Architecture =>
             raise Compiler_Defect with "the synthetic model has no registers";
       end case;
    end Spelled;
@@ -688,7 +688,7 @@ package body Landin.Targets.Assembly is
             when Cortex_M0 => "@",
             when Arm64 => "//",
             when X86_64 | RV64 | RV32 | Xtensa => "#",
-            when Synthetic_32_Architecture => "");
+            when Wasm32 | Synthetic_32_Architecture => "");
 
    function Uncommented (On : Architecture; Text : String) return String is
       Marker : constant String := Comment_Marker (On);
@@ -763,6 +763,7 @@ package body Landin.Targets.Assembly is
             when RV64 => "RV64",
             when RV32 => "RV32",
             when Xtensa => "Xtensa",
+            when Wasm32 => "wasm32",
             when Synthetic_32_Architecture => "synthetic");
       Clean : constant String := Without_Margins (Line);
 

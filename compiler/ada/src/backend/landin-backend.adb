@@ -2309,7 +2309,8 @@ package body Landin.Backend is
             return 384 + (if Float
                           then VFP_Exception_Bytes + VFP_Switch_Bytes
                           else 0);
-         when Landin.Targets.Capabilities.No_Backend =>
+         when Landin.Targets.Capabilities.Wasm_Module
+            | Landin.Targets.Capabilities.No_Backend =>
             return 0;
       end case;
    end Stack_Limit_Margin;
@@ -2330,7 +2331,8 @@ package body Landin.Backend is
             return 64;
          when Landin.Targets.Capabilities.Xtensa_ELF =>
             return 256;
-         when Landin.Targets.Capabilities.No_Backend =>
+         when Landin.Targets.Capabilities.Wasm_Module
+            | Landin.Targets.Capabilities.No_Backend =>
             return 0;
       end case;
    end Unchecked_Stack_Bytes;
@@ -2357,7 +2359,8 @@ package body Landin.Backend is
             return 416;
          when Landin.Targets.Capabilities.Cortex_M0_ELF =>
             return 188 + (if Float then VFP_Exception_Bytes else 0);
-         when Landin.Targets.Capabilities.No_Backend =>
+         when Landin.Targets.Capabilities.Wasm_Module
+            | Landin.Targets.Capabilities.No_Backend =>
             return 0;
       end case;
    end Handler_Entry_Bytes;

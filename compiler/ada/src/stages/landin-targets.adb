@@ -139,6 +139,17 @@ package body Landin.Targets is
       Keeps_Frame      => True,
       Widest_Alignment => 16);
 
+   function Wasm32 return Target_Facts is
+     (Label            => Padded ("wasm32"),
+      Machine          => Wasm32,
+      C_ABI            => No_C_ABI,
+      Pointer          => 32,
+      Pointer_Align    => 4,
+      Stack_Align      => 16,
+      Order            => Little,
+      Keeps_Frame      => False,
+      Widest_Alignment => 8);
+
    function Synthetic_32 return Target_Facts is
      (Label            => Padded ("synthetic-32"),
       Machine          => Synthetic_32_Architecture,

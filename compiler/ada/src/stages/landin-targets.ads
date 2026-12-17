@@ -27,7 +27,7 @@ package Landin.Targets is
    --  Compiler-owned target identity for fixed configuration.  This is not
    --  parsed from the target label: a future constructor must choose it.
    type Architecture is
-     (X86_64, Arm64, RV64, Cortex_M0, RV32, Xtensa,
+     (X86_64, Arm64, RV64, Cortex_M0, RV32, Xtensa, Wasm32,
       Synthetic_32_Architecture);
 
    --  The configuration atom that names each architecture, the `rv32` of
@@ -41,6 +41,7 @@ package Landin.Targets is
            when Cortex_M0 => "cortex_m0",
            when RV32 => "rv32",
            when Xtensa => "xtensa",
+           when Wasm32 => "wasm32",
            when Synthetic_32_Architecture => "synthetic_32");
 
    function Is_Architecture_Atom (Word : String) return Boolean
@@ -106,6 +107,8 @@ package Landin.Targets is
    --  Espressif's Xtensa configurations share little-endian windowed
    --  ILP32, with a sixteen-byte stack and natural scalar alignment.
    function Xtensa return Target_Facts;
+
+   function Wasm32 return Target_Facts;
 
    --  A synthetic 32-bit little-endian description, used to keep layout and
    --  ABI code target-parametric long before a real 32-bit backend exists.
