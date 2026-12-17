@@ -707,16 +707,16 @@ end get
 
 ```
 
-The sketch below counts tombstones toward the three-quarter threshold, and
-so does the library's map (D198). Its `capacity` is the number of entries
-that fit before a new key rebuilds the table, three quarters of its
-`slots`. An absent key first reuses a dead bucket on its own probe chain
-without a rebuild. A key taking a free bucket counts the tombstones with
-the live entries against `capacity`; when they reach it, the table is
-rebuilt at the same `slots` while the live entries fit in half its
-`capacity`, and doubled otherwise. A rebuild makes three fallible
-acquisitions and publishes the new table last, so a failure keeps the old
-one. The `position` that `entries()` starts and `next_entry` advances follows
+The library map counts tombstones as the sketch does (D198). Its
+`capacity` is three quarters of its `slots`, capped at 2^32 entries
+(D6653). A new key reuses a dead bucket on its probe chain if it can.
+Taking a free bucket when live and dead entries fill `capacity` forces
+a rebuild. The table doubles unless the live entries plus the new key
+fit in half its capacity or it already has 2^33 slots.
+At 2^32 live entries a new key fails with `mem.out_of_memory`.
+A rebuild makes three fallible acquisitions and publishes the new table
+last, so a failure keeps the old one. The `position` that `entries()`
+starts and `next_entry` advances follows
 linked live buckets in insertion order rather than the dense prefix, which
 still holds removed values, and `at_end` says the walk is over.
 Reference-bearing entries remain `from map`; a scalar copy retains no view.

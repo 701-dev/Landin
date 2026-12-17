@@ -1094,7 +1094,8 @@ module, and no `core` module is in an import cycle or reaches half of
   maps, trees, and sorting by ordering evidence or by a comparison given a
   context. A pool grows a block within its slot. Containers share
   construction and release names, and vectors, spill lists and maps lend
-  writable slots with `at` alongside copying `get`. A map lends a key's
+  writable slots with `at` alongside copying `get`. Maps use 16-byte
+  buckets and hold at most 2^32 entries (D6653). A map lends a key's
   slot inserting the key with a given item when it is absent (D4441), and
   appends its entries to a list, which the sorts then order (D4442).
   `vec.append_bytes`,
