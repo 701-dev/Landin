@@ -325,7 +325,7 @@ workload regressed.
 
 ### R22.111 — `numeric/statistics`'s `descriptive_sum` loop
 
-Status: planned
+Status: active
 Depends on: none
 
 Carried from the third roadmap (planned on the maintainer's word of
