@@ -1491,7 +1491,7 @@ without blocking R25-R30.
 
 ### R31.10 — HTTP/1.1 client and server
 
-Status: planned
+Status: active
 Depends on: R27.20, R28.20
 
 Implement an HTTP/1.1 client and server over `core/net`, `hosted/blocking` /
