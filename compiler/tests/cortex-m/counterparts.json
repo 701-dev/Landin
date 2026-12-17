@@ -149,12 +149,6 @@
         "--  Extending the same block spends only the final 64 bytes."
       ]
     ],
-    "r420-map-arena": [
-      [
-        "mut backing: [1600]u8 = zeroed",
-        "mut backing: [800]u8 = zeroed"
-      ]
-    ],
     "r420-pool-provider": [
       [
         "sizeof padded_slot == 24 and sizeof pool.slot == 16",

@@ -378,23 +378,11 @@ install_at: (key: type is cmp.hashable, item: type,
         (state: slot_used, dense_index: u32(dense),
          previous_high: link_high(value.last_used), next_high: link_high(slots),
          previous_used: link_low(value.last_used), next_used: link_low(slots))
-    if not replace_value(value.buckets, at, replacement_bucket) then
-        placed = false
-        return
-    end if
+    buckets := mem.used(value.buckets)
+    buckets[at] = replacement_bucket
     if value.last_used < slots then
-        mut tail: bucket = mem.get(value.buckets, value.last_used)
-            else (problem)
-            _ = problem
-            placed = false
-            return
-        end
-        tail.next_high = link_high(at)
-        tail.next_used = link_low(at)
-        if not replace_value(value.buckets, value.last_used, tail) then
-            placed = false
-            return
-        end if
+        buckets[value.last_used].next_high = link_high(at)
+        buckets[value.last_used].next_used = link_low(at)
     else
         value.first_used = at
     end if
@@ -428,12 +416,11 @@ search_for_insert: (key: type is cmp.hashable, item: type,
     mut at: usize = index_of(wanted, slots, value.seed)
     mut first_dead: usize = slots
     mut probed: usize = 0
+    buckets := mem.used(value.buckets)
+    keys := mem.used(value.keys)
     while probed < slots do
-        record: bucket = mem.get(value.buckets, at) else (problem)
-            _ = problem
-            fail mem.out_of_memory
-        end
-        if record.state == slot_free then
+        state := buckets[at].state
+        if state == slot_free then
             if first_dead < slots then
                 result = (updated: false, slot_index: first_dead,
                           was_dead: true)
@@ -442,18 +429,15 @@ search_for_insert: (key: type is cmp.hashable, item: type,
             end if
             return
         end if
-        if record.state == slot_dead then
+        if state == slot_dead then
             if first_dead == slots then
                 first_dead = at
             end if
-        elsif record.state == slot_used then
-            existing: key = mem.get(value.keys, usize(record.dense_index))
-                else (problem)
-                _ = problem
-                fail mem.out_of_memory
-            end
+        elsif state == slot_used then
+            dense := usize(buckets[at].dense_index)
+            existing: key = keys[dense]
             if key.equal(existing, wanted) then
-                if not replace_value(value.values, usize(record.dense_index),
+                if not replace_value(value.values, dense,
                                      replacement)
                 then
                     fail mem.out_of_memory
@@ -554,6 +538,7 @@ rehash: (key: type is cmp.hashable, item: type,
     mut migrated: usize = 0
     mut new_first: usize = want
     mut new_last: usize = want
+    buckets := mem.used(new_buckets)
     while migrated < value.count do
         fail mem.out_of_memory when old_at >= old_slots
         old_bucket: bucket = mem.get(value.buckets, old_at) else (problem)
@@ -569,12 +554,7 @@ rehash: (key: type is cmp.hashable, item: type,
         mut target: usize = index_of(old_key, want, value.seed)
         mut searched: usize = 0
         while searched < want do
-            target_bucket: bucket = mem.get(new_buckets, target)
-                else (problem)
-                _ = problem
-                fail mem.out_of_memory
-            end
-            break when target_bucket.state == slot_free
+            break when buckets[target].state == slot_free
             target = next_index(target, want)
             inc searched
         end while
@@ -597,20 +577,10 @@ rehash: (key: type is cmp.hashable, item: type,
             (state: slot_used, dense_index: u32(key_dense),
              previous_high: link_high(new_last), next_high: link_high(want),
              previous_used: link_low(new_last), next_used: link_low(want))
-        if not replace_value(new_buckets, target, moved_bucket) then
-            fail mem.out_of_memory
-        end if
+        buckets[target] = moved_bucket
         if new_last < want then
-            mut tail: bucket = mem.get(new_buckets, new_last)
-                else (problem)
-                _ = problem
-                fail mem.out_of_memory
-            end
-            tail.next_high = link_high(target)
-            tail.next_used = link_low(target)
-            if not replace_value(new_buckets, new_last, tail) then
-                fail mem.out_of_memory
-            end if
+            buckets[new_last].next_high = link_high(target)
+            buckets[new_last].next_used = link_low(target)
         else
             new_first = target
         end if
@@ -695,20 +665,16 @@ locate: (key: type is cmp.hashable, item: type,
     fail mem.not_found when slots == 0
     mut slot: usize = index_of(wanted, slots, value.seed)
     mut probed: usize = 0
+    buckets := mem.used(value.buckets)
+    keys := mem.used(value.keys)
     while probed < slots do
-        record: bucket = mem.get(value.buckets, slot) else (problem)
-            _ = problem
-            fail mem.not_found
-        end
-        fail mem.not_found when record.state == slot_free
-        if record.state == slot_used then
-            existing: key = mem.get(value.keys, usize(record.dense_index))
-                else (problem)
-                _ = problem
-                fail mem.not_found
-            end
+        state := buckets[slot].state
+        fail mem.not_found when state == slot_free
+        if state == slot_used then
+            dense := usize(buckets[slot].dense_index)
+            existing: key = keys[dense]
             if key.equal(existing, wanted) then
-                found = (slot: slot, dense: usize(record.dense_index))
+                found = (slot: slot, dense: dense)
                 return
             end if
         end if
