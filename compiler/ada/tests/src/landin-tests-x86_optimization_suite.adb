@@ -1301,7 +1301,7 @@ package body Landin.Tests.X86_Optimization_Suite is
         "public doubles: (p: ptr f64, a: ptr [4]f64) -> (r: f64) = "
         & "mut s: [4]f64 = zeroed b: [4]f64 = [of p.val] "
         & "s = compiler.fused_multiply_add(b, a.val, s) "
-        & "r = s[0] end doubles "
+        & "r = s[0] + b[1] end doubles "
         & "public singles: (p: ptr f32, a: ptr [8]f32) -> (r: f32) = "
         & "mut s: [8]f32 = zeroed b: [8]f32 = [of p.val] "
         & "s = compiler.fused_multiply_add(a.val, b, s) "
@@ -1337,7 +1337,9 @@ package body Landin.Tests.X86_Optimization_Suite is
             begin
                Check_Assembly
                  (Item, Body_Text, Contains (Body_Text, "vmovupd (")
-                  and then not Contains (Body_Text, "vfmadd231pd ("),
+                  and then Contains (Body_Text, "vfmadd")
+                  and then not Contains (Body_Text, "vfmadd231pd (")
+                  and then not Contains (Body_Text, "vfmadd132pd ("),
                   "a second read or a store keeps the vector load");
             end;
          end loop;
