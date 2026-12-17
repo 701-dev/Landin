@@ -87,8 +87,7 @@ or electromagnetic leakage.
 
 ## Check the test equipment
 
-These commands exercise the adapters before there is a Landin hash to
-compare. The separate wolfSSL pin supplies a test dependency outside
+These commands exercise the adapters with independent controls. The separate wolfSSL pin supplies a test dependency outside
 the compiler toolchain.
 
 ```sh
@@ -126,6 +125,115 @@ equivalence, requires satisfiable assumptions and demands counterexamples
 to broken variants. For each new arithmetic routine, map every intermediate
 to the model and justify its input bounds. The solver checks the stated
 formulas only.
+
+## Streaming hashes and key derivation
+
+The [library examples](library.md#coresha2) double as runtime fixtures.
+The eight programs run the following byte-oriented cases. All expected
+bytes are in the programs so a firmware run needs no host oracle.
+
+| Source | Cases |
+|---|---|
+| [NIST CAVP](https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/secure-hashing) | SHA256ShortMsg at 448 bits, SHA512ShortMsg at 896 bits and all four SHA3 and both SHAKE ShortMsg files at 16 bits, SHA3_256LongMsg at 2,184 bits and SHAKE256VariableOut case 675 (137 output bytes) |
+| [NIST ACVP](https://github.com/usnistgov/ACVP-Server/tree/master/gen-val/json-files/SHA2-256-1.0) | SHA2-256-1.0 AFT group 1 case 62, including an empty update after one block |
+| [BLAKE3](https://github.com/BLAKE3-team/BLAKE3/blob/master/test_vectors/test_vectors.json) | Unkeyed hashes of 3,072 and 3,073 bytes, checking 131 output bytes across three output blocks |
+| [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231#section-4.6) | Case 6 for HMAC-SHA-256 and HMAC-SHA-512 with a key longer than either block |
+| [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869#appendix-A.1) | Case 1 for HKDF-SHA-256, plus the same inputs with SHA-512 and 74 output bytes calculated with Python hmac |
+
+Use the pinned development shell on Linux x86-64, with the compiler
+and wolfSSL paths from the preceding sections.
+
+```sh
+LANDIN_REFINE="$REFINE" python3 scripts/script_tests.py test_crypto
+python3 scripts/crypto/hash_flow.py "$REFINE"
+"$REFINE" run --library=. scripts/crypto/hkdf_limits.ldn
+"$REFINE" compile --library=. --optimize=speed --emit=asm \
+    scripts/crypto/candidate.ldn -o "$work/candidate.s"
+cc -shared "$work/candidate.s" -o "$work/candidate.so"
+python3 scripts/crypto/reference.py --wolfssl "$wolf/lib/libwolfssl.so" \
+    --candidate "$work/candidate.so"
+nm -S --radix=d "$work/candidate.so" "$wolf/lib/libwolfssl.so" \
+    | grep -E ' (compress_256|Transform_Sha256|Transform_Sha256_AVX1_Sha)$'
+```
+
+The hosted limits probe refuses a request one byte too long, retries on
+the same state and compares block 255 for both widths. On the Cortex-M0
+reference, the HKDF-SHA-512 runtime fixture used 4,056 of 4,096 stack
+bytes at none/off and 2,624 at size/auto. Budget for your own callers
+and interrupt frames separately.
+
+Treat message, salt, key, context and derived bytes as secret. Chaining
+words, message schedules and the BLAKE3 tree contents are secret too.
+Only expose the requested result to its caller. Lengths, addresses,
+algorithm choices, tree shape, padding positions, rounds and rotation
+counts are public. The HMAC long-key path depends on key length. HKDF
+refuses by output length alone. Keep the output separate from all inputs
+and wipe any state abandoned before finalization.
+
+Always reinitialize a consumed state. SHA-3 and SHAKE trap on reuse.
+Other modules can silently give an invalid result. BLAKE3 reads the
+original message block through a pointer and permutes public indices.
+This avoids leaving a whole block in schedule arrays or argument copies.
+Wiping the caller's state does not guarantee erasure of local working
+words, chaining values, output blocks, Keccak rows or register spills.
+
+The hash flow check inspects speed IR at the default level on eleven
+targets. It tracks words in the two SHA-2 compressors, Keccak absorption
+and permutation, BLAKE3 mixing and compression, both HMAC initializers
+and both HKDF finalizers. It checks the lowered signatures of Keccak
+absorption and BLAKE3 mixing and marks their secret scalar arguments
+by position. The compiled tests rename the input byte and introduce a
+branch on it. They also introduce a branch and a lookup on message
+words read at constant indices. On Linux x86-64 and Cortex-M0 they
+branch on a local written through a pointer and on an array element
+written at a computed index after conversion to `usize`. They exercise
+both local and module-level arrays. Each mutant must fail.
+Without `LANDIN_REFINE` the script tests skip compilation.
+
+The check treats every indirect read as secret. It also marks indexed
+and field reads of `u8`, `u32` and `u64` from non-public local slots
+as secret. It follows scalar values and slots across loops and checks
+computed indices for secret flow. An indexed secret write marks the
+whole destination slot secret, regardless of element type. The check
+rejects secret stores without a unique slot, including direct writes
+to module data. Compact IR omits the base object of a place address,
+so an indirect secret write marks all potential local reloads of the
+pointee type secret, even in unrelated locals.
+An unknown pointee type stops the check. Public
+inputs include the immutable rotation table and HKDF's one-byte block
+counter, passed to HMAC for reading only. Calls to the byte readers
+return secret data. Calls passing slices and state use public addresses.
+Review those contracts, wrapper control flow, checked conversions and
+final machine code separately. This check neither tracks arbitrary
+aliases nor proves constant time on a processor.
+
+On an AMD EPYC 7302 running Linux x86-64, the speed build agreed with
+wolfSSL 5.9.1 on 113 SHA-256 messages. Median throughput including
+wrappers was 45.71 MiB/s for Landin and 1,135.28 MiB/s for the dispatched
+wolfSSL build (five samples of 256 calls on 64 KiB). The ELF symbol sizes
+were 1,185 bytes for Landin's `compress_256`, 1,384 for wolfSSL's generic
+`Transform_Sha256` and 662 for its `Transform_Sha256_AVX1_Sha`. These
+measure individual compression routines, excluding tables, other helpers
+and dispatch. The timing covers the whole call and does not identify
+which transform wolfSSL selected. Treat it as a local sample on a shared
+host. The adapter also passed the 65 short and 64 long CAVP messages
+and all 512 AFT cases in the cited ACVP group.
+
+A separate Linux x86-64 speed run fed 61-byte chunks through a test
+adapter and compared all 4,428 cases in the byte-oriented NIST files
+below. The counts include both ShortMsg and LongMsg and, for SHAKE,
+VariableOut. The firmware fixtures use the selections above.
+
+| Algorithm | ShortMsg | LongMsg | VariableOut |
+|---|---:|---:|---:|
+| SHA-256 | 65 | 64 | — |
+| SHA-512 | 129 | 128 | — |
+| SHA3-224 | 145 | 100 | — |
+| SHA3-256 | 137 | 100 | — |
+| SHA3-384 | 105 | 100 | — |
+| SHA3-512 | 73 | 100 | — |
+| SHAKE128 | 337 | 100 | 1,126 |
+| SHAKE256 | 273 | 100 | 1,246 |
 
 ## Sample native timing
 

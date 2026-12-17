@@ -270,7 +270,7 @@ release or version decision stay outside it, owned by the successor families
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Next roadmap item: R29.20 — Cryptographic hashes and KDFs (planned).**
+**Next roadmap item: R29.30 — Authenticated encryption (AEAD) (planned).**
 
 ## Versions
 
