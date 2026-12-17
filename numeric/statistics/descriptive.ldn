@@ -137,16 +137,6 @@ public combine: (item: type is math.floating, inout m: moments(item), other: mom
     m.count = count
 end combine
 
---  The rounding error of running + x, with the larger term first.
-descriptive_error: (item: type is math.floating, running: item, x: item, total: item)
-                   -> (error: item) =
-    if math.abs(running) >= math.abs(x) then
-        error = (running - total) + x
-    else
-        error = (x - total) + running
-    end if
-end descriptive_error
-
 --  Neumaier's compensated sum of nonempty values, whether the
 --  sum is finite, and whether all the values are equal.
 descriptive_sum: (item: type is math.floating, values: []item)
@@ -157,7 +147,11 @@ descriptive_sum: (item: type is math.floating, values: []item)
     mut equal := true
     for x in values do
         total := running + x
-        compensation = compensation + descriptive_error(running, x, total)
+        if math.abs(running) >= math.abs(x) then
+            compensation = compensation + ((running - total) + x)
+        else
+            compensation = compensation + ((x - total) + running)
+        end if
         running = total
         equal = equal and x == first
     end for
@@ -178,7 +172,11 @@ descriptive_scaled_sum: (item: type is math.floating, values: []item, factor: it
     for value in values do
         x := value * factor
         total := running + x
-        compensation = compensation + descriptive_error(running, x, total)
+        if math.abs(running) >= math.abs(x) then
+            compensation = compensation + ((running - total) + x)
+        else
+            compensation = compensation + ((x - total) + running)
+        end if
         running = total
     end for
     sum = running + compensation
