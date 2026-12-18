@@ -195,7 +195,8 @@ package body Landin.Backend.Wasm is
       Kinds : array (Items) of Routine_Kind := [others => Local_Body];
       Imports : Buffer;
       Import_Count, Exit_Index, Start_Index : Natural := 0;
-      Switch_Index, Enter_Index, Init_Index : Natural := 0;
+      Prepare_Index, Switch_Index : Natural := 0;
+      Enter_Index, Init_Index : Natural := 0;
       Functions : array (Items) of Natural := [others => 0];
       Slots : array (Items) of Natural := [others => 0];
       Slots_Used : Natural := 0;
@@ -313,11 +314,10 @@ package body Landin.Backend.Wasm is
       --  index space. Table slots retain their independent IR order.
       procedure Collect_Imports;
       procedure Collect_Imports is
-         use type Landin.Memory.Operation;
          Prefix : constant String := (if Browser then "__browser_"
                                       else "__wasi_");
          Has_Exit : Boolean := False;
-         Has_Switch : Boolean := False;
+         Has_Prepare, Has_Switch : Boolean := False;
       begin
          for Item in Items loop
             if Kind_Of (U, Item) = Routine and then Is_External (U, Item) then
@@ -347,20 +347,31 @@ package body Landin.Backend.Wasm is
                   end if;
                end;
             elsif Browser and then Kind_Of (U, Item) = Routine
-              and then not Has_Switch
+              and then not (Has_Prepare and Has_Switch)
             then
-               Has_Switch :=
-                 (for some V in Value_Id range
-                    1 .. Value_Id (Value_Count (U, Item)) =>
-                    Op_Of (U, Item, V) = Memory_Access
-                    and then Memory_Operation (U, Item, V)
-                      = Landin.Memory.Stack_Switch);
+               for V in Value_Id range 1 .. Value_Id (Value_Count (U, Item))
+               loop
+                  if Op_Of (U, Item, V) = Memory_Access then
+                     case Memory_Operation (U, Item, V) is
+                        when Landin.Memory.Stack_Prepare =>
+                           Has_Prepare := True;
+                        when Landin.Memory.Stack_Switch =>
+                           Has_Switch := True;
+                        when others => null;
+                     end case;
+                  end if;
+               end loop;
             end if;
          end loop;
          if Command and then not Has_Exit then
             Exit_Index := Import_Count;
             Add_Import ("proc_exit", Void_Type (1));
-         elsif Has_Switch then
+         end if;
+         if Has_Prepare then
+            Prepare_Index := Import_Count;
+            Add_Import ("prepare", Void_Type (2));
+         end if;
+         if Has_Switch then
             Switch_Index := Import_Count;
             Add_Import ("switch", Void_Type (2));
          end if;
@@ -1897,6 +1908,11 @@ package body Landin.Backend.Wasm is
             Op (16#7D#);
             Op (16#A7#);  --  i32.wrap_i64
             Save (Temp);
+            --  Retire suspended calls in the reclaimed slice before
+            --  their saved SPs can alias a new context or frame.
+            Arg (1);
+            Arg (2);
+            Indexed (16#10#, Prepare_Index);
             Store_Field (0, 1);
             Store_Field (Entry_Offset, 3);
             Store_Field (Argument_Offset, 4);

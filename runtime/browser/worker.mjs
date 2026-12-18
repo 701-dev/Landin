@@ -47,6 +47,18 @@ function boot({module, memory, stdin, inputState, epoch}) {
         } catch (error) { fatal(error); }
     };
 
+    // A provider can discard a parked stack without resuming it. The
+    // next preparation owns the whole checked slice, including any old
+    // SP below its new entry record. Keep the exclusive end in JS number
+    // arithmetic so a slice ending at 4 GiB does not wrap.
+    function prepare(base, length) {
+        const low = base >>> 0;
+        const end = low + (length >>> 0);
+        for (const sp of waiting.keys()) {
+            if (low <= sp && sp < end) waiting.delete(sp);
+        }
+    }
+
     function switchStack(from, to) {
         from >>>= 0;
         to >>>= 0;
@@ -134,7 +146,7 @@ function boot({module, memory, stdin, inputState, epoch}) {
         join: id => request({kind: 'join', id: id >>> 0}),
     };
     const landin = {
-        memory, write, now, try_read: tryRead,
+        memory, prepare, write, now, try_read: tryRead,
         finish() { finishing = true; return 0; },
     };
     let usesJSPI = false;

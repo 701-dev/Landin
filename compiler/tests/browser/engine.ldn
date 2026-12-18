@@ -1,4 +1,4 @@
---  Exhaust the engine stack with room left on the main shadow stack.
+--  Exhaust the engine stack with room left on a resumed JSPI fibre.
 --  A Landin panic would print a marker and fail the runner's oracle.
 import core/panic
 import platform/browser
@@ -15,6 +15,19 @@ descend: (depth: u32) -> (sum: u32) =
     sum = descend(depth + 1) + depth
 end descend
 
+mut stack: [8 * 1024 * 1024]u8 = zeroed
+mut home: usize = 0
+mut saved: usize = 0
+
+run: (argument: usize) -> noreturn =
+    compiler.stack_switch(addr saved, home)
+    _ = descend(u32(argument))
+    compiler.unreachable()
+end run
+
 public main: () -> (code: i32) =
-    code = i32(descend(0))
+    saved = compiler.stack_prepare(stack[0..<lenof stack], run, 0)
+    compiler.stack_switch(addr home, saved)
+    compiler.stack_switch(addr home, saved)
+    code = 1
 end main

@@ -36,6 +36,7 @@ def cases():
                  "thread-runs-fibres", "thread-join-first-failure",
                  "thread-creation-and-join-order-writes", "thread-lock-one-thread"):
         yield RUNTIME / name / "main.ldn", 42, b"", b"", {}
+    yield BROWSER / "reuse.ldn", 0, b"", b"", {}
     yield BROWSER / "threads.ldn", 0, b"", b"", {}
     yield BROWSER / "nested.ldn", 0, b"", b"", {}
     yield BROWSER / "failure.ldn", 0, b"", b"", {"LANDIN_BROWSER_FAIL_STARTS": "1"}

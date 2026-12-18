@@ -1,0 +1,59 @@
+--  Raw providers can abandon a saved stack without a final transfer.
+--  Keep an independent sibling parked across both kinds of replacement.
+mut storage: [16384]u8 = zeroed
+mut other: [16384]u8 = zeroed
+mut home: usize = 0
+mut saved: usize = 0
+mut sibling_saved: usize = 0
+mut marker: usize = 0
+
+task: (tag: usize) -> noreturn =
+    marker = tag
+    compiler.stack_switch(addr saved, home)
+    marker = tag + 10
+    compiler.stack_switch(addr saved, home)
+    compiler.unreachable()
+end task
+
+sibling: (tag: usize) -> noreturn =
+    marker = tag
+    compiler.stack_switch(addr sibling_saved, home)
+    marker = tag + 10
+    compiler.stack_switch(addr sibling_saved, home)
+    compiler.unreachable()
+end sibling
+
+public main: () -> (code: i32) =
+    code = 1
+    sibling_saved = compiler.stack_prepare(other[0..<lenof other], sibling, 7)
+    compiler.stack_switch(addr home, sibling_saved)
+    return when marker <> 7
+
+    saved = compiler.stack_prepare(storage[0..<lenof storage], task, 1)
+    compiler.stack_switch(addr home, saved)
+    return when marker <> 1
+    old: usize = saved
+    --  The new 16-byte context starts exactly at the discarded SP.
+    stop: usize = old + 16 - usize(addr storage[0])
+    saved = compiler.stack_prepare(storage[0..<stop], task, 2)
+    return when saved <> old
+    compiler.stack_switch(addr home, saved)
+    code = 2
+    return when marker <> 2
+    compiler.stack_switch(addr home, saved)
+    return when marker <> 12
+
+    --  Same entry, same depth. Its first yield needs the old map key.
+    previous: usize = saved
+    saved = compiler.stack_prepare(storage[0..<stop], task, 3)
+    compiler.stack_switch(addr home, saved)
+    code = 3
+    return when marker <> 3 or saved <> previous
+    compiler.stack_switch(addr home, saved)
+    return when marker <> 13
+
+    compiler.stack_switch(addr home, sibling_saved)
+    code = 4
+    return when marker <> 17
+    code = 0
+end main
