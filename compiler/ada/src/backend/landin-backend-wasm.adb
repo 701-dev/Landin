@@ -671,6 +671,32 @@ package body Landin.Backend.Wasm is
          High : constant Natural := FP + 5;
          First : constant Natural := FP + 6;
          Blocks : constant Natural := Block_Count (U, Item);
+
+         --  A forward edge can branch straight to the end of a block.
+         --  Avoid a loop with thousands of predecessors and a dispatch
+         --  table with thousands of successors for a large cleanup tree.
+         function Needs_Dispatch return Boolean;
+         function Needs_Dispatch return Boolean is
+         begin
+            for I in Block_Id range 1 .. Block_Id (Blocks) loop
+               declare
+                  Last : constant Value_Id :=
+                    Nth_Value (U, Item, I, Length (U, Item, I));
+                  Action : constant Opcode := Op_Of (U, Item, Last);
+               begin
+                  if (Action in Jump | Branch
+                      and then Target_Of (U, Item, Last) <= I)
+                    or else (Action = Branch
+                             and then Alternative_Of (U, Item, Last) <= I)
+                  then
+                     return True;
+                  end if;
+               end;
+            end loop;
+            return False;
+         end Needs_Dispatch;
+
+         Dispatch : constant Boolean := Needs_Dispatch;
          Statistics : Landin.Build_Reports.Routine_Statistics :=
            (Item => Item, Frame_Bytes => Frame_Size,
             Stack_Bytes => Frame_Size, others => <>);
@@ -1967,14 +1993,34 @@ package body Landin.Backend.Wasm is
                   Invoke (Action = Indirect_Call);
                   return;
                when Jump | Branch =>
-                  Const (Bits (Target_Of (U, Item, V)) - 1);
-                  if Action = Branch then
-                     Const (Bits (Alternative_Of (U, Item, V)) - 1);
-                     Arg (1);
-                     Op (16#1B#);
-                  end if;
-                  Save (PC);
-                  Indexed (16#0C#, Depth);
+                  declare
+                     Next : constant Natural := Blocks - Depth + 1;
+                     Target : constant Natural :=
+                       Natural (Target_Of (U, Item, V));
+                     Other : constant Natural :=
+                       (if Action = Branch
+                        then Natural (Alternative_Of (U, Item, V))
+                        else Target);
+                  begin
+                     if Dispatch then
+                        Const (Bits (Target - 1));
+                        if Action = Branch then
+                           Const (Bits (Other - 1));
+                           Arg (1);
+                           Op (16#1B#);
+                        end if;
+                        Save (PC);
+                        Indexed (16#0C#, Depth);
+                     else
+                        if Action = Branch then
+                           Arg (1);
+                           Indexed (16#0D#, Target - Next);
+                        end if;
+                        if Other /= Next then
+                           Indexed (16#0C#, Other - Next);
+                        end if;
+                     end if;
+                  end;
                when Leave | Fail =>
                   Return_From (Action = Fail);
                when Halt =>
@@ -2011,27 +2057,37 @@ package body Landin.Backend.Wasm is
          Prologue;
          --  Edges in this IR have no implicit parameters. Lowering has
          --  already made the parallel assignments explicit as slot stores.
-         --  Branch out of N nested blocks into the selected basic block.
-         Indexed (3, Empty);
-         for I in 1 .. Blocks loop
+         --  Each end introduces its corresponding basic block. The
+         --  entry needs a label only when the loop dispatches to it.
+         if Dispatch then
+            Indexed (3, Empty);
+            Indexed (2, Empty);
+         end if;
+         for I in 2 .. Blocks loop
             Indexed (2, Empty);
          end loop;
-         Get (PC);
-         Indexed (16#0E#, Blocks);
+         if Dispatch then
+            Get (PC);
+            Indexed (16#0E#, Blocks);
+            for I in 1 .. Blocks loop
+               Unsigned (B, I - 1);
+            end loop;
+            Unsigned (B, Blocks);
+         end if;
          for I in 1 .. Blocks loop
-            Unsigned (B, I - 1);
-         end loop;
-         Unsigned (B, Blocks);
-         for I in 1 .. Blocks loop
-            Op (16#0B#);
+            if I > 1 or else Dispatch then
+               Op (16#0B#);
+            end if;
             Depth := Blocks - I;
             for J in 1 .. Length (U, Item, Block_Id (I)) loop
                V := Nth_Value (U, Item, Block_Id (I), J);
                Instruction;
             end loop;
          end loop;
-         Op (16#0B#);
-         Op (0);
+         if Dispatch then
+            Op (16#0B#);
+            Op (0);
+         end if;
          Op (16#0B#);
          Sized (Code, B);
          Landin.Build_Reports.Append (Report, Statistics);
