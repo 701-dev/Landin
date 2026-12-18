@@ -1468,6 +1468,7 @@ and Node ran 1,198 fixtures with identical debug and release output.
 Another 285 gave the expected refusals and two require page protection.
 Both compilers agreed on 5,328 Wasm manifest requests. Sizes are in
 `docs/measurement.md`. SR-4204 records batch isolation for form edits.
+Gate run `50233044131` passed on `42ca9ec92074`.
 
 ### R30.30 — `wasm32-wasi`
 
