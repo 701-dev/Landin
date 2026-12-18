@@ -502,20 +502,31 @@ from the native linked-image size comparisons.
 
 | Runtime fixture | Bytes | Wasmtime and Node |
 | --- | ---: | --- |
-| `recursive-fibonacci` | 800 | 42 |
-| `checked-overflow-traps` | 335 | unreachable |
-| `module-mixed-array-repetition-holds-hybrid` | 1,311 | 42 |
-| `declared-errors-indirect-abi` | 1,840 | 42 |
-| `generic-erased-aggregate-try` | 4,282 | 42 |
-| `any-converts-to-parents` | 3,356 | 71 |
-| `checked-i64-product-carries-out-traps` | 358 | unreachable |
-| `float-to-integer-nan-traps` | 328 | unreachable |
-| `library-shared-sort` | 3,213 | 42 |
-| `library-shared-interpolation` | 14,498 | 42 |
-| `library-shared-unicode` | 18,060 | 42 |
+| `recursive-fibonacci` | 664 | 42 |
+| `checked-overflow-traps` | 319 | unreachable |
+| `module-mixed-array-repetition-holds-hybrid` | 1,171 | 42 |
+| `declared-errors-indirect-abi` | 1,662 | 42 |
+| `generic-erased-aggregate-try` | 3,742 | 42 |
+| `any-converts-to-parents` | 2,992 | 71 |
+| `checked-i64-product-carries-out-traps` | 350 | unreachable |
+| `float-to-integer-nan-traps` | 320 | unreachable |
+| `library-shared-sort` | 2,794 | 42 |
+| `library-shared-interpolation` | 12,301 | 42 |
+| `library-shared-unicode` | 17,679 | 42 |
 
 With Node on PATH and the Python package `wasmtime==51.0.0` installed,
 run `python3 compiler/tests/wasm.py DEBUG RELEASE` with the paths of two
 builds of `refine`. The script compares the files byte for byte, checks
 the exports and results in both engines and prints sizes and SHA-256
-digests. Give just one compiler path to check repeat emission.
+digests. Give one compiler path to skip the byte comparison. Use `--jobs 8`
+to run eight fixtures at a time or `--case recursive-fibonacci` to
+select one.
+
+The table is a sample. The full run reads every runtime fixture and
+checks the diagnostic for each expected refusal in
+`compiler/tests/wasm.json`. The same file names fixtures that need the
+shared 32-bit programs under `compiler/tests/cortex-m/cases/`.
+`fixed-conditional-runtime` returns 1 on the architecture's fallback
+branch. The two immutable-write fault tests require page protection
+that linear memory lacks. The full run also generates boundary cases
+for signatures, locals, memory accesses, repeated entry and float bits.

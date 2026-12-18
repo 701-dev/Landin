@@ -491,7 +491,7 @@ ordinary resolution begins.
 | [D880](decisions/D880.md) | A refusal spells a type and a concept as the program reading it writes them |
 | [D1089](decisions/D1089.md) | A module value is typed before it is folded, in any order |
 | [D2174](decisions/D2174.md) | An unresolved prefix names the import the file is missing |
-| [D3014](decisions/D3014.md) | An immutable module value is read-only on every target |
+| [D3014](decisions/D3014.md) | An immutable module value is read-only where the target provides read-only sections |
 | [D4238](decisions/D4238.md) | A root of the library is one row, and a subject namespace is available wherever `core` is |
 | [D6362](decisions/D6362.md) | A module's `*_test.ldn` files join it only when `refine test` compiles it |
 | [D6363](decisions/D6363.md) | A test is a `test_` routine taking one `inout test.case` and returning nothing |

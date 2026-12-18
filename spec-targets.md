@@ -320,6 +320,10 @@ count. Routine addresses are nonzero indices into a private fixed table.
 Indirect calls check the signature. There is no C ABI, assembly, absolute
 placement or stack switching.
 
+Linear memory has no read-only pages. Module values declared immutable
+remain immutable in Landin, but a write through a forged pointer need
+not trap (D3014). Thread storage starts zeroed as required by [1996].
+
 The first 64 KiB page is reserved. Static data, zero storage and thread
 storage precede a 64 KiB panic reserve and an 8 MiB downward-growing
 shadow stack. Its frames are aligned to 16 bytes. The stack check precedes

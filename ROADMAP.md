@@ -1461,10 +1461,13 @@ deterministic `.wasm` output verified; size baselines added to
 
 Done: `refine compile --target=wasm32` writes freestanding modules directly
 from verified IR (D6794). Repeated static data expands at instantiation
-after the billion-byte fixtures exposed expansion in the compiler. Eleven
-runtime cases passed Wasmtime and Node, with byte-identical debug and
-release compiler output and sizes in `docs/measurement.md`. Both compilers
-agreed on all 5,328 Wasm manifest requests.
+after the billion-byte fixtures exposed expansion in the compiler. Review caught
+lost slice images, missing packed bounds and alignment checks, engine
+limits on locals and parameters, and excessive nesting on Node. Wasmtime
+and Node ran 1,198 fixtures with identical debug and release output.
+Another 285 gave the expected refusals and two require page protection.
+Both compilers agreed on 5,328 Wasm manifest requests. Sizes are in
+`docs/measurement.md`. SR-4204 records batch isolation for form edits.
 
 ### R30.30 — `wasm32-wasi`
 
@@ -1473,7 +1476,10 @@ Depends on: R30.20
 
 Add `platform/wasi` and hosted providers (`hosted/system`, `hosted/blocking`,
 `hosted/heap`) over WASI so hosted Landin CLI programs run under `wasmtime`
-and WASI runtimes.
+and WASI runtimes. Supply cached Wasmtime and Node tools for the Linux
+gate and run `compiler/tests/wasm.py` there alongside the hosted checks.
+Until then the gate compares freestanding module bytes and the two-engine
+runtime check runs separately.
 
 Exit evidence: hosted runtime corpus (excluding POSIX/socket-only fixtures)
 passing under `wasmtime`; `docs/capabilities.md` updated.
