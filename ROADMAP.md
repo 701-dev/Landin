@@ -1513,6 +1513,8 @@ trap from engine exhaustion. Q-1290 confirms separate limits
 for caller backing and the engine stack (D6796). Preparing reused
 backing now retires discarded JSPI resumptions. The browser runner
 checks both limits on switched stacks. SR-4205 tracks CI execution.
+Push gate `50326542794` passed on `dcd5c4dcf8eb` after a rerun of the
+FreeBSD arm64 runtime shard that timed out.
 
 ### R30 gate
 
