@@ -1946,14 +1946,18 @@ class FiguresReuse(unittest.TestCase):
 class Workflow(unittest.TestCase):
     """Hold every required matrix leg to the literal reuse inventory."""
 
-    def test_wasm_runs_both_corpora_with_both_builds_in_the_lean_gate(self):
+    def test_wasm_runs_all_corpora_with_both_builds_in_the_lean_gate(self):
         self.assertIn("wasm", gate_inputs.TIER2_CORE)
+        lanes = json.loads((ROOT / ".github/gate-lanes.json").read_text())["lanes"]
+        self.assertIn("runtime/browser/**", lanes["wasm"]["inputs"])
         jobs = workflow_jobs((ROOT / ".github/workflows/gate.yml").read_text())
         job = " ".join(line.strip() for line in jobs["wasm"])
         self.assertIn("needs: [inputs, linux-debug-build, linux-release-build]", job)
         self.assertIn("hashFiles('scripts/wasm_tools.py')", job)
         self.assertIn("python3 scripts/wasm_tools.py", job)
-        for driver in ("wasm", "wasi"):
+        self.assertIn("CHROMIUM=$RUNNER_TEMP/wasm-tools/", job)
+        self.assertIn("name: wasm-browser path: ${{ runner.temp }}/browser.log", job)
+        for driver in ("wasm", "wasi", "browser"):
             self.assertIn(f"python3 compiler/tests/{driver}.py "
                           "compiler/ada/build/linux-amd64/debug/bin/refine "
                           "compiler/ada/build/linux-amd64/release/bin/refine", job)

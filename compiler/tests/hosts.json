@@ -104,9 +104,9 @@
      ]
     },
     "wasm32-browser": {
-     "state": "emits",
+     "state": "runs",
      "lanes": [
-      "determinism / manifest (x86_64-linux)"
+      "wasm"
      ]
     }
    }

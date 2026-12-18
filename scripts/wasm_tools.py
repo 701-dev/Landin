@@ -1,4 +1,4 @@
-"""Install the Linux x86-64 gate's Wasmtime Python package and Node binary."""
+"""Install the Linux x86-64 gate's Wasmtime, Node and headless Chromium."""
 
 import argparse
 from pathlib import Path
@@ -13,6 +13,11 @@ PINS = {
     "node.tar.xz": {
         "url": f"https://nodejs.org/dist/v24.19.0/{NODE}.tar.xz",
         "sha256": "14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647",
+    },
+    "chromium.zip": {
+        "url": ("https://storage.googleapis.com/chrome-for-testing-public/"
+                "159.0.8154.112/linux64/chrome-headless-shell-linux64.zip"),
+        "sha256": "698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802",
     },
     "wasmtime.whl": {
         "url": ("https://files.pythonhosted.org/packages/37/86/"
@@ -29,14 +34,20 @@ def main():
     parser.add_argument("--cache", type=Path,
                         default=Path.home() / ".cache/landin/wasm-archives")
     args = parser.parse_args()
-    # Cache only the archives. Check both pins even on a cache hit.
+    # Cache only the archives. Check all pins even on a cache hit.
     try:
-        node, wheel = [fetch_inputs.fetch(name, PINS, args.cache)
-                       for name in ("node.tar.xz", "wasmtime.whl")]
+        node, wheel, chromium = (
+            fetch_inputs.fetch(name, PINS, args.cache)
+            for name in ("node.tar.xz", "wasmtime.whl", "chromium.zip")
+        )
     except fetch_inputs.InputError as error:
         parser.error(str(error))
     with zipfile.ZipFile(wheel) as package:
         package.extractall(args.destination)
+    with zipfile.ZipFile(chromium) as package:
+        package.extractall(args.destination)
+    shell = args.destination / "chrome-headless-shell-linux64/chrome-headless-shell"
+    shell.chmod(0o755)
     with tarfile.open(node) as archive:
         binary = args.destination / "node"
         binary.write_bytes(archive.extractfile(f"{NODE}/bin/node").read())

@@ -1230,14 +1230,15 @@
     "@build",
     "@library",
     "@corpus",
+    "runtime/browser/**",
     "scripts/wasm_tools.py",
     "scripts/fetch_inputs.py",
     "scripts/download.py",
     "@workflow"
    ],
-   "note": "Compare debug and release modules and run the freestanding and WASI corpora.",
+   "note": "Compare debug and release modules and run the freestanding, WASI and browser corpora.",
    "local": {
-    "none": "compiler/tests/wasm.py and compiler/tests/wasi.py need Wasmtime, Node and both compiler builds"
+    "none": "compiler/tests/wasm.py, wasi.py and browser.py need Wasmtime, Node, headless Chromium and both compiler builds"
    }
   },
   "measure-size": {
