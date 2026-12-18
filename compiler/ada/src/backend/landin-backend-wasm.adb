@@ -19,6 +19,7 @@ package body Landin.Backend.Wasm is
    subtype Bytes is Targets.Byte_Count;
    subtype Bits is Landin.Packed.Image;
    subtype Octet is Natural range 0 .. 255;
+   --  Both targets share the same data layout and frame rules.
    Facts : constant Targets.Target_Facts := Targets.Wasm32;
    Maximum : constant Bytes := Targets.Maximum_Object_Size (Facts);
    Page : constant Bytes := 65_536;
@@ -165,8 +166,12 @@ package body Landin.Backend.Wasm is
      (U : IR.Unit; Main : Item_Id; Kept : Kept_Entries;
       Meanings : Resolution.Table; Names : Source.Names.Table;
       Panic : access constant Panics.Plan;
-      Binary : out Buffer; Report : in out Landin.Build_Reports.Report)
+      Binary : out Buffer; Report : in out Landin.Build_Reports.Report;
+      Machine : Targets.Target_Facts := Targets.Wasm32)
    is
+      use type Targets.Target_Facts;
+      Wasi : constant Boolean := Machine = Targets.Wasm32_Wasi;
+      Command : constant Boolean := Wasi and then Main /= No_Item;
       subtype Items is Item_Id range 1 .. Item_Id (Item_Count (U));
       subtype Tables is Evidence_Id range
         1 .. Evidence_Id (Evidence_Count (U));
@@ -180,6 +185,10 @@ package body Landin.Backend.Wasm is
       TLS : constant := 2;
       Active : constant := 3;
       Heap : constant := 4;
+      type Routine_Kind is (Local_Body, Imported, Memory_Size, Memory_Grow);
+      Kinds : array (Items) of Routine_Kind := [others => Local_Body];
+      Imports : Buffer;
+      Import_Count, Exit_Index, Start_Index : Natural := 0;
       Functions : array (Items) of Natural := [others => 0];
       Slots : array (Items) of Natural := [others => 0];
       Slots_Used : Natural := 0;
@@ -262,6 +271,88 @@ package body Landin.Backend.Wasm is
          end if;
          return Type_Index (Key);
       end Intern;
+
+      procedure Add_Import (Name : String; Index : Natural);
+      procedure Add_Import (Name : String; Index : Natural) is
+         Namespace : constant String := "wasi_snapshot_preview1";
+      begin
+         Unsigned (Imports, Namespace'Length);
+         Append (Imports, Namespace);
+         Unsigned (Imports, Name'Length);
+         Append (Imports, Name);
+         Put (Imports, 0);  --  function
+         Unsigned (Imports, Index);
+         Import_Count := Import_Count + 1;
+      end Add_Import;
+
+      --  Imported functions precede all definitions in the function
+      --  index space. Table slots retain their independent IR order.
+      procedure Collect_Imports;
+      procedure Collect_Imports is
+         Prefix : constant String := "__wasi_";
+         Has_Exit : Boolean := False;
+      begin
+         for Item in Items loop
+            if Kind_Of (U, Item) = Routine and then Is_External (U, Item) then
+               declare
+                  Name : constant String :=
+                    Source.Names.Spelling (Names, Link_Symbol (U, Item));
+                  First : constant Positive := Name'First + Prefix'Length;
+               begin
+                  if Name = "__wasm_memory_size" then
+                     Kinds (Item) := Memory_Size;
+                  elsif Name = "__wasm_memory_grow" then
+                     Kinds (Item) := Memory_Grow;
+                  elsif First <= Name'Last
+                    and then Name (Name'First .. First - 1) = Prefix
+                  then
+                     if Name = "__wasi_proc_exit" then
+                        Has_Exit := True;
+                        Exit_Index := Import_Count;
+                     end if;
+                     Functions (Item) := Import_Count;
+                     Kinds (Item) := Imported;
+                     Add_Import
+                       (Name (First .. Name'Last),
+                        Intern (Signature_Of (U, Item), Item));
+                  else
+                     raise Compiler_Defect with "unchecked WASI import";
+                  end if;
+               end;
+            end if;
+         end loop;
+         if Command and then not Has_Exit then
+            declare
+               Key : Buffer;
+            begin
+               Put (Key, 16#60#);
+               Put (Key, 1);
+               Put (Key, W32);
+               Put (Key, 0);
+               Exit_Index := Import_Count;
+               Add_Import ("proc_exit", Type_Index (Key));
+            end;
+         end if;
+      end Collect_Imports;
+
+      --  Real functions let an address taken in IR use the ordinary
+      --  indirect call path even for the two memory instructions.
+      procedure Memory_Body (Kind : Routine_Kind);
+      procedure Memory_Body (Kind : Routine_Kind) is
+         B : Buffer;
+      begin
+         Put (B, 0);
+         if Kind = Memory_Grow then
+            Put (B, 16#20#);  --  local.get pages
+            Put (B, 0);
+            Put (B, 16#40#);
+         else
+            Put (B, 16#3F#);
+         end if;
+         Put (B, 0);  --  memory index
+         Put (B, 16#0B#);
+         Add_Function (Code, B);
+      end Memory_Body;
 
       procedure Finish (Id : Octet);
       procedure Finish (Id : Octet) is
@@ -1707,8 +1798,8 @@ package body Landin.Backend.Wasm is
             end case;
          end Storage_Op;
 
-         --  A freestanding instance has private memory, one thread and
-         --  no host calls. No other observer can interleave these accesses.
+         --  Both targets have private memory and a single thread per
+         --  instance. No host call interleaves these accesses.
          procedure Memory_Op;
          procedure Memory_Op is
             use all type Landin.Memory.Operation;
@@ -2130,8 +2221,10 @@ package body Landin.Backend.Wasm is
 
 
    begin
-      --  Index spaces are independent. There are no imports. Keep the
-      --  function table private, with slot zero permanently uninitialized.
+      if Wasi then
+         Collect_Imports;
+      end if;
+      --  Keep the table private, with slot zero permanently uninitialized.
       Visit_Address_Exposures_Beside_Evidence (U, Mark'Access);
       for Id in Tables loop
          for I in 1 .. Evidence_Entry_Count (U, Id) loop
@@ -2146,18 +2239,47 @@ package body Landin.Backend.Wasm is
                Slots_Used := Slots_Used + 1;
                Slots (Item) := Slots_Used;
             end if;
-            Functions (Item) := Definitions;
-            Definitions := Definitions + 1;
-            Unsigned (Declarations, Intern (Signature_Of (U, Item), Item));
+            if Kinds (Item) /= Imported then
+               Functions (Item) := Import_Count + Definitions;
+               Definitions := Definitions + 1;
+               Unsigned
+                 (Declarations, Intern (Signature_Of (U, Item), Item));
+            end if;
          end if;
       end loop;
       Static_Data;
       for Item in Items loop
          if Kind_Of (U, Item) = Routine then
-            Routine_Body (Item);
+            case Kinds (Item) is
+               when Local_Body => Routine_Body (Item);
+               when Imported => null;
+               when Memory_Size | Memory_Grow => Memory_Body (Kinds (Item));
+            end case;
          end if;
       end loop;
 
+      --  The command entry is an export. The separate core start
+      --  function, when needed, only initializes repeated data.
+      if Command then
+         declare
+            Key, B : Buffer;
+         begin
+            Put (Key, 16#60#);
+            Put (Key, 0);
+            Put (Key, 0);
+            Unsigned (Declarations, Type_Index (Key));
+            Start_Index := Import_Count + Definitions;
+            Put (B, 0);
+            Put (B, 16#10#);
+            Unsigned (B, Functions (Main));
+            Put (B, 16#10#);
+            Unsigned (B, Exit_Index);
+            Put (B, 16#00#);  --  proc_exit cannot return
+            Put (B, 16#0B#);
+            Add_Function (Code, B);
+            Definitions := Definitions + 1;
+         end;
+      end if;
       if Length (Repeats) > 0 then
          declare
             Key, Init : Buffer;
@@ -2179,6 +2301,11 @@ package body Landin.Backend.Wasm is
       Unsigned (Section, Natural (Type_Map.Length));
       Append (Section, Types_Body);
       Finish (1);
+      if Import_Count > 0 then
+         Unsigned (Section, Import_Count);
+         Append (Section, Imports);
+         Finish (2);
+      end if;
       Unsigned (Section, Definitions);
       Append (Section, Declarations);
       Finish (3);
@@ -2187,11 +2314,21 @@ package body Landin.Backend.Wasm is
       Limits (Slots_Used + 1);
       Finish (4);
       Put (Section, 1);
-      Limits (Natural ((Heap_Base + Page - 1) / Page));
+      declare
+         Pages : constant Natural := Natural ((Heap_Base + Page - 1) / Page);
+      begin
+         if Wasi then
+            Put (Section, 0);  --  grow up to the engine's memory32 limit
+            Unsigned (Section, Pages);
+         else
+            Limits (Pages);
+         end if;
+      end;
       Finish (5);
       Put (Section, 5);
       Global (Heap_Base);
       Global (Stack_Limit);
+      --  One zeroed TLS region for the lifetime of this instance.
       Global (TLS_Base);
       Global (0);
       Global (Heap_Base, Mutable => False);
@@ -2199,12 +2336,14 @@ package body Landin.Backend.Wasm is
       Put (Section, (if Main = No_Item then 2 else 3));
       Export ("memory", 2, 0);
       Export ("__heap_base", 3, Heap);
-      if Main /= No_Item then
+      if Command then
+         Export ("_start", 0, Start_Index);
+      elsif Main /= No_Item then
          Export ("landin_main", 0, Functions (Main));
       end if;
       Finish (7);
       if Length (Repeats) > 0 then
-         Unsigned (Section, Definitions - 1);
+         Unsigned (Section, Import_Count + Definitions - 1);
          Finish (8);
       end if;
       if Slots_Used > 0 then
