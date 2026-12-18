@@ -3082,11 +3082,11 @@ class RoadmapStructure(unittest.TestCase):
                             for why in said), said)
 
     def test_items_whose_dependencies_are_complete_may_be_active_together(self):
-        #  The last planned item, given no dependency, starts beside the
+        #  Another planned item, given no dependency, starts beside the
         #  serial lane's item: the roadmap accepts it and the pointers
         #  keep naming the serial lane's item.
         from check_controls import tree
-        early = UNSTARTED[-1]
+        early = ELSEWHERE
         with tree(copied=ROADMAP_INPUTS) as root:
             target = root / "ROADMAP.md"
             target.write_text(then(restate_depends(early, "none"),
