@@ -7629,6 +7629,22 @@ Facts that differ between the two systems:
 
 [Executable example](../compiler/tests/fixtures/runtime/kqueue-events/main.ldn)
 
+## platform/wasi
+
+WASI Preview 1 calls take descriptors, lengths and byte offsets into
+linear memory. A call returns zero on success or a WASI error number.
+The two memory operations report page counts. Each page holds 64 KiB.
+
+Use `hosted/system` for arguments, environment, paths and descriptors,
+`hosted/blocking` for stream I/O and `hosted/heap` for allocation. The
+runtime grants access to paths by preopening directories. A relative
+path such as `input.txt` uses the directory preopened as `.` unless a
+more specific mount matches. An absolute path needs a matching mount.
+The runtime enforces each directory's rights.
+
+All hosted targets can import this module. Only `wasm32-wasi` sees its
+declarations.
+
 ## platform/windows
 
 Windows' own interface under the Windows x64 C convention, raw: a call

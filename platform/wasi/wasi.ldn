@@ -6,13 +6,16 @@ fixed if compiler.os == wasi then
     --- Return the current size of linear memory in 64 KiB pages.
     public extern(c) link(symbol: "__wasm_memory_size") memory_size:
         () -> (size: u32)
-    --- Add zeroed pages. Return the previous page count or 0xffffffff on failure.
+    --- Add zeroed pages. Return the previous page count or 0xffffffff on
+    --- failure.
     public extern(c) link(symbol: "__wasm_memory_grow") memory_grow:
         (pages: u32) -> (size: u32)
-    --- Write from an array of address and length pairs and store the byte count.
+    --- Write from an array of address and length pairs and store the byte
+    --- count.
     public extern(c) link(symbol: "__wasi_fd_write") fd_write:
         (fd: u32, vectors: usize, count: u32, written: usize) -> (error: u32)
-    --- Read into an array of address and length pairs and store the byte count.
+    --- Read into an array of address and length pairs and store the byte
+    --- count.
     public extern(c) link(symbol: "__wasi_fd_read") fd_read:
         (fd: u32, vectors: usize, count: u32, received: usize) -> (error: u32)
     --- Close a descriptor.
@@ -21,7 +24,8 @@ fixed if compiler.os == wasi then
     --- Move the file offset and store its new absolute position as a u64.
     public extern(c) link(symbol: "__wasi_fd_seek") fd_seek:
         (fd: u32, offset: i64, whence: u32, position: usize) -> (error: u32)
-    --- Write the descriptor's Preview 1 filestat record at the supplied address.
+    --- Write the descriptor's Preview 1 filestat record at the supplied
+    --- address.
     public extern(c) link(symbol: "__wasi_fd_filestat_get") fd_filestat_get:
         (fd: u32, status: usize) -> (error: u32)
     --- Truncate or extend the file to the requested byte length.
@@ -30,7 +34,8 @@ fixed if compiler.os == wasi then
     --- Synchronize file contents and metadata.
     public extern(c) link(symbol: "__wasi_fd_sync") fd_sync:
         (fd: u32) -> (error: u32)
-    --- Read directory records starting at the opaque cookie, zero for the first.
+    --- Read directory records starting at the opaque cookie, zero for the
+    --- first.
     public extern(c) link(symbol: "__wasi_fd_readdir") fd_readdir:
         (fd: u32, buffer: usize, length: usize, cookie: u64, used: usize)
         -> (error: u32)
@@ -40,11 +45,13 @@ fixed if compiler.os == wasi then
     --- Copy a preopened directory's guest name into the supplied buffer.
     public extern(c) link(symbol: "__wasi_fd_prestat_dir_name") fd_prestat_dir_name:
         (fd: u32, buffer: usize, length: usize) -> (error: u32)
-    --- Open a relative path with the specified rights and store the new descriptor.
+    --- Open a relative path with the specified rights and store the new
+    --- descriptor.
     public extern(c) link(symbol: "__wasi_path_open") path_open:
         (fd: u32, lookup: u32, path: usize, length: usize, options: u32, rights: u64,
          inherited: u64, flags: u32, opened: usize) -> (error: u32)
-    --- Write a relative path's filestat record, following links when requested.
+    --- Write a relative path's filestat record, following links when
+    --- requested.
     public extern(c) link(symbol: "__wasi_path_filestat_get") path_filestat_get:
         (fd: u32, lookup: u32, path: usize, length: usize, status: usize)
         -> (error: u32)
@@ -77,7 +84,8 @@ fixed if compiler.os == wasi then
     --- Fill the argument address table and its backing string buffer.
     public extern(c) link(symbol: "__wasi_args_get") args_get:
         (table: usize, buffer: usize) -> (error: u32)
-    --- Store the environment entry count and total bytes including NUL terminators.
+    --- Store the environment entry count and total bytes including NUL
+    --- terminators.
     public extern(c) link(symbol: "__wasi_environ_sizes_get") environ_sizes_get:
         (count: usize, bytes: usize) -> (error: u32)
     --- Fill the environment address table and its backing string buffer.

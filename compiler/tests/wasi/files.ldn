@@ -1,6 +1,8 @@
 import core/io
 import core/text
 import hosted/blocking
+import hosted/system
+import platform/wasi
 
 probe: () -> (code: i32) ! ... =
     code = 1
@@ -14,6 +16,9 @@ probe: () -> (code: i32) ! ... =
     try io.close(host, made)
     try io.rename(host, first, last)
     opened := try io.open_file(host, last, io.updating)
+    mut position: u64 = 0
+    fd := system.descriptor_of(opened)
+    return when wasi.fd_seek(fd, 1, 0, usize(addr position)) <> 0 or position <> 1
     try io.write_at(host, opened, u64(4096), "end")
     try io.synchronize(host, opened, io.data_only)
     grown := try io.status_of_file(host, opened)
@@ -22,6 +27,8 @@ probe: () -> (code: i32) ! ... =
     mut bytes: [8]u8 = zeroed
     count := try io.read_at(host, opened, u64(0), bytes[0..<8])
     return when count <> 4 or bytes[3] <> u8('s')
+    --  Neither positioned operation moved the descriptor's offset.
+    return when try io.read(host, opened, bytes[0..<8]) <> 3 or bytes[0] <> u8('i')
     try io.close(host, opened)
     mut buffer: [1024]u8 = zeroed
     mut listing := try io.open_directory(host, folder, buffer[0..<1024])

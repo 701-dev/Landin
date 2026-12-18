@@ -145,6 +145,16 @@ resides in private linear memory. Atomic operations on it have no other
 thread to synchronize with. An indirect call checks a private table slot
 against the interned signature. Slot zero is empty.
 
+## WASI commands
+
+For [WASI](../spec-targets.md#wasi-commands) the same emitter numbers
+imported functions before local definitions. The checker verifies each
+external name and signature against the Preview 1 operations exposed
+by `platform/wasi`. Memory size and growth become local functions
+containing the corresponding instructions. A command exports `_start`,
+which calls the Landin entry and passes its result to `proc_exit`.
+The private initializer still runs only at instantiation.
+
 ## Linux link modes
 
 `--link=static|libc` chooses how a hosted executable is linked (D280), and

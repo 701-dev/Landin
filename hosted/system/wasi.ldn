@@ -67,7 +67,8 @@ fixed if compiler.os == wasi then
         end unchecked
     end bytes_at
 
-    --- Use the instance's error cells and load command arguments and environment.
+    --- Use the instance's error cells and load command arguments and
+    --- environment.
     public new: () -> (handle: host) =
         initialize()
         handle = (failure: calling_thread, signal: calling_thread)
