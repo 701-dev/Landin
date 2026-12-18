@@ -55,7 +55,7 @@ fixed if compiler.os == wasi then
             --  Never route to a shorter prefix if we cannot check a
             --  potentially more specific preopen.
             if length > lenof mount then
-                record_errno(self, 37)  --  ENAMETOOLONG
+                record_errno(self, 37) --  ENAMETOOLONG
                 fail io.io_failed
             end if
             try checked(self, wasi.fd_prestat_dir_name(current, usize(addr mount), length))
@@ -109,7 +109,7 @@ fixed if compiler.os == wasi then
         place := try locate(self, path)
         mut info: stat = zeroed
         try path_result(self, wasi.path_filestat_get(place.fd, follow,
-            usize(addr place.name[0]), lenof place.name, usize(addr info)))
+                                                     usize(addr place.name[0]), lenof place.name, usize(addr info)))
         found = info
     end lookup
 
@@ -165,7 +165,7 @@ fixed if compiler.os == wasi then
         if options.write then rights += 0x400051 end if
         mut fd: u32 = 0
         error: u32 = wasi.path_open(place.fd, 1, usize(addr place.name[0]),
-            lenof place.name, flags, rights, 0, append, usize(addr fd))
+                                    lenof place.name, flags, rights, 0, append, usize(addr fd))
         if error == 20 or error == 31 then
             record_errno(self, error)
             fail io.already_exists when error == 20
@@ -218,7 +218,7 @@ fixed if compiler.os == wasi then
         source := try locate(self, old)
         target := try locate(self, new)
         try path_result(self, wasi.path_rename(source.fd, usize(addr source.name[0]),
-            lenof source.name, target.fd, usize(addr target.name[0]), lenof target.name))
+                                               lenof source.name, target.fd, usize(addr target.name[0]), lenof target.name))
     end system_rename
 
     system_synchronize: (self: host, opened: io.file, writing: io.synchronizing)
@@ -247,7 +247,7 @@ fixed if compiler.os == wasi then
         vector[1] = lenof into
         mut got: usize = 0
         try checked(self, wasi.fd_pread(descriptor_of(opened), usize(addr vector),
-                                       1, offset, usize(addr got)))
+                                        1, offset, usize(addr got)))
         fail io.io_failed when got > lenof into
         count = got
     end system_read_at
@@ -262,7 +262,7 @@ fixed if compiler.os == wasi then
             vector[1] = lenof bytes - written
             mut got: usize = 0
             try checked(self, wasi.fd_pwrite(descriptor_of(opened), usize(addr vector),
-                                            1, offset + u64(written), usize(addr got)))
+                                             1, offset + u64(written), usize(addr got)))
             fail io.io_failed when got == 0 or got > vector[1]
             written += got
         end while

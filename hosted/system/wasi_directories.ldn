@@ -14,7 +14,7 @@ fixed if compiler.os == wasi then
         mut fd: u32 = 0
         --  OFLAGS_DIRECTORY, FD_READDIR and PATH_FILESTAT_GET.
         try path_result(self, wasi.path_open(place.fd, 1, usize(addr place.name[0]),
-            lenof place.name, 2, 0x44000, 0, 0, usize(addr fd)))
+                                             lenof place.name, 2, 0x44000, 0, 0, usize(addr fd)))
         opened = (handle: usize(fd), stream: 0, position: 0, buffer: buffer,
                   filled: 0, consumed: 0, at_end: false)
     end system_open_directory
@@ -26,7 +26,7 @@ fixed if compiler.os == wasi then
         cookie: u64 = (u64(opened.stream) << 32) | u64(opened.position)
         mut used: usize = 0
         try checked(self, wasi.fd_readdir(u32(opened.handle),
-            usize(addr opened.buffer[0]), lenof opened.buffer, cookie, usize(addr used)))
+                                          usize(addr opened.buffer[0]), lenof opened.buffer, cookie, usize(addr used)))
         fail io.io_failed when used > lenof opened.buffer
         opened.consumed = 0
         opened.filled = used
@@ -63,7 +63,7 @@ fixed if compiler.os == wasi then
             opened.consumed = start + 24 + length
             name: []u8 = opened.buffer[start + 24..<opened.consumed]
             continue when name[0] == u8('.') and (length == 1
-              or (length == 2 and name[1] == u8('.')))
+                                                  or (length == 2 and name[1] == u8('.')))
             kind: u8 = opened.buffer[start + 20]
             item = (name: text.os_string_over(name), kind: kind_of(u64(kind)), at_end: false)
             return
@@ -80,7 +80,7 @@ fixed if compiler.os == wasi then
         end for
         mut info: stat = zeroed
         try path_result(self, wasi.path_filestat_get(u32(opened.handle), 0,
-            usize(addr bytes[0]), lenof bytes, usize(addr info)))
+                                                     usize(addr bytes[0]), lenof bytes, usize(addr info)))
         size = info[4]
     end system_entry_size
 
@@ -92,10 +92,10 @@ fixed if compiler.os == wasi then
 
     system_make_directory: (self: host, path: text.os_string)
                            -> none ! io.already_exists | mem.not_found
-                           | io.no_access | io.io_failed =
+                                   | io.no_access | io.io_failed =
         place := try locate(self, path)
         error: u32 = wasi.path_create_directory(place.fd, usize(addr place.name[0]),
-                                               lenof place.name)
+                                                lenof place.name)
         if error == 20 then
             record_errno(self, error)
             fail io.already_exists
@@ -107,14 +107,14 @@ fixed if compiler.os == wasi then
                         -> none ! mem.not_found | io.no_access | io.io_failed =
         place := try locate(self, path)
         try path_result(self, wasi.path_unlink_file(place.fd,
-            usize(addr place.name[0]), lenof place.name))
+                                                    usize(addr place.name[0]), lenof place.name))
     end system_remove_file
 
     system_remove_directory: (self: host, path: text.os_string)
                              -> none ! mem.not_found | io.no_access | io.io_failed =
         place := try locate(self, path)
         try path_result(self, wasi.path_remove_directory(place.fd,
-            usize(addr place.name[0]), lenof place.name))
+                                                         usize(addr place.name[0]), lenof place.name))
     end system_remove_directory
 
     host is io.directories
