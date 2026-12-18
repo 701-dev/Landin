@@ -400,10 +400,11 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
     --  The standard streams are descriptors 0, 1 and 2, and the root is
     --  platform/posix's.
     --- Return a handle to the process arguments and standard streams.
-    --- The handle borrows nothing. The arguments and streams belong to the
-    --- process. Use `hosted/blocking` for operations that wait. Opening a
-    --- regular file for writing with `open_write` creates or truncates it.
-    --- Close regular files explicitly.
+    --- The handle borrows nothing. In a browser the argument list is
+    --- empty and the Worker receives its streams from its supervisor.
+    --- On native systems and WASI, use `hosted/blocking` for operations
+    --- that wait. Opening a regular file with `open_write` creates or
+    --- truncates it. Close regular files explicitly.
     ---
     --- The handle and its copies use the calling thread's last-error and
     --- last-signal cells (D503), so threads sharing a handle never see

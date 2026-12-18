@@ -5,12 +5,30 @@ import core/mem
 import core/text
 
 fixed if compiler.os == browser then
-    --- Use the calling Worker's last-error cell.
+    --- Return a handle to the process arguments and standard streams.
+    --- The handle borrows nothing. In a browser the argument list is
+    --- empty and the Worker receives its streams from its supervisor.
+    --- On native systems and WASI, use `hosted/blocking` for operations
+    --- that wait. Opening a regular file with `open_write` creates or
+    --- truncates it. Close regular files explicitly.
+    ---
+    --- The handle and its copies use the calling thread's last-error and
+    --- last-signal cells (D503), so threads sharing a handle never see
+    --- each other's failures. Use `over` to supply your own cells.
+    ---
+    --- The native entry sets up the arguments. A C main must first call
+    --- `_landin_host_initialize_arguments(argc, argv, envp)` on POSIX or
+    --- `_landin_host_initialize_command_line()` on Windows. Without this
+    --- initialization a native call names the missing call on standard
+    --- error and traps. On WASI the first handle loads the command
+    --- arguments and environment.
     public new: () -> (handle: host) =
         handle = (failure: calling_thread, signal: calling_thread)
     end new
 
-    --- Use the last-error cell in the caller's storage.
+    --- Fill `state` and return a handle that records its last error there.
+    --- It shares the process arguments and standard streams. The same
+    --- initialization rules apply as for `new`.
     public over: (inout state: space) -> (handle: host from state) =
         state = (failure: 0, signal: 0)
         handle = (failure: addr state.failure, signal: addr state.signal)
