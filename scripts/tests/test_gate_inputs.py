@@ -1946,6 +1946,18 @@ class FiguresReuse(unittest.TestCase):
 class Workflow(unittest.TestCase):
     """Hold every required matrix leg to the literal reuse inventory."""
 
+    def test_wasm_runs_both_corpora_with_both_builds_in_the_lean_gate(self):
+        self.assertIn("wasm", gate_inputs.TIER2_CORE)
+        jobs = workflow_jobs((ROOT / ".github/workflows/gate.yml").read_text())
+        job = " ".join(line.strip() for line in jobs["wasm"])
+        self.assertIn("needs: [inputs, linux-debug-build, linux-release-build]", job)
+        self.assertIn("hashFiles('scripts/wasm_tools.py')", job)
+        self.assertIn("python3 scripts/wasm_tools.py", job)
+        for driver in ("wasm", "wasi"):
+            self.assertIn(f"python3 compiler/tests/{driver}.py "
+                          "compiler/ada/build/linux-amd64/debug/bin/refine "
+                          "compiler/ada/build/linux-amd64/release/bin/refine", job)
+
     def test_every_comparison_reports_on_a_branch_and_keeps_what_it_reported(self):
         #  D2854: each measurement comparison the gate runs reports a move
         #  and passes on every event but main's, and the artifact its

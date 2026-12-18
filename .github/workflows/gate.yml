@@ -172,7 +172,7 @@ jobs:
             windows-emit windows-runtime windows-microsoft windows-debugger \
             windows-arm64-emit windows-arm64-runtime windows-arm64-microsoft \
             windows-arm64-debugger \
-            measure-size build-modes-1 build-modes-2 \
+            measure-size wasm build-modes-1 build-modes-2 \
             build-modes-3 build-modes-4 build-modes-5 build-modes-6 build-modes-7 build-modes-8 build-modes-9 build-modes-10 build-modes-11 rv64-qemu-1 rv64-qemu-2 outside-user-stock \
             linux-release-clean linux-release-compare \
             'determinism / manifest (x86_64-linux 1)' \
@@ -844,6 +844,57 @@ jobs:
           set -eu
           python3 scripts/container_image.py build user "$RUNNER_TEMP/outside/landin.tar.gz" --tag landin-user
           python3 scripts/container_image.py check user landin-user
+
+  wasm:
+    needs: [inputs, linux-debug-build, linux-release-build]
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'wasm')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache the Wasmtime wheel and Node archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/landin/wasm-archives
+          key: wasm-linux-x64-${{ hashFiles('scripts/wasm_tools.py') }}
+
+      - name: Verify and install both engines
+        run: |
+          python3 scripts/wasm_tools.py "$RUNNER_TEMP/wasm-tools"
+          echo "$RUNNER_TEMP/wasm-tools" >> "$GITHUB_PATH"
+          echo "PYTHONPATH=$RUNNER_TEMP/wasm-tools" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: linux-amd64-debug
+          path: ${{ runner.temp }}/linux-amd64-debug
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: linux-release
+          path: ${{ runner.temp }}/linux-release
+
+      - name: Restore both compilers
+        run: |
+          set -eu
+          mkdir -p compiler/ada/build/linux-amd64/debug compiler/ada/build/linux-amd64/release
+          tar -xzf "$RUNNER_TEMP/linux-amd64-debug/linux-amd64-debug.tar.gz" \
+            -C compiler/ada/build/linux-amd64/debug
+          tar -xzf "$RUNNER_TEMP/linux-release/linux-release.tar.gz" \
+            -C compiler/ada/build/linux-amd64/release
+
+      - name: Freestanding modules on Wasmtime and Node
+        run: >-
+          python3 compiler/tests/wasm.py
+          compiler/ada/build/linux-amd64/debug/bin/refine
+          compiler/ada/build/linux-amd64/release/bin/refine
+
+      - name: Hosted WASI programs on Wasmtime
+        run: >-
+          python3 compiler/tests/wasi.py
+          compiler/ada/build/linux-amd64/debug/bin/refine
+          compiler/ada/build/linux-amd64/release/bin/refine
 
   #  The determinism manifests compare hosts with their debug compilers, but
   #  people run the release one: here both builds of this tree compile the
@@ -4038,7 +4089,7 @@ jobs:
     needs: [inputs, documents, scripts, linux-debug-build, compiler,
             compiler-checks, linux-release-build, linux-release-clean,
             linux-release-compare, release,
-            outside-user-stock, build-modes,
+            outside-user-stock, wasm, build-modes,
             bindings, editor-grammar, flake, measure-size, measure-time, cortex-m,
             xtensa, scaling,
             darwin-debug-build,

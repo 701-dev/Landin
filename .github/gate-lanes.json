@@ -1217,6 +1217,29 @@
     "none": "the rig Pi's helper, cross-built by nix"
    }
   },
+  "wasm": {
+   "jobs": [
+    "wasm"
+   ],
+   "job": "wasm",
+   "needs": [
+    "linux-debug-build",
+    "linux-release-build"
+   ],
+   "inputs": [
+    "@build",
+    "@library",
+    "@corpus",
+    "scripts/wasm_tools.py",
+    "scripts/fetch_inputs.py",
+    "scripts/download.py",
+    "@workflow"
+   ],
+   "note": "Compare debug and release modules and run the freestanding and WASI corpora.",
+   "local": {
+    "none": "compiler/tests/wasm.py and compiler/tests/wasi.py need Wasmtime, Node and both compiler builds"
+   }
+  },
   "measure-size": {
    "jobs": [
     "measure-size"
