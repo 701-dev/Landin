@@ -334,7 +334,8 @@ package body Landin.Tests.Commands_Suite is
               J.Member (Doc, J.Root (Doc), "targets");
          begin
             Landin.Testing.Check_Equal
-              (Item, J.Length (Doc, Rows), 14,
+              (Item, J.Length (Doc, Rows),
+               Landin.Targets.Selection.Described_Count,
                "every described target reports its debug capability");
             for Index in 1 .. J.Length (Doc, Rows) loop
                declare

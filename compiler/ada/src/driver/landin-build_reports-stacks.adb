@@ -1102,6 +1102,10 @@ package body Landin.Build_Reports.Stacks is
       Fit : Handler_Fit;
    begin
       if Landin.Panics.Handler (Panic) = IR.No_Item
+        --  Browser handlers have a separate checked panic stack. The
+        --  failing stack never has to pay for a handler (D6796).
+        or else Landin.Targets."="
+          (Landin.Stages.Target (Context), Landin.Targets.Wasm32_Browser)
         or else not Landin.Backend.Dispatch.Prepares_Stacks
           (Landin.Stages.Code (Context).all)
       then

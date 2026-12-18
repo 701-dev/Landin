@@ -138,6 +138,7 @@ package body Landin.Driver.Checking is
    begin
       if Landin.Stages.Failed (Context)
         or else Landin.Panics.Handler (Panic) = Landin.IR.No_Item
+        or else Landin.Targets."=" (Facts, Landin.Targets.Wasm32_Browser)
         or else not Landin.Targets.Capabilities.Emits (Facts)
         or else not Landin.Backend.Dispatch.Prepares_Stacks
           (Landin.Stages.Code (Context).all)
