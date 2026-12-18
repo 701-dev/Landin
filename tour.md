@@ -4508,7 +4508,7 @@ effect. Arms may nest, an arm may be empty, and an arm opens no scope.
 | fact | what it says |
 |---|---|
 | `compiler.arch` | `x86_64`, `arm64`, `rv64`, `cortex_m0`, `rv32`, `xtensa` or `synthetic_32` |
-| `compiler.os` | `linux`, `darwin`, `freebsd`, `windows` or `freestanding` |
+| `compiler.os` | `linux`, `darwin`, `freebsd`, `windows`, `wasi` or `freestanding` |
 | `compiler.word_size` | the width of `usize`, in bits |
 | `compiler.byte_order` | `little` or `big` |
 | `compiler.build_mode` | `debug`, the default, or `release` |
@@ -4525,12 +4525,12 @@ than guessing the answer from the architecture: Linux and Apple arm64
 share `compiler.arch == arm64` and answer the C ABI question differently.
 `compiler.os` is separate from the C ABI because Linux and FreeBSD share a
 calling convention on each architecture but not every libc record layout.
-It is `linux`, `darwin`, `freebsd`, `windows` or, on firmware,
+It is `linux`, `darwin`, `freebsd`, `windows`, `wasi` or, on firmware and freestanding WebAssembly,
 `freestanding`.
 
 `compiler.c_runtime` is always true on Darwin and FreeBSD, true on Linux
 only when the build asks with `--link=libc`, and never true on Windows,
-which links no C runtime, or on firmware. A
+on WebAssembly or on firmware. A
 library calls the C library only where this fact says it is there.
 
 **CPU features.** A build assumes a CPU feature level. You choose it with
@@ -5681,6 +5681,11 @@ takes nothing from C. A second call changes nothing.
 a hosted program. The embedding calls `landin_main()` and receives the
 returned `i32` directly. A module without that entry exports just its
 memory and the offset `__heap_base`.
+
+**WASI.** Compile the same entry with `--target=wasm32-wasi` to run a
+command. The runtime calls `_start` and receives the status through
+`proc_exit`. Use `hosted/blocking` for standard streams and `hosted/heap`
+for allocations. The runtime chooses which directories to open for you.
 
 **Firmware.** There is no `main`. The compiler request names the
 entry: an infallible ordinary `() -> none` or `() -> noreturn` function, or

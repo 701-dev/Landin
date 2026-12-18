@@ -1201,6 +1201,12 @@ writes the binary directly. Omit assembly, linker and debug options.
 Instantiate without imports and call the exported `landin_main()` for
 the status. See [the module contract](../spec-targets.md#freestanding-webassembly).
 
+For a WASI Preview 1 command, run
+`refine compile --target=wasm32-wasi main.ldn -o program.wasm`, then
+`wasmtime program.wasm`. The runtime supplies the standard streams and
+the arguments after the module name. Grant access to files explicitly
+with a preopened directory, for example `wasmtime --dir=. program.wasm`.
+
 A firmware target, `cortex-m0`, `rv32` or `xtensa`, builds an image with no
 operating system under it. Its entry is an ordinary routine that takes and
 returns nothing, named on the command line:

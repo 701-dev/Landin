@@ -1195,6 +1195,7 @@ contract an optimization has to keep.
 | [D6403](decisions/D6403.md) | A doc reference names what its name names in the declaration's file, and a broken one is L0709 |
 | [D6632](decisions/D6632.md) | Full debug information keeps a named local's unread stores |
 | [D6794](decisions/D6794.md) | A freestanding WebAssembly module exports its entry without a host ABI |
+| [D6795](decisions/D6795.md) | A WASI command starts at _start and exits through Preview 1 |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

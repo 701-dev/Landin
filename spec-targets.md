@@ -114,7 +114,7 @@ bool configuration fact `compiler.c_runtime` is true when C's runtime starts
 the program and its library is linked, which on Darwin and FreeBSD is always
 and on Linux only for a request with `--link=libc`, and false
 for every other Linux request, a check that emits nothing among them, on Windows,
-which links no C runtime (D2188), and on a target with no hosted system. A source
+which links no C runtime (D2188), on WASI and on a target with no hosted system. A source
 selects C library calls by it, so a static Linux program never reaches one. The
 ordinary `platform/c` aliases assert one supported fact before exposing `c_char`,
 `c_schar`, `c_uchar`, `c_short`, `c_ushort`, `c_int`, `c_uint`, `c_long`,
@@ -332,6 +332,21 @@ The aligned end of these reservations is `__heap_base`. Memory has a fixed
 page count rounded up to cover it. The engine can exhaust its own call
 stack independently. A failed Landin check invokes the selected terminal
 panic handler with kind and site, if present, and cannot resume.
+
+## WASI COMMANDS
+
+`wasm32-wasi` selects `compiler.arch == wasm32` and `compiler.os == wasi`
+(D6795). The freestanding module's layout, stack and trap rules apply.
+Linear memory can grow in pages of 65,536 bytes. The instance has one
+thread. When the module has [1970]'s entry, the runtime calls its exported
+`_start() -> ()` once. It passes the entry's result to
+`wasi_snapshot_preview1.proc_exit`.
+
+There is no general C ABI. An external declaration uses `extern(c)` with
+one of the exact scalar signatures and link symbols of `platform/wasi`.
+The compiler maps `__wasi_NAME` to the Preview 1 import `NAME` and
+`__wasm_memory_size` and `__wasm_memory_grow` to the corresponding memory
+instructions. The runtime supplies the descriptors and directory rights.
 
 ## HOSTED START AND THE HOST LIBRARY
 

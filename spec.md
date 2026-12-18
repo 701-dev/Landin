@@ -1950,9 +1950,10 @@ Decisions: D136, D162, D167, D175, D202, D224, D302, D437.
 A hosted program has one entry shape: a public function named `main`, with no
 arguments and the one named return `code` of type `i32`. Its declaration therefore
 starts `public main: () -> (code: i32) =`. The returned code is passed to the host
-as the program's status through the system C ABI [1650]. Every hosted target takes
+as the program's status through the system C ABI [1650] or WASI's exit
+operation. Every hosted target takes
 this one shape, and any other `main` is refused: the arguments reach the program
-through its hosted world, not as parameters, and C's `argc` and `argv` are what
+through its hosted world, not as parameters, and on a C host `argc` and `argv` are what
 `_landin_host_initialize_arguments` hands that world [1650]. A firmware
 program does not use this rule; its build description names the entry [1650]. The
 hosted entry is infallible: this boundary has no host mapping for a declared
@@ -1968,7 +1969,7 @@ it leaves the program without an entry, which is refused. A `public main` in the
 entry module that is not this shape is refused when the program is checked or
 emitted as assembly, as when it is linked.
 
-Decisions: D279, D443, D1113, D6794. Diagnostics: L0502.
+Decisions: D279, D443, D1113, D6794, D6795. Diagnostics: L0502.
 
 ## 10. LOW-LEVEL AND CONCURRENCY PRIMITIVES
 

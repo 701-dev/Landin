@@ -235,7 +235,7 @@ package body Landin.Backend.Dispatch is
                  (Of_Unit, (if Panic = null then Landin.IR.No_Item
                             else Landin.Panics.Handler (Panic.all)),
                   Meanings, Names),
-               Meanings, Names, Panic, Assembly, Report);
+               Meanings, Names, Panic, Assembly, Report, Facts);
             return;
          when Landin.Targets.Capabilities.No_Backend =>
             raise Compiler_Defect with "target has no assembly emitter";

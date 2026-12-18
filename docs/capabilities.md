@@ -29,7 +29,8 @@ each target, by language construct and by library module.
 | `windows-arm64` | hosted executables, emitted on Linux | natively, on GitHub's Windows 11 arm64 runner | as `windows-x86-64`'s, with llvm-mingw's arm64 LLDB |
 | `cortex-m0` | Cortex-M firmware, ARMv6-M by default and up to ARMv8-M Mainline by `--level` | the pinned QEMU | GDB, lines and functions |
 | `xtensa` | windowed LX6 and LX7 firmware, ILP32; physical ESP32 and ESP32-S3 RAM and boot ports | Espressif QEMU chip controls and complete corpus on exact CPUs with explicitly virtual RAM | lines with `--debug=lines`; no gate debugger session |
-| `wasm32` | freestanding WebAssembly module | [separate Wasmtime and Node checks](measurement.md#freestanding-webassembly) | none |
+| `wasm32` | freestanding WebAssembly module | [Wasmtime and Node](measurement.md#freestanding-webassembly) | none |
+| `wasm32-wasi` | WASI Preview 1 command | Wasmtime | none |
 | `rv32` | RV32IMC and RV32IMAC firmware, ilp32 | Espressif's QEMU, `sifive_e` and `esp32c3` | lines with `--debug=lines`; no gate session |
 
 - **FreeBSD** runs in [architecture-specific VMs](../environments/freebsd/README.md)
