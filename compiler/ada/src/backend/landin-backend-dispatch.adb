@@ -177,8 +177,12 @@ package body Landin.Backend.Dispatch is
                     Report_Foreign => False,
                     Limit_Margin => Margin, Unchecked => Unchecked,
                     Handler_Entry => Before);
-         when Landin.Targets.Capabilities.Wasm_Module
-            | Landin.Targets.Capabilities.No_Backend =>
+         when Landin.Targets.Capabilities.Wasm_Module =>
+            if Landin.Targets.Capabilities.Stack_Switching (Facts) then
+               return (Prepared_Bytes => 16, Entry_Bytes => 16, others => <>);
+            end if;
+            return (others => <>);
+         when Landin.Targets.Capabilities.No_Backend =>
             return (others => <>);
       end case;
    end Stack_Facts_Of;
