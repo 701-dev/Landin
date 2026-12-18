@@ -82,7 +82,7 @@ item.
 
 ```text
 Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31
-Continuous: R16.87 onward, R22.110 onward
+Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
 **Gates and reviews.** Process settings live in `process.toml` and host-local
@@ -293,6 +293,168 @@ the base and candidate over 32 paired runs. SR-3050 stays open for an
 explanation of placement choices beyond instruction selection. Gate run
 49978149886 (batch-49) passed.
 
+### R16.96 — Optimizing passes rewrite in place
+
+Status: planned
+Depends on: none
+
+Takes `SR-3453`. The optimizing passes rebuild the whole program's code
+vector by appending 320-byte instructions, and readers copy a record for
+each element they look at: copying is 13% to 17% of a large compile's
+samples at `speed` and vector growth another 8% to 18%, and
+`Landin.IR.Origins`' `Fenced` sets, a vector of controlled vectors for
+each value, 5.3% to 6.4%. `Rewriting`'s `Compact` moves the instructions
+it keeps forward and truncates once; hoisting, distinct scalars,
+if-conversion, `Loop_Vectors` and `Step_Vectors` rewrite in place or read
+by reference; `Fenced` becomes a bounded set of the existing bound of 16
+with its overflow cases kept. Inlining's own rebuild stays as it is and
+is named as what remains. No emitted byte changes.
+
+Exit evidence: refine's own user instructions and peak resident memory, a
+release build compiling `measure-library-linalg`, regex-redux and
+pidigits, against the item's base, each change alone and together, with
+the shares of copying and vector growth before and after; cases for 0, 16
+and 17 origins, a cyclic join and a compaction that removes nothing; the
+determinism manifest and every size baseline byte-identical to the base
+on every target; `SR-3453` deleted, or cut to the rebuilds left with
+their measured cost.
+
+### R16.97 — Cortex-M's 64-bit values in register pairs
+
+Status: planned
+Depends on: none
+Review: required
+
+Takes `SR-3452`. Cortex-M keeps a 64-bit value in frame slots and forms a
+constant 64-bit rotate from two shifts stored, reloaded and joined:
+`cmp-siphash-vectors` retires 5.21 times x86-64-v1's instructions on
+armv7-m and 5.49 on armv6-m, `library-integer` 3.45 and 4.84, and at
+armv7-m `speed/auto` 44.5% of `siphash`'s instructions are sp-relative
+loads and stores. A 64-bit value is held in a register pair across its
+operations where registers allow, and a constant rotate takes Thumb-2's
+shifted-operand form, about four instructions where there are about 25.
+The item first counts how many pairs armv6-m's low registers hold; if
+armv6-m does not gain, the change stays with the Thumb-2 levels and the
+item says so. The literal pool that lands on a loop's path at armv6-m
+`size` is a second part, measured apart and kept only if no
+configuration's count rises.
+
+Exit evidence: `cmp-siphash-vectors`' and `library-integer`'s instruction
+counts at armv6-m, armv7-m, armv7e-m and armv8-m.main against the item's
+base, with no firmware workload's count up at any level and profile;
+backend cases for a pair live across a block, a pair spilled under
+pressure, rotates by 1, 13, 31, 32, 33 and 63 and the Thumb-1 fallback;
+the SipHash and SHA-2 vectors and `core/big`'s Cortex-M0 fixtures
+unchanged in output; every image within its flash limit and the firmware
+workloads' `.text` not larger in aggregate; boards re-recorded under the
+rig's lock; `SR-3452` deleted, or cut to the part left.
+
+### R16.98 — Vectors built from scalars in one or two instructions
+
+Status: planned
+Depends on: none
+Review: required
+
+Takes `SR-3773` and `SR-4092`. `Landin.IR.Step_Vectors` builds each
+vector from scalars by a broadcast and a chain of lane insertions, about
+seven instructions a vector, extracts each lane again and moves values
+through address slots, so `spectral-norm`'s vectorized loop retires
+8,546,941 x86-64 instructions where its scalar base retired 7,710,941.
+x86-64 packs a vector of W scalars in one or two instructions, or loads
+it where the scalars are adjacent in memory, and extracts each half once.
+Arm64 is measured again with the cheaper build and the pass is enabled
+there only if time and instructions both gain. On arm64 a direct
+`panel[pb]` load and a constant lane expression such as `lanes - 1`
+select the indexed `fmla`, and `numeric/dense/products.ldn` loses its
+redundant initializer and extra lane arguments.
+
+Exit evidence: `spectral-norm`'s retired x86-64 instructions below its
+scalar base with its time no worse than the item's base, and results
+bit-identical on every hosted target; selection cases for the packed
+build and the single extraction at both float widths, with distinct
+lanes, a tail and signed zeros; arm64's decision recorded with its
+figures; the dense kernel's emitted loop unchanged in instructions and
+spills after the source cleanup, at both widths on Linux, macOS and
+Windows arm64, and `dense-multiply-fused`'s bits unchanged;
+`library_costs.py --part linalg` and the size baselines held; `SR-3773`
+and `SR-4092` deleted.
+
+### R16.99 — Hosted frames without a cell for a slot nothing reads
+
+Status: planned
+Depends on: none
+Review: required
+
+Takes `SR-4102`. After `R16.87` drops an unread store its slot still
+takes frame space: the `ct_eq` wrapper of
+`compiler/tests/crypto/control.ldn` grew from 48 to 64 bytes on x86-64
+and arm64 at `speed`, and RV64's 17 workloads retire 0.12% more
+instructions at `speed/auto`, 268,534 of them in k-nucleotide. The item
+first explains each byte of that frame and traces k-nucleotide's count
+apart from the frame, then omits the cell of a private named slot with no
+live interval. Result, address-taken and escaping slots, ABI homes,
+`--debug=full` homes and the slots a wipe writes keep theirs.
+
+Exit evidence: the wrapper's frame back at 48 bytes on x86-64 and arm64
+with its full-debug locations unchanged, or the space shown to be
+required; each of RV64's 17 workloads at or below its count before
+`R16.87`, or k-nucleotide's cause stated; no new spill in any measured
+workload; `R29.10`'s wipe and barrier controls passing on all eleven
+native targets; `SR-4102` deleted, or cut to what is left.
+
+### R16.100 — Named results and fields held in registers across a loop
+
+Status: planned
+Depends on: R16.99
+Review: required
+
+Takes from `SR-2543` its loop parts on the hosted backends. A scalar
+named result written inside a loop costs no more than a local assigned at
+the exit: `descriptive_sum`'s named-result form kept `sum` on its `fadd`
+chain through the frame, which `R22.111` wrote around in the library. A
+load through a reference parameter that no store in the loop reaches
+moves before the loop, and a field the loop updates stays in a register
+to the loop's exits. A trap or a call in the loop still sees the field in
+memory, and `--debug=full` keeps both homes current at every stop, as
+`R16.87` kept them. Once that holds, `strings/regex/dfa.ldn`'s copies of
+its fields into locals go, if no slower.
+
+Exit evidence: a fixture holding the named-result and the local form of
+one loop, with no stack access an iteration for the result at `speed` on
+x86-64 and arm64 and the two forms' times within noise; IR and backend
+cases for each rule and each refusal (a store that may reach the field, a
+call, a trap, an early and a second exit, a loop that does not run);
+debugger cases reading the result and the field under `--debug=full`;
+regex-redux, `library-text` and `library-methods` counted and timed
+against the item's base with none slower, and RV64's total instructions
+not up; `text-parse-f64` timed at two placements 32 bytes apart on arm64;
+`SR-2543` cut to what is left, the `for` element alias, the copied body's
+parameter slot and pressure-weighed placement.
+
+### R16.101 — Specialized instances without their tables
+
+Status: planned
+Depends on: none
+Review: required
+
+Takes `SR-4021`. A generic instance whose every evidence call
+`--specialize` made direct still takes its tables as parameters, and its
+callers still pass them: `runtime/data-serdes`'s generic read over
+MessagePack spills an unused table pointer and is nine instructions
+longer than the function naming the format. The item first measures
+whether that parameter is the difference at all. If it is, an instance
+whose tables are all proven and otherwise unread drops them, and its
+direct callers stop passing them; if the 5% to 7% has another cause, the
+item records the cause and stops.
+
+Exit evidence: the fixture's generic MessagePack and JSON reads and
+writes within noise of those naming the format at `speed` and `size`, on
+x86-64 and arm64; `core/map`'s and `core/sort`'s workloads with equal or
+fewer instructions and no larger `.text`; output byte-identical with
+`--specialize=off`; the verifier, the C ABI fixtures and a `--debug=full`
+session stepping through a specialized function unchanged; `SR-4021`
+deleted, or rewritten to the cause found.
+
 ### R16 gate
 
 Standing invariant: every supported target, CPU feature level and
@@ -500,6 +662,129 @@ Fibonacci pairs, corrected estimates and aliases. The timing sweep now
 allows for intermediate lengths needing more scratch than its endpoint,
 and the library guide distinguishes 32-bit and 64-bit limbs. Gate run
 49978149886 (batch-49) passed.
+
+### R22.115 — The library measured again, with parts for the new modules
+
+Status: planned
+Depends on: none
+
+`library-costs.md`'s table of every operation predates `R22.110` to
+`R22.114` and `R16.87` to `R16.95`, and the modules added since have no
+part at all: `compiler/tests/measure/library/` holds `data`, `linalg`,
+`methods`, `numbers` and `text` only. Two parts are added, each with
+reference programs and its workload: `wire` for `core/json`,
+`core/cbor`, `core/msgpack`, `core/csv`, `core/toml`, `core/data/xml`,
+`strings/base64`, `strings/hex`, `strings/url` and `core/date`'s text,
+against one widely used C or C++ library a format at the pinned nixpkgs
+revision; and `crypto` for `core/sha2`, `core/sha3`, `core/blake3`,
+`core/hmac`, `core/chacha`, `core/gcm` and `core/curve25519`, against a
+portable C implementation built without hardware acceleration, with the
+accelerated library beside it for information. Which references stand
+for each format is recorded as a decision. Then one whole-library run on
+each machine and `docs/benchmarks.md`'s programs measured again in the
+same session. This item changes no library code.
+
+Exit evidence: both whole-library runs kept, every operation's result
+agreeing with its reference; the two new workloads' size, count and time
+baselines recorded on every target their set runs on, with the seconds
+they add to each lane stated; the table of every operation and the part
+means regenerated, each new leader attributed to the library or the
+compiler; `docs/benchmarks.md` and the performance page current.
+
+### R22.116 — An exact high product in `trig_f32`
+
+Status: planned
+Depends on: none
+
+Takes `SR-2756`'s `trig_f32` clause. `core/math`'s `multiply_high` drops
+the low product and is not a product's high word, and on a Cortex-X925
+the integer `trig_f32` takes 36% more cycles in a loop of `f32` cosines
+than the reduction it replaced. `trig_f32` takes the carry-complete high
+product at its square, polynomial and tangent sites, each measured apart,
+keeping the small-target path where a target lacks the instruction and
+importing nothing from `core/big`.
+
+Exit evidence: the high product selected as one instruction on x86-64,
+arm64 and RV64; `math_oracle.py`'s exhaustive check of sine, cosine and
+tangent over every `f32` encoding passing with no bound weakened, the
+changed results listed against the oracle; `math-sin-f32` and loops of
+cosines and tangents timed against the item's base, faster on arm64 and
+no slower on x86-64; Cortex-M0 and RV32 `.text` of the `f32`
+trigonometry fixtures no larger, with no double soft float linked;
+`SR-2756` cut to its `bits.read_u32`, hardware AES-GCM and Cortex-M0
+`f32` clauses.
+
+### R22.117 — `strings/regex`'s search, captures and compile
+
+Status: planned
+Depends on: none
+Review: required
+
+`regex-replace` takes 7.14 times PCRE2's time on x86-64,
+`regex-captures` 6.60, `regex-level` 6.94, `regex-ip` 5.87 and
+`regex-compile` 4.34 times RE2's, and regex-redux 1.88 times C's. The
+item first measures where each spends its time, then takes what pays,
+each part kept only if it measures faster: a literal or byte-class
+prefilter ahead of the DFA for a pattern with a required literal;
+captures found by running the DFA for the match's span and the capture
+engine over that span alone; `replace` writing through one output
+reservation; the DFA's forward search carrying a state's flags from one
+test to the next where the emitted code reloads them; and compile
+deferring the lazy DFA's cache and the one-pass tables to first use.
+
+Exit evidence: each of the five operations faster than the item's base on
+x86-64 and arm64, its own gain stated; `regex-variants` and regex-redux
+no slower; identical spans, earliest matches, work budget and fallback
+on `runtime/regex-engines-agree`, `regex-linear-time`,
+`regex-prefilter-watch` and `regex-redux-patterns`, and the fuzz corpus
+unchanged; firmware images that reach `strings/regex` within their
+limits, a part that costs flash kept under `library_kernels`.
+
+### R22.118 — `core/text`'s split and replace
+
+Status: planned
+Depends on: none
+
+`text-split` takes 6.66 times a plain C loop's time on x86-64 and 3.72 on
+arm64, and `text-replace` 2.27 and 3.68. A split on a single-byte
+delimiter goes through the vector byte search and stops rechecking UTF-8
+boundaries around an ASCII delimiter, and `replace` reserves its output
+once where the count is known. Where what remains is the emitted code
+and not the source, the item writes what the loop compiles to into a
+register row and leaves the source.
+
+Exit evidence: both operations' multiples before and after on x86-64 and
+arm64, each faster than the item's base; `library_costs.py --part text`
+with no other operation slower, reverse-complement and regex-redux
+included; the `text-*` fixtures unchanged, with cases for an empty
+field, a delimiter at either end and a multi-byte character beside the
+delimiter; firmware images that reach `core/text` within their limits.
+
+### R22.119 — The `numeric` leaders
+
+Status: planned
+Depends on: R22.115
+
+The largest multiples left in `methods` at the last whole-library run,
+to be confirmed by `R22.115`'s: `learn-kmeans-f64` (7.42 times a plain C
+loop), `optimize-bfgs-f64` (4.48 times GSL on x86-64 and 5.85 on arm64),
+`distribution-normal-below-f64` (5.19) and
+`distribution-gamma-below-f64` (3.71), and `complex-exp-f64` (4.28).
+Each is profiled and taken apart, and a change is kept only if it pays:
+k-means' distance loop over a contiguous centroid layout within its
+present scratch; BFGS's inverse-Hessian update without its redundant
+passes, the stopping rule unchanged; the two distribution functions'
+validation and branching on finite interior arguments. The item also
+finds why `distribution-normal-below-f64` took 1.09 of its time after a
+negation changed form, or records it as placement.
+
+Exit evidence: each operation against the item's base on x86-64 and
+arm64, each part's gain stated and no other `methods` operation slower;
+results within each operation's stated error against its reference, and
+bit-identical where the item claims no change; `math_oracle.py` passing
+and the `numeric/learn`, `numeric/optimize` and `numeric/distribution`
+fixtures converging as before; Cortex-M0 sizes of the float fixtures
+within their limits.
 
 ### R22 gate
 
@@ -1390,6 +1675,299 @@ wolfSSL, new Wycheproof vector drops, `dudect` regression runs on native
 hosts and physical boards, and constant-time optimization toward wolfSSL
 speeds.
 
+### R29.50 — The cryptography's evidence run by the gate
+
+Status: planned
+Depends on: none
+Review: required
+
+Of `R29.10` to `R29.40`'s evidence the gate runs the word and wipe
+controls alone. The three secret-flow audits (`hash_flow.py`,
+`aead_flow.py`, `curve_flow.py`), the compiled leak controls, which skip
+without a compiler, the Z3 field proof, the Wycheproof files and the
+wolfSSL comparison are recipes in `docs/crypto-verification.md`, so an
+optimizer change can put a secret branch into a kernel, or a library
+edit break a limb bound, with every lane green. The audits over the
+eleven native targets and four profiles, the compiled controls with
+`LANDIN_REFINE` set, `field.py` and `limb_math.py` under a pinned Z3 and
+the vector files, held in the tree by digest and read without a network,
+run on every batch; the wolfSSL comparison from a pinned wolfSSL and the
+million-step chain run with the scheduled lanes. Z3 and wolfSSL join the
+development shell. A check that cannot run, a missing routine, a stale
+input or a solver's `unknown` fails its lane; none is a skip.
+
+Exit evidence: a gate run listing each check by name with its counts,
+the ten hash kernels at `speed` on eleven targets, the 22 AEAD kernels
+and the curve's inventory at eleven targets by four profiles, all ten
+field groups and their failing bound, and no unexpected skip; three
+seeded faults, each on a branch of its own and each failing the named
+lane: a branch on the swap mask in the key exchange ladder, the 29-bit product
+bound, one flipped Wycheproof expectation; a missing solver and a
+skipped compiled control shown to fail; `docs/crypto-verification.md`
+saying for each check whether every batch or the schedule runs it.
+
+### R29.60 — Secret flow checked on emitted code, at every level and on WebAssembly
+
+Status: planned
+Depends on: R29.50
+Review: required
+
+The audits read the compiler's intermediate code at each target's
+default level. Assembly records exist only for the small controls,
+backends run passes of their own after the code the audits read, and no
+WebAssembly target is in the controls' list, where the backend emits an
+ordinary store for a volatile one and nothing for the barrier. A checker
+of emitted assembly, or reviewed assembly records bound to the bodies'
+digests, covers every kernel of the three inventories at every CPU level
+`docs/targets.md` lists and the four profiles: no conditional branch,
+memory operand, division, variable shift count, helper call or
+variable-latency multiply fed by a secret. The audit also follows the
+public wrappers, `seal`, `open`, signing and the exchange, through
+checked conversions and to the one status each may disclose. The three
+WebAssembly targets join the controls, with the wipe pinned in the
+emitted module, and the document says what a WebAssembly engine does and
+does not promise about time.
+
+Exit evidence: the checker clean on every kernel by level and profile,
+the matrix printed; every existing leaky control failing it, with one
+control a backend alone can cause, a truth value made by a branch; an
+unknown callee, an unproved narrowing and a status used before the
+whole result is folded each refused; WebAssembly rows in the control
+records for all three targets, the wipe's stores counted in the module;
+a changed body invalidating its reviewed record.
+
+### R29.70 — Misuse refused at the call
+
+Status: planned
+Depends on: R29.50
+Review: required
+
+A finalized SHA-2, HMAC or BLAKE3 state stays usable and hashes from an
+all-zero chaining value, so a reused HMAC state gives a tag that does
+not depend on its key; SHA-3 already refuses. `core` has no
+constant-time equality of byte slices and `core/hmac` no verification,
+so a caller checking a tag writes the loop that leaks. The overlap rule
+is a doc comment: a signature buffer that overlaps its message gives a
+corrupt signature silently. SHA-256, SHA-512, HMAC and BLAKE3 stop the
+program on an `update` or `finalize` of a finalized or never-initialized
+state, with an entry in the breaking list; a public constant-time
+equality of equal-length byte slices is added, the three private
+comparisons use it, and `hmac.verify_256` and `hmac.verify_512` are
+built on it; both AEADs, HKDF, Curve25519 key exchange and Ed25519 require that outputs
+overlap no input; and the compressors' word reads stop the program
+where they substitute zero today.
+
+Exit evidence: a runtime fixture a module that stops on reuse of a
+finalized and of a zeroed state, on every target; the comparison under
+the flow audit and in the control assembly records, with a fixture that
+accepts the tag and refuses every one-bit change of it; overlap fixtures
+for each module; Wycheproof's HMAC-SHA-256 and HMAC-SHA-512 files run
+through the new verification, their accepted and refused counts
+recorded; every firmware fixture within its flash and stack limits.
+
+### R29.80 — Erasure complete and measured
+
+Status: planned
+Depends on: R29.50
+Review: required
+
+The wipes cover named arrays and states. `sha3`'s permutation leaves 40
+bytes of sponge state in a local and `blake3` returns chaining words by
+value into locals nothing clears; no streaming state has a public wipe,
+though the guide tells a caller to wipe an abandoned one; and four wipes
+name their struct's size as a literal. Those are fixed: the locals are
+wiped, each streaming state gets a `wipe`, and the wipes take their
+length from `sizeof`. Then what is left behind is measured: a harness
+paints the stack below the caller, calls each public entry with a
+recognisable key and searches the painted region and the returned state
+for the key, the clamped scalar, round keys and chaining words, on each
+target and profile. The guide states what stays unprotected: registers,
+spilled values, a trap before cleanup.
+
+Exit evidence: fixtures showing each new `wipe` and each added clear,
+with untouched neighbours, at lengths zero, one, odd and full, after a
+success, a refused `open`, a zero exchange and an HKDF refusal followed
+by a retry; the scan's matches after every public entry on the hosted
+Linux targets and the Cortex-M0, RV32 and Xtensa emulators at four
+profiles, reported by entry and location, with a control whose wipe is
+removed found by it; the scan in the gate; flash and deepest stack on
+the constrained targets with no limit raised, HKDF-SHA-512's 40 spare
+bytes on Cortex-M0 included.
+
+### R29.90 — A function's frame and scratch registers cleared on return
+
+Status: planned
+Depends on: R29.80
+Review: required
+
+What `R29.80`'s scan still finds is in scalar locals, spilled values and
+argument homes, which no library wipe reaches: SHA-2's working words,
+the GHASH key's halves, the ladder's mask. The compiler owns its
+backends, so a secret-bearing function can ask for its frame and scratch
+registers to be cleared on every ordinary return. Whether that is an
+attribute the compiler honours or a library discipline is a question
+for the maintainer first, asked with the scan's figures. The mechanism
+starts on x86-64, arm64 and Cortex-M and is applied to the entries the
+scan names.
+
+Exit evidence: the decision recorded; `R29.80`'s scan with no match
+after every public entry on the targets the mechanism covers, at four
+profiles, and the remaining targets' residue stated; assembly cases
+showing the clears on each exit and after the last use; the secret-flow
+checks, the wipe controls and every firmware flash and stack limit
+passing, with the cost in instructions and bytes an entry recorded.
+
+### R29.100 — Proofs for Poly1305 and Ed25519's scalar arithmetic
+
+Status: planned
+Depends on: R29.50
+Review: required
+
+The Z3 proof covers Curve25519's field. Poly1305's bound, 50 by 8196 by
+8191 against 2^32, is the tightest arithmetic in the library, and it and
+the scalar routines `ed_reduce`, `ed_mul_add` and `ed_borrow` rest on
+comments and vectors, where a rare carry is what vectors miss. Models
+linked to the source as `field.py` is prove, for Poly1305's block and
+finish with a clamped `r`, that no word overflows across any sequence of
+blocks and that the value is right modulo 2^130 - 5, the three carry
+passes and the final subtraction included; and for the three scalar
+routines that no word overflows and the result is the residue modulo the
+group order in its canonical range.
+
+Exit evidence: each model passing with no obligation unknown or timed
+out; a control for each that yields a counterexample, a 14-bit Poly1305
+limb, a dropped carry pass and an order with one byte changed; a changed
+constant or loop bound in `core/chacha/chacha.ldn` or
+`core/curve25519/scalar.ldn` failing the source match; compiled results
+against an independent integer oracle at zero, either side of each
+modulus, maximal digits and long carry chains; all of it run by
+`R29.50`'s lanes.
+
+### R29.110 — Wider vectors, differential runs and chunked input
+
+Status: planned
+Depends on: R29.50, R29.70
+Review: required
+
+The wolfSSL comparison covers SHA-256, the AEADs and the curve at 112 or
+113 fixed cases each; SHA-512, SHA-3, SHAKE, BLAKE3, HMAC and HKDF have
+none, and nothing splits a streaming input at arbitrary points, where
+streaming hashes break. Wycheproof's HMAC and HKDF files join the
+runner by pinned commit, each refresh reviewed case by case. The
+comparison grows to every hash, HMAC and HKDF against wolfSSL, and
+BLAKE3 against its reference vectors. A seeded differential run
+exercises lengths around each block, rate and chunk boundary with random
+`update` splits for every streaming module, and random AEAD and curve
+inputs. One fixture runs a fixed pseudo-random corpus through every
+primitive and compares a digest of the outputs on every target, the
+firmware and WebAssembly targets included.
+
+Exit evidence: counts by algorithm, file and disposition in
+`docs/crypto-verification.md`, the 128 other-length GCM cases and
+Ed25519's accepted and refused policy cases kept apart; the seeded run
+on the schedule with its case count stated, no unexplained difference,
+failed authentication leaving the output unchanged, and a seeded fault,
+one wrong padding byte, found by it; minimized failures replayed
+deterministically; the cross-target digest identical on every lane.
+
+### R29.120 — Timing checked at useful strength, on two hosts and the boards
+
+Status: planned
+Depends on: R29.50, R29.70
+Review: required
+
+The dudect runs are native Linux x86-64 alone, about 80,000 samples for
+the AEADs and 12,000 a class for the curve, one pair of classes an
+operation, and none for HMAC or HKDF. The runs move to dedicated cores
+on x86-64 and arm64 with sample budgets, test orders and thresholds
+declared before the run, and classes chosen for each routine: scalars of
+extreme weight, field values at and beside the modulus, peers of low
+order, a Poly1305 accumulator at and above its modulus, a tag differing
+in each byte, `hmac.verify`'s first and last byte. On the boards an
+exact cycle counter with interrupts masked counts Curve25519 key exchange, signing, both
+seals and both refused opens over random secrets, at each board's level.
+
+Exit evidence: for every class the statistic below its declared
+threshold on both hosts across three independent runs, the delayed
+control detected, and a noisy run reported as inconclusive; on each
+board the cycle counts identical across the secrets tried for each
+operation, or the difference explained, with a control holding one
+secret branch showing differing counts; boards, clocks, interrupt
+policy, binaries and class definitions recorded; the native runs on the
+schedule.
+
+### R29.130 — Portable speed, behind the checks
+
+Status: planned
+Depends on: R29.60, R29.100, R29.110, R29.120
+
+Against wolfSSL on one machine SHA-256 runs at 46 MiB/s to 1,135,
+AES-256-GCM at 1.2 to 195, Curve25519 key exchange in 1.9 ms to 0.05 and Ed25519
+verification in 9.8 ms to 0.06. Checking a stranger's signatures at
+about a hundred a second a core is a lever for denial of service. The
+portable code is made faster with every check above unchanged and its
+proofs moved in step: word loads inline in SHA-2's and ChaCha's inner
+loops, taking `SR-2756`'s `bits.read_u32` clause where the library can;
+the standard addition chain for the field inverse, a squaring of its own
+and a doubling of its own on the curve; fixed-base multiplication from a
+table selected in constant time and a word-wise scalar reduction; AES's
+key schedule kept across blocks and a faster table-free S-box and GHASH
+product. Each part is measured apart and kept only if it pays.
+
+Exit evidence: throughput or time a call against wolfSSL before and
+after on x86-64 and arm64, each part's gain stated; every vector, proof,
+secret-flow, erasure and timing check of `R29.50` to `R29.120` passing
+on the changed code, the field proof covering the new squaring; every
+firmware example within 32 KiB and its stack limit; `SR-2756` cut to
+what is left.
+
+### R29.140 — Cryptography and hashing with CPU instructions
+
+Status: planned
+Depends on: R29.130
+Review: required
+
+Takes `SR-2756`'s hardware AES-GCM clause and extends it to the other
+cryptography and hash kernels. First confirm with the maintainer which
+instructions each CPU level promises. Select accelerated code at compile
+time only where `--level` admits every instruction it uses. Keep the
+portable constant-time implementation everywhere else.
+
+On x86-64 cover AES-NI and PCLMULQDQ for AES-GCM, SHA-NI for SHA-2,
+and AVX2 and SSSE3 where they help GCM, SHA-2, ChaCha20, BLAKE3 or
+Poly1305. On arm64 cover ARMv8 AES, PMULL, SHA-2, SHA-3 and NEON.
+On RV64 use scalar and vector cryptography extensions where admitted.
+On RV32 cover the bit operations that the selected Hazard3 level
+admits from `Zbb` and `Zbkb`.
+
+Exit evidence: the level decision recorded, with assembly checks for
+each accelerated path and for the portable fallback on levels lacking
+its instructions. Run the same vectors, differential comparisons,
+secret-flow, erasure and timing checks on both paths. Record throughput
+by level and against wolfSSL on both hosted architectures, and cycles
+and image size on RV32. Remove the hardware AES-GCM clause of `SR-2756`.
+
+### R29.150 — Cryptography and hash peripherals on physical boards
+
+Status: planned
+Depends on: R29.140
+Review: required
+
+Add providers under `platform/*` that take the board's memory-mapped
+peripheral registers as capabilities. Cover CRYP and HASH on STM32H753,
+SHA-256 on RP2350, and the AES, SHA, HMAC, ECC and RSA peripherals
+present on each of ESP32, ESP32-S3, ESP32-C3 and ESP32-C5. Record the
+operations each chip supports. Callers supply the provider explicitly.
+Keep the portable implementation for RP2040 and for operations without
+a suitable peripheral.
+
+Exit evidence: run the same vectors through the peripheral and portable
+providers on each physical board under the rig lock. Record the board,
+peripheral and operation with each result, including refused inputs.
+Check that unsupported operations use the portable path, that RP2040
+requires no peripheral and that the providers clear key material on
+completion and failure.
+
 ### R29 gate
 
 `R29.10`-`R29.40` complete with all NIST/RFC/Wycheproof vectors, static CT
@@ -1664,6 +2242,115 @@ navigation paths or slop. Each pass names a scoped document surface (e.g.
 `docs/diagnostics.md`, `docs/server.md`, or a fresh newcomer pass over
 `tour.md` and `README.md`), runs the multi-provider review rubric, applies
 the rewrites, and verifies `python3 check.py` and zero lost meaning.
+
+### R32.20 — Second newcomer pass, with the first pass's open findings
+
+Status: planned
+Depends on: none
+
+Takes `SR-3881`. The surface is `README.md`, `tour.md`'s opening and its
+map of sections, `examples.md`, `docs/from-c.md`, the site's front page
+and cards, and the comment in `runtime/example-dice-and-cards`, which
+changes only with its fixture. The pass works through every finding
+under "Findings left open" in `roadmap/inputs/docs-pass-2026-12-14.md`:
+the README's archive, trap, installer and attestation scope, its
+narration of closed roadmaps, its install routes moved to a page of
+their own behind a table, glosses where atoms, concepts and origin
+checks first appear, and the `numeric` cell split; the tour's `defer`
+sentence with its trap exception and a map that separates teaching from
+reference; `docs/from-c.md`'s blanket claims; `examples.md`'s listed
+findings. It also puts what has landed since where a newcomer looks for
+it: the project commands, the data formats, dates, cryptography, HTTP
+and WebAssembly, each within two clicks of the README.
+
+Exit evidence: every item of the open list fixed or declined with its
+reason in the pass's record, and `SR-3881` deleted; the dice listing no
+longer denying widths, its fixture's output unchanged and
+`./highlight/test.sh --integration` passing; the six newcomer
+destinations and the new ones within two clicks or one scroll of the
+README and the front page; the accuracy re-check finding no meaning lost
+or softened; `python3 check.py`, the site build and its link checks
+clean.
+
+### R32.21 — The project guide and the manual, walked through
+
+Status: planned
+Depends on: none
+
+`docs/starting.md`, `docs/refine.md`'s "Projects and packages" and
+`docs/commands.md` have had no reader's pass since the project commands
+landed. The starting guide is walked from an empty directory on a clean
+system, on Linux and macOS, every command run as written: `init`,
+`build`, `test`, `add`, `fetch`, `tree` and `doc`, with a local package
+and a pinned Git source, and the lock and `vendor/` checked on a fresh
+copy. Each place where the reader must know something the page does not
+say is fixed in the page or filed as a finding. "Projects and packages"
+is split by task, with its reference tables after the tasks, and the
+manual gets one table of exit statuses and one of environment variables.
+What a package command and the editor each check, and where they differ,
+is stated where a reader meets it.
+
+Exit evidence: the walk-through's transcript in the pass's record; every
+`refine` command's `--help` agreeing with its section, found by running
+them; each command reachable within two clicks of the starting guide;
+`check.py`'s hold of `docs/refine.md` to the command reference clean and
+`docs/commands.md`'s example still run by the native CLI tests; the
+accuracy re-check finding no flag, default or failure rule lost.
+
+### R32.22 — The library guide: finding a module, and the new modules' prose
+
+Status: planned
+Depends on: none
+
+`docs/library.md` is the largest page a reader meets, 105 sections in
+one flat list in an order nobody can predict. The pass first gives it a
+table of modules by task at the top, extends "Common tasks" to what has
+been added (read JSON, read a CSV file, format a date, hash and encrypt,
+make an HTTP request) and groups each namespace's sections. Then it
+takes the prose and `---` doc comments of the modules added since the
+last pass: dates, logging, the wire formats, `core/data` and its
+formats, the cryptography modules, `hosted/http` and `hosted/workers`.
+`hosted/http` opens with one request and one response before its
+pipeline, with a table of who owns buffers and closing and which
+failures retire a stream. It also takes `SR-1895`'s library half:
+`core/math`'s section says that `min` and `max` drop a NaN and names the
+comparison that keeps one. The pass edits a doc comment where the
+comment is the source, and stays out of modules an open library item is
+changing.
+
+Exit evidence: the table of modules by task, every module within two
+clicks of the README; no section over a stated length without subheads;
+the count of modules with a compiled example before and after;
+`test_library_docs` passing; the accuracy re-check against the modules'
+sources finding no meaning lost, reviewers' predictions of an HTTP
+stream's state after an informational response, a close, a truncation,
+an idle end of input and an oversized body agreeing with the fixtures;
+`SR-1895` cut to its normative half.
+
+### R32.23 — Targets, firmware and WebAssembly guides
+
+Status: planned
+Depends on: none
+
+Since the last read of `docs/targets.md` and `docs/target-matrix.md`,
+RV32's and Xtensa's C ABIs and three WebAssembly targets have landed.
+Each target family gets a first page that says what works, what a first
+program is and how to run it, under QEMU, on a board, in Wasmtime or in
+a browser, with the ABI tables after it. `docs/refine.md` gets a
+three-row table for choosing between `wasm32`, `wasm32-wasi` and
+`wasm32-browser` ahead of their recipes: `landin_main`; `_start` and
+preopened directories; the JavaScript bridge, shared memory, Workers,
+JSPI and the two stack limits. Describe the `wasm` gate job's
+browser coverage on Node and headless Chromium and how to repeat it
+locally. The board guide names RV32.
+
+Exit evidence: each first-program recipe run as written with its
+transcript kept, a missing preopened directory and a browser without
+the needed features among them, with what was observed; each recipe
+within two clicks of the target table; the target matrix agreeing with
+what `refine` lists; every statement that the gate runs something
+checked against the workflow; the accuracy re-check finding no ABI or
+target rule lost; link checks clean.
 
 ### R32 gate
 
