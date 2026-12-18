@@ -584,6 +584,9 @@ The two WebAssembly runs share the 32-bit counterparts and the fallback
 result described above. For WASI the runner adjusts copies of the native
 tests for Preview 1 error numbers, a missing path relative to the preopen,
 the eight-byte heap header in a 32-byte slot and the zero returned when
-resident size is unavailable. The 32-bit cases use the corresponding
+resident size is unavailable. After the heap frees ten runs or one run
+larger than its cache, the test checks that all released bytes remain
+in `kept` because linear memory cannot shrink.
+The 32-bit cases use the corresponding
 word limit and tree overflow point, parse 64-bit text as `i64` and
 check the WASI system facts. Each substitution must match exactly once.

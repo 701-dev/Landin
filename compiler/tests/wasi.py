@@ -33,6 +33,18 @@ ADAPT = {
          "compiler.os == wasi and compiler.arch == wasm32 and compiler.word_size == 32"),
     ],
     "core-mem-owned-bytes": [("18_446_744_073_709_551_615", "4294967295")],
+    # Linear memory cannot shrink. Evicting a run from the bounded
+    # cache transfers it to the spare list, still counted by kept.
+    "hosted-heap-kept": [
+        ("    for index in usize(0)..<10 do\n        mem.release",
+         "    retained := heap.kept(memory) + (heap.in_use(memory) - in_use)\n"
+         "    for index in usize(0)..<10 do\n        mem.release"),
+        ("heap.kept(memory) > before + budget", "heap.kept(memory) <> retained"),
+        ("    mem.release(memory, huge, 2 * budget)",
+         "    extent := heap.in_use(memory) - in_use\n"
+         "    mem.release(memory, huge, 2 * budget)"),
+        ("heap.kept(memory) > settled", "heap.kept(memory) <> settled + extent"),
+    ],
     "hosted-heap-provider": [("18446744073709551615", "4294967295")],
     # Fibonacci F47 is the last representable count. The two leaves
     # and 45 branches need one fewer growth than on a 64-bit target.
