@@ -1485,10 +1485,11 @@ passing under `wasmtime`; `docs/capabilities.md` updated.
 
 Done: `wasm32-wasi` emits Preview 1 commands with synchronous providers
 and a growable heap (D6795). The Linux gate caches both engines and runs
-both corpora. Wasmtime ran 1,314 runtime fixtures and three probes with
+both corpora. Wasmtime ran 1,314 runtime fixtures and four probes with
 identical debug and release module bytes. The runner records 174 exclusions
 and adapts word-size and OS assumptions exposed by the run. The freestanding
 check now expects the three new hosted fixtures to require a hosted target.
+Gate 50272540111 passed.
 
 ### R30.40 — `wasm32-browser` and concurrency
 
