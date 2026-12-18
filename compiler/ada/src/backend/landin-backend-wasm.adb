@@ -1437,7 +1437,11 @@ package body Landin.Backend.Wasm is
          begin
             Address (L);
             if Is_Index then
-               if not Is_Unchecked (U, Item, V) then
+               --  A packed index selects bits in a carrier. Even in
+               --  unchecked code it must not wrap the shift count.
+               if L.Shape.Packing.Bits > 0
+                 or else not Is_Unchecked (U, Item, V)
+               then
                   Arg (1);
                   Const (Bits (L.Shape.Length));
                   Op (16#4F#);
@@ -1546,6 +1550,17 @@ package body Landin.Backend.Wasm is
               Memory_Operation (U, Item, V);
             Kind : constant Scalar_Name := Memory_Scalar (U, Item, V);
          begin
+            --  The alignment immediate on a plain Wasm access is a
+            --  hint. Check before the first read or write, including
+            --  the read of a compare-exchange that does not store.
+            if M not in Compiler_Barrier | Thread_Fence
+              and then Size (Kind) > 1
+            then
+               Arg (1);
+               Const (Bits (Size (Kind) - 1));
+               Op (16#71#);
+               Check (Panics.Bad_Conversion);
+            end if;
             case M is
                when Volatile_Load | Atomic_Load =>
                   Arg (1);

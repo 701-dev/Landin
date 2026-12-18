@@ -4121,6 +4121,18 @@ package body Landin.Tests.Driver_Suite is
    begin
       Host.Add_File ("main.ldn", Entry_Program);
       declare
+         Writes : constant Natural := Host.Write_Count;
+         Collision : constant Landin.Driver.Outcome := Landin.Driver.Execute
+           (["--target=wasm32", "--emit=exe", "--panic-map", "-o",
+             "main.ldn", "main.ldn"], Host, Tools);
+      begin
+         Landin.Testing.Check
+           (Item, Collision.Status /= 0 and then Host.Write_Count = Writes
+            and then Contains (Unbounded.To_String (Collision.Report),
+                               "collid"),
+            "a binary colliding with source stops even the map write");
+      end;
+      declare
          First : constant Landin.Driver.Outcome :=
            Compile ("a.wasm", "--emit=exe");
          Second : constant Landin.Driver.Outcome :=
@@ -4210,6 +4222,25 @@ package body Landin.Tests.Driver_Suite is
             and then Contains (Host.Written ("record.wasm"), ASCII.SOH & "C"),
             "recursive array and variant data: "
             & Unbounded.To_String (Image.Report));
+      end;
+      Host.Add_File
+        ("slices.ldn", "words: [2][]u8 = [""alpha"", ""beta""]" & LF
+         & "public main: () -> (code: i32) =" & LF
+         & "    w: []u8 = words[1]" & LF
+         & "    code = i32(lenof w)" & LF & "end main" & LF);
+      declare
+         Image : constant Landin.Driver.Outcome := Landin.Driver.Execute
+           (["--target=wasm32", "--emit=exe", "-o", "slices.wasm",
+             "slices.ldn"], Host, Tools);
+         --  The second count immediately precedes the string storage.
+         Tail : constant String :=
+           ASCII.EOT & ASCII.NUL & ASCII.NUL & ASCII.NUL & "alpha";
+      begin
+         Landin.Testing.Check
+           (Item, Image.Status = Landin.Driver.Status_Success
+            and then Host.Exists ("slices.wasm")
+            and then Contains (Host.Written ("slices.wasm"), Tail),
+            "a slice descriptor has data despite an absent numeric run");
       end;
    end Wasm_Output;
 

@@ -2502,6 +2502,10 @@ package body Landin.Backend is
          return Image.Target = IR.No_Item
            and then Shape.Atoms = IR.No_Atom_Set
            and then Image.Value = 0;
+      elsif Image.Slice then
+         --  A slice uses Absent for the numeric run. Its separate
+         --  descriptor still writes a base, even for an empty slice.
+         return False;
       elsif Image.Form = IR.Absent then
          return True;
       end if;
@@ -2527,9 +2531,7 @@ package body Landin.Backend is
             end loop;
             return True;
          when IR.Array_Field_Shape =>
-            if Image.Slice then
-               return False;
-            elsif Image.Form = IR.Element_Sequence then
+            if Image.Form = IR.Element_Sequence then
                for Child in 1 .. Image.Count loop
                   if not Is_Zero_Image
                     (Of_Unit, Item, IR.Array_Element_Shape (Of_Unit, Shape),
