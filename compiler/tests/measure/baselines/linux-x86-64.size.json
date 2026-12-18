@@ -189,7 +189,7 @@
   },
   "x86-64-v1/none-all/thread": {
    "sections": {
-    ".text": 150660,
+    ".text": 150548,
     ".rodata": 2158,
     ".note.gnu.property": 48,
     ".tbss": 16,
@@ -385,7 +385,7 @@
   },
   "x86-64-v1/none-auto/thread": {
    "sections": {
-    ".text": 150660,
+    ".text": 150548,
     ".rodata": 2158,
     ".note.gnu.property": 48,
     ".tbss": 16,
@@ -581,7 +581,7 @@
   },
   "x86-64-v1/none-off/thread": {
    "sections": {
-    ".text": 150653,
+    ".text": 150541,
     ".rodata": 2158,
     ".note.gnu.property": 48,
     ".tbss": 16,
@@ -777,7 +777,7 @@
   },
   "x86-64-v1/size-all/thread": {
    "sections": {
-    ".text": 45095,
+    ".text": 45053,
     ".rodata": 1886,
     ".note.gnu.property": 48,
     ".tbss": 16,
@@ -973,7 +973,7 @@
   },
   "x86-64-v1/size-auto/thread": {
    "sections": {
-    ".text": 45095,
+    ".text": 45053,
     ".rodata": 1886,
     ".note.gnu.property": 48,
     ".tbss": 16,
@@ -1169,7 +1169,7 @@
   },
   "x86-64-v1/size-off/thread": {
    "sections": {
-    ".text": 45209,
+    ".text": 45167,
     ".rodata": 1886,
     ".note.gnu.property": 48,
     ".tbss": 16,
@@ -1757,7 +1757,7 @@
   },
   "x86-64-v1/speed-off/thread": {
    "sections": {
-    ".text": 45842,
+    ".text": 45778,
     ".rodata": 1886,
     ".note.gnu.property": 48,
     ".tbss": 16,
@@ -1953,7 +1953,7 @@
   },
   "x86-64-v2/none-all/thread": {
    "sections": {
-    ".text": 155396,
+    ".text": 155284,
     ".rodata": 2357,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -2149,7 +2149,7 @@
   },
   "x86-64-v2/none-auto/thread": {
    "sections": {
-    ".text": 155396,
+    ".text": 155284,
     ".rodata": 2357,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -2345,7 +2345,7 @@
   },
   "x86-64-v2/none-off/thread": {
    "sections": {
-    ".text": 155389,
+    ".text": 155277,
     ".rodata": 2357,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -2541,7 +2541,7 @@
   },
   "x86-64-v2/size-all/thread": {
    "sections": {
-    ".text": 47074,
+    ".text": 47032,
     ".rodata": 2077,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -2737,7 +2737,7 @@
   },
   "x86-64-v2/size-auto/thread": {
    "sections": {
-    ".text": 47074,
+    ".text": 47032,
     ".rodata": 2077,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -2933,7 +2933,7 @@
   },
   "x86-64-v2/size-off/thread": {
    "sections": {
-    ".text": 47188,
+    ".text": 47146,
     ".rodata": 2077,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -3521,7 +3521,7 @@
   },
   "x86-64-v2/speed-off/thread": {
    "sections": {
-    ".text": 48914,
+    ".text": 48850,
     ".rodata": 2077,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -3717,7 +3717,7 @@
   },
   "x86-64-v3/none-all/thread": {
    "sections": {
-    ".text": 158027,
+    ".text": 157915,
     ".rodata": 2417,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -3913,7 +3913,7 @@
   },
   "x86-64-v3/none-auto/thread": {
    "sections": {
-    ".text": 158027,
+    ".text": 157915,
     ".rodata": 2417,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -4109,7 +4109,7 @@
   },
   "x86-64-v3/none-off/thread": {
    "sections": {
-    ".text": 158020,
+    ".text": 157908,
     ".rodata": 2417,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -4305,7 +4305,7 @@
   },
   "x86-64-v3/size-all/thread": {
    "sections": {
-    ".text": 47847,
+    ".text": 47805,
     ".rodata": 2133,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -4501,7 +4501,7 @@
   },
   "x86-64-v3/size-auto/thread": {
    "sections": {
-    ".text": 47847,
+    ".text": 47805,
     ".rodata": 2133,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -4697,7 +4697,7 @@
   },
   "x86-64-v3/size-off/thread": {
    "sections": {
-    ".text": 47961,
+    ".text": 47919,
     ".rodata": 2133,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -5285,7 +5285,7 @@
   },
   "x86-64-v3/speed-off/thread": {
    "sections": {
-    ".text": 49810,
+    ".text": 49746,
     ".rodata": 2133,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -5481,7 +5481,7 @@
   },
   "x86-64-v4/none-all/thread": {
    "sections": {
-    ".text": 159480,
+    ".text": 159368,
     ".rodata": 2477,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -5677,7 +5677,7 @@
   },
   "x86-64-v4/none-auto/thread": {
    "sections": {
-    ".text": 159480,
+    ".text": 159368,
     ".rodata": 2477,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -5873,7 +5873,7 @@
   },
   "x86-64-v4/none-off/thread": {
    "sections": {
-    ".text": 159473,
+    ".text": 159361,
     ".rodata": 2477,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -6069,7 +6069,7 @@
   },
   "x86-64-v4/size-all/thread": {
    "sections": {
-    ".text": 48271,
+    ".text": 48229,
     ".rodata": 2193,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -6265,7 +6265,7 @@
   },
   "x86-64-v4/size-auto/thread": {
    "sections": {
-    ".text": 48271,
+    ".text": 48229,
     ".rodata": 2193,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -6461,7 +6461,7 @@
   },
   "x86-64-v4/size-off/thread": {
    "sections": {
-    ".text": 48385,
+    ".text": 48343,
     ".rodata": 2193,
     ".note.gnu.property": 64,
     ".tbss": 16,
@@ -7049,7 +7049,7 @@
   },
   "x86-64-v4/speed-off/thread": {
    "sections": {
-    ".text": 50322,
+    ".text": 50258,
     ".rodata": 2193,
     ".note.gnu.property": 64,
     ".tbss": 16,

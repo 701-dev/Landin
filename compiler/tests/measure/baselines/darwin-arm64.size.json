@@ -223,7 +223,7 @@
   },
   "armv8-a/none-all/thread": {
    "sections": {
-    "__TEXT,__text": 185788,
+    "__TEXT,__text": 185556,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1884,
@@ -457,7 +457,7 @@
   },
   "armv8-a/none-auto/thread": {
    "sections": {
-    "__TEXT,__text": 185788,
+    "__TEXT,__text": 185556,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1884,
@@ -691,7 +691,7 @@
   },
   "armv8-a/none-off/thread": {
    "sections": {
-    "__TEXT,__text": 185852,
+    "__TEXT,__text": 185620,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1884,
@@ -925,7 +925,7 @@
   },
   "armv8-a/size-all/thread": {
    "sections": {
-    "__TEXT,__text": 47492,
+    "__TEXT,__text": 47472,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1708,
@@ -1159,7 +1159,7 @@
   },
   "armv8-a/size-auto/thread": {
    "sections": {
-    "__TEXT,__text": 47492,
+    "__TEXT,__text": 47472,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1708,
@@ -1393,7 +1393,7 @@
   },
   "armv8-a/size-off/thread": {
    "sections": {
-    "__TEXT,__text": 47584,
+    "__TEXT,__text": 47564,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1708,
@@ -2095,7 +2095,7 @@
   },
   "armv8-a/speed-off/thread": {
    "sections": {
-    "__TEXT,__text": 39084,
+    "__TEXT,__text": 39052,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1708,
@@ -2329,7 +2329,7 @@
   },
   "armv8.1-a/none-all/thread": {
    "sections": {
-    "__TEXT,__text": 185768,
+    "__TEXT,__text": 185536,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1884,
@@ -2563,7 +2563,7 @@
   },
   "armv8.1-a/none-auto/thread": {
    "sections": {
-    "__TEXT,__text": 185768,
+    "__TEXT,__text": 185536,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1884,
@@ -2797,7 +2797,7 @@
   },
   "armv8.1-a/none-off/thread": {
    "sections": {
-    "__TEXT,__text": 185832,
+    "__TEXT,__text": 185600,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1884,
@@ -3031,7 +3031,7 @@
   },
   "armv8.1-a/size-all/thread": {
    "sections": {
-    "__TEXT,__text": 47472,
+    "__TEXT,__text": 47452,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1708,
@@ -3265,7 +3265,7 @@
   },
   "armv8.1-a/size-auto/thread": {
    "sections": {
-    "__TEXT,__text": 47472,
+    "__TEXT,__text": 47452,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1708,
@@ -3499,7 +3499,7 @@
   },
   "armv8.1-a/size-off/thread": {
    "sections": {
-    "__TEXT,__text": 47564,
+    "__TEXT,__text": 47544,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1708,
@@ -4201,7 +4201,7 @@
   },
   "armv8.1-a/speed-off/thread": {
    "sections": {
-    "__TEXT,__text": 39084,
+    "__TEXT,__text": 39052,
     "__TEXT,__stubs": 192,
     "__TEXT,__init_offsets": 4,
     "__TEXT,__const": 1708,

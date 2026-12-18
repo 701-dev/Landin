@@ -189,7 +189,7 @@
   },
   "armv8-a/none-all/thread": {
    "sections": {
-    ".text": 215224,
+    ".text": 214960,
     ".rdata": 4060,
     ".buildid": 81,
     ".data": 147632,
@@ -385,7 +385,7 @@
   },
   "armv8-a/none-auto/thread": {
    "sections": {
-    ".text": 215224,
+    ".text": 214960,
     ".rdata": 4060,
     ".buildid": 81,
     ".data": 147632,
@@ -581,7 +581,7 @@
   },
   "armv8-a/none-off/thread": {
    "sections": {
-    ".text": 215288,
+    ".text": 215024,
     ".rdata": 4060,
     ".buildid": 81,
     ".data": 147632,
@@ -777,7 +777,7 @@
   },
   "armv8-a/size-all/thread": {
    "sections": {
-    ".text": 51796,
+    ".text": 51748,
     ".rdata": 4028,
     ".buildid": 81,
     ".data": 147632,
@@ -973,7 +973,7 @@
   },
   "armv8-a/size-auto/thread": {
    "sections": {
-    ".text": 51796,
+    ".text": 51748,
     ".rdata": 4028,
     ".buildid": 81,
     ".data": 147632,
@@ -1169,7 +1169,7 @@
   },
   "armv8-a/size-off/thread": {
    "sections": {
-    ".text": 51888,
+    ".text": 51840,
     ".rdata": 4028,
     ".buildid": 81,
     ".data": 147632,
@@ -1365,7 +1365,7 @@
   },
   "armv8-a/speed-all/thread": {
    "sections": {
-    ".text": 56116,
+    ".text": 56088,
     ".rdata": 3996,
     ".buildid": 81,
     ".data": 147632,
@@ -1561,7 +1561,7 @@
   },
   "armv8-a/speed-auto/thread": {
    "sections": {
-    ".text": 56116,
+    ".text": 56088,
     ".rdata": 3996,
     ".buildid": 81,
     ".data": 147632,
@@ -1757,7 +1757,7 @@
   },
   "armv8-a/speed-off/thread": {
    "sections": {
-    ".text": 55820,
+    ".text": 55792,
     ".rdata": 3996,
     ".buildid": 81,
     ".data": 147632,
@@ -1953,7 +1953,7 @@
   },
   "armv8.1-a/none-all/thread": {
    "sections": {
-    ".text": 219760,
+    ".text": 219496,
     ".rdata": 4336,
     ".buildid": 81,
     ".data": 147648,
@@ -2149,7 +2149,7 @@
   },
   "armv8.1-a/none-auto/thread": {
    "sections": {
-    ".text": 219760,
+    ".text": 219496,
     ".rdata": 4336,
     ".buildid": 81,
     ".data": 147648,
@@ -2345,7 +2345,7 @@
   },
   "armv8.1-a/none-off/thread": {
    "sections": {
-    ".text": 219824,
+    ".text": 219560,
     ".rdata": 4336,
     ".buildid": 81,
     ".data": 147648,
@@ -2541,7 +2541,7 @@
   },
   "armv8.1-a/size-all/thread": {
    "sections": {
-    ".text": 53472,
+    ".text": 53424,
     ".rdata": 4296,
     ".buildid": 81,
     ".data": 147648,
@@ -2737,7 +2737,7 @@
   },
   "armv8.1-a/size-auto/thread": {
    "sections": {
-    ".text": 53472,
+    ".text": 53424,
     ".rdata": 4296,
     ".buildid": 81,
     ".data": 147648,
@@ -2933,7 +2933,7 @@
   },
   "armv8.1-a/size-off/thread": {
    "sections": {
-    ".text": 53564,
+    ".text": 53516,
     ".rdata": 4296,
     ".buildid": 81,
     ".data": 147648,
@@ -3129,7 +3129,7 @@
   },
   "armv8.1-a/speed-all/thread": {
    "sections": {
-    ".text": 57860,
+    ".text": 57832,
     ".rdata": 4272,
     ".buildid": 81,
     ".data": 147648,
@@ -3325,7 +3325,7 @@
   },
   "armv8.1-a/speed-auto/thread": {
    "sections": {
-    ".text": 57860,
+    ".text": 57832,
     ".rdata": 4272,
     ".buildid": 81,
     ".data": 147648,
@@ -3521,7 +3521,7 @@
   },
   "armv8.1-a/speed-off/thread": {
    "sections": {
-    ".text": 57604,
+    ".text": 57576,
     ".rdata": 4272,
     ".buildid": 81,
     ".data": 147648,

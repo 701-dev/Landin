@@ -189,7 +189,7 @@
   },
   "x86-64-v1/none-all/thread": {
    "sections": {
-    ".text": 154269,
+    ".text": 154118,
     ".rdata": 3568,
     ".buildid": 81,
     ".data": 147632,
@@ -385,7 +385,7 @@
   },
   "x86-64-v1/none-auto/thread": {
    "sections": {
-    ".text": 154269,
+    ".text": 154118,
     ".rdata": 3568,
     ".buildid": 81,
     ".data": 147632,
@@ -581,7 +581,7 @@
   },
   "x86-64-v1/none-off/thread": {
    "sections": {
-    ".text": 154270,
+    ".text": 154119,
     ".rdata": 3568,
     ".buildid": 81,
     ".data": 147632,
@@ -777,7 +777,7 @@
   },
   "x86-64-v1/size-all/thread": {
    "sections": {
-    ".text": 47489,
+    ".text": 47412,
     ".rdata": 3536,
     ".buildid": 81,
     ".data": 147632,
@@ -973,7 +973,7 @@
   },
   "x86-64-v1/size-auto/thread": {
    "sections": {
-    ".text": 47489,
+    ".text": 47412,
     ".rdata": 3536,
     ".buildid": 81,
     ".data": 147632,
@@ -1169,7 +1169,7 @@
   },
   "x86-64-v1/size-off/thread": {
    "sections": {
-    ".text": 47603,
+    ".text": 47526,
     ".rdata": 3536,
     ".buildid": 81,
     ".data": 147632,
@@ -1365,7 +1365,7 @@
   },
   "x86-64-v1/speed-all/thread": {
    "sections": {
-    ".text": 63384,
+    ".text": 63320,
     ".rdata": 3504,
     ".buildid": 81,
     ".data": 147632,
@@ -1561,7 +1561,7 @@
   },
   "x86-64-v1/speed-auto/thread": {
    "sections": {
-    ".text": 63384,
+    ".text": 63320,
     ".rdata": 3504,
     ".buildid": 81,
     ".data": 147632,
@@ -1757,7 +1757,7 @@
   },
   "x86-64-v1/speed-off/thread": {
    "sections": {
-    ".text": 63128,
+    ".text": 63064,
     ".rdata": 3504,
     ".buildid": 81,
     ".data": 147632,
@@ -1953,7 +1953,7 @@
   },
   "x86-64-v2/none-all/thread": {
    "sections": {
-    ".text": 159708,
+    ".text": 159557,
     ".rdata": 3864,
     ".buildid": 81,
     ".data": 147632,
@@ -2149,7 +2149,7 @@
   },
   "x86-64-v2/none-auto/thread": {
    "sections": {
-    ".text": 159708,
+    ".text": 159557,
     ".rdata": 3864,
     ".buildid": 81,
     ".data": 147632,
@@ -2345,7 +2345,7 @@
   },
   "x86-64-v2/none-off/thread": {
    "sections": {
-    ".text": 159709,
+    ".text": 159558,
     ".rdata": 3864,
     ".buildid": 81,
     ".data": 147632,
@@ -2541,7 +2541,7 @@
   },
   "x86-64-v2/size-all/thread": {
    "sections": {
-    ".text": 49882,
+    ".text": 49805,
     ".rdata": 3824,
     ".buildid": 81,
     ".data": 147632,
@@ -2737,7 +2737,7 @@
   },
   "x86-64-v2/size-auto/thread": {
    "sections": {
-    ".text": 49882,
+    ".text": 49805,
     ".rdata": 3824,
     ".buildid": 81,
     ".data": 147632,
@@ -2933,7 +2933,7 @@
   },
   "x86-64-v2/size-off/thread": {
    "sections": {
-    ".text": 49996,
+    ".text": 49919,
     ".rdata": 3824,
     ".buildid": 81,
     ".data": 147632,
@@ -3129,7 +3129,7 @@
   },
   "x86-64-v2/speed-all/thread": {
    "sections": {
-    ".text": 66008,
+    ".text": 65944,
     ".rdata": 3800,
     ".buildid": 81,
     ".data": 147632,
@@ -3325,7 +3325,7 @@
   },
   "x86-64-v2/speed-auto/thread": {
    "sections": {
-    ".text": 66008,
+    ".text": 65944,
     ".rdata": 3800,
     ".buildid": 81,
     ".data": 147632,
@@ -3521,7 +3521,7 @@
   },
   "x86-64-v2/speed-off/thread": {
    "sections": {
-    ".text": 65752,
+    ".text": 65688,
     ".rdata": 3800,
     ".buildid": 81,
     ".data": 147632,
@@ -3717,7 +3717,7 @@
   },
   "x86-64-v3/none-all/thread": {
    "sections": {
-    ".text": 162362,
+    ".text": 162211,
     ".rdata": 3936,
     ".buildid": 81,
     ".data": 147632,
@@ -3913,7 +3913,7 @@
   },
   "x86-64-v3/none-auto/thread": {
    "sections": {
-    ".text": 162362,
+    ".text": 162211,
     ".rdata": 3936,
     ".buildid": 81,
     ".data": 147632,
@@ -4109,7 +4109,7 @@
   },
   "x86-64-v3/none-off/thread": {
    "sections": {
-    ".text": 162363,
+    ".text": 162212,
     ".rdata": 3936,
     ".buildid": 81,
     ".data": 147632,
@@ -4305,7 +4305,7 @@
   },
   "x86-64-v3/size-all/thread": {
    "sections": {
-    ".text": 50714,
+    ".text": 50637,
     ".rdata": 3896,
     ".buildid": 81,
     ".data": 147632,
@@ -4501,7 +4501,7 @@
   },
   "x86-64-v3/size-auto/thread": {
    "sections": {
-    ".text": 50714,
+    ".text": 50637,
     ".rdata": 3896,
     ".buildid": 81,
     ".data": 147632,
@@ -4697,7 +4697,7 @@
   },
   "x86-64-v3/size-off/thread": {
    "sections": {
-    ".text": 50828,
+    ".text": 50751,
     ".rdata": 3896,
     ".buildid": 81,
     ".data": 147632,
@@ -4893,7 +4893,7 @@
   },
   "x86-64-v3/speed-all/thread": {
    "sections": {
-    ".text": 66968,
+    ".text": 66904,
     ".rdata": 3872,
     ".buildid": 81,
     ".data": 147632,
@@ -5089,7 +5089,7 @@
   },
   "x86-64-v3/speed-auto/thread": {
    "sections": {
-    ".text": 66968,
+    ".text": 66904,
     ".rdata": 3872,
     ".buildid": 81,
     ".data": 147632,
@@ -5285,7 +5285,7 @@
   },
   "x86-64-v3/speed-off/thread": {
    "sections": {
-    ".text": 66648,
+    ".text": 66584,
     ".rdata": 3872,
     ".buildid": 81,
     ".data": 147632,
@@ -5481,7 +5481,7 @@
   },
   "x86-64-v4/none-all/thread": {
    "sections": {
-    ".text": 163837,
+    ".text": 163686,
     ".rdata": 4000,
     ".buildid": 81,
     ".data": 147632,
@@ -5677,7 +5677,7 @@
   },
   "x86-64-v4/none-auto/thread": {
    "sections": {
-    ".text": 163837,
+    ".text": 163686,
     ".rdata": 4000,
     ".buildid": 81,
     ".data": 147632,
@@ -5873,7 +5873,7 @@
   },
   "x86-64-v4/none-off/thread": {
    "sections": {
-    ".text": 163838,
+    ".text": 163687,
     ".rdata": 4000,
     ".buildid": 81,
     ".data": 147632,
@@ -6069,7 +6069,7 @@
   },
   "x86-64-v4/size-all/thread": {
    "sections": {
-    ".text": 51160,
+    ".text": 51083,
     ".rdata": 3960,
     ".buildid": 81,
     ".data": 147632,
@@ -6265,7 +6265,7 @@
   },
   "x86-64-v4/size-auto/thread": {
    "sections": {
-    ".text": 51160,
+    ".text": 51083,
     ".rdata": 3960,
     ".buildid": 81,
     ".data": 147632,
@@ -6461,7 +6461,7 @@
   },
   "x86-64-v4/size-off/thread": {
    "sections": {
-    ".text": 51274,
+    ".text": 51197,
     ".rdata": 3960,
     ".buildid": 81,
     ".data": 147632,
@@ -6657,7 +6657,7 @@
   },
   "x86-64-v4/speed-all/thread": {
    "sections": {
-    ".text": 67608,
+    ".text": 67544,
     ".rdata": 3936,
     ".buildid": 81,
     ".data": 147632,
@@ -6853,7 +6853,7 @@
   },
   "x86-64-v4/speed-auto/thread": {
    "sections": {
-    ".text": 67608,
+    ".text": 67544,
     ".rdata": 3936,
     ".buildid": 81,
     ".data": 147632,
@@ -7049,7 +7049,7 @@
   },
   "x86-64-v4/speed-off/thread": {
    "sections": {
-    ".text": 67288,
+    ".text": 67224,
     ".rdata": 3936,
     ".buildid": 81,
     ".data": 147632,

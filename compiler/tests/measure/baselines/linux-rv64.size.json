@@ -205,7 +205,7 @@
   },
   "rv64gc/none-all/thread": {
    "sections": {
-    ".text": 114112,
+    ".text": 113812,
     ".rodata": 2158,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -418,7 +418,7 @@
   },
   "rv64gc/none-auto/thread": {
    "sections": {
-    ".text": 114112,
+    ".text": 113812,
     ".rodata": 2158,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -631,7 +631,7 @@
   },
   "rv64gc/none-off/thread": {
    "sections": {
-    ".text": 114096,
+    ".text": 113796,
     ".rodata": 2158,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -844,7 +844,7 @@
   },
   "rv64gc/size-all/thread": {
    "sections": {
-    ".text": 53988,
+    ".text": 53968,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -1057,7 +1057,7 @@
   },
   "rv64gc/size-auto/thread": {
    "sections": {
-    ".text": 53988,
+    ".text": 53968,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -1270,7 +1270,7 @@
   },
   "rv64gc/size-off/thread": {
    "sections": {
-    ".text": 54036,
+    ".text": 54016,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -1483,7 +1483,7 @@
   },
   "rv64gc/speed-all/thread": {
    "sections": {
-    ".text": 45496,
+    ".text": 45488,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 216,
@@ -1696,7 +1696,7 @@
   },
   "rv64gc/speed-auto/thread": {
    "sections": {
-    ".text": 45496,
+    ".text": 45488,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 216,
@@ -1909,7 +1909,7 @@
   },
   "rv64gc/speed-off/thread": {
    "sections": {
-    ".text": 46516,
+    ".text": 46508,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2122,7 +2122,7 @@
   },
   "rv64gc_xtheadba/none-all/thread": {
    "sections": {
-    ".text": 114068,
+    ".text": 113768,
     ".rodata": 2158,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2335,7 +2335,7 @@
   },
   "rv64gc_xtheadba/none-auto/thread": {
    "sections": {
-    ".text": 114068,
+    ".text": 113768,
     ".rodata": 2158,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2548,7 +2548,7 @@
   },
   "rv64gc_xtheadba/none-off/thread": {
    "sections": {
-    ".text": 114052,
+    ".text": 113752,
     ".rodata": 2158,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2761,7 +2761,7 @@
   },
   "rv64gc_xtheadba/size-all/thread": {
    "sections": {
-    ".text": 53912,
+    ".text": 53892,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -2974,7 +2974,7 @@
   },
   "rv64gc_xtheadba/size-auto/thread": {
    "sections": {
-    ".text": 53912,
+    ".text": 53892,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -3187,7 +3187,7 @@
   },
   "rv64gc_xtheadba/size-off/thread": {
    "sections": {
-    ".text": 53960,
+    ".text": 53940,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -3400,7 +3400,7 @@
   },
   "rv64gc_xtheadba/speed-all/thread": {
    "sections": {
-    ".text": 45384,
+    ".text": 45376,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 216,
@@ -3613,7 +3613,7 @@
   },
   "rv64gc_xtheadba/speed-auto/thread": {
    "sections": {
-    ".text": 45384,
+    ".text": 45376,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 216,
@@ -3826,7 +3826,7 @@
   },
   "rv64gc_xtheadba/speed-off/thread": {
    "sections": {
-    ".text": 46404,
+    ".text": 46396,
     ".rodata": 1886,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4039,7 +4039,7 @@
   },
   "rv64gc_zba/none-all/thread": {
    "sections": {
-    ".text": 116176,
+    ".text": 115876,
     ".rodata": 2290,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4252,7 +4252,7 @@
   },
   "rv64gc_zba/none-auto/thread": {
    "sections": {
-    ".text": 116176,
+    ".text": 115876,
     ".rodata": 2290,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4465,7 +4465,7 @@
   },
   "rv64gc_zba/none-off/thread": {
    "sections": {
-    ".text": 116160,
+    ".text": 115860,
     ".rodata": 2290,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4678,7 +4678,7 @@
   },
   "rv64gc_zba/size-all/thread": {
    "sections": {
-    ".text": 55196,
+    ".text": 55176,
     ".rodata": 2002,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -4891,7 +4891,7 @@
   },
   "rv64gc_zba/size-auto/thread": {
    "sections": {
-    ".text": 55196,
+    ".text": 55176,
     ".rodata": 2002,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -5104,7 +5104,7 @@
   },
   "rv64gc_zba/size-off/thread": {
    "sections": {
-    ".text": 55244,
+    ".text": 55224,
     ".rodata": 2002,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -5317,7 +5317,7 @@
   },
   "rv64gc_zba/speed-all/thread": {
    "sections": {
-    ".text": 47408,
+    ".text": 47400,
     ".rodata": 2002,
     ".tbss": 16,
     ".data.rel.ro": 216,
@@ -5530,7 +5530,7 @@
   },
   "rv64gc_zba/speed-auto/thread": {
    "sections": {
-    ".text": 47408,
+    ".text": 47400,
     ".rodata": 2002,
     ".tbss": 16,
     ".data.rel.ro": 216,
@@ -5743,7 +5743,7 @@
   },
   "rv64gc_zba/speed-off/thread": {
    "sections": {
-    ".text": 48428,
+    ".text": 48420,
     ".rodata": 2002,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -5956,7 +5956,7 @@
   },
   "rv64gc_zba_xtheadba/none-all/thread": {
    "sections": {
-    ".text": 116176,
+    ".text": 115876,
     ".rodata": 2302,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -6169,7 +6169,7 @@
   },
   "rv64gc_zba_xtheadba/none-auto/thread": {
    "sections": {
-    ".text": 116176,
+    ".text": 115876,
     ".rodata": 2302,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -6382,7 +6382,7 @@
   },
   "rv64gc_zba_xtheadba/none-off/thread": {
    "sections": {
-    ".text": 116160,
+    ".text": 115860,
     ".rodata": 2302,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -6595,7 +6595,7 @@
   },
   "rv64gc_zba_xtheadba/size-all/thread": {
    "sections": {
-    ".text": 55196,
+    ".text": 55176,
     ".rodata": 2014,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -6808,7 +6808,7 @@
   },
   "rv64gc_zba_xtheadba/size-auto/thread": {
    "sections": {
-    ".text": 55196,
+    ".text": 55176,
     ".rodata": 2014,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -7021,7 +7021,7 @@
   },
   "rv64gc_zba_xtheadba/size-off/thread": {
    "sections": {
-    ".text": 55244,
+    ".text": 55224,
     ".rodata": 2014,
     ".tbss": 16,
     ".data.rel.ro": 416,
@@ -7234,7 +7234,7 @@
   },
   "rv64gc_zba_xtheadba/speed-all/thread": {
    "sections": {
-    ".text": 47408,
+    ".text": 47400,
     ".rodata": 2014,
     ".tbss": 16,
     ".data.rel.ro": 216,
@@ -7447,7 +7447,7 @@
   },
   "rv64gc_zba_xtheadba/speed-auto/thread": {
    "sections": {
-    ".text": 47408,
+    ".text": 47400,
     ".rodata": 2014,
     ".tbss": 16,
     ".data.rel.ro": 216,
@@ -7660,7 +7660,7 @@
   },
   "rv64gc_zba_xtheadba/speed-off/thread": {
    "sections": {
-    ".text": 48428,
+    ".text": 48420,
     ".rodata": 2014,
     ".tbss": 16,
     ".data.rel.ro": 416,

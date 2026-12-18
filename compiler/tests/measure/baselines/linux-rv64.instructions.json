@@ -51,7 +51,7 @@
    "instructions": 71340220
   },
   "rv64gc/none-all/thread": {
-   "instructions": 4474927
+   "instructions": 4474845
   },
   "rv64gc/none-auto/binary-trees": {
    "instructions": 110099106
@@ -102,7 +102,7 @@
    "instructions": 71340220
   },
   "rv64gc/none-auto/thread": {
-   "instructions": 4474927
+   "instructions": 4474845
   },
   "rv64gc/none-off/binary-trees": {
    "instructions": 110099106
@@ -153,7 +153,7 @@
    "instructions": 71340235
   },
   "rv64gc/none-off/thread": {
-   "instructions": 4474927
+   "instructions": 4474845
   },
   "rv64gc/size-all/binary-trees": {
    "instructions": 65492402
@@ -204,7 +204,7 @@
    "instructions": 26599562
   },
   "rv64gc/size-all/thread": {
-   "instructions": 2473665
+   "instructions": 2473661
   },
   "rv64gc/size-auto/binary-trees": {
    "instructions": 65492402
@@ -255,7 +255,7 @@
    "instructions": 26599562
   },
   "rv64gc/size-auto/thread": {
-   "instructions": 2473665
+   "instructions": 2473661
   },
   "rv64gc/size-off/binary-trees": {
    "instructions": 65764216
@@ -306,7 +306,7 @@
    "instructions": 26599732
   },
   "rv64gc/size-off/thread": {
-   "instructions": 2473679
+   "instructions": 2473675
   },
   "rv64gc/speed-all/binary-trees": {
    "instructions": 42493553
@@ -357,7 +357,7 @@
    "instructions": 8532152
   },
   "rv64gc/speed-all/thread": {
-   "instructions": 2282039
+   "instructions": 2282035
   },
   "rv64gc/speed-auto/binary-trees": {
    "instructions": 42493553
@@ -408,7 +408,7 @@
    "instructions": 8532152
   },
   "rv64gc/speed-auto/thread": {
-   "instructions": 2282039
+   "instructions": 2282035
   },
   "rv64gc/speed-off/binary-trees": {
    "instructions": 43183528
@@ -459,7 +459,7 @@
    "instructions": 8532611
   },
   "rv64gc/speed-off/thread": {
-   "instructions": 2282296
+   "instructions": 2282292
   },
   "rv64gc_xtheadba/none-all/binary-trees": {
    "instructions": 110098943
@@ -510,7 +510,7 @@
    "instructions": 70935052
   },
   "rv64gc_xtheadba/none-all/thread": {
-   "instructions": 4458900
+   "instructions": 4458818
   },
   "rv64gc_xtheadba/none-auto/binary-trees": {
    "instructions": 110098943
@@ -561,7 +561,7 @@
    "instructions": 70935052
   },
   "rv64gc_xtheadba/none-auto/thread": {
-   "instructions": 4458900
+   "instructions": 4458818
   },
   "rv64gc_xtheadba/none-off/binary-trees": {
    "instructions": 110098943
@@ -612,7 +612,7 @@
    "instructions": 70935067
   },
   "rv64gc_xtheadba/none-off/thread": {
-   "instructions": 4458900
+   "instructions": 4458818
   },
   "rv64gc_xtheadba/size-all/binary-trees": {
    "instructions": 65492239
@@ -663,7 +663,7 @@
    "instructions": 26194390
   },
   "rv64gc_xtheadba/size-all/thread": {
-   "instructions": 2457638
+   "instructions": 2457634
   },
   "rv64gc_xtheadba/size-auto/binary-trees": {
    "instructions": 65492239
@@ -714,7 +714,7 @@
    "instructions": 26194390
   },
   "rv64gc_xtheadba/size-auto/thread": {
-   "instructions": 2457638
+   "instructions": 2457634
   },
   "rv64gc_xtheadba/size-off/binary-trees": {
    "instructions": 65764053
@@ -765,7 +765,7 @@
    "instructions": 26194560
   },
   "rv64gc_xtheadba/size-off/thread": {
-   "instructions": 2457652
+   "instructions": 2457648
   },
   "rv64gc_xtheadba/speed-all/binary-trees": {
    "instructions": 42493390
@@ -816,7 +816,7 @@
    "instructions": 8127190
   },
   "rv64gc_xtheadba/speed-all/thread": {
-   "instructions": 2266012
+   "instructions": 2266008
   },
   "rv64gc_xtheadba/speed-auto/binary-trees": {
    "instructions": 42493390
@@ -867,7 +867,7 @@
    "instructions": 8127190
   },
   "rv64gc_xtheadba/speed-auto/thread": {
-   "instructions": 2266012
+   "instructions": 2266008
   },
   "rv64gc_xtheadba/speed-off/binary-trees": {
    "instructions": 43183365
@@ -918,7 +918,7 @@
    "instructions": 8127649
   },
   "rv64gc_xtheadba/speed-off/thread": {
-   "instructions": 2266269
+   "instructions": 2266265
   },
   "rv64gc_zba/none-all/binary-trees": {
    "instructions": 110099282
@@ -969,7 +969,7 @@
    "instructions": 70935391
   },
   "rv64gc_zba/none-all/thread": {
-   "instructions": 4459268
+   "instructions": 4459186
   },
   "rv64gc_zba/none-auto/binary-trees": {
    "instructions": 110099282
@@ -1020,7 +1020,7 @@
    "instructions": 70935391
   },
   "rv64gc_zba/none-auto/thread": {
-   "instructions": 4459268
+   "instructions": 4459186
   },
   "rv64gc_zba/none-off/binary-trees": {
    "instructions": 110099282
@@ -1071,7 +1071,7 @@
    "instructions": 70935406
   },
   "rv64gc_zba/none-off/thread": {
-   "instructions": 4459268
+   "instructions": 4459186
   },
   "rv64gc_zba/size-all/binary-trees": {
    "instructions": 65492475
@@ -1122,7 +1122,7 @@
    "instructions": 26194626
   },
   "rv64gc_zba/size-all/thread": {
-   "instructions": 2457892
+   "instructions": 2457888
   },
   "rv64gc_zba/size-auto/binary-trees": {
    "instructions": 65492475
@@ -1173,7 +1173,7 @@
    "instructions": 26194626
   },
   "rv64gc_zba/size-auto/thread": {
-   "instructions": 2457892
+   "instructions": 2457888
   },
   "rv64gc_zba/size-off/binary-trees": {
    "instructions": 65764289
@@ -1224,7 +1224,7 @@
    "instructions": 26194796
   },
   "rv64gc_zba/size-off/thread": {
-   "instructions": 2457906
+   "instructions": 2457902
   },
   "rv64gc_zba/speed-all/binary-trees": {
    "instructions": 42493585
@@ -1275,7 +1275,7 @@
    "instructions": 8127385
   },
   "rv64gc_zba/speed-all/thread": {
-   "instructions": 2266219
+   "instructions": 2266215
   },
   "rv64gc_zba/speed-auto/binary-trees": {
    "instructions": 42493585
@@ -1326,7 +1326,7 @@
    "instructions": 8127385
   },
   "rv64gc_zba/speed-auto/thread": {
-   "instructions": 2266219
+   "instructions": 2266215
   },
   "rv64gc_zba/speed-off/binary-trees": {
    "instructions": 43183560
@@ -1377,7 +1377,7 @@
    "instructions": 8127844
   },
   "rv64gc_zba/speed-off/thread": {
-   "instructions": 2266476
+   "instructions": 2266472
   },
   "rv64gc_zba_xtheadba/none-all/binary-trees": {
    "instructions": 110099282
@@ -1428,7 +1428,7 @@
    "instructions": 70935391
   },
   "rv64gc_zba_xtheadba/none-all/thread": {
-   "instructions": 4459268
+   "instructions": 4459186
   },
   "rv64gc_zba_xtheadba/none-auto/binary-trees": {
    "instructions": 110099282
@@ -1479,7 +1479,7 @@
    "instructions": 70935391
   },
   "rv64gc_zba_xtheadba/none-auto/thread": {
-   "instructions": 4459268
+   "instructions": 4459186
   },
   "rv64gc_zba_xtheadba/none-off/binary-trees": {
    "instructions": 110099282
@@ -1530,7 +1530,7 @@
    "instructions": 70935406
   },
   "rv64gc_zba_xtheadba/none-off/thread": {
-   "instructions": 4459268
+   "instructions": 4459186
   },
   "rv64gc_zba_xtheadba/size-all/binary-trees": {
    "instructions": 65492475
@@ -1581,7 +1581,7 @@
    "instructions": 26194626
   },
   "rv64gc_zba_xtheadba/size-all/thread": {
-   "instructions": 2457892
+   "instructions": 2457888
   },
   "rv64gc_zba_xtheadba/size-auto/binary-trees": {
    "instructions": 65492475
@@ -1632,7 +1632,7 @@
    "instructions": 26194626
   },
   "rv64gc_zba_xtheadba/size-auto/thread": {
-   "instructions": 2457892
+   "instructions": 2457888
   },
   "rv64gc_zba_xtheadba/size-off/binary-trees": {
    "instructions": 65764289
@@ -1683,7 +1683,7 @@
    "instructions": 26194796
   },
   "rv64gc_zba_xtheadba/size-off/thread": {
-   "instructions": 2457906
+   "instructions": 2457902
   },
   "rv64gc_zba_xtheadba/speed-all/binary-trees": {
    "instructions": 42493585
@@ -1734,7 +1734,7 @@
    "instructions": 8127385
   },
   "rv64gc_zba_xtheadba/speed-all/thread": {
-   "instructions": 2266219
+   "instructions": 2266215
   },
   "rv64gc_zba_xtheadba/speed-auto/binary-trees": {
    "instructions": 42493585
@@ -1785,7 +1785,7 @@
    "instructions": 8127385
   },
   "rv64gc_zba_xtheadba/speed-auto/thread": {
-   "instructions": 2266219
+   "instructions": 2266215
   },
   "rv64gc_zba_xtheadba/speed-off/binary-trees": {
    "instructions": 43183560
@@ -1836,7 +1836,7 @@
    "instructions": 8127844
   },
   "rv64gc_zba_xtheadba/speed-off/thread": {
-   "instructions": 2266476
+   "instructions": 2266472
   }
  },
  "environment": null
