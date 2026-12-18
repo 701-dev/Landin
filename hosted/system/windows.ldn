@@ -348,31 +348,24 @@ fixed if compiler.os == windows then
 
     --  The standard streams are `GetStdHandle`'s, and the root is
     --  platform/windows'.
-    --- Return a handle to the hosted services that do not wait. It exposes the
-    --- process arguments and the three standard streams, which a provider
-    --- built over it reads and writes. Regular open-write operations create
-    --- or truncate files; close regular files explicitly. A program that waits
-    --- on anything mints `hosted/blocking`'s `new` instead, which makes this
-    --- handle itself. The handle borrows nothing: the argument root and the
-    --- standard streams belong to the process. Each thread that calls through
-    --- the handle, or through a copy of it, records into a last-error and
-    --- last-signal cell of its own (D503), so threads sharing a handle never
-    --- see each other's failures. Use `over` for a cell of the caller's own.
+    --- Return a handle to the process arguments and standard streams.
+    --- Use `hosted/blocking` for operations that wait. Close regular files
+    --- explicitly. Copies of the handle use the calling thread's last-error
+    --- and last-signal cells (D503). Use `over` to supply your own cells.
     ---
-    --- The arguments are the root the hosted entry establishes before its
-    --- body runs, or a C `main` by calling
-    --- `_landin_host_initialize_command_line()`.
-    --- Calling this before any root exists traps, after a line on standard
-    --- error that names that call.
+    --- The native entry sets up the arguments. A C main must first call
+    --- `_landin_host_initialize_arguments(argc, argv, envp)` on POSIX or
+    --- `_landin_host_initialize_command_line()` on Windows. Without this
+    --- initialization a native call prints a diagnostic and traps. On WASI
+    --- the first handle loads the command arguments and environment.
     public new: () -> (handle: host) =
         _ = windows.arguments()
         handle = (failure: calling_thread, signal: calling_thread)
     end new
 
-    --- Fill `state` and return a handle that records its last error there
-    --- rather than in the calling thread's cell, whichever thread calls. It
-    --- shares the process's arguments and standard streams like any other
-    --- handle; calling this before any root exists traps, as `new` does.
+    --- Fill `state` and return a handle that records its last error there.
+    --- It shares the process arguments and standard streams. The same
+    --- initialization rules apply as for `new`.
     public over: (inout state: space) -> (handle: host from state) =
         _ = windows.arguments()
         state = (failure: 0, signal: 0)
