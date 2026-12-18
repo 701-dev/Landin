@@ -1510,7 +1510,7 @@ without blocking R25-R30.
 
 ### R31.10 — HTTP/1.1 client and server
 
-Status: planned
+Status: complete
 Depends on: R27.20, R28.20
 
 Implement an HTTP/1.1 client and server over `core/net`, `hosted/blocking` /
@@ -1521,9 +1521,19 @@ Exit evidence: client/server integration fixtures (pipelining, chunked
 transfer, keep-alive, malformed-request refusals, concurrent fibre server)
 passing on Linux, macOS and Windows.
 
+Done: `hosted/http` reads and writes HTTP/1.1 over replaceable byte
+streams. The client and server share framing checks and retire a stream
+after failure. The two HTTP fixtures cover pipelined fibre exchanges,
+blocking refusals, chunked bodies and short transfers on Linux, macOS
+and Windows. Review found that a closing informational response left
+no way to finish the exchange. Both directions now reject it, with
+Linux checks for that refusal, exact errors and distinct fibre traffic.
+SR-4184 records the remaining interoperability and buffering limits.
+Batch 54 lean gate run `50183901866` passed on `e64edc350771`.
+
 ### R31.20 — Threaded `numeric/dense` level-3 routines
 
-Status: planned
+Status: complete
 Depends on: R26.10
 
 Planned on Q-768: add threaded forms of `numeric/dense`'s level-3 routines
@@ -1534,10 +1544,32 @@ Exit evidence: numerical agreement with single-threaded routines within
 existing ulp bounds, measured multi-core speedup on hosted Linux x86-64 and
 arm64 via `library_costs.py`, and single-threaded/firmware builds unchanged.
 
+Done: Opt-in worker teams share products, triangular solves and LU,
+Cholesky and QR updates. The fixture checks both precisions element by
+element, including QR's short final update and local fallback. Five
+paired runs of `library_costs.py dense` with four participants and no
+fallback gave 1.49–3.73× on Linux x86-64 and 2.32–3.93× on Linux arm64.
+The serial product executable matched the base byte for byte and all 32
+linked images in the focused firmware comparison loaded identically.
+Batch 54 lean gate run `50183901866` passed on `e64edc350771`.
+
 ### R31 gate
 
 HTTP/1.1 client/server and threaded `numeric/dense` passing their fixtures
 and benchmarks on the full matrix.
+
+Claimed after `R31.20` on `bca6aa37f3e2`: both `R31` items (`R31.10` and
+`R31.20`) are complete with their HTTP/1.1 client/server fixtures passing on
+Linux, macOS and Windows and threaded `numeric/dense` level-3 routines
+verified numerically with measured multi-core speedups on Linux x86-64 and
+arm64; `python3 scripts/records.py check --fail-stale` passed
+(`compiler/tests/records/math-f32-exhaustive.json` fresh across all 30
+routines on `linux-x86-64`, `linux-arm64` and `linux-rv64`, unchanged since
+`4c275ca44bc5`); and full Tier 3 + boards `scope=full` gate run `50193615938`
+passed (113 succeeded, 8 skipped, 0 failed; rebuilt board bundles bit-identical
+to `50018157632` on `e07e4d2459c4`, plus `measure-time-*`, `measure-size` and
+cross-host `determinism`, with `measure.py record --from-run 50193615938`
+confirming all 6228 baseline keys unchanged).
 
 ## R32 — Documentation, prose and learnability (continuous)
 

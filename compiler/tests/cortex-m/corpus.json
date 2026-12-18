@@ -2241,6 +2241,12 @@
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding the square root with the Schur decomposition under it, the Hessenberg reduction and both QR iterations, the exponential its checks build roots from, and its checks at f64 and f32, with libgcc's soft double, is past the 32 KiB profile: 267,336 bytes of flash at size/auto, over by 234,568. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes it whole; this image limit is not runtime evidence."
     },
+    "runtime/dense-threaded": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/dense-views-and-norms": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -3444,6 +3450,18 @@
     },
     "runtime/hosted-text-views": {
       "mode": "execute"
+    },
+    "runtime/http-events": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/http-stream": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
     },
     "runtime/if-numeric-branch-context": {
       "mode": "execute"

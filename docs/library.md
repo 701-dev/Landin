@@ -5303,6 +5303,22 @@ element-wise operations, reductions and norms, the products of the
 BLAS's three levels, and on those the factorizations LAPACK solves
 linear systems and least-squares problems with.
 
+The usual calls run on the calling thread. For parallel work pass a
+`dense.workers` provider as the first argument of `dense.multiply_threaded`,
+`dense.solve_triangular_threaded`, `dense.factor_lu_threaded`,
+`dense.factor_cholesky_threaded` (hosted) or `dense.factor_qr_threaded`.
+The other arguments and failures are the same. Supply the serial scratch
+length per participant. With less space the factorizations can use the
+serial path. The product keeps each depth sum together even with short
+scratch. Give every output entry its own address, and keep scratch and
+worker stacks separate from each other and the operands.
+
+A provider reports its capacity including the caller. Its `dispatch`
+calls `perform(index, count)` on the supplied `dense.batch` once for each
+index from zero up to but excluding `count`. It waits for all shares
+before returning. Each share writes separate columns, right hand sides
+or strips of the stored triangle. On a hosted system use `hosted/workers`.
+
 | Call | What it does |
 |---|---|
 | `dense.vector_over`, `dense.strided_over` | A vector of a whole slice, or of every `step`-th element of one. |
@@ -6445,6 +6461,81 @@ The program runs a server fibre and a client fibre over one loopback
 connection; each waits in `receive` while the other runs, so their lines
 interleave.
 
+## hosted/http
+
+An HTTP/1.1 client connects with `net.connect` and sends a request. A
+server takes a connection from `net.accept`, reads a request and sends
+a response. Either can use `hosted/blocking` or `hosted/events`. To put
+TLS beneath HTTP, pass a provider whose `io.reader` and `io.writer`
+transfer the plaintext of that connection. HTTP never opens or closes
+a socket itself.
+
+Both clients pipeline two requests before reading the responses.
+The blue connection stays open for a third exchange.
+
+```landin
+    if state.second then
+        try http.send(tx, host, fd, false, false,
+                      "POST /blue HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "blue")
+        try http.send(tx, host, fd, false, false, "GET /more HTTP/1.1\r\nHost: localhost\r\n\r\n", "")
+    else
+        try http.send(tx, host, fd, false, false,
+                      "POST /red HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "red")
+        try http.send(tx, host, fd, false, false,
+                      "GET /last HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
+    end if
+    a := try http.receive(rx, host, fd, true, false, head, data)
+```
+
+The first flag selects a response (`true`) or a request (`false`).
+For a response the second flag must say whether its request was HEAD.
+Keep that fact for each request in pipeline order. After a successful
+informational reply, read again for the same request until its final
+response arrives. An informational response with `Connection: close`
+would end the stream before the final response. Both calls refuse it
+with `http.invalid` and retire the stream. The writer emits none of
+that head. The reader treats the exchange as incomplete even if it has
+buffered another response. Close without retrying.
+
+A server reads with both flags false. The method is `head[0..<request.method_end]` and the
+origin-form target is `head[request.method_end + 1..<request.target_end]`.
+
+- Keep one zeroed stream per direction for the life of each connection.
+  Read and write in order, with only one operation per direction at a
+  time. The reader retains bytes of later messages. On any failure close
+  the connection and discard both streams. A write may already have sent
+  part of the message. When either stream is `retired` after success,
+  finish the current exchange and close. Set transport time limits for
+  untrusted peers.
+- Give `send` a complete head, including the empty line. Construct it from
+  trusted fields only. Validation cannot tell an injected, well-formed
+  field from one the caller intended. Supply the decoded body separately.
+  Use Content-Length or Transfer-Encoding chunked for nonempty requests.
+  For chunked messages the writer adds chunk sizes and the terminator.
+  A response that permits a body and has neither field ends at EOF.
+- `receive` fills separate caller buffers. Only the first `head_size`
+  and `size` bytes belong to this message. The head includes the empty
+  line. The body has no chunk framing. The head limit is 32768 bytes,
+  each line at most 8192 before CRLF, and a chunk size line at most
+  128 including CRLF. Chunk extensions are checked and ignored.
+  Buffer and line limits give `http.too_large`.
+- Only HTTP/1.1 is accepted. HTTP/1.0 requests and responses are refused.
+  This interface accepts origin-form requests with one Host (up to
+  1024 bytes), just chunked as a transfer coding, and only close or
+  keep-alive as a Connection value. It refuses absolute-form targets,
+  `OPTIONS *`, leading blank lines, Connection lists, duplicate lengths, mixed
+  framing, bare line endings, folded fields, trailers, Expect, upgrades
+  and CONNECT. Unsupported or malformed input and premature EOF give
+  `http.invalid`, as does EOF while waiting for the next request.
+  Transport failures, including a writer reporting zero progress on
+  nonempty input, give `io.io_failed`.
+
+[Executable example](../compiler/tests/fixtures/runtime/http-events/main.ldn)
+
+Two clients and two servers run as fibres. A separate blocking exchange
+checks that the server refuses a request with conflicting length fields
+and discards the next request on that connection.
+
 ## hosted/system
 
 What a hosted program needs that does not wait, the same under either
@@ -6656,6 +6747,24 @@ The program uses `hosted/system` alone: it counts its arguments, finds a
 variable of its environment, makes and removes a directory, and asks for
 random bytes and the time, answering with its exit status since it has
 nothing to write with.
+
+## hosted/workers
+
+`workers.team` provides `dense.workers` over `hosted/thread`. For example,
+with a mutable byte slice `stacks`, use
+`team: workers.team = (host: system.new(), backing: stacks, participants: 4)`
+and call `dense.multiply_threaded(team, c, 1.0, a, b, 0.0, scratch)`.
+The caller runs one share and starts up to three threads. Lend the
+backing exclusively for the call, allowing space for the group header,
+alignment and the threads' stacks. If the group cannot be made or a thread cannot start,
+the caller runs the affected shares. Wrap the team in `workers.measured`
+with a pointer to a zeroed `workers.counts` to count successful starts
+and shares the caller took over.
+
+[Executable example](../compiler/tests/fixtures/runtime/dense-threaded/main.ldn)
+
+The program lends 1 MiB for stacks, checks both precisions against the
+serial calls and repeats with an empty backing to exercise local fallback.
 
 ## hosted/thread
 

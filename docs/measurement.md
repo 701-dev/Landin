@@ -434,6 +434,18 @@ Each operation prints one line, its name and a result folded over its
 repetitions, so that no repetition can be removed. Inputs are made in the
 program by splitmix64 from a seed of the operation's own.
 
+To compare four participants with a serial call on Linux, run
+`python3 scripts/library_costs.py dense --refine PATH --cores 4-7 --output DIR`
+with four available physical cores. The five runs alternate which call
+comes first. Each times the same column-major `f64` matrices with the
+monotonic clock, including thread starts and joins. The triangular solve
+uses a 512 by 512 block, the product and LU, Cholesky and QR use 1536 by
+1536 matrices. Each pair must agree at every matrix entry.
+A sample fails if fewer than three threads start for the operation or
+any share falls back to the caller. The command
+writes the samples in nanoseconds and the ratio of the serial median to
+the threaded median to `DIR/results.json`.
+
 The workload times the part as a whole. What each operation costs against
 the library a C programmer would reach for is measured apart, by
 `scripts/library_costs.py`, from a reference program for each part,

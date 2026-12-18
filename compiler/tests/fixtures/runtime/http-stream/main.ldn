@@ -1,0 +1,298 @@
+import hosted/http
+import core/io
+import core/text
+
+-- Check both a coalesced read and a byte at a time. A refusal must
+-- leave the same unread suffix and make no provider call on retry.
+rejection: (wire: []u8, response: bool, expected: http.failure, limit: usize,
+            consumed: usize) -> (yes: bool) =
+    mut state: io.memory_space = zeroed
+    host := io.memory_over(state, [], [], wire, [], [])
+    state.read_limit = limit
+    mut rx: http.stream = zeroed
+    mut head: [512]u8 = zeroed
+    mut data: [16]u8 = zeroed
+    yes = false
+    _ = http.receive(rx, host, io.input(host), response, false, head, data) else (problem)
+        return when problem <> expected or not rx.retired
+        at := state.input_used
+        first := rx.first
+        past := rx.past
+        calls := state.reads
+        return when consumed > 0 and at - (past - first) <> consumed
+        _ = http.receive(rx, host, io.input(host), response, false, head, data) else (again)
+            yes = again == http.invalid and rx.retired and state.reads == calls
+                  and state.input_used == at and rx.first == first and rx.past == past
+            return
+        end
+        return
+    end
+end rejection
+
+refused: (wire: []u8, response: bool, expected: http.failure, consumed: usize) -> (yes: bool) =
+    yes = rejection(wire, response, expected, 2048, consumed)
+          and rejection(wire, response, expected, 1, consumed)
+end refused
+
+no_output: (wire: []u8, response: bool) -> (yes: bool) =
+    mut state: io.memory_space = zeroed
+    mut output: [512]u8 = zeroed
+    host := io.memory_over(state, [], [], "", output, [])
+    mut tx: http.stream = zeroed
+    yes = false
+    http.send(tx, host, io.out(host), response, false, wire, "") else (problem)
+        return when problem <> http.invalid or not tx.retired
+        http.send(tx, host, io.out(host), true, false, "HTTP/1.1 204 Done\r\n\r\n", "") else (again)
+            yes = again == http.invalid and tx.retired and state.writes == 0
+            return
+        end
+        return
+    end
+end no_output
+
+interim: () -> none ! http.failure =
+    mut state: io.memory_space = zeroed
+    mut output: [512]u8 = zeroed
+    early: []u8 = "HTTP/1.1 103 Early Hints\r\n\r\n"
+    final_head: []u8 = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n"
+    wire: []u8 = "HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+    host := io.memory_over(state, [], [], wire, output, [])
+    mut tx: http.stream = zeroed
+    mut rx: http.stream = zeroed
+    mut head: [512]u8 = zeroed
+    mut data: [16]u8 = zeroed
+    try http.send(tx, host, io.out(host), true, false, early, "")
+    fail http.invalid when tx.retired
+    try http.send(tx, host, io.out(host), true, false, final_head, "ok")
+    fail http.invalid when not tx.retired or not text.equal_bytes(io.written(host), wire)
+    a := try http.receive(rx, host, io.input(host), true, false, head, data)
+    fail http.invalid when rx.retired or a.status <> 103 or not a.head_only
+    b := try http.receive(rx, host, io.input(host), true, false, head, data)
+    fail http.invalid when not rx.retired or b.status <> 200 or not text.equal_bytes(data[0..<b.size], "ok")
+    closing: []u8 = "HTTP/1.1 103 Early Hints\r\nConnection: close\r\n\r\n"
+    fail http.invalid when not no_output(closing, true)
+    fail http.invalid when not refused("HTTP/1.1 103 Early Hints\r\nConnection: close\r\n\r\nHTTP/1.1 204 Done\r\n\r\n", true, http.invalid, lenof closing)
+end interim
+
+exercise: () -> none ! http.failure =
+    mut state: io.memory_space = zeroed
+    mut output: [512]u8 = zeroed
+    wire: []u8 = "HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\n\r\n1;x=y\r\na\r\n2 ; ext = \"a;b\"\r\nbc\r\n0\r\n\r\nHTTP/1.1 204 OK\r\n\r\n"
+    host := io.memory_over(state, [], [], wire, output, [])
+    state.read_limit = 1
+    state.write_limit = 1
+    mut rx: http.stream = zeroed
+    mut tx: http.stream = zeroed
+    mut head: [512]u8 = zeroed
+    mut data: [16]u8 = zeroed
+    a := try http.receive(rx, host, io.input(host), true, false, head, data)
+    fail http.invalid when not text.equal_bytes(data[0..<a.size], "abc")
+    b := try http.receive(rx, host, io.input(host), true, false, head, data)
+    fail http.invalid when b.status <> 204 or b.size <> 0 or b.chunked
+    try http.send(tx, host, io.out(host), false, false,
+                  "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\n", "abc")
+    fail http.invalid when not text.equal_bytes(io.written(host),
+                                                "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nabc")
+    http.send(tx, host, io.out(host), false, false,
+              "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\n\r\n", "") else (problem)
+        fail http.invalid when problem <> http.invalid or not tx.retired
+        return
+    end
+    fail http.invalid
+end exercise
+
+pipeline: () -> none ! http.failure =
+    mut state: io.memory_space = zeroed
+    wire: []u8 = "HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\nHTTP/1.1 200 OK\r\n\r\nlast"
+    host := io.memory_over(state, [], [], wire, [], [])
+    mut rx: http.stream = zeroed
+    mut head: [512]u8 = zeroed
+    mut data: [16]u8 = zeroed
+    a := try http.receive(rx, host, io.input(host), true, true, head, data)
+    fail http.invalid when not a.head_only or a.size <> 0 or a.closing
+    b := try http.receive(rx, host, io.input(host), true, false, head, data)
+    fail http.invalid when b.head_only or not rx.retired or not text.equal_bytes(data[0..<b.size], "last")
+end pipeline
+
+-- Leave enough caller space to test the protocol limits themselves.
+mut large: [32769]u8 = zeroed
+mut received: [32769]u8 = zeroed
+
+bounds: (total: usize, longest: usize, room: usize, fits: bool) -> (yes: bool) =
+    prefix: []u8 = "GET / HTTP/1.1\r\nHost: x\r\n"
+    mut n: usize = 0
+    for c in prefix do
+        large[n] = c
+        inc n
+    end for
+    while n < total - 2 do
+        mut width := total - n - 4
+        if width > longest then width = longest end if
+        large[n] = 88
+        large[n + 1] = 58
+        for i in usize(2)..<width do large[n + i] = 97 end for
+        n += width
+        large[n] = 13
+        large[n + 1] = 10
+        n += 2
+    end while
+    large[n] = 13
+    large[n + 1] = 10
+    mut state: io.memory_space = zeroed
+    host := io.memory_over(state, [], [], large[0..<total], [], [])
+    mut rx: http.stream = zeroed
+    mut data: [1]u8 = zeroed
+    m := http.receive(rx, host, io.input(host), false, false, received[0..<room], data) else (problem)
+        yes = not fits and problem == http.too_large and rx.retired
+        return
+    end
+    yes = fits and not rx.retired and m.head_size == total
+end bounds
+
+partial: () -> (yes: bool) =
+    mut state: io.memory_space = zeroed
+    mut output: [512]u8 = zeroed
+    host := io.memory_over(state, [], [], "", output, [])
+    state.write_limit = 4
+    state.fail_write_at = 2
+    mut tx: http.stream = zeroed
+    wire: []u8 = "GET / HTTP/1.1\r\nHost: x\r\n\r\n"
+    yes = false
+    http.send(tx, host, io.out(host), false, false, wire, "") else (problem)
+        return when problem <> io.io_failed or not tx.retired
+        http.send(tx, host, io.out(host), false, false, wire, "") else (again)
+            yes = again == http.invalid and state.writes == 2 and text.equal_bytes(io.written(host), "GET ")
+            return
+        end
+        return
+    end
+end partial
+
+public main: () -> (code: i32) =
+    code = 1
+    exercise() else (problem)
+        _ = problem
+        return
+    end
+    pipeline() else (problem)
+        _ = problem
+        return
+    end
+    code = 2
+    interim() else (problem)
+        _ = problem
+        return
+    end
+    code = 3
+    return when not no_output("GET / HTTP/1.1\r\nHost: x\nX: y\r\n\r\n", false)
+    code = 4
+    return when not refused("POST / HTTP/1.1\r\n\r\n\r\n", false, http.invalid, 0)
+    code = 5
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nHost: y\r\n\r\n", false, http.invalid, 0)
+    code = 6
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\n folded\r\n\r\n", false, http.invalid, 0)
+    code = 7
+    return when not refused("POST / HTTP/1.1\r\nHost : x\r\n\r\n", false, http.invalid, 0)
+    code = 8
+    return when not refused("POST / HTTP/1.1\r\nHost: x\nFoo: b\r\n\r\n", false, http.invalid, 0)
+    code = 9
+    return when not refused("POST / HTTP/1.1\r\nHost: x\rFoo: b\r\n\r\n", false, http.invalid, 0)
+    code = 10
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", false, http.invalid, 75)
+    code = 11
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\ncontent-length: 5\r\n\r\n0\r\n\r\n", false, http.invalid, 75)
+    code = 12
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nContent-Length: 0\r\n\r\n", false, http.invalid, 0)
+    code = 13
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 18446744073709551616\r\n\r\n", false, http.invalid, 0)
+    code = 14
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\n", false, http.invalid, 0)
+    code = 15
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\n\r\n", false, http.invalid, 0)
+    code = 16
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip\r\n\r\n", false, http.invalid, 0)
+    code = 17
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n+0\r\n\r\n", false, http.invalid, 0)
+    code = 18
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0;x=\r\n\r\n", false, http.invalid, 0)
+    code = 19
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n10000000000000000\r\n\r\n", false, http.invalid, 0)
+    code = 20
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n1\r\naX\r\n\r\n", false, http.invalid, 0)
+    code = 21
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nHost: x\r\n\r\n", false, http.invalid, 0)
+    code = 22
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\nG\r\n\r\n", false, http.invalid, 0)
+    code = 23
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n17\r\n\r\n", false, http.too_large, 0)
+    code = 24
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0;=\r\n\r\n", false, http.invalid, 0)
+    code = 25
+    return when not refused("GET / HTTP/1.0\r\nHost: x\r\n\r\n", false, http.invalid, 0)
+    code = 26
+    return when not refused("GET http://x/ HTTP/1.1\r\nHost: x\r\n\r\n", false, http.invalid, 0)
+    code = 27
+    return when not refused("OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n", false, http.invalid, 0)
+    code = 28
+    return when not refused("GET /#x HTTP/1.1\r\nHost: x\r\n\r\n", false, http.invalid, 0)
+    code = 29
+    return when not refused("GET /a b HTTP/1.1\r\nHost: x\r\n\r\n", false, http.invalid, 0)
+    code = 30
+    return when not refused("CONNECT x:80 HTTP/1.1\r\nHost: x\r\n\r\n", false, http.invalid, 0)
+    code = 31
+    return when not refused("\r\nGET / HTTP/1.1\r\nHost: x\r\n\r\n", false, http.invalid, 0)
+    code = 32
+    return when not refused("GET / HTTP/1.1\r\nHost: x\r\nConnection: keep-alive, close\r\n\r\n0\r\n\r\n", false, http.invalid, 58)
+    code = 33
+    return when not refused("GET / HTTP/1.1\r\nHost: x\r\nUpgrade: test\r\n\r\n0\r\n\r\n", false, http.invalid, 42)
+    code = 34
+    return when not refused("GET / HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\n\r\n0\r\n\r\n", false, http.invalid, 49)
+    code = 35
+    return when not refused("GET / HTTP/1.1\r\nHost: x\r\nTrailer: Foo\r\n\r\n0\r\n\r\n", false, http.invalid, 41)
+    code = 36
+    return when not refused("GET / HTTP/1.1\r\nHost: x\r\n Folded: x\r\n\r\n0\r\n\r\n", false, http.invalid, 39)
+    code = 37
+    return when not refused("GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\nContent-Length: 0\r\n\r\n0\r\n\r\n", false, http.invalid, 65)
+    code = 38
+    return when not refused("GET / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", false, http.invalid, 83)
+    code = 39
+    return when not refused("HTTP/1.0 200 OK\r\n\r\n", true, http.invalid, 0)
+    code = 40
+    return when not refused("HTTP/1.1 101 Switching\r\n\r\n", true, http.invalid, 0)
+    code = 41
+    return when not refused("HTTP/1.1 200\r\n\r\n", true, http.invalid, 0)
+    code = 42
+    return when not refused("HTTP/1.1 103 Hints\r\nContent-Length: 0\r\n\r\n", true, http.invalid, 0)
+    code = 43
+    return when not refused("HTTP/1.1 204 Done\r\nTransfer-Encoding: chunked\r\n\r\n", true, http.invalid, 0)
+    code = 44
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n 0\r\n\r\n", false, http.invalid, 0)
+    code = 45
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n-0\r\n\r\n", false, http.invalid, 0)
+    code = 46
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n\r\n\r\n", false, http.invalid, 0)
+    code = 47
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n2\r\na", false, http.invalid, 0)
+    code = 48
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\n", false, http.invalid, 0)
+    code = 49
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r", false, http.invalid, 0)
+    code = 50
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0;z=\"bad\r\n\r\n", false, http.invalid, 0)
+    code = 51
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\r\n\r\n", false, http.too_large, 0)
+    code = 52
+    return when not refused("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 17\r\n\r\n12345678901234567", false, http.too_large, 0)
+    code = 53
+    return when not bounds(512, 8192, 512, true)
+    return when not bounds(513, 8192, 512, false)
+    code = 54
+    return when not bounds(9000, 8192, 32769, true)
+    return when not bounds(9000, 8193, 32769, false)
+    code = 55
+    return when not bounds(32768, 8192, 32769, true)
+    return when not bounds(32769, 8192, 32769, false)
+    code = 56
+    return when not partial()
+    code = 0
+end main
