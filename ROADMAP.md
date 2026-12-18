@@ -1545,6 +1545,19 @@ Batch 54 lean gate run `50183901866` passed on `e64edc350771`.
 HTTP/1.1 client/server and threaded `numeric/dense` passing their fixtures
 and benchmarks on the full matrix.
 
+Claimed after `R31.20` on `bca6aa37f3e2`: both `R31` items (`R31.10` and
+`R31.20`) are complete with their HTTP/1.1 client/server fixtures passing on
+Linux, macOS and Windows and threaded `numeric/dense` level-3 routines
+verified numerically with measured multi-core speedups on Linux x86-64 and
+arm64; `python3 scripts/records.py check --fail-stale` passed
+(`compiler/tests/records/math-f32-exhaustive.json` fresh across all 30
+routines on `linux-x86-64`, `linux-arm64` and `linux-rv64`, unchanged since
+`4c275ca44bc5`); and full Tier 3 + boards `scope=full` gate run `50193615938`
+passed (113 succeeded, 8 skipped, 0 failed; rebuilt board bundles bit-identical
+to `50018157632` on `e07e4d2459c4`, plus `measure-time-*`, `measure-size` and
+cross-host `determinism`, with `measure.py record --from-run 50193615938`
+confirming all 6228 baseline keys unchanged).
+
 ## R32 — Documentation, prose and learnability (continuous)
 
 Repeatable, multi-provider documentation and prose review and improvement
