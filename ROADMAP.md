@@ -1516,6 +1516,7 @@ and Windows. Review found that a closing informational response left
 no way to finish the exchange. Both directions now reject it, with
 Linux checks for that refusal, exact errors and distinct fibre traffic.
 SR-4184 records the remaining interoperability and buffering limits.
+Batch 54 lean gate run `50183901866` passed on `e64edc350771`.
 
 ### R31.20 — Threaded `numeric/dense` level-3 routines
 
@@ -1537,6 +1538,7 @@ paired runs of `library_costs.py dense` with four participants and no
 fallback gave 1.49–3.73× on Linux x86-64 and 2.32–3.93× on Linux arm64.
 The serial product executable matched the base byte for byte and all 32
 linked images in the focused firmware comparison loaded identically.
+Batch 54 lean gate run `50183901866` passed on `e64edc350771`.
 
 ### R31 gate
 
