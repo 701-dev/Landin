@@ -67,25 +67,30 @@ fixed if compiler.os == wasi then
         end unchecked
     end bytes_at
 
+    --- Use the instance's error cells and load command arguments and environment.
     public new: () -> (handle: host) =
         initialize()
         handle = (failure: calling_thread, signal: calling_thread)
     end new
 
+    --- Use the caller's error cells with the instance's command tables.
     public over: (inout state: space) -> (handle: host from state) =
         initialize()
         state = (failure: 0, signal: 0)
         handle = (failure: addr state.failure, signal: addr state.signal)
     end over
 
+    --- Save a Preview 1 error number in the handle's last-error cell.
     public record_errno: (handle: host, problem: u32) -> none =
         keep_failure(handle, i32(problem))
     end record_errno
 
+    --- Return the raw WASI descriptor of an open file.
     public descriptor_of: (opened: io.file) -> (result: u32) =
         result = u32(usize(opened))
     end descriptor_of
 
+    --- Wrap a raw WASI descriptor without duplicating it.
     public file_of: (opened: u32) -> (result: io.file) =
         result = io.file(usize(opened))
     end file_of

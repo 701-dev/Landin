@@ -1951,9 +1951,8 @@ A hosted program has one entry shape: a public function named `main`, with no
 arguments and the one named return `code` of type `i32`. Its declaration therefore
 starts `public main: () -> (code: i32) =`. The returned code is passed to the host
 as the program's status through the system C ABI [1650] or WASI's exit
-operation. Every hosted target takes
-this one shape, and any other `main` is refused: the arguments reach the program
-through its hosted world, not as parameters, and on a C host `argc` and `argv` are what
+operation. Any other `main` is refused. Arguments reach the program through its
+hosted world. On a C host `argc` and `argv` are what
 `_landin_host_initialize_arguments` hands that world [1650]. A firmware
 program does not use this rule; its build description names the entry [1650]. The
 hosted entry is infallible: this boundary has no host mapping for a declared
