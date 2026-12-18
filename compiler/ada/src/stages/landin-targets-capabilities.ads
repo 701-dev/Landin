@@ -146,7 +146,8 @@ package Landin.Targets.Capabilities is
    --  Darwin's.  Windows has no C library as its system interface: a
    --  hosted Windows program reaches the system through kernel32.  A
    --  target with no hosted system has none.
-   type Hosted_System is (No_Hosted_System, Linux, Darwin, FreeBSD, Windows, Wasi);
+   type Hosted_System is
+     (No_Hosted_System, Linux, Darwin, FreeBSD, Windows, Wasi);
 
    function Hosted_System_Of (Facts : Target_Facts) return Hosted_System;
 

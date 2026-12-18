@@ -12,7 +12,7 @@ import core/text
 import platform/libc
 import platform/linux
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     user_value: type = distinct u32
     group_value: type = distinct u32
 

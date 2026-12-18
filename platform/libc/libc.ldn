@@ -17,9 +17,10 @@
 --  runtime and ABI fixtures.
 
 compiler.assert(compiler.os == linux or compiler.os == darwin
-                or compiler.os == freebsd or compiler.os == windows)
+                or compiler.os == freebsd or compiler.os == windows
+                or compiler.os == wasi)
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --- Open the file at the NUL-terminated `path` and return its descriptor,
     --- or -1 with the reason in errno.  `flags` is `o_rdonly` or `o_wronly`,
     --- or'd with `o_creat` and `o_trunc`; with `o_creat` the one variadic

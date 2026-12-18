@@ -15,7 +15,7 @@
 --  `compiler.summary(problem)` gives it, and words an errno and a library
 --  failure in one call (D4280).
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --- unknown error
     ---
     --- A failure no errno this module names describes: a number newer than

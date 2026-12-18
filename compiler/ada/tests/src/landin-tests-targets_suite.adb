@@ -3033,6 +3033,16 @@ package body Landin.Tests.Targets_Suite is
          and then Capabilities.Memory_Access
            (Facts, Level, Landin.Memory.Atomic_Load, Byte_8),
          "private linear memory without suspension or vector intrinsics");
+      Check_Description (Item, Wasm32_Wasi, "wasm32-wasi", 32, 4, 16, 8, 4);
+      Landin.Testing.Check
+        (Item, Selection.Described ("wasm32-wasi") = Wasm32_Wasi
+         and then Architecture_Of (Wasm32_Wasi) = Wasm32
+         and then Capabilities.Hosted_System_Of (Wasm32_Wasi)
+           = Capabilities.Wasi
+         and then Capabilities.Backend_For (Wasm32_Wasi)
+           = Capabilities.Wasm_Module
+         and then not Capabilities.C_Signatures (Wasm32_Wasi),
+         "WASI has a hosted system without a general C ABI");
    end Wasm_Facts;
 
    procedure Register (Into : in out Landin.Testing.Registry) is

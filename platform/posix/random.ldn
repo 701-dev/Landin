@@ -3,7 +3,7 @@
 import platform/libc
 import platform/linux
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --- Fill as much of `into` as the system gives at once with random bytes
     --- from its own source, which is fit for keys. It returns how many, or
     --- fails with the errno. On Linux it is `getrandom`, which waits while the

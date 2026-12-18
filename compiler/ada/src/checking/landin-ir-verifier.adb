@@ -4376,7 +4376,9 @@ package body Landin.IR.Verifier is
                    and then Signature_Parameter_Count
                      (Of_Unit, Signature) = 0)
                  or else (Check_Image and then
-                   (not Landin.Targets.Capabilities.C_Signatures (Facts)
+                   ((not Landin.Targets.Capabilities.C_Signatures (Facts)
+                     and then not Landin.Targets."="
+                       (Facts, Landin.Targets.Wasm32_Wasi))
                     or else (Signature_Is_Variadic (Of_Unit, Signature)
                       and then not
                         Landin.Targets.Capabilities.C_Variadic_Calls (Facts))))

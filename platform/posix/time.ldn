@@ -6,7 +6,7 @@ import platform/libc
 import platform/linux
 import platform/linux/vdso
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --- The clock that counts steadily from a point the system fixes, its
     --- start, and is never set: POSIX's `CLOCK_MONOTONIC`.  Only the
     --- difference between two of its readings means anything.

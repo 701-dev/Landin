@@ -18,7 +18,8 @@
 --  FreeBSD and Windows it declares nothing.
 
 compiler.assert(compiler.os == linux or compiler.os == darwin
-                or compiler.os == freebsd or compiler.os == windows)
+                or compiler.os == freebsd or compiler.os == windows
+                or compiler.os == wasi)
 
 fixed if compiler.os == linux then
     fixed if compiler.arch == x86_64 then

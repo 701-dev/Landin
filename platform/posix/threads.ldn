@@ -13,7 +13,7 @@
 import platform/libc
 import platform/linux
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --- The routine a started thread runs, as the C library's threads run
     --- one: called with the argument `start_thread` was given, on the area's
     --- stack. Its result is discarded.

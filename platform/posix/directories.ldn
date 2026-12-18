@@ -6,7 +6,7 @@ import core/text
 import platform/libc
 import platform/linux
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --- The least a buffer `read_directory` reads into holds: room for any
     --- entry any of the three systems gives, its record and its NUL included.
     public directory_buffer: usize = 1024

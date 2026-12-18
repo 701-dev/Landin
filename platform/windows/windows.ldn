@@ -35,7 +35,8 @@ import core/mem
 import core/text
 
 compiler.assert(compiler.os == linux or compiler.os == darwin
-                or compiler.os == freebsd or compiler.os == windows)
+                or compiler.os == freebsd or compiler.os == windows
+                or compiler.os == wasi)
 
 fixed if compiler.os == windows then
     linker.library("kernel32")

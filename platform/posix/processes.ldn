@@ -8,7 +8,7 @@ import core/text
 import platform/libc
 import platform/linux
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --- End the process with `status` at once, POSIX's `_exit`: nothing more
     --- of the program runs, and no C stream is flushed.
     public exit:

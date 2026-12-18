@@ -10,7 +10,7 @@ import core/atomic
 import platform/libc
 import platform/linux
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --- Sleep while the cell at `word` holds `expected`, until `wake_one` or
     --- `wake_all` wakes this thread.  The system compares and sleeps in one
     --- step, so a wake that follows a change to the cell is never lost; it

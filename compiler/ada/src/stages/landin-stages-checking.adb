@@ -1708,7 +1708,11 @@ package body Landin.Stages.Checking is
          Valid : in out Boolean)
       is
          Supported : Boolean :=
-           Landin.Targets.Capabilities.C_Signatures (Facts)
+           (Landin.Targets.Capabilities.C_Signatures (Facts)
+            or else (Landin.Targets."=" (Facts, Landin.Targets.Wasm32_Wasi)
+              and then Syn.Kind (Of_Tree, Node) = Syn.Function_Declaration
+              and then Syn.Is_External (Of_Tree, Node)
+              and then not Syn.Never_Returns (Of_Tree, Node)))
            and then Syn.Error_Set_Of (Of_Tree, Node) = Syn.No_Node
            and then Results'Length <= 1
            and then (not Syn.Is_Variadic (Of_Tree, Node)
@@ -43814,6 +43818,94 @@ package body Landin.Stages.Checking is
           and then Syn.Machine_Convention (Of_Tree, Node)
             = Landin.Machine.Naked_Routine);
 
+      --  D6795. The extern(c) spelling here selects a small set of
+      --  scalar imports, never a general C ABI. Distinguish addresses
+      --  from counts even where both lower to an i32.
+      function Wasi_Import
+        (Name : String; Signature : Landin.Checking.Signature_Id)
+         return Boolean
+      is
+         package C renames Landin.Checking;
+         Shape : String (1 .. C.Signature_Parameter_Count
+                           (Types.all, Signature));
+      begin
+         if C.Signature_Result_Count (Types.all, Signature) /= 1
+           or else C.Nth_Signature_Result
+             (Types.all, Signature, 1).Kind /= Ty.U32
+         then
+            return False;
+         end if;
+         for I in Shape'Range loop
+            Shape (I) :=
+              (case C.Nth_Signature_Parameter (Types.all, Signature, I).Kind is
+                  when Ty.Usize => 'p',
+                  when Ty.U32 => 'w',
+                  when Ty.U64 => 'l',
+                  when Ty.I64 => 's',
+                  when others => '?');
+         end loop;
+         if Name in "__wasm_memory_size"
+         then
+            return Shape = "";
+         elsif Name in "__wasm_memory_grow"
+           | "__wasi_fd_close"
+           | "__wasi_fd_sync"
+           | "__wasi_fd_datasync"
+         then
+            return Shape = "w";
+         elsif Name in "__wasi_fd_write"
+           | "__wasi_fd_read"
+         then
+            return Shape = "wpwp";
+         elsif Name in "__wasi_fd_seek"
+         then
+            return Shape = "wswp";
+         elsif Name in "__wasi_fd_filestat_get"
+           | "__wasi_fd_prestat_get"
+         then
+            return Shape = "wp";
+         elsif Name in "__wasi_fd_filestat_set_size"
+         then
+            return Shape = "wl";
+         elsif Name in "__wasi_fd_readdir"
+         then
+            return Shape = "wpplp";
+         elsif Name in "__wasi_fd_prestat_dir_name"
+           | "__wasi_path_create_directory"
+           | "__wasi_path_remove_directory"
+           | "__wasi_path_unlink_file"
+         then
+            return Shape = "wpp";
+         elsif Name in "__wasi_path_open"
+         then
+            return Shape = "wwppwllwp";
+         elsif Name in "__wasi_path_filestat_get"
+         then
+            return Shape = "wwppp";
+         elsif Name in "__wasi_path_rename"
+         then
+            return Shape = "wppwpp";
+         elsif Name in "__wasi_random_get"
+           | "__wasi_args_sizes_get"
+           | "__wasi_args_get"
+           | "__wasi_environ_sizes_get"
+           | "__wasi_environ_get"
+         then
+            return Shape = "pp";
+         elsif Name in "__wasi_clock_time_get"
+         then
+            return Shape = "wlp";
+         elsif Name in "__wasi_poll_oneoff"
+         then
+            return Shape = "pppp";
+         elsif Name in "__wasi_fd_pread"
+           | "__wasi_fd_pwrite"
+         then
+            return Shape = "wpwlp";
+         end if;
+         return False;
+      end Wasi_Import;
+
       procedure Check_External_Declaration
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id)
       is
@@ -43878,6 +43970,15 @@ package body Landin.Stages.Checking is
          then
             Symbol := Syn.Name (Of_Tree, Node);
          else
+            return;
+         end if;
+
+         if Landin.Targets."=" (Facts, Landin.Targets.Wasm32_Wasi)
+           and then Syn.Is_External (Of_Tree, Node)
+           and then not Wasi_Import (Spelled (Symbol), Signature)
+         then
+            Reject ("wasm32-wasi needs a platform/wasi import with its"
+                    & " declared signature");
             return;
          end if;
 

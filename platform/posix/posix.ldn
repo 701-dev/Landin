@@ -32,9 +32,10 @@ import platform/libc
 import platform/linux
 
 compiler.assert(compiler.os == linux or compiler.os == darwin
-                or compiler.os == freebsd or compiler.os == windows)
+                or compiler.os == freebsd or compiler.os == windows
+                or compiler.os == wasi)
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     descriptor_value: type = distinct i32
 
     --- An open file's descriptor: a handle the system gives, which names one

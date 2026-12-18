@@ -4,7 +4,7 @@
 import core/atomic
 import platform/posix
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --  Sleep while the cell at `word` holds `expected`, or for nothing.
     sleep_while: (word: ptr mut atomic.cell(u32), expected: u32) -> none =
         posix.wait_on(word, expected)

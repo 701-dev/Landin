@@ -5,7 +5,7 @@
 import platform/libc
 import platform/linux
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --- Map `length` bytes of fresh, zeroed memory that this process alone may
     --- read and write, POSIX's anonymous private `mmap`: its first byte, which
     --- is aligned to a page, or the errno, `enomem` when the system has no
