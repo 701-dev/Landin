@@ -61,6 +61,10 @@ keep_signal: (self: host, number: i32) -> none =
     end match
 end keep_signal
 
+--- On WASI the handle uses Preview 1. Paths start at preopened directories,
+--- terminal detection returns false and permission changes and owner-only
+--- temporary creation fail. It cannot start a child or resolve a host name.
+---
 --- The hosted provider of the services that do not wait, over
 --- platform/posix: `io.files`, `io.process`, `io.environment`,
 --- `io.directories`, `io.file_system`, `io.terminals`, the system's

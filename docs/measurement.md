@@ -550,12 +550,14 @@ With the same Python package, run
 `wasm32-wasi` modules for each program byte for byte and run one under
 Wasmtime. A single compiler path skips the comparison. Use `--jobs 8`
 to run eight cases at a time, repeat `--case NAME` to select cases, or
-give `--boundaries-only` for the two probes under `compiler/tests/wasi/`.
+give `--boundaries-only` for the three probes under `compiler/tests/wasi/`.
 The `providers` probe checks an argument and an environment value, reads
 a file and standard input into opposite ends of a heap allocation, writes
 them to separate streams and checks the live byte count after release.
 The `pages` probe checks successful and refused growth and the contents
-of the new page.
+of the new page. It also checks refusal of unknown or mistyped imports.
+The `files` probe creates a directory, writes and renames a file, checks
+positioned I/O, truncation and directory entries, then removes both.
 
 The runner discovers every runtime fixture, including new ones regardless
 of their native target lists. Each exclusion in `compiler/tests/wasi.json`
@@ -575,4 +577,6 @@ The two WebAssembly runs share the 32-bit counterparts and the fallback
 result described above. For WASI the runner adjusts copies of the native
 tests for Preview 1 error numbers, a missing path relative to the preopen,
 the eight-byte heap header in a 32-byte slot and the zero returned when
-resident size is unavailable. Each substitution must match exactly once.
+resident size is unavailable. The 32-bit cases use the corresponding
+word limit and tree overflow point, parse 64-bit text as `i64` and
+check the WASI system facts. Each substitution must match exactly once.

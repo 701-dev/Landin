@@ -17,12 +17,32 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 RUNTIME = fixture_meta.FIXTURES / "runtime"
 SMOKE = HERE / "wasi"
-PROBES = {"providers": (42, b"file data\n", b"stdin data\n"),
+PROBES = {"files": (44, b"", b""),
+          "providers": (42, b"file data\n", b"stdin data\n"),
           "pages": (43, b"", b"")}
 
 
 # Keep each original test, changing only its target-specific oracle.
 ADAPT = {
+    "diagnostic-loggers-dispatch": [("18446744073709551615", "4294967295")],
+    "measure-library-text": [("value: isize = try text.parse_isize(",
+                              "value: i64 = try text.parse_i64(")],
+    "target-hosted-system-facts": [
+        ("compiler.os == freestanding",
+         "compiler.os == wasi and compiler.arch == wasm32 and compiler.word_size == 32"),
+    ],
+    "core-mem-owned-bytes": [("18_446_744_073_709_551_615", "4294967295")],
+    "hosted-heap-provider": [("18446744073709551615", "4294967295")],
+    # Fibonacci F47 is the last representable count. The two leaves
+    # and 45 branches need one fewer growth than on a 64-bit target.
+    "core-tree-count-overflow": [
+        ("tree.id(4294967296)", "tree.id(65536)"),
+        ("<> 4294967296", "<> 65536"),
+        ("count > 4294967295", "count > 65535"),
+        ("before_release == 94", "before_release == 48"),
+        ("12200160415121876738", "2971215073"),
+        ("fault.frees(counted) == 4", "fault.frees(counted) == 3"),
+    ],
     "buffered-writer-closed-output": [("bad_handle: i32 = 9", "bad_handle: i32 = 8")],
     "word-count-closed-input": [("bad_handle: i32 = 9", "bad_handle: i32 = 8")],
     "hosted-heap-resize": [("usize(14), usize(20)", "usize(14), usize(25)")],
@@ -138,6 +158,23 @@ def run(directory, image, expected, argv, stdin, output, merged=False, error=Non
                              f"got {len(got)} {got[:100]!r}")
 
 
+def check_imports(compiler, directory):
+    # No general C ABI. A known name alone must not grant a mismatched
+    # signature, even if it would lower to the same Wasm value types.
+    source = directory / "foreign.ldn"
+    image = directory / "foreign.wasm"
+    for symbol, kind in (("__wasi_unknown", "u32"), ("__wasi_fd_close", "usize"),
+                         ("__wasm_memory_grow", "u64")):
+        source.write_text(
+            f'extern(c) link(symbol: "{symbol}") operation: (fd: {kind}) -> (s: u32)\n'
+            'public main: () -> (code: i32) =\n'
+            '    _ = operation(1)\n    code = 0\nend main\n')
+        result = subprocess.run([compiler, "compile", "--target=wasm32-wasi",
+                                 "-o", image, source], capture_output=True, timeout=60)
+        if result.returncode != 1 or b"L0347" not in result.stderr or image.exists():
+            raise ValueError(f"{symbol}({kind}) expected L0347: {result.stderr[:400]!r}")
+
+
 def check(name, compilers, counterparts, directory):
     work = directory / "work"
     work.mkdir()
@@ -171,6 +208,8 @@ def check(name, compilers, counterparts, directory):
                      Path(meta.standard_input(base)).read_bytes(), output,
                      meta.stream == "merged", b"" if meta.stream == "output" else None)
     for index, compiler in enumerate(compilers):
+        if name == "pages":
+            check_imports(compiler, directory)
         image = directory / f"{index}.wasm"
         command = [compiler, "compile", "--target=wasm32-wasi", f"--library={ROOT}",
                    "-o", image, *sources]

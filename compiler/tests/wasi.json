@@ -1,5 +1,6 @@
 {
   "device and completion barriers": [
+    "measure-library-data",
     "r630-memory-scalars"
   ],
   "OS-specific platform or process ABI": [
@@ -116,6 +117,7 @@
     "rv64-indexed-address"
   ],
   "native threads, signals or hosted/events": [
+    "dense-threaded",
     "events-blocking-pipe-two-writers",
     "events-blocking-pipe-write",
     "events-blocking-socket-write-refused",
@@ -132,6 +134,7 @@
     "hosted-heap-after-thread-start",
     "hosted-heap-threads-share-kept-pages",
     "hosted-io-directory-as-file",
+    "http-events",
     "measure-thread-switches",
     "thread-creation-and-join-order-writes",
     "thread-creation-and-join-order-writes-libc",

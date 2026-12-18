@@ -3424,6 +3424,7 @@ DOCUMENT_READERS = {
     "compiler/tests/freebsd/check.py": COMMENT,
     "compiler/tests/measure/": "comments and data notes naming the contract",
     "compiler/tests/wasm.py": "the docstring points to the measurement guide",
+    "compiler/tests/wasi.py": "the docstring points to the measurement guide",
     "environments/boards/ram-run/main.rs": COMMENT,
     "environments/boards/timing.py": "the cycles baselines' one reader, in the"
                                      " aggregate of a timing event, from the"

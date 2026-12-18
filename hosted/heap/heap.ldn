@@ -23,7 +23,8 @@ end system_value
 --- new extent or its mapping can grow where it is; otherwise it moves the
 --- mapping's pages with Linux's `mremap` or copies the block. On Windows a
 --- mapping reserves its address space in the system's 64 KiB units and grows
---- in place into what its reservation holds beyond it. Available only on
+--- in place into what its reservation holds beyond it. WASI grows linear
+--- memory in 64 KiB pages and keeps freed pages for reuse. Available only on
 --- hosted targets. Threads share the heap: once the program has started a
 --- thread through hosted/thread, one lock guards its size classes, and a
 --- program that has started none never takes it. A block larger than the

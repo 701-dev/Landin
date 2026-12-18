@@ -33,6 +33,14 @@ each target, by language construct and by library module.
 | `wasm32-wasi` | WASI Preview 1 command | Wasmtime | none |
 | `rv32` | RV32IMC and RV32IMAC firmware, ilp32 | Espressif's QEMU, `sifive_e` and `esp32c3` | lines with `--debug=lines`; no gate session |
 
+- **WebAssembly** uses a private, 32-bit linear memory. The freestanding
+  export is `landin_main`. On WASI the runtime calls `_start`. The
+  `platform/wasi` bindings give `hosted/system` and `hosted/blocking`
+  arguments, environment, streams, files under preopened directories,
+  entropy and clocks. `hosted/heap` grows memory and reuses released pages.
+  Preview 1 exposes no permission bits or terminal dimensions. Changing
+  permissions and creating an owner-only temporary file fail. The command
+  has no sockets, subprocesses, threads, events or stack switching.
 - **FreeBSD** runs in [architecture-specific VMs](../environments/freebsd/README.md)
   with separate runtime, C ABI and debugger verdicts in the gate.
   `refine` also runs on FreeBSD x86-64 and arm64, built there with the

@@ -29,7 +29,8 @@ end blocking_value
 --- and environment, and the last-error and last-signal cells they were
 --- made with. Its files are the system's: `hosted/system`'s
 --- `descriptor_of` and `file_of` convert them. Borrowed arguments and
---- variables refer to process storage.
+--- variables refer to process storage. On WASI the provider uses Preview 1
+--- streams and clocks. Programs, networking and the scheduler are absent.
 public host: type = blocking_value
 
 --- Last-error and last-signal cells that the caller owns:

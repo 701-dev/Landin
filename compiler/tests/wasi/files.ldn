@@ -1,0 +1,39 @@
+import core/io
+import core/text
+import hosted/blocking
+
+probe: () -> (code: i32) ! ... =
+    code = 1
+    host := blocking.new()
+    folder := text.os_string_over("test")
+    first := text.os_string_over("test/first")
+    last := text.os_string_over("test/last")
+    try io.make_directory(host, folder)
+    made := try io.open_write(host, first)
+    try io.write(host, made, "first")
+    try io.close(host, made)
+    try io.rename(host, first, last)
+    opened := try io.open_file(host, last, io.updating)
+    try io.write_at(host, opened, u64(4096), "end")
+    try io.synchronize(host, opened, io.data_only)
+    grown := try io.status_of_file(host, opened)
+    return when grown.size <> 4099
+    try io.truncate(host, opened, u64(4))
+    mut bytes: [8]u8 = zeroed
+    count := try io.read_at(host, opened, u64(0), bytes[0..<8])
+    return when count <> 4 or bytes[3] <> u8('s')
+    try io.close(host, opened)
+    mut buffer: [1024]u8 = zeroed
+    mut listing := try io.open_directory(host, folder, buffer[0..<1024])
+    item := try io.read_entry(host, listing)
+    return when item.at_end
+    return when try io.entry_size(host, listing, item.name) <> 4
+    try io.close_directory(host, listing)
+    try io.remove_file(host, last)
+    try io.remove_directory(host, folder)
+    code = 44
+end probe
+
+public main: () -> (code: i32) =
+    code = probe() else 2
+end main

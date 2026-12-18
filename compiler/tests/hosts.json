@@ -91,15 +91,15 @@
      ]
     },
     "wasm32": {
-     "state": "emits",
+     "state": "runs",
      "lanes": [
-      "determinism / manifest (x86_64-linux)"
+      "wasm"
      ]
     },
     "wasm32-wasi": {
-     "state": "emits",
+     "state": "runs",
      "lanes": [
-      "determinism / manifest (x86_64-linux)"
+      "wasm"
      ]
     }
    }
