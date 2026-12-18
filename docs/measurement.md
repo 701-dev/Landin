@@ -542,3 +542,37 @@ shared 32-bit programs under `compiler/tests/cortex-m/cases/`.
 branch. The two immutable-write fault tests require page protection
 that linear memory lacks. The full run also generates boundary cases
 for signatures, locals, memory accesses, repeated entry and float bits.
+
+## Hosted WebAssembly
+
+With the same Python package, run
+`python3 compiler/tests/wasi.py DEBUG RELEASE` to compare the two
+`wasm32-wasi` modules for each program byte for byte and run one under
+Wasmtime. A single compiler path skips the comparison. Use `--jobs 8`
+to run eight cases at a time, repeat `--case NAME` to select cases, or
+give `--boundaries-only` for the two probes under `compiler/tests/wasi/`.
+The `providers` probe checks an argument and an environment value, reads
+a file and standard input into opposite ends of a heap allocation, writes
+them to separate streams and checks the live byte count after release.
+The `pages` probe checks successful and refused growth and the contents
+of the new page.
+
+The runner discovers every runtime fixture, including new ones regardless
+of their native target lists. Each exclusion in `compiler/tests/wasi.json`
+names a fixture under its reason, which the run prints. An unknown name
+or an overlap with another exclusion or a target adaptation fails the run.
+Each command gets a fresh instance with one temporary directory preopened
+as `.` and copies of its `run_files` there. The runner supplies the recorded
+arguments and standard input and compares the selected stream byte for
+byte with `run_expect`. With `stream: output`, standard error must be empty.
+
+The runner calls `_start` and checks the status at `proc_exit`. Wasmtime
+51 rejects exit codes outside 0 through 125. For fixtures expecting such
+a code, the runner supplies that import itself to check the full i32.
+Only an `unreachable` trap during the call satisfies `traps: yes`.
+
+The two WebAssembly runs share the 32-bit counterparts and the fallback
+result described above. For WASI the runner adjusts copies of the native
+tests for Preview 1 error numbers, a missing path relative to the preopen,
+the eight-byte heap header in a 32-byte slot and the zero returned when
+resident size is unavailable. Each substitution must match exactly once.
