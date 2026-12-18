@@ -9,6 +9,10 @@ package Landin.Backend.Wasm is
    Image_Too_Large : exception;
    Routine_Too_Large : exception;
 
+   --  Decoder counts exclude the table default and body length prefix.
+   type Decoder_Field is (Branch_Targets, Data_Segments, Function_Bytes);
+   procedure Check_Decoder_Limit (Field : Decoder_Field; Count : Natural);
+
    function Frame_Fits
      (U : IR.Unit; Item : IR.Item_Id) return Boolean;
 

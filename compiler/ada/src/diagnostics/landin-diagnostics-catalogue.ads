@@ -1336,8 +1336,8 @@ package Landin.Diagnostics.Catalogue is
          Source => False, Bytes => False,
          Least => 0, Most => 0, Notes => 0, Route => False,
          Fixes => No_Fix, Shown_By => Invocation,
-         Rule => +("a verified frame larger than the target's backend can"
-                   & " address")),
+         Rule => +("a frame exceeds the target limit or a wasm32 module"
+                   & " exceeds an engine limit")),
       Image_Budget_Exceeded =>
         (Code => "L0505", Level => Error, State => Live,
          Source => False, Bytes => False,

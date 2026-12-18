@@ -124,7 +124,7 @@ L0500  Live     [1550]: the requested output cannot be made with the target, set
 L0501  Live     [1550]: assembler or linker refusal, or executable output lifecycle failure
 L0502  Live     [1970] [1990]: a missing or invalid hosted main or explicitly selected firmware entry
 L0503  Retired  retired: the register-only internal calling limit
-L0504  Live     a verified frame larger than the target's backend can address
+L0504  Live     a frame exceeds the target limit or a wasm32 module exceeds an engine limit
 L0505  Live     D537: static images exceed the image budget of the target or the firmware profile
 L0506  Live     [1670]: invalid panic handler or unrepresentable site space
 L0507  Live     [1990]: one firmware frame exceeds the selected stack reservation

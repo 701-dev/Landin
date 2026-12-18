@@ -2131,10 +2131,19 @@ nothing raises this.
 
 ### L0504
 
-A verified frame is larger than the target's backend can address: the
-signed 32-bit offsets of x86-64, arm64, RISC-V and Xtensa, or the 32-bit
-address space on Cortex-M. The message names the routine and the limit.
-Move the large local storage into a module value or an allocation.
+A frame can exceed the signed 32-bit offsets of x86-64, arm64, RISC-V
+and Xtensa, the 32-bit address space on Cortex-M or the 8 MiB shadow
+stack on `wasm32`. Move large local storage into a module value or an
+allocation.
+
+On `wasm32` the message can also name an engine limit. Group arguments
+in a struct if a signature exceeds 1,000 parameters including result
+pointers. Split a routine that exceeds 50,000 locals including parameters
+and scratch space, 65,520 entries in a branch table or 7,654,321 bytes
+in its encoded body. The byte limit also applies to the initializer for
+repeated static data. Reduce those repetitions if the initializer is too
+large. Group nonzero initializers together if sparse data needs more
+than 100,000 segments.
 
 ### L0505
 

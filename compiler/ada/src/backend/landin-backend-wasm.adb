@@ -28,6 +28,28 @@ package body Landin.Backend.Wasm is
    Max_Parameters : constant Positive := 1_000;
    Max_Locals : constant Positive := 50_000;
 
+   --  V8 rejects larger values even in otherwise valid core modules.
+   procedure Check_Decoder_Limit (Field : Decoder_Field; Count : Natural) is
+      Bound : constant Positive :=
+        (case Field is
+            when Branch_Targets => 65_520,
+            when Data_Segments  => 100_000,
+            when Function_Bytes => 7_654_321);
+   begin
+      if Count > Bound then
+         raise Routine_Too_Large with
+           "wasm32 supports at most" & Bound'Image
+           & (case Field is
+                 when Branch_Targets =>
+                    " entries per branch table. Split the looping routine",
+                 when Data_Segments =>
+                    " data segments. Group nonzero initializers together",
+                 when Function_Bytes =>
+                    " bytes per function. Split the routine or reduce"
+                    & " repeated static initializers");
+      end if;
+   end Check_Decoder_Limit;
+
    package Value_Maps is new Work_Arrays (Natural, Spill_Assignments, 0);
 
    --  The frame pointer is a Wasm local holding the incoming SP. Values
@@ -108,6 +130,15 @@ package body Landin.Backend.Wasm is
       Unsigned (B, Length (Payload));
       Append (B, Payload);
    end Sized;
+
+   --  Both user functions and the private initializer include their
+   --  local declarations and final end before the length is prefixed.
+   procedure Add_Function (Code : in out Buffer; Payload : Buffer);
+   procedure Add_Function (Code : in out Buffer; Payload : Buffer) is
+   begin
+      Check_Decoder_Limit (Function_Bytes, Length (Payload));
+      Sized (Code, Payload);
+   end Add_Function;
 
    W32 : constant := 16#7F#;
    W64 : constant := 16#7E#;
@@ -328,6 +359,7 @@ package body Landin.Backend.Wasm is
          procedure Flush is
          begin
             if Length (Payload) > 0 then
+               Check_Decoder_Limit (Data_Segments, Segments + 1);
                Put (Data, 0);
                Offset_Expression (Data, Start);
                Sized (Data, Payload);
@@ -2053,6 +2085,9 @@ package body Landin.Backend.Wasm is
          end Instruction;
 
       begin
+         if Dispatch then
+            Check_Decoder_Limit (Branch_Targets, Blocks);
+         end if;
          Allocate_Locals;
          Prologue;
          --  Edges in this IR have no implicit parameters. Lowering has
@@ -2089,7 +2124,7 @@ package body Landin.Backend.Wasm is
             Op (0);
          end if;
          Op (16#0B#);
-         Sized (Code, B);
+         Add_Function (Code, B);
          Landin.Build_Reports.Append (Report, Statistics);
       end Routine_Body;
 
@@ -2134,7 +2169,7 @@ package body Landin.Backend.Wasm is
             Put (Init, 0);
             Append (Init, Repeats);
             Put (Init, 16#0B#);
-            Sized (Code, Init);
+            Add_Function (Code, Init);
             Definitions := Definitions + 1;
          end;
       end if;

@@ -29,6 +29,7 @@ with Landin.Backend.Entry_Point;
 with Landin.Backend.RiscV;
 with Landin.Backend.RiscV_Instructions;
 with Landin.Backend.RiscV_Compaction;
+with Landin.Backend.Wasm;
 with Landin.Backend.X86_64;
 with Landin.Debugging;
 with Landin.IR;
@@ -13558,8 +13559,33 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end Xtensa_Verifier_Refuses_Invalid_Registers;
 
+   procedure Wasm_Decoder_Limits (Item : in out Landin.Testing.Context);
+   procedure Wasm_Decoder_Limits (Item : in out Landin.Testing.Context) is
+      use Landin.Backend.Wasm;
+      Last : constant array (Decoder_Field) of Positive :=
+        [Branch_Targets => 65_520, Data_Segments => 100_000,
+         Function_Bytes => 7_654_321];
+   begin
+      for Field in Decoder_Field loop
+         Check_Decoder_Limit (Field, Last (Field));
+         begin
+            Check_Decoder_Limit (Field, Last (Field) + 1);
+            Landin.Testing.Check
+              (Item, False, "accepted excess " & Field'Image);
+         exception
+            when E : Routine_Too_Large =>
+               Landin.Testing.Check
+                 (Item, Contains (Ada.Exceptions.Exception_Message (E),
+                                  Last (Field)'Image),
+                  "names the limit for " & Field'Image);
+         end;
+      end loop;
+   end Wasm_Decoder_Limits;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
+      Landin.Testing.Register
+        (Into, "backend", "wasm32 decoder limits", Wasm_Decoder_Limits'Access);
       Landin.Testing.Register
         (Into, "backend", "Xtensa verifier refuses invalid registers",
          Xtensa_Verifier_Refuses_Invalid_Registers'Access);

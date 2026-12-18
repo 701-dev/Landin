@@ -1914,12 +1914,22 @@ package body Landin.Diagnostics.Explanations is
                & "ry argument after the sixth on the stack, so nothing rai"
                & "ses this.",
             when Catalogue.Frame_Not_Addressable =>
-               "A verified frame is larger than the target's backend can"
-               & " address: the signed 32-bit offsets of x86-64, arm64, RI"
-               & "SC-V and Xtensa, or the 32-bit address space on Cortex-M"
-               & ". The message names the routine and the limit. Move the "
-               & "large local storage into a module value or an allocation"
-               & ".",
+               "A frame can exceed the signed 32-bit offsets of x86-64, "
+               & "arm64, RISC-V and Xtensa, the 32-bit address space on Co"
+               & "rtex-M or the 8 MiB shadow stack on `wasm32`. Move large"
+               & " local storage into a module value or an allocation."
+               & LF
+               & LF
+               & "On `wasm32` the message can also name an engine limit. G"
+               & "roup arguments in a struct if a signature exceeds 1,000 "
+               & "parameters including result pointers. Split a routine th"
+               & "at exceeds 50,000 locals including parameters and scratc"
+               & "h space, 65,520 entries in a branch table or 7,654,321 b"
+               & "ytes in its encoded body. The byte limit also applies to"
+               & " the initializer for repeated static data. Reduce those "
+               & "repetitions if the initializer is too large. Group nonze"
+               & "ro initializers together if sparse data needs more than "
+               & "100,000 segments.",
             when Catalogue.Image_Budget_Exceeded =>
                "The program's static images exceed the image budget, whi"
                & "ch every target checks before anything is emitted (D537)"

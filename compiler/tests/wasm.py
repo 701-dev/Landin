@@ -133,6 +133,13 @@ def fixture(name, compilers):
 
 
 def boundary_sources():
+    # Each nonzero u64 leaves a 16-byte gap, beyond the 12-byte merge
+    # threshold. The last nonzero word also exercises the final flush.
+    for count in (100000, 100001):
+        source = (f"mut data: [{3 * count}]u64 = [" + "1, 0, 0, " * (count - 1)
+                  + "1, 0, 0]\npublic main: () -> (code: i32) = "
+                  + f"i32(data[{3 * (count - 1)}]) end main\n")
+        yield f"sparse-{count}", source, ["1"], "L0504" if count > 100000 else None
     yield "many-updates", ("mut x: u32 = 0\npublic main: () -> (code: i32) =\n"
                            + "    x = x +% 1\n" * 14000
                            + "    code = i32(x)\nend main\n"), ["14000"], None
@@ -227,7 +234,10 @@ def main():
     parser.add_argument("refine", type=Path)
     parser.add_argument("second", type=Path, nargs="?")
     parser.add_argument("--jobs", type=int, default=2)
-    parser.add_argument("--case", action="append", help="only this runtime fixture")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--boundaries-only", action="store_true",
+                           help="run only the generated engine boundary cases")
+    selection.add_argument("--case", action="append", help="only this runtime fixture")
     args = parser.parse_args()
     compilers = [args.refine.resolve()]
     if args.second:
@@ -240,7 +250,7 @@ def main():
         parser.error(f"empty corpus, duplicate or stale plan rows: {set(planned) - names}")
     if args.case and set(args.case) - names:
         parser.error(f"unknown runtime fixture: {set(args.case) - names}")
-    selected = sorted(args.case or names)
+    selected = [] if args.boundaries_only else sorted(args.case or names)
 
     def test(name):
         try:
@@ -256,8 +266,9 @@ def main():
             refused += result.startswith("refused")
             excluded += result.startswith("excluded")
     passed = len(selected) - failures - refused - excluded
-    print(f"{'FILTERED ' if args.case else ''}wasm32: {passed} executed, "
-          f"{refused} expected refusals, {excluded} excluded, {failures} failed")
+    if selected:
+        print(f"{'FILTERED ' if args.case else ''}wasm32: {passed} executed, "
+              f"{refused} expected refusals, {excluded} excluded, {failures} failed")
     if not args.case:
         with tempfile.TemporaryDirectory() as temp:
             for name, source, expected, refusal in boundary_sources():
