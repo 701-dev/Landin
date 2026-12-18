@@ -1472,7 +1472,7 @@ Gate run `50233044131` passed on `42ca9ec92074`.
 
 ### R30.30 — `wasm32-wasi`
 
-Status: planned
+Status: active
 Depends on: R30.20
 
 Add `platform/wasi` and hosted providers (`hosted/system`, `hosted/blocking`,
