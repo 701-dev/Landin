@@ -19,12 +19,16 @@ package body Landin.Backend.Wasm is
    subtype Bytes is Targets.Byte_Count;
    subtype Bits is Landin.Packed.Image;
    subtype Octet is Natural range 0 .. 255;
-   --  Both targets share the same data layout and frame rules.
+   --  The Wasm targets share their data layout and frame rules.
    Facts : constant Targets.Target_Facts := Targets.Wasm32;
    Maximum : constant Bytes := Targets.Maximum_Object_Size (Facts);
    Page : constant Bytes := 65_536;
    Stack_Size : constant Bytes := 128 * Page;
    Panic_Size : constant Bytes := Page;
+   --  The browser trampoline leaves the prepared record above the stack.
+   Context_Size : constant := 16;
+   Entry_Offset : constant := 4;
+   Argument_Offset : constant := 8;
    --  Common engine limits on a function's type and activation record.
    Max_Parameters : constant Positive := 1_000;
    Max_Locals : constant Positive := 50_000;
@@ -171,6 +175,7 @@ package body Landin.Backend.Wasm is
    is
       use type Targets.Target_Facts;
       Wasi : constant Boolean := Machine = Targets.Wasm32_Wasi;
+      Browser : constant Boolean := Machine = Targets.Wasm32_Browser;
       Command : constant Boolean := Wasi and then Main /= No_Item;
       subtype Items is Item_Id range 1 .. Item_Id (Item_Count (U));
       subtype Tables is Evidence_Id range
@@ -185,10 +190,12 @@ package body Landin.Backend.Wasm is
       TLS : constant := 2;
       Active : constant := 3;
       Heap : constant := 4;
+      TLS_Size : constant := 5;
       type Routine_Kind is (Local_Body, Imported, Memory_Size, Memory_Grow);
       Kinds : array (Items) of Routine_Kind := [others => Local_Body];
       Imports : Buffer;
       Import_Count, Exit_Index, Start_Index : Natural := 0;
+      Switch_Index, Enter_Index, Init_Index : Natural := 0;
       Functions : array (Items) of Natural := [others => 0];
       Slots : array (Items) of Natural := [others => 0];
       Slots_Used : Natural := 0;
@@ -197,7 +204,9 @@ package body Landin.Backend.Wasm is
       Definitions, Segments : Natural := 0;
       Type_Map : Type_Maps.Map;
       Types_Body, Declarations, Code, Data, Section, Repeats : Buffer;
+      Copy_Segments : Buffer;
       TLS_Base, Stack_Limit, Heap_Base : Bytes;
+      Pages : Natural;
 
       function Measure (Shape : Field_Shape)
         return Targets.Layouts.Field_Extent
@@ -225,6 +234,20 @@ package body Landin.Backend.Wasm is
          end if;
          return Type_Map.Element (Name);
       end Type_Index;
+
+      --  Host hooks and the prepared entry take i32 words and return void.
+      function Void_Type (Words : Natural) return Natural;
+      function Void_Type (Words : Natural) return Natural is
+         Key : Buffer;
+      begin
+         Put (Key, 16#60#);
+         Unsigned (Key, Words);
+         for I in 1 .. Words loop
+            Put (Key, W32);
+         end loop;
+         Put (Key, 0);
+         return Type_Index (Key);
+      end Void_Type;
 
       function Context (Item : Item_Id) return String
         is (if Declares (U, Item) = No_Declaration then ""
@@ -274,7 +297,8 @@ package body Landin.Backend.Wasm is
 
       procedure Add_Import (Name : String; Index : Natural);
       procedure Add_Import (Name : String; Index : Natural) is
-         Namespace : constant String := "wasi_snapshot_preview1";
+         Namespace : constant String :=
+           (if Browser then "landin" else "wasi_snapshot_preview1");
       begin
          Unsigned (Imports, Namespace'Length);
          Append (Imports, Namespace);
@@ -289,8 +313,11 @@ package body Landin.Backend.Wasm is
       --  index space. Table slots retain their independent IR order.
       procedure Collect_Imports;
       procedure Collect_Imports is
-         Prefix : constant String := "__wasi_";
+         use type Landin.Memory.Operation;
+         Prefix : constant String := (if Browser then "__browser_"
+                                      else "__wasi_");
          Has_Exit : Boolean := False;
+         Has_Switch : Boolean := False;
       begin
          for Item in Items loop
             if Kind_Of (U, Item) = Routine and then Is_External (U, Item) then
@@ -299,9 +326,9 @@ package body Landin.Backend.Wasm is
                     Source.Names.Spelling (Names, Link_Symbol (U, Item));
                   First : constant Positive := Name'First + Prefix'Length;
                begin
-                  if Name = "__wasm_memory_size" then
+                  if Wasi and then Name = "__wasm_memory_size" then
                      Kinds (Item) := Memory_Size;
-                  elsif Name = "__wasm_memory_grow" then
+                  elsif Wasi and then Name = "__wasm_memory_grow" then
                      Kinds (Item) := Memory_Grow;
                   elsif First <= Name'Last
                     and then Name (Name'First .. First - 1) = Prefix
@@ -316,22 +343,26 @@ package body Landin.Backend.Wasm is
                        (Name (First .. Name'Last),
                         Intern (Signature_Of (U, Item), Item));
                   else
-                     raise Compiler_Defect with "unchecked WASI import";
+                     raise Compiler_Defect with "unchecked wasm32 import";
                   end if;
                end;
+            elsif Browser and then Kind_Of (U, Item) = Routine
+              and then not Has_Switch
+            then
+               Has_Switch :=
+                 (for some V in Value_Id range
+                    1 .. Value_Id (Value_Count (U, Item)) =>
+                    Op_Of (U, Item, V) = Memory_Access
+                    and then Memory_Operation (U, Item, V)
+                      = Landin.Memory.Stack_Switch);
             end if;
          end loop;
          if Command and then not Has_Exit then
-            declare
-               Key : Buffer;
-            begin
-               Put (Key, 16#60#);
-               Put (Key, 1);
-               Put (Key, W32);
-               Put (Key, 0);
-               Exit_Index := Import_Count;
-               Add_Import ("proc_exit", Type_Index (Key));
-            end;
+            Exit_Index := Import_Count;
+            Add_Import ("proc_exit", Void_Type (1));
+         elsif Has_Switch then
+            Switch_Index := Import_Count;
+            Add_Import ("switch", Void_Type (2));
          end if;
       end Collect_Imports;
 
@@ -370,11 +401,17 @@ package body Landin.Backend.Wasm is
          Unsigned (Section, N);
       end Limits;
 
-      procedure Offset_Expression (B : in out Buffer; N : Bytes);
-      procedure Offset_Expression (B : in out Buffer; N : Bytes) is
+      procedure I32_Const (B : in out Buffer; N : Bytes);
+      procedure I32_Const (B : in out Buffer; N : Bytes) is
       begin
          Put (B, 16#41#);
          Signed_LEB (B, Bits (N), False);
+      end I32_Const;
+
+      procedure Offset_Expression (B : in out Buffer; N : Bytes);
+      procedure Offset_Expression (B : in out Buffer; N : Bytes) is
+      begin
+         I32_Const (B, N);
          Put (B, 16#0B#);
       end Offset_Expression;
 
@@ -451,8 +488,22 @@ package body Landin.Backend.Wasm is
          begin
             if Length (Payload) > 0 then
                Check_Decoder_Limit (Data_Segments, Segments + 1);
-               Put (Data, 0);
-               Offset_Expression (Data, Start);
+               if Browser then
+                  Put (Data, 1);  --  passive segment
+                  I32_Const (Copy_Segments, Start);
+                  I32_Const (Copy_Segments, 0);
+                  I32_Const (Copy_Segments, Bytes (Length (Payload)));
+                  Put (Copy_Segments, 16#FC#);  --  memory.init
+                  Put (Copy_Segments, 8);
+                  Unsigned (Copy_Segments, Segments);
+                  Put (Copy_Segments, 0);
+                  Put (Copy_Segments, 16#FC#);  --  data.drop
+                  Put (Copy_Segments, 9);
+                  Unsigned (Copy_Segments, Segments);
+               else
+                  Put (Data, 0);
+                  Offset_Expression (Data, Start);
+               end if;
                Sized (Data, Payload);
                Segments := Segments + 1;
                Payload := Null_Unbounded_String;
@@ -505,18 +556,12 @@ package body Landin.Backend.Wasm is
             Total : constant Bytes := Step * Copies;
             Filled : Bytes := Step;
             Count : Bytes;
-            procedure Operand (Value : Bytes);
-            procedure Operand (Value : Bytes) is
-            begin
-               Put (Repeats, 16#41#);
-               Signed_LEB (Repeats, Bits (Value), False);
-            end Operand;
          begin
             while Filled < Total loop
                Count := Bytes'Min (Filled, Total - Filled);
-               Operand (Base + Filled);
-               Operand (Base);
-               Operand (Count);
+               I32_Const (Repeats, Base + Filled);
+               I32_Const (Repeats, Base);
+               I32_Const (Repeats, Count);
                Put (Repeats, 16#FC#);
                Put (Repeats, 10);
                Put (Repeats, 0);
@@ -1063,9 +1108,22 @@ package body Landin.Backend.Wasm is
                Indexed (4, Empty);
                Const (1);
                Indexed (16#24#, Active);
-               Const (Bits (Stack_Limit));
+               if Browser then
+                  --  TLS follows this Worker through every stack switch.
+                  --  Leave one aligned cell above the panic SP so the
+                  --  topmost memory32 page is usable too.
+                  Indexed (16#23#, TLS);
+                  Plus (Stack_Limit - TLS_Base - 16);
+               else
+                  Const (Bits (Stack_Limit));
+               end if;
                Indexed (16#24#, SP);
-               Const (Bits (Stack_Limit - Panic_Size));
+               if Browser then
+                  Indexed (16#23#, TLS);
+                  Plus (Stack_Limit - Panic_Size - TLS_Base);
+               else
+                  Const (Bits (Stack_Limit - Panic_Size));
+               end if;
                Indexed (16#24#, Limit);
                Const (Bits (Panics.Code (Panic.all, Reason)));
                Const (Bits (Panics.Site
@@ -1798,8 +1856,76 @@ package body Landin.Backend.Wasm is
             end case;
          end Storage_Op;
 
-         --  Both targets have private memory and a single thread per
-         --  instance. No host call interleaves these accesses.
+         --  Check the whole supplied slice in i64 before storing anything.
+         --  Its exclusive end can be 4 GiB, even though its record and
+         --  every SP below the record must fit in an i32.
+         procedure Prepare_Stack;
+         procedure Prepare_Stack is
+            procedure Store_Field (Offset : Bytes; Index : Positive);
+            procedure Store_Field (Offset : Bytes; Index : Positive) is
+            begin
+               Get (Temp);
+               Plus (Offset);
+               Arg (Index);
+               Access_Cell (U32, True);
+            end Store_Field;
+         begin
+            Arg (1);
+            Op (16#AD#);  --  i64.extend_i32_u
+            Arg (2);
+            Op (16#AD#);
+            Op (16#7C#);  --  i64.add
+            Indexed (16#22#, Wide_Temp);
+            Indexed (16#3F#, 0);  --  memory.size in pages
+            Op (16#AD#);
+            Const (16, Wide => True);
+            Op (16#86#);  --  i64.shl
+            Op (16#56#);  --  i64.gt_u
+            Check (Panics.Stack_Exhausted);
+            Get (Wide_Temp);
+            Const (0 - 16, Wide => True);
+            Op (16#83#);  --  align the top down to 16
+            Indexed (16#22#, Wide_Temp);
+            Arg (1);
+            Op (16#AD#);
+            Const (Context_Size, Wide => True);
+            Op (16#7C#);
+            Op (16#54#);  --  top < base + record size
+            Check (Panics.Stack_Exhausted);
+            Get (Wide_Temp);
+            Const (Context_Size, Wide => True);
+            Op (16#7D#);
+            Op (16#A7#);  --  i32.wrap_i64
+            Save (Temp);
+            Store_Field (0, 1);
+            Store_Field (Entry_Offset, 3);
+            Store_Field (Argument_Offset, 4);
+            Get (Temp);
+         end Prepare_Stack;
+
+         --  All Wasm atomics are sequentially consistent. The width
+         --  variants occur in the same order within each opcode family.
+         procedure Atomic_Op (Base : Octet; Kind : Scalar_Name);
+         procedure Atomic_Op (Base : Octet; Kind : Scalar_Name) is
+            Variant : constant Octet :=
+              (case Kind is
+                  when U32 => 0, when U64 => 1,
+                  when U8 => 2, when U16 => 3,
+                  when others => raise Compiler_Defect);
+            Alignment : constant Octet :=
+              (case Kind is
+                  when U8 => 0, when U16 => 1,
+                  when U32 => 2, when U64 => 3,
+                  when others => raise Compiler_Defect);
+         begin
+            for I in 1 .. Operand_Count (U, Item, V) loop
+               Arg (I);
+            end loop;
+            Indexed (16#FE#, Base + Variant);
+            Put (B, Alignment);
+            Put (B, 0);
+         end Atomic_Op;
+
          procedure Memory_Op;
          procedure Memory_Op is
             use all type Landin.Memory.Operation;
@@ -1807,10 +1933,26 @@ package body Landin.Backend.Wasm is
               Memory_Operation (U, Item, V);
             Kind : constant Scalar_Name := Memory_Scalar (U, Item, V);
          begin
-            --  The alignment immediate on a plain Wasm access is a
-            --  hint. Check before the first read or write, including
-            --  the read of a compare-exchange that does not store.
-            if M not in Compiler_Barrier | Thread_Fence
+            if M in Landin.Memory.Stack_Operation then
+               if not Browser then
+                  raise Compiler_Defect with "unchecked wasm32 stack switch";
+               elsif M = Stack_Prepare then
+                  Prepare_Stack;
+               else
+                  --  The switching routine already reserved a nonempty
+                  --  frame. JS parks its engine stack and its SP/limit.
+                  Arg (1);
+                  Indexed (16#23#, SP);
+                  Access_Cell (U32, True);
+                  Indexed (16#23#, SP);
+                  Arg (2);
+                  Indexed (16#10#, Switch_Index);
+               end if;
+               return;
+            end if;
+            --  Misalignment goes through the Landin panic handler before
+            --  any Wasm access (including an atomic engine trap).
+            if M in Atomic_Load .. Volatile_Store
               and then Size (Kind) > 1
             then
                Arg (1);
@@ -1818,6 +1960,25 @@ package body Landin.Backend.Wasm is
                Op (16#71#);
                Check (Panics.Bad_Conversion);
             end if;
+            if Browser
+              and then M in Atomic_Load .. Atomic_Compare_Exchange
+                            | Thread_Fence
+            then
+               case M is
+                  when Atomic_Load => Atomic_Op (16#10#, Kind);
+                  when Atomic_Store => Atomic_Op (16#17#, Kind);
+                  when Atomic_Add => Atomic_Op (16#1E#, Kind);
+                  when Atomic_Exchange => Atomic_Op (16#41#, Kind);
+                  when Atomic_Compare_Exchange => Atomic_Op (16#48#, Kind);
+                  when Thread_Fence =>
+                     Indexed (16#FE#, 3);  --  atomic.fence
+                     Put (B, 0);
+                  when others => raise Compiler_Defect;
+               end case;
+               return;
+            end if;
+            --  The private-memory targets can perform a read-modify-write
+            --  using ordinary accesses with no intervening host call.
             case M is
                when Volatile_Load | Atomic_Load =>
                   Arg (1);
@@ -2219,9 +2380,49 @@ package body Landin.Backend.Wasm is
          Landin.Build_Reports.Append (Report, Statistics);
       end Routine_Body;
 
+      procedure Browser_Entry;
+      procedure Browser_Entry is
+         B : Buffer;
+         Sig : constant Natural := Void_Type (1);
+
+         procedure Context_Address;
+         procedure Context_Address is
+         begin
+            Put (B, 16#20#);  --  local.get context
+            Put (B, 0);
+         end Context_Address;
+
+         procedure Load_Field (Offset : Octet);
+         procedure Load_Field (Offset : Octet) is
+         begin
+            Context_Address;
+            Put (B, 16#28#);  --  i32.load
+            Put (B, 2);
+            Put (B, Offset);
+         end Load_Field;
+      begin
+         Enter_Index := Import_Count + Definitions;
+         Unsigned (Declarations, Sig);
+         Put (B, 0);  --  no locals
+         Context_Address;
+         Put (B, 16#24#);
+         Put (B, SP);
+         Load_Field (0);
+         Put (B, 16#24#);
+         Put (B, Limit);
+         Load_Field (Argument_Offset);
+         Load_Field (Entry_Offset);
+         Put (B, 16#11#);  --  call_indirect entry(argument)
+         Unsigned (B, Sig);
+         Put (B, 0);
+         Put (B, 0);  --  prepared entries are noreturn
+         Put (B, 16#0B#);
+         Add_Function (Code, B);
+         Definitions := Definitions + 1;
+      end Browser_Entry;
 
    begin
-      if Wasi then
+      if Wasi or else Browser then
          Collect_Imports;
       end if;
       --  Keep the table private, with slot zero permanently uninitialized.
@@ -2248,6 +2449,7 @@ package body Landin.Backend.Wasm is
          end if;
       end loop;
       Static_Data;
+      Pages := Natural ((Heap_Base + Page - 1) / Page);
       for Item in Items loop
          if Kind_Of (U, Item) = Routine then
             case Kinds (Item) is
@@ -2262,12 +2464,9 @@ package body Landin.Backend.Wasm is
       --  function, when needed, only initializes repeated data.
       if Command then
          declare
-            Key, B : Buffer;
+            B : Buffer;
          begin
-            Put (Key, 16#60#);
-            Put (Key, 0);
-            Put (Key, 0);
-            Unsigned (Declarations, Type_Index (Key));
+            Unsigned (Declarations, Void_Type (0));
             Start_Index := Import_Count + Definitions;
             Put (B, 0);
             Put (B, 16#10#);
@@ -2279,16 +2478,17 @@ package body Landin.Backend.Wasm is
             Add_Function (Code, B);
             Definitions := Definitions + 1;
          end;
+      elsif Browser then
+         Browser_Entry;
       end if;
-      if Length (Repeats) > 0 then
+      if Browser or else Length (Repeats) > 0 then
          declare
-            Key, Init : Buffer;
+            Init : Buffer;
          begin
-            Put (Key, 16#60#);
-            Put (Key, 0);
-            Put (Key, 0);
-            Unsigned (Declarations, Type_Index (Key));
+            Init_Index := Import_Count + Definitions;
+            Unsigned (Declarations, Void_Type (0));
             Put (Init, 0);
+            Append (Init, Copy_Segments);
             Append (Init, Repeats);
             Put (Init, 16#0B#);
             Add_Function (Code, Init);
@@ -2298,12 +2498,25 @@ package body Landin.Backend.Wasm is
       Binary := Null_Unbounded_String;
       Little (Binary, 16#6D73_6100#, 4);
       Little (Binary, 1, 4);
+      if Browser then
+         Sized (Section, To_Unbounded_String ("landin.pages"));
+         Little (Section, Bits (Pages), 4);
+         Finish (0);
+      end if;
       Unsigned (Section, Natural (Type_Map.Length));
       Append (Section, Types_Body);
       Finish (1);
-      if Import_Count > 0 then
-         Unsigned (Section, Import_Count);
+      if Browser or else Import_Count > 0 then
+         Unsigned (Section, Import_Count + Boolean'Pos (Browser));
          Append (Section, Imports);
+         if Browser then
+            Sized (Section, To_Unbounded_String ("landin"));
+            Sized (Section, To_Unbounded_String ("memory"));
+            Put (Section, 2);  --  memory import
+            Put (Section, 3);  --  shared memory32 with a maximum
+            Unsigned (Section, Pages);
+            Unsigned (Section, 65_536);
+         end if;
          Finish (2);
       end if;
       Unsigned (Section, Definitions);
@@ -2313,27 +2526,29 @@ package body Landin.Backend.Wasm is
       Put (Section, 16#70#);
       Limits (Slots_Used + 1);
       Finish (4);
-      Put (Section, 1);
-      declare
-         Pages : constant Natural := Natural ((Heap_Base + Page - 1) / Page);
-      begin
+      if not Browser then
+         Put (Section, 1);
          if Wasi then
             Put (Section, 0);  --  grow up to the engine's memory32 limit
             Unsigned (Section, Pages);
          else
             Limits (Pages);
          end if;
-      end;
-      Finish (5);
-      Put (Section, 5);
+         Finish (5);
+      end if;
+      Put (Section, (if Browser then 6 else 5));
       Global (Heap_Base);
       Global (Stack_Limit);
-      --  One zeroed TLS region for the lifetime of this instance.
+      --  The main instance starts with its reserved static TLS region.
       Global (TLS_Base);
       Global (0);
       Global (Heap_Base, Mutable => False);
+      if Browser then
+         Global (Stack_Limit - TLS_Base, Mutable => False);
+      end if;
       Finish (6);
-      Put (Section, (if Main = No_Item then 2 else 3));
+      Put (Section, 2 + Boolean'Pos (Main /= No_Item)
+           + (if Browser then 6 else 0));
       Export ("memory", 2, 0);
       Export ("__heap_base", 3, Heap);
       if Command then
@@ -2341,9 +2556,17 @@ package body Landin.Backend.Wasm is
       elsif Main /= No_Item then
          Export ("landin_main", 0, Functions (Main));
       end if;
+      if Browser then
+         Export ("sp", 3, SP);
+         Export ("limit", 3, Limit);
+         Export ("tls", 3, TLS);
+         Export ("tls_size", 3, TLS_Size);
+         Export ("init", 0, Init_Index);
+         Export ("enter", 0, Enter_Index);
+      end if;
       Finish (7);
-      if Length (Repeats) > 0 then
-         Unsigned (Section, Import_Count + Definitions - 1);
+      if not Browser and then Length (Repeats) > 0 then
+         Unsigned (Section, Init_Index);
          Finish (8);
       end if;
       if Slots_Used > 0 then
@@ -2357,6 +2580,11 @@ package body Landin.Backend.Wasm is
             end if;
          end loop;
          Finish (9);
+      end if;
+      if Browser and then Segments > 0 then
+         --  memory.init and data.drop need the data count before code.
+         Unsigned (Section, Segments);
+         Finish (12);
       end if;
       Unsigned (Section, Definitions);
       Append (Section, Code);

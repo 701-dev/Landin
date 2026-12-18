@@ -1,4 +1,5 @@
---  Core WebAssembly and WASI preview 1. The buffer is the final binary image.
+--  Core WebAssembly, WASI preview 1 and browser shared-memory modules.
+--  The buffer is the final binary image.
 with Ada.Strings.Unbounded;
 with Landin.Build_Reports;
 with Landin.Panics;
