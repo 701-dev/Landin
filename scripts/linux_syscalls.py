@@ -253,7 +253,7 @@ def render(version, sha256, url, generated):
               "",
               "compiler.assert(compiler.os == linux or compiler.os == darwin",
               "                or compiler.os == freebsd or compiler.os == windows",
-              "                or compiler.os == wasi)",
+              "                or compiler.os == wasi or compiler.os == browser)",
               "", "fixed if compiler.os == linux then"]
     for index, ((arch, spoken), _, _, rows) in enumerate(generated):
         keyword = "fixed if" if index == 0 else "elsif"
