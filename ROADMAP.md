@@ -1523,6 +1523,20 @@ Native `wasm32` freestanding, WASI and browser targets all executing their
 corpora deterministically, with size baselines recorded and the full matrix
 green.
 
+Claimed on `8515b1605718`. The Tier 3 `scope=full` run `50396675377`
+passed with 114 of 122 jobs successful, eight skipped and none failed.
+The `wasm` job compared debug and release output and ran all 18 browser
+programs on Node 24 and headless Chromium. All 14 timing shards, scaling,
+flake and cross-host determinism (`agree` job `155536066189`) passed.
+The strict `board-bundles` job `155488489497` matched the images and
+board inputs of run `50018157632` and reused its physical evidence.
+All seven ports passed and all 1,296 cycle configurations were within
+tolerance. No measured figure was missing from the baselines.
+`python3 scripts/records.py check --fail-stale` found
+`compiler/tests/records/math-f32-exhaustive.json` fresh for all 30
+routines on Linux x86-64, arm64 and RV64. `release.complete_pass`
+accepted push gate `50396669578` for all 90 required jobs.
+
 ## R31 — HTTP and threaded linear algebra (late phase)
 
 Optional/late phase building on R27-R29 and Q-768; may be trimmed or deferred
