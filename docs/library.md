@@ -7645,6 +7645,12 @@ The runtime enforces each directory's rights.
 All hosted targets can import this module. Only `wasm32-wasi` sees its
 declarations.
 
+[Executable example](../compiler/tests/fixtures/runtime/library-system-arguments/main.ldn)
+
+On WASI this program reads arguments through `hosted/blocking`. If its
+settings file is absent under the preopened directory, the program
+reports WASI error 44 and continues with defaults.
+
 ## platform/windows
 
 Windows' own interface under the Windows x64 C convention, raw: a call
