@@ -3044,7 +3044,8 @@ class Review(Clone):
         item.record_gates = lambda st, c: None
         item.unrecorded_figures = lambda run: {}
         try:
-            status, out = self.item("promote", "batch-rev", "--dry-run")
+            with mock.patch.object(item, "gh", return_value=[]):
+                status, out = self.item("promote", "batch-rev", "--dry-run")
             self.assertEqual(status, 2, out)
             self.assertIn("needs a review", out)
         finally:
