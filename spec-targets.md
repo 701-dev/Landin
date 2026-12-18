@@ -340,7 +340,13 @@ panic handler with kind and site, if present, and cannot resume.
 Linear memory can grow in pages of 65,536 bytes. The instance has one
 thread. When the module has [1970]'s entry, the runtime calls its exported
 `_start() -> ()` once. It passes the entry's result to
-`wasi_snapshot_preview1.proc_exit`.
+`wasi_snapshot_preview1.proc_exit`. The wrapper passes all 32 bits.
+Wasmtime 51 rejects unsigned statuses of 126 or greater. Use 0 through
+125 for a command that needs to report its status on that runtime.
+
+`system.last_errno` and `blocking.last_errno` report Preview 1 errno
+numbers on WASI. For example, ENOENT is 44 and ENAMETOOLONG is 37.
+Zero means the last operation reported no errno.
 
 There is no general C ABI. An external declaration uses `extern(c)` with
 one of the exact scalar signatures and link symbols of `platform/wasi`.

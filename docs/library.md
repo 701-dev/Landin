@@ -7640,7 +7640,10 @@ Use `hosted/system` for arguments, environment, paths and descriptors,
 runtime grants access to paths by preopening directories. A relative
 path such as `input.txt` uses the directory preopened as `.` unless a
 more specific mount matches. An absolute path needs a matching mount.
-The runtime enforces each directory's rights.
+If a preopen name exceeds 4,096 bytes and is no longer than the path,
+the provider cannot check whether it wins. It refuses the operation with
+`io.io_failed` and Preview 1 errno 37 (ENAMETOOLONG) before using any
+directory. The runtime enforces each directory's rights.
 
 All hosted targets can import this module. Only `wasm32-wasi` sees its
 declarations.

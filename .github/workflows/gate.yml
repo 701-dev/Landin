@@ -888,13 +888,13 @@ jobs:
         run: >-
           python3 compiler/tests/wasm.py
           compiler/ada/build/linux-amd64/debug/bin/refine
-          compiler/ada/build/linux-amd64/release/bin/refine
+          compiler/ada/build/linux-amd64/release/bin/refine --jobs=4
 
       - name: Hosted WASI programs on Wasmtime
         run: >-
           python3 compiler/tests/wasi.py
           compiler/ada/build/linux-amd64/debug/bin/refine
-          compiler/ada/build/linux-amd64/release/bin/refine
+          compiler/ada/build/linux-amd64/release/bin/refine --jobs=4
 
   #  The determinism manifests compare hosts with their debug compilers, but
   #  people run the release one: here both builds of this tree compile the

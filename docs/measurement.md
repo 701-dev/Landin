@@ -550,10 +550,12 @@ With the same Python package, run
 `wasm32-wasi` modules for each program byte for byte and run one under
 Wasmtime. A single compiler path skips the comparison. Use `--jobs 8`
 to run eight cases at a time, repeat `--case NAME` to select cases, or
-give `--boundaries-only` for the three probes under `compiler/tests/wasi/`.
+give `--boundaries-only` for the four probes under `compiler/tests/wasi/`.
 The `providers` probe checks an argument and an environment value, reads
 a file and standard input into opposite ends of a heap allocation, writes
 them to separate streams and checks the live byte count after release.
+It also checks retained bytes when the heap frees and reuses a run
+larger than its common cache.
 The `pages` probe checks successful and refused growth and the contents
 of the new page. It also checks refusal of unknown or mistyped imports.
 The `files` probe creates a directory, writes and renames a file, checks
@@ -563,7 +565,12 @@ The runner discovers every runtime fixture, including new ones regardless
 of their native target lists. Each exclusion in `compiler/tests/wasi.json`
 names a fixture under its reason, which the run prints. An unknown name
 or an overlap with another exclusion or a target adaptation fails the run.
-Each command gets a fresh instance with one temporary directory preopened
+The `preopens` probe mounts two directories under overlapping names in
+both descriptor orders. A write through the shorter mount succeeds, but
+an ambiguous write must leave both files intact when the longer name
+exceeds the provider's buffer.
+
+Each runtime fixture gets a fresh instance with one temporary directory preopened
 as `.` and copies of its `run_files` there. The runner supplies the recorded
 arguments and standard input and compares the selected stream byte for
 byte with `run_expect`. With `stream: output`, standard error must be empty.
