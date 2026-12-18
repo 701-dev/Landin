@@ -150,6 +150,9 @@ package body Landin.Targets is
       Keeps_Frame      => True,
       Widest_Alignment => 8);
 
+   function Wasm32_Wasi return Target_Facts is
+     (Target_Facts'(Wasm32) with delta Label => Padded ("wasm32-wasi"));
+
    function Synthetic_32 return Target_Facts is
      (Label            => Padded ("synthetic-32"),
       Machine          => Synthetic_32_Architecture,

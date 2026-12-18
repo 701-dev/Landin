@@ -89,6 +89,8 @@ package body Landin.Configuration.Files is
                      Holds := Caps.Hosted_System_Of (Facts) = Caps.FreeBSD;
                   elsif Atom = "windows" then
                      Holds := Caps.Hosted_System_Of (Facts) = Caps.Windows;
+                  elsif Atom = "wasi" then
+                     Holds := Caps.Hosted_System_Of (Facts) = Caps.Wasi;
                   elsif Atom = "freestanding" then
                      Holds :=
                        Caps.Hosted_System_Of (Facts)

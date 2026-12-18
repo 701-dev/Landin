@@ -58,7 +58,9 @@ package body Landin.Modules.Availability is
          --  platform/windows, and declares nothing there (D439, D2267).
          return Landin.Targets.Capabilities.Hosted_System_Of (Facts) /=
            Landin.Targets.Capabilities.No_Hosted_System;
-      elsif Under (Logical, "platform/windows") then
+      elsif Under (Logical, "platform/windows")
+        or else Under (Logical, "platform/wasi")
+      then
          --  Windows' own interface, kernel32: declared on Windows alone and
          --  imported on every hosted system, as the POSIX layer is (D2267).
          return Landin.Targets.Capabilities.Hosted_System_Of (Facts) /=
@@ -121,10 +123,12 @@ package body Landin.Modules.Availability is
          return "D4238: " & Logical & " is available on every target";
       elsif POSIX_Module (Logical) then
          return "D267: " & Logical & " requires a hosted system:"
-           & " Linux, Darwin, FreeBSD or Windows";
-      elsif Under (Logical, "platform/windows") then
+           & " Linux, Darwin, FreeBSD, Windows or WASI";
+      elsif Under (Logical, "platform/windows")
+        or else Under (Logical, "platform/wasi")
+      then
          return "D267: " & Logical & " requires a hosted system:"
-           & " Linux, Darwin, FreeBSD or Windows";
+           & " Linux, Darwin, FreeBSD, Windows or WASI";
       elsif Under (Logical, "platform/cortex_m") then
          return "D267: " & Logical & " requires an M-profile target";
       elsif Under (Logical, "platform/riscv") then

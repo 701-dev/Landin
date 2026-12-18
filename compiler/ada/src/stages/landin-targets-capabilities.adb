@@ -170,7 +170,7 @@ package body Landin.Targets.Capabilities is
         or else Facts = RV32 or else Facts = Xtensa
       then
          return ELF;
-      elsif Facts = Synthetic_32 or else Facts = Wasm32 then
+      elsif Facts = Synthetic_32 or else Architecture_Of (Facts) = Wasm32 then
          return No_Object_Format;
       else
          raise Compiler_Defect with "target has no stated object format";
@@ -190,6 +190,9 @@ package body Landin.Targets.Capabilities is
    begin
       if Name = "" then
          raise Compiler_Defect with "an external symbol is empty";
+      end if;
+      if Facts = Wasm32_Wasi then
+         return Name;
       end if;
       case Object_Format_Of (Facts) is
          when ELF | COFF => return Name;
@@ -219,7 +222,7 @@ package body Landin.Targets.Capabilities is
          return RV32_ELF;
       elsif Facts = Xtensa then
          return Xtensa_ELF;
-      elsif Facts = Wasm32 then
+      elsif Architecture_Of (Facts) = Wasm32 then
          return Wasm_Module;
       elsif Facts = Synthetic_32 then
          return No_Backend;
@@ -278,6 +281,8 @@ package body Landin.Targets.Capabilities is
          return FreeBSD;
       elsif Facts = Windows_X86_64 or else Facts = Windows_Arm64 then
          return Windows;
+      elsif Facts = Wasm32_Wasi then
+         return Wasi;
       else
          return No_Hosted_System;
       end if;
@@ -307,6 +312,8 @@ package body Landin.Targets.Capabilities is
          return "riscv64-elf";
       elsif Facts = Xtensa then
          return "xtensa-esp32-elf";
+      elsif Facts = Wasm32_Wasi then
+         return "wasm32-wasi";
       elsif Facts = Wasm32 then
          return "wasm32-unknown-unknown";
       elsif Facts = Synthetic_32 then

@@ -2375,6 +2375,7 @@ package body Landin.Backend is
             | Landin.Targets.Capabilities.Windows =>
             return 16_384;
          when Landin.Targets.Capabilities.Linux
+            | Landin.Targets.Capabilities.Wasi
             | Landin.Targets.Capabilities.No_Hosted_System =>
             return 0;
       end case;
@@ -2387,7 +2388,8 @@ package body Landin.Backend is
       --  Every hosted system has threads, Windows' storage for them its
       --  own implicit thread storage, the image's `.tls` template.
       return Landin.Targets.Capabilities.Hosted_System_Of (Facts)
-        not in Landin.Targets.Capabilities.No_Hosted_System;
+        not in Landin.Targets.Capabilities.No_Hosted_System
+          | Landin.Targets.Capabilities.Wasi;
    end Has_Threads;
 
    function In_Thread_Storage

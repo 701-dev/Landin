@@ -10,6 +10,7 @@ package body Landin.Targets.Selection is
          when 7 => "cortex-m0", when 8 => "rv32", when 9 => "synthetic-32",
          when 10 => "xtensa", when 11 => "windows-x86-64",
          when 12 => "windows-arm64", when 13 => "wasm32",
+         when 14 => "wasm32-wasi",
          when others => raise Compiler_Defect);
 
    function Described_At (Index : Positive) return Target_Facts is
@@ -20,6 +21,7 @@ package body Landin.Targets.Selection is
          when 7 => Cortex_M, when 8 => RV32, when 9 => Synthetic_32,
          when 10 => Xtensa, when 11 => Windows_X86_64,
          when 12 => Windows_Arm64, when 13 => Wasm32,
+         when 14 => Wasm32_Wasi,
          when others => raise Compiler_Defect);
 
    function Is_Described (Name : String) return Boolean is

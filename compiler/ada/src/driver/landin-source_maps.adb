@@ -135,7 +135,9 @@ package body Landin.Source_Maps is
       Result.Build_Id := GNAT.SHA256.Digest (Build_Hash);
       --  Keep paths and the path-dependent identity out of core Wasm.
       --  The sidecar still records the exact hash of the binary.
-      if Landin.Stages.Target (Context) /= Landin.Targets.Wasm32 then
+      if Landin.Stages.Target (Context) /= Landin.Targets.Wasm32
+        and then Landin.Stages.Target (Context) /= Landin.Targets.Wasm32_Wasi
+      then
          US.Append (Assembly, "# Landin caller files " & Result.Build_Id & LF);
          US.Append (Assembly, Landin.Backend.Toolchain.Identity_Section
            (Result.Build_Id, Landin.Stages.Target (Context)));

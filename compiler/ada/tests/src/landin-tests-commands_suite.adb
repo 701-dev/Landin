@@ -343,7 +343,7 @@ package body Landin.Tests.Commands_Suite is
                     J.Text (Doc, J.Member (Doc, Row, "name"));
                   Debug : constant J.Value := J.Member (Doc, Row, "debug");
                   Expected : constant String :=
-                    (if Name in "synthetic-32" | "wasm32" then "none"
+                    (if Name in "synthetic-32" | "wasm32" | "wasm32-wasi" then "none"
                      elsif Name in "cortex-m0" | "rv32" | "xtensa"
                      then "lines" else "full");
                begin

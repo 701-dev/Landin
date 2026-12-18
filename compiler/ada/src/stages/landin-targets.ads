@@ -109,6 +109,7 @@ package Landin.Targets is
    function Xtensa return Target_Facts;
 
    function Wasm32 return Target_Facts;
+   function Wasm32_Wasi return Target_Facts;
 
    --  A synthetic 32-bit little-endian description, used to keep layout and
    --  ABI code target-parametric long before a real 32-bit backend exists.
