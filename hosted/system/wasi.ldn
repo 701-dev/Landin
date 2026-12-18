@@ -1,0 +1,195 @@
+--  The command's argument and environment tables live as long as the
+--  instance. Copy each from Preview 1 once, into its own linear pages.
+import core/cmp
+import core/io
+import core/mem
+import core/text
+import core/time
+import platform/wasi
+
+fixed if compiler.os == wasi then
+    strings: type = struct
+        start: usize
+        count: usize
+    end strings
+
+    mut arguments: strings = zeroed
+    mut variables: strings = zeroed
+    mut ready: bool = false
+
+    load_strings: (environment: bool) -> (table: strings) =
+        mut count: usize = 0
+        mut bytes: usize = 0
+        mut error: u32 = 0
+        if environment then
+            error = wasi.environ_sizes_get(usize(addr count), usize(addr bytes))
+        else
+            error = wasi.args_sizes_get(usize(addr count), usize(addr bytes))
+        end if
+        if error <> 0 then compiler.unreachable() end if
+        table = (start: 0, count: count)
+        return when count == 0
+        total: u64 = u64(count) * 4 + u64(bytes)
+        pages: u32 = u32((total + 65535) / 65536)
+        if pages + wasi.memory_size() > 65535 then compiler.unreachable() end if
+        previous: u32 = wasi.memory_grow(pages)
+        if previous == 0xffffffff then compiler.unreachable() end if
+        base: usize = usize(previous) * 65536
+        buffer: usize = base + count * 4
+        if environment then
+            error = wasi.environ_get(base, buffer)
+        else
+            error = wasi.args_get(base, buffer)
+        end if
+        if error <> 0 then compiler.unreachable() end if
+        table = (start: base, count: count)
+    end load_strings
+
+    initialize: () -> none =
+        return when ready
+        arguments = load_strings(false)
+        variables = load_strings(true)
+        ready = true
+    end initialize
+
+    --  Preview 1 writes a table of addresses of NUL-terminated strings.
+    bytes_at: (table: strings, index: usize) -> (bytes: []u8) =
+        entry: ptr usize = ptr(table.start + index * 4)
+        whole: ptr [1]u8 = ptr(entry.val)
+        mut length: usize = 0
+        loop do
+            at: ptr u8 = ptr(entry.val + length)
+            break when at.val == 0
+            inc length
+        end loop
+        unchecked begin
+            bytes = whole.val[0..<length]
+        end unchecked
+    end bytes_at
+
+    public new: () -> (handle: host) =
+        initialize()
+        handle = (failure: calling_thread, signal: calling_thread)
+    end new
+
+    public over: (inout state: space) -> (handle: host from state) =
+        initialize()
+        state = (failure: 0, signal: 0)
+        handle = (failure: addr state.failure, signal: addr state.signal)
+    end over
+
+    public record_errno: (handle: host, problem: u32) -> none =
+        keep_failure(handle, i32(problem))
+    end record_errno
+
+    public descriptor_of: (opened: io.file) -> (result: u32) =
+        result = u32(usize(opened))
+    end descriptor_of
+
+    public file_of: (opened: u32) -> (result: io.file) =
+        result = io.file(usize(opened))
+    end file_of
+
+    system_input: (self: host) -> (stream: io.file) =
+        _ = self.failure
+        stream = file_of(0)
+    end system_input
+
+    system_out: (self: host) -> (stream: io.file) =
+        _ = self.failure
+        stream = file_of(1)
+    end system_out
+
+    system_err: (self: host) -> (stream: io.file) =
+        _ = self.failure
+        stream = file_of(2)
+    end system_err
+
+    system_arguments_length: (self: host) -> (count: usize) =
+        _ = self.failure
+        count = arguments.count
+        if count > 0 then dec count end if
+    end system_arguments_length
+
+    system_argument: (self: host, index: usize)
+                     -> (value: text.os_string from self) ! mem.not_found =
+        fail mem.not_found when index >= system_arguments_length(self)
+        value = text.os_string_over(bytes_at(arguments, index + 1))
+    end system_argument
+
+    system_program_name: (self: host) -> (name: text.os_string from self) =
+        _ = self.failure
+        name = text.os_string_over("")
+        return when arguments.count == 0
+        name = text.os_string_over(bytes_at(arguments, 0))
+    end system_program_name
+
+    system_variables_length: (self: host) -> (count: usize) =
+        _ = self.failure
+        count = variables.count
+    end system_variables_length
+
+    system_variable: (self: host, index: usize)
+                     -> (item: text.os_variable from self) ! mem.not_found =
+        _ = self.failure
+        fail mem.not_found when index >= variables.count
+        whole: []u8 = bytes_at(variables, index)
+        at: usize = mem.find(whole, u8('='))
+        value: []u8 = if at < lenof whole then whole[at + 1..<lenof whole]
+                      else whole[lenof whole..<lenof whole] end if
+        item = (name: text.os_string_over(whole[0..<at]),
+                value: text.os_string_over(value))
+    end system_variable
+
+    system_variable_named: (self: host, name: text.os_string)
+                           -> (value: text.os_string from self) ! mem.not_found =
+        for index in usize(0)..<variables.count do
+            item := try system_variable(self, index)
+            if cmp.compare(text.os_string_bytes(item.name),
+                           text.os_string_bytes(name)) == cmp.equal then
+                value = item.value
+                return
+            end if
+        end for
+        fail mem.not_found
+    end system_variable_named
+
+    named: (name: utf8) -> (value: []u8) ! mem.not_found =
+        for index in usize(0)..<variables.count do
+            whole: []u8 = bytes_at(variables, index)
+            at: usize = mem.find(whole, u8('='))
+            if at < lenof whole and cmp.compare(whole[0..<at], text.bytes(name)) == cmp.equal then
+                value = whole[at + 1..<lenof whole]
+                fail mem.not_found when lenof value == 0
+                return
+            end if
+        end for
+        fail mem.not_found
+    end named
+
+    system_fill_random: (self: host, into: []mut u8) -> none ! io.io_failed =
+        clear_errno(self)
+        return when lenof into == 0
+        try checked(self, wasi.random_get(usize(addr into[0]), lenof into))
+    end system_fill_random
+
+    system_wall_now: (self: host) -> (at: time.wall_time) =
+        _ = self.failure
+        mut stamp: u64 = 0
+        if wasi.clock_time_get(0, 1, usize(addr stamp)) <> 0 then
+            compiler.unreachable()
+        end if
+        at = (seconds: i64(stamp / 1000000000),
+              nanoseconds: u32(stamp % 1000000000))
+    end system_wall_now
+
+    host is io.process
+        (input: system_input, out: system_out, err: system_err,
+         arguments_length: system_arguments_length, argument: system_argument,
+         program_name: system_program_name)
+    host is io.environment
+        (variables_length: system_variables_length, variable: system_variable,
+         variable_named: system_variable_named)
+    host is io.entropy (fill_random: system_fill_random)
+    host is time.wall_clock (wall_now: system_wall_now)
+end if

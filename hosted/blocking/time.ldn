@@ -5,7 +5,7 @@
 import core/time
 import platform/posix
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --  A second in nanoseconds.
     second: u64 = 1000000000
 

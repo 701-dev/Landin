@@ -1,0 +1,100 @@
+--  Preview 1 reads and writes one iovec at a time. An iovec is two
+--  wasm32 words, the first byte's address and the number of bytes.
+import core/io
+import core/time
+import hosted/system
+import platform/wasi
+
+fixed if compiler.os == wasi then
+    transfer: (self: host, opened: io.file, start: usize, length: usize,
+               writing: bool) -> (count: usize) ! io.io_failed =
+        mut vector: [2]usize = zeroed
+        vector[0] = start
+        vector[1] = length
+        fd: u32 = system.descriptor_of(opened)
+        mut got: usize = 0
+        loop do
+            mut error: u32 = 0
+            if writing then
+                error = wasi.fd_write(fd, usize(addr vector), 1, usize(addr got))
+            else
+                error = wasi.fd_read(fd, usize(addr vector), 1, usize(addr got))
+            end if
+            continue when error == 27
+            if error <> 0 then
+                system.record_errno(self.services, error)
+                fail io.io_failed
+            end if
+            count = got
+            fail io.io_failed when count > length or (writing and count == 0)
+            return
+        end loop
+    end transfer
+
+    blocking_read: (self: host, opened: io.file, into: []mut u8)
+                   -> (count: usize) ! io.io_failed =
+        cleared(self)
+        count = 0
+        return when lenof into == 0
+        count = try transfer(self, opened, usize(addr into[0]), lenof into, false)
+    end blocking_read
+
+    blocking_write_some: (self: host, opened: io.file, bytes: []u8)
+                         -> (count: usize) ! io.io_failed =
+        cleared(self)
+        count = 0
+        return when lenof bytes == 0
+        mut length: usize = lenof bytes
+        if length > 65536 then length = 65536 end if
+        count = try transfer(self, opened, usize(addr bytes[0]), length, true)
+    end blocking_write_some
+
+    blocking_write: (self: host, opened: io.file, bytes: []u8)
+                    -> none ! io.io_failed =
+        cleared(self)
+        mut written: usize = 0
+        while written < lenof bytes do
+            accepted := try blocking_write_some(self, opened, bytes[written..<lenof bytes])
+            written += accepted
+        end while
+    end blocking_write
+
+    reading: () -> (at: u64) =
+        mut stamp: u64 = 0
+        if wasi.clock_time_get(1, 1, usize(addr stamp)) <> 0 then
+            compiler.unreachable()
+        end if
+        at = stamp
+    end reading
+
+    blocking_now: (self: host) -> (at: time.instant) =
+        _ = self.services
+        at = time.instant(reading())
+    end blocking_now
+
+    blocking_sleep: (self: host, span: time.duration) -> none =
+        _ = self.services
+        start: u64 = reading()
+        room: u64 = (0 -% 1) - start
+        deadline: u64 = if u64(span) > room then 0 -% 1
+                        else start + u64(span) end if
+        --  CLOCK subscription (tag 0), monotonic id at byte 16,
+        --  relative timeout at 24 and precision at 32.
+        mut subscription: [6]u64 = zeroed
+        subscription[2] = 1
+        subscription[4] = 1
+        mut event: [4]u64 = zeroed
+        mut count: usize = 0
+        loop do
+            now: u64 = reading()
+            return when now >= deadline
+            left: u64 = deadline - now
+            subscription[3] = if left > 1000000000000000 then 1000000000000000
+                              else left end if
+            _ = wasi.poll_oneoff(usize(addr subscription), usize(addr event),
+                                 1, usize(addr count))
+        end loop
+    end blocking_sleep
+
+    host is time.clock (now: blocking_now, sleep: blocking_sleep)
+end if

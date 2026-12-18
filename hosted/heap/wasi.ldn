@@ -1,0 +1,68 @@
+--  Linear memory grows in 64 KiB pages and cannot shrink. The common
+--  allocator splits and rejoins runs. Keep even runs it evicts, linked
+--  through their first two words, to reuse before growing memory again.
+import platform/wasi
+
+fixed if compiler.os == wasi then
+    runs_split: bool = true
+    page: usize = 65536
+    mut spare: usize
+
+    page_bytes: () -> (bytes: usize) =
+        bytes = page
+    end page_bytes
+
+    map_pages: (length: usize) -> (address: usize) =
+        mut link: ptr mut usize = addr spare
+        while link.val <> 0 do
+            base: usize = link.val
+            size: usize = load_word(base + word)
+            if size >= length then
+                address = base + (size - length)
+                if size == length then
+                    link.val = load_word(base)
+                else
+                    store_word(base + word, size - length)
+                end if
+                return
+            end if
+            link = ptr(base)
+        end while
+        address = 0
+        --  Keep the end address representable too.
+        pages: u32 = u32(length / page)
+        return when wasi.memory_size() > 65535 - pages
+        previous: u32 = wasi.memory_grow(pages)
+        return when previous == 0xffffffff
+        address = usize(previous) * page
+    end map_pages
+
+    release_pages: (origin: usize, length: usize) -> (status: i32) =
+        store_word(origin, spare)
+        store_word(origin + word, length)
+        spare = origin
+        status = 0
+    end release_pages
+
+    return_tail: (tail: usize, length: usize) -> (status: i32) =
+        status = release_pages(tail, length)
+    end return_tail
+
+    extend_pages: (origin: usize, length: usize, wanted: usize)
+                  -> (grown: bool) =
+        grown = false
+        return when (origin + length) / page <> usize(wasi.memory_size())
+        return when origin > (usize(0) -% 1) - wanted
+        grown = wasi.memory_grow(u32((wanted - length) / page)) <> 0xffffffff
+    end extend_pages
+
+    remap_pages: (origin: usize, length: usize, wanted: usize)
+                 -> (moved: usize) =
+        moved = if extend_pages(origin, length, wanted) then origin else 0 end if
+    end remap_pages
+
+    --  Preview 1 exposes no resident set measurement.
+    resident_peak: () -> (bytes: usize) =
+        bytes = 0
+    end resident_peak
+end if

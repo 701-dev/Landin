@@ -8,7 +8,7 @@ import core/mem
 import core/text
 import platform/posix
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --  The access an open asks for.
     access_of: (options: io.open_options) -> (access: posix.access) =
         access = if options.read and options.write then posix.read_write
