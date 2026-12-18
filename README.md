@@ -696,7 +696,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Current roadmap work: R30.30 — `wasm32-wasi`.**
+**Next roadmap item: R30.40 — `wasm32-browser` and concurrency (planned).**
 
 ## Questions, bugs and ideas
 

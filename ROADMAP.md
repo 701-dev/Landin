@@ -1472,18 +1472,23 @@ Gate run `50233044131` passed on `42ca9ec92074`.
 
 ### R30.30 — `wasm32-wasi`
 
-Status: active
+Status: complete
 Depends on: R30.20
 
 Add `platform/wasi` and hosted providers (`hosted/system`, `hosted/blocking`,
 `hosted/heap`) over WASI so hosted Landin CLI programs run under `wasmtime`
 and WASI runtimes. Supply cached Wasmtime and Node tools for the Linux
 gate and run `compiler/tests/wasm.py` there alongside the hosted checks.
-Until then the gate compares freestanding module bytes and the two-engine
-runtime check runs separately.
 
 Exit evidence: hosted runtime corpus (excluding POSIX/socket-only fixtures)
 passing under `wasmtime`; `docs/capabilities.md` updated.
+
+Done: `wasm32-wasi` emits Preview 1 commands with synchronous providers
+and a growable heap (D6795). The Linux gate caches both engines and runs
+both corpora. Wasmtime ran 1,314 runtime fixtures and three probes with
+identical debug and release module bytes. The runner records 174 exclusions
+and adapts word-size and OS assumptions exposed by the run. The freestanding
+check now expects the three new hosted fixtures to require a hosted target.
 
 ### R30.40 — `wasm32-browser` and concurrency
 
