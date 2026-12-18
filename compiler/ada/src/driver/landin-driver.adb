@@ -5852,6 +5852,9 @@ package body Landin.Driver is
             Write_Build_Report;
             Write_Stack_Report;
          exception
+            when Limit : Landin.Backend.Wasm.Routine_Too_Large =>
+               Note_Failure
+                 (Code_Wide_Frame, Ada.Exceptions.Exception_Message (Limit));
             when Landin.Backend.Wasm.Image_Too_Large =>
                Note_Failure
                  (Rows.Code (Rows.Image_Budget_Exceeded),

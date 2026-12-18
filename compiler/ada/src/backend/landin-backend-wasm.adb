@@ -1,6 +1,7 @@
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Strings.Hash;
 with Landin.Backend.Scalar_Images;
+with Landin.Backend.Work_Arrays;
 with Landin.IR.Shape_Measurement;
 with Landin.Memory;
 with Landin.Packed;
@@ -10,6 +11,7 @@ package body Landin.Backend.Wasm is
    use Ada.Strings.Unbounded;
    use Landin.IR;
    use Landin.Types;
+   use type IR.Declaration_Id;
    use type Targets.Byte_Count;
    use type Landin.Packed.Image;
 
@@ -22,14 +24,23 @@ package body Landin.Backend.Wasm is
    Page : constant Bytes := 65_536;
    Stack_Size : constant Bytes := 128 * Page;
    Panic_Size : constant Bytes := Page;
+   --  Common engine limits on a function's type and activation record.
+   Max_Parameters : constant Positive := 1_000;
+   Max_Locals : constant Positive := 50_000;
+
+   package Value_Maps is new Work_Arrays (Natural, Spill_Assignments, 0);
 
    --  The frame pointer is a Wasm local holding the incoming SP. Values
    --  live in typed locals. Reserve one aligned cell below the slots for
    --  a fallible call's scalar result, even in a zero-slot routine.
-   function Frame_Of (U : IR.Unit; Item : Item_Id) return Frame
-     is (Laid_Out
-           (U, Item, Facts, [1 .. Slot_Count (U, Item) => True],
-            [1 .. Value_Count (U, Item) => 0], [], [], Stack_Size - 16));
+   function Frame_Of (U : IR.Unit; Item : Item_Id) return Frame;
+   function Frame_Of (U : IR.Unit; Item : Item_Id) return Frame is
+      No_Spills : Value_Maps.Buffer (Value_Count (U, Item));
+   begin
+      return Laid_Out
+        (U, Item, Facts, [1 .. Slot_Count (U, Item) => True],
+         No_Spills.Data.all, [], [], Stack_Size - 16);
+   end Frame_Of;
 
    function Frame_Fits (U : IR.Unit; Item : Item_Id) return Boolean is
    begin
@@ -121,6 +132,7 @@ package body Landin.Backend.Wasm is
 
    procedure Emit
      (U : IR.Unit; Main : Item_Id; Kept : Kept_Entries;
+      Meanings : Resolution.Table; Names : Source.Names.Table;
       Panic : access constant Panics.Plan;
       Binary : out Buffer; Report : in out Landin.Build_Reports.Report)
    is
@@ -174,15 +186,28 @@ package body Landin.Backend.Wasm is
          return Type_Map.Element (Name);
       end Type_Index;
 
-      function Intern (Sig : Signature_Id) return Natural;
-      function Intern (Sig : Signature_Id) return Natural is
+      function Context (Item : Item_Id) return String
+        is (if Declares (U, Item) = No_Declaration then ""
+            else " in `" & Source.Names.Spelling
+              (Names, Resolution.Name_Of (Meanings, Declares (U, Item)))
+              & "`");
+
+      function Intern (Sig : Signature_Id; Item : Item_Id) return Natural;
+      function Intern (Sig : Signature_Id; Item : Item_Id) return Natural is
          Params : constant Natural := Signature_Parameter_Count (U, Sig);
          Hidden : constant Boolean := Signature_Result_Count (U, Sig) > 0
            and then (Fallible (Sig) or else not Scalar_Result (Sig));
+         Total : constant Natural := Params + Boolean'Pos (Hidden);
          Key : Buffer;
       begin
+         if Total > Max_Parameters then
+            raise Routine_Too_Large with
+              "wasm32 supports at most" & Max_Parameters'Image
+              & " ABI parameters including any result pointer"
+              & Context (Item) & ". Group arguments in a struct";
+         end if;
          Put (Key, 16#60#);
-         Unsigned (Key, Params + Boolean'Pos (Hidden));
+         Unsigned (Key, Total);
          if Hidden then
             Put (Key, W32);
          end if;
@@ -656,8 +681,91 @@ package body Landin.Backend.Wasm is
            is (Result_Of (U, Item, Id));
          function Operand (I : Positive) return Value_Id
            is (Nth_Operand (U, Item, V, I));
+
+         subtype Value_Type is Octet range Double .. W32;
+         Ranks : Value_Maps.Buffer (Value_Count (U, Item));
+         Bases : array (Value_Type) of Natural;
          function Local (Id : Value_Id) return Natural
-           is (First + Natural (Id) - 1);
+           is (Bases (Carrier (K (Id))) + Ranks.Data (Positive (Id)) - 1);
+
+         --  Verified values live within one block. Walk it backwards,
+         --  claiming a typed local at the last use and releasing it at
+         --  the definition. Keep the result distinct from every operand
+         --  through that instruction: an atomic update saves the old
+         --  value before reading the address and input again.
+         procedure Allocate_Locals;
+         procedure Allocate_Locals is
+            Free : array (Value_Type) of Code_Vectors.Vector;
+            Counts : array (Value_Type) of Natural := [others => 0];
+            Total : Natural := First;
+            Groups : Natural := 2;
+
+            procedure Claim (Id : Value_Id);
+            procedure Claim (Id : Value_Id) is
+               Rank : Natural renames Ranks.Data (Positive (Id));
+               T : constant Value_Type := Carrier (K (Id));
+            begin
+               if Rank /= 0 then
+                  return;
+               elsif not Free (T).Is_Empty then
+                  Rank := Free (T).Last_Element;
+                  Free (T).Delete_Last;
+               else
+                  if Total >= Max_Locals then
+                     raise Routine_Too_Large with
+                       "wasm32 supports at most" & Max_Locals'Image
+                       & " locals including parameters and scratch space"
+                       & Context (Item) & ". Split the routine";
+                  end if;
+                  Total := Total + 1;
+                  if Counts (T) = 0 then
+                     Groups := Groups + 1;
+                  end if;
+                  Counts (T) := Counts (T) + 1;
+                  Rank := Counts (T);
+               end if;
+            end Claim;
+         begin
+            for I in 1 .. Blocks loop
+               for J in reverse 1 .. Length (U, Item, Block_Id (I)) loop
+                  declare
+                     Id : constant Value_Id :=
+                       Nth_Value (U, Item, Block_Id (I), J);
+                  begin
+                     for P in 1 .. Operand_Count (U, Item, Id) loop
+                        Claim (Nth_Operand (U, Item, Id, P));
+                     end loop;
+                     if Op_Of (U, Item, Id) = Evidence_Self then
+                        --  This projection also reads the receiver.
+                        Claim (Nth_Operand
+                          (U, Item, Nth_Operand (U, Item, Id, 1), 1));
+                     end if;
+                     if K (Id) in Scalar_Name then
+                        --  Even a discarded result can be read by a
+                        --  check or a store within its own instruction.
+                        Claim (Id);
+                        Free (Carrier (K (Id))).Append
+                          (Ranks.Data (Positive (Id)));
+                     end if;
+                  end;
+               end loop;
+            end loop;
+
+            Unsigned (B, Groups);
+            Unsigned (B, 4);
+            Put (B, W32);
+            Unsigned (B, 2);
+            Put (B, W64);
+            Total := First;
+            for T in Value_Type loop
+               Bases (T) := Total;
+               if Counts (T) > 0 then
+                  Unsigned (B, Counts (T));
+                  Put (B, T);
+                  Total := Total + Counts (T);
+               end if;
+            end loop;
+         end Allocate_Locals;
 
          procedure Op (Byte : Octet);
          procedure Op (Byte : Octet) is
@@ -1640,7 +1748,7 @@ package body Landin.Backend.Wasm is
             end loop;
             if Indirect then
                Arg (1);
-               Indexed (16#11#, Intern (Target));
+               Indexed (16#11#, Intern (Target, Item));
                Put (B, 0);
                Statistics.Indirect_Calls := Statistics.Indirect_Calls + 1;
             else
@@ -1899,15 +2007,7 @@ package body Landin.Backend.Wasm is
          end Instruction;
 
       begin
-         Unsigned (B, 2 + Value_Count (U, Item));
-         Unsigned (B, 4);
-         Put (B, W32);
-         Unsigned (B, 2);
-         Put (B, W64);
-         for Id in Value_Id range 1 .. Value_Id (Value_Count (U, Item)) loop
-            Put (B, 1);
-            Put (B, Carrier (K (Id)));
-         end loop;
+         Allocate_Locals;
          Prologue;
          --  Edges in this IR have no implicit parameters. Lowering has
          --  already made the parallel assignments explicit as slot stores.
@@ -1957,7 +2057,7 @@ package body Landin.Backend.Wasm is
             end if;
             Functions (Item) := Definitions;
             Definitions := Definitions + 1;
-            Unsigned (Declarations, Intern (Signature_Of (U, Item)));
+            Unsigned (Declarations, Intern (Signature_Of (U, Item), Item));
          end if;
       end loop;
       Static_Data;

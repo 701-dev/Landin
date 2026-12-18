@@ -4244,6 +4244,53 @@ package body Landin.Tests.Driver_Suite is
       end;
    end Wasm_Output;
 
+   procedure Wasm_Signatures (Item : in out Landin.Testing.Context);
+   procedure Wasm_Signatures (Item : in out Landin.Testing.Context) is
+      procedure Probe (Count : Positive; Result : String; Fits : Boolean);
+      procedure Probe (Count : Positive; Result : String; Fits : Boolean) is
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Params : Unbounded.Unbounded_String;
+      begin
+         for I in 1 .. Count loop
+            if I > 1 then
+               Unbounded.Append (Params, ", ");
+            end if;
+            Unbounded.Append
+              (Params, "a" & Ada.Strings.Fixed.Trim (I'Image, Ada.Strings.Left)
+               & ": i32");
+         end loop;
+         Host.Add_File
+           ("main.ldn", "bad: atom" & LF
+            & "public f: (" & Unbounded.To_String (Params) & ") -> (v: "
+            & Result & " end f" & LF & Entry_Program);
+         declare
+            Answer : constant Landin.Driver.Outcome := Landin.Driver.Execute
+              (["--target=wasm32", "--emit=exe", "-o", "main.wasm",
+                "main.ldn"], Host, Tools);
+            Report : constant String := Unbounded.To_String (Answer.Report);
+         begin
+            Landin.Testing.Check
+              (Item,
+               (if Fits then Answer.Status = Landin.Driver.Status_Success
+                   and then Host.Exists ("main.wasm")
+                else Answer.Status /= 0 and then Host.Write_Count = 0
+                  and then Contains (Report, "L0504")
+                  and then Contains (Report, "1000 ABI parameters")
+                  and then Contains (Report, "`f`")),
+               "wasm32 signature with" & Count'Image & " arguments and "
+               & Result & LF & Report);
+         end;
+      end Probe;
+   begin
+      Probe (1_000, "i32) = a1", True);
+      Probe (1_001, "i32) = a1", False);
+      Probe (999, "i32) ! bad = a1", True);
+      Probe (1_000, "i32) ! bad = a1", False);
+      Probe (999, "[2]i32) = [a1, a1]", True);
+      Probe (1_000, "[2]i32) = [a1, a1]", False);
+   end Wasm_Signatures;
+
    --  A target with no backend cannot be asked for a file at all, which is
    --  the same fact Landin.Targets.Capabilities already states.
    procedure A_Target_With_No_Backend_Emits_Nothing
@@ -10924,6 +10971,9 @@ package body Landin.Tests.Driver_Suite is
          A_Frame_Outside_Its_Encoding_Is_Reported'Access);
       Landin.Testing.Register
         (Into, "driver", "wasm32 direct binary", Wasm_Output'Access);
+      Landin.Testing.Register
+        (Into, "driver", "wasm32 ABI parameter limit",
+         Wasm_Signatures'Access);
       Landin.Testing.Register
         (Into, "driver", "a target with no backend emits nothing",
          A_Target_With_No_Backend_Emits_Nothing'Access);
