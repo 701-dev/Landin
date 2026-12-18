@@ -1,0 +1,36 @@
+import core/cmp
+import core/io
+import core/mem
+import core/text
+import hosted/blocking
+import hosted/heap
+import hosted/system
+
+probe: () -> (code: i32) ! ... =
+    services := system.new()
+    code = 1
+    return when io.arguments_length(services) <> 1
+    path := try io.argument(services, 0)
+    value := try io.variable_named(services, text.os_string_over("LANDIN_TEST"))
+    return when cmp.compare(text.os_string_bytes(value), "one=two") <> cmp.equal
+
+    host := blocking.new()
+    memory := heap.new()
+    before: usize = heap.in_use(memory)
+    block := try mem.allocate(memory, usize(131072), usize(16))
+    data: ptr mut [131072]u8 = ptr(usize(block))
+    code = 2
+    opened := try io.open_read(host, path)
+    count := try io.read(host, opened, data.val[0..<32])
+    try io.close(host, opened)
+    received := try io.read(host, io.input(host), data.val[131040..<131072])
+    try io.write(host, io.out(host), data.val[0..<count])
+    try io.write(host, io.err(host), data.val[131040..<131040 + received])
+    mem.release(memory, block, 131072)
+    return when heap.in_use(memory) <> before
+    code = 42
+end probe
+
+public main: () -> (code: i32) =
+    code = probe() else 3
+end main

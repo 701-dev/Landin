@@ -10,7 +10,7 @@ import core/text
 import hosted/system
 import platform/posix
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     blocking_spawn: (self: host, directory: text.os_string,
                      path: text.os_string,
                      arguments: []text.os_string, environment: []text.os_variable,

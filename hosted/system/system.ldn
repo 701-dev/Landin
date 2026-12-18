@@ -126,7 +126,7 @@ public clear_errno: (handle: host) -> none =
     keep_failure(handle, 0)
 end clear_errno
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --- Keep `problem` in the handle's last-error cell, which `last_errno` then
     --- reports. It is for a provider built over this one, whose own calls fail
     --- through the same cell. `unlisted`, which no errno describes, leaves the

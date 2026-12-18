@@ -1,0 +1,16 @@
+import platform/wasi
+
+public main: () -> (code: i32) =
+    code = 1
+    before: u32 = wasi.memory_size()
+    return when wasi.memory_grow(1) <> before
+    code = 2
+    return when wasi.memory_size() <> before + 1
+    cell: ptr mut u32 = ptr(usize(before) * 65536)
+    return when cell.val <> 0
+    cell.val = 43
+    code = 3
+    return when wasi.memory_grow(0xffffffff) <> 0xffffffff
+    return when wasi.memory_size() <> before + 1
+    code = i32(cell.val)
+end main

@@ -152,7 +152,7 @@ end note_held
 --  `note_held` under the classes' lock, for a mapping, whose own change
 --  takes no lock.
 account: (added: usize, taken: usize) -> none =
-    locked: bool = lock.threads_started()
+    locked: bool = threads_started()
     take_classes(locked)
     note_held(added, taken)
     give_classes(locked)
@@ -162,23 +162,41 @@ end account
 --  (D502).  A program that has started no thread skips it: the thread
 --  facility records the start before it makes the thread, and the
 --  creation orders everything this thread did to the lists before.
-mut class_lock: lock.lock = zeroed
+fixed if compiler.os == wasi then
+    threads_started: () -> (yes: bool) =
+        yes = false
+    end threads_started
 
---  Take the classes' lock when `locked`, which the caller read from
---  `lock.threads_started` itself, for `give_classes` to give it back
---  alike: D339 copies one level, so the caller's copy of the read is a
---  load and a branch only when the caller makes the call.
-take_classes: (locked: bool) -> none =
-    if locked then
-        lock.take(addr class_lock)
-    end if
-end take_classes
+    take_classes: (locked: bool) -> none =
+        _ = locked
+    end take_classes
 
-give_classes: (locked: bool) -> none =
-    if locked then
-        lock.give(addr class_lock)
-    end if
-end give_classes
+    give_classes: (locked: bool) -> none =
+        _ = locked
+    end give_classes
+else
+    threads_started: () -> (yes: bool) =
+        yes = lock.threads_started()
+    end threads_started
+
+    mut class_lock: lock.lock = zeroed
+
+    --  Take the classes' lock when `locked`, which the caller read from
+    --  `lock.threads_started` itself, for `give_classes` to give it back
+    --  alike: D339 copies one level, so the caller's copy of the read is a
+    --  load and a branch only when the caller makes the call.
+    take_classes: (locked: bool) -> none =
+        if locked then
+            lock.take(addr class_lock)
+        end if
+    end take_classes
+
+    give_classes: (locked: bool) -> none =
+        if locked then
+            lock.give(addr class_lock)
+        end if
+    end give_classes
+end if
 
 --  Pages for a block of `wanted` bytes, a multiple of the page, taken
 --  from the smallest kept run that holds them: their start and length, or
@@ -298,7 +316,7 @@ end keep
 --  allows, each unmapped without the lock.
 shed_kept: () -> none =
     loop do
-        locked: bool = lock.threads_started()
+        locked: bool = threads_started()
         take_classes(locked)
         mut origin: usize = 0
         mut length: usize = 0
@@ -366,7 +384,7 @@ host_alloc: (size: usize, unit: usize) -> (block: usize) =
     mut held: usize = 0
     if extent <= largest_class then
         (index, size: class_size) := class_of(extent)
-        locked: bool = lock.threads_started()
+        locked: bool = threads_started()
         take_classes(locked)
         origin = take_slot(index, class_size)
         if origin <> 0 then note_held(class_size, 0) end if
@@ -374,7 +392,7 @@ host_alloc: (size: usize, unit: usize) -> (block: usize) =
         held = class_size
     else
         held = align_up(extent, page_bytes())
-        locked: bool = lock.threads_started()
+        locked: bool = threads_started()
         take_classes(locked)
         (origin: found, length) := take_kept(held)
         if found <> 0 then note_held(length, 0) end if
@@ -405,7 +423,7 @@ host_free: (block: usize) -> none =
     held: usize = load_word(at + word)
     if held <= largest_class then
         (index, size: _) := class_of(held)
-        locked: bool = lock.threads_started()
+        locked: bool = threads_started()
         take_classes(locked)
         link: ptr mut usize = ptr(origin)
         link.val = free_slots[index]
@@ -414,7 +432,7 @@ host_free: (block: usize) -> none =
         note_held(0, held)
         give_classes(locked)
     else
-        locked: bool = lock.threads_started()
+        locked: bool = threads_started()
         take_classes(locked)
         note_held(0, held)
         held_on: bool = keep(origin, held)
@@ -500,7 +518,7 @@ grow_into_kept: (where: place, ends: usize) -> (grown: bool) =
     grown = false
     return when not runs_split
     wanted: usize = align_up(ends, page_bytes())
-    locked: bool = lock.threads_started()
+    locked: bool = threads_started()
     take_classes(locked)
     grown = take_after(where.origin, where.held, wanted)
     if grown then note_held(wanted, where.held) end if
@@ -538,7 +556,7 @@ trim_mapping: (where: place, ends: usize) -> none =
     length: usize = where.held - remains
     if runs_split and length <= kept_budget then
         --  The tail is kept like a freed mapping's pages.
-        locked: bool = lock.threads_started()
+        locked: bool = threads_started()
         take_classes(locked)
         note_held(0, length)
         held_on: bool = keep(tail, length)
@@ -624,7 +642,7 @@ heap is mem.allocator (alloc: system_alloc, grow: system_grow,
 --- work keeps nothing. A block a C library allocated is not among them.
 public in_use: (memory: heap) -> (bytes: usize) =
     _ = memory.reserved
-    locked: bool = lock.threads_started()
+    locked: bool = threads_started()
     take_classes(locked)
     bytes = held_now
     give_classes(locked)
@@ -634,7 +652,7 @@ end in_use
 --- the program started: the heap's peak.
 public peak_in_use: (memory: heap) -> (bytes: usize) =
     _ = memory.reserved
-    locked: bool = lock.threads_started()
+    locked: bool = threads_started()
     take_classes(locked)
     bytes = held_most
     give_classes(locked)
@@ -650,7 +668,7 @@ end peak_in_use
 --- With `in_use` it is everything the heap has mapped.
 public kept: (memory: heap) -> (bytes: usize) =
     _ = memory.reserved
-    locked: bool = lock.threads_started()
+    locked: bool = threads_started()
     take_classes(locked)
     bytes = idle_bytes
     give_classes(locked)

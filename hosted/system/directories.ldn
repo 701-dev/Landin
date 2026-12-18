@@ -8,7 +8,7 @@ import core/mem
 import core/text
 import platform/posix
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --  The open directory as platform/posix's stream, and the stream's
     --  progress kept back in the directory.  The directory's handle is its
     --  descriptor's number and its stream the C library's, where there is

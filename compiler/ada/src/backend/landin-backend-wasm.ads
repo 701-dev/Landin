@@ -1,4 +1,4 @@
---  Freestanding core WebAssembly. The buffer is the final binary image.
+--  Core WebAssembly and WASI preview 1. The buffer is the final binary image.
 with Ada.Strings.Unbounded;
 with Landin.Build_Reports;
 with Landin.Panics;
@@ -21,5 +21,6 @@ package Landin.Backend.Wasm is
       Meanings : Resolution.Table; Names : Source.Names.Table;
       Panic : access constant Landin.Panics.Plan;
       Binary : out Ada.Strings.Unbounded.Unbounded_String;
-      Report : in out Landin.Build_Reports.Report);
+      Report : in out Landin.Build_Reports.Report;
+      Machine : Targets.Target_Facts := Targets.Wasm32);
 end Landin.Backend.Wasm;

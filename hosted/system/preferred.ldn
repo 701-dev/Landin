@@ -70,7 +70,7 @@ posix_tag: (name: []u8, store: []mut u8) -> (tag: utf8 from store)
     end
 end posix_tag
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --  The value of the variable `name` when it is set and not empty.
     named: (name: utf8) -> (value: []u8) ! mem.not_found =
         table: posix.environment_table = posix.environment()
@@ -84,7 +84,9 @@ fixed if compiler.os <> windows then
         end for
         fail mem.not_found
     end named
+end if
 
+fixed if compiler.os <> windows then
     --- The BCP 47 identifier of the locale the host's user prefers, written
     --- into `store` and lent from it: "de-DE".  A POSIX system names it in
     --- the environment, and the first of `LC_ALL`, `LC_MESSAGES` and `LANG`

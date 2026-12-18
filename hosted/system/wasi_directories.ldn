@@ -1,0 +1,127 @@
+import core/bits
+import core/io
+import core/mem
+import core/text
+import platform/wasi
+
+fixed if compiler.os == wasi then
+    system_open_directory: (self: host, path: text.os_string, buffer: []mut u8)
+                           -> (opened: io.directory from buffer)
+                           ! mem.not_found | io.no_access | io.io_failed =
+        clear_errno(self)
+        fail io.io_failed when lenof buffer < io.directory_buffer
+        place := try locate(self, path)
+        mut fd: u32 = 0
+        --  OFLAGS_DIRECTORY, FD_READDIR and PATH_FILESTAT_GET.
+        try path_result(self, wasi.path_open(place.fd, 1, usize(addr place.name[0]),
+            lenof place.name, 2, 0x44000, 0, 0, usize(addr fd)))
+        opened = (handle: usize(fd), stream: 0, position: 0, buffer: buffer,
+                  filled: 0, consumed: 0, at_end: false)
+    end system_open_directory
+
+    --  The opaque 64-bit cookie occupies two wasm32 words. WASI may
+    --  truncate the last record. Read it again from the last whole
+    --  record's cookie, refusing a name too long for the entire buffer.
+    refill: (self: host, inout opened: io.directory) -> none ! io.io_failed =
+        cookie: u64 = (u64(opened.stream) << 32) | u64(opened.position)
+        mut used: usize = 0
+        try checked(self, wasi.fd_readdir(u32(opened.handle),
+            usize(addr opened.buffer[0]), lenof opened.buffer, cookie, usize(addr used)))
+        fail io.io_failed when used > lenof opened.buffer
+        opened.consumed = 0
+        opened.filled = used
+        opened.at_end = used == 0
+    end refill
+
+    system_read_entry: (self: host, inout opened: io.directory)
+                       -> (item: io.entry from opened) ! io.io_failed =
+        clear_errno(self)
+        loop do
+            if not opened.at_end and opened.filled - opened.consumed < 24 then
+                try refill(self, opened)
+            end if
+            if opened.at_end then
+                item = (name: text.os_string_over(opened.buffer[0..<0]),
+                        kind: io.special, at_end: true)
+                return
+            end if
+            fail io.io_failed when opened.filled < 24
+            start: usize = opened.consumed
+            mut at: usize = start
+            low: u32 = bits.read_u32(opened.buffer, at, bits.little) else 0
+            high: u32 = bits.read_u32(opened.buffer, at, bits.little) else 0
+            at = start + 16
+            length: usize = usize(bits.read_u32(opened.buffer, at, bits.little) else 0)
+            fail io.io_failed when length == 0 or length > lenof opened.buffer - 24
+            if length > opened.filled - start - 24 then
+                fail io.io_failed when start == 0
+                try refill(self, opened)
+                continue
+            end if
+            opened.position = usize(low)
+            opened.stream = usize(high)
+            opened.consumed = start + 24 + length
+            name: []u8 = opened.buffer[start + 24..<opened.consumed]
+            continue when name[0] == u8('.') and (length == 1
+              or (length == 2 and name[1] == u8('.')))
+            kind: u8 = opened.buffer[start + 20]
+            item = (name: text.os_string_over(name), kind: kind_of(u64(kind)), at_end: false)
+            return
+        end loop
+    end system_read_entry
+
+    system_entry_size: (self: host, opened: io.directory, name: text.os_string)
+                       -> (size: u64) ! mem.not_found | io.no_access | io.io_failed =
+        clear_errno(self)
+        bytes: []u8 = text.os_string_bytes(name)
+        fail mem.not_found when lenof bytes == 0 or lenof bytes >= io.directory_buffer
+        for byte in bytes do
+            fail mem.not_found when byte == 0 or byte == u8('/')
+        end for
+        mut info: stat = zeroed
+        try path_result(self, wasi.path_filestat_get(u32(opened.handle), 0,
+            usize(addr bytes[0]), lenof bytes, usize(addr info)))
+        size = info[4]
+    end system_entry_size
+
+    system_close_directory: (self: host, sink opened: io.directory)
+                            -> none ! io.io_failed =
+        clear_errno(self)
+        try checked(self, wasi.fd_close(u32(opened.handle)))
+    end system_close_directory
+
+    system_make_directory: (self: host, path: text.os_string)
+                           -> none ! io.already_exists | mem.not_found
+                           | io.no_access | io.io_failed =
+        place := try locate(self, path)
+        error: u32 = wasi.path_create_directory(place.fd, usize(addr place.name[0]),
+                                               lenof place.name)
+        if error == 20 then
+            record_errno(self, error)
+            fail io.already_exists
+        end if
+        try path_result(self, error)
+    end system_make_directory
+
+    system_remove_file: (self: host, path: text.os_string)
+                        -> none ! mem.not_found | io.no_access | io.io_failed =
+        place := try locate(self, path)
+        try path_result(self, wasi.path_unlink_file(place.fd,
+            usize(addr place.name[0]), lenof place.name))
+    end system_remove_file
+
+    system_remove_directory: (self: host, path: text.os_string)
+                             -> none ! mem.not_found | io.no_access | io.io_failed =
+        place := try locate(self, path)
+        try path_result(self, wasi.path_remove_directory(place.fd,
+            usize(addr place.name[0]), lenof place.name))
+    end system_remove_directory
+
+    host is io.directories
+        (open_directory: system_open_directory,
+         read_entry: system_read_entry, entry_size: system_entry_size,
+         close_directory: system_close_directory,
+         make_directory: system_make_directory,
+         remove_file: system_remove_file,
+         remove_directory: system_remove_directory)
+end if

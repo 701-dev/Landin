@@ -2179,6 +2179,7 @@ TIER2_CORE = frozenset({
     "linux-release-build",
     "linux-release-clean",
     "linux-release-compare",
+    "wasm",
     "measure-size",
 })
 #  Paths that affect every lane (CI workflow, actions, toolchain pins, flake):

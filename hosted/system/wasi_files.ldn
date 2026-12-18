@@ -1,0 +1,325 @@
+--  Preview 1 paths are relative to directory capabilities. Select the
+--  longest matching guest mount, leaving all traversal checks to WASI.
+import core/cmp
+import core/io
+import core/mem
+import core/text
+import platform/wasi
+
+fixed if compiler.os == wasi then
+    checked: (self: host, error: u32) -> none ! io.io_failed =
+        return when error == 0
+        record_errno(self, error)
+        fail io.io_failed
+    end checked
+
+    absent: (error: u32) -> (yes: bool) =
+        yes = error == 44 or error == 54
+    end absent
+
+    path_result: (self: host, error: u32)
+                 -> none ! mem.not_found | io.no_access | io.io_failed =
+        return when error == 0
+        record_errno(self, error)
+        fail mem.not_found when absent(error)
+        fail io.no_access when error == 2 or error == 63 or error == 69 or error == 76
+        fail io.io_failed
+    end path_result
+
+    location: type = struct
+        fd: u32
+        name: []u8
+    end location
+
+    locate: (self: host, path: text.os_string)
+            -> (place: location from path) ! mem.not_found | io.no_access | io.io_failed =
+        clear_errno(self)
+        bytes: []u8 = text.os_string_bytes(path)
+        place = (fd: 0, name: bytes)
+        if lenof bytes == 0 then
+            record_errno(self, 44)
+            fail mem.not_found
+        end if
+        mut mount: [4096]u8 = zeroed
+        mut info: [2]usize = zeroed
+        mut fd: u32 = 3
+        mut best: usize = 0
+        loop do
+            error: u32 = wasi.fd_prestat_get(fd, usize(addr info))
+            break when error == 8
+            try checked(self, error)
+            current: u32 = fd
+            inc fd
+            length: usize = info[1]
+            continue when length == 0 or length > lenof mount
+            try checked(self, wasi.fd_prestat_dir_name(current, usize(addr mount), length))
+            if length == 1 and mount[0] == u8('.') then
+                if place.fd == 0 and bytes[0] <> u8('/') then
+                    place = (fd: current, name: bytes)
+                end if
+                continue
+            end if
+            continue when length <= best or length > lenof bytes
+            continue when cmp.compare(mount[0..<length], bytes[0..<length]) <> cmp.equal
+            mut start: usize = length
+            if start < lenof bytes and mount[length - 1] <> u8('/') then
+                continue when bytes[start] <> u8('/')
+                inc start
+            end if
+            best = length
+            place.fd = current
+            if start == lenof bytes then
+                place.name = "."
+            else
+                place.name = bytes[start..<lenof bytes]
+            end if
+        end loop
+        if place.fd == 0 then
+            record_errno(self, 76)
+            fail io.no_access
+        end if
+    end locate
+
+    --  filestat is eight aligned 64-bit words. Its file type occupies
+    --  the low byte of word two, followed by padding.
+    stat: type = [8]u64
+
+    kind_of: (kind: u64) -> (named: io.entry_kind) =
+        named = if kind == 3 then io.subdirectory
+                elsif kind == 4 then io.regular
+                elsif kind == 7 then io.symbolic_link
+                else io.special end if
+    end kind_of
+
+    status_from: (found: stat) -> (result: io.status) =
+        result = (size: found[4], kind: kind_of(found[2] & 255),
+                  modified: (seconds: i64(found[6] / 1000000000),
+                             nanoseconds: u32(found[6] % 1000000000)),
+                  read_only: false, executable: false)
+    end status_from
+
+    lookup: (self: host, path: text.os_string, follow: u32)
+            -> (found: stat) ! mem.not_found | io.no_access | io.io_failed =
+        place := try locate(self, path)
+        mut info: stat = zeroed
+        try path_result(self, wasi.path_filestat_get(place.fd, follow,
+            usize(addr place.name[0]), lenof place.name, usize(addr info)))
+        found = info
+    end lookup
+
+    system_status_of: (self: host, path: text.os_string, links: io.link_handling)
+                      -> (found: io.status) ! mem.not_found | io.no_access | io.io_failed =
+        follow: u32 = if links == io.following then 1 else 0 end if
+        found = status_from(try lookup(self, path, follow))
+    end system_status_of
+
+    system_status_of_file: (self: host, opened: io.file)
+                           -> (found: io.status) ! io.io_failed =
+        clear_errno(self)
+        mut info: stat = zeroed
+        try checked(self, wasi.fd_filestat_get(descriptor_of(opened), usize(addr info)))
+        found = status_from(info)
+    end system_status_of_file
+
+    system_same_file: (self: host, left: text.os_string, right: text.os_string)
+                      -> (same: bool) ! io.io_failed =
+        same = false
+        first: stat = lookup(self, left, 1) else (problem)
+            _ = problem
+            fail io.io_failed
+        end
+        second: stat = lookup(self, right, 1) else (problem)
+            if problem == mem.not_found then
+                clear_errno(self)
+                return
+            end if
+            fail io.io_failed
+        end
+        same = first[0] == second[0] and first[1] == second[1]
+    end system_same_file
+
+    system_open_file: (self: host, path: text.os_string, options: io.open_options)
+                      -> (opened: io.file)
+                      ! io.already_exists | mem.not_found | io.no_access
+                      | io.is_a_directory | io.io_failed =
+        if not io.valid_options(options) then
+            record_errno(self, 28)
+            fail io.io_failed
+        end if
+        place := try locate(self, path)
+        mut flags: u32 = 0
+        if options.create then flags += 1 end if
+        if options.exclusive then flags += 4 end if
+        if options.truncate then flags += 8 end if
+        append: u32 = if options.append then 1 else 0 end if
+        --  FD_FILESTAT_GET and FD_SEEK, plus FD_READ or FD_WRITE with
+        --  FD_DATASYNC, FD_SYNC and FD_FILESTAT_SET_SIZE.
+        mut rights: u64 = 0x200004
+        if options.read then rights += 2 end if
+        if options.write then rights += 0x400051 end if
+        mut fd: u32 = 0
+        error: u32 = wasi.path_open(place.fd, 1, usize(addr place.name[0]),
+            lenof place.name, flags, rights, 0, append, usize(addr fd))
+        if error == 20 or error == 31 then
+            record_errno(self, error)
+            fail io.already_exists when error == 20
+            fail io.is_a_directory
+        end if
+        try path_result(self, error)
+        opened = file_of(fd)
+        found: io.status = system_status_of_file(self, opened) else (problem)
+            _ = wasi.fd_close(fd)
+            fail problem
+        end
+        if found.kind == io.subdirectory then
+            _ = wasi.fd_close(fd)
+            record_errno(self, 31)
+            fail io.is_a_directory
+        end if
+    end system_open_file
+
+    basic_open: (self: host, path: text.os_string, writing: bool)
+                -> (opened: io.file)
+                ! mem.not_found | io.no_access | io.is_a_directory | io.io_failed =
+        options: io.open_options = (read: not writing, write: writing,
+                                    create: writing, truncate: writing,
+                                    exclusive: false, append: false)
+        opened = system_open_file(self, path, options) else (problem)
+            fail mem.not_found when problem == mem.not_found
+            fail io.no_access when problem == io.no_access
+            fail io.is_a_directory when problem == io.is_a_directory
+            fail io.io_failed
+        end
+    end basic_open
+
+    system_open_read: (self: host, path: text.os_string) -> (opened: io.file)
+                      ! mem.not_found | io.no_access | io.is_a_directory | io.io_failed =
+        opened = try basic_open(self, path, false)
+    end system_open_read
+
+    system_open_write: (self: host, path: text.os_string) -> (opened: io.file)
+                       ! mem.not_found | io.no_access | io.is_a_directory | io.io_failed =
+        opened = try basic_open(self, path, true)
+    end system_open_write
+
+    system_close: (self: host, sink opened: io.file) -> none ! io.io_failed =
+        clear_errno(self)
+        try checked(self, wasi.fd_close(descriptor_of(opened)))
+    end system_close
+
+    system_rename: (self: host, old: text.os_string, new: text.os_string)
+                   -> none ! mem.not_found | io.no_access | io.io_failed =
+        source := try locate(self, old)
+        target := try locate(self, new)
+        try path_result(self, wasi.path_rename(source.fd, usize(addr source.name[0]),
+            lenof source.name, target.fd, usize(addr target.name[0]), lenof target.name))
+    end system_rename
+
+    system_synchronize: (self: host, opened: io.file, writing: io.synchronizing)
+                        -> none ! io.io_failed =
+        clear_errno(self)
+        fd: u32 = descriptor_of(opened)
+        if writing == io.data_only then
+            try checked(self, wasi.fd_datasync(fd))
+        else
+            try checked(self, wasi.fd_sync(fd))
+        end if
+    end system_synchronize
+
+    system_truncate: (self: host, opened: io.file, size: u64) -> none ! io.io_failed =
+        clear_errno(self)
+        try checked(self, wasi.fd_filestat_set_size(descriptor_of(opened), size))
+    end system_truncate
+
+    system_read_at: (self: host, opened: io.file, offset: u64, into: []mut u8)
+                    -> (count: usize) ! io.io_failed =
+        clear_errno(self)
+        count = 0
+        return when lenof into == 0
+        mut vector: [2]usize = zeroed
+        vector[0] = usize(addr into[0])
+        vector[1] = lenof into
+        mut got: usize = 0
+        try checked(self, wasi.fd_pread(descriptor_of(opened), usize(addr vector),
+                                       1, offset, usize(addr got)))
+        fail io.io_failed when got > lenof into
+        count = got
+    end system_read_at
+
+    system_write_at: (self: host, opened: io.file, offset: u64, bytes: []u8)
+                     -> none ! io.io_failed =
+        clear_errno(self)
+        mut written: usize = 0
+        while written < lenof bytes do
+            mut vector: [2]usize = zeroed
+            vector[0] = usize(addr bytes[written])
+            vector[1] = lenof bytes - written
+            mut got: usize = 0
+            try checked(self, wasi.fd_pwrite(descriptor_of(opened), usize(addr vector),
+                                            1, offset + u64(written), usize(addr got)))
+            fail io.io_failed when got == 0 or got > vector[1]
+            written += got
+        end while
+    end system_write_at
+
+    --  Preview 1 has neither permission bits nor a way to guarantee
+    --  owner-only creation. Fail before making a potentially public file.
+    system_set_read_only: (self: host, path: text.os_string, read_only: bool)
+                          -> none ! mem.not_found | io.no_access | io.io_failed =
+        _ = path
+        _ = read_only
+        record_errno(self, 58)
+        fail io.io_failed
+    end system_set_read_only
+
+    system_make_temporary: (self: host, names: any io.entropy,
+                            directory: text.os_string, into: []mut u8)
+                           -> (made: io.temporary from into)
+                           ! mem.not_found | io.no_access | io.io_failed =
+        _ = names
+        _ = directory
+        made = (opened: file_of(0), path: text.os_string_over(into[0..<0]))
+        record_errno(self, 58)
+        fail io.io_failed
+    end system_make_temporary
+
+    system_current_directory: (self: host, into: []mut u8)
+                              -> (path: text.os_string from into) ! io.io_failed =
+        clear_errno(self)
+        fail io.io_failed when lenof into == 0
+        _ = locate(self, text.os_string_over(".")) else (problem)
+            _ = problem
+            fail io.io_failed
+        end
+        into[0] = u8('.')
+        path = text.os_string_over(into[0..<1])
+    end system_current_directory
+
+    --  Preview 1 has no terminal queries.
+    system_is_terminal: (self: host, stream: io.file) -> (yes: bool) =
+        clear_errno(self)
+        _ = stream
+        yes = false
+    end system_is_terminal
+
+    system_window_size: (self: host, stream: io.file) -> (size: io.window)
+                        ! io.not_a_terminal | io.io_failed =
+        _ = stream
+        size = (rows: 0, columns: 0)
+        record_errno(self, 59)
+        fail io.not_a_terminal
+    end system_window_size
+
+    host is io.files
+        (open_read: system_open_read, open_write: system_open_write,
+         same_file: system_same_file, close: system_close)
+    host is io.file_system
+        (open_file: system_open_file, rename: system_rename,
+         status_of: system_status_of, status_of_file: system_status_of_file,
+         set_read_only: system_set_read_only, synchronize: system_synchronize,
+         truncate: system_truncate, read_at: system_read_at,
+         write_at: system_write_at, make_temporary: system_make_temporary,
+         current_directory: system_current_directory)
+    host is io.terminals
+        (is_terminal: system_is_terminal, window_size: system_window_size)
+end if

@@ -57,7 +57,7 @@ cleared: (self: host) -> none =
     system.clear_errno(self.services)
 end cleared
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> wasi then
     --  Keep a failure's errno in the system handle's cell.
     record: (self: host, problem: posix.errno) -> none =
         system.record_errno(self.services, problem)
