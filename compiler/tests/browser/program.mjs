@@ -1,12 +1,17 @@
 import {run} from '../../../runtime/browser/host.mjs';
 
 // Keep bytes written before a terminal trap for the fixture's panic oracle.
-export async function execute(bytes, input, {failStarts = 0, ...options}) {
+export async function execute(bytes, input, {failStarts = 0, waitForOutput, ...options}) {
     const stdout = [], stderr = [];
-    let status;
+    let status, publish;
+    const source = waitForOutput ? new Promise(resolve => { publish = resolve; }) : input;
     try {
         ({status} = await run(bytes, {
-            ...options, input, onStdout: data => stdout.push(data),
+            ...options, input: source,
+            onStdout(data) {
+                stdout.push(data);
+                publish?.(input);
+            },
             onStderr: data => stderr.push(data),
             admitWorker: () => failStarts-- <= 0,
         }));

@@ -37,12 +37,12 @@ def cases():
                  "thread-creation-and-join-order-writes", "thread-lock-one-thread"):
         yield RUNTIME / name / "main.ldn", 42, b"", b"", {}
     yield BROWSER / "threads.ldn", 0, b"", b"", {}
+    yield BROWSER / "nested.ldn", 0, b"", b"", {}
     yield BROWSER / "failure.ldn", 0, b"", b"", {"LANDIN_BROWSER_FAIL_STARTS": "1"}
     yield BROWSER / "requests.ldn", 0, b"WAIT 200 a\nNOW b\n", (
-        b"b done\na done\nstopped after 2 requests\n"), {
-        "LANDIN_BROWSER_INPUT_DELAY_MS": "50"}
+        b"b done\na done\nstopped after 2 requests\n"), {}
     yield BROWSER / "event-input.ldn", 0, b"xy", b"ready\nxy", {
-        "LANDIN_BROWSER_INPUT_DELAY_MS": "500"}
+        "LANDIN_BROWSER_WAIT_FOR_OUTPUT": "1"}
     yield BROWSER / "exhaustion.ldn", 125, b"", b"", {}
 
 

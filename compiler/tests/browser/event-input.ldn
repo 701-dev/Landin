@@ -1,4 +1,4 @@
---  Delay stdin publication in the runner. The reader starts first and
+--  The runner supplies stdin only after the first write. The reader starts first and
 --  must let the other fibre write before it receives a byte.
 import core/fibre
 import core/io

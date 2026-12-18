@@ -3,7 +3,7 @@
 const port = typeof process !== 'undefined' && process.versions?.node
     ? (await import('node:worker_threads')).parentPort : globalThis;
 const send = (message, transfer = []) => port.postMessage(message, transfer);
-let launch, reply, stopped = false;
+let launch, reply, supply, stopped = false;
 
 function fatal(error) {
     if (stopped) return;
@@ -20,6 +20,7 @@ function request(message) {
 }
 
 function boot({module, memory, stdin, inputState, epoch}) {
+    supply = bytes => { stdin = bytes; };
     const waiting = new Map();
     const dispatch = new MessageChannel();
     let exports, enter, main, finishing = false;
@@ -80,11 +81,12 @@ function boot({module, memory, stdin, inputState, epoch}) {
         const dest = range(offset, length);
         if (handle !== 0 || !dest) return -1;
         if (!dest.length) return 0;
-        if (!Atomics.load(inputState, 0)) return -2;
+        if (stdin === null) return -2;
+        if (stdin === false) return -1;
         for (;;) {
-            const start = Atomics.load(inputState, 1);
+            const start = Atomics.load(inputState, 0);
             const end = Math.min(start + dest.length, stdin.length);
-            if (Atomics.compareExchange(inputState, 1, start, end) === start) {
+            if (Atomics.compareExchange(inputState, 0, start, end) === start) {
                 dest.set(stdin.subarray(start, end));
                 return end - start;
             }
@@ -167,6 +169,7 @@ port.onmessage = ({data}) => {
     try {
         switch (data.kind) {
             case 'boot': boot(data); break;
+            case 'stdin': supply(data.bytes); break;
             case 'launch': launch(data); break;
             case 'reply': {
                 const resolve = reply;

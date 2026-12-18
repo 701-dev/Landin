@@ -20,7 +20,7 @@ try {
     for (const [name, property] of [
         ['LANDIN_BROWSER_MAX_WORKERS', 'maxWorkers'],
         ['LANDIN_BROWSER_FAIL_STARTS', 'failStarts'],
-        ['LANDIN_BROWSER_INPUT_DELAY_MS', 'inputDelayMs'],
+        ['LANDIN_BROWSER_WAIT_FOR_OUTPUT', 'waitForOutput'],
     ]) {
         if (process.env[name] !== undefined) options[property] = integer(process.env[name], name);
     }

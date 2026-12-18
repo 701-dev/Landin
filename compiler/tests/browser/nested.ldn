@@ -1,0 +1,60 @@
+--  Join a group from inside a Worker. Neither child can finish before
+--  the other starts. Both fail, and the parent sees exactly one claim.
+import core/atomic
+import core/io
+import core/mem
+import hosted/system
+import hosted/thread
+
+left_failed: atom
+right_failed: atom
+failures: type = left_failed | right_failed | mem.out_of_memory | io.io_failed
+
+mut outer: [32768]u8 = zeroed
+mut inner: [32768]u8 = zeroed
+mut arrived: atomic.cell(u32) = zeroed
+mut finished: atomic.cell(u32) = zeroed
+
+race: (inout left: bool) -> none ! failures =
+    _ = atomic.add(addr arrived, u32(1))
+    while atomic.load(addr arrived) < 2 do
+    end while
+    _ = atomic.add(addr finished, u32(1))
+    fail left_failed when left
+    fail right_failed
+end race
+
+parent: (inout seed: u32) -> none ! failures =
+    _ = seed
+    mut pair := try thread.group_over(failure_type: failures, host: system.new(),
+                                      backing: inner, count: 2)
+    defer thread.join(pair) else none
+    try thread.admit(pair, race, true)
+    thread.admit(pair, race, false) else (problem)
+        atomic.store(addr arrived, u32(2))
+        fail problem
+    end
+    mut claimed: bool = false
+    thread.join(pair) else (problem)
+        claimed = problem == left_failed or problem == right_failed
+    end
+    fail io.io_failed when not claimed or atomic.load(addr finished) <> 2
+    try thread.join(pair)
+end parent
+
+run: () -> none ! failures =
+    mut group := try thread.group_over(failure_type: failures, host: system.new(),
+                                       backing: outer, count: 1)
+    defer thread.join(group) else none
+    try thread.admit(group, parent, u32(0))
+    try thread.join(group)
+end run
+
+public main: () -> (code: i32) =
+    code = 1
+    run() else (problem)
+        _ = problem
+        return
+    end
+    code = 0
+end main

@@ -26,7 +26,7 @@ function collect(chunks) {
 }
 
 export async function run(bytes, {
-    input = new Uint8Array(), timeoutMs, inputDelayMs = 0, maxWorkers = Infinity,
+    input = new Uint8Array(), timeoutMs, maxWorkers = Infinity,
     admitWorker = () => true, onStdout, onStderr,
 } = {}) {
     if (!WorkerClass) throw Error('wasm32-browser requires Workers');
@@ -34,29 +34,38 @@ export async function run(bytes, {
         throw Error('wasm32-browser requires cross-origin isolation (COOP and COEP)');
     if (typeof SharedArrayBuffer !== 'function' || typeof Atomics !== 'object')
         throw Error('wasm32-browser requires SharedArrayBuffer and Atomics');
-    if (!(input instanceof Uint8Array) || input.length > 0xffffffff)
-        throw TypeError('expected a Uint8Array of at most 4294967295 input bytes');
+    function copyInput(bytes) {
+        if (!(bytes instanceof Uint8Array) || bytes.length > 0xffffffff)
+            throw TypeError('expected a Uint8Array of at most 4294967295 input bytes');
+        const copy = new Uint8Array(new SharedArrayBuffer(bytes.length));
+        copy.set(bytes);
+        return copy;
+    }
 
-    const stdin = new Uint8Array(new SharedArrayBuffer(input.length));
-    stdin.set(input);
+    // Snapshot immediate input before the first await. Pending input can
+    // depend on output from the running program. A rejected read becomes
+    // an ordinary I/O error, even if it rejects during compilation.
+    let stdin = input instanceof Uint8Array ? copyInput(input) : null;
+    const pending = stdin ? null : Promise.resolve(input).then(copyInput, () => false)
+        .catch(() => false);
     const module = await WebAssembly.compile(bytes);
     const memory = new WebAssembly.Memory({
         initial: minimumPages(module), maximum: 65536, shared: true,
     });
-    // Word 0 publishes the complete input, word 1 is the next unread byte.
-    const inputState = new Uint32Array(new SharedArrayBuffer(8));
+    // All Workers draw bytes from one cursor.
+    const inputState = new Uint32Array(new SharedArrayBuffer(4));
     const epoch = performance.timeOrigin + performance.now();
     const records = new Map();
     const freeTLS = [];
     const output = [];
-    let nextId = 1, children = 0, closed = false, timeout, inputTimer;
-    let publish;
-    const available = new Promise(resolve => { publish = resolve; });
-
-    function publishInput() {
-        Atomics.store(inputState, 0, 1);
-        publish();
-    }
+    let nextId = 1, children = 0, closed = false, timeout;
+    const available = pending?.then(checked(bytes => {
+        stdin = bytes;
+        for (const record of records.values()) {
+            if (record.worker && !record.stopping)
+                record.worker.postMessage({kind: 'stdin', bytes});
+        }
+    })) ?? Promise.resolve();
 
     // A Worker ceases all Wasm access before reporting terminal transfer.
     // Wait for Node's termination acknowledgement before releasing its TLS.
@@ -136,10 +145,6 @@ export async function run(bytes, {
             record.tls = allocation;
             reply(record.parent, record.id);
             record.parent = null;
-        } else if (inputDelayMs) {
-            inputTimer = setTimeout(publishInput, inputDelayMs);
-        } else {
-            publishInput();
         }
         record.worker.postMessage({
             kind: 'launch', prepared: record.prepared, tls: record.tls,
@@ -210,7 +215,6 @@ export async function run(bytes, {
     } finally {
         closed = true;
         clearTimeout(timeout);
-        clearTimeout(inputTimer);
         await Promise.all([...records.values()].filter(r => r.worker).map(terminate));
         records.clear();
     }
