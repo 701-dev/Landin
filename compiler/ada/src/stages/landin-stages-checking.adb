@@ -43853,7 +43853,8 @@ package body Landin.Stages.Checking is
          if Landin.Targets."=" (Facts, Landin.Targets.Wasm32_Browser) then
             return
               (if Name = "__browser_finish" then Shape = ""
-               elsif Name in "__browser_start" | "__browser_now" then Shape = "p"
+               elsif Name in "__browser_start" | "__browser_now"
+               then Shape = "p"
                elsif Name in "__browser_join" | "__browser_delay"
                then Shape = "w"
                elsif Name in "__browser_read" | "__browser_write"
