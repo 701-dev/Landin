@@ -1493,7 +1493,7 @@ Gate 50272540111 passed.
 
 ### R30.40 — `wasm32-browser` and concurrency
 
-Status: planned
+Status: active
 Depends on: R30.30
 
 Add the browser JS host bridge, `hosted/events` + stackful `core/fibre` over
