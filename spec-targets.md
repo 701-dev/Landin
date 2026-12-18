@@ -360,12 +360,41 @@ On `wasm32-browser`, `compiler.arch` is `wasm32` and `compiler.os` is
 `browser` (D6796). The host runs [1970]'s `landin_main() -> i32` on a
 dedicated Worker. It creates fresh shared linear memory with the minimum
 page count in the module's `landin.pages` section (one little-endian u32)
-and a maximum of 65,536 pages. The application instance calls `init` once
-before entry. Other instances import the same `landin.memory` and leave
-the application's data untouched. All use the freestanding module's
+and a maximum of 65,536 pages. Every instance imports the same
+`landin.memory`. All use the freestanding module's
 pointer and table layout. The only external routine declarations admitted
 are the scalar signatures of `platform/browser`. Each `__browser_NAME`
-names the import `landin.NAME`.
+names the import `landin.NAME`. The bridge implements `read`, `try_read`,
+`write`, `now`, `delay`, `start`, `join` and `finish` in this namespace.
+Each returns one i32. The three stream operations take three i32 arguments
+(handle, byte offset and count). `finish` takes none. Each remaining call
+takes one i32. `read`, `delay`, `start` and `join` may suspend the calling
+Worker.
+
+The module exports its imported `memory` and the immutable i32 globals
+`__heap_base` and `tls_size`. The latter counts each Worker's thread storage
+and 64 KiB panic reserve together. Mutable i32 globals `sp`, `limit` and
+`tls` hold the shadow stack pointer, lower bound and thread storage base.
+The application Worker uses their initial values and calls the exported
+`init() -> ()` once before `landin_main`. Children never call `init`, so
+they leave application data intact. Each child sets `tls` to the base of a
+disjoint, zeroed, 16-byte aligned region of `tls_size` bytes. The exported
+`enter(context: i32) -> ()` installs the prepared stack's pointer and limit
+and invokes its entry with the saved argument. The entry must never return.
+
+The compiler imports two additional operations when their respective
+builtins occur. Both take two i32 words and return no value.
+
+- `landin.prepare(base, length)` runs synchronously after the slice checks
+  and before the first frame is written. The Worker discards every parked
+  continuation whose saved pointer is in the supplied half-open byte range.
+  Both operands are unsigned and the exclusive end can be 2³². A discarded
+  continuation cannot be resumed. Disjoint stacks remain resumable.
+- `landin.switch(from, to)` suspends after the leaving pointer `from` has
+  been stored through `save`. The Worker parks the continuation under
+  `from` with its limit and schedules `to`. After `finish` the next switch
+  discards the leaving continuation instead. A terminal transfer to zero
+  ends a child Worker.
 
 For [1995], preparation takes 16 bytes at the aligned top of the supplied
 slice. The limit is the slice's base. Each call checks its shadow frame
@@ -385,6 +414,12 @@ transfer retires its continuation. Fibres on the same Worker share
 thread storage and a separate panic reserve. Atomic operations on shared
 memory use naturally aligned, sequentially consistent Wasm atomics.
 Joining a thread waits until it can no longer touch its backing.
+
+A contended lock rechecks its atomic word after a one-millisecond timer.
+Unlocking does not wake the timer. When reads and deadlines are pending
+together, the event loop caps its next wait at one millisecond to retry
+input. With only reads pending it can suspend until input arrives. Timer
+delivery can be later than requested.
 
 ## HOSTED START AND THE HOST LIBRARY
 

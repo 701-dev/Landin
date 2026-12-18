@@ -2145,12 +2145,12 @@ target's call alignment and lays a first frame that, when resumed, calls
 `entry(argument)`, ends the frame-pointer chain and its unwind information there,
 and holds the stack's limit: the slice's base plus the target's margin. A slice
 too small for that frame and the margin traps `stack_exhausted`.
-`compiler.stack_switch(save, resume)` takes a `ptr mut usize` and a `usize`. It
-saves the callee-saved registers, the frame pointer and the current stack's limit
-on the current stack, stores the stack pointer through `save`, resumes the context
-`resume` names with its limit, and returns when something resumes the saved one.
-Both evaluate arguments once, left to right. Only native machine targets and
-[`wasm32-browser`](spec-targets.md#browser-execution) admit these operations.
+`compiler.stack_switch(save, resume)` takes a `ptr mut usize` and a `usize`.
+It saves the callee-saved registers, frame pointer and limit, stores the stack
+pointer through `save`, resumes `resume` with its limit and returns when the saved
+context resumes. Both evaluate arguments once, left to right. Arguments outside
+this contract and targets other than native machines and
+[`wasm32-browser`](spec-targets.md#browser-execution) are refused.
 
 A switch is a full compiler memory boundary: no ordinary access is carried across
 one in a register. A fibre gives the core away only inside a call to an entry of

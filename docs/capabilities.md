@@ -31,7 +31,7 @@ each target, by language construct and by library module.
 | `xtensa` | windowed LX6 and LX7 firmware, ILP32; physical ESP32 and ESP32-S3 RAM and boot ports | Espressif QEMU chip controls and complete corpus on exact CPUs with explicitly virtual RAM | lines with `--debug=lines`; no gate debugger session |
 | `wasm32` | freestanding WebAssembly module | [Wasmtime and Node](measurement.md#freestanding-webassembly) | none |
 | `wasm32-wasi` | WASI Preview 1 command | Wasmtime | none |
-| `wasm32-browser` | shared memory and Workers | Chromium and Node | none |
+| `wasm32-browser` | shared memory and Workers | No gate execution yet. [Local tests](../compiler/tests/browser.py) run on Node and headless Chromium. | none |
 | `rv32` | RV32IMC and RV32IMAC firmware, ilp32 | Espressif's QEMU, `sifive_e` and `esp32c3` | lines with `--debug=lines`; no gate session |
 
 - **Browser WebAssembly** runs [on a Worker](refine.md#browser-webassembly).

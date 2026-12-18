@@ -6088,6 +6088,13 @@ failed check's handler. `--stack-report` gives the margin as
 | RV64 and RV32 | 768 |
 | Xtensa | 1024 |
 | Cortex-M | 384, and 528 with a float unit |
+| `wasm32-browser` | 0, with a separate panic reserve |
+
+On the browser target, allow for the starting object that `stacks.prepare`
+places at the top, then round the remaining top down to 16-byte alignment.
+Allow another 16 bytes for the prepared context above the entry's frame
+depth. The report's `prepared_bytes` and `entry_bytes` describe this same
+reservation. Count it once.
 
 A switch carries each stack's limit with the registers it saves.
 

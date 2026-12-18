@@ -1510,7 +1510,9 @@ Workers share linear memory and use Wasm atomics. The browser runner
 checks pending input, failure delivery, admission retry, thread storage,
 stack reuse and a fatal child panic. It distinguishes a checked stack
 trap from engine exhaustion. Q-1290 confirms separate limits
-for caller backing and the engine stack (D6796).
+for caller backing and the engine stack (D6796). Preparing reused
+backing now retires discarded JSPI resumptions. The browser runner
+checks both limits on switched stacks. SR-4205 tracks CI execution.
 
 ### R30 gate
 
