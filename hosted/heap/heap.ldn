@@ -666,6 +666,8 @@ end peak_in_use
 --- larger than the largest class takes its pages from a kept run that holds
 --- them before it maps any: on POSIX systems the run's first pages, and on
 --- Windows, which keeps whole mappings, one with at most twice its pages.
+--- WASI cannot shrink linear memory. It counts even the runs evicted
+--- from this cache, which it keeps on a separate list for reuse.
 --- With `in_use` it is everything the heap has mapped.
 public kept: (memory: heap) -> (bytes: usize) =
     _ = memory.reserved

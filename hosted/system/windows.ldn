@@ -349,15 +349,21 @@ fixed if compiler.os == windows then
     --  The standard streams are `GetStdHandle`'s, and the root is
     --  platform/windows'.
     --- Return a handle to the process arguments and standard streams.
-    --- Use `hosted/blocking` for operations that wait. Close regular files
-    --- explicitly. Copies of the handle use the calling thread's last-error
-    --- and last-signal cells (D503). Use `over` to supply your own cells.
+    --- The handle borrows nothing. The arguments and streams belong to the
+    --- process. Use `hosted/blocking` for operations that wait. Opening a
+    --- regular file for writing with `open_write` creates or truncates it.
+    --- Close regular files explicitly.
+    ---
+    --- The handle and its copies use the calling thread's last-error and
+    --- last-signal cells (D503), so threads sharing a handle never see
+    --- each other's failures. Use `over` to supply your own cells.
     ---
     --- The native entry sets up the arguments. A C main must first call
     --- `_landin_host_initialize_arguments(argc, argv, envp)` on POSIX or
     --- `_landin_host_initialize_command_line()` on Windows. Without this
-    --- initialization a native call prints a diagnostic and traps. On WASI
-    --- the first handle loads the command arguments and environment.
+    --- initialization a native call names the missing call on standard
+    --- error and traps. On WASI the first handle loads the command
+    --- arguments and environment.
     public new: () -> (handle: host) =
         _ = windows.arguments()
         handle = (failure: calling_thread, signal: calling_thread)

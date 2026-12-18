@@ -17,7 +17,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 RUNTIME = fixture_meta.FIXTURES / "runtime"
 SMOKE = HERE / "wasi"
-PROBES = {"files": (44, b"", b""),
+PROBES = {"preopens": (45, b"", b""),
+          "files": (44, b"", b""),
           "providers": (42, b"file data\n", b"stdin data\n"),
           "pages": (43, b"", b"")}
 
@@ -88,7 +89,7 @@ def discover():
     return names, excluded, set(counterparts)
 
 
-def wasmtime_run(image, expected, *argv):
+def wasmtime_run(image, expected, *argv, nested=False):
     import wasmtime as w
 
     config = w.Config()
@@ -98,9 +99,18 @@ def wasmtime_run(image, expected, *argv):
     if any(item.module != "wasi_snapshot_preview1" for item in module.imports):
         raise ValueError("unexpected import namespace")
     wasi = w.WasiConfig()
-    wasi.argv = ["program", *argv]
     wasi.env = [("LANDIN_TEST", "one=two")]
-    wasi.preopen_dir("work", ".")
+    if nested:
+        prefix = "/".join(["a"] * 2048)  # 4095 bytes
+        mounts = [("work", prefix), ("private", prefix + "/private")]
+        if argv[0] == "long-first":
+            mounts.reverse()
+        for host, guest in mounts:
+            wasi.preopen_dir(host, guest)
+        wasi.argv = ["program", prefix + "/file", prefix + "/private/file"]
+    else:
+        wasi.argv = ["program", *argv]
+        wasi.preopen_dir("work", ".")
     wasi.inherit_stdin()
     wasi.inherit_stdout()
     wasi.inherit_stderr()
@@ -143,8 +153,9 @@ def wasmtime_run(image, expected, *argv):
         raise ValueError(f"expected {expected}, got {actual}")
 
 
-def run(directory, image, expected, argv, stdin, output, merged=False, error=None):
-    command = [sys.executable, __file__, "--wasmtime", image, str(expected), *argv]
+def run(directory, image, expected, argv, stdin, output, merged=False, error=None,
+        mode="--wasmtime"):
+    command = [sys.executable, __file__, mode, image, str(expected), *argv]
     result = subprocess.run(command, cwd=directory, input=stdin, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT if merged else subprocess.PIPE,
                             timeout=120)
@@ -220,7 +231,26 @@ def check(name, compilers, counterparts, directory):
             first = image.read_bytes()
         elif image.read_bytes() != first:
             raise ValueError("different bytes between compiler builds")
-    run(directory, image, expected, *arguments)
+    if name == "preopens":
+        sentinels = [work / "private" / "file", directory / "private" / "file"]
+        for path in sentinels:
+            path.parent.mkdir()
+        failures = []
+        for order in ("short-first", "long-first"):
+            for path in sentinels:
+                path.write_bytes(b"keep")
+            try:
+                run(directory, image, expected, [order], b"", output, error=error,
+                    mode="--preopens")
+            except ValueError as exc:
+                failures.append(f"{order}: {exc}")
+            for path in sentinels:
+                if path.read_bytes() != b"keep":
+                    failures.append(f"{order}: truncated {path.relative_to(directory)}")
+        if failures:
+            raise ValueError("; ".join(failures))
+    else:
+        run(directory, image, expected, *arguments)
     return f"{expected} {len(first)} {hashlib.sha256(first).hexdigest()}"
 
 
@@ -269,7 +299,9 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--wasmtime"]:
+    if sys.argv[1:2] == ["--preopens"]:
+        wasmtime_run(*sys.argv[2:], nested=True)
+    elif sys.argv[1:2] == ["--wasmtime"]:
         wasmtime_run(*sys.argv[2:])
     else:
         sys.exit(main())

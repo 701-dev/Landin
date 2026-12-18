@@ -28,6 +28,17 @@ probe: () -> (code: i32) ! ... =
     try io.write(host, io.err(host), data.val[131040..<131040 + received])
     mem.release(memory, block, 131072)
     return when heap.in_use(memory) <> before
+    --  Larger than the common cache budget. Linear memory keeps these
+    --  pages even after the common allocator gives them back.
+    idle := heap.kept(memory)
+    large: usize = 33554433
+    run := try mem.allocate(memory, large, usize(16))
+    extent := heap.in_use(memory) - before
+    mem.release(memory, run, large)
+    return when heap.kept(memory) <> idle + extent
+    again := try mem.allocate(memory, large, usize(16))
+    return when heap.kept(memory) <> idle
+    mem.release(memory, again, large)
     code = 42
 end probe
 

@@ -18,6 +18,7 @@ fixed if compiler.os == wasi then
             base: usize = link.val
             size: usize = load_word(base + word)
             if size >= length then
+                idle_bytes -= length
                 address = base + (size - length)
                 if size == length then
                     link.val = load_word(base)
@@ -41,6 +42,7 @@ fixed if compiler.os == wasi then
         store_word(origin, spare)
         store_word(origin + word, length)
         spare = origin
+        idle_bytes += length
         status = 0
     end release_pages
 

@@ -1,5 +1,6 @@
 {
   "device and completion barriers": [
+    "library-shared-cache",
     "measure-library-data",
     "r630-memory-scalars"
   ],
@@ -176,7 +177,6 @@
     "fibre-stack-past-limit-traps",
     "fibre-turns-end-keeps-lap",
     "fibre-turns-interleave",
-    "library-shared-cache",
     "measure-fibre-switches",
     "network-fake-names",
     "network-fake-turns-exchange",

@@ -41,6 +41,7 @@ public space: type = system.space
 --- `hosted/system`'s `last_errno` does: the cell is the system handle's,
 --- which this provider's own calls report through too. Zero means the
 --- handle's most recent call of any concept did not fail with an errno.
+--- On WASI the numbers are Preview 1 errno values, such as 44 for ENOENT.
 public last_errno: (handle: host) -> (number: i32) =
     number = system.last_errno(handle.services)
 end last_errno

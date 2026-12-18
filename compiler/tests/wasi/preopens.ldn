@@ -1,0 +1,22 @@
+import core/io
+import hosted/blocking
+
+probe: () -> (code: i32) ! ... =
+    host := blocking.new()
+    short := try io.argument(host, 0)
+    nested := try io.argument(host, 1)
+    made := try io.open_write(host, short)
+    try io.close(host, made)
+    code = 1
+    wrong := io.open_write(host, nested) else (problem)
+        if problem == io.io_failed and blocking.last_errno(host) == 37 then
+            code = 45
+        end if
+        return
+    end
+    try io.close(host, wrong)
+end probe
+
+public main: () -> (code: i32) =
+    code = probe() else 2
+end main

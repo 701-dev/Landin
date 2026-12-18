@@ -97,10 +97,11 @@ end space
 ---
 --- Zero means that the handle's most recent call of any concept did not
 --- fail with an errno: each call clears the cell before it asks the system.
---- A nonzero value is the exact errno captured for the terminal call before
---- the provider made any other host call: its number
---- as the system gives it, platform/posix's `number` of the atom the call
---- failed with.  Retriable EINTR attempts are internal and do not replace
+--- On WASI a nonzero value is a Preview 1 errno number, including for
+--- local refusals such as a preopen name too long to check (37).
+--- On POSIX it is platform/posix's `number` of the atom the terminal call
+--- failed with, captured before the provider made any other host call.
+--- Retriable EINTR attempts are internal and do not replace
 --- a previously reported operation with a failure.
 public last_errno: (handle: host) -> (number: i32) =
     match handle.failure
@@ -399,15 +400,21 @@ fixed if compiler.os <> windows and compiler.os <> wasi then
     --  The standard streams are descriptors 0, 1 and 2, and the root is
     --  platform/posix's.
     --- Return a handle to the process arguments and standard streams.
-    --- Use `hosted/blocking` for operations that wait. Close regular files
-    --- explicitly. Copies of the handle use the calling thread's last-error
-    --- and last-signal cells (D503). Use `over` to supply your own cells.
+    --- The handle borrows nothing. The arguments and streams belong to the
+    --- process. Use `hosted/blocking` for operations that wait. Opening a
+    --- regular file for writing with `open_write` creates or truncates it.
+    --- Close regular files explicitly.
+    ---
+    --- The handle and its copies use the calling thread's last-error and
+    --- last-signal cells (D503), so threads sharing a handle never see
+    --- each other's failures. Use `over` to supply your own cells.
     ---
     --- The native entry sets up the arguments. A C main must first call
     --- `_landin_host_initialize_arguments(argc, argv, envp)` on POSIX or
     --- `_landin_host_initialize_command_line()` on Windows. Without this
-    --- initialization a native call prints a diagnostic and traps. On WASI
-    --- the first handle loads the command arguments and environment.
+    --- initialization a native call names the missing call on standard
+    --- error and traps. On WASI the first handle loads the command
+    --- arguments and environment.
     public new: () -> (handle: host) =
         _ = posix.arguments()
         handle = (failure: calling_thread, signal: calling_thread)
