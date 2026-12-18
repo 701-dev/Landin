@@ -3231,14 +3231,19 @@ class RoadmapStructure(unittest.TestCase):
         row_id = SCHEDULED_ROW[:-len(".md")]
         sections = dict(re.findall(r"^### (R\d+\.\d+) — [^\n]*\n(.*?)(?=^##)",
                                    real_roadmap() + "\n##", re.M | re.S))
-        later = next(work for work in UNFINISHED
+        #  The last unfinished items can all cite the same row. In that
+        #  case reopen a non-citing item in the control's copy only.
+        later = next(work for work in UNFINISHED + FINISHED
                      if work != SCHEDULED
                      and not re.search(r"(?<![\w-])%s(?![\w-])"
                                        % re.escape(row_id),
                                        sections.get(work, "")))
-        said = register_faults(rows={SCHEDULED_ROW: lambda text: text.replace(
-            "status: scheduled " + SCHEDULED,
-            "status: scheduled %s, %s" % (SCHEDULED, later))})
+        edit = (restate(later, "complete", "planned")
+                if later in FINISHED else None)
+        said = register_faults(edit, rows={
+            SCHEDULED_ROW: lambda text: text.replace(
+                "status: scheduled " + SCHEDULED,
+                "status: scheduled %s, %s" % (SCHEDULED, later))})
         self.assertTrue(any("is scheduled on %s, whose text does not name it"
                             % later in why for why in said))
 
