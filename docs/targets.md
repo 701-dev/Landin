@@ -137,8 +137,10 @@ For multiple results or an aggregate the first parameter points to caller
 storage. A fallible call uses that storage for success values and returns
 an i32 status, zero on success or the failure ordinal.
 
-Each routine dispatches its basic blocks with a loop and `br_table`.
-Wasm locals hold the program counter and frame pointer. The shadow stack
+A routine with only forward edges branches directly to its basic blocks.
+A back edge calls for a loop and `br_table`, with the program counter in
+a local. The compiler reuses locals of the same type when their values
+are no longer live. A local holds the frame pointer. The shadow stack
 resides in private linear memory. Atomic operations on it have no other
 thread to synchronize with. An indirect call checks a private table slot
 against the interned signature. Slot zero is empty.

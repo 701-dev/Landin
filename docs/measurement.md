@@ -503,16 +503,16 @@ from the native linked-image size comparisons.
 | Runtime fixture | Bytes | Wasmtime and Node |
 | --- | ---: | --- |
 | `recursive-fibonacci` | 664 | 42 |
-| `checked-overflow-traps` | 319 | unreachable |
+| `checked-overflow-traps` | 293 | unreachable |
 | `module-mixed-array-repetition-holds-hybrid` | 1,171 | 42 |
-| `declared-errors-indirect-abi` | 1,662 | 42 |
-| `generic-erased-aggregate-try` | 3,742 | 42 |
-| `any-converts-to-parents` | 2,992 | 71 |
-| `checked-i64-product-carries-out-traps` | 350 | unreachable |
-| `float-to-integer-nan-traps` | 320 | unreachable |
-| `library-shared-sort` | 2,794 | 42 |
-| `library-shared-interpolation` | 12,301 | 42 |
-| `library-shared-unicode` | 17,679 | 42 |
+| `declared-errors-indirect-abi` | 1,622 | 42 |
+| `generic-erased-aggregate-try` | 3,537 | 42 |
+| `any-converts-to-parents` | 2,887 | 71 |
+| `checked-i64-product-carries-out-traps` | 337 | unreachable |
+| `float-to-integer-nan-traps` | 294 | unreachable |
+| `library-shared-sort` | 2,722 | 42 |
+| `library-shared-interpolation` | 12,058 | 42 |
+| `library-shared-unicode` | 17,512 | 42 |
 
 With Node on PATH and the Python package `wasmtime==51.0.0` installed,
 run `python3 compiler/tests/wasm.py DEBUG RELEASE` with the paths of two
