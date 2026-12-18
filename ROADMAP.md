@@ -1447,7 +1447,7 @@ gate run `50160639658` passed on `74dc0be55c2d`.
 
 ### R30.20 — `wasm32` freestanding backend
 
-Status: active
+Status: complete
 Depends on: R30.10
 
 Implement `--target=wasm32` emitting WebAssembly modules directly from
@@ -1458,6 +1458,13 @@ Node.
 Exit evidence: freestanding runtime corpus passing on `wasmtime` and Node;
 deterministic `.wasm` output verified; size baselines added to
 `docs/measurement.md`.
+
+Done: `refine compile --target=wasm32` writes freestanding modules directly
+from verified IR (D6794). Repeated static data expands at instantiation
+after the billion-byte fixtures exposed expansion in the compiler. Eleven
+runtime cases passed Wasmtime and Node, with byte-identical debug and
+release compiler output and sizes in `docs/measurement.md`. Both compilers
+agreed on all 5,328 Wasm manifest requests.
 
 ### R30.30 — `wasm32-wasi`
 
