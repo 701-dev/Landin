@@ -34,7 +34,7 @@ kind_at: (index: usize) -> (which: signal.kind) =
             else signal.user2 end if
 end kind_at
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> browser then
     --  Keep an arrival of the system's signal `number`, unless one waits to
     --  be read already or it is no signal this provider watches.
     arrive: (state: ptr mut loop_state, number: i32) -> none =

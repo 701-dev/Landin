@@ -4,7 +4,7 @@
 import core/io
 import platform/posix
 
-fixed if compiler.os <> windows and compiler.os <> wasi then
+fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     --  The system gives at most so much at once, and a signal may interrupt it
     --  before it gives anything; both are asked again for the rest.
     system_fill_random: (self: host, into: []mut u8) -> none ! io.io_failed =

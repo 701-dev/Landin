@@ -7,7 +7,7 @@ import core/net
 import core/text
 import platform/posix
 
-fixed if compiler.os <> windows and compiler.os <> wasi then
+fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     --- Make the system's record of the internet address `at`, as
     --- `posix.internet_record` lays one out: C's `struct sockaddr_in` for an
     --- IPv4 address and `struct sockaddr_in6` for an IPv6 one.  The IPv6

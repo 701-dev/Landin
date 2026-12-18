@@ -1,0 +1,48 @@
+--  Exhaust the prepared shadow stack in a child Worker. Its selected
+--  handler writes a distinct marker on the Worker's panic stack; only
+--  the subsequent fatal trap ends the application Worker's join.
+import core/mem
+import core/panic
+import hosted/system
+import hosted/thread
+import platform/browser
+
+public panic_handler: (kind: panic.panic_kind, site: u32) -> noreturn =
+    if kind == panic.stack_exhausted and site <> 0 then
+        message: []u8 = "stack_exhausted\n"
+        _ = browser.write(2, usize(addr message[0]), lenof message)
+    end if
+    compiler.unreachable()
+end panic_handler
+
+descend: (depth: u32) -> (sum: u32) =
+    --  Keep a byte of each frame live across a recursive call.
+    mut bytes: [128]u8 = zeroed
+    index: usize = usize(depth % 128)
+    bytes[index] = u8(index)
+    sum = descend(depth + 1) + u32(bytes[index])
+end descend
+
+dive: (inout depth: u32) -> none ! mem.out_of_memory =
+    _ = descend(depth)
+end dive
+
+sleeper: (inout delay: u32) -> none ! mem.out_of_memory =
+    _ = browser.delay(delay)
+end sleeper
+
+mut backing: [16384]u8 = zeroed
+
+run: (host: system.host) -> none ! mem.out_of_memory =
+    mut workers := try thread.group_over(failure_type: mem.out_of_memory,
+                                         host: host, backing: backing, count: 2)
+    defer thread.join(workers) else none
+    try thread.admit(workers, sleeper, u32(60000))
+    try thread.admit(workers, dive, u32(0))
+    try thread.join(workers)
+end run
+
+public main: () -> (code: i32) =
+    run(system.new()) else none
+    code = 1
+end main

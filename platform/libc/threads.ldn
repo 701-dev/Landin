@@ -4,7 +4,7 @@
 --  which a FreeBSD program that names one of them links (D518).  Each
 --  returns its errno itself, zero for success, and sets no errno cell.
 
-fixed if compiler.os <> windows and compiler.os <> wasi then
+fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     --- A thread's attributes, `pthread_attr_t`, as room for any system's:
     --- glibc's is 56 bytes on x86-64 and RV64 and 64 on arm64, Darwin's 64,
     --- and FreeBSD's one pointer. Declare it `zeroed` and fill it with

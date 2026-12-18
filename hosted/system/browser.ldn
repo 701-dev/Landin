@@ -1,0 +1,70 @@
+--  The Worker receives three stream handles from its supervisor. It has
+--  no argument vector. The common system handle owns its error cells.
+import core/io
+import core/mem
+import core/text
+
+fixed if compiler.os == browser then
+    --- Use the calling Worker's last-error cell.
+    public new: () -> (handle: host) =
+        handle = (failure: calling_thread, signal: calling_thread)
+    end new
+
+    --- Use the last-error cell in the caller's storage.
+    public over: (inout state: space) -> (handle: host from state) =
+        state = (failure: 0, signal: 0)
+        handle = (failure: addr state.failure, signal: addr state.signal)
+    end over
+
+    --- Save a bridge failure in the handle's last-error cell.
+    public record_errno: (handle: host, problem: u32) -> none =
+        keep_failure(handle, i32(problem))
+    end record_errno
+
+    --- Return the browser's stream handle.
+    public descriptor_of: (opened: io.file) -> (result: u32) =
+        result = u32(usize(opened))
+    end descriptor_of
+
+    --- Wrap a stream handle granted by the browser host.
+    public file_of: (opened: u32) -> (result: io.file) =
+        result = io.file(usize(opened))
+    end file_of
+
+    system_input: (self: host) -> (stream: io.file) =
+        _ = self
+        stream = file_of(0)
+    end system_input
+
+    system_out: (self: host) -> (stream: io.file) =
+        _ = self
+        stream = file_of(1)
+    end system_out
+
+    system_err: (self: host) -> (stream: io.file) =
+        _ = self
+        stream = file_of(2)
+    end system_err
+
+    system_arguments_length: (self: host) -> (count: usize) =
+        _ = self
+        count = 0
+    end system_arguments_length
+
+    system_argument: (self: host, index: usize)
+                     -> (value: text.os_string from self) ! mem.not_found =
+        _ = self
+        _ = index
+        fail mem.not_found
+    end system_argument
+
+    system_program_name: (self: host) -> (name: text.os_string from self) =
+        _ = self
+        name = text.os_string_over("")
+    end system_program_name
+
+    host is io.process
+        (input: system_input, out: system_out, err: system_err,
+         arguments_length: system_arguments_length, argument: system_argument,
+         program_name: system_program_name)
+end if

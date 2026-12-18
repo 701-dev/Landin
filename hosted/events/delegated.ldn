@@ -9,9 +9,11 @@
 import core/io
 import core/time
 
-host is io.environment through services
-host is io.directories through services
-host is io.file_system through services
-host is io.terminals through services
-host is io.entropy through services
-host is time.wall_clock through services
+fixed if compiler.os <> browser then
+    host is io.environment through services
+    host is io.directories through services
+    host is io.file_system through services
+    host is io.terminals through services
+    host is io.entropy through services
+    host is time.wall_clock through services
+end if

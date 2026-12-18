@@ -18,7 +18,7 @@ import core/mem
 import core/text
 import platform/libc
 
-fixed if compiler.os <> windows and compiler.os <> wasi then
+fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     library_value: type = struct
         handle: ptr mut u8
     end library_value

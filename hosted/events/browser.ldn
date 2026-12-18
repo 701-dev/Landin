@@ -1,0 +1,151 @@
+--  The round's idler suspends the Worker until its next deadline or until
+--  a reader has input. When both can wake it, a one-millisecond timer
+--  bounds how long a newly readable stream waits for another attempt.
+import core/fibre
+import core/io
+import hosted/system
+import platform/browser
+
+fixed if compiler.os == browser then
+    loop_state: type = struct
+        first: usize
+        turned: bool
+    end loop_state
+
+    waiting: type = struct
+        next: usize
+        deadline: u64
+        answer: u8
+        handle: u32
+        offset: usize
+        length: usize
+        received: u32
+    end waiting
+
+    emptied: (state: ptr mut loop_state) -> none =
+        state.val = (first: 0, turned: false)
+    end emptied
+
+    queue_made: (state: ptr mut loop_state, services: system.host)
+                -> none ! io.io_failed =
+        _ = state
+        _ = services
+    end queue_made
+
+    reading: () -> (at: u64) =
+        mut sample: u64 = 0
+        if browser.now(usize(addr sample)) <> 0 then compiler.unreachable() end if
+        at = sample
+    end reading
+
+    on_deadline: (deadline: u64) -> (entry: waiting) =
+        entry = zeroed
+        entry.deadline = deadline
+    end on_deadline
+
+    parked: (self: host, entry: ptr mut waiting) -> none =
+        link(self.state, entry)
+        while entry.val.answer == pending do
+            fibre.yield(self.round)
+        end while
+    end parked
+
+    --  A report is the address of the read completed by a suspending
+    --  import. Its caller keeps the frame and buffer until it is settled.
+    wait_events: (state: ptr mut loop_state, milliseconds: i32)
+                 -> (report: usize) =
+        report = 0
+        mut reader: usize = 0
+        mut at: usize = state.val.first
+        while at <> 0 do
+            here: ptr mut waiting = entry_at(at)
+            if here.val.length <> 0 then reader = at end if
+            at = here.val.next
+        end while
+        if milliseconds < 0 then
+            --  There is no timer and nobody yielded a runnable turn.
+            --  All pending operations are reads of the granted stdin.
+            if reader == 0 then compiler.unreachable() end if
+            entry: ptr mut waiting = entry_at(reader)
+            entry.val.received = browser.read(entry.val.handle, entry.val.offset,
+                                              entry.val.length)
+            report = reader
+        else
+            limit: u32 = if reader <> 0 and milliseconds > 1 then 1
+                         else u32(milliseconds) end if
+            _ = browser.delay(limit)
+        end if
+    end wait_events
+
+    dispatch: (state: ptr mut loop_state, report: usize) -> none =
+        if report <> 0 then settle(state, entry_at(report), ready) end if
+    end dispatch
+
+    answer_expired: (state: ptr mut loop_state, now: u64) -> none =
+        mut at: usize = state.val.first
+        while at <> 0 do
+            here: ptr mut waiting = entry_at(at)
+            at = here.val.next
+            if here.val.deadline <> 0 and here.val.deadline <= now then
+                settle(state, here, expired)
+            end if
+        end while
+    end answer_expired
+
+    events_read: (self: host, opened: io.file, into: []mut u8)
+                 -> (count: usize) ! io.io_failed =
+        cleared(self)
+        count = 0
+        return when lenof into == 0
+        fd: u32 = system.descriptor_of(opened)
+        length: usize = if lenof into > 65536 then 65536 else lenof into end if
+        offset: usize = usize(addr into[0])
+        mut got: u32 = browser.try_read(fd, offset, length)
+        if got == 0xfffffffe then
+            mut entry: waiting = (next: 0, deadline: 0, answer: pending,
+                                  handle: fd, offset: offset, length: length,
+                                  received: 0)
+            link(self.state, addr entry)
+            loop do
+                fibre.yield(self.round)
+                if entry.answer == ready then
+                    got = entry.received
+                    break
+                end if
+                got = browser.try_read(fd, offset, length)
+                if got <> 0xfffffffe then
+                    unlink(self.state, addr entry)
+                    break
+                end if
+            end loop
+        end if
+        if usize(got) > length then
+            system.record_errno(self.services, 1)
+            fail io.io_failed
+        end if
+        count = usize(got)
+    end events_read
+
+    events_write_some: (self: host, opened: io.file, bytes: []u8)
+                       -> (count: usize) ! io.io_failed =
+        cleared(self)
+        count = 0
+        return when lenof bytes == 0
+        length: usize = if lenof bytes > 65536 then 65536 else lenof bytes end if
+        count = usize(browser.write(system.descriptor_of(opened),
+                                    usize(addr bytes[0]), length))
+        if count == 0 or count > length then
+            system.record_errno(self.services, 1)
+            fail io.io_failed
+        end if
+    end events_write_some
+
+    events_write: (self: host, opened: io.file, bytes: []u8) -> none ! io.io_failed =
+        cleared(self)
+        mut written: usize = 0
+        while written < lenof bytes do
+            count := try events_write_some(self, opened, bytes[written..<lenof bytes])
+            written += count
+        end while
+    end events_write
+end if

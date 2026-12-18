@@ -7,7 +7,7 @@
 
 import platform/libc
 
-fixed if compiler.os <> windows and compiler.os <> wasi then
+fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     --- no address for the host name
     ---
     --- No address answers to the name: `getaddrinfo`'s EAI_NONAME, or

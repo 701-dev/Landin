@@ -15,7 +15,7 @@ import platform/linux
 import platform/linux/numbers
 import platform/posix
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> browser then
     events_spawn: (self: host, directory: text.os_string,
                    path: text.os_string,
                    arguments: []text.os_string, environment: []text.os_variable,

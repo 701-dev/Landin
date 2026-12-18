@@ -35,18 +35,20 @@ else
     least_prepared_words: usize = 128
 end if
 
---  A fibre's first frame: run the task, mark the record ended, and resume
---  the record the provider named.  Nothing resumes it again.
-first_frame: (argument: usize) -> noreturn =
-    --  [0810]: the argument is the address of the stack's `starting`.
-    start: ptr mut starting = ptr(argument)
-    start.val.work.run()
-    record: ptr mut fibre.record = ptr(start.val.record)
-    after: ptr mut fibre.record = ptr(start.val.after)
-    record.val.status = 0
-    switch(record, after)
-    compiler.unreachable()
-end first_frame
+fixed if compiler.os <> browser then
+    --  A fibre's first frame: run the task, mark the record ended, and resume
+    --  the record the provider named.  Nothing resumes it again.
+    first_frame: (argument: usize) -> noreturn =
+        --  [0810]: the argument is the address of the stack's `starting`.
+        start: ptr mut starting = ptr(argument)
+        start.val.work.run()
+        record: ptr mut fibre.record = ptr(start.val.record)
+        after: ptr mut fibre.record = ptr(start.val.after)
+        record.val.status = 0
+        switch(record, after)
+        compiler.unreachable()
+    end first_frame
+end if
 
 --- Lay out a first frame on `stack`. When a switch resumes `record`, the
 --- frame runs `work` to its end, makes the record's status zero and

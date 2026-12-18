@@ -1,0 +1,17 @@
+--  Only the last switch retires a JSPI continuation. A normal switch
+--  keeps its continuation until the round hands it another turn.
+import core/fibre
+import platform/browser
+
+fixed if compiler.os == browser then
+    first_frame: (argument: usize) -> noreturn =
+        start: ptr mut starting = ptr(argument)
+        start.val.work.run()
+        record: ptr mut fibre.record = ptr(start.val.record)
+        after: ptr mut fibre.record = ptr(start.val.after)
+        record.val.status = 0
+        _ = browser.finish()
+        compiler.stack_switch(addr record.val.saved, after.val.saved)
+        compiler.unreachable()
+    end first_frame
+end if

@@ -1,0 +1,28 @@
+--  The browser Worker bridge. Addresses are byte offsets in shared
+--  linear memory. Each call belongs to the instance of the calling Worker.
+fixed if compiler.os == browser then
+    --- Mark the next stack switch as the task's last.
+    public extern(c) link(symbol: "__browser_finish") finish: () -> (status: u32)
+    --- Start a Worker on the prepared stack. Zero means admission failed.
+    public extern(c) link(symbol: "__browser_start") start:
+        (prepared: usize) -> (worker: u32)
+    --- Wait until the Worker has stopped using its backing. Returns zero.
+    public extern(c) link(symbol: "__browser_join") join:
+        (worker: u32) -> (status: u32)
+    --- Read bytes, suspending the Worker until input or EOF. A nonempty
+    --- read returns zero at EOF and 0xffffffff on error.
+    public extern(c) link(symbol: "__browser_read") read:
+        (handle: u32, offset: usize, length: usize) -> (count: u32)
+    --- Attempt a read without waiting. 0xfffffffe means input is pending.
+    public extern(c) link(symbol: "__browser_try_read") try_read:
+        (handle: u32, offset: usize, length: usize) -> (count: u32)
+    --- Write bytes. Returns the accepted count or 0xffffffff on error.
+    public extern(c) link(symbol: "__browser_write") write:
+        (handle: u32, offset: usize, length: usize) -> (count: u32)
+    --- Suspend the Worker for the requested milliseconds. Returns zero.
+    public extern(c) link(symbol: "__browser_delay") delay:
+        (milliseconds: u32) -> (status: u32)
+    --- Store the monotonic nanosecond clock in the u64 at offset.
+    public extern(c) link(symbol: "__browser_now") now:
+        (offset: usize) -> (status: u32)
+end if

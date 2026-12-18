@@ -9,7 +9,7 @@ import core/mem
 import core/text
 import platform/posix
 
-fixed if compiler.os <> windows and compiler.os <> wasi then
+fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     --  One of a child's streams as the spawn makes it: the descriptor the
     --  child's stream is made from, the parent's end of its pipe when it is
     --  piped, and whether the child's side was made here, a pipe's end or

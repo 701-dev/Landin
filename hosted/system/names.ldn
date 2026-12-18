@@ -200,7 +200,7 @@ fixed if compiler.os == linux and not compiler.c_runtime then
         end
         count = try net.ask(host, service(), name, port, into, id)
     end resolve_over
-elsif compiler.os <> windows and compiler.os <> wasi then
+elsif compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     --  As the C library's `getaddrinfo` gives them, through every source
     --  the system is set up to ask, sixteen at most.  The call holds the
     --  thread while the C library asks, under an event provider too, which

@@ -166,37 +166,39 @@ claim_first: (kept: usize) -> (first: bool) =
                                     u32(1)) == 0
 end claim_first
 
---  The prepared stack's first frame: run the task, then go back to the
---  area the thread started on, which ends the thread.  Nothing resumes
---  this frame again.
-first_frame: (argument: usize) -> noreturn =
-    --  [0810]: the argument is the address of the stack's record.
-    record: ptr mut slot = ptr(argument)
-    record.val.work.run()
-    compiler.stack_switch(addr record.val.prepared, record.val.home)
-    compiler.unreachable()
-end first_frame
+fixed if compiler.os <> browser then
+    --  The prepared stack's first frame: run the task, then go back to the
+    --  area the thread started on, which ends the thread.  Nothing resumes
+    --  this frame again.
+    first_frame: (argument: usize) -> noreturn =
+        --  [0810]: the argument is the address of the stack's record.
+        record: ptr mut slot = ptr(argument)
+        record.val.work.run()
+        compiler.stack_switch(addr record.val.prepared, record.val.home)
+        compiler.unreachable()
+    end first_frame
 
---  Written once by every thread `begin_thread` runs, on its start area.
---  Darwin makes an image's thread storage at a thread's first access to
---  any of it, in dyld's slow path, on whatever stack that access runs on,
---  which no check or depth report counts; this write makes it on the C
---  library's area before the prepared stack runs (D517).
-link(thread) mut begun: u8
+    --  Written once by every thread `begin_thread` runs, on its start area.
+    --  Darwin makes an image's thread storage at a thread's first access to
+    --  any of it, in dyld's slow path, on whatever stack that access runs on,
+    --  which no check or depth report counts; this write makes it on the C
+    --  library's area before the prepared stack runs (D517).
+    link(thread) mut begun: u8
 
---  The thread's routine, on the area at its stack's top: make the thread's
---  storage, switch to the prepared stack, and once the task has ended
---  there and switched back, say so and end.  Its prologue checks nothing a
---  new thread has set: a thread's limit holds zero until the switch
---  installs the prepared stack's (D497).
-extern(c) begin_thread: (argument: usize) -> (result: usize) =
-    --  [0810]: the argument is the address of the stack's record.
-    record: ptr mut slot = ptr(argument)
-    begun = 1
-    compiler.stack_switch(addr record.val.home, record.val.prepared)
-    atomic.store(addr record.val.ended, u32(1))
-    result = 0
-end begin_thread
+    --  The thread's routine, on the area at its stack's top: make the thread's
+    --  storage, switch to the prepared stack, and once the task has ended
+    --  there and switched back, say so and end.  Its prologue checks nothing a
+    --  new thread has set: a thread's limit holds zero until the switch
+    --  installs the prepared stack's (D497).
+    extern(c) begin_thread: (argument: usize) -> (result: usize) =
+        --  [0810]: the argument is the address of the stack's record.
+        record: ptr mut slot = ptr(argument)
+        begun = 1
+        compiler.stack_switch(addr record.val.home, record.val.prepared)
+        atomic.store(addr record.val.ended, u32(1))
+        result = 0
+    end begin_thread
+end if
 
 --  Wait for the thread on stack `index` to end, and mark the stack free.
 --  A join the system refuses is a defect of this module, since only a
@@ -295,8 +297,7 @@ public admit: (state_type: type, failure_type: type,
                                                  usize(record))
     lock.note_start()
     system.clear_errno(g.host)
-    try start_system_thread(g.host, start, addr record.val.thread,
-                            begin_thread, usize(record))
+    try start_system_thread(g.host, start, record)
     kept: ptr mut ledger = ptr(g.front)
     kept.val.admitted += 1
     record.val.order = kept.val.admitted

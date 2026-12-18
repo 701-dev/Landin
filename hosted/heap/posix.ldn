@@ -6,7 +6,7 @@ import platform/libc
 import platform/linux
 import platform/posix
 
-fixed if compiler.os <> windows and compiler.os <> wasi then
+fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     --  A mapping of `length` readable and writable bytes, or zero.
     map_pages: (length: usize) -> (address: usize) =
         base: ptr mut u8 = posix.map(length) else (problem)

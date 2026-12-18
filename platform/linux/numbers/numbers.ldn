@@ -19,7 +19,7 @@
 
 compiler.assert(compiler.os == linux or compiler.os == darwin
                 or compiler.os == freebsd or compiler.os == windows
-                or compiler.os == wasi)
+                or compiler.os == wasi or compiler.os == browser)
 
 fixed if compiler.os == linux then
     fixed if compiler.arch == x86_64 then

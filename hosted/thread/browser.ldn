@@ -1,0 +1,44 @@
+--  A Worker enters the prepared stack directly. Its supervisor joins
+--  the terminal transfer before the caller can reuse the backing.
+import core/atomic
+import core/mem
+import hosted/system
+import platform/browser
+
+fixed if compiler.os == browser then
+    system_thread: type = u32
+
+    start_alignment: () -> (bytes: usize) =
+        bytes = 16
+    end start_alignment
+
+    start_bytes: () -> (bytes: usize) =
+        bytes = 0
+    end start_bytes
+
+    start_system_thread: (host: system.host, area: []mut u8, record: ptr mut slot)
+                         -> none ! mem.out_of_memory =
+        _ = lenof area
+        record.val.home = 0
+        id: u32 = browser.start(record.val.prepared)
+        if id == 0 then
+            system.record_errno(host, 1)
+            fail mem.out_of_memory
+        end if
+        record.val.thread = id
+    end start_system_thread
+
+    join_system_thread: (record: ptr mut system_thread) -> none =
+        if browser.join(record.val) <> 0 then compiler.unreachable() end if
+        record.val = 0
+    end join_system_thread
+
+    first_frame: (argument: usize) -> noreturn =
+        record: ptr mut slot = ptr(argument)
+        record.val.work.run()
+        atomic.store(addr record.val.ended, u32(1))
+        _ = browser.finish()
+        compiler.stack_switch(addr record.val.prepared, record.val.home)
+        compiler.unreachable()
+    end first_frame
+end if

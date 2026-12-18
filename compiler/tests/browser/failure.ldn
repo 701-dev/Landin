@@ -1,0 +1,49 @@
+--  Refuse the first Worker in the host, then reuse the same stack for
+--  two failing tasks. Only the first error is delivered and only once.
+import core/io
+import core/mem
+import hosted/system
+import hosted/thread
+
+first_error: atom
+second_error: atom
+failures: type = first_error | second_error | io.io_failed | mem.out_of_memory
+mut ran: u32 = 0
+mut backing: [16384]u8 = zeroed
+
+take: (inout digit: u32) -> none ! failures =
+    ran = ran * 10 + digit
+    fail first_error when digit == 1
+    fail second_error when digit == 2
+end take
+
+run: (host: system.host) -> none ! failures =
+    mut workers := try thread.group_over(failure_type: failures, host: host,
+                                         backing: backing, count: 1)
+    defer thread.join(workers) else none
+    mut refused: bool = false
+    thread.admit(workers, take, u32(9)) else (problem)
+        refused = problem == mem.out_of_memory and system.last_errno(host) <> 0
+    end
+    fail io.io_failed when not refused or ran <> 0
+    try thread.admit(workers, take, u32(1))
+    try thread.admit(workers, take, u32(2))
+    mut delivered: bool = false
+    thread.join(workers) else (problem)
+        delivered = problem == first_error
+    end
+    fail io.io_failed when not delivered or ran <> 12
+    try thread.join(workers)
+    try thread.admit(workers, take, u32(3))
+    try thread.join(workers)
+    fail io.io_failed when ran <> 123
+end run
+
+public main: () -> (code: i32) =
+    code = 1
+    run(system.new()) else (problem)
+        _ = problem
+        return
+    end
+    code = 0
+end main

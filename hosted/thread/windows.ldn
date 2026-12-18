@@ -28,23 +28,20 @@ fixed if compiler.os == windows then
         bytes = 0
     end start_bytes
 
-    --  Start a thread that runs `routine` with `argument`, or keep the
-    --  Win32 error the system refused it with in `host`'s cell and fail.
-    --  `area` is empty: the system gives the thread its stack.
-    start_system_thread:
-        (host: system.host, area: []mut u8, record: ptr mut system_thread,
-         routine: windows.thread_routine, argument: usize)
-        -> none ! mem.out_of_memory =
+    --  Start a thread for the prepared task, recording a refusal in the
+    --  host's error cell before the caller can reuse its slot.
+    start_system_thread: (host: system.host, area: []mut u8, record: ptr mut slot)
+                         -> none ! mem.out_of_memory =
         _ = lenof area
         mut id: u32 = 0
         made: windows.handle = windows.create_thread(
-            0, start_stack, routine, argument,
+            0, start_stack, begin_thread, usize(record),
             windows.stack_size_is_a_reservation, addr id)
         if made == windows.no_handle then
             system.record_errno(host, windows.last_error())
             fail mem.out_of_memory
         end if
-        record.val.handle = made
+        record.val.thread.handle = made
     end start_system_thread
 
     --  Wait for the thread `record` describes to end, and close its

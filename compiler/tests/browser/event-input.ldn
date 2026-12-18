@@ -1,0 +1,66 @@
+--  Delay stdin publication in the runner. The reader starts first and
+--  must let the other fibre write before it receives a byte.
+import core/fibre
+import core/io
+import core/mem
+import hosted/events
+import platform/browser
+
+failures: type = mem.out_of_memory | io.io_failed
+mut backing: [32768]u8 = zeroed
+
+request: type = struct
+    host: events.host
+    reader: bool
+end request
+
+act: (inout self: request) -> none ! failures =
+    out: io.file = io.out(self.host)
+    if self.reader then
+        mut byte: [1]u8 = zeroed
+        got := try io.read(self.host, io.input(self.host), byte)
+        fail io.io_failed when got <> 1
+        try io.write(self.host, out, byte)
+    else
+        try io.write(self.host, out, "ready\n")
+    end if
+end act
+
+run: (host: events.host) -> none ! failures =
+    mut group := try fibre.turns_over(failure_type: failures, runs: any(addr host),
+                                      backing: backing, count: 2)
+    defer fibre.join(group) else none
+    waiting: request = (host: host, reader: true)
+    ready: request = (host: host, reader: false)
+    try fibre.admit(group, act, waiting)
+    try fibre.admit(group, act, ready)
+    try fibre.join(group)
+
+    mut byte: [1]u8 = zeroed
+    --  The blocking and event adapters share one input cursor.
+    fail io.io_failed when browser.read(0, usize(addr byte[0]), 1) <> 1
+    try io.write(host, io.out(host), byte)
+    eof := try io.read(host, io.input(host), byte)
+    fail io.io_failed when eof <> 0
+    mut refused: bool = false
+    _ = io.read(host, io.out(host), byte) else (problem)
+        refused = problem == io.io_failed and events.last_errno(host) <> 0
+        usize(0)
+    end
+    fail io.io_failed when not refused
+end run
+
+public main: () -> (code: i32) =
+    code = 1
+    mut state: events.space = zeroed
+    mut entries: [3]usize = zeroed
+    host := events.over(state, entries) else (problem)
+        _ = problem
+        return
+    end
+    run(host) else (problem)
+        _ = problem
+        return
+    end
+    code = 0
+end main

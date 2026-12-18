@@ -33,9 +33,9 @@ import platform/linux
 
 compiler.assert(compiler.os == linux or compiler.os == darwin
                 or compiler.os == freebsd or compiler.os == windows
-                or compiler.os == wasi)
+                or compiler.os == wasi or compiler.os == browser)
 
-fixed if compiler.os <> windows and compiler.os <> wasi then
+fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     descriptor_value: type = distinct i32
 
     --- An open file's descriptor: a handle the system gives, which names one

@@ -1,0 +1,14 @@
+--  The bridge's timer gives the event loop a turn while another Worker
+--  owns the lock. A timed waiter rechecks the atomic cell on its own.
+import core/atomic
+import platform/browser
+
+fixed if compiler.os == browser then
+    sleep_while: (word: ptr mut atomic.cell(u32), expected: u32) -> none =
+        if atomic.load(word) == expected then _ = browser.delay(1) end if
+    end sleep_while
+
+    wake_one: (word: ptr mut atomic.cell(u32)) -> none =
+        _ = word
+    end wake_one
+end if

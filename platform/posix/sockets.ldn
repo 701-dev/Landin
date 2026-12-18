@@ -12,7 +12,7 @@ import core/text
 import platform/libc
 import platform/linux
 
-fixed if compiler.os <> windows and compiler.os <> wasi then
+fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     --- An IPv4 socket, AF_INET.
     public internet: atom
     --- An IPv6 socket, AF_INET6.

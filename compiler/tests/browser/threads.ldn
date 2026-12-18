@@ -1,0 +1,96 @@
+--  Two Workers must run together to pass the barrier. Each has a fresh
+--  TLS cell, shared by its own fibres. A third worker reuses a slot.
+import core/atomic
+import core/fibre
+import core/fibre/stacks
+import core/io
+import core/mem
+import hosted/system
+import hosted/thread
+
+failures: type = mem.out_of_memory | io.io_failed
+
+link(thread) mut identity: u32
+mut arrived: atomic.cell(u32) = zeroed
+mut completed: atomic.cell(u32) = zeroed
+mut backing: [131072]u8 = zeroed
+
+step: type = struct
+    runs: stacks.round
+    worker: u32
+    tag: u32
+    phase: ptr mut u32
+end step
+
+nested: (inout self: step) -> none ! failures =
+    --  Both fibres keep this local live, on different shadow stacks.
+    mut local: [4]u32 = zeroed
+    index: usize = usize(self.worker % 4)
+    local[index] = self.worker + self.tag
+    self.phase.val += 1
+    fibre.yield(self.runs)
+    fail io.io_failed when identity <> self.worker or local[index] <> self.worker + self.tag
+    fail io.io_failed when self.phase.val <> 2
+end nested
+
+job: type = struct
+    id: u32
+end job
+
+worker: (inout self: job) -> none ! failures =
+    --  Enter the barrier even if TLS is wrong, so join can report the failure.
+    fresh: bool = identity == 0
+    identity = self.id
+    _ = atomic.add(addr arrived, u32(1))
+    while atomic.load(addr arrived) < 2 do
+    end while
+    fail io.io_failed when not fresh or identity <> self.id
+    mut state: stacks.round_space = zeroed
+    mut entries: [3]usize = zeroed
+    idle: stacks.spin = zeroed
+    runs := try stacks.round_over(state, any(addr idle), entries)
+    mut phase: u32 = 0
+    first: step = (runs: runs, worker: self.id, tag: 1, phase: addr phase)
+    second: step = (runs: runs, worker: self.id, tag: 2, phase: addr phase)
+    mut memory: [16384]u8 = zeroed
+    mut pair := try fibre.turns_over(failure_type: failures, runs: any(addr runs),
+                                     backing: memory, count: 2)
+    defer fibre.join(pair) else none
+    for cycle in usize(0)..<3 do
+        _ = cycle
+        phase = 0
+        try fibre.admit(pair, nested, first)
+        try fibre.admit(pair, nested, second)
+        try fibre.join(pair)
+    end for
+    fail io.io_failed when phase <> 2 or identity <> self.id
+    _ = atomic.add(addr completed, u32(1))
+end worker
+
+run: (host: system.host) -> none ! failures =
+    identity = 99
+    mut workers := try thread.group_over(failure_type: failures, host: host,
+                                         backing: backing, count: 2)
+    defer thread.join(workers) else none
+    a: job = (id: 11)
+    b: job = (id: 22)
+    try thread.admit(workers, worker, a)
+    thread.admit(workers, worker, b) else (problem)
+        atomic.store(addr arrived, u32(2))
+        fail problem
+    end
+    try thread.join(workers)
+    c: job = (id: 33)
+    try thread.admit(workers, worker, c)
+    try thread.join(workers)
+    fail io.io_failed when identity <> 99 or atomic.load(addr completed) <> 3
+end run
+
+public main: () -> (code: i32) =
+    code = 1
+    run(system.new()) else (problem)
+        _ = problem
+        return
+    end
+    code = 0
+end main

@@ -11,7 +11,7 @@ import core/time
 import hosted/system
 import platform/posix
 
-fixed if compiler.os <> windows and compiler.os <> wasi then
+fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     --  How many connections may wait to be accepted, which each system caps at
     --  its own limit: the BSDs' SOMAXCONN.
     backlog: i32 = 128

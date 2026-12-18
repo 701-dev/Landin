@@ -5,7 +5,7 @@ import core/mem
 import hosted/system
 import platform/posix
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> browser then
     --  The system's record of one started thread.
     system_thread: type = posix.thread
 
@@ -18,14 +18,12 @@ fixed if compiler.os <> windows then
         bytes = posix.thread_start_bytes()
     end start_bytes
 
-    --  Start a thread on `area` that runs `routine` with `argument`, or
-    --  keep the errno the system refused it with in `host`'s cell and
-    --  fail.
-    start_system_thread:
-        (host: system.host, area: []mut u8, record: ptr mut system_thread,
-         routine: posix.thread_routine, argument: usize)
-        -> none ! mem.out_of_memory =
-        posix.start_thread(area, record, routine, argument) else (problem)
+    --  Start a thread for the prepared task, recording a refusal in the
+    --  host's error cell before the caller can reuse its slot.
+    start_system_thread: (host: system.host, area: []mut u8, record: ptr mut slot)
+                         -> none ! mem.out_of_memory =
+        posix.start_thread(area, addr record.val.thread, begin_thread,
+                           usize(record)) else (problem)
             system.record_errno(host, problem)
             fail mem.out_of_memory
         end

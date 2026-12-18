@@ -1,0 +1,69 @@
+--  The two Prototype 5 requests over browser streams. The server and
+--  firmware's app/protocol parses and answers both without knowing about
+--  fibres. Input: WAIT 200 a and NOW b, each followed by a newline.
+import app/protocol
+import core/fibre
+import core/io
+import core/mem
+import core/time
+import hosted/events
+
+failures: type = mem.out_of_memory | io.io_failed | protocol.malformed
+
+session: type = struct
+    host: events.host
+    request: protocol.request
+end session
+
+serve: (inout self: session) -> none ! failures =
+    mut buffer: [32]u8 = zeroed
+    mut out := io.buffered_over(self.host, io.out(self.host), buffer)
+    before: time.instant = time.now(self.host)
+    try protocol.answer(self.host, out, self.request)
+    fail io.io_failed when u64(time.now(self.host)) - u64(before) < u64(self.request.wait)
+end serve
+
+--  Each request owns its line until the group joins both sessions.
+read_request: (host: events.host, buffer: []mut u8)
+              -> (request: protocol.request from buffer) ! failures =
+    for index in usize(0)..<lenof buffer do
+        got := try io.read(host, io.input(host), buffer[index..<index + 1])
+        fail io.io_failed when got <> 1
+        if buffer[index] == u8('\n') then
+            request = try protocol.parse(buffer[0..<index])
+            return
+        end if
+    end for
+    fail protocol.malformed
+end read_request
+
+mut backing: [32768]u8 = zeroed
+
+run: (host: events.host) -> none ! failures =
+    mut slow_line: [32]u8 = zeroed
+    mut fast_line: [32]u8 = zeroed
+    slow: session = (host: host, request: try read_request(host, slow_line))
+    fast: session = (host: host, request: try read_request(host, fast_line))
+    mut group := try fibre.turns_over(failure_type: failures, runs: any(addr host),
+                                      backing: backing, count: 2)
+    defer fibre.join(group) else none
+    try fibre.admit(group, serve, slow)
+    try fibre.admit(group, serve, fast)
+    try fibre.join(group)
+    try io.write(host, io.out(host), "stopped after 2 requests\n")
+end run
+
+public main: () -> (code: i32) =
+    code = 1
+    mut state: events.space = zeroed
+    mut entries: [3]usize = zeroed
+    host := events.over(state, entries) else (problem)
+        _ = problem
+        return
+    end
+    run(host) else (problem)
+        _ = problem
+        return
+    end
+    code = 0
+end main

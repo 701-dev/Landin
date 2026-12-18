@@ -12,7 +12,7 @@ import platform/windows
 --  A second in nanoseconds.
 second: u64 = 1000000000
 
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> browser then
     --  The clock `clock` read now.  Every hosted system has both clocks, and
     --  reading one fails only when the process is given a bad address, which
     --  no call here gives, so a failure ends the program.
@@ -37,7 +37,7 @@ fixed if compiler.os <> windows then
         entry = (next: 0, descriptor: -1, output: false, child: 0,
                  signalled: false, deadline: deadline, answer: pending)
     end on_deadline
-else
+elsif compiler.os == windows then
     --  The performance counter's rate, which is fixed while the system
     --  runs; Windows 10 and later never fail to give it.
     frequency: () -> (rate: u64) =

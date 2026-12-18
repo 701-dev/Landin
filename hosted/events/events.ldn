@@ -164,27 +164,29 @@ settle: (state: ptr mut loop_state, entry: ptr mut waiting, answer: u8)
     entry.val.answer = answer
 end settle
 
---  Answer every record waiting for a signal.
-answer_signals: (state: ptr mut loop_state, answer: u8) -> none =
-    mut at: usize = state.val.first
-    while at <> 0 do
-        here: ptr mut waiting = entry_at(at)
-        at = here.val.next
-        if here.val.signalled then settle(state, here, answer) end if
-    end while
-end answer_signals
+fixed if compiler.os <> browser then
+    --  Answer every record waiting for a signal.
+    answer_signals: (state: ptr mut loop_state, answer: u8) -> none =
+        mut at: usize = state.val.first
+        while at <> 0 do
+            here: ptr mut waiting = entry_at(at)
+            at = here.val.next
+            if here.val.signalled then settle(state, here, answer) end if
+        end while
+    end answer_signals
 
---  Answer every record waiting for the child `child` to end.
-answer_child: (state: ptr mut loop_state, child: i32) -> none =
-    mut at: usize = state.val.first
-    while at <> 0 do
-        here: ptr mut waiting = entry_at(at)
-        at = here.val.next
-        if child <> 0 and here.val.child == child then
-            settle(state, here, ready)
-        end if
-    end while
-end answer_child
+    --  Answer every record waiting for the child `child` to end.
+    answer_child: (state: ptr mut loop_state, child: i32) -> none =
+        mut at: usize = state.val.first
+        while at <> 0 do
+            here: ptr mut waiting = entry_at(at)
+            at = here.val.next
+            if child <> 0 and here.val.child == child then
+                settle(state, here, ready)
+            end if
+        end while
+    end answer_child
+end if
 
 --  The earliest deadline any record waits for, zero for none.
 earliest: (state: ptr mut loop_state) -> (deadline: u64) =
@@ -227,7 +229,7 @@ loop_idle: (self: idle_value) -> none =
             if soonest <= now then
                 limit = 0
             else
-                mut left: u64 = (soonest - now + 999999) / 1000000
+                mut left: u64 = 1 + (soonest - now - 1) / 1000000
                 if left > longest_wait then left = longest_wait end if
                 limit = i32(left)
             end if
@@ -242,9 +244,11 @@ idle_value is stacks.idler (idle: loop_idle)
 
 host is io.reader (read: events_read)
 host is io.writer (write: events_write, write_some: events_write_some)
-host is io.files (close: events_close) through services
 host is io.process through services
-host is io.world ()
+fixed if compiler.os <> browser then
+    host is io.files (close: events_close) through services
+    host is io.world ()
+end if
 
 --  The round's entries, with the loop told when a fibre takes a turn of
 --  its own, which keeps the next wait for events from sleeping.
@@ -258,7 +262,7 @@ host is fibre.turns (yield: events_yield)
 
 --  The waiting record, the loop's state and the operations over
 --  POSIX descriptors; windows.ldn has Windows'.
-fixed if compiler.os <> windows then
+fixed if compiler.os <> windows and compiler.os <> browser then
     --  One operation waiting, kept on the stack of the fibre that waits, which
     --  does not return from its call until the loop has answered it: what it
     --  waits for, a descriptor in a direction, a child process (kqueue's), a
