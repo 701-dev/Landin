@@ -6523,9 +6523,11 @@ package body Landin.Driver is
                    or else Assembly_Operand)
                then
                   Note_No_Toolchain
-                    ("wasm32 emits a binary module directly",
+                    (Landin.Targets.Name (Facts)
+                     & " emits a binary module directly",
                      "compile Landin source without assembly or linker"
-                     & " options: refine compile --target=wasm32 -o FILE");
+                     & " options: refine compile --target="
+                     & Landin.Targets.Name (Facts) & " -o FILE");
                   Target_Option_Refused := True;
                elsif Emit /= Emit_Nothing and then Debug_Enabled and then
                  (Landin.Targets.Capabilities.Debug_Format_Of (Facts)

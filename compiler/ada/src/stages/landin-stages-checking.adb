@@ -43823,6 +43823,10 @@ package body Landin.Stages.Checking is
       --  from counts even where both lower to an i32.
       function Wasi_Import
         (Name : String; Signature : Landin.Checking.Signature_Id)
+         return Boolean;
+
+      function Wasi_Import
+        (Name : String; Signature : Landin.Checking.Signature_Id)
          return Boolean
       is
          package C renames Landin.Checking;

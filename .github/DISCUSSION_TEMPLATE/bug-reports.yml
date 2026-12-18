@@ -63,6 +63,7 @@ body:
         - windows-x86-64
         - windows-arm64
         - wasm32
+        - wasm32-wasi
         - Not target-specific
     validations:
       required: true

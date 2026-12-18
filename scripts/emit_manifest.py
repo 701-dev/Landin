@@ -148,7 +148,7 @@ import library_roots  # noqa: E402
 
 TARGETS = ("linux-x86-64", "linux-arm64", "darwin-arm64", "cortex-m0",
            "freebsd-x86-64", "freebsd-arm64", "windows-x86-64",
-           "windows-arm64", "linux-rv64", "rv32", "xtensa", "wasm32")
+           "windows-arm64", "linux-rv64", "rv32", "xtensa", "wasm32", "wasm32-wasi")
 MODES = ("debug", "release")
 OPTIMIZATIONS = ("none", "size", "speed")
 SPECIALIZATIONS = ("off", "auto", "all")
@@ -261,6 +261,11 @@ REFUSAL_PAIRS = {
     ("from-c", "windows-x86-64"),
     ("from-c", "windows-arm64"),
 }
+# Both modules share limits and lack a general C ABI.
+REFUSAL_PAIRS.update({
+    (fixture, "wasm32-wasi") for fixture, target in REFUSAL_PAIRS
+    if target == "wasm32"
+})
 BASE_EXPECTED_REFUSALS = {
     "%s|%s|%s" % (fixture, target, mode)
     for fixture, target in REFUSAL_PAIRS for mode in MODES
@@ -461,7 +466,7 @@ def compile_one(job):
         + ["--optimize=" + optimize, "--specialize=" + specialize]
         + (["--debug=" + debug] if debug else [])
         + (["--library=" + LIBRARY[0]] if LIBRARY else [])
-        + ([] if target == "wasm32" else ["--emit=asm"])
+        + ([] if target in ("wasm32", "wasm32-wasi") else ["--emit=asm"])
         + ["-o", str(asm)] + sources,
         capture_output=True, cwd=fixture)
     try:
@@ -520,7 +525,7 @@ def emit(refine, root, out, workers=None, targets=TARGETS, corpora=("positive",)
             requested = requested_entries(name, directory)
             for target in wanted:
                 for selected_level in configured_levels(target, level.get(target)):
-                    for debug in (None, debug_information(target)) if debug_info and target != "wasm32" else (None,):
+                    for debug in (None, debug_information(target)) if debug_info and target not in ("wasm32", "wasm32-wasi") else (None,):
                         for mode in build_modes:
                             for optimize, specialize in profiles:
                                 key = (f"{shown}|{target}|{mode}|"

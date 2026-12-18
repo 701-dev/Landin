@@ -33,6 +33,7 @@ body:
         - windows-x86-64
         - windows-arm64
         - wasm32
+        - wasm32-wasi
         - Not applicable
   - type: textarea
     id: hard
