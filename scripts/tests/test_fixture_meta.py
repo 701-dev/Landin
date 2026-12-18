@@ -131,7 +131,7 @@ class FixtureMetaTest(unittest.TestCase):
             '  (case Index is when 1 => "not-a-name");\n'), ("a-b", "c"))
 
     def test_the_families_are_the_compilers(self):
-        #  Landin.Targets.Levels' families, each its subtype's range of
+        #  Landin.Targets.Levels' families, each a single level or a range of
         #  Level_Id in order, the first its baseline, as the compiler
         #  spells them, and each default fixture_meta's; which family a
         #  target has is fixture-meta.cases'.
@@ -164,6 +164,9 @@ class FixtureMetaTest(unittest.TestCase):
             members = ids[ids.index(first):ids.index(last) + 1]
             self.assertIn("=> %s," % first, defaults, subtype)
             families.append(tuple(spelled[one] for one in members))
+        for level in re.findall(r"Id = (\w+)", in_family):
+            self.assertIn("=> %s," % level, defaults, level)
+            families.append((spelled[level],))
         self.assertGreaterEqual(len(families), 5)
         self.assertEqual(sorted(families),
                          sorted(levels for levels
