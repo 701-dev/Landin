@@ -124,13 +124,13 @@ package body Landin.Modules.Availability is
          return "D4238: " & Logical & " is available on every target";
       elsif POSIX_Module (Logical) then
          return "D267: " & Logical & " requires a hosted system:"
-           & " Linux, Darwin, FreeBSD, Windows or WASI";
+           & " Linux, Darwin, FreeBSD, Windows, WASI or browser";
       elsif Under (Logical, "platform/windows")
         or else Under (Logical, "platform/wasi")
         or else Under (Logical, "platform/browser")
       then
          return "D267: " & Logical & " requires a hosted system:"
-           & " Linux, Darwin, FreeBSD, Windows or WASI";
+           & " Linux, Darwin, FreeBSD, Windows, WASI or browser";
       elsif Under (Logical, "platform/cortex_m") then
          return "D267: " & Logical & " requires an M-profile target";
       elsif Under (Logical, "platform/riscv") then
