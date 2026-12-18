@@ -45,8 +45,28 @@ OUTSIZED = {'core/args', 'strings/locale', 'numeric/pde', 'strings/regex',
             'numeric/dense'}
 
 
-def imports(program):
+def browser_only(program):
+    # D6140 leaves an imported file wholly guarded for the browser in
+    # the source table but drops its imports. Recognize only the library's
+    # single, indented arm here. Still stage and hash the unchanged file
+    # so refine checks the guard itself with no browser library available.
+    body = []
+    for line in program.splitlines():
+        if not line.strip() or line.startswith('--'):
+            continue
+        if not body and line.startswith('import '):
+            continue
+        body.append(line)
+    return (len(body) >= 2 and body[0] == 'fixed if compiler.os == browser then'
+            and body[-1] == 'end if'
+            and all(line[0].isspace() and not line.lstrip().startswith(
+                ('else', 'elsif', 'end if')) for line in body[1:-1]))
+
+
+def imports(program, *, imported=False):
     """The bounded probe inventory, not a package resolver."""
+    if imported and browser_only(program):
+        return set()
     result = set()
     for line in program.splitlines():
         if not line.startswith('import '):
@@ -91,7 +111,7 @@ def build(run, refine, program, optimize, specialize, debug='none'):
         modules.add(module)
         shutil.copytree(ROOT / module, source / module, dirs_exist_ok=True)
         for path in sorted((source / module).glob('*.ldn')):
-            pending.update(imports(path.read_text()) - modules)
+            pending.update(imports(path.read_text(), imported=True) - modules)
     #  A program that imports no device description is given the
     #  library's constrained reference (D543), so the staged library
     #  holds it too.

@@ -267,6 +267,20 @@ class ProbeFailures(unittest.TestCase):
             {'library-shared-'+module.split('/')[1] for module in MODULES
              if module.startswith(EVERYWHERE) and module not in OUTSIZED})
 
+    def test_freestanding_imports_drop_only_an_inactive_library_file(self):
+        from freestanding import ROOT, imports
+        guarded = (ROOT / 'core/fibre/stacks/browser.ldn').read_text()
+        self.assertIn('import platform/browser', guarded.splitlines())
+        self.assertEqual(imports(guarded, imported=True), set())
+        with self.assertRaisesRegex(RuntimeError, 'platform/browser'):
+            imports(guarded)
+        for active in (guarded.replace('== browser', '== freestanding'),
+                       guarded.replace('end if', 'else\nend if'),
+                       guarded.replace('end if', '    elsif other then\nend if'),
+                       guarded + 'value: u32 = 0\n'):
+            with self.assertRaisesRegex(RuntimeError, 'platform/browser'):
+                imports(active, imported=True)
+
     def test_shared_library_inventory_requires_each_small_consumer(self):
         from freestanding import EVERYWHERE, MODULES, ROOT
         actual = {root+directory.name for root in EVERYWHERE
