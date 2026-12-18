@@ -37,6 +37,10 @@ run: (host: events.host) -> none ! failures =
     try fibre.join(group)
 
     mut byte: [1]u8 = zeroed
+    --  Neither an overflowing end nor a wrong handle may consume stdin.
+    fail io.io_failed when browser.read(0, 0xfffffffe, 4) <> 0xffffffff
+    fail io.io_failed when browser.write(1, 0xfffffffe, 4) <> 0xffffffff
+    fail io.io_failed when browser.try_read(1, usize(addr byte[0]), 1) <> 0xffffffff
     --  The blocking and event adapters share one input cursor.
     fail io.io_failed when browser.read(0, usize(addr byte[0]), 1) <> 1
     try io.write(host, io.out(host), byte)

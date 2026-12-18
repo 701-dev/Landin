@@ -44,6 +44,7 @@ def cases():
     yield BROWSER / "event-input.ldn", 0, b"xy", b"ready\nxy", {
         "LANDIN_BROWSER_WAIT_FOR_OUTPUT": "1"}
     yield BROWSER / "exhaustion.ldn", 125, b"", b"", {}
+    yield BROWSER / "engine.ldn", 125, b"", b"", {}
 
 
 def run(args, directory):
@@ -71,10 +72,14 @@ def run(args, directory):
             result = subprocess.run(
                 ["node", *flags, BROWSER / "run.mjs", host, image],
                 input=data, capture_output=True, timeout=45, env=os.environ | options)
-            trap = status == 125
+            # A timeout also exits 125. Require the actual terminal cause.
+            diagnostic = {
+                "exhaustion": b"stack_exhausted\nError: RuntimeError: unreachable",
+                "engine": b"Error: RangeError: Maximum call stack size exceeded",
+            }.get(name)
             if (result.returncode != status or result.stdout != expected
-                    or (trap and b"stack_exhausted\n" not in result.stderr)
-                    or (not trap and result.stderr)):
+                    or (diagnostic and not result.stderr.startswith(diagnostic))
+                    or (not diagnostic and result.stderr)):
                 raise ValueError(f"{name} on {host}: {result.returncode}, "
                                  f"{result.stdout[:400]!r}, {result.stderr[:800]!r}")
         print(f"{name}: {len(binary)} bytes, Node and Chromium passed", flush=True)

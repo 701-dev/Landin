@@ -1,0 +1,20 @@
+--  Exhaust the engine stack with room left on the main shadow stack.
+--  A Landin panic would print a marker and fail the runner's oracle.
+import core/panic
+import platform/browser
+
+public panic_handler: (kind: panic.panic_kind, site: u32) -> noreturn =
+    _ = kind
+    _ = site
+    message: []u8 = "unexpected panic\n"
+    _ = browser.write(2, usize(addr message[0]), lenof message)
+    compiler.unreachable()
+end panic_handler
+
+descend: (depth: u32) -> (sum: u32) =
+    sum = descend(depth + 1) + depth
+end descend
+
+public main: () -> (code: i32) =
+    code = i32(descend(0))
+end main
