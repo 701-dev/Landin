@@ -74,7 +74,6 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-1269 — How should TOML meet the build manifest?](questions/Q-1269.md) | Build the adapter's output with the existing driver. | Any change to the native package format. |
-| [Q-1290 — Which stack guarantee should browser fibres have?](questions/Q-1290.md) | Design for separate Landin and engine limits. | Nothing in the spike. Confirm the guarantee before making the browser stack contract normative. |
 
 Answered:
 
@@ -218,3 +217,4 @@ Answered:
 - [Q-1153 — May `core/map`'s rebuild by `mem.admit_copies` stand while it makes `map-remove-u64` 1 to 4% slower on arm64?](questions/Q-1153.md)
 - [Q-1193 — Should `SR-3432`'s copy width go to R16.90, or the row be retired?](questions/Q-1193.md)
 - [Q-1248 — May the register sweep of 2026-12-11b retire five aged low-impact rows?](questions/Q-1248.md)
+- [Q-1290 — Which stack guarantee should browser fibres have?](questions/Q-1290.md)

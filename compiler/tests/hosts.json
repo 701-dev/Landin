@@ -14,7 +14,8 @@
   "rv32": "`riscv64-elf-gcc` or `riscv64-unknown-elf-gcc`, a bare-metal RISC-V GCC",
   "xtensa": "`xtensa-esp32-elf-gcc` or `xtensa-esp32s3-elf-gcc`, Espressif's",
   "wasm32": "none, the compiler writes the complete module",
-  "wasm32-wasi": "none, the compiler writes the complete module"
+  "wasm32-wasi": "none, the compiler writes the complete module",
+  "wasm32-browser": "none, the compiler writes the complete module"
  },
  "hosts": {
   "linux-x86-64": {
@@ -101,6 +102,12 @@
      "lanes": [
       "wasm"
      ]
+    },
+    "wasm32-browser": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (x86_64-linux)"
+     ]
     }
    }
   },
@@ -180,6 +187,12 @@
      ]
     },
     "wasm32-wasi": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "wasm32-browser": {
      "state": "emits",
      "lanes": [
       "determinism / manifest (aarch64-linux)"
@@ -268,6 +281,12 @@
      "lanes": [
       "determinism / manifest (aarch64-darwin)"
      ]
+    },
+    "wasm32-browser": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
     }
    }
   },
@@ -315,6 +334,9 @@
     },
     "wasm32-wasi": {
      "state": "unchecked"
+    },
+    "wasm32-browser": {
+     "state": "unchecked"
     }
    }
   },
@@ -357,6 +379,9 @@
      "state": "unchecked"
     },
     "wasm32-wasi": {
+     "state": "unchecked"
+    },
+    "wasm32-browser": {
      "state": "unchecked"
     }
    }

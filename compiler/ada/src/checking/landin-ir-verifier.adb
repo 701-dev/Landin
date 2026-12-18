@@ -4378,7 +4378,9 @@ package body Landin.IR.Verifier is
                  or else (Check_Image and then
                    ((not Landin.Targets.Capabilities.C_Signatures (Facts)
                      and then not Landin.Targets."="
-                       (Facts, Landin.Targets.Wasm32_Wasi))
+                       (Facts, Landin.Targets.Wasm32_Wasi)
+                     and then not Landin.Targets."="
+                       (Facts, Landin.Targets.Wasm32_Browser))
                     or else (Signature_Is_Variadic (Of_Unit, Signature)
                       and then not
                         Landin.Targets.Capabilities.C_Variadic_Calls (Facts))))

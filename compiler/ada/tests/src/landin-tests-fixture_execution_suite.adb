@@ -219,6 +219,8 @@ package body Landin.Tests.Fixture_Execution_Suite is
          & Label & " --chip=esp32 --tools=TOOLS --refine=REFINE"
          & " --output=DIR; repeat with --chip=esp32s3 and a new output"
          & " directory, or the gate's xtensa jobs"
+      elsif Target = "wasm32-browser" then
+         "python3 compiler/tests/browser.py REFINE runs the browser tests"
       elsif Target = "wasm32-wasi" then
          "python3 compiler/tests/wasi.py REFINE runs the WASI corpus"
          & " under Wasmtime"

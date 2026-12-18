@@ -1642,7 +1642,8 @@ package body Landin.Driver is
 
          Direct_Binary : constant Boolean :=
            Facts = Landin.Targets.Wasm32
-           or else Facts = Landin.Targets.Wasm32_Wasi;
+           or else Facts = Landin.Targets.Wasm32_Wasi
+           or else Facts = Landin.Targets.Wasm32_Browser;
 
          --  D364: the drivers a link may use, in the order tried; the
          --  host's own `gcc` among them only for the compiler's own host.

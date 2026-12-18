@@ -527,7 +527,7 @@ package body Landin.Stages.Configuration is
                   if Index > 0 then
                      return Options.Element (Index).Value.Kind;
                   elsif Word in "linux" | "darwin" | "freebsd" | "windows"
-                              | "wasi" | "freestanding"
+                              | "wasi" | "browser" | "freestanding"
                   then
                      return Operating_System;
                   elsif Word in "little" | "big" then
@@ -744,7 +744,7 @@ package body Landin.Stages.Configuration is
                      return Evaluate_Option
                        (Option_Index (Syn.Name (Of_Tree, Node)));
                   elsif Word in "linux" | "darwin" | "freebsd" | "windows"
-                              | "wasi" | "freestanding"
+                              | "wasi" | "browser" | "freestanding"
                   then
                      return (Kind => Operating_System, System_Value =>
                        (if Word = "linux"
@@ -755,6 +755,8 @@ package body Landin.Stages.Configuration is
                         then Landin.Targets.Capabilities.FreeBSD
                         elsif Word = "windows"
                         then Landin.Targets.Capabilities.Windows
+                        elsif Word = "browser"
+                        then Landin.Targets.Capabilities.Browser
                         elsif Word = "wasi"
                         then Landin.Targets.Capabilities.Wasi
                         else Landin.Targets.Capabilities.No_Hosted_System));

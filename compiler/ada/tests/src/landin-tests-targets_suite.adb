@@ -3033,6 +3033,15 @@ package body Landin.Tests.Targets_Suite is
          and then Capabilities.Memory_Access
            (Facts, Level, Landin.Memory.Atomic_Load, Byte_8),
          "private linear memory without suspension or vector intrinsics");
+      Check_Description
+        (Item, Wasm32_Browser, "wasm32-browser", 32, 4, 16, 8, 4);
+      Landin.Testing.Check
+        (Item, Selection.Described ("wasm32-browser") = Wasm32_Browser
+         and then Capabilities.Hosted_System_Of (Wasm32_Browser)
+           = Capabilities.Browser
+         and then Capabilities.Stack_Switching (Wasm32_Browser)
+         and then not Capabilities.C_Signatures (Wasm32_Browser),
+         "browser supports stack switching without a general C ABI");
       Check_Description (Item, Wasm32_Wasi, "wasm32-wasi", 32, 4, 16, 8, 4);
       Landin.Testing.Check
         (Item, Selection.Described ("wasm32-wasi") = Wasm32_Wasi

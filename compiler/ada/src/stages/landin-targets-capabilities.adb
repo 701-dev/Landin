@@ -137,7 +137,8 @@ package body Landin.Targets.Capabilities is
          when X86_64_ELF | Darwin_Arm64_Mach_O | Arm64_ELF | RV64_ELF
             | Cortex_M0_ELF | RV32_ELF | X86_64_COFF | Arm64_COFF => True,
          when Xtensa_ELF => True,
-         when Wasm_Module | No_Backend => False);
+         when Wasm_Module => Facts = Wasm32_Browser,
+         when No_Backend => False);
 
 
    --  Every described C ABI supports fixed signatures and C records.
@@ -191,7 +192,7 @@ package body Landin.Targets.Capabilities is
       if Name = "" then
          raise Compiler_Defect with "an external symbol is empty";
       end if;
-      if Facts = Wasm32_Wasi then
+      if Facts = Wasm32_Wasi or else Facts = Wasm32_Browser then
          return Name;
       end if;
       case Object_Format_Of (Facts) is
@@ -281,6 +282,8 @@ package body Landin.Targets.Capabilities is
          return FreeBSD;
       elsif Facts = Windows_X86_64 or else Facts = Windows_Arm64 then
          return Windows;
+      elsif Facts = Wasm32_Browser then
+         return Browser;
       elsif Facts = Wasm32_Wasi then
          return Wasi;
       else
@@ -312,6 +315,8 @@ package body Landin.Targets.Capabilities is
          return "riscv64-elf";
       elsif Facts = Xtensa then
          return "xtensa-esp32-elf";
+      elsif Facts = Wasm32_Browser then
+         return "wasm32-browser";
       elsif Facts = Wasm32_Wasi then
          return "wasm32-wasi";
       elsif Facts = Wasm32 then

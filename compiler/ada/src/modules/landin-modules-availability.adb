@@ -60,6 +60,7 @@ package body Landin.Modules.Availability is
            Landin.Targets.Capabilities.No_Hosted_System;
       elsif Under (Logical, "platform/windows")
         or else Under (Logical, "platform/wasi")
+        or else Under (Logical, "platform/browser")
       then
          --  Windows' own interface, kernel32: declared on Windows alone and
          --  imported on every hosted system, as the POSIX layer is (D2267).
@@ -126,6 +127,7 @@ package body Landin.Modules.Availability is
            & " Linux, Darwin, FreeBSD, Windows or WASI";
       elsif Under (Logical, "platform/windows")
         or else Under (Logical, "platform/wasi")
+        or else Under (Logical, "platform/browser")
       then
          return "D267: " & Logical & " requires a hosted system:"
            & " Linux, Darwin, FreeBSD, Windows or WASI";

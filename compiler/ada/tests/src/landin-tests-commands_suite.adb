@@ -344,6 +344,7 @@ package body Landin.Tests.Commands_Suite is
                   Debug : constant J.Value := J.Member (Doc, Row, "debug");
                   Expected : constant String :=
                     (if Name in "synthetic-32" | "wasm32" | "wasm32-wasi"
+                       | "wasm32-browser"
                      then "none"
                      elsif Name in "cortex-m0" | "rv32" | "xtensa"
                      then "lines" else "full");

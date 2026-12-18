@@ -2376,6 +2376,7 @@ package body Landin.Backend is
             return 16_384;
          when Landin.Targets.Capabilities.Linux
             | Landin.Targets.Capabilities.Wasi
+            | Landin.Targets.Capabilities.Browser
             | Landin.Targets.Capabilities.No_Hosted_System =>
             return 0;
       end case;

@@ -115,7 +115,7 @@ class AssembleTargets(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         host = ASSEMBLE.host_target()
         others = [target for target in ASSEMBLE.emit_manifest.TARGETS
-                  if target not in (host, "wasm32", "wasm32-wasi")]
+                  if target not in (host, "wasm32", "wasm32-wasi", "wasm32-browser")]
         self.assertIn("targets " + ", ".join(others), result.stdout)
         #  Xtensa is two configurations, each with its chip's driver.
         self.assertIn("fixtures 1  requests %d  assembled %d  "
@@ -238,7 +238,7 @@ class AssembleTargets(unittest.TestCase):
     def test_every_assembly_target_has_an_assembler(self):
         named = {key if isinstance(key, str) else key[0]
                  for key in ASSEMBLE.ASSEMBLERS}
-        self.assertEqual(named, set(ASSEMBLE.emit_manifest.TARGETS) - {"wasm32", "wasm32-wasi"})
+        self.assertEqual(named, set(ASSEMBLE.emit_manifest.TARGETS) - {"wasm32", "wasm32-wasi", "wasm32-browser"})
         for level in ASSEMBLE.emit_manifest.configured_levels("xtensa"):
             self.assertIsNotNone(ASSEMBLE.assembler("xtensa", level))
         #  A fixed level with no entry of its own is skipped, not guessed.

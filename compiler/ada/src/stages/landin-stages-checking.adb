@@ -1709,7 +1709,9 @@ package body Landin.Stages.Checking is
       is
          Supported : Boolean :=
            (Landin.Targets.Capabilities.C_Signatures (Facts)
-            or else (Landin.Targets."=" (Facts, Landin.Targets.Wasm32_Wasi)
+            or else ((Landin.Targets."=" (Facts, Landin.Targets.Wasm32_Wasi)
+                      or else Landin.Targets."="
+                        (Facts, Landin.Targets.Wasm32_Browser))
               and then Syn.Kind (Of_Tree, Node) = Syn.Function_Declaration
               and then Syn.Is_External (Of_Tree, Node)
               and then not Syn.Never_Returns (Of_Tree, Node)))
@@ -43821,11 +43823,11 @@ package body Landin.Stages.Checking is
       --  D6795. The extern(c) spelling here selects a small set of
       --  scalar imports, never a general C ABI. Distinguish addresses
       --  from counts even where both lower to an i32.
-      function Wasi_Import
+      function Wasm_Import
         (Name : String; Signature : Landin.Checking.Signature_Id)
          return Boolean;
 
-      function Wasi_Import
+      function Wasm_Import
         (Name : String; Signature : Landin.Checking.Signature_Id)
          return Boolean
       is
@@ -43848,7 +43850,16 @@ package body Landin.Stages.Checking is
                   when Ty.I64 => 's',
                   when others => '?');
          end loop;
-         if Name in "__wasm_memory_size"
+         if Landin.Targets."=" (Facts, Landin.Targets.Wasm32_Browser) then
+            return
+              (if Name = "__browser_finish" then Shape = ""
+               elsif Name = "__browser_start" then Shape = "p"
+               elsif Name in "__browser_join" | "__browser_delay"
+               then Shape = "w"
+               elsif Name in "__browser_read" | "__browser_write"
+               then Shape = "wpp"
+               else False);
+         elsif Name in "__wasm_memory_size"
          then
             return Shape = "";
          elsif Name in "__wasm_memory_grow"
@@ -43908,7 +43919,7 @@ package body Landin.Stages.Checking is
             return Shape = "wpwlp";
          end if;
          return False;
-      end Wasi_Import;
+      end Wasm_Import;
 
       procedure Check_External_Declaration
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id)
@@ -43977,9 +43988,16 @@ package body Landin.Stages.Checking is
             return;
          end if;
 
-         if Landin.Targets."=" (Facts, Landin.Targets.Wasm32_Wasi)
+         if Landin.Targets."=" (Facts, Landin.Targets.Wasm32_Browser)
            and then Syn.Is_External (Of_Tree, Node)
-           and then not Wasi_Import (Spelled (Symbol), Signature)
+           and then not Wasm_Import (Spelled (Symbol), Signature)
+         then
+            Reject ("wasm32-browser needs a platform/browser import with its"
+                    & " declared signature");
+            return;
+         elsif Landin.Targets."=" (Facts, Landin.Targets.Wasm32_Wasi)
+           and then Syn.Is_External (Of_Tree, Node)
+           and then not Wasm_Import (Spelled (Symbol), Signature)
          then
             Reject ("wasm32-wasi needs a platform/wasi import with its"
                     & " declared signature");

@@ -83,6 +83,7 @@ FAMILY_OF = {
     "freebsd-arm64": "arm64", "linux-rv64": "rv64",
     "cortex-m0": "m-profile", "rv32": "rv32", "synthetic-32": "none",
     "xtensa": "xtensa", "wasm32": "wasm32", "wasm32-wasi": "wasm32",
+    "wasm32-browser": "wasm32",
 }
 #  The level a build assumes when it names none: each family's baseline,
 #  but x86-64's, which is x86-64-v3 (D5154).

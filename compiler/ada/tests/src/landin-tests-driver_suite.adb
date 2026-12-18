@@ -220,7 +220,7 @@ package body Landin.Tests.Driver_Suite is
             "backends: linux-x86-64, linux-arm64, darwin-arm64, "
             & "freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, rv32,"
             & " xtensa, windows-x86-64, windows-arm64,"
-            & " wasm32 and wasm32-wasi"),
+            & " wasm32, wasm32-wasi and wasm32-browser"),
          "identity names the available backends");
       Landin.Testing.Check
         (Item,

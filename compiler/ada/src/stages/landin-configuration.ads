@@ -170,7 +170,7 @@ package Landin.Configuration is
    --  The configuration atoms that are not an architecture's: a system's,
    --  a byte order's and a build mode's.
    type Fixed_Atom is
-     (Linux_Atom, Darwin_Atom, FreeBSD_Atom, Windows_Atom, Wasi_Atom,
+     (Linux_Atom, Darwin_Atom, FreeBSD_Atom, Windows_Atom, Wasi_Atom, Browser_Atom,
       Freestanding_Atom,
       Little_Atom, Big_Atom, Debug_Atom, Release_Atom);
 
@@ -181,6 +181,7 @@ package Landin.Configuration is
            when FreeBSD_Atom => "freebsd",
            when Windows_Atom => "windows",
            when Wasi_Atom => "wasi",
+           when Browser_Atom => "browser",
            when Freestanding_Atom => "freestanding",
            when Little_Atom => "little",
            when Big_Atom => "big",

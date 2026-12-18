@@ -137,6 +137,7 @@ package body Landin.Source_Maps is
       --  The sidecar still records the exact hash of the binary.
       if Landin.Stages.Target (Context) /= Landin.Targets.Wasm32
         and then Landin.Stages.Target (Context) /= Landin.Targets.Wasm32_Wasi
+        and then Landin.Stages.Target (Context) /= Landin.Targets.Wasm32_Browser
       then
          US.Append (Assembly, "# Landin caller files " & Result.Build_Id & LF);
          US.Append (Assembly, Landin.Backend.Toolchain.Identity_Section

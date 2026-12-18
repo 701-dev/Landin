@@ -261,7 +261,7 @@ def main(argv):
     parser.add_argument("--jobs", type=lambda text: emit_manifest.jobs(text))
     parser.add_argument("--keep", type=Path)
     args = parser.parse_args(argv[1:])
-    known = tuple(t for t in emit_manifest.TARGETS if t not in ("wasm32", "wasm32-wasi"))
+    known = tuple(t for t in emit_manifest.TARGETS if t not in ("wasm32", "wasm32-wasi", "wasm32-browser"))
     host = host_target()
     if args.targets is None:
         targets = tuple(target for target in known if target != host)

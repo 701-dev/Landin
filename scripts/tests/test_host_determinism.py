@@ -274,7 +274,7 @@ class Comparison(unittest.TestCase):
                        "|optimize=size|specialize=auto")
                 other[key] = "refused:1"
                 result = compare(other, dict(other))
-                if target in ("wasm32", "wasm32-wasi"):
+                if target in ("wasm32", "wasm32-wasi", "wasm32-browser"):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     continue
                 self.assertEqual(result.returncode, 1, result.stderr)
@@ -429,7 +429,7 @@ class Emission(unittest.TestCase):
             self.assertEqual(len(manifest), 14 * 2 * 3 * 3)
             for target in ("linux-x86-64", "linux-arm64", "darwin-arm64", "cortex-m0",
                            "freebsd-x86-64", "freebsd-arm64", "linux-rv64", "rv32",
-                           "windows-x86-64", "windows-arm64", "wasm32", "wasm32-wasi"):
+                           "windows-x86-64", "windows-arm64", "wasm32", "wasm32-wasi", "wasm32-browser"):
                 for mode in ("debug", "release"):
                     for optimize in ("none", "size", "speed"):
                         for specialize in ("off", "auto", "all"):

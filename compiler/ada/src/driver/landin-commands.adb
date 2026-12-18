@@ -779,7 +779,7 @@ package body Landin.Commands is
               (case Caps.Hosted_System_Of (Facts) is
                   when Caps.Linux => "static",
                   when Caps.Windows => "kernel32",
-                  when Caps.Wasi | Caps.No_Hosted_System => "none",
+                  when Caps.Browser | Caps.Wasi | Caps.No_Hosted_System => "none",
                   when others => "libc");
          end;
       exception
