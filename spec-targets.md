@@ -354,6 +354,38 @@ The compiler maps `__wasi_NAME` to the Preview 1 import `NAME` and
 `__wasm_memory_size` and `__wasm_memory_grow` to the corresponding memory
 instructions. The runtime supplies the descriptors and directory rights.
 
+## BROWSER EXECUTION
+
+On `wasm32-browser`, `compiler.arch` is `wasm32` and `compiler.os` is
+`browser` (D6796). The host runs [1970]'s `landin_main() -> i32` on a
+dedicated Worker. It creates fresh shared linear memory with the minimum
+page count in the module's `landin.pages` section (one little-endian u32)
+and a maximum of 65,536 pages. The application instance calls `init` once
+before entry. Other instances import the same `landin.memory` and leave
+the application's data untouched. All use the freestanding module's
+pointer and table layout. The only external routine declarations admitted
+are the scalar signatures of `platform/browser`. Each `__browser_NAME`
+names the import `landin.NAME`.
+
+For [1995], preparation takes 16 bytes at the aligned top of the supplied
+slice. The limit is the slice's base. Each call checks its shadow frame
+before taking space. Running out of this backing traps `stack_exhausted`.
+JavaScript Promise Integration (JSPI) keeps the engine's own call stack
+alive during a switch. **The caller's slice does not bound the engine
+stack.** Exhaustion of that separate resource is a fatal host failure
+even if space remains in the slice. An unexpected host exception or
+engine trap ends the computation. The host stops the Workers and discards
+the group. No Landin panic handler is guaranteed for a host failure.
+
+A switch saves the leaving shadow pointer and suspends the call. The
+Worker restores the chosen continuation's pointer and limit before it
+resumes, or calls `enter` on a prepared context. A task's terminal
+transfer retires its continuation. Fibres on the same Worker share
+[1996]'s thread storage. Each new thread gets a fresh instance, zeroed
+thread storage and a separate panic reserve. Atomic operations on shared
+memory use naturally aligned, sequentially consistent Wasm atomics.
+Joining a thread waits until it can no longer touch its backing.
+
 ## HOSTED START AND THE HOST LIBRARY
 
 This section continues [1970] and [1975]: how foreign failure detail reaches a
@@ -776,7 +808,7 @@ This section continues [1995] and [1996].
 On Cortex-M0 a prepared stack runs on the process stack pointer and the saved
 context records which stack pointer it resumes (D460).
 
-In a program whose whole program holds a `compiler.stack_prepare`, every ordinary
+On native machines, in a program with a `compiler.stack_prepare`, every ordinary
 routine compares the stack pointer less its frame with the current stack's limit
 after its frame record and before it reserves its frame, and below it traps
 `stack_exhausted` at its declaration's site, with nothing of its frame written; a

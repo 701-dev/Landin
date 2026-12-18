@@ -6366,7 +6366,12 @@ The hosted provider whose waiting operations switch fibres: what a
 program that serves several things at once, or waits for a signal, mints
 instead of `blocking.new()`.
 
-The provider is `host`, made by `over`. The module is written once over
+On `wasm32-browser`, `events.over` supplies `io.reader`, `io.writer`,
+`io.process`, `time.clock` and `fibre.turns`. Its standard streams and
+timers use `platform/browser`. Files, sockets, child processes and
+signals are outside this provider.
+
+On POSIX systems the provider is `host`, made by `over`. It uses
 `platform/posix`, `platform/linux`'s epoll and signalfd and
 `platform/kqueue`, and is imported as `events`, with no alias.
 
@@ -6376,7 +6381,7 @@ The provider is `host`, made by `over`. The module is written once over
 | `events.last_errno(host)` | The errno of the provider's last failing call, kept in the provider's own `space`. |
 | `events.last_signal(host)` | The signal that ended the last child waited for. |
 
-`host` supplies every concept `hosted/blocking` does: `world`,
+On native systems `host` supplies every concept `hosted/blocking` does: `world`,
 `programs`, `network`, `clock` and the system's. Beside them it is a
 `fibre.turns` and a `signal.signals`.
 [core/fibre](../core/fibre) lists the entries that may switch, under
@@ -6537,6 +6542,10 @@ checks that the server refuses a request with conflicting length fields
 and discards the next request on that connection.
 
 ## hosted/system
+
+On the browser target, `system.new()` gives access to the three standard
+streams and the calling Worker's error cell. There are no arguments.
+The file and directory operations below require a host with a filesystem.
 
 What a hosted program needs that does not wait, the same under either
 waiting provider.
@@ -6769,8 +6778,11 @@ serial calls and repeats with an empty backing to exercise local fallback.
 ## hosted/thread
 
 Threads: tasks a function starts as a group and waits for before it goes
-on, each on a thread of its own, written over `platform/posix` and, on
-Windows, over `platform/windows`.
+on, each on a thread of its own. The provider uses `platform/posix`,
+`platform/windows` or `platform/browser`. On the browser target each
+thread starts in a Worker directly on its prepared shadow stack.
+Exhausting that stack traps. Exhausting the separate engine stack
+ends the run as a host failure.
 
 | Call | What it does |
 |---|---|
@@ -7628,6 +7640,30 @@ Facts that differ between the two systems:
 | `note_useconds`, `note_nseconds` | 2, 4 | 4, 8 |
 
 [Executable example](../compiler/tests/fixtures/runtime/kqueue-events/main.ldn)
+
+## platform/browser
+
+On `wasm32-browser`, the JavaScript host supplies standard input, output
+and error as handles 0, 1 and 2. `read` and `write` take a handle, byte
+offset and count. They return the transferred count or `0xffffffff` on
+error. A nonempty read returns zero at EOF. `try_read` can also return
+`0xfffffffe` while input is pending. The host checks the entire range
+against shared memory before copying.
+
+Use `hosted/events` for operations that let other fibres run. Its clock
+reads monotonic nanoseconds through `now`. When the round has no ready
+work, `delay` lets the Worker return to the event loop.
+
+The thread provider uses `start` to admit a prepared stack and `join` to
+wait for its Worker. The fibre and thread providers call `finish` only
+immediately before a terminal stack switch. A regular yield must keep
+its continuation.
+
+[Executable example](../compiler/tests/fixtures/runtime/thread-runs-fibres/main.ldn)
+
+The browser test runner builds this shared example for a Worker.
+A thread runs two fibres. After joining the thread, the caller checks
+the order in which the fibres wrote their letters.
 
 ## platform/wasi
 

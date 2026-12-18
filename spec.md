@@ -1950,9 +1950,10 @@ Decisions: D136, D162, D167, D175, D202, D224, D302, D437.
 A hosted program has one entry shape: a public function named `main`, with no
 arguments and the one named return `code` of type `i32`. Its declaration therefore
 starts `public main: () -> (code: i32) =`. The returned code is passed to the host
-as the program's status through the system C ABI [1650] or WASI's exit
-operation. Any other `main` is refused. Arguments reach the program through its
-hosted world. On a C host `argc` and `argv` are what
+as the program's status through the system C ABI [1650], WASI's exit
+operation or the browser entry's return value. Any other `main` is refused.
+Arguments reach the program through its hosted world.
+On a C host `argc` and `argv` are what
 `_landin_host_initialize_arguments` hands that world [1650]. A firmware
 program does not use this rule; its build description names the entry [1650]. The
 hosted entry is infallible: this boundary has no host mapping for a declared
@@ -1968,7 +1969,7 @@ it leaves the program without an entry, which is refused. A `public main` in the
 entry module that is not this shape is refused when the program is checked or
 emitted as assembly, as when it is linked.
 
-Decisions: D279, D443, D1113, D6794, D6795. Diagnostics: L0502.
+Decisions: D279, D443, D1113, D6794, D6795, D6796. Diagnostics: L0502.
 
 ## 10. LOW-LEVEL AND CONCURRENCY PRIMITIVES
 
@@ -2148,9 +2149,8 @@ too small for that frame and the margin traps `stack_exhausted`.
 saves the callee-saved registers, the frame pointer and the current stack's limit
 on the current stack, stores the stack pointer through `save`, resumes the context
 `resume` names with its limit, and returns when something resumes the saved one.
-Each evaluates its arguments once, left to right. Both are admitted on every
-target with a native backend and on no other; an argument outside this contract,
-or a target that does not admit them, is refused.
+Both evaluate arguments once, left to right. Only native machine targets and
+[`wasm32-browser`](spec-targets.md#browser-execution) admit these operations.
 
 A switch is a full compiler memory boundary: no ordinary access is carried across
 one in a register. A fibre gives the core away only inside a call to an entry of

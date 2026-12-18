@@ -31,9 +31,15 @@ each target, by language construct and by library module.
 | `xtensa` | windowed LX6 and LX7 firmware, ILP32; physical ESP32 and ESP32-S3 RAM and boot ports | Espressif QEMU chip controls and complete corpus on exact CPUs with explicitly virtual RAM | lines with `--debug=lines`; no gate debugger session |
 | `wasm32` | freestanding WebAssembly module | [Wasmtime and Node](measurement.md#freestanding-webassembly) | none |
 | `wasm32-wasi` | WASI Preview 1 command | Wasmtime | none |
+| `wasm32-browser` | shared memory and Workers | Chromium and Node | none |
 | `rv32` | RV32IMC and RV32IMAC firmware, ilp32 | Espressif's QEMU, `sifive_e` and `esp32c3` | lines with `--debug=lines`; no gate session |
 
-- **WebAssembly** uses a private, 32-bit linear memory. The freestanding
+- **Browser WebAssembly** runs [on a Worker](refine.md#browser-webassembly).
+  `core/fibre` switches stacks with JSPI. `hosted/events` handles byte
+  streams and timers. `hosted/thread` uses Workers and shared memory.
+  A fibre checks its caller-supplied stack separately from the engine's
+  stack. Engine exhaustion ends the whole run.
+- **Freestanding WebAssembly and WASI** use private 32-bit linear memory. The freestanding
   export is `landin_main`. On WASI the runtime calls `_start`. The
   `platform/wasi` bindings give `hosted/system` and `hosted/blocking`
   arguments, environment, streams, files under preopened directories,

@@ -4508,7 +4508,7 @@ effect. Arms may nest, an arm may be empty, and an arm opens no scope.
 | fact | what it says |
 |---|---|
 | `compiler.arch` | `x86_64`, `arm64`, `rv64`, `cortex_m0`, `rv32`, `xtensa` or `synthetic_32` |
-| `compiler.os` | `linux`, `darwin`, `freebsd`, `windows`, `wasi` or `freestanding` |
+| `compiler.os` | `linux`, `darwin`, `freebsd`, `windows`, `wasi`, `browser` or `freestanding` |
 | `compiler.word_size` | the width of `usize`, in bits |
 | `compiler.byte_order` | `little` or `big` |
 | `compiler.build_mode` | `debug`, the default, or `release` |
@@ -4525,7 +4525,7 @@ than guessing the answer from the architecture: Linux and Apple arm64
 share `compiler.arch == arm64` and answer the C ABI question differently.
 `compiler.os` is separate from the C ABI because Linux and FreeBSD share a
 calling convention on each architecture but not every libc record layout.
-It is `linux`, `darwin`, `freebsd`, `windows`, `wasi` or, on firmware and freestanding WebAssembly,
+It is `linux`, `darwin`, `freebsd`, `windows`, `wasi`, `browser` or, on firmware and freestanding WebAssembly,
 `freestanding`.
 
 `compiler.c_runtime` is always true on Darwin and FreeBSD, true on Linux
@@ -5686,6 +5686,12 @@ memory and the offset `__heap_base`.
 command. The runtime calls `_start` and receives the status through
 `proc_exit`. Use `hosted/blocking` for standard streams and `hosted/heap`
 for allocations. The runtime chooses which directories to open for you.
+
+**Browser.** With `--target=wasm32-browser`, the JavaScript host starts
+a Worker and calls `landin_main`. Use `hosted/events` for standard
+streams and `hosted/thread` for parallel work. The stack you give a fibre
+holds its Landin frames. The engine needs stack space of its own and
+can stop the program even when your slice has room.
 
 **Firmware.** There is no `main`. The compiler request names the
 entry: an infallible ordinary `() -> none` or `() -> noreturn` function, or

@@ -1442,7 +1442,7 @@ passed.
 Done: [The proposal](roadmap/inputs/wasm-design.md) specifies direct binary
 emission, memory, calls, traps and host adapters. The paired probes measure
 JSPI and Workers in Chromium and the distinct native equivalents in
-Wasmtime. Q-1290 asks about the separate engine stack limit. Batch 53 lean
+Wasmtime. Q-1290 confirms the separate engine stack limit. Batch 53 lean
 gate run `50160639658` passed on `74dc0be55c2d`.
 
 ### R30.20 — `wasm32` freestanding backend
@@ -1493,7 +1493,7 @@ Gate 50272540111 passed.
 
 ### R30.40 — `wasm32-browser` and concurrency
 
-Status: active
+Status: complete
 Depends on: R30.30
 
 Add the browser JS host bridge, `hosted/events` + stackful `core/fibre` over
@@ -1503,6 +1503,14 @@ JSPI (per `R30.10`), and `hosted/thread` over Web Workers +
 Exit evidence: headless browser (Playwright/Chromium) and Node tests
 executing fibres, event-loop I/O and worker threads, including Prototype 5's
 concurrent workload; `docs/capabilities.md` updated.
+
+Done: `wasm32-browser` runs the two Prototype 5 requests over
+`hosted/events` on Node and headless Chromium. JSPI preserves fibre calls.
+Workers share linear memory and use Wasm atomics. The browser runner
+checks pending input, failure delivery, admission retry, thread storage,
+stack reuse and a fatal child panic. It distinguishes a checked stack
+trap from engine exhaustion. Q-1290 confirms separate limits
+for caller backing and the engine stack (D6796).
 
 ### R30 gate
 

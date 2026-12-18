@@ -155,6 +155,28 @@ containing the corresponding instructions. A command exports `_start`,
 which calls the Landin entry and passes its result to `proc_exit`.
 The private initializer still runs only at instantiation.
 
+## Browser Workers
+
+The [browser target](../spec-targets.md#browser-execution) imports shared
+memory. Only the application Worker copies the passive data segments
+and expands repeated initializers. A thread starts on its prepared
+stack with a private instance of the same module. Its table has the same
+slot numbers and its globals select its own thread storage and panic stack.
+
+The bridge in `runtime/browser` supervises the Workers. A Worker records
+the shadow pointer and limit of each parked fibre. The round chooses
+the next fibre and the Worker schedules that transfer through a message
+channel, allowing timers and I/O to make progress between turns.
+The last transfer drops the continuation. A thread's join waits for the
+supervisor to acknowledge completion before the caller reuses its slot.
+
+Run `python3 compiler/tests/browser.py REFINE` with Node and Chromium on
+the path. Set `CHROMIUM` to an alternate Chromium executable. Pass a
+second compiler after the first to compare their modules byte for byte
+before executing them. The runner serves an isolated loopback page for
+each headless run and checks the same program in Node.
+
+
 ## Linux link modes
 
 `--link=static|libc` chooses how a hosted executable is linked (D280), and

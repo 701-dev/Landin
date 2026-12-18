@@ -270,7 +270,7 @@ release or version decision stay outside it, owned by the successor families
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Current roadmap work: R30.40 — `wasm32-browser` and concurrency.**
+**Next roadmap item: R16.91 — A routine weighed on its body after simplification (held for R16.92) (planned).**
 
 ## Versions
 

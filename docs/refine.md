@@ -1230,6 +1230,35 @@ Xtensa. [Running a firmware image under QEMU](targets.md#running-a-firmware-imag
 and [Loading an image onto your own board](targets.md#loading-an-image-onto-your-own-board)
 continue from here.
 
+### Browser WebAssembly
+
+Compile with `refine compile --target=wasm32-browser main.ldn -o program.wasm`.
+Serve the module alongside the repository's `runtime/browser` directory.
+From a JavaScript module on the page, run
+
+```js
+import { run } from "./runtime/browser/host.mjs"
+
+const moduleBytes = await (await fetch("./program.wasm")).arrayBuffer()
+const input = new TextEncoder().encode("hello\n")
+const { status, output } = await run(new Uint8Array(moduleBytes), { input })
+console.log(status, new TextDecoder().decode(output))
+```
+
+Serve the page over HTTPS or loopback with
+`Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`. The bridge uses module Workers,
+shared memory and Wasm atomics. Calls that suspend need JavaScript Promise
+Integration (JSPI). Node can run the same bridge with worker threads.
+On Node 24, pass `--experimental-wasm-jspi`.
+
+The input can be a `Uint8Array` or a promise for one, such as a pending
+response. A read waits for the bytes, then sees EOF once they run out.
+A rejected promise reports an I/O failure. The bridge collects standard
+output and delivers standard error to the optional `onStderr` callback.
+It grants no filesystem or network access. A fatal failure rejects the
+promise and ends the Workers. See [the two stack limits](../spec-targets.md#browser-execution).
+
 ## Editors and debuggers
 
 ### refine lsp

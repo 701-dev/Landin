@@ -64,6 +64,7 @@ body:
         - windows-arm64
         - wasm32
         - wasm32-wasi
+        - wasm32-browser
         - Not target-specific
     validations:
       required: true

@@ -1196,6 +1196,7 @@ contract an optimization has to keep.
 | [D6632](decisions/D6632.md) | Full debug information keeps a named local's unread stores |
 | [D6794](decisions/D6794.md) | A freestanding WebAssembly module exports its entry without a host ABI |
 | [D6795](decisions/D6795.md) | A WASI command starts at _start and exits through Preview 1 |
+| [D6796](decisions/D6796.md) | Browser fibres have two stack limits |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

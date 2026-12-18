@@ -13,7 +13,9 @@ programs for Linux (x86-64, arm64 and RV64), FreeBSD (x86-64 and arm64),
 macOS (arm64) and Windows (x86-64 and arm64), and firmware for Cortex-M,
 32-bit RISC-V and the Xtensa cores of the ESP32 and ESP32-S3.
 Use `refine compile --target=wasm32 main.ldn -o main.wasm` to build a
-freestanding module. For WebAssembly (WASI), compile with
+freestanding module. For hosted WebAssembly (WASI and browser), choose
+`--target=wasm32-browser` with the [JavaScript bridge](docs/refine.md#browser-webassembly)
+or compile with
 `--target=wasm32-wasi` and run the command with `wasmtime main.wasm`.
 [Current compiler capabilities](#current-compiler-capabilities) lists what
 works today.
@@ -250,7 +252,7 @@ Firmware targets:
 | target | builds | on boards | tested |
 | --- | --- | --- | --- |
 | Cortex-M | boot or RAM firmware for the device description it imports, or for the reference firmware profile of 32 KiB flash and 16 KiB RAM | RP2040, RP2350 and STM32H753, whose Cortex-M7 uses its float unit and caches | under the pinned QEMU, with GDB |
-| WebAssembly | freestanding `wasm32` module or `wasm32-wasi` command | 32-bit linear memory | Wasmtime and Node |
+| WebAssembly | `wasm32`, `wasm32-wasi` and [`wasm32-browser`](docs/refine.md#browser-webassembly) | 32-bit linear memory | Wasmtime, Node and Chromium |
 | Xtensa | firmware at `xtensa-esp32` (LX6, default) or `xtensa-esp32s3` (LX7) | ESP32 and ESP32-S3 | under Espressif's QEMU |
 | RV32 | firmware at `rv32imc` or `rv32imac` for the device description it imports, or within the same reference's capacities | ESP32-C3, ESP32-C5 and RP2350 Hazard3 | under Espressif's QEMU |
 
@@ -696,7 +698,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Current roadmap work: R30.40 — `wasm32-browser` and concurrency.**
+**Next roadmap item: R16.91 — A routine weighed on its body after simplification (held for R16.92) (planned).**
 
 ## Questions, bugs and ideas
 
