@@ -343,7 +343,7 @@ disagreements; 8-target `measure.py size` compared against `97f8cef0398b`
 across 3,744 configurations (0 moves, 0 undeclared, 0 unrecorded; Darwin and
 FreeBSD size lanes pending batch gate); `scaling.sh` passed. `ir opt` covers empty-set via unseeded cycle (`Fenced`
 directly), 16/17 origins, seeded cycle and no-op compaction. `SR-3453` is
-cut to `Inlining` (6.54% to 7.87% inclusive).
+cut to `Inlining` (6.54% to 7.87% inclusive). Batch 56 gate: run `50497291916`.
 
 ### R16.97 — Cortex-M's 64-bit values in register pairs
 
@@ -496,7 +496,7 @@ the base and the change emit byte-identical assembly for every runtime
 fixture they target, on x86-64 at `speed` and `size` and the
 specialization fixtures on arm64, given each fixture's roots, link and sources:
 3,163 comparisons. `SR-4021` is deleted; SR-4286 records the frame space the
-unread slots keep.
+unread slots keep. Batch 56 gate: run `50497291916`.
 
 ### R16 gate
 
@@ -758,7 +758,7 @@ CCX33 and 1.15x C on Cortex-X925. Regenerated `library-costs.md` with all
 new leaders attributed, updated `docs/benchmarks.md`, `docs/measurement.md`
 and the performance dashboard. The 144 `darwin-arm64` (36), `freebsd-x86-64`
 (72) and `freebsd-arm64` (36) size keys wait for the batch gate's
-`measure-size` artifacts. No library code changed.
+`measure-size` artifacts. No library code changed. Batch 56 gate: run `50497291916`.
 
 ### R22.116 — An exact high product in `trig_f32`
 
