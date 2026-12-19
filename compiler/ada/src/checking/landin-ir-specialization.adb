@@ -163,6 +163,390 @@ package body Landin.IR.Specialization is
                 False;
          end if;
       end Pin;
+      Keep : Rewriting.Keep_Vectors.Vector :=
+        Rewriting.Keep_Vectors.To_Vector (True, Into.Code.Length);
+      Dropped : Boolean := False;
+      --  The instances that lost a table.
+      Has_Gone : Boolean_Vectors.Vector := Boolean_Vectors.To_Vector
+        (False, Ada.Containers.Count_Type (Count));
+
+      --  D6957: a proven instance's table that no instruction of it reads
+      --  once its calls are direct leaves its parameters, and each call of
+      --  it stops passing the table. Proven, it is neither exposed nor
+      --  external, so every call of it is a direct call in this unit.
+      procedure Drop_Unread_Tables;
+      procedure Drop_Unread_Tables is
+         --  Operand references to each value, by code position.
+         Uses : Natural_Vectors.Vector := Natural_Vectors.To_Vector
+           (0, Into.Code.Length);
+         --  A slot named other than by a load stays a parameter.
+         Held_Slots : Boolean_Vectors.Vector := Boolean_Vectors.To_Vector
+           (False, Into.Slots.Length);
+         Gone : Boolean_Vectors.Vector := Boolean_Vectors.To_Vector
+           (False, Into.Slots.Length);
+         --  Each item's direct calls, linked through their code positions.
+         First_Call : Natural_Vectors.Vector := Natural_Vectors.To_Vector
+           (0, Ada.Containers.Count_Type (Count));
+         Next_Call : Natural_Vectors.Vector := Natural_Vectors.To_Vector
+           (0, Into.Code.Length);
+         Call_Owner : Item_Ref_Vectors.Vector := Item_Ref_Vectors.To_Vector
+           (No_Item, Into.Code.Length);
+         Changed : Boolean := True;
+
+         function Global (Item : Item_Id; Value : Value_Id) return Positive
+           is (Into.Items.Element (Positive (Item)).Values.First
+               + Positive (Value));
+
+         function Slot_Position (Item : Item_Id; Slot : Slot_Id)
+           return Positive
+           is (Into.Items.Element (Positive (Item)).Slots.First
+               + Positive (Slot));
+
+         procedure Hold (Item : Item_Id; Place : Storage);
+         procedure Hold (Item : Item_Id; Place : Storage) is
+            Slot : constant Slot_Id :=
+              (case Place.Kind is
+                  when Frame_Slot => Place.Slot,
+                  when Runtime_Address => Place.Address,
+                  when Module_Datum => No_Slot);
+         begin
+            if Slot /= No_Slot then
+               Held_Slots (Slot_Position (Item, Slot)) := True;
+            end if;
+         end Hold;
+
+         --  D106's result address precedes the signature's parameters.
+         function Hidden (Signature : Signature_Id) return Natural is
+           (if Signature_Result_Count (Into, Signature) > 1
+              or else
+                (Signature_Result_Count (Into, Signature) = 1
+                 and then Nth_Signature_Result (Into, Signature, 1).Kind
+                   in Landin.Types.Aggregate | Landin.Types.Fixed_Array)
+            then 1 else 0);
+
+         function Droppable (Item : Item_Id; Parameter : Positive)
+           return Boolean;
+         function Droppable (Item : Item_Id; Parameter : Positive)
+           return Boolean
+         is
+            Slot : constant Slot_Id := Nth_Parameter (Into, Item, Parameter);
+            Position : constant Positive := Slot_Position (Item, Slot);
+            Signature : constant Signature_Id := Signature_Of (Into, Item);
+         begin
+            if Bound_Evidence (Into, Item, Slot) = No_Evidence
+              or else Gone (Position) or else Held_Slots (Position)
+              or else not Holds (Into, Signature)
+              or else Signature_Has_Erased_Self (Into, Signature)
+              or else Parameter <= Hidden (Signature)
+            then
+               return False;
+            end if;
+            for Result in 1 .. Signature_Result_Count (Into, Signature) loop
+               for Index in 1 .. Signature_Return_Source_Count
+                 (Into, Signature, Result)
+               loop
+                  if Nth_Signature_Return_Source
+                    (Into, Signature, Result, Index)
+                    = Parameter - Hidden (Signature)
+                  then
+                     return False;
+                  end if;
+               end loop;
+            end loop;
+            for V in 1 .. Value_Count (Into, Item) loop
+               declare
+                  Code : constant Instruction := Code_At (Item, Value_Id (V));
+               begin
+                  if Code.Op = Load and then Code.Slot = Slot
+                    and then Uses (Global (Item, Value_Id (V))) > 0
+                  then
+                     return False;
+                  end if;
+               end;
+            end loop;
+            declare
+               Call : Natural := First_Call (Positive (Item));
+            begin
+               while Call /= 0 loop
+                  if Into.Code.Element (Call).Args < Parameter then
+                     return False;
+                  end if;
+                  Call := Next_Call (Call);
+               end loop;
+            end;
+            return True;
+         end Droppable;
+
+         New_Signatures : array (1 .. Count) of Signature_Id :=
+           [others => No_Signature];
+      begin
+         for I in 1 .. Count loop
+            declare
+               Item : constant Item_Id := Item_Id (I);
+               Held : constant Item_Record := Into.Items.Element (I);
+            begin
+               for V in 1 .. Held.Values.Count loop
+                  declare
+                     Code : constant Instruction :=
+                       Code_At (Item, Value_Id (V));
+                  begin
+                     for A in 1 .. Code.Args loop
+                        declare
+                           Operand : constant Value_Id :=
+                             Into.Operands.Element (Code.First_Arg + A);
+                        begin
+                           if Operand /= No_Value then
+                              Uses (Global (Item, Operand)) :=
+                                Uses (Global (Item, Operand)) + 1;
+                           end if;
+                        end;
+                     end loop;
+                     Hold (Item, Code.Source);
+                     Hold (Item, Code.Destination);
+                     if Code.Slot /= No_Slot and then Code.Op /= Load then
+                        Held_Slots (Slot_Position (Item, Code.Slot)) := True;
+                     end if;
+                     for A in 1 .. Code.Assembly_Run.Count loop
+                        declare
+                           Output : constant Slot_Id := Into.Assembly_Operands
+                             (Code.Assembly_Run.First + A).Output;
+                        begin
+                           if Output /= No_Slot then
+                              Held_Slots (Slot_Position (Item, Output)) :=
+                                True;
+                           end if;
+                        end;
+                     end loop;
+                     if Code.Op = Call and then Code.Named /= No_Item then
+                        Next_Call (Held.Values.First + V) :=
+                          First_Call (Positive (Code.Named));
+                        First_Call (Positive (Code.Named)) :=
+                          Held.Values.First + V;
+                        Call_Owner (Held.Values.First + V) := Item;
+                     end if;
+                  end;
+               end loop;
+               for S in 1 .. Held.Slots.Count loop
+                  declare
+                     Slot : constant Slot_Record :=
+                       Into.Slots.Element (Held.Slots.First + S);
+                  begin
+                     if Slot.Home /= No_Slot then
+                        Held_Slots (Slot_Position (Item, Slot.Home)) := True;
+                     end if;
+                     if Slot.First_Piece /= No_Slot then
+                        Held_Slots (Slot_Position (Item, Slot.First_Piece)) :=
+                          True;
+                     end if;
+                  end;
+               end loop;
+               for A in 1 .. Source_Alias_Count (Into, Item) loop
+                  Hold (Item, Nth_Source_Alias (Into, Item, A).Place);
+               end loop;
+            end;
+         end loop;
+         --  A table dropped from a callee may leave the caller's own table
+         --  unread, so repeat until nothing more is dropped.
+         while Changed loop
+            Changed := False;
+            for I in 1 .. Count loop
+               if Proven (I) and then not Exposed (I) then
+                  declare
+                     Item : constant Item_Id := Item_Id (I);
+                  begin
+                     for P in 1 .. Parameter_Count (Into, Item) loop
+                        if Droppable (Item, P) then
+                           declare
+                              Slot : constant Slot_Id :=
+                                Nth_Parameter (Into, Item, P);
+                              Call : Natural := First_Call (I);
+                           begin
+                              Gone (Slot_Position (Item, Slot)) := True;
+                              Has_Gone (I) := True;
+                              Changed := True;
+                              Dropped := True;
+                              for V in 1 .. Value_Count (Into, Item) loop
+                                 if Code_At (Item, Value_Id (V)).Op = Load
+                                   and then Code_At (Item, Value_Id (V)).Slot
+                                     = Slot
+                                 then
+                                    Keep (Global (Item, Value_Id (V))) :=
+                                      False;
+                                 end if;
+                              end loop;
+                              while Call /= 0 loop
+                                 declare
+                                    Argument : constant Positive := Global
+                                      (Call_Owner (Call), Into.Operands.Element
+                                         (Into.Code.Element (Call).First_Arg
+                                          + P));
+                                 begin
+                                    Uses (Argument) := Uses (Argument) - 1;
+                                    if Uses (Argument) = 0
+                                      and then Into.Code.Element
+                                        (Argument).Op = Evidence_Address
+                                    then
+                                       Keep (Argument) := False;
+                                    end if;
+                                 end;
+                                 Call := Next_Call (Call);
+                              end loop;
+                           end;
+                        end if;
+                     end loop;
+                  end;
+               end if;
+            end loop;
+         end loop;
+         if not Dropped then
+            return;
+         end if;
+         --  Each instance that lost a table gets a signature without it.
+         for I in 1 .. Count loop
+            if Has_Gone (I) then
+               declare
+                  Item : constant Item_Id := Item_Id (I);
+                  Old : constant Signature_Id := Signature_Of (Into, Item);
+                  Skip : constant Natural := Hidden (Old);
+                  Before : array (1 .. Signature_Parameter_Count (Into, Old))
+                    of Natural := [others => 0];
+                  Kept : Natural := 0;
+                  Source_Total : Natural := 0;
+               begin
+                  for Index in Before'Range loop
+                     Before (Index) := Index - 1 - Kept;
+                     if not Gone (Slot_Position
+                       (Item, Nth_Parameter (Into, Item, Index + Skip)))
+                     then
+                        Kept := Kept + 1;
+                     end if;
+                  end loop;
+                  for Result in 1 .. Signature_Result_Count (Into, Old) loop
+                     Source_Total := Source_Total
+                       + Signature_Return_Source_Count (Into, Old, Result);
+                  end loop;
+                  declare
+                     Parameters : Signature_Part_Array (1 .. Kept);
+                     Results : Signature_Part_Array
+                       (1 .. Signature_Result_Count (Into, Old));
+                     Sources : Return_Source_Array (1 .. Source_Total);
+                     Next : Natural := 0;
+                  begin
+                     for Index in Before'Range loop
+                        if not Gone (Slot_Position
+                          (Item, Nth_Parameter (Into, Item, Index + Skip)))
+                        then
+                           Next := Next + 1;
+                           Parameters (Next) :=
+                             Nth_Signature_Parameter (Into, Old, Index);
+                        end if;
+                     end loop;
+                     Next := 0;
+                     for Result in Results'Range loop
+                        Results (Result) :=
+                          Nth_Signature_Result (Into, Old, Result);
+                        for Index in 1 .. Signature_Return_Source_Count
+                          (Into, Old, Result)
+                        loop
+                           declare
+                              Parameter : constant Positive :=
+                                Nth_Signature_Return_Source
+                                  (Into, Old, Result, Index);
+                           begin
+                              Next := Next + 1;
+                              Sources (Next) :=
+                                (Result => Result,
+                                 Parameter => Parameter
+                                   - Before (Parameter));
+                           end;
+                        end loop;
+                     end loop;
+                     New_Signatures (I) := Add_Signature_With_Results
+                       (Into, Parameters, Results,
+                        Errors => Signature_Errors (Into, Old),
+                        Sources => Sources,
+                        C_ABI => Signature_Uses_C_ABI (Into, Old),
+                        Variadic => Signature_Is_Variadic (Into, Old),
+                        Machine => Signature_Machine (Into, Old),
+                        Nonreturning => Signature_Never_Returns (Into, Old));
+                  end;
+               end;
+            end if;
+         end loop;
+         --  Calls first, while the callee's parameters still say which
+         --  argument stood for which slot.
+         for I in 1 .. Count loop
+            if Has_Gone (I) then
+               declare
+                  Item : constant Item_Id := Item_Id (I);
+                  Call : Natural := First_Call (I);
+               begin
+                  while Call /= 0 loop
+                     declare
+                        Code : Instruction := Into.Code.Element (Call);
+                        Kept : Natural := 0;
+                     begin
+                        for A in 1 .. Code.Args loop
+                           if A > Parameter_Count (Into, Item)
+                             or else not Gone (Slot_Position
+                               (Item, Nth_Parameter (Into, Item, A)))
+                           then
+                              Kept := Kept + 1;
+                              Into.Operands.Replace_Element
+                                (Code.First_Arg + Kept,
+                                 Into.Operands.Element (Code.First_Arg + A));
+                           end if;
+                        end loop;
+                        Code.Args := Kept;
+                        Code.Signature := New_Signatures (I);
+                        Into.Code.Replace_Element (Call, Code);
+                        Call := Next_Call (Call);
+                     end;
+                  end loop;
+               end;
+            end if;
+         end loop;
+         declare
+            Parameters : Slot_Ref_Vectors.Vector;
+         begin
+            for I in 1 .. Count loop
+               declare
+                  Held : Item_Record := Into.Items.Element (I);
+                  First : constant Natural := Natural (Parameters.Length);
+               begin
+                  for P in 1 .. Held.Parameters.Count loop
+                     declare
+                        Slot : constant Slot_Id := Into.Parameters.Element
+                          (Held.Parameters.First + P);
+                     begin
+                        if Gone (Held.Slots.First + Positive (Slot)) then
+                           declare
+                              Was : Slot_Record :=
+                                Into.Slots.Element
+                                  (Held.Slots.First + Positive (Slot));
+                           begin
+                              Was.Concrete_Evidence := No_Evidence;
+                              Into.Slots.Replace_Element
+                                (Held.Slots.First + Positive (Slot), Was);
+                           end;
+                        else
+                           Parameters.Append (Slot);
+                        end if;
+                     end;
+                  end loop;
+                  Held.Parameters :=
+                    (First => First,
+                     Count => Natural (Parameters.Length) - First);
+                  if Has_Gone (I) then
+                     Held.Signature := New_Signatures (I);
+                  end if;
+                  Into.Items.Replace_Element (I, Held);
+               end;
+            end loop;
+            Into.Parameters.Move (Parameters);
+         end;
+      end Drop_Unread_Tables;
+
    begin
       Visit_Address_Exposures (Into, Expose'Access);
       --  Allocate every decision before inspecting recursive calls. Proof
@@ -557,15 +941,22 @@ package body Landin.IR.Specialization is
                   exit;
                end if;
             end loop;
+         end if;
+      end loop;
+      if Options.Specialize /= Landin.Optimization.Off then
+         Drop_Unread_Tables;
+      end if;
+      for I in 1 .. Count loop
+         if Decisions (I).Template /= No_Declaration then
+            Decisions (I).Retains_Evidence_ABI := not Has_Gone (I);
             Reports.Append (Report, Decisions (I));
          end if;
       end loop;
       --  The verified input has no unreachable blocks. Rebuild its vectors
-      --  only when a rewritten call leaves an unused callee operand behind.
-      if Rewritten then
-         Rewriting.Compact
-           (Into, Rewriting.Keep_Vectors.To_Vector
-              (True, Into.Code.Length));
+      --  only when a rewritten call leaves an unused callee operand behind,
+      --  or a dropped table leaves its loads and arguments.
+      if Rewritten or else Dropped then
+         Rewriting.Compact (Into, Keep);
          Verifier.Verify_Pass (Into, Facts);
       end if;
    end Run_On_Verified;

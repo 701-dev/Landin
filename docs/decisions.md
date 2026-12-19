@@ -457,6 +457,7 @@ call deduces, and the erased pair behind `any`.
 | [D1364](decisions/D1364.md) | An entry is called through a concrete type's name |
 | [D1368](decisions/D1368.md) | A report made in an instance names it |
 | [D6508](decisions/D6508.md) | An evidence call whose argument has its own `try` is specialized as a call without one is |
+| [D6957](decisions/D6957.md) | A specialized instance drops the tables nothing in it reads |
 
 ## MODULES AND COMPILE TIME
 

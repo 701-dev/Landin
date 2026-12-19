@@ -713,6 +713,23 @@ package body Landin.Tests.IR_Optimization_Suite is
                        (Report, 1).Direct_Calls_Made = 1,
                      "a saved-and-reloaded static callee becomes direct");
                end if;
+               --  D6957: once its one dispatch is direct nothing reads the
+               --  instance's table, so it and main's argument leave.
+               Landin.Testing.Check
+                 (Item, Reports.Nth_Specialization
+                    (Report, 1).Retains_Evidence_ABI = (Mode = Opt.Off)
+                  and then IR.Evidence_Binding_Count
+                    (Landin.Stages.Code (Work).all,
+                     Reports.Nth_Specialization (Report, 1).Item)
+                    = (if Mode = Opt.Off then 1 else 0)
+                  and then IR.Parameter_Count
+                    (Landin.Stages.Code (Work).all,
+                     Reports.Nth_Specialization (Report, 1).Item)
+                    = (if Mode = Opt.Off then 3 else 2)
+                  and then Count (Landin.Stages.Code (Work).all,
+                                  IR.Evidence_Address)
+                    = (if Mode = Opt.Off then 1 else 0),
+                  "a table nothing reads leaves the instance and its call");
             end;
             IR.Verifier.Verify
               (Landin.Stages.Code (Work).all, Landin.Stages.Target (Work));
@@ -742,7 +759,8 @@ package body Landin.Tests.IR_Optimization_Suite is
          and then Reports.Nth_Specialization (Report, 1).Action
            = Reports.Declined
          and then Reports.Nth_Specialization (Report, 1).Reason
-           = Reports.Address_Exposed,
+           = Reports.Address_Exposed
+         and then Reports.Nth_Specialization (Report, 1).Retains_Evidence_ABI,
          "all never assumes the expected table for an exposed entry");
    end Exposed_Evidence;
 
@@ -1222,6 +1240,12 @@ package body Landin.Tests.IR_Optimization_Suite is
                         else Reports.Unknown_Evidence),
                      "forwarded evidence follows the late root: "
                      & Incoming'Image & Positive'Image (I));
+                  --  D6957: each instance read its table only to dispatch
+                  --  and to pass it on, so the whole chain drops it.
+                  Landin.Testing.Check
+                    (Item, Decision.Retains_Evidence_ABI = not Expected,
+                     "a forwarded table leaves the chain when proven: "
+                     & Incoming'Image & Positive'Image (I));
                end;
             end loop;
             Landin.Testing.Check_Equal
@@ -1253,6 +1277,12 @@ package body Landin.Tests.IR_Optimization_Suite is
                     (if Scenario = Overwritten then Reports.Declined
                      else Reports.Specialized),
                   "forwarded assembly evidence retains its decision");
+               if Scenario = Overwritten then
+                  Landin.Testing.Check
+                    (Item, Reports.Nth_Specialization (Report, I)
+                       .Retains_Evidence_ABI,
+                     "a table assembly may overwrite stays a parameter");
+               end if;
             end loop;
          end;
       end loop;
@@ -1297,6 +1327,9 @@ package body Landin.Tests.IR_Optimization_Suite is
                            elsif Selected then Reports.Profitable
                            else Reports.Cost_Threshold),
                         "measured IR cost uses the documented threshold");
+                     Landin.Testing.Check
+                       (Item, Decision.Retains_Evidence_ABI = not Selected,
+                        "only a specialized instance drops its table");
                   end;
                end loop;
             end;
