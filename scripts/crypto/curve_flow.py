@@ -19,6 +19,7 @@ else:
     from hash_flow import TARGETS, audit
 
 
+SOURCE = Path("scripts/crypto/curve.ldn")
 MODULE = "core.curve25519."
 FIELD = "address of [17]u32"
 SLICE = "elements 2 of usize"
@@ -145,23 +146,28 @@ def check_dump(dump):
         check_kernel(body)
     if missing := SIGNATURES.keys() - seen:
         raise ValueError(f"missing kernels {sorted(missing)}")
+    return len(seen)
+
+
+def check(refine, target, profile, ir):
+    """Audit the curve inventory for TARGET at PROFILE; the count audited."""
+    optimize, specialize = profile.split("/")
+    subprocess.run([refine, "compile", "--library=.", "--target=" + target,
+                    "--optimize=" + optimize, "--specialize=" + specialize,
+                    "--emit=ir-annotated", SOURCE, "-o", ir], check=True)
+    return check_dump(ir.read_text())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("refine")
     args = parser.parse_args()
-    source = Path("scripts/crypto/curve.ldn")
     with tempfile.TemporaryDirectory() as work:
         ir = Path(work) / "curve.ir"
         for target in TARGETS:
             for profile in PROFILES:
-                optimize, specialize = profile.split("/")
-                subprocess.run([args.refine, "compile", "--library=.", "--target=" + target,
-                                "--optimize=" + optimize, "--specialize=" + specialize,
-                                "--emit=ir-annotated", source, "-o", ir], check=True)
-                check_dump(ir.read_text())
-                print(target, profile, len(KERNELS), "curve kernels checked")
+                count = check(args.refine, target, profile, ir)
+                print(target, profile, count, "curve kernels checked")
 
 
 if __name__ == "__main__":

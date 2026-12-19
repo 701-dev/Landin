@@ -242,6 +242,11 @@ PHYSICAL = ("board-bundles", "board")
 #  schedule and on a dispatch, whatever its scope, and on no other event,
 #  unless the dispatch's key was timed on its branch already (D1649).
 TIMING = ("measure-time",)
+#  Jobs that run on a full gate only, never selected on a lean one, even
+#  when a workflow or pin change selects every other software job: a lean
+#  run skips them, so it can never be the full pass a reuse stands on
+#  (D6817: the cryptography's wolfSSL comparison and million-step chain).
+FULL_ONLY = ("crypto-schedule",)
 #  measure-time's shards per target, gate.yml's matrix, and its legs by
 #  name, which a timed run must have passed: every shard of every target.
 TIMING_SHARDS = {"linux-x86-64": 6, "linux-arm64": 4, "darwin-arm64": 4}
@@ -2180,6 +2185,7 @@ TIER2_CORE = frozenset({
     "linux-release-clean",
     "linux-release-compare",
     "wasm",
+    "crypto",
     "measure-size",
 })
 #  Paths that affect every lane (CI workflow, actions, toolchain pins, flake):
@@ -2396,6 +2402,25 @@ TIER2_TRIGGERS = {
 }
 
 
+def every_software_job(table_units):
+    """Every software job a lean gate can select: all but the always-run,
+    the physical, the timing and the full-only ones (FULL_ONLY), which a
+    lean gate skips whatever changed."""
+    return sorted(job for job, unit in table_units.items()
+                  if not unit["always"] and job not in PHYSICAL
+                  and job not in TIMING and job not in FULL_ONLY)
+
+
+def lean_selection(event_name, ref, event, table_units, cwd=None):
+    """`selected` for a lean gate: select_lean over the changes since the
+    base, or every software job (every_software_job) when the base is
+    unknown, which is no less than any change could select."""
+    changed = lean_base_changed(event_name, ref, event, cwd)
+    if changed is None:
+        return every_software_job(table_units)
+    return select_lean(changed, table_units)
+
+
 def select_lean(changed, table_units):
     """The workflow job identities selected for a Tier 2 (lean) gate:
     every software job when CHANGED touches TIER3_FULL_PATHS (CI workflows,
@@ -2404,9 +2429,7 @@ def select_lean(changed, table_units):
     CHANGED, closed over workflow `needs`."""
     history = gate_history()
     if history.reaches(changed, TIER3_FULL_PATHS) is not None:
-        return sorted(job for job, unit in table_units.items()
-                      if not unit["always"] and job not in PHYSICAL
-                      and job not in TIMING)
+        return every_software_job(table_units)
     selected = set(TIER2_CORE)
     for job, globs in TIER2_TRIGGERS.items():
         if history.reaches(changed, globs) is not None:
@@ -3149,14 +3172,9 @@ def main(argv):
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
                 event = json.load(stream)
             table_units = units(json.loads(LANES.read_text(encoding="utf-8")))
-            changed = lean_base_changed(
-                os.environ["GITHUB_EVENT_NAME"], os.environ.get("GITHUB_REF", ""), event)
-            if changed is None:
-                selected = sorted(job for job, unit in table_units.items()
-                                  if not unit["always"] and job not in PHYSICAL
-                                  and job not in TIMING)
-            else:
-                selected = select_lean(changed, table_units)
+            selected = lean_selection(
+                os.environ["GITHUB_EVENT_NAME"], os.environ.get("GITHUB_REF", ""), event,
+                table_units)
         print("gate_inputs: software lanes %s, physical boards %s (%s)" % (
             "run" if found["software"] else "do not run",
             "run" if found["boards"] else "do not run",

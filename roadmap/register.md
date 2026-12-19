@@ -215,4 +215,5 @@ Answered:
 - [Q-1248 — May the register sweep of 2026-12-11b retire five aged low-impact rows?](questions/Q-1248.md)
 - [Q-1269 — How should TOML meet the build manifest?](questions/Q-1269.md)
 - [Q-1290 — Which stack guarantee should browser fibres have?](questions/Q-1290.md)
+- [Q-1296 — May R29.50 publish Z3 and a wolfSSL package through nix-packages?](questions/Q-1296.md)
 - [Q-1301 — May the install page's publishing path make R32.20 gate alone?](questions/Q-1301.md)

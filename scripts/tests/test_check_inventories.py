@@ -912,7 +912,8 @@ class Inventories(unittest.TestCase):
                "highlight/tree-sitter/src/tree_sitter/LICENSE",
                "devices/notices/LICENSE.pico-sdk",
                "devices/notices/LICENSE-Apache-2.0.stm32h7",
-               "devices/notices/LICENSE-Apache-2.0.cmsis"]
+               "devices/notices/LICENSE-Apache-2.0.cmsis",
+               "compiler/tests/crypto/wycheproof/LICENSE"]
 
     def test_the_root_inventory_names_every_vendored_notice(self):
         def check(full_run):
