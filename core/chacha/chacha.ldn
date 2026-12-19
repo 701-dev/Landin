@@ -215,9 +215,20 @@ chacha_auth: (key: []u8, nonce: []u8, aad: []u8, ciphertext: []u8, tag: []mut u8
     poly_finish(s, addr v, tag)
     raw: ptr mut [64]u8 = ptr(usize(addr v))
     mem.zero_explicit(raw.val[0..<64])
-    scratch: ptr mut [176]u8 = ptr(usize(addr s))
-    mem.zero_explicit(scratch.val[0..<sizeof poly_state])
+    chacha_erase(usize(addr s), sizeof poly_state)
 end chacha_auth
+
+--  Clear size bytes from base with mem.zero_explicit. The caller names a
+--  binding it owns and that binding's whole size.
+chacha_erase: (base: usize, size: usize) -> none =
+    first: ptr mut [1]u8 = ptr(base)
+    mut bytes := first.val[0..<1]
+    unchecked begin
+        --  The view starts at base and spans the caller's size.
+        bytes = bytes[0..<size]
+    end unchecked
+    mem.zero_explicit(bytes)
+end chacha_erase
 
 chacha_lengths: (key: usize, nonce: usize, input: usize, output: usize, tag: usize) -> none =
     panic.require(key == 32 and nonce == 12 and tag == 16)

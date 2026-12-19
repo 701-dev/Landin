@@ -1817,6 +1817,9 @@
     "runtime/crypto-blake3-reuse": {
       "mode": "execute"
     },
+    "runtime/crypto-blake3-wipe-reuse": {
+      "mode": "execute"
+    },
     "runtime/crypto-blake3-zero": {
       "mode": "execute"
     },
@@ -1838,6 +1841,30 @@
     "runtime/crypto-ed25519-verify": {
       "mode": "execute"
     },
+    "runtime/crypto-erasure-blake3": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-chacha": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-ed25519": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-gcm": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-hkdf": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-sha2": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-sha3": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-x25519": {
+      "mode": "execute"
+    },
     "runtime/crypto-gcm-open-overlap": {
       "mode": "execute"
     },
@@ -1857,6 +1884,9 @@
       "mode": "execute"
     },
     "runtime/crypto-hmac-256-verify": {
+      "mode": "execute"
+    },
+    "runtime/crypto-hmac-256-wipe-reuse": {
       "mode": "execute"
     },
     "runtime/crypto-hmac-256-zero": {
@@ -1887,6 +1917,15 @@
       "mode": "execute"
     },
     "runtime/crypto-sha2-512-zero": {
+      "mode": "execute"
+    },
+    "runtime/crypto-sha3-wipe-reuse": {
+      "mode": "execute"
+    },
+    "runtime/crypto-wipe-hash-states": {
+      "mode": "execute"
+    },
+    "runtime/crypto-wipe-sponge-states": {
       "mode": "execute"
     },
     "runtime/crypto-x25519-overlap": {

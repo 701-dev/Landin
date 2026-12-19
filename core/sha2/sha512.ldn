@@ -172,3 +172,9 @@ public finalize_512: (inout s: state_512, output: []mut u8) -> none =
     s.bytes = 0
     s.high = 0
 end finalize_512
+
+--- Erase a state abandoned before finalize_512, its chaining words and
+--- buffered bytes. Using it again without new_512 traps.
+public wipe_512: (inout s: state_512) -> none =
+    erase(usize(addr s), sizeof state_512)
+end wipe_512

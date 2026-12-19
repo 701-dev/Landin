@@ -3905,7 +3905,10 @@ A message must be shorter than 2^61 bytes for SHA-256 or 2^125 for SHA-512.
 All five hash and key derivation modules below use caller-owned memory.
 Keep inputs, state and output separate. Finalization consumes the state.
 Updating or finalizing a zeroed or consumed state traps. Start a fresh
-computation before adding more bytes. Addresses, lengths
+computation before adding more bytes. A state you abandon before
+finalization still holds secret chaining words and buffered input: clear
+it with the module's wipe, `sha2.wipe_256` or `sha2.wipe_512` here, which
+consumes it as finalization does. Addresses, lengths
 and the algorithm choice are public. Read the
 [verification limits](crypto-verification.md) before using secret data.
 
@@ -3918,6 +3921,7 @@ fixed digest of 28, 32, 48 or 64 bytes. Use `sha3.shake_128()` or
 `sha3.shake_256()` for extendable output. All six take input through
 `sha3.update`. Pass the entire destination to `sha3.finalize` once.
 For SHAKE its length determines how many bytes to squeeze.
+`sha3.wipe` clears a state you abandon before finalizing it.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-sha3/main.ldn)
 
@@ -3929,7 +3933,8 @@ microcontroller with a small call stack, reserve the state in static
 storage as in the example and give each concurrent computation its own.
 Use `blake3.update` for each input slice and `blake3.finalize` once
 with a destination of 32 bytes for a digest or any length for extended
-output. Keep the total input below 2^64 bytes.
+output. Keep the total input below 2^64 bytes. `blake3.wipe` clears
+a state you abandon before finalizing it, its tree stack included.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-blake3/main.ldn)
 
@@ -3943,6 +3948,8 @@ as private as the key. To check a received tag, call `hmac.verify_256(s, tag)`
 or `hmac.verify_512(s, tag)` in place of finalization. Each consumes
 the state even on failure. A wrong length returns false. For a full
 tag the comparison reads every byte before reporting a match.
+`hmac.wipe_256` and `hmac.wipe_512` clear both keyed states of a MAC you
+abandon.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-hmac/main.ldn)
 
@@ -3957,6 +3964,8 @@ separate from each input, and the destination from the state and
 context. Overlap traps. Use the suffix
 `_512` for SHA-512 and up to 16,320 bytes. A longer request fails with
 `hkdf.too_long` and leaves the state and output intact for a retry.
+If you give up instead, clear the state with `hkdf.wipe_256` or
+`hkdf.wipe_512`.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-hkdf/main.ldn)
 

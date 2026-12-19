@@ -27,8 +27,7 @@ ed_by: [17]u32 = [
     19660, 6553, 13107, 26214, 19660, 6553, 13107, 26214]
 
 ed_wipe: (inout p: ed_point) -> none =
-    raw: ptr mut [272]u8 = ptr(usize(addr p))
-    mem.zero_explicit(raw.val[0..<sizeof ed_point])
+    curve_erase(usize(addr p), sizeof ed_point)
 end ed_wipe
 
 --  Complete addition (section 5.1.4). The pointers may coincide for

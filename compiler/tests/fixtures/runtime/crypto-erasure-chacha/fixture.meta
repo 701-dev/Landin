@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D7158 erasure scan of ChaCha20-Poly1305: after every public entry no 16 bytes in a row of a key, clamped scalar, round key or chaining word stay below the caller or in the returned state, and the scan finds a control's unwiped copy
+root: ../../../../..
+constructs: 0150, 0570, 1030
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64, cortex-m0, rv32, xtensa

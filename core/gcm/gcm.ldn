@@ -184,9 +184,20 @@ gcm_check: (key: usize, nonce: usize, aad: usize, input: usize,
     panic.require(u64(input) <= 0xfffffffe0)
 end gcm_check
 
+--  Clear size bytes from base with mem.zero_explicit. The caller names a
+--  binding it owns and that binding's whole size.
+gcm_erase: (base: usize, size: usize) -> none =
+    first: ptr mut [1]u8 = ptr(base)
+    mut bytes := first.val[0..<1]
+    unchecked begin
+        --  The view starts at base and spans the caller's size.
+        bytes = bytes[0..<size]
+    end unchecked
+    mem.zero_explicit(bytes)
+end gcm_erase
+
 gcm_wipe: (inout s: gcm_state) -> none =
-    raw: ptr mut [288]u8 = ptr(usize(addr s))
-    mem.zero_explicit(raw.val[0..<sizeof gcm_state])
+    gcm_erase(usize(addr s), sizeof gcm_state)
 end gcm_wipe
 
 gcm_tag: (inout s: gcm_state, tag: []mut u8) -> none =

@@ -10,10 +10,10 @@ development shell's build tag, compiler/ada/build/$LANDIN_BUILD_TAG/debug.
 
 `batch` is what every batch's `crypto` job runs: the three secret-flow
 audits over the eleven native targets, the compiled leak controls, the Z3
-field, limb, Poly1305 and scalar proofs, the compiled arithmetic oracle
-and the Wycheproof files kept under
-compiler/tests/crypto/wycheproof.  `schedule` is what the nightly schedule
-and a full gate add: the comparison with the pinned wolfSSL and RFC 7748's
+field, limb, Poly1305 and scalar proofs, the compiled arithmetic oracle,
+the Wycheproof files kept under compiler/tests/crypto/wycheproof, and
+the erasure scan's generated fixtures and removed-wipe controls.
+`schedule` is what the nightly schedule and a full gate add: the comparison with the pinned wolfSSL and RFC 7748's
 million-step chain.  docs/crypto-verification.md says what each one checks.
 
 Each check prints one line, `PASS NAME: counts` or `FAIL NAME: reason`, and
@@ -46,7 +46,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import lane_refine  # noqa: E402
 
 from scripts.crypto import (aead, aead_flow, arithmetic, arithmetic_proof, curve,
-                            curve_flow, field, hash_flow, limb_math, reference, vectors)
+                            curve_flow, erasure, field, hash_flow, limb_math, reference,
+                            vectors)
 from scripts.crypto.hash_flow import TARGETS
 from scripts.crypto.aead_flow import PROFILES
 
@@ -81,7 +82,8 @@ EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
 HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 23, 34
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
-         "field-proof", "limb-proof", "arithmetic-proof", "arithmetic-oracle", "wycheproof")
+         "field-proof", "limb-proof", "arithmetic-proof", "arithmetic-oracle", "wycheproof",
+         "erasure-fixtures", "erasure-control")
 SCHEDULE = ("wolfssl", "million")
 
 
@@ -345,6 +347,30 @@ def million(args):
     return f"1,000,000 X25519 iterations, both words equal at {checkpoints} wolfSSL checkpoints"
 
 
+def erasure_fixtures(args):
+    """The erasure scan's fixtures are what its generator writes."""
+    out = io.StringIO()
+    stderr, sys.stderr = sys.stderr, out
+    try:
+        status = erasure.check(args)
+    finally:
+        sys.stderr = stderr
+    if status != 0:
+        raise ValueError(out.getvalue().strip())
+    return f"{len(erasure.families())} generated scan fixtures current"
+
+
+def erasure_control(args):
+    """Each wipe the controls remove leaves what the scan finds."""
+    out = io.StringIO()
+    stdout, sys.stdout = sys.stdout, out
+    try:
+        erasure.control(args)
+    finally:
+        sys.stdout = stdout
+    return out.getvalue().strip().splitlines()[-1]
+
+
 CHECKS = {
     "hash-flow": hash_flow_check,
     "aead-flow": aead_flow_check,
@@ -355,6 +381,8 @@ CHECKS = {
     "arithmetic-proof": prove_arithmetic,
     "arithmetic-oracle": lambda args: arithmetic.oracle(args, candidate),
     "wycheproof": wycheproof,
+    "erasure-fixtures": erasure_fixtures,
+    "erasure-control": erasure_control,
     "wolfssl": wolfssl,
     "million": million,
 }
