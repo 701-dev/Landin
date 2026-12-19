@@ -2299,7 +2299,7 @@ accuracy re-check finding no flag, default or failure rule lost.
 
 ### R32.22 — The library guide: finding a module, and the new modules' prose
 
-Status: planned
+Status: active
 Depends on: none
 
 `docs/library.md` is the largest page a reader meets, 105 sections in
