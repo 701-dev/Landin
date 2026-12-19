@@ -3723,6 +3723,9 @@ def main(argv):
         LIBRARY_SECTIONS[slug(module)] = ("library.html", index_anchor)
         for heading in re.findall(r"^### (.+)$", overview, re.M):
             LIBRARY_SECTIONS[slug(heading)] = (library.page_name(module), slug(heading))
+    # A namespace's heading leads to its group of the index.
+    for base in library.namespaces((source / "docs/library.md").read_text()):
+        LIBRARY_SECTIONS[slug("The %s modules" % base)] = ("library.html", "modules-" + base)
     counts = {}
     dangling = []
 

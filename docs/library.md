@@ -1,7 +1,58 @@
 # Library reference
 
 Landin's library is ordinary Landin source that ships with the compiler.
-Its modules are in five namespaces. The namespace says where a module
+Find the module for a task in the first table below and the calls for a
+common task in the second. Each module's own section follows them,
+grouped by namespace.
+
+## Modules by task
+
+| Task | Modules |
+|---|---|
+| Start a hosted program, and reach its files, standard streams, arguments and environment | [hosted/blocking](../hosted/blocking), [core/io](../core/io) |
+| Read the command line's options and arguments | [core/args](../core/args) |
+| Run a command's work with the host and the heap, and report its failure in words | [hosted/app](../hosted/app) |
+| Use what a hosted system offers that does not wait, or build a provider over it | [hosted/system](../hosted/system) |
+| Serve several things at once on one thread, or wait for a signal | [hosted/events](../hosted/events), [core/fibre](../core/fibre), [core/io/signal](../core/io/signal), [core/fibre/stacks](../core/fibre/stacks) |
+| Run work on several threads | [hosted/thread](../hosted/thread), [hosted/thread/lock](../hosted/thread/lock), [hosted/workers](../hosted/workers), [core/atomic](../core/atomic) |
+| Allocate memory, from the process heap or from storage you give | [core/mem](../core/mem), [hosted/heap](../hosted/heap), [core/arena](../core/arena), [core/pool](../core/pool), [core/region](../core/region), [core/zone](../core/zone) |
+| Keep values in a list, a map or a tree | [core/vec](../core/vec), [core/spill](../core/spill), [core/map](../core/map), [core/tree](../core/tree) |
+| Compare, hash, sort and walk values | [core/cmp](../core/cmp), [core/sort](../core/sort), [core/iter](../core/iter) |
+| Search, split, build and format text, and parse numbers from it | [core/text](../core/text) |
+| Change the case of text, normalize it, or count characters as a reader does | [strings/unicode](../strings/unicode) |
+| Convert text to and from another character encoding | [strings/encoding](../strings/encoding), [strings/encoding/chinese](../strings/encoding/chinese), [strings/encoding/japanese](../strings/encoding/japanese), [strings/encoding/korean](../strings/encoding/korean) |
+| Find a pattern in text | [strings/regex](../strings/regex) |
+| Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
+| Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
+| Read or write JSON, CSV, TOML, XML, CBOR or MessagePack | [core/data](../core/data), [core/json](../core/json), [core/csv](../core/csv), [core/toml](../core/toml), [core/data/xml](../core/data/xml), [core/cbor](../core/cbor), [core/msgpack](../core/msgpack) |
+| Read a clock, measure a span of time, or sleep | [core/time](../core/time) |
+| Work with dates, times of day and time zones | [core/date](../core/date), [core/date/tz](../core/date/tz) |
+| Write a log, collect diagnostics, or name a panic | [core/log](../core/log), [core/diag](../core/diag), [core/panic](../core/panic) |
+| Test a program: its test routines, fakes of the system, and allocation failures | [core/test](../core/test), [core/io/fake](../core/io/fake), [core/fault](../core/fault) |
+| Open sockets and resolve names | [core/net](../core/net) |
+| Make or serve an HTTP request | [hosted/http](../hosted/http) |
+| Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
+| Encrypt, and agree on a key | [core/chacha](../core/chacha), [core/gcm](../core/gcm), [core/curve25519](../core/curve25519) |
+| Operate on bits, read integers in a byte order, or keep a set of flags | [core/bits](../core/bits) |
+| Compute an elementary or a special function | [core/math](../core/math), [numeric/special](../numeric/special) |
+| Compute with integers and rationals of any size | [core/big](../core/big), [core/big/limbs](../core/big/limbs) |
+| Draw random numbers, from a seed or from a distribution | [core/random](../core/random), [numeric/distribution](../numeric/distribution) |
+| Compute with complex numbers, or with Q15 and Q31 fractions | [numeric/complex](../numeric/complex), [numeric/fractional](../numeric/fractional) |
+| Solve linear systems, or work with vectors, matrices and rotations | [numeric/dense](../numeric/dense), [numeric/sparse](../numeric/sparse), [numeric/geometry](../numeric/geometry) |
+| Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
+| Describe data, test a hypothesis, or learn from data | [numeric/statistics](../numeric/statistics), [numeric/learn](../numeric/learn) |
+| Solve a differential equation | [numeric/ode](../numeric/ode), [numeric/pde](../numeric/pde) |
+| Transform or filter a signal | [numeric/fourier](../numeric/fourier), [numeric/filter](../numeric/filter) |
+| Call a system's own interface directly | [platform/posix](../platform/posix), [platform/linux](../platform/linux), [platform/linux/numbers](../platform/linux/numbers), [platform/linux/vdso](../platform/linux/vdso), [platform/kqueue](../platform/kqueue), [platform/libc](../platform/libc), [platform/libc/entry](../platform/libc/entry), [platform/windows](../platform/windows), [platform/windows/sockets](../platform/windows/sockets) |
+| Run under a WebAssembly host | [platform/wasi](../platform/wasi), [platform/browser](../platform/browser) |
+| Name C's scalar types for the target's C ABI | [platform/c](../platform/c) |
+| Mask interrupts, wait and order memory on a microcontroller | [platform/cortex_m](../platform/cortex_m), [platform/riscv](../platform/riscv), [platform/riscv/hazard3](../platform/riscv/hazard3), [platform/xtensa](../platform/xtensa) |
+| Hand a buffer between the CPU and a device, or set up a serial line | [core/cache](../core/cache), [platform/cortex_m/l1](../platform/cortex_m/l1), [core/line](../core/line) |
+| Ask an x86-64 processor what it supports | [platform/x86_64](../platform/x86_64) |
+
+## Namespaces and where a module is available
+
+The library's modules are in five namespaces. The namespace says where a module
 is available, and `numeric` and `strings` also say what they hold:
 
 | Namespace | Available on |
@@ -66,9 +117,12 @@ several of the tasks together.
 | Compare bytes that need not be text | `text.equal_bytes(left, right)`; `cmp.compare(left, right)` orders them | [core/text](../core/text) |
 | Write the time now as RFC 3339 | `date.moment_of(time.wall_now(host), 0)`, then `date.append_rfc3339(into, now, 3)` into a `text.builder` | [core/date](../core/date) |
 | Show a moment in a place's time | `tz.load(bytes)` over the zone's file read into storage, or `tz.posix(rule)`, then `tz.local_at(place, at)` | [core/date/tz](../core/date/tz) |
+| Format a date as ISO 8601 writes it | `day := try date.of(2024, 2, 29)`, then `date.append_date(into, day)` into a `text.builder`; `append_time`, `append_date_time` and `append_moment` write the other forms | [core/date](../core/date) |
 | Count things in a map | `slot := try map.at_or_insert(counts, memory, key, 0)`, then `slot.val += 1` | [core/map](../core/map) |
 | Sort a map's entries, by count or anything else | `map.append_entries(counts, memory, list)` into a `vec.list(map.entry(key, item))`, then `sort.sort_by(vec.used(list), context, less)` | [core/map](../core/map), [core/sort](../core/sort) |
 | Read or write a record in any format | one function over `r: type is data.reader` or `w: type is data.writer`, called with the format's reader or writer, or with a `data.tree`'s | [core/data](../core/data) |
+| Read a JSON document | `mut source := json.read(input, scratch)`, then `root := try data.read(addr source, addr tree)` into a tree that `data.over(nodes, store)` made, and `try json.finish(addr source)`; `data.member(addr tree, root, "name")` finds a member | [core/json](../core/json), [core/data](../core/data) |
+| Read a CSV file | `io.read_all` the file into a builder, then `mut rows := csv.read(text.used(whole), scratch, u8(','))`; while `csv.has_row(addr rows)`, `mut frame := try csv.begin_row(addr rows)`, `csv.field(addr rows)` while `csv.more(addr rows, frame)`, and `csv.end_row(addr rows, frame)` | [core/csv](../core/csv) |
 | Read or write XML 1.0 | `xml.parse` + `xml.next` to stream, `xml.document_over` + `xml.read_document` for a retained DOM, `xml.write_over` to write, or `xml.data_read_at` / `xml.data_write_over` for `core/data` | [core/data/xml](../core/data/xml) |
 | Write a structured log record | `mut logger := log.stream_over(any(addr host), io.err(host), log.info, log.key_value)`, then `try log.emit(addr logger, log.info, "started", [log.int("port", 8080)])` | [core/log](../core/log) |
 | Write straight to standard error | `io.write(host, io.err(host), bytes)` | [core/io](../core/io) |
@@ -83,6 +137,9 @@ several of the tasks together.
 | Turn a point in space by a rotation | `q := geometry.quaternion_from_axis_angle(turn)` for an `axis_angle` `turn`, then `geometry.rotate(q, point)`; `geometry.matrix_from_quaternion(q)` and `geometry.multiply_vector3(m, point)` for many points | [numeric/geometry](../numeric/geometry) |
 | Decode bytes in another encoding to text | `encoding.decoder_new(encoding.windows_1252, encoding.replacing)`, `text.utf8_over(buffer)` for a builder, `encoding.decode(decoding, into, bytes, true)`, and `text.utf8_used(into)` lends the text | [strings/encoding](../strings/encoding) |
 | Encode text in another encoding | `encoding.encoder_new(japanese.shift_jis, encoding.refusing)`, `text.over(buffer)` for a builder, `encoding.encode(encoder, into, source, true)`, and `text.used(into)` lends the bytes | [strings/encoding](../strings/encoding) |
+| Hash bytes with SHA-256 | `mut state := sha2.new_256()`, `sha2.update_256(state, bytes)` for each piece, then `sha2.finalize_256(state, digest)` into 32 bytes | [core/sha2](../core/sha2) |
+| Encrypt and authenticate a message | `chacha.seal(key, nonce, aad, plain, sealed, tag)` with a 32-byte key and a 12-byte nonce never used before with that key; `chacha.open(key, nonce, aad, sealed, plain, tag)` answers `false` and writes nothing when the message or tag was changed | [core/chacha](../core/chacha) |
+| Make an HTTP request | `fd := try net.connect(host, peer)`, `http.send(out, host, fd, false, false, head, body)` with the request's whole head, then `http.receive(back, host, fd, true, false, head_room, body_room)`, and `net.close(host, fd)` | [hosted/http](../hosted/http) |
 
 A program that reads a whole file into memory chooses between two
 builders:
@@ -399,6 +456,10 @@ getting a flag or a record right for each architecture is the program's
 work. Prefer a typed wrapper where `platform/linux` has one, and prefer
 `platform/posix` where it gives the call.
 
+## The core modules
+
+Memory and allocators come first, then lists, maps and sorting, text, the command line and the system's files and processes, time, dates and the network, diagnostics, logging and tests, the data formats, cryptography, bits and numbers, and last atomics, fibres and hardware.
+
 ## core/mem
 
 Memory providers and typed storage: the foundation for allocation, initialized prefixes and caller-owned backing.
@@ -467,6 +528,127 @@ the same results.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-mem/main.ldn)
 
+## core/arena
+
+A monotonic allocator over caller-supplied bytes.
+
+| Call | What it does |
+|---|---|
+| `arena.over` | Fill the caller's `arena.space`, declared `zeroed` beside the backing, and return the handle, an `arena.arena`, `from` it. |
+| `arena.over_unchecked` | The same over local backing, with an explicit lifetime opt-out. |
+| `arena.release` | Give every allocation back at once. |
+| `arena.length` | Count the bytes handed out, padding included. |
+
+With `over_unchecked`, the caller ends every allocation before that
+backing ends.
+
+An individual free reclaims nothing. The arena resizes its latest block
+in place and moves any other. It allocates no backing of its own.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-arena/main.ldn)
+
+## core/pool
+
+A reclaiming allocator over fixed-size slots and caller-supplied bookkeeping.
+
+`over` fills the caller's `pool.space` and returns the pool's handle. The
+pool allocates no backing storage of its own. Keep both payload backing
+and metadata alive while allocations exist.
+
+- Its first allocations take slots 0, 1, 2 and on; after a free it
+  reuses the most recently freed slot first.
+- It rejects malformed frees without reclaiming a slot.
+- A zero-byte allocation still occupies one slot.
+- A growth and a resize keep the block in its slot, to any extent the
+  slot holds, and refuse a larger one, since no slot is larger. So a list
+  over a pool grows in place until its slot is full.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-pool/main.ldn)
+
+## core/region
+
+An allocator scope that records allocations through a parent and releases them together.
+
+`over` makes a region's handle over the caller's ledger,
+`space(capacity)`, and a copy of the parent's handle:
+
+| Capacity | Ledger |
+|---|---|
+| zero | grows through the parent; `growing_space` names it |
+| positive | a fixed caller ledger |
+
+Individual frees do nothing, and nothing says so at the call. Every
+allocation consumes a ledger entry until release, whether or not its
+payload is still live. So:
+
+- Code moved from the heap onto a region runs unchanged, but keeps every
+  temporary it frees until the region ends. What a `vec.release` frees is
+  one, and a list made afresh each round of a loop is another.
+- A region over a region reclaims nothing before the outer one is
+  released.
+
+For a shorter lifetime inside a region, make a [zone](../core/zone) over
+the region's parent instead, and reset it at the end of each round.
+
+A resize of the newest allocation goes to the parent, and its entry
+follows the block. A resize of any other block moves it into a new entry,
+and the old one is freed at release.
+
+`release` takes the ledger and the same parent and frees payloads in
+reverse order. It is refused while the region's handle is still used.
+End all payload uses before releasing the region.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-region/main.ldn)
+
+## core/zone
+
+A bump allocator that grows by taking blocks from a parent allocator.
+
+| Call | What it does |
+|---|---|
+| `zone.over` | Fill the caller's `zone.space`, declared `zeroed`, and return the handle, a `zone.zone(provider)`, `from` it. The handle holds a copy of the parent's handle. Nothing is allocated. |
+| `zone.reset` | Give every allocation back at once, through the handle. Every block except the newest goes back to the parent. |
+| `zone.release` | Take the space and the same parent and return every block. It is refused while the handle is still used. |
+
+The zone hands out the newest block's bytes in address order. When they
+run out, it takes a new block from the parent, twice as large as the
+last. A request too large for that block, or a parent that refuses it,
+gets a block just large enough. If the parent refuses that too, the
+allocation fails with `out_of_memory` and the zone is unchanged.
+
+An individual free reclaims nothing. Only the latest allocation grows
+in place or gives back its tail; growing any other moves it.
+
+The newest block is the largest, and `reset` keeps it. So a loop that
+resets the zone after each round settles on one block that holds a
+whole round.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-zone/main.ldn)
+
+## core/fault
+
+Deterministic allocation-failure injection over any allocator, with cumulative counters.
+
+`over` wraps a copy of a provider's handle in an `injector` over the
+caller's `space`. `permit` replaces the budget without resetting
+evidence.
+
+The budget counts delegated attempts, including attempts the inner
+provider refuses. So wrapping an arena counts both injected failures and
+the arena's own.
+
+- Free calls delegate to the parent.
+- An allocation, a resize and a growth in place are each an attempt: each
+  spends the budget, and once it is spent the injector refuses without
+  asking the parent.
+- A refused growth, the injector's or the parent's, leaves the block as it
+  was, and the container moves it instead. So a container tested through
+  an injector takes the in-place path its provider offers.
+- `successes` counts the blocks a delegated allocation or resize gave. A
+  growth in place gives none and is counted by `growths`.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-fault/main.ldn)
+
 ## core/vec
 
 A growable contiguous list with explicit allocation and rollback on failed growth.
@@ -511,80 +693,6 @@ Items need no zero image: the list stores pointers and atom-bearing
 records like any other item.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-spill/main.ldn)
-
-## core/cmp
-
-Equality, hashing and ordering evidence, apart from the containers and algorithms that consume it.
-
-The three concepts ship for these types:
-
-| Type | `equatable` | `hashable` | `ordered` |
-|---|---|---|---|
-| the ten integer scalars | yes | yes | yes |
-| `bool` | yes | yes | no |
-| `[]u8` | yes | yes | yes, by `compare` |
-| `utf8`, from `core/text` | yes | yes | yes |
-| `time.duration` and `time.instant`, from `core/time` | yes | yes | yes, by their counts |
-| `net.address`, from `core/net` | yes, as `same_address`, zone included | yes | no |
-| `f32` and `f64` | no | no | yes, by IEEE 754's totalOrder |
-
-Every hash is keyed by a `cmp.hash_seed`, made by `cmp.seed_from` from
-two `u64` words:
-
-| Call | What it does |
-|---|---|
-| `cmp.seed_from` | Make a seed from two words, SipHash's k0 and k1. |
-| `cmp.hash_bytes` | SipHash-1-3 of a byte slice under a seed. |
-| `cmp.hash_word` | The same of a `u64`'s eight bytes, least significant first. |
-
-The shipped hashes are these two. An integer hashes as `hash_word` of its
-bits widened to 64, a `bool` as the word 0 or 1, and `[]u8`, `utf8` and
-`net.address` as `hash_bytes` of the bytes their equality compares. They
-give the same result for a seed on every target, Cortex-M0 included.
-Whoever does not know the seed cannot tell which keys will collide. A key
-type of your own builds its hash from these with the seed it is given.
-SipHash is a keyed hash, not a cryptographic digest.
-
-`compare` orders two byte strings as `less`, `equal` or `greater`. The
-first differing byte decides, and a proper prefix comes first. This is
-C's `memcmp` with the lengths taken into account, and it is the order
-`ls` gives names in the C locale. The `ordered` evidence of `[]u8` is the
-`less` of this order.
-
-The `ordered` evidence of `f32` and `f64` is IEEE 754's totalOrder:
-negative numbers from negative infinity up, then -0.0, +0.0 and the
-positive numbers up to infinity. It agrees with `<` on every pair of
-numbers except the two zeros, so `sort.sort` sorts floats as it sorts
-integers. A NaN sorts to an end by its sign: the negative ones before
-negative infinity, larger payload first, and the positive ones after
-infinity, larger payload last. Floats have no `equatable` or `hashable`
-evidence.
-
-There is one register and no override. To read a shipped type another
-way, put it in a `distinct` wrapper that has its own evidence. A
-`hashable` key declares its `equatable` conformance as well.
-
-The compiler does not prove the laws:
-
-- equality must be an equivalence;
-- equal keys must hash alike under one seed;
-- `less` must be a strict weak ordering.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-cmp/main.ldn)
-
-## core/iter
-
-The concept a `for` loop walks a value through.
-
-`for x in s` over a struct or an `any C` uses `s`'s conformance to
-`iter.iterable`. A concept named `iterable` declared anywhere else is not
-used. A conformance names a
-cursor type and an item type and supplies `first`, `at_end`, `item` and
-`next`, each given a read-only pointer to the loop's own copy of the
-source; `item` hands out a value of its own, never a view of the source.
-`core/map` and `core/tree` conform.
-
-[Executable example](../compiler/tests/fixtures/runtime/for-over-map-and-tree/main.ldn)
 
 ## core/map
 
@@ -696,6 +804,94 @@ The program keeps three maps over one arena, keyed by `i32`, `[]u8` and
 back. It finds a `[]u8` key through equal bytes at another address. It
 walks the `utf8` map's entries in insertion order until
 `map.at_end`, and it releases every map.
+
+## core/tree
+
+An append-only store of named leaves and branches addressed by node identifiers.
+
+- A branch names a contiguous range of previously published nodes.
+- Leaf totals are precomputed, so queries use constant stack and time.
+- Shared children count once for each incoming path.
+- Names borrow their UTF-8 backing; releasing the tree frees node
+  storage, not names.
+- `for id in t` walks every node's identifier in the order the nodes were
+  added, so each branch comes after its children.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-tree/main.ldn)
+
+## core/cmp
+
+Equality, hashing and ordering evidence, apart from the containers and algorithms that consume it.
+
+The three concepts ship for these types:
+
+| Type | `equatable` | `hashable` | `ordered` |
+|---|---|---|---|
+| the ten integer scalars | yes | yes | yes |
+| `bool` | yes | yes | no |
+| `[]u8` | yes | yes | yes, by `compare` |
+| `utf8`, from `core/text` | yes | yes | yes |
+| `time.duration` and `time.instant`, from `core/time` | yes | yes | yes, by their counts |
+| `net.address`, from `core/net` | yes, as `same_address`, zone included | yes | no |
+| `f32` and `f64` | no | no | yes, by IEEE 754's totalOrder |
+
+Every hash is keyed by a `cmp.hash_seed`, made by `cmp.seed_from` from
+two `u64` words:
+
+| Call | What it does |
+|---|---|
+| `cmp.seed_from` | Make a seed from two words, SipHash's k0 and k1. |
+| `cmp.hash_bytes` | SipHash-1-3 of a byte slice under a seed. |
+| `cmp.hash_word` | The same of a `u64`'s eight bytes, least significant first. |
+
+The shipped hashes are these two. An integer hashes as `hash_word` of its
+bits widened to 64, a `bool` as the word 0 or 1, and `[]u8`, `utf8` and
+`net.address` as `hash_bytes` of the bytes their equality compares. They
+give the same result for a seed on every target, Cortex-M0 included.
+Whoever does not know the seed cannot tell which keys will collide. A key
+type of your own builds its hash from these with the seed it is given.
+SipHash is a keyed hash, not a cryptographic digest.
+
+`compare` orders two byte strings as `less`, `equal` or `greater`. The
+first differing byte decides, and a proper prefix comes first. This is
+C's `memcmp` with the lengths taken into account, and it is the order
+`ls` gives names in the C locale. The `ordered` evidence of `[]u8` is the
+`less` of this order.
+
+The `ordered` evidence of `f32` and `f64` is IEEE 754's totalOrder:
+negative numbers from negative infinity up, then -0.0, +0.0 and the
+positive numbers up to infinity. It agrees with `<` on every pair of
+numbers except the two zeros, so `sort.sort` sorts floats as it sorts
+integers. A NaN sorts to an end by its sign: the negative ones before
+negative infinity, larger payload first, and the positive ones after
+infinity, larger payload last. Floats have no `equatable` or `hashable`
+evidence.
+
+There is one register and no override. To read a shipped type another
+way, put it in a `distinct` wrapper that has its own evidence. A
+`hashable` key declares its `equatable` conformance as well.
+
+The compiler does not prove the laws:
+
+- equality must be an equivalence;
+- equal keys must hash alike under one seed;
+- `less` must be a strict weak ordering.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-cmp/main.ldn)
+
+## core/iter
+
+The concept a `for` loop walks a value through.
+
+`for x in s` over a struct or an `any C` uses `s`'s conformance to
+`iter.iterable`. A concept named `iterable` declared anywhere else is not
+used. A conformance names a
+cursor type and an item type and supplies `first`, `at_end`, `item` and
+`next`, each given a read-only pointer to the loop's own copy of the
+source; `item` hands out a value of its own, never a view of the source.
+`core/map` and `core/tree` conform.
+
+[Executable example](../compiler/tests/fixtures/runtime/for-over-map-and-tree/main.ldn)
 
 ## core/sort
 
@@ -1199,803 +1395,6 @@ through them.
 The program prints a price list: each item's name aligned left, its
 count right-aligned under its heading, and its price, an `f64`, with two
 decimals.
-
-## strings/unicode
-
-What the Unicode Standard says about a scalar and about text, where
-`core/text` reads and writes UTF-8 without interpreting it:
-a scalar's properties, case mapping, the four normalization forms, and
-where a reader's characters, words and sentences begin and end. The data
-is Unicode 18.0.0, which `unicode.unicode_version` names as a
-`version_number` of `major`, `minor` and `update`.
-
-| Call | What it does |
-|---|---|
-| `unicode.category`, `unicode.combining_class` | A scalar's general category and its canonical combining class. |
-| `unicode.is_alphabetic`, `unicode.is_white_space`, `unicode.is_uppercase`, `unicode.is_lowercase`, `unicode.is_cased`, `unicode.is_case_ignorable` | Whether a scalar has a property. |
-| `unicode.simple_upper`, `unicode.simple_lower`, `unicode.simple_title`, `unicode.simple_fold` | Map one scalar to one scalar. |
-| `unicode.append_upper`, `unicode.append_lower`, `unicode.append_title`, `unicode.append_folded` | Append a text in another case, or folded for a comparison that ignores case. |
-| `unicode.append_upper_in`, `unicode.append_lower_in`, `unicode.append_title_in`, `unicode.append_folded_in` | The same for a `strings/locale` locale's language: Turkish and Azerbaijani's dotted and dotless I, Lithuanian's dot above. |
-| `unicode.equal_caseless_in`, `unicode.starts_with_caseless_in`, `unicode.ends_with_caseless_in`, `unicode.equal_canonical_caseless_in` | Compare without case as a locale's language folds. |
-| `unicode.append_nfc`, `unicode.append_nfd`, `unicode.append_nfkc`, `unicode.append_nfkd` | Append a text in a normalization form. |
-| `unicode.graphemes`, `unicode.words`, `unicode.sentences` | Walk a text's characters, words or sentences in a `for` loop. |
-| `unicode.grapheme_end`, `unicode.word_end`, `unicode.sentence_end` | Find the next boundary after a position. |
-
-A scalar is a `u32`, as a `for` loop over `utf8` gives one. Every routine
-that writes appends to a `text.utf8_builder`, which the caller makes over
-its own buffer with `text.utf8_over`, and appends its whole result or
-nothing: on `mem.out_of_memory` the builder holds what it held. Nothing
-allocates and nothing keeps state. The tables are immutable data, written
-by `scripts/unicode_tables.py` from a pinned copy of the Unicode Character
-Database.
-
-### Properties
-
-| Call | What it does |
-|---|---|
-| `category(scalar)` | The general category, a `general_category`: one of thirty atoms named as the database's long names are, in lower case, so Lu is `unicode.uppercase_letter` and Nd is `unicode.decimal_number`. A value above U+10FFFF is `unassigned`. |
-| `combining_class(scalar)` | The canonical combining class, a `u8`, which orders the marks after a base. It is zero for a base and for any scalar that is no mark. |
-| `is_alphabetic(scalar)` | Whether the scalar is Alphabetic: a letter, or a mark or number that writes part of a word. |
-| `is_white_space(scalar)` | Whether it is White_Space: a space, a tab, or a line or paragraph end. |
-| `is_uppercase(scalar)`, `is_lowercase(scalar)` | Whether it is Uppercase, or Lowercase. |
-| `is_cased(scalar)` | Whether it is Cased: upper, lower or title case. |
-| `category_run_end(scalar)`, `property_run_end(scalar)` | The last scalar of the run beginning at `scalar` whose scalars all share its general category, or all answer the six `is_` properties as it does. Stepping from run to run covers every scalar in a few thousand steps, which is how `strings/regex` builds its classes. |
-| `is_case_ignorable(scalar)` | Whether it is Case_Ignorable, which case mapping passes over when it looks for the letters around a sigma or for a word's first letter. |
-
-Compare a category with `==`, as in
-`unicode.category(scalar) == unicode.decimal_number`.
-
-### Case
-
-| Call | What it does |
-|---|---|
-| `simple_upper(scalar)`, `simple_lower(scalar)`, `simple_title(scalar)` | The simple mapping, one scalar for one, or the scalar itself when it has none. ß has no simple uppercase, since its uppercase is two letters. |
-| `simple_fold(scalar)` | The simple case folding: what two scalars that differ only in case both fold to. |
-| `append_upper(into, source)` | Append the uppercase of `source`, by each scalar's full mapping: "straße" gives "STRASSE". |
-| `append_lower(into, source)` | Append the lowercase. A capital sigma that ends a word becomes ς, final sigma, and one elsewhere σ. |
-| `append_title(into, source)` | Append the title case. In each word, as `word_end` finds them, the first cased scalar takes its titlecase mapping and the rest of the word its lowercase: "the ǆungla" gives "The ǅungla". |
-| `append_folded(into, source)` | Append the case folding, so that two texts that differ only in case fold to the same text: "Straße" and "STRASSE" both give "strasse". |
-
-The four `append_` routines apply Unicode's default full mappings, which
-are right for every language except Turkish, Azerbaijani and Lithuanian.
-For those three, the `_in` routines, `unicode.append_upper_in` among
-them, take a `strings/locale` locale.
-
-Three calls compare two texts without case, by each scalar's full case
-folding, and keep no buffer:
-
-| Call | What it does |
-|---|---|
-| `equal_caseless(left, right)` | Whether the texts are equal without case: "Straße" equals "STRASSE", and "ΣΑΣ" equals "σας". |
-| `starts_with_caseless(source, prefix)`, `ends_with_caseless(source, suffix)` | Whether `source` begins or ends with the other text without case. The match must end where a scalar of `source` does, so "STRASSE" begins with "straß", but "ß" does not begin with "s". |
-| `equal_canonical_caseless(left, right)` | Unicode's canonical caseless match, which also equates the spellings of an accent: "Å" as U+00C5, as "A" and U+030A, and as U+212B, the angstrom sign, all equal "å". |
-
-`equal_caseless` compares no normalization form, so "é" as one scalar and
-as "e" with U+0301 differ there and are equal under
-`equal_canonical_caseless`. The folding is Unicode's default, as the
-`append_` routines' is. Each runs in time linear in the texts, except
-`equal_canonical_caseless` over a run of combining marks out of canonical
-order, which takes longer, as normalizing it does.
-`text.equal_ascii_caseless` and its kin fold only A to Z, for an image
-that cannot carry the case tables.
-
-`strings/unicode` has no caseless search. `strings/regex`'s `(?i)` searches
-without case by simple folding, a scalar for a scalar, so "ß" does not
-match "ss" there. To search by full folding, fold both texts with
-`append_folded` and search with `text.find`.
-
-### Normalization
-
-| Call | What it does |
-|---|---|
-| `append_nfc(into, source)` | Append the NFC form: canonically decomposed and composed again, so "e" and U+0301 give "é", U+00E9. It is the form to store and compare text in. |
-| `append_nfd(into, source)` | Append the NFD form: every scalar canonically decomposed, with its marks in canonical order. |
-| `append_nfkc(into, source)` | Append the NFKC form: compatibility decomposed and canonically composed again. It is the form to match identifiers and search terms in. |
-| `append_nfkd(into, source)` | Append the NFKD form: decomposed by the compatibility mappings too, so "ﬁ" gives "fi" and "²" gives "2". That loses formatting a reader may have meant. |
-
-The routines allocate nothing. On a hosted target, NFC and NFD copy a
-run of text that is already in the form whole, as ICU does, and put each
-base's marks in order in a buffer of 32 scalars on the stack. A longer
-run of marks, the compatibility forms, and every form on a
-microcontroller read the text in place instead. Each takes time linear in
-the text, except over a run of combining marks that is out of canonical
-order, which takes the run's length times the number of combining
-classes it holds.
-
-`core/text` never normalizes: its equality, hashing and ordering compare
-the encoded bytes. A program that wants "é" to equal "e" with U+0301
-normalizes both texts first.
-
-### Segmentation
-
-The boundaries are those of the default rules of Unicode's UAX #29.
-
-| Call | What it does |
-|---|---|
-| `graphemes(source)` | The extended grapheme clusters, each what a reader takes for one character: "é" written as "e" and U+0301 is one, and so is a flag or a family emoji. |
-| `words(source)` | The pieces between word boundaries: each word, and each run of spaces or single punctuation mark between words. |
-| `sentences(source)` | The sentences, each with the spaces after it. |
-| `grapheme_end(source, at)`, `word_end(source, at)`, `sentence_end(source, at)` | The position where the piece that begins at `at` ends, or `at` itself at the end of the text. `at` is a boundary: the text's start, or a position one of these returned. |
-
-`graphemes`, `words` and `sentences` each give a walk for `for`. Each
-item is a `unicode.segment` holding two `text.position`s, `begins` and
-`ends`, and the items cover the text in order. A segment holds positions
-and not the text, so slice the text to read a piece:
-`source[text.offset(piece.begins)..<text.offset(piece.ends)]`.
-
-`words` gives the spaces and punctuation as pieces too. Whether a piece
-is a word is the caller's question; a piece that holds an alphabetic
-scalar or a digit is one.
-
-Counting characters as a reader does is a walk over the clusters, beside
-the walk over scalars that `for` gives over `utf8` itself:
-
-```landin
---  How many scalars and how many characters `source` holds: a character
---  is what a reader takes for one, an extended grapheme cluster.
-counts: (source: utf8) -> (scalars: usize, characters: usize) =
-    scalars = 0
-    characters = 0
-    for scalar in source do
-        _ = scalar
-        inc scalars
-    end for
-    for cluster in unicode.graphemes(source) do
-        _ = cluster
-        inc characters
-    end for
-end counts
-```
-
-### What it leaves out
-
-- Scripts and the properties not listed above.
-- Line breaking, Unicode's UAX #14.
-- Collation, which is ordering text as a language's readers expect.
-
-Case for Turkish, Azerbaijani and Lithuanian takes a locale from
-`strings/locale`, the section after `strings/regex`. Encodings other than
-UTF-8 are `strings/encoding`, the next section, and regular expressions are
-`strings/regex`, after it.
-
-### Conformance and size
-
-Unicode's conformance tests for normalization and for grapheme cluster,
-word and sentence boundaries pass in full on every hosted target, and
-there every table is checked against the database over every
-scalar, by digest. Firmware checks every Nth scalar. The checks are the
-`unicode-*` fixtures under `compiler/tests/fixtures/runtime/`.
-
-The tables are immutable, so on a microcontroller they stay in flash and
-take no RAM, and an image links only the tables that the routines it
-calls reach. On Cortex-M0 at `size/auto`, in bytes of flash measured from
-linked images:
-
-| What a program calls | Tables | `strings/unicode` code |
-|---|---:|---:|
-| `category` | 12,420 | 380 |
-| `combining_class` and the six `is_` properties | 12,134 | 1,190 |
-| Simple and full upper, lower and folded case | 12,047 | 4,544 |
-| Title case, which adds word boundaries | 19,147 | 6,226 |
-| NFC and NFD | 19,817 | 7,098 |
-| NFKC and NFKD, with NFC and NFD | 36,084 | 7,578 |
-| Grapheme clusters | 5,388 | 2,636 |
-| Words | 7,100 | 3,480 |
-| Sentences | 7,964 | 2,816 |
-| Equality, a prefix and a suffix without case | 5,662 | 3,648 |
-| The canonical caseless match | 19,570 | 9,440 |
-
-NFKC and NFKD do not fit Cortex-M0's 32 KiB profile beside anything. Each
-of the others does. The caseless rows were measured against an image that
-calls only `text.equal`; their ASCII variants in `core/text` take 724
-bytes of code and no table.
-
-[Executable example](../compiler/tests/fixtures/runtime/example-text-as-read/main.ldn)
-
-The program is [Text as a reader sees it](../examples.md#text-as-a-reader-sees-it):
-it counts the characters of a name and of two flags, lists the words of a
-sentence, changes case, and compares two texts ignoring case.
-
-## strings/base64
-
-Choose the alphabet and padding the protocol specifies. For example,
-`base64.encode(bytes, out, base64.url_safe, base64.unpadded)` uses
-`-` and `_` and omits trailing `=`. For standard padded Base64 use
-`base64.standard` and `base64.padded`. Pass the same choices to
-`base64.decode`. It rejects whitespace, stray or missing padding, letters
-outside the chosen alphabet and nonzero unused bits in the last group.
-It never guesses the alphabet from the input.
-
-Both calls take separate byte slices for input and output and return the
-number of bytes written. Three bytes become four characters. A final one
-or two bytes become two or three characters, padded to four if requested.
-A short output slice or malformed input leaves the destination untouched.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-base64/main.ldn)
-
-## strings/hex
-
-`hex.encode(bytes, out, hex.lower)` writes two lowercase hexadecimal
-digits per byte. Use `hex.upper` for RFC 4648 Base16. `hex.decode(digits,
-out)` accepts either case, even mixed, and requires complete pairs without
-a prefix or separators. As with Base64, supply separate slices and read
-only the returned count of bytes. An error leaves the output untouched.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-hex/main.ldn)
-
-## strings/uuid
-
-`uuid.v4(entropy)` draws sixteen bytes from an `io.entropy` provider.
-`uuid.v7(clock, entropy)` reads a `time.wall_clock` once for Unix
-milliseconds and draws ten bytes for the remaining fields. Both set the
-version and variant bits. Choose v7 for timestamp order across different
-milliseconds. Draws in one millisecond have random order and the clock
-can move backwards. A time outside the unsigned 48-bit range fails before
-any draw.
-
-`uuid.parse(source)` reads the hyphenated 8-4-4-4-12 form in either
-case. It accepts all versions, including the special Nil and Max values.
-`uuid.format(id)` returns 36 lowercase ASCII bytes. For a binary field,
-`id.bytes` holds the sixteen bytes in network order.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-uuid/main.ldn)
-
-## strings/url
-
-`url.parse(source)` checks the generic ASCII syntax of an RFC 3986 URI
-reference. If it returns `r`, read the path as
-`source[r.path.first..<r.path.past]`. A trailing `?` makes
-`r.query.present` true with equal endpoints. Without the delimiter the
-flag is false. Parsing leaves escapes intact so that an escaped slash
-cannot split a path segment.
-
-Use `url.resolve(base, reference, out)` with an absolute base. For
-example, resolving `../g` against `http://a/b/c/d;p?q` gives
-`http://a/b/g`. Leave room for the merged path before dot removal.
-`url.normalize(source, out)` takes an absolute URI and applies generic
-case, percent and dot-segment normalization. It preserves explicit ports.
-These operations use RFC 3986 syntax. They perform no browser error
-recovery, international domain conversion or scheme-specific host checks.
-
-`url.encode(bytes, out)` quotes a component, including any slash, plus or
-space. Supply UTF-8 bytes for text. `url.decode(bytes, out)` decodes
-once, preserves literal plus and may return arbitrary bytes. Use separate
-input and output slices for all four writers. Keep only the returned byte
-count on success and discard any partial output on failure.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-url/main.ldn)
-
-## strings/encoding
-
-Text in the encodings that are not UTF-8, converted to and from `utf8`.
-The encodings are the 40 the WHATWG Encoding Standard names: UTF-8,
-UTF-16BE and UTF-16LE, 28 single-byte encodings such as windows-1252,
-the ISO-8859 family, KOI8-R, IBM866 and macintosh, GBK, gb18030, Big5,
-EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR, replacement and x-user-defined.
-Their decoders and encoders follow the standard's algorithms, but their
-mappings come from ICU's tables, so nine encodings differ from the
-standard in some byte sequences, which this section's part "Where the
-mappings differ" lists.
-
-| Call | What it does |
-|---|---|
-| `encoding.decoder_new`, `encoding.decode` | Decode bytes in an encoding, appending their text to a `text.utf8_builder`. |
-| `encoding.encoder_new`, `encoding.encode` | Encode text in an encoding, appending its bytes to a `text.builder`. |
-| `encoding.bom` | Name the encoding a byte order mark at the start of some bytes marks, and the mark's length. |
-| `encoding.utf16_length`, `encoding.utf16_from_utf8`, `encoding.append_utf16`, `encoding.utf16_from_units` | Convert between `utf8` and `utf16`, the language's UTF-16 text. |
-| `encoding.emit`, `encoding.emit_error`, `encoding.entry` | Write a decoder of your own. |
-
-An encoding is an `encoding.scheme`, a value that holds its name as the
-standard writes it, its decoder's and its encoder's step, the table they
-read and whether its decoder drops a byte order mark. The values are in
-four modules:
-
-| Module | Encodings |
-|---|---|
-| `strings/encoding` | `encoding.utf_8`, `encoding.utf_16be`, `encoding.utf_16le`, the single-byte ones such as `encoding.windows_1252`, `encoding.iso_8859_2` and `encoding.koi8_r`, `encoding.replacement` and `encoding.x_user_defined` |
-| `strings/encoding/chinese` | `chinese.gb18030`, `chinese.gbk`, `chinese.big5` |
-| `strings/encoding/japanese` | `japanese.euc_jp`, `japanese.iso_2022_jp`, `japanese.shift_jis` |
-| `strings/encoding/korean` | `korean.euc_kr` |
-
-A program carries only the tables of the encodings it names. That is why
-the Chinese, Japanese and Korean encodings are submodules: their tables
-are tens of kilobytes each.
-
-Every call writes whole or not at all. On a failure, the builder holds
-what it held before the call and the decoder or encoder is as it was.
-Nothing allocates.
-
-### Decoding
-
-`encoding.decoder_new(which, errors)` makes a decoder for the scheme
-`which`. `errors` says what it does with bytes that are not in the
-encoding:
-
-| `errors` | Bytes not in the encoding |
-|---|---|
-| `encoding.replacing` | Become U+FFFD, the replacement character, as a browser shows a page. |
-| `encoding.refusing` | Fail the call with `encoding.malformed`. |
-
-`encoding.decode(decoder, into, source, last)` decodes the bytes `source`
-and appends their text to `into`, a `text.utf8_builder` that
-`text.utf8_over(buffer)` makes. It fails with `encoding.malformed` or
-`mem.out_of_memory`.
-
-The input may come in pieces cut anywhere. A sequence that a piece ends
-inside is kept in the decoder for the next call. Pass `last` as true with
-the final piece: a sequence still unfinished then is not in the encoding.
-
-    mut into := text.utf8_over(buffer)
-    mut decoding := encoding.decoder_new(encoding.windows_1252,
-                                         encoding.replacing)
-    try encoding.decode(decoding, into, bytes, true)
-    decoded := text.utf8_used(into)
-
-The decoders of UTF-8, UTF-16BE and UTF-16LE drop one U+FEFF at the very
-start of the input, a byte order mark, as the standard's `TextDecoder`
-does.
-
-`encoding.bom(source)` reads a mark without decoding. It gives the
-encoding as `which` and the mark's length in bytes as `length`: EF BB BF
-is UTF-8, FE FF is UTF-16BE and FF FE is UTF-16LE. It fails with
-`mem.not_found` when `source` starts with none.
-
-### Encoding
-
-`encoding.encoder_new(which, errors)` makes an encoder. `errors` says
-what it does with a scalar the encoding has no bytes for:
-
-| `errors` | A scalar the encoding cannot hold |
-|---|---|
-| `encoding.referencing` | Is written as an HTML numeric character reference such as `&#26085;`, as a browser submits a form. |
-| `encoding.refusing` | Fails the call with `encoding.unmappable`. |
-
-`encoding.encode(encoder, into, source, last)` encodes the `utf8` text
-`source` and appends its bytes to `into`, a `text.builder`. It fails with
-`encoding.unmappable` or `mem.out_of_memory`. Pass `last` as true with
-the final piece of text, so that an encoding that must end in a mode
-ends there: ISO-2022-JP returns to ASCII.
-
-The standard gives UTF-16BE and UTF-16LE no encoder. Here
-`encoding.utf_16be` and `encoding.utf_16le` write each scalar's UTF-16
-units in their byte order. `encoding.replacement` encodes as UTF-8.
-
-`chinese.gbk` decodes as `chinese.gb18030` does. Its encoder writes no
-four-byte sequence, so a scalar outside GBK is unmappable.
-
-### UTF-16 text
-
-`utf16` is the language's UTF-16 text type, as `utf8` is its UTF-8 one.
-These routines convert whole texts between the two. `encoding.utf_16be`
-and `encoding.utf_16le` are for UTF-16 as bytes in a stated order.
-
-| Call | Result |
-|---|---|
-| `encoding.utf16_length(source)` | The number of UTF-16 units that the `utf8` text `source` takes. |
-| `encoding.utf16_from_utf8(source, into)` | `source` written into `into`, the caller's `[]mut u16`, and lent from it as `utf16`. |
-| `encoding.append_utf16(into, source)` | The `utf16` text `source` appended to `into`, a `text.utf8_builder`. |
-| `encoding.utf16_from_units(units)` | `units` as `utf16`, once checked to be well-formed UTF-16. It fails with `encoding.malformed`. |
-
-The language's own conversion `utf16(units)` makes the same check and
-traps where `utf16_from_units` fails. `[]u16(text)` gives a text's units
-back.
-
-### An encoding of your own
-
-A program makes another encoding as the submodules make theirs: a
-`scheme` struct that names its own steps.
-
-- `encoding.decode_step` is the type of a decoder's step. It takes one
-  byte, or `encoding.finished` when the input has ended, and appends the
-  scalars that the byte completes with `encoding.emit(into, scalar)`.
-  For bytes not in the encoding it calls
-  `encoding.emit_error(into, refusing)`, which appends U+FFFD or fails
-  with `encoding.malformed`.
-- `encoding.encode_step` is the type of an encoder's step. It takes one
-  scalar, or `encoding.finished`, writes its bytes and returns whether it
-  could, as `mapped`.
-
-A step keeps its state between calls in `held`, a `u64` that starts at
-zero. `encoding.entry(table, at)` reads a 16-bit entry of a table of
-little-endian pairs of bytes, as the generated tables hold theirs.
-
-### Conformance and size
-
-The tables are generated by `scripts/encoding_tables.py` from ICU's
-mapping tables and Unicode's ISO 8859-16 table, at pinned versions. The
-`encoding-*` fixtures under `compiler/tests/fixtures/runtime/` check every
-two-byte input and every scalar of each encoding against
-`scripts/encoding_oracle.py`, an independent reading of the standard's
-algorithms over the standard's own indexes with the differences below
-applied, so that each difference is expected by name. They also run the
-web-platform-tests' decoder cases for ISO-2022-JP and gb18030.
-
-### Where the mappings differ
-
-Where ICU's table and the standard's index give a byte sequence
-different scalars, `strings/encoding` decodes it as ICU does, and encodes
-by the standard's rules over that table. `scripts/encoding_differences.json`
-lists every such sequence; in short:
-
-| Encoding | Sequences that differ | What differs |
-|---|---|---|
-| Big5 | 789 | 632 that ICU maps and the standard does not, most to the Private Use Area; 125 the standard maps and ICU does not; 32 ICU maps to the Private Use Area where the standard has a character. |
-| EUC-KR | 188 | User-defined sequences, which ICU maps to the Private Use Area and the standard leaves unmapped. |
-| EUC-JP | 21 | JIS X 0212 sequences ICU maps, small Roman numerals among them, which the standard leaves unmapped. |
-| KOI8-U | 2 | 0xAE and 0xBE, box drawing in ICU and Belarusian letters in the standard. |
-| windows-874 | 8 | Bytes the standard leaves unmapped, which ICU maps to the Private Use Area. |
-| windows-1253 | 1 | 0xAA, which ICU maps to U+00AA and the standard leaves unmapped. |
-| windows-1255 | 8 | Bytes the standard maps and ICU leaves unmapped, 0xA1 among them. |
-| windows-1256 | 8 | Five bytes ICU maps to C1 controls where the standard has letters, and three it leaves unmapped. |
-| windows-1257 | 7 | Five bytes ICU maps to C1 controls where the standard has accents, and two it leaves unmapped. |
-
-GBK, gb18030, Shift_JIS, ISO-2022-JP and the other single-byte
-encodings decode every byte sequence as the standard does. Bytes below
-0x80 are ASCII in every legacy encoding but UTF-16, whatever a table says.
-
-Firmware runs UTF-8, UTF-16 and the single-byte encodings on Cortex-M0.
-The Chinese, Japanese and Korean tables are large, tens of kilobytes
-each, and the firmware corpus records which images fit the 32 KiB
-profile.
-
-The failure atoms `encoding.malformed` and `encoding.unmappable` have
-their phrases from `compiler.summary`.
-
-An encoding is not found by a label such as "latin1": a program names its
-scheme.
-
-[Executable example](../compiler/tests/fixtures/runtime/example-text-encodings/main.ldn)
-
-The program is [Text in other encodings](../examples.md#text-in-other-encodings):
-it decodes a windows-1252 page and a Shift_JIS file,
-encodes Japanese text as ISO-2022-JP for mail, and shows windows-1252
-refusing Japanese and then writing it as character references.
-
-## strings/encoding/chinese
-
-The Chinese encodings of the Encoding Standard, as `encoding.scheme`
-values for `encoding.decoder_new` and `encoding.encoder_new`.
-
-| Value | Encoding |
-|---|---|
-| `chinese.gb18030` | gb18030, every Unicode scalar in one, two or four bytes, as GB 18030-2022 defines them. |
-| `chinese.gbk` | GBK, which decodes as gb18030 and encodes only its two-byte part, the euro sign as the byte 0x80. |
-| `chinese.big5` | Big5 with the Hong Kong Supplementary Character Set. |
-
-Their tables are generated from ICU's; a program links
-those of the values it names.
-
-[Executable example](../compiler/tests/fixtures/runtime/encoding-gb18030-1/main.ldn)
-
-## strings/encoding/japanese
-
-The Japanese encodings of the Encoding Standard, as `encoding.scheme`
-values.
-
-| Value | Encoding |
-|---|---|
-| `japanese.euc_jp` | EUC-JP, which decodes JIS X 0212 too. |
-| `japanese.iso_2022_jp` | ISO-2022-JP, the seven-bit encoding of mail, switching modes by escape sequences; its encoder returns to ASCII at the last piece. |
-| `japanese.shift_jis` | Shift_JIS, Windows' code page 932. |
-
-[Executable example](../compiler/tests/fixtures/runtime/encoding-shift-jis/main.ldn)
-
-## strings/encoding/korean
-
-The Korean encoding of the Encoding Standard, `korean.euc_kr`: EUC-KR as
-Windows' code page 949 extends it, with every Hangul syllable in two
-bytes.
-
-[Executable example](../compiler/tests/fixtures/runtime/encoding-euc-kr/main.ldn)
-
-## strings/regex
-
-Regular expressions over `utf8`: a pattern is compiled when the program
-runs, with the caller's allocator, and then searched for in texts. Use it
-where the thing to find is a shape and not a fixed text; for a fixed
-text, `core/text`'s searches are smaller and need no allocator.
-
-The syntax and the meaning of a pattern are those of Rust's `regex`
-crate, without backreferences and look-around. Every search takes time
-linear in the text, whatever the pattern, which is why those two are
-left out.
-
-| Call | What it does |
-|---|---|
-| `regex.compile`, `regex.compile_with` | Compile a pattern, with the default options or with given ones. |
-| `regex.release` | Give a compiled pattern's storage back. |
-| `regex.defaults`, `regex.lean`, `regex.smallest`, `regex.with_size_limit`, `regex.with_cache_size`, `regex.with_anchored`, `regex.with_engine` | Make and change options. |
-| `regex.is_match`, `regex.find`, `regex.find_at` | Whether a text has a match, and where the first one is. |
-| `regex.captures`, `regex.captures_at`, `regex.group`, `regex.group_count`, `regex.group_named` | Find a match with what each group matched. |
-| `regex.walk_start`, `regex.next_match`, `regex.matches` | Walk every match of a text. |
-| `regex.replace_all` | Append a text with every match replaced from a template. |
-| `regex.work`, `regex.fallbacks`, `regex.prepared`, `regex.program_size` | Measure a compiled pattern and its searches. |
-
-A match is a `regex.span` holding two `text.position`s, `begins` and
-`ends`, into the text searched. It holds positions and not the text, so
-slice the text to read it:
-`source[text.offset(found.begins)..<text.offset(found.ends)]`.
-
-Nothing is allocated after the pattern is compiled. The compiled pattern
-holds the storage its searches use, so every search takes it `inout`,
-and one compiled pattern serves one search at a time.
-
-### Compiling
-
-| Call | What it does |
-|---|---|
-| `compile(memory, pattern)` | Compile `pattern` with the options `defaults()` gives. |
-| `compile_with(memory, pattern, settings)` | Compile `pattern` with `settings`. |
-| `release(expression, memory)` | Give the storage back to `memory`, the allocator the pattern was compiled with. The pattern is empty afterwards and matches nothing. |
-
-`memory` is any `mem.allocator`: a heap on a hosted target, an arena
-over a static buffer in firmware. Both calls give a `regex.regex`, which
-the program holds in a `mut` binding, and fail with a
-`regex.compile_failure`:
-
-| Failure | When |
-|---|---|
-| `regex.invalid_pattern` | The pattern is not one the syntax reads: an unclosed group or bracket, a repetition of nothing, a range out of order such as `[z-a]`, an unknown escape or flag, or a class that could match bytes that are not UTF-8, such as `(?-u:\W)`. |
-| `regex.unsupported_pattern` | The pattern writes a backreference such as `(a)\1` or a look-around such as `a(?=b)`, or names a Unicode property that `strings/unicode` holds no table for, such as the script in `\p{Greek}`. |
-| `regex.pattern_too_large` | The pattern compiles to more than the options' size limit, or nests groups or brackets more than 64 deep, or counts a repetition past 100,000, as `a{100001}` does. |
-| `regex.unicode_unavailable` | The pattern needs Unicode's tables and was compiled with `lean` options. |
-| `mem.out_of_memory` | The allocator could not give the storage. |
-
-### Options
-
-A `regex.options` value says how a pattern is compiled. Start from one
-of three, and change it with the `with_` calls, each of which returns the
-changed options:
-
-| Call | What it does |
-|---|---|
-| `defaults()` | The usual options. They use `strings/unicode`'s tables for `\w`, `\d`, `\s`, `\b`, `\p` and `(?i)`. |
-| `lean()` | The same without Unicode's tables, so a program that compiles only with these links none of them. A pattern that needs them fails with `unicode_unavailable`. |
-| `smallest()` | The `lean()` options with the Pike VM alone, so a program that compiles only with these links neither the tables nor the lazy DFA, the one-pass DFA and the literal prefilter. Every search takes the Pike VM's time. An engine `with_engine` asks for is not there, and the Pike VM answers. |
-| `with_size_limit(settings, limit)` | Set the size limit, counted in the instructions and edges of the compiled program. It bounds a compiled pattern's storage, and so the time a search takes for each byte of text. The limit is 250,000 unless set. |
-| `with_cache_size(settings, bytes)` | Set the bound on the lazy DFA's caches, in bytes, which `compile_with` allocates and the first search that uses the DFA fills as it builds states. It is 512 KiB unless set, and a small pattern takes far less of it. Below a few kilobytes the DFA is not used at all. |
-| `with_anchored(settings)` | Anchor every search: a match must begin where the search does, at the text's start or at `find_at`'s position, and in a walk each match must begin where the one before it ended. |
-| `with_engine(settings, which)` | Ask for one engine, for tests and measurement. See [Engines and linear time](#engines-and-linear-time). |
-
-Under `lean()` a pattern can still use the classes by asking for their
-ASCII meanings with the flag `(?-u)`: `(?-u)\w\d\s\b(?i)k` compiles with
-no tables. Firmware usually wants `smallest()`, as the first example
-below has it, or `lean()` and a small cache where its searches need the
-DFA's speed.
-
-### The syntax
-
-A pattern means what it means to Rust's `regex` crate:
-
-- A match is leftmost-first: of the matches that begin earliest, the one
-  the pattern prefers, an alternation's earlier branch before a later
-  one.
-- Patterns are in Unicode mode unless they say otherwise: `.` and a
-  class match whole scalars, and `\w`, `\d`, `\s`, `\b` and `(?i)` have
-  their Unicode meanings.
-- The flags are `i`, `m`, `s`, `U`, `u`, `x` and `R`, written `(?i)` or
-  around a group as `(?i:...)`, and turned off after a `-`.
-- A group is named as `(?P<name>...)` or as `(?<name>...)`.
-- A bracketed class takes the set operations `&&`, `--` and `~~`, and
-  the POSIX classes such as `[[:alpha:]]`.
-- `\p{...}` names a general category or a group of them, by short or
-  long name, or one of the binary properties `strings/unicode` has:
-  Alphabetic, White_Space, Uppercase, Lowercase, Cased and
-  Case_Ignorable. Case, spaces, underscores and hyphens in the name are
-  ignored, so `\p{L}`, `\p{Letter}` and `\p{letter}` are one.
-- The word looks are `\b`, `\B`, `\b{start}` or `\<`, `\b{end}` or
-  `\>`, `\b{start-half}` and `\b{end-half}`.
-
-A failure of `compile` has its words from `compiler.summary(problem)`,
-as every failure of the library has.
-
-### Searching and groups
-
-| Call | What it does |
-|---|---|
-| `is_match(expression, haystack)` | Whether the pattern matches anywhere in `haystack`. |
-| `find(expression, haystack)` | The leftmost-first match, or `mem.not_found`. |
-| `find_at(expression, haystack, start_at)` | The leftmost-first match that begins at or after `start_at`, a scalar's start in `haystack`, or `mem.not_found`. The text before `start_at` still counts for the looks: `\b` and `^` see it. |
-| `captures(expression, haystack)` | As `find`, keeping what each group matched for `group`. |
-| `captures_at(expression, haystack, start_at)` | As `find_at`, keeping the groups. |
-| `group(expression, index)` | What group `index` matched in the last search that kept groups, as a `span`. Group 0 is the whole match. It fails with `mem.not_found` when the group took no part in the match, when there was no match, and when the pattern has no such group. |
-| `group_count(expression)` | How many groups the pattern has, counting group 0: one more than its capturing groups. |
-| `group_named(expression, name)` | The number of the group that `name` names, or `mem.not_found`. |
-
-The groups `group` gives are those of the last search, so read them
-before searching with the same pattern again. `find` and `find_at` keep
-none.
-
-### Walking every match
-
-| Call | What it does |
-|---|---|
-| `walk_start()` | A `regex.cursor` before a text's first match. |
-| `next_match(expression, haystack, at, groups)` | The match after the cursor `at`, moving `at` past it, or `mem.not_found` when there are no more. With `groups` true the match's groups are kept for `group`. |
-| `matches(addr expression, haystack)` | Every match in order, as `next_match` finds them, for a `for` loop. |
-
-Matches do not overlap. An empty match right where the previous match
-ended is passed over, so `a*` over "aab" gives "aa" and then the empty
-match at the end, and nothing between them.
-
-The `for` form is the short one:
-`for found in regex.matches(addr pattern, haystack) do`, where each
-`found` is a `span`. The walk searches through the pointer as it goes,
-so do not use the pattern for anything else inside the loop. It keeps no
-groups; a loop that wants them calls `next_match` with `groups` true.
-
-### Replacing
-
-`replace_all(expression, haystack, template, into)` appends `haystack`
-to the `text.builder` `into` with every match replaced by `template`,
-and returns how many matches there were. The matches are those a walk
-finds. It appends the whole result or nothing: on `mem.out_of_memory`,
-its only failure, `into` holds what it held before.
-
-In the template:
-
-| Written | Stands for |
-|---|---|
-| `$1`, `${1}` | What group 1 matched, and so for each number. `$0` is the whole match. |
-| `$name`, `${name}` | What the group of that name matched. |
-| `$$` | A `$`. |
-
-Without braces the name is the longest run of letters, digits and `_`
-after the `$`, so `$1a` names a group called `1a`, where `${1}a` is
-group 1 and then an `a`. A group that took no part in the match, or that
-the pattern does not have, is empty. A `$` before anything else stands
-for itself.
-
-### What it leaves out
-
-- Backreferences and look-around, which no engine matches in linear
-  time. They fail with `unsupported_pattern`.
-- Scripts, such as `\p{Greek}`, and every other property `strings/unicode`
-  holds no table for: the Emoji properties, Math, and the grapheme, word
-  and sentence break properties as classes. They fail with
-  `unsupported_pattern` too.
-- Texts that are not UTF-8, and classes that could match part of a
-  scalar.
-- Several patterns searched as one set, match kinds other than
-  leftmost-first, a search that stops before the text's end, and a line
-  terminator other than `\n`, or `\r\n` under the flag `R`.
-- Patterns compiled when the program is built. Landin runs nothing at
-  compile time, so a pattern is compiled each time the program runs.
-
-### Engines and linear time
-
-A compiled pattern is a program over the text's bytes, and several
-engines can run it. `compile` prepares those that suit the pattern, and
-each search uses the cheapest that can answer it, as RE2 and Rust's
-`regex` do:
-
-| Engine | `regex.engine` | What it does |
-|---|---|---|
-| Pike VM | `pike_vm` | Runs every thread of the program in step over the text. It answers every search and finds the groups, and is the slowest. |
-| Lazy DFA | `lazy_dfa` | Finds where a match ends, and run backward over the reversed pattern, where it begins. It builds its states as a search needs them, in a cache of bounded size. |
-| One-pass DFA | `one_pass_dfa` | Finds the groups of a match in one pass, for a pattern in which the next byte always decides the one way on, as in `a[bc]d`, and not where one branch's text begins another's, as `a` begins `ab`. |
-| Literal prefilter | `literal_prefilter` | Skips to where a match can begin, for a pattern whose every match begins with one of a few fixed texts, as `(?i)hello` does. |
-
-The lazy DFA clears its cache when it fills. It gives a search up to the
-Pike VM when that happens too often, and when a Unicode word boundary
-meets a byte past ASCII. The answer is the same either way; only the
-time differs.
-
-The options' engine is `regex.automatic` unless `with_engine` sets one
-of the four above. An engine that was asked for and cannot answer a
-search leaves it to the Pike VM.
-
-A search takes time linear in the text: at most the text's length times
-the compiled program's size, which the size limit bounds. That holds for
-patterns such as `(a*)*b` that take a backtracking engine exponential
-time.
-
-The bound is for one search. Walking every match of a text, with
-`next_match`, `matches` or `replace_all`, can take time quadratic in the
-text for some patterns, as it can in RE2 and in Rust's `regex`. With
-`a+b|a` over a long run of "a", each match is one "a", and each search
-first reads to the end of the text looking for a `b`.
-
-Four calls measure a compiled pattern, for tests and tuning:
-
-| Call | What it gives |
-|---|---|
-| `program_size(expression)` | The size of the compiled program, in the instructions and edges the size limit counts. |
-| `prepared(expression)` | Three `bool`s, `lazy`, `one_pass` and `literals`: which engines were prepared beside the Pike VM. |
-| `work(expression)` | A count of the work the pattern's searches have done since it was compiled: the threads the Pike VM stepped, the bytes the DFAs and the prefilter read, and the instructions the lazy DFA's new states reached. |
-| `fallbacks(expression)` | How many searches the lazy DFA has left to the Pike VM since the pattern was compiled. |
-
-### Conformance and size
-
-The fixtures are the `regex-*` ones under
-`compiler/tests/fixtures/runtime/`, and they run on every hosted target:
-
-- `regex-rust-suite` runs the cases of the test suite of Rust's `regex`
-  crate, release 1.12.2, that this module can state, comparing every
-  match and its groups. `scripts/regex_tests.py` writes them from the
-  pinned crate archive, and the header of the fixture's `cases.ldn`
-  counts those taken and those left out of the suite's 1,184. The ones
-  left out are sets of patterns, other match and search kinds, bounds,
-  line terminators, texts that are not UTF-8, the cases of `regex-lite`,
-  and the properties listed above as left out.
-- `regex-engines-agree` checks the lazy DFA, the one-pass DFA and the
-  literal prefilter against the Pike VM, every match and group, over
-  patterns and texts from a seeded generator.
-- `regex-linear-time` searches patterns that are exponential for a
-  backtracking engine, or for a DFA built in full, over a text and over
-  one twice as long, and holds the work `regex.work` counts to linear
-  growth.
-
-A program that compiles a pattern with `lean()` links the parser, the
-compiler and every engine: about 140 KB of Thumb code at `size/auto`.
-With `smallest()` it links the Pike VM alone, about 113 KB, a third of
-it the containers' routines instantiated for each item type. Both are
-past the 32 KiB Cortex-M0 profile, which records them as size limits, so
-firmware runs `regex-linear-time`, over shorter texts and with `lean()`,
-and the first example below, with `smallest()`, on the Cortex-M7 corpus
-lane, whose map has 4 MiB. Both compile into an arena over a static
-buffer.
-
-`strings/unicode` gives a class its scalars a run at a time, through
-`unicode.category_run_end` and `unicode.property_run_end`, so compiling
-`\p{L}` or `\w` takes a few thousand steps and not one for each scalar.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-regex/main.ldn)
-
-The program compiles `(?<key>[a-z]+)=([0-9]+)` with `smallest()`
-options into an arena, reads a match and its numbered and named
-groups, counts the matches with `for`, and replaces each from the
-template `$2:${key}`. It runs on the Cortex-M7 corpus lane as on the
-hosted targets.
-
-[Executable example](../compiler/tests/fixtures/runtime/regex-api/main.ldn)
-
-The program runs over a hosted heap. It shows a pattern for each failure
-of `compile`, the forms of a replacement template and what a missing
-group gives, a walk's empty matches, a search from a position, an
-anchored walk, Unicode classes and case, and `smallest()` options
-finding what the defaults find with the Pike VM alone.
-
-## strings/locale
-
-Numbers written as a place writes them, from the data of the Unicode
-Common Locale Data Repository, CLDR 49. A locale is a value you pass,
-never a setting of the process: `locale.de`, `locale.de_ch`,
-`locale.zh_hant` and each of CLDR's 105 modern locales, named by its
-identifier in lower case. A program carries the data only of the locales
-it names.
-
-| Call | What it does |
-|---|---|
-| `locale.decimal(using, value)`, `locale.integer(using, value)` | A number written plainly, grouped as the locale groups: "1.234.567,891" in German. |
-| `locale.percent`, `locale.scientific`, `locale.compact`, `locale.compact_long` | A percent, scientific notation, and the short and long compact forms, "1,2 Mio." and "1,2 Millionen". |
-| `locale.with_places(number, places)` | The number with exactly that many digits after its point. |
-| `locale.append(into, number)` | Write a number into a `text.builder`; a template's `{}` takes one too, with its width, precision, `+`, `0` and `e`. |
-| `locale.plural(number)` | The number's plural category, `locale.one` or `locale.other` and the rest, which chooses the word that counts it. |
-| `locale.choose(tag, among, otherwise)` | The locale of `among` that fits a BCP 47 identifier, such as `hosted/system`'s `preferred_locale` gives. |
-| `locale.every()`, `locale.tag_of(using)` | Every locale, which links them all, and a locale's identifier. |
-
-A float is rounded from its shortest decimal, half to even, to at most
-six places, as CLDR's test data and ICU write it. A locale of the
-program's own is a `locale.locale` over a function returning its own
-`locale.conventions`.
-
-### What it leaves out
-
-- Currencies, units, per mille and ordinal plural rules.
-- Dates and times, and collation.
-- A numbering system other than the locale's default.
-
-### Conformance and size
-
-Every row of CLDR's own decimal test data, 8,925 numbers in 105 locales
-and five styles, and every plural sample CLDR lists, pass on every hosted
-target: the `locale-*` fixtures under `compiler/tests/fixtures/runtime/`.
-A program that writes numbers in German alone is 31,100 bytes on
-Cortex-M0 at `size/auto`, `runtime/locale-firmware`, and holds no other
-locale's data; it does not fit RV32's 32 KiB.
-
-[Executable example](../compiler/tests/fixtures/runtime/locale-formatting/main.ldn)
 
 ## core/args
 
@@ -3260,6 +2659,47 @@ floats (`NaN`, `inf`, `-inf`) as quoted strings.
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-log/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/log-structured/main.ldn).
 
+## core/test
+
+The capability `refine test` hands each test routine, and the report lines
+it writes for the runner.
+
+A test is `test_NAME: (inout each: test.case) -> none` in a `*_test.ldn`
+file of the module it tests (spec.md, "Tests"). A failed check records the
+call site through `caller` and the test goes on, so one run reports every
+check that did not hold.
+
+- `check`, `failure`, `equal_u64`, `equal_i64` and `equal_bytes` fail the
+  test at the line that called them; the equalities report both values.
+- `failed` says whether a check of the running test has failed, so a test
+  can stop before a step that needs the earlier ones.
+- `start`, `begin_test`, `end_test`, `returned` and `close` drive a run.
+  `refine test` calls them from the harness it generates; a program that
+  drives tests itself supplies its own `line_writer`.
+- With `stop_at_failure`, for firmware with nowhere to write, the first
+  failed check stops the program at its call site, as `panic.require` does.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-test/main.ldn)
+
+## core/panic
+
+The compiler's five panic atoms and their shared panic-kind domain.
+
+Checked range, arithmetic and conversion faults, and an unreachable path,
+use these atoms.
+
+An entry-module panic handler has the language-specified nonreturning
+signature. A panic is distinct from a recoverable allocator or I/O error.
+
+`panic.require(holds)` is C's `assert`: when `holds` is false it stops
+the program as a failed check does, and the stop is reported at the line
+that called `require`. The compiler fills its `caller` parameter, a
+`panic.call_site`, with the place of the call. A check of your own takes
+a `caller` parameter of that type too and passes it on,
+`panic.require(holds, where: where)`.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-panic/main.ldn)
+
 ## core/data
 
 The shape every serialization format's reader and writer has, code
@@ -3384,6 +2824,59 @@ the DOM (call `write_declaration` before them when wanted).
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-xml/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/data-xml/main.ldn).
 
+## core/json
+
+Use `json.validate(input)` to check a whole RFC 8259 document without
+converting its numbers or saving its strings. To read values, start with
+`json.read(input, scratch)`, read one value through `data.reader` and call
+`json.finish` to reject any extra input beyond trailing whitespace. On
+failure, `json.position` gives the byte offset from zero and the line and
+byte column from one. CRLF counts as one line break.
+
+Strings must be UTF-8. A string without escapes borrows the input. An
+escaped key or value, including a surrogate pair written as two Unicode
+escapes, decodes into the scratch bytes you supplied. Give it room for
+the longest decoded string and copy it before the next reader call.
+Unpaired surrogates are refused. Objects can have repeated names. Both
+reader and writer allow up to 128 open containers.
+
+`json.write(output)` starts a compact document. Take the first
+`json.written(addr writer)` bytes on success. A fraction or exponent
+selects a float in `data.copy`. Other numbers must fit `i64` for negatives
+or `u64` for nonnegative integers. The float reader and writer use
+`core/text` for binary64 round trips. JSON has no representation for
+infinities, NaNs or byte strings.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-json/main.ldn)
+shows both immediate and retained use.
+
+## core/csv
+
+Use `csv.read(input, scratch, delimiter)` and `csv.write(output, delimiter)`
+for RFC 4180 rows. Pass `u8(',')` for comma. For another separator,
+pass a printable ASCII byte other than double quote, such as `u8(';')`,
+or use `u8('\t')` for tab. While `csv.has_row` holds, `data.copy`
+streams one row, a list of UTF-8 text fields. Use `data.read` and
+`data.write` to keep a row in a caller-supplied tree. The caller interprets
+headers and checks column counts.
+
+For individual fields, call `csv.begin_row`, then `csv.field` while
+`csv.more` holds and finally `csv.end_row`. A doubled quote decodes into
+scratch, which must fit that entire decoded field. Other fields borrow
+the input. The reader accepts CRLF and a final row without a terminator.
+Bare LF and bare CR are refused as row endings. Quoted fields may
+include either. Both reader and writer refuse DEL and other ASCII
+controls, including tab even in quotes unless tab is the delimiter.
+A malformed row or short scratch
+reports `data.refused`. Inspect `csv.position` on error. It scans the
+consumed prefix, so calling it for every field can take quadratic time.
+
+Call `csv.start_row` with a positive count or `data.unknown`, then
+`csv.write_field` for each field. `csv.finish_row` emits CRLF. Use the first
+`csv.written` bytes on success and discard partial output on failure.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-csv/main.ldn)
+
 ## core/toml
 
 Read TOML 1.0 with `toml.read(input, nodes, store, keep)`. The reader
@@ -3462,59 +2955,6 @@ continues to read the keyword syntax of `landin.package`.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-toml/main.ldn)
 
-## core/csv
-
-Use `csv.read(input, scratch, delimiter)` and `csv.write(output, delimiter)`
-for RFC 4180 rows. Pass `u8(',')` for comma. For another separator,
-pass a printable ASCII byte other than double quote, such as `u8(';')`,
-or use `u8('\t')` for tab. While `csv.has_row` holds, `data.copy`
-streams one row, a list of UTF-8 text fields. Use `data.read` and
-`data.write` to keep a row in a caller-supplied tree. The caller interprets
-headers and checks column counts.
-
-For individual fields, call `csv.begin_row`, then `csv.field` while
-`csv.more` holds and finally `csv.end_row`. A doubled quote decodes into
-scratch, which must fit that entire decoded field. Other fields borrow
-the input. The reader accepts CRLF and a final row without a terminator.
-Bare LF and bare CR are refused as row endings. Quoted fields may
-include either. Both reader and writer refuse DEL and other ASCII
-controls, including tab even in quotes unless tab is the delimiter.
-A malformed row or short scratch
-reports `data.refused`. Inspect `csv.position` on error. It scans the
-consumed prefix, so calling it for every field can take quadratic time.
-
-Call `csv.start_row` with a positive count or `data.unknown`, then
-`csv.write_field` for each field. `csv.finish_row` emits CRLF. Use the first
-`csv.written` bytes on success and discard partial output on failure.
-
-[Executable example](../compiler/tests/fixtures/runtime/codec-csv/main.ldn)
-
-## core/json
-
-Use `json.validate(input)` to check a whole RFC 8259 document without
-converting its numbers or saving its strings. To read values, start with
-`json.read(input, scratch)`, read one value through `data.reader` and call
-`json.finish` to reject any extra input beyond trailing whitespace. On
-failure, `json.position` gives the byte offset from zero and the line and
-byte column from one. CRLF counts as one line break.
-
-Strings must be UTF-8. A string without escapes borrows the input. An
-escaped key or value, including a surrogate pair written as two Unicode
-escapes, decodes into the scratch bytes you supplied. Give it room for
-the longest decoded string and copy it before the next reader call.
-Unpaired surrogates are refused. Objects can have repeated names. Both
-reader and writer allow up to 128 open containers.
-
-`json.write(output)` starts a compact document. Take the first
-`json.written(addr writer)` bytes on success. A fraction or exponent
-selects a float in `data.copy`. Other numbers must fit `i64` for negatives
-or `u64` for nonnegative integers. The float reader and writer use
-`core/text` for binary64 round trips. JSON has no representation for
-infinities, NaNs or byte strings.
-
-[Executable example](../compiler/tests/fixtures/runtime/codec-json/main.ldn)
-shows both immediate and retained use.
-
 ## core/cbor
 
 `cbor.read(input, scratch)` reads a sequence of RFC 8949 items.
@@ -3591,305 +3031,6 @@ On the emulated Cortex-M7 (MPS2 AN500), the single-round fixture at
 2,420 observed stack bytes. This includes the floating-point conversions
 reachable through the generic readers and writers.
 
-## core/tree
-
-An append-only store of named leaves and branches addressed by node identifiers.
-
-- A branch names a contiguous range of previously published nodes.
-- Leaf totals are precomputed, so queries use constant stack and time.
-- Shared children count once for each incoming path.
-- Names borrow their UTF-8 backing; releasing the tree frees node
-  storage, not names.
-- `for id in t` walks every node's identifier in the order the nodes were
-  added, so each branch comes after its children.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-tree/main.ldn)
-
-## core/arena
-
-A monotonic allocator over caller-supplied bytes.
-
-| Call | What it does |
-|---|---|
-| `arena.over` | Fill the caller's `arena.space`, declared `zeroed` beside the backing, and return the handle, an `arena.arena`, `from` it. |
-| `arena.over_unchecked` | The same over local backing, with an explicit lifetime opt-out. |
-| `arena.release` | Give every allocation back at once. |
-| `arena.length` | Count the bytes handed out, padding included. |
-
-With `over_unchecked`, the caller ends every allocation before that
-backing ends.
-
-An individual free reclaims nothing. The arena resizes its latest block
-in place and moves any other. It allocates no backing of its own.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-arena/main.ldn)
-
-## core/pool
-
-A reclaiming allocator over fixed-size slots and caller-supplied bookkeeping.
-
-`over` fills the caller's `pool.space` and returns the pool's handle. The
-pool allocates no backing storage of its own. Keep both payload backing
-and metadata alive while allocations exist.
-
-- Its first allocations take slots 0, 1, 2 and on; after a free it
-  reuses the most recently freed slot first.
-- It rejects malformed frees without reclaiming a slot.
-- A zero-byte allocation still occupies one slot.
-- A growth and a resize keep the block in its slot, to any extent the
-  slot holds, and refuse a larger one, since no slot is larger. So a list
-  over a pool grows in place until its slot is full.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-pool/main.ldn)
-
-## core/region
-
-An allocator scope that records allocations through a parent and releases them together.
-
-`over` makes a region's handle over the caller's ledger,
-`space(capacity)`, and a copy of the parent's handle:
-
-| Capacity | Ledger |
-|---|---|
-| zero | grows through the parent; `growing_space` names it |
-| positive | a fixed caller ledger |
-
-Individual frees do nothing, and nothing says so at the call. Every
-allocation consumes a ledger entry until release, whether or not its
-payload is still live. So:
-
-- Code moved from the heap onto a region runs unchanged, but keeps every
-  temporary it frees until the region ends. What a `vec.release` frees is
-  one, and a list made afresh each round of a loop is another.
-- A region over a region reclaims nothing before the outer one is
-  released.
-
-For a shorter lifetime inside a region, make a [zone](../core/zone) over
-the region's parent instead, and reset it at the end of each round.
-
-A resize of the newest allocation goes to the parent, and its entry
-follows the block. A resize of any other block moves it into a new entry,
-and the old one is freed at release.
-
-`release` takes the ledger and the same parent and frees payloads in
-reverse order. It is refused while the region's handle is still used.
-End all payload uses before releasing the region.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-region/main.ldn)
-
-## core/zone
-
-A bump allocator that grows by taking blocks from a parent allocator.
-
-| Call | What it does |
-|---|---|
-| `zone.over` | Fill the caller's `zone.space`, declared `zeroed`, and return the handle, a `zone.zone(provider)`, `from` it. The handle holds a copy of the parent's handle. Nothing is allocated. |
-| `zone.reset` | Give every allocation back at once, through the handle. Every block except the newest goes back to the parent. |
-| `zone.release` | Take the space and the same parent and return every block. It is refused while the handle is still used. |
-
-The zone hands out the newest block's bytes in address order. When they
-run out, it takes a new block from the parent, twice as large as the
-last. A request too large for that block, or a parent that refuses it,
-gets a block just large enough. If the parent refuses that too, the
-allocation fails with `out_of_memory` and the zone is unchanged.
-
-An individual free reclaims nothing. Only the latest allocation grows
-in place or gives back its tail; growing any other moves it.
-
-The newest block is the largest, and `reset` keeps it. So a loop that
-resets the zone after each round settles on one block that holds a
-whole round.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-zone/main.ldn)
-
-## core/fault
-
-Deterministic allocation-failure injection over any allocator, with cumulative counters.
-
-`over` wraps a copy of a provider's handle in an `injector` over the
-caller's `space`. `permit` replaces the budget without resetting
-evidence.
-
-The budget counts delegated attempts, including attempts the inner
-provider refuses. So wrapping an arena counts both injected failures and
-the arena's own.
-
-- Free calls delegate to the parent.
-- An allocation, a resize and a growth in place are each an attempt: each
-  spends the budget, and once it is spent the injector refuses without
-  asking the parent.
-- A refused growth, the injector's or the parent's, leaves the block as it
-  was, and the container moves it instead. So a container tested through
-  an injector takes the in-place path its provider offers.
-- `successes` counts the blocks a delegated allocation or resize gave. A
-  growth in place gives none and is counted by `growths`.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-fault/main.ldn)
-
-## core/test
-
-The capability `refine test` hands each test routine, and the report lines
-it writes for the runner.
-
-A test is `test_NAME: (inout each: test.case) -> none` in a `*_test.ldn`
-file of the module it tests (spec.md, "Tests"). A failed check records the
-call site through `caller` and the test goes on, so one run reports every
-check that did not hold.
-
-- `check`, `failure`, `equal_u64`, `equal_i64` and `equal_bytes` fail the
-  test at the line that called them; the equalities report both values.
-- `failed` says whether a check of the running test has failed, so a test
-  can stop before a step that needs the earlier ones.
-- `start`, `begin_test`, `end_test`, `returned` and `close` drive a run.
-  `refine test` calls them from the harness it generates; a program that
-  drives tests itself supplies its own `line_writer`.
-- With `stop_at_failure`, for firmware with nowhere to write, the first
-  failed check stops the program at its call site, as `panic.require` does.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-test/main.ldn)
-
-## core/panic
-
-The compiler's five panic atoms and their shared panic-kind domain.
-
-Checked range, arithmetic and conversion faults, and an unreachable path,
-use these atoms.
-
-An entry-module panic handler has the language-specified nonreturning
-signature. A panic is distinct from a recoverable allocator or I/O error.
-
-`panic.require(holds)` is C's `assert`: when `holds` is false it stops
-the program as a failed check does, and the stop is reported at the line
-that called `require`. The compiler fills its `caller` parameter, a
-`panic.call_site`, with the place of the call. A check of your own takes
-a `caller` parameter of that type too and passes it on,
-`panic.require(holds, where: where)`.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-panic/main.ldn)
-
-## core/random
-
-A deterministic generator of pseudorandom numbers. A seed gives the same sequence on every target.
-
-| Call | What it does |
-|---|---|
-| `random.new` | Seed a generator from a `u64`, through splitmix64, as its authors suggest. |
-| `random.from_entropy` | Seed one from 32 bytes of any `io.entropy` provider, the hosted system's or a test's scripted bytes. |
-| `random.hash_seed` | Draw a map's `cmp.hash_seed` from 16 bytes of an `io.entropy` provider, with no generator involved. |
-| `random.next` | Draw 64 bits. |
-| `random.next_u32` | Draw 32 bits, the upper half of one draw. |
-| `random.below` | Draw a value under a bound, each equally likely. |
-| `random.shuffle` | Put a slice in a uniformly drawn order. |
-| `random.unit_f64`, `random.unit_f32` | Draw a float from 0 up to 1, 1 excluded, from the upper 53 or 24 bits of one draw. |
-| `random.between_u64`, `random.between_i64` | Draw an integer from `low` to `high`, both included, each equally likely. |
-| `random.pick` | Draw one element of a slice, each equally likely. |
-| `random.sample` | Fill a slice with distinct elements of another, in the source's order, every choice equally likely. |
-| `random.weighted` | Draw a position in a slice of `u64` weights. A position's chance is its weight's share of their sum. |
-| `random.fill` | Fill a byte slice from the generator. Never use it for a key. |
-| `random.normal` | Draw from the standard normal distribution. |
-| `random.exponential` | Draw from the exponential distribution of rate 1. |
-| `random.jump` | Advance the generator by 2^128 draws, so copies give separate streams. |
-
-`generator` is xoshiro256** 1.0, by Blackman and Vigna. It holds 256
-bits of state, and each draw advances it. It is a value the caller keeps
-and passes `inout`.
-
-`below` masks a draw to the bound's width and draws again when the value
-is too large, so it divides nothing and favours no value. A bound of
-zero traps. The ranges, picks, samples and weights draw through `below`,
-and trap the same way when there is nothing to draw: a `low` above
-`high`, an empty slice, weights that sum to zero, or a sample larger
-than its source.
-
-`sample` is Knuth's selection sampling. It draws at most once for each
-element and needs no storage of its own. The result keeps the source's
-order, so `shuffle` it when the order should be random too.
-
-`normal` is Marsaglia's polar method and `exponential` is `-log(1 - u)`.
-Both are computed with `core/math`, which gives the same bits on every
-target. Scale them yourself: `mean + deviation * random.normal(source)`,
-or `random.exponential(source) / rate`.
-
-To give threads or fibres their own streams from one seed, copy the
-generator and `jump` each copy once more than the one before. The
-streams then start 2^128 draws apart.
-
-The generator's step uses shifts, exclusive ors and additions on `u64`, so
-a Cortex-M0 draws what a 64-bit host draws. On every target its
-sequences are the reference implementation's.
-
-The generator is not cryptographic: its outputs reveal its state. Take a
-key, a token or a password from `io.fill_random` directly.
-
-[How the draws are checked](../compiler/tests/random/README.md) names
-the reference each one is compared with and the tests of their
-distributions.
-
-[Executable example](../compiler/tests/fixtures/runtime/random-draws/main.ldn)
-
-## core/curve25519
-
-For X25519 key exchange, call
-`curve25519.x25519(scalar, peer, output)` with three separate 32-byte
-buffers. Choose a uniformly random secret scalar. To derive your public
-key, use a peer buffer whose first byte is 9 and whose remaining bytes
-are zero. To agree on a secret, supply the other party’s public key
-instead. **Abort if the call returns false.** The result was all zero.
-On success pass the result to your protocol’s key derivation step.
-X25519 alone does not authenticate either party. Wrong lengths trap.
-
-For pure Ed25519 signatures, choose an independent random 32-byte seed.
-`curve25519.ed_public(seed, key)` writes the 32-byte public key.
-`curve25519.ed_sign(seed, message, signature)` writes a deterministic
-64-byte signature. Both calls trap on wrong buffer lengths. Keep the
-inputs stable and separate from the output. Signing reads the message
-twice. Erase secret buffers you own with `mem.zero_explicit` after use.
-
-`curve25519.ed_verify(key, message, signature)` returns false for a
-wrong key or signature length, a noncanonical encoding, a small-order
-public key or commitment, or a failed signature equation. Use an
-authenticated public key. These calls implement the pure variant only,
-without a context or prehash. See the [verification limits](crypto-verification.md#curve25519).
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-curve25519/main.ldn)
-· [Signing](../compiler/tests/fixtures/runtime/crypto-ed25519-sign/main.ldn)
-· [Verification](../compiler/tests/fixtures/runtime/crypto-ed25519-verify/main.ldn)
-
-## core/chacha
-
-Use `chacha.seal(key, nonce, aad, input, output, tag)` for ChaCha20-Poly1305.
-Choose a secret 32-byte key and a 12-byte nonce. **Never reuse a nonce
-with the same key.** For example, allocate a distinct counter value for
-each message and keep it across restarts. The associated data `aad` is
-authenticated and stays in the clear. It can be empty.
-
-Pass separate byte slices. Supply writable space for exactly as many
-bytes as the input and another 16 bytes for the tag. The input may
-contain at most 274,877,906,880 bytes. Invalid lengths trap.
-
-To decrypt, call `chacha.open` with the same arguments, passing the
-ciphertext as input and the received tag last. Check its boolean result.
-Only `true` means the output holds authenticated plaintext. A mismatch
-leaves the entire output unchanged, including any previous message there.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-chacha/main.ldn)
-
-## core/gcm
-
-`gcm.seal` and `gcm.open` implement AES-GCM with a 16-, 24- or 32-byte
-key. Use the same argument order and separate buffers as for
-ChaCha20-Poly1305. Use a fresh 12-byte nonce for every
-encryption under a key and the full 16-byte tag. Reusing a nonce can
-expose plaintext and allow forgery.
-
-The input limit is 2^36 − 32 bytes and the associated data limit is
-2^61 − 1 bytes. Invalid lengths trap. A failed authentication returns
-`false` and leaves the output unchanged. Both modules clear their
-working buffers. Clear your own key with `mem.zero_explicit` when you
-finish using it. See the [verification limits](crypto-verification.md#authenticated-encryption).
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-gcm/main.ldn)
-
 ## core/sha2
 
 Start SHA-256 with `sha2.new_256()`. Pass its state and a slice of bytes to
@@ -3950,6 +3091,69 @@ context bytes into a destination of up to 8,160 bytes. Use the suffix
 `hkdf.too_long` and leaves the state and output intact for a retry.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-hkdf/main.ldn)
+
+## core/chacha
+
+Use `chacha.seal(key, nonce, aad, input, output, tag)` for ChaCha20-Poly1305.
+Choose a secret 32-byte key and a 12-byte nonce. **Never reuse a nonce
+with the same key.** For example, allocate a distinct counter value for
+each message and keep it across restarts. The associated data `aad` is
+authenticated and stays in the clear. It can be empty.
+
+Pass separate byte slices. Supply writable space for exactly as many
+bytes as the input and another 16 bytes for the tag. The input may
+contain at most 274,877,906,880 bytes. Invalid lengths trap.
+
+To decrypt, call `chacha.open` with the same arguments, passing the
+ciphertext as input and the received tag last. Check its boolean result.
+Only `true` means the output holds authenticated plaintext. A mismatch
+leaves the entire output unchanged, including any previous message there.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-chacha/main.ldn)
+
+## core/gcm
+
+`gcm.seal` and `gcm.open` implement AES-GCM with a 16-, 24- or 32-byte
+key. Use the same argument order and separate buffers as for
+ChaCha20-Poly1305. Use a fresh 12-byte nonce for every
+encryption under a key and the full 16-byte tag. Reusing a nonce can
+expose plaintext and allow forgery.
+
+The input limit is 2^36 − 32 bytes and the associated data limit is
+2^61 − 1 bytes. Invalid lengths trap. A failed authentication returns
+`false` and leaves the output unchanged. Both modules clear their
+working buffers. Clear your own key with `mem.zero_explicit` when you
+finish using it. See the [verification limits](crypto-verification.md#authenticated-encryption).
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-gcm/main.ldn)
+
+## core/curve25519
+
+For X25519 key exchange, call
+`curve25519.x25519(scalar, peer, output)` with three separate 32-byte
+buffers. Choose a uniformly random secret scalar. To derive your public
+key, use a peer buffer whose first byte is 9 and whose remaining bytes
+are zero. To agree on a secret, supply the other party’s public key
+instead. **Abort if the call returns false.** The result was all zero.
+On success pass the result to your protocol’s key derivation step.
+X25519 alone does not authenticate either party. Wrong lengths trap.
+
+For pure Ed25519 signatures, choose an independent random 32-byte seed.
+`curve25519.ed_public(seed, key)` writes the 32-byte public key.
+`curve25519.ed_sign(seed, message, signature)` writes a deterministic
+64-byte signature. Both calls trap on wrong buffer lengths. Keep the
+inputs stable and separate from the output. Signing reads the message
+twice. Erase secret buffers you own with `mem.zero_explicit` after use.
+
+`curve25519.ed_verify(key, message, signature)` returns false for a
+wrong key or signature length, a noncanonical encoding, a small-order
+public key or commitment, or a failed signature equation. Use an
+authenticated public key. These calls implement the pure variant only,
+without a context or prehash. See the [verification limits](crypto-verification.md#curve25519).
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-curve25519/main.ldn)
+· [Signing](../compiler/tests/fixtures/runtime/crypto-ed25519-sign/main.ldn)
+· [Verification](../compiler/tests/fixtures/runtime/crypto-ed25519-verify/main.ldn)
 
 ## core/bits
 
@@ -4053,6 +3257,531 @@ argument; [the measurements](../compiler/tests/math/README.md#size-on-cortex-m0)
 give each fixture's figures.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-math/main.ldn)
+
+## core/big
+
+Integers and rationals of any size, for a number no machine integer
+holds. A `big.integer` is a signed integer, a handle to limbs taken from
+the caller's allocator; a `big.rational` is a numerator over a positive
+denominator, always in lowest terms. Both are written in Landin over
+`core/big/limbs`, whose limb is one target word. The same integer can
+take twice as many limbs on Cortex-M0 as on a 64-bit host.
+
+Each routine writes a destination passed `inout` as its first argument,
+grows it through `memory`, an allocator, and takes its operands after:
+`try big.multiply(product, memory, left, right)`. It fails only
+`mem.out_of_memory` unless the table names another failure.
+
+| Call | What it does |
+|---|---|
+| `big.new`, `big.release` | Zero, which allocates nothing, and giving a value's block back to `memory`. |
+| `big.set`, `big.set_i64`, `big.set_u64`, `big.set_limbs`, `big.limbs_of` | A copy of another integer, a machine integer, or a magnitude in limbs with a sign; `limbs_of` is a `[]limbs.limb` view of the magnitude, for `core/big/limbs`. |
+| `big.to_i64`, `big.to_u64` | The machine integer, failing `text.number_overflow` when the value is outside the type. |
+| `big.to_f64`, `big.to_f32`, `big.set_f64`, `big.set_f32` | The nearest float, ties to even, rounded once, and infinity beyond the float's range; `set_f64` and `set_f32` take a float's integer part, rounded toward zero, and fail `big.not_finite`. |
+| `big.sign`, `big.compare`, `big.negate`, `big.absolute` | The sign as -1, 0 or 1, the order as a `cmp.order`, and the negation and magnitude in place. |
+| `big.add`, `big.subtract`, `big.multiply` | The sum, difference and product. |
+| `big.quotient_truncating(quotient, memory, numerator, divisor)` | Just the quotient rounded toward zero. Either operand may be the destination. A zero divisor stops the program. |
+| `big.divide_truncating`, `big.divide_floor` | A quotient and a remainder: rounded toward zero, the remainder with the numerator's sign, as `/` and `%` do, or rounded down, the remainder with the divisor's sign. The remainder's destination follows `memory`: `big.divide_floor(quotient, memory, remainder, numerator, divisor)`. |
+| `big.power`, `big.root` | A power by a `u64` exponent, and the root of a `u32` degree, rounded toward zero. |
+| `big.gcd`, `big.inverse_modulo`, `big.power_modulo` | The greatest common divisor, never negative; the inverse for a modulus, failing `big.not_invertible`; and a power for a modulus, from 0 to the modulus less one. |
+| `big.and_bits`, `big.or_bits`, `big.xor_bits`, `big.complement`, `big.shift_left`, `big.shift_right`, `big.bit`, `big.bit_length` | The bits of the two's complement form, its sign repeated without end, as Python and GMP read it: `complement` is `-x - 1`, and `shift_right` rounds down. `and` and `or` are keywords, hence the names. |
+| `big.append_decimal`, `big.append_hex`, `big.parse_decimal`, `big.parse_hex` | Text appended to a `text.builder`, and read from bytes: `-` before a negative value, lower-case hex digits with no `0x`. Parsing takes an optional `-` and no `+`, fails `text.invalid_number`, and then leaves its destination as it was. |
+| `big.read_decimal`, `big.read_hex` | Nonempty digits, with no sign, read into limbs of `core/big/limbs` the caller supplies, at least `limbs.decimal_limbs` or `limbs.hex_limbs` of the digits' count, returning the limb count without high zeros; anything else fails `text.invalid_number`. Nothing allocates, so a firmware program reads a number into its own storage. |
+| `big.rational_new`, `big.rational_release` | Zero, and giving a rational's blocks back. |
+| `big.rational_set_ratio`, `big.rational_set_integer`, `big.rational_set` | A rational from a numerator and a denominator, from an integer, or a copy of another. |
+| `big.rational_numerator`, `big.rational_denominator` | Copies of the two parts, as integers. |
+| `big.rational_sign`, `big.rational_negate`, `big.rational_compare` | The sign, the negation in place, and the order, which needs `memory`: `big.rational_compare(left, memory, right)`. |
+| `big.rational_add`, `big.rational_subtract`, `big.rational_multiply`, `big.rational_divide`, `big.rational_power` | The arithmetic, each result in lowest terms; the power takes an `i64` exponent, and a negative one raises the reciprocal. |
+| `big.rational_floor`, `big.rational_truncate` | The integer below, or the integer toward zero. |
+| `big.rational_to_f64`, `big.rational_to_f32`, `big.rational_set_f64`, `big.rational_set_f32` | The nearest float, ties to even, rounded once from the exact quotient, subnormals included; `rational_set_f64` and `rational_set_f32` take exactly the float's value, and fail `big.not_finite`. |
+| `big.rational_append`, `big.rational_parse` | The text `-3/4`, or `7` for a whole number, and reading it back, failing `text.invalid_number`; a zero or signed denominator is refused. |
+
+A destination may be one of the operands: `big.add(x, memory, x, y)`.
+Assigning an integer copies its handle, not its number, so two bindings
+would share one block; `big.set` makes a copy. The routines that loop,
+`power`, `root`, `gcd`, `inverse_modulo` and `power_modulo`, keep their
+temporaries from step to step, so an arena, which frees nothing, holds a
+call however many steps it takes. A result of at most 64 limbs written
+over one of its operands is worked out on the stack. The rational
+routines carry the prefix `rational_` because the module's principal type
+is the integer, as `text.utf8_*` do.
+
+What a caller can foresee is a failure: no memory, a value outside `i64`,
+text that is not a number, a float that is not finite, a value with no
+inverse. A mistake in the program stops it, as `/` by zero does: a zero
+divisor or denominator, an even root of a negative value, a root of degree
+0, a modulus that is not positive, a negative exponent for a modulus. A
+float is rounded once: `to_f32` never goes through an `f64`.
+
+Multiplication is schoolbook, Karatsuba and Toom-3 by size; division is
+Algorithm D for short numbers and Burnikel and Ziegler's recursion over
+the multiplication for long ones, and decimal text of a long number is
+written by halves over that division (D4400); the greatest common divisor
+takes Lehmer's steps, a limb's worth of Euclid's algorithm decided from
+the numbers' top bits and applied at once. On firmware every product is
+schoolbook, every division Algorithm D, every decimal text written nine
+digits a pass, and a greatest common divisor is Euclid's by division,
+which keeps the code small and gives the same results (D4152). See the
+[timings for large integers](../compiler/tests/big/README.md#timing)
+for multiplication, division and decimal conversion. The
+module has no floating point of any precision, which the layers leave
+room for, no FFT or Toom variant above three, no primality test or
+factoring, and no constant-time arithmetic guarantee.
+
+On Cortex-M0's 32 KiB reference, a program that adds and compares
+integers fits with room, and so does one that multiplies and divides, as
+roots, the modular inverse and power and the rationals do: their
+fixtures take 26 to 32 KiB at `size/auto`. A program takes only the
+routines it calls, so one that writes decimal text links no hexadecimal
+(D4153). Converting rationals to and from floats as well takes 36 KiB
+and needs a larger part.
+
+The `big-*` fixtures check every routine against Python's integers and
+fractions on every target;
+[their description](../compiler/tests/big/README.md#the-fixtures) says how they are
+written.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-big/main.ldn)
+
+## core/big/limbs
+
+Natural numbers in slices of `limbs.limb` the caller supplies, least
+significant limb first, as GMP's `mpn` layer has them. Nothing allocates,
+and nothing is kept between calls. `core/big` is built on it, and
+`big.limbs_of` and `big.set_limbs` pass between the two. A limb is a
+`u64` on a 64-bit target and a `u32` on a 32-bit target. Use
+`limbs.limb_bits` for its width.
+
+| Call | What it does |
+|---|---|
+| `limbs.significant`, `limbs.compare` | The count of limbs without the high zero ones, and the order of two numbers by value, whatever their lengths. |
+| `limbs.clear`, `limbs.copy` | Zero, and a copy. |
+| `limbs.add`, `limbs.add_limb`, `limbs.subtract`, `limbs.subtract_limb` | The sum or difference with a number or one limb, returning the carry or the borrow; the left operand is at least as long as the right. |
+| `limbs.multiply_limb`, `limbs.add_multiply_limb`, `limbs.subtract_multiply_limb` | A number times one limb, written, added to or subtracted from the destination, returning the high limb; the last two are GMP's `addmul_1` and `submul_1`. |
+| `limbs.shift_left`, `limbs.shift_right` | A shift by a count below `limbs.limb_bits`, returning the bits shifted out. |
+| `limbs.divide_limb`, `limbs.remainder_limb` | Division by one limb, returning the remainder, with or without the quotient. |
+| `limbs.multiply`, `limbs.multiply_scratch` | The product, of `lenof left + lenof right` limbs: on hosted targets Karatsuba starts at 40 limbs of 64 bits or 48 limbs of 32 bits, and Toom-3 at 150. Shorter products and all firmware products use schoolbook multiplication. `multiply_scratch` is the scratch length it needs, 0 on firmware. |
+| `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder, for a divisor whose top limb is not zero and which is no longer than the numerator: by Knuth's Algorithm D, and where the divisor and the quotient both reach 48 limbs of 64 bits or 16 limbs of 32 bits on a hosted target by Burnikel and Ziegler's recursion. `divide_scratch` is the scratch length it needs. |
+| `limbs.write_decimal`, `limbs.decimal_length`, `limbs.decimal_scratch`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. Allow one extra byte plus 20 decimal or 16 hex digits per 64-bit limb, 10 or 8 per 32-bit limb. Hosted decimal output splits the digits by shifting and dividing by powers of five from 30 limbs on x86-64 and 20 on other hosts. |
+| `limbs.decimal_limbs`, `limbs.hex_limbs` | The limbs digits read into need, which `big.read_decimal` and `big.read_hex` take: one plus the number of complete groups of 19 decimal or 16 hex digits for 64-bit limbs, nine or eight for 32-bit limbs. The readers are in `core/big`, since they fail `text.invalid_number` and `core/text` imports this module (D5061). |
+
+Each routine says how long its destination must be. `limbs.multiply`
+writes `lenof left + lenof right` limbs; `limbs.divide` writes a quotient
+of `lenof numerator - lenof divisor + 1` limbs and a remainder as long as
+the divisor, with scratch of the two lengths and one more, and more where
+the recursion runs; `limbs.write_decimal` takes scratch as long as the
+value on firmware and below 20 limbs. Use `limbs.decimal_scratch` for
+the length to allocate. When reusing scratch across several operations,
+take the largest requirement over the lengths you will actually use.
+A shorter division can need more scratch than a longer one. An unmet
+requirement stops the program, as `panic.require` does.
+
+A destination may be an operand's own slice for `add`, `add_limb`,
+`subtract`, `subtract_limb`, `multiply_limb`, `shift_left`, `shift_right`
+and `divide_limb`. For every other routine it must not overlap an
+operand. Reading digits is the layer's only failure.
+
+On Cortex-M0, a program takes only the routines it calls. The whole layer
+is 10,992 bytes at `size/auto`: multiplication, schoolbook on firmware,
+is 858 of it, division 1,930 and text both ways 2,894.
+
+The `big-limbs` fixtures check the routines against Python's integers on
+every target; [their description](../compiler/tests/big/README.md#the-fixtures) says
+how they are written.
+
+[Executable example](../compiler/tests/fixtures/runtime/big-limbs/main.ldn)
+
+## core/random
+
+A deterministic generator of pseudorandom numbers. A seed gives the same sequence on every target.
+
+| Call | What it does |
+|---|---|
+| `random.new` | Seed a generator from a `u64`, through splitmix64, as its authors suggest. |
+| `random.from_entropy` | Seed one from 32 bytes of any `io.entropy` provider, the hosted system's or a test's scripted bytes. |
+| `random.hash_seed` | Draw a map's `cmp.hash_seed` from 16 bytes of an `io.entropy` provider, with no generator involved. |
+| `random.next` | Draw 64 bits. |
+| `random.next_u32` | Draw 32 bits, the upper half of one draw. |
+| `random.below` | Draw a value under a bound, each equally likely. |
+| `random.shuffle` | Put a slice in a uniformly drawn order. |
+| `random.unit_f64`, `random.unit_f32` | Draw a float from 0 up to 1, 1 excluded, from the upper 53 or 24 bits of one draw. |
+| `random.between_u64`, `random.between_i64` | Draw an integer from `low` to `high`, both included, each equally likely. |
+| `random.pick` | Draw one element of a slice, each equally likely. |
+| `random.sample` | Fill a slice with distinct elements of another, in the source's order, every choice equally likely. |
+| `random.weighted` | Draw a position in a slice of `u64` weights. A position's chance is its weight's share of their sum. |
+| `random.fill` | Fill a byte slice from the generator. Never use it for a key. |
+| `random.normal` | Draw from the standard normal distribution. |
+| `random.exponential` | Draw from the exponential distribution of rate 1. |
+| `random.jump` | Advance the generator by 2^128 draws, so copies give separate streams. |
+
+`generator` is xoshiro256** 1.0, by Blackman and Vigna. It holds 256
+bits of state, and each draw advances it. It is a value the caller keeps
+and passes `inout`.
+
+`below` masks a draw to the bound's width and draws again when the value
+is too large, so it divides nothing and favours no value. A bound of
+zero traps. The ranges, picks, samples and weights draw through `below`,
+and trap the same way when there is nothing to draw: a `low` above
+`high`, an empty slice, weights that sum to zero, or a sample larger
+than its source.
+
+`sample` is Knuth's selection sampling. It draws at most once for each
+element and needs no storage of its own. The result keeps the source's
+order, so `shuffle` it when the order should be random too.
+
+`normal` is Marsaglia's polar method and `exponential` is `-log(1 - u)`.
+Both are computed with `core/math`, which gives the same bits on every
+target. Scale them yourself: `mean + deviation * random.normal(source)`,
+or `random.exponential(source) / rate`.
+
+To give threads or fibres their own streams from one seed, copy the
+generator and `jump` each copy once more than the one before. The
+streams then start 2^128 draws apart.
+
+The generator's step uses shifts, exclusive ors and additions on `u64`, so
+a Cortex-M0 draws what a 64-bit host draws. On every target its
+sequences are the reference implementation's.
+
+The generator is not cryptographic: its outputs reveal its state. Take a
+key, a token or a password from `io.fill_random` directly.
+
+[How the draws are checked](../compiler/tests/random/README.md) names
+the reference each one is compared with and the tests of their
+distributions.
+
+[Executable example](../compiler/tests/fixtures/runtime/random-draws/main.ldn)
+
+## core/atomic
+
+A cell holding one `u8`, `u16`, `u32` or `u64`, read and written only
+atomically, its operations' orderings in their names.
+
+| Call | What it does |
+|---|---|
+| `atomic.new` | Make a cell holding a value, for a local or a field; module storage starts one `zeroed`. |
+| `atomic.load`, `atomic.store` | Read with acquire ordering, write with release ordering. |
+| `atomic.load_relaxed`, `atomic.store_relaxed` | The same, ordering nothing else: for a cache or a count. |
+| `atomic.sole_add` | Add as the cell's one writer, wrapping, and return what it held: a relaxed load and a release store. |
+| `atomic.exchange` | Store a value and return what the cell held, in one step that acquires and releases. |
+| `atomic.add`, `atomic.add_relaxed` | Add, wrapping, and return what the cell held, in one step; the relaxed form orders nothing else. |
+| `atomic.compare_exchange` | Store a value if the cell holds the one expected, and return what it held: equal to the expected exactly when it stored. |
+
+Every operation takes the cell's address, `addr cell`. So a cell lives in
+module storage or a field others reach by pointer, and is never copied
+while another context uses it.
+
+Sequential consistency is not offered; the compiler's builtins have it
+([1620]).
+
+`sole_add` is correct only while one context alone writes the cell, an
+interrupt handler or one thread, since a second writer's store between
+its load and its store is lost. It needs no read-modify-write, so every target has
+it. Prototype 5's tick is one: the handler counts with it and any reader
+loads.
+
+```landin
+mut ticks: atomic.cell(u32) = zeroed
+
+count_tick: () -> none =
+    _ = atomic.sole_add(addr ticks, 1)
+end count_tick
+
+now_ticks: () -> (count: u32) =
+    count = atomic.load(addr ticks)
+end now_ticks
+```
+
+Cortex-M0 has no atomic read-modify-write and no eight-byte atomic
+access. There a `u64` cell, `exchange`, `add`, `add_relaxed` and
+`compare_exchange` are refused with L0344 where the program writes them.
+The error names what to use instead:
+
+- `sole_add`;
+- for state several contexts write, `platform/cortex_m`'s critical
+  section, `disable_interrupts` to `restore_interrupts`.
+
+A cell of any other type is refused on every target.
+
+[Executable example](../compiler/tests/fixtures/runtime/atomic-tick-firmware/main.ldn)
+
+## core/fibre
+
+Fibres: tasks a function starts as a group and waits for before it goes on.
+
+| Call | What it does |
+|---|---|
+| `fibre.group(failure_type)` | The group's type, for tasks that fail with `failure_type`. |
+| `fibre.group_over(..., ..., ..., failure_type: ...)` | Cut a backing the caller lends into `count` equal stacks, run by any `fibre.scheduler`, and return the group `from` both. Its tasks fail with `failure_type`. |
+| `fibre.turns_over` | The same over a `fibre.turns`, for tasks that must take turns. |
+| `fibre.admit` | Wait for a free stack, copy a state onto it and start a task that calls a function with the copy. |
+| `fibre.join` | Wait until every task has ended, and fail with the first failure any had, an atom of the group's `failure_type`. |
+| `fibre.yield` | Let the provider's other fibres run, through `turns` evidence. |
+
+A task is an ordinary function, `(inout state: T) -> none !
+failure_type`. A group is generic over that set, the one its tasks fail
+with (D4279):
+
+- `failure_type` is the first formal of `group_over` and `turns_over`.
+  Name it after the positional arguments, as in
+  `fibre.group_over(runs, stacks, 2, failure_type: failures)`.
+- `admit` and `join` deduce it from the group. A task's function fails
+  with exactly that set, and `join` fails with it.
+- The set may hold the program's own atoms. Nothing is mapped onto the
+  library's.
+
+A task's state is a value copied onto its own stack, so one
+group holds tasks of different state types. `admit` wraps the function
+and the state in a `fibre.bridge`. That bridge is a `fibre.task`, which
+is what a provider starts; `hosted/thread`'s groups run the same task.
+
+The state is kept until the task ends, `escaping into` the group: what it
+refers to must outlive the group, as the function's own parameters and the
+locals declared before the group do.
+
+Two concepts say what runs the tasks:
+
+| Concept | What it promises | Providers |
+|---|---|---|
+| `scheduler` | `start`, `finished` and `wait`; it may run each task to its end as it is admitted | `fibre.whole`, `blocking.host`, and every provider of `turns` |
+| `turns` | a `scheduler` with `yield`: a task that yields lets every other unfinished one run first | `stacks.round`, `events.host`, `fake.signals` |
+
+- A program written against `scheduler` must be right when every task
+  runs to its end. One that needs turns asks `turns_over`, and is
+  refused there for a provider of `scheduler` alone.
+- Fibres are cooperative: a fibre gives the core away only inside a call
+  to its provider, and the fibres of one provider are one execution
+  context.
+- The first failure is kept and the rest are dropped. Nothing cancels a
+  fibre, so `join` returns only once every task has ended.
+- A group must be joined before its backing goes. Nothing but the
+  program's `defer fibre.join(group) else none` makes sure it is.
+- Each stack is at least 512 bytes after its record; a smaller backing
+  fails `mem.out_of_memory`.
+
+### Which calls may switch
+
+A fibre loses the core only inside a call to an entry of the provider
+that runs it, and a provider says which of its entries may switch. A
+program reads the first table below to know where another fibre may have
+run; between two calls that may switch, nothing else of the provider's
+has.
+
+A provider of `turns`, the event-driven host among them, may switch in
+the entries that wait, and only in those:
+
+| Concept | May switch | Never switch |
+|---|---|---|
+| `fibre.scheduler`, `fibre.turns` | `wait`, `yield`, and `start` where the provider runs a new fibre at once | `finished` |
+| `io.reader`, `io.writer` | `read`, `write`, `write_some`, which wait for input or for room | none |
+| `io.programs` | `wait`, for a child to end, and the child's `read_child` and `write_child` | `spawn`, `close_input` |
+| `time.clock` | `sleep` | `now` |
+| `net.network` | `connect`, `connect_within`, `accept`, `send`, `receive`, `send_to`, `receive_from` | `listen`, `open_datagram`, `shutdown`, `local_address`, `peer_address`, `set_timeouts`, `set_no_delay`, `close` |
+| `signal.signals` | `next_signal` | `watch`, `stop_watching` |
+
+Every other entry of `core/io`, `core/time` and `core/net` never
+switches:
+
+- `files`, `process`, `environment`, `directories`, `file_system`,
+  `terminals`, `entropy` and `wall_clock`, whose calls do not wait for
+  another fibre;
+- a provider's own queries, its last errno among them.
+
+Shutting or closing a socket wakes the fibres waiting on it, whose calls
+fail `io_failed`, and does not itself switch.
+
+The library's own providers of turns switch in fewer:
+
+| Provider | Switches in |
+|---|---|
+| `stacks.round` | `yield` and `wait`; its `start` prepares the fibre and returns |
+| `fake.network` over turns | `accept`, `send`, `receive`, `receive_from`, `read`, `write` and `write_some`, and only where the call would wait |
+| `fake.signals` | `next_signal` when nothing waits to be read, and its round's `yield` and `wait` |
+| `events.host` | `yield` and `wait`; `read`, `write` and `write_some` when the file is not ready; `read_child` and `write_child` when the pipe is not; the programs' `wait`, for the child's end; `sleep` until its deadline; `accept`, `connect`, `connect_within`, `send`, `receive`, `send_to` and `receive_from` where the socket would wait; and `next_signal` when no arrival waits to be read. Its `start` prepares the fibre and returns, and `close`, of a file or a socket, `shutdown`, `close_input` and `stop_watching` wake the fibres waiting on what they end without switching |
+
+Where a fake clock switches depends on how it was made:
+
+- A `fake.clock` made by `clock_over` advances the clock in its `sleep`
+  and returns, and switches nowhere.
+- One `clock_over_beside` made beside a network that takes turns switches
+  in `sleep`, taking the network's turns until the clock reaches its
+  deadline.
+
+A test with no fake network gives its fibres a clock that yields, as the
+example below does.
+
+[Executable example](../compiler/tests/fixtures/runtime/fibre-same-source-any-provider/main.ldn)
+
+## core/fibre/stacks
+
+The switch between stacks, and a round of fixed turns built on it.
+
+| Call | What it does |
+|---|---|
+| `stacks.round_over` | Fill the caller's `stacks.round_space` and return a `stacks.round`, a provider of `fibre.turns` over the caller's table of records. |
+| `stacks.prepare` | Lay out a fibre's first frame on a stack, for a provider of its own. |
+| `stacks.switch` | Save the leaving fibre's registers and resume another's. |
+
+How a round runs:
+
+- Its entry 0 is the stack it was made on. Its other entries are the
+  fibres it started, in the order they were started.
+- `start` prepares and returns, and the fibre runs at its first turn.
+- The table holds one entry more than the fibres that may be unfinished
+  at once. It needs no initial value: the round reads only the entries it
+  has written, and a `start` it refuses writes none.
+- A fibre that ends hands its turn to the entry after it, so a fibre that
+  yields resumes only when every other unfinished one has run, whichever
+  of them ended meanwhile.
+- When every unfinished fibre has yielded since anything last started or
+  ended, the round calls its `stacks.idler` before it goes on: a device
+  waits for an interrupt there, and `stacks.spin` returns at once.
+
+In a program that prepares a stack, every function checks its frame
+against the stack it runs on before it reserves the frame. It traps
+`stack_exhausted` at its own site when the frame would go below the
+stack's limit. So a task that goes too deep stops at the call that would
+have overflowed, between switches as at them.
+
+The limit stands a margin above the stack's lowest byte, room for a
+failed check's handler. `--stack-report` gives the margin as
+`margin_bytes`:
+
+| Target | Margin in bytes |
+|---|---|
+| x86-64 and arm64 | 640 |
+| RV64 and RV32 | 768 |
+| Xtensa | 1024 |
+| Cortex-M | 384, and 528 with a float unit |
+| `wasm32-browser` | 0, with a separate panic reserve |
+
+On the browser target, allow for the starting object that `stacks.prepare`
+places at the top, then round the remaining top down to 16-byte alignment.
+Allow another 16 bytes for the prepared context above the entry's frame
+depth. The report's `prepared_bytes` and `entry_bytes` describe this same
+reservation. Count it once.
+
+A switch carries each stack's limit with the registers it saves.
+
+A prepared stack is at least 128 words, or 176 with a Cortex-M float unit,
+beside the few words its first frame keeps at its top.
+
+Size a stack from two figures of `--stack-report`: the margin, and the
+`depth_bytes` of the `routines` row named
+`core.fibre.stacks.first_frame`. That routine is the first frame every
+fibre starts in, and it calls the task, so its depth is what a stack must
+hold below its top. No task has a row of its own. The depth is a bound
+over every task the program can start, with the deepest provider of each
+concept counted, and not the depth of the one task a group admits.
+
+Every target with a native backend admits this module, and synthetic-32
+does not. A program over `fibre.whole` or the blocking host does not
+import it, and runs on every target.
+
+[Executable example](../compiler/tests/fixtures/runtime/fibre-turns-interleave/main.ldn)
+
+## core/cache
+
+Cache maintenance for memory a device reads or writes behind the CPU's
+caches: handing a DMA buffer between CPU and device as one concept,
+`maintenance`, over ranges of whole lines (D227).
+
+| Call | What it does |
+|---|---|
+| `cache.line` | The bytes in one of the provider's lines. |
+| `cache.clean` | Write the range's dirty lines to memory and keep them: before a device reads what the CPU wrote, as a transmit does. |
+| `cache.invalidate` | Discard the range's lines, so the next read is memory's: once a device has written it, as a receive completes. |
+| `cache.clean_invalidate` | Both: before a device writes the range, as a receive is armed. |
+| `cache.lines` | How many lines a range is, refusing one that is not whole lines. |
+| `cache.cacheless` | The provider for memory no cache stands in front of: the barriers alone, on every target. |
+
+A range must begin on a line and be a whole number of lines. One that is
+not is refused with `cache.misaligned`, and nothing is maintained.
+
+A range is never rounded out, because a rounded line can hold bytes the
+caller does not own: an invalidate would lose their dirty copy, and a
+clean would write their stale copy over what a device wrote. Align a DMA
+buffer to the line and size it in lines, `link(align: 32)` on the
+STM32H753, and no line it occupies holds anything else.
+
+Every operation ends with the completion barrier, so it has reached the
+point a device observes when it returns.
+
+The order is the driver's, as D227 states it:
+
+- clean and invalidate the receive buffer before the stream is armed;
+- invalidate it once a count or completion says the bytes are written and
+  before reading them;
+- clean a transmit buffer before the stream is enabled.
+
+The device barrier before each enable stays the driver's own.
+
+`cache.cacheless(line)` takes the line a cached provider would have and
+refuses the same ranges. So a driver tested on a cacheless core, or a
+hosted one, takes the refusals it would take on a cached profile. A line
+that is not a nonzero power of two is `cache.bad_line`.
+
+The Cortex-M7's provider is `platform/cortex_m/l1`, on a cached profile
+alone.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-cache/main.ldn)
+
+## core/line
+
+Serial line settings: a UART's rate and frame, the divisor its baud-rate generator is set to, and the refusals every driver shares.
+
+| Call | What it does |
+|---|---|
+| `line.settings` | A line: its `rate` in bits per second, `data_bits`, `parity` and `stop_bits`. |
+| `line.default_settings` | 115,200 bits per second, 8N1. |
+| `line.check` | Refuse a rate of zero and data bits outside 5 to 9. |
+| `line.divisor` | The divisor nearest a rate, as a register holds it, or a refusal. |
+| `line.frame_bits` | The bits of one frame, start and stop bits included. |
+| `line.data_mask` | The bits of a received byte that hold the frame's data. |
+
+`parity` is `no_parity`, `even_parity` or `odd_parity`, and `stop_bits`
+is `one_stop_bit` or `two_stop_bits`.
+
+Nothing in the module reads or writes a register, so it serves every
+target. A driver computes each register image with it and encodes its
+device's own bits, refuses what its peripheral cannot carry, and only
+then writes. A refusal leaves the line as it was.
+
+`divisor(clock, rate, oversampling, fraction_bits, least, most)` gives the
+integer nearest `clock * 2^fraction_bits / (oversampling * rate)`, halves
+up. It refuses two results with `line.unsupported_rate`:
+
+- a value outside `least` to `most`, the register's range;
+- a value whose rate misses by more than `line.tolerance`, two percent.
+  That is half of what a receiver sampling 16 times a bit allows over an
+  eleven-bit frame, leaving the rest to the other end.
+
+Three peripherals as examples:
+
+- An Arm PL011 is oversampling 16 with 6 fraction bits, its IBRD
+  `value >> 6` and FBRD `value & 63`.
+- An STM32 USART's BRR is oversampling 16 with 4.
+- An Espressif UART's CLKDIV is oversampling 1 with 4, FRAG the low four
+  bits.
+
+The arithmetic is integer only, on `u64`, which a Cortex-M0 links
+libgcc's helpers for: the derived driver's image grew by about 3.8 KB at
+size/auto.
+
+`line.unsupported_format` is a frame the peripheral cannot carry. `check`
+gives it for data bits outside 5 to 9, and each driver gives it for what
+its own peripheral lacks, nine data bits on every port in this
+repository. Both atoms have their words from `compiler.summary`.
+
+A UART may leave other bits above the data bits it receives: an STM32
+USART keeps the parity bit at the word's top, bit 7 of seven data bits.
+Every port's `read` returns a byte ANDed with `data_mask`, so a byte read
+is its frame's data and nothing else.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-line/main.ldn)
+
+## The numeric modules
+
+Special functions, complex numbers, calculus, polynomials and interpolation, optimization, probability, statistics and learning, differential equations, fixed-point numbers and signal processing, then linear algebra and geometry.
 
 ## numeric/special
 
@@ -5161,139 +4890,6 @@ exact integer references, as
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-filter/main.ldn)
 
-## core/big
-
-Integers and rationals of any size, for a number no machine integer
-holds. A `big.integer` is a signed integer, a handle to limbs taken from
-the caller's allocator; a `big.rational` is a numerator over a positive
-denominator, always in lowest terms. Both are written in Landin over
-`core/big/limbs`, whose limb is one target word. The same integer can
-take twice as many limbs on Cortex-M0 as on a 64-bit host.
-
-Each routine writes a destination passed `inout` as its first argument,
-grows it through `memory`, an allocator, and takes its operands after:
-`try big.multiply(product, memory, left, right)`. It fails only
-`mem.out_of_memory` unless the table names another failure.
-
-| Call | What it does |
-|---|---|
-| `big.new`, `big.release` | Zero, which allocates nothing, and giving a value's block back to `memory`. |
-| `big.set`, `big.set_i64`, `big.set_u64`, `big.set_limbs`, `big.limbs_of` | A copy of another integer, a machine integer, or a magnitude in limbs with a sign; `limbs_of` is a `[]limbs.limb` view of the magnitude, for `core/big/limbs`. |
-| `big.to_i64`, `big.to_u64` | The machine integer, failing `text.number_overflow` when the value is outside the type. |
-| `big.to_f64`, `big.to_f32`, `big.set_f64`, `big.set_f32` | The nearest float, ties to even, rounded once, and infinity beyond the float's range; `set_f64` and `set_f32` take a float's integer part, rounded toward zero, and fail `big.not_finite`. |
-| `big.sign`, `big.compare`, `big.negate`, `big.absolute` | The sign as -1, 0 or 1, the order as a `cmp.order`, and the negation and magnitude in place. |
-| `big.add`, `big.subtract`, `big.multiply` | The sum, difference and product. |
-| `big.quotient_truncating(quotient, memory, numerator, divisor)` | Just the quotient rounded toward zero. Either operand may be the destination. A zero divisor stops the program. |
-| `big.divide_truncating`, `big.divide_floor` | A quotient and a remainder: rounded toward zero, the remainder with the numerator's sign, as `/` and `%` do, or rounded down, the remainder with the divisor's sign. The remainder's destination follows `memory`: `big.divide_floor(quotient, memory, remainder, numerator, divisor)`. |
-| `big.power`, `big.root` | A power by a `u64` exponent, and the root of a `u32` degree, rounded toward zero. |
-| `big.gcd`, `big.inverse_modulo`, `big.power_modulo` | The greatest common divisor, never negative; the inverse for a modulus, failing `big.not_invertible`; and a power for a modulus, from 0 to the modulus less one. |
-| `big.and_bits`, `big.or_bits`, `big.xor_bits`, `big.complement`, `big.shift_left`, `big.shift_right`, `big.bit`, `big.bit_length` | The bits of the two's complement form, its sign repeated without end, as Python and GMP read it: `complement` is `-x - 1`, and `shift_right` rounds down. `and` and `or` are keywords, hence the names. |
-| `big.append_decimal`, `big.append_hex`, `big.parse_decimal`, `big.parse_hex` | Text appended to a `text.builder`, and read from bytes: `-` before a negative value, lower-case hex digits with no `0x`. Parsing takes an optional `-` and no `+`, fails `text.invalid_number`, and then leaves its destination as it was. |
-| `big.read_decimal`, `big.read_hex` | Nonempty digits, with no sign, read into limbs of `core/big/limbs` the caller supplies, at least `limbs.decimal_limbs` or `limbs.hex_limbs` of the digits' count, returning the limb count without high zeros; anything else fails `text.invalid_number`. Nothing allocates, so a firmware program reads a number into its own storage. |
-| `big.rational_new`, `big.rational_release` | Zero, and giving a rational's blocks back. |
-| `big.rational_set_ratio`, `big.rational_set_integer`, `big.rational_set` | A rational from a numerator and a denominator, from an integer, or a copy of another. |
-| `big.rational_numerator`, `big.rational_denominator` | Copies of the two parts, as integers. |
-| `big.rational_sign`, `big.rational_negate`, `big.rational_compare` | The sign, the negation in place, and the order, which needs `memory`: `big.rational_compare(left, memory, right)`. |
-| `big.rational_add`, `big.rational_subtract`, `big.rational_multiply`, `big.rational_divide`, `big.rational_power` | The arithmetic, each result in lowest terms; the power takes an `i64` exponent, and a negative one raises the reciprocal. |
-| `big.rational_floor`, `big.rational_truncate` | The integer below, or the integer toward zero. |
-| `big.rational_to_f64`, `big.rational_to_f32`, `big.rational_set_f64`, `big.rational_set_f32` | The nearest float, ties to even, rounded once from the exact quotient, subnormals included; `rational_set_f64` and `rational_set_f32` take exactly the float's value, and fail `big.not_finite`. |
-| `big.rational_append`, `big.rational_parse` | The text `-3/4`, or `7` for a whole number, and reading it back, failing `text.invalid_number`; a zero or signed denominator is refused. |
-
-A destination may be one of the operands: `big.add(x, memory, x, y)`.
-Assigning an integer copies its handle, not its number, so two bindings
-would share one block; `big.set` makes a copy. The routines that loop,
-`power`, `root`, `gcd`, `inverse_modulo` and `power_modulo`, keep their
-temporaries from step to step, so an arena, which frees nothing, holds a
-call however many steps it takes. A result of at most 64 limbs written
-over one of its operands is worked out on the stack. The rational
-routines carry the prefix `rational_` because the module's principal type
-is the integer, as `text.utf8_*` do.
-
-What a caller can foresee is a failure: no memory, a value outside `i64`,
-text that is not a number, a float that is not finite, a value with no
-inverse. A mistake in the program stops it, as `/` by zero does: a zero
-divisor or denominator, an even root of a negative value, a root of degree
-0, a modulus that is not positive, a negative exponent for a modulus. A
-float is rounded once: `to_f32` never goes through an `f64`.
-
-Multiplication is schoolbook, Karatsuba and Toom-3 by size; division is
-Algorithm D for short numbers and Burnikel and Ziegler's recursion over
-the multiplication for long ones, and decimal text of a long number is
-written by halves over that division (D4400); the greatest common divisor
-takes Lehmer's steps, a limb's worth of Euclid's algorithm decided from
-the numbers' top bits and applied at once. On firmware every product is
-schoolbook, every division Algorithm D, every decimal text written nine
-digits a pass, and a greatest common divisor is Euclid's by division,
-which keeps the code small and gives the same results (D4152). See the
-[timings for large integers](../compiler/tests/big/README.md#timing)
-for multiplication, division and decimal conversion. The
-module has no floating point of any precision, which the layers leave
-room for, no FFT or Toom variant above three, no primality test or
-factoring, and no constant-time arithmetic guarantee.
-
-On Cortex-M0's 32 KiB reference, a program that adds and compares
-integers fits with room, and so does one that multiplies and divides, as
-roots, the modular inverse and power and the rationals do: their
-fixtures take 26 to 32 KiB at `size/auto`. A program takes only the
-routines it calls, so one that writes decimal text links no hexadecimal
-(D4153). Converting rationals to and from floats as well takes 36 KiB
-and needs a larger part.
-
-The `big-*` fixtures check every routine against Python's integers and
-fractions on every target;
-[their description](../compiler/tests/big/README.md#the-fixtures) says how they are
-written.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-big/main.ldn)
-
-## core/big/limbs
-
-Natural numbers in slices of `limbs.limb` the caller supplies, least
-significant limb first, as GMP's `mpn` layer has them. Nothing allocates,
-and nothing is kept between calls. `core/big` is built on it, and
-`big.limbs_of` and `big.set_limbs` pass between the two. A limb is a
-`u64` on a 64-bit target and a `u32` on a 32-bit target. Use
-`limbs.limb_bits` for its width.
-
-| Call | What it does |
-|---|---|
-| `limbs.significant`, `limbs.compare` | The count of limbs without the high zero ones, and the order of two numbers by value, whatever their lengths. |
-| `limbs.clear`, `limbs.copy` | Zero, and a copy. |
-| `limbs.add`, `limbs.add_limb`, `limbs.subtract`, `limbs.subtract_limb` | The sum or difference with a number or one limb, returning the carry or the borrow; the left operand is at least as long as the right. |
-| `limbs.multiply_limb`, `limbs.add_multiply_limb`, `limbs.subtract_multiply_limb` | A number times one limb, written, added to or subtracted from the destination, returning the high limb; the last two are GMP's `addmul_1` and `submul_1`. |
-| `limbs.shift_left`, `limbs.shift_right` | A shift by a count below `limbs.limb_bits`, returning the bits shifted out. |
-| `limbs.divide_limb`, `limbs.remainder_limb` | Division by one limb, returning the remainder, with or without the quotient. |
-| `limbs.multiply`, `limbs.multiply_scratch` | The product, of `lenof left + lenof right` limbs: on hosted targets Karatsuba starts at 40 limbs of 64 bits or 48 limbs of 32 bits, and Toom-3 at 150. Shorter products and all firmware products use schoolbook multiplication. `multiply_scratch` is the scratch length it needs, 0 on firmware. |
-| `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder, for a divisor whose top limb is not zero and which is no longer than the numerator: by Knuth's Algorithm D, and where the divisor and the quotient both reach 48 limbs of 64 bits or 16 limbs of 32 bits on a hosted target by Burnikel and Ziegler's recursion. `divide_scratch` is the scratch length it needs. |
-| `limbs.write_decimal`, `limbs.decimal_length`, `limbs.decimal_scratch`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. Allow one extra byte plus 20 decimal or 16 hex digits per 64-bit limb, 10 or 8 per 32-bit limb. Hosted decimal output splits the digits by shifting and dividing by powers of five from 30 limbs on x86-64 and 20 on other hosts. |
-| `limbs.decimal_limbs`, `limbs.hex_limbs` | The limbs digits read into need, which `big.read_decimal` and `big.read_hex` take: one plus the number of complete groups of 19 decimal or 16 hex digits for 64-bit limbs, nine or eight for 32-bit limbs. The readers are in `core/big`, since they fail `text.invalid_number` and `core/text` imports this module (D5061). |
-
-Each routine says how long its destination must be. `limbs.multiply`
-writes `lenof left + lenof right` limbs; `limbs.divide` writes a quotient
-of `lenof numerator - lenof divisor + 1` limbs and a remainder as long as
-the divisor, with scratch of the two lengths and one more, and more where
-the recursion runs; `limbs.write_decimal` takes scratch as long as the
-value on firmware and below 20 limbs. Use `limbs.decimal_scratch` for
-the length to allocate. When reusing scratch across several operations,
-take the largest requirement over the lengths you will actually use.
-A shorter division can need more scratch than a longer one. An unmet
-requirement stops the program, as `panic.require` does.
-
-A destination may be an operand's own slice for `add`, `add_limb`,
-`subtract`, `subtract_limb`, `multiply_limb`, `shift_left`, `shift_right`
-and `divide_limb`. For every other routine it must not overlap an
-operand. Reading digits is the layer's only failure.
-
-On Cortex-M0, a program takes only the routines it calls. The whole layer
-is 10,992 bytes at `size/auto`: multiplication, schoolbook on firmware,
-is 858 of it, division 1,930 and text both ways 2,894.
-
-The `big-limbs` fixtures check the routines against Python's integers on
-every target; [their description](../compiler/tests/big/README.md#the-fixtures) says
-how they are written.
-
-[Executable example](../compiler/tests/fixtures/runtime/big-limbs/main.ldn)
-
 ## numeric/dense
 
 Dense vectors and matrices over `f32` and `f64`, as linear algebra sees
@@ -5787,461 +5383,810 @@ out too.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-geometry/main.ldn)
 
-## core/line
+## The strings modules
 
-Serial line settings: a UART's rate and frame, the divisor its baud-rate generator is set to, and the refusals every driver shares.
+Unicode, the character encodings, regular expressions and locales, then Base64, hexadecimal, UUIDs and URI references.
 
-| Call | What it does |
-|---|---|
-| `line.settings` | A line: its `rate` in bits per second, `data_bits`, `parity` and `stop_bits`. |
-| `line.default_settings` | 115,200 bits per second, 8N1. |
-| `line.check` | Refuse a rate of zero and data bits outside 5 to 9. |
-| `line.divisor` | The divisor nearest a rate, as a register holds it, or a refusal. |
-| `line.frame_bits` | The bits of one frame, start and stop bits included. |
-| `line.data_mask` | The bits of a received byte that hold the frame's data. |
+## strings/unicode
 
-`parity` is `no_parity`, `even_parity` or `odd_parity`, and `stop_bits`
-is `one_stop_bit` or `two_stop_bits`.
-
-Nothing in the module reads or writes a register, so it serves every
-target. A driver computes each register image with it and encodes its
-device's own bits, refuses what its peripheral cannot carry, and only
-then writes. A refusal leaves the line as it was.
-
-`divisor(clock, rate, oversampling, fraction_bits, least, most)` gives the
-integer nearest `clock * 2^fraction_bits / (oversampling * rate)`, halves
-up. It refuses two results with `line.unsupported_rate`:
-
-- a value outside `least` to `most`, the register's range;
-- a value whose rate misses by more than `line.tolerance`, two percent.
-  That is half of what a receiver sampling 16 times a bit allows over an
-  eleven-bit frame, leaving the rest to the other end.
-
-Three peripherals as examples:
-
-- An Arm PL011 is oversampling 16 with 6 fraction bits, its IBRD
-  `value >> 6` and FBRD `value & 63`.
-- An STM32 USART's BRR is oversampling 16 with 4.
-- An Espressif UART's CLKDIV is oversampling 1 with 4, FRAG the low four
-  bits.
-
-The arithmetic is integer only, on `u64`, which a Cortex-M0 links
-libgcc's helpers for: the derived driver's image grew by about 3.8 KB at
-size/auto.
-
-`line.unsupported_format` is a frame the peripheral cannot carry. `check`
-gives it for data bits outside 5 to 9, and each driver gives it for what
-its own peripheral lacks, nine data bits on every port in this
-repository. Both atoms have their words from `compiler.summary`.
-
-A UART may leave other bits above the data bits it receives: an STM32
-USART keeps the parity bit at the word's top, bit 7 of seven data bits.
-Every port's `read` returns a byte ANDed with `data_mask`, so a byte read
-is its frame's data and nothing else.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-line/main.ldn)
-
-## core/atomic
-
-A cell holding one `u8`, `u16`, `u32` or `u64`, read and written only
-atomically, its operations' orderings in their names.
+What the Unicode Standard says about a scalar and about text, where
+`core/text` reads and writes UTF-8 without interpreting it:
+a scalar's properties, case mapping, the four normalization forms, and
+where a reader's characters, words and sentences begin and end. The data
+is Unicode 18.0.0, which `unicode.unicode_version` names as a
+`version_number` of `major`, `minor` and `update`.
 
 | Call | What it does |
 |---|---|
-| `atomic.new` | Make a cell holding a value, for a local or a field; module storage starts one `zeroed`. |
-| `atomic.load`, `atomic.store` | Read with acquire ordering, write with release ordering. |
-| `atomic.load_relaxed`, `atomic.store_relaxed` | The same, ordering nothing else: for a cache or a count. |
-| `atomic.sole_add` | Add as the cell's one writer, wrapping, and return what it held: a relaxed load and a release store. |
-| `atomic.exchange` | Store a value and return what the cell held, in one step that acquires and releases. |
-| `atomic.add`, `atomic.add_relaxed` | Add, wrapping, and return what the cell held, in one step; the relaxed form orders nothing else. |
-| `atomic.compare_exchange` | Store a value if the cell holds the one expected, and return what it held: equal to the expected exactly when it stored. |
+| `unicode.category`, `unicode.combining_class` | A scalar's general category and its canonical combining class. |
+| `unicode.is_alphabetic`, `unicode.is_white_space`, `unicode.is_uppercase`, `unicode.is_lowercase`, `unicode.is_cased`, `unicode.is_case_ignorable` | Whether a scalar has a property. |
+| `unicode.simple_upper`, `unicode.simple_lower`, `unicode.simple_title`, `unicode.simple_fold` | Map one scalar to one scalar. |
+| `unicode.append_upper`, `unicode.append_lower`, `unicode.append_title`, `unicode.append_folded` | Append a text in another case, or folded for a comparison that ignores case. |
+| `unicode.append_upper_in`, `unicode.append_lower_in`, `unicode.append_title_in`, `unicode.append_folded_in` | The same for a `strings/locale` locale's language: Turkish and Azerbaijani's dotted and dotless I, Lithuanian's dot above. |
+| `unicode.equal_caseless_in`, `unicode.starts_with_caseless_in`, `unicode.ends_with_caseless_in`, `unicode.equal_canonical_caseless_in` | Compare without case as a locale's language folds. |
+| `unicode.append_nfc`, `unicode.append_nfd`, `unicode.append_nfkc`, `unicode.append_nfkd` | Append a text in a normalization form. |
+| `unicode.graphemes`, `unicode.words`, `unicode.sentences` | Walk a text's characters, words or sentences in a `for` loop. |
+| `unicode.grapheme_end`, `unicode.word_end`, `unicode.sentence_end` | Find the next boundary after a position. |
 
-Every operation takes the cell's address, `addr cell`. So a cell lives in
-module storage or a field others reach by pointer, and is never copied
-while another context uses it.
+A scalar is a `u32`, as a `for` loop over `utf8` gives one. Every routine
+that writes appends to a `text.utf8_builder`, which the caller makes over
+its own buffer with `text.utf8_over`, and appends its whole result or
+nothing: on `mem.out_of_memory` the builder holds what it held. Nothing
+allocates and nothing keeps state. The tables are immutable data, written
+by `scripts/unicode_tables.py` from a pinned copy of the Unicode Character
+Database.
 
-Sequential consistency is not offered; the compiler's builtins have it
-([1620]).
+### Properties
 
-`sole_add` is correct only while one context alone writes the cell, an
-interrupt handler or one thread, since a second writer's store between
-its load and its store is lost. It needs no read-modify-write, so every target has
-it. Prototype 5's tick is one: the handler counts with it and any reader
-loads.
+| Call | What it does |
+|---|---|
+| `category(scalar)` | The general category, a `general_category`: one of thirty atoms named as the database's long names are, in lower case, so Lu is `unicode.uppercase_letter` and Nd is `unicode.decimal_number`. A value above U+10FFFF is `unassigned`. |
+| `combining_class(scalar)` | The canonical combining class, a `u8`, which orders the marks after a base. It is zero for a base and for any scalar that is no mark. |
+| `is_alphabetic(scalar)` | Whether the scalar is Alphabetic: a letter, or a mark or number that writes part of a word. |
+| `is_white_space(scalar)` | Whether it is White_Space: a space, a tab, or a line or paragraph end. |
+| `is_uppercase(scalar)`, `is_lowercase(scalar)` | Whether it is Uppercase, or Lowercase. |
+| `is_cased(scalar)` | Whether it is Cased: upper, lower or title case. |
+| `category_run_end(scalar)`, `property_run_end(scalar)` | The last scalar of the run beginning at `scalar` whose scalars all share its general category, or all answer the six `is_` properties as it does. Stepping from run to run covers every scalar in a few thousand steps, which is how `strings/regex` builds its classes. |
+| `is_case_ignorable(scalar)` | Whether it is Case_Ignorable, which case mapping passes over when it looks for the letters around a sigma or for a word's first letter. |
+
+Compare a category with `==`, as in
+`unicode.category(scalar) == unicode.decimal_number`.
+
+### Case
+
+| Call | What it does |
+|---|---|
+| `simple_upper(scalar)`, `simple_lower(scalar)`, `simple_title(scalar)` | The simple mapping, one scalar for one, or the scalar itself when it has none. ß has no simple uppercase, since its uppercase is two letters. |
+| `simple_fold(scalar)` | The simple case folding: what two scalars that differ only in case both fold to. |
+| `append_upper(into, source)` | Append the uppercase of `source`, by each scalar's full mapping: "straße" gives "STRASSE". |
+| `append_lower(into, source)` | Append the lowercase. A capital sigma that ends a word becomes ς, final sigma, and one elsewhere σ. |
+| `append_title(into, source)` | Append the title case. In each word, as `word_end` finds them, the first cased scalar takes its titlecase mapping and the rest of the word its lowercase: "the ǆungla" gives "The ǅungla". |
+| `append_folded(into, source)` | Append the case folding, so that two texts that differ only in case fold to the same text: "Straße" and "STRASSE" both give "strasse". |
+
+The four `append_` routines apply Unicode's default full mappings, which
+are right for every language except Turkish, Azerbaijani and Lithuanian.
+For those three, the `_in` routines, `unicode.append_upper_in` among
+them, take a `strings/locale` locale.
+
+Three calls compare two texts without case, by each scalar's full case
+folding, and keep no buffer:
+
+| Call | What it does |
+|---|---|
+| `equal_caseless(left, right)` | Whether the texts are equal without case: "Straße" equals "STRASSE", and "ΣΑΣ" equals "σας". |
+| `starts_with_caseless(source, prefix)`, `ends_with_caseless(source, suffix)` | Whether `source` begins or ends with the other text without case. The match must end where a scalar of `source` does, so "STRASSE" begins with "straß", but "ß" does not begin with "s". |
+| `equal_canonical_caseless(left, right)` | Unicode's canonical caseless match, which also equates the spellings of an accent: "Å" as U+00C5, as "A" and U+030A, and as U+212B, the angstrom sign, all equal "å". |
+
+`equal_caseless` compares no normalization form, so "é" as one scalar and
+as "e" with U+0301 differ there and are equal under
+`equal_canonical_caseless`. The folding is Unicode's default, as the
+`append_` routines' is. Each runs in time linear in the texts, except
+`equal_canonical_caseless` over a run of combining marks out of canonical
+order, which takes longer, as normalizing it does.
+`text.equal_ascii_caseless` and its kin fold only A to Z, for an image
+that cannot carry the case tables.
+
+`strings/unicode` has no caseless search. `strings/regex`'s `(?i)` searches
+without case by simple folding, a scalar for a scalar, so "ß" does not
+match "ss" there. To search by full folding, fold both texts with
+`append_folded` and search with `text.find`.
+
+### Normalization
+
+| Call | What it does |
+|---|---|
+| `append_nfc(into, source)` | Append the NFC form: canonically decomposed and composed again, so "e" and U+0301 give "é", U+00E9. It is the form to store and compare text in. |
+| `append_nfd(into, source)` | Append the NFD form: every scalar canonically decomposed, with its marks in canonical order. |
+| `append_nfkc(into, source)` | Append the NFKC form: compatibility decomposed and canonically composed again. It is the form to match identifiers and search terms in. |
+| `append_nfkd(into, source)` | Append the NFKD form: decomposed by the compatibility mappings too, so "ﬁ" gives "fi" and "²" gives "2". That loses formatting a reader may have meant. |
+
+The routines allocate nothing. On a hosted target, NFC and NFD copy a
+run of text that is already in the form whole, as ICU does, and put each
+base's marks in order in a buffer of 32 scalars on the stack. A longer
+run of marks, the compatibility forms, and every form on a
+microcontroller read the text in place instead. Each takes time linear in
+the text, except over a run of combining marks that is out of canonical
+order, which takes the run's length times the number of combining
+classes it holds.
+
+`core/text` never normalizes: its equality, hashing and ordering compare
+the encoded bytes. A program that wants "é" to equal "e" with U+0301
+normalizes both texts first.
+
+### Segmentation
+
+The boundaries are those of the default rules of Unicode's UAX #29.
+
+| Call | What it does |
+|---|---|
+| `graphemes(source)` | The extended grapheme clusters, each what a reader takes for one character: "é" written as "e" and U+0301 is one, and so is a flag or a family emoji. |
+| `words(source)` | The pieces between word boundaries: each word, and each run of spaces or single punctuation mark between words. |
+| `sentences(source)` | The sentences, each with the spaces after it. |
+| `grapheme_end(source, at)`, `word_end(source, at)`, `sentence_end(source, at)` | The position where the piece that begins at `at` ends, or `at` itself at the end of the text. `at` is a boundary: the text's start, or a position one of these returned. |
+
+`graphemes`, `words` and `sentences` each give a walk for `for`. Each
+item is a `unicode.segment` holding two `text.position`s, `begins` and
+`ends`, and the items cover the text in order. A segment holds positions
+and not the text, so slice the text to read a piece:
+`source[text.offset(piece.begins)..<text.offset(piece.ends)]`.
+
+`words` gives the spaces and punctuation as pieces too. Whether a piece
+is a word is the caller's question; a piece that holds an alphabetic
+scalar or a digit is one.
+
+Counting characters as a reader does is a walk over the clusters, beside
+the walk over scalars that `for` gives over `utf8` itself:
 
 ```landin
-mut ticks: atomic.cell(u32) = zeroed
-
-count_tick: () -> none =
-    _ = atomic.sole_add(addr ticks, 1)
-end count_tick
-
-now_ticks: () -> (count: u32) =
-    count = atomic.load(addr ticks)
-end now_ticks
+--  How many scalars and how many characters `source` holds: a character
+--  is what a reader takes for one, an extended grapheme cluster.
+counts: (source: utf8) -> (scalars: usize, characters: usize) =
+    scalars = 0
+    characters = 0
+    for scalar in source do
+        _ = scalar
+        inc scalars
+    end for
+    for cluster in unicode.graphemes(source) do
+        _ = cluster
+        inc characters
+    end for
+end counts
 ```
 
-Cortex-M0 has no atomic read-modify-write and no eight-byte atomic
-access. There a `u64` cell, `exchange`, `add`, `add_relaxed` and
-`compare_exchange` are refused with L0344 where the program writes them.
-The error names what to use instead:
+### What it leaves out
 
-- `sole_add`;
-- for state several contexts write, `platform/cortex_m`'s critical
-  section, `disable_interrupts` to `restore_interrupts`.
+- Scripts and the properties not listed above.
+- Line breaking, Unicode's UAX #14.
+- Collation, which is ordering text as a language's readers expect.
 
-A cell of any other type is refused on every target.
+Case for Turkish, Azerbaijani and Lithuanian takes a locale from
+`strings/locale`, the section after `strings/regex`. Encodings other than
+UTF-8 are `strings/encoding`, the next section, and regular expressions are
+`strings/regex`, after it.
 
-[Executable example](../compiler/tests/fixtures/runtime/atomic-tick-firmware/main.ldn)
+### Conformance and size
 
-## core/cache
+Unicode's conformance tests for normalization and for grapheme cluster,
+word and sentence boundaries pass in full on every hosted target, and
+there every table is checked against the database over every
+scalar, by digest. Firmware checks every Nth scalar. The checks are the
+`unicode-*` fixtures under `compiler/tests/fixtures/runtime/`.
 
-Cache maintenance for memory a device reads or writes behind the CPU's
-caches: handing a DMA buffer between CPU and device as one concept,
-`maintenance`, over ranges of whole lines (D227).
+The tables are immutable, so on a microcontroller they stay in flash and
+take no RAM, and an image links only the tables that the routines it
+calls reach. On Cortex-M0 at `size/auto`, in bytes of flash measured from
+linked images:
 
-| Call | What it does |
-|---|---|
-| `cache.line` | The bytes in one of the provider's lines. |
-| `cache.clean` | Write the range's dirty lines to memory and keep them: before a device reads what the CPU wrote, as a transmit does. |
-| `cache.invalidate` | Discard the range's lines, so the next read is memory's: once a device has written it, as a receive completes. |
-| `cache.clean_invalidate` | Both: before a device writes the range, as a receive is armed. |
-| `cache.lines` | How many lines a range is, refusing one that is not whole lines. |
-| `cache.cacheless` | The provider for memory no cache stands in front of: the barriers alone, on every target. |
+| What a program calls | Tables | `strings/unicode` code |
+|---|---:|---:|
+| `category` | 12,420 | 380 |
+| `combining_class` and the six `is_` properties | 12,134 | 1,190 |
+| Simple and full upper, lower and folded case | 12,047 | 4,544 |
+| Title case, which adds word boundaries | 19,147 | 6,226 |
+| NFC and NFD | 19,817 | 7,098 |
+| NFKC and NFKD, with NFC and NFD | 36,084 | 7,578 |
+| Grapheme clusters | 5,388 | 2,636 |
+| Words | 7,100 | 3,480 |
+| Sentences | 7,964 | 2,816 |
+| Equality, a prefix and a suffix without case | 5,662 | 3,648 |
+| The canonical caseless match | 19,570 | 9,440 |
 
-A range must begin on a line and be a whole number of lines. One that is
-not is refused with `cache.misaligned`, and nothing is maintained.
+NFKC and NFKD do not fit Cortex-M0's 32 KiB profile beside anything. Each
+of the others does. The caseless rows were measured against an image that
+calls only `text.equal`; their ASCII variants in `core/text` take 724
+bytes of code and no table.
 
-A range is never rounded out, because a rounded line can hold bytes the
-caller does not own: an invalidate would lose their dirty copy, and a
-clean would write their stale copy over what a device wrote. Align a DMA
-buffer to the line and size it in lines, `link(align: 32)` on the
-STM32H753, and no line it occupies holds anything else.
+[Executable example](../compiler/tests/fixtures/runtime/example-text-as-read/main.ldn)
 
-Every operation ends with the completion barrier, so it has reached the
-point a device observes when it returns.
+The program is [Text as a reader sees it](../examples.md#text-as-a-reader-sees-it):
+it counts the characters of a name and of two flags, lists the words of a
+sentence, changes case, and compares two texts ignoring case.
 
-The order is the driver's, as D227 states it:
+## strings/encoding
 
-- clean and invalidate the receive buffer before the stream is armed;
-- invalidate it once a count or completion says the bytes are written and
-  before reading them;
-- clean a transmit buffer before the stream is enabled.
-
-The device barrier before each enable stays the driver's own.
-
-`cache.cacheless(line)` takes the line a cached provider would have and
-refuses the same ranges. So a driver tested on a cacheless core, or a
-hosted one, takes the refusals it would take on a cached profile. A line
-that is not a nonzero power of two is `cache.bad_line`.
-
-The Cortex-M7's provider is `platform/cortex_m/l1`, on a cached profile
-alone.
-
-[Executable example](../compiler/tests/fixtures/runtime/library-shared-cache/main.ldn)
-
-## core/fibre
-
-Fibres: tasks a function starts as a group and waits for before it goes on.
+Text in the encodings that are not UTF-8, converted to and from `utf8`.
+The encodings are the 40 the WHATWG Encoding Standard names: UTF-8,
+UTF-16BE and UTF-16LE, 28 single-byte encodings such as windows-1252,
+the ISO-8859 family, KOI8-R, IBM866 and macintosh, GBK, gb18030, Big5,
+EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR, replacement and x-user-defined.
+Their decoders and encoders follow the standard's algorithms, but their
+mappings come from ICU's tables, so nine encodings differ from the
+standard in some byte sequences, which this section's part "Where the
+mappings differ" lists.
 
 | Call | What it does |
 |---|---|
-| `fibre.group(failure_type)` | The group's type, for tasks that fail with `failure_type`. |
-| `fibre.group_over(..., ..., ..., failure_type: ...)` | Cut a backing the caller lends into `count` equal stacks, run by any `fibre.scheduler`, and return the group `from` both. Its tasks fail with `failure_type`. |
-| `fibre.turns_over` | The same over a `fibre.turns`, for tasks that must take turns. |
-| `fibre.admit` | Wait for a free stack, copy a state onto it and start a task that calls a function with the copy. |
-| `fibre.join` | Wait until every task has ended, and fail with the first failure any had, an atom of the group's `failure_type`. |
-| `fibre.yield` | Let the provider's other fibres run, through `turns` evidence. |
+| `encoding.decoder_new`, `encoding.decode` | Decode bytes in an encoding, appending their text to a `text.utf8_builder`. |
+| `encoding.encoder_new`, `encoding.encode` | Encode text in an encoding, appending its bytes to a `text.builder`. |
+| `encoding.bom` | Name the encoding a byte order mark at the start of some bytes marks, and the mark's length. |
+| `encoding.utf16_length`, `encoding.utf16_from_utf8`, `encoding.append_utf16`, `encoding.utf16_from_units` | Convert between `utf8` and `utf16`, the language's UTF-16 text. |
+| `encoding.emit`, `encoding.emit_error`, `encoding.entry` | Write a decoder of your own. |
 
-A task is an ordinary function, `(inout state: T) -> none !
-failure_type`. A group is generic over that set, the one its tasks fail
-with (D4279):
+An encoding is an `encoding.scheme`, a value that holds its name as the
+standard writes it, its decoder's and its encoder's step, the table they
+read and whether its decoder drops a byte order mark. The values are in
+four modules:
 
-- `failure_type` is the first formal of `group_over` and `turns_over`.
-  Name it after the positional arguments, as in
-  `fibre.group_over(runs, stacks, 2, failure_type: failures)`.
-- `admit` and `join` deduce it from the group. A task's function fails
-  with exactly that set, and `join` fails with it.
-- The set may hold the program's own atoms. Nothing is mapped onto the
-  library's.
+| Module | Encodings |
+|---|---|
+| `strings/encoding` | `encoding.utf_8`, `encoding.utf_16be`, `encoding.utf_16le`, the single-byte ones such as `encoding.windows_1252`, `encoding.iso_8859_2` and `encoding.koi8_r`, `encoding.replacement` and `encoding.x_user_defined` |
+| `strings/encoding/chinese` | `chinese.gb18030`, `chinese.gbk`, `chinese.big5` |
+| `strings/encoding/japanese` | `japanese.euc_jp`, `japanese.iso_2022_jp`, `japanese.shift_jis` |
+| `strings/encoding/korean` | `korean.euc_kr` |
 
-A task's state is a value copied onto its own stack, so one
-group holds tasks of different state types. `admit` wraps the function
-and the state in a `fibre.bridge`. That bridge is a `fibre.task`, which
-is what a provider starts; `hosted/thread`'s groups run the same task.
+A program carries only the tables of the encodings it names. That is why
+the Chinese, Japanese and Korean encodings are submodules: their tables
+are tens of kilobytes each.
 
-The state is kept until the task ends, `escaping into` the group: what it
-refers to must outlive the group, as the function's own parameters and the
-locals declared before the group do.
+Every call writes whole or not at all. On a failure, the builder holds
+what it held before the call and the decoder or encoder is as it was.
+Nothing allocates.
 
-Two concepts say what runs the tasks:
+### Decoding
 
-| Concept | What it promises | Providers |
+`encoding.decoder_new(which, errors)` makes a decoder for the scheme
+`which`. `errors` says what it does with bytes that are not in the
+encoding:
+
+| `errors` | Bytes not in the encoding |
+|---|---|
+| `encoding.replacing` | Become U+FFFD, the replacement character, as a browser shows a page. |
+| `encoding.refusing` | Fail the call with `encoding.malformed`. |
+
+`encoding.decode(decoder, into, source, last)` decodes the bytes `source`
+and appends their text to `into`, a `text.utf8_builder` that
+`text.utf8_over(buffer)` makes. It fails with `encoding.malformed` or
+`mem.out_of_memory`.
+
+The input may come in pieces cut anywhere. A sequence that a piece ends
+inside is kept in the decoder for the next call. Pass `last` as true with
+the final piece: a sequence still unfinished then is not in the encoding.
+
+    mut into := text.utf8_over(buffer)
+    mut decoding := encoding.decoder_new(encoding.windows_1252,
+                                         encoding.replacing)
+    try encoding.decode(decoding, into, bytes, true)
+    decoded := text.utf8_used(into)
+
+The decoders of UTF-8, UTF-16BE and UTF-16LE drop one U+FEFF at the very
+start of the input, a byte order mark, as the standard's `TextDecoder`
+does.
+
+`encoding.bom(source)` reads a mark without decoding. It gives the
+encoding as `which` and the mark's length in bytes as `length`: EF BB BF
+is UTF-8, FE FF is UTF-16BE and FF FE is UTF-16LE. It fails with
+`mem.not_found` when `source` starts with none.
+
+### Encoding
+
+`encoding.encoder_new(which, errors)` makes an encoder. `errors` says
+what it does with a scalar the encoding has no bytes for:
+
+| `errors` | A scalar the encoding cannot hold |
+|---|---|
+| `encoding.referencing` | Is written as an HTML numeric character reference such as `&#26085;`, as a browser submits a form. |
+| `encoding.refusing` | Fails the call with `encoding.unmappable`. |
+
+`encoding.encode(encoder, into, source, last)` encodes the `utf8` text
+`source` and appends its bytes to `into`, a `text.builder`. It fails with
+`encoding.unmappable` or `mem.out_of_memory`. Pass `last` as true with
+the final piece of text, so that an encoding that must end in a mode
+ends there: ISO-2022-JP returns to ASCII.
+
+The standard gives UTF-16BE and UTF-16LE no encoder. Here
+`encoding.utf_16be` and `encoding.utf_16le` write each scalar's UTF-16
+units in their byte order. `encoding.replacement` encodes as UTF-8.
+
+`chinese.gbk` decodes as `chinese.gb18030` does. Its encoder writes no
+four-byte sequence, so a scalar outside GBK is unmappable.
+
+### UTF-16 text
+
+`utf16` is the language's UTF-16 text type, as `utf8` is its UTF-8 one.
+These routines convert whole texts between the two. `encoding.utf_16be`
+and `encoding.utf_16le` are for UTF-16 as bytes in a stated order.
+
+| Call | Result |
+|---|---|
+| `encoding.utf16_length(source)` | The number of UTF-16 units that the `utf8` text `source` takes. |
+| `encoding.utf16_from_utf8(source, into)` | `source` written into `into`, the caller's `[]mut u16`, and lent from it as `utf16`. |
+| `encoding.append_utf16(into, source)` | The `utf16` text `source` appended to `into`, a `text.utf8_builder`. |
+| `encoding.utf16_from_units(units)` | `units` as `utf16`, once checked to be well-formed UTF-16. It fails with `encoding.malformed`. |
+
+The language's own conversion `utf16(units)` makes the same check and
+traps where `utf16_from_units` fails. `[]u16(text)` gives a text's units
+back.
+
+### An encoding of your own
+
+A program makes another encoding as the submodules make theirs: a
+`scheme` struct that names its own steps.
+
+- `encoding.decode_step` is the type of a decoder's step. It takes one
+  byte, or `encoding.finished` when the input has ended, and appends the
+  scalars that the byte completes with `encoding.emit(into, scalar)`.
+  For bytes not in the encoding it calls
+  `encoding.emit_error(into, refusing)`, which appends U+FFFD or fails
+  with `encoding.malformed`.
+- `encoding.encode_step` is the type of an encoder's step. It takes one
+  scalar, or `encoding.finished`, writes its bytes and returns whether it
+  could, as `mapped`.
+
+A step keeps its state between calls in `held`, a `u64` that starts at
+zero. `encoding.entry(table, at)` reads a 16-bit entry of a table of
+little-endian pairs of bytes, as the generated tables hold theirs.
+
+### Conformance and size
+
+The tables are generated by `scripts/encoding_tables.py` from ICU's
+mapping tables and Unicode's ISO 8859-16 table, at pinned versions. The
+`encoding-*` fixtures under `compiler/tests/fixtures/runtime/` check every
+two-byte input and every scalar of each encoding against
+`scripts/encoding_oracle.py`, an independent reading of the standard's
+algorithms over the standard's own indexes with the differences below
+applied, so that each difference is expected by name. They also run the
+web-platform-tests' decoder cases for ISO-2022-JP and gb18030.
+
+### Where the mappings differ
+
+Where ICU's table and the standard's index give a byte sequence
+different scalars, `strings/encoding` decodes it as ICU does, and encodes
+by the standard's rules over that table. `scripts/encoding_differences.json`
+lists every such sequence; in short:
+
+| Encoding | Sequences that differ | What differs |
 |---|---|---|
-| `scheduler` | `start`, `finished` and `wait`; it may run each task to its end as it is admitted | `fibre.whole`, `blocking.host`, and every provider of `turns` |
-| `turns` | a `scheduler` with `yield`: a task that yields lets every other unfinished one run first | `stacks.round`, `events.host`, `fake.signals` |
+| Big5 | 789 | 632 that ICU maps and the standard does not, most to the Private Use Area; 125 the standard maps and ICU does not; 32 ICU maps to the Private Use Area where the standard has a character. |
+| EUC-KR | 188 | User-defined sequences, which ICU maps to the Private Use Area and the standard leaves unmapped. |
+| EUC-JP | 21 | JIS X 0212 sequences ICU maps, small Roman numerals among them, which the standard leaves unmapped. |
+| KOI8-U | 2 | 0xAE and 0xBE, box drawing in ICU and Belarusian letters in the standard. |
+| windows-874 | 8 | Bytes the standard leaves unmapped, which ICU maps to the Private Use Area. |
+| windows-1253 | 1 | 0xAA, which ICU maps to U+00AA and the standard leaves unmapped. |
+| windows-1255 | 8 | Bytes the standard maps and ICU leaves unmapped, 0xA1 among them. |
+| windows-1256 | 8 | Five bytes ICU maps to C1 controls where the standard has letters, and three it leaves unmapped. |
+| windows-1257 | 7 | Five bytes ICU maps to C1 controls where the standard has accents, and two it leaves unmapped. |
 
-- A program written against `scheduler` must be right when every task
-  runs to its end. One that needs turns asks `turns_over`, and is
-  refused there for a provider of `scheduler` alone.
-- Fibres are cooperative: a fibre gives the core away only inside a call
-  to its provider, and the fibres of one provider are one execution
-  context.
-- The first failure is kept and the rest are dropped. Nothing cancels a
-  fibre, so `join` returns only once every task has ended.
-- A group must be joined before its backing goes. Nothing but the
-  program's `defer fibre.join(group) else none` makes sure it is.
-- Each stack is at least 512 bytes after its record; a smaller backing
-  fails `mem.out_of_memory`.
+GBK, gb18030, Shift_JIS, ISO-2022-JP and the other single-byte
+encodings decode every byte sequence as the standard does. Bytes below
+0x80 are ASCII in every legacy encoding but UTF-16, whatever a table says.
 
-### Which calls may switch
+Firmware runs UTF-8, UTF-16 and the single-byte encodings on Cortex-M0.
+The Chinese, Japanese and Korean tables are large, tens of kilobytes
+each, and the firmware corpus records which images fit the 32 KiB
+profile.
 
-A fibre loses the core only inside a call to an entry of the provider
-that runs it, and a provider says which of its entries may switch. A
-program reads the first table below to know where another fibre may have
-run; between two calls that may switch, nothing else of the provider's
-has.
+The failure atoms `encoding.malformed` and `encoding.unmappable` have
+their phrases from `compiler.summary`.
 
-A provider of `turns`, the event-driven host among them, may switch in
-the entries that wait, and only in those:
+An encoding is not found by a label such as "latin1": a program names its
+scheme.
 
-| Concept | May switch | Never switch |
-|---|---|---|
-| `fibre.scheduler`, `fibre.turns` | `wait`, `yield`, and `start` where the provider runs a new fibre at once | `finished` |
-| `io.reader`, `io.writer` | `read`, `write`, `write_some`, which wait for input or for room | none |
-| `io.programs` | `wait`, for a child to end, and the child's `read_child` and `write_child` | `spawn`, `close_input` |
-| `time.clock` | `sleep` | `now` |
-| `net.network` | `connect`, `connect_within`, `accept`, `send`, `receive`, `send_to`, `receive_from` | `listen`, `open_datagram`, `shutdown`, `local_address`, `peer_address`, `set_timeouts`, `set_no_delay`, `close` |
-| `signal.signals` | `next_signal` | `watch`, `stop_watching` |
+[Executable example](../compiler/tests/fixtures/runtime/example-text-encodings/main.ldn)
 
-Every other entry of `core/io`, `core/time` and `core/net` never
-switches:
+The program is [Text in other encodings](../examples.md#text-in-other-encodings):
+it decodes a windows-1252 page and a Shift_JIS file,
+encodes Japanese text as ISO-2022-JP for mail, and shows windows-1252
+refusing Japanese and then writing it as character references.
 
-- `files`, `process`, `environment`, `directories`, `file_system`,
-  `terminals`, `entropy` and `wall_clock`, whose calls do not wait for
-  another fibre;
-- a provider's own queries, its last errno among them.
+## strings/encoding/chinese
 
-Shutting or closing a socket wakes the fibres waiting on it, whose calls
-fail `io_failed`, and does not itself switch.
+The Chinese encodings of the Encoding Standard, as `encoding.scheme`
+values for `encoding.decoder_new` and `encoding.encoder_new`.
 
-The library's own providers of turns switch in fewer:
-
-| Provider | Switches in |
+| Value | Encoding |
 |---|---|
-| `stacks.round` | `yield` and `wait`; its `start` prepares the fibre and returns |
-| `fake.network` over turns | `accept`, `send`, `receive`, `receive_from`, `read`, `write` and `write_some`, and only where the call would wait |
-| `fake.signals` | `next_signal` when nothing waits to be read, and its round's `yield` and `wait` |
-| `events.host` | `yield` and `wait`; `read`, `write` and `write_some` when the file is not ready; `read_child` and `write_child` when the pipe is not; the programs' `wait`, for the child's end; `sleep` until its deadline; `accept`, `connect`, `connect_within`, `send`, `receive`, `send_to` and `receive_from` where the socket would wait; and `next_signal` when no arrival waits to be read. Its `start` prepares the fibre and returns, and `close`, of a file or a socket, `shutdown`, `close_input` and `stop_watching` wake the fibres waiting on what they end without switching |
+| `chinese.gb18030` | gb18030, every Unicode scalar in one, two or four bytes, as GB 18030-2022 defines them. |
+| `chinese.gbk` | GBK, which decodes as gb18030 and encodes only its two-byte part, the euro sign as the byte 0x80. |
+| `chinese.big5` | Big5 with the Hong Kong Supplementary Character Set. |
 
-Where a fake clock switches depends on how it was made:
+Their tables are generated from ICU's; a program links
+those of the values it names.
 
-- A `fake.clock` made by `clock_over` advances the clock in its `sleep`
-  and returns, and switches nowhere.
-- One `clock_over_beside` made beside a network that takes turns switches
-  in `sleep`, taking the network's turns until the clock reaches its
-  deadline.
+[Executable example](../compiler/tests/fixtures/runtime/encoding-gb18030-1/main.ldn)
 
-A test with no fake network gives its fibres a clock that yields, as the
-example below does.
+## strings/encoding/japanese
 
-[Executable example](../compiler/tests/fixtures/runtime/fibre-same-source-any-provider/main.ldn)
+The Japanese encodings of the Encoding Standard, as `encoding.scheme`
+values.
 
-## core/fibre/stacks
+| Value | Encoding |
+|---|---|
+| `japanese.euc_jp` | EUC-JP, which decodes JIS X 0212 too. |
+| `japanese.iso_2022_jp` | ISO-2022-JP, the seven-bit encoding of mail, switching modes by escape sequences; its encoder returns to ASCII at the last piece. |
+| `japanese.shift_jis` | Shift_JIS, Windows' code page 932. |
 
-The switch between stacks, and a round of fixed turns built on it.
+[Executable example](../compiler/tests/fixtures/runtime/encoding-shift-jis/main.ldn)
+
+## strings/encoding/korean
+
+The Korean encoding of the Encoding Standard, `korean.euc_kr`: EUC-KR as
+Windows' code page 949 extends it, with every Hangul syllable in two
+bytes.
+
+[Executable example](../compiler/tests/fixtures/runtime/encoding-euc-kr/main.ldn)
+
+## strings/regex
+
+Regular expressions over `utf8`: a pattern is compiled when the program
+runs, with the caller's allocator, and then searched for in texts. Use it
+where the thing to find is a shape and not a fixed text; for a fixed
+text, `core/text`'s searches are smaller and need no allocator.
+
+The syntax and the meaning of a pattern are those of Rust's `regex`
+crate, without backreferences and look-around. Every search takes time
+linear in the text, whatever the pattern, which is why those two are
+left out.
 
 | Call | What it does |
 |---|---|
-| `stacks.round_over` | Fill the caller's `stacks.round_space` and return a `stacks.round`, a provider of `fibre.turns` over the caller's table of records. |
-| `stacks.prepare` | Lay out a fibre's first frame on a stack, for a provider of its own. |
-| `stacks.switch` | Save the leaving fibre's registers and resume another's. |
+| `regex.compile`, `regex.compile_with` | Compile a pattern, with the default options or with given ones. |
+| `regex.release` | Give a compiled pattern's storage back. |
+| `regex.defaults`, `regex.lean`, `regex.smallest`, `regex.with_size_limit`, `regex.with_cache_size`, `regex.with_anchored`, `regex.with_engine` | Make and change options. |
+| `regex.is_match`, `regex.find`, `regex.find_at` | Whether a text has a match, and where the first one is. |
+| `regex.captures`, `regex.captures_at`, `regex.group`, `regex.group_count`, `regex.group_named` | Find a match with what each group matched. |
+| `regex.walk_start`, `regex.next_match`, `regex.matches` | Walk every match of a text. |
+| `regex.replace_all` | Append a text with every match replaced from a template. |
+| `regex.work`, `regex.fallbacks`, `regex.prepared`, `regex.program_size` | Measure a compiled pattern and its searches. |
 
-How a round runs:
+A match is a `regex.span` holding two `text.position`s, `begins` and
+`ends`, into the text searched. It holds positions and not the text, so
+slice the text to read it:
+`source[text.offset(found.begins)..<text.offset(found.ends)]`.
 
-- Its entry 0 is the stack it was made on. Its other entries are the
-  fibres it started, in the order they were started.
-- `start` prepares and returns, and the fibre runs at its first turn.
-- The table holds one entry more than the fibres that may be unfinished
-  at once. It needs no initial value: the round reads only the entries it
-  has written, and a `start` it refuses writes none.
-- A fibre that ends hands its turn to the entry after it, so a fibre that
-  yields resumes only when every other unfinished one has run, whichever
-  of them ended meanwhile.
-- When every unfinished fibre has yielded since anything last started or
-  ended, the round calls its `stacks.idler` before it goes on: a device
-  waits for an interrupt there, and `stacks.spin` returns at once.
+Nothing is allocated after the pattern is compiled. The compiled pattern
+holds the storage its searches use, so every search takes it `inout`,
+and one compiled pattern serves one search at a time.
 
-In a program that prepares a stack, every function checks its frame
-against the stack it runs on before it reserves the frame. It traps
-`stack_exhausted` at its own site when the frame would go below the
-stack's limit. So a task that goes too deep stops at the call that would
-have overflowed, between switches as at them.
+### Compiling
 
-The limit stands a margin above the stack's lowest byte, room for a
-failed check's handler. `--stack-report` gives the margin as
-`margin_bytes`:
-
-| Target | Margin in bytes |
+| Call | What it does |
 |---|---|
-| x86-64 and arm64 | 640 |
-| RV64 and RV32 | 768 |
-| Xtensa | 1024 |
-| Cortex-M | 384, and 528 with a float unit |
-| `wasm32-browser` | 0, with a separate panic reserve |
+| `compile(memory, pattern)` | Compile `pattern` with the options `defaults()` gives. |
+| `compile_with(memory, pattern, settings)` | Compile `pattern` with `settings`. |
+| `release(expression, memory)` | Give the storage back to `memory`, the allocator the pattern was compiled with. The pattern is empty afterwards and matches nothing. |
 
-On the browser target, allow for the starting object that `stacks.prepare`
-places at the top, then round the remaining top down to 16-byte alignment.
-Allow another 16 bytes for the prepared context above the entry's frame
-depth. The report's `prepared_bytes` and `entry_bytes` describe this same
-reservation. Count it once.
+`memory` is any `mem.allocator`: a heap on a hosted target, an arena
+over a static buffer in firmware. Both calls give a `regex.regex`, which
+the program holds in a `mut` binding, and fail with a
+`regex.compile_failure`:
 
-A switch carries each stack's limit with the registers it saves.
+| Failure | When |
+|---|---|
+| `regex.invalid_pattern` | The pattern is not one the syntax reads: an unclosed group or bracket, a repetition of nothing, a range out of order such as `[z-a]`, an unknown escape or flag, or a class that could match bytes that are not UTF-8, such as `(?-u:\W)`. |
+| `regex.unsupported_pattern` | The pattern writes a backreference such as `(a)\1` or a look-around such as `a(?=b)`, or names a Unicode property that `strings/unicode` holds no table for, such as the script in `\p{Greek}`. |
+| `regex.pattern_too_large` | The pattern compiles to more than the options' size limit, or nests groups or brackets more than 64 deep, or counts a repetition past 100,000, as `a{100001}` does. |
+| `regex.unicode_unavailable` | The pattern needs Unicode's tables and was compiled with `lean` options. |
+| `mem.out_of_memory` | The allocator could not give the storage. |
 
-A prepared stack is at least 128 words, or 176 with a Cortex-M float unit,
-beside the few words its first frame keeps at its top.
+### Options
 
-Size a stack from two figures of `--stack-report`: the margin, and the
-`depth_bytes` of the `routines` row named
-`core.fibre.stacks.first_frame`. That routine is the first frame every
-fibre starts in, and it calls the task, so its depth is what a stack must
-hold below its top. No task has a row of its own. The depth is a bound
-over every task the program can start, with the deepest provider of each
-concept counted, and not the depth of the one task a group admits.
+A `regex.options` value says how a pattern is compiled. Start from one
+of three, and change it with the `with_` calls, each of which returns the
+changed options:
 
-Every target with a native backend admits this module, and synthetic-32
-does not. A program over `fibre.whole` or the blocking host does not
-import it, and runs on every target.
+| Call | What it does |
+|---|---|
+| `defaults()` | The usual options. They use `strings/unicode`'s tables for `\w`, `\d`, `\s`, `\b`, `\p` and `(?i)`. |
+| `lean()` | The same without Unicode's tables, so a program that compiles only with these links none of them. A pattern that needs them fails with `unicode_unavailable`. |
+| `smallest()` | The `lean()` options with the Pike VM alone, so a program that compiles only with these links neither the tables nor the lazy DFA, the one-pass DFA and the literal prefilter. Every search takes the Pike VM's time. An engine `with_engine` asks for is not there, and the Pike VM answers. |
+| `with_size_limit(settings, limit)` | Set the size limit, counted in the instructions and edges of the compiled program. It bounds a compiled pattern's storage, and so the time a search takes for each byte of text. The limit is 250,000 unless set. |
+| `with_cache_size(settings, bytes)` | Set the bound on the lazy DFA's caches, in bytes, which `compile_with` allocates and the first search that uses the DFA fills as it builds states. It is 512 KiB unless set, and a small pattern takes far less of it. Below a few kilobytes the DFA is not used at all. |
+| `with_anchored(settings)` | Anchor every search: a match must begin where the search does, at the text's start or at `find_at`'s position, and in a walk each match must begin where the one before it ended. |
+| `with_engine(settings, which)` | Ask for one engine, for tests and measurement. See [Engines and linear time](#engines-and-linear-time). |
 
-[Executable example](../compiler/tests/fixtures/runtime/fibre-turns-interleave/main.ldn)
+Under `lean()` a pattern can still use the classes by asking for their
+ASCII meanings with the flag `(?-u)`: `(?-u)\w\d\s\b(?i)k` compiles with
+no tables. Firmware usually wants `smallest()`, as the first example
+below has it, or `lean()` and a small cache where its searches need the
+DFA's speed.
 
-## hosted/app
+### The syntax
 
-Use `code = app.run(work, "program-name")` in a hosted `main` when the work
-needs the blocking host and the process heap. Declare `work` with a
-`blocking.host` parameter, a `heap.heap` parameter and `-> none !` followed
-by its failure set. `app.run` deduces the set, calls `work` once and returns
-the exit status. Success gives 0. A failure gives 1 and the runner attempts to
-write a line such as `program-name: not found` on standard error. Cleanup
-belongs to the callback, which can use `defer` as usual.
+A pattern means what it means to Rust's `regex` crate:
 
-[Exact numbers](../examples.md#exact-numbers) uses the runner. Choose an
-explicit entry if the program needs different providers, custom exit
-statuses or a different way to report failure.
+- A match is leftmost-first: of the matches that begin earliest, the one
+  the pattern prefers, an alternation's earlier branch before a later
+  one.
+- Patterns are in Unicode mode unless they say otherwise: `.` and a
+  class match whole scalars, and `\w`, `\d`, `\s`, `\b` and `(?i)` have
+  their Unicode meanings.
+- The flags are `i`, `m`, `s`, `U`, `u`, `x` and `R`, written `(?i)` or
+  around a group as `(?i:...)`, and turned off after a `-`.
+- A group is named as `(?P<name>...)` or as `(?<name>...)`.
+- A bracketed class takes the set operations `&&`, `--` and `~~`, and
+  the POSIX classes such as `[[:alpha:]]`.
+- `\p{...}` names a general category or a group of them, by short or
+  long name, or one of the binary properties `strings/unicode` has:
+  Alphabetic, White_Space, Uppercase, Lowercase, Cased and
+  Case_Ignorable. Case, spaces, underscores and hyphens in the name are
+  ignored, so `\p{L}`, `\p{Letter}` and `\p{letter}` are one.
+- The word looks are `\b`, `\B`, `\b{start}` or `\<`, `\b{end}` or
+  `\>`, `\b{start-half}` and `\b{end-half}`.
 
-[Executable example](../compiler/tests/fixtures/runtime/example-exact-numbers/main.ldn)
+A failure of `compile` has its words from `compiler.summary(problem)`,
+as every failure of the library has.
 
-## hosted/heap
+### Searching and groups
 
-An explicit allocator over the host runtime heap.
+| Call | What it does |
+|---|---|
+| `is_match(expression, haystack)` | Whether the pattern matches anywhere in `haystack`. |
+| `find(expression, haystack)` | The leftmost-first match, or `mem.not_found`. |
+| `find_at(expression, haystack, start_at)` | The leftmost-first match that begins at or after `start_at`, a scalar's start in `haystack`, or `mem.not_found`. The text before `start_at` still counts for the looks: `\b` and `^` see it. |
+| `captures(expression, haystack)` | As `find`, keeping what each group matched for `group`. |
+| `captures_at(expression, haystack, start_at)` | As `find_at`, keeping the groups. |
+| `group(expression, index)` | What group `index` matched in the last search that kept groups, as a `span`. Group 0 is the whole match. It fails with `mem.not_found` when the group took no part in the match, when there was no match, and when the pattern has no such group. |
+| `group_count(expression)` | How many groups the pattern has, counting group 0: one more than its capturing groups. |
+| `group_named(expression, name)` | The number of the group that `name` names, or `mem.not_found`. |
 
-`new` returns a `heap`: a handle that borrows nothing, because the heap
-belongs to the process. Allocations remain manual obligations. Nothing
-installs an ambient allocator, and containers still receive the provider
-explicitly.
+The groups `group` gives are those of the last search, so read them
+before searching with the same pattern again. `find` and `find_at` keep
+none.
 
-The provider is written once for every hosted system. It keeps eight size
-classes, of 32 to 4096 bytes, over chunks it maps through
-`platform/posix`, or on Windows through `platform/windows`'s
-`VirtualAlloc`:
+### Walking every match
 
-- A freed slot goes back on its class's list and is the next one handed
-  out. A class's chunks are never unmapped.
-- A larger request gets pages of its own, rounded to the system's page:
-  from the pages the heap kept when an earlier block was freed, or else a
-  new mapping.
-- A freed block's pages are kept for reuse, at most eight runs of pages
-  and together at most 32 MiB. Once either bound is passed, the oldest
-  runs are unmapped, and a block larger than 32 MiB is unmapped when it
-  is freed.
+| Call | What it does |
+|---|---|
+| `walk_start()` | A `regex.cursor` before a text's first match. |
+| `next_match(expression, haystack, at, groups)` | The match after the cursor `at`, moving `at` past it, or `mem.not_found` when there are no more. With `groups` true the match's groups are kept for `group`. |
+| `matches(addr expression, haystack)` | Every match in order, as `next_match` finds them, for a `for` loop. |
 
-On Linux, macOS and FreeBSD a kept run splits and joins: a block takes
-the first pages of the smallest run that holds it, and runs side by side
-join into one. Windows keeps whole mappings, and a block takes one that
-holds it with at most twice its pages.
+Matches do not overlap. An empty match right where the previous match
+ended is passed over, so `a*` over "aab" gives "aa" and then the empty
+match at the end, and nothing between them.
 
-A resize takes the first of these that applies:
+The `for` form is the short one:
+`for found in regex.matches(addr pattern, haystack) do`, where each
+`found` is a `span`. The walk searches through the pointer as it goes,
+so do not use the pattern for anything else inside the loop. It keeps no
+groups; a loop that wants them calls `next_match` with `groups` true.
 
-- The block grows or shrinks in place while its slot or mapping holds it.
-  Pages a mapping gives up when it shrinks are kept like a freed block's.
-- A mapping grows in place into kept pages that start where it ends,
-  except on Windows.
-- A mapping grows in place where the pages after it are free.
-- On Linux, `mremap` moves a mapping's pages.
-- Anything else is copied.
+### Replacing
 
-On Windows a mapping reserves whole 64 KiB units of address space and
-commits the pages it holds. It grows in place into the rest of its
-reservation, and past that it is copied, since Windows moves no pages.
+`replace_all(expression, haystack, template, into)` appends `haystack`
+to the `text.builder` `into` with every match replaced by `template`,
+and returns how many matches there were. The matches are those a walk
+finds. It appends the whole result or nothing: on `mem.out_of_memory`,
+its only failure, `into` holds what it held before.
 
-The heap honours every `usize` alignment: it over-allocates and keeps a
-header before the block.
+In the template:
 
-Threads share the heap:
+| Written | Stands for |
+|---|---|
+| `$1`, `${1}` | What group 1 matched, and so for each number. `$0` is the whole match. |
+| `$name`, `${name}` | What the group of that name matched. |
+| `$$` | A `$`. |
 
-- Once the program has started a thread, the size classes are behind one
-  lock of `hosted/thread/lock`. A program that has started none never
-  takes it.
-- A mapping of its own is made and unmapped without the lock. The heap
-  takes the lock only to count the mapping's bytes and to keep or take
-  kept pages.
-- A C thread calling in under `--link=libc` is none of the program's, and
-  two of them may not use the heap at once.
+Without braces the name is the longest run of letters, digits and `_`
+after the `$`, so `$1a` names a group called `1a`, where `${1}a` is
+group 1 and then an `a`. A group that took no part in the match, or that
+the pattern does not have, is empty. A `$` before anything else stands
+for itself.
 
-When the heap refuses a request, it refuses before any state changes.
+### What it leaves out
 
-A program measures its own memory with four calls on the handle:
+- Backreferences and look-around, which no engine matches in linear
+  time. They fail with `unsupported_pattern`.
+- Scripts, such as `\p{Greek}`, and every other property `strings/unicode`
+  holds no table for: the Emoji properties, Math, and the grapheme, word
+  and sentence break properties as classes. They fail with
+  `unsupported_pattern` too.
+- Texts that are not UTF-8, and classes that could match part of a
+  scalar.
+- Several patterns searched as one set, match kinds other than
+  leftmost-first, a search that stops before the text's end, and a line
+  terminator other than `\n`, or `\r\n` under the flag `R`.
+- Patterns compiled when the program is built. Landin runs nothing at
+  compile time, so a pattern is compiled each time the program runs.
+
+### Engines and linear time
+
+A compiled pattern is a program over the text's bytes, and several
+engines can run it. `compile` prepares those that suit the pattern, and
+each search uses the cheapest that can answer it, as RE2 and Rust's
+`regex` do:
+
+| Engine | `regex.engine` | What it does |
+|---|---|---|
+| Pike VM | `pike_vm` | Runs every thread of the program in step over the text. It answers every search and finds the groups, and is the slowest. |
+| Lazy DFA | `lazy_dfa` | Finds where a match ends, and run backward over the reversed pattern, where it begins. It builds its states as a search needs them, in a cache of bounded size. |
+| One-pass DFA | `one_pass_dfa` | Finds the groups of a match in one pass, for a pattern in which the next byte always decides the one way on, as in `a[bc]d`, and not where one branch's text begins another's, as `a` begins `ab`. |
+| Literal prefilter | `literal_prefilter` | Skips to where a match can begin, for a pattern whose every match begins with one of a few fixed texts, as `(?i)hello` does. |
+
+The lazy DFA clears its cache when it fills. It gives a search up to the
+Pike VM when that happens too often, and when a Unicode word boundary
+meets a byte past ASCII. The answer is the same either way; only the
+time differs.
+
+The options' engine is `regex.automatic` unless `with_engine` sets one
+of the four above. An engine that was asked for and cannot answer a
+search leaves it to the Pike VM.
+
+A search takes time linear in the text: at most the text's length times
+the compiled program's size, which the size limit bounds. That holds for
+patterns such as `(a*)*b` that take a backtracking engine exponential
+time.
+
+The bound is for one search. Walking every match of a text, with
+`next_match`, `matches` or `replace_all`, can take time quadratic in the
+text for some patterns, as it can in RE2 and in Rust's `regex`. With
+`a+b|a` over a long run of "a", each match is one "a", and each search
+first reads to the end of the text looking for a `b`.
+
+Four calls measure a compiled pattern, for tests and tuning:
 
 | Call | What it gives |
 |---|---|
-| `heap.in_use(memory)` | The bytes the heap holds for blocks not yet freed. Each block counts as its size class, or as the pages of its own mapping, so the total is at least what was asked for. |
-| `heap.peak_in_use(memory)` | The most `in_use` has been since the program started. |
-| `heap.kept(memory)` | The bytes the heap has mapped that hold no block: its size classes' free slots and the freed pages it keeps for reuse. With `in_use`, it is everything the heap has mapped. |
-| `heap.peak_resident(memory)` | The process's peak resident size in bytes as the system counts it, which is every page it touched. This is `getrusage`'s maximum resident set, or Windows' peak working set. It is zero when the system does not say. FreeBSD reads it at its statistics clock, so a program that ends within a few milliseconds may not be seen at its largest. |
+| `program_size(expression)` | The size of the compiled program, in the instructions and edges the size limit counts. |
+| `prepared(expression)` | Three `bool`s, `lazy`, `one_pass` and `literals`: which engines were prepared beside the Pike VM. |
+| `work(expression)` | A count of the work the pattern's searches have done since it was compiled: the threads the Pike VM stepped, the bytes the DFAs and the prefilter read, and the instructions the lazy DFA's new states reached. |
+| `fallbacks(expression)` | How many searches the lazy DFA has left to the Pike VM since the pattern was compiled. |
 
-To test that repeated work keeps nothing, read `in_use` before and after
-the work, [as this program does](../compiler/tests/fixtures/runtime/heap-in-use/main.ldn).
-[Another program](../compiler/tests/fixtures/runtime/hosted-heap-kept/main.ldn)
-reads `kept` to show the bounds on what the heap keeps.
-Blocks a C library allocated are not in the heap's counts.
+### Conformance and size
 
-[Executable example](../compiler/tests/fixtures/runtime/hosted-heap-provider/main.ldn)
+The fixtures are the `regex-*` ones under
+`compiler/tests/fixtures/runtime/`, and they run on every hosted target:
 
-## hosted/thread/lock
+- `regex-rust-suite` runs the cases of the test suite of Rust's `regex`
+  crate, release 1.12.2, that this module can state, comparing every
+  match and its groups. `scripts/regex_tests.py` writes them from the
+  pinned crate archive, and the header of the fixture's `cases.ldn`
+  counts those taken and those left out of the suite's 1,184. The ones
+  left out are sets of patterns, other match and search kinds, bounds,
+  line terminators, texts that are not UTF-8, the cases of `regex-lite`,
+  and the properties listed above as left out.
+- `regex-engines-agree` checks the lazy DFA, the one-pass DFA and the
+  literal prefilter against the Pike VM, every match and group, over
+  patterns and texts from a seeded generator.
+- `regex-linear-time` searches patterns that are exponential for a
+  backtracking engine, or for a DFA built in full, over a text and over
+  one twice as long, and holds the work `regex.work` counts to linear
+  growth.
 
-A lock that threads share state behind, and the record that a thread has
-started.
+A program that compiles a pattern with `lean()` links the parser, the
+compiler and every engine: about 140 KB of Thumb code at `size/auto`.
+With `smallest()` it links the Pike VM alone, about 113 KB, a third of
+it the containers' routines instantiated for each item type. Both are
+past the 32 KiB Cortex-M0 profile, which records them as size limits, so
+firmware runs `regex-linear-time`, over shorter texts and with `lean()`,
+and the first example below, with `smallest()`, on the Cortex-M7 corpus
+lane, whose map has 4 MiB. Both compile into an arena over a static
+buffer.
+
+`strings/unicode` gives a class its scalars a run at a time, through
+`unicode.category_run_end` and `unicode.property_run_end`, so compiling
+`\p{L}` or `\w` takes a few thousand steps and not one for each scalar.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-regex/main.ldn)
+
+The program compiles `(?<key>[a-z]+)=([0-9]+)` with `smallest()`
+options into an arena, reads a match and its numbered and named
+groups, counts the matches with `for`, and replaces each from the
+template `$2:${key}`. It runs on the Cortex-M7 corpus lane as on the
+hosted targets.
+
+[Executable example](../compiler/tests/fixtures/runtime/regex-api/main.ldn)
+
+The program runs over a hosted heap. It shows a pattern for each failure
+of `compile`, the forms of a replacement template and what a missing
+group gives, a walk's empty matches, a search from a position, an
+anchored walk, Unicode classes and case, and `smallest()` options
+finding what the defaults find with the Pike VM alone.
+
+## strings/locale
+
+Numbers written as a place writes them, from the data of the Unicode
+Common Locale Data Repository, CLDR 49. A locale is a value you pass,
+never a setting of the process: `locale.de`, `locale.de_ch`,
+`locale.zh_hant` and each of CLDR's 105 modern locales, named by its
+identifier in lower case. A program carries the data only of the locales
+it names.
 
 | Call | What it does |
 |---|---|
-| `lock.new` | Make a free lock for a local or a field; module storage starts one `zeroed`. |
-| `lock.take` | Take the lock, waiting while another thread holds it. |
-| `lock.take_if_free` | Take it if it is free, and say whether it did, without waiting. |
-| `lock.give` | Give back a lock this thread took, waking one thread that waits for it. |
-| `lock.note_start` | Record that the program is about to start a thread. The thread facility calls it. |
-| `lock.threads_started` | Whether `note_start` has been called. |
+| `locale.decimal(using, value)`, `locale.integer(using, value)` | A number written plainly, grouped as the locale groups: "1.234.567,891" in German. |
+| `locale.percent`, `locale.scientific`, `locale.compact`, `locale.compact_long` | A percent, scientific notation, and the short and long compact forms, "1,2 Mio." and "1,2 Millionen". |
+| `locale.with_places(number, places)` | The number with exactly that many digits after its point. |
+| `locale.append(into, number)` | Write a number into a `text.builder`; a template's `{}` takes one too, with its width, precision, `+`, `0` and `e`. |
+| `locale.plural(number)` | The number's plural category, `locale.one` or `locale.other` and the rest, which chooses the word that counts it. |
+| `locale.choose(tag, among, otherwise)` | The locale of `among` that fits a BCP 47 identifier, such as `hosted/system`'s `preferred_locale` gives. |
+| `locale.every()`, `locale.tag_of(using)` | Every locale, which links them all, and a locale's identifier. |
 
-A lock is one `u32` cell of `core/atomic`:
+A float is rounded from its shortest decimal, half to even, to at most
+six places, as CLDR's test data and ICU write it. A locale of the
+program's own is a `locale.locale` over a function returning its own
+`locale.conventions`.
 
-- Taking a free lock is one read-modify-write, and so is giving one
-  nobody waits for.
-- A thread that finds the lock held sleeps in the system's wait on the
-  cell's address, `platform/posix`'s `wait_on` or on Windows
-  `WaitOnAddress`, and the give wakes it.
-- What the thread that gave the lock did while it held it is visible to
-  the thread that takes it next.
+### What it leaves out
 
-The lock is not reentrant and keeps no owner: a thread that takes a lock
-it holds waits for ever. A fibre that holds a lock across a switch holds
-up the whole thread, and every other fibre of its round that wants the
-lock.
+- Currencies, units, per mille and ordinal plural rules.
+- Dates and times, and collation.
+- A numbering system other than the locale's default.
 
-The lock is a module beneath `hosted/thread` so that `hosted/heap` can
-take a lock without the thread facility, which never imports the heap.
-On Cortex-M0 there is no lock: `platform/cortex_m`'s critical section is
-one.
+### Conformance and size
 
-[Executable example](../compiler/tests/fixtures/runtime/thread-lock-one-thread/main.ldn)
+Every row of CLDR's own decimal test data, 8,925 numbers in 105 locales
+and five styles, and every plural sample CLDR lists, pass on every hosted
+target: the `locale-*` fixtures under `compiler/tests/fixtures/runtime/`.
+A program that writes numbers in German alone is 31,100 bytes on
+Cortex-M0 at `size/auto`, `runtime/locale-firmware`, and holds no other
+locale's data; it does not fit RV32's 32 KiB.
+
+[Executable example](../compiler/tests/fixtures/runtime/locale-formatting/main.ldn)
+
+## strings/base64
+
+Choose the alphabet and padding the protocol specifies. For example,
+`base64.encode(bytes, out, base64.url_safe, base64.unpadded)` uses
+`-` and `_` and omits trailing `=`. For standard padded Base64 use
+`base64.standard` and `base64.padded`. Pass the same choices to
+`base64.decode`. It rejects whitespace, stray or missing padding, letters
+outside the chosen alphabet and nonzero unused bits in the last group.
+It never guesses the alphabet from the input.
+
+Both calls take separate byte slices for input and output and return the
+number of bytes written. Three bytes become four characters. A final one
+or two bytes become two or three characters, padded to four if requested.
+A short output slice or malformed input leaves the destination untouched.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-base64/main.ldn)
+
+## strings/hex
+
+`hex.encode(bytes, out, hex.lower)` writes two lowercase hexadecimal
+digits per byte. Use `hex.upper` for RFC 4648 Base16. `hex.decode(digits,
+out)` accepts either case, even mixed, and requires complete pairs without
+a prefix or separators. As with Base64, supply separate slices and read
+only the returned count of bytes. An error leaves the output untouched.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-hex/main.ldn)
+
+## strings/uuid
+
+`uuid.v4(entropy)` draws sixteen bytes from an `io.entropy` provider.
+`uuid.v7(clock, entropy)` reads a `time.wall_clock` once for Unix
+milliseconds and draws ten bytes for the remaining fields. Both set the
+version and variant bits. Choose v7 for timestamp order across different
+milliseconds. Draws in one millisecond have random order and the clock
+can move backwards. A time outside the unsigned 48-bit range fails before
+any draw.
+
+`uuid.parse(source)` reads the hyphenated 8-4-4-4-12 form in either
+case. It accepts all versions, including the special Nil and Max values.
+`uuid.format(id)` returns 36 lowercase ASCII bytes. For a binary field,
+`id.bytes` holds the sixteen bytes in network order.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-uuid/main.ldn)
+
+## strings/url
+
+`url.parse(source)` checks the generic ASCII syntax of an RFC 3986 URI
+reference. If it returns `r`, read the path as
+`source[r.path.first..<r.path.past]`. A trailing `?` makes
+`r.query.present` true with equal endpoints. Without the delimiter the
+flag is false. Parsing leaves escapes intact so that an escaped slash
+cannot split a path segment.
+
+Use `url.resolve(base, reference, out)` with an absolute base. For
+example, resolving `../g` against `http://a/b/c/d;p?q` gives
+`http://a/b/g`. Leave room for the merged path before dot removal.
+`url.normalize(source, out)` takes an absolute URI and applies generic
+case, percent and dot-segment normalization. It preserves explicit ports.
+These operations use RFC 3986 syntax. They perform no browser error
+recovery, international domain conversion or scheme-specific host checks.
+
+`url.encode(bytes, out)` quotes a component, including any slash, plus or
+space. Supply UTF-8 bytes for text. `url.decode(bytes, out)` decodes
+once, preserves literal plus and may return arbitrary bytes. Use separate
+input and output slices for all four writers. Keep only the returned byte
+count on success and discard any partial output on failure.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-url/main.ldn)
+
+## The hosted modules
+
+The two providers a hosted program starts from, the system's own provider, the process heap, HTTP, and threads.
 
 ## hosted/blocking
 
@@ -6473,81 +6418,6 @@ The program runs a server fibre and a client fibre over one loopback
 connection; each waits in `receive` while the other runs, so their lines
 interleave.
 
-## hosted/http
-
-An HTTP/1.1 client connects with `net.connect` and sends a request. A
-server takes a connection from `net.accept`, reads a request and sends
-a response. Either can use `hosted/blocking` or `hosted/events`. To put
-TLS beneath HTTP, pass a provider whose `io.reader` and `io.writer`
-transfer the plaintext of that connection. HTTP never opens or closes
-a socket itself.
-
-Both clients pipeline two requests before reading the responses.
-The blue connection stays open for a third exchange.
-
-```landin
-    if state.second then
-        try http.send(tx, host, fd, false, false,
-                      "POST /blue HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "blue")
-        try http.send(tx, host, fd, false, false, "GET /more HTTP/1.1\r\nHost: localhost\r\n\r\n", "")
-    else
-        try http.send(tx, host, fd, false, false,
-                      "POST /red HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "red")
-        try http.send(tx, host, fd, false, false,
-                      "GET /last HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
-    end if
-    a := try http.receive(rx, host, fd, true, false, head, data)
-```
-
-The first flag selects a response (`true`) or a request (`false`).
-For a response the second flag must say whether its request was HEAD.
-Keep that fact for each request in pipeline order. After a successful
-informational reply, read again for the same request until its final
-response arrives. An informational response with `Connection: close`
-would end the stream before the final response. Both calls refuse it
-with `http.invalid` and retire the stream. The writer emits none of
-that head. The reader treats the exchange as incomplete even if it has
-buffered another response. Close without retrying.
-
-A server reads with both flags false. The method is `head[0..<request.method_end]` and the
-origin-form target is `head[request.method_end + 1..<request.target_end]`.
-
-- Keep one zeroed stream per direction for the life of each connection.
-  Read and write in order, with only one operation per direction at a
-  time. The reader retains bytes of later messages. On any failure close
-  the connection and discard both streams. A write may already have sent
-  part of the message. When either stream is `retired` after success,
-  finish the current exchange and close. Set transport time limits for
-  untrusted peers.
-- Give `send` a complete head, including the empty line. Construct it from
-  trusted fields only. Validation cannot tell an injected, well-formed
-  field from one the caller intended. Supply the decoded body separately.
-  Use Content-Length or Transfer-Encoding chunked for nonempty requests.
-  For chunked messages the writer adds chunk sizes and the terminator.
-  A response that permits a body and has neither field ends at EOF.
-- `receive` fills separate caller buffers. Only the first `head_size`
-  and `size` bytes belong to this message. The head includes the empty
-  line. The body has no chunk framing. The head limit is 32768 bytes,
-  each line at most 8192 before CRLF, and a chunk size line at most
-  128 including CRLF. Chunk extensions are checked and ignored.
-  Buffer and line limits give `http.too_large`.
-- Only HTTP/1.1 is accepted. HTTP/1.0 requests and responses are refused.
-  This interface accepts origin-form requests with one Host (up to
-  1024 bytes), just chunked as a transfer coding, and only close or
-  keep-alive as a Connection value. It refuses absolute-form targets,
-  `OPTIONS *`, leading blank lines, Connection lists, duplicate lengths, mixed
-  framing, bare line endings, folded fields, trailers, Expect, upgrades
-  and CONNECT. Unsupported or malformed input and premature EOF give
-  `http.invalid`, as does EOF while waiting for the next request.
-  Transport failures, including a writer reporting zero progress on
-  nonempty input, give `io.io_failed`.
-
-[Executable example](../compiler/tests/fixtures/runtime/http-events/main.ldn)
-
-Two clients and two servers run as fibres. A separate blocking exchange
-checks that the server refuses a request with conflicting length fields
-and discards the next request on that connection.
-
 ## hosted/system
 
 On the browser target, `system.new()` gives access to the three standard
@@ -6764,23 +6634,172 @@ variable of its environment, makes and removes a directory, and asks for
 random bytes and the time, answering with its exit status since it has
 nothing to write with.
 
-## hosted/workers
+## hosted/app
 
-`workers.team` provides `dense.workers` over `hosted/thread`. For example,
-with a mutable byte slice `stacks`, use
-`team: workers.team = (host: system.new(), backing: stacks, participants: 4)`
-and call `dense.multiply_threaded(team, c, 1.0, a, b, 0.0, scratch)`.
-The caller runs one share and starts up to three threads. Lend the
-backing exclusively for the call, allowing space for the group header,
-alignment and the threads' stacks. If the group cannot be made or a thread cannot start,
-the caller runs the affected shares. Wrap the team in `workers.measured`
-with a pointer to a zeroed `workers.counts` to count successful starts
-and shares the caller took over.
+Use `code = app.run(work, "program-name")` in a hosted `main` when the work
+needs the blocking host and the process heap. Declare `work` with a
+`blocking.host` parameter, a `heap.heap` parameter and `-> none !` followed
+by its failure set. `app.run` deduces the set, calls `work` once and returns
+the exit status. Success gives 0. A failure gives 1 and the runner attempts to
+write a line such as `program-name: not found` on standard error. Cleanup
+belongs to the callback, which can use `defer` as usual.
 
-[Executable example](../compiler/tests/fixtures/runtime/dense-threaded/main.ldn)
+[Exact numbers](../examples.md#exact-numbers) uses the runner. Choose an
+explicit entry if the program needs different providers, custom exit
+statuses or a different way to report failure.
 
-The program lends 1 MiB for stacks, checks both precisions against the
-serial calls and repeats with an empty backing to exercise local fallback.
+[Executable example](../compiler/tests/fixtures/runtime/example-exact-numbers/main.ldn)
+
+## hosted/heap
+
+An explicit allocator over the host runtime heap.
+
+`new` returns a `heap`: a handle that borrows nothing, because the heap
+belongs to the process. Allocations remain manual obligations. Nothing
+installs an ambient allocator, and containers still receive the provider
+explicitly.
+
+The provider is written once for every hosted system. It keeps eight size
+classes, of 32 to 4096 bytes, over chunks it maps through
+`platform/posix`, or on Windows through `platform/windows`'s
+`VirtualAlloc`:
+
+- A freed slot goes back on its class's list and is the next one handed
+  out. A class's chunks are never unmapped.
+- A larger request gets pages of its own, rounded to the system's page:
+  from the pages the heap kept when an earlier block was freed, or else a
+  new mapping.
+- A freed block's pages are kept for reuse, at most eight runs of pages
+  and together at most 32 MiB. Once either bound is passed, the oldest
+  runs are unmapped, and a block larger than 32 MiB is unmapped when it
+  is freed.
+
+On Linux, macOS and FreeBSD a kept run splits and joins: a block takes
+the first pages of the smallest run that holds it, and runs side by side
+join into one. Windows keeps whole mappings, and a block takes one that
+holds it with at most twice its pages.
+
+A resize takes the first of these that applies:
+
+- The block grows or shrinks in place while its slot or mapping holds it.
+  Pages a mapping gives up when it shrinks are kept like a freed block's.
+- A mapping grows in place into kept pages that start where it ends,
+  except on Windows.
+- A mapping grows in place where the pages after it are free.
+- On Linux, `mremap` moves a mapping's pages.
+- Anything else is copied.
+
+On Windows a mapping reserves whole 64 KiB units of address space and
+commits the pages it holds. It grows in place into the rest of its
+reservation, and past that it is copied, since Windows moves no pages.
+
+The heap honours every `usize` alignment: it over-allocates and keeps a
+header before the block.
+
+Threads share the heap:
+
+- Once the program has started a thread, the size classes are behind one
+  lock of `hosted/thread/lock`. A program that has started none never
+  takes it.
+- A mapping of its own is made and unmapped without the lock. The heap
+  takes the lock only to count the mapping's bytes and to keep or take
+  kept pages.
+- A C thread calling in under `--link=libc` is none of the program's, and
+  two of them may not use the heap at once.
+
+When the heap refuses a request, it refuses before any state changes.
+
+A program measures its own memory with four calls on the handle:
+
+| Call | What it gives |
+|---|---|
+| `heap.in_use(memory)` | The bytes the heap holds for blocks not yet freed. Each block counts as its size class, or as the pages of its own mapping, so the total is at least what was asked for. |
+| `heap.peak_in_use(memory)` | The most `in_use` has been since the program started. |
+| `heap.kept(memory)` | The bytes the heap has mapped that hold no block: its size classes' free slots and the freed pages it keeps for reuse. With `in_use`, it is everything the heap has mapped. |
+| `heap.peak_resident(memory)` | The process's peak resident size in bytes as the system counts it, which is every page it touched. This is `getrusage`'s maximum resident set, or Windows' peak working set. It is zero when the system does not say. FreeBSD reads it at its statistics clock, so a program that ends within a few milliseconds may not be seen at its largest. |
+
+To test that repeated work keeps nothing, read `in_use` before and after
+the work, [as this program does](../compiler/tests/fixtures/runtime/heap-in-use/main.ldn).
+[Another program](../compiler/tests/fixtures/runtime/hosted-heap-kept/main.ldn)
+reads `kept` to show the bounds on what the heap keeps.
+Blocks a C library allocated are not in the heap's counts.
+
+[Executable example](../compiler/tests/fixtures/runtime/hosted-heap-provider/main.ldn)
+
+## hosted/http
+
+An HTTP/1.1 client connects with `net.connect` and sends a request. A
+server takes a connection from `net.accept`, reads a request and sends
+a response. Either can use `hosted/blocking` or `hosted/events`. To put
+TLS beneath HTTP, pass a provider whose `io.reader` and `io.writer`
+transfer the plaintext of that connection. HTTP never opens or closes
+a socket itself.
+
+Both clients pipeline two requests before reading the responses.
+The blue connection stays open for a third exchange.
+
+```landin
+    if state.second then
+        try http.send(tx, host, fd, false, false,
+                      "POST /blue HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "blue")
+        try http.send(tx, host, fd, false, false, "GET /more HTTP/1.1\r\nHost: localhost\r\n\r\n", "")
+    else
+        try http.send(tx, host, fd, false, false,
+                      "POST /red HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n", "red")
+        try http.send(tx, host, fd, false, false,
+                      "GET /last HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n", "")
+    end if
+    a := try http.receive(rx, host, fd, true, false, head, data)
+```
+
+The first flag selects a response (`true`) or a request (`false`).
+For a response the second flag must say whether its request was HEAD.
+Keep that fact for each request in pipeline order. After a successful
+informational reply, read again for the same request until its final
+response arrives. An informational response with `Connection: close`
+would end the stream before the final response. Both calls refuse it
+with `http.invalid` and retire the stream. The writer emits none of
+that head. The reader treats the exchange as incomplete even if it has
+buffered another response. Close without retrying.
+
+A server reads with both flags false. The method is `head[0..<request.method_end]` and the
+origin-form target is `head[request.method_end + 1..<request.target_end]`.
+
+- Keep one zeroed stream per direction for the life of each connection.
+  Read and write in order, with only one operation per direction at a
+  time. The reader retains bytes of later messages. On any failure close
+  the connection and discard both streams. A write may already have sent
+  part of the message. When either stream is `retired` after success,
+  finish the current exchange and close. Set transport time limits for
+  untrusted peers.
+- Give `send` a complete head, including the empty line. Construct it from
+  trusted fields only. Validation cannot tell an injected, well-formed
+  field from one the caller intended. Supply the decoded body separately.
+  Use Content-Length or Transfer-Encoding chunked for nonempty requests.
+  For chunked messages the writer adds chunk sizes and the terminator.
+  A response that permits a body and has neither field ends at EOF.
+- `receive` fills separate caller buffers. Only the first `head_size`
+  and `size` bytes belong to this message. The head includes the empty
+  line. The body has no chunk framing. The head limit is 32768 bytes,
+  each line at most 8192 before CRLF, and a chunk size line at most
+  128 including CRLF. Chunk extensions are checked and ignored.
+  Buffer and line limits give `http.too_large`.
+- Only HTTP/1.1 is accepted. HTTP/1.0 requests and responses are refused.
+  This interface accepts origin-form requests with one Host (up to
+  1024 bytes), just chunked as a transfer coding, and only close or
+  keep-alive as a Connection value. It refuses absolute-form targets,
+  `OPTIONS *`, leading blank lines, Connection lists, duplicate lengths, mixed
+  framing, bare line endings, folded fields, trailers, Expect, upgrades
+  and CONNECT. Unsupported or malformed input and premature EOF give
+  `http.invalid`, as does EOF while waiting for the next request.
+  Transport failures, including a writer reporting zero progress on
+  nonempty input, give `io.io_failed`.
+
+[Executable example](../compiler/tests/fixtures/runtime/http-events/main.ldn)
+
+Two clients and two servers run as fibres. A separate blocking exchange
+checks that the server refuses a request with conflicting length fields
+and discards the next request on that connection.
 
 ## hosted/thread
 
@@ -6870,6 +6889,64 @@ A FreeBSD program that starts a thread links libthr.
 The program writes ordinary data, starts two threads that each read half
 of it and write their results, and reads every result after `join`, with
 no other synchronization of its own.
+
+## hosted/thread/lock
+
+A lock that threads share state behind, and the record that a thread has
+started.
+
+| Call | What it does |
+|---|---|
+| `lock.new` | Make a free lock for a local or a field; module storage starts one `zeroed`. |
+| `lock.take` | Take the lock, waiting while another thread holds it. |
+| `lock.take_if_free` | Take it if it is free, and say whether it did, without waiting. |
+| `lock.give` | Give back a lock this thread took, waking one thread that waits for it. |
+| `lock.note_start` | Record that the program is about to start a thread. The thread facility calls it. |
+| `lock.threads_started` | Whether `note_start` has been called. |
+
+A lock is one `u32` cell of `core/atomic`:
+
+- Taking a free lock is one read-modify-write, and so is giving one
+  nobody waits for.
+- A thread that finds the lock held sleeps in the system's wait on the
+  cell's address, `platform/posix`'s `wait_on` or on Windows
+  `WaitOnAddress`, and the give wakes it.
+- What the thread that gave the lock did while it held it is visible to
+  the thread that takes it next.
+
+The lock is not reentrant and keeps no owner: a thread that takes a lock
+it holds waits for ever. A fibre that holds a lock across a switch holds
+up the whole thread, and every other fibre of its round that wants the
+lock.
+
+The lock is a module beneath `hosted/thread` so that `hosted/heap` can
+take a lock without the thread facility, which never imports the heap.
+On Cortex-M0 there is no lock: `platform/cortex_m`'s critical section is
+one.
+
+[Executable example](../compiler/tests/fixtures/runtime/thread-lock-one-thread/main.ldn)
+
+## hosted/workers
+
+`workers.team` provides `dense.workers` over `hosted/thread`. For example,
+with a mutable byte slice `stacks`, use
+`team: workers.team = (host: system.new(), backing: stacks, participants: 4)`
+and call `dense.multiply_threaded(team, c, 1.0, a, b, 0.0, scratch)`.
+The caller runs one share and starts up to three threads. Lend the
+backing exclusively for the call, allowing space for the group header,
+alignment and the threads' stacks. If the group cannot be made or a thread cannot start,
+the caller runs the affected shares. Wrap the team in `workers.measured`
+with a pointer to a zeroed `workers.counts` to count successful starts
+and shares the caller took over.
+
+[Executable example](../compiler/tests/fixtures/runtime/dense-threaded/main.ldn)
+
+The program lends 1 MiB for stacks, checks both precisions against the
+serial calls and repeats with an empty backing to exercise local fallback.
+
+## The platform modules
+
+Each system's own interface, raw: POSIX, the C library, Linux, kqueue, WebAssembly's two hosts and Windows, then C's scalar types and each processor family's interrupts, barriers and features.
 
 ## platform/posix
 
