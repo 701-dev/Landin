@@ -2349,7 +2349,9 @@ rewritten from the audits, with doc comments of `hosted/http`,
 `SR-1895` keeps only the normative half. `test_library_docs` counts the
 opening of the site's library index as content.
 `roadmap/inputs/library-pass-2026-12-19.md` records the pass, and
-`SR-4246` carries the findings it left open. RECHECKDONE
+`SR-4246` carries the findings it left open.
+The GPT accuracy re-check found fourteen places of lost meaning on its
+first read and two on its second, all repaired, and none on its third.
 
 ### R32.23 — Targets, firmware and WebAssembly guides
 

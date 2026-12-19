@@ -18,7 +18,7 @@ modules added since the last pass, `core/date`, `core/date/tz`,
 | newcomer audit, before | Gemini | rubric A-F and fifteen ranked changes |
 | accuracy audit, before | GPT | rubric G against the modules' sources, the fixtures, `spec.md` and `docs/capabilities.md`, thirty findings, a facts list, and each HTTP stream state from the source |
 | rewrite | Claude | the structural moves, the prose, and the accuracy fixes verified against the sources |
-| accuracy re-check, after | GPT | RECHECK |
+| accuracy re-check, after | GPT | three reads: 14 findings repaired, then 2 repaired, then no lost meaning |
 
 ## What the pass measured and changed
 
@@ -110,7 +110,21 @@ Accuracy audit (G), by number:
 
 ## Re-check
 
-RECHECKDETAIL
+The first read found fourteen places where the rewrite lost or changed
+meaning, among them retirement after an informational response, the
+ChaCha20-Poly1305 lengths, `min` and `max` with two NaNs, the namespace
+headings promising the site's order, and the XML projection; all were
+repaired. It confirmed the five HTTP stream-state predictions against
+the sources: an informational response leaves the stream usable, a
+closing message and an end of input inside a message retire it, an idle
+end of input fails `invalid`, and a body larger than the buffer fails
+`too_large`. No fixture reaches the idle end of input; that one was
+confirmed by reading. The second read confirmed all fourteen repairs and
+found two more: the message table described framing headers as body
+bytes, and this record claimed an `f64` error figure the page does not
+have. Both were repaired. The third read confirmed them and that
+splitting the coverage list under subheads kept all 27 bullets, and
+found no lost meaning.
 
 ## Findings left open
 
