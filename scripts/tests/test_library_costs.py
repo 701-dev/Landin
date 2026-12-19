@@ -32,7 +32,7 @@ class Parts(unittest.TestCase):
     def test_each_part_names_its_fixture_reference_and_operations(self):
         found = library_costs.parts([])
         self.assertEqual(sorted(part["part"] for part in found),
-                         ["data", "linalg", "methods", "numbers", "text"])
+                         ["crypto", "data", "linalg", "methods", "numbers", "text", "wire"])
         for part in found:
             fixture = library_costs.FIXTURES / part["fixture"]
             self.assertTrue((fixture / "fixture.meta").is_file(), part["part"])

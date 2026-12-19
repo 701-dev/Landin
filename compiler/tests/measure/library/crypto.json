@@ -1,0 +1,237 @@
+{
+ "part": "crypto",
+ "fixture": "runtime/measure-library-crypto",
+ "reference": {
+  "source": "crypto.c",
+  "language": "c",
+  "nix": [
+   "bearssl",
+   "monocypher",
+   "libtomcrypt",
+   "libblake3",
+   "openssl"
+  ],
+  "link": [
+   "-lbearssl",
+   "-lmonocypher",
+   "-ltomcrypt",
+   "-lblake3",
+   "-lcrypto"
+  ],
+  "env": {}
+ },
+ "inputs": "splitmix64 from a seed of each operation's own, its place in the program's order counting from one (sha2-256 1 to curve25519-ed-verify 15); messages, keys, nonces and AAD are filled bytewise from consecutive splitmix64 words, low byte first",
+ "checksum": "FNV-1a 64 over each rep's output bytes (digest, tag and every 64th ciphertext/plaintext byte, shared secret, signature, or 1-byte verify flag)",
+ "operations": [
+  {
+   "name": "sha2-256",
+   "module": "core/sha2",
+   "routine": "sha2.new_256, sha2.update_256, sha2.finalize_256",
+   "stated": "SHA-256 of 64 KiB (65,536 bytes)",
+   "small": "256 bytes",
+   "reference": "BearSSL 0.6 br_sha256 (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "sha2-256@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha256, accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "sha2-512",
+   "module": "core/sha2",
+   "routine": "sha2.new_512, sha2.update_512, sha2.finalize_512",
+   "stated": "SHA-512 of 64 KiB (65,536 bytes)",
+   "small": "256 bytes",
+   "reference": "BearSSL 0.6 br_sha512 (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "sha2-512@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha512, accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "sha3-256",
+   "module": "core/sha3",
+   "routine": "sha3.new_256, sha3.update, sha3.finalize",
+   "stated": "SHA3-256 of 64 KiB (65,536 bytes)",
+   "small": "256 bytes",
+   "reference": "libtomcrypt 1.18.2 sha3_256 (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "sha3-256@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha3_256, accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "sha3-512",
+   "module": "core/sha3",
+   "routine": "sha3.new_512, sha3.update, sha3.finalize",
+   "stated": "SHA3-512 of 64 KiB (65,536 bytes)",
+   "small": "256 bytes",
+   "reference": "libtomcrypt 1.18.2 sha3_512 (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "sha3-512@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha3_512, accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "blake3-hash",
+   "module": "core/blake3",
+   "routine": "blake3.init, blake3.update, blake3.finalize",
+   "stated": "BLAKE3 of 64 KiB (65,536 bytes)",
+   "small": "256 bytes",
+   "reference": "portable C BLAKE3 (scalar compression, no SIMD)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "blake3-hash@libblake3",
+    "reference": "libblake3 1.8.5 blake3_hasher (SIMD-accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "hmac-sha256",
+   "module": "core/hmac",
+   "routine": "hmac.init_256, hmac.update_256, hmac.finalize_256",
+   "stated": "HMAC-SHA256 of 64 KiB with a 32-byte key",
+   "small": "256 bytes",
+   "reference": "BearSSL 0.6 br_hmac over br_sha256 (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "hmac-sha256@openssl",
+    "reference": "OpenSSL 3.6.3 HMAC (EVP_sha256, accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "hmac-sha512",
+   "module": "core/hmac",
+   "routine": "hmac.init_512, hmac.update_512, hmac.finalize_512",
+   "stated": "HMAC-SHA512 of 64 KiB with a 64-byte key",
+   "small": "256 bytes",
+   "reference": "BearSSL 0.6 br_hmac over br_sha512 (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "hmac-sha512@openssl",
+    "reference": "OpenSSL 3.6.3 HMAC (EVP_sha512, accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "chacha-seal",
+   "module": "core/chacha",
+   "routine": "chacha.seal",
+   "stated": "ChaCha20-Poly1305 seal of 64 KiB plaintext with 64 bytes AAD",
+   "small": "256 bytes",
+   "reference": "BearSSL 0.6 br_poly1305_ctmul_run with br_chacha20_ct_run (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "chacha-seal@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_chacha20_poly1305 encrypt (accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "chacha-open",
+   "module": "core/chacha",
+   "routine": "chacha.open",
+   "stated": "ChaCha20-Poly1305 open of 64 KiB ciphertext with 64 bytes AAD",
+   "small": "256 bytes",
+   "reference": "BearSSL 0.6 br_poly1305_ctmul_run with br_chacha20_ct_run (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "chacha-open@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_chacha20_poly1305 decrypt (accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "gcm-seal-128",
+   "module": "core/gcm",
+   "routine": "gcm.seal",
+   "stated": "AES-128-GCM seal of 64 KiB plaintext with 64 bytes AAD",
+   "small": "256 bytes",
+   "reference": "BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "gcm-seal-128@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_aes_128_gcm encrypt (accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "gcm-open-128",
+   "module": "core/gcm",
+   "routine": "gcm.open",
+   "stated": "AES-128-GCM open of 64 KiB ciphertext with 64 bytes AAD",
+   "small": "256 bytes",
+   "reference": "BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "gcm-open-128@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_aes_128_gcm decrypt (accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "gcm-seal-256",
+   "module": "core/gcm",
+   "routine": "gcm.seal",
+   "stated": "AES-256-GCM seal of 64 KiB plaintext with 64 bytes AAD",
+   "small": "256 bytes",
+   "reference": "BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "gcm-seal-256@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_aes_256_gcm encrypt (accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "curve25519-x25519",
+   "module": "core/curve25519",
+   "routine": "curve25519.x25519",
+   "stated": "16 X25519 scalar multiplications",
+   "small": "1 scalar multiplication",
+   "reference": "Monocypher 4.0.3 crypto_x25519 (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "curve25519-x25519@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_PKEY_derive X25519 (accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "curve25519-ed-sign",
+   "module": "core/curve25519",
+   "routine": "curve25519.ed_sign",
+   "stated": "16 Ed25519 signatures over a 256-byte message",
+   "small": "1 signature",
+   "reference": "Monocypher 4.0.3 crypto_ed25519_key_pair + crypto_ed25519_sign (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "curve25519-ed-sign@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_DigestSign Ed25519 (accelerated)",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "curve25519-ed-verify",
+   "module": "core/curve25519",
+   "routine": "curve25519.ed_verify",
+   "stated": "16 Ed25519 verifications over a 256-byte message",
+   "small": "1 verification",
+   "reference": "Monocypher 4.0.3 crypto_ed25519_check (portable C)",
+   "compare": "exact",
+   "second_reference": {
+    "name": "curve25519-ed-verify@openssl",
+    "reference": "OpenSSL 3.6.3 EVP_DigestVerify Ed25519 (accelerated)",
+    "compare": "exact"
+   }
+  }
+ ]
+}
