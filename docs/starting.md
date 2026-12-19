@@ -336,7 +336,9 @@ is not checked.
 printf '.landin/\n' >> .gitignore
 ```
 
-A fresh clone with a committed `vendor/` builds offline. Without
+A fresh clone with a committed `vendor/` that `refine fetch --vendor`
+wrote builds offline, as long as the local packages its `needs` paths
+name, such as `../util`, are there too. Without
 `vendor/`, it builds when your cache already holds the locked trees;
 otherwise `refine build` refuses each missing one with L0707 until
 `refine fetch` has fetched it into your cache. In CI,
@@ -349,8 +351,8 @@ with the version you want. It changes the existing `needs` line. The
 lock keeps a version it already holds while that version still serves
 every `needs` line. So asking for a lower version of the same major
 leaves the higher one locked, and `refine tree` shows it as
-`(locked VERSION)`. `refine fetch --update` locks the newest release of
-each major version.
+`(locked VERSION)`. `refine fetch --update` locks the newest release,
+not a pre-release, of each major version needed.
 
 There is no `refine remove`. To drop a need, delete its line from
 `landin.package` and run `refine fetch`.

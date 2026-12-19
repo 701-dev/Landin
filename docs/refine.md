@@ -776,23 +776,27 @@ locked example.com/demo/words v1.2.0
 - When the fetch fails, the earlier text is renamed back, so the manifest
   is as it was, and the lock and a `vendor/` that `refine fetch` wrote are
   unchanged. If you edited
-  the manifest while the fetch ran, your edit is kept and the earlier text
-  is left in `.landin/landin.package.old` until you remove it.
+  the manifest while the fetch ran, or the staged earlier text changed,
+  the manifest is not put back and `refine add` says so: your edit is
+  kept and the earlier text is left in `.landin/landin.package.old`. While
+  that file is there, every `refine add` is refused, status 2, until you
+  remove it.
 
 A module may import its own package, the library and the packages its
-own package `needs`. A package that no `needs` line of the project
-reaches is not in the project, so an import of it finds no module:
-L0006, module not found. Add a `needs` line for the package. A package
-can also be in the project although the importing package does not need
-it, because another package does. An import of such a package is a
-phantom import, refused with L0704: add a `needs` line for it to the
-importing package's manifest too.
+own package `needs`. An import that no root answers, the project's
+packages', a `--root`'s or the library's, finds no module: L0006, module
+not found. For a package you meant to use, add a `needs` line for it. An
+import of a package of the project that the importing package does not
+need, one that is there because another package needs it, is a phantom
+import, refused with L0704: add a `needs` line for it to the importing
+package's manifest too.
 
 **Changing a version.** Run `refine add` again with the version you want:
 it changes the existing `needs` line and says so. The lock keeps a
 version it already holds while that version still serves every `needs`
-line. So asking for a lower version of the same major leaves the higher
-one locked, and `refine tree` shows it as `(locked VERSION)`. To lock the
+line. So asking for a lower release of the same major leaves the higher
+one locked, and `refine tree` shows it as `(locked VERSION)`. A commit
+stays as written. To lock the
 newest release, not a pre-release, of each major version needed, run
 `refine fetch --update`.
 
@@ -924,18 +928,21 @@ page left. While it writes them it holds the project's `.landin/` as
 writing there.
 
 It reads the project as `refine build` does, from `landin.lock` and
-offline, and never fetches: for remote packages, run `refine fetch` first.
+offline, and never fetches: when a locked tree is missing from
+`vendor/` and the cache, run `refine fetch` first.
 
 #### Options for refine doc
 
 `refine doc` accepts `refine build`'s options, among them `--target`,
 `--option=NAME=VALUE`, `--profile` and the warning options. A `fixed if`
-declaration, which a build option chooses at compile time, is documented
-as the options choose it: the root package's
+declaration, chosen at compile time and often by a build option, is
+documented as the options choose it: the root package's
 `option` lines, the settings of the `--profile` profile and the command
 line, as in `refine build`. A needed package's modules take every option
-but `--option`, which names the root package's build options, so they are
-documented with their own option defaults.
+but `--option` that the check accepts, so, with `--option` naming the
+root package's build options, they are documented with their own option
+defaults. Options that only a build uses, such as `--debug`, are accepted
+and change no page.
 
 For a firmware target, give `refine doc` a profile without `entry`, or
 `--target` alone: a module that is not the entry's fails with L0502.
@@ -1042,7 +1049,8 @@ end extra
 ```
 
 A reference into the library, such as a declaration of `core/...` or
-`hosted/...`, is checked and shown as code without a link. A name in backticks without
+`hosted/...`, is checked and shown as code without a link, and so is a
+reference to anything else that has no page. A name in backticks without
 the brackets is code and is not checked.
 
 A reference that names nothing, that names a declaration that is not
@@ -1064,16 +1072,17 @@ were.
 ### What the editor checks
 
 An editor's diagnostics come from [`refine lsp`](#refine-lsp), which reads
-no `landin.package`. It checks the open file with the other files of its
-directory, under the roots the editor gives it, its workspace folders or
-root directory, and the library; [What the language server
+no `landin.package`. Given roots, it checks the open file with the other
+files of its directory, under the roots the editor gives it, its
+workspace folders or root directory, and the library; without them, the
+file alone with the library; [What the language server
 answers](server.md) says how it finds them. In a project, `refine build`,
 `test` and `doc` read the manifests first. So the two differ:
 
 | | `refine build`, `test`, `doc` | the editor |
 | --- | --- | --- |
 | imports of the project's packages, `me/hello/greeting` | found through the manifests' packages | not found, L0006, unless a root holds them as `me/hello/greeting/` |
-| a phantom import, L0704, and the other package rules of the manifests | refused | not reported |
+| a phantom import, L0704; an import across a package's boundary, or a program path inside another package, L0705 | refused | not reported |
 | the trees the lock names, from `vendor/` or the cache | each one the project reaches verified | not read |
 | the manifest's `option` lines, and a profile `--profile` names | applied | not applied; the editor's own settings choose the target and options |
 | `*_test.ldn` files | joined to their module by `refine test` | not joined to their module |
@@ -1752,9 +1761,9 @@ own, and the commands that pass on another status:
 | --- | --- |
 | `refine check`, `compile`, `fix`, `build`, `doc` | 0 when accepted; 1 for an error or a denied warning |
 | `refine fix --check`, `refine fmt --check` | 1 when something would change |
-| `refine test` | 0 when every test that ran passed, for a `--list` that names a test, and for a test program built for a target this host cannot run and given no `--runner`; 1 when a test failed or stopped, or a firmware runner exited nonzero; 2 when there was nothing to run: no module, no test, or no test that a `--filter` matches |
+| `refine test` | 0 when every test that ran passed, for a `--list` that succeeds, and for a test program built for a target this host cannot run and given no `--runner`; 1 when a test failed or stopped, or a firmware runner exited nonzero; 2 when there was nothing to run: no module, no test, or no test that a `--filter` matches |
 | `refine init` | 2 when a name it would write is taken |
-| `refine add` | the fetch's status when the fetch failed, 1 or 2; the manifest is put back unless you edited it meanwhile |
+| `refine add` | the fetch's status when the fetch failed, 1 or 2, the manifest put back as [Use another package](#use-another-package) says; 2 while `.landin/landin.package.old` is there |
 | `refine fetch --check` | 1 when the lock or a tree is not what a fetch would leave; 2 with `--vendor` when there is no `vendor/` that `refine fetch --vendor` wrote |
 | `refine run` | its program's status, or 128 plus the number of the signal that ended the program |
 | `refine lsp` | 0 after a clean shutdown, 1 otherwise |
@@ -1762,5 +1771,6 @@ own, and the commands that pass on another status:
 
 An interrupt, termination or hangup cancels a command: at once if it holds
 nothing, otherwise at the next stage boundary, after stopping the tool it
-runs and restoring its outputs. A command that has not reached such a
-boundary 10 seconds after the signal ends by that signal then.
+runs and restoring its outputs. Unless `refine` was started with
+`SIGALRM` ignored, a command that has not reached such a boundary 10
+seconds after the signal ends by that signal then.
