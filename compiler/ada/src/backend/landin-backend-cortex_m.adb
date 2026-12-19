@@ -383,7 +383,7 @@ package body Landin.Backend.Cortex_M is
    --  layout order.  Register 0 is none: r0 is never offered.
    type Value_Location is record
       Register : Natural := 0;
-      --  R16.97: an eight-byte integer's high word's register, the
+      --  D6937: an eight-byte integer's high word's register, the
       --  partner of the low word's Register (Partner), else 0.
       Second : Natural := 0;
       Live_From, Live_Through : Natural := 0;
@@ -414,7 +414,7 @@ package body Landin.Backend.Cortex_M is
 
    type Register_List is array (Positive range <>) of Natural;
 
-   --  R16.97: the registers that may hold an eight-byte integer's high
+   --  D6937: the registers that may hold an eight-byte integer's high
    --  word, by its low word's: r4:r5 and r6:r7, and r8:r10 where the high
    --  registers are offered (D1772).  0 for any other register.
    function Partner (Number : Natural) return Natural
@@ -849,7 +849,7 @@ package body Landin.Backend.Cortex_M is
          function VFP_Holdable (Kind : Landin.Types.Type_Kind)
            return Boolean is
            (Hard and then Kind in Landin.Types.Float_Name);
-         --  R16.97: an eight-byte integer in a pair of core registers,
+         --  D6937: an eight-byte integer in a pair of core registers,
          --  its low word in Number and its high word in Partner (Number).
          --  At the Thumb-2 levels only: armv6-m's text writes r4 to r7
          --  in the loops that would gain, forming its byte homes' addresses
@@ -917,7 +917,7 @@ package body Landin.Backend.Cortex_M is
          procedure Place_Intervals is
             Count : Natural := 0;
 
-            --  R16.97: a pair saves a word's moves for each of its two
+            --  D6937: a pair saves a word's moves for each of its two
             --  words.
             function Weight (Slot : Positive) return Natural is
               (Weights (Slot)
@@ -1142,7 +1142,7 @@ package body Landin.Backend.Cortex_M is
          --  old contents where it is made and the store moves nothing;
          --  Replaces tells Holds that the value's own write there is the
          --  slot's.  Speed only.
-         --  R16.97: at size too, an eight-byte integer stored into a slot
+         --  D6937: at size too, an eight-byte integer stored into a slot
          --  before its last use shares the slot's pair from the first such
          --  store on, where nothing else is stored into the slot through
          --  its last use: the slot's registers hold the value meanwhile.
@@ -1397,7 +1397,7 @@ package body Landin.Backend.Cortex_M is
                if Holdable (Kind)
                  and then not Deferred_Constant
                    (Of_Unit, Item, Landin.IR.Value_Id (Index))
-                 --  R16.97: a widening made where it is read holds nothing.
+                 --  D6937: a widening made where it is read holds nothing.
                  and then not Deferred_Widening
                    (Of_Unit, Item, Facts, Landin.IR.Value_Id (Index))
                  and then not (VFP_Holdable (Kind) and then Called (Index))
@@ -1455,7 +1455,7 @@ package body Landin.Backend.Cortex_M is
                               Second : constant Natural :=
                                 Second_Of (Number, Kind);
                            begin
-                              --  R16.97: a pair read only by the next
+                              --  D6937: a pair read only by the next
                               --  value reaches it in r0:r1 as cheaply,
                               --  so it takes no pair the routine would
                               --  otherwise not save.
@@ -2276,7 +2276,7 @@ package body Landin.Backend.Cortex_M is
       --  A branch keeps literal words out of fallthrough control flow.  The
       --  oldest load is at most 512 bytes back, and 32 words plus alignment
       --  keep even the last entry within the 1020-byte M0 forward reach.
-      --  R16.97: a pool after an unconditional transfer, which Reached
+      --  D6939: a pool after an unconditional transfer, which Reached
       --  says is not, needs no branch around it.
       procedure Flush_Literals (Reached : Boolean := True) is
       begin
@@ -3639,7 +3639,7 @@ package body Landin.Backend.Cortex_M is
                  or else Registers.Slots (Positive (Slot)).Second /= 0
                then 0
                else Registers.Slots (Positive (Slot)).Register);
-         --  R16.97: the register an eight-byte integer held in a pair
+         --  D6937: the register an eight-byte integer held in a pair
          --  holds its low word in, else 0; High names its high word's.
          function Value_Pair (Value : Landin.IR.Value_Id) return Natural
            is (if Registers = null
@@ -3763,7 +3763,7 @@ package body Landin.Backend.Cortex_M is
          function Size_Of_Value (Value : Landin.IR.Value_Id) return Held_Size
            is (Size_Of (Kind (Value), Facts));
 
-         --  R16.97: an eight-byte value from the pair whose low word From
+         --  D6937: an eight-byte value from the pair whose low word From
          --  names into Into's, which no word of it overlaps.
          procedure Move_Pair (Into, From : String);
          procedure Move_Pair (Into, From : String) is
@@ -4105,7 +4105,7 @@ package body Landin.Backend.Cortex_M is
                       Unbounded.Null_Unbounded_String));
                end if;
             end if;
-            --  R16.97: a pool due soon goes behind this jump, where no
+            --  D6939: a pool due soon goes behind this jump, where no
             --  path runs through it, rather than behind a branch around
             --  it later.
             if Pool_Active and then Pool_Distance >= Pool_Early then
@@ -4724,7 +4724,7 @@ package body Landin.Backend.Cortex_M is
                          when Landin.Targets.Byte_2 => "h",
                          when others => "");
                begin
-                  --  R16.97: at the Thumb-2 levels an eight-byte home is
+                  --  D6937: at the Thumb-2 levels an eight-byte home is
                   --  one doubleword access where its word-aligned offset
                   --  reaches.
                   if Moved = Landin.Targets.Byte_8 and then Thumb2
@@ -4746,7 +4746,7 @@ package body Landin.Backend.Cortex_M is
                return;
             end if;
             Direct := False;
-            --  R16.97: a pair held in r6:r7 moves through r0:r1 where
+            --  D6937: a pair held in r6:r7 moves through r0:r1 where
             --  its home's address is formed in r6.
             if Register = "r6" and then Moved = Landin.Targets.Byte_8 then
                if Store then
@@ -5120,7 +5120,7 @@ package body Landin.Backend.Cortex_M is
                  and then not Landin.IR.Validates_Atoms (Of_Unit, Item, Value)
                then Name (Value_Register (Value)) else Default);
 
-         --  R16.97: as Operand_In and Result_In for an eight-byte integer,
+         --  D6937: as Operand_In and Result_In for an eight-byte integer,
          --  the register of its low word, High naming its high word's: its
          --  pair's when held, else Default's pair.
          --  With Carrying, also the pair of r0:r1, r2:r3 and r4:r5 other
@@ -6768,7 +6768,7 @@ package body Landin.Backend.Cortex_M is
                Put (Done & ":");
             end Shift_Pair;
 
-            --  R16.97: Value is Operand (1) turned left by Count, from 1
+            --  D6938: Value is Operand (1) turned left by Count, from 1
             --  to its width less one (Landin.IR.Simplification).  A word
             --  is one ROR on Thumb-2 and a RORS by a count made in r2 on
             --  Thumb-1.  An eight-byte value from 32 on swaps its words
@@ -7455,7 +7455,7 @@ package body Landin.Backend.Cortex_M is
                         end;
                         return;
                      end if;
-                     --  R16.97: at the Thumb-2 levels a word from an
+                     --  D6937: at the Thumb-2 levels a word from an
                      --  eight-byte integer is its low word, read where a
                      --  held or carried pair has it, after D1770's tests
                      --  of its high one: no sign the result cannot carry,
@@ -7771,7 +7771,7 @@ package body Landin.Backend.Cortex_M is
                      elsif Wide and then Multiply and then not Checked
                        and then not Float and then Has_Long_Multiply
                      then
-                        --  R16.97: D605's product from held or carried
+                        --  D6937: D605's product from held or carried
                         --  pairs into the result's, the cross products
                         --  summed in r3, which no result word is and which
                         --  only the first step reads as an operand's.
@@ -8313,7 +8313,7 @@ package body Landin.Backend.Cortex_M is
                         end;
                         return;
                      end if;
-                     --  R16.97: an eight-byte integer's operation reads a
+                     --  D6937: an eight-byte integer's operation reads a
                      --  held pair, or a pair that still carries a value, in
                      --  place and writes a held result's directly, with
                      --  Thumb-2's three-register forms word by word.  No
@@ -8536,7 +8536,7 @@ package body Landin.Backend.Cortex_M is
                      end if;
                      if Wide and then Scalar not in Landin.Types.Float_Name
                      then
-                        --  R16.97: an eight-byte integer's words compared
+                        --  D6937: an eight-byte integer's words compared
                         --  where a held or carried pair has them, and a
                         --  constant's where each is an eight-bit immediate.
                         declare
@@ -8706,7 +8706,7 @@ package body Landin.Backend.Cortex_M is
                            function Image (Number : Natural) return String
                              is ("#" & Trimmed (Natural'Image (Number)));
                         begin
-                           --  R16.97: at the Thumb-2 levels from a held or
+                           --  D6937: at the Thumb-2 levels from a held or
                            --  carried pair into the result's, each word
                            --  that takes the other's crossing bits ORing
                            --  them in as a shifted operand.  The word
@@ -8934,7 +8934,7 @@ package body Landin.Backend.Cortex_M is
                         Scalar => Kind (Value));
                      return;
                   end if;
-                  --  R16.97: an eight-byte integer from or into a pair, read
+                  --  D6937: an eight-byte integer from or into a pair, read
                   --  in place where the value shares the slot's.
                   if (Slot_Pair (Landin.IR.Slot_Of (Of_Unit, Item, Value)) /= 0
                       or else Value_Pair (Value) /= 0)
@@ -8993,7 +8993,7 @@ package body Landin.Backend.Cortex_M is
                         Scalar => Kind (Operand (1)));
                      return;
                   end if;
-                  --  R16.97: an eight-byte integer into or from a pair: one
+                  --  D6937: an eight-byte integer into or from a pair: one
                   --  sharing its slot's moves nothing.
                   --  Any other from the pair that still carries it.
                   if Slot_Pair (Landin.IR.Slot_Of (Of_Unit, Item, Value)) /= 0
@@ -9043,7 +9043,7 @@ package body Landin.Backend.Cortex_M is
                      declare
                         Base : constant String :=
                           Operand_In (Operand (1), "r2");
-                        --  R16.97: into a held pair's own registers.
+                        --  D6937: into a held pair's own registers.
                         Into : constant String :=
                           (if Value_Pair (Value) /= 0
                              and then Base /= Name (Value_Pair (Value))
@@ -9066,7 +9066,7 @@ package body Landin.Backend.Cortex_M is
                      declare
                         Base : constant String :=
                           Operand_In (Operand (1), "r2");
-                        --  R16.97: an eight-byte integer from its pair,
+                        --  D6937: an eight-byte integer from its pair,
                         --  held or still carrying it.
                         From : constant String :=
                           (if Kind (Operand (2)) in Landin.Types.Integer_Name
@@ -10744,7 +10744,7 @@ package body Landin.Backend.Cortex_M is
             Put (Return_Label & ":");
             Epilogue;
          end if;
-         --  R16.97: no path runs off a routine's end, so its last pool
+         --  D6939: no path runs off a routine's end, so its last pool
          --  needs no branch around it.
          Flush_Literals (Reached => False);
          Pool_Active := False;

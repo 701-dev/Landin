@@ -6507,6 +6507,9 @@
     "runtime/type-parameter-converts-a-value": {
       "mode": "execute"
     },
+    "runtime/u64-register-pairs": {
+      "mode": "execute"
+    },
     "runtime/unary-and-bitwise-exit-with-their-results": {
       "mode": "execute"
     },

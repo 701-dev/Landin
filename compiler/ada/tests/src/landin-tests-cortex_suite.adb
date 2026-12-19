@@ -393,12 +393,12 @@ package body Landin.Tests.Cortex_Suite is
          "D1772: speed holds a value in r12 at Thumb-2 only");
    end Thumb2_Selection;
 
-   --  R16.97: at the Thumb-2 levels an eight-byte integer is held in a
-   --  register pair: a rotation by a constant count is two shifted-operand
-   --  ORRs a word, one by 32 only moves, a pair stays held around a loop,
-   --  and with more pairs live than the registers offered hold some go to
-   --  their homes by LDRD and STRD.  armv6-m keeps Thumb-1's homes and
-   --  rotates a word by RORS through a register.
+   --  D6937, D6938: at the Thumb-2 levels an eight-byte integer is held
+   --  in a register pair: a rotation by a constant count is two
+   --  shifted-operand ORRs a word, one by 32 only moves, a pair stays held
+   --  around a loop, and with more pairs live than the registers offered
+   --  hold some go to their homes by LDRD and STRD.  armv6-m keeps
+   --  Thumb-1's homes and rotates a word by RORS through a register.
    procedure Pair_Selection (Item : in out Landin.Testing.Context);
    procedure Pair_Selection (Item : in out Landin.Testing.Context) is
       LF_Text : constant String := [1 => Character'Val (10)];
@@ -503,13 +503,13 @@ package body Landin.Tests.Cortex_Suite is
                               ", lsr #1" & LF_Text)
            and then not Contains (Routine (Wide, "rotate_13"), "bl ")
            and then not Contains (Routine (Wide, "rotate_13"), "rsbs"),
-         "R16.97: Thumb-2 rotates a pair by a constant with shifted-operand"
+         "D6938: Thumb-2 rotates a pair by a constant with shifted-operand"
          & " ORRs");
       Landin.Testing.Check
         (Item, Routine (Wide, "rotate_32") /= ""
            and then not Shifted (Routine (Wide, "rotate_32"))
            and then not Contains (Routine (Wide, "rotate_32"), "lsls"),
-         "R16.97: a rotation by 32 exchanges the pair's words");
+         "D6938: a rotation by 32 exchanges the pair's words");
       Landin.Testing.Check
         (Item, Contains (Routine (Wide, "rotate_word"), HT & "ror r")
            and then Contains (Routine (Wide, "rotate_word"),
@@ -518,7 +518,7 @@ package body Landin.Tests.Cortex_Suite is
                               HT & "rors r")
            and then not Shifted (Routine (Narrow, "rotate_13"))
            and then Contains (Routine (Narrow, "rotate_13"), HT & "orrs "),
-         "R16.97: Thumb-2 rotates a word by one ROR, armv6-m by RORS and"
+         "D6938: Thumb-2 rotates a word by one ROR, armv6-m by RORS and"
          & " a pair by Thumb-1's shifts");
       Landin.Testing.Check
         (Item, Contains (Routine (Wide, "mixed"), HT & "adcs r")
@@ -526,12 +526,12 @@ package body Landin.Tests.Cortex_Suite is
            and then not Contains (Routine (Wide, "mixed"), "ldrd r0")
            and then not Contains (Routine (Wide, "mixed"), "str r1")
            and then Contains (Routine (Narrow, "mixed"), "str r1, [sp"),
-         "R16.97: a pair stays held around a loop at Thumb-2 only");
+         "D6937: a pair stays held around a loop at Thumb-2 only");
       Landin.Testing.Check
         (Item, Contains (Routine (Wide, "pressed"), HT & "umull r8, r10,")
            and then Contains (Routine (Wide, "pressed"), HT & "strd r")
            and then Contains (Routine (Wide, "pressed"), HT & "ldrd r"),
-         "R16.97: more pairs live than registers hold go to their homes"
+         "D6937: more pairs live than registers hold go to their homes"
          & " by LDRD and STRD");
    end Pair_Selection;
 
