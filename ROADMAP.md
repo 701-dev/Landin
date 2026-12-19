@@ -1900,7 +1900,7 @@ All 924 images of the 33 crypto fixtures fit their limits. Batch 57 gate: run `5
 
 ### R29.80 — Erasure complete and measured
 
-Status: planned
+Status: active
 Depends on: R29.50
 Review: required
 
