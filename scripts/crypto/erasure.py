@@ -611,8 +611,10 @@ def hash_families():
     hkdf.finalize_512(mac_512, info, derived) else begin panic.require(false) end
 """, kdf512, ("mac_512", "hmac.state_512"), kdf_in + (h512,), kdf_imports),
     ]
-    return [Family("sha2", "SHA-2 and HMAC", sha2),
-            Family("hkdf", "HKDF", kdfs, scratch32=8161)]
+    #  Each pair of families fits a 32 KiB Cortex-M0 image at none/off.
+    return [Family("sha2", "SHA-2", sha2[:4]), Family("hmac", "HMAC", sha2[4:]),
+            Family("hkdf", "HKDF-SHA-256", kdfs[:3], scratch32=8161),
+            Family("hkdf-512", "HKDF-SHA-512", kdfs[3:])]
 
 
 def sponge_families():
@@ -734,10 +736,11 @@ def curve_families():
             Entry("x25519 refusing a zero exchange", """    ok := curve25519.x25519(scalar, zero, output[0..<32])
     panic.require(not ok)
 """, x, None, xdecl + ("mut zero: [32]u8 = zeroed\n",), imports)], depth32=3712),
-        Family("ed25519", "Ed25519 signing", [
+        Family("ed25519-public", "Ed25519 public keys", [
             Entry("curve25519.ed_public", """    curve25519.ed_public(seed, output[0..<32])
 """, [("seed", seed)] + list(zip(ed_names, ed_secrets(seed, None))), None,
-                  (literal("seed", seed), out), ["core/curve25519"]),
+                  (literal("seed", seed), out), ["core/curve25519"])], depth32=3712),
+        Family("ed25519-sign", "Ed25519 signing", [
             Entry("curve25519.ed_sign", """    curve25519.ed_sign(seed, message, output)
 """, [("seed", seed)] + list(zip(ed_names, ed_secrets(seed, message))), None,
                   (literal("seed", seed), literal("message", message), out),
@@ -1089,7 +1092,8 @@ LIBRARY = ("core", "hosted", "platform", "numeric", "strings")
 #  The wipe each control removes, the family whose scan must find what it
 #  leaves, and the secret it must be found as.
 CONTROLS = (
-    ("core/sha3/sha3.ldn", "    erase(usize(addr row), sizeof keccak_row)\n", "sha3",
+    ("core/sha3/sha3.ldn", "    raw: ptr mut [5 * sizeof u64]u8 = ptr(usize(addr row))\n"
+     "    mem.zero_explicit(raw.val[0..<5 * sizeof u64])\n", "sha3",
      "row left by permutation"),
     ("core/blake3/blake3.ldn", "    erase(usize(addr block), sizeof output_block)\n", "blake3",
      "compression"),

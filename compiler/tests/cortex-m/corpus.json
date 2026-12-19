@@ -1847,13 +1847,22 @@
     "runtime/crypto-erasure-chacha": {
       "mode": "execute"
     },
-    "runtime/crypto-erasure-ed25519": {
+    "runtime/crypto-erasure-ed25519-public": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-ed25519-sign": {
       "mode": "execute"
     },
     "runtime/crypto-erasure-gcm": {
       "mode": "execute"
     },
     "runtime/crypto-erasure-hkdf": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-hkdf-512": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-hmac": {
       "mode": "execute"
     },
     "runtime/crypto-erasure-sha2": {

@@ -325,7 +325,11 @@ class HashFlowTests(unittest.TestCase):
                     audit(body)
 
             array = "mut t: [2]usize = zeroed"
-            indexed = ("t[usize(flags & 1)] = usize(words.val[2])\n"
+            #  compress writes its words through the caller's block, and a
+            #  secret indirect u32 store taints every u32 load, flags among
+            #  them; the public index is the usize size so the control
+            #  still reaches the comparison through the local array.
+            indexed = ("t[size & 1] = usize(words.val[2])\n"
                        "    if t[0] == 0 then v[0] = 1 end if")
             stores = (
                 ("STORE_INDIRECT", "mut t: u32 = 0\n    p := addr t\n"

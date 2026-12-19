@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: D7158 erasure scan of SHA-2 and HMAC: after every public entry no 16 bytes in a row of a key, clamped scalar, round key or chaining word stay below the caller or in the returned state, and the scan finds a control's unwiped copy
+summary: D7158 erasure scan of SHA-2: after every public entry no 16 bytes in a row of a key, clamped scalar, round key or chaining word stay below the caller or in the returned state, and the scan finds a control's unwiped copy
 root: ../../../../..
 constructs: 0150, 0570, 1030
 program: main.ldn
