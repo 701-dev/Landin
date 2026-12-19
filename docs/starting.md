@@ -15,8 +15,8 @@ each command this guide runs.
 - `refine`, Landin's compiler, on your `PATH`.
 - The system's C compiler driver, which `refine` uses as the linker:
   GCC on Linux, Xcode's command-line tools on macOS and the base system's
-  `cc` on FreeBSD. The README's
-  [linker section](../README.md#the-linker-on-linux-and-macos) says which
+  `cc` on FreeBSD. The installing page's
+  [linker section](install.md#the-linker-on-linux-and-macos) says which
   names it looks for.
 - Git, only for the packages you fetch from somewhere else.
 
