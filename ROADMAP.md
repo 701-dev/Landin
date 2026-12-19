@@ -665,7 +665,7 @@ and the library guide distinguishes 32-bit and 64-bit limbs. Gate run
 
 ### R22.115 — The library measured again, with parts for the new modules
 
-Status: planned
+Status: active
 Depends on: none
 
 `library-costs.md`'s table of every operation predates `R22.110` to
