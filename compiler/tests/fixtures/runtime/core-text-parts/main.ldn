@@ -43,6 +43,7 @@ end trims
 splits: () -> (yes: bool) =
     yes = gives("a,b,,c", text.split("a,b,,c", ","), "a|b||c|")
           and gives(",a,", text.split(",a,", ","), "|a||")
+          and gives(",é,,😀,", text.split(",é,,😀,", ","), "|é||😀||")
           and gives("", text.split("", ","), "|")
           and gives("abc", text.split("abc", ","), "abc|")
           and gives("a=>b=>", text.split("a=>b=>", "=>"), "a|b||")

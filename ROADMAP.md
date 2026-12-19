@@ -822,7 +822,7 @@ gave identical work and fallbacks with the kernels on and off, and the
 
 ### R22.118 — `core/text`'s split and replace
 
-Status: planned
+Status: complete
 Depends on: none
 
 `text-split` takes 6.66 times a plain C loop's time on x86-64 and 3.72 on
@@ -839,6 +839,18 @@ with no other operation slower, reverse-complement and regex-redux
 included; the `text-*` fixtures unchanged, with cases for an empty
 field, a delimiter at either end and a multi-byte character beside the
 delimiter; firmware images that reach `core/text` within their limits.
+
+Done: A one-byte text separator goes straight to the vector search.
+For patterns up to 16 bytes, replacement scans for the last byte first.
+A growing builder reserves equal-width output once when no input
+borrows its buffer. Against 9d0bb1d74024, split and replace fell from
+8.37 and 2.90 times C to 5.38 and 1.59 on x86-64 (paired medians),
+and from 3.71 and 3.40 to 2.06 and 2.08 on arm64. The other text
+operations kept their instruction sequences. On x86-64, formatting
+f64 and decoding Shift JIS took 9% longer in the combined image,
+within 0.1% when linked at matching addresses. Both hosts kept
+identical code for regex-redux and reverse-complement. SR-4366 records
+the indirect calls left in the split loop.
 
 ### R22.119 — The `numeric` leaders
 
