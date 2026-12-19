@@ -38,6 +38,8 @@ class Parts(unittest.TestCase):
             self.assertTrue((fixture / "fixture.meta").is_file(), part["part"])
             reference = part["reference"]
             self.assertTrue((library_costs.PARTS / reference["source"]).is_file())
+            for extra in reference.get("sources", []):
+                self.assertTrue((library_costs.PARTS / extra).is_file())
             self.assertIn(reference.get("language", "c"), ("c", "c++"))
             names = [op["name"] for op in part["operations"]]
             names += [op["second_reference"]["name"] for op in part["operations"]

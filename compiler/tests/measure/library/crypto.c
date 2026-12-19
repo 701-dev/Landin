@@ -30,14 +30,9 @@
 #include <monocypher.h>
 #include <monocypher-ed25519.h>
 
-/* Declare only libtomcrypt's SHA-3 entry points to avoid header macro
- * collisions with wolfSSL (XMALLOC, byte, blake2s_init).  libtomcrypt's
- * hash_state union is <= 256 bytes; 512 bytes aligned to 8 leaves headroom. */
-typedef struct { uint64_t opaque[64]; } ltc_hash_state;
-extern int sha3_256_init(ltc_hash_state *md);
-extern int sha3_512_init(ltc_hash_state *md);
-extern int sha3_process(ltc_hash_state *md, const unsigned char *in, unsigned long inlen);
-extern int sha3_done(ltc_hash_state *md, unsigned char *out);
+/* Defined in crypto_tomcrypt.c to keep <tomcrypt.h> separate from wolfSSL. */
+extern void ltc_sha3_256(const uint8_t *msg, size_t len, uint8_t out[32]);
+extern void ltc_sha3_512(const uint8_t *msg, size_t len, uint8_t out[64]);
 
 #define FNV_OFFSET UINT64_C(0xcbf29ce484222325)
 #define FNV_PRIME  UINT64_C(0x100000001b3)
@@ -315,10 +310,7 @@ static uint64_t op_sha3_256(size_t size, size_t reps, int accel) {
     uint64_t hash = FNV_OFFSET;
     if (!accel) {
         for (size_t r = 0; r < reps; r++) {
-            ltc_hash_state hs;
-            sha3_256_init(&hs);
-            sha3_process(&hs, msg, (unsigned long)size);
-            sha3_done(&hs, digest);
+            ltc_sha3_256(msg, size, digest);
             fold_bytes(&hash, digest, 32);
         }
     } else {
@@ -342,10 +334,7 @@ static uint64_t op_sha3_512(size_t size, size_t reps, int accel) {
     uint64_t hash = FNV_OFFSET;
     if (!accel) {
         for (size_t r = 0; r < reps; r++) {
-            ltc_hash_state hs;
-            sha3_512_init(&hs);
-            sha3_process(&hs, msg, (unsigned long)size);
-            sha3_done(&hs, digest);
+            ltc_sha3_512(msg, size, digest);
             fold_bytes(&hash, digest, 64);
         }
     } else {

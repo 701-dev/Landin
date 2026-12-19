@@ -695,7 +695,9 @@ Done: Added `wire` (23 operations, 10 modules) and `crypto` (15 operations,
 7 modules, portable C primary and wolfSSL 5.9.1 / libblake3 second
 references per maintainer decision) under `compiler/tests/measure/library/`
 and `compiler/tests/fixtures/runtime/measure-library-{wire,crypto}`, with
-reference choices recorded in `D6917`. Recorded 288 size baseline keys
+reference choices recorded in `D6917` (noting the handwritten C++ RFC 4180
+streaming-loop exception for CSV, as pinned nixpkgs's `rapidcsv` 8.99 is
+DOM-only). Recorded 288 size baseline keys
 across the five nix hosted targets (`linux-x86-64`, `linux-arm64`,
 `linux-rv64`, `windows-x86-64`, `windows-arm64`; +44 s combined) and 72
 `linux-rv64` instruction keys (+21 s); `library-wire` and `library-crypto`

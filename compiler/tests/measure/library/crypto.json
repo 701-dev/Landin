@@ -3,6 +3,9 @@
  "fixture": "runtime/measure-library-crypto",
  "reference": {
   "source": "crypto.c",
+  "sources": [
+   "crypto_tomcrypt.c"
+  ],
   "language": "c",
   "nix": [
    "bearssl",
