@@ -2275,7 +2275,7 @@ clean.
 Done: the README's install routes moved to `docs/install.md`, a page of
 the site's language group behind the README's table (Q-1301, so the item
 gates alone), and the musl account to `compiler/ada/TOOLCHAIN.md`; the
-README fell from 843 lines to under 500. A table under "What to read
+README fell from 843 lines to 511. A table under "What to read
 next" and a line under the front page's cards reach projects, data
 formats, dates, cryptography, HTTP and WebAssembly in one click, and
 WebAssembly has its own targets table. The dice listing writes `{:2}`

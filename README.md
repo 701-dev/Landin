@@ -89,9 +89,9 @@ Run `refine version`. It names the compiler: a release, or
 exactly on a release's tag; a build with uncommitted changes adds the
 revision and `dirty`. Its `library: ` line names the directory the standard
 library is read from: the archive's `lib/landin`, the one in Homebrew's
-directory for the package, or the clone. The lines under it name the
-`citations.txt` that `refine explain` reads, say whether it can be read,
-and list each command shipped beside `refine` with its path.
+directory for the package, or the clone. From 0.2.11, the lines under it
+name the `citations.txt` that `refine explain` reads, say whether it can
+be read, and list each command shipped beside `refine` with its path.
 
 Use 0.2.9 or later: [the first program](#your-first-program) needs
 `refine run` and `hosted/blocking`, both newer than 0.2.8.
