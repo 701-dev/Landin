@@ -59,7 +59,7 @@ against the MPFR, MPC and GMP of `flake.lock`'s nixpkgs, which `nix build
 
 ## Size on Cortex-M0
 
-What each fixture's image holds on Cortex-M0's constrained reference at
+Historical breakdown of each image on Cortex-M0's constrained reference at
 `size/auto`, measured by the firmware lane's map of the linked image, in
 bytes. `core/math` is the routines the fixture calls and their private
 helpers, at both widths unless the name says one, with the concept's
@@ -105,15 +105,19 @@ the rest is the fixture's own tables and checks.
 | `math-tangent` | 15906 | 12674 | 3522 | 31512 |
 | `math-tanh` | 7264 | 13498 | 3410 | 23680 |
 
+With D5900's direct integer conversion and the three-product approximation,
+the mixed-width `math-sine`, `math-cosine` and `math-tangent` fixtures now
+use 23,516, 23,524 and 26,044 bytes of `.text` at `size/auto`.
+
 The trigonometric fixtures carry the Payne-Hanek argument reduction and
 its table, about 9 KiB at `none/off` and 5 at `size/auto`, which every
 `sin`, `cos` and `tan` takes at `f64`; at `f32` they reduce and evaluate
 in integers and link no soft double (D4155), so a program calling
-`math.sin` at `f32` alone needs 11,816 bytes at `none/off` and 5,804 at
-`size/auto`, where its two dozen 64-bit shifts by a constant are a few
-instructions each (D4149). At `none/off` the images of the trigonometric
-fixtures but the arctangent's, and of the hyperbolic, error and gamma
-fixtures, exceed the 32 KiB of flash, which
+`math.sin` at `f32` alone needs 11,284 bytes of flash at `none/off` and 5,464 at
+`size/auto`, with constant shifts inline and the runtime’s direct
+conversion from `u64` to `f32` (D4149, D5900). At `none/off`, the
+trigonometric fixtures except arctangent, along with the hyperbolic,
+error and gamma fixtures, exceed the 32 KiB of flash, which
 `compiler/tests/cortex-m/corpus.json` records as their profile limits; the
 other profiles execute them. The arctangent's and `pow` at `f64` fit at
 every profile since the firmware runtime subtracts and multiplies with

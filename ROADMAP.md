@@ -762,7 +762,7 @@ and the performance dashboard. The 144 `darwin-arm64` (36), `freebsd-x86-64`
 
 ### R22.116 — An exact high product in `trig_f32`
 
-Status: planned
+Status: complete
 Depends on: none
 
 Takes `SR-2756`'s `trig_f32` clause. `core/math`'s `multiply_high` drops
@@ -782,6 +782,16 @@ no slower on x86-64; Cortex-M0 and RV32 `.text` of the `f32`
 trigonometry fixtures no larger, with no double soft float linked;
 `SR-2756` cut to its `bits.read_u32`, hardware AES-GCM and Cortex-M0
 `f32` clauses.
+
+Done: D4155 now takes D4820's exact high word at all eight sites on
+x86-64, arm64 and RV64. Loading the reciprocal slope whole prevented
+early constant folding, and forming the sine argument first removed
+two x86-64 spills. Sine, cosine and tangent took 7.7%, 8.3% and 35.5%
+less time on arm64 and 3.2%, 2.0% and 60.4% less on x86-64. No result
+changed over all `f32` inputs, and MPFR measured at most 0.5003 ulp.
+Small targets retain the three products. D5900's conversion shrank the
+`size/auto` probes by 36 bytes of text on Cortex-M0 and 96 on RV32IMAC,
+with no double helper. Removed the trig clause of `SR-2756`.
 
 ### R22.117 — `strings/regex`'s search, captures and compile
 
@@ -822,7 +832,7 @@ gave identical work and fallbacks with the kernels on and off, and the
 
 ### R22.118 — `core/text`'s split and replace
 
-Status: planned
+Status: complete
 Depends on: none
 
 `text-split` takes 6.66 times a plain C loop's time on x86-64 and 3.72 on
@@ -839,6 +849,18 @@ with no other operation slower, reverse-complement and regex-redux
 included; the `text-*` fixtures unchanged, with cases for an empty
 field, a delimiter at either end and a multi-byte character beside the
 delimiter; firmware images that reach `core/text` within their limits.
+
+Done: A one-byte text separator goes straight to the vector search.
+For patterns up to 16 bytes, replacement scans for the last byte first.
+A growing builder reserves equal-width output once when no input
+borrows its buffer. Against 9d0bb1d74024, split and replace fell from
+8.37 and 2.90 times C to 5.38 and 1.59 on x86-64 (paired medians),
+and from 3.71 and 3.40 to 2.06 and 2.08 on arm64. The other text
+operations kept their instruction sequences. On x86-64, formatting
+f64 and decoding Shift JIS took 9% longer in the combined image,
+within 0.1% when linked at matching addresses. Both hosts kept
+identical code for regex-redux and reverse-complement. SR-4366 records
+the indirect calls left in the split loop.
 
 ### R22.119 — The `numeric` leaders
 
