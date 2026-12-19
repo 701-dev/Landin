@@ -56,15 +56,18 @@ run. The description is refused when the tool could not be started, did
 not answer within 10 seconds, was ended by a signal or exited with a
 nonzero status; when the answer is not JSON or not an object; when a key
 is missing or has the wrong type; and when it gives another format or
-another name, claims `L`, or has a malformed prefix.
+another name, claims `L`, or has a malformed prefix. `refine help`'s
+listing does not refuse: it shows such a command as `incompatible:` with
+its path and the reason.
 
 ### 2. `refine-NAME ARGS...`
 
 Run for `refine NAME ARGS...`. The tool receives every word after NAME,
 exactly as written, in order, empty ones included. `refine` expands no
 `@file` and parses no option in them, so `--help` and `@args` there are
-the tool's own. Standard input, output and error are the terminal's, and
-`refine` exits with the tool's status (D1484).
+the tool's own. The tool inherits `refine`'s standard input, output and
+error, the terminal's unless they were redirected, and `refine` exits
+with the tool's status (D1484).
 
 ### 3. `refine-NAME --help`
 
@@ -102,7 +105,8 @@ For runs, `--help`, `--complete` and `explain`, `refine` sets
 resolved, replacing any value the caller had. It is empty when the host
 cannot name that path. A tool that calls the compiler back should run that
 path, and fall back to `refine` on `PATH` when the variable is unset, as
-it is when the tool is run by its own name (D1486).
+it usually is when the tool is run by its own name: then it has whatever
+value its caller's environment gave it (D1486).
 
 ## What a build tool reads
 

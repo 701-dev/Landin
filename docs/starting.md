@@ -336,10 +336,11 @@ is not checked.
 printf '.landin/\n' >> .gitignore
 ```
 
-A fresh clone with a committed `vendor/` builds at once, offline. Without
-`vendor/`, `refine build` refuses each remote package with L0707 until
-`refine fetch` has fetched it into your cache. In CI, `refine fetch
---check` exits 1 when the lock is out of date.
+A fresh clone with a committed `vendor/` builds offline. Without
+`vendor/`, it builds when your cache already holds the locked trees;
+otherwise `refine build` refuses each missing one with L0707 until
+`refine fetch` has fetched it into your cache. In CI,
+`refine fetch --check` exits 1 when the lock is out of date.
 
 ## Changing your mind
 
