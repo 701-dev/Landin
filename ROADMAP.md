@@ -864,7 +864,7 @@ the indirect calls left in the split loop. Batch 57 gate: run `50527893577`.
 
 ### R22.119 — The `numeric` leaders
 
-Status: planned
+Status: complete
 Depends on: R22.115
 
 The largest multiples left in `methods` at the last whole-library run,
@@ -887,6 +887,19 @@ bit-identical where the item claims no change; `math_oracle.py` passing
 and the `numeric/learn`, `numeric/optimize` and `numeric/distribution`
 fixtures converging as before; Cortex-M0 sizes of the float fixtures
 within their limits.
+
+Done: Against `9d0bb1d74024` on x86-64/arm64, reusing four contiguous
+features across centres took 0.755/0.627 of the time, skipping the
+standard normal's zero residual 0.947/0.892, computing just the requested
+gamma tail 0.535/0.550 and multiplying directly in the normal range for
+complex exp 0.884/0.777 at f64. Firmware retains the original distance
+loop to fit the RV32 shared learning image. BFGS already vectorizes its
+single update pass and explicit groups cost 3.47 times as much on arm64,
+so it stands. `compiler/tests/measure/library-costs.md` records the
+profiles, placement test for negation and comparison of all 25 methods.
+The reference checks, convergence fixtures and 100,000 complex oracle
+inputs per width passed. The Cortex-M0 float fixture used at most
+16,272 of 32,768 flash bytes.
 
 ### R22 gate
 
