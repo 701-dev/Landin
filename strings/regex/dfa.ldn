@@ -30,6 +30,19 @@ match_flag: u8 = 8
 --  ahead to the next place a literal prefix occurs.
 start_flag: u8 = 16
 
+--  With regex_kernels a forward table of at most 2^30 entries stores
+--  the destination row offset and both search flags. The two flags
+--  exclude each other, so the unknown entry stays distinct.
+row_mask: u32 = 0x3fff_ffff
+row_match: u32 = 0x4000_0000
+row_start: u32 = 0x8000_0000
+
+--  Use capacity, which stays fixed through cache clears, so the reader
+--  and writer always agree. Larger tables keep plain state numbers.
+packed_rows: (table: mem.storage(u32)) -> (yes: bool) =
+    yes = regex_kernels and mem.capacity(table) <= usize(row_match)
+end packed_rows
+
 dead_state: u32 = 0
 unknown_state: u32 = 0xffff_ffff
 quit_state: u32 = 0xffff_fffe
@@ -483,7 +496,14 @@ step_state: (inout cache: dfa_cache, code: program, state: u32, byte: u8)
     return when target == quit_state or cache.clears <> before_clear
     class: usize = class_of(cache, byte)
     table: []mut u32 = mem.used(cache.table)
-    table[usize(state) * cache.stride + class] = target
+    mut entry: u32 = target
+    if not cache.longest and packed_rows(cache.table) then
+        entered: dfa_state = state_at(cache, target)
+        entry = u32(usize(target) * cache.stride)
+        if entered.flags & start_flag <> 0 then entry = entry | row_start end if
+        if entered.flags & match_flag <> 0 then entry = entry | row_match end if
+    end if
+    table[usize(state) * cache.stride + class] = entry
 end step_state
 
 --  The state of the first `count` instructions of `stepped`, with `flags`: one already cached, or a new one.  It clears the
@@ -596,7 +616,7 @@ end before_position
 
 --  Search forward from `origin` for where the leftmost-first match ends,
 --  or with `earliest` for where any match first ends.
-dfa_forward: (inout cache: dfa_cache, code: program, literals: literal_set,
+dfa_forward: (inout cache: dfa_cache, code: ptr program, literals: ptr literal_set,
               inout watch: prefilter_watch, bytes: []u8, origin: usize,
               anchored: bool, earliest: bool)
              -> (outcome: u8, ends: usize) =
@@ -609,13 +629,13 @@ dfa_forward: (inout cache: dfa_cache, code: program, literals: literal_set,
                                                                    bytes,
                                                                    origin)
     return when quit_at_start
-    start: u32 = if anchored then code.start else code.unanchored end if
+    start: u32 = if anchored then code.val.start else code.val.unanchored end if
     slot: usize = usize(first_before) * 2 + (if anchored then 1 else 0 end if)
-    mut state: u32 = start_state(cache, code, start, first_before, slot)
+    mut state: u32 = start_state(cache, code.val, start, first_before, slot)
     return when state == quit_state
     mut found: bool = false
     mut at: usize = origin
-    mut skipping: bool = literals.usable and not anchored and not watch.inert
+    mut skipping: bool = literals.val.usable and not anchored and not watch.inert
     mut skipped_at: usize = unset
     loop do
         mut pending: bool = false
@@ -631,35 +651,74 @@ dfa_forward: (inout cache: dfa_cache, code: program, literals: literal_set,
             stride: usize = cache.stride
             quit_from: usize = cache.quit_from
             began: usize = at
-            while at < lenof bytes do
-                if skipping and at <> skipped_at
-                  and states[usize(state)].flags & start_flag <> 0 then
-                    skip = true
-                    break
+            --  Choose once per run of built transitions. Only the cold
+            --  paths outside the loop need the state number again.
+            if packed_rows(cache.table) then
+                mut row: u32 = u32(usize(state) * stride)
+                if states[usize(state)].flags & start_flag <> 0 then
+                    row = row | row_start
                 end if
-                class: usize = usize(classes[usize(bytes[at])])
-                if class >= quit_from then
-                    cache.work += u64(at - began)
-                    return
-                end if
-                target: u32 = table[usize(state) * stride + class]
-                if target == unknown_state then
-                    pending = true
-                    break
-                end if
-                state = target
-                inc at
-                if states[usize(state)].flags & match_flag <> 0 then
-                    found = true
-                    ends = at - 1
-                    if earliest then
+                while at < lenof bytes do
+                    if skipping and at <> skipped_at
+                      and row & row_start <> 0 then
+                        skip = true
+                        break
+                    end if
+                    class: usize = usize(classes[usize(bytes[at])])
+                    if class >= quit_from then
                         cache.work += u64(at - began)
-                        outcome = dfa_found
                         return
                     end if
-                end if
-                break when state == dead_state
-            end while
+                    target: u32 = table[usize(row & row_mask) + class]
+                    if target == unknown_state then
+                        pending = true
+                        break
+                    end if
+                    row = target
+                    inc at
+                    if row & row_match <> 0 then
+                        found = true
+                        ends = at - 1
+                        if earliest then
+                            cache.work += u64(at - began)
+                            outcome = dfa_found
+                            return
+                        end if
+                    end if
+                    break when row == dead_state
+                end while
+                state = u32(usize(row & row_mask) / stride)
+            else
+                while at < lenof bytes do
+                    if skipping and at <> skipped_at
+                      and states[usize(state)].flags & start_flag <> 0 then
+                        skip = true
+                        break
+                    end if
+                    class: usize = usize(classes[usize(bytes[at])])
+                    if class >= quit_from then
+                        cache.work += u64(at - began)
+                        return
+                    end if
+                    target: u32 = table[usize(state) * stride + class]
+                    if target == unknown_state then
+                        pending = true
+                        break
+                    end if
+                    state = target
+                    inc at
+                    if states[usize(state)].flags & match_flag <> 0 then
+                        found = true
+                        ends = at - 1
+                        if earliest then
+                            cache.work += u64(at - began)
+                            outcome = dfa_found
+                            return
+                        end if
+                    end if
+                    break when state == dead_state
+                end while
+            end if
             cache.work += u64(at - began)
         end
         if skip then
@@ -682,14 +741,14 @@ dfa_forward: (inout cache: dfa_cache, code: program, literals: literal_set,
                 (before: skip_before, quit: skip_quit) := before_position(
                     cache, bytes, at)
                 return when skip_quit
-                state = start_state(cache, code, code.unanchored, skip_before,
+                state = start_state(cache, code.val, code.val.unanchored, skip_before,
                                     usize(skip_before) * 2)
                 return when state == quit_state
             end if
             continue
         end if
         break when not pending
-        target: u32 = step_state(cache, code, state, bytes[at])
+        target: u32 = step_state(cache, code.val, state, bytes[at])
         return when target == quit_state
         state = target
         inc at
@@ -705,7 +764,7 @@ dfa_forward: (inout cache: dfa_cache, code: program, literals: literal_set,
         break when state == dead_state
     end loop
     if at >= lenof bytes and state <> dead_state then
-        if accepts(cache, vec.used(code.insts), state, end_of_text) then
+        if accepts(cache, vec.used(code.val.insts), state, end_of_text) then
             found = true
             ends = lenof bytes
         end if
@@ -715,7 +774,7 @@ end dfa_forward
 
 --  Search backward from `ends` to `origin` with the reversed program for
 --  the earliest position a match ending at `ends` begins at.
-dfa_reverse: (inout cache: dfa_cache, code: program, bytes: []u8,
+dfa_reverse: (inout cache: dfa_cache, code: ptr program, bytes: []u8,
               ends: usize, origin: usize) -> (outcome: u8, begins: usize) =
     outcome = dfa_gave_up
     begins = 0
@@ -728,7 +787,7 @@ dfa_reverse: (inout cache: dfa_cache, code: program, bytes: []u8,
         return when quits(cache, byte)
         first_before = kind_of(byte)
     end if
-    mut state: u32 = start_state(cache, code, code.start, first_before,
+    mut state: u32 = start_state(cache, code.val, code.val.start, first_before,
                                  usize(first_before) * 2 + 1)
     return when state == quit_state
     mut found: bool = false
@@ -764,7 +823,7 @@ dfa_reverse: (inout cache: dfa_cache, code: program, bytes: []u8,
             cache.work += u64(began - at)
         end
         break when not pending
-        target: u32 = step_state(cache, code, state, bytes[at - 1])
+        target: u32 = step_state(cache, code.val, state, bytes[at - 1])
         return when target == quit_state
         state = target
         dec at
@@ -782,7 +841,7 @@ dfa_reverse: (inout cache: dfa_cache, code: program, bytes: []u8,
             return when quits(cache, byte)
             next = usize(byte)
         end if
-        if accepts(cache, vec.used(code.insts), state, next) then
+        if accepts(cache, vec.used(code.val.insts), state, next) then
             found = true
             begins = origin
         end if

@@ -785,7 +785,7 @@ trigonometry fixtures no larger, with no double soft float linked;
 
 ### R22.117 — `strings/regex`'s search, captures and compile
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -808,6 +808,17 @@ on `runtime/regex-engines-agree`, `regex-linear-time`,
 `regex-prefilter-watch` and `regex-redux-patterns`, and the fuzz corpus
 unchanged; firmware images that reach `strings/regex` within their
 limits, a part that costs flash kept under `library_kernels`.
+
+Done: The forward DFA caches row offsets and flags together. Searches
+borrow the tables and accept one-byte prefixes after the watch counts
+them. The compiler builds ASCII classes directly from sorted ranges,
+and replacement appends a literal template in one call. Against
+`9d0bb1d74024`, median wall time fell on x86-64 and arm64 respectively
+by 22% and 46% for replace, 8% and 16% for captures, 8% and 20% for
+level, 13% and 27% for IP and 7% and 8% for compile. Variants took 12%
+and 27% less time and regex-redux 9% and 18% less. The seeded comparison
+gave identical work and fallbacks with the kernels on and off, and the
+56 firmware images met their limits.
 
 ### R22.118 — `core/text`'s split and replace
 
