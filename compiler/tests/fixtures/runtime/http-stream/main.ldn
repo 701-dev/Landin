@@ -187,6 +187,9 @@ public main: () -> (code: i32) =
     return when not no_output("GET / HTTP/1.1\r\nHost: x\nX: y\r\n\r\n", false)
     code = 4
     return when not refused("POST / HTTP/1.1\r\n\r\n\r\n", false, http.invalid, 0)
+    -- An end of input before any byte of a message is refused, as inside one.
+    return when not refused("", false, http.invalid, 0)
+    return when not refused("", true, http.invalid, 0)
     code = 5
     return when not refused("POST / HTTP/1.1\r\nHost: x\r\nHost: y\r\n\r\n", false, http.invalid, 0)
     code = 6

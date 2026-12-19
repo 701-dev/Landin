@@ -29,9 +29,9 @@ modules added since the last pass, `core/date`, `core/date/tz`,
   encrypting and making an HTTP request.
 - Order: the sections stood in one list in which `strings`, `numeric` and
   `core/big` interleaved with `core`. They are now grouped by namespace,
-  `core`, `numeric`, `strings`, `hosted` and `platform`, the site's order,
+  `core`, `numeric`, `strings`, `hosted` and `platform`,
   each group under a heading, `## The core modules` and the rest, with a
-  paragraph naming its subjects in order. The site's renderer takes that
+  paragraph naming its subjects. The site's renderer takes that
   paragraph into the namespace's group of its index rather than into the
   module page before it. A script held the regrouping to every line of
   the base.
@@ -128,6 +128,65 @@ found no lost meaning.
 
 ## Findings left open
 
-Recorded in `SR-4246`: accuracy findings 9, 11, 13, 15, 16, 17 and 21 to
-25 above, the rest of 28, the page's decision numbers, and the contributor evidence the
-pass kept under subheads.
+Recorded in `SR-4246`, each with the symptom the accuracy audit gave
+and where its source is:
+
+- 9: "Reading a signature" states the all-or-none rule for type
+  parameters without the fixed formals, and describes an `any` value as
+  the object itself rather than a pointer and evidence that borrow it
+  (`spec.md`'s rules on generic calls and `any`).
+- 11: `core/date`'s section suggests a fallible call reports any
+  invalid input as an atom, but `add_months` and the other calls trap
+  on an invalid input date; readers should check a hand-built date with
+  `is_valid` first (`core/date/date.ldn`, the calendar arithmetic).
+- 13: `core/date`'s text formats leave open whether `parse_moment`
+  takes a date alone with an offset (it requires a time), and omit the
+  accepted lowercase `z`, both offset signs and the `T`, `t` or space
+  separator; midnight for a date alone belongs to `parse_date_time`
+  (`core/date/date.ldn`, the RFC 3339 readers).
+- 15: `core/date/tz` promises complete validation of a TZif file and no
+  copying; the loader bounds both blocks, checks the body it uses,
+  skips the version 1 body of a version 2 to 4 file and stores the
+  footer's rule, and a version 1 file is not held to its exact end
+  (`core/date/tz/tz.ldn`, `load` and its doc comment).
+- 16: `tz.is_zone_name` reads as confining a name to the zone
+  directory; it only refuses absolute paths and dot components and
+  never resolves links (`core/date/tz/tz.ldn`, `is_zone_name`).
+- 17: `core/date/tz`'s comment on POSIX rules can be read as allowing a
+  one-byte quoted name; both forms need 3 to 15 bytes, quoting only
+  widens the characters, and both daylight offsets stay within a day
+  (`core/date/tz/tz.ldn`, the POSIX rule reader).
+- 21: `core/data`'s example says declaring the reader first keeps its
+  text alive; a later call can overwrite the reader's scratch, so the
+  example needs input-backed text, and a general reader copies before
+  advancing or retains a tree (`runtime/library-shared-data`,
+  `core/json/json.ldn`, `core/data/data.ldn`).
+- 22: `core/data` divides integer kinds by sign alone; JSON's token
+  `-0` is a `data.integer` though its value is zero
+  (`core/json/json.ldn`, the number reader; `core/data/data.ldn`).
+- 23: `core/data` promises a byte position, of the offending byte, from
+  every reader; tree, TOML and XML cursors report node positions, CSV
+  a field's start and JSON a number's start (`core/data/tree.ldn`,
+  `core/toml/bridge.ldn`, `core/data/xml/data_bridge.ldn`,
+  `core/csv/reader.ldn`, `core/json/json.ldn`, D6507).
+- 24: `core/data/xml`'s projection gives its 64-byte key cap and its
+  refusal of mixed content for both directions; the cursor caps
+  attribute keys and refuses text beside children, while the writer
+  caps every key and can write both `#text` and child elements, so
+  attributes must come before content (`core/data/xml/data_bridge.ldn`,
+  `core/data/xml/writer.ldn`, `runtime/data-xml`).
+- 25: `core/toml`'s conversion example leaves unclear that the adapter
+  accepts only the two required root strings and writes the keyword
+  manifest, which the driver reads and checks, and that the three node
+  slots include the root (`scripts/toml/manifest.ldn`,
+  `scripts/toml/check.sh`).
+- 28, its rest: `core/math`'s accuracy paragraph treats zero distance
+  from a correctly rounded reference as zero error against the real
+  result, and does not name Arb as `log_gamma`'s reference
+  (`core/math/math.ldn`'s accuracy comments,
+  `compiler/tests/math/README.md`).
+
+Besides these, `SR-4246` carries the page's 37 decision numbers and the
+contributor evidence the pass kept under subheads of their own:
+fixture and oracle-script names in "Conformance and size" sections and
+the TOML and conversion-cost reproduction commands.

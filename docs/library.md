@@ -224,6 +224,8 @@ public main: () -> (code: i32) =
 end main
 ```
 
+### What the program shows
+
 Three points about it:
 
 - `numbered` can fail, so its signature ends in `!`. Writing `! ...` asks
@@ -3241,7 +3243,8 @@ A message must be shorter than 2^61 bytes for SHA-256 or 2^125 for SHA-512.
 These rules hold for all five hash and key derivation modules,
 `core/sha2`, `core/sha3`, `core/blake3`, `core/hmac` and `core/hkdf`.
 Each uses caller-owned memory.
-Keep inputs, state and output separate. Finalization consumes the state.
+Keep inputs, state and output separate. A successful finalization
+consumes the state.
 Start a fresh computation before adding more bytes. Addresses, lengths
 and the algorithm choice are public. Read the
 [verification limits](crypto-verification.md) before using secret data.
