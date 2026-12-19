@@ -1826,6 +1826,9 @@
     "runtime/crypto-chacha-seal-overlap": {
       "mode": "execute"
     },
+    "runtime/crypto-corpus": {
+      "mode": "execute"
+    },
     "runtime/crypto-ed25519-public-overlap": {
       "mode": "execute"
     },

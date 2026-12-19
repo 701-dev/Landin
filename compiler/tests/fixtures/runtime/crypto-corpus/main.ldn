@@ -1,0 +1,151 @@
+--  Each record consumes 262 high bytes of the same 32-bit LCG stream.
+--  Static buffers leave the firmware stack for the primitives themselves.
+import core/sha2
+import core/sha3
+import core/blake3
+import core/hmac
+import core/hkdf
+import core/chacha
+import core/gcm
+import core/curve25519
+
+mut word: u32 = 0x9e3779b9
+mut record_bytes: [262]u8 = zeroed
+mut digest: sha2.state_256 = zeroed
+mut output: [169]u8 = zeroed
+mut tree: blake3.state = zeroed
+mut short_mac: hmac.state_256 = zeroed
+mut long_mac: hmac.state_512 = zeroed
+
+absorb: (count: usize) -> none =
+    sha2.update_256(digest, output[0..<count])
+end absorb
+
+sponge: (inout s: sha3.state, data: []u8, count: usize) -> none =
+    sha3.update(s, data)
+    sha3.finalize(s, output[0..<count])
+    absorb(count)
+end sponge
+
+hashes: (data: []u8) -> none =
+    mut a := sha2.new_256()
+    sha2.update_256(a, data)
+    sha2.finalize_256(a, output[0..<32])
+    absorb(32)
+    mut b := sha2.new_512()
+    sha2.update_512(b, data)
+    sha2.finalize_512(b, output[0..<64])
+    absorb(64)
+    mut s := sha3.new_224()
+    sponge(s, data, 28)
+    s = sha3.new_256()
+    sponge(s, data, 32)
+    s = sha3.new_384()
+    sponge(s, data, 48)
+    s = sha3.new_512()
+    sponge(s, data, 64)
+    s = sha3.shake_128()
+    sponge(s, data, 169)
+    s = sha3.shake_256()
+    sponge(s, data, 169)
+    blake3.init(tree)
+    blake3.update(tree, data)
+    blake3.finalize(tree, output[0..<65])
+    absorb(65)
+end hashes
+
+keyed: (key: []u8, info: []u8, data: []u8) -> (ok: bool) =
+    ok = false
+    hmac.init_256(short_mac, key)
+    hmac.update_256(short_mac, data)
+    hmac.finalize_256(short_mac, output[0..<32])
+    absorb(32)
+    hkdf.init_256(short_mac, key)
+    hkdf.update_256(short_mac, data)
+    hkdf.finalize_256(short_mac, info, output[0..<65]) else begin return end
+    absorb(65)
+    hmac.init_512(long_mac, key)
+    hmac.update_512(long_mac, data)
+    hmac.finalize_512(long_mac, output[0..<64])
+    absorb(64)
+    hkdf.init_512(long_mac, key)
+    hkdf.update_512(long_mac, data)
+    hkdf.finalize_512(long_mac, info, output[0..<65]) else begin return end
+    absorb(65)
+    ok = true
+end keyed
+
+aead: (key: []u8, nonce: []u8, aad: []u8, data: []u8) -> (ok: bool) =
+    ok = false
+    mut tag: [16]u8 = zeroed
+    mut plain: [169]u8 = zeroed
+    cipher: []mut u8 = output[0..<lenof data]
+    recovered: []mut u8 = plain[0..<lenof data]
+    chacha.seal(key, nonce, aad, data, cipher, tag)
+    return when not chacha.open(key, nonce, aad, cipher, recovered, tag)
+    sha2.update_256(digest, cipher)
+    sha2.update_256(digest, tag)
+    sha2.update_256(digest, recovered)
+    mut width: usize = 16
+    while width <= 32 do
+        gcm.seal(key[0..<width], nonce, aad, data, cipher, tag)
+        return when not gcm.open(key[0..<width], nonce, aad, cipher, recovered, tag)
+        sha2.update_256(digest, cipher)
+        sha2.update_256(digest, tag)
+        sha2.update_256(digest, recovered)
+        width = width + 8
+    end while
+    ok = true
+end aead
+
+sample: (count: usize) -> (ok: bool) =
+    ok = false
+    mut i: usize = 0
+    while i < lenof record_bytes do
+        word = (word *% 1664525) +% 1013904223
+        record_bytes[i] = u8(word >> 24)
+        i = i + 1
+    end while
+    key := record_bytes[0..<32]
+    nonce := record_bytes[64..<76]
+    aad := record_bytes[76..<93]
+    data := record_bytes[93..<93 + count]
+    hashes(data)
+    return when not keyed(key, aad, data)
+    ok = aead(key, nonce, aad, data)
+end sample
+
+--  Run the curve operations once, on the second record.
+curves: () -> (ok: bool) =
+    ok = false
+    key := record_bytes[0..<32]
+    data := record_bytes[93..<262]
+    return when not curve25519.x25519(key, record_bytes[32..<64], output[0..<32])
+    absorb(32)
+    mut pk: [32]u8 = zeroed
+    curve25519.ed_public(key, pk)
+    sha2.update_256(digest, pk)
+    curve25519.ed_sign(key, data, output[0..<64])
+    absorb(64)
+    ok = curve25519.ed_verify(pk, data, output[0..<64])
+end curves
+
+public main: () -> (code: i32) =
+    --  Python hashlib, hmac, cryptography and b3sum, concatenating the
+    --  3,410 result bytes in call order (ciphertext, tag, plaintext).
+    expected: [32]u8 = [
+        0x35, 0x9a, 0xe8, 0x55, 0x3c, 0xc5, 0xb2, 0xde,
+        0xd4, 0x05, 0x28, 0xc1, 0x85, 0x8a, 0x2b, 0xaf,
+        0xfe, 0x7f, 0xb4, 0x0f, 0xf5, 0xb6, 0xc2, 0x05,
+        0x84, 0x1f, 0x54, 0x42, 0xcf, 0x55, 0x0d, 0x6b]
+    code = 1
+    digest = sha2.new_256()
+    return when not sample(1)
+    return when not sample(169)
+    return when not curves()
+    sha2.finalize_256(digest, output[0..<32])
+    for byte, i in expected do
+        return when byte <> output[i]
+    end for
+    code = 42
+end main
