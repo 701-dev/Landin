@@ -1099,6 +1099,22 @@ class Citations(unittest.TestCase):
                 [str(root / "ROADMAP.md")])]
         self.assertEqual(said, ["%s is cited and not defined" % missing])
 
+    def test_a_standard_function_name_in_the_roadmap_is_no_finding(self):
+        #  RFC 7748's X25519 is spelt like a finding; an unknown finding
+        #  beside it is still reported.
+        from check_controls import tree
+        missing = "X%d" % 9926
+        text = ("# Roadmap\n\nX25519 and X448 exchange keys.\n\n"
+                "%s is cited.\n" % missing)
+        written = {"ROADMAP.md": text, "tour.md": "# Tour\n",
+                   "spec.md": "# Spec\n"}
+        written.update({name: "# Prototype\n"
+                        for name in checker.PROTOTYPE_FILES})
+        with tree(written=written) as root:
+            said = [why for _, _, why in checker.check_citations(
+                [str(root / "ROADMAP.md")])]
+        self.assertEqual(said, ["%s is cited and not defined" % missing])
+
 
 class UntrackedNotes(unittest.TestCase):
     """A refused file Git does not track is said to be untracked, with
