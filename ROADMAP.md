@@ -433,7 +433,7 @@ parameter slot and pressure-weighed placement.
 
 ### R16.101 — Specialized instances without their tables
 
-Status: active
+Status: complete
 Depends on: none
 Review: required
 
@@ -454,6 +454,18 @@ fewer instructions and no larger `.text`; output byte-identical with
 `--specialize=off`; the verifier, the C ABI fixtures and a `--debug=full`
 session stepping through a specialized function unchanged; `SR-4021`
 deleted, or rewritten to the cause found.
+
+Done: on 97f8cef0398b the table parameter was the whole remaining
+instruction difference at `speed` on x86-64. D6957 drops a table nothing
+in a proven instance reads, and its argument at every call. The generic
+reads and writes now retire exactly the instructions of those naming the
+format on x86-64, and arm64 timings are within 1%. At `size` the
+three-instance generic stays indirect under D211, up to 3% slower on
+arm64. `core/map` and `core/sort` retire up to 0.5% fewer instructions at
+`speed` (`sort-f64` 21%, a copy D339's budget now admits), with smaller
+`.text`. With `--specialize=off`, every runtime fixture's output is
+byte-identical. `SR-4021` is deleted; SR-4286 records the frame space the
+unread slots keep.
 
 ### R16 gate
 
