@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: AES-GCM seal traps when the tag destination overlaps associated data even for empty plaintext
+root: ../../../../..
+constructs: 1960
+program: main.ldn
+traps: yes
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, rv32, xtensa, windows-x86-64, windows-arm64

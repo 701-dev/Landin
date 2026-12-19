@@ -1814,19 +1814,82 @@
     "runtime/counted-loops-step-as-the-scalar-loop-does": {
       "mode": "execute"
     },
+    "runtime/crypto-blake3-reuse": {
+      "mode": "execute"
+    },
+    "runtime/crypto-blake3-zero": {
+      "mode": "execute"
+    },
+    "runtime/crypto-chacha-open-overlap": {
+      "mode": "execute"
+    },
+    "runtime/crypto-chacha-seal-overlap": {
+      "mode": "execute"
+    },
+    "runtime/crypto-ed25519-public-overlap": {
+      "mode": "execute"
+    },
     "runtime/crypto-ed25519-sign": {
+      "mode": "execute"
+    },
+    "runtime/crypto-ed25519-sign-overlap": {
       "mode": "execute"
     },
     "runtime/crypto-ed25519-verify": {
       "mode": "execute"
     },
+    "runtime/crypto-gcm-open-overlap": {
+      "mode": "execute"
+    },
+    "runtime/crypto-gcm-seal-overlap": {
+      "mode": "execute"
+    },
+    "runtime/crypto-hkdf-256-overlap": {
+      "mode": "execute"
+    },
     "runtime/crypto-hkdf-512": {
+      "mode": "execute"
+    },
+    "runtime/crypto-hkdf-512-overlap": {
+      "mode": "execute"
+    },
+    "runtime/crypto-hmac-256-reuse": {
+      "mode": "execute"
+    },
+    "runtime/crypto-hmac-256-verify": {
+      "mode": "execute"
+    },
+    "runtime/crypto-hmac-256-zero": {
       "mode": "execute"
     },
     "runtime/crypto-hmac-512": {
       "mode": "execute"
     },
+    "runtime/crypto-hmac-512-reuse": {
+      "mode": "execute"
+    },
+    "runtime/crypto-hmac-512-verify": {
+      "mode": "execute"
+    },
+    "runtime/crypto-hmac-512-zero": {
+      "mode": "execute"
+    },
+    "runtime/crypto-sha2-256-reuse": {
+      "mode": "execute"
+    },
+    "runtime/crypto-sha2-256-zero": {
+      "mode": "execute"
+    },
     "runtime/crypto-sha2-512": {
+      "mode": "execute"
+    },
+    "runtime/crypto-sha2-512-reuse": {
+      "mode": "execute"
+    },
+    "runtime/crypto-sha2-512-zero": {
+      "mode": "execute"
+    },
+    "runtime/crypto-x25519-overlap": {
       "mode": "execute"
     },
     "runtime/cstring-conversion-truncated-traps": {

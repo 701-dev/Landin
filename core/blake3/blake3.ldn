@@ -1,6 +1,7 @@
 --  BLAKE3, unkeyed hash mode. See sections 2–5 of
 --  https://www.ietf.org/archive/id/draft-aumasson-blake3-00.html.
 import core/mem
+import core/panic
 
 iv: [8]u32 = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
               0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
@@ -22,6 +23,7 @@ root: u32 = 8
 context: type = struct
     cv: [8]u32
     words: [16]u32
+    active: bool
     used: usize
     blocks: usize
     chunks: u64
@@ -38,6 +40,7 @@ public state: type = context
 public init: (inout result: state) -> none =
     result = zeroed
     result.cv = iv
+    result.active = true
 end init
 
 mix: (inout v: [16]u32, a: usize, b: usize, c: usize, d: usize,
@@ -135,6 +138,7 @@ end advance
 
 --- Append data, retaining the last block even at a chunk boundary.
 public update: (inout s: state, data: []u8) -> none =
+    panic.require(s.active)
     for i in usize(0)..<lenof data do
         if s.used == 64 then advance(s) end if
         at := s.used >> 2
@@ -147,6 +151,7 @@ end update
 --- Fill output from the beginning of the extendable output stream.
 --- Use 32 bytes for the usual digest. This wipes s, so start again with init.
 public finalize: (inout s: state, output: []mut u8) -> none =
+    panic.require(s.active)
     mut flags := chunk_end
     if s.blocks == 0 then flags = flags | chunk_start end if
     mut counter := s.chunks

@@ -40,8 +40,9 @@ def function(target, assembly, name):
         following = {
             "ct_eq": "minimum", "minimum": "wipe", "wipe": "forget",
             "forget": "ones_u32", "ct_select": "core.bits.ct_eq",
-            "core.bits.ct_eq": "ct_lt", "ct_lt": "copy",
-            "zero_explicit": "block_bytes",
+            "core.bits.ct_eq": "ct_lt", "ct_lt": "overlaps",
+            "zero_explicit": "equal_constant_time",
+            "equal_constant_time": "block_bytes",
         }
         boundary = rf"^_{re.escape(following[name])}:$"
     elif target.startswith("windows-"):
@@ -129,7 +130,9 @@ def check(refine, target, directory):
     for name in LEAVES:
         check_leaf(target, assembly, name)
     check_wipe(target, assembly, good)
-    print(f"{target}: masks clean, branch/address/division/comparison rejected, wipes verified",
+    check_leaf(target, emit("comparison", "asm"), "equal_constant_time")
+    print(f"{target}: masks clean, branch/address/division/comparison rejected, "
+          "wipes and byte comparison verified",
           flush=True)
 
 

@@ -1862,7 +1862,7 @@ a changed body invalidating its reviewed record.
 
 ### R29.70 — Misuse refused at the call
 
-Status: planned
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1888,6 +1888,15 @@ accepts the tag and refuses every one-bit change of it; overlap fixtures
 for each module; Wycheproof's HMAC-SHA-256 and HMAC-SHA-512 files run
 through the new verification, their accepted and refused counts
 recorded; every firmware fixture within its flash and stack limits.
+
+Done: D7017. SHA-2, HMAC and BLAKE3 trap on zeroed and consumed states.
+The compressors trap on a failed word read. AEAD, HKDF and curve
+outputs check for overlap. Both HMAC verifiers and the three private
+comparisons use `mem.equal_constant_time`, checked in IR and assembly.
+Each pinned HMAC file gave 33 accepted and 54 refused full tags and
+87 refused short tags. Sharing the initial SHA state between HMAC
+pads kept HKDF-SHA-512 within the Cortex-M0 stack at 3,880 bytes.
+All 924 images of the 33 crypto fixtures fit their limits.
 
 ### R29.80 — Erasure complete and measured
 
@@ -1982,8 +1991,8 @@ Review: required
 The wolfSSL comparison covers SHA-256, the AEADs and the curve at 112 or
 113 fixed cases each; SHA-512, SHA-3, SHAKE, BLAKE3, HMAC and HKDF have
 none, and nothing splits a streaming input at arbitrary points, where
-streaming hashes break. Wycheproof's HMAC and HKDF files join the
-runner by pinned commit, each refresh reviewed case by case. The
+streaming hashes break. Wycheproof's HKDF files join the pinned HMAC
+files in the runner, each refresh reviewed case by case. The
 comparison grows to every hash, HMAC and HKDF against wolfSSL, and
 BLAKE3 against its reference vectors. A seeded differential run
 exercises lengths around each block, rate and chunk boundary with random

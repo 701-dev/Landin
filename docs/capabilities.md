@@ -1351,7 +1351,9 @@ module, and no `core` module is in an import cycle or reaches half of
   into caller-owned state. `core/sha2` implements SHA-256 and SHA-512,
   `core/sha3` all four SHA-3 digests and SHAKE128 and SHAKE256, and
   `core/blake3` unkeyed hashing with extendable output. `core/hmac` and
-  `core/hkdf` use either SHA-2 width. See the [examples](library.md#coresha2)
+  `core/hkdf` use either SHA-2 width. HMAC verifies full tags with
+  `mem.equal_constant_time`. A zeroed or consumed hash or MAC state
+  traps on update or finalization. See the [examples](library.md#coresha2)
   and [verification limits](crypto-verification.md).
 - **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
   implements X25519 and pure Ed25519, including public key derivation,

@@ -1,0 +1,10 @@
+import core/chacha
+
+public main: () -> (code: i32) =
+    key: [32]u8 = zeroed
+    nonce: [12]u8 = zeroed
+    input: [4]u8 = zeroed
+    mut buffers: [19]u8 = zeroed
+    chacha.seal(key, nonce, input[0..<0], input, buffers[0..<4], buffers[3..<19])
+    code = 42
+end main

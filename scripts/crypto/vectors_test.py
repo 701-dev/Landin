@@ -1,6 +1,7 @@
 """Offline controls for the differential and known-answer runners."""
 import ctypes
 import hashlib
+from pathlib import Path
 import unittest
 
 if __package__:
@@ -50,6 +51,23 @@ class RunnerTests(unittest.TestCase):
             with self.subTest(verdict=verdict):
                 with self.assertRaisesRegex(ValueError, f"tcId {case}$"):
                     vectors.run_wycheproof(vectors.WYCHEPROOF, lambda *_: verdict)
+
+    def test_pinned_verification_requires_full_tags(self):
+        directory = Path(__file__).resolve().parents[2] / "compiler/tests/crypto/wycheproof"
+
+        def verifier(width):
+            def verify(key, msg, tag):
+                return len(tag) == width // 8 and vectors.verify_control(
+                    key, msg, tag, f"sha{width}")
+            return verify
+
+        self.assertEqual(vectors.pinned_wycheproof(directory, verifier),
+                         {"HMACSHA256": (33, 54, 87), "HMACSHA512": (33, 54, 87)})
+        with self.assertRaisesRegex(ValueError, "mismatch at tcId"):
+            vectors.pinned_wycheproof(
+                directory, lambda width: lambda k, m, t: vectors.verify_control(
+                    k, m, t, f"sha{width}")
+            )
 
     def test_incomplete_files(self):
         with self.assertRaisesRegex(ValueError, "case 2"):

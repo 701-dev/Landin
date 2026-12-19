@@ -1,4 +1,4 @@
-"""Run NIST byte-oriented SHA-256 and Wycheproof HMACSHA256 vectors.
+"""Run NIST byte-oriented SHA-256 and Wycheproof HMACSHA256 and HMACSHA512 vectors.
 
 With no files, run the embedded excerpts. Supply either or both full files
 to run those instead. The command checks the runner using standard-library
@@ -6,6 +6,7 @@ controls. Pass a digest or a tag verifier to the run_* functions to test a
 new implementation. A verifier takes (key, message, tag) and returns bool.
 """
 import argparse
+import ctypes
 import hashlib
 import hmac
 import json
@@ -51,6 +52,15 @@ WYCHEPROOF = {
     }],
 }
 
+# C2SP/wycheproof cb2308fa39a7451e03405ef4796d62dc9924d82d, testvectors_v1.
+FILES = {
+    "hmac_sha256_test.json": "2d201cfa61d1bf95e6f5d07d96634b4a348b31e8eaa277ad7c8d09677b7a743f",
+    "hmac_sha512_test.json": "b6c90477bdb4a6fc8ee3d1f7b2c0b69a8dfffab34718abaa6cabd71cc2ba1207",
+}
+WIDTHS = {"HMACSHA256": 256, "HMACSHA512": 512}
+# Accepted full tags, refused full tags, refused truncated tags, per file.
+FULL_TAG_COUNTS = (33, 54, 87)
+
 
 def run_nist(text, digest, *, excerpt=False):
     if not excerpt:
@@ -86,10 +96,13 @@ def run_nist(text, digest, *, excerpt=False):
     return count
 
 
-def run_wycheproof(document, verify):
-    if document["algorithm"] != "HMACSHA256":
-        raise ValueError("expected Wycheproof HMACSHA256")
+def _check_wycheproof(document, verify, *, full_tags):
+    algorithm = document["algorithm"]
+    if algorithm not in WIDTHS:
+        raise ValueError("expected Wycheproof HMACSHA256 or HMACSHA512")
+    tag_bytes = WIDTHS[algorithm] // 8
     seen = set()
+    accepted = refused = truncated = 0
     for group in document["testGroups"]:
         if group["type"] != "MacTest" or not group["tests"]:
             raise ValueError("expected nonempty MacTest group")
@@ -98,24 +111,75 @@ def run_wycheproof(document, verify):
             key, msg, tag = (bytes.fromhex(test[k]) for k in ("key", "msg", "tag"))
             if (case in seen or test["result"] not in ("valid", "invalid")
                     or 8 * len(key) != group["keySize"]
-                    or 8 * len(tag) != group["tagSize"] or not 1 <= len(tag) <= 32):
+                    or 8 * len(tag) != group["tagSize"] or not 1 <= len(tag) <= tag_bytes):
                 raise ValueError(f"invalid or unsupported Wycheproof case {case}")
             seen.add(case)
-            if verify(key, msg, tag) is not (test["result"] == "valid"):
-                raise ValueError(f"Wycheproof HMACSHA256 mismatch at tcId {case}")
+            short_tag = full_tags and len(tag) != tag_bytes
+            valid = test["result"] == "valid" and not short_tag
+            if verify(key, msg, tag) is not valid:
+                raise ValueError(f"Wycheproof {algorithm} mismatch at tcId {case}")
+            if short_tag:
+                truncated += 1
+            elif valid:
+                accepted += 1
+            else:
+                refused += 1
     if not seen or len(seen) != document["numberOfTests"]:
         raise ValueError("empty or incomplete Wycheproof file")
-    return len(seen)
+    return accepted, refused, truncated
 
 
-def verify_control(key, msg, tag):
-    return hmac.compare_digest(hmac.digest(key, msg, "sha256")[:len(tag)], tag)
+def run_wycheproof(document, verify):
+    """Check Wycheproof's original verdicts and return the case count."""
+    return sum(_check_wycheproof(document, verify, full_tags=False))
+
+
+def pinned_wycheproof(directory, verifier):
+    """Check the pinned files against an API that requires full-length tags."""
+    counts = {}
+    for filename, digest in FILES.items():
+        raw = (directory / filename).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError(f"expected pinned {filename}")
+        document = json.loads(raw)
+        algorithm = document["algorithm"]
+        result = _check_wycheproof(document, verifier(WIDTHS[algorithm]), full_tags=True)
+        if result != FULL_TAG_COUNTS:
+            raise ValueError(f"incomplete Wycheproof coverage for {algorithm}: {result}")
+        counts[algorithm] = result
+    return counts
+
+
+def landin_verifier(library, width):
+    function = library.candidate_hmac_verify
+    pointer, length = ctypes.c_void_p, ctypes.c_uint32
+    function.argtypes = [length, pointer, length, pointer, length, pointer, length]
+    function.restype = ctypes.c_int32
+
+    def verify(key, msg, tag):
+        values = key, msg, tag
+        if any(len(value) >= 2**32 for value in values):
+            raise ValueError("input too long for the HMAC adapter")
+        buffers = [ctypes.create_string_buffer(value) for value in values]
+        k, m, t = buffers
+        status = function(width, k, len(key), m, len(msg), t, len(tag))
+        if any(buf.raw != value + b"\0" for buf, value in zip(buffers, values)):
+            raise ValueError("modified HMAC input")
+        if status not in (0, 1):
+            raise ValueError(f"wrong HMAC verification status {status}")
+        return status == 0
+
+    return verify
+
+
+def verify_control(key, msg, tag, digest="sha256"):
+    return hmac.compare_digest(hmac.digest(key, msg, digest)[:len(tag)], tag)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nist", type=Path, help="SHA256ShortMsg.rsp or SHA256LongMsg.rsp")
-    parser.add_argument("--wycheproof", type=Path, help="hmac_sha256_test.json")
+    parser.add_argument("--wycheproof", type=Path, help="hmac_sha256_test.json or hmac_sha512_test.json")
     args = parser.parse_args()
     try:
         if args.nist or not args.wycheproof:
@@ -125,8 +189,11 @@ def main():
             print(f"PASS {count} NIST SHA-256 cases (hashlib control)")
         if args.wycheproof or not args.nist:
             doc = json.loads(args.wycheproof.read_text()) if args.wycheproof else WYCHEPROOF
-            count = run_wycheproof(doc, verify_control)
-            print(f"PASS {count} Wycheproof HMACSHA256 cases (hmac control)")
+            algorithm = doc["algorithm"]
+            count = run_wycheproof(
+                doc, lambda key, msg, tag: verify_control(key, msg, tag, algorithm[4:].lower())
+            )
+            print(f"PASS {count} Wycheproof {algorithm} cases (hmac control)")
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
 
