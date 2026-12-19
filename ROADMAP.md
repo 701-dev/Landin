@@ -433,7 +433,7 @@ parameter slot and pressure-weighed placement.
 
 ### R16.101 — Specialized instances without their tables
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
