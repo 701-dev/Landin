@@ -12,8 +12,8 @@
 #
 #  The archive holds bin/refine, the commands it runs from libexec/landin
 #  and the standard library under lib/landin, which refine finds beside
-#  itself.  The README's "Installing" names the other routes: Homebrew, a
-#  container, nix and building from source.
+#  itself.  docs/install.md, "Installing Landin", names the other routes:
+#  Homebrew, a container, nix and building from source.
 #
 #  This is the copy in the repository, https://github.com/701-dev/Landin,
 #  file install.sh; the site serves it unchanged.  Read it before you pipe
@@ -71,8 +71,8 @@ install.sh: the release archives serve Linux on x86-64 and arm64, macOS
 install.sh: $macos_minimum or later on Apple Silicon, and FreeBSD on x86-64.
 install.sh: Elsewhere, install Landin
 install.sh: with nix:     nix profile install github:$repository
-install.sh: or build it from source, as the README's "From source" says:
-install.sh:   https://github.com/$repository#from-source
+install.sh: or build it from source, as "Installing Landin" says:
+install.sh:   https://github.com/$repository/blob/main/docs/install.md#from-source
 EOF
 }
 

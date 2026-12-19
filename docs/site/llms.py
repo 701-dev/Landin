@@ -397,10 +397,11 @@ def index(pages, site_url, release, sizes, programs):
                  "contracts, module overviews and executable examples. "
                  "The searchable inventory is [library-index.json](%s/library-index.json)."
                  % (site_url, site_url)),
-            ("", "- [Installing](%s/readme.html#installing): the install "
+            ("", "- [Installing](%s/install.html): the install "
                  "script, Homebrew, a release archive, a container image, nix "
-                 "and a source build, where a release archive unpacks and what "
-                 "`refine version` prints." % site_url),
+                 "and a source build, and where a release archive unpacks; "
+                 "[the README's short version](%s/readme.html#installing) "
+                 "says what `refine version` prints." % (site_url, site_url)),
             ("", "- [The primer](%s/llms-primer.txt): start here. Generated "
                  "from the compiler's own tables — how to install, compile "
                  "and run, "

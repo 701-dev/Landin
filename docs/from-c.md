@@ -21,8 +21,10 @@ The page says plainly where Landin has no answer yet. The entry then says
 what to write today, and [What has no answer yet](#what-has-no-answer-yet)
 lists those gaps together.
 
-Every Landin block on this page is compiled as part of one module, so a
-block may use a name that another block declares.
+Every Landin block on this page is checked and compiled together with the
+others as one module, for Linux, macOS and FreeBSD, so a block may use a
+name that another block declares. No block is run as a program of its
+own.
 
 ## Write Landin, not C in Landin
 
@@ -118,12 +120,17 @@ header_sum: (packet: []u8) -> (sum: u8) =
 end header_sum
 ```
 
-A slice is a pointer and its length in one value, and every index is
-checked against that length [0570]. `packet[0..<4]` is a view of the first
-four bytes, not a copy.
+A slice is a pointer and its length in one value, and by default every
+index is checked against that length [0570]. An index outside it traps
+before any address is computed, and an index into a fixed array that is
+written as a literal and is outside it is refused when compiling. The
+compiler may leave out a check that it has proved. Only code inside an
+`unchecked` region gives up the run-time index and slice checks [1120].
+`packet[0..<4]` is a view of the first four bytes, not a copy.
 
-Overflow traps unless you ask for wrapping with `+%` [0300]. So a checksum
-says that it wraps, and a counter that overflows is caught.
+Integer overflow traps unless you ask for wrapping with `+%` [0300]. So a
+checksum says that it wraps, and a counter that overflows is caught. Float
+arithmetic follows IEEE 754 and does not trap.
 
 ### Types that mean something, not `typedef`
 
@@ -162,8 +169,14 @@ a `fill_level` afterwards trusts it [0660]. The language does not stop other
 code writing `fill_level(200)`; converting only inside the checking function
 is a habit you keep.
 
-A distinct type costs nothing at run time. The only cost is the one check
-in the function that makes the value.
+A distinct type costs nothing at run time: it adds no storage. The only
+cost is the one check in the function that makes the value.
+
+That one check is not all the care this input needs. The example expects a
+`capacity` above zero and a `litres * 100` that fits a `u32`: a zero
+`capacity` or a product that overflows traps, which stops the program. The
+division also truncates, so 201 litres in a tank of 200 gives 100 and
+passes.
 
 ### Labelled loops, not flags and `goto`
 
@@ -251,11 +264,14 @@ count_lines: (provider: type is io.reader, host: provider, source: io.file)
 end count_lines
 ```
 
-Create the provider in `main` and pass it down [1660], rather than making
-one where you need it. Then the signature says what a function touches, and
-a test can hand the function a fake. This is a convention, not a rule: any
-hosted function may call `blocking.new()` itself, and the compiler does not
-stop it [1680].
+A provider is the value that supplies I/O or another host service, passed
+in as a capability. Create the provider in `main` and pass it down [1660],
+rather than making one where you need it. Then the signature says what a
+function was passed, and a test can hand the function a fake. This is a
+convention, not a rule: any hosted function may call `blocking.new()`
+itself, and the compiler does not stop it [1680]. The signature is
+therefore no bound on what a function reaches; a caller relies on the
+convention.
 
 The same `count_lines` reads a file, standard input, a pipe, or a fake in
 a test, with no mocking framework. To test a function over files, use
@@ -323,10 +339,12 @@ end main
 
 `main` returns the exit status, and an early `return` is how a program
 leaves [1650]. Leaving through `main` runs every `defer` on the way out.
-There are no destructors and no `atexit`, so only a buffered writer's flush
-writes its bytes.
+There are no destructors and no `atexit`, so nothing flushes a buffered
+writer for you. A later write that needs the room may write the earlier
+bytes; flush what remains before returning.
 
-`posix.exit` ends the process at once, as C's `_exit` does:
+On POSIX systems, which are Linux, macOS and FreeBSD, `posix.exit` from
+`platform/posix` ends the process at once, as C's `_exit` does:
 
 ```landin
 import platform/posix
@@ -361,8 +379,8 @@ end report
 
 `io.write_format` fills each `{}` with the next value [1370] [1380] and
 writes the line to the file it is given, here standard output. It formats
-into a small buffer on its own stack, so a line that fits is one `write`
-and a longer line goes out in pieces. Nothing is allocated.
+into 128 bytes on its own stack, so a line that fits is one write to the
+provider and a longer line goes out in pieces. Nothing is allocated.
 
 Nothing runs at compile time, so the template is checked against the
 values when the call runs [1540]. A mismatch is `invalid_format`, which
@@ -370,10 +388,13 @@ writes nothing, rather than undefined behaviour.
 
 A program that prints many lines makes one buffered writer and passes it
 down, much as C buffers `stdout`. The writer gathers the output in a buffer
-of yours. It writes that output with one system call when the buffer fills
-or is flushed, where each `write_format` makes a system call of its own.
-`io.format` fills a template into the writer. Flush the writer on the way
-out, because no destructor does it for you [1100]:
+of yours. It writes that output when the buffer fills or is flushed, so
+many lines take fewer writes than one `write_format` each. How many system
+calls that is depends on the provider, which may be memory. `io.format`
+fills a template into the writer. A flush writes until the buffer is empty
+or a write fails, and after a failure the writer keeps the bytes not yet
+written. Flush the writer on the way out, because no destructor does it for
+you [1100]:
 
 ```landin
 import core/io
@@ -461,11 +482,12 @@ from_heap_or_arena: () -> (sum: i32) ! mem.out_of_memory =
 end from_heap_or_arena
 ```
 
-There is no ambient heap. By the library's convention, code that
-allocates takes an allocator as a parameter, so the same code runs on the
-heap, in an arena over a buffer, or under a failure injector in a test
-[1360]. A failed allocation is `out_of_memory`, which the caller must
-handle.
+No function is handed a heap without asking. By the library's convention,
+code that allocates takes an allocator as a parameter, so the same code
+runs on the heap, in an arena over a buffer, or under a failure injector in
+a test [1360]. The signature says which allocator was passed; it is not a
+bound, because any hosted function may call `heap.new()` itself. A failed
+allocation is `out_of_memory`, which the caller must handle.
 
 Nothing is freed for you: Landin has no garbage collector and no
 destructor. A free goes in a `defer` [1100]. An arena gives everything back
@@ -512,10 +534,12 @@ check for it and carry on rather than fail; input with no usable answer
 may still be a failure, and what depends on the world, such as a missing
 file, is one [0950].
 
-The errno is still there when a log wants it. `blocking.last_errno(host)`
-gives the number that the failed call set: `errno` on POSIX systems, and
-the Win32 or Winsock last-error code on Windows. `platform/posix` names
-every errno as an atom.
+The errno is still there when a log wants it. Read
+`blocking.last_errno(host)` straight after the failed call, because the
+provider's next call clears it. It gives the number that the failed call
+set: `errno` on POSIX systems, a Preview 1 errno number on WASI, and the
+Win32 or Winsock last-error code on Windows. Zero means that the last
+call reported no errno. `platform/posix` names every errno as an atom.
 
 For a person, `compiler.summary(problem)` turns a failure into a short
 phrase, the one its atom's doc comment begins with: it is Landin's
@@ -544,8 +568,9 @@ validated text, `[]u8` for bytes, and `cstring` only for C [0260] [0600]. A
 literal still ends in a NUL that nobody counts, so it passes to C for
 nothing.
 
-Traversing `utf8` gives each character as a `u32`, which is what `' '` is
-[0250].
+Traversing `utf8` gives each Unicode scalar value as a `u32`, which is what
+`' '` is [0250]. What a reader sees as one character may span several of
+them.
 
 ### `argc` and `argv`
 
@@ -573,9 +598,10 @@ end print_arguments
 The arguments belong to the hosted provider, which lends each one as a host
 string, not necessarily UTF-8 [1660]. On POSIX systems it is the bytes the
 system gave, unconverted. On Windows the provider converts the UTF-16
-arguments to WTF-8, which keeps unpaired surrogates. The sequence starts
-after the program's name, at C's `argv[1]`. `text.from_os_string` is the
-checked conversion to `utf8`.
+arguments to WTF-8, which keeps unpaired surrogates. On both, the sequence
+starts after the program's name. On POSIX systems that is C's `argv[1]`; on
+Windows the provider splits the command line itself.
+`text.from_os_string` is the checked conversion to `utf8`.
 
 ### `fgets`
 
@@ -608,9 +634,11 @@ end longest_line
 `\n` or `\r\n` [0790] [0800]. The end of the input is a line that has
 `at_end`.
 
-A line longer than the buffer is the failure `mem.out_of_memory`, rather
-than a line silently cut in two. The reader skips the rest of that line, so
-the next read gives the line after it.
+A line that does not fit the buffer together with its `\n` or `\r\n` is
+the failure `mem.out_of_memory`, rather than a line silently cut in two.
+The ending counts although the line is lent without it; only a last line
+that has no ending may fill the buffer exactly. The reader skips the rest
+of a line that does not fit, so the next read gives the line after it.
 
 ### `#include` and headers
 
@@ -627,8 +655,10 @@ public config_path: () -> (path: text.os_string) =
 end config_path
 ```
 
-There are no header files. A module is a directory, and every file in it
-sees the others. `public` is what another module may name [1410].
+There are no header files. A module is a directory, and the declarations
+of its files see each other. A file named `*_test.ldn` joins only under
+`refine test`, and a `fixed if` arm that the build does not select declares
+nothing [1500]. `public` is what another module may name [1410].
 
 A plain `import core/text` binds `text`, and its members are named through
 it, `text.os_string_over`. `as` renames it [1430]; a module is always imported
@@ -682,8 +712,13 @@ end hash_bytes
 - Inequality is `<>`, and the logical operators are `and`, `or` and `not`
   [0340] [0350].
 - There is `inc` and no `++` [0400].
-- Overflow traps rather than wrapping or being undefined. `+%`, `-%` and
-  `*%` wrap, and say so [0300].
+- Integer overflow traps rather than wrapping or being undefined. `+%`,
+  `-%` and `*%` wrap, and say so [0300]. Inside an `unchecked` region `+`,
+  `-`, `*` and unary `-` wrap as well, while a zero divisor and the
+  overflow of a signed division still trap [1120]. Float arithmetic
+  follows IEEE 754.
+- A module-level value is computed when compiling, where nothing can trap:
+  one that does not fit its type is refused.
 - The bitwise operators bind tighter than comparison, unlike C, so
   `flags & mask == 0` means what it looks like [0330].
 
@@ -722,7 +757,8 @@ end digit_name
 A `match` names atoms or variant cases. It has no fallthrough and no
 `break`, and a case left out is a compile error [1210]. Several labels may
 share one arm, `north, south:`, which is what C's stacked `case` labels
-are, and `_` covers the rest.
+are. A final `_` covers the atoms that are left, or the other side of a
+pointer union. A variant's cases are all named; it takes no `_`.
 
 A number has no case to name, so a `switch` over an integer is an `if`
 chain.
@@ -744,8 +780,10 @@ end words_in
 ```
 
 There is no `assert` macro; `core/panic`'s `require` is a function. When
-its condition is false it stops the program as a failed check does, and a
-hosted program first prints where it stopped [1560].
+its condition is false it stops the program with the trap `unreachable`, as
+a failed check does. A native hosted program that keeps the default trap
+report first prints where it stopped on standard error, for example
+`main.ldn:17:5: trap: unreachable` [1560].
 
 That place is the line that called `require`, as C's `assert` names the
 line it is written on: `require` takes a `caller` parameter, which the
@@ -755,8 +793,9 @@ same. It takes `caller where: panic.call_site` and passes it on,
 check was called.
 
 Nothing turns the check off as `NDEBUG` does. Many of C's assertions need
-no function at all: indexing, conversions and overflow are checked already
-[0570] [0310] [0300].
+no function at all: indexing, conversions and overflow are checked by
+default [0570] [0310] [0300]. Only an `unchecked` region removes some of
+those checks, for the code written inside it [1120].
 
 ## Everyday C
 
@@ -888,8 +927,19 @@ a derived concept's `any` becomes its base.) A conversion converts the
 value, never the bits: a value that does not fit traps, and one known when
 compiling is a compile error [0310]. To keep the low byte, a mask says so.
 
+Losing precision is not always a failure to fit. A float converts to an
+integer by truncating toward zero, and traps only when the truncated value
+is outside the integer's range. An integer converts to a float by rounding,
+which never traps.
+
+Inside an `unchecked` region, an integer or a pointer converted to a
+narrower integer keeps its low bits with no range check. Conversions to
+`bool`, float conversions and the zero test of an integer converted to a
+pointer stay checked there [1120].
+
 A pointer becomes an integer and back the same way, and the integer carries
-no origin [0470].
+no origin [0470]. An origin is what a reference was borrowed from, a local
+or a parameter.
 
 ### `goto` cleanup
 
@@ -961,13 +1011,15 @@ sort_words: (words: []mut []u8) -> none =
 end sort_words
 ```
 
-A function is a value of its function type: a code address, with no
-separate pointer type and no `&` [1000]. `sort.sort_by` takes its
+A function is a value of its function type, with no separate pointer type
+and no `&` [1000]. On a native target the value is a code address; on
+WebAssembly it is a nonzero table index. `sort.sort_by` takes its
 comparison that way. Its `by` argument, passed unchanged to every call, is
 the state that C passes through a `void *`.
 
-Nothing is captured, so state always travels as an argument. An anonymous
-function written in place captures nothing either [1010].
+Nothing is captured, so state always travels as an argument. There are no
+anonymous functions: a callback is a declared function, passed by its name
+[1010].
 
 Where the items' type has an ordering, `sort.sort` needs no comparison at
 all [1280].
@@ -1057,8 +1109,15 @@ else
 end if
 ```
 
-`fixed if` chooses declarations, never statements. It reads only the
-compiler's facts and the program's declared options [1500].
+`fixed if` chooses declarations, never statements. Its condition is
+computed when compiling from literals, the compiler's facts and the
+program's declared options, with integer arithmetic, comparisons, `not`,
+`and` and `or`, and `sizeof` and `alignof` of the predeclared scalar types
+[1500].
+
+The first choice here is between macOS and Linux or FreeBSD, where a shared
+library ends in `.so`. Windows, whose shared libraries are DLLs, is outside
+this example.
 
 An option is declared once, with a type and a default, and
 `refine compile --option=verbose=true` sets it. A misspelt option is an
@@ -1080,8 +1139,9 @@ compiler.assert(sizeof usize == 8)
 compiler.assert(sizeof header == 8 and offsetof header.id == 4)
 ```
 
-The condition is a closed fold over literals, the compiler's facts, and the
-sizes, alignments and field offsets of types [1510]. An assertion that
+The condition is a closed fold over literals, the compiler's facts, the
+program's options, and the sizes, alignments and field offsets of types
+[1510]. An assertion that
 measures a declared type is checked once the type is laid out for the
 selected target; it runs no code.
 
@@ -1118,8 +1178,10 @@ beside the code that needs it [1590].
 Call such a function as `libc.strlen`, or declare it with exactly the same
 types.
 
-A pointer that C may return as null is a pointer union. A function exported
-to C returns a status, since no Landin failure crosses the boundary [1600].
+A pointer that C may return as null is a pointer union. No Landin failure
+crosses the boundary, and a C signature has at most one result. A function
+exported to C therefore handles its failures inside and returns what the C
+interface promises; a status is one such convention [1600].
 
 ```c
 #include "raylib.h"  /* cc game.c -Llib -lraylib -lm */
@@ -1153,8 +1215,9 @@ end roll
 A library of your own is named where it is used. Here it is raylib's
 `libraylib.a`, in `lib` beside the source:
 
-- `linker.library("raylib")` is the C driver's `-lraylib`, which takes a
-  shared library or an archive.
+- `linker.library("raylib")` is the C driver's `-lraylib`. It asks for the
+  library by name, and the driver resolves it as it does for C, so it may
+  take a shared library of that name rather than the archive.
 - `linker.directory("lib")` is its `-L`. The directory is read against the
   directory of the file that says it, so the build finds it wherever it
   runs [1590].
@@ -1169,8 +1232,12 @@ A C struct passed by value is a `layout(c)` struct [1580]. `refine
 bindings` writes a header's pointer to one as `ptr color` or
 `ptr mut color`, which a `color`'s `addr` passes.
 
-Build it with `refine compile --link=libc game.ldn -o game` on Linux. A
-library that the link cannot find is named with every directory searched.
+The block above declares `roll` and no entry. A program adds a
+`public main` that calls `roll`, and names whatever else the library needs,
+such as `linker.library("m")` where it needs C's `-lm`. Build that program
+with `refine compile --link=libc game.ldn -o game` on Linux. A library that
+the link cannot find is reported with every directory you named, and the
+report says that the C driver's own directories were searched as well.
 
 ### C owns `main`
 
@@ -1199,23 +1266,25 @@ before it starts a thread that may make one. On Windows it calls
 takes nothing and reads the command line as a Landin entry does.
 
 Without the call, `blocking.new()` or `system.new()` stops the program with
-a trap at a line of `platform/posix/processes.ldn`. A trap carries no
-words of its own, so the library names the call on standard error first
-(D1281):
+a trap. The library names the missing call on standard error first, and
+the trap's own line follows. On a POSIX system with the default trap
+report:
 
 ```text
 landin: the host was not initialized: a C main calls _landin_host_initialize_arguments(argc, argv, envp) first
-platform/posix/processes.ldn:54:5: trap: unreachable
+platform/posix/processes.ldn:69:9: trap: unreachable
 ```
+
+On Windows the first line names `_landin_host_initialize_command_line()`
+instead.
 
 Files, standard streams and the heap work either way.
 
 [A C `main` that calls Landin](library.md#a-c-main-that-calls-landin) in
 the library reference has the rest: which values the call takes, and that
-nothing is copied, so C keeps `argv` and `envp` alive. The compiler's own
-tests build such a program
-[with the call](../compiler/tests/fixtures/abi/r440-native-startup-initialized/peer.c)
-and [without it](../compiler/tests/fixtures/abi/r440-native-startup-uninitialized/peer.c).
+on POSIX systems nothing is copied, so C keeps `argv`, `envp` and the
+strings they name readable. On Windows the library reads the command line
+and the environment itself and keeps its own converted copies.
 
 ## Close to the machine
 
@@ -1234,12 +1303,12 @@ end entry_at
 ```
 
 Everyday Landin indexes a slice, which carries its length and is checked
-[0570]. A pointer has no arithmetic. Compute the address as an integer and
+by default [0570]. A pointer has no arithmetic. Compute the address as an integer and
 convert it back [0470]. The result borrows nothing, so no lifetime check
 follows it.
 
-A pointer offset that keeps its base's origin is open work, which the
-roadmap's register holds.
+A pointer offset that keeps its base's origin is not yet supported;
+[What has no answer yet](#what-has-no-answer-yet) lists it.
 
 ### `union`
 
@@ -1357,7 +1426,8 @@ an `inout` argument and a slice of a field; a field is read and written by
 copy. Where a target needs aligned loads, the compiler moves such a field a
 byte at a time.
 
-C takes a packed record through a pointer and never by value [1580].
+At Landin's C boundary a packed record crosses only through a pointer, as
+a parameter or as a result, and never by value [1580].
 `refine bindings` writes this form for a header's packed struct, and a
 typed pointer wherever the header passes one.
 
@@ -1395,8 +1465,9 @@ slice of the bytes that the call filled, from `offsetof` to the record's
 length. That keeps their length and their origin.
 
 The elements would overlap whatever follows the record. Such a record is
-therefore no array element and no field of another C record, and C takes it
-through a pointer [1580]. `refine bindings` writes a header's flexible
+therefore no array element and no field of another C record, and at
+Landin's C boundary it crosses only through a pointer, as a parameter or as
+a result [1580]. `refine bindings` writes a header's flexible
 member as this last `[0]T` field.
 
 ## Where to go next
@@ -1427,7 +1498,6 @@ This page is derived and decides nothing. The tour explains the language
 and `spec.md` decides it; a paragraph number in brackets, such as [0480],
 says where.
 
-Every Landin block on the page is a file of
-`compiler/tests/fixtures/positive/from-c`, and the files are one module.
-The test program checks that module, emits it and holds it to the layout
-`refine fmt` gives. `check.py` holds each block to its file byte for byte.
+Every Landin block on the page is checked: `refine` accepts and compiles
+the blocks together as one module, for Linux, macOS and FreeBSD, and each
+has the layout that `refine fmt` gives.

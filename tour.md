@@ -86,10 +86,14 @@ end main
 
 - The `!` list says every way `count_file_lines` can fail, and `try`
   passes a failure on to the caller ([0960]).
-- `defer` closes the file however the function ends ([1100]).
+- `defer` closes the file however the function returns, passing on a
+  failure included ([1100]). A failed check is the exception: it stops the program
+  at once, and no cleanup runs ([1670]).
 - `main` decides what a failure means: `else (problem)` handles it in
   place.
-- `io.write_format` fills each `{}` with the next value.
+- `io.write_format` fills each `{}` with the next value, and
+  `any(addr lines)` lends it as a value of any type that can be written
+  ([1380]).
 
 ```sh
 refine compile main.ldn -o lines
@@ -114,11 +118,18 @@ run commands and talk over sockets.
 
 - Read it in order up to the end of MODULES and you can write ordinary
   programs; the rest is reference.
-- The bracketed numbers, such as [0430], never change: when the compiler
-  refuses a program, its error ends with the entry that explains the rule.
+- The bracketed numbers, such as [0430], never change. When the compiler
+  refuses a program, its error usually ends with the entry that explains
+  the rule; follow it when it is there.
 - Everything is implemented unless marked DEFERRED or *not yet*.
 - [`spec.md`](spec.md) is the specification and decides wherever the two
-  could be read differently.
+  could be read differently; [`spec-targets.md`](spec-targets.md) holds
+  what a rule leaves to the target.
+
+| part | sections |
+| --- | --- |
+| to read in order | [Comments](#comments), [Declarations](#declarations), [Numbers and literals](#numbers-and-literals), [Operators](#operators), [Functions](#functions), [Types you declare](#types-you-declare), [Control flow](#control-flow), [Arrays, slices and text](#arrays-slices-and-text), [Modules](#modules), then [What you can write now](#what-you-can-write-now) |
+| reference, when you need it | [Pointers](#pointers), [Lifetime and escape](#lifetime-and-escape), [Concepts and generic code](#concepts-and-generic-code), [Runtime dispatch](#runtime-dispatch), [Compile time](#compile-time), [The toolchain, C, and the machine](#the-toolchain-c-and-the-machine), [The principles behind the decisions](#the-principles-behind-the-decisions), [What Landin deliberately does not have](#what-landin-deliberately-does-not-have), [What is still open](#what-is-still-open), [What was tried and dropped](#what-was-tried-and-dropped) |
 
 *32 TB is an unverified goal. What it measures at the hosted end, and what
 evidence would prove it, are still open, and nothing hosted today

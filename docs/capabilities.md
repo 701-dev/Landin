@@ -382,7 +382,7 @@ The README has [the commands in brief](../README.md#refine-in-brief),
   the one Linux archive of 0.2.11 and earlier does. Homebrew, the flake
   and the container image take the static one. A static `refine` linked
   against musl and jemalloc was tested once and is not published; the
-  README's [From source](../README.md#from-source) says what it took. The
+  [toolchain record](../compiler/ada/TOOLCHAIN.md#a-static-refine-on-musl-built-once) says what it took. The
   script picks the host's archive, on Linux the static one unless
   `--variant dynamic` asks for the other, refuses one whose `.sha256`
   differs, a host no archive serves and, rather than refusing hosts by
@@ -391,7 +391,7 @@ The README has [the commands in brief](../README.md#refine-in-brief),
   against its own packaged compiler served as a release would be, and
   runs the packaged static
   compiler in an empty root and on Alpine (D1790). The
-  [README's installing section](../README.md#installing) gives each route.
+  [installing guide](install.md) gives each route.
 - From the release after 0.2.11, a release also publishes two container
   images, each one tag of the version alone holding Linux amd64 and arm64
   (D1667, D1668): `ghcr.io/701-dev/landin`, the Linux archive in

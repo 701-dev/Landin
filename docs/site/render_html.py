@@ -1350,8 +1350,9 @@ GUIDES = [
     dict(key="examples", src="examples.md", out="examples.html",
          nav="running examples",
          blurb="Complete programs to copy and run, each printing what it "
-               "computes: everyday tools, printing and failures, the classic "
-               "exercises and the Benchmarks Game ports."),
+               "computes: printing and failures, the classic exercises, "
+               "small and larger tools, firmware and the Benchmarks Game "
+               "ports."),
     dict(key="from-c", src="docs/from-c.md", out="from-c.html",
          nav="for C programmers", captions=True,
          nest=True,
@@ -1367,13 +1368,14 @@ GUIDES = [
          nav="what refine does today",
          blurb="The inventory of the compiler, its library and its "
                "tooling: every target, language form, library service, "
-               "command and debugger the gate holds it to."),
+               "command and debugger its automated tests hold it to."),
     dict(key="target-matrix", src="docs/target-matrix.md",
          out="target-matrix.html",
          nav="target matrix",
-         blurb="Every target against the language's constructs and the "
-               "library's modules, counted from the programs the gate "
-               "runs on each."),
+         blurb="Each native hosted target and firmware emulator lane "
+               "against the language's constructs and the library's "
+               "modules, counted from the programs the automated tests run "
+               "on each."),
     dict(key="roadmap", src="ROADMAP.md", out="roadmap.html",
          nav="the roadmap",
          blurb="The sole authority for open work: phases, dependencies, "
@@ -1411,12 +1413,18 @@ GUIDES = [
                "prints."),
     dict(key="format", src="docs/format.md", out="format.html",
          nav="how a source is laid out",
-         blurb="The one layout `refine fmt` gives every source: each rule "
-               "with a program as written and as formatted."),
+         blurb="The one layout `refine fmt` gives every source that scans "
+               "and parses: each rule with a program as written and as "
+               "formatted."),
     dict(key="server", src="docs/server.md", out="server.html",
          nav="what the language server answers",
          blurb="`refine lsp`: where a file belongs, what each request is "
                "answered with, and how far it reads past a syntax error."),
+    dict(key="install", src="docs/install.md", out="install.html",
+         nav="installing Landin",
+         blurb="Each way to install `refine`: the install script, "
+               "Homebrew, a release archive, a container, nix and a "
+               "source build, with what each needs and how to check it."),
     dict(key="starting", src="docs/starting.md", out="starting.html",
          nav="starting a project",
          blurb="From an installed `refine` to a package that builds, runs "
@@ -1450,10 +1458,11 @@ GUIDES = [
          blurb="Which machine produces which kind of evidence, and what "
                "runs where now that the native acceptance is retired."),
     dict(key="cortex-m", src="environments/cortex-m/README.md",
-         out="cortex-m.html", nav="Cortex-M emulator evidence",
-         blurb="The gate's evidence that firmware runs: pinned QEMU CPU probes "
-               "and a deterministic synthetic peripheral lane, with explicit "
-               "model limits. To write firmware, see the examples."),
+         out="cortex-m.html", nav="Cortex-M and RV32 emulator evidence",
+         blurb="The automated tests' evidence that Cortex-M and RV32 "
+               "firmware runs: pinned QEMU CPU probes and a deterministic "
+               "synthetic peripheral lane, with explicit model limits. To "
+               "write firmware, see the examples."),
     dict(key="native-ci", src="environments/native-ci/README.md",
          out="native-ci.html", nav="native acceptance, retired",
          blurb="The exact-revision acceptance that approved every revision "
@@ -2427,7 +2436,7 @@ def render_guide(text, links, targets, hl, captions=False, lead_paras=1,
 #  renderer runs.
 NAV_GROUPS = [
     ("the language", ["tour", "spec", "spec-targets", "examples",
-                      "from-c", "starting", "refine", "library",
+                      "from-c", "install", "starting", "refine", "library",
                       "editors"]),
     ("the project", ["readme", "capabilities", "target-matrix", "roadmap",
                      "handoff", "documents"]),
@@ -2783,7 +2792,21 @@ def readme_status(text):
     return " ".join(m.group(1).split()) if m else ""
 
 
-README_LINK = re.compile(r"\[([^\]]+)\]\((#[^)\s]+)\)")
+#  A link in the README's paragraph after its status line: one to its own
+#  section leads into readme.html, and one to another document to that
+#  document's page.  Only the first kind was rewritten once, and the front
+#  page published `[JavaScript bridge](docs/refine.md#...)` as its brackets.
+README_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+
+
+def readme_link(match, docs):
+    """MATCH's link, written in README.md, as the front page reaches it."""
+    href = link_target(html.unescape(match.group(2)))
+    if href.startswith("#"):
+        href = "readme.html" + href
+    else:
+        href = guide_targets(docs, "README.md").resolve(href)
+    return '<a href="%s">%s</a>' % (attr(href), match.group(1))
 
 
 def readme_status_context(text):
@@ -3134,9 +3157,10 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
     body.append('<section class="landing" id="what-it-looks-like">'
                 f'<h2>What it looks like</h2>{first}</section>')
 
-    #  Six ways in, because the documents answer different questions and
-    #  a reader who starts in the wrong one finds it slow going.  The four
-    #  that teach come first; the two that decide and explain come after.
+    #  Eight ways in, because the documents answer different questions and
+    #  a reader who starts in the wrong one finds it slow going.  The six
+    #  that teach and set a reader up come first; the two that decide and
+    #  explain come after.
     #  Each is labelled by who it is for, not by its file name, which
     #  means nothing to a reader who has not opened it yet.
     routes = [
@@ -3146,14 +3170,23 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
          "reference, for when you need them."),
         ("examples.html", "examples", "run real programs",
          "Printing, reporting failures and the classic exercises, then "
-         "everyday tools: counting lines, a directory listing, a shell, an "
-         "echo server and a tree copy, each printing what it computes."),
+         "tools: counting lines, a directory listing, a shell, an echo "
+         "server and a tree copy, then firmware and the Benchmarks Game "
+         "ports, each printing what it computes."),
         ("from-c.html", "from C", "come from C",
          "The Landin form of each C habit: strings, structs, pointers, "
          "errors and allocation, with examples the compiler accepts."),
         ("library.html", "library", "use the library",
-         "Every module's calls and signatures, with common tasks as one "
-         "complete program and each module's own example."),
+         "Every module's calls and signatures: I/O and text, JSON, XML "
+         "and other data formats, dates and time zones, cryptography, "
+         "HTTP and numerical methods, each with its own example."),
+        ("starting.html", "projects", "start a project",
+         "A package of your own, started with refine init, built and "
+         "tested with refine build and refine test, with the packages it "
+         "needs and its documentation."),
+        ("editors.html", "editors", "set up your editor",
+         "Highlighting for the major editors, and packages that start the "
+         "language server in most of them."),
         ("spec.html", "reference", "look up an exact rule",
          "The normative reference, not something to read through: follow "
          "a number from the tour or a compiler message to the one paragraph "
@@ -3231,9 +3264,7 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
         if context:
             box += ('<p class="status-context">'
                     + README_LINK.sub(
-                        lambda m: '<a href="readme.html%s">%s</a>' % (
-                            attr(link_target(html.unescape(m.group(2)))),
-                            m.group(1)),
+                        lambda m: readme_link(m, docs),
                         prose_html(context, lambda ref: None))
                     + '</p>')
         box += ('<p class="status-links">'
