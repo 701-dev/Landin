@@ -118,7 +118,14 @@ def compiled(lib):
         if h[0] >= 52*8192 or max(h[1:]) >= 8192:
             raise ValueError(f"loose limb bound exceeded: {list(h)}")
         check(f"tag {x,key,pad,len(blocks)}", integer(tag), (acc % P + pad) & full)
-    return f"{len(cases)} Poly1305, {len(products)} scalar products, {len(reductions)} reductions"
+    # Exercise the third pass independently of the block invariant.
+    # This represents 2*2^130-1. The first carry adds five to 2^130-1,
+    # leaving four and another carry. Only the third pass gives nine.
+    h = (ctypes.c_uint32 * 10)(*([8191]*9 + [16383]))
+    tag = buffer(0, 16)
+    lib.test_poly(h, buffer(0, 64), buffer(0, 1024), 0, tag)
+    check("extended finish", integer(tag), (2**131-1) % P)
+    return f"{len(cases)+1} Poly1305, {len(products)} scalar products, {len(reductions)} reductions"
 
 
 def oracle(args, candidate):
