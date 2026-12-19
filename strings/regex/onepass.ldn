@@ -257,14 +257,14 @@ end record_slots
 
 --  The anchored leftmost-first match from `origin`, reading no byte at or
 --  past `stop`, its first `width` slots written to `found`.
-one_pass_search: (table: one_pass, source: unicode_source,
+one_pass_search: (table: ptr one_pass, source: unicode_source,
                   bytes: []u8, origin: usize, stop: usize,
                   found: []mut usize, width: usize) -> (matched: bool) =
     matched = false
-    classes: []u8 = mem.used(table.classes)
-    row: []pass_step = vec.used(table.table)
-    accepting: []pass_step = vec.used(table.accepting)
-    slots: []mut usize = vec.used(table.slots)
+    classes: []u8 = mem.used(table.val.classes)
+    row: []pass_step = vec.used(table.val.table)
+    accepting: []pass_step = vec.used(table.val.accepting)
+    slots: []mut usize = vec.used(table.val.slots)
     for slot in slots do slot = unset end for
     mut state: usize = 0
     mut at: usize = origin
@@ -280,7 +280,7 @@ one_pass_search: (table: one_pass, source: unicode_source,
             matched = true
         end if
         break when at >= stop
-        step: pass_step = row[state * table.stride + usize(classes[usize(bytes[
+        step: pass_step = row[state * table.val.stride + usize(classes[usize(bytes[
             at])])]
         break when step.next == nothing
         break when not pass_looks_hold(step.looks, source, bytes, at)

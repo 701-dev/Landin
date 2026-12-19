@@ -28,11 +28,11 @@ public init_256: (inout result: state_256, key: []u8) -> none =
         pad[i] = pad[i] ^ 0x36
     end for
     result.inner = sha2.new_256()
+    result.outer = result.inner
     sha2.update_256(result.inner, pad)
     for i in usize(0)..<64 do
         pad[i] = pad[i] ^ 0x6a
     end for
-    result.outer = sha2.new_256()
     sha2.update_256(result.outer, pad)
     mem.zero_explicit(pad)
 end init_256
@@ -76,11 +76,11 @@ public init_512: (inout result: state_512, key: []u8) -> none =
         pad[i] = pad[i] ^ 0x36
     end for
     result.inner = sha2.new_512()
+    result.outer = result.inner
     sha2.update_512(result.inner, pad)
     for i in usize(0)..<128 do
         pad[i] = pad[i] ^ 0x6a
     end for
-    result.outer = sha2.new_512()
     sha2.update_512(result.outer, pad)
     mem.zero_explicit(pad)
 end init_512
@@ -99,3 +99,19 @@ public finalize_512: (inout s: state_512, output: []mut u8) -> none =
     mem.zero_explicit(inner)
     sha2.finalize_512(s.outer, output)
 end finalize_512
+
+--- Consume the state and check a full 32-byte tag. Other lengths fail.
+public verify_256: (inout s: state_256, tag: []u8) -> (ok: bool) =
+    mut expected: [32]u8 = zeroed
+    finalize_256(s, expected)
+    ok = mem.equal_constant_time(expected, tag)
+    mem.zero_explicit(expected)
+end verify_256
+
+--- Consume the state and check a full 64-byte tag. Other lengths fail.
+public verify_512: (inout s: state_512, tag: []u8) -> (ok: bool) =
+    mut expected: [64]u8 = zeroed
+    finalize_512(s, expected)
+    ok = mem.equal_constant_time(expected, tag)
+    mem.zero_explicit(expected)
+end verify_512

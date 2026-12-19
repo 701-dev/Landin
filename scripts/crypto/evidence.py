@@ -10,7 +10,8 @@ development shell's build tag, compiler/ada/build/$LANDIN_BUILD_TAG/debug.
 
 `batch` is what every batch's `crypto` job runs: the three secret-flow
 audits over the eleven native targets, the compiled leak controls, the Z3
-field and limb proofs and the Wycheproof files kept under
+field, limb, Poly1305 and scalar proofs, the compiled arithmetic oracle
+and the Wycheproof files kept under
 compiler/tests/crypto/wycheproof.  `schedule` is what the nightly schedule
 and a full gate add: the comparison with the pinned wolfSSL and RFC 7748's
 million-step chain.  docs/crypto-verification.md says what each one checks.
@@ -44,7 +45,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import lane_refine  # noqa: E402
 
-from scripts.crypto import aead, aead_flow, curve, curve_flow, field, hash_flow, limb_math, reference
+from scripts.crypto import (aead, aead_flow, arithmetic, arithmetic_proof, curve,
+                            curve_flow, field, hash_flow, limb_math, reference, vectors)
 from scripts.crypto.hash_flow import TARGETS
 from scripts.crypto.aead_flow import PROFILES
 
@@ -54,7 +56,7 @@ Z3_VERSION = "4.16.0"
 #  The wolfSSL nix-packages builds, the last version nixpkgs carried.
 WOLFSSL_VERSION = "5.9.1"
 #  The Wycheproof files of C2SP/wycheproof cb2308fa39a7451e03405ef4796d62dc9924d82d,
-#  held in the tree; aead.py and curve.py pin each file's digest.
+#  held in the tree; their runners pin each file's digest.
 VECTORS = ROOT / "compiler/tests/crypto/wycheproof"
 #  A query on a shared runner takes longer than on a contributor's host;
 #  `unknown` after this many seconds fails the proof.
@@ -76,10 +78,10 @@ EXPECTED_TARGETS = (
     "cortex-m0", "rv32", "xtensa",
 )
 EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
-HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 22, 32
+HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 23, 34
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
-         "field-proof", "limb-proof", "wycheproof")
+         "field-proof", "limb-proof", "arithmetic-proof", "arithmetic-oracle", "wycheproof")
 SCHEDULE = ("wolfssl", "million")
 
 
@@ -132,7 +134,7 @@ def hash_flow_check(args):
         str(args.refine), target, ir))
     counts = dict(parallel(args.jobs, one, TARGETS))
     complete(counts, EXPECTED_TARGETS, HASH_KERNELS, "hash and KDF kernels")
-    return f"10 hash and KDF kernels at speed on {len(counts)} targets, {sum(counts.values())} audits"
+    return f"{HASH_KERNELS} hash and KDF kernels at speed on {len(counts)} targets, {sum(counts.values())} audits"
 
 
 def aead_flow_check(args):
@@ -146,7 +148,7 @@ def aead_flow_check(args):
         total[target, profile] = total.get((target, profile), 0) + count
     complete(total, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
              AEAD_KERNELS, "AEAD kernels")
-    return (f"22 AEAD kernels on {len(TARGETS)} targets by {len(PROFILES)} profiles, "
+    return (f"{AEAD_KERNELS} AEAD and comparison kernels on {len(TARGETS)} targets by {len(PROFILES)} profiles, "
             f"{sum(total.values())} audits")
 
 
@@ -237,6 +239,20 @@ def field_proof(args):
             f"counterexamples found for {', '.join(refuted)}")
 
 
+def prove_arithmetic(args):
+    groups = arithmetic_proof.models()
+    record, refuted = prove(args, groups)
+    if len(groups) != 16 or len(record) != 45 or set(refuted) != {
+        "poly bounds / 14-bit digits",
+        "poly finish / lost first carry within loose bound",
+        "poly finish / dropped third pass",
+        "scalar control / changed order byte",
+    }:
+        raise ValueError("incomplete Poly1305 or scalar proof or missing counterexample")
+    return (f"{len(groups)} groups, {len(record)} obligations under Z3 {Z3_VERSION}; "
+            f"counterexamples found for {', '.join(refuted)}")
+
+
 def limb_proof(args):
     groups = []
     for width in (8, 16, 32, 64):
@@ -269,12 +285,19 @@ def wycheproof(args):
     curves = curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn"))
     x_rfc, ed_rfc = curve.rfc(curves)
     (x_cases, zero), ed, accepted = curve.wycheproof(curves, args.vectors)
+    hmac_library = candidate(args, ROOT / "scripts/crypto/hmac.ldn")
+    hmac_native = ctypes.CDLL(str(hmac_library.resolve()))
+    hmac_counts = vectors.pinned_wycheproof(
+        args.vectors, lambda width: vectors.landin_verifier(hmac_native, width))
+    hmac_text = "; ".join(
+        f"{name} {accepted} accepted, {refused} full tags refused, {truncated} truncated tags refused"
+        for name, (accepted, refused, truncated) in hmac_counts.items())
     aead_text = ", ".join(f"{name} {valid} valid {invalid} invalid"
                           for name, (valid, invalid) in sealed.items())
     return (f"{aead_text}; X25519 {x_cases} cases ({zero} zero results refused); "
             f"Ed25519 {ed.get('valid', 0)} valid, {ed.get('invalid', 0)} invalid, "
             f"{ed.get('acceptable', 0)} acceptable ({accepted} accepted); "
-            f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors")
+            f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors; {hmac_text}")
 
 
 def wolfssl_library(args):
@@ -329,6 +352,8 @@ CHECKS = {
     "compiled-controls": compiled_controls,
     "field-proof": field_proof,
     "limb-proof": limb_proof,
+    "arithmetic-proof": prove_arithmetic,
+    "arithmetic-oracle": lambda args: arithmetic.oracle(args, candidate),
     "wycheproof": wycheproof,
     "wolfssl": wolfssl,
     "million": million,

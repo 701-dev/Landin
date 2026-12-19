@@ -774,7 +774,7 @@ and the performance dashboard. The 144 `darwin-arm64` (36), `freebsd-x86-64`
 
 ### R22.116 — An exact high product in `trig_f32`
 
-Status: planned
+Status: complete
 Depends on: none
 
 Takes `SR-2756`'s `trig_f32` clause. `core/math`'s `multiply_high` drops
@@ -795,9 +795,19 @@ trigonometry fixtures no larger, with no double soft float linked;
 `SR-2756` cut to its `bits.read_u32`, hardware AES-GCM and Cortex-M0
 `f32` clauses.
 
+Done: D4155 now takes D4820's exact high word at all eight sites on
+x86-64, arm64 and RV64. Loading the reciprocal slope whole prevented
+early constant folding, and forming the sine argument first removed
+two x86-64 spills. Sine, cosine and tangent took 7.7%, 8.3% and 35.5%
+less time on arm64 and 3.2%, 2.0% and 60.4% less on x86-64. No result
+changed over all `f32` inputs, and MPFR measured at most 0.5003 ulp.
+Small targets retain the three products. D5900's conversion shrank the
+`size/auto` probes by 36 bytes of text on Cortex-M0 and 96 on RV32IMAC,
+with no double helper. Removed the trig clause of `SR-2756`. Batch 57 gate: run `50527893577`.
+
 ### R22.117 — `strings/regex`'s search, captures and compile
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -821,9 +831,20 @@ on `runtime/regex-engines-agree`, `regex-linear-time`,
 unchanged; firmware images that reach `strings/regex` within their
 limits, a part that costs flash kept under `library_kernels`.
 
+Done: The forward DFA caches row offsets and flags together. Searches
+borrow the tables and accept one-byte prefixes after the watch counts
+them. The compiler builds ASCII classes directly from sorted ranges,
+and replacement appends a literal template in one call. Against
+`9d0bb1d74024`, median wall time fell on x86-64 and arm64 respectively
+by 22% and 46% for replace, 8% and 16% for captures, 8% and 20% for
+level, 13% and 27% for IP and 7% and 8% for compile. Variants took 12%
+and 27% less time and regex-redux 9% and 18% less. The seeded comparison
+gave identical work and fallbacks with the kernels on and off, and the
+56 firmware images met their limits. Batch 57 gate: run `50527893577`.
+
 ### R22.118 — `core/text`'s split and replace
 
-Status: planned
+Status: complete
 Depends on: none
 
 `text-split` takes 6.66 times a plain C loop's time on x86-64 and 3.72 on
@@ -841,9 +862,21 @@ included; the `text-*` fixtures unchanged, with cases for an empty
 field, a delimiter at either end and a multi-byte character beside the
 delimiter; firmware images that reach `core/text` within their limits.
 
+Done: A one-byte text separator goes straight to the vector search.
+For patterns up to 16 bytes, replacement scans for the last byte first.
+A growing builder reserves equal-width output once when no input
+borrows its buffer. Against 9d0bb1d74024, split and replace fell from
+8.37 and 2.90 times C to 5.38 and 1.59 on x86-64 (paired medians),
+and from 3.71 and 3.40 to 2.06 and 2.08 on arm64. The other text
+operations kept their instruction sequences. On x86-64, formatting
+f64 and decoding Shift JIS took 9% longer in the combined image,
+within 0.1% when linked at matching addresses. Both hosts kept
+identical code for regex-redux and reverse-complement. SR-4366 records
+the indirect calls left in the split loop. Batch 57 gate: run `50527893577`.
+
 ### R22.119 — The `numeric` leaders
 
-Status: planned
+Status: complete
 Depends on: R22.115
 
 The largest multiples left in `methods` at the last whole-library run,
@@ -866,6 +899,19 @@ bit-identical where the item claims no change; `math_oracle.py` passing
 and the `numeric/learn`, `numeric/optimize` and `numeric/distribution`
 fixtures converging as before; Cortex-M0 sizes of the float fixtures
 within their limits.
+
+Done: Against `9d0bb1d74024` on x86-64/arm64, reusing four contiguous
+features across centres took 0.755/0.627 of the time, skipping the
+standard normal's zero residual 0.947/0.892, computing just the requested
+gamma tail 0.535/0.550 and multiplying directly in the normal range for
+complex exp 0.884/0.777 at f64. Firmware retains the original distance
+loop to fit the RV32 shared learning image. BFGS already vectorizes its
+single update pass and explicit groups cost 3.47 times as much on arm64,
+so it stands. `compiler/tests/measure/library-costs.md` records the
+profiles, placement test for negation and comparison of all 25 methods.
+The reference checks, convergence fixtures and 100,000 complex oracle
+inputs per width passed. The Cortex-M0 float fixture used at most
+16,272 of 32,768 flash bytes.
 
 ### R22 gate
 
@@ -1841,7 +1887,7 @@ a changed body invalidating its reviewed record.
 
 ### R29.70 — Misuse refused at the call
 
-Status: planned
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1867,6 +1913,15 @@ accepts the tag and refuses every one-bit change of it; overlap fixtures
 for each module; Wycheproof's HMAC-SHA-256 and HMAC-SHA-512 files run
 through the new verification, their accepted and refused counts
 recorded; every firmware fixture within its flash and stack limits.
+
+Done: D7017. SHA-2, HMAC and BLAKE3 trap on zeroed and consumed states.
+The compressors trap on a failed word read. AEAD, HKDF and curve
+outputs check for overlap. Both HMAC verifiers and the three private
+comparisons use `mem.equal_constant_time`, checked in IR and assembly.
+Each pinned HMAC file gave 33 accepted and 54 refused full tags and
+87 refused short tags. Sharing the initial SHA state between HMAC
+pads kept HKDF-SHA-512 within the Cortex-M0 stack at 3,880 bytes.
+All 924 images of the 33 crypto fixtures fit their limits. Batch 57 gate: run `50527893577`.
 
 ### R29.80 — Erasure complete and measured
 
@@ -1922,7 +1977,7 @@ passing, with the cost in instructions and bytes an entry recorded.
 
 ### R29.100 — Proofs for Poly1305 and Ed25519's scalar arithmetic
 
-Status: planned
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1946,6 +2001,12 @@ against an independent integer oracle at zero, either side of each
 modulus, maximal digits and long carry chains; all of it run by
 `R29.50`'s lanes.
 
+Done: The batch crypto lane checks source-linked Poly1305 and scalar
+proofs, four counterexamples and 111 compiled integer comparisons. The
+third pass control needs independent first-pass carry and remainder.
+The block bound proves that the second pass alone clears a reachable
+carry. Both source pins reject constant and loop-bound edits. Batch 57 gate: run `50527893577`.
+
 ### R29.110 — Wider vectors, differential runs and chunked input
 
 Status: planned
@@ -1955,8 +2016,8 @@ Review: required
 The wolfSSL comparison covers SHA-256, the AEADs and the curve at 112 or
 113 fixed cases each; SHA-512, SHA-3, SHAKE, BLAKE3, HMAC and HKDF have
 none, and nothing splits a streaming input at arbitrary points, where
-streaming hashes break. Wycheproof's HMAC and HKDF files join the
-runner by pinned commit, each refresh reviewed case by case. The
+streaming hashes break. Wycheproof's HKDF files join the pinned HMAC
+files in the runner, each refresh reviewed case by case. The
 comparison grows to every hash, HMAC and HKDF against wolfSSL, and
 BLAKE3 against its reference vectors. A seeded differential run
 exercises lengths around each block, rate and chunk boundary with random

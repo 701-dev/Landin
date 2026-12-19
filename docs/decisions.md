@@ -1863,3 +1863,4 @@ because writing the text layer is what forced them.
 | [D6591](decisions/D6591.md) | Hosted big integers use a wider GCD window and split decimal digits with powers of five |
 | [D6653](decisions/D6653.md) | A map holds at most 2^32 entries in 16-byte buckets |
 | [D6817](decisions/D6817.md) | The cryptography's evidence runs in the gate, and a check that cannot run fails |
+| [D7017](decisions/D7017.md) | HMAC verification consumes the state and checks a full tag |

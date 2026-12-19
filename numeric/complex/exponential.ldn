@@ -57,8 +57,8 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == r
     --  `e^x · first` and `e^x · second` as `exp_times` gives each, with e^x
     --  computed once where |x| is below `exp_times`' edge, as for every part
     --  that neither overflows nor underflows: there e^x is normal, so a zero,
-    --  infinite or NaN factor is its own product, and each other factor is
-    --  scaled to [1, 2), multiplied once and scaled back.
+    --  infinite or NaN factor is its own product, and only a product near
+    --  underflow can need the scaled multiplication.
     exp_times_pair: (item: type is math.floating, x: item, first: item, second: item)
                     -> (result: number(item)) =
         --  `exp_times`' edge, 708 at f64 and 87 at f32.
@@ -75,6 +75,14 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == r
     times_exp: (item: type is math.floating, e: item, factor: item) -> (result: item) =
         if factor == item(0) or not math.is_finite(factor) then
             result = factor
+            return
+        end if
+        --  Scaling by a power of two commutes with rounding in the
+        --  normal range. Keep the original two roundings at the
+        --  subnormal boundary, including a product rounded up to it.
+        product := e * factor
+        if math.abs(product) > math.least_normal(item: item) then
+            result = product
             return
         end if
         f := exponent(factor)
