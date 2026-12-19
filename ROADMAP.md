@@ -363,11 +363,13 @@ pool part alone, measured against the same compiler without it, lowered
 417 and raised none, and moved SipHash's armv6-m pool out of its message
 loop. Firmware `.text` fell in aggregate at every level and profile. A
 pair read only by the next value takes no pair, which had cost
-`fractional-sine-q31` 128 instructions. Backend cases and
-`runtime/u64-register-pairs` pin rotations by 1, 13, 31, 32, 33 and 63,
-a pair across a loop and seven pairs live at once. The RP2040, RP2350
-and STM32H753 boards were re-recorded under the rig's lock, RAM and boot,
-the cached STM32H753 profile too. `SR-3452` is deleted; `SR-4277` holds
+`fractional-sine-q31` 128 instructions. The review found a value given
+its slot's pair although another store wrote the slot first, returning 9
+for 10; a slot shared so now refuses any store in between, with no count
+moved. Backend cases and `runtime/u64-register-pairs` pin rotations by
+1, 13, 31, 32, 33 and 63, a pair across a loop, seven pairs live at once
+and that case. The RP2040, RP2350 and STM32H753 boards were re-recorded
+under the rig's lock, RAM and boot, the cached STM32H753 profile too. `SR-3452` is deleted; `SR-4277` holds
 two costs left, `SR-4276` the measuring friction met.
 
 ### R16.98 — Vectors built from scalars in one or two instructions
