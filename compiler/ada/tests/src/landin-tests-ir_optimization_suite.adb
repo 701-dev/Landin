@@ -4552,8 +4552,17 @@ package body Landin.Tests.IR_Optimization_Suite is
       Source : constant String :=
         "pair: type = struct left: u64 right: u64 end pair "
         & "mut mark: u64 = 0 "
-        & "zero_origins: (value: pair) -> (seen: u64) = "
-        & "mark = 1 seen = value.left end zero_origins "
+        --  Private recursive relay with no outside seed: Called = True,
+        --  so its inout parameter's origin set stays truly empty (not
+        --  seeded with Other).  It forwards that empty set to leaf_empty,
+        --  which main also calls with a private slot so leaf_empty's
+        --  combined Roots are nonempty, isolating line 751's Is_Empty check.
+        & "leaf_empty: (value: pair) -> (seen: u64) = "
+        & "mark = 1 seen = value.left end leaf_empty "
+        & "empty_cycle: (inout p: pair, depth: u64) -> (seen: u64) = "
+        & "if depth == 0 then seen = leaf_empty(p) "
+        & "else seen = empty_cycle(p, depth - 1) end if "
+        & "end empty_cycle "
         & "leaf16: (value: pair) -> (seen: u64) = "
         & "mark = 2 seen = value.left end leaf16 "
         & "relay16: (inout p: pair) -> (seen: u64) = "
@@ -4591,7 +4600,9 @@ package body Landin.Tests.IR_Optimization_Suite is
         & "mut b14: pair = zeroed mut b15: pair = zeroed "
         & "mut b16: pair = zeroed "
         & "mut c0: pair = zeroed "
+        & "mut d0: pair = zeroed "
         & "mut total: u64 = 0 "
+        & "total = total + leaf_empty(d0) "
         & "total = total + relay16(a0) + relay16(a1) "
         & "+ relay16(a2) + relay16(a3) "
         & "+ relay16(a4) + relay16(a5) "
@@ -4639,28 +4650,46 @@ package body Landin.Tests.IR_Optimization_Suite is
             raise Landin.Compiler_Defect with "missing item " & Spelling;
          end Named;
 
+         function Fenced (Spelling : String) return Boolean
+           is (IR.Testing_Support.Is_Parameter_Fenced
+                 (Code, Named (Spelling),
+                  IR.Nth_Parameter (Code, Named (Spelling), 1)));
+
          function In_Place (Spelling : String) return Boolean
            is (IR.In_Place_Home
                  (Code, Named (Spelling),
                   IR.Nth_Parameter (Code, Named (Spelling), 1))
                /= IR.No_Slot);
       begin
+         Landin.Testing.Check
+           (Item, not Fenced ("leaf_empty"),
+            "empty origin argument from unseeded cycle prevents fencing");
+         Landin.Testing.Check
+           (Item, Fenced ("leaf16"),
+            "16 distinct private origins stay within bound and are fenced");
+         Landin.Testing.Check
+           (Item, not Fenced ("leaf17"),
+            "17 distinct private origins overflow bound and are not fenced");
+         Landin.Testing.Check
+           (Item, Fenced ("leaf_cyclic"),
+            "mutually recursive cyclic join converges and fences");
+
          IR.In_Place.Run (Code, Landin.Stages.Target (Work), Opt.Speed);
          Landin.Testing.Check
            (Item, IR.Verifier.Check (Code).Kind = IR.Verifier.Nothing_Wrong,
             "origins bound and cyclic join verifies");
          Landin.Testing.Check
-           (Item, not In_Place ("zero_origins"),
-            "0 origins is not fenced");
+           (Item, not In_Place ("leaf_empty"),
+            "empty origin argument prevents in-place parameter reading");
          Landin.Testing.Check
            (Item, In_Place ("leaf16"),
-            "16 distinct private origins stay within bound and are fenced");
+            "16 distinct private origins read in place");
          Landin.Testing.Check
            (Item, not In_Place ("leaf17"),
-            "17 distinct private origins overflow bound and are not fenced");
+            "17 distinct private origins keep copy");
          Landin.Testing.Check
            (Item, In_Place ("leaf_cyclic"),
-            "mutually recursive cyclic join converges and fences");
+            "seeded cyclic join reads in place");
       end;
    end Origins_Bound_And_Cyclic_Join;
 
