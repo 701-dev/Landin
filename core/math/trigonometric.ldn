@@ -609,14 +609,14 @@ trig_f32: (x: f32, mode: u32) -> (result: f32) =
         mut sine: u64 = 0
         mut deep: bool = false
         if mode == 2 or not odd then
-            mut p: u32 = 0xa838e726 - u32((uh * 0xeeaa4030) >> 38)
-            p = 0x99696322 - u32((uh * u64(p)) >> 37)
-            p = 0xa335e339 - u32((uh * u64(p)) >> 36)
             mut far: u64 = y
             if rest < 0x400000000000 then
                 far = (rest << 18) | ((extra & 0xffffffff) >> 14)
                 deep = true
             end if
+            mut p: u32 = 0xa838e726 - u32((uh * 0xeeaa4030) >> 38)
+            p = 0x99696322 - u32((uh * u64(p)) >> 37)
+            p = 0xa335e339 - u32((uh * u64(p)) >> 36)
             sine = multiply_high(far, 0xc90fdaa22167cfe0
                                       - multiply_high(u, 0x52aef39895e8a896 - ((uh * u64(p)) >> 4)))
         end if
