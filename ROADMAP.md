@@ -339,9 +339,9 @@ MiB) / 3.38B (-10.04%, 146.0 MiB). Self copying (`memmove`/`memcpy`) fell
 `Code_Vectors.Insert__4` fell 2.00% / 1.62% / 1.23% to 0.58% / 0.50% /
 0.55%. All 80,190 determinism manifest entries (310 fixtures, all targets)
 are byte-identical (`sha256: 5477fa19...`); `modes` (38,620 requests) had 0
-disagreements; 8-target `measure.py size` compared 3,744 configurations (0
-undeclared, 0 unrecorded; Darwin and FreeBSD size lanes pending batch gate);
-`scaling.sh` passed. `ir opt` covers empty-set via unseeded cycle (`Fenced`
+disagreements; 8-target `measure.py size` compared against `97f8cef0398b`
+across 3,744 configurations (0 moves, 0 undeclared, 0 unrecorded; Darwin and
+FreeBSD size lanes pending batch gate); `scaling.sh` passed. `ir opt` covers empty-set via unseeded cycle (`Fenced`
 directly), 16/17 origins, seeded cycle and no-op compaction. `SR-3453` is
 cut to `Inlining` (6.54% to 7.87% inclusive).
 
