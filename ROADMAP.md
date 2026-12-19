@@ -377,7 +377,7 @@ rig's lock; `SR-3452` deleted, or cut to the part left.
 
 ### R16.98 — Vectors built from scalars in one or two instructions
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
