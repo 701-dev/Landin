@@ -351,8 +351,9 @@ with the version you want. It changes the existing `needs` line. The
 lock keeps a version it already holds while that version still serves
 every `needs` line. So asking for a lower version of the same major
 leaves the higher one locked, and `refine tree` shows it as
-`(locked VERSION)`. `refine fetch --update` locks the newest release,
-not a pre-release, of each major version needed.
+`(locked VERSION)`. `refine fetch --update` moves each to the newest
+release of its major version; [Use another package](refine.md#use-another-package)
+says where a version stays.
 
 There is no `refine remove`. To drop a need, delete its line from
 `landin.package` and run `refine fetch`.

@@ -775,30 +775,31 @@ locked example.com/demo/words v1.2.0
   link is refused.
 - When the fetch fails, the earlier text is renamed back, so the manifest
   is as it was, and the lock and a `vendor/` that `refine fetch` wrote are
-  unchanged. If you edited
-  the manifest while the fetch ran, or the staged earlier text changed,
-  the manifest is not put back and `refine add` says so: your edit is
-  kept and the earlier text is left in `.landin/landin.package.old`. While
-  that file is there, every `refine add` is refused, status 2, until you
-  remove it.
+  unchanged.
+- If you edited the manifest while the fetch ran, or the staged earlier
+  text in `.landin/landin.package.old` changed, `refine add` leaves both
+  files as it finds them and says so, and says too when that file no
+  longer holds the earlier text. While the file is there, every `refine
+  add` is refused, status 2, until you remove it.
 
 A module may import its own package, the library and the packages its
 own package `needs`. An import that no root answers, the project's
 packages', a `--root`'s or the library's, finds no module: L0006, module
 not found. For a package you meant to use, add a `needs` line for it. An
-import of a package of the project that the importing package does not
-need, one that is there because another package needs it, is a phantom
-import, refused with L0704: add a `needs` line for it to the importing
-package's manifest too.
+import of another package of the project that the importing package
+does not need is a phantom import, refused with L0704: add a `needs`
+line for it to the importing package's manifest.
 
 **Changing a version.** Run `refine add` again with the version you want:
 it changes the existing `needs` line and says so. The lock keeps a
 version it already holds while that version still serves every `needs`
 line. So asking for a lower release of the same major leaves the higher
 one locked, and `refine tree` shows it as `(locked VERSION)`. A commit
-stays as written. To lock the
-newest release, not a pre-release, of each major version needed, run
-`refine fetch --update`.
+stays as written, and for a package an `instead` line replaces, the
+replacement's version is the one compared. To lock the newest release,
+not a pre-release, of each major version needed, run `refine fetch
+--update`; a pre-release asked for stays when no release of its major is
+higher.
 
 **Dropping a package.** There is no `refine remove`: delete the `needs`
 line and run `refine fetch`.
@@ -1072,10 +1073,10 @@ were.
 ### What the editor checks
 
 An editor's diagnostics come from [`refine lsp`](#refine-lsp), which reads
-no `landin.package`. Given roots, it checks the open file with the other
+no `landin.package`. Given roots, it checks a saved file with the other
 files of its directory, under the roots the editor gives it, its
-workspace folders or root directory, and the library; without them, the
-file alone with the library; [What the language server
+workspace folders or root directory, and the library; without them, or
+for a buffer with no file, it checks the file alone with the library; [What the language server
 answers](server.md) says how it finds them. In a project, `refine build`,
 `test` and `doc` read the manifests first. So the two differ:
 
