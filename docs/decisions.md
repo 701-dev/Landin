@@ -1199,6 +1199,9 @@ contract an optimization has to keep.
 | [D6795](decisions/D6795.md) | A WASI command starts at _start and exits through Preview 1 |
 | [D6796](decisions/D6796.md) | Browser fibres have two stack limits |
 | [D6917](decisions/D6917.md) | The wire and crypto parts compare against nixpkgs' C and C++ libraries, with portable C and wolfSSL beside each other for crypto |
+| [D6937](decisions/D6937.md) | At the Thumb-2 levels an eight-byte integer is held in a register pair |
+| [D6938](decisions/D6938.md) | Cortex-M rotates by a constant in one form |
+| [D6939](decisions/D6939.md) | Cortex-M places a literal pool where no path runs through it |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

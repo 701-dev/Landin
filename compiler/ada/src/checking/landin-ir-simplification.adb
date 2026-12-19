@@ -1164,6 +1164,7 @@ package body Landin.IR.Simplification is
          begin
             if Landin.Targets.Architecture_Of (Facts)
                  not in Landin.Targets.X86_64 | Landin.Targets.Arm64
+                   | Landin.Targets.Cortex_M0
               or else Code.Op not in Bitwise_Or | Bitwise_Xor | Wrapping_Add
               or else not Plain (Code) or else Code.Args /= 2
               or else Code.Result not in Landin.Types.Integer_Name

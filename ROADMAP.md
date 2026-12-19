@@ -347,7 +347,7 @@ cut to `Inlining` (6.54% to 7.87% inclusive). Batch 56 gate: run `50497291916`.
 
 ### R16.97 — Cortex-M's 64-bit values in register pairs
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -374,6 +374,34 @@ the SipHash and SHA-2 vectors and `core/big`'s Cortex-M0 fixtures
 unchanged in output; every image within its flash limit and the firmware
 workloads' `.text` not larger in aggregate; boards re-recorded under the
 rig's lock; `SR-3452` deleted, or cut to the part left.
+
+Done: at the Thumb-2 levels an eight-byte integer is held in r4:r5, r6:r7
+or, at `speed`, r8:r10 (D6937), a constant rotation is one `ror` or two
+shifted-operand `orr` (D6938), and a literal pool goes behind an
+unconditional jump rather than behind a branch around it (D6939).
+armv6-m keeps the homes: its two low pairs are the registers its loops
+write, and holding them gained nothing. Against `97f8cef0398b`,
+`cmp-siphash-vectors` fell 15.0% at armv6-m `size/auto` (282,753 to
+240,352), 14.5% at `speed`, and 33.3% and 36.2% at the three Thumb-2
+levels; `library-integer` fell 2.1% at armv6-m and 13.1% and 12.6% at
+Thumb-2. Of the 648 Cortex-M0 configurations 456 fell and none rose; the
+pool part alone, measured against the same compiler without it, lowered
+417 and raised none, and moved SipHash's armv6-m pool out of its message
+loop. Firmware `.text` fell in aggregate at every level and profile. A
+pair read only by the next value takes no pair, which had cost
+`fractional-sine-q31` 128 instructions. Three reviews found a slot's
+registers given to its next value while the old one was still needed:
+across another store into the slot (9 for 10), by a widening of the old
+value (10 for 2) and by an element access's index (`data[10]` for
+`data[2]`); the last two were already wrong at `speed` on the base,
+through D2307's sharing of a word slot. Sharing now refuses all three.
+A fourth review found a spilled pair given the frame home of an element
+access's index before the access read it; frame homes now keep such an
+index as registers do. Backend cases and `runtime/u64-register-pairs`
+pin rotations by 1, 13, 31, 32, 33 and 63, a pair across a loop, seven
+pairs live at once and the five reviewed cases. The RP2040, RP2350 and STM32H753 boards were re-recorded
+under the rig's lock, RAM and boot, the cached STM32H753 profile too. `SR-3452` is deleted; `SR-4277` holds
+two costs left, `SR-4276` the measuring friction met.
 
 ### R16.98 — Vectors built from scalars in one or two instructions
 
