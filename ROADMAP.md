@@ -702,16 +702,18 @@ across the five nix hosted targets (`linux-x86-64`, `linux-arm64`,
 `all 1` run in 0.45 s and 0.67 s (`pair_seconds` 6 and 8). Ran the full
 7-part library comparison and Benchmarks Game on a rented Hetzner CCX33
 (x86-64) and the Cortex-X925 arm64 workstation at `97f8cef0398b`
-(`library-runs/2026-12-19-*`, `benchmarks-runs/2026-12-19-*`), with every
-operation agreeing with its reference: part geometric means x86-64/arm64
-are `methods` 1.08/0.99, `wire` 1.25/1.66, `linalg` 1.72/2.07, `text`
-1.89/2.01, `numbers` 2.11/2.36, `data` 2.29/2.26, `crypto` 10.85/12.53
-portable C (52.12/16.85 vs wolfSSL 5.9.1 over 14 ops); Benchmarks Game
-geometric mean dropped to 1.23x C on CCX33 and 1.15x C on Cortex-X925.
-Regenerated `library-costs.md` with all new leaders attributed, updated
-`docs/benchmarks.md`, `docs/measurement.md` and the performance dashboard.
-FreeBSD and Darwin size baselines wait for the batch gate's `measure-size`
-artifacts. No library code changed.
+(`library-runs/2026-12-19-*`, `benchmarks-runs/2026-12-19-*`): 155 primary
+rows (154 ratios, 153 checked agreements, `cache-clean-cacheless` unreferenced,
+`text-format-f64` `compare: none`) and 21 agreeing second references, zero
+disagreements; part geometric means x86-64/arm64 are `methods` 1.08/0.99,
+`wire` 1.25/1.66, `linalg` 1.72/2.07, `text` 1.89/2.01, `numbers` 2.11/2.36,
+`data` 2.29/2.26, `crypto` 10.85/12.53 portable C (52.12/16.85 vs wolfSSL
+5.9.1 over 14 ops); Benchmarks Game geometric mean dropped to 1.23x C on
+CCX33 and 1.15x C on Cortex-X925. Regenerated `library-costs.md` with all
+new leaders attributed, updated `docs/benchmarks.md`, `docs/measurement.md`
+and the performance dashboard. The 144 `darwin-arm64` (36), `freebsd-x86-64`
+(72) and `freebsd-arm64` (36) size keys wait for the batch gate's
+`measure-size` artifacts. No library code changed.
 
 ### R22.116 — An exact high product in `trig_f32`
 

@@ -42,7 +42,10 @@ to one thread where it reads a setting, and every run was pinned to one
 core. The game no longer carries Zig, and Zig is no longer in the pinned
 environment, so Zig is left out. Landin was built with `--optimize speed`
 at its default target level (`x86-64-v3` on x86-64, D5154), static and
-without a C library, by a release `refine` of `main` at `97f8cef03`. Each
+without a C library, by a release `refine` of `main` at `97f8cef03` (each
+measurement host built from a tarball of that tree in a fresh temporary git
+repository, so the archived `2026-12-19` reports show those temporary
+commits `dd41c6b7` on x86-64 and `d840bef0` on arm64). Each
 figure is the median of three runs, interleaved, or one run when the
 first took over a minute; a run over 900 seconds would have been stopped.
 

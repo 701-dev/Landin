@@ -1,7 +1,7 @@
 /* Reference program for the wire part of the library (D6917).
  *
  * Compares against nixpkgs' C and C++ libraries: yyjson (JSON), libcbor
- * (CBOR), msgpack-c (MessagePack), plain C RFC 4180 loop (CSV), toml++
+ * (CBOR), msgpack-c (MessagePack), handwritten C++ RFC 4180 loop (CSV), toml++
  * (TOML), Expat and pugixml (XML), libsodium (base64 and hex), uriparser
  * (URL), and cctz (RFC 3339 date text).
  */
@@ -410,7 +410,7 @@ static uint64_t op_msgpack_write(size_t count, size_t reps) {
     return hash;
 }
 
-/* --- CSV (plain C RFC 4180 streaming loop) ------------------------------- */
+/* --- CSV (handwritten C++ RFC 4180 streaming loop) ----------------------- */
 
 static void csv_write_field(std::string &out, const char *s, size_t len) {
     bool needs_quote = false;

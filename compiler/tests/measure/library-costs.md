@@ -17,7 +17,12 @@ is the comparison with other code, which no gate repeats.
 Two whole-library runs of 2026-12-19 at `97f8cef0398b` (with the new `wire`
 and `crypto` parts, D6917; no library or compiler changes), Landin programs
 built by its release `refine` at `--optimize=speed` (default `x86-64-v3` on
-x86-64) and references with the pinned GCC 16.1 at `-O2 -march=native`:
+x86-64) and references with the pinned GCC 16.1 at `-O2 -march=native`.
+Each measurement host built its release `refine` from a tarball of the same
+`97f8cef0398b`-based tree in a fresh temporary git repository, so the
+archived `results.json` files record those temporary tree commits
+(`dd41c6b7` on x86-64, `d840bef0` on arm64) alongside the common source
+base:
 
 - **x86-64** ([report](library-runs/2026-12-19-x86-64/report.md)): a rented Hetzner Cloud
   CCX33 doing nothing else, eight dedicated vCPUs of an AMD EPYC Milan,
@@ -27,10 +32,13 @@ x86-64) and references with the pinned GCC 16.1 at `-O2 -march=native`:
   (core 9) of an otherwise idle arm64 workstation, in a container of the
   pinned environment; load average 1.94 before and 1.11 after.
 
-Every operation's results agreed with its reference's by its stated
-comparison in both runs, across all seven parts (154 primary operations and
-21 second references). The earlier whole-library baseline runs of 2026-12-01
-(`f3dc2649682d`) remain archived under `library-runs/2026-12-01-*`.
+Across all seven parts in both runs there are 155 primary rows (154 with
+references and ratios, `cache-clean-cacheless` having no reference; 153
+checked primary agreements, `text-format-f64` using `compare: none` by
+design) and 21 agreeing second references (6 `@pcre2`, 14 `@wolfssl`, 1
+`@libblake3`), with zero disagreements. The earlier whole-library baseline
+runs of 2026-12-01 (`f3dc2649682d`) remain archived under
+`library-runs/2026-12-01-*`.
 
 ## Each part against its references
 
@@ -68,7 +76,7 @@ multiples are x86-64's and arm64's.
 | `bits-multiply-wide-u64` | 11.0 | 9.83 | R16 | portable 32-bit half-word product where no backend yet lowers the carry-complete 128-bit multiply instruction |
 | `complex-multiply-f64` | 7.84 | 11.4 | R22 | NaN/infinity recovery path and register pressure around the four-multiply fast path against C99's inline `double complex *` |
 | `learn-kmeans-f64` | 7.65 | 3.38 | R16 | plain inner distance loop against GCC's auto-vectorised C loop |
-| `blake3-hash` | 4.80 (23.9 vs libblake3) | 7.05 (15.7 vs libblake3) | R22 and R16 | `core/blake3`'s `mix` and `compress` index `[16]u32` state arrays in loops rather than keeping the 16 state words in scalar locals |
+| `blake3-hash` | 4.76 (24.8 vs libblake3) | 6.99 (15.3 vs libblake3) | R22 and R16 | `core/blake3`'s `mix` and `compress` index `[16]u32` state arrays in loops rather than keeping the 16 state words in scalar locals |
 | `hex-encode`, `hex-decode` | 4.00, 5.54 | 7.01, 4.31 | R22 | `strings/hex` decodes in two full passes (validation then decoding) and encodes byte-by-byte with bounds checks |
 | `text-split` | 6.68 | 3.83 | R22 and R16 | byte-wise delimiter scan against glibc's SIMD `memchr` |
 | `chacha-seal`, `chacha-open` | 6.47, 6.42 (23.9 vs wolfSSL) | 6.48, 6.49 (7.6 vs wolfSSL) | R22 | `core/chacha` calls `chacha_quarter` on indexed array slots and runs Poly1305 in small-limb loops |
@@ -85,8 +93,8 @@ Every earlier 1 December leader above 15× (`complex-multiply-f64` 723×,
 `distribution-student-t-quantile-f64` 151×, `regex-compile` 120×, `big-gcd`
 110×, `complex-divide-f64` 86×, `unicode-nfc` 66×, `big-decimal` 35×,
 `special-beta-lower-f64` 25×, `big-divide` 23×, `fourier-forward-f32` 22×,
-`geometry-rotate-f32` 20×, `pool-allocate-free` 19×) is now at or below 11×
-(most between 1× and 4×). In `wire`, zero-allocation streaming codecs beat
+`geometry-rotate-f32` 20×, `pool-allocate-free` 19×) is now at or below 11.4×
+(arm64 `complex-multiply-f64` at 11.38×, most between 1× and 4×). In `wire`, zero-allocation streaming codecs beat
 DOM-allocating C/C++ libraries (`cbor-write` 0.20× / 0.23×, `cbor-read`
 0.26× / 0.35×, `toml-write` 0.30× / 0.50×, `base64-encode` 0.33× / 0.45×,
 `date-format-rfc3339` 0.48× / 0.79×, `date-parse-rfc3339` 0.50× / 0.56×,
@@ -642,7 +650,9 @@ and `2026-12-19-arm64`), covering all seven parts (`crypto`, `data`,
 x86-64's; the last two columns are each run's multiple. What the system
 does for each operation follows, from the x86-64 run.
 `library_costs.py report` writes these tables from the runs'
-`results.json` under compiler/tests/measure/library-runs/.
+`results.json` under compiler/tests/measure/library-runs/; the arm64
+column header `× (unknown)` is the Cortex-X925 (core 9) of the arm64
+workstation, whose container `/proc/cpuinfo` omits `model name`.
 
 | part | operation | stated size | Landin µs | reference | reference µs | × (AMD EPYC-Milan Processor) | × (unknown) |
 |---|---|---|---:|---|---:|---:|---:|
@@ -807,11 +817,11 @@ does for each operation follows, from the x86-64 run.
 | wire | `xml-write` | write 2,000 <item> elements with attributes and child text | 2,875 | pugixml 1.16 pugi::xml_document::save (format_raw) | 1,033 | 2.78 | 2.71 |
 | wire | `url-parse` | parse 20,000 RFC 3986 URLs and fold component lengths | 5,698 | uriparser 1.0.2 uriParseSingleUriExA | 2,328 | 2.45 | 3.28 |
 | wire | `msgpack-write` | encode 2,000 maps (id, name, value, ok, tags[4]) to MessagePack | 302 | msgpack-c 7.0.1 msgpack_pack_* | 128 | 2.36 | 2.55 |
-| wire | `csv-read` | parse 10,000 RFC 4180 CSV rows of 6 fields (plain and quoted with commas and doubled quotes) | 2,049 | plain C RFC 4180 streaming loop (no C streaming CSV library in nixpkgs) | 1,037 | 1.98 | 3.29 |
+| wire | `csv-read` | parse 10,000 RFC 4180 CSV rows of 6 fields (plain and quoted with commas and doubled quotes) | 2,049 | handwritten C++ RFC 4180 streaming loop (no C streaming CSV library in nixpkgs; rapidcsv 8.99 is DOM-only) | 1,037 | 1.98 | 3.29 |
 | wire | `json-read` | parse a JSON array of 2,000 objects (id, name, value, ok, tags[4]) and fold every field | 1,016 | yyjson 0.12.0 yyjson_read | 550 | 1.85 | 2.76 |
 | wire | `toml-read` | parse a TOML document of 500 [section_N] tables (id, name, value, ok, tags[4]) | 1,976 | tomlplusplus 3.4.0 toml::parse | 1,247 | 1.58 | 2.18 |
 | wire | `url-resolve` | resolve 10,000 relative references against a base URL | 4,191 | uriparser 1.0.2 uriAddBaseUriA | 2,883 | 1.45 | 2.22 |
-| wire | `csv-write` | write 10,000 RFC 4180 CSV rows of 6 fields | 2,265 | plain C RFC 4180 writer loop (no C streaming CSV library in nixpkgs) | 1,619 | 1.40 | 1.49 |
+| wire | `csv-write` | write 10,000 RFC 4180 CSV rows of 6 fields | 2,265 | handwritten C++ RFC 4180 writer loop (no C streaming CSV library in nixpkgs; rapidcsv 8.99 is DOM-only) | 1,619 | 1.40 | 1.49 |
 | wire | `url-encode` | percent-encode 10,000 strings of mixed ASCII and reserved bytes | 6,726 | uriparser 1.0.2 uriEscapeExA | 6,296 | 1.07 | 1.64 |
 | wire | `url-decode` | percent-decode 10,000 percent-encoded strings | 3,437 | uriparser 1.0.2 uriUnescapeInPlaceExA | 3,375 | 1.02 | 1.44 |
 | wire | `json-write` | serialize 2,000 objects (id, name, value, ok, tags[4]) to compact JSON | 453 | yyjson 0.12.0 yyjson_mut_write | 475 | 0.95 | 1.70 |

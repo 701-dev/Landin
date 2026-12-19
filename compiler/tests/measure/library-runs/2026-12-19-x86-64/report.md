@@ -167,11 +167,11 @@ Written by `scripts/library_costs.py report`. A multiple is Landin's time for on
 | wire | `xml-write` | write 2,000 <item> elements with attributes and child text | 2,875 | pugixml 1.16 pugi::xml_document::save (format_raw) | 1,033 | 2.78 |
 | wire | `url-parse` | parse 20,000 RFC 3986 URLs and fold component lengths | 5,698 | uriparser 1.0.2 uriParseSingleUriExA | 2,328 | 2.45 |
 | wire | `msgpack-write` | encode 2,000 maps (id, name, value, ok, tags[4]) to MessagePack | 302 | msgpack-c 7.0.1 msgpack_pack_* | 128 | 2.36 |
-| wire | `csv-read` | parse 10,000 RFC 4180 CSV rows of 6 fields (plain and quoted with commas and doubled quotes) | 2,049 | plain C RFC 4180 streaming loop (no C streaming CSV library in nixpkgs) | 1,037 | 1.98 |
+| wire | `csv-read` | parse 10,000 RFC 4180 CSV rows of 6 fields (plain and quoted with commas and doubled quotes) | 2,049 | handwritten C++ RFC 4180 streaming loop (no C streaming CSV library in nixpkgs; rapidcsv 8.99 is DOM-only) | 1,037 | 1.98 |
 | wire | `json-read` | parse a JSON array of 2,000 objects (id, name, value, ok, tags[4]) and fold every field | 1,016 | yyjson 0.12.0 yyjson_read | 550 | 1.85 |
 | wire | `toml-read` | parse a TOML document of 500 [section_N] tables (id, name, value, ok, tags[4]) | 1,976 | tomlplusplus 3.4.0 toml::parse | 1,247 | 1.58 |
 | wire | `url-resolve` | resolve 10,000 relative references against a base URL | 4,191 | uriparser 1.0.2 uriAddBaseUriA | 2,883 | 1.45 |
-| wire | `csv-write` | write 10,000 RFC 4180 CSV rows of 6 fields | 2,265 | plain C RFC 4180 writer loop (no C streaming CSV library in nixpkgs) | 1,619 | 1.40 |
+| wire | `csv-write` | write 10,000 RFC 4180 CSV rows of 6 fields | 2,265 | handwritten C++ RFC 4180 writer loop (no C streaming CSV library in nixpkgs; rapidcsv 8.99 is DOM-only) | 1,619 | 1.40 |
 | wire | `url-encode` | percent-encode 10,000 strings of mixed ASCII and reserved bytes | 6,726 | uriparser 1.0.2 uriEscapeExA | 6,296 | 1.07 |
 | wire | `url-decode` | percent-decode 10,000 percent-encoded strings | 3,437 | uriparser 1.0.2 uriUnescapeInPlaceExA | 3,375 | 1.02 |
 | wire | `json-write` | serialize 2,000 objects (id, name, value, ok, tags[4]) to compact JSON | 453 | yyjson 0.12.0 yyjson_mut_write | 475 | 0.95 |

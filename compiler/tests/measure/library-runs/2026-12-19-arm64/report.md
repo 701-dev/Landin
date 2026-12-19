@@ -163,7 +163,7 @@ Written by `scripts/library_costs.py report`. A multiple is Landin's time for on
 | wire | `xml-dom` | parse 2,000 <item> elements into a retained DOM and traverse every attribute and child | 1,969 | pugixml 1.16 pugi::xml_document::load_buffer | 313 | 6.29 |
 | wire | `base64-decode` | standard padded base64 decode of 1 MiB payload (1,398,104 chars) | 11,786 | libsodium 1.0.22 sodium_base642bin | 2,644 | 4.46 |
 | wire | `hex-decode` | hex decode of 2 MiB hex text (1 MiB payload) | 9,188 | libsodium 1.0.22 sodium_hex2bin | 2,130 | 4.31 |
-| wire | `csv-read` | parse 10,000 RFC 4180 CSV rows of 6 fields (plain and quoted with commas and doubled quotes) | 2,295 | plain C RFC 4180 streaming loop (no C streaming CSV library in nixpkgs) | 698 | 3.29 |
+| wire | `csv-read` | parse 10,000 RFC 4180 CSV rows of 6 fields (plain and quoted with commas and doubled quotes) | 2,295 | handwritten C++ RFC 4180 streaming loop (no C streaming CSV library in nixpkgs; rapidcsv 8.99 is DOM-only) | 698 | 3.29 |
 | wire | `url-parse` | parse 20,000 RFC 3986 URLs and fold component lengths | 4,846 | uriparser 1.0.2 uriParseSingleUriExA | 1,478 | 3.28 |
 | wire | `json-read` | parse a JSON array of 2,000 objects (id, name, value, ok, tags[4]) and fold every field | 831 | yyjson 0.12.0 yyjson_read | 301 | 2.76 |
 | wire | `xml-read` | streaming parse of 2,000 <item id="..." kind="..."><name>...</name><value>...</value></item> elements | 1,717 | Expat 2.8.2 XML_Parse | 624 | 2.75 |
@@ -173,7 +173,7 @@ Written by `scripts/library_costs.py report`. A multiple is Landin's time for on
 | wire | `toml-read` | parse a TOML document of 500 [section_N] tables (id, name, value, ok, tags[4]) | 1,647 | tomlplusplus 3.4.0 toml::parse | 754 | 2.18 |
 | wire | `json-write` | serialize 2,000 objects (id, name, value, ok, tags[4]) to compact JSON | 387 | yyjson 0.12.0 yyjson_mut_write | 228 | 1.70 |
 | wire | `url-encode` | percent-encode 10,000 strings of mixed ASCII and reserved bytes | 5,725 | uriparser 1.0.2 uriEscapeExA | 3,490 | 1.64 |
-| wire | `csv-write` | write 10,000 RFC 4180 CSV rows of 6 fields | 1,884 | plain C RFC 4180 writer loop (no C streaming CSV library in nixpkgs) | 1,266 | 1.49 |
+| wire | `csv-write` | write 10,000 RFC 4180 CSV rows of 6 fields | 1,884 | handwritten C++ RFC 4180 writer loop (no C streaming CSV library in nixpkgs; rapidcsv 8.99 is DOM-only) | 1,266 | 1.49 |
 | wire | `url-decode` | percent-decode 10,000 percent-encoded strings | 2,723 | uriparser 1.0.2 uriUnescapeInPlaceExA | 1,896 | 1.44 |
 | wire | `msgpack-read` | decode a MessagePack array of 2,000 maps (id, name, value, ok, tags[4]) and fold every field | 444 | msgpack-c 7.0.1 msgpack_unpack_next | 432 | 1.03 |
 | wire | `date-format-rfc3339` | format 50,000 moments as RFC 3339 text | 5,577 | cctz 2.5 cctz::format | 7,089 | 0.79 |

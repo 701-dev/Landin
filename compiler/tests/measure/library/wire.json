@@ -93,7 +93,7 @@
    "routine": "csv.read, csv.begin_row, csv.more, csv.field",
    "stated": "parse 10,000 RFC 4180 CSV rows of 6 fields (plain and quoted with commas and doubled quotes)",
    "small": "50 rows",
-   "reference": "plain C RFC 4180 streaming loop (no C streaming CSV library in nixpkgs)",
+   "reference": "handwritten C++ RFC 4180 streaming loop (no C streaming CSV library in nixpkgs; rapidcsv 8.99 is DOM-only)",
    "compare": "exact"
   },
   {
@@ -102,7 +102,7 @@
    "routine": "csv.write, csv.start_row, csv.write_field, csv.finish_row",
    "stated": "write 10,000 RFC 4180 CSV rows of 6 fields",
    "small": "50 rows",
-   "reference": "plain C RFC 4180 writer loop (no C streaming CSV library in nixpkgs)",
+   "reference": "handwritten C++ RFC 4180 writer loop (no C streaming CSV library in nixpkgs; rapidcsv 8.99 is DOM-only)",
    "compare": "exact"
   },
   {
