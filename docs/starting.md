@@ -220,9 +220,30 @@ me/hello  .
 ## A package from somewhere else
 
 A remote package is named by where Git finds it, `HOST/OWNER/NAME`, and a
-version. `example.com` below only stands for a host: no package is
-served there. Run the command with the location of a real repository,
-and the lines it prints name that one:
+version, and Git fetches it from `https://HOST/OWNER/NAME`. With a real
+repository you skip to `refine add` below. To try it without one, make
+the package `demo/words` in a Git repository on your disk, beside
+`hello`, and tag a release:
+
+```sh
+cd .. && mkdir -p repos/demo
+refine init --kind=library demo/words repos/demo/words
+cd repos/demo/words && git init -q && git add . && git commit -qm words && git tag v1.2.0
+cd ../../..
+```
+
+The repository's `landin.package` declares `demo/words`, the name its
+location ends with, as a fetched package's must. `example.com` stands
+for a host that serves no package, so tell Git to fetch that host's
+locations from `repos/` instead:
+
+```sh
+git config --global url."file://$PWD/repos/".insteadOf https://example.com/
+cd hello
+```
+
+This changes your Git configuration until you remove it, as
+[Changing your mind](#changing-your-mind) shows. Now add the package:
 
 ```sh
 refine add example.com/demo/words v1.2.0
@@ -233,16 +254,7 @@ added needs example.com/demo/words v1.2.0 to landin.package
 locked example.com/demo/words v1.2.0
 ```
 
-Git fetches it from `https://example.com/demo/words`. To try this with a
-repository on your disk, tell Git to fetch that host's locations from a
-directory. `/srv/git/demo/words` is then the package's repository, with
-a release tag such as `v1.2.0`:
-
-```sh
-git config --global url."file:///srv/git/".insteadOf https://example.com/
-```
-
-Leave the version
+With a real repository, the lines name that one. Leave the version
 out and `refine add` takes the newest release tag that `git ls-remote`
 lists. A release tag has the form `vMAJOR.MINOR.PATCH`; pre-releases are
 not considered.
@@ -251,15 +263,18 @@ After writing the `needs` line, `refine add` fetches as `refine fetch`
 does and writes `landin.lock`, which records the version chosen for every
 remote package.
 
-If the fetch fails, because there is no such tag or no network,
-`refine add` puts `landin.package` back as it was, says so and exits 1:
+If the fetch fails because there is no such tag, as for
+`refine add example.com/demo/words v9.9.9`, or no network, `refine add`
+puts `landin.package` back as it was, says so and exits 1:
 
 ```text
 refine add put landin.package back as it was, since the fetch failed
 ```
 
 `landin.lock` and a `vendor/` that `refine fetch` wrote are unchanged as
-well.
+well. Other failures, and an edit you make to `landin.package` while it
+fetches, can end otherwise; [Use another package](refine.md#use-another-package)
+says how.
 
 `refine tree` reads the lock and needs no network. This is a project
 that needs `../util` and two remote packages, one of which needs the
@@ -357,6 +372,16 @@ says where a version stays.
 
 There is no `refine remove`. To drop a need, delete its line from
 `landin.package` and run `refine fetch`.
+
+When you are done with the repository on your disk, remove the Git
+setting it needed:
+
+```sh
+git config --global --unset url."file://$PWD/repos/".insteadOf
+```
+
+Run it in the directory you ran `git config` in, the one that holds
+`hello` and `repos`.
 
 ## Where to read next
 
