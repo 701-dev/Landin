@@ -9,14 +9,14 @@
    "monocypher",
    "libtomcrypt",
    "libblake3",
-   "openssl"
+   "github:NixOS/nixpkgs/b6018f87da91d19d0ab4cf979885689b469cdd41#wolfssl"
   ],
   "link": [
    "-lbearssl",
    "-lmonocypher",
    "-ltomcrypt",
    "-lblake3",
-   "-lcrypto"
+   "-lwolfssl"
   ],
   "env": {}
  },
@@ -32,8 +32,8 @@
    "reference": "BearSSL 0.6 br_sha256 (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "sha2-256@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha256, accelerated)",
+    "name": "sha2-256@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_Sha256 (accelerated)",
     "compare": "exact"
    }
   },
@@ -46,8 +46,8 @@
    "reference": "BearSSL 0.6 br_sha512 (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "sha2-512@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha512, accelerated)",
+    "name": "sha2-512@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_Sha512 (accelerated)",
     "compare": "exact"
    }
   },
@@ -60,8 +60,8 @@
    "reference": "libtomcrypt 1.18.2 sha3_256 (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "sha3-256@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha3_256, accelerated)",
+    "name": "sha3-256@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_Sha3_256 (accelerated)",
     "compare": "exact"
    }
   },
@@ -74,8 +74,8 @@
    "reference": "libtomcrypt 1.18.2 sha3_512 (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "sha3-512@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha3_512, accelerated)",
+    "name": "sha3-512@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_Sha3_512 (accelerated)",
     "compare": "exact"
    }
   },
@@ -102,8 +102,8 @@
    "reference": "BearSSL 0.6 br_hmac over br_sha256 (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "hmac-sha256@openssl",
-    "reference": "OpenSSL 3.6.3 HMAC (EVP_sha256, accelerated)",
+    "name": "hmac-sha256@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_Hmac (WC_SHA256, accelerated)",
     "compare": "exact"
    }
   },
@@ -116,8 +116,8 @@
    "reference": "BearSSL 0.6 br_hmac over br_sha512 (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "hmac-sha512@openssl",
-    "reference": "OpenSSL 3.6.3 HMAC (EVP_sha512, accelerated)",
+    "name": "hmac-sha512@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_Hmac (WC_SHA512, accelerated)",
     "compare": "exact"
    }
   },
@@ -130,8 +130,8 @@
    "reference": "BearSSL 0.6 br_poly1305_ctmul_run with br_chacha20_ct_run (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "chacha-seal@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_chacha20_poly1305 encrypt (accelerated)",
+    "name": "chacha-seal@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_ChaCha20Poly1305_Encrypt (accelerated)",
     "compare": "exact"
    }
   },
@@ -144,8 +144,8 @@
    "reference": "BearSSL 0.6 br_poly1305_ctmul_run with br_chacha20_ct_run (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "chacha-open@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_chacha20_poly1305 decrypt (accelerated)",
+    "name": "chacha-open@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_ChaCha20Poly1305_Decrypt (accelerated)",
     "compare": "exact"
    }
   },
@@ -158,8 +158,8 @@
    "reference": "BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "gcm-seal-128@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_aes_128_gcm encrypt (accelerated)",
+    "name": "gcm-seal-128@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_AesGcmEncrypt 128-bit (accelerated)",
     "compare": "exact"
    }
   },
@@ -172,8 +172,8 @@
    "reference": "BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "gcm-open-128@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_aes_128_gcm decrypt (accelerated)",
+    "name": "gcm-open-128@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_AesGcmDecrypt 128-bit (accelerated)",
     "compare": "exact"
    }
   },
@@ -186,8 +186,8 @@
    "reference": "BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "gcm-seal-256@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_aes_256_gcm encrypt (accelerated)",
+    "name": "gcm-seal-256@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_AesGcmEncrypt 256-bit (accelerated)",
     "compare": "exact"
    }
   },
@@ -200,8 +200,8 @@
    "reference": "Monocypher 4.0.3 crypto_x25519 (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "curve25519-x25519@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_PKEY_derive X25519 (accelerated)",
+    "name": "curve25519-x25519@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_curve25519_generic (accelerated)",
     "compare": "exact"
    }
   },
@@ -214,8 +214,8 @@
    "reference": "Monocypher 4.0.3 crypto_ed25519_key_pair + crypto_ed25519_sign (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "curve25519-ed-sign@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_DigestSign Ed25519 (accelerated)",
+    "name": "curve25519-ed-sign@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_ed25519_sign_msg (accelerated)",
     "compare": "exact"
    }
   },
@@ -228,8 +228,8 @@
    "reference": "Monocypher 4.0.3 crypto_ed25519_check (portable C)",
    "compare": "exact",
    "second_reference": {
-    "name": "curve25519-ed-verify@openssl",
-    "reference": "OpenSSL 3.6.3 EVP_DigestVerify Ed25519 (accelerated)",
+    "name": "curve25519-ed-verify@wolfssl",
+    "reference": "wolfSSL 5.9.1 wc_ed25519_verify_msg (accelerated)",
     "compare": "exact"
    }
   }

@@ -6,36 +6,36 @@ Written by `scripts/library_costs.py report`. A multiple is Landin's time for on
 
 | part | operation | stated size | Landin µs | reference | reference µs | × (unknown) |
 |---|---|---|---:|---|---:|---:|
-| crypto | `gcm-seal-256@openssl` | AES-256-GCM seal of 64 KiB plaintext with 64 bytes AAD | 42,046 | OpenSSL 3.6.3 EVP_aes_256_gcm encrypt (accelerated) | 108 | 389.40 |
-| crypto | `gcm-open-128@openssl` | AES-128-GCM open of 64 KiB ciphertext with 64 bytes AAD | 30,230 | OpenSSL 3.6.3 EVP_aes_128_gcm decrypt (accelerated) | 91.4 | 330.67 |
-| crypto | `gcm-seal-128@openssl` | AES-128-GCM seal of 64 KiB plaintext with 64 bytes AAD | 30,184 | OpenSSL 3.6.3 EVP_aes_128_gcm encrypt (accelerated) | 94.7 | 318.73 |
-| crypto | `curve25519-ed-sign@openssl` | 16 Ed25519 signatures over a 256-byte message | 50,264 | OpenSSL 3.6.3 EVP_DigestSign Ed25519 (accelerated) | 536 | 93.85 |
-| crypto | `gcm-seal-256` | AES-256-GCM seal of 64 KiB plaintext with 64 bytes AAD | 42,046 | BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C) | 465 | 90.36 |
-| crypto | `curve25519-ed-verify@openssl` | 16 Ed25519 verifications over a 256-byte message | 73,382 | OpenSSL 3.6.3 EVP_DigestVerify Ed25519 (accelerated) | 857 | 85.66 |
-| crypto | `gcm-open-128` | AES-128-GCM open of 64 KiB ciphertext with 64 bytes AAD | 30,230 | BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C) | 369 | 81.85 |
-| crypto | `gcm-seal-128` | AES-128-GCM seal of 64 KiB plaintext with 64 bytes AAD | 30,184 | BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C) | 379 | 79.70 |
-| crypto | `curve25519-ed-sign` | 16 Ed25519 signatures over a 256-byte message | 50,264 | Monocypher 4.0.3 crypto_ed25519_key_pair + crypto_ed25519_sign (portable C) | 681 | 73.77 |
-| crypto | `curve25519-ed-verify` | 16 Ed25519 verifications over a 256-byte message | 73,382 | Monocypher 4.0.3 crypto_ed25519_check (portable C) | 1,065 | 68.91 |
-| crypto | `chacha-open@openssl` | ChaCha20-Poly1305 open of 64 KiB ciphertext with 64 bytes AAD | 800 | OpenSSL 3.6.3 EVP_chacha20_poly1305 decrypt (accelerated) | 29.9 | 26.72 |
-| crypto | `chacha-seal@openssl` | ChaCha20-Poly1305 seal of 64 KiB plaintext with 64 bytes AAD | 800 | OpenSSL 3.6.3 EVP_chacha20_poly1305 encrypt (accelerated) | 30.2 | 26.45 |
-| crypto | `curve25519-x25519@openssl` | 16 X25519 scalar multiplications | 13,594 | OpenSSL 3.6.3 EVP_PKEY_derive X25519 (accelerated) | 615 | 22.11 |
-| crypto | `curve25519-x25519` | 16 X25519 scalar multiplications | 13,594 | Monocypher 4.0.3 crypto_x25519 (portable C) | 634 | 21.45 |
-| crypto | `sha3-256@openssl` | SHA3-256 of 64 KiB (65,536 bytes) | 966 | OpenSSL 3.6.3 EVP_Digest (EVP_sha3_256, accelerated) | 60.4 | 15.98 |
-| crypto | `blake3-hash@libblake3` | BLAKE3 of 64 KiB (65,536 bytes) | 484 | libblake3 1.8.5 blake3_hasher (SIMD-accelerated) | 30.9 | 15.68 |
-| crypto | `sha3-512@openssl` | SHA3-512 of 64 KiB (65,536 bytes) | 1,714 | OpenSSL 3.6.3 EVP_Digest (EVP_sha3_512, accelerated) | 112 | 15.24 |
-| crypto | `sha2-256@openssl` | SHA-256 of 64 KiB (65,536 bytes) | 365 | OpenSSL 3.6.3 EVP_Digest (EVP_sha256, accelerated) | 27.1 | 13.44 |
-| crypto | `hmac-sha256@openssl` | HMAC-SHA256 of 64 KiB with a 32-byte key | 367 | OpenSSL 3.6.3 HMAC (EVP_sha256, accelerated) | 28 | 13.13 |
-| crypto | `sha2-512@openssl` | SHA-512 of 64 KiB (65,536 bytes) | 324 | OpenSSL 3.6.3 EVP_Digest (EVP_sha512, accelerated) | 43.9 | 7.37 |
-| crypto | `hmac-sha512@openssl` | HMAC-SHA512 of 64 KiB with a 64-byte key | 326 | OpenSSL 3.6.3 HMAC (EVP_sha512, accelerated) | 44.3 | 7.36 |
-| crypto | `blake3-hash` | BLAKE3 of 64 KiB (65,536 bytes) | 484 | portable C BLAKE3 (scalar compression, no SIMD) | 68.6 | 7.05 |
-| crypto | `chacha-seal` | ChaCha20-Poly1305 seal of 64 KiB plaintext with 64 bytes AAD | 800 | BearSSL 0.6 br_poly1305_ctmul_run with br_chacha20_ct_run (portable C) | 123 | 6.51 |
-| crypto | `chacha-open` | ChaCha20-Poly1305 open of 64 KiB ciphertext with 64 bytes AAD | 800 | BearSSL 0.6 br_poly1305_ctmul_run with br_chacha20_ct_run (portable C) | 124 | 6.48 |
-| crypto | `sha3-256` | SHA3-256 of 64 KiB (65,536 bytes) | 966 | libtomcrypt 1.18.2 sha3_256 (portable C) | 155 | 6.23 |
-| crypto | `sha3-512` | SHA3-512 of 64 KiB (65,536 bytes) | 1,714 | libtomcrypt 1.18.2 sha3_512 (portable C) | 292 | 5.86 |
-| crypto | `sha2-512` | SHA-512 of 64 KiB (65,536 bytes) | 324 | BearSSL 0.6 br_sha512 (portable C) | 109 | 2.97 |
-| crypto | `hmac-sha512` | HMAC-SHA512 of 64 KiB with a 64-byte key | 326 | BearSSL 0.6 br_hmac over br_sha512 (portable C) | 110 | 2.97 |
-| crypto | `sha2-256` | SHA-256 of 64 KiB (65,536 bytes) | 365 | BearSSL 0.6 br_sha256 (portable C) | 168 | 2.16 |
-| crypto | `hmac-sha256` | HMAC-SHA256 of 64 KiB with a 32-byte key | 367 | BearSSL 0.6 br_hmac over br_sha256 (portable C) | 170 | 2.16 |
+| crypto | `gcm-seal-256@wolfssl` | AES-256-GCM seal of 64 KiB plaintext with 64 bytes AAD | 42,085 | wolfSSL 5.9.1 wc_AesGcmEncrypt 256-bit (accelerated) | 365 | 115.42 |
+| crypto | `curve25519-ed-verify@wolfssl` | 16 Ed25519 verifications over a 256-byte message | 73,398 | wolfSSL 5.9.1 wc_ed25519_verify_msg (accelerated) | 692 | 106.12 |
+| crypto | `gcm-open-128@wolfssl` | AES-128-GCM open of 64 KiB ciphertext with 64 bytes AAD | 30,254 | wolfSSL 5.9.1 wc_AesGcmDecrypt 128-bit (accelerated) | 304 | 99.55 |
+| crypto | `gcm-seal-128@wolfssl` | AES-128-GCM seal of 64 KiB plaintext with 64 bytes AAD | 30,253 | wolfSSL 5.9.1 wc_AesGcmEncrypt 128-bit (accelerated) | 305 | 99.20 |
+| crypto | `gcm-seal-256` | AES-256-GCM seal of 64 KiB plaintext with 64 bytes AAD | 42,085 | BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C) | 467 | 90.07 |
+| crypto | `curve25519-ed-sign@wolfssl` | 16 Ed25519 signatures over a 256-byte message | 50,362 | wolfSSL 5.9.1 wc_ed25519_sign_msg (accelerated) | 593 | 84.96 |
+| crypto | `gcm-open-128` | AES-128-GCM open of 64 KiB ciphertext with 64 bytes AAD | 30,254 | BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C) | 376 | 80.53 |
+| crypto | `curve25519-ed-verify` | 16 Ed25519 verifications over a 256-byte message | 73,398 | Monocypher 4.0.3 crypto_ed25519_check (portable C) | 938 | 78.24 |
+| crypto | `gcm-seal-128` | AES-128-GCM seal of 64 KiB plaintext with 64 bytes AAD | 30,253 | BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C) | 394 | 76.81 |
+| crypto | `curve25519-ed-sign` | 16 Ed25519 signatures over a 256-byte message | 50,362 | Monocypher 4.0.3 crypto_ed25519_key_pair + crypto_ed25519_sign (portable C) | 702 | 71.76 |
+| crypto | `curve25519-x25519` | 16 X25519 scalar multiplications | 13,588 | Monocypher 4.0.3 crypto_x25519 (portable C) | 630 | 21.57 |
+| crypto | `curve25519-x25519@wolfssl` | 16 X25519 scalar multiplications | 13,588 | wolfSSL 5.9.1 wc_curve25519_generic (accelerated) | 736 | 18.47 |
+| crypto | `blake3-hash@libblake3` | BLAKE3 of 64 KiB (65,536 bytes) | 487 | libblake3 1.8.5 blake3_hasher (SIMD-accelerated) | 31.9 | 15.28 |
+| crypto | `sha3-256@wolfssl` | SHA3-256 of 64 KiB (65,536 bytes) | 967 | wolfSSL 5.9.1 wc_Sha3_256 (accelerated) | 71.8 | 13.47 |
+| crypto | `sha3-512@wolfssl` | SHA3-512 of 64 KiB (65,536 bytes) | 1,711 | wolfSSL 5.9.1 wc_Sha3_512 (accelerated) | 131 | 13.05 |
+| crypto | `chacha-seal@wolfssl` | ChaCha20-Poly1305 seal of 64 KiB plaintext with 64 bytes AAD | 801 | wolfSSL 5.9.1 wc_ChaCha20Poly1305_Encrypt (accelerated) | 105 | 7.63 |
+| crypto | `chacha-open@wolfssl` | ChaCha20-Poly1305 open of 64 KiB ciphertext with 64 bytes AAD | 801 | wolfSSL 5.9.1 wc_ChaCha20Poly1305_Decrypt (accelerated) | 105 | 7.62 |
+| crypto | `blake3-hash` | BLAKE3 of 64 KiB (65,536 bytes) | 487 | portable C BLAKE3 (scalar compression, no SIMD) | 69.6 | 6.99 |
+| crypto | `chacha-open` | ChaCha20-Poly1305 open of 64 KiB ciphertext with 64 bytes AAD | 801 | BearSSL 0.6 br_poly1305_ctmul_run with br_chacha20_ct_run (portable C) | 123 | 6.49 |
+| crypto | `chacha-seal` | ChaCha20-Poly1305 seal of 64 KiB plaintext with 64 bytes AAD | 801 | BearSSL 0.6 br_poly1305_ctmul_run with br_chacha20_ct_run (portable C) | 124 | 6.48 |
+| crypto | `sha3-256` | SHA3-256 of 64 KiB (65,536 bytes) | 967 | libtomcrypt 1.18.2 sha3_256 (portable C) | 156 | 6.19 |
+| crypto | `sha3-512` | SHA3-512 of 64 KiB (65,536 bytes) | 1,711 | libtomcrypt 1.18.2 sha3_512 (portable C) | 293 | 5.84 |
+| crypto | `sha2-512@wolfssl` | SHA-512 of 64 KiB (65,536 bytes) | 324 | wolfSSL 5.9.1 wc_Sha512 (accelerated) | 75.5 | 4.29 |
+| crypto | `hmac-sha512@wolfssl` | HMAC-SHA512 of 64 KiB with a 64-byte key | 327 | wolfSSL 5.9.1 wc_Hmac (WC_SHA512, accelerated) | 77 | 4.25 |
+| crypto | `hmac-sha512` | HMAC-SHA512 of 64 KiB with a 64-byte key | 327 | BearSSL 0.6 br_hmac over br_sha512 (portable C) | 111 | 2.96 |
+| crypto | `sha2-512` | SHA-512 of 64 KiB (65,536 bytes) | 324 | BearSSL 0.6 br_sha512 (portable C) | 110 | 2.95 |
+| crypto | `hmac-sha256` | HMAC-SHA256 of 64 KiB with a 32-byte key | 366 | BearSSL 0.6 br_hmac over br_sha256 (portable C) | 169 | 2.16 |
+| crypto | `sha2-256` | SHA-256 of 64 KiB (65,536 bytes) | 365 | BearSSL 0.6 br_sha256 (portable C) | 169 | 2.16 |
+| crypto | `sha2-256@wolfssl` | SHA-256 of 64 KiB (65,536 bytes) | 365 | wolfSSL 5.9.1 wc_Sha256 (accelerated) | 177 | 2.06 |
+| crypto | `hmac-sha256@wolfssl` | HMAC-SHA256 of 64 KiB with a 32-byte key | 366 | wolfSSL 5.9.1 wc_Hmac (WC_SHA256, accelerated) | 178 | 2.05 |
 | data | `bits-multiply-wide-u64` | 1,000,000 128-bit products of u64 pairs | 4,577 | unsigned __int128 multiplication | 466 | 9.83 |
 | data | `bits-read-u32-big` | 1,000,000 big-endian u32 read from 4 MiB of bytes | 2,607 | memcpy and __builtin_bswap32, as C reads one | 292 | 8.93 |
 | data | `map-remove-u64` | 100,000 distinct u64 keys inserted into a fresh map, every other one removed, the rest walked | 18,236 | klib khash kh_put, kh_del | 2,868 | 6.36 |
@@ -189,36 +189,36 @@ On the first run: each operation's memory calls a rep, counted under strace in `
 
 | part | operation | mmap | munmap | mremap | faults | system | ref. mmap | ref. munmap | ref. brk | ref. faults | ref. system |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| crypto | `gcm-seal-256@openssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0.25 | 17.4 | 2% |
-| crypto | `gcm-open-128@openssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0.3 | 13.9 | 0% |
-| crypto | `gcm-seal-128@openssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0.2 | 13.8 | 0% |
-| crypto | `curve25519-ed-sign@openssl` | 0 | 0 | 0 | 0.286 | 0% | 0 | 0 | 0.286 | 17.9 | 5% |
-| crypto | `gcm-seal-256` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 2.12 | 0% |
-| crypto | `curve25519-ed-verify@openssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0.4 | 25 | 3% |
-| crypto | `gcm-open-128` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 1.5 | 0% |
-| crypto | `gcm-seal-128` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 1.6 | 21% |
-| crypto | `curve25519-ed-sign` | 0 | 0 | 0 | 0.286 | 0% | 0 | 0 | 0 | 0.143 | 17% |
-| crypto | `curve25519-ed-verify` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.2 | 14% |
-| crypto | `chacha-open@openssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0.008 | 0.366 | 0% |
-| crypto | `chacha-seal@openssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0.005 | 0.366 | 9% |
-| crypto | `curve25519-x25519@openssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0.045 | 4.59 | 7% |
-| crypto | `curve25519-x25519` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.045 | 8% |
-| crypto | `sha3-256@openssl` | 0 | 0 | 0 | 0.003 | 0% | 0 | 0 | 0.006 | 0.294 | 1% |
-| crypto | `blake3-hash@libblake3` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.002 | 0% |
-| crypto | `sha3-512@openssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0.011 | 0.514 | 5% |
-| crypto | `sha2-256@openssl` | 0 | 0 | 0 | 0.001 | 0% | 0 | 0 | 0.002 | 0.11 | 3% |
-| crypto | `hmac-sha256@openssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0.002 | 0.118 | 4% |
-| crypto | `sha2-512@openssl` | 0 | 0 | 0 | 0.001 | 0% | 0 | 0 | 0.002 | 0.096 | 0% |
-| crypto | `hmac-sha512@openssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0.002 | 0.103 | 0% |
-| crypto | `blake3-hash` | 0 | 0 | 0 | 0 | 0% | 0 | 0.002 | 0 | 0.002 | 0% |
-| crypto | `chacha-seal` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.042 | 2% |
-| crypto | `chacha-open` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.042 | 0% |
-| crypto | `sha3-256` | 0 | 0 | 0 | 0.003 | 0% | 0 | 0 | 0 | 0.006 | 0% |
-| crypto | `sha3-512` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.017 | 0% |
-| crypto | `sha2-512` | 0 | 0 | 0 | 0.001 | 0% | 0 | 0 | 0 | 0.002 | 0% |
-| crypto | `hmac-sha512` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.003 | 1% |
-| crypto | `sha2-256` | 0 | 0 | 0 | 0.001 | 0% | 0 | 0 | 0 | 0.002 | 0% |
-| crypto | `hmac-sha256` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0 | 0% |
+| crypto | `gcm-seal-256@wolfssl` | 0 | 0 | 0 | 0.125 | 0% | 0 | 0 | 0 | 2.5 | 32% |
+| crypto | `curve25519-ed-verify@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 1.6 | 0% |
+| crypto | `gcm-open-128@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 2 | 5% |
+| crypto | `gcm-seal-128@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 2 | 30% |
+| crypto | `gcm-seal-256` | 0 | 0 | 0 | 0.125 | 0% | 0 | 0 | 0 | 1.88 | 0% |
+| crypto | `curve25519-ed-sign@wolfssl` | 0 | 0 | 0 | 0.167 | 0% | 0 | 0 | 0 | 1.67 | 0% |
+| crypto | `gcm-open-128` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 1.4 | 14% |
+| crypto | `curve25519-ed-verify` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0 | 26% |
+| crypto | `gcm-seal-128` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 1.7 | 0% |
+| crypto | `curve25519-ed-sign` | 0 | 0 | 0 | 0.167 | 0% | 0 | 0 | 0 | 0 | 1% |
+| crypto | `curve25519-x25519` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.045 | 0% |
+| crypto | `curve25519-x25519@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0.091 | 0 | 0 | 0.5 | 0% |
+| crypto | `blake3-hash@libblake3` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.002 | 4% |
+| crypto | `sha3-256@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.009 | 1% |
+| crypto | `sha3-512@wolfssl` | 0 | 0 | 0 | 0.006 | 0% | 0 | 0 | 0 | 0.011 | 0% |
+| crypto | `chacha-seal@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.056 | 3% |
+| crypto | `chacha-open@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.051 | 0% |
+| crypto | `blake3-hash` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0 | 0% |
+| crypto | `chacha-open` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.04 | 0% |
+| crypto | `chacha-seal` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.04 | 2% |
+| crypto | `sha3-256` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.006 | 2% |
+| crypto | `sha3-512` | 0 | 0 | 0 | 0.006 | 0% | 0 | 0 | 0 | 0.017 | 0% |
+| crypto | `sha2-512@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.009 | 0% |
+| crypto | `hmac-sha512@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.004 | 0% |
+| crypto | `hmac-sha512` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.003 | 0% |
+| crypto | `sha2-512` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.002 | 0% |
+| crypto | `hmac-sha256` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.001 | 0% |
+| crypto | `sha2-256` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0 | 1% |
+| crypto | `sha2-256@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.005 | 0% |
+| crypto | `hmac-sha256@wolfssl` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0.002 | 0% |
 | data | `bits-multiply-wide-u64` | 0 | 0 | 0 | 0.015 | 0% | 0 | 0 | 0 | 0.015 | 0% |
 | data | `bits-read-u32-big` | 0 | 0 | 0 | 0 | 0% | 0 | 0 | 0 | 0 | 6% |
 | data | `map-remove-u64` | 1.81 | 0 | 0 | 222 | 1% | 0.125 | 0.125 | 4.69 | 472 | 15% |

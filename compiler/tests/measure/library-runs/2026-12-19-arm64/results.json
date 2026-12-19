@@ -30,14 +30,14 @@
      "module": "core/sha2",
      "stated": "SHA-256 of 64 KiB (65,536 bytes)",
      "reference": "BearSSL 0.6 br_sha256 (portable C)",
-     "reps": 830,
+     "reps": 825,
      "landin": {
-      "seconds": 0.304531,
-      "setup": 0.001935,
-      "per_rep": 0.0003645733155938516,
-      "result": "10110841903503246549",
-      "faults": 0.001,
-      "system_share": 0.0,
+      "seconds": 0.302654,
+      "setup": 0.001887,
+      "per_rep": 0.0003645659902725707,
+      "result": "14298528578873207485",
+      "faults": -0.001,
+      "system_share": 0.0005,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -46,12 +46,12 @@
       }
      },
      "reference_run": {
-      "seconds": 0.142856,
-      "setup": 0.003052,
-      "per_rep": 0.0001684379783537553,
-      "result": "10110841903503246549",
-      "faults": 0.002,
-      "system_share": 0.0,
+      "seconds": 0.142105,
+      "setup": 0.003058,
+      "per_rep": 0.00016854202191373617,
+      "result": "14298528578873207485",
+      "faults": 0.0,
+      "system_share": 0.0062,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -60,20 +60,20 @@
       }
      },
      "agree": true,
-     "ratio": 2.1644
+     "ratio": 2.1631
     },
-    "sha2-256@openssl": {
+    "sha2-256@wolfssl": {
      "module": "core/sha2",
      "stated": "SHA-256 of 64 KiB (65,536 bytes)",
-     "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha256, accelerated)",
-     "reps": 830,
+     "reference": "wolfSSL 5.9.1 wc_Sha256 (accelerated)",
+     "reps": 825,
      "landin": {
-      "seconds": 0.304531,
-      "setup": 0.001935,
-      "per_rep": 0.0003645733155938516,
-      "result": "10110841903503246549",
-      "faults": 0.001,
-      "system_share": 0.0,
+      "seconds": 0.302654,
+      "setup": 0.001887,
+      "per_rep": 0.0003645659902725707,
+      "result": "14298528578873207485",
+      "faults": -0.001,
+      "system_share": 0.0005,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -82,34 +82,34 @@
       }
      },
      "reference_run": {
-      "seconds": 0.025272,
-      "setup": 0.002765,
-      "per_rep": 2.7116922891687557e-05,
-      "result": "10110841903503246549",
-      "faults": 0.11,
-      "system_share": 0.0285,
+      "seconds": 0.148665,
+      "setup": 0.002537,
+      "per_rep": 0.00017712429927831347,
+      "result": "14298528578873207485",
+      "faults": 0.005,
+      "system_share": 0.0027,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.002
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 13.4445
+     "ratio": 2.0582
     },
     "sha2-512": {
      "module": "core/sha2",
      "stated": "SHA-512 of 64 KiB (65,536 bytes)",
      "reference": "BearSSL 0.6 br_sha512 (portable C)",
-     "reps": 925,
+     "reps": 935,
      "landin": {
-      "seconds": 0.301691,
-      "setup": 0.002254,
-      "per_rep": 0.0003237153924498204,
-      "result": "7231391924546049226",
-      "faults": 0.001,
-      "system_share": 0.0,
+      "seconds": 0.304552,
+      "setup": 0.001804,
+      "per_rep": 0.0003237949229806741,
+      "result": "12350563955639037218",
+      "faults": 0.0,
+      "system_share": 0.0002,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -118,12 +118,12 @@
       }
      },
      "reference_run": {
-      "seconds": 0.103562,
-      "setup": 0.002752,
-      "per_rep": 0.00010898435035267391,
-      "result": "7231391924546049226",
+      "seconds": 0.105245,
+      "setup": 0.002725,
+      "per_rep": 0.00010964712501568272,
+      "result": "12350563955639037218",
       "faults": 0.002,
-      "system_share": 0.0012,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -132,20 +132,20 @@
       }
      },
      "agree": true,
-     "ratio": 2.9703
+     "ratio": 2.9531
     },
-    "sha2-512@openssl": {
+    "sha2-512@wolfssl": {
      "module": "core/sha2",
      "stated": "SHA-512 of 64 KiB (65,536 bytes)",
-     "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha512, accelerated)",
-     "reps": 925,
+     "reference": "wolfSSL 5.9.1 wc_Sha512 (accelerated)",
+     "reps": 935,
      "landin": {
-      "seconds": 0.301691,
-      "setup": 0.002254,
-      "per_rep": 0.0003237153924498204,
-      "result": "7231391924546049226",
-      "faults": 0.001,
-      "system_share": 0.0,
+      "seconds": 0.304552,
+      "setup": 0.001804,
+      "per_rep": 0.0003237949229806741,
+      "result": "12350563955639037218",
+      "faults": 0.0,
+      "system_share": 0.0002,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -154,34 +154,34 @@
       }
      },
      "reference_run": {
-      "seconds": 0.043376,
-      "setup": 0.002773,
-      "per_rep": 4.38959793363874e-05,
-      "result": "7231391924546049226",
-      "faults": 0.096,
-      "system_share": 0.0048,
+      "seconds": 0.073653,
+      "setup": 0.003095,
+      "per_rep": 7.546300760764171e-05,
+      "result": "12350563955639037218",
+      "faults": 0.009,
+      "system_share": 0.0001,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.002
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 7.3746
+     "ratio": 4.2908
     },
     "sha3-256": {
      "module": "core/sha3",
      "stated": "SHA3-256 of 64 KiB (65,536 bytes)",
      "reference": "libtomcrypt 1.18.2 sha3_256 (portable C)",
-     "reps": 313,
+     "reps": 320,
      "landin": {
-      "seconds": 0.304311,
-      "setup": 0.002013,
-      "per_rep": 0.0009658085178589811,
-      "result": "10923405958781993822",
-      "faults": 0.003,
-      "system_share": 0.0,
+      "seconds": 0.310823,
+      "setup": 0.001224,
+      "per_rep": 0.0009674970748164924,
+      "result": "4622616113280932901",
+      "faults": 0.0,
+      "system_share": 0.0032,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -190,12 +190,12 @@
       }
      },
      "reference_run": {
-      "seconds": 0.051445,
-      "setup": 0.002944,
-      "per_rep": 0.00015495632612964693,
-      "result": "10923405958781993822",
+      "seconds": 0.052871,
+      "setup": 0.002824,
+      "per_rep": 0.00015639582488802262,
+      "result": "4622616113280932901",
       "faults": 0.006,
-      "system_share": 0.0,
+      "system_share": 0.0154,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -204,20 +204,20 @@
       }
      },
      "agree": true,
-     "ratio": 6.2328
+     "ratio": 6.1862
     },
-    "sha3-256@openssl": {
+    "sha3-256@wolfssl": {
      "module": "core/sha3",
      "stated": "SHA3-256 of 64 KiB (65,536 bytes)",
-     "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha3_256, accelerated)",
-     "reps": 313,
+     "reference": "wolfSSL 5.9.1 wc_Sha3_256 (accelerated)",
+     "reps": 320,
      "landin": {
-      "seconds": 0.304311,
-      "setup": 0.002013,
-      "per_rep": 0.0009658085178589811,
-      "result": "10923405958781993822",
-      "faults": 0.003,
-      "system_share": 0.0,
+      "seconds": 0.310823,
+      "setup": 0.001224,
+      "per_rep": 0.0009674970748164924,
+      "result": "4622616113280932901",
+      "faults": 0.0,
+      "system_share": 0.0032,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -226,34 +226,34 @@
       }
      },
      "reference_run": {
-      "seconds": 0.021107,
-      "setup": 0.002192,
-      "per_rep": 6.0429754176031284e-05,
-      "result": "10923405958781993822",
-      "faults": 0.294,
-      "system_share": 0.0093,
+      "seconds": 0.025711,
+      "setup": 0.002733,
+      "per_rep": 7.180469365266617e-05,
+      "result": "4622616113280932901",
+      "faults": 0.009,
+      "system_share": 0.0123,
       "calls": {
        "mmap": 0.0,
-       "munmap": -0.003,
+       "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.006
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 15.9823
+     "ratio": 13.474
     },
     "sha3-512": {
      "module": "core/sha3",
      "stated": "SHA3-512 of 64 KiB (65,536 bytes)",
      "reference": "libtomcrypt 1.18.2 sha3_512 (portable C)",
-     "reps": 177,
+     "reps": 178,
      "landin": {
-      "seconds": 0.305007,
-      "setup": 0.001653,
-      "per_rep": 0.0017138642264203836,
-      "result": "8911448627183531785",
-      "faults": 0.0,
-      "system_share": 0.0,
+      "seconds": 0.306584,
+      "setup": 0.00208,
+      "per_rep": 0.0017106940059430813,
+      "result": "15173329237645900085",
+      "faults": 0.006,
+      "system_share": 0.0002,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -262,10 +262,10 @@
       }
      },
      "reference_run": {
-      "seconds": 0.054547,
-      "setup": 0.002807,
-      "per_rep": 0.0002923163382789004,
-      "result": "8911448627183531785",
+      "seconds": 0.054961,
+      "setup": 0.002804,
+      "per_rep": 0.0002930181066955576,
+      "result": "15173329237645900085",
       "faults": 0.017,
       "system_share": 0.0,
       "calls": {
@@ -276,20 +276,20 @@
       }
      },
      "agree": true,
-     "ratio": 5.863
+     "ratio": 5.8382
     },
-    "sha3-512@openssl": {
+    "sha3-512@wolfssl": {
      "module": "core/sha3",
      "stated": "SHA3-512 of 64 KiB (65,536 bytes)",
-     "reference": "OpenSSL 3.6.3 EVP_Digest (EVP_sha3_512, accelerated)",
-     "reps": 177,
+     "reference": "wolfSSL 5.9.1 wc_Sha3_512 (accelerated)",
+     "reps": 178,
      "landin": {
-      "seconds": 0.305007,
-      "setup": 0.001653,
-      "per_rep": 0.0017138642264203836,
-      "result": "8911448627183531785",
-      "faults": 0.0,
-      "system_share": 0.0,
+      "seconds": 0.306584,
+      "setup": 0.00208,
+      "per_rep": 0.0017106940059430813,
+      "result": "15173329237645900085",
+      "faults": 0.006,
+      "system_share": 0.0002,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -298,32 +298,32 @@
       }
      },
      "reference_run": {
-      "seconds": 0.022241,
-      "setup": 0.002331,
-      "per_rep": 0.00011248533984930334,
-      "result": "8911448627183531785",
-      "faults": 0.514,
-      "system_share": 0.0485,
+      "seconds": 0.026587,
+      "setup": 0.003246,
+      "per_rep": 0.00013112798830222213,
+      "result": "15173329237645900085",
+      "faults": 0.011,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.011
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 15.2363
+     "ratio": 13.046
     },
     "blake3-hash": {
      "module": "core/blake3",
      "stated": "BLAKE3 of 64 KiB (65,536 bytes)",
      "reference": "portable C BLAKE3 (scalar compression, no SIMD)",
-     "reps": 624,
+     "reps": 633,
      "landin": {
-      "seconds": 0.304136,
-      "setup": 0.002115,
-      "per_rep": 0.000484007711631234,
-      "result": "12865091856716855685",
+      "seconds": 0.31061,
+      "setup": 0.002404,
+      "per_rep": 0.0004868964928733465,
+      "result": "16419957563921276798",
       "faults": -0.002,
       "system_share": 0.0,
       "calls": {
@@ -334,32 +334,32 @@
       }
      },
      "reference_run": {
-      "seconds": 0.045867,
-      "setup": 0.003053,
-      "per_rep": 6.8612011277881e-05,
-      "result": "12865091856716855685",
-      "faults": 0.002,
-      "system_share": 0.003,
+      "seconds": 0.046651,
+      "setup": 0.002584,
+      "per_rep": 6.961738554640168e-05,
+      "result": "16419957563921276798",
+      "faults": 0.0,
+      "system_share": 0.0041,
       "calls": {
        "mmap": 0.0,
-       "munmap": 0.002,
+       "munmap": 0.0,
        "mremap": 0.0,
        "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 7.0543
+     "ratio": 6.9939
     },
     "blake3-hash@libblake3": {
      "module": "core/blake3",
      "stated": "BLAKE3 of 64 KiB (65,536 bytes)",
      "reference": "libblake3 1.8.5 blake3_hasher (SIMD-accelerated)",
-     "reps": 624,
+     "reps": 633,
      "landin": {
-      "seconds": 0.304136,
-      "setup": 0.002115,
-      "per_rep": 0.000484007711631234,
-      "result": "12865091856716855685",
+      "seconds": 0.31061,
+      "setup": 0.002404,
+      "per_rep": 0.0004868964928733465,
+      "result": "16419957563921276798",
       "faults": -0.002,
       "system_share": 0.0,
       "calls": {
@@ -370,10 +370,82 @@
       }
      },
      "reference_run": {
-      "seconds": 0.0222,
-      "setup": 0.002933,
-      "per_rep": 3.0877410049120394e-05,
-      "result": "12865091856716855685",
+      "seconds": 0.022581,
+      "setup": 0.002413,
+      "per_rep": 3.1861055261303934e-05,
+      "result": "16419957563921276798",
+      "faults": 0.002,
+      "system_share": 0.0396,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 15.2819
+    },
+    "hmac-sha256": {
+     "module": "core/hmac",
+     "stated": "HMAC-SHA256 of 64 KiB with a 32-byte key",
+     "reference": "BearSSL 0.6 br_hmac over br_sha256 (portable C)",
+     "reps": 820,
+     "landin": {
+      "seconds": 0.301679,
+      "setup": 0.001771,
+      "per_rep": 0.000365741425562968,
+      "result": "5028023162289436005",
+      "faults": -0.001,
+      "system_share": 0.0008,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.141742,
+      "setup": 0.003183,
+      "per_rep": 0.00016897506458207783,
+      "result": "5028023162289436005",
+      "faults": 0.001,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.1645
+    },
+    "hmac-sha256@wolfssl": {
+     "module": "core/hmac",
+     "stated": "HMAC-SHA256 of 64 KiB with a 32-byte key",
+     "reference": "wolfSSL 5.9.1 wc_Hmac (WC_SHA256, accelerated)",
+     "reps": 820,
+     "landin": {
+      "seconds": 0.301679,
+      "setup": 0.001771,
+      "per_rep": 0.000365741425562968,
+      "result": "5028023162289436005",
+      "faults": -0.001,
+      "system_share": 0.0008,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.148607,
+      "setup": 0.002452,
+      "per_rep": 0.00017823798414433328,
+      "result": "5028023162289436005",
       "faults": 0.002,
       "system_share": 0.0,
       "calls": {
@@ -384,90 +456,18 @@
       }
      },
      "agree": true,
-     "ratio": 15.6751
-    },
-    "hmac-sha256": {
-     "module": "core/hmac",
-     "stated": "HMAC-SHA256 of 64 KiB with a 32-byte key",
-     "reference": "BearSSL 0.6 br_hmac over br_sha256 (portable C)",
-     "reps": 832,
-     "landin": {
-      "seconds": 0.307193,
-      "setup": 0.001722,
-      "per_rep": 0.0003671531478455738,
-      "result": "7396750954598580005",
-      "faults": 0.0,
-      "system_share": 0.0,
-      "calls": {
-       "mmap": 0.0,
-       "munmap": 0.0,
-       "mremap": 0.0,
-       "brk": 0.0
-      }
-     },
-     "reference_run": {
-      "seconds": 0.144105,
-      "setup": 0.002579,
-      "per_rep": 0.00017010409031242417,
-      "result": "7396750954598580005",
-      "faults": 0.0,
-      "system_share": 0.0029,
-      "calls": {
-       "mmap": 0.0,
-       "munmap": 0.0,
-       "mremap": 0.0,
-       "brk": 0.0
-      }
-     },
-     "agree": true,
-     "ratio": 2.1584
-    },
-    "hmac-sha256@openssl": {
-     "module": "core/hmac",
-     "stated": "HMAC-SHA256 of 64 KiB with a 32-byte key",
-     "reference": "OpenSSL 3.6.3 HMAC (EVP_sha256, accelerated)",
-     "reps": 832,
-     "landin": {
-      "seconds": 0.307193,
-      "setup": 0.001722,
-      "per_rep": 0.0003671531478455738,
-      "result": "7396750954598580005",
-      "faults": 0.0,
-      "system_share": 0.0,
-      "calls": {
-       "mmap": 0.0,
-       "munmap": 0.0,
-       "mremap": 0.0,
-       "brk": 0.0
-      }
-     },
-     "reference_run": {
-      "seconds": 0.025721,
-      "setup": 0.002465,
-      "per_rep": 2.7953065000474453e-05,
-      "result": "7396750954598580005",
-      "faults": 0.118,
-      "system_share": 0.0382,
-      "calls": {
-       "mmap": 0.0,
-       "munmap": 0.0,
-       "mremap": 0.0,
-       "brk": 0.002
-      }
-     },
-     "agree": true,
-     "ratio": 13.1346
+     "ratio": 2.052
     },
     "hmac-sha512": {
      "module": "core/hmac",
      "stated": "HMAC-SHA512 of 64 KiB with a 64-byte key",
      "reference": "BearSSL 0.6 br_hmac over br_sha512 (portable C)",
-     "reps": 932,
+     "reps": 916,
      "landin": {
-      "seconds": 0.305947,
-      "setup": 0.002257,
-      "per_rep": 0.00032584752791057554,
-      "result": "7127513136802957173",
+      "seconds": 0.300812,
+      "setup": 0.0013,
+      "per_rep": 0.0003269783055458592,
+      "result": "16070965672689196853",
       "faults": 0.0,
       "system_share": 0.0,
       "calls": {
@@ -478,12 +478,12 @@
       }
      },
      "reference_run": {
-      "seconds": 0.105264,
-      "setup": 0.002954,
-      "per_rep": 0.00010977482411694661,
-      "result": "7127513136802957173",
+      "seconds": 0.10367,
+      "setup": 0.002401,
+      "per_rep": 0.00011055514304878345,
+      "result": "16070965672689196853",
       "faults": 0.003,
-      "system_share": 0.0058,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -492,18 +492,18 @@
       }
      },
      "agree": true,
-     "ratio": 2.9683
+     "ratio": 2.9576
     },
-    "hmac-sha512@openssl": {
+    "hmac-sha512@wolfssl": {
      "module": "core/hmac",
      "stated": "HMAC-SHA512 of 64 KiB with a 64-byte key",
-     "reference": "OpenSSL 3.6.3 HMAC (EVP_sha512, accelerated)",
-     "reps": 932,
+     "reference": "wolfSSL 5.9.1 wc_Hmac (WC_SHA512, accelerated)",
+     "reps": 916,
      "landin": {
-      "seconds": 0.305947,
-      "setup": 0.002257,
-      "per_rep": 0.00032584752791057554,
-      "result": "7127513136802957173",
+      "seconds": 0.300812,
+      "setup": 0.0013,
+      "per_rep": 0.0003269783055458592,
+      "result": "16070965672689196853",
       "faults": 0.0,
       "system_share": 0.0,
       "calls": {
@@ -514,32 +514,32 @@
       }
      },
      "reference_run": {
-      "seconds": 0.043959,
-      "setup": 0.00269,
-      "per_rep": 4.42805022496906e-05,
-      "result": "7127513136802957173",
-      "faults": 0.103,
+      "seconds": 0.072769,
+      "setup": 0.002268,
+      "per_rep": 7.696598249703125e-05,
+      "result": "16070965672689196853",
+      "faults": 0.004,
       "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.002
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 7.3587
+     "ratio": 4.2483
     },
     "chacha-seal": {
      "module": "core/chacha",
      "stated": "ChaCha20-Poly1305 seal of 64 KiB plaintext with 64 bytes AAD",
      "reference": "BearSSL 0.6 br_poly1305_ctmul_run with br_chacha20_ct_run (portable C)",
-     "reps": 380,
+     "reps": 374,
      "landin": {
-      "seconds": 0.306458,
-      "setup": 0.002572,
-      "per_rep": 0.0007996997501897185,
-      "result": "12866312192583352741",
+      "seconds": 0.301141,
+      "setup": 0.00173,
+      "per_rep": 0.0008005636419234349,
+      "result": "33952542240861413",
       "faults": 0.0,
       "system_share": 0.0,
       "calls": {
@@ -550,12 +550,12 @@
       }
      },
      "reference_run": {
-      "seconds": 0.04931,
-      "setup": 0.00262,
-      "per_rep": 0.000122869676469188,
-      "result": "12866312192583352741",
-      "faults": 0.042,
-      "system_share": 0.0178,
+      "seconds": 0.048491,
+      "setup": 0.002271,
+      "per_rep": 0.00012358214972630382,
+      "result": "33952542240861413",
+      "faults": 0.04,
+      "system_share": 0.0212,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -564,18 +564,18 @@
       }
      },
      "agree": true,
-     "ratio": 6.5085
+     "ratio": 6.478
     },
-    "chacha-seal@openssl": {
+    "chacha-seal@wolfssl": {
      "module": "core/chacha",
      "stated": "ChaCha20-Poly1305 seal of 64 KiB plaintext with 64 bytes AAD",
-     "reference": "OpenSSL 3.6.3 EVP_chacha20_poly1305 encrypt (accelerated)",
-     "reps": 380,
+     "reference": "wolfSSL 5.9.1 wc_ChaCha20Poly1305_Encrypt (accelerated)",
+     "reps": 374,
      "landin": {
-      "seconds": 0.306458,
-      "setup": 0.002572,
-      "per_rep": 0.0007996997501897185,
-      "result": "12866312192583352741",
+      "seconds": 0.301141,
+      "setup": 0.00173,
+      "per_rep": 0.0008005636419234349,
+      "result": "33952542240861413",
       "faults": 0.0,
       "system_share": 0.0,
       "calls": {
@@ -586,33 +586,33 @@
       }
      },
      "reference_run": {
-      "seconds": 0.013666,
-      "setup": 0.002177,
-      "per_rep": 3.0234576153912044e-05,
-      "result": "12866312192583352741",
-      "faults": 0.366,
-      "system_share": 0.092,
+      "seconds": 0.041394,
+      "setup": 0.002139,
+      "per_rep": 0.00010496119776850238,
+      "result": "33952542240861413",
+      "faults": 0.056,
+      "system_share": 0.0257,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.005
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 26.4498
+     "ratio": 7.6272
     },
     "chacha-open": {
      "module": "core/chacha",
      "stated": "ChaCha20-Poly1305 open of 64 KiB ciphertext with 64 bytes AAD",
      "reference": "BearSSL 0.6 br_poly1305_ctmul_run with br_chacha20_ct_run (portable C)",
-     "reps": 380,
+     "reps": 376,
      "landin": {
-      "seconds": 0.307544,
-      "setup": 0.003468,
-      "per_rep": 0.0008002015948908306,
-      "result": "1210188402622898221",
-      "faults": -0.003,
+      "seconds": 0.30421,
+      "setup": 0.002962,
+      "per_rep": 0.0008011928909988282,
+      "result": "13101876571802396373",
+      "faults": 0.0,
       "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
@@ -622,11 +622,11 @@
       }
      },
      "reference_run": {
-      "seconds": 0.049876,
-      "setup": 0.002919,
-      "per_rep": 0.00012357156834025916,
-      "result": "1210188402622898221",
-      "faults": 0.042,
+      "seconds": 0.048928,
+      "setup": 0.002536,
+      "per_rep": 0.0001233852635003983,
+      "result": "13101876571802396373",
+      "faults": 0.04,
       "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
@@ -636,19 +636,19 @@
       }
      },
      "agree": true,
-     "ratio": 6.4756
+     "ratio": 6.4934
     },
-    "chacha-open@openssl": {
+    "chacha-open@wolfssl": {
      "module": "core/chacha",
      "stated": "ChaCha20-Poly1305 open of 64 KiB ciphertext with 64 bytes AAD",
-     "reference": "OpenSSL 3.6.3 EVP_chacha20_poly1305 decrypt (accelerated)",
-     "reps": 380,
+     "reference": "wolfSSL 5.9.1 wc_ChaCha20Poly1305_Decrypt (accelerated)",
+     "reps": 376,
      "landin": {
-      "seconds": 0.307544,
-      "setup": 0.003468,
-      "per_rep": 0.0008002015948908306,
-      "result": "1210188402622898221",
-      "faults": -0.003,
+      "seconds": 0.30421,
+      "setup": 0.002962,
+      "per_rep": 0.0008011928909988282,
+      "result": "13101876571802396373",
+      "faults": 0.0,
       "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
@@ -658,21 +658,21 @@
       }
      },
      "reference_run": {
-      "seconds": 0.013581,
-      "setup": 0.002202,
-      "per_rep": 2.9945144687142027e-05,
-      "result": "1210188402622898221",
-      "faults": 0.366,
-      "system_share": 0.005,
+      "seconds": 0.04198,
+      "setup": 0.002426,
+      "per_rep": 0.00010519502424397209,
+      "result": "13101876571802396373",
+      "faults": 0.051,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.008
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 26.7222
+     "ratio": 7.6163
     },
     "gcm-seal-128": {
      "module": "core/gcm",
@@ -680,71 +680,71 @@
      "reference": "BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C)",
      "reps": 10,
      "landin": {
-      "seconds": 0.304176,
-      "setup": 0.002333,
-      "per_rep": 0.03018433511024341,
+      "seconds": 0.304242,
+      "setup": 0.001717,
+      "per_rep": 0.030252542288508266,
       "result": "5391805393292513841",
       "faults": 0.0,
-      "system_share": 0.0001,
-      "calls": {
-       "mmap": 0.0,
-       "munmap": 0.0,
-       "mremap": 0.0,
-       "brk": 0.0
-      }
-     },
-     "reference_run": {
-      "seconds": 0.005913,
-      "setup": 0.002126,
-      "per_rep": 0.00037872379180043937,
-      "result": "5391805393292513841",
-      "faults": 1.6,
-      "system_share": 0.2096,
-      "calls": {
-       "mmap": 0.0,
-       "munmap": 0.0,
-       "mremap": 0.0,
-       "brk": 0.0
-      }
-     },
-     "agree": true,
-     "ratio": 79.7001
-    },
-    "gcm-seal-128@openssl": {
-     "module": "core/gcm",
-     "stated": "AES-128-GCM seal of 64 KiB plaintext with 64 bytes AAD",
-     "reference": "OpenSSL 3.6.3 EVP_aes_128_gcm encrypt (accelerated)",
-     "reps": 10,
-     "landin": {
-      "seconds": 0.304176,
-      "setup": 0.002333,
-      "per_rep": 0.03018433511024341,
-      "result": "5391805393292513841",
-      "faults": 0.0,
-      "system_share": 0.0001,
-      "calls": {
-       "mmap": 0.0,
-       "munmap": 0.0,
-       "mremap": 0.0,
-       "brk": 0.0
-      }
-     },
-     "reference_run": {
-      "seconds": 0.003171,
-      "setup": 0.002224,
-      "per_rep": 9.470089571550488e-05,
-      "result": "5391805393292513841",
-      "faults": 13.8,
       "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.2
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.006105,
+      "setup": 0.002166,
+      "per_rep": 0.00039388438453897835,
+      "result": "5391805393292513841",
+      "faults": 1.7,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 318.7334
+     "ratio": 76.8056
+    },
+    "gcm-seal-128@wolfssl": {
+     "module": "core/gcm",
+     "stated": "AES-128-GCM seal of 64 KiB plaintext with 64 bytes AAD",
+     "reference": "wolfSSL 5.9.1 wc_AesGcmEncrypt 128-bit (accelerated)",
+     "reps": 10,
+     "landin": {
+      "seconds": 0.304242,
+      "setup": 0.001717,
+      "per_rep": 0.030252542288508266,
+      "result": "5391805393292513841",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.005324,
+      "setup": 0.002275,
+      "per_rep": 0.0003049549064598978,
+      "result": "5391805393292513841",
+      "faults": 2.0,
+      "system_share": 0.2999,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 99.2033
     },
     "gcm-open-128": {
      "module": "core/gcm",
@@ -752,9 +752,9 @@
      "reference": "BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C)",
      "reps": 10,
      "landin": {
-      "seconds": 0.335532,
-      "setup": 0.033233,
-      "per_rep": 0.030229947599582373,
+      "seconds": 0.334994,
+      "setup": 0.032457,
+      "per_rep": 0.030253710201941432,
       "result": "4683176079407676913",
       "faults": 0.0,
       "system_share": 0.0,
@@ -766,12 +766,12 @@
       }
      },
      "reference_run": {
-      "seconds": 0.006198,
-      "setup": 0.002505,
-      "per_rep": 0.0003693302045576274,
+      "seconds": 0.006434,
+      "setup": 0.002677,
+      "per_rep": 0.0003756604040972888,
       "result": "4683176079407676913",
-      "faults": 1.5,
-      "system_share": 0.0,
+      "faults": 1.4,
+      "system_share": 0.1364,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -780,17 +780,17 @@
       }
      },
      "agree": true,
-     "ratio": 81.8507
+     "ratio": 80.5347
     },
-    "gcm-open-128@openssl": {
+    "gcm-open-128@wolfssl": {
      "module": "core/gcm",
      "stated": "AES-128-GCM open of 64 KiB ciphertext with 64 bytes AAD",
-     "reference": "OpenSSL 3.6.3 EVP_aes_128_gcm decrypt (accelerated)",
+     "reference": "wolfSSL 5.9.1 wc_AesGcmDecrypt 128-bit (accelerated)",
      "reps": 10,
      "landin": {
-      "seconds": 0.335532,
-      "setup": 0.033233,
-      "per_rep": 0.030229947599582373,
+      "seconds": 0.334994,
+      "setup": 0.032457,
+      "per_rep": 0.030253710201941432,
       "result": "4683176079407676913",
       "faults": 0.0,
       "system_share": 0.0,
@@ -802,21 +802,21 @@
       }
      },
      "reference_run": {
-      "seconds": 0.003418,
-      "setup": 0.002504,
-      "per_rep": 9.14194039069116e-05,
+      "seconds": 0.005766,
+      "setup": 0.002727,
+      "per_rep": 0.00030389740131795404,
       "result": "4683176079407676913",
-      "faults": 13.9,
-      "system_share": 0.0,
+      "faults": 2.0,
+      "system_share": 0.0536,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.3
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 330.6732
+     "ratio": 99.5524
     },
     "gcm-seal-256": {
      "module": "core/gcm",
@@ -824,12 +824,12 @@
      "reference": "BearSSL 0.6 br_gcm with br_aes_ct64_ctr and br_ghash_ctmul64 (portable C)",
      "reps": 8,
      "landin": {
-      "seconds": 0.3385,
-      "setup": 0.002134,
-      "per_rep": 0.042045685011544265,
+      "seconds": 0.338407,
+      "setup": 0.001727,
+      "per_rep": 0.042085054505150765,
       "result": "12369167648579561765",
-      "faults": 0.0,
-      "system_share": 0.0008,
+      "faults": 0.125,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -838,11 +838,11 @@
       }
      },
      "reference_run": {
-      "seconds": 0.005845,
-      "setup": 0.002123,
-      "per_rep": 0.000465336735942401,
+      "seconds": 0.006125,
+      "setup": 0.002388,
+      "per_rep": 0.0004672256181947887,
       "result": "12369167648579561765",
-      "faults": 2.125,
+      "faults": 1.875,
       "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
@@ -852,20 +852,20 @@
       }
      },
      "agree": true,
-     "ratio": 90.3554
+     "ratio": 90.0744
     },
-    "gcm-seal-256@openssl": {
+    "gcm-seal-256@wolfssl": {
      "module": "core/gcm",
      "stated": "AES-256-GCM seal of 64 KiB plaintext with 64 bytes AAD",
-     "reference": "OpenSSL 3.6.3 EVP_aes_256_gcm encrypt (accelerated)",
+     "reference": "wolfSSL 5.9.1 wc_AesGcmEncrypt 256-bit (accelerated)",
      "reps": 8,
      "landin": {
-      "seconds": 0.3385,
-      "setup": 0.002134,
-      "per_rep": 0.042045685011544265,
+      "seconds": 0.338407,
+      "setup": 0.001727,
+      "per_rep": 0.042085054505150765,
       "result": "12369167648579561765",
-      "faults": 0.0,
-      "system_share": 0.0008,
+      "faults": 0.125,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -874,21 +874,21 @@
       }
      },
      "reference_run": {
-      "seconds": 0.003008,
-      "setup": 0.002144,
-      "per_rep": 0.0001079761132132262,
+      "seconds": 0.005216,
+      "setup": 0.002299,
+      "per_rep": 0.0003646317491075024,
       "result": "12369167648579561765",
-      "faults": 17.375,
-      "system_share": 0.0173,
+      "faults": 2.5,
+      "system_share": 0.3239,
       "calls": {
        "mmap": 0.0,
-       "munmap": 0.0,
+       "munmap": -0.125,
        "mremap": 0.0,
-       "brk": 0.25
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 389.398
+     "ratio": 115.418
     },
     "curve25519-x25519": {
      "module": "core/curve25519",
@@ -896,11 +896,11 @@
      "reference": "Monocypher 4.0.3 crypto_x25519 (portable C)",
      "reps": 22,
      "landin": {
-      "seconds": 0.314278,
-      "setup": 0.015205,
-      "per_rep": 0.013594236039683561,
+      "seconds": 0.313792,
+      "setup": 0.014854,
+      "per_rep": 0.01358807036145167,
       "result": "11102198871248855797",
-      "faults": -0.045,
+      "faults": 0.0,
       "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
@@ -910,12 +910,12 @@
       }
      },
      "reference_run": {
-      "seconds": 0.016598,
-      "setup": 0.002657,
-      "per_rep": 0.0006337130008350042,
+      "seconds": 0.016862,
+      "setup": 0.003002,
+      "per_rep": 0.0006299784078940072,
       "result": "11102198871248855797",
       "faults": 0.045,
-      "system_share": 0.0781,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -924,19 +924,19 @@
       }
      },
      "agree": true,
-     "ratio": 21.4517
+     "ratio": 21.5691
     },
-    "curve25519-x25519@openssl": {
+    "curve25519-x25519@wolfssl": {
      "module": "core/curve25519",
      "stated": "16 X25519 scalar multiplications",
-     "reference": "OpenSSL 3.6.3 EVP_PKEY_derive X25519 (accelerated)",
+     "reference": "wolfSSL 5.9.1 wc_curve25519_generic (accelerated)",
      "reps": 22,
      "landin": {
-      "seconds": 0.314278,
-      "setup": 0.015205,
-      "per_rep": 0.013594236039683561,
+      "seconds": 0.313792,
+      "setup": 0.014854,
+      "per_rep": 0.01358807036145167,
       "result": "11102198871248855797",
-      "faults": -0.045,
+      "faults": 0.0,
       "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
@@ -946,34 +946,34 @@
       }
      },
      "reference_run": {
-      "seconds": 0.016432,
-      "setup": 0.002908,
-      "per_rep": 0.0006147595439952883,
+      "seconds": 0.019245,
+      "setup": 0.003061,
+      "per_rep": 0.0007356575912457298,
       "result": "11102198871248855797",
-      "faults": 4.591,
-      "system_share": 0.0679,
+      "faults": 0.5,
+      "system_share": 0.002,
       "calls": {
-       "mmap": 0.0,
+       "mmap": 0.091,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.045
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 22.1131
+     "ratio": 18.4706
     },
     "curve25519-ed-sign": {
      "module": "core/curve25519",
      "stated": "16 Ed25519 signatures over a 256-byte message",
      "reference": "Monocypher 4.0.3 crypto_ed25519_key_pair + crypto_ed25519_sign (portable C)",
-     "reps": 7,
+     "reps": 6,
      "landin": {
-      "seconds": 0.352936,
-      "setup": 0.00109,
-      "per_rep": 0.05026367228544716,
-      "result": "16347679756528677409",
-      "faults": 0.286,
-      "system_share": 0.0008,
+      "seconds": 0.302999,
+      "setup": 0.000829,
+      "per_rep": 0.0503617013261343,
+      "result": "12840484757906008757",
+      "faults": 0.167,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -982,12 +982,12 @@
       }
      },
      "reference_run": {
-      "seconds": 0.007136,
-      "setup": 0.002366,
-      "per_rep": 0.0006813862959721259,
-      "result": "16347679756528677409",
-      "faults": 0.143,
-      "system_share": 0.1708,
+      "seconds": 0.006456,
+      "setup": 0.002246,
+      "per_rep": 0.000701764850722005,
+      "result": "12840484757906008757",
+      "faults": -0.167,
+      "system_share": 0.0145,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -996,20 +996,20 @@
       }
      },
      "agree": true,
-     "ratio": 73.7668
+     "ratio": 71.7644
     },
-    "curve25519-ed-sign@openssl": {
+    "curve25519-ed-sign@wolfssl": {
      "module": "core/curve25519",
      "stated": "16 Ed25519 signatures over a 256-byte message",
-     "reference": "OpenSSL 3.6.3 EVP_DigestSign Ed25519 (accelerated)",
-     "reps": 7,
+     "reference": "wolfSSL 5.9.1 wc_ed25519_sign_msg (accelerated)",
+     "reps": 6,
      "landin": {
-      "seconds": 0.352936,
-      "setup": 0.00109,
-      "per_rep": 0.05026367228544716,
-      "result": "16347679756528677409",
-      "faults": 0.286,
-      "system_share": 0.0008,
+      "seconds": 0.302999,
+      "setup": 0.000829,
+      "per_rep": 0.0503617013261343,
+      "result": "12840484757906008757",
+      "faults": 0.167,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -1018,21 +1018,21 @@
       }
      },
      "reference_run": {
-      "seconds": 0.005879,
-      "setup": 0.002131,
-      "per_rep": 0.0005355574456708771,
-      "result": "16347679756528677409",
-      "faults": 17.857,
-      "system_share": 0.0469,
+      "seconds": 0.005612,
+      "setup": 0.002055,
+      "per_rep": 0.0005927836561265091,
+      "result": "12840484757906008757",
+      "faults": 1.667,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.286
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 93.853
+     "ratio": 84.958
     },
     "curve25519-ed-verify": {
      "module": "core/curve25519",
@@ -1040,11 +1040,11 @@
      "reference": "Monocypher 4.0.3 crypto_ed25519_check (portable C)",
      "reps": 5,
      "landin": {
-      "seconds": 0.443696,
-      "setup": 0.076785,
-      "per_rep": 0.07338219722732901,
+      "seconds": 0.443567,
+      "setup": 0.076575,
+      "per_rep": 0.07339825499802828,
       "result": "9113368228160683445",
-      "faults": 0.0,
+      "faults": -0.2,
       "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
@@ -1054,12 +1054,12 @@
       }
      },
      "reference_run": {
-      "seconds": 0.0082,
-      "setup": 0.002876,
-      "per_rep": 0.0010648304130882024,
+      "seconds": 0.0077,
+      "setup": 0.003009,
+      "per_rep": 0.0009381591808050871,
       "result": "9113368228160683445",
-      "faults": 0.2,
-      "system_share": 0.1396,
+      "faults": -0.2,
+      "system_share": 0.2591,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
@@ -1068,19 +1068,19 @@
       }
      },
      "agree": true,
-     "ratio": 68.9144
+     "ratio": 78.2365
     },
-    "curve25519-ed-verify@openssl": {
+    "curve25519-ed-verify@wolfssl": {
      "module": "core/curve25519",
      "stated": "16 Ed25519 verifications over a 256-byte message",
-     "reference": "OpenSSL 3.6.3 EVP_DigestVerify Ed25519 (accelerated)",
+     "reference": "wolfSSL 5.9.1 wc_ed25519_verify_msg (accelerated)",
      "reps": 5,
      "landin": {
-      "seconds": 0.443696,
-      "setup": 0.076785,
-      "per_rep": 0.07338219722732901,
+      "seconds": 0.443567,
+      "setup": 0.076575,
+      "per_rep": 0.07339825499802828,
       "result": "9113368228160683445",
-      "faults": 0.0,
+      "faults": -0.2,
       "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
@@ -1090,21 +1090,21 @@
       }
      },
      "reference_run": {
-      "seconds": 0.006876,
-      "setup": 0.002592,
-      "per_rep": 0.000856695813126862,
+      "seconds": 0.006262,
+      "setup": 0.002804,
+      "per_rep": 0.0006916220067068934,
       "result": "9113368228160683445",
-      "faults": 25.0,
-      "system_share": 0.0332,
+      "faults": 1.6,
+      "system_share": 0.0,
       "calls": {
        "mmap": 0.0,
        "munmap": 0.0,
        "mremap": 0.0,
-       "brk": 0.4
+       "brk": 0.0
       }
      },
      "agree": true,
-     "ratio": 85.6572
+     "ratio": 106.1248
     }
    }
   },

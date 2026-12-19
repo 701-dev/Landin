@@ -215,7 +215,8 @@ def nix_paths(attributes: list[str]) -> list[Path]:
     if not attributes:
         return []
     command = ["nix", "build", "--inputs-from", str(ROOT), "--no-link",
-               "--print-out-paths", *[f"nixpkgs#{name}" for name in attributes]]
+               "--print-out-paths",
+               *[name if "#" in name else f"nixpkgs#{name}" for name in attributes]]
     print("building " + " ".join(attributes) + " from flake.lock's nixpkgs", file=sys.stderr)
     done = subprocess.run(command, capture_output=True, text=True)
     require(done.returncode == 0, f"{' '.join(command)}\n{done.stderr}")

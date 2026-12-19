@@ -692,9 +692,9 @@ means regenerated, each new leader attributed to the library or the
 compiler; `docs/benchmarks.md` and the performance page current.
 
 Done: Added `wire` (23 operations, 10 modules) and `crypto` (15 operations,
-7 modules, portable C primary and OpenSSL/libblake3 accelerated second
-references) under `compiler/tests/measure/library/` and
-`compiler/tests/fixtures/runtime/measure-library-{wire,crypto}`, with
+7 modules, portable C primary and wolfSSL 5.9.1 / libblake3 second
+references per maintainer decision) under `compiler/tests/measure/library/`
+and `compiler/tests/fixtures/runtime/measure-library-{wire,crypto}`, with
 reference choices recorded in `D6917`. Recorded 288 size baseline keys
 across the five nix hosted targets (`linux-x86-64`, `linux-arm64`,
 `linux-rv64`, `windows-x86-64`, `windows-arm64`; +44 s combined) and 72
@@ -705,12 +705,13 @@ across the five nix hosted targets (`linux-x86-64`, `linux-arm64`,
 (`library-runs/2026-12-19-*`, `benchmarks-runs/2026-12-19-*`), with every
 operation agreeing with its reference: part geometric means x86-64/arm64
 are `methods` 1.08/0.99, `wire` 1.25/1.66, `linalg` 1.72/2.07, `text`
-1.89/2.01, `numbers` 2.11/2.36, `data` 2.29/2.26, `crypto` 10.89/12.51
-(29.11/35.62 accelerated); Benchmarks Game geometric mean dropped to 1.23x
-C on CCX33 and 1.15x C on Cortex-X925. Regenerated `library-costs.md` with
-all new leaders attributed, updated `docs/benchmarks.md`, `docs/measurement.md`
-and the performance dashboard. FreeBSD and Darwin size baselines wait for
-the batch gate's `measure-size` artifacts. No library code changed.
+1.89/2.01, `numbers` 2.11/2.36, `data` 2.29/2.26, `crypto` 10.85/12.53
+portable C (52.12/16.85 vs wolfSSL 5.9.1 over 14 ops); Benchmarks Game
+geometric mean dropped to 1.23x C on CCX33 and 1.15x C on Cortex-X925.
+Regenerated `library-costs.md` with all new leaders attributed, updated
+`docs/benchmarks.md`, `docs/measurement.md` and the performance dashboard.
+FreeBSD and Darwin size baselines wait for the batch gate's `measure-size`
+artifacts. No library code changed.
 
 ### R22.116 — An exact high product in `trig_f32`
 

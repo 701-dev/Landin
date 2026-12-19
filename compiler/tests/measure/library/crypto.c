@@ -2,9 +2,11 @@
  *
  * Each operation has a portable C reference built without hardware
  * acceleration (BearSSL 0.6, libtomcrypt 1.18.2, Monocypher 4.0.3, and
- * a scalar portable C BLAKE3 below) and, beside it as OP@openssl or
- * OP@libblake3, the hardware-accelerated library (OpenSSL 3.6.3 or
- * libblake3 1.8.5).  Inputs and FNV-1a folding match
+ * a scalar portable C BLAKE3 below) and, beside it as OP@wolfssl or
+ * OP@libblake3, the accelerated C reference library chosen by the
+ * maintainer (wolfSSL 5.9.1 at nixpkgs b6018f87da91d19d0ab4cf979885689b469cdd41,
+ * and libblake3 1.8.5 for BLAKE3 which wolfSSL does not implement).
+ * Inputs and FNV-1a folding match
  * compiler/tests/fixtures/runtime/measure-library-crypto/main.ldn.
  */
 
@@ -13,13 +15,29 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <wolfssl/options.h>
+#include <wolfssl/wolfcrypt/aes.h>
+#include <wolfssl/wolfcrypt/chacha20_poly1305.h>
+#include <wolfssl/wolfcrypt/curve25519.h>
+#include <wolfssl/wolfcrypt/ed25519.h>
+#include <wolfssl/wolfcrypt/hmac.h>
+#include <wolfssl/wolfcrypt/sha256.h>
+#include <wolfssl/wolfcrypt/sha3.h>
+#include <wolfssl/wolfcrypt/sha512.h>
+
 #include <bearssl.h>
 #include <blake3.h>
 #include <monocypher.h>
 #include <monocypher-ed25519.h>
-#include <openssl/evp.h>
-#include <openssl/hmac.h>
-#include <tomcrypt.h>
+
+/* Declare only libtomcrypt's SHA-3 entry points to avoid header macro
+ * collisions with wolfSSL (XMALLOC, byte, blake2s_init).  libtomcrypt's
+ * hash_state union is <= 256 bytes; 512 bytes aligned to 8 leaves headroom. */
+typedef struct { uint64_t opaque[64]; } ltc_hash_state;
+extern int sha3_256_init(ltc_hash_state *md);
+extern int sha3_512_init(ltc_hash_state *md);
+extern int sha3_process(ltc_hash_state *md, const unsigned char *in, unsigned long inlen);
+extern int sha3_done(ltc_hash_state *md, unsigned char *out);
 
 #define FNV_OFFSET UINT64_C(0xcbf29ce484222325)
 #define FNV_PRIME  UINT64_C(0x100000001b3)
@@ -250,16 +268,14 @@ static uint64_t op_sha2_256(size_t size, size_t reps, int accel) {
             fold_bytes(&hash, digest, 32);
         }
     } else {
-        EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-        const EVP_MD *md = EVP_sha256();
-        unsigned int dlen = 0;
+        wc_Sha256 sha;
         for (size_t r = 0; r < reps; r++) {
-            EVP_DigestInit_ex(ctx, md, NULL);
-            EVP_DigestUpdate(ctx, msg, size);
-            EVP_DigestFinal_ex(ctx, digest, &dlen);
+            wc_InitSha256(&sha);
+            wc_Sha256Update(&sha, msg, (word32)size);
+            wc_Sha256Final(&sha, digest);
+            wc_Sha256Free(&sha);
             fold_bytes(&hash, digest, 32);
         }
-        EVP_MD_CTX_free(ctx);
     }
     free(msg);
     return hash;
@@ -279,16 +295,14 @@ static uint64_t op_sha2_512(size_t size, size_t reps, int accel) {
             fold_bytes(&hash, digest, 64);
         }
     } else {
-        EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-        const EVP_MD *md = EVP_sha512();
-        unsigned int dlen = 0;
+        wc_Sha512 sha;
         for (size_t r = 0; r < reps; r++) {
-            EVP_DigestInit_ex(ctx, md, NULL);
-            EVP_DigestUpdate(ctx, msg, size);
-            EVP_DigestFinal_ex(ctx, digest, &dlen);
+            wc_InitSha512(&sha);
+            wc_Sha512Update(&sha, msg, (word32)size);
+            wc_Sha512Final(&sha, digest);
+            wc_Sha512Free(&sha);
             fold_bytes(&hash, digest, 64);
         }
-        EVP_MD_CTX_free(ctx);
     }
     free(msg);
     return hash;
@@ -301,23 +315,21 @@ static uint64_t op_sha3_256(size_t size, size_t reps, int accel) {
     uint64_t hash = FNV_OFFSET;
     if (!accel) {
         for (size_t r = 0; r < reps; r++) {
-            hash_state hs;
+            ltc_hash_state hs;
             sha3_256_init(&hs);
             sha3_process(&hs, msg, (unsigned long)size);
             sha3_done(&hs, digest);
             fold_bytes(&hash, digest, 32);
         }
     } else {
-        EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-        const EVP_MD *md = EVP_sha3_256();
-        unsigned int dlen = 0;
+        wc_Sha3 sha;
         for (size_t r = 0; r < reps; r++) {
-            EVP_DigestInit_ex(ctx, md, NULL);
-            EVP_DigestUpdate(ctx, msg, size);
-            EVP_DigestFinal_ex(ctx, digest, &dlen);
+            wc_InitSha3_256(&sha, NULL, INVALID_DEVID);
+            wc_Sha3_256_Update(&sha, msg, (word32)size);
+            wc_Sha3_256_Final(&sha, digest);
+            wc_Sha3_256_Free(&sha);
             fold_bytes(&hash, digest, 32);
         }
-        EVP_MD_CTX_free(ctx);
     }
     free(msg);
     return hash;
@@ -330,23 +342,21 @@ static uint64_t op_sha3_512(size_t size, size_t reps, int accel) {
     uint64_t hash = FNV_OFFSET;
     if (!accel) {
         for (size_t r = 0; r < reps; r++) {
-            hash_state hs;
+            ltc_hash_state hs;
             sha3_512_init(&hs);
             sha3_process(&hs, msg, (unsigned long)size);
             sha3_done(&hs, digest);
             fold_bytes(&hash, digest, 64);
         }
     } else {
-        EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-        const EVP_MD *md = EVP_sha3_512();
-        unsigned int dlen = 0;
+        wc_Sha3 sha;
         for (size_t r = 0; r < reps; r++) {
-            EVP_DigestInit_ex(ctx, md, NULL);
-            EVP_DigestUpdate(ctx, msg, size);
-            EVP_DigestFinal_ex(ctx, digest, &dlen);
+            wc_InitSha3_512(&sha, NULL, INVALID_DEVID);
+            wc_Sha3_512_Update(&sha, msg, (word32)size);
+            wc_Sha3_512_Final(&sha, digest);
+            wc_Sha3_512_Free(&sha);
             fold_bytes(&hash, digest, 64);
         }
-        EVP_MD_CTX_free(ctx);
     }
     free(msg);
     return hash;
@@ -396,9 +406,13 @@ static uint64_t op_hmac_256(size_t size, size_t reps, int accel) {
             fold_bytes(&hash, mac, 32);
         }
     } else {
-        unsigned int mlen = 0;
+        Hmac hmac;
         for (size_t r = 0; r < reps; r++) {
-            HMAC(EVP_sha256(), key, 32, msg, size, mac, &mlen);
+            wc_HmacInit(&hmac, NULL, INVALID_DEVID);
+            wc_HmacSetKey(&hmac, WC_SHA256, key, 32);
+            wc_HmacUpdate(&hmac, msg, (word32)size);
+            wc_HmacFinal(&hmac, mac);
+            wc_HmacFree(&hmac);
             fold_bytes(&hash, mac, 32);
         }
     }
@@ -424,9 +438,13 @@ static uint64_t op_hmac_512(size_t size, size_t reps, int accel) {
             fold_bytes(&hash, mac, 64);
         }
     } else {
-        unsigned int mlen = 0;
+        Hmac hmac;
         for (size_t r = 0; r < reps; r++) {
-            HMAC(EVP_sha512(), key, 64, msg, size, mac, &mlen);
+            wc_HmacInit(&hmac, NULL, INVALID_DEVID);
+            wc_HmacSetKey(&hmac, WC_SHA512, key, 64);
+            wc_HmacUpdate(&hmac, msg, (word32)size);
+            wc_HmacFinal(&hmac, mac);
+            wc_HmacFree(&hmac);
             fold_bytes(&hash, mac, 64);
         }
     }
@@ -452,20 +470,12 @@ static uint64_t op_chacha_seal(size_t size, size_t reps, int accel) {
             fold_sampled(&hash, cipher, size);
         }
     } else {
-        EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-        int outl = 0;
         for (size_t r = 0; r < reps; r++) {
-            EVP_EncryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, NULL, NULL);
-            EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_IVLEN, 12, NULL);
-            EVP_EncryptInit_ex(ctx, NULL, NULL, key, nonce);
-            EVP_EncryptUpdate(ctx, NULL, &outl, aad, 64);
-            EVP_EncryptUpdate(ctx, cipher, &outl, plain, (int)size);
-            EVP_EncryptFinal_ex(ctx, cipher + outl, &outl);
-            EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG, 16, tag);
+            wc_ChaCha20Poly1305_Encrypt(key, nonce, aad, 64, plain, (word32)size,
+                                        cipher, tag);
             fold_bytes(&hash, tag, 16);
             fold_sampled(&hash, cipher, size);
         }
-        EVP_CIPHER_CTX_free(ctx);
     }
     free(plain);
     free(cipher);
@@ -498,21 +508,13 @@ static uint64_t op_chacha_open(size_t size, size_t reps, int accel) {
             fold_sampled(&hash, out, size);
         }
     } else {
-        EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-        int outl = 0;
         for (size_t r = 0; r < reps; r++) {
-            EVP_DecryptInit_ex(ctx, EVP_chacha20_poly1305(), NULL, NULL, NULL);
-            EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_IVLEN, 12, NULL);
-            EVP_DecryptInit_ex(ctx, NULL, NULL, key, nonce);
-            EVP_DecryptUpdate(ctx, NULL, &outl, aad, 64);
-            EVP_DecryptUpdate(ctx, out, &outl, cipher, (int)size);
-            EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, 16, tag);
-            int ok = EVP_DecryptFinal_ex(ctx, out + outl, &outl) > 0;
+            int ok = wc_ChaCha20Poly1305_Decrypt(key, nonce, aad, 64, cipher,
+                                                 (word32)size, tag, out) == 0;
             uint8_t flag = ok ? 1 : 0;
             fold_bytes(&hash, &flag, 1);
             fold_sampled(&hash, out, size);
         }
-        EVP_CIPHER_CTX_free(ctx);
     }
     free(plain);
     free(cipher);
@@ -546,21 +548,16 @@ static uint64_t op_gcm_seal(uint64_t seed, size_t key_len, size_t size,
             fold_sampled(&hash, cipher, size);
         }
     } else {
-        EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-        const EVP_CIPHER *c = (key_len == 16) ? EVP_aes_128_gcm() : EVP_aes_256_gcm();
-        int outl = 0;
+        Aes aes;
         for (size_t r = 0; r < reps; r++) {
-            EVP_EncryptInit_ex(ctx, c, NULL, NULL, NULL);
-            EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 12, NULL);
-            EVP_EncryptInit_ex(ctx, NULL, NULL, key, nonce);
-            EVP_EncryptUpdate(ctx, NULL, &outl, aad, 64);
-            EVP_EncryptUpdate(ctx, cipher, &outl, plain, (int)size);
-            EVP_EncryptFinal_ex(ctx, cipher + outl, &outl);
-            EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, 16, tag);
+            wc_AesInit(&aes, NULL, INVALID_DEVID);
+            wc_AesGcmSetKey(&aes, key, (word32)key_len);
+            wc_AesGcmEncrypt(&aes, cipher, plain, (word32)size,
+                             nonce, 12, tag, 16, aad, 64);
+            wc_AesFree(&aes);
             fold_bytes(&hash, tag, 16);
             fold_sampled(&hash, cipher, size);
         }
-        EVP_CIPHER_CTX_free(ctx);
     }
     free(plain);
     free(cipher);
@@ -605,21 +602,17 @@ static uint64_t op_gcm_open_128(size_t size, size_t reps, int accel) {
             fold_sampled(&hash, out, size);
         }
     } else {
-        EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
-        int outl = 0;
+        Aes aes;
         for (size_t r = 0; r < reps; r++) {
-            EVP_DecryptInit_ex(ctx, EVP_aes_128_gcm(), NULL, NULL, NULL);
-            EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 12, NULL);
-            EVP_DecryptInit_ex(ctx, NULL, NULL, key, nonce);
-            EVP_DecryptUpdate(ctx, NULL, &outl, aad, 64);
-            EVP_DecryptUpdate(ctx, out, &outl, cipher, (int)size);
-            EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, 16, tag);
-            int ok = EVP_DecryptFinal_ex(ctx, out + outl, &outl) > 0;
+            wc_AesInit(&aes, NULL, INVALID_DEVID);
+            wc_AesGcmSetKey(&aes, key, 16);
+            int ok = wc_AesGcmDecrypt(&aes, out, cipher, (word32)size,
+                                      nonce, 12, tag, 16, aad, 64) == 0;
+            wc_AesFree(&aes);
             uint8_t flag = ok ? 1 : 0;
             fold_bytes(&hash, &flag, 1);
             fold_sampled(&hash, out, size);
         }
-        EVP_CIPHER_CTX_free(ctx);
     }
     free(plain);
     free(cipher);
@@ -653,19 +646,18 @@ static uint64_t op_x25519(size_t count, size_t reps, int accel) {
     } else {
         for (size_t r = 0; r < reps; r++) {
             for (size_t i = 0; i < count; i++) {
-                EVP_PKEY *priv = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, NULL, scalars[i], 32);
-                EVP_PKEY *pub  = EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, NULL, peers[i], 32);
-                EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new(priv, NULL);
-                size_t slen = 32;
-                int ok = EVP_PKEY_derive_init(ctx) > 0
-                      && EVP_PKEY_derive_set_peer(ctx, pub) > 0
-                      && EVP_PKEY_derive(ctx, shared, &slen) > 0;
-                uint8_t flag = ok ? 1 : 0;
+                uint8_t k[32], u[32];
+                memcpy(k, scalars[i], 32);
+                k[0] &= 248;
+                k[31] = (uint8_t)((k[31] & 127) | 64);
+                memcpy(u, peers[i], 32);
+                u[31] &= 127;
+                int ok = wc_curve25519_generic(32, shared, 32, k, 32, u) == 0;
+                uint8_t nz = 0;
+                for (int j = 0; j < 32; j++) nz |= shared[j];
+                uint8_t flag = (ok && nz) ? 1 : 0;
                 fold_bytes(&hash, &flag, 1);
                 fold_bytes(&hash, shared, 32);
-                EVP_PKEY_CTX_free(ctx);
-                EVP_PKEY_free(pub);
-                EVP_PKEY_free(priv);
             }
         }
     }
@@ -691,19 +683,20 @@ static uint64_t op_ed_sign(size_t count, size_t reps, int accel) {
             }
         }
     } else {
-        EVP_MD_CTX *ctx = EVP_MD_CTX_new();
         for (size_t r = 0; r < reps; r++) {
             for (size_t i = 0; i < count; i++) {
-                EVP_PKEY *pkey = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, seeds[i], 32);
-                size_t slen = 64;
-                EVP_MD_CTX_reset(ctx);
-                EVP_DigestSignInit(ctx, NULL, NULL, NULL, pkey);
-                EVP_DigestSign(ctx, sig, &slen, msg, 256);
+                ed25519_key key;
+                uint8_t pk[32];
+                wc_ed25519_init(&key);
+                wc_ed25519_import_private_only(seeds[i], 32, &key);
+                wc_ed25519_make_public(&key, pk, 32);
+                wc_ed25519_import_private_key(seeds[i], 32, pk, 32, &key);
+                word32 slen = 64;
+                wc_ed25519_sign_msg(msg, 256, sig, &slen, &key);
                 fold_bytes(&hash, sig, 64);
-                EVP_PKEY_free(pkey);
+                wc_ed25519_free(&key);
             }
         }
-        EVP_MD_CTX_free(ctx);
     }
     return hash;
 }
@@ -729,19 +722,19 @@ static uint64_t op_ed_verify(size_t count, size_t reps, int accel) {
             }
         }
     } else {
-        EVP_MD_CTX *ctx = EVP_MD_CTX_new();
         for (size_t r = 0; r < reps; r++) {
             for (size_t i = 0; i < count; i++) {
-                EVP_PKEY *pkey = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, keys[i], 32);
-                EVP_MD_CTX_reset(ctx);
-                EVP_DigestVerifyInit(ctx, NULL, NULL, NULL, pkey);
-                int ok = EVP_DigestVerify(ctx, sigs[i], 64, msg, 256) == 1;
+                ed25519_key key;
+                int stat = 0;
+                wc_ed25519_init(&key);
+                wc_ed25519_import_public(keys[i], 32, &key);
+                int ok = wc_ed25519_verify_msg(sigs[i], 64, msg, 256, &stat, &key) == 0
+                      && stat == 1;
                 uint8_t flag = ok ? 1 : 0;
                 fold_bytes(&hash, &flag, 1);
-                EVP_PKEY_free(pkey);
+                wc_ed25519_free(&key);
             }
         }
-        EVP_MD_CTX_free(ctx);
     }
     return hash;
 }
@@ -754,35 +747,35 @@ typedef struct {
 
 static const op_entry OPS[] = {
     {"sha2-256",               0, 0},
-    {"sha2-256@openssl",       0, 1},
+    {"sha2-256@wolfssl",       0, 1},
     {"sha2-512",               1, 0},
-    {"sha2-512@openssl",       1, 1},
+    {"sha2-512@wolfssl",       1, 1},
     {"sha3-256",               2, 0},
-    {"sha3-256@openssl",       2, 1},
+    {"sha3-256@wolfssl",       2, 1},
     {"sha3-512",               3, 0},
-    {"sha3-512@openssl",       3, 1},
+    {"sha3-512@wolfssl",       3, 1},
     {"blake3-hash",            4, 0},
     {"blake3-hash@libblake3",  4, 1},
     {"hmac-sha256",            5, 0},
-    {"hmac-sha256@openssl",    5, 1},
+    {"hmac-sha256@wolfssl",    5, 1},
     {"hmac-sha512",            6, 0},
-    {"hmac-sha512@openssl",    6, 1},
+    {"hmac-sha512@wolfssl",    6, 1},
     {"chacha-seal",            7, 0},
-    {"chacha-seal@openssl",    7, 1},
+    {"chacha-seal@wolfssl",    7, 1},
     {"chacha-open",            8, 0},
-    {"chacha-open@openssl",    8, 1},
+    {"chacha-open@wolfssl",    8, 1},
     {"gcm-seal-128",           9, 0},
-    {"gcm-seal-128@openssl",   9, 1},
+    {"gcm-seal-128@wolfssl",   9, 1},
     {"gcm-open-128",          10, 0},
-    {"gcm-open-128@openssl",  10, 1},
+    {"gcm-open-128@wolfssl",  10, 1},
     {"gcm-seal-256",          11, 0},
-    {"gcm-seal-256@openssl",  11, 1},
+    {"gcm-seal-256@wolfssl",  11, 1},
     {"curve25519-x25519",     12, 0},
-    {"curve25519-x25519@openssl", 12, 1},
+    {"curve25519-x25519@wolfssl", 12, 1},
     {"curve25519-ed-sign",    13, 0},
-    {"curve25519-ed-sign@openssl", 13, 1},
+    {"curve25519-ed-sign@wolfssl", 13, 1},
     {"curve25519-ed-verify",  14, 0},
-    {"curve25519-ed-verify@openssl", 14, 1},
+    {"curve25519-ed-verify@wolfssl", 14, 1},
 };
 
 static uint64_t run_one(int kind, int accel, int small, size_t reps) {
