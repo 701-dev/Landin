@@ -44,6 +44,8 @@ from the network.
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `field-proof` | `field.py`'s ten groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
+| `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
+| `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
 | `wycheproof` | the four Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
@@ -58,6 +60,44 @@ build with `python3 scripts/crypto/evidence.py batch`. On Linux, `batch
 schedule` runs all of them; the shell on macOS has no wolfSSL, so there
 the two scheduled checks fail as unable to run. Name one check to run it alone. `--refine`
 names another compiler.
+
+### Poly1305 and Ed25519 arithmetic
+
+Run both checks with `python3 scripts/crypto/evidence.py arithmetic-proof
+arithmetic-oracle`. The models in `scripts/crypto/arithmetic_proof.py`
+assume Landin operations, valid disjoint buffers and a zeroed initial
+Poly1305 state. The proof composes integer identities with word bounds.
+For each column the input plus incoming carry equals the output digit
+plus the radix times the outgoing carry. Weighting by digit position
+cancels the internal carries. A borrow counts as a negative carry.
+
+* Poly1305 starts each block with limb zero below 52 × 8192 and the
+  other nine below 8192. Adding the block and folding the top carry
+  leaves every limb at most 8196. The last product column has no factors
+  of five, so its folded carry restores the starting bound. This proves
+  the block step for any number of blocks. Finish reduces modulo
+  2¹³⁰ − 5 before adding the pad modulo 2¹²⁸.
+* `ed_mul_add` produces the exact 64-byte sum. Starting with zero,
+  `ed_reduce` maintains the canonical residue of the prefix after each
+  of 512 bits. The shifted value needs at most one subtraction of the
+  order. The model checks the intentional wrapping subtractions in
+  `ed_borrow` and the masked subtraction byte by byte.
+
+Z3 must find counterexamples for 14-bit limbs, losing the first carry,
+omitting the third finish pass and changing an order byte. The third
+pass control lets the first remainder and carry vary independently.
+Under the tighter block invariant a carry leaves a small remainder,
+so the second pass never carries out. Dropping only the third pass
+would give the same tag on those inputs. The oracle also calls finish
+directly with 2¹³¹ − 1 to exercise the third pass outside that bound.
+
+`scripts/crypto/arithmetic.py` pins the Poly1305 section and the scalar
+file by digest, including comments. Review any change against the models
+before updating a digest. The oracle compiles those same routines with
+test callers at `speed` and compares intermediate and final results at
+the moduli, on maximal digits and across long carry chains. The source
+match and examples leave the translation into solver formulas and the
+compiler outside the proof.
 
 ## Inspect the compiler output
 

@@ -795,7 +795,7 @@ with no double helper. Removed the trig clause of `SR-2756`.
 
 ### R22.117 — `strings/regex`'s search, captures and compile
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -819,9 +819,20 @@ on `runtime/regex-engines-agree`, `regex-linear-time`,
 unchanged; firmware images that reach `strings/regex` within their
 limits, a part that costs flash kept under `library_kernels`.
 
+Done: The forward DFA caches row offsets and flags together. Searches
+borrow the tables and accept one-byte prefixes after the watch counts
+them. The compiler builds ASCII classes directly from sorted ranges,
+and replacement appends a literal template in one call. Against
+`9d0bb1d74024`, median wall time fell on x86-64 and arm64 respectively
+by 22% and 46% for replace, 8% and 16% for captures, 8% and 20% for
+level, 13% and 27% for IP and 7% and 8% for compile. Variants took 12%
+and 27% less time and regex-redux 9% and 18% less. The seeded comparison
+gave identical work and fallbacks with the kernels on and off, and the
+56 firmware images met their limits.
+
 ### R22.118 — `core/text`'s split and replace
 
-Status: planned
+Status: complete
 Depends on: none
 
 `text-split` takes 6.66 times a plain C loop's time on x86-64 and 3.72 on
@@ -838,6 +849,18 @@ with no other operation slower, reverse-complement and regex-redux
 included; the `text-*` fixtures unchanged, with cases for an empty
 field, a delimiter at either end and a multi-byte character beside the
 delimiter; firmware images that reach `core/text` within their limits.
+
+Done: A one-byte text separator goes straight to the vector search.
+For patterns up to 16 bytes, replacement scans for the last byte first.
+A growing builder reserves equal-width output once when no input
+borrows its buffer. Against 9d0bb1d74024, split and replace fell from
+8.37 and 2.90 times C to 5.38 and 1.59 on x86-64 (paired medians),
+and from 3.71 and 3.40 to 2.06 and 2.08 on arm64. The other text
+operations kept their instruction sequences. On x86-64, formatting
+f64 and decoding Shift JIS took 9% longer in the combined image,
+within 0.1% when linked at matching addresses. Both hosts kept
+identical code for regex-redux and reverse-complement. SR-4366 records
+the indirect calls left in the split loop.
 
 ### R22.119 — The `numeric` leaders
 
@@ -1920,7 +1943,7 @@ passing, with the cost in instructions and bytes an entry recorded.
 
 ### R29.100 — Proofs for Poly1305 and Ed25519's scalar arithmetic
 
-Status: planned
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1943,6 +1966,12 @@ constant or loop bound in `core/chacha/chacha.ldn` or
 against an independent integer oracle at zero, either side of each
 modulus, maximal digits and long carry chains; all of it run by
 `R29.50`'s lanes.
+
+Done: The batch crypto lane checks source-linked Poly1305 and scalar
+proofs, four counterexamples and 111 compiled integer comparisons. The
+third pass control needs independent first-pass carry and remainder.
+The block bound proves that the second pass alone clears a reachable
+carry. Both source pins reject constant and loop-bound edits.
 
 ### R29.110 — Wider vectors, differential runs and chunked input
 

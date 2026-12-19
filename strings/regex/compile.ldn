@@ -515,6 +515,21 @@ compile_class: (provider: type is mem.allocator, inout code: program,
     vec.clear(c.sequences)
     ranges: []scalar_range = vec.used(tree.ranges)
     first: usize = usize(node.child)
+    if regex_kernels then
+        --  The parser has sorted and merged the ranges. An ASCII class
+        --  is already the root's edge list, in either direction. Keep
+        --  the same cache probes and size accounting as compile_trie.
+        if node.count > 0 and ranges[first + usize(node.count) - 1].high < 128 then
+            for part in ranges[first..<first + usize(node.count)] do
+                added: edge = (low: u8(part.low), high: u8(part.high), next: exit)
+                try vec.push(c.pending, memory, added)
+            end for
+            root: u32 = try cached_node(code, memory, c, 0)
+            vec.clear(c.pending)
+            piece = (start: root, exit: exit)
+            return
+        end if
+    end if
     for piece_index in first..<first + usize(node.count) do
         try add_sequences(c, memory, ranges[piece_index])
     end for
