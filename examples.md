@@ -8,12 +8,12 @@ groups, in this order:
 | Short lessons | [Printing formatted values](#printing-formatted-values) and [Reporting a failure in words](#reporting-a-failure-in-words), with two small tools: [one](#counting-lines-in-a-named-file) counts the lines of the file you name, and [one](#adding-up-the-arguments) adds up however many numbers you give it |
 | Classic exercises and applications | from [FizzBuzz](#fizzbuzz) to [Merge sort](#merge-sort) and [Dice and a shuffled deck](#dice-and-a-shuffled-deck); [Sensors](#sensors), a program that puts the language's main ideas together; and [Heat and transport](#heat-and-transport), two fields solved on a grid and on a mesh |
 | Small tools that read their input | [Word count](#word-count), [Correcting a misspelling](#correcting-a-misspelling), which reads its input as text, and [Line numbers](#line-numbers) |
-| Larger tools | tools that use threads, load a library or use processes, the network and the file system, shortest first, from [Counting primes on threads](#counting-primes-on-threads) to [Copying a tree](#copying-a-tree) |
+| Larger tools | tools that use threads, load a library or use processes, the network and the file system, from [Counting primes on threads](#counting-primes-on-threads) to [Copying a tree](#copying-a-tree) |
 | [Firmware](#firmware-for-a-microcontroller) | a program with no operating system under it, built for a Cortex-M0 and run in an emulator |
 | [Benchmarks Game ports](#benchmarks-game-programs) | the programs used to compare Landin with other languages |
 
-Each section names the tour entries it leans on, such as [0570], so you can
-read up on anything new.
+Most sections name the tour entries they lean on, such as [0570], so you
+can read up on anything new.
 
 ## Compile and run
 
@@ -32,20 +32,25 @@ refine compile main.ldn -o fizzbuzz
 ./fizzbuzz
 ```
 
-`refine` compiles for the computer it runs on unless `--target` names
-another.
+`refine run` builds for the computer it runs on and runs the program
+there, nowhere else. `refine compile` builds for that computer too unless
+`--target` names another target, whose executable you then run on a system
+of that kind. A program for Windows is built on Linux and run on Windows.
 
-Each program prints what it computes and returns 0 when it succeeds. Its
-output is shown under its listing. A program that reads its standard input
-or takes an argument says so in its section.
+Each program writes what it computes to its standard output and returns 0
+when it succeeds. Under its listing you find that output: all of it, its
+first lines where it is long, or a description where it is an image. A
+program that reads its standard input or takes an argument says so in its
+section.
 
 The project's automated tests compile and run every program here and
 check what it prints. They do so on Linux, macOS and FreeBSD, and for all
 but seven of the programs on Windows. The `Fixture source:` line above
 each listing says where the program lives in the repository.
 [The firmware example](#firmware-for-a-microcontroller) is the exception
-to both paragraphs: it is built for a microcontroller, runs in an emulator
-and has its own commands.
+to both paragraphs: it is built for a microcontroller, has no standard
+output or exit status, writes its one line to a serial port, runs in an
+emulator and has its own commands.
 
 ## Printing formatted values
 
@@ -64,8 +69,9 @@ the work here:
 - `io.buffered_over` makes the writer over a buffer in `main`'s frame.
 - `io.format` takes the template and an inline list of the values, each
   written `any(addr value)` [1370] [1380].
-- `defer io.flush(out) else none` writes what is left on the way out of
-  `main` [1100] [1030]. Without it, the waiting bytes are never written.
+- When `main` returns, `defer io.flush(out) else none` tries to write the
+  bytes still waiting and ignores a failure [1100] [1030]. Without it,
+  any bytes still waiting are lost.
 
 Integers, floats, `bool`, `utf8`, `[]u8` and host strings format
 themselves. Write `{{` or `}}` for a brace. The template is checked
@@ -74,9 +80,10 @@ against its values when it runs, and a mismatch is the failure
 
 A placeholder may say how its value is written, as Rust's do: the
 program's last line writes the average to one place after the point with
-`{:.1}`. `{:8}` pads to eight columns, a number to the right and text to
-the left, and `{:x}` writes an integer in hexadecimal. A float in a plain
-`{}` is the shortest text that reads back as the same value.
+`{:.1}`. `{:8}` pads a shorter value to eight Unicode scalars, a number to
+the right and text to the left; that is eight columns where each scalar
+takes one. `{:x}` writes an integer in hexadecimal. A float in a plain `{}`
+is the shortest text that reads back as the same value.
 
 A buffered writer has two failures to know about:
 
@@ -103,8 +110,9 @@ end person
 
 public main: () -> (code: i32) =
     host := blocking.new()
-    --  The lines wait in this buffer and are written when it fills, and
-    --  the deferred flush writes what is left on the way out of main.
+    --  The lines wait in this buffer and are written when it needs the
+    --  room, and the deferred flush tries to write what is left on the way
+    --  out of main.
     mut storage: [256]u8 = zeroed
     mut out := io.buffered_over(host, io.out(host), storage)
     defer io.flush(out) else none
@@ -231,8 +239,9 @@ missing-settings.conf: not found
 
 The program opens the file its first argument names, counts its lines and
 prints the count. It is like `wc -l` for one file, except that a last line
-without its newline counts too. When something fails, the program says
-what in words on standard error and returns 1.
+without its newline counts too. When the file cannot be opened or read, or
+the count cannot be written, the program says what in words on standard
+error and returns 1.
 
 - `core/args` reads the command line against a table the program
   declares, here one positional argument, `FILE`. `args.parse_process`
@@ -242,16 +251,20 @@ what in words on standard error and returns 1.
   was wrong and the usage line on standard error and gives the status to
   exit with, 2; asked for `--help`, it writes the help and gives 0.
 - `args.value_of` gives `FILE`'s value, which a required argument always
-  has once parsing succeeded. Its `bytes` are the host string the system
-  gave, unconverted [1660].
+  has once parsing succeeded. Its `bytes` are a host string [1660]: on a
+  POSIX system the bytes the system gave, unchanged, and on Windows the
+  argument converted from UTF-16 to WTF-8.
 - `count_lines` declares its failures as `! ...`, which lets the compiler
   infer the set from every `fail` and `try` in the body. Only a function
   that is not `public` may leave its set to the compiler [0960].
 - `io.lines_over` makes a line reader over a buffer in the function's frame,
-  and `io.read_line` lends each line [0790] [0800]. A line too long for the
-  buffer is the failure `mem.out_of_memory`, which the count takes as one
-  more line.
-- A `defer` closes the file on every way out of `count_lines` [1100].
+  and `io.read_line` lends each line [0790] [0800]. A line that does not
+  fit the buffer together with its `\n` or `\r\n` is the failure
+  `mem.out_of_memory`, which the count takes as one more line. A last line
+  with no ending may fill the buffer.
+- Once the file is open, a `defer` tries to close it however
+  `count_lines` is left, by its end, a `return` or a failure, and ignores
+  a failure to close [1100]. A trap runs no deferred call.
 - `complain` writes the program's name, what it was working on and the
   failure's words, from `compiler.summary`, to `io.err(host)`. It is
   generic over the failure set, so `main` hands it whatever `count_lines`
@@ -516,9 +529,10 @@ gcd(37, 600) = 1
 
 The distance between two places on the Earth's surface by the haversine
 formula, from [Rosetta Code](https://rosettacode.org/wiki/Haversine_formula),
-with `core/math`'s sine, cosine, arcsine and square root. Every call of
-`core/math` takes either float width, and gives the same result on every
-target. `{:.1}` writes each distance to a tenth of a kilometre.
+with `core/math`'s sine, cosine, arcsine and square root. Each of the four
+takes either float width, here `f64`, and gives the same result on every
+target, except which NaN a NaN result is. `{:.1}` writes each distance to a
+tenth of a kilometre.
 
 Fixture source: `compiler/tests/fixtures/runtime/example-great-circle-distance/main.ldn`.
 
@@ -1006,7 +1020,8 @@ after: -9 -4 0 1 7 7 9 42
 ## Binary search
 
 Binary search from [Rosetta Code](https://rosettacode.org/wiki/Binary_search)
-returns a variant [0680]: `found` with an index, or `missing`.
+returns an `answer`, a struct whose `kind` is a variant [0680]: `found`
+with the value's index, counted from zero, or `missing`.
 
 `search` is a function of its own, so it returns from inside the loop when
 it finds the value [1190]. The statement after the loop runs only when the
@@ -1212,6 +1227,11 @@ module is a magic number, a version and a run of sections, each an
 identifier byte and a length before its contents. When something fails,
 the program says what in words on standard error and returns 1.
 
+The program runs on the host and reads the sections of a `.wasm` file;
+compiling Landin to WebAssembly is in
+[the refine manual](docs/refine.md#browser-webassembly) and
+[the target contracts](docs/targets.md#freestanding-webassembly).
+
 - Every `core/bits` read takes the bytes and `at`, the offset of the next
   byte, and moves `at` past what it read. Only `at` is `inout` [0900], so
   the bytes stay readable while earlier views of them are in use.
@@ -1221,7 +1241,7 @@ the program says what in words on standard error and returns 1.
   own `not_a_module` [1030].
 - `bits.read_u32(bytes, at, bits.little)` reads the version, four bytes
   with the least significant first. The byte order is an argument of
-  every read wider than a byte.
+  every fixed-width read wider than a byte; a LEB128 read takes none.
 - `bits.read_uleb128` reads a length, a count or an index in LEB128, the
   variable-length form WebAssembly writes them in. It fails
   `bits.invalid_varint` for one longer than 64 bits allow.
@@ -1237,7 +1257,8 @@ the program says what in words on standard error and returns 1.
 - `list_exports` reads a section's contents with an offset of its own,
   starting at 0, since `contents` is a slice like any other.
 - The file is read into a module-level buffer of 65536 bytes, and a
-  `defer` closes it on every way out of `read_file` [1100]. A file that
+  `defer` tries to close it when `read_file` returns or fails, ignoring
+  a failure to close [1100]. A file that
   fills the buffer, one of 65,536 bytes or more, is the failure
   `mem.out_of_memory`.
 - `not_a_module` begins its doc comment with its phrase. `complain` is
@@ -1393,7 +1414,8 @@ refine compile main.ldn -o sections
 ./sections module.wasm
 ```
 
-it prints the text below. Named a file that is not a module, it prints
+it prints the text below. Named a file that does not begin with a
+module's magic number, it prints
 `sections: notes.log: not a WebAssembly module` on standard error and
 returns 1.
 
@@ -1508,14 +1530,17 @@ argument the seed comes from the system's entropy.
   ends included, each equally likely. The generator is an `inout`
   parameter, because every draw changes it.
 - `random.weighted(source, loaded)` draws a face of the loaded die. A
-  face's chance is its weight's share of all the weights, so the six,
-  weighted 5, comes up five times as often as any other face.
+  face's chance is its weight's share of all the weights, so on each
+  draw the six, weighted 5, is five times as likely as any other face.
 - `random.shuffle(deck, source)` puts the deck in a random order with the
-  Fisher-Yates shuffle, every order equally likely.
+  Fisher-Yates shuffle, each of its steps a uniform draw among the cards
+  not yet placed.
   `random.pick(source, suits)` then draws one of the four suits.
-- `roll_dice` pads its columns by hand, writing a space before a short
-  number. A `while` loop draws each bar
-  [1140], and `for` walks the totals and the first five cards [1150].
+- `roll_dice` lines its columns up with placeholder widths: `{:2}` writes
+  a total at least two wide and `{:3}` a count at least three, as
+  [formatting in `core/text`](docs/library.md#formatting) describes. A
+  `while` loop draws each bar [1140], and `for` walks the totals and the
+  first five cards [1150].
 - When the system's entropy cannot be read, `main` says why on standard
   error and returns 1 [1030].
 
@@ -1564,12 +1589,10 @@ roll_dice: (host: blocking.host, inout source: random.generator)
     end while
     for total in usize(2)..<13 do
         count: u32 = counts[total]
-        --  A template has no widths, so the columns are padded by hand.
-        if total < 10 then try io.write(host, io.out(host), " ") end if
-        try io.write_format(host, io.out(host), "{} ", [any(addr total)])
-        if count < 100 then try io.write(host, io.out(host), " ") end if
-        if count < 10 then try io.write(host, io.out(host), " ") end if
-        try io.write_format(host, io.out(host), "{} ", [any(addr count)])
+        --  `{:2}` writes the total two wide and `{:3}` the count three,
+        --  a number to the right of its width.
+        try io.write_format(host, io.out(host), "{:2} {:3} ",
+                            [any(addr total), any(addr count)])
         mut marks: u32 = count / 5
         while marks > 0 do
             dec marks
@@ -1806,7 +1829,9 @@ edge is held at 100 degrees and right edge at 0, its top and bottom
 insulated: finite differences on a grid of 11 by 11 nodes turn the heat
 equation into a sparse system, and `numeric/ode`'s Dormand–Prince method
 follows its rate of change through time, printing the temperatures along
-the plate's middle at three times. Then a dye enters the lower half of a
+the plate's middle at three times.
+
+Then a dye enters the lower half of a
 channel and is carried along it by a steady flow, diffusing as it goes:
 finite volumes on a mesh of 400 triangles, which the program builds,
 convection taken upwind, and `numeric/sparse`'s BiCGSTAB solving the steady
@@ -1816,9 +1841,10 @@ times.
 
 - The plate's system is a struct the program defines [0670], passed to
   the stepper as its context, and the mesh's failure to be built is
-  passed on with `try` [1150].
-- Every array is the program's own, in module storage; nothing is
-  allocated.
+  passed on with `try` [0960].
+- The program supplies all the storage and allocates nothing from a heap.
+  The large arrays are in module storage; the grid's bounds, the patches,
+  the times and the output buffer are locals.
 
 Fixture source: `compiler/tests/fixtures/runtime/example-heat-and-transport/main.ldn`.
 
@@ -2074,7 +2100,11 @@ Dye leaving the channel, 0.499 of it in all, bottom to top:
 ## Word count
 
 `wc` with no file named: the program reads its standard input to the end
-and prints how many lines, words and bytes it held.
+and prints how many lines, words and bytes it held. A line is counted at
+each `\n` byte, so a last line without one adds none, unlike in
+[Counting lines in a named file](#counting-lines-in-a-named-file). A word
+is a run of bytes between white space, which is the space and the bytes 9
+to 13. Every byte counts as a byte.
 
 The counting function, `count`, asks only for an `io.reader` [1290] [1230],
 the narrowest capability it uses. So the same code counts a pipe, a file or
@@ -2276,13 +2306,15 @@ number and a tab, the number right-aligned in six columns.
 - `io.lines_over` makes a line reader over a 32-byte buffer, and
   `io.read_line` lends each line from that buffer until the next read
   [0790] [0800], without its `\n` or `\r\n`.
-- A line too long for the buffer is the failure `mem.out_of_memory`. The
-  program numbers it with a note in its place and goes on.
+- A line that does not fit the buffer together with its ending is the
+  failure `mem.out_of_memory`; a last line with no ending may fill the
+  buffer. The program numbers the long line with a note in its place and
+  goes on.
 - The program right-aligns the number with `text.align_right` in a small
   `text.builder`, and writes each piece with `io.put`.
 - The output goes through a buffered writer. There are no destructors, so
-  `main` flushes at the end and a `defer` flushes on every other way out
-  [1100].
+  `main` flushes at the end, and a `defer` tries a flush when `main`
+  returns early, ignoring a failure [1100].
 - When the numbering or the last flush fails, as writing to `/dev/full`
   does, `main` says why on standard error and returns 1.
 
@@ -2389,8 +2421,8 @@ waits for them, and then `count`, which each thread runs.
   slot.
 - `thread.join(group)` waits for every thread, and fails with the first
   failure any task had, which `try` passes on [0960]. It is also deferred,
-  so the threads are waited for on every way out, a failed admission among
-  them.
+  with its failure ignored, so the threads are waited for whenever
+  `count_all` returns or fails, a failed admission among them.
 - `main` reads `found` only after `count_all` returns, when every thread
   has ended, so the program needs no lock.
 - `for` walks each quarter's numbers and the four parts [1150]. When a
@@ -2525,8 +2557,8 @@ own to call back. Read `main`, which loads and looks up, and then
   recover from [1030]. A library that cannot be loaded is
   `posix.no_library`, and `posix.library_failure` gives the loader's own
   words for either.
-- A `defer` keeps the library loaded until `main` returns [1100]: every
-  address found in it names nothing once it is closed.
+- A `defer` keeps the library loaded until `main` returns [1100]: use an
+  address found in it only while the library is open.
 
 Fixture source: `compiler/tests/fixtures/runtime/plugin-loading/main.ldn`.
 
@@ -3108,12 +3140,14 @@ UDP over ::1: the server echoed 2 datagrams
 
 A client that reaches a server by its host's name instead of its address:
 the program listens on `127.0.0.1` and connects to `localhost`, which the
-system resolves. Read `exchange` first, then `serve`, the server's side of
-it.
+provider resolves. The system's resolver does it, or a static Linux program
+itself, from `/etc/hosts` and `/etc/resolv.conf`. Read `exchange` first,
+then `serve`, the server's side of it.
 
 - `net.connect_by_name` resolves the name and tries each address it has in
   turn, each within the limit given, here five seconds. It connects even
-  where the resolver gives `::1` first, which nothing here listens at.
+  where the resolver gives `::1` first, which nothing here listens at,
+  provided `127.0.0.1` is among the addresses.
 - The listener asks for port 0, and the client takes the port from
   `net.local_address`, so the name supplies the address alone.
 - Had no address connected, the call would fail as its last attempt did,
@@ -3214,12 +3248,13 @@ In the code:
 - `io.read_entry` lends each name from the directory's buffer until the
   next read [0790] [0800], so the program copies each name it keeps with
   `mem.copy`.
-- A name is bytes as the system stores them and need not be UTF-8; one
-  that `text.valid` refuses prints with each byte outside printable ASCII
-  written as `\xHH`.
+- A name is a host string and need not be UTF-8. One that `text.valid`
+  accepts prints as it is. In one it refuses, each backslash and each byte
+  outside printable ASCII is written as `\xHH`.
 - `core/sort` sorts the copies by the `cmp.ordered` conformance the
   program declares for them [1280].
-- A `defer` closes the directory on every way out of `list` [1100].
+- A `defer` tries to close the directory when `list` returns or fails,
+  ignoring a failure to close [1100].
 - The program's own atoms begin their doc comments with their phrases.
   `complain` is generic over the failure set and words every failure,
   the program's and the library's, with `compiler.summary`, as
@@ -3598,8 +3633,12 @@ How the copy works:
   beside its destination. `io.synchronize` then puts its bytes on the disk
   and `io.rename` moves it into place, so a program reading the copy sees
   the old file or the new one, never half of either.
-- `io.read_at`, `io.write_at` and `io.truncate` copy a file so that a hole
-  in it stays a hole.
+- `io.read_at`, `io.write_at` and `io.truncate` copy a file in blocks of
+  up to 4096 bytes. A block that reads as all zeros is not written, any
+  other block is written whole, and the copy is then given the source's
+  size. The copy has the source's bytes and length, and a hole in the
+  source can stay a hole, though the copy's holes need not match the
+  source's exactly.
 - `platform/posix` gives what the portable concepts do not: permission
   bits, owners, times and symbolic links.
 - `complain` words a failure with `compiler.summary`, which gives the
@@ -4655,8 +4694,8 @@ and keeps running until you stop the emulator with Ctrl-C. The image takes
 about 11 KiB of the flash; `--build-report=PATH` gives the exact figures.
 [Running a firmware image under QEMU](docs/targets.md#running-a-firmware-image-under-qemu)
 says where QEMU comes from and how to read a program that prints nothing.
-The gate runs this example on that emulator alone, not on the three
-systems the others run on.
+The project's automated tests run this example on that emulator alone,
+not on the systems the others run on.
 
 ## Benchmarks Game programs
 
@@ -4941,8 +4980,9 @@ image of the set, 5011 bytes, which most image viewers open: the header
 ## Benchmarks Game FASTA
 
 [FASTA](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/fasta.html)
-writes DNA sequences of the length its argument names, by copying one
-sequence cyclically and by choosing symbols at random by weight. It lends
+writes three DNA sequences, two, three and five times as long as its
+argument says, the first by copying one sequence cyclically and the other
+two by choosing symbols at random by weight. It lends
 whole arrays to slice parameters [0570] and gathers its lines in a 16 KiB
 buffered writer. The correctness input is 1000 and the performance input
 25000000.
@@ -5607,8 +5647,9 @@ patterns, each an eight-letter DNA string and its reverse complement, then
 applies five IUB-code replacements one after another. It prints each
 variant with its count, and then the lengths of the input, the cleaned
 sequence and the replaced one. The patterns are matched with `strings/regex`,
-which compiles a pattern at run time and matches in linear time. The
-correctness input is FASTA's output for 1000, the file reverse-complement
+which compiles a pattern at run time and matches in linear time.
+
+The correctness input is FASTA's output for 1000, the file reverse-complement
 reads, and the performance input is FASTA's output for 5,000,000:
 
 ```sh
@@ -6059,11 +6100,11 @@ GG 3.341
 
 [n-body](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/nbody.html)
 follows the Sun and the four Jovian planets under Newton's gravity, a
-hundredth of a day at a time, and prints the system's energy before and
-after to nine places. Each step works out the pull between every pair of
-bodies with `core/math`'s `sqrt`, changes both bodies' velocities, then
-moves every body. The five bodies are an array of structs the program
-holds on its stack. The correctness input is 1,000 steps and the
+hundredth of a year at a time, about 3.65 days, and prints the system's
+energy before and after to nine places. Each step works out the pull between
+every pair of bodies with `core/math`'s `sqrt`, changes both bodies'
+velocities, then moves every body. The five bodies are an array of structs
+the program holds on its stack. The correctness input is 1,000 steps and the
 performance input 50,000,000.
 
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-n-body/main.ldn`.
@@ -6240,8 +6281,10 @@ end main
 [spectral-norm](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/spectralnorm.html)
 estimates the largest singular value of an infinite matrix whose entries
 are a formula of their row and column, from its first N rows and
-columns. It multiplies a vector by the matrix and by its transpose ten
-times over, the power method, and prints the norm to nine places. The
+columns. Each of ten rounds multiplies a vector by the matrix and then
+by its transpose twice, from `u` to `v` and from `v` back to `u`: the
+power method, twenty such paired products in all. It prints the norm to
+nine places. The
 vectors are `core/vec` lists of `f64`, taken from the heap once and
 lent to each product as slices. The correctness input is 100 and the
 performance input 5,500.

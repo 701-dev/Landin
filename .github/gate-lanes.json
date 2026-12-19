@@ -1241,6 +1241,82 @@
     "none": "compiler/tests/wasm.py, wasi.py and browser.py need Wasmtime, Node, headless Chromium and both compiler builds"
    }
   },
+  "crypto": {
+   "jobs": [
+    "crypto"
+   ],
+   "job": "crypto",
+   "needs": [
+    "linux-debug-build"
+   ],
+   "inputs": [
+    "@build",
+    "@library",
+    "scripts/crypto/**",
+    "compiler/tests/crypto/**",
+    "scripts/tests/test_crypto.py",
+    "scripts/tests/test_crypto_curve.py",
+    "compiler/tests/fixtures/runtime/library-shared-*/**",
+    "compiler/tests/fixtures/runtime/crypto-*/**",
+    "scripts/lane_refine.py",
+    "scripts/refine_revision.py",
+    "@workflow"
+   ],
+   "note": "The cryptography's evidence on every batch: secret-flow audits on eleven targets, compiled leak controls, Z3 proofs and Wycheproof.",
+   "local": [
+    {
+     "when": [
+      "scripts/crypto/**",
+      "compiler/tests/crypto/**",
+      "scripts/tests/test_crypto.py",
+      "scripts/tests/test_crypto_curve.py",
+      "core/bits/**",
+      "core/blake3/**",
+      "core/chacha/**",
+      "core/curve25519/**",
+      "core/gcm/**",
+      "core/hkdf/**",
+      "core/hmac/**",
+      "core/mem/**",
+      "core/sha2/**",
+      "core/sha3/**"
+     ],
+     "commands": [
+      [
+       "python3",
+       "scripts/crypto/evidence.py",
+       "batch"
+      ]
+     ]
+    }
+   ]
+  },
+  "crypto-schedule": {
+   "jobs": [
+    "crypto-schedule"
+   ],
+   "job": "crypto-schedule",
+   "needs": [
+    "linux-debug-build"
+   ],
+   "inputs": [
+    "@build",
+    "@library",
+    "scripts/crypto/**",
+    "compiler/tests/crypto/**",
+    "scripts/tests/test_crypto.py",
+    "scripts/tests/test_crypto_curve.py",
+    "compiler/tests/fixtures/runtime/library-shared-*/**",
+    "compiler/tests/fixtures/runtime/crypto-*/**",
+    "scripts/lane_refine.py",
+    "scripts/refine_revision.py",
+    "@workflow"
+   ],
+   "note": "On a full gate only: the comparison with the pinned wolfSSL and RFC 7748's million-step chain (D6817).",
+   "local": {
+    "none": "python3 scripts/crypto/evidence.py schedule in the Linux development shell, which holds wolfSSL; about five minutes"
+   }
+  },
   "measure-size": {
    "jobs": [
     "measure-size"

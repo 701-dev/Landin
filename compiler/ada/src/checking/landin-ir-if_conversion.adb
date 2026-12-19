@@ -6,8 +6,11 @@ with Landin.IR.Scratch_Arrays;
 with Landin.IR.Verifier;
 
 package body Landin.IR.If_Conversion is
+   use type Ada.Containers.Count_Type;
    use type Landin.Optimization.Objective;
    use type Landin.Targets.Bit_Width;
+
+   subtype Code_Ref is Code_Vectors.Constant_Reference_Type;
 
    --  The package comment's limits: operations an arm may compute besides
    --  its constants, loads and stores, slots one conversion chooses, and
@@ -84,22 +87,24 @@ package body Landin.IR.If_Conversion is
       Facts : Landin.Targets.Target_Facts;
       Objective : Landin.Optimization.Objective)
    is
-      Code : Code_Vectors.Vector;
-      Args : Value_Ref_Vectors.Vector;
-      Assembled : Assembly_Operand_Vectors.Vector;
-      Blocks : Block_Vectors.Vector;
-      Items : Item_Vectors.Vector := Into.Items;
-      Changed : Boolean := False;
+      Plans : Rewrite_Vectors.Vector;
+      Early_Plan, Late_Plan : Planned_Vectors.Vector;
+      Plan_Args : Ref_Vectors.Vector;
+      Item_First_Plan_Owner : constant Counts.Owner :=
+        Counts.Create (Item_Count (Into));
+      Item_First_Plan : Counts.Elements renames Item_First_Plan_Owner.Data.all;
+      Item_Plan_Count_Owner : constant Counts.Owner :=
+        Counts.Create (Item_Count (Into));
+      Item_Plan_Count : Counts.Elements renames Item_Plan_Count_Owner.Data.all;
 
-      --  Plan Item's conversions, then append its instructions, with them,
-      --  to the new vectors.
-      procedure Convert (Item : Item_Id);
+      --  Plan Item's conversions without rebuilding the unit.
+      procedure Plan_Item (Item : Item_Id);
 
-      procedure Convert (Item : Item_Id) is
+      procedure Plan_Item (Item : Item_Id) is
          Old : constant Item_Record := Into.Items.Element (Positive (Item));
-         Held : Item_Record := Old;
          Graph : constant Control_Flow.Graph := Control_Flow.Make
            (Into, Item);
+         Before_Plans : constant Natural := Natural (Plans.Length);
 
          Private_Owner : constant Flags.Owner :=
            Flags.Create (Old.Slots.Count);
@@ -144,16 +149,10 @@ package body Landin.IR.If_Conversion is
          Kept_Owner : constant Flags.Owner := Flags.Create (Old.Values.Count);
          Kept : Flags.Elements renames Kept_Owner.Data.all;
          Kept_List : Index_Vectors.Vector;
-         Plan_Of_Owner : constant Counts.Owner :=
-           Counts.Create (Old.Blocks.Count);
-         Plan_Of : Counts.Elements renames Plan_Of_Owner.Data.all;
 
-         Plans : Rewrite_Vectors.Vector;
-         Early_Plan, Late_Plan : Planned_Vectors.Vector;
-         Plan_Args : Ref_Vectors.Vector;
-
-         function Code_At (Value : Value_Id) return Instruction
-           is (Into.Code.Element (Old.Values.First + Positive (Value)));
+         function Code_At (Value : Value_Id) return Code_Ref
+           is (Into.Code.Constant_Reference
+                 (Old.Values.First + Positive (Value)));
 
          function Operand (Of_Code : Instruction; Position : Positive)
            return Value_Id
@@ -194,7 +193,7 @@ package body Landin.IR.If_Conversion is
          begin
             for Step in 1 .. Thread_Limit loop
                declare
-                  Last : constant Instruction := Code_At (Last_Of (At_Block));
+                  Last : constant Code_Ref := Code_At (Last_Of (At_Block));
                begin
                   exit when First_Of (At_Block) /= Last_Of (At_Block)
                     or else Last.Op /= Jump
@@ -298,7 +297,7 @@ package body Landin.IR.If_Conversion is
          begin
             for V in First_Of (Arm) .. Last_Of (Arm) - 1 loop
                declare
-                  Here : constant Instruction := Code_At (V);
+                  Here : constant Code_Ref := Code_At (V);
                begin
                   case Here.Op is
                      when Store =>
@@ -341,9 +340,9 @@ package body Landin.IR.If_Conversion is
                         --  straight back, is an update; anything else is
                         --  computed either way when it cannot trap.
                         declare
-                           Left : constant Instruction :=
+                           Left : constant Code_Ref :=
                              Code_At (Operand (Here, 1));
-                           Right : constant Instruction :=
+                           Right : constant Code_Ref :=
                              Code_At (Operand (Here, 2));
                            Next : constant Value_Id := V + 1;
                            Slot : Slot_Id := No_Slot;
@@ -384,20 +383,6 @@ package body Landin.IR.If_Conversion is
             end loop;
             return Cost <= Arm_Limit;
          end Qualifies;
-
-         function Resolve (Value : Ref) return Value_Id;
-
-         --  Where each planned instruction went in the new vectors.
-         Early_Map, Late_Map : Value_Vectors.Vector;
-         New_Of_Owner : constant Values.Owner :=
-           Values.Create (Old.Values.Count);
-         New_Of : Values.Elements renames New_Of_Owner.Data.all;
-
-         function Resolve (Value : Ref) return Value_Id
-           is (case Value.Kind is
-                  when Old_Value => New_Of (Value.Index),
-                  when Early => Early_Map (Value.Index),
-                  when Late => Late_Map (Value.Index));
 
          --  Plan one instruction, its operands those given.
          procedure Add
@@ -472,7 +457,7 @@ package body Landin.IR.If_Conversion is
          begin
             for V in First_Of (Arm) .. Last_Of (Arm) - 1 loop
                declare
-                  Here : constant Instruction := Code_At (V);
+                  Here : constant Code_Ref := Code_At (V);
                   Operands : Ref_Vectors.Vector;
                begin
                   for A in 1 .. Here.Args loop
@@ -547,7 +532,7 @@ package body Landin.IR.If_Conversion is
             Kept_List.Clear;
             for V in First_Of (Head) .. Last_Of (Head) loop
                declare
-                  Here : constant Instruction := Code_At (V);
+                  Here : constant Code_Ref := Code_At (V);
                begin
                   if Here.Op = Store
                     and then (Stored_Yes (Positive (Here.Slot))
@@ -563,10 +548,10 @@ package body Landin.IR.If_Conversion is
             Seen (Positive (Condition)) := True;
             while Position <= Natural (Walk.Length) loop
                declare
-                  Here : constant Instruction :=
-                    Code_At (Value_Id (Walk (Position)));
+                  At_Walk : constant Positive := Walk.Element (Position);
+                  Here : constant Code_Ref := Code_At (Value_Id (At_Walk));
                begin
-                  if Kept (Walk (Position))
+                  if Kept (At_Walk)
                     or else (Here.Op = Load
                              and then (Stored_Yes (Positive (Here.Slot))
                                        or else Stored_No
@@ -597,7 +582,7 @@ package body Landin.IR.If_Conversion is
 
          procedure Consider (Head : Block_Id) is
             Branch : constant Value_Id := Last_Of (Head);
-            Last : constant Instruction := Code_At (Branch);
+            Last : constant Code_Ref := Code_At (Branch);
             Condition_Value : constant Value_Id := Operand (Last, 1);
 
             --  An arm is the block a side leads to when only Head leads
@@ -614,7 +599,7 @@ package body Landin.IR.If_Conversion is
                end if;
                for Step in 1 .. Thread_Limit loop
                   declare
-                     Ending : constant Instruction :=
+                     Ending : constant Code_Ref :=
                        Code_At (Last_Of (At_Block));
                   begin
                      exit when Ending.Op /= Jump
@@ -689,7 +674,7 @@ package body Landin.IR.If_Conversion is
                   for Each of Touched loop
                      declare
                         Slot : constant Positive := Each;
-                        Store : constant Instruction :=
+                        Store : constant Code_Ref :=
                           Code_At (Store_Of (Slot));
                         Before : Ref := No_Ref;
 
@@ -750,7 +735,6 @@ package body Landin.IR.If_Conversion is
                   Plan_Here.Late_Count :=
                     Natural (Late_Plan.Length) - Plan_Here.Late_First;
                   Plans.Append (Plan_Here);
-                  Plan_Of (Positive (Head)) := Natural (Plans.Length);
                end;
             end if;
             for Each of Touched loop
@@ -760,48 +744,6 @@ package body Landin.IR.If_Conversion is
                Store_Of (Each) := No_Value;
             end loop;
          end Consider;
-
-         --  Append one instruction to Block in the new vectors.
-         function Put (Made : Instruction; Block : Block_Id) return Value_Id;
-
-         function Put (Made : Instruction; Block : Block_Id) return Value_Id
-         is
-            At_Block : constant Positive :=
-              Held.Blocks.First + Positive (Block);
-            Placed : Block_Record := Blocks (At_Block);
-            Now : Instruction := Made;
-         begin
-            Now.In_Block := Block;
-            if Placed.Values = 0 then
-               Placed.First_Value := Natural (Code.Length);
-            end if;
-            Placed.Values := Placed.Values + 1;
-            Blocks.Replace_Element (At_Block, Placed);
-            Code.Append (Now);
-            Held.Values.Count := Held.Values.Count + 1;
-            return Value_Id (Held.Values.Count);
-         end Put;
-
-         procedure Put_Planned
-           (Group : Planned_Vectors.Vector; First, Count : Natural;
-            Map : in out Value_Vectors.Vector; Block : Block_Id);
-
-         procedure Put_Planned
-           (Group : Planned_Vectors.Vector; First, Count : Natural;
-            Map : in out Value_Vectors.Vector; Block : Block_Id) is
-         begin
-            for P in First + 1 .. First + Count loop
-               declare
-                  Made : Instruction := Group (P).Code;
-               begin
-                  Made.First_Arg := Natural (Args.Length);
-                  for A in 1 .. Made.Args loop
-                     Args.Append (Resolve (Plan_Args (Group (P).First + A)));
-                  end loop;
-                  Map.Replace_Element (P, Put (Made, Block));
-               end;
-            end loop;
-         end Put_Planned;
       begin
          for S in Is_Private'Range loop
             declare
@@ -818,7 +760,7 @@ package body Landin.IR.If_Conversion is
          end loop;
          for V in 1 .. Old.Values.Count loop
             declare
-               Here : constant Instruction := Code_At (Value_Id (V));
+               Here : constant Code_Ref := Code_At (Value_Id (V));
 
                procedure Pin (Place : Storage);
 
@@ -868,80 +810,249 @@ package body Landin.IR.If_Conversion is
                Consider (Block_Id (B));
             end if;
          end loop;
+         if Natural (Plans.Length) > Before_Plans then
+            Item_First_Plan (Positive (Item)) := Before_Plans + 1;
+            Item_Plan_Count (Positive (Item)) :=
+              Natural (Plans.Length) - Before_Plans;
+         end if;
+      end Plan_Item;
 
-         Early_Map := Value_Vectors.To_Vector (No_Value, Early_Plan.Length);
-         Late_Map := Value_Vectors.To_Vector (No_Value, Late_Plan.Length);
-         Changed := Changed or else not Plans.Is_Empty;
-         Held.Blocks := (First => Natural (Blocks.Length),
-                         Count => Old.Blocks.Count);
-         Held.Values := (First => Natural (Code.Length), Count => 0);
-         for B in 1 .. Old.Blocks.Count loop
+      procedure Rebuild;
+      procedure Rebuild is
+         Code : Code_Vectors.Vector;
+         Args : Value_Ref_Vectors.Vector;
+         Assembled : Assembly_Operand_Vectors.Vector;
+         Blocks : Block_Vectors.Vector;
+         Early_Map : Value_Vectors.Vector :=
+           Value_Vectors.To_Vector (No_Value, Early_Plan.Length);
+         Late_Map : Value_Vectors.Vector :=
+           Value_Vectors.To_Vector (No_Value, Late_Plan.Length);
+      begin
+         Code.Reserve_Capacity
+           (Into.Code.Length + Early_Plan.Length + Late_Plan.Length);
+         Args.Reserve_Capacity (Into.Operands.Length + Plan_Args.Length);
+         Assembled.Reserve_Capacity (Into.Assembly_Operands.Length);
+         Blocks.Reserve_Capacity (Into.Blocks.Length);
+         for I in 1 .. Item_Count (Into) loop
             declare
-               Block : Block_Record :=
-                 Into.Blocks.Element (Old.Blocks.First + B);
+               Old : constant Item_Record := Into.Items.Element (I);
+               Held : Item_Record := Old;
             begin
-               Block.First_Value := 0;
-               Block.Values := 0;
-               Blocks.Append (Block);
-            end;
-         end loop;
-         for V in 1 .. Old.Values.Count loop
-            declare
-               Was : constant Instruction := Code_At (Value_Id (V));
-               Which : constant Natural := Plan_Of (Positive (Was.In_Block));
-               Now : Instruction := Was;
-            begin
-               if Which /= 0 and then Value_Id (V) = Plans (Which).Before then
-                  Put_Planned
-                    (Early_Plan, Plans (Which).Early_First,
-                     Plans (Which).Early_Count, Early_Map,
-                     Was.In_Block);
-               end if;
-               if Which /= 0 and then Value_Id (V) = Plans (Which).Branch
-               then
-                  Put_Planned
-                    (Late_Plan, Plans (Which).Late_First,
-                     Plans (Which).Late_Count, Late_Map,
-                     Was.In_Block);
-                  Now.Op := Jump;
-                  Now.Target := Plans (Which).Join;
-                  Now.Alternative := No_Block;
-                  Now.Args := 0;
-                  Now.First_Arg := Natural (Args.Length);
+               Held.Blocks := (First => Natural (Blocks.Length),
+                               Count => Old.Blocks.Count);
+               Held.Values := (First => Natural (Code.Length), Count => 0);
+               if Item_Plan_Count (I) = 0 then
+                  for B in 1 .. Old.Blocks.Count loop
+                     declare
+                        Block : Block_Record :=
+                          Into.Blocks.Element (Old.Blocks.First + B);
+                     begin
+                        if Block.Values > 0 then
+                           Block.First_Value :=
+                             Block.First_Value - Old.Values.First
+                             + Held.Values.First;
+                        end if;
+                        Blocks.Append (Block);
+                     end;
+                  end loop;
+                  for V in 1 .. Old.Values.Count loop
+                     declare
+                        Was : constant Code_Ref :=
+                          Into.Code.Constant_Reference (Old.Values.First + V);
+                        First_Arg : constant Natural := Natural (Args.Length);
+                        First_Asm : constant Natural :=
+                          Natural (Assembled.Length);
+                     begin
+                        for A in 1 .. Was.Args loop
+                           Args.Append
+                             (Into.Operands.Element (Was.First_Arg + A));
+                        end loop;
+                        for A in 1 .. Was.Assembly_Run.Count loop
+                           Assembled.Append
+                             (Into.Assembly_Operands.Element
+                                (Was.Assembly_Run.First + A));
+                        end loop;
+                        Code.Append (Was.Element.all);
+                        declare
+                           Placed : constant Code_Vectors.Reference_Type :=
+                             Code.Reference (Positive (Code.Length));
+                        begin
+                           Placed.First_Arg := First_Arg;
+                           Placed.Assembly_Run.First := First_Asm;
+                        end;
+                     end;
+                  end loop;
+                  Held.Values.Count := Old.Values.Count;
                else
-                  Now.First_Arg := Natural (Args.Length);
-                  for A in 1 .. Was.Args loop
-                     Args.Append (New_Of (Positive (Operand (Was, A))));
-                  end loop;
-                  Now.Assembly_Run :=
-                    (First => Natural (Assembled.Length),
-                     Count => Was.Assembly_Run.Count);
-                  for A in 1 .. Was.Assembly_Run.Count loop
-                     Assembled.Append
-                       (Into.Assembly_Operands.Element
-                          (Was.Assembly_Run.First + A));
-                  end loop;
+                  declare
+                     Plan_Of_Owner : constant Counts.Owner :=
+                       Counts.Create (Old.Blocks.Count);
+                     Plan_Of : Counts.Elements renames Plan_Of_Owner.Data.all;
+                     New_Of_Owner : constant Values.Owner :=
+                       Values.Create (Old.Values.Count);
+                     New_Of : Values.Elements renames New_Of_Owner.Data.all;
+
+                     function Resolve (Value : Ref) return Value_Id
+                       is (case Value.Kind is
+                              when Old_Value => New_Of (Value.Index),
+                              when Early => Early_Map (Value.Index),
+                              when Late => Late_Map (Value.Index));
+
+                     function Put
+                       (Made : Instruction; Block : Block_Id) return Value_Id;
+                     function Put
+                       (Made : Instruction; Block : Block_Id) return Value_Id
+                     is
+                        At_Block : constant Positive :=
+                          Held.Blocks.First + Positive (Block);
+                     begin
+                        if Blocks (At_Block).Values = 0 then
+                           Blocks (At_Block).First_Value :=
+                             Natural (Code.Length);
+                        end if;
+                        Blocks (At_Block).Values :=
+                          Blocks (At_Block).Values + 1;
+                        Code.Append (Made);
+                        Code.Reference (Positive (Code.Length)).In_Block :=
+                          Block;
+                        Held.Values.Count := Held.Values.Count + 1;
+                        return Value_Id (Held.Values.Count);
+                     end Put;
+
+                     procedure Put_Planned
+                       (Group : Planned_Vectors.Vector; First, Count : Natural;
+                        Map : in out Value_Vectors.Vector; Block : Block_Id);
+                     procedure Put_Planned
+                       (Group : Planned_Vectors.Vector; First, Count : Natural;
+                        Map : in out Value_Vectors.Vector; Block : Block_Id) is
+                     begin
+                        for P in First + 1 .. First + Count loop
+                           declare
+                              Entry_Ref : constant Planned_Vectors
+                                .Constant_Reference_Type :=
+                                Group.Constant_Reference (P);
+                              First_Arg : constant Natural :=
+                                Natural (Args.Length);
+                           begin
+                              for A in 1 .. Entry_Ref.Code.Args loop
+                                 Args.Append
+                                   (Resolve
+                                      (Plan_Args (Entry_Ref.First + A)));
+                              end loop;
+                              Map.Replace_Element
+                                (P, Put (Entry_Ref.Code, Block));
+                              Code.Reference (Positive (Code.Length)).First_Arg
+                                := First_Arg;
+                           end;
+                        end loop;
+                     end Put_Planned;
+                  begin
+                     for P in Item_First_Plan (I)
+                       .. Item_First_Plan (I) + Item_Plan_Count (I) - 1
+                     loop
+                        Plan_Of (Positive (Plans (P).Head)) := P;
+                     end loop;
+                     for B in 1 .. Old.Blocks.Count loop
+                        declare
+                           Block : Block_Record :=
+                             Into.Blocks.Element (Old.Blocks.First + B);
+                        begin
+                           Block.First_Value := 0;
+                           Block.Values := 0;
+                           Blocks.Append (Block);
+                        end;
+                     end loop;
+                     for V in 1 .. Old.Values.Count loop
+                        declare
+                           Was : constant Code_Ref :=
+                             Into.Code.Constant_Reference
+                               (Old.Values.First + V);
+                           Which : constant Natural :=
+                             Plan_Of (Positive (Was.In_Block));
+                        begin
+                           if Which /= 0
+                             and then Value_Id (V) = Plans (Which).Before
+                           then
+                              Put_Planned
+                                (Early_Plan, Plans (Which).Early_First,
+                                 Plans (Which).Early_Count, Early_Map,
+                                 Was.In_Block);
+                           end if;
+                           if Which /= 0
+                             and then Value_Id (V) = Plans (Which).Branch
+                           then
+                              Put_Planned
+                                (Late_Plan, Plans (Which).Late_First,
+                                 Plans (Which).Late_Count, Late_Map,
+                                 Was.In_Block);
+                              declare
+                                 Now : Instruction := Was.Element.all;
+                              begin
+                                 Now.Op := Jump;
+                                 Now.Target := Plans (Which).Join;
+                                 Now.Alternative := No_Block;
+                                 Now.Args := 0;
+                                 Now.First_Arg := Natural (Args.Length);
+                                 New_Of (V) := Put (Now, Was.In_Block);
+                              end;
+                           else
+                              declare
+                                 First_Arg : constant Natural :=
+                                   Natural (Args.Length);
+                                 First_Asm : constant Natural :=
+                                   Natural (Assembled.Length);
+                              begin
+                                 for A in 1 .. Was.Args loop
+                                    Args.Append
+                                      (New_Of
+                                         (Positive
+                                            (Into.Operands.Element
+                                               (Was.First_Arg + A))));
+                                 end loop;
+                                 for A in 1 .. Was.Assembly_Run.Count loop
+                                    Assembled.Append
+                                      (Into.Assembly_Operands.Element
+                                         (Was.Assembly_Run.First + A));
+                                 end loop;
+                                 New_Of (V) :=
+                                   Put (Was.Element.all, Was.In_Block);
+                                 declare
+                                    Placed : constant Code_Vectors
+                                      .Reference_Type :=
+                                      Code.Reference (Positive (Code.Length));
+                                 begin
+                                    Placed.First_Arg := First_Arg;
+                                    Placed.Assembly_Run.First := First_Asm;
+                                 end;
+                              end;
+                           end if;
+                        end;
+                     end loop;
+                  end;
                end if;
-               New_Of (V) := Put (Now, Was.In_Block);
+               Into.Items (I) := Held;
             end;
          end loop;
-         Items.Replace_Element (Positive (Item), Held);
-      end Convert;
+         Into.Code.Move (Code);
+         Into.Operands.Move (Args);
+         Into.Assembly_Operands.Move (Assembled);
+         Into.Blocks.Move (Blocks);
+      end Rebuild;
    begin
       if Objective = Landin.Optimization.None then
          return;
       end if;
       for I in 1 .. Item_Count (Into) loop
-         Convert (Item_Id (I));
+         if Into.Items.Element (I).Kind = Routine
+           and then not Into.Items.Element (I).External
+         then
+            Plan_Item (Item_Id (I));
+         end if;
       end loop;
-      if not Changed then
+      if Plans.Is_Empty then
          return;
       end if;
-      Into.Items.Move (Items);
-      Into.Code.Move (Code);
-      Into.Operands.Move (Args);
-      Into.Assembly_Operands.Move (Assembled);
-      Into.Blocks.Move (Blocks);
+      Rebuild;
       --  Nothing reaches a converted arm any longer.
       Rewriting.Compact
         (Into,

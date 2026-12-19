@@ -12,8 +12,8 @@
 #
 #  The archive holds bin/refine, the commands it runs from libexec/landin
 #  and the standard library under lib/landin, which refine finds beside
-#  itself.  The README's "Installing" names the other routes: Homebrew, a
-#  container, nix and building from source.
+#  itself.  docs/install.md, "Installing Landin", names the other routes:
+#  Homebrew, a container, nix and building from source.
 #
 #  This is the copy in the repository, https://github.com/701-dev/Landin,
 #  file install.sh; the site serves it unchanged.  Read it before you pipe
@@ -71,8 +71,8 @@ install.sh: the release archives serve Linux on x86-64 and arm64, macOS
 install.sh: $macos_minimum or later on Apple Silicon, and FreeBSD on x86-64.
 install.sh: Elsewhere, install Landin
 install.sh: with nix:     nix profile install github:$repository
-install.sh: or build it from source, as the README's "From source" says:
-install.sh:   https://github.com/$repository#from-source
+install.sh: or build it from source, as "Installing Landin" says:
+install.sh:   https://github.com/$repository/blob/main/docs/install.md#from-source
 EOF
 }
 
@@ -288,9 +288,9 @@ tar -xzf "$work/$archive" -C "$work/prefix" \
 [ -x "$work/prefix/bin/refine" ] && [ -d "$work/prefix/lib/landin" ] \
     || refuse "$archive holds no bin/refine and lib/landin; nothing was installed"
 
-#  A Linux archive's refine has glibc linked into it and starts on any
-#  Linux, musl and NixOS ones among them.  The archives of 0.2.11 and
-#  earlier did not: they ask for glibc 2.38 or later and its loader at the
+#  The static Linux archive's refine, from 0.2.12, has glibc linked into
+#  it and starts on any Linux, musl and NixOS ones among them.  The
+#  dynamic archive and the archives of 0.2.11 and earlier do not: they ask for glibc 2.38 or later and its loader at the
 #  standard path.  An archive for this host whose refine does not start
 #  here is refused rather than installed.
 if [ "$native" = yes ]; then

@@ -7,6 +7,8 @@ package body Landin.IR.Scalar_Replacement is
    use type Landin.Optimization.Objective;
    use type Ada.Containers.Count_Type;
 
+   subtype Code_Ref is Code_Vectors.Constant_Reference_Type;
+
    --  A slice is two parts.  Four keeps a small record of scalars and
    --  stops a long fixed array from becoming one slot per element.
    Most_Parts : constant := 4;
@@ -303,8 +305,8 @@ package body Landin.IR.Scalar_Replacement is
          Used.Append (False, Ada.Containers.Count_Type (Held.Values.Count));
          for V in 1 .. Held.Values.Count loop
             declare
-               Code : constant Instruction :=
-                 Into.Code.Element (Held.Values.First + V);
+               Code : constant Code_Ref :=
+                 Into.Code.Constant_Reference (Held.Values.First + V);
             begin
                for A in 1 .. Code.Args loop
                   Used (Positive
@@ -343,8 +345,8 @@ package body Landin.IR.Scalar_Replacement is
          end loop;
          for V in 1 .. Held.Values.Count loop
             declare
-               Code : constant Instruction :=
-                 Into.Code.Element (Held.Values.First + V);
+               Code : constant Code_Ref :=
+                 Into.Code.Constant_Reference (Held.Values.First + V);
             begin
                if Code.Slot /= No_Slot then
                   if Code.Op in Load_Field | Store_Field
@@ -641,8 +643,8 @@ package body Landin.IR.Scalar_Replacement is
                  (Old.Values.Count));
                for V in 1 .. Old.Values.Count loop
                   declare
-                     Was : constant Instruction :=
-                       Into.Code.Element (Old.Values.First + V);
+                     Was : constant Code_Ref :=
+                       Into.Code.Constant_Reference (Old.Values.First + V);
                      Now : Instruction := Was;
                      Operands : Value_Ref_Vectors.Vector;
                   begin

@@ -1,0 +1,244 @@
+{
+ "part": "wire",
+ "fixture": "runtime/measure-library-wire",
+ "reference": {
+  "source": "wire.cc",
+  "language": "c++",
+  "flags": [
+   "-std=c++17"
+  ],
+  "nix": [
+   "yyjson",
+   "libcbor",
+   "msgpack-c",
+   "tomlplusplus",
+   "expat",
+   "pugixml",
+   "libsodium",
+   "uriparser",
+   "cctz"
+  ],
+  "link": [
+   "-lyyjson",
+   "-lcbor",
+   "-lmsgpack-c",
+   "-lexpat",
+   "-lpugixml",
+   "-lsodium",
+   "-luriparser",
+   "-lcctz"
+  ],
+  "env": {}
+ },
+ "inputs": "splitmix64 from a seed of each operation's own, its place in the program's order counting from one (json-read 1 to date-format-rfc3339 23)",
+ "checksum": "FNV-1a 64 over each rep's result: decoded fields and sums, or output length and sampled bytes",
+ "operations": [
+  {
+   "name": "json-read",
+   "module": "core/json",
+   "routine": "json.read with data.reader",
+   "stated": "parse a JSON array of 2,000 objects (id, name, value, ok, tags[4]) and fold every field",
+   "small": "20 objects",
+   "reference": "yyjson 0.12.0 yyjson_read",
+   "compare": "exact"
+  },
+  {
+   "name": "json-write",
+   "module": "core/json",
+   "routine": "json.write with data.writer",
+   "stated": "serialize 2,000 objects (id, name, value, ok, tags[4]) to compact JSON",
+   "small": "20 objects",
+   "reference": "yyjson 0.12.0 yyjson_mut_write",
+   "compare": "exact"
+  },
+  {
+   "name": "cbor-read",
+   "module": "core/cbor",
+   "routine": "cbor.read with data.reader",
+   "stated": "decode a CBOR array of 2,000 maps (id, name, value, ok, tags[4]) and fold every field",
+   "small": "20 maps",
+   "reference": "libcbor 0.14.0 cbor_load",
+   "compare": "exact"
+  },
+  {
+   "name": "cbor-write",
+   "module": "core/cbor",
+   "routine": "cbor.write with data.writer",
+   "stated": "encode 2,000 maps (id, name, value, ok, tags[4]) to definite-length CBOR",
+   "small": "20 maps",
+   "reference": "libcbor 0.14.0 cbor_serialize",
+   "compare": "exact"
+  },
+  {
+   "name": "msgpack-read",
+   "module": "core/msgpack",
+   "routine": "msgpack.read with data.reader",
+   "stated": "decode a MessagePack array of 2,000 maps (id, name, value, ok, tags[4]) and fold every field",
+   "small": "20 maps",
+   "reference": "msgpack-c 7.0.1 msgpack_unpack_next",
+   "compare": "exact"
+  },
+  {
+   "name": "msgpack-write",
+   "module": "core/msgpack",
+   "routine": "msgpack.write with data.writer",
+   "stated": "encode 2,000 maps (id, name, value, ok, tags[4]) to MessagePack",
+   "small": "20 maps",
+   "reference": "msgpack-c 7.0.1 msgpack_pack_*",
+   "compare": "exact"
+  },
+  {
+   "name": "csv-read",
+   "module": "core/csv",
+   "routine": "csv.read, csv.begin_row, csv.more, csv.field",
+   "stated": "parse 10,000 RFC 4180 CSV rows of 6 fields (plain and quoted with commas and doubled quotes)",
+   "small": "50 rows",
+   "reference": "handwritten C++ RFC 4180 streaming loop (no C streaming CSV library in nixpkgs; rapidcsv 8.99 is DOM-only)",
+   "compare": "exact"
+  },
+  {
+   "name": "csv-write",
+   "module": "core/csv",
+   "routine": "csv.write, csv.start_row, csv.write_field, csv.finish_row",
+   "stated": "write 10,000 RFC 4180 CSV rows of 6 fields",
+   "small": "50 rows",
+   "reference": "handwritten C++ RFC 4180 writer loop (no C streaming CSV library in nixpkgs; rapidcsv 8.99 is DOM-only)",
+   "compare": "exact"
+  },
+  {
+   "name": "toml-read",
+   "module": "core/toml",
+   "routine": "toml.read, toml.finish, toml.member, toml.value, toml.content",
+   "stated": "parse a TOML document of 500 [section_N] tables (id, name, value, ok, tags[4])",
+   "small": "10 tables",
+   "reference": "tomlplusplus 3.4.0 toml::parse",
+   "compare": "exact"
+  },
+  {
+   "name": "toml-write",
+   "module": "core/toml",
+   "routine": "toml.write, toml.write_string, toml.write_scalar",
+   "stated": "write 500 TOML string and integer key-value pairs",
+   "small": "10 pairs",
+   "reference": "tomlplusplus 3.4.0 toml::table serialization",
+   "compare": "exact"
+  },
+  {
+   "name": "xml-read",
+   "module": "core/data/xml",
+   "routine": "xml.parse, xml.next, xml.attribute_named",
+   "stated": "streaming parse of 2,000 <item id=\"...\" kind=\"...\"><name>...</name><value>...</value></item> elements",
+   "small": "20 elements",
+   "reference": "Expat 2.8.2 XML_Parse",
+   "compare": "exact"
+  },
+  {
+   "name": "xml-dom",
+   "module": "core/data/xml",
+   "routine": "xml.read_document, xml.node_attr, xml.child_named, xml.element_text",
+   "stated": "parse 2,000 <item> elements into a retained DOM and traverse every attribute and child",
+   "small": "20 elements",
+   "reference": "pugixml 1.16 pugi::xml_document::load_buffer",
+   "compare": "exact"
+  },
+  {
+   "name": "xml-write",
+   "module": "core/data/xml",
+   "routine": "xml.write_over, xml.start_tag, xml.write_attribute, xml.write_text, xml.end_tag",
+   "stated": "write 2,000 <item> elements with attributes and child text",
+   "small": "20 elements",
+   "reference": "pugixml 1.16 pugi::xml_document::save (format_raw)",
+   "compare": "exact"
+  },
+  {
+   "name": "base64-encode",
+   "module": "strings/base64",
+   "routine": "base64.encode",
+   "stated": "standard padded base64 encode of 1 MiB (1,048,576 bytes)",
+   "small": "4 KiB",
+   "reference": "libsodium 1.0.22 sodium_bin2base64",
+   "compare": "exact"
+  },
+  {
+   "name": "base64-decode",
+   "module": "strings/base64",
+   "routine": "base64.decode",
+   "stated": "standard padded base64 decode of 1 MiB payload (1,398,104 chars)",
+   "small": "4 KiB payload",
+   "reference": "libsodium 1.0.22 sodium_base642bin",
+   "compare": "exact"
+  },
+  {
+   "name": "hex-encode",
+   "module": "strings/hex",
+   "routine": "hex.encode",
+   "stated": "lowercase hex encode of 1 MiB (1,048,576 bytes)",
+   "small": "4 KiB",
+   "reference": "libsodium 1.0.22 sodium_bin2hex",
+   "compare": "exact"
+  },
+  {
+   "name": "hex-decode",
+   "module": "strings/hex",
+   "routine": "hex.decode",
+   "stated": "hex decode of 2 MiB hex text (1 MiB payload)",
+   "small": "4 KiB payload",
+   "reference": "libsodium 1.0.22 sodium_hex2bin",
+   "compare": "exact"
+  },
+  {
+   "name": "url-parse",
+   "module": "strings/url",
+   "routine": "url.parse",
+   "stated": "parse 20,000 RFC 3986 URLs and fold component lengths",
+   "small": "100 URLs",
+   "reference": "uriparser 1.0.2 uriParseSingleUriExA",
+   "compare": "exact"
+  },
+  {
+   "name": "url-resolve",
+   "module": "strings/url",
+   "routine": "url.resolve",
+   "stated": "resolve 10,000 relative references against a base URL",
+   "small": "50 references",
+   "reference": "uriparser 1.0.2 uriAddBaseUriA",
+   "compare": "exact"
+  },
+  {
+   "name": "url-encode",
+   "module": "strings/url",
+   "routine": "url.encode",
+   "stated": "percent-encode 10,000 strings of mixed ASCII and reserved bytes",
+   "small": "50 strings",
+   "reference": "uriparser 1.0.2 uriEscapeExA",
+   "compare": "exact"
+  },
+  {
+   "name": "url-decode",
+   "module": "strings/url",
+   "routine": "url.decode",
+   "stated": "percent-decode 10,000 percent-encoded strings",
+   "small": "50 strings",
+   "reference": "uriparser 1.0.2 uriUnescapeInPlaceExA",
+   "compare": "exact"
+  },
+  {
+   "name": "date-parse-rfc3339",
+   "module": "core/date",
+   "routine": "date.parse_rfc3339",
+   "stated": "parse 50,000 RFC 3339 timestamps with varied offsets",
+   "small": "100 timestamps",
+   "reference": "cctz 2.5 cctz::parse",
+   "compare": "exact"
+  },
+  {
+   "name": "date-format-rfc3339",
+   "module": "core/date",
+   "routine": "date.append_rfc3339",
+   "stated": "format 50,000 moments as RFC 3339 text",
+   "small": "100 moments",
+   "reference": "cctz 2.5 cctz::format",
+   "compare": "exact"
+  }
+ ]
+}

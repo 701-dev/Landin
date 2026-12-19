@@ -118,7 +118,7 @@ class Names(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertIn("sed -n 's/^macos_minimum=//p' install.sh", workflow)
         self.assertIn("vtool -show-build", workflow)
-        for name in ("README.md", "docs/capabilities.md"):
+        for name in ("README.md", "docs/install.md", "docs/capabilities.md"):
             text = " ".join((ROOT / name).read_text().split())
             self.assertIn("macOS %d or later" % minimum, text, name)
 

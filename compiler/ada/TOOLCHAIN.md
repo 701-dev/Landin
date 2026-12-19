@@ -449,6 +449,27 @@ Darwin source debugging additionally pins dsymutil and dwarfdump to
 `Apple LLVM version 21.0.0` in the native Mac policy. Their actual paths and binary hashes are retained
 with LLDB sessions and Mach-O debug artifacts.
 
+## A static refine on musl, built once
+
+A static `refine` linked against musl and the jemalloc allocator has been
+built once, as a test, and the project does not build or publish one. It
+was built on Alpine 3.24, for x86-64 only, with Alpine's GNAT 15.2 and a
+GPRbuild 26.0.0 built from its sources. The pinned GNAT 16.1 has no musl
+build. Run with jemalloc's thread cache off (`MALLOC_CONF=tcache:false`),
+it passed the whole test program, 1279 of 1279 cases. On the scaling
+corpus it compiled about 6 % slower than the static glibc build. arm64
+was not built.
+
+Making one needs source changes that are not in this repository, so you
+would have to make them yourself: two musl portability fixes in the C
+adapters, about twenty workarounds for GNAT 15.2, the jemalloc link and
+its heap figure, and accepting a musl host triple as Linux. Without the
+last, a `refine` built for musl refuses every compile that does not pass
+`--target=linux-x86-64`.
+The static glibc release archive is the supported way to run `refine` on
+a musl distribution; [installing](../../docs/install.md#from-a-release)
+describes it.
+
 ## External embedded environment tools
 
 The Cortex-M lane assembles and links with GCC `16.1.0`, GNU Binutils

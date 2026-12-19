@@ -674,7 +674,10 @@ can fail keeps its hidden address.
 Specialization currently proves incoming static evidence where it can and
 replaces eligible indirect dispatch with direct calls. It retains existing
 instance entries and the working indirect fallback for unknown or exposed
-entries. Specialization creates no new semantic instances: generics and
+entries. Once every dispatch through a proven instance's table is direct,
+nothing in the instance reads the table. Specialization then removes the
+table's hidden parameter, and every call of the instance stops passing it
+(D6957). With `--specialize=off`, nothing is dropped. Specialization creates no new semantic instances: generics and
 dynamic dispatch must already work without it. Its profitability policy,
 D211's, charges an instance's weighted operations as growth under size and
 none, where unspecialized instances can share one body; under speed a
