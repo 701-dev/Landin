@@ -37,18 +37,20 @@ there, nowhere else. `refine compile` builds for that computer too unless
 `--target` names another target, whose executable you then run on a system
 of that kind. A program for Windows is built on Linux and run on Windows.
 
-Each program prints what it computes and returns 0 when it succeeds. Its
-output is shown under its listing: all of it, its first lines where it is
-long, or a description where it is an image. A program that reads its
-standard input or takes an argument says so in its section.
+Each program writes what it computes to its standard output and returns 0
+when it succeeds. Under its listing you find that output: all of it, its
+first lines where it is long, or a description where it is an image. A
+program that reads its standard input or takes an argument says so in its
+section.
 
 The project's automated tests compile and run every program here and
 check what it prints. They do so on Linux, macOS and FreeBSD, and for all
 but seven of the programs on Windows. The `Fixture source:` line above
 each listing says where the program lives in the repository.
 [The firmware example](#firmware-for-a-microcontroller) is the exception
-to both paragraphs: it is built for a microcontroller, runs in an emulator
-and has its own commands.
+to both paragraphs: it is built for a microcontroller, has no standard
+output or exit status, writes its one line to a serial port, runs in an
+emulator and has its own commands.
 
 ## Printing formatted values
 
@@ -67,8 +69,9 @@ the work here:
 - `io.buffered_over` makes the writer over a buffer in `main`'s frame.
 - `io.format` takes the template and an inline list of the values, each
   written `any(addr value)` [1370] [1380].
-- `defer io.flush(out) else none` writes what is left on the way out of
-  `main` [1100] [1030]. Without it, the waiting bytes are never written.
+- When `main` returns, `defer io.flush(out) else none` tries to write the
+  bytes still waiting and ignores a failure [1100] [1030]. Without it,
+  any bytes still waiting are lost.
 
 Integers, floats, `bool`, `utf8`, `[]u8` and host strings format
 themselves. Write `{{` or `}}` for a brace. The template is checked

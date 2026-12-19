@@ -1,11 +1,13 @@
 # Installing Landin
 
-This page gives each way to install `refine`, Landin's compiler, in
-full: what each route installs, where it puts the files, how to check
-and update it, and what it needs. [The README](../README.md#installing)
-has the short version, with the install script and a table of which
-route serves which host. [Your first program](../README.md#your-first-program)
-comes after either.
+This page gives each of the six ways to install `refine`, Landin's
+compiler, in full: what each route installs, where it puts the files and
+what it needs. [The README](../README.md#installing) has the short
+version, with the install script and a table of which route serves which
+host. Whichever route you take,
+[Checking the install](../README.md#checking-the-install) says what
+`refine version` prints, and [your first program](../README.md#your-first-program)
+comes next.
 
 ## With the install script
 
@@ -27,11 +29,16 @@ your shell's startup file; when it is, it says to run `refine version`.
 Run it again to replace that install with the newest release. The
 script replaces the whole directory, so give Landin a directory of its
 own. It installs into a directory that is missing or empty, or into
-one that holds an earlier install and nothing else: `bin/refine`,
-`lib/landin`, `libexec/landin` and the licence files. It refuses any
+one that holds an earlier install: an executable `bin/refine` and a
+`lib/landin` directory, beside which only the names an install has may
+stand, at the top (`libexec` and the licence files) and directly in
+`bin`, `lib` and `libexec`. Any other entry at those levels, and any
 other directory that is not empty, a shared prefix such as
-`/usr/local` among them. Anything you added inside an earlier install,
-even under `lib/landin`, goes with it.
+`/usr/local` among them, is refused. Everything under `lib/landin` and
+`libexec/landin` is replaced as a whole, anything you added there
+included.
+
+### Options
 
 Options follow `sh -s --`. To install a named release into a directory
 of your choosing:
@@ -60,25 +67,30 @@ an old release it may name archives that release never published.
 `--help` lists the options. The script is [`install.sh`](../install.sh) in
 this repository, served unchanged; read it before you run it if you like.
 
+### When it refuses
+
 Two of its refusals concern your host:
 
 - A host no archive serves: Intel Macs, Macs older than macOS 26, FreeBSD
   on arm64, Windows and other CPU architectures among them.
 - An archive whose `refine` does not start on your host. After
-  downloading and checking the archive, and before touching an earlier
-  install, the script runs the new `refine version`. The dynamic
-  archive, and every Linux archive of 0.2.11 and earlier, usually fails
-  there on NixOS, on musl distributions and with a glibc older than
-  2.38. With `--platform`, which names an archive rather than letting
-  the script pick the host's, the script runs no such check.
+  downloading the archive, checking its sum and its layout, and before
+  touching an earlier install, the script runs the new `refine version`.
+  The dynamic archive, and every Linux archive of 0.2.11 and earlier,
+  usually fails there on NixOS, on musl distributions and with a glibc
+  older than 2.38, which lack the glibc and loader it needs. With
+  `--platform`, which names an archive rather than letting the script
+  pick the host's, the script neither detects the host nor runs the new
+  `refine`; it still checks the sum and the layout.
 
 In both cases it says so, installs nothing, and names nix and the source
-build instead. For `--variant dynamic` it also says that the dynamic
-archive needs glibc 2.38 and that the static one starts on any Linux.
+build instead. When the dynamic archive was asked for with `--variant
+dynamic`, it also says that that archive needs glibc 2.38 and that the
+static one starts on any Linux.
 
 With the GitHub CLI installed, the script also prints the commands that
 check the archive's attestation, as [From a release](#from-a-release)
-describes.
+describes. They name today's owner, `701-dev`, even for an old release.
 
 To remove the install, delete `~/.landin`, or the directory you gave
 with `--dir`.
@@ -125,20 +137,22 @@ architecture, x86-64 and arm64: a static one, which has the platform's
 name, and a dynamic one beside it. macOS has one archive, as before, and
 FreeBSD x86-64 has one too.
 
-| archive | what it needs and where it runs |
-| --- | --- |
-| Linux, static: `landin-VERSION-x86_64-linux.tar.gz` and `landin-VERSION-aarch64-linux.tar.gz` | Its `refine` and the commands it runs have glibc linked in. It asks for no loader and no shared library of the system, so it runs on musl distributions such as Alpine, on NixOS and on distributions whose glibc is older. |
-| Linux, dynamic: `landin-VERSION-x86_64-linux-dynamic.tar.gz` and `landin-VERSION-aarch64-linux-dynamic.tar.gz` | Its `refine` uses the system's glibc, so it takes the system's glibc fixes. It needs glibc 2.38 or later and its standard loader, `/lib64/ld-linux-x86-64.so.2` on x86-64 and `/lib/ld-linux-aarch64.so.1` on arm64. It does not start on Debian 12 (glibc 2.36), Ubuntu 22.04 (2.35) or RHEL 9 (2.34), nor on NixOS or a musl distribution. |
-| macOS: `landin-VERSION-aarch64-darwin.tar.gz` | Its `refine` needs macOS 26 or later. |
-| FreeBSD x86-64: `landin-VERSION-x86_64-freebsd.tar.gz` | Its `refine` needs only the base system and links with its `cc` and binutils' `as` (`pkg install binutils`). |
+In the names, `ARCH` is `x86_64` or `aarch64`:
 
-**0.2.11 and earlier** have one Linux archive for each architecture, and
-those stay published. Each has the platform's name but is a dynamic one,
-linked against the glibc of Ubuntu 24.04, with the same needs as the
-dynamic archive above. Where it does not start, install with nix or build
-from source.
+| archive | name | what it needs |
+| --- | --- | --- |
+| Linux, static | `landin-VERSION-ARCH-linux.tar.gz` | nothing of the system's: its `refine` and the commands it runs have glibc linked in and ask for no loader or shared library, so it runs on musl distributions such as Alpine, on NixOS and on distributions whose glibc is older |
+| Linux, dynamic | `landin-VERSION-ARCH-linux-dynamic.tar.gz` | glibc 2.38 or later and its standard loader, `/lib64/ld-linux-x86-64.so.2` on x86-64 and `/lib/ld-linux-aarch64.so.1` on arm64; it takes the system's glibc fixes |
+| macOS | `landin-VERSION-aarch64-darwin.tar.gz` | macOS 26 or later |
+| FreeBSD x86-64 | `landin-VERSION-x86_64-freebsd.tar.gz` | only the base system; it links with its `cc` and binutils' `as` (`pkg install binutils`) |
 
-**glibc's licence.** The static archive holds two more files at its top
+An unmodified Debian 12 (glibc 2.36), Ubuntu 22.04 (2.35) or RHEL 9
+(2.34) has too old a glibc for the dynamic archive, and NixOS and musl
+distributions have neither that glibc nor its loader where it looks.
+
+### glibc's licence
+
+The static archive holds two more files at its top
 level, which the dynamic one does not have:
 
 - `LICENSE-GLIBC` is the copyright file of the Debian or Ubuntu
@@ -148,7 +162,9 @@ level, which the dynamic one does not have:
   distribution, says where its source is, and says how to relink `refine`
   with a modified glibc from Landin's public source.
 
-**The checksum.** Beside each archive is
+### The checksum
+
+Beside each archive is
 `landin-VERSION-PLATFORM.tar.gz.sha256`, one line in `sha256sum`'s own
 format: `SUM  landin-VERSION-PLATFORM.tar.gz`. For a dynamic archive,
 `PLATFORM` here and below ends in `-dynamic`, as in
@@ -163,8 +179,11 @@ shasum -a 256 -c landin-VERSION-PLATFORM.tar.gz.sha256    # macOS
 It prints `OK` after the file name when the archive arrived whole and
 unchanged. It does not say who built it.
 
-**The attestation** does: the release workflow built each archive from
-its tag. With the GitHub CLI, check a downloaded archive before you unpack it:
+### The attestation
+
+The attestation does say who built it: the release workflow built each
+archive from its tag. With the GitHub CLI, check a downloaded archive
+before you unpack it:
 
 ```sh
 gh attestation verify landin-VERSION-PLATFORM.tar.gz --repo 701-dev/Landin \
@@ -178,16 +197,27 @@ repository moved from the account `JanHaan` to the organisation
 `701-dev`, and its attestations name the old owner: for it, write
 `JanHaan` for `701-dev` in both options.
 
-**Debug archives.** From 0.2.9, each archive leaves the compiler's own
-debug information out and publishes it beside it as
+### Debug archives
+
+From 0.2.9, each archive leaves the compiler's own debug information
+out and publishes it beside it as
 `landin-VERSION-PLATFORM-debug.tar.gz`, which for a dynamic archive ends
 in `-dynamic-debug.tar.gz`. You need that file only to read a crash of
 the compiler itself; debugging your own programs does not use it.
 
-**Older layouts.** The layout above, `bin/refine` beside `lib/landin`,
-starts with 0.2.8, and the install script needs it; `libexec/landin`
-starts with 0.2.11. Archives of 0.2.7 and earlier hold only `refine` and the
-licences, at their top level, and no library.
+### Older releases
+
+**0.2.11 and earlier** have one Linux archive for each architecture, and
+those stay published. Each has the platform's name but is a dynamic one,
+linked against the glibc of Ubuntu 24.04, with the same needs as the
+dynamic archive above; for them, leave out `--variant`. Where it does not
+start, install with nix or build from source. Releases 0.2.1 to 0.2.3
+published Linux x86-64 and macOS archives; Linux arm64 joined in 0.2.4.
+
+The layout above, `bin/refine` beside `lib/landin`, starts with 0.2.8,
+and the install script needs it; `libexec/landin` starts with 0.2.11.
+Archives of 0.2.7 and earlier hold only `refine` and the licences, at
+their top level, and no library.
 
 ## In a container
 
@@ -205,7 +235,9 @@ unpacked in `/usr/local`: `refine` in `/usr/local/bin`, its commands in
 `/usr/local/libexec/landin` and the library in `/usr/local/lib/landin`. It
 also holds Debian's `gcc` and `libc6-dev`, which `refine` links with.
 
-**Running a program.** The image's working directory is `/work`. Mount
+### Running a program
+
+The image's working directory is `/work`. Mount
 your directory there and run as your own user, so the files `refine`
 writes are yours:
 
@@ -221,7 +253,9 @@ Compile and run a program the same way: give
 With no command the image runs `refine version`, whose `library: ` line
 then says `/usr/local/lib/landin`.
 
-**Checking an image.** The release workflow attests each image. With the
+### Checking an image
+
+The release workflow attests each image. With the
 GitHub CLI, check one:
 
 ```sh
@@ -230,8 +264,11 @@ gh attestation verify oci://ghcr.io/701-dev/landin:VERSION --repo 701-dev/Landin
   --source-ref refs/tags/vVERSION --deny-self-hosted-runners
 ```
 
-**Other targets.** The image links only for Linux on its own
-architecture. It holds no toolchain for firmware (Cortex-M, RISC-V,
+### Other targets
+
+The image links only for Linux on its own
+architecture; a WebAssembly module needs no linker, so it builds those
+too. It holds no toolchain for firmware (Cortex-M, RISC-V,
 Xtensa) or for the other Linux architecture. Add one from Debian in an
 image of your own, for example for Cortex-M:
 
@@ -253,15 +290,21 @@ RUN apt-get update \
 Espressif's Xtensa compiler is not in Debian; it comes from Espressif.
 When a driver is missing, `refine`'s error names the package to install.
 
-**Debugging.** To debug inside a container, install `gdb` the same way.
+### Debugging
+
+To debug inside a container, install `gdb` the same way.
 It needs no extra capability. It warns that it cannot turn off address
 randomisation, which Docker's default security profile refuses, so a
 program's addresses can differ from one run to the next.
 
-**Updates.** An image moves only at a release: the Debian packages inside
+### Updates
+
+An image moves only at a release: the Debian packages inside
 are the ones of the day the release was built.
 
-**Building the compiler.** A second image,
+### Building the compiler
+
+A second image,
 `ghcr.io/701-dev/landin-contributor:VERSION`, is for building the
 compiler itself. See [Building and checking](../README.md#building-and-checking).
 

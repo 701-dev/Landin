@@ -5,8 +5,8 @@
 > when you are being an idiot.
 
 **Status: version 0.2.14. Landin programs build and run on Linux,
-macOS, FreeBSD and Windows, and firmware builds for Cortex-M, RV32 and
-Xtensa microcontrollers. The compiler also emits WebAssembly.**
+macOS, FreeBSD, Windows and WebAssembly, and firmware builds for
+Cortex-M, RV32 and Xtensa microcontrollers.**
 
 The language is pre-v1 and still growing. Its compiler, `refine`, builds
 programs for Linux (x86-64, arm64 and RV64), FreeBSD (x86-64 and arm64),
@@ -34,9 +34,9 @@ application is at the other. This is what it is like to write:
   set of atoms, named values such as `not_found`. A caller handles them
   with `else` or passes them on with `try`.
 - **Useful local checks, not a borrow checker.** Pointers and slices get
-  origin and escape checks within a function: the compiler tracks what a
-  reference was borrowed from and refuses one that outlives it. The
-  language does not claim memory safety: it is deliberately unsafe, with
+  origin and escape checks within a function: the compiler tracks the
+  storage a reference comes from and refuses the escapes it can see, such
+  as returning a pointer to a local. The language does not claim memory safety: it is deliberately unsafe, with
   useful local checks.
 - **Generic code through concepts,** named sets of operations a type
   provides, dispatched statically or at run time through `any`.
@@ -85,8 +85,9 @@ binutils' `as` on FreeBSD x86-64; see
 ### Checking the install
 
 Run `refine version`. It names the compiler: a release, or
-`refine dev (01234567)` for a build from a clone that is not exactly on
-a release's tag. Its `library: ` line names the directory the standard
+`refine dev (01234567)` for a clean build from a clone that is not
+exactly on a release's tag; a build with uncommitted changes adds the
+revision and `dirty`. Its `library: ` line names the directory the standard
 library is read from: the archive's `lib/landin`, the one in Homebrew's
 directory for the package, or the clone. The lines under it name the
 `citations.txt` that `refine explain` reads, say whether it can be read,
@@ -147,19 +148,22 @@ explains each line.
 
 A failed check, such as an index past the end of an array, stops the
 program at once. With the default report, a program on Linux, macOS,
-FreeBSD or Windows first prints the check's place and kind on standard
-error, for example `main.ldn:4:12: trap: out_of_range`. Nothing runs
-after it, not even a `defer`.
+FreeBSD or Windows first prints the check's kind on standard error, and
+its place where the source is known: for example
+`main.ldn:4:9: trap: out_of_range`. Nothing runs after it, not even a
+`defer`.
 
-The program then ends as an illegal instruction ends one. On Linux the
-shell reports a status above 128: 132 for SIGILL on x86-64, 133 for a
-trace trap on arm64. `refine run` exits with that status. On Windows the
-program ends with the status `0xC000001D`. That is the check stopping the
-program, not the compiler crashing.
+The program then ends as an illegal instruction ends one. On Linux that
+is SIGILL on x86-64 and RV64 and a trace trap, SIGTRAP, on arm64, which a
+shell usually reports as status 132 or 133. `refine run` exits with 128
+plus the signal's number. On Windows the program ends with the status
+`0xC000001D`. That is the check stopping the program, not the compiler
+crashing.
 
-Firmware stops without printing, and a program can declare a handler of
-its own that reports in its own way;
-[When a check fails](tour.md#1670-when-a-check-fails) explains both.
+By default firmware stops without printing. A program can declare a
+handler of its own, which receives the check's kind and site, reports in
+its own way and cannot resume; [the tour](tour.md) explains both in
+[1670]. A WebAssembly module traps as its host's rules say.
 
 ## What to read next
 
@@ -173,20 +177,22 @@ its own that reports in its own way;
 | [The library reference](docs/library.md) | every public module of `core`, `strings`, `numeric`, `hosted` and `platform`, with examples |
 | [Editor support](highlight/README.md) | highlighting for many editors, JetBrains IDEs among them, and packages that start the language server in Neovim, Helix, Emacs, Zed, VS Code, Vim, Sublime Text and Kate |
 
-To go straight to a subject:
+All of them are also published as reading copies at
+<https://www.701.dev>, where every `[NNNN]` citation links to the construct
+it names.
+
+### Straight to a subject
 
 | subject | where |
 | --- | --- |
 | projects and packages | [starting a project](docs/starting.md), then [the manual's project commands](docs/refine.md#projects-and-packages) |
-| data formats | one interface for every format, [`core/data`](docs/library.md#coredata), with [JSON](docs/library.md#corejson), [XML](docs/library.md#coredataxml), [TOML](docs/library.md#coretoml), [CSV](docs/library.md#corecsv), [CBOR](docs/library.md#corecbor) and [MessagePack](docs/library.md#coremsgpack); fixed-width and LEB128 integers in [`core/bits`](docs/library.md#corebits) |
+| data formats | readers and writers that the formats share within each one's limits, [`core/data`](docs/library.md#coredata), streaming values or keeping a tree in storage you supply, with [JSON](docs/library.md#corejson), [XML](docs/library.md#coredataxml), [TOML](docs/library.md#coretoml), [CSV](docs/library.md#corecsv), [CBOR](docs/library.md#corecbor) and [MessagePack](docs/library.md#coremsgpack); fixed-width and variable-length (LEB128) integers in [`core/bits`](docs/library.md#corebits) |
 | dates and time zones | [`core/date`](docs/library.md#coredate) and [`core/date/tz`](docs/library.md#coredatetz) |
 | cryptography | hashes in [`core/sha2`](docs/library.md#coresha2), [`core/sha3`](docs/library.md#coresha3) and [`core/blake3`](docs/library.md#coreblake3); [HMAC](docs/library.md#corehmac) and [HKDF](docs/library.md#corehkdf); [ChaCha20-Poly1305](docs/library.md#corechacha) and [AES-GCM](docs/library.md#coregcm); [X25519 and Ed25519](docs/library.md#corecurve25519); and [how secret-dependent code is checked](docs/crypto-verification.md) |
 | HTTP | [`hosted/http`](docs/library.md#hostedhttp): HTTP/1.1 clients and servers over connections you open |
 | WebAssembly | [compiling for the browser](docs/refine.md#browser-webassembly), and the contracts of [freestanding modules](docs/targets.md#freestanding-webassembly), [WASI commands](docs/targets.md#wasi-commands) and [browser Workers](docs/targets.md#browser-workers) |
 
-All of them are also published as reading copies at
-<https://www.701.dev>, where every `[NNNN]` citation links to the construct
-it names. Questions, bugs and ideas go to
+Questions, bugs and ideas go to
 [Discussions](https://github.com/701-dev/Landin/discussions), as
 [Questions, bugs and ideas](#questions-bugs-and-ideas) describes.
 
@@ -223,7 +229,7 @@ Editors, firmware, C and extensions:
 | `refine site prog SITE` | name the source line and the failed check of the panic site a program's handler received, from the table `--panic-map` writes beside it |
 | `refine site prog FILE LINE COLUMN` | name the source position of a caller's three coordinates, from the same table |
 | `refine lsp` | the language server an editor starts |
-| `refine dap` | the debug adapter an editor starts: a Debug Adapter Protocol server that debugs through GDB or LLDB and, for a program compiled with `--panic-map`, shows a panic at its source line |
+| `refine dap` | the debug adapter an editor starts: a Debug Adapter Protocol server that debugs through GDB or LLDB; for a program compiled with `--panic-map`, it shows a stop in `panic_handler` at the failed check's line and column |
 | `refine svd --policy=P.json --out-dir=DIR CHIP.svd` | generate a chip's register modules and interrupts from its SVD (System View Description); see [devices](devices/README.md) |
 | `refine bindings --clang=clang-19 ... api.h` | generate Landin bindings and C adapters for C headers; see [bindings](bindings/README.md) |
 | `refine completion bash` | print shell completion definitions; also `zsh` and `fish` |
@@ -271,13 +277,20 @@ WebAssembly targets, each with its own contract:
 
 | target | builds | tested |
 | --- | --- | --- |
-| `wasm32` | a freestanding module with no imports, 32-bit linear memory | under Wasmtime and Node |
+| `wasm32` | a freestanding module with no imports | under Wasmtime and Node |
 | `wasm32-wasi` | a WASI Preview 1 command, run with `wasmtime main.wasm` | under Wasmtime |
 | `wasm32-browser` | a module for a web page, with [its JavaScript bridge](docs/refine.md#browser-webassembly), shared memory and Workers | under Node and headless Chromium |
 
-Build one with `refine compile --target=wasm32 main.ldn -o main.wasm`, and
-read [the target contracts](docs/targets.md#freestanding-webassembly) for
-what each provides: WASI has no sockets, subprocesses, threads or events.
+Build a freestanding module with
+`refine compile --target=wasm32 main.ldn -o main.wasm`, whose host calls
+its `landin_main` when it has one; write `--target=wasm32-wasi` for a
+WASI command, which runs from its `_start`, or `--target=wasm32-browser`
+for a module the JavaScript bridge runs. All three use 32-bit linear
+memory, and `refine` writes the module itself, with no linker.
+[The target contracts](docs/targets.md#freestanding-webassembly) say what
+each provides: WASI's providers reach files the host opens for the
+program, and have no sockets, subprocesses, threads, events or stack
+switching; the browser target runs fibres and Workers.
 
 Firmware targets:
 
@@ -311,8 +324,8 @@ run records and what CI checks for each target.
   build report the source paths as written. A linked hosted image without
   `--debug` is too, on one host's toolchain and under one output name.
 - **Optimization:** the backends allocate registers, inline and simplify
-  for speed, and a linked image keeps only the functions the program
-  reaches. [The Benchmarks Game, measured](docs/benchmarks.md) compares
+  for speed. Where the linker drops unreachable sections, an image keeps
+  the functions its entry, exports, C references and kept tables reach. [The Benchmarks Game, measured](docs/benchmarks.md) compares
   all ten of the game's programs with C, Ada, Rust, Go, Node.js and
   Python.
 - **Tooling:** source debugging with GDB or LLDB on the native hosted
@@ -327,8 +340,8 @@ What the library's namespaces hold:
 | namespace | what it holds |
 | --- | --- |
 | `core`: memory and text | allocators, containers, text, I/O, command-line arguments parsed against a table with their help, and floats written and read as text, with a template's placeholders taking a subset of Rust's format specification |
-| `core`: data and time | one interface for reading and writing records in any format, with JSON, XML, CBOR, MessagePack, TOML and CSV; structured logging; time, and dates with their ISO 8601 and RFC 3339 text and time zones from IANA database files you supply or POSIX rules |
-| `core`: systems and security | networking, serial line settings, random numbers, atomic cells, bit operations and byte order; SHA-2, SHA-3, SHAKE, BLAKE3, HMAC, HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519. Each `core` provider has a fake for testing. |
+| `core`: data and time | readers and writers the formats share, streaming values or keeping a tree in storage you supply, with JSON, XML, CBOR, MessagePack, TOML and CSV, whose rows are lists of text; structured logging; time, and dates with their ISO 8601 and RFC 3339 text and time zones from IANA database files you supply or POSIX rules |
+| `core`: systems and security | networking, serial line settings, random numbers, atomic cells, bit operations and byte order; SHA-2, SHA-3, SHAKE, BLAKE3, HMAC, HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519, written in Landin. Each `core` provider, the value through which a program reaches the host's I/O, time or other services, has a fake for testing. |
 | `core`: numbers | the elementary mathematical functions, and integers and rationals of any size |
 | `strings` | as available as `core`: Base64, hex, UUIDs, URLs, Unicode text, character encodings, numbers written for CLDR's locales and regular expressions |
 | `numeric`: linear algebra | dense vectors and matrices with LAPACK's factorizations, solves, least squares, eigenvalues and singular values, and a matrix's exponential and square root; optional worker teams for matrix products, triangular solves and LU, Cholesky and QR; sparse matrices and their iterative solvers; small vectors, rotations and transforms |
@@ -345,9 +358,13 @@ for one.
 
 [`ROADMAP.md`](ROADMAP.md) is the sole authority for open work: the
 current phases and their items, what each waits for, and the positions
-the project kept after outside review. Beside the phases, measured
-compiler and library optimization, cryptography validation and
-documentation passes run continuously.
+the project kept after outside review. The current roadmap trims the
+gate to three tiers with reviews from a second provider, makes
+`spec.md` standalone, closes the C ABI gaps of RV32 and Xtensa, and adds
+the project commands, the everyday libraries and the WebAssembly
+backend. Beside its phases, measured compiler and library optimization,
+cryptography validation and documentation passes by two providers run
+continuously.
 
 **Next roadmap item: R16.91 — A routine weighed on its body after simplification (held for R16.92) (planned).**
 

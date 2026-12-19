@@ -1349,10 +1349,10 @@ GUIDES = [
                "and is not evidence of."),
     dict(key="examples", src="examples.md", out="examples.html",
          nav="running examples",
-         blurb="Complete programs to copy and run, each printing what it "
-               "computes: printing and failures, the classic exercises, "
-               "small and larger tools, firmware and the Benchmarks Game "
-               "ports."),
+         blurb="Complete programs to copy and run, with what each prints: "
+               "printing and failures, the classic exercises, small and "
+               "larger tools, firmware in an emulator and the Benchmarks "
+               "Game ports."),
     dict(key="from-c", src="docs/from-c.md", out="from-c.html",
          nav="for C programmers", captions=True,
          nest=True,
@@ -1424,7 +1424,7 @@ GUIDES = [
          nav="installing Landin",
          blurb="Each way to install `refine`: the install script, "
                "Homebrew, a release archive, a container, nix and a "
-               "source build, with what each needs and how to check it."),
+               "source build, with what each installs and needs."),
     dict(key="starting", src="docs/starting.md", out="starting.html",
          nav="starting a project",
          blurb="From an installed `refine` to a package that builds, runs "
@@ -1709,7 +1709,10 @@ figure.panel .out .listing pre{padding-right:3rem}
 .uses p{margin:.8rem 0 0; font-size:.8rem; color:var(--ink-faint); line-height:1.5}
 .uses p a{color:var(--ink-soft)}
 
-/*  Six ways in, as one block of cells split by hairlines.  */
+/*  Eight ways in, as one block of cells split by hairlines, and under
+    them the subjects no card names.  */
+.subjects{margin:.9rem 0 0; font-size:.86rem; color:var(--ink-soft);
+  line-height:1.6}
 .routes{display:grid; grid-template-columns:1fr 1fr; gap:1px;
   background:var(--rule); border:1px solid var(--rule)}
 .route{display:block; padding:1.1rem 1.25rem 1.2rem; background:var(--bg);
@@ -3017,10 +3020,24 @@ def shelf_count(constructs, findings, sections):
 #  that run, the programs to the library they call, and a C programmer's
 #  page to the tour that it keeps citing.
 NEXT_DOCS = {"tour": "examples", "examples": "library", "from-c": "tour"}
+#  The front page's subjects, written as README.md writes the links.
+FRONT_SUBJECTS = [
+    ("installing", "docs/install.md"),
+    ("projects and packages", "docs/starting.md"),
+    ("data formats", "docs/library.md#coredata"),
+    ("JSON", "docs/library.md#corejson"),
+    ("XML", "docs/library.md#coredataxml"),
+    ("dates and time zones", "docs/library.md#coredate"),
+    ("cryptography", "README.md#straight-to-a-subject"),
+    ("HTTP", "docs/library.md#hostedhttp"),
+    ("WebAssembly", "docs/refine.md#browser-webassembly"),
+]
 LIBRARY_CARD = dict(key="library", out="library.html", nav="the library reference",
-                    blurb="Every module's calls and signatures, with common "
-                          "tasks as one complete program and each module's "
-                          "own example.")
+                    blurb="Every module's calls and signatures, from I/O "
+                          "and text to data formats, dates, cryptography, "
+                          "HTTP and numerical methods, with common tasks as "
+                          "one complete program and each module's own "
+                          "example.")
 
 
 def next_card(key, docs):
@@ -3169,17 +3186,18 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
          "programs up through modules; the sections after that are "
          "reference, for when you need them."),
         ("examples.html", "examples", "run real programs",
-         "Printing, reporting failures and the classic exercises, then "
-         "tools: counting lines, a directory listing, a shell, an echo "
-         "server and a tree copy, then firmware and the Benchmarks Game "
-         "ports, each printing what it computes."),
+         "Short lessons in printing and failures, the classic exercises, "
+         "then tools: counting lines, a directory listing, a shell, an "
+         "echo server and a tree copy; then firmware in an emulator and "
+         "the Benchmarks Game ports."),
         ("from-c.html", "from C", "come from C",
          "The Landin form of each C habit: strings, structs, pointers, "
          "errors and allocation, with examples the compiler accepts."),
         ("library.html", "library", "use the library",
          "Every module's calls and signatures: I/O and text, JSON, XML "
          "and other data formats, dates and time zones, cryptography, "
-         "HTTP and numerical methods, each with its own example."),
+         "HTTP and numerical methods, with common tasks as one complete "
+         "program and each module's own example."),
         ("starting.html", "projects", "start a project",
          "A package of your own, started with refine init, built and "
          "tested with refine build and refine test, with the packages it "
@@ -3200,8 +3218,16 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
         f'</span><strong>{esc(head)}</strong>'
         f'<span class="text">{esc(text)}</span></a>'
         for href, group, head, text in routes)
+    #  The subjects a newcomer looks for that no card names, each one
+    #  click away: the README's links, resolved as its own page resolves
+    #  them, so the front page and the README cannot lead apart.
+    targets = guide_targets(docs, "README.md")
+    subjects = " · ".join(
+        f'<a href="{attr(targets.resolve(href))}">{esc(name)}</a>'
+        for name, href in FRONT_SUBJECTS)
     body.append('<section class="landing" id="start-here">'
                 f'<h2>Start here</h2><div class="routes">{cards}</div>'
+                f'<p class="subjects">Straight to a subject: {subjects}</p>'
                 '</section>')
 
     #  A larger one: one whole program the gate runs, not a handful of

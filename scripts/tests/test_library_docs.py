@@ -734,6 +734,20 @@ class GeneratedReference(unittest.TestCase):
             self.assertRegex(text, r'id="fine-print">\*?32 TB is an unverified')
             self.assertNotIn('](#', text)
 
+    def test_status_context_links_reach_their_pages(self):
+        # The front page once rewrote only the README's links to its own
+        # sections and published a link to another document as brackets.
+        docs = render_html.DOCS + render_html.GUIDES
+        text = ('[bridge](docs/refine.md#browser-webassembly) and '
+                '[capabilities](#current-compiler-capabilities)')
+        rendered = render_html.README_LINK.sub(
+            lambda m: render_html.readme_link(m, docs), text)
+        self.assertIn('<a href="refine.html#browser-webassembly">bridge</a>',
+                      rendered)
+        self.assertIn('<a href="readme.html#current-compiler-capabilities">'
+                      'capabilities</a>', rendered)
+        self.assertNotIn('](', rendered)
+
     def test_front_page_reaches_installation(self):
         # The front page once linked no installation steps.
         anchor = render_html.INSTALL_ANCHOR

@@ -124,13 +124,16 @@ A slice is a pointer and its length in one value, and by default every
 index is checked against that length [0570]. An index outside it traps
 before any address is computed, and an index into a fixed array that is
 written as a literal and is outside it is refused when compiling. The
-compiler may leave out a check that it has proved. Only code inside an
-`unchecked` region gives up the run-time index and slice checks [1120].
-`packet[0..<4]` is a view of the first four bytes, not a copy.
+compiler may omit a check that it has proved cannot fail. Inside an
+`unchecked` region the run-time index and slice checks of arrays and slices
+are suppressed, whether proved or not; text boundaries and what the
+compiler refuses when compiling stay checked [1120]. `packet[0..<4]` is a
+view of the first four bytes, not a copy.
 
-Integer overflow traps unless you ask for wrapping with `+%` [0300]. So a
-checksum says that it wraps, and a counter that overflows is caught. Float
-arithmetic follows IEEE 754 and does not trap.
+Ordinary integer arithmetic in a function body traps on overflow, even with
+literal operands [0300]. `+%`, `-%` and `*%` wrap. So a checksum says that
+it wraps, and a counter that overflows is caught. Float arithmetic follows
+IEEE 754 and does not trap.
 
 ### Types that mean something, not `typedef`
 
@@ -169,10 +172,12 @@ a `fill_level` afterwards trusts it [0660]. The language does not stop other
 code writing `fill_level(200)`; converting only inside the checking function
 is a habit you keep.
 
-A distinct type costs nothing at run time: it adds no storage. The only
-cost is the one check in the function that makes the value.
+A distinct type costs nothing at run time: it adds no storage. What runs
+is the checking in the function that makes the value: the test against 100
+here, beside the checks every division, multiplication and narrowing
+conversion carries.
 
-That one check is not all the care this input needs. The example expects a
+That one test is not all the care this input needs. The example expects a
 `capacity` above zero and a `litres * 100` that fits a `u32`: a zero
 `capacity` or a product that overflows traps, which stops the program. The
 division also truncates, so 201 litres in a tank of 200 gives 100 and
@@ -388,13 +393,14 @@ writes nothing, rather than undefined behaviour.
 
 A program that prints many lines makes one buffered writer and passes it
 down, much as C buffers `stdout`. The writer gathers the output in a buffer
-of yours. It writes that output when the buffer fills or is flushed, so
-many lines take fewer writes than one `write_format` each. How many system
-calls that is depends on the provider, which may be memory. `io.format`
-fills a template into the writer. A flush writes until the buffer is empty
-or a write fails, and after a failure the writer keeps the bytes not yet
-written. Flush the writer on the way out, because no destructor does it for
-you [1100]:
+of yours. It writes that output when a later `io.format` needs the room or
+when you flush, so buffering can combine many lines into one write. How
+many system calls that is depends on the provider, which may be memory.
+`io.format` fills a template into the writer. A flush may take several
+calls to the provider: it writes until the buffer is empty or a write
+fails, and after a failure the writer keeps the bytes not yet written.
+Flush the writer on the way out, because no destructor does it for you
+[1100]:
 
 ```landin
 import core/io
@@ -419,10 +425,14 @@ end print_report
 ```
 
 A placeholder can say how its value is written, in Rust's spelling
-rather than C's letters, since the value says its own type: `{:5}` is
-`%5u`, `{:<10}` is `%-10s`, `{:05}` is `%05d`, `{:x}` is `%x`, `{:#x}` is
-`%#x`, `{:.2}` is `%.2f` and `{:.3e}` is `%.3e`. A float's rounded text is
-`printf`'s byte for byte, the exact value rounded once:
+rather than C's letters, since the value says its own type. The C forms
+here are the nearest analogies, not exact equivalents: `{:5}` is like
+`%5u`, `{:<10}` like `%-10s`, `{:05}` like `%05d`, `{:x}` like `%x`,
+`{:#x}` like `%#x`, `{:.2}` like `%.2f` and `{:.3e}` like `%.3e`. A width
+counts Unicode scalar values, and an exponent is written `e23`, without
+C's sign. A fixed number of decimals is the exact value rounded once, as
+`printf("%.2f")` writes it. A placeholder has no named or positional
+argument, and takes no width or precision from an argument:
 
 ```landin
 import core/io
@@ -636,9 +646,10 @@ end longest_line
 
 A line that does not fit the buffer together with its `\n` or `\r\n` is
 the failure `mem.out_of_memory`, rather than a line silently cut in two.
-The ending counts although the line is lent without it; only a last line
-that has no ending may fill the buffer exactly. The reader skips the rest
-of a line that does not fit, so the next read gives the line after it.
+The content plus its `\n` or `\r\n` may exactly fill the buffer. Only an
+unterminated final line can use every byte for content. The reader skips
+the rest of a line that does not fit, so the next read gives the line after
+it.
 
 ### `#include` and headers
 
@@ -712,13 +723,19 @@ end hash_bytes
 - Inequality is `<>`, and the logical operators are `and`, `or` and `not`
   [0340] [0350].
 - There is `inc` and no `++` [0400].
-- Integer overflow traps rather than wrapping or being undefined. `+%`,
-  `-%` and `*%` wrap, and say so [0300]. Inside an `unchecked` region `+`,
-  `-`, `*` and unary `-` wrap as well, while a zero divisor and the
-  overflow of a signed division still trap [1120]. Float arithmetic
-  follows IEEE 754.
-- A module-level value is computed when compiling, where nothing can trap:
-  one that does not fit its type is refused.
+- Ordinary integer arithmetic in a function body traps on overflow, even
+  with literal operands, rather than wrapping or being undefined. `+%`,
+  `-%` and `*%` wrap, and say so [0300]. The compiler may omit a check
+  that it has proved cannot fail.
+- Inside an `unchecked` region, addition, subtraction, multiplication and
+  negation wrap, and the bounds checks of arrays and slices are
+  suppressed. Text boundaries, what the compiler refuses when compiling,
+  zero divisors and the overflow of a signed division stay checked [1120].
+- Float arithmetic follows IEEE 754.
+- A module-level integer value is computed when compiling, where nothing
+  can trap. Its intermediate results must fit a wider range, from
+  `-(2**64 - 1)` through `2**64 - 1`, and its result must fit its type;
+  otherwise the compiler refuses it.
 - The bitwise operators bind tighter than comparison, unlike C, so
   `flags & mask == 0` means what it looks like [0330].
 
@@ -794,8 +811,9 @@ check was called.
 
 Nothing turns the check off as `NDEBUG` does. Many of C's assertions need
 no function at all: indexing, conversions and overflow are checked by
-default [0570] [0310] [0300]. Only an `unchecked` region removes some of
-those checks, for the code written inside it [1120].
+default [0570] [0310] [0300]. The compiler may omit a check that it has
+proved cannot fail, and an `unchecked` region suppresses some of those
+checks for the code written inside it [1120].
 
 ## Everyday C
 
@@ -927,19 +945,23 @@ a derived concept's `any` becomes its base.) A conversion converts the
 value, never the bits: a value that does not fit traps, and one known when
 compiling is a compile error [0310]. To keep the low byte, a mask says so.
 
-Losing precision is not always a failure to fit. A float converts to an
-integer by truncating toward zero, and traps only when the truncated value
-is outside the integer's range. An integer converts to a float by rounding,
-which never traps.
+Losing precision is not always a failure to fit. A finite float converts
+to an integer by truncating toward zero before the range test. A NaN, an
+infinity and a result outside the integer's range cannot convert. An
+impossible conversion that is known when compiling is refused, and any
+other traps at run time. An integer converts to a float by rounding, which
+never traps.
 
-Inside an `unchecked` region, an integer or a pointer converted to a
-narrower integer keeps its low bits with no range check. Conversions to
-`bool`, float conversions and the zero test of an integer converted to a
-pointer stay checked there [1120].
+Inside an `unchecked` region, integer-to-integer and pointer-to-integer
+conversions skip the destination's range check, and a narrowing one keeps
+the low bits. Conversions to `bool`, float conversions and the zero test of
+an integer converted to a pointer stay checked there [1120].
 
 A pointer becomes an integer and back the same way, and the integer carries
-no origin [0470]. An origin is what a reference was borrowed from, a local
-or a parameter.
+no origin [0470]. An origin is the kind of storage a reference comes from:
+static, allocated, a function's frame or a parameter. The compiler's origin
+checks are local. They refuse the escapes they can see, such as returning a
+pointer to a local, and they do not follow a pointer made from an integer.
 
 ### `goto` cleanup
 
@@ -1111,9 +1133,9 @@ end if
 
 `fixed if` chooses declarations, never statements. Its condition is
 computed when compiling from literals, the compiler's facts and the
-program's declared options, with integer arithmetic, comparisons, `not`,
-`and` and `or`, and `sizeof` and `alignof` of the predeclared scalar types
-[1500].
+program's declared options, with unary minus and nonoverflowing integer
+`+`, `-`, `*`, `/` and `%`, comparisons, `not`, `and` and `or`, and
+`sizeof` and `alignof` of the predeclared scalar types [1500].
 
 The first choice here is between macOS and Linux or FreeBSD, where a shared
 library ends in `.so`. Windows, whose shared libraries are DLLs, is outside
@@ -1266,9 +1288,9 @@ before it starts a thread that may make one. On Windows it calls
 takes nothing and reads the command line as a Landin entry does.
 
 Without the call, `blocking.new()` or `system.new()` stops the program with
-a trap. The library names the missing call on standard error first, and
-the trap's own line follows. On a POSIX system with the default trap
-report:
+a trap. A trap's handler receives only the kind of trap and its site, so
+the library first tries to name the missing call on standard error. With
+the default trap report the trap's own line follows. On a POSIX system:
 
 ```text
 landin: the host was not initialized: a C main calls _landin_host_initialize_arguments(argc, argv, envp) first

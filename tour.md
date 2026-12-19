@@ -87,7 +87,7 @@ end main
 - The `!` list says every way `count_file_lines` can fail, and `try`
   passes a failure on to the caller ([0960]).
 - `defer` closes the file however the function returns, passing on a
-  failure included ([1100]). A failed check is the exception: it stops the program
+  failure included, and ignores a failure to close ([1100]). A failed check is the exception: it stops the program
   at once, and no cleanup runs ([1670]).
 - `main` decides what a failure means: `else (problem)` handles it in
   place.
