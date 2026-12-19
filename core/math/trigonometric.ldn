@@ -489,16 +489,29 @@ two_over_pi_f32: [30]u32 = [
     0x34ddc0db, 0xddc0db62, 0xc0db6295, 0xdb629599, 0x6295993c, 0x95993c43,
     0x993c4390, 0x3c439041, 0x439041fe, 0x9041fe51, 0x41fe5163, 0xfe5163ab]
 
---  The high 64 bits of a·b less at most 2, from three 32-bit products:
---  the low halves' product and the carries out of the middle ones are
---  dropped, the same on every target.
-multiply_high: (a: u64, b: u64) -> (result: u64) =
-    ah := a >> 32
-    al := a & 0xffffffff
-    bh := b >> 32
-    bl := b & 0xffffffff
-    result = (ah *% bh) +% ((ah *% bl) >> 32) +% ((al *% bh) >> 32)
-end multiply_high
+--  D4820 selects one high multiply from this expression. Keep both
+--  middle carries, including the contribution of the low product.
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+    multiply_high: (x: u64, y: u64) -> (high: u64) =
+        high = (x >> 32) * (y >> 32)
+               + (((x >> 32) * (y & 0xffffffff)
+                   + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32)) >> 32)
+               + (((((x >> 32) * (y & 0xffffffff)
+                     + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32))
+                    & 0xffffffff)
+                   + (x & 0xffffffff) * (y >> 32)) >> 32)
+    end multiply_high
+else
+    --  Without that instruction use three products of halves. Dropping
+    --  the low product and middle carries costs at most two low units.
+    multiply_high: (a: u64, b: u64) -> (result: u64) =
+        ah := a >> 32
+        al := a & 0xffffffff
+        bh := b >> 32
+        bl := b & 0xffffffff
+        result = (ah *% bh) +% ((ah *% bl) >> 32) +% ((al *% bh) >> 32)
+    end multiply_high
+end if
 
 --  How many zeros lead a nonzero x, which here is at most 18.
 leading_zeros_f32: (x: u32) -> (count: u32) =
