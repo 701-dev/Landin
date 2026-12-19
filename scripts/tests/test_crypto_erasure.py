@@ -4,7 +4,9 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -37,6 +39,15 @@ class References(unittest.TestCase):
         # Two chunks: sixteen blocks, then two, then the root parent.
         self.assertEqual(len(erasure.blake3(bytes(1100), 32)[0]), 16 + 2 + 1)
 
+    def test_hmac_patterns_carry_every_chaining_state_and_label(self):
+        key, message = erasure.secret("k", 32), erasure.secret("m", 150)
+        found, tag = erasure.hmac_secrets(key, message, False)
+        labels = [label for label, _ in found]
+        self.assertEqual(len(labels), len(set(labels)))
+        # Three blocks of inner input: the keyed pad and two of the message.
+        self.assertEqual(sum("after message block" in label for label in labels), 3)
+        self.assertEqual(dict(found)["tag"], tag)
+
     def test_x25519_is_rfc_7748(self):
         scalar = bytes.fromhex("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4")
         u = bytes.fromhex("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c")
@@ -53,7 +64,7 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         for family in erasure.families():
             text = erasure.generate(family)
-            self.assertIn("return when probe(0) == 0", text)
+            self.assertIn("return when probe(0) <> 100", text)
             self.assertIn(f"window: usize = {erasure.WINDOW}\n", text)
             for entry in family.entries:
                 self.assertTrue(entry.patterns, entry.name)
@@ -64,6 +75,30 @@ class Fixtures(unittest.TestCase):
         entry = erasure.Entry("x", "", [("short", bytes(erasure.WINDOW - 1)),
                                         ("long", bytes(erasure.WINDOW))])
         self.assertEqual([label for label, _ in entry.patterns], ["long"])
+
+
+class Report(unittest.TestCase):
+    """The report counts a control only as a contiguous copy in the region."""
+
+    def run_report(self, rows):
+        family = erasure.Family("only", "Only", [erasure.Entry("e", "", [])])
+        args = types.SimpleNamespace(refine=None, target=["linux-x86-64"], all=False)
+        with mock.patch.object(erasure, "families", return_value=[family]), \
+                mock.patch.object(erasure, "report_rows", return_value=rows), \
+                mock.patch("sys.stdout"):
+            return erasure.report(args)
+
+    def test_a_copy_passes(self):
+        self.assertEqual(self.run_report(
+            [("control", "control key", "copy in the region, 32 bytes from 90 below its top")]), 0)
+
+    def test_a_control_that_reached_the_floor_fails(self):
+        self.assertEqual(self.run_report(
+            [("control", "-", "reached the bottom of the region")]), 1)
+
+    def test_a_control_seen_only_as_a_spilled_word_fails(self):
+        self.assertEqual(self.run_report(
+            [("control", "control key", "spilled word in the region, 8 bytes from 90 below")]), 1)
 
 
 @unittest.skipUnless(os.environ.get("LANDIN_REFINE"), "needs LANDIN_REFINE")

@@ -47,7 +47,7 @@ from the network.
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
 | `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
 | `wycheproof` | the six Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
-| `erasure-fixtures` | `erasure.py check`: the eight stack-scan fixtures are what the generator writes | every batch |
+| `erasure-fixtures` | `erasure.py check`: the twelve stack-scan fixtures are what the generator writes | every batch |
 | `erasure-control` | `erasure.py control`: with the Keccak row's or a BLAKE3 output block's wipe removed, the scan finds the copy | every batch |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
@@ -347,19 +347,26 @@ AES round keys, the GHASH key and counter blocks, ChaCha20 keystream
 blocks and the Poly1305 key, the SHA-2 and BLAKE3 chaining words, the
 Keccak lanes and rows, and the Ed25519 expanded seed and nonce, in the
 byte order the library keeps them in. Python reference code computes
-them, not the library. The entries run after a success, a refused
+them, not the library. The HMAC patterns include the message and the inner chaining words after
+each of its blocks, and HKDF's include every chaining state of its
+extract. The entries run after a success, a refused
 `open`, a refused tag, a zero exchange, and an HKDF `too_long` followed
-by a retry and by a wipe. Entry 0 copies a key into a local without
-wiping it, and each program fails unless the scan finds that copy. A
+by a retry and by a wipe. Each streaming hash also stops after `init`
+or `update`, with its state still live, so its own frames are scanned
+before a later call reuses them; only the stack is searched then. Entry
+0 copies a key into a local without wiping it, and each program fails
+unless the scan finds that copy in the region. A
 program also fails if an entry reaches the bottom 64 bytes of the
 painted region, which it would otherwise leave unsearched. The region is
 16 KiB on 64-bit targets and 3,584 or 3,712 bytes on 32-bit ones. Every
-hosted and firmware lane runs the eight programs at the four standard
-profiles.
+hosted and firmware lane runs the twelve programs at the four standard
+profiles. A firmware program reports only its status: 42, or which
+entry left a secret and whether in the region or in the state.
 
-`python3 scripts/crypto/erasure.py report` prints every match by entry,
-secret and depth below the region's top on the hosted Linux targets. It
-also prints the 8-byte matches that a single spilled 64-bit word, or two
+`python3 scripts/crypto/erasure.py report` prints every contiguous match
+by entry, secret, length and depth below the region's top on the hosted
+Linux targets, and fails if it would record more matches than it holds.
+It also prints the 8-byte matches that a single spilled 64-bit word, or two
 adjacent 32-bit ones, make. They are reported, but they do not fail the
 scan. `erasure.py control` removes the Keccak row's wipe, then a BLAKE3
 output block's, from a copy of the library and requires the report to

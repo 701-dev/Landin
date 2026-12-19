@@ -149,7 +149,9 @@ def sha2_chain(message, wide):
 
 
 def hmac_secrets(key, message, wide):
-    """Padded keys, both keyed chaining states, the inner digest and the tag."""
+    """Each secret an HMAC holds, labelled: the padded keys, both keyed
+    chaining states, the inner chaining words after each block of the
+    message, the inner digest and the tag."""
     size = 128 if wide else 64
     digest = hashlib.sha512 if wide else hashlib.sha256
     if len(key) > size:
@@ -159,11 +161,12 @@ def hmac_secrets(key, message, wide):
     outer_pad = bytes(b ^ 0x5c for b in pad)
     inner = digest(inner_pad + message).digest()
     tag = digest(outer_pad + inner).digest()
-    found = [inner_pad[:len(key)], outer_pad[:len(key)],
-             sha2_chain(inner_pad, wide)[0][0], sha2_chain(outer_pad, wide)[0][0],
-             inner, tag]
-    for chain in sha2_chain(inner_pad + message, wide)[0][1:]:
-        found.append(chain)
+    found = [("key xor ipad", inner_pad[:len(key)]), ("key xor opad", outer_pad[:len(key)]),
+             ("inner chaining words", sha2_chain(inner_pad, wide)[0][0]),
+             ("outer chaining words", sha2_chain(outer_pad, wide)[0][0])]
+    for i, chain in enumerate(sha2_chain(inner_pad + message, wide)[0][1:]):
+        found.append((f"inner chaining words after message block {i + 1}", chain))
+    found += [("inner digest", inner), ("tag", tag)]
     return found, tag
 
 
@@ -522,8 +525,6 @@ def hash_families():
     extract512, _ = hmac_secrets(salt, ikm, True)
     expand, _ = hmac_secrets(prk, b"", False)
     expand512, _ = hmac_secrets(prk512, b"", True)
-    mac_names = ("key xor ipad", "key xor opad", "inner chaining words",
-                 "outer chaining words", "inner digest", "tag")
     digest = "mut digest: [64]u8 = zeroed\n"
     s256, s512 = "mut state_256: sha2.state_256 = zeroed\n", "mut state_512: sha2.state_512 = zeroed\n"
     h256, h512 = "mut mac_256: hmac.state_256 = zeroed\n", "mut mac_512: hmac.state_512 = zeroed\n"
@@ -533,14 +534,24 @@ def hash_families():
     def chain(chains):
         return [(f"chaining words {i + 1}", c) for i, c in enumerate(chains)]
 
-    kdf = ([("input key material", ikm), ("pseudorandom key", prk)]
-           + [("extract " + n, d) for n, d in zip(mac_names, extract)][2:5]
-           + [("expand " + n, d) for n, d in zip(mac_names, expand)][:4]
+    #  What an HKDF holds once init and update have run: the input key
+    #  material and every chaining state of the extract keyed by the salt.
+    keyed = [("input key material", ikm)] + [("extract " + n, d) for n, d in extract
+                                             if not n.endswith(("digest", "tag"))]
+    keyed512 = [("input key material", ikm)] + [("extract " + n, d) for n, d in extract512
+                                                if not n.endswith(("digest", "tag"))]
+    kdf = (keyed + [("extract inner digest", dict(extract)["inner digest"]),
+                    ("pseudorandom key", prk)]
+           + [("expand " + n, d) for n, d in expand if not n.endswith(("digest", "tag"))]
            + [("output block", b) for b in blocks])
-    kdf512 = ([("input key material", ikm), ("pseudorandom key", prk512)]
-              + [("extract " + n, d) for n, d in zip(mac_names, extract512)][2:5]
-              + [("expand " + n, d) for n, d in zip(mac_names, expand512)][:4]
+    kdf512 = (keyed512 + [("extract inner digest", dict(extract512)["inner digest"]),
+                          ("pseudorandom key", prk512)]
+              + [("expand " + n, d) for n, d in expand512 if not n.endswith(("digest", "tag"))]
               + [("output block", b) for b in blocks512])
+    #  Init has hashed only the padded keys.
+    opened, opened512 = mac[:4], mac512[:4]
+    macs = [("key", key), ("message", body)] + mac
+    macs512 = [("key", key512), ("message", body)] + mac512
     sha = ["core/sha2"]
     mac_imports = ["core/hmac", "core/panic"]
     kdf_imports = ["core/hkdf", "core/hmac", "core/panic"]
@@ -548,6 +559,9 @@ def hash_families():
     #  written; the snapshot's storage serves, filled only after the call.
     too_much = "snapshot[0..<8161]"
     sha2 = [
+        Entry("sha2.update_256, the state still live", """    state_256 = sha2.new_256()
+    sha2.update_256(state_256, message_256)
+""", [("message", m256)] + chain(c256[:1]), None, (literal("message_256", m256), s256), sha),
         Entry("sha2.finalize_256", """    state_256 = sha2.new_256()
     sha2.update_256(state_256, message_256)
     sha2.finalize_256(state_256, digest[0..<32])
@@ -558,6 +572,9 @@ def hash_families():
     sha2.wipe_256(state_256)
 """, [("message", m256)] + chain(c256[:1]), ("state_256", "sha2.state_256"),
               (literal("message_256", m256), s256), sha),
+        Entry("sha2.update_512, the state still live", """    state_512 = sha2.new_512()
+    sha2.update_512(state_512, message_512)
+""", [("message", m512)] + chain(c512[:1]), None, (literal("message_512", m512), s512), sha),
         Entry("sha2.finalize_512", """    state_512 = sha2.new_512()
     sha2.update_512(state_512, message_512)
     sha2.finalize_512(state_512, digest)
@@ -568,24 +585,46 @@ def hash_families():
     sha2.wipe_512(state_512)
 """, [("message", m512)] + chain(c512[:1]), ("state_512", "sha2.state_512"),
               (literal("message_512", m512), s512), sha),
+    ]
+    m256d = (literal("mac_key", key), literal("mac_body", body), h256)
+    m512d = (literal("mac_key_512", key512), literal("mac_body", body), h512)
+    wrong = "mut wrong_tag: [64]u8 = zeroed\n"
+    hmacs = [
+        Entry("hmac.init_256, the state still live", """    hmac.init_256(mac_256, mac_key)
+""", [("key", key)] + opened, None, m256d, mac_imports),
+        Entry("hmac.update_256, the state still live", """    hmac.init_256(mac_256, mac_key)
+    hmac.update_256(mac_256, mac_body)
+""", macs, None, m256d, mac_imports),
         Entry("hmac.finalize_256", """    hmac.init_256(mac_256, mac_key)
     hmac.update_256(mac_256, mac_body)
     hmac.finalize_256(mac_256, digest[0..<32])
-""", [("key", key)] + list(zip(mac_names, mac)), ("mac_256", "hmac.state_256"),
-              (literal("mac_key", key), literal("mac_body", body), digest, h256), mac_imports),
+""", macs, ("mac_256", "hmac.state_256"), m256d + (digest,), mac_imports),
         Entry("hmac.verify_256 refusing a tag", """    hmac.init_256(mac_256, mac_key)
     hmac.update_256(mac_256, mac_body)
-    ok := hmac.verify_256(mac_256, wrong_tag)
+    ok := hmac.verify_256(mac_256, wrong_tag[0..<32])
     panic.require(not ok)
-""", [("key", key)] + list(zip(mac_names, mac)), ("mac_256", "hmac.state_256"),
-              (literal("mac_key", key), literal("mac_body", body),
-               "mut wrong_tag: [32]u8 = zeroed\n", h256), mac_imports),
+""", macs, ("mac_256", "hmac.state_256"), m256d + (wrong,), mac_imports),
+        Entry("hmac.wipe_256", """    hmac.init_256(mac_256, mac_key)
+    hmac.update_256(mac_256, mac_body)
+    hmac.wipe_256(mac_256)
+""", macs, ("mac_256", "hmac.state_256"), m256d, mac_imports),
+    ]
+    hmacs512 = [
+        Entry("hmac.init_512, the state still live", """    hmac.init_512(mac_512, mac_key_512)
+""", [("key", key512)] + opened512, None, m512d, mac_imports),
         Entry("hmac.finalize_512", """    hmac.init_512(mac_512, mac_key_512)
     hmac.update_512(mac_512, mac_body)
     hmac.finalize_512(mac_512, digest)
-""", [("key", key512)] + list(zip(mac_names, mac512)), ("mac_512", "hmac.state_512"),
-              (literal("mac_key_512", key512), literal("mac_body", body), digest, h512),
-              mac_imports),
+""", macs512, ("mac_512", "hmac.state_512"), m512d + (digest,), mac_imports),
+        Entry("hmac.verify_512 refusing a tag", """    hmac.init_512(mac_512, mac_key_512)
+    hmac.update_512(mac_512, mac_body)
+    ok := hmac.verify_512(mac_512, wrong_tag)
+    panic.require(not ok)
+""", macs512, ("mac_512", "hmac.state_512"), m512d + (wrong,), mac_imports),
+        Entry("hmac.wipe_512", """    hmac.init_512(mac_512, mac_key_512)
+    hmac.update_512(mac_512, mac_body)
+    hmac.wipe_512(mac_512)
+""", macs512, ("mac_512", "hmac.state_512"), m512d, mac_imports),
     ]
     kdfs = [
         Entry("hkdf.finalize_256", """    hkdf.init_256(mac_256, salt)
@@ -605,14 +644,19 @@ def hash_families():
     hkdf.finalize_256(mac_256, info, {too_much}) else begin refused = true end
     panic.require(refused)
     hkdf.wipe_256(mac_256)
-""", kdf[:1], ("mac_256", "hmac.state_256"), kdf_in + (h256,), kdf_imports),
+""", keyed, ("mac_256", "hmac.state_256"), kdf_in + (h256,), kdf_imports),
         Entry("hkdf.finalize_512", """    hkdf.init_512(mac_512, salt)
     hkdf.update_512(mac_512, ikm)
     hkdf.finalize_512(mac_512, info, derived) else begin panic.require(false) end
 """, kdf512, ("mac_512", "hmac.state_512"), kdf_in + (h512,), kdf_imports),
+        Entry("hkdf.wipe_512", """    hkdf.init_512(mac_512, salt)
+    hkdf.update_512(mac_512, ikm)
+    hkdf.wipe_512(mac_512)
+""", keyed512, ("mac_512", "hmac.state_512"), kdf_in + (h512,), kdf_imports),
     ]
     #  Each pair of families fits a 32 KiB Cortex-M0 image at none/off.
-    return [Family("sha2", "SHA-2", sha2[:4]), Family("hmac", "HMAC", sha2[4:]),
+    return [Family("sha2", "SHA-2", sha2), Family("hmac", "HMAC-SHA-256", hmacs),
+            Family("hmac-512", "HMAC-SHA-512", hmacs512),
             Family("hkdf", "HKDF-SHA-256", kdfs[:3], scratch32=8161),
             Family("hkdf-512", "HKDF-SHA-512", kdfs[3:])]
 
@@ -638,6 +682,9 @@ def sponge_families():
     b3 = [("message", mb3)] + [(f"compression {i + 1}", t) for i, t in enumerate(tb3)]
     m3_decl, b3_decl = literal("message_sha3", m3), literal("message_blake3", mb3)
     sha3 = [
+        Entry("sha3.update, the state still live", """    sponge = sha3.new_256()
+    sha3.update(sponge, message_sha3)
+""", [("message", m3)] + keccak_names(t3[:2]), None, (m3_decl, state), ["core/sha3"]),
         Entry("sha3.finalize, SHA3-256", """    sponge = sha3.new_256()
     sha3.update(sponge, message_sha3)
     sha3.finalize(sponge, output[0..<32])
@@ -655,6 +702,9 @@ def sponge_families():
               (m3_decl, state), ["core/sha3"]),
     ]
     trees = [
+        Entry("blake3.update, the state still live", """    blake3.init(tree)
+    blake3.update(tree, message_blake3)
+""", b3, None, (b3_decl, tree), ["core/blake3"]),
         Entry("blake3.finalize", """    blake3.init(tree)
     blake3.update(tree, message_blake3)
     blake3.finalize(tree, output[0..<32])
@@ -844,14 +894,34 @@ end residue
 REPORT_RESIDUE = """
 mut records: [512][5]usize = zeroed
 mut recorded: usize = 0
+mut overflowed: bool = false
 
 record: (entry: u32, pattern: u32, place: usize, depth: usize, length: usize) -> none =
-    return when recorded == lenof records
+    if recorded == lenof records then
+        overflowed = true
+        return
+    end if
     records[recorded] = [usize(entry), usize(pattern), place, depth, length]
     recorded = recorded + 1
 end record
 
---  Record every run of matches in the region, by depth below its top,
+--  The longest run of bytes from at that stands in a row of secret: the
+--  fixture's predicate, one contiguous piece of the secret.
+extent: (haystack: []u8, secret: []u8, at: usize) -> (length: usize) =
+    length = 0
+    for k in usize(0)..<lenof secret do
+        mut m: usize = 0
+        while at + m < lenof haystack and k + m < lenof secret
+                and haystack[at + m] == secret[k + m] do
+            m = m + 1
+        end while
+        if m > length then
+            length = m
+        end if
+    end for
+end extent
+
+--  Record every contiguous match in the region, by depth below its top,
 --  and in the state, by offset.
 residue: (entry: u32, pattern: u32, secret: []u8, state: []u8) -> (code: i32) =
     code = 0
@@ -859,16 +929,11 @@ residue: (entry: u32, pattern: u32, secret: []u8, state: []u8) -> (code: i32) =
         haystack: []u8 = if place == 0 then snapshot[0..<scan_depth] else state end if
         mut at := search(haystack, secret, 0)
         while at < lenof haystack do
-            mut finish := at + window
-            mut next := search(haystack, secret, at + 1)
-            while next < lenof haystack and next <= finish do
-                finish = next + window
-                next = search(haystack, secret, next + 1)
-            end while
+            length := extent(haystack, secret, at)
             depth: usize = if place == 0 then scan_depth - at else at end if
-            record(entry, pattern, place, depth, finish - at)
+            record(entry, pattern, place, depth, length)
             code = 100 + i32(entry)
-            at = next
+            at = search(haystack, secret, at + length)
         end while
     end for
 end residue
@@ -959,6 +1024,8 @@ public main: () -> (code: i32) =
             record(entry, 999, 2, 0, 0)
         end if
     end for
+    code = 3
+    return when overflowed
     mut line: [64]u8 = zeroed
     for i in usize(0)..<recorded do
         mut used: usize = 0
@@ -974,8 +1041,9 @@ end main
     else:
         out.append(f"""
 public main: () -> (code: i32) =
+    --  The control's copy must be found in the region, nothing else.
     code = 2
-    return when probe(0) == 0
+    return when probe(0) <> 100
     for entry in u32(1)..<{count + 1} do
         code = probe(entry)
         return when code <> 0
@@ -1051,6 +1119,9 @@ def report_rows(refine, family, target, profile, work, library=None):
     source = directory / "main.ldn"
     source.write_text(generate(family, report=True))
     status, text = compile_run(refine, source, target, profile, work, library)
+    if status == 3:
+        raise RuntimeError(f"{family.name} report on {target} {profile} found more matches "
+                           "than it records; the report would be partial")
     if status != 0:
         raise RuntimeError(f"{family.name} report on {target} {profile} exited {status}: {text}")
     rows = []
@@ -1077,10 +1148,13 @@ def report(args):
             for target in args.target or HOSTED:
                 for profile in PROFILES:
                     rows = report_rows(args.refine, family, target, profile, work)
-                    if not any(r[0] == "control" for r in rows):
+                    #  The control counts only as a contiguous copy in the
+                    #  region; a floor failure fails whichever entry it is.
+                    if not any(r[0] == "control" and r[2].startswith("copy in the region")
+                               for r in rows):
                         failed = True
                         rows.append(("control", "-", "NOT FOUND"))
-                    others = [r for r in rows if r[0] != "control"]
+                    others = [r for r in rows if r[0] != "control" or r[1] == "-"]
                     for row in rows if args.all else others or [("every entry", "-", "clean")]:
                         print(f"| {family.name} | {target} | {profile} | " + " | ".join(row) + " |")
                     failed = failed or any(not r[2].startswith("spilled") for r in others)

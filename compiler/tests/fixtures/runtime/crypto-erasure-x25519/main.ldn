@@ -216,8 +216,9 @@ probe: (entry: u32) -> (code: i32) =
 end probe
 
 public main: () -> (code: i32) =
+    --  The control's copy must be found in the region, nothing else.
     code = 2
-    return when probe(0) == 0
+    return when probe(0) <> 100
     for entry in u32(1)..<4 do
         code = probe(entry)
         return when code <> 0

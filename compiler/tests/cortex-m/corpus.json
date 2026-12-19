@@ -1865,6 +1865,9 @@
     "runtime/crypto-erasure-hmac": {
       "mode": "execute"
     },
+    "runtime/crypto-erasure-hmac-512": {
+      "mode": "execute"
+    },
     "runtime/crypto-erasure-sha2": {
       "mode": "execute"
     },
