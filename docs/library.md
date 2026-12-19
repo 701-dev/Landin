@@ -59,7 +59,7 @@ is available, and `numeric` and `strings` also say what they hold:
 |---|---|
 | `core` | Every enabled target, firmware included. |
 | `numeric` | Every enabled target, as `core` is. It holds the numerical methods and the complex and fixed-point numbers they use. |
-| `strings` | Every enabled target, as `core` is. It holds Unicode, the character encodings, the locales and regular expressions, all written over `core/text`. |
+| `strings` | Every enabled target, as `core` is. It holds Unicode, the character encodings, the locales and regular expressions, all written over `core/text`. It also holds Base64, hexadecimal, UUIDs and URI references. |
 | `hosted` | A hosted system only. |
 | `platform` | The narrower target scope each module declares. |
 
@@ -343,8 +343,8 @@ main calls and an executable example. Other places hold the rest:
 | The language itself | The [tour](../tour.md) |
 
 The module pages are generated from this page and from the public
-declarations in `core`, `hosted` and `platform` with their `---` doc
-comments. An editor shows the same comments on hover.
+declarations in `core`, `numeric`, `strings`, `hosted` and `platform`
+with their `---` doc comments. An editor shows the same comments on hover.
 
 Each module below opens with what it is for, then gives its main calls,
 then says how it behaves. The module's page lists the items and ends with
@@ -352,10 +352,12 @@ a complete program that uses the module. The compiler's own tests run
 that program. Where the program prints, the page also gives the command
 and its output.
 
-## What the library does not cover yet
+## What the library covers, and what it does not yet
 
 This section first says what is covered. Then it lists what is missing,
 with the route to take until then.
+
+### What it covers
 
 The library covers:
 
@@ -413,11 +415,24 @@ The library covers:
   perspective projection, `numeric/geometry`;
 - blocking TCP and UDP sockets over IPv4 and IPv6, their options,
   resolving a host name, connecting by name and Unix-domain sockets;
-- threads started as a group the function joins, `hosted/thread`;
+- threads started as a group the function joins, `hosted/thread`, and
+  teams of them for `numeric/dense`'s threaded operations,
+  `hosted/workers`;
+- HTTP/1.1 messages over a connection the program holds, for clients and
+  servers, `hosted/http`;
+- hashing, message authentication, key derivation, authenticated
+  encryption, key agreement and signatures: SHA-2, SHA-3, BLAKE3, HMAC,
+  HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519, in `core/sha2`,
+  `core/sha3`, `core/blake3`, `core/hmac`, `core/hkdf`, `core/chacha`,
+  `core/gcm` and `core/curve25519`;
+- Base64, hexadecimal, UUIDs and URI references, `strings/base64`,
+  `strings/hex`, `strings/uuid` and `strings/url`;
 - the rest of the file system: opening with options, renaming, a file's
   status, read-only files, synchronizing, truncation, reading and writing
   at an offset, temporary files, the working directory's path and
   terminals.
+
+### POSIX's own facilities
 
 `platform/posix` gives POSIX's own facilities in Landin types, in the same
 way on Linux, Darwin and FreeBSD:
@@ -433,6 +448,8 @@ way on Linux, Darwin and FreeBSD:
 `platform/posix` also loads shared objects with the system's own loader,
 wherever a C runtime started the program. That is the case on Darwin and
 FreeBSD, and on Linux under `--link=libc`.
+
+### Where the library stops
 
 A program that needs something neither of the two covers yet reaches the
 operating system itself. The route differs between Linux and the C
@@ -2624,37 +2641,70 @@ checked for both.
 
 ## core/log
 
-Structured operational logging with zero ambient global state (D6484).
-Unlike `core/diag`, which collects source-positioned parser and checker
-notes, `core/log` emits typed key-value records through any caller-supplied
-`log.handler` (statically via `target: type is log.handler` or dynamically
-via `any log.handler` and `log.erased_over`).
+Structured logging: each record has a level, a message and typed
+key-value fields, and goes to a handler the caller passes. Nothing is
+kept in global state (D6484). `core/diag` is different: it collects the
+parser's and checker's notes at their source positions.
 
-Levels are the ordered atom set `trace | debug | info | warn | error`,
-with `threshold` adding `off` to silence a sink. `parse_level` and
-`parse_threshold` read level names ASCII case-insensitively.
+A stream sink formats each record it accepts and writes it as one line:
 
-Structured fields (`log.field`) borrow their key bytes and hold a typed
-payload built with `log.str`, `log.utf8_str`, `log.int`, `log.uint`,
-`log.hex`, `log.flag` and `log.float`. `log.emit_now` queries a
-`time.wall_clock` only when the sink is enabled at the record's level.
-Timestamps format as UTC RFC 3339 truncated to milliseconds for years
-0000–9999, as ISO 8601 expanded-year moments outside 0000–9999 within
-`core/date`'s range, and as decimal Unix seconds beyond it. Both
-`key_value` and `json_lines` preserve valid UTF-8 and replace malformed
-or truncated UTF-8 bytes with `\ufffd`; `json_lines` emits non-finite
-floats (`NaN`, `inf`, `-inf`) as quoted strings.
+```landin
+    out_writer: any io.writer = any(addr host)
+    mut kv_stream := log.stream_over(out_writer, io.out(host), log.info,
+                                     log.key_value)
+    try log.emit(addr kv_stream, log.debug, "filtered out", [])
+    name_utf8 := try text.from_bytes("alice smith")
+    try log.emit(addr kv_stream, log.info, "user login",
+                 [log.utf8_str("user", name_utf8), log.int("id", -42),
+                  log.uint("tries", 3), log.hex("flags", 0xdead),
+                  log.flag("admin", false), log.float("ms", 1.5),
+                  log.str("empty", ""), log.str("note", "a=b\"c\nd")])
+```
+
+The sink's minimum threshold is `log.info`, so it drops the `debug` record
+and writes the `info` one:
+
+```text
+level=info msg="user login" user="alice smith" id=-42 tries=3 flags=0xdead admin=false ms=1.5 empty="" note="a=b\"c\nd"
+```
+
+### Levels, fields and time
+
+- The levels are the ordered atom set `trace | debug | info | warn |
+  error`. A `threshold` adds `off`, which silences a sink. `parse_level`
+  and `parse_threshold` read level names in any ASCII case.
+- A field, `log.field`, borrows its key bytes and holds a typed payload.
+  `log.str`, `log.utf8_str`, `log.int`, `log.uint`, `log.hex`, `log.flag`
+  and `log.float` make one.
+- `log.emit_now` reads a `time.wall_clock` only when the sink is enabled
+  at the record's level.
+- A timestamp is written as UTC RFC 3339 truncated to milliseconds for
+  the years 0000 to 9999, as an ISO 8601 expanded-year moment outside
+  them within `core/date`'s range, and as decimal Unix seconds beyond it.
+
+### The two formats
+
+`key_value` writes logfmt and `json_lines` writes RFC 8259 JSON, one
+record a line. Both keep valid UTF-8 and replace malformed or truncated
+UTF-8 bytes with `�`. `json_lines` writes the non-finite floats as
+quoted strings: `NaN`, `inf` and `-inf`.
+
+### Sinks and adapters
+
+A sink is any `log.handler`. Code takes one statically, as `target: type
+is log.handler`, or dynamically, as `any log.handler` through
+`log.erased_over`.
 
 | Sink or adapter | Made by | Behaviour |
 |---|---|---|
-| stream | `log.stream_over` | Formats each accepted record in `key_value` (logfmt) or `json_lines` (RFC 8259) into a `stream_line_capacity` (512-byte, including `\n`) stack buffer and writes it in one call to an `any io.writer` and `io.file`; longer records fail with `io.io_failed` without calling `write`. |
-| buffer | `log.buffer_over` | Formats into a caller-supplied `[]mut u8` with zero allocation; rolls back and counts records that do not fit in `buffer_dropped` (both `buffer_written` and `buffer_dropped` saturate at `usize` maximum). |
-| memory | `log.memory_new` | Retains up to a fixed `capacity` of structured records without allocating (truncating messages at 128 bytes, keys at 32, text values at 64, and keeping at most 8 fields per record; `memory_dropped` saturates at `usize` maximum), inspectable by level, message and field key in tests or firmware. |
-| discard | `log.discard_sink` | Rejects every level and performs no work. |
-| filtered | `log.filter_over` | Gates an inner handler by a mutable minimum `threshold`. |
-| scoped | `log.scope_over` | Prepends caller-owned prefix fields to every forwarded record on the stack (up to `scoped_field_limit`, 32 fields). |
-| tee | `log.tee_over` | Forwards each record to `first` then `second`, checking each handler's `enabled`; fails fast without calling `second` if `first` returns `io.io_failed`. |
-| erased | `log.erased_over` | Adapts an `any log.handler` so generic helpers and adapters compose over dynamic sinks. |
+| stream | `log.stream_over` | Formats each accepted record in `key_value` or `json_lines` into a stack buffer of `stream_line_capacity`, 512 bytes including the `\n`, and writes it in one call to an `any io.writer` and `io.file`. A longer record fails with `io.io_failed` without calling `write`. |
+| buffer | `log.buffer_over` | Formats into a caller-supplied `[]mut u8` with no allocation. A record that does not fit is rolled back and counted in `buffer_dropped`; `buffer_written` and `buffer_dropped` both saturate at the `usize` maximum. |
+| memory | `log.memory_new` | Keeps up to a fixed `capacity` of structured records without allocating, for a test or firmware to inspect by level, message and field key. It truncates messages at 128 bytes, keys at 32 and text values at 64, and keeps at most 8 fields per record; `memory_dropped` saturates at the `usize` maximum. |
+| discard | `log.discard_sink` | Rejects every level and does no work. |
+| filtered | `log.filter_over` | Forwards to an inner handler only the records at or above a minimum `threshold`, which `log.set_threshold` changes. |
+| scoped | `log.scope_over` | Puts caller-owned prefix fields before every record it forwards, on the stack, up to `scoped_field_limit`, 32 fields. |
+| tee | `log.tee_over` | Forwards each record to `first` and then `second`, checking each handler's `enabled`. When `first` returns `io.io_failed` it fails at once, without calling `second`. |
+| erased | `log.erased_over` | Adapts an `any log.handler`, so generic helpers and adapters compose over sinks chosen at run time. |
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-log/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/log-structured/main.ldn).
@@ -2705,13 +2755,9 @@ a `caller` parameter of that type too and passes it on,
 The shape every serialization format's reader and writer has, code
 written once over it for any format, and a tree of values in storage the
 caller gives (D6505). A format conforms to `data.reader` and
-`data.writer` with its own functions, so a function written against the
-concepts compiles, for each format, to the calls it would make if it
-named the format wherever `--specialize` specializes its instance: under
-`all` when the tables are proven, and under `auto`, the default, when the
-instance is also the only one or worth its growth. The build report's
-`left_indirect` names each call still made through a table, as
-`any data.reader` makes them.
+`data.writer` with its own functions; each format's section says how.
+
+### Reading a record
 
 Reading a record names the keys it wants and skips the rest, in whatever
 order they come:
@@ -2750,6 +2796,8 @@ declared before the value that keeps it. Writing gives each record's or list's
 count first, `w.begin_record(target, 4)`, then `w.key(target, "rate")` and
 the value before each member, and `w.end_record(target)`.
 
+### The concepts
+
 | Concept entry | Reads or writes |
 |---|---|
 | `peek` | the kind of the next value: `data.record`, `list`, `text`, `bytes`, `integer` (negative), `unsigned` (non-negative), `float`, `boolean` or `nothing` |
@@ -2770,7 +2818,10 @@ the deepest input you accept, even when you supply all the node storage.
 A small firmware or fibre stack can run out before the reader reaches its
 nesting limit.
 
-Retained mode (D6506) reads into a `data.tree` over a slice of
+### A tree in your storage
+
+Reading value by value from the input, as the example above does, is
+immediate mode. Retained mode (D6506) reads into a `data.tree` over a slice of
 `data.node` and a slice of bytes the caller gives, `data.over(nodes,
 store)`, and allocates nothing; storage for nodes may be `zeroed`.
 
@@ -2789,6 +2840,16 @@ A tree is itself a `data.writer`, so the code that writes a format writes
 into one. It copies each key and text, so it outlives the reader that
 filled it, and it fails `data.full` when its nodes or bytes run out.
 
+### What generic code costs
+
+Because a format conforms with its own functions, a function written against the
+concepts compiles, for each format, to the calls it would make if it
+named the format wherever `--specialize` specializes its instance: under
+`all` when the tables are proven, and under `auto`, the default, when the
+instance is also the only one or worth its growth. The build report's
+`left_indirect` names each call still made through a table, as
+`any data.reader` makes them.
+
 A tree filled and read on firmware is in
 [the tree example](../compiler/tests/fixtures/runtime/library-shared-data-tree/main.ldn).
 
@@ -2798,16 +2859,10 @@ whose JSON and MessagePack readers and writers show a format's side.
 
 ## core/data/xml
 
-XML 1.0 (Fifth Edition) and Namespaces in XML 1.0 with zero heap
-allocation (D6565): an immediate streaming pull-parser and writer, a
-retained caller-storage DOM tree, and an optional projection into
-`core/data`'s `data.reader` and `data.writer` concepts for data-oriented
-XML. Errors use `data.refused`, `data.full` and `data.missing`, and
-`xml.position` returns the `data.position` (byte offset, 1-based line
-and 1-based column) of the offending byte, attribute or construct start.
-`<!DOCTYPE>` and custom DTD entities are refused; the XML declaration is
-consumed during parsing and not emitted by `copy_events` or stored in
-the DOM (call `write_declaration` before them when wanted).
+XML 1.0 (Fifth Edition) and Namespaces in XML 1.0, with no heap
+allocation (D6565): a streaming pull-parser and writer, a document tree
+in storage the caller gives, and a projection into `core/data`'s
+`data.reader` and `data.writer` for data-oriented XML.
 
 | Call | What it does |
 |---|---|
@@ -2816,15 +2871,31 @@ the DOM (call `write_declaration` before them when wanted).
 | `xml.attribute_at`, `attribute_named`, `attribute_ns`, `namespace_at` | inspects attributes and `xmlns` declarations on the current `start_element` |
 | `xml.depth`, `xml.position`, `xml.skip_element` | current nesting depth, byte/line/column position, and skipping to the matching `end_element` |
 | `xml.write_over(out, stack)`, `write_declaration`, `start_tag`, `write_attribute`, `write_namespace`, `write_text`, `write_cdata`, `write_comment`, `write_pi`, `end_tag`, `finish` | immediate streaming XML 1.0 writer over caller storage, escaping values and refusing malformed or unbound-prefix XML |
-| `xml.copy_events(addr p, addr w)` | streams an entire document from a parser to a writer with zero DOM allocation |
-| `xml.document_over(nodes, attrs, namespaces, store)`, `read_document`, `write_document`, `clear_document` | retained caller-storage DOM tree (cleared on failure) preserving namespaces, attributes, mixed content, CDATA, comments, PIs and ordered duplicate children |
+| `xml.copy_events(addr p, addr w)` | streams an entire document from a parser to a writer with no document tree |
+| `xml.document_over(nodes, attrs, namespaces, store)`, `read_document`, `write_document`, `clear_document` | a retained document tree, a Document Object Model (DOM), in caller storage, cleared on failure, preserving namespaces, attributes, mixed content, CDATA, comments, processing instructions and ordered duplicate children |
 | `xml.child_named`, `child_ns`, `next_child_named`, `node_attr`, `node_attr_ns`, `element_text` | queries retained DOM elements, attributes and ordered duplicate children |
 | `xml.data_read_at(addr doc, at)`, `xml.data_write_over(addr w, root, item)` | `xml.data_cursor` (`data.reader`) and `xml.data_writer` (`data.writer`) projecting data-oriented XML (`@name` attributes, `#text` for attribute-bearing text, child elements and leaf scalars; 64-byte key cap; mixed content refused) into `core/data` |
+
+### Failures, positions and what is refused
+
+- Errors use `data.refused`, `data.full` and `data.missing`.
+- `xml.position` returns the `data.position` of the offending byte,
+  attribute or construct start: its byte offset, and its line and column
+  from 1.
+- `<!DOCTYPE>` and custom entities of a document type definition (DTD)
+  are refused.
+- The XML declaration is consumed during parsing. `copy_events` does not
+  emit it and the DOM does not store it, so call `write_declaration`
+  before them when it is wanted.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-xml/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/data-xml/main.ldn).
 
 ## core/json
+
+JSON as RFC 8259 defines it: a validator, a reader and a compact writer
+over slices the caller gives, the reader and writer conforming to
+`core/data`'s concepts.
 
 Use `json.validate(input)` to check a whole RFC 8259 document without
 converting its numbers or saving its strings. To read values, start with
@@ -2833,92 +2904,146 @@ converting its numbers or saving its strings. To read values, start with
 failure, `json.position` gives the byte offset from zero and the line and
 byte column from one. CRLF counts as one line break.
 
-Strings must be UTF-8. A string without escapes borrows the input. An
-escaped key or value, including a surrogate pair written as two Unicode
-escapes, decodes into the scratch bytes you supplied. Give it room for
-the longest decoded string and copy it before the next reader call.
-Unpaired surrogates are refused. Objects can have repeated names. Both
-reader and writer allow up to 128 open containers.
+The executable example reads a document twice, once copying it straight
+to a writer and once into a tree:
 
-`json.write(output)` starts a compact document. Take the first
-`json.written(addr writer)` bytes on success. A fraction or exponent
-selects a float in `data.copy`. Other numbers must fit `i64` for negatives
-or `u64` for nonnegative integers. The float reader and writer use
-`core/text` for binary64 round trips. JSON has no representation for
-infinities, NaNs or byte strings.
+```landin
+    mut scratch: [32]u8 = zeroed
+    mut out: [256]u8 = zeroed
+    mut source := json.read(input, scratch)
+    mut target := json.write(out)
+    try data.copy(addr source, addr target)
+    try json.finish(addr source)
+    ok = data.named(out[0..<json.written(addr target)], expected)
+    return when not ok
+
+    mut nodes: [16]data.node = zeroed
+    mut store: [64]u8 = zeroed
+    mut tree := data.over(nodes, store)
+    mut again := json.read(input, scratch)
+    root := try data.read(addr again, addr tree)
+    try json.finish(addr again)
+```
+
+- Strings must be UTF-8. A string without escapes borrows the input. An
+  escaped key or value, including a surrogate pair written as two
+  Unicode escapes, decodes into the scratch bytes you supplied. Give it
+  room for the longest decoded string and copy it before the next reader
+  call.
+- Unpaired surrogates are refused. Objects can have repeated names. Both
+  reader and writer allow up to 128 open containers.
+- `json.write(output)` starts a compact document. Take the first
+  `json.written(addr writer)` bytes on success.
+- A fraction or exponent selects a float in `data.copy`. Other numbers
+  must fit `i64` for negatives or `u64` for nonnegative integers. The
+  float reader and writer use `core/text` for binary64 round trips.
+- JSON has no representation for infinities, NaNs or byte strings.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-json/main.ldn)
 shows both immediate and retained use.
 
 ## core/csv
 
+Rows of RFC 4180 CSV, read and written over slices the caller gives. A
+row is a `core/data` list of UTF-8 text fields.
+
 Use `csv.read(input, scratch, delimiter)` and `csv.write(output, delimiter)`
 for RFC 4180 rows. Pass `u8(',')` for comma. For another separator,
 pass a printable ASCII byte other than double quote, such as `u8(';')`,
 or use `u8('\t')` for tab. While `csv.has_row` holds, `data.copy`
-streams one row, a list of UTF-8 text fields. Use `data.read` and
-`data.write` to keep a row in a caller-supplied tree. The caller interprets
-headers and checks column counts.
+streams one row. Use `data.read` and `data.write` to keep a row in a
+caller-supplied tree. The caller interprets headers and checks column
+counts.
+
+### Reading field by field
 
 For individual fields, call `csv.begin_row`, then `csv.field` while
-`csv.more` holds and finally `csv.end_row`. A doubled quote decodes into
-scratch, which must fit that entire decoded field. Other fields borrow
-the input. The reader accepts CRLF and a final row without a terminator.
-Bare LF and bare CR are refused as row endings. Quoted fields may
-include either. Both reader and writer refuse DEL and other ASCII
-controls, including tab even in quotes unless tab is the delimiter.
-A malformed row or short scratch
-reports `data.refused`. Inspect `csv.position` on error. It scans the
-consumed prefix, so calling it for every field can take quadratic time.
+`csv.more` holds and finally `csv.end_row`.
+
+- A doubled quote decodes into scratch, which must fit that entire
+  decoded field. Other fields borrow the input.
+- The reader accepts CRLF and a final row without a terminator. Bare LF
+  and bare CR are refused as row endings. Quoted fields may include
+  either.
+- Both reader and writer refuse DEL and other ASCII controls, including
+  tab even in quotes unless tab is the delimiter.
+- A malformed row or short scratch reports `data.refused`. Inspect
+  `csv.position` on error. It scans the consumed prefix, so calling it
+  for every field can take quadratic time.
+
+### Writing
 
 Call `csv.start_row` with a positive count or `data.unknown`, then
-`csv.write_field` for each field. `csv.finish_row` emits CRLF. Use the first
-`csv.written` bytes on success and discard partial output on failure.
+`csv.write_field` for each field. `csv.finish_row` emits CRLF. Use the
+first `csv.written` bytes on success and discard partial output on
+failure.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-csv/main.ldn)
 
 ## core/toml
 
+TOML 1.0, in storage the caller gives: a reader that pulls one event at
+a time or keeps the whole document for lookup, a writer, and conversion
+through `core/data`.
+
+### Reading
+
 Read TOML 1.0 with `toml.read(input, nodes, store, keep)`. The reader
-borrows the UTF-8 input and two separate writable slices. With `keep`
-false, pull one event at a time with `toml.next`. It returns an index and
-a closing flag. Zero ends the document. A header selects a table, a
-scalar supplies a value and an array or inline table gives both an opening
-and a closing event. Inspect each event before advancing. Use
-`toml.finish` to check the rest of the input.
+borrows the UTF-8 input and two separate writable slices.
 
-With `keep` true, call `toml.finish` before looking up values in any
-order. Start at index zero, the root table. `toml.member` looks up a
-decoded key, returning zero if absent. To visit a container's children
-in order, scan indices from one up to but excluding `toml.count` and
-select those whose `toml.parent` is the container. `toml.key` gives the
-decoded name. `toml.value` gives the kind tag and the decoded `i64`,
-`f64` or boolean. `toml.content` gives decoded string bytes or the source
-spelling of a bare value, preserving time offsets and fractional digits.
-Offset date-times with second 60 must match a UTC leap second in the
-[IERS table](https://hpiers.obspm.fr/iers/bul/bulc/Leap_Second.dat)
-through Bulletin C 72. Later insertions need a table update. Local times
-and local date-times have no offset, so seconds from 0 to 60 are accepted.
-The reader refuses a leading UTF-8 byte order mark.
+- With `keep` false, pull one event at a time with `toml.next`. It
+  returns an index and a closing flag. Zero ends the document. A header
+  selects a table, a scalar supplies a value and an array or inline table
+  gives both an opening and a closing event. Inspect each event before
+  advancing. Use `toml.finish` to check the rest of the input.
+- With `keep` true, call `toml.finish` before looking up values in any
+  order. Start at index zero, the root table. `toml.member` looks up a
+  decoded key, returning zero if absent. To visit a container's children
+  in order, scan indices from one up to but excluding `toml.count` and
+  select those whose `toml.parent` is the container.
 
-Both modes index names to detect redefinitions. Allow one node for the
-root, one per named value or implicit parent and one per array element.
-Immediate mode reuses ordinary array item storage and the children of
-closed inline tables. It keeps entries for each `[[table]]` element and
-its named members. Lookup scans siblings, so checking distinct keys in
-one wide table can take quadratic time. Keep room in the byte store for decoded names and
-retained strings plus the longest bare token or temporary decoded string.
-A shortage reports `data.full`. Syntax and range errors report
-`data.refused`. Stop on failure. `toml.position` gives the reader's byte,
-line and byte column by scanning the consumed prefix. The initial UTF-8 check happens at byte zero.
+In either mode, `toml.key` gives the decoded name. `toml.value` gives the
+kind tag and the decoded `i64`, `f64` or boolean. `toml.content` gives
+decoded string bytes or the source spelling of a bare value, preserving
+time offsets and fractional digits.
+
+- Offset date-times with second 60 must match a UTC leap second in the
+  [IERS table](https://hpiers.obspm.fr/iers/bul/bulc/Leap_Second.dat)
+  through Bulletin C 72. Later insertions need a table update.
+- Local times and local date-times have no offset, so seconds from 0 to
+  60 are accepted.
+- The reader refuses a leading UTF-8 byte order mark.
+
+### Storage and failures
+
+Both modes index names to detect redefinitions.
+
+- Allow one node for the root, one per named value or implicit parent and
+  one per array element.
+- Immediate mode reuses ordinary array item storage and the children of
+  closed inline tables. It keeps entries for each `[[table]]` element and
+  its named members.
+- Lookup scans siblings, so checking distinct keys in one wide table can
+  take quadratic time.
+- Keep room in the byte store for decoded names and retained strings plus
+  the longest bare token or temporary decoded string.
+- A shortage reports `data.full`. Syntax and range errors report
+  `data.refused`. Stop on failure.
+- `toml.position` gives the reader's byte, line and byte column by
+  scanning the consumed prefix. The initial UTF-8 check happens at byte
+  zero.
+
+### Writing
 
 Start a writer with `toml.write(output)`. Append individual assignments
 with `toml.write_string` and `toml.write_scalar`, or use `toml.copy` on
 a fresh reader to preserve comments and layout while rewriting scalar
-values. `toml.write_document` emits a retained document as root assignments
-with quoted keys, nested inline tables and arrays. Only `toml.copy`
-reproduces headers. Take the first `toml.written` bytes
-only on success.
+values. `toml.write_document` emits a retained document as root
+assignments with quoted keys, nested inline tables and arrays. Only
+`toml.copy` reproduces headers. Take the first `toml.written` bytes only
+on success.
+
+### Converting through core/data
 
 For [cross-format conversion](../compiler/tests/fixtures/runtime/codec-toml-cross/main.ldn),
 `toml.data_read(addr doc)` finishes a retaining reader and returns a
@@ -2934,6 +3059,8 @@ one `toml.write_frame` per open container and one `toml.key_span` per
 key already written in all open records. A short workspace reports
 `data.full`. The writer requires one root record. It refuses duplicate
 keys, byte strings, null and unsigned values above the `i64` maximum.
+
+### Conformance
 
 To reproduce the TOML 1.0 checks, run the following from the repository
 root in the development shell, with a built compiler.
@@ -2957,28 +3084,44 @@ continues to read the keyword syntax of `landin.package`.
 
 ## core/cbor
 
+CBOR as RFC 8949 defines it: a reader of a sequence of items, a skipper
+and a writer, over slices the caller gives, the reader and writer
+conforming to `core/data`'s concepts.
+
+### Reading and skipping
+
 `cbor.read(input, scratch)` reads a sequence of RFC 8949 items.
-Definite byte and text strings borrow the input. An indefinite string
-joins its chunks in scratch and lasts until the next call. Text chunks
-must each be valid UTF-8. `cbor.skip` also handles tags, simple values,
-non-text keys and negative integers outside `i64`. It checks structure,
-leaving tag semantics and key uniqueness to the application. Nesting,
-including tags, is bounded at 32. After malformed input, use the
-position for diagnostics and start a fresh reader at a known item
-boundary. A failed skip can leave nested containers open.
+
+- Definite byte and text strings borrow the input. An indefinite string
+  joins its chunks in scratch and lasts until the next call. Text chunks
+  must each be valid UTF-8.
+- `cbor.skip` also handles tags, simple values, non-text keys and
+  negative integers outside `i64`. It checks structure, leaving tag
+  semantics and key uniqueness to the application.
+- Nesting, including tags, is bounded at 32.
+- After malformed input, use the position for diagnostics and start a
+  fresh reader at a known item boundary. A failed skip can leave nested
+  containers open.
+- When you expect exactly one item, compare the offset from
+  `cbor.position` after reading it with the input length.
+
+### Writing
 
 `cbor.write(output)` takes definite counts or `data.unknown`. The latter
 writes indefinite arrays and maps. Lengths and integers use the shortest
 head, floats use binary64 and keys stay in the order you supply.
 `cbor.written` gives the byte count. The common `core/data` interface
 represents text-keyed maps, lists, bytes, text, numbers, booleans and
-null. When you expect exactly one item, compare the offset from
-`cbor.position` after reading it with the input length.
+null.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-cbor/main.ldn)
 contrasts skipping and converting the Appendix A examples.
 
 ## core/msgpack
+
+MessagePack: a reader, a skipper and a writer over slices the caller
+gives, keeping extensions, the reader and writer conforming to
+`core/data`'s concepts.
 
 `msgpack.read(input)` borrows UTF-8 strings and binary payloads directly
 from the input. A map read as a `data.record` needs string keys.
@@ -2986,19 +3129,21 @@ Extensions have a signed type code and an opaque payload. Use
 `msgpack.has_extension`, `msgpack.read_extension` and
 `msgpack.write_extension` to preserve them, including timestamp payloads.
 
-A reader can have up to 128 maps and arrays open at once. Opening a
-129th returns `data.refused` and leaves `msgpack.position` at its header.
-`msgpack.skip` consumes one value iteratively, including extensions and
-deeper containers, without changing the open count. Compare the offset
-from `msgpack.position` with the input length to detect a trailing value.
+- A reader can have up to 128 maps and arrays open at once. Opening a
+  129th returns `data.refused` and leaves `msgpack.position` at its
+  header.
+- `msgpack.skip` consumes one value iteratively, including extensions and
+  deeper containers, without changing the open count.
+- Compare the offset from `msgpack.position` with the input length to
+  detect a trailing value.
 
 `msgpack.write(output)` needs the item or pair count before the first
 entry. Supply exactly that many entries and alternate keys and values
 in maps. The writer emits the count in the header and does not check it
 or key placement when you close the container. Integers use the shortest
 representation and floats are written as binary64. `msgpack.written`
-counts output bytes. Discard partial output on error with all three
-writers. A short output buffer gives `data.full`.
+counts output bytes. A short output buffer gives `data.full`. Discard
+partial output on error, as with the JSON and CBOR writers.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-msgpack/main.ldn)
 
@@ -3013,7 +3158,7 @@ One round converts a map with a five-element list through all three
 formats, checking the bytes after each conversion. On Linux x86-64
 (EPYC 7302), the median process CPU time of five runs of a million rounds
 each gave these figures. The sizes are the executable's text, data and
-BSS in bytes as reported by GNU `size`, including the checks and the tree.
+zero-initialized data (BSS) in bytes as reported by GNU `size`, including the checks and the tree.
 
 | Optimization | Text | Data | BSS | CPU time per round |
 | --- | ---: | ---: | ---: | ---: |
@@ -3033,13 +3178,18 @@ reachable through the generic readers and writers.
 
 ## core/sha2
 
+The hash functions SHA-256 and SHA-512, over state and output the caller
+owns.
+
 Start SHA-256 with `sha2.new_256()`. Pass its state and a slice of bytes to
 `sha2.update_256` as often as needed, including for an empty slice.
 `sha2.finalize_256` takes the state and a mutable slice of exactly 32 bytes.
 For SHA-512 use the suffix `_512` throughout and supply 64 bytes.
 A message must be shorter than 2^61 bytes for SHA-256 or 2^125 for SHA-512.
 
-All five hash and key derivation modules below use caller-owned memory.
+These rules hold for all five hash and key derivation modules,
+`core/sha2`, `core/sha3`, `core/blake3`, `core/hmac` and `core/hkdf`.
+Each uses caller-owned memory.
 Keep inputs, state and output separate. Finalization consumes the state.
 Start a fresh computation before adding more bytes. Addresses, lengths
 and the algorithm choice are public. Read the
@@ -3049,15 +3199,24 @@ and the algorithm choice are public. Read the
 
 ## core/sha3
 
+The SHA-3 hash functions of 224 to 512 bits and the extendable-output
+functions SHAKE128 and SHAKE256.
+
 Choose `sha3.new_224()`, `new_256()`, `new_384()` or `new_512()` for a
 fixed digest of 28, 32, 48 or 64 bytes. Use `sha3.shake_128()` or
 `sha3.shake_256()` for extendable output. All six take input through
 `sha3.update`. Pass the entire destination to `sha3.finalize` once.
 For SHAKE its length determines how many bytes to squeeze.
 
+The rules [core/sha2](../core/sha2) gives for caller-owned memory,
+finalization and secret data hold here too.
+
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-sha3/main.ldn)
 
 ## core/blake3
+
+The hash function BLAKE3, unkeyed, with a digest of 32 bytes or output of
+any length.
 
 For unkeyed BLAKE3, reserve a zeroed `blake3.state` and call
 `blake3.init` on it. Its tree stack alone takes 1,728 bytes. On a
@@ -3067,20 +3226,33 @@ Use `blake3.update` for each input slice and `blake3.finalize` once
 with a destination of 32 bytes for a digest or any length for extended
 output. Keep the total input below 2^64 bytes.
 
+The rules [core/sha2](../core/sha2) gives for caller-owned memory,
+finalization and secret data hold here too.
+
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-blake3/main.ldn)
 
 ## core/hmac
+
+HMAC, a message authentication code keyed by a secret, over SHA-256 or
+SHA-512.
 
 Start with a zeroed `hmac.state_256`. Call `hmac.init_256(s, key)`,
 append message bytes with
 `hmac.update_256` and write the full 32-byte tag with `hmac.finalize_256`.
 Use the suffix `_512` for HMAC-SHA-512 and a 64-byte tag. Keep the state
 as private as the key. The equality test in the example is for public
-test vectors only.
+test vectors only: `core/hmac` has no call that compares a received
+tag.
+
+The rules [core/sha2](../core/sha2) gives for caller-owned memory,
+finalization and secret data hold here too.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-hmac/main.ldn)
 
 ## core/hkdf
+
+HKDF, RFC 5869's derivation of keys from key material by HMAC, over
+SHA-256 or SHA-512.
 
 Start with a zeroed `hmac.state_256`. Pass it and the salt to `hkdf.init_256`
 and input key material in chunks to
@@ -3090,9 +3262,15 @@ context bytes into a destination of up to 8,160 bytes. Use the suffix
 `_512` for SHA-512 and up to 16,320 bytes. A longer request fails with
 `hkdf.too_long` and leaves the state and output intact for a retry.
 
+The rules [core/sha2](../core/sha2) gives for caller-owned memory,
+finalization and secret data hold here too.
+
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-hkdf/main.ldn)
 
 ## core/chacha
+
+ChaCha20-Poly1305: authenticated encryption and decryption over buffers
+the caller owns.
 
 Use `chacha.seal(key, nonce, aad, input, output, tag)` for ChaCha20-Poly1305.
 Choose a secret 32-byte key and a 12-byte nonce. **Never reuse a nonce
@@ -3113,21 +3291,28 @@ leaves the entire output unchanged, including any previous message there.
 
 ## core/gcm
 
-`gcm.seal` and `gcm.open` implement AES-GCM with a 16-, 24- or 32-byte
-key. Use the same argument order and separate buffers as for
-ChaCha20-Poly1305. Use a fresh 12-byte nonce for every
+AES-GCM: authenticated encryption and decryption with a 16-, 24- or
+32-byte key, over buffers the caller owns.
+
+`gcm.seal(key, nonce, aad, input, output, tag)` encrypts and
+`gcm.open(key, nonce, aad, input, output, tag)` decrypts, with the same
+argument order as `core/chacha`'s. Pass separate buffers: as many bytes
+of output as of input, and 16 bytes of tag. Use a fresh 12-byte nonce for every
 encryption under a key and the full 16-byte tag. Reusing a nonce can
 expose plaintext and allow forgery.
 
 The input limit is 2^36 − 32 bytes and the associated data limit is
 2^61 − 1 bytes. Invalid lengths trap. A failed authentication returns
-`false` and leaves the output unchanged. Both modules clear their
-working buffers. Clear your own key with `mem.zero_explicit` when you
+`false` and leaves the output unchanged. `core/gcm` and `core/chacha`
+both clear their working buffers. Clear your own key with `mem.zero_explicit` when you
 finish using it. See the [verification limits](crypto-verification.md#authenticated-encryption).
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-gcm/main.ldn)
 
 ## core/curve25519
+
+Key agreement by X25519 and signatures by pure Ed25519, over buffers
+the caller owns.
 
 For X25519 key exchange, call
 `curve25519.x25519(scalar, peer, output)` with three separate 32-byte
@@ -3220,10 +3405,18 @@ result is, which is the target's own.
 | `math.floor`, `math.ceil`, `math.trunc`, `math.round`, `math.round_even` | Rounding to an integer; `round` takes a half away from zero, `round_even` to the even neighbour. |
 | `math.remainder`, `math.remainder_nearest` | `x - n * y` for `n` the quotient truncated, as integer `%` does, or rounded to nearest, IEEE's remainder. |
 | `math.classify`, `math.is_nan`, `math.is_infinite`, `math.is_finite`, `math.is_normal`, `math.is_negative` | What kind of value a float holds, and its sign bit. |
-| `math.abs`, `math.copy_sign`, `math.next_after`, `math.scale`, `math.split`, `math.whole_and_fraction`, `math.min`, `math.max` | The representation: magnitude, sign, the next float, a power of two, the fraction and exponent, the whole and fractional parts, and the lesser or greater, NaN ignored. |
+| `math.abs`, `math.copy_sign`, `math.next_after`, `math.scale`, `math.split`, `math.whole_and_fraction`, `math.min`, `math.max` | The representation: magnitude, sign, the next float, a power of two, the fraction and exponent, the whole and fractional parts, and the lesser or greater; `min` and `max` drop a NaN, as the paragraph after this table says. |
 | `math.pi`, `math.tau`, `math.e`, `math.ln_2`, `math.ln_10`, `math.log2_e`, `math.log10_e`, `math.sqrt_2`, `math.sqrt_half` | The constants, as `f64`. |
 | `math.largest`, `math.least_normal`, `math.least_subnormal`, `math.epsilon`, `math.precision`, `math.least_exponent`, `math.greatest_exponent`, `math.infinity`, `math.nan` | The width's facts, for generic code: `math.epsilon(item: item)`; its positive infinity, and a positive quiet NaN with no payload. |
 | `math.to_f64`, `math.from_f64` | A value widened to `f64` exactly, and an `f64` rounded once to the width, an infinity where it overflows: a constant written once for both widths. |
+
+`math.min` and `math.max` drop a NaN: when one operand is NaN they return
+the other, as C's `fmin` and `fmax` do. A clamp written with them turns a
+NaN into the bound, so `math.min(1.0, 2.0 * tail)` turns a NaN `tail`,
+from invalid input, into 1.0. A comparison keeps the NaN instead, since
+an ordered comparison with a NaN is false: after
+`if p > 1.0 then p = 1.0 end if`, a NaN `p` is still NaN. Test
+`math.is_nan` first where a NaN must be reported.
 
 Every call takes either width: `math.sin(x)` is the `f32` sine when `x`
 is an `f32`. A float literal alone is an `f32` [0210], so `math.sqrt(2.0)`
@@ -6117,6 +6310,9 @@ locale's data; it does not fit RV32's 32 KiB.
 
 ## strings/base64
 
+Base64, RFC 4648's encoding of bytes as text, in the standard or the
+URL-safe alphabet, padded or not, over slices the caller supplies.
+
 Choose the alphabet and padding the protocol specifies. For example,
 `base64.encode(bytes, out, base64.url_safe, base64.unpadded)` uses
 `-` and `_` and omits trailing `=`. For standard padded Base64 use
@@ -6134,15 +6330,21 @@ A short output slice or malformed input leaves the destination untouched.
 
 ## strings/hex
 
+Hexadecimal text of bytes, two digits a byte, over slices the caller
+supplies.
+
 `hex.encode(bytes, out, hex.lower)` writes two lowercase hexadecimal
 digits per byte. Use `hex.upper` for RFC 4648 Base16. `hex.decode(digits,
 out)` accepts either case, even mixed, and requires complete pairs without
-a prefix or separators. As with Base64, supply separate slices and read
-only the returned count of bytes. An error leaves the output untouched.
+a prefix or separators. Supply separate slices for input and output, and
+read only the returned count of bytes. An error leaves the output untouched.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-hex/main.ldn)
 
 ## strings/uuid
+
+UUIDs: version 4, of random bytes, and version 7, ordered by time, made,
+read from text and written as text.
 
 `uuid.v4(entropy)` draws sixteen bytes from an `io.entropy` provider.
 `uuid.v7(clock, entropy)` reads a `time.wall_clock` once for Unix
@@ -6161,6 +6363,10 @@ case. It accepts all versions, including the special Nil and Max values.
 
 ## strings/url
 
+URI references as RFC 3986 defines them: checked and taken apart,
+resolved against a base, normalized, and their components
+percent-encoded and decoded.
+
 `url.parse(source)` checks the generic ASCII syntax of an RFC 3986 URI
 reference. If it returns `r`, read the path as
 `source[r.path.first..<r.path.past]`. A trailing `?` makes
@@ -6178,8 +6384,8 @@ recovery, international domain conversion or scheme-specific host checks.
 
 `url.encode(bytes, out)` quotes a component, including any slash, plus or
 space. Supply UTF-8 bytes for text. `url.decode(bytes, out)` decodes
-once, preserves literal plus and may return arbitrary bytes. Use separate
-input and output slices for all four writers. Keep only the returned byte
+once, preserves literal plus and may return arbitrary bytes. `url.resolve`, `url.normalize`, `url.encode`
+and `url.decode` each take separate input and output slices. Keep only the returned byte
 count on success and discard any partial output on failure.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-url/main.ldn)
@@ -6420,12 +6626,12 @@ interleave.
 
 ## hosted/system
 
+What a hosted program needs that does not wait, the same under either
+waiting provider.
+
 On the browser target, `system.new()` gives access to the three standard
 streams and the calling Worker's error cell. There are no arguments.
 The file and directory operations below require a host with a filesystem.
-
-What a hosted program needs that does not wait, the same under either
-waiting provider.
 
 The provider is `host`, made by `new`. The module is written over
 `platform/posix`, and on Windows over `platform/windows`, and is imported
@@ -6728,15 +6934,87 @@ Blocks a C library allocated are not in the heap's counts.
 
 ## hosted/http
 
-An HTTP/1.1 client connects with `net.connect` and sends a request. A
-server takes a connection from `net.accept`, reads a request and sends
-a response. Either can use `hosted/blocking` or `hosted/events`. To put
-TLS beneath HTTP, pass a provider whose `io.reader` and `io.writer`
-transfer the plaintext of that connection. HTTP never opens or closes
-a socket itself.
+HTTP/1.1 messages over a connection the program already holds: a client
+sends requests and reads responses, and a server reads requests and
+sends responses. HTTP never opens or closes a socket itself. A client
+connects with `net.connect`, a server takes a connection from
+`net.accept`, and either can use `hosted/blocking` or `hosted/events`.
+To put TLS beneath HTTP, pass a provider whose `io.reader` and
+`io.writer` transfer the plaintext of that connection.
 
-Both clients pipeline two requests before reading the responses.
-The blue connection stays open for a third exchange.
+### One request and one response
+
+A client sends one request and a server answers it, both ends in one
+thread over a loopback connection:
+
+```landin
+    mut head: [512]u8 = zeroed
+    mut body: [64]u8 = zeroed
+
+    -- The client sends a request; GET has no body.
+    mut client_out: http.stream = zeroed
+    try http.send(client_out, host, client, false, false,
+                  "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n", "")
+
+    -- The server reads it and answers.
+    mut server_in: http.stream = zeroed
+    request := try http.receive(server_in, host, server, false, false, head, body)
+    target := head[request.method_end + 1..<request.target_end]
+    fail io.io_failed when not text.equal_bytes(target, "/hello")
+    mut server_out: http.stream = zeroed
+    try http.send(server_out, host, server, true, false,
+                  "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", "hello")
+
+    -- The client reads the response: its request was no HEAD.
+    mut client_in: http.stream = zeroed
+    response := try http.receive(client_in, host, client, true, false, head, body)
+    fail io.io_failed when response.status <> 200
+    fail io.io_failed when not text.equal_bytes(body[0..<response.size], "hello")
+```
+
+- The first flag of `send` and `receive` says which kind of message it
+  is: a response (`true`) or a request (`false`). A server reads with both
+  flags false.
+- For a response, the second flag must say whether its request was HEAD.
+  Keep that fact for each request, in pipeline order.
+- In a request that `receive` read, the method is
+  `head[0..<request.method_end]` and the origin-form target is
+  `head[request.method_end + 1..<request.target_end]`.
+- Give `send` a complete head, including the empty line, and the decoded
+  body apart from it.
+
+### Who owns what
+
+| What | Who owns it | What to do with it |
+|---|---|---|
+| The connection | The caller. HTTP never opens or closes it. | On any failure close the connection and discard both streams. When either stream is `retired` after a success, finish the current exchange and close. Set transport time limits for untrusted peers. |
+| An `http.stream` | The caller: one zeroed stream per direction, kept for the life of each connection. | Read and write in order, with only one operation per direction at a time. The reader retains bytes of later messages in its stream. |
+| The `head` and `body` that `receive` fills | The caller, as separate buffers. | Only the first `head_size` and `size` bytes belong to this message. The head includes the empty line. The body has no chunk framing. |
+| The head and body given to `send` | The caller. | Construct the head from trusted fields only: validation cannot tell an injected, well-formed field from one the caller intended. |
+
+### When a stream retires
+
+Every failure of `send` or `receive` retires its stream, and so does a
+message that ends the connection. Any later call on a retired stream
+fails `http.invalid` and reads or writes nothing.
+
+| What happens | The call | The stream | What the caller does |
+|---|---|---|---|
+| An informational response, 1xx | succeeds | stays open | Reads again for the same request until its final response arrives. |
+| An informational response with `Connection: close` | `send` and `receive` both fail `http.invalid`; the writer emits none of that head, and the reader treats the exchange as incomplete even if it has buffered another response | retires | Closes without retrying. |
+| A message with `Connection: close` | succeeds | retires | Finishes the exchange and closes. |
+| A response that permits a body and has neither Content-Length nor chunked framing | succeeds; the body ends at the end of input | retires | Closes. |
+| The end of input inside a message | fails `http.invalid` | retires | Closes. |
+| The end of input while waiting for the next request | fails `http.invalid` | retires | Closes. |
+| A body or head over the caller's buffer, or a line over its limit | fails `http.too_large` | retires | Closes. |
+| Unsupported or malformed input | fails `http.invalid` | retires | Closes. |
+| A transport failure, including a writer reporting zero progress on nonempty input | fails `io.io_failed`; a write may already have sent part of the message | retires | Closes. |
+
+### Pipelining
+
+Both clients of the executable example pipeline two requests before
+reading the responses. The blue connection stays open for a third
+exchange.
 
 ```landin
     if state.second then
@@ -6752,52 +7030,27 @@ The blue connection stays open for a third exchange.
     a := try http.receive(rx, host, fd, true, false, head, data)
 ```
 
-The first flag selects a response (`true`) or a request (`false`).
-For a response the second flag must say whether its request was HEAD.
-Keep that fact for each request in pipeline order. After a successful
-informational reply, read again for the same request until its final
-response arrives. An informational response with `Connection: close`
-would end the stream before the final response. Both calls refuse it
-with `http.invalid` and retire the stream. The writer emits none of
-that head. The reader treats the exchange as incomplete even if it has
-buffered another response. Close without retrying.
+### Framing, limits and what is refused
 
-A server reads with both flags false. The method is `head[0..<request.method_end]` and the
-origin-form target is `head[request.method_end + 1..<request.target_end]`.
-
-- Keep one zeroed stream per direction for the life of each connection.
-  Read and write in order, with only one operation per direction at a
-  time. The reader retains bytes of later messages. On any failure close
-  the connection and discard both streams. A write may already have sent
-  part of the message. When either stream is `retired` after success,
-  finish the current exchange and close. Set transport time limits for
-  untrusted peers.
-- Give `send` a complete head, including the empty line. Construct it from
-  trusted fields only. Validation cannot tell an injected, well-formed
-  field from one the caller intended. Supply the decoded body separately.
-  Use Content-Length or Transfer-Encoding chunked for nonempty requests.
-  For chunked messages the writer adds chunk sizes and the terminator.
-  A response that permits a body and has neither field ends at EOF.
-- `receive` fills separate caller buffers. Only the first `head_size`
-  and `size` bytes belong to this message. The head includes the empty
-  line. The body has no chunk framing. The head limit is 32768 bytes,
-  each line at most 8192 before CRLF, and a chunk size line at most
-  128 including CRLF. Chunk extensions are checked and ignored.
-  Buffer and line limits give `http.too_large`.
+- Use Content-Length or Transfer-Encoding chunked for nonempty requests.
+  For chunked messages the writer adds the chunk sizes and the
+  terminator.
+- The head limit is 32768 bytes, each line at most 8192 before CRLF,
+  and a chunk size line at most 128 including CRLF. Buffer and line
+  limits give `http.too_large`. Chunk extensions are checked and ignored.
 - Only HTTP/1.1 is accepted. HTTP/1.0 requests and responses are refused.
-  This interface accepts origin-form requests with one Host (up to
-  1024 bytes), just chunked as a transfer coding, and only close or
-  keep-alive as a Connection value. It refuses absolute-form targets,
-  `OPTIONS *`, leading blank lines, Connection lists, duplicate lengths, mixed
-  framing, bare line endings, folded fields, trailers, Expect, upgrades
-  and CONNECT. Unsupported or malformed input and premature EOF give
-  `http.invalid`, as does EOF while waiting for the next request.
-  Transport failures, including a writer reporting zero progress on
-  nonempty input, give `io.io_failed`.
+- The interface accepts origin-form requests with one Host (up to 1024
+  bytes), just chunked as a transfer coding, and only close or keep-alive
+  as a Connection value.
+- It refuses absolute-form targets, `OPTIONS *`, leading blank lines,
+  Connection lists, duplicate lengths, mixed framing, bare line endings,
+  folded fields, trailers, Expect, upgrades and CONNECT, each with
+  `http.invalid`.
 
 [Executable example](../compiler/tests/fixtures/runtime/http-events/main.ldn)
 
-Two clients and two servers run as fibres. A separate blocking exchange
+A blocking exchange sends the one request and response shown first. Two
+clients and two servers then run as fibres. A separate blocking exchange
 checks that the server refuses a request with conflicting length fields
 and discards the next request on that connection.
 
@@ -6928,16 +7181,31 @@ one.
 
 ## hosted/workers
 
-`workers.team` provides `dense.workers` over `hosted/thread`. For example,
-with a mutable byte slice `stacks`, use
+Threads for `numeric/dense`'s threaded operations: `workers.team`
+provides `dense.workers` over `hosted/thread`, and the caller is one of
+the team's participants.
+
+For example, with a mutable byte slice `stacks`, use
 `team: workers.team = (host: system.new(), backing: stacks, participants: 4)`
 and call `dense.multiply_threaded(team, c, 1.0, a, b, 0.0, scratch)`.
-The caller runs one share and starts up to three threads. Lend the
-backing exclusively for the call, allowing space for the group header,
-alignment and the threads' stacks. If the group cannot be made or a thread cannot start,
-the caller runs the affected shares. Wrap the team in `workers.measured`
-with a pointer to a zeroed `workers.counts` to count successful starts
-and shares the caller took over.
+
+- The caller runs one share and starts up to three threads: a team of
+  `participants` is the caller and up to `participants - 1` threads.
+- Lend the backing exclusively for the call, allowing space for the group
+  header, alignment and the threads' stacks.
+- If the group cannot be made or a thread cannot start, the caller runs
+  the affected shares.
+- Wrap the team in `workers.measured` with a pointer to a zeroed
+  `workers.counts` to count successful starts and the shares the caller
+  took over.
+
+The executable example makes a measured team over 1 MiB of stacks:
+
+```landin
+    pool: workers.team = (host: system.new(), backing: stacks[0..<1048576], participants: 4)
+    mut totals: workers.counts = zeroed
+    team: workers.measured = (pool: pool, totals: addr totals)
+```
 
 [Executable example](../compiler/tests/fixtures/runtime/dense-threaded/main.ldn)
 

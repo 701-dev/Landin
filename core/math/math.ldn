@@ -307,14 +307,16 @@ public whole_and_fraction: (item: type is floating, x: item)
     fraction = parts_fraction
 end whole_and_fraction
 
---- The lesser of `x` and `y`; if one is NaN, the other.  -0.0 is taken as
---- less than +0.0.  Exact.  C's `fmin`.
+--- The lesser of `x` and `y`; if one is NaN, the other, so a NaN does not
+--- reach the result: compare with `<` to keep one.  -0.0 is taken as less
+--- than +0.0.  Exact.  C's `fmin`.
 public min: (item: type is floating, x: item, y: item) -> (result: item) =
     result = item.min(x, y)
 end min
 
---- The greater of `x` and `y`; if one is NaN, the other.  +0.0 is taken
---- as greater than -0.0.  Exact.  C's `fmax`.
+--- The greater of `x` and `y`; if one is NaN, the other, so a NaN does not
+--- reach the result: compare with `>` to keep one.  +0.0 is taken as
+--- greater than -0.0.  Exact.  C's `fmax`.
 public max: (item: type is floating, x: item, y: item) -> (result: item) =
     result = item.max(x, y)
 end max
