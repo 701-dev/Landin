@@ -778,8 +778,8 @@ locked example.com/demo/words v1.2.0
   unchanged.
 - If you edited the manifest while the fetch ran, or the staged earlier
   text in `.landin/landin.package.old` changed, `refine add` leaves both
-  files as it finds them and says so, and says too when that file no
-  longer holds the earlier text. While the file is there, every `refine
+  files as it finds them and says so; that file then holds the earlier
+  text unless it was changed too. While the file is there, every `refine
   add` is refused, status 2, until you remove it.
 
 A module may import its own package, the library and the packages its
@@ -795,8 +795,9 @@ it changes the existing `needs` line and says so. The lock keeps a
 version it already holds while that version still serves every `needs`
 line. So asking for a lower release of the same major leaves the higher
 one locked, and `refine tree` shows it as `(locked VERSION)`. A commit
-stays as written, and for a package an `instead` line replaces, the
-replacement's version is the one compared. To lock the newest release,
+stays as written. For a package an `instead` line replaces with another
+location, that location's version is the one compared; one a local
+checkout replaces is not locked. To lock the newest release,
 not a pre-release, of each major version needed, run `refine fetch
 --update`; a pre-release asked for stays when no release of its major is
 higher.
