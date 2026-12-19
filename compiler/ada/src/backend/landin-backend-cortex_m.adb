@@ -1686,14 +1686,16 @@ package body Landin.Backend.Cortex_M is
       Facts : Landin.Targets.Target_Facts;
       Maximum : Landin.Targets.Byte_Count;
       Registers : access constant Register_Plan := null;
-      Deferring : Boolean := False) return Frame;
+      Deferring : Boolean := False;
+      Thumb2 : Boolean := False) return Frame;
 
    function Allocated_Frame
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
       Facts : Landin.Targets.Target_Facts;
       Maximum : Landin.Targets.Byte_Count;
       Registers : access constant Register_Plan := null;
-      Deferring : Boolean := False) return Frame
+      Deferring : Boolean := False;
+      Thumb2 : Boolean := False) return Frame
    is
       package IR renames Landin.IR;
       package L renames Landin.Targets.Layouts;
@@ -1710,6 +1712,17 @@ package body Landin.Backend.Cortex_M is
       Count : Natural := 0;
       Block_Homes : Natural := 0;
       Heap_Count : Natural := 0;
+      function Element_Reaches return Value_Marks;
+      function Element_Reaches return Value_Marks is
+         Result : Value_Marks (1 .. IR.Value_Count (Of_Unit, Item));
+      begin
+         Find_Element_Reaches (Of_Unit, Item, Facts, Thumb2, Result);
+         return Result;
+      end Element_Reaches;
+      --  The element addresses the emission leaves unformed (D5437).
+      Reached : constant Value_Marks :=
+        (if Deferring then Element_Reaches
+         else [1 .. IR.Value_Count (Of_Unit, Item) => IR.No_Value]);
 
       --  Keep the lowest available home, as the former linear search did.
       --  A heap bounds selection by the logarithm of the block's peak
@@ -1854,6 +1867,34 @@ package body Landin.Backend.Cortex_M is
             end;
          end loop;
          if Deferring then
+            --  D5437: an element address not formed reads its index at
+            --  each access, as Allocate_Registers extends it, so the
+            --  index's home stays its own until the last access.  Freed
+            --  at the address, it went to the next value spilled, which
+            --  overwrote it before an access reloaded it (D6937).
+            for Position in 1 .. IR.Length
+              (Of_Unit, Item, IR.Block_Id (Block))
+            loop
+               declare
+                  Value : constant IR.Value_Id := IR.Nth_Value
+                    (Of_Unit, Item, IR.Block_Id (Block), Position);
+                  Anchor : constant IR.Value_Id :=
+                    Reached (Positive (Value));
+               begin
+                  if IR."/=" (Anchor, IR.No_Value)
+                    and then IR.Op_Of (Of_Unit, Item, Value)
+                      in IR.Load_Indirect | IR.Store_Indirect
+                  then
+                     declare
+                        Index_Value : constant Positive := Positive
+                          (IR.Nth_Operand (Of_Unit, Item, Anchor, 1));
+                     begin
+                        Last.Data (Index_Value) := Natural'Max
+                          (Last.Data (Index_Value), Position);
+                     end;
+                  end if;
+               end;
+            end loop;
             --  D2120: a widening made where it is read reads its operand
             --  there, so the operand's home stays its own until the
             --  widening's last reader, as its register does in the plan.
@@ -2092,7 +2133,10 @@ package body Landin.Backend.Cortex_M is
          Reserved : constant Landin.Targets.Byte_Count :=
            Extent (Allocated_Frame
              (Of_Unit, Item, Facts, Limit,
-              Deferring => Options.Optimize /= Landin.Optimization.None));
+              Deferring => Options.Optimize /= Landin.Optimization.None,
+              --  Thumb-2 leaves more element addresses unformed, so its
+              --  index homes live at least as long: the larger frame.
+              Thumb2 => True));
       begin
          return Reserved <= Limit and then Calls_Fit (Reserved);
       end;
@@ -12325,7 +12369,8 @@ package body Landin.Backend.Cortex_M is
                   Emit_Routine
                     (Item, Allocated_Frame
                        (Of_Unit, Item, Facts, 16#FFFF_FFC0#,
-                        Deferring => Recording /= null));
+                        Deferring => Recording /= null,
+                        Thumb2 => Thumb2));
                   if Recording /= null then
                      --  D2108: a second emission may write a register
                      --  the first left alone, where the plan holds a
@@ -12353,7 +12398,8 @@ package body Landin.Backend.Cortex_M is
                               Emit_Routine
                                 (Item, Allocated_Frame
                                    (Of_Unit, Item, Facts, 16#FFFF_FFC0#,
-                                    Placed'Access, Deferring => True),
+                                    Placed'Access, Deferring => True,
+                                    Thumb2 => Thumb2),
                                  Registers => Placed'Access);
                               Kept := Holds (Placed, Recording.all);
                               exit when Kept;
