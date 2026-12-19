@@ -831,7 +831,7 @@ delimiter; firmware images that reach `core/text` within their limits.
 
 ### R22.119 — The `numeric` leaders
 
-Status: planned
+Status: active
 Depends on: R22.115
 
 The largest multiples left in `methods` at the last whole-library run,
