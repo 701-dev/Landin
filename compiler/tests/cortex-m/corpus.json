@@ -1851,7 +1851,17 @@
       "mode": "execute"
     },
     "runtime/crypto-erasure-ed25519-sign": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 32568 bytes at none/off; at none/off RV32's needs FLASH 34472 of this lane's 32 KiB, over by 1704, Ed25519 signing beside the stack scan (D7158)."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 32568 bytes at none/off; at none/off RV32's needs FLASH 34216 of this lane's 32 KiB, over by 1448, Ed25519 signing beside the stack scan (D7158)."
+        }
+      }
     },
     "runtime/crypto-erasure-gcm": {
       "mode": "execute"
@@ -1935,7 +1945,13 @@
       "mode": "execute"
     },
     "runtime/crypto-wipe-hash-states": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 30968 bytes at none/off; at none/off RV32's needs FLASH 32968 of this lane's 32 KiB, over by 200; sifive-e's map fits it."
+        }
+      }
     },
     "runtime/crypto-wipe-sponge-states": {
       "mode": "execute"

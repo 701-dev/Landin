@@ -353,9 +353,13 @@ them, not the library. The HMAC patterns include the message and the inner chain
 each of its blocks, and HKDF's include every chaining state of its
 extract. The entries run after a success, a refused
 `open`, a refused tag, a zero exchange, and an HKDF `too_long` followed
-by a retry and by a wipe. Each streaming hash also stops after `init`
-or `update`, with its state still live, so its own frames are scanned
-before a later call reuses them; only the stack is searched then. Entry
+by a retry and by a wipe. Each streaming hash, MAC and key derivation
+also stops after `init` or `update`, and HKDF after a refused
+finalization, with its state still live, so its own frames are scanned
+before a later call reuses them; only the stack is searched then. HKDF's
+expansion patterns are each output block's own HMAC, over the previous
+block, the info and the counter. `ed_verify` is the one public entry not
+scanned: a public key, a message and a signature are all it reads. Entry
 0 copies a key into a local without wiping it, and each program fails
 unless the scan finds that copy in the region. A
 program also fails if an entry reaches the bottom 64 bytes of the

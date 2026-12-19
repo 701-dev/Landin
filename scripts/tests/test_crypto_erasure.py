@@ -77,6 +77,50 @@ class Fixtures(unittest.TestCase):
         self.assertEqual([label for label, _ in entry.patterns], ["long"])
 
 
+class ClearLengths(unittest.TestCase):
+    """Each clear D7157 added or changed takes its length
+    from `sizeof` of the type its binding is declared with, in the routine
+    that declares it, so it covers the binding and nothing beside it."""
+
+    #  (file, binding, how many clears of it)
+    CLEARS = [("core/sha3/sha3.ldn", "row", 1), ("core/sha3/sha3.ldn", "s", 1),
+              ("core/blake3/blake3.ldn", "right", 1), ("core/blake3/blake3.ldn", "top", 1),
+              ("core/blake3/blake3.ldn", "next", 1), ("core/blake3/blake3.ldn", "block", 1),
+              ("core/blake3/blake3.ldn", "s", 1), ("core/sha2/sha256.ldn", "s", 1),
+              ("core/sha2/sha512.ldn", "s", 1), ("core/gcm/gcm.ldn", "s", 1),
+              ("core/chacha/chacha.ldn", "s", 1), ("core/curve25519/ed.ldn", "p", 1),
+              ("core/curve25519/x.ldn", "s", 1)]
+
+    @staticmethod
+    def size_of(declared):
+        """What `sizeof` expression covers a binding of this type."""
+        import re
+        array = re.fullmatch(r"\[(\d+)\](\w+)", declared)
+        return ({f"sizeof {declared}", f"{array[1]} * sizeof {array[2]}"} if array
+                else {f"sizeof {declared}"})
+
+    def test_each_clear_spans_its_bindings_declared_type(self):
+        import re
+        for path, name, count in self.CLEARS:
+            lines = (ROOT / path).read_text().splitlines()
+            found = 0
+            for i, line in enumerate(lines):
+                if f"usize(addr {name})" not in line or not (
+                        "erase(" in line or "ptr mut [" in line):
+                    continue
+                start = max(j for j in range(i + 1) if re.match(r"^\w+: \(", lines[j]))
+                routine = "\n".join(lines[start:i + 8])
+                declared = re.search(rf"\b{name}: ([\w.\[\]]+)", routine)
+                self.assertTrue(declared, (path, name, i + 1))
+                window = "\n".join(lines[i:i + 8])
+                sizes = set(re.findall(r"(\d+ \* sizeof \w+|sizeof [\w.]+)", window))
+                if "ptr mut [1]u8" in line or "erase(" in line or "ptr mut [5" in line:
+                    self.assertTrue(sizes & self.size_of(declared[1]),
+                                    (path, name, i + 1, declared[1], sizes))
+                    found += 1
+            self.assertEqual(found, count, (path, name))
+
+
 class Report(unittest.TestCase):
     """The report counts a control only as a contiguous copy in the region."""
 
@@ -113,6 +157,37 @@ class Compiled(unittest.TestCase):
         self.assertTrue(any(r[0] == "control" and r[2].startswith("copy") for r in rows))
         self.assertFalse([r for r in rows if r[0] != "control"
                           and not r[2].startswith("spilled")])
+
+
+    def test_the_report_finds_a_copy_that_overlaps_a_shorter_match(self):
+        # The review's case: 8 bytes of the secret, then from the eighth
+        # byte on 16 more that stand in a row of it elsewhere.
+        refine = Path(os.environ["LANDIN_REFINE"])
+        s = erasure.secret("sha256 message", 100)
+        h = s[6:14] + s[27:42]
+        self.assertEqual(h[7:], s[26:42])
+        program = (erasure.SCANNER.format(depth32=3584, size32=3584,
+                                          window=erasure.REPORT_WINDOW)
+                   + erasure.literal("secrets", s) + erasure.literal("planted", h)
+                   + erasure.REPORT_RESIDUE + """
+public main: () -> (code: i32) =
+    for i in usize(0)..<lenof planted do
+        snapshot[100 + i] = planted[i]
+    end for
+    _ = residue(1, 0, secrets, snapshot[0..<0])
+    code = 0
+    for i in usize(0)..<recorded do
+        if i32(records[i][4]) > code then
+            code = i32(records[i][4])
+        end if
+    end for
+end main
+""")
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "main.ldn"
+            source.write_text(program)
+            status, _ = erasure.compile_run(refine, source, "linux-x86-64", "size/auto", work)
+        self.assertEqual(status, 16)
 
 
 if __name__ == "__main__":

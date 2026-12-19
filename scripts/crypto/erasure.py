@@ -497,8 +497,9 @@ class Family:
     bytes the snapshot holds on a 32-bit target, where an entry needs it
     for something besides the scan."""
 
-    def __init__(self, name, summary, entries, depth32=3584, scratch32=0):
+    def __init__(self, name, summary, entries, depth32=3584, scratch32=0, targets=TARGETS):
         self.name, self.summary, self.entries = name, summary, entries
+        self.targets = targets
         self.depth32, self.size32 = depth32, max(depth32, scratch32)
         self.imports = sorted({i for e in entries for i in e.imports})
         seen, decls = set(), []
@@ -523,8 +524,19 @@ def hash_families():
     prk512, blocks512 = hkdf(salt, ikm, info, 74, True)
     extract, _ = hmac_secrets(salt, ikm, False)
     extract512, _ = hmac_secrets(salt, ikm, True)
-    expand, _ = hmac_secrets(prk, b"", False)
-    expand512, _ = hmac_secrets(prk512, b"", True)
+
+    def expansion(key, outputs, wide):
+        """Each expansion block's HMAC, keyed by the pseudorandom key over
+        the previous block, the info and the counter; the keyed pads and
+        their chaining words once."""
+        found, previous = [], b""
+        for i, block in enumerate(outputs, start=1):
+            states, tag = hmac_secrets(key, previous + info + bytes([i]), wide)
+            assert tag == block
+            found += [(f"expand block {i} {n}", d) for n, d in states
+                      if i == 1 or "after message block" in n or n == "inner digest"]
+            previous = block
+        return found
     digest = "mut digest: [64]u8 = zeroed\n"
     s256, s512 = "mut state_256: sha2.state_256 = zeroed\n", "mut state_512: sha2.state_512 = zeroed\n"
     h256, h512 = "mut mac_256: hmac.state_256 = zeroed\n", "mut mac_512: hmac.state_512 = zeroed\n"
@@ -542,11 +554,11 @@ def hash_families():
                                                 if not n.endswith(("digest", "tag"))]
     kdf = (keyed + [("extract inner digest", dict(extract)["inner digest"]),
                     ("pseudorandom key", prk)]
-           + [("expand " + n, d) for n, d in expand if not n.endswith(("digest", "tag"))]
+           + expansion(prk, blocks, False)
            + [("output block", b) for b in blocks])
     kdf512 = (keyed512 + [("extract inner digest", dict(extract512)["inner digest"]),
                           ("pseudorandom key", prk512)]
-              + [("expand " + n, d) for n, d in expand512 if not n.endswith(("digest", "tag"))]
+              + expansion(prk512, blocks512, True)
               + [("output block", b) for b in blocks512])
     #  Init has hashed only the padded keys.
     opened, opened512 = mac[:4], mac512[:4]
@@ -612,6 +624,9 @@ def hash_families():
     hmacs512 = [
         Entry("hmac.init_512, the state still live", """    hmac.init_512(mac_512, mac_key_512)
 """, [("key", key512)] + opened512, None, m512d, mac_imports),
+        Entry("hmac.update_512, the state still live", """    hmac.init_512(mac_512, mac_key_512)
+    hmac.update_512(mac_512, mac_body)
+""", macs512, None, m512d, mac_imports),
         Entry("hmac.finalize_512", """    hmac.init_512(mac_512, mac_key_512)
     hmac.update_512(mac_512, mac_body)
     hmac.finalize_512(mac_512, digest)
@@ -626,7 +641,22 @@ def hash_families():
     hmac.wipe_512(mac_512)
 """, macs512, ("mac_512", "hmac.state_512"), m512d, mac_imports),
     ]
+    #  Init has keyed the extract with the salt, which is shorter than the
+    #  window: only its chaining words can be found.
+    salted = [(n, d) for n, d in keyed if "after message block" not in n]
+    salted512 = [(n, d) for n, d in keyed512 if "after message block" not in n]
     kdfs = [
+        Entry("hkdf.init_256, the state still live", """    hkdf.init_256(mac_256, salt)
+""", salted, None, kdf_in + (h256,), kdf_imports),
+        Entry("hkdf.update_256, the state still live", """    hkdf.init_256(mac_256, salt)
+    hkdf.update_256(mac_256, ikm)
+""", keyed, None, kdf_in + (h256,), kdf_imports),
+        Entry("hkdf.finalize_256 refusing too_long, the state still live", f"""    hkdf.init_256(mac_256, salt)
+    hkdf.update_256(mac_256, ikm)
+    mut refused := false
+    hkdf.finalize_256(mac_256, info, {too_much}) else begin refused = true end
+    panic.require(refused)
+""", keyed, None, kdf_in + (h256,), kdf_imports),
         Entry("hkdf.finalize_256", """    hkdf.init_256(mac_256, salt)
     hkdf.update_256(mac_256, ikm)
     hkdf.finalize_256(mac_256, info, derived[0..<42]) else begin panic.require(false) end
@@ -645,6 +675,11 @@ def hash_families():
     panic.require(refused)
     hkdf.wipe_256(mac_256)
 """, keyed, ("mac_256", "hmac.state_256"), kdf_in + (h256,), kdf_imports),
+        Entry("hkdf.init_512, the state still live", """    hkdf.init_512(mac_512, salt)
+""", salted512, None, kdf_in + (h512,), kdf_imports),
+        Entry("hkdf.update_512, the state still live", """    hkdf.init_512(mac_512, salt)
+    hkdf.update_512(mac_512, ikm)
+""", keyed512, None, kdf_in + (h512,), kdf_imports),
         Entry("hkdf.finalize_512", """    hkdf.init_512(mac_512, salt)
     hkdf.update_512(mac_512, ikm)
     hkdf.finalize_512(mac_512, info, derived) else begin panic.require(false) end
@@ -657,8 +692,8 @@ def hash_families():
     #  Each pair of families fits a 32 KiB Cortex-M0 image at none/off.
     return [Family("sha2", "SHA-2", sha2), Family("hmac", "HMAC-SHA-256", hmacs),
             Family("hmac-512", "HMAC-SHA-512", hmacs512),
-            Family("hkdf", "HKDF-SHA-256", kdfs[:3], scratch32=8161),
-            Family("hkdf-512", "HKDF-SHA-512", kdfs[3:])]
+            Family("hkdf", "HKDF-SHA-256", kdfs[:6], scratch32=8161),
+            Family("hkdf-512", "HKDF-SHA-512", kdfs[6:])]
 
 
 def sponge_families():
@@ -794,7 +829,10 @@ def curve_families():
             Entry("curve25519.ed_sign", """    curve25519.ed_sign(seed, message, output)
 """, [("seed", seed)] + list(zip(ed_names, ed_secrets(seed, message))), None,
                   (literal("seed", seed), literal("message", message), out),
-                  ["core/curve25519"])], depth32=3712),
+                  ["core/curve25519"])], depth32=3712,
+            #  RV32's none/off image outgrows 32 KiB, a lane limit on both
+            #  RV32 lanes (D698), which still run the other profiles.
+            targets=tuple(t for t in TARGETS if t != "rv32")),
     ]
 
 
@@ -962,13 +1000,19 @@ residue: (entry: usize, pattern: usize, secret: []u8, state: []u8) -> (code: i32
     code = 0
     for place in usize(0)..<2 do
         haystack: []u8 = if place == 0 then snapshot[0..<scan_depth] else state end if
+        --  Every start is tried, so a longer run that overlaps a shorter
+        --  one is found; a run wholly inside a recorded one is not again.
+        mut finish: usize = 0
         mut at := search(haystack, secret, 0)
         while at < lenof haystack do
             length := extent(haystack, secret, at)
-            depth: usize = if place == 0 then scan_depth - at else at end if
-            record(entry, pattern, place, depth, length)
-            code = 100 + i32(entry)
-            at = search(haystack, secret, at + length)
+            if at + length > finish then
+                depth: usize = if place == 0 then scan_depth - at else at end if
+                record(entry, pattern, place, depth, length)
+                code = 100 + i32(entry)
+                finish = at + length
+            end if
+            at = search(haystack, secret, at + 1)
         end while
     end for
 end residue
@@ -1164,7 +1208,7 @@ def fixture_files(family):
     directory = FIXTURES / f"crypto-erasure-{family.name}"
     return {directory / "main.ldn": generate(family),
             directory / "fixture.meta": META.format(summary=family.summary,
-                                                    targets=", ".join(TARGETS))}
+                                                    targets=", ".join(family.targets))}
 
 
 def write(_args):

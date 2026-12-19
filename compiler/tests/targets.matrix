@@ -2345,7 +2345,7 @@ runtime/crypto-ed25519-verify | linux-x86-64, linux-arm64, darwin-arm64, freebsd
 runtime/crypto-erasure-blake3 | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64, cortex-m0, rv32, xtensa
 runtime/crypto-erasure-chacha | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64, cortex-m0, rv32, xtensa
 runtime/crypto-erasure-ed25519-public | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64, cortex-m0, rv32, xtensa
-runtime/crypto-erasure-ed25519-sign | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64, cortex-m0, rv32, xtensa
+runtime/crypto-erasure-ed25519-sign | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64, cortex-m0, xtensa
 runtime/crypto-erasure-gcm | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64, cortex-m0, rv32, xtensa
 runtime/crypto-erasure-hkdf | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64, cortex-m0, rv32, xtensa
 runtime/crypto-erasure-hkdf-512 | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64, cortex-m0, rv32, xtensa

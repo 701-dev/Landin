@@ -70,33 +70,42 @@ mut wrong_tag: [64]u8 = zeroed
 --  1.2 hmac.init_512, the state still live: key xor opad
 --  1.3 hmac.init_512, the state still live: inner chaining words
 --  1.4 hmac.init_512, the state still live: outer chaining words
---  2.0 hmac.finalize_512: key
---  2.1 hmac.finalize_512: message
---  2.2 hmac.finalize_512: key xor ipad
---  2.3 hmac.finalize_512: key xor opad
---  2.4 hmac.finalize_512: inner chaining words
---  2.5 hmac.finalize_512: outer chaining words
---  2.6 hmac.finalize_512: inner chaining words after message block 1
---  2.7 hmac.finalize_512: inner digest
---  2.8 hmac.finalize_512: tag
---  3.0 hmac.verify_512 refusing a tag: key
---  3.1 hmac.verify_512 refusing a tag: message
---  3.2 hmac.verify_512 refusing a tag: key xor ipad
---  3.3 hmac.verify_512 refusing a tag: key xor opad
---  3.4 hmac.verify_512 refusing a tag: inner chaining words
---  3.5 hmac.verify_512 refusing a tag: outer chaining words
---  3.6 hmac.verify_512 refusing a tag: inner chaining words after message block 1
---  3.7 hmac.verify_512 refusing a tag: inner digest
---  3.8 hmac.verify_512 refusing a tag: tag
---  4.0 hmac.wipe_512: key
---  4.1 hmac.wipe_512: message
---  4.2 hmac.wipe_512: key xor ipad
---  4.3 hmac.wipe_512: key xor opad
---  4.4 hmac.wipe_512: inner chaining words
---  4.5 hmac.wipe_512: outer chaining words
---  4.6 hmac.wipe_512: inner chaining words after message block 1
---  4.7 hmac.wipe_512: inner digest
---  4.8 hmac.wipe_512: tag
+--  2.0 hmac.update_512, the state still live: key
+--  2.1 hmac.update_512, the state still live: message
+--  2.2 hmac.update_512, the state still live: key xor ipad
+--  2.3 hmac.update_512, the state still live: key xor opad
+--  2.4 hmac.update_512, the state still live: inner chaining words
+--  2.5 hmac.update_512, the state still live: outer chaining words
+--  2.6 hmac.update_512, the state still live: inner chaining words after message block 1
+--  2.7 hmac.update_512, the state still live: inner digest
+--  2.8 hmac.update_512, the state still live: tag
+--  3.0 hmac.finalize_512: key
+--  3.1 hmac.finalize_512: message
+--  3.2 hmac.finalize_512: key xor ipad
+--  3.3 hmac.finalize_512: key xor opad
+--  3.4 hmac.finalize_512: inner chaining words
+--  3.5 hmac.finalize_512: outer chaining words
+--  3.6 hmac.finalize_512: inner chaining words after message block 1
+--  3.7 hmac.finalize_512: inner digest
+--  3.8 hmac.finalize_512: tag
+--  4.0 hmac.verify_512 refusing a tag: key
+--  4.1 hmac.verify_512 refusing a tag: message
+--  4.2 hmac.verify_512 refusing a tag: key xor ipad
+--  4.3 hmac.verify_512 refusing a tag: key xor opad
+--  4.4 hmac.verify_512 refusing a tag: inner chaining words
+--  4.5 hmac.verify_512 refusing a tag: outer chaining words
+--  4.6 hmac.verify_512 refusing a tag: inner chaining words after message block 1
+--  4.7 hmac.verify_512 refusing a tag: inner digest
+--  4.8 hmac.verify_512 refusing a tag: tag
+--  5.0 hmac.wipe_512: key
+--  5.1 hmac.wipe_512: message
+--  5.2 hmac.wipe_512: key xor ipad
+--  5.3 hmac.wipe_512: key xor opad
+--  5.4 hmac.wipe_512: inner chaining words
+--  5.5 hmac.wipe_512: outer chaining words
+--  5.6 hmac.wipe_512: inner chaining words after message block 1
+--  5.7 hmac.wipe_512: inner digest
+--  5.8 hmac.wipe_512: tag
 secrets: [594]u8 = [
     0xe8, 0x84, 0xf3, 0x97, 0x00, 0x49, 0xa1, 0x0b, 0x41, 0xf8, 0x72, 0x2e,
     0xb9, 0xa6, 0x81, 0xd8, 0x81, 0xb9, 0x1c, 0xc6, 0x83, 0x21, 0xaf, 0xeb,
@@ -148,7 +157,7 @@ secrets: [594]u8 = [
     0x04, 0xb2, 0xf7, 0x65, 0x65, 0x42, 0xa6, 0x03, 0xde, 0x7b, 0xd4, 0x69,
     0xe9, 0x9b, 0x9f, 0xed, 0xb3, 0x0d, 0xe7, 0x69, 0xa1, 0x64, 0x6f, 0xfd,
     0xc2, 0xdc, 0x41, 0x4c, 0xd4, 0x84]
-rows: [33][3]usize = [
+rows: [42][3]usize = [
     [0, 0, 32],
     [1, 32, 96],
     [1, 96, 160],
@@ -181,7 +190,16 @@ rows: [33][3]usize = [
     [4, 288, 352],
     [4, 402, 466],
     [4, 466, 530],
-    [4, 530, 594]]
+    [4, 530, 594],
+    [5, 32, 96],
+    [5, 352, 402],
+    [5, 96, 160],
+    [5, 160, 224],
+    [5, 224, 288],
+    [5, 288, 352],
+    [5, 402, 466],
+    [5, 466, 530],
+    [5, 530, 594]]
 
 run: (entry: usize) -> none =
     if entry == 0 then
@@ -194,6 +212,8 @@ run: (entry: usize) -> none =
         run_3()
     elsif entry == 4 then
         run_4()
+    elsif entry == 5 then
+        run_5()
     end if
 end run
 mut runner: (entry: usize) -> none = run
@@ -203,27 +223,33 @@ run_1: () -> none =
     hmac.init_512(mac_512, mac_key_512)
 end run_1
 
---  hmac.finalize_512
+--  hmac.update_512, the state still live
 run_2: () -> none =
     hmac.init_512(mac_512, mac_key_512)
     hmac.update_512(mac_512, mac_body)
-    hmac.finalize_512(mac_512, digest)
 end run_2
 
---  hmac.verify_512 refusing a tag
+--  hmac.finalize_512
 run_3: () -> none =
+    hmac.init_512(mac_512, mac_key_512)
+    hmac.update_512(mac_512, mac_body)
+    hmac.finalize_512(mac_512, digest)
+end run_3
+
+--  hmac.verify_512 refusing a tag
+run_4: () -> none =
     hmac.init_512(mac_512, mac_key_512)
     hmac.update_512(mac_512, mac_body)
     ok := hmac.verify_512(mac_512, wrong_tag)
     panic.require(not ok)
-end run_3
+end run_4
 
 --  hmac.wipe_512
-run_4: () -> none =
+run_5: () -> none =
     hmac.init_512(mac_512, mac_key_512)
     hmac.update_512(mac_512, mac_body)
     hmac.wipe_512(mac_512)
-end run_4
+end run_5
 
 --  Whether window bytes in a row of secret stand in haystack; the
 --  generator gives no secret shorter than the window.
@@ -260,11 +286,11 @@ end bytes_at
 --  The state an entry returns, or none.
 held_by: (entry: usize) -> (held: []u8) =
     held = snapshot[0..<0]
-    if entry == 2 then
-        held = bytes_at(usize(addr mac_512), sizeof hmac.state_512)
-    elsif entry == 3 then
+    if entry == 3 then
         held = bytes_at(usize(addr mac_512), sizeof hmac.state_512)
     elsif entry == 4 then
+        held = bytes_at(usize(addr mac_512), sizeof hmac.state_512)
+    elsif entry == 5 then
         held = bytes_at(usize(addr mac_512), sizeof hmac.state_512)
     end if
 end held_by
@@ -309,7 +335,7 @@ public main: () -> (code: i32) =
     --  The control's copy must be found in the region, nothing else.
     code = 2
     return when probe(0) <> 100
-    for entry in usize(1)..<5 do
+    for entry in usize(1)..<6 do
         code = probe(entry)
         return when code <> 0
     end for
