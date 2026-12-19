@@ -191,7 +191,7 @@ end parts_cursor
 
 --  The cursor for the part of `walk`'s text that begins at byte `at`, or
 --  one past the end when no part does.
-part_from: (walk: ptr split_walk, at: usize) -> (cursor: parts_cursor) =
+general_part: (walk: ptr split_walk, at: usize) -> (cursor: parts_cursor) =
     source: utf8 = walk.val.source
     held: []u8 = bytes(source)
     ending: usize = lenof held
@@ -276,6 +276,22 @@ part_from: (walk: ptr split_walk, at: usize) -> (cursor: parts_cursor) =
     end if
     cursor = (piece: (begins: (offset: at), ends: (offset: at + index)),
               resume: at + index + lenof sought)
+end general_part
+
+--  A single byte of valid text is ASCII. Neither it nor the byte
+--  immediately after it can be inside a scalar. On a miss scan_byte
+--  returns the remaining length, so resume then passes the end, while
+--  a final separator still leaves one empty part.
+part_from: (walk: ptr split_walk, at: usize) -> (cursor: parts_cursor) =
+    if lenof walk.val.separator == 1 and at <= lenof walk.val.source then
+        held: []u8 = bytes(walk.val.source)
+        delimiter: []u8 = bytes(walk.val.separator)
+        ends: usize = at + scan_byte(held[at..<lenof held], delimiter[0])
+        cursor = (piece: (begins: (offset: at), ends: (offset: ends)),
+                  resume: ends + 1)
+        return
+    end if
+    cursor = general_part(walk, at)
 end part_from
 
 parts_first: (walk: ptr split_walk) -> (cursor: parts_cursor) =

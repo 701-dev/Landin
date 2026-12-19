@@ -1,0 +1,11 @@
+--- Compare every byte when the public lengths agree. Unequal lengths
+--- return false. Only the result may disclose anything about the bytes.
+public equal_constant_time: (a: []u8, b: []u8) -> (ok: bool) =
+    ok = false
+    return when lenof a <> lenof b
+    mut diff: u32 = 0
+    for i in usize(0)..<lenof a do
+        diff = diff | u32(a[i] ^ b[i])
+    end for
+    ok = diff == 0
+end equal_constant_time

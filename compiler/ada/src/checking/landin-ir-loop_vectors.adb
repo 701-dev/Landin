@@ -10,6 +10,8 @@ package body Landin.IR.Loop_Vectors is
    use type Landin.Targets.Architecture;
    use type Landin.Types.Magnitude;
 
+   subtype Code_Ref is Code_Vectors.Constant_Reference_Type;
+
    type Direction is (Up, Down);
 
    --  What a value of a qualifying loop's body is: the same in every
@@ -118,8 +120,8 @@ package body Landin.IR.Loop_Vectors is
            Flag_Vectors.To_Vector
              (False, Ada.Containers.Count_Type (Own.Slots.Count));
 
-         function Code_At (V : Value_Id) return Instruction
-           is (Into.Code.Element (Own.Values.First + Positive (V)));
+         function Code_At (V : Value_Id) return Code_Ref
+           is (Into.Code.Constant_Reference (Own.Values.First + Positive (V)));
 
          function Operand (V : Value_Id; A : Positive) return Value_Id
            is (Into.Operands.Element (Code_At (V).First_Arg + A));
@@ -190,7 +192,7 @@ package body Landin.IR.Loop_Vectors is
          function Analyse (Head : Block_Id; Made : out Plan) return Boolean
          is
             Terminator : constant Value_Id := Last_Of (Head);
-            Term : constant Instruction := Code_At (Terminator);
+            Term : constant Code_Ref := Code_At (Terminator);
             --  These three are made once a block has shown it heads a
             --  loop: every other block is refused before they are needed,
             --  and making them for each would cost a routine's blocks times
@@ -381,7 +383,7 @@ package body Landin.IR.Loop_Vectors is
             --  while it holds.
             declare
                Compare : constant Value_Id := Operand (Terminator, 1);
-               Code : constant Instruction := Code_At (Compare);
+               Code : constant Code_Ref := Code_At (Compare);
                Relation : Opcode := Code.Op;
                Left, Right : Value_Id;
             begin
@@ -441,7 +443,7 @@ package body Landin.IR.Loop_Vectors is
                            declare
                               Stepped_Value : constant Value_Id :=
                                 Operand (Latch_Store, 1);
-                              Step : constant Instruction :=
+                              Step : constant Code_Ref :=
                                 Code_At (Stepped_Value);
                               Way : Direction;
                               Good : Boolean := False;
@@ -512,7 +514,7 @@ package body Landin.IR.Loop_Vectors is
             for B of Made.Order loop
                for V in First_Of (B) .. Last_Of (B) loop
                   declare
-                     Code : constant Instruction := Code_At (V);
+                     Code : constant Code_Ref := Code_At (V);
                   begin
                      if Code.Op = Store then
                         Stores_Of.Replace_Element
@@ -528,7 +530,7 @@ package body Landin.IR.Loop_Vectors is
             end if;
             --  The bound is a constant or a slot the loop leaves alone.
             declare
-               Bound : constant Instruction := Code_At (Made.Bound);
+               Bound : constant Code_Ref := Code_At (Made.Bound);
             begin
                if Bound.Op = Load
                  and then (Stores_Of.Element (Positive (Bound.Slot)) /= 0
@@ -575,7 +577,7 @@ package body Landin.IR.Loop_Vectors is
                            declare
                               Stored : constant Value_Id :=
                                 Operand (Store_At, 1);
-                              Code : constant Instruction := Code_At (Stored);
+                              Code : constant Code_Ref := Code_At (Stored);
                            begin
                               if Code.Op in Add | Wrapping_Add
                                 and then Code.In_Block
@@ -653,7 +655,7 @@ package body Landin.IR.Loop_Vectors is
                      end loop;
                      for V in First_Of (B) .. Last_Of (B) loop
                         declare
-                           Code : constant Instruction := Code_At (V);
+                           Code : constant Code_Ref := Code_At (V);
                         begin
                            if Code.Op = Store then
                               Written.Include (Code.Slot);
@@ -719,7 +721,7 @@ package body Landin.IR.Loop_Vectors is
                begin
                   for V in First_Of (B) .. Last_Of (B) loop
                      declare
-                        Code : constant Instruction := Code_At (V);
+                        Code : constant Code_Ref := Code_At (V);
                         Args : constant Natural := Code.Args;
 
                         function Arg (A : Positive) return Value_Id
@@ -956,7 +958,7 @@ package body Landin.IR.Loop_Vectors is
                               then
                                  declare
                                     Index : constant Value_Id := Arg (3);
-                                    Index_Code : constant Instruction :=
+                                    Index_Code : constant Code_Ref :=
                                       Code_At (Index);
                                  begin
                                     --  A checked index sum is in range only
@@ -1155,12 +1157,12 @@ package body Landin.IR.Loop_Vectors is
             for B of Made.Order loop
                for V in First_Of (B) .. Last_Of (B) loop
                   declare
-                     Code : constant Instruction := Code_At (V);
+                     Code : constant Code_Ref := Code_At (V);
                   begin
                      for A in 1 .. Code.Args loop
                         declare
                            Used : constant Value_Id := Operand (V, A);
-                           Sum : constant Instruction := Code_At (Used);
+                           Sum : constant Code_Ref := Code_At (Used);
                         begin
                            if Class_Of (Used) = Uniform
                              and then Sum.Op in Add | Subtract
@@ -1272,7 +1274,7 @@ package body Landin.IR.Loop_Vectors is
          --  Slots whose address anything takes.
          for V in 1 .. Own.Values.Count loop
             declare
-               Code : constant Instruction := Code_At (Value_Id (V));
+               Code : constant Code_Ref := Code_At (Value_Id (V));
             begin
                if Code.Op in Storage_Address | Place_Address
                  and then Code.Destination.Kind = Frame_Slot
@@ -1331,13 +1333,16 @@ package body Landin.IR.Loop_Vectors is
          end loop;
          for V in 1 .. Old.Values.Count loop
             declare
-               Code : Instruction := Into.Code.Element (Old.Values.First + V);
+               Was : constant Code_Ref :=
+                 Into.Code.Constant_Reference (Old.Values.First + V);
+               First_Arg : constant Natural := Natural (New_Args.Length);
             begin
-               for A in 1 .. Code.Args loop
-                  New_Args.Append (Into.Operands.Element (Code.First_Arg + A));
+               for A in 1 .. Was.Args loop
+                  New_Args.Append (Into.Operands.Element (Was.First_Arg + A));
                end loop;
-               Code.First_Arg := Natural (New_Args.Length) - Code.Args;
-               New_Code.Append (Code);
+               New_Code.Append (Was.Element.all);
+               New_Code.Reference (Positive (New_Code.Length)).First_Arg :=
+                 First_Arg;
             end;
          end loop;
          New_Items.Append (Now);
@@ -1360,8 +1365,8 @@ package body Landin.IR.Loop_Vectors is
          Here : Value_Maps.Map;
          Spread_Here : Value_Maps.Map;
 
-         function Old_Code (V : Value_Id) return Instruction
-           is (Into.Code.Element (Old.Values.First + Positive (V)));
+         function Old_Code (V : Value_Id) return Code_Ref
+           is (Into.Code.Constant_Reference (Old.Values.First + Positive (V)));
 
          function Old_Operand (V : Value_Id; A : Positive) return Value_Id
            is (Into.Operands.Element (Old_Code (V).First_Arg + A));
@@ -1528,7 +1533,7 @@ package body Landin.IR.Loop_Vectors is
                   return Here.Element (V);
                end if;
                declare
-                  Code : constant Instruction := Old_Code (V);
+                  Code : constant Code_Ref := Old_Code (V);
                   Operands : Value_Id_Array (1 .. Code.Args);
                   Result : Value_Id;
                begin
@@ -1939,7 +1944,7 @@ package body Landin.IR.Loop_Vectors is
                if Written.Stores then
                   for W of Made.Watched loop
                      declare
-                        Read : constant Instruction := Old_Code (W);
+                        Read : constant Code_Ref := Old_Code (W);
                         Width : constant Landin.Types.Magnitude :=
                           Landin.Types.Magnitude
                             (Landin.Targets.Bytes
@@ -2042,7 +2047,7 @@ package body Landin.IR.Loop_Vectors is
                               + Old_Block (B).Values - Old.Values.First)
                loop
                   declare
-                     Code : constant Instruction := Old_Code (V);
+                     Code : constant Code_Ref := Old_Code (V);
                      Kind : constant Class :=
                        Made.Classes.Element (Positive (V));
                      Operands : Value_Id_Array (1 .. Code.Args);
@@ -2266,13 +2271,16 @@ package body Landin.IR.Loop_Vectors is
          end loop;
          for V in 1 .. Old.Values.Count loop
             declare
-               Code : Instruction := Into.Code.Element (Old.Values.First + V);
+               Was : constant Code_Ref :=
+                 Into.Code.Constant_Reference (Old.Values.First + V);
+               First_Arg : constant Natural := Natural (New_Args.Length);
             begin
-               for A in 1 .. Code.Args loop
-                  New_Args.Append (Into.Operands.Element (Code.First_Arg + A));
+               for A in 1 .. Was.Args loop
+                  New_Args.Append (Into.Operands.Element (Was.First_Arg + A));
                end loop;
-               Code.First_Arg := Natural (New_Args.Length) - Code.Args;
-               New_Code.Append (Code);
+               New_Code.Append (Was.Element.all);
+               New_Code.Reference (Positive (New_Code.Length)).First_Arg :=
+                 First_Arg;
             end;
          end loop;
          for Made of Plans_Of (Positive (Item)) loop
@@ -2283,14 +2291,8 @@ package body Landin.IR.Loop_Vectors is
             Vectorize (Made);
          end loop;
          for Index in 1 .. Natural (Preheader_Jumps.Length) loop
-            declare
-               Code : Instruction :=
-                 New_Code.Element (Preheader_Jumps.Element (Index));
-            begin
-               Code.Target := Block_Id (First_Blocks.Element (Index));
-               New_Code.Replace_Element
-                 (Preheader_Jumps.Element (Index), Code);
-            end;
+            New_Code.Reference (Preheader_Jumps.Element (Index)).Target :=
+              Block_Id (First_Blocks.Element (Index));
          end loop;
          Now.Slots.Count := Slot_Total;
          Now.Blocks.Count := Block_Total;

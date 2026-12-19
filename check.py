@@ -503,6 +503,9 @@ REGISTER_CITATION = re.compile(
 #  it, so a new prototype is one entry above rather than a letter added
 #  wherever a class was written out.
 FINDING_LETTERS = "[%s]" % "".join(sorted(PROTOTYPE_FINDINGS))
+#  Names a standard gives that are spelt like a finding: RFC 7748's
+#  key-exchange functions.  The roadmap may write them as prose.
+STANDARD_NAMES = frozenset({"X25519", "X448"})
 #  Each prototype's number, as the derivation register's `P5` writes it,
 #  with its file and its findings' letter, read off the same table.
 PROTOTYPE_SOURCES = {
@@ -3443,11 +3446,13 @@ def check_citations(paths, guide_paths=()):
                     line = text.count("\n", 0, match.start()) + 1
                     out.append((path, line, "[%s] is not a four-digit construct citation"
                                 % match.group(1)))
-            #  A model joined by a hyphen, a Cortex-X925, is no finding.
+            #  A model joined by a hyphen, a Cortex-X925, is no finding,
+            #  nor is a standard's own name for a function.
             for match in re.finditer(
                     r"(?<![A-Za-z0-9_])(?<![A-Za-z]-)(%s\d+)(?![A-Za-z0-9_])"
                     % FINDING_LETTERS, text):
-                if match.group(1) not in findings:
+                if match.group(1) not in findings \
+                        and match.group(1) not in STANDARD_NAMES:
                     line = text.count("\n", 0, match.start()) + 1
                     out.append((path, line, "%s is cited and not defined"
                                 % match.group(1)))
@@ -6203,6 +6208,8 @@ def third_party_notices():
         "devices/notices/LICENSE-Apache-2.0.stm32h7":
             ("Apache License", "Version 2.0, January 2004"),
         "devices/notices/LICENSE-Apache-2.0.cmsis":
+            ("Apache License", "Version 2.0, January 2004"),
+        "compiler/tests/crypto/wycheproof/LICENSE":
             ("Apache License", "Version 2.0, January 2004"),
     }
     for relative, markers in notices.items():
@@ -9699,7 +9706,12 @@ def check_diagnostic_matrix(full_run):
                             "%s has no emitter" % row["code"]))
             if evidence == "-":
                 out.append(("compiler/tests/diagnostics.matrix", 1,
-                            "%s has no test owner" % row["code"]))
+                            "%s has no test owner: a fixture whose codes"
+                            " name it, or an Ada case under %s holding it"
+                            " whole as one quoted literal, \"%s\", not"
+                            " inside a longer one"
+                            % (row["code"], "compiler/ada/tests/src",
+                               row["code"])))
             #  The row's Shown_By says what shows the code: a program it
             #  refuses, a case of the invocation that raises it, or, for an
             #  implementation limit met only by a program too large to keep
@@ -9716,8 +9728,12 @@ def check_diagnostic_matrix(full_run):
                     and not re.search(r"(?:^|,)(?:test:|end-to-end/)",
                                       evidence):
                 out.append(("compiler/tests/diagnostics.matrix", 1,
-                            "%s has no case of the invocation that raises it"
-                            % row["code"]))
+                            "%s has no case of the invocation that raises it;"
+                            " an Ada case counts when it holds the code"
+                            " whole as one quoted literal, \"%s\","
+                            " so write \"error[\" & \"%s\" & \"]\" rather"
+                            " than \"error[%s]\""
+                            % ((row["code"],) * 4)))
             elif shown_by == "Implementation_Limit" \
                     and not re.search(r"(?:^|,)unit/", evidence):
                 out.append(("compiler/tests/diagnostics.matrix", 1,

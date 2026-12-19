@@ -50,10 +50,12 @@ x_step: (inout s: x_state) -> none =
 end x_step
 
 --- Compute X25519 into a separate output buffer. All three buffers
---- must have 32 bytes. Use peer [9, 0, ..., 0] to derive a public key.
+--- must have 32 bytes. Overlap with output traps. Use peer
+--- [9, 0, ..., 0] to derive a public key.
 --- Reject the exchange if this returns false (all-zero output).
 public x25519: (scalar: []u8, peer: []u8, output: []mut u8) -> (ok: bool) =
     panic.require(lenof scalar == 32 and lenof peer == 32 and lenof output == 32)
+    panic.require(not (mem.overlaps(output, scalar) or mem.overlaps(output, peer)))
     mut s: x_state = zeroed
     for i in usize(0)..<32 do
         s.scalar[i] = scalar[i]

@@ -17,6 +17,12 @@ import core/text
 import strings/unicode
 import core/vec
 
+fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64) then
+    regex_kernels: bool = true
+else
+    regex_kernels: bool = false
+end if
+
 --- invalid regular expression
 ---
 --- The pattern is not one this syntax reads: an unclosed group or
@@ -386,7 +392,7 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
                    else expression.pike.slot_count end if
     engines: engine_set = expression.engines
     if expression.anchored and width > 2 and expression.pass_table.usable then
-        matched = engines.pass(expression.pass_table, expression.source,
+        matched = engines.pass(addr expression.pass_table, expression.source,
                                bytes, start, lenof bytes,
                                vec.used(expression.pike.found), width)
         expression.scanned += u64(lenof bytes - start) + 1
@@ -402,7 +408,7 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
         may_stop: bool = expression.engine <> literal_prefilter
                          and expression.forward_dfa.usable
         (at: literal_at_position, length: length,
-         stopped: set_aside) := engines.literal(expression.literals, watch,
+         stopped: set_aside) := engines.literal(addr expression.literals, watch,
                                                 bytes, start, may_stop)
         ended: usize = if literal_at_position > lenof bytes then lenof bytes
                        else literal_at_position end if
@@ -423,8 +429,9 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
     end if
     if expression.engine <> pike_vm then
         (outcome: ahead, ends: ends) := engines.forward(
-            expression.forward_dfa, expression.forward, expression.literals,
-            watch, bytes, start, expression.anchored, earliest)
+            expression.forward_dfa, addr expression.forward,
+            addr expression.literals, watch, bytes, start,
+            expression.anchored, earliest)
         return when ahead == dfa_none
         if ahead == dfa_found then
             matched = true
@@ -433,8 +440,8 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
             mut behind: u8 = dfa_found
             if not expression.anchored then
                 (outcome: back, begins: found_begins) := engines.reverse(
-                    expression.backward_dfa, expression.backward, bytes, ends,
-                    start)
+                    expression.backward_dfa, addr expression.backward, bytes,
+                    ends, start)
                 behind = back
                 begins = found_begins
             end if
@@ -447,7 +454,7 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
                     return
                 end if
                 if expression.pass_table.usable then
-                    matched = engines.pass(expression.pass_table,
+                    matched = engines.pass(addr expression.pass_table,
                                            expression.source, bytes,
                                            begins, ends,
                                            vec.used(expression.pike.found),
@@ -599,7 +606,11 @@ public replace_all: (inout expression: regex, haystack: utf8,
             break
         end
         try text.append(into, bytes[copied..<text.offset(found.begins)])
-        try expand(expression, bytes, pieces, into)
+        if groups or not regex_kernels then
+            try expand(expression, bytes, pieces, into)
+        else
+            try text.append(into, pieces)
+        end if
         copied = text.offset(found.ends)
         inc count
     end loop
@@ -707,7 +718,9 @@ end found_span
 --  a program whose options hold only `no_engines` links none of them, as
 --  one whose options hold `no_tables` links none of Unicode's tables
 --  (D2676).  The routines that build an engine take the allocator erased,
---  as a function value cannot be generic.
+--  as a function value cannot be generic. Search borrows the program,
+--  literals and one-pass table through read-only pointers so a walk
+--  need not copy each of them for each match.
 engine_set: type = struct
     size_dfa: (memory: any mem.allocator, inout expression: regex_value,
                tree: hir, budget: usize, limit: usize)
@@ -718,15 +731,15 @@ engine_set: type = struct
               -> none ! mem.out_of_memory
     literals: (memory: any mem.allocator, inout set: literal_set, tree: hir)
               -> none ! mem.out_of_memory
-    forward: (inout cache: dfa_cache, code: program, literals: literal_set,
+    forward: (inout cache: dfa_cache, code: ptr program, literals: ptr literal_set,
               inout watch: prefilter_watch, bytes: []u8, origin: usize,
               anchored: bool, earliest: bool) -> (outcome: u8, ends: usize)
-    reverse: (inout cache: dfa_cache, code: program, bytes: []u8,
+    reverse: (inout cache: dfa_cache, code: ptr program, bytes: []u8,
               ends: usize, origin: usize) -> (outcome: u8, begins: usize)
-    pass: (table: one_pass, source: unicode_source, bytes: []u8,
+    pass: (table: ptr one_pass, source: unicode_source, bytes: []u8,
            origin: usize, stop: usize, found: []mut usize, width: usize)
           -> (matched: bool)
-    literal: (set: literal_set, inout watch: prefilter_watch, bytes: []u8,
+    literal: (set: ptr literal_set, inout watch: prefilter_watch, bytes: []u8,
               origin: usize, may_stop: bool)
              -> (at: usize, length: usize, stopped: bool)
 end engine_set
@@ -806,7 +819,7 @@ no_literals: (memory: any mem.allocator, inout set: literal_set, tree: hir)
     set.usable = false
 end no_literals
 
-no_forward: (inout cache: dfa_cache, code: program, literals: literal_set,
+no_forward: (inout cache: dfa_cache, code: ptr program, literals: ptr literal_set,
              inout watch: prefilter_watch, bytes: []u8, origin: usize,
              anchored: bool, earliest: bool) -> (outcome: u8, ends: usize) =
     _ = code
@@ -821,7 +834,7 @@ no_forward: (inout cache: dfa_cache, code: program, literals: literal_set,
     ends = 0
 end no_forward
 
-no_reverse: (inout cache: dfa_cache, code: program, bytes: []u8,
+no_reverse: (inout cache: dfa_cache, code: ptr program, bytes: []u8,
              ends: usize, origin: usize) -> (outcome: u8, begins: usize) =
     _ = code
     _ = bytes
@@ -831,7 +844,7 @@ no_reverse: (inout cache: dfa_cache, code: program, bytes: []u8,
     begins = origin
 end no_reverse
 
-no_pass: (table: one_pass, source: unicode_source, bytes: []u8,
+no_pass: (table: ptr one_pass, source: unicode_source, bytes: []u8,
           origin: usize, stop: usize, found: []mut usize, width: usize)
          -> (matched: bool) =
     _ = table
@@ -844,7 +857,7 @@ no_pass: (table: one_pass, source: unicode_source, bytes: []u8,
     matched = false
 end no_pass
 
-no_literal: (set: literal_set, inout watch: prefilter_watch, bytes: []u8,
+no_literal: (set: ptr literal_set, inout watch: prefilter_watch, bytes: []u8,
              origin: usize, may_stop: bool)
             -> (at: usize, length: usize, stopped: bool) =
     _ = set

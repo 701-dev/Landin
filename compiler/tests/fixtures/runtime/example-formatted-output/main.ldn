@@ -11,8 +11,9 @@ end person
 
 public main: () -> (code: i32) =
     host := blocking.new()
-    --  The lines wait in this buffer and are written when it fills, and
-    --  the deferred flush writes what is left on the way out of main.
+    --  The lines wait in this buffer and are written when it needs the
+    --  room, and the deferred flush tries to write what is left on the way
+    --  out of main.
     mut storage: [256]u8 = zeroed
     mut out := io.buffered_over(host, io.out(host), storage)
     defer io.flush(out) else none

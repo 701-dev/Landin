@@ -1,0 +1,5 @@
+import core/mem
+
+public extern(c) equal: (a: ptr [32]u8, b: ptr [32]u8) -> (same: bool) =
+    same = mem.equal_constant_time(a.val, b.val)
+end equal

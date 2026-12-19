@@ -460,11 +460,16 @@ and keeps vectors out of every other instruction.
 
 `Landin.IR.Vector_Slots` then says the other whole uses of a vector slot
 as whole loads and stores, at `size` and `speed`: a whole copy between two
-slots of one vector shape, a clear and a fill, and spreads the mark across
-the copies; a read of an element at a constant position becomes a whole
+slots of one vector shape, a clear and a fill. The mark spreads across
+copies and back from a fill to the array that supplied its lane when
+both arrays have the same shape. A read at a constant position becomes a whole
 load and an `Extract_Lane`, a write of one a whole load, an `Insert_Lane`
 and a whole store, and an array literal written whole the first element's
-`Broadcast` with each other element inserted, stored once. A slot that
+`Broadcast` with each other element inserted, stored once. When
+simplification folds an index such as `lanes - 1` to an in-range constant,
+the pass revisits indexed reads and simplification forwards the new
+whole loads in the affected routines. This gives arm64's indexed `fmla`
+the lane directly from the panel vector in a dense product. A slot that
 nothing else names is then held in a vector register like a float slot,
 across blocks though not across a call, so a loop's sums need no frame
 cell. One element read at a run-time index or a taken address keeps the
@@ -542,7 +547,18 @@ keeps its order among the others that can, a read of memory never moves
 before one, the body writes no memory, and the sum each step adds to is
 still added in the steps' order. A guard once before the loop asks that W
 iterations can remain at all, and one before each W steps that the counter
-is below the bound less W − 1; the original loop runs the rest.
+is below the bound less W − 1. The original loop runs the rest.
+
+Each adjacent vector load has its own address slot so the backend can
+fold that address into the load even when the tail uses the original
+slot. On x86-64, a consecutive chain that fills every lane in order can
+pack pairs directly when the scalars are in registers, the intermediates
+have no other reader and the chain stays in one register. At `x86-64-v3`
+four doubles take two unpacks and a join. For eight singles each half
+also takes two single-lane inserts. When every extraction feeds just
+the following scalar addition in registers, the first lane is already
+in place and one extraction serves the entire upper half. The additions
+keep their order and operand positions.
 
 ## Calls, evidence and failure
 
@@ -674,7 +690,10 @@ can fail keeps its hidden address.
 Specialization currently proves incoming static evidence where it can and
 replaces eligible indirect dispatch with direct calls. It retains existing
 instance entries and the working indirect fallback for unknown or exposed
-entries. Specialization creates no new semantic instances: generics and
+entries. Once every dispatch through a proven instance's table is direct,
+nothing in the instance reads the table. Specialization then removes the
+table's hidden parameter, and every call of the instance stops passing it
+(D6957). With `--specialize=off`, nothing is dropped. Specialization creates no new semantic instances: generics and
 dynamic dispatch must already work without it. Its profitability policy,
 D211's, charges an instance's weighted operations as growth under size and
 none, where unspecialized instances can share one body; under speed a

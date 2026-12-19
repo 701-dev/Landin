@@ -1,0 +1,8 @@
+import core/sha2
+
+public main: () -> (code: i32) =
+    code = 1
+    mut output: [64]u8 = zeroed
+    mut s: sha2.state_512 = zeroed
+    sha2.finalize_512(s, output)
+end main

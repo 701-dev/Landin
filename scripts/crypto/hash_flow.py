@@ -57,9 +57,29 @@ def secret_parameters(body, name, signatures=SCALAR_SECRETS):
     return {params[i - 1][0] for i in positions}
 
 
+def status_comparison(body, operation="NOT_EQUAL_TO"):
+    """Identify the final zero test feeding a bool return slot."""
+    result = re.search(r"^  slot (\d+) \S+ bool return$", body, re.M)
+    status = re.search(
+        rf"^    (\d+) {operation} bool <- (\d+) (\d+)\n"
+        r"    \d+ STORE slot (\d+) <- \1\n"
+        r"(?:    (\d+) LOAD bool slot \4\n    \d+ LEAVE <- \5|    \d+ LEAVE <- \1)$",
+        body, re.M)
+    if (not result or not status or result[1] != status[4]
+            or not re.search(rf"^    {status[3]} NUMBER u32 0$", body, re.M)):
+        raise ValueError(f"{body.split()[2]}: expected final zero test")
+    return status[1]
+
+
+def audit_equality(body):
+    """Audit the shared byte comparison, permitting only its returned bit."""
+    name = body.split()[2]
+    audit(body, kernels=(name,), disclosure=status_comparison(body, "EQUAL_TO"))
+
+
 def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
           products=("poly_block", "poly_init", "poly_finish"),
-          forwarders=(), public_inputs=False, disclosure=None):
+          forwarders=(), public_inputs=False, public_calls=(), disclosure=None):
     name = body.split()[2]
     slots = secret_parameters(body, name, signatures)
     values = set()
@@ -153,10 +173,10 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
             if not match or match[2] not in allowed:
                 raise ValueError(f"{name}: review new call {line}")
             calls.add(match[2])
-            if match[1] != "none" and not public_inputs:
+            if match[1] != "none" and not public_inputs and match[2] not in public_calls:
                 values.add(number)
         elif op == "CALL":
-            if not re.search(r" (read_u32|read_u64|mix|zero_explicit|"
+            if not re.search(r" (read_u32|read_u64|mix|zero_explicit|require_separate|"
                              r"(?:init|new|update|finalize)_(?:256|512)) signature ", before):
                 raise ValueError(f"{name}: review new call {line}")
             if " read_u" in before:
@@ -216,8 +236,8 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
                 if len(refs) != len(types) or any(
                         ref in values and i not in positions for i, ref in enumerate(refs, 1)):
                     raise ValueError(f"{name}: unexpected secret argument {line}")
-            elif kernels and op == "LEAVE" and name in (
-                    *signatures, "gcm_word", "gcm_difference", "chacha_diff"):
+            elif kernels and op == "LEAVE" and (
+                    disclosure is not None or name in (*signatures, "gcm_word")):
                 # The caller marks the whole result secret.
                 continue
             elif op == "WRAPPING_MULTIPLY" and name in products and (
@@ -230,7 +250,7 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
             elif op.startswith(("SHIFT_", "ROTATE_")):
                 if refs[-1] in values:
                     raise ValueError(f"{name}: secret shift {line}")
-            elif number == disclosure and op == "NOT_EQUAL_TO":
+            elif number == disclosure and op in ("EQUAL_TO", "NOT_EQUAL_TO"):
                 # Only a caller-checked final status. Keep taint on the
                 # result so even this bit cannot drive a branch or lookup.
                 pass
@@ -246,6 +266,31 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
             return
 
 
+def check_target(refine, target, ir):
+    """Audit the hash and KDF kernels for TARGET at speed; the count audited."""
+    count = 0
+    for fixture, names in KERNELS.items():
+        source = Path("compiler/tests/fixtures/runtime") / fixture / "main.ldn"
+        subprocess.run([refine, "compile", "--library=.", "--optimize=speed",
+                        "--target=" + target, "--emit=ir", source, "-o", ir], check=True)
+        dump = ir.read_text()
+        for name in names:
+            audit(routine(dump, "@" + name))
+            count += 1
+        if "hkdf" in fixture:
+            # HKDF and HMAC use the same local names. Select the
+            # HMAC constructor by its pad, HKDF by its three inputs.
+            bodies = re.split(r"^item ", dump, flags=re.M)
+            for function, marker in (("init", " pad elements "), ("finalize", " params 3 ")):
+                matches = [body for body in bodies if f" ROUTINE {function}_" in
+                           body.partition("\n")[0] and marker in body]
+                if len(matches) != 1:
+                    raise ValueError(f"{target}: missing or ambiguous {function}")
+                audit(matches[0])
+                count += 1
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("refine")
@@ -253,24 +298,8 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         ir = Path(work) / "hash.ir"
         for target in TARGETS:
-            for fixture, names in KERNELS.items():
-                source = Path("compiler/tests/fixtures/runtime") / fixture / "main.ldn"
-                subprocess.run([args.refine, "compile", "--library=.", "--optimize=speed",
-                                "--target=" + target, "--emit=ir", source, "-o", ir], check=True)
-                dump = ir.read_text()
-                for name in names:
-                    audit(routine(dump, "@" + name))
-                if "hkdf" in fixture:
-                    # HKDF and HMAC use the same local names. Select the
-                    # HMAC constructor by its pad, HKDF by its three inputs.
-                    bodies = re.split(r"^item ", dump, flags=re.M)
-                    for function, marker in (("init", " pad elements "), ("finalize", " params 3 ")):
-                        matches = [body for body in bodies if f" ROUTINE {function}_" in
-                                   body.partition("\n")[0] and marker in body]
-                        if len(matches) != 1:
-                            raise ValueError(f"{target}: missing or ambiguous {function}")
-                        audit(matches[0])
-            print(target, "ten hash and KDF kernels checked")
+            count = check_target(args.refine, target, ir)
+            print(target, count, "hash and KDF kernels checked")
 
 
 if __name__ == "__main__":

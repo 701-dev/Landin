@@ -72,6 +72,10 @@ notices when copying the corresponding material:
     4.0 International licence; notice and citations in
     compiler/tests/learn/datasets/NOTICE. They are tests, linked into no
     program.
+  * The Wycheproof test vectors under compiler/tests/crypto/wycheproof/,
+    copied unchanged from C2SP/wycheproof: Apache-2.0; licence in
+    compiler/tests/crypto/wycheproof/LICENSE, notice in the NOTICE beside
+    it. They are tests, linked into no program.
   * Tree-sitter support headers (alloc.h, array.h and parser.h): MIT;
     notice in highlight/tree-sitter/src/tree_sitter/LICENSE.
     highlight/tree-sitter/README.md records their pinned upstream sources.

@@ -734,6 +734,20 @@ class GeneratedReference(unittest.TestCase):
             self.assertRegex(text, r'id="fine-print">\*?32 TB is an unverified')
             self.assertNotIn('](#', text)
 
+    def test_status_context_links_reach_their_pages(self):
+        # The front page once rewrote only the README's links to its own
+        # sections and published a link to another document as brackets.
+        docs = render_html.DOCS + render_html.GUIDES
+        text = ('[bridge](docs/refine.md#browser-webassembly) and '
+                '[capabilities](#current-compiler-capabilities)')
+        rendered = render_html.README_LINK.sub(
+            lambda m: render_html.readme_link(m, docs), text)
+        self.assertIn('<a href="refine.html#browser-webassembly">bridge</a>',
+                      rendered)
+        self.assertIn('<a href="readme.html#current-compiler-capabilities">'
+                      'capabilities</a>', rendered)
+        self.assertNotIn('](', rendered)
+
     def test_front_page_reaches_installation(self):
         # The front page once linked no installation steps.
         anchor = render_html.INSTALL_ANCHOR
@@ -742,15 +756,16 @@ class GeneratedReference(unittest.TestCase):
         readme = (self.destination / 'readme.html').read_text()
         self.assertIn(f'id="{anchor}"', readme)
         # The short section installs and checks, and leads to every
-        # route's detail; the archive's layout is under its own route.
+        # route's detail on the installing page; the archive's layout is
+        # under its own route there.
         section = readme[readme.index(f'id="{anchor}"'):]
         section = section[:section.index('id="your-first-program"')]
-        for said in ('install.sh', 'href="#install-routes-in-detail"',
-                     'href="#from-a-release"', 'lib/landin',
+        for said in ('install.sh', 'href="install.html"',
+                     'href="install.html#from-a-release"', 'lib/landin',
                      'refine version', 'library: '):
             self.assertIn(said, section)
-        self.assertIn('id="install-routes-in-detail"', readme)
-        release = readme[readme.index('id="from-a-release"'):]
+        install = (self.destination / 'install.html').read_text()
+        release = install[install.index('id="from-a-release"'):]
         release = release[:release.index('id="in-a-container"')]
         for said in ('no top-level directory', 'lib/landin'):
             self.assertIn(said, release)

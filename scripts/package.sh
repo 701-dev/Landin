@@ -251,7 +251,7 @@ apt-get source $source=$source_version fetches it.
 To relink refine with a modified glibc: refine's complete source is
 public, under the MIT or Apache-2.0 licence, at
 https://github.com/701-dev/Landin, a release at its tag.  Build it as
-its README's "From source" says, with LANDIN_BUILD_MODE=release and the
+the "From source" section of docs/install.md says, with LANDIN_BUILD_MODE=release and the
 modified libc.a where the C compiler finds its own.
 EOF
 fi

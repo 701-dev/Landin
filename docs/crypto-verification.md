@@ -23,6 +23,82 @@ the loop, including for an empty slice. This gives no device fence and
 clears no other copy, register spill or saved context. A trap can prevent
 cleanup.
 
+## What the gate runs
+
+`scripts/crypto/evidence.py` runs the checks below by name. It prints
+one line for each check with its counts, then a table. A check that
+cannot run fails. That includes a missing compiler, Z3, C compiler or
+wolfSSL, a skipped compiled control, a missing routine and a vector file
+whose digest is not pinned. It also includes a solver's `unknown` and a
+Z3 or wolfSSL other than the development shell's. The gate's `crypto`
+job runs the batch checks with the debug compiler, and its
+`crypto-schedule` job, which only a full gate runs, the scheduled two. The C compiler is the
+runner's, Z3 and wolfSSL come from the flake, and nothing is fetched
+from the network.
+
+| Check | What it runs | When |
+|---|---|---|
+| `hash-flow` | `hash_flow.py`: ten hash and KDF kernels at `speed` on the eleven native targets | every batch |
+| `aead-flow` | `aead_flow.py`: 23 AEAD and comparison audits on eleven targets by four profiles | every batch |
+| `curve-flow` | `curve_flow.py`: 34 curve and helper routines on eleven targets by four profiles | every batch |
+| `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
+| `field-proof` | `field.py`'s ten groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
+| `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
+| `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
+| `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
+| `wycheproof` | the six Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
+| `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
+| `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
+
+The word and wipe controls, `controls.py`, run in the first Linux x86-64
+debug compiler shard, as described below. The timing samples, throughput
+figures and symbol sizes later in this document are local measurements.
+No gate runs them.
+
+In the development shell, run the gate's checks against its debug
+build with `python3 scripts/crypto/evidence.py batch`. On Linux, `batch
+schedule` runs all of them; the shell on macOS has no wolfSSL, so there
+the two scheduled checks fail as unable to run. Name one check to run it alone. `--refine`
+names another compiler.
+
+### Poly1305 and Ed25519 arithmetic
+
+Run both checks with `python3 scripts/crypto/evidence.py arithmetic-proof
+arithmetic-oracle`. The models in `scripts/crypto/arithmetic_proof.py`
+assume Landin operations, valid disjoint buffers and a zeroed initial
+Poly1305 state. The proof composes integer identities with word bounds.
+For each column the input plus incoming carry equals the output digit
+plus the radix times the outgoing carry. Weighting by digit position
+cancels the internal carries. A borrow counts as a negative carry.
+
+* Poly1305 starts each block with limb zero below 52 × 8192 and the
+  other nine below 8192. Adding the block and folding the top carry
+  leaves every limb at most 8196. The last product column has no factors
+  of five, so its folded carry restores the starting bound. This proves
+  the block step for any number of blocks. Finish reduces modulo
+  2¹³⁰ − 5 before adding the pad modulo 2¹²⁸.
+* `ed_mul_add` produces the exact 64-byte sum. Starting with zero,
+  `ed_reduce` maintains the canonical residue of the prefix after each
+  of 512 bits. The shifted value needs at most one subtraction of the
+  order. The model checks the intentional wrapping subtractions in
+  `ed_borrow` and the masked subtraction byte by byte.
+
+Z3 must find counterexamples for 14-bit limbs, losing the first carry,
+omitting the third finish pass and changing an order byte. The third
+pass control lets the first remainder and carry vary independently.
+Under the tighter block invariant a carry leaves a small remainder,
+so the second pass never carries out. Dropping only the third pass
+would give the same tag on those inputs. The oracle also calls finish
+directly with 2¹³¹ − 1 to exercise the third pass outside that bound.
+
+`scripts/crypto/arithmetic.py` pins the Poly1305 section and the scalar
+file by digest, including comments. Review any change against the models
+before updating a digest. The oracle compiles those same routines with
+test callers at `speed` and compares intermediate and final results at
+the moduli, on maximal digits and across long carry chains. The source
+match and examples leave the translation into solver formulas and the
+compiler outside the proof.
+
 ## Inspect the compiler output
 
 Run from the checkout in the development shell. Set `REFINE` to the
@@ -68,8 +144,11 @@ array that nobody reads again.
 For these controls the gate compares complete assembly bodies with the
 records under `compiler/tests/crypto/assembly`. It includes the exported
 equality and minimum routines, the three word operations, the wipe and
-both callers. Local label numbers may change if their uses move with
-them. The two FreeBSD targets share the corresponding Linux records.
+both callers. A separate control records the complete body of
+`mem.equal_constant_time`. Follow its public length check and byte loop
+through the final zero test. Cortex-M0 and Xtensa may branch on the
+returned bit after the loop. Local label numbers may change if their
+uses move with them. The two FreeBSD targets share the corresponding Linux records.
 When a comparison fails, trace the input registers, branches and
 addresses through the printed diff before editing a record. In particular,
 check the literal shift count, including the register loaded with 31 on
@@ -87,15 +166,18 @@ or electromagnetic leakage.
 
 ## Check the test equipment
 
-These commands exercise the adapters with independent controls. The separate wolfSSL pin supplies a test dependency outside
-the compiler toolchain.
+These commands exercise the adapters with independent controls. On
+Linux, the development shell holds wolfSSL 5.9.1, a test dependency that
+no compiled program links. `wolfssl-config` names its library. The
+shell holds Z3 on every system, but on macOS it has no wolfSSL, so the
+commands that name `--wolfssl` run on Linux.
 
 ```sh
-wolf=$(nix build --no-link --print-out-paths github:NixOS/nixpkgs/b6018f87da91d19d0ab4cf979885689b469cdd41#wolfssl.lib)
-python3 scripts/crypto/reference.py --wolfssl "$wolf/lib/libwolfssl.so"
+wolf=$(wolfssl-config --libs | sed -n 's/^-L\([^ ]*\).*/\1/p')
+python3 scripts/crypto/reference.py --wolfssl "$wolf/libwolfssl.so"
 python3 scripts/crypto/vectors.py
 python3 scripts/crypto/vectors_test.py
-nix shell --inputs-from . nixpkgs#z3 --command python3 scripts/crypto/limb_math.py
+python3 scripts/crypto/limb_math.py
 ```
 
 The differential run compares SHA-256 with Python's hashlib and reports
@@ -113,11 +195,15 @@ or `--nist SHA256LongMsg.rsp` for the NIST byte-oriented SHA-256 files.
 The runner requires the pinned file digest after normalizing line endings
 and checks the count of 65 short or 64 long cases. Only explicit
 `excerpt=True` calls to `run_nist` skip the full-file checks. Supply
-`--wycheproof hmac_sha256_test.json` for the HMACSHA256 file. Record
-hashes and case counts. Use
-`run_nist` with the candidate digest and `run_wycheproof` with its tag
-verifier. Check rejection as well as acceptance. Passing examples gives
-no certification.
+`--wycheproof hmac_sha256_test.json` or `--wycheproof hmac_sha512_test.json`
+to check the original verdicts with Python's HMAC, including truncated
+tags. The gate reads both pinned files and calls Landin's verification
+for all 174 cases per file. Each call initializes and updates a fresh
+state. It expects 33 accepted and 54 refused full-length tags per file.
+It checks all 87 truncated tags per file for refusal under Landin's
+full-length tag policy, including 33 tags Wycheproof marks valid for
+truncated verification. To run these checks against a local build, use
+`python3 scripts/crypto/evidence.py --refine "$REFINE" wycheproof`.
 
 The Z3 script models add with carry at 8, 16, 32 and 64 bits and a
 widened modular addition with two reduced inputs. It checks bounds and
@@ -150,16 +236,16 @@ python3 scripts/crypto/hash_flow.py "$REFINE"
 "$REFINE" compile --library=. --optimize=speed --emit=asm \
     scripts/crypto/candidate.ldn -o "$work/candidate.s"
 cc -shared "$work/candidate.s" -o "$work/candidate.so"
-python3 scripts/crypto/reference.py --wolfssl "$wolf/lib/libwolfssl.so" \
+python3 scripts/crypto/reference.py --wolfssl "$wolf/libwolfssl.so" \
     --candidate "$work/candidate.so"
-nm -S --radix=d "$work/candidate.so" "$wolf/lib/libwolfssl.so" \
+nm -S --radix=d "$work/candidate.so" "$wolf/libwolfssl.so" \
     | grep -E ' (compress_256|Transform_Sha256|Transform_Sha256_AVX1_Sha)$'
 ```
 
 The hosted limits probe refuses a request one byte too long, retries on
 the same state and compares block 255 for both widths. On the Cortex-M0
-reference, the HKDF-SHA-512 runtime fixture used 4,056 of 4,096 stack
-bytes at none/off and 2,624 at size/auto. Budget for your own callers
+reference, the HKDF-SHA-512 runtime fixture used 3,880 of 4,096 stack
+bytes at none/off and 2,344 at size/auto. Budget for your own callers
 and interrupt frames separately.
 
 Treat message, salt, key, context and derived bytes as secret. Chaining
@@ -167,11 +253,14 @@ words, message schedules and the BLAKE3 tree contents are secret too.
 Only expose the requested result to its caller. Lengths, addresses,
 algorithm choices, tree shape, padding positions, rounds and rotation
 counts are public. The HMAC long-key path depends on key length. HKDF
-refuses by output length alone. Keep the output separate from all inputs
+returns `too_long` before consuming the state. Keep writable buffers disjoint
 and wipe any state abandoned before finalization.
 
-Always reinitialize a consumed state. SHA-3 and SHAKE trap on reuse.
-Other modules can silently give an invalid result. BLAKE3 reads the
+Always reinitialize a consumed state. SHA-2, SHA-3, SHAKE, HMAC and
+BLAKE3 trap on update or finalization of a zeroed or consumed state.
+HMAC verification consumes the state even for a wrong-length tag.
+The runtime fixtures flip each of the 256 or 512 tag bits individually
+and require every changed tag to fail. BLAKE3 reads the
 original message block through a pointer and permutes public indices.
 This avoids leaving a whole block in schedule arrays or argument copies.
 Wiping the caller's state does not guarantee erasure of local working
@@ -188,7 +277,8 @@ words read at constant indices. On Linux x86-64 and Cortex-M0 they
 branch on a local written through a pointer and on an array element
 written at a computed index after conversion to `usize`. They exercise
 both local and module-level arrays. Each mutant must fail.
-Without `LANDIN_REFINE` the script tests skip compilation.
+Without `LANDIN_REFINE` the script tests skip compilation. The gate's
+`compiled-controls` check sets it and fails on a skip.
 
 The check treats every indirect read as secret. It also marks indexed
 and field reads of `u8`, `u32` and `u64` from non-public local slots
@@ -261,8 +351,9 @@ addresses and lengths. The nonce and associated data may be public.
 Treat the key, plaintext, working words and unverified tag comparison
 as secret. Sealing releases ciphertext and a tag. Opening combines all
 16 byte differences with bitwise OR before revealing a single success
-bit. Only success starts decryption. Keep all buffers disjoint and
-stable throughout the call. Neither operation prevents replay.
+bit. Only success starts decryption. Any overlap between a writable
+slice and another argument traps. Keep inputs stable throughout the
+call. Neither operation prevents replay.
 
 ChaCha20 reads its starting words again after the rounds. Poly1305
 uses ten 13-bit limbs so products fit in 32 bits. A wide product can
@@ -279,25 +370,23 @@ and NIST CAVS 14.0 `gcmEncryptExtIV128.rsp` count zero with a 96-bit
 IV, 128-bit tag and plaintext/AAD lengths of 408/384 and 0/0 bits.
 They flip each tag byte separately and check the destination after
 each refusal. Run the following in the development shell with
-`WOLFSSL` set to the shared library path.
+`WOLFSSL` set to the shared library path, `$wolf/libwolfssl.so` above,
+on Linux.
 
 ```sh
 python3 scripts/crypto/aead_flow.py "$REFINE"
 LANDIN_REFINE="$REFINE" python3 scripts/script_tests.py test_crypto
 work=$(mktemp -d)
-rev=cb2308fa39a7451e03405ef4796d62dc9924d82d
-for file in aes_gcm_test.json chacha20_poly1305_test.json; do
-    curl -fsSL "https://raw.githubusercontent.com/C2SP/wycheproof/$rev/testvectors_v1/$file" -o "$work/$file"
-done
+vectors=compiler/tests/crypto/wycheproof
 "$REFINE" compile --library=. --optimize=speed --emit=asm \
     scripts/crypto/aead.ldn -o "$work/aead.s"
 cc -shared "$work/aead.s" -o "$work/aead.so"
-python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" --wycheproof "$work"
+python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" --wycheproof "$vectors"
 scripts/crypto/timing.sh --aead "$work/aead.so"
 ```
 
-The IR check covers 22 kernels on eleven targets at the default level
-with none/off, size/off, size/auto and speed/auto. It shares the hash
+The IR check covers 21 kernels and both uses of the shared comparison
+on eleven targets at the default level with none/off, size/off, size/auto and speed/auto. It shares the hash
 checker’s rules and checks the four AES scalar signatures. It treats
 word results as secret, including calls inside key expansion. A store
 through an indexed reference to caller state cannot alias a local scalar.
@@ -361,18 +450,15 @@ above. The long iteration test compares both words at every boundary
 between 10,000-step segments of the million-step chain.
 
 ```sh
-nix shell --inputs-from . nixpkgs#z3 --command python3 scripts/crypto/field.py
+python3 scripts/crypto/field.py
 python3 scripts/crypto/curve_flow.py "$REFINE"
 LANDIN_REFINE="$REFINE" python3 scripts/script_tests.py test_crypto test_crypto_curve
 work=$(mktemp -d)
-rev=cb2308fa39a7451e03405ef4796d62dc9924d82d
-for file in x25519_test.json ed25519_test.json; do
-    curl -fsSL "https://raw.githubusercontent.com/C2SP/wycheproof/$rev/testvectors_v1/$file" -o "$work/$file"
-done
+vectors=compiler/tests/crypto/wycheproof
 "$REFINE" compile --library=. --optimize=speed --emit=asm \
     scripts/crypto/curve.ldn -o "$work/curve.s"
 cc -shared "$work/curve.s" -o "$work/curve.so"
-python3 scripts/crypto/curve.py --candidate "$work/curve.so" --wolfssl "$WOLFSSL" --wycheproof "$work"
+python3 scripts/crypto/curve.py --candidate "$work/curve.so" --wolfssl "$WOLFSSL" --wycheproof "$vectors"
 python3 scripts/crypto/curve.py --candidate "$work/curve.so" --wolfssl "$WOLFSSL" --million
 scripts/crypto/timing.sh --curve "$work/curve.so"
 ```
@@ -405,14 +491,13 @@ processors. Check in particular that
 the target’s 32-bit multiply has operand-independent timing.
 
 Separate exchange, signing and verification examples fit the 32 KiB
-firmware profile even without optimization. The deepest observed
-Cortex-M and RV32 stack was 3,456 of 4,096 bytes during signing.
-The largest compiler-reported Xtensa depth was 2,608 bytes. Allow
+firmware profile even without optimization. At none/off, signing used
+3,536 of 4,096 stack bytes on Cortex-M0 and 3,548 on RV32IMC. Allow
 space for your own callers and interrupts.
 
-The IR audit checks the curve routines and the equality mask used in
-verification at four profiles on eleven targets. Lowered parameter
-positions identify secret scalar arguments. Slice addresses and lengths
+The IR audit checks the curve routines, the overlap check, the shared byte
+comparison and the equality mask used in verification at four profiles
+on eleven targets. Lowered parameter positions identify secret scalar arguments. Slice addresses and lengths
 are public, and the audit follows secret data through field loads and
 stores. It rejects unresolved secret writes. Verification inputs are
 public. The checker separates the routines that branch on them from

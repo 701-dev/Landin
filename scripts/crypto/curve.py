@@ -186,6 +186,7 @@ def million(candidate, wolf):
             if job.result() != expected:
                 raise ValueError(f"RFC 7748 state mismatch at {end}")
     print("PASS RFC 7748 iterations 1, 1000, 1000000 and 100 wolfSSL checkpoints")
+    return len(jobs)
 
 
 def rfc(impl):
@@ -203,6 +204,7 @@ def rfc(impl):
                 not impl.verify(key, msg, sig)):
             raise ValueError(f"RFC 8032 mismatch at {len(msg)} message bytes")
     print("PASS RFC 8032 section 7.1 five public keys, signatures and verifications")
+    return len(X25519), len(ED25519)
 
 
 def cases(directory, filename):
@@ -232,6 +234,7 @@ def wycheproof(candidate, directory):
         zero += expected == bytes(32)
     print(f"PASS X25519 Wycheproof {counts['valid']} valid, {counts['acceptable']} acceptable, "
           f"{zero} zero results refused")
+    x25519 = sum(counts.values()), zero
 
     # Of the 29 acceptable cases only these seven satisfy the uncofactored
     # equation with full SHA-512 challenge and neither A nor R of small order.
@@ -250,6 +253,7 @@ def wycheproof(candidate, directory):
     print(f"PASS Ed25519 Wycheproof {counts['valid']} valid, {counts['invalid']} invalid, "
           f"{counts['acceptable']} acceptable ({accepted} accepted, "
           f"{counts['acceptable'] - accepted} refused)")
+    return x25519, dict(counts), accepted
 
 
 def compare(candidate, wolf):
@@ -278,6 +282,7 @@ def compare(candidate, wolf):
             raise ValueError(f"Ed25519 mismatch at case {i}")
     print(f"PASS {len(lengths)} wolfSSL comparisons per algorithm "
           "(key derivation, exchange both ways, signing, valid and corrupted signatures)")
+    return len(lengths)
 
 
 def benchmark(candidate, wolf):

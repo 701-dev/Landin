@@ -40,12 +40,10 @@ roll_dice: (host: blocking.host, inout source: random.generator)
     end while
     for total in usize(2)..<13 do
         count: u32 = counts[total]
-        --  A template has no widths, so the columns are padded by hand.
-        if total < 10 then try io.write(host, io.out(host), " ") end if
-        try io.write_format(host, io.out(host), "{} ", [any(addr total)])
-        if count < 100 then try io.write(host, io.out(host), " ") end if
-        if count < 10 then try io.write(host, io.out(host), " ") end if
-        try io.write_format(host, io.out(host), "{} ", [any(addr count)])
+        --  `{:2}` writes the total two wide and `{:3}` the count three,
+        --  a number to the right of its width.
+        try io.write_format(host, io.out(host), "{:2} {:3} ",
+                            [any(addr total), any(addr count)])
         mut marks: u32 = count / 5
         while marks > 0 do
             dec marks

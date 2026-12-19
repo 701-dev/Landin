@@ -32,12 +32,14 @@ class Parts(unittest.TestCase):
     def test_each_part_names_its_fixture_reference_and_operations(self):
         found = library_costs.parts([])
         self.assertEqual(sorted(part["part"] for part in found),
-                         ["data", "linalg", "methods", "numbers", "text"])
+                         ["crypto", "data", "linalg", "methods", "numbers", "text", "wire"])
         for part in found:
             fixture = library_costs.FIXTURES / part["fixture"]
             self.assertTrue((fixture / "fixture.meta").is_file(), part["part"])
             reference = part["reference"]
             self.assertTrue((library_costs.PARTS / reference["source"]).is_file())
+            for extra in reference.get("sources", []):
+                self.assertTrue((library_costs.PARTS / extra).is_file())
             self.assertIn(reference.get("language", "c"), ("c", "c++"))
             names = [op["name"] for op in part["operations"]]
             names += [op["second_reference"]["name"] for op in part["operations"]

@@ -326,7 +326,9 @@ what each selects.
   D4982), and `compiler.fused_multiply_add` of three such arrays, from
   `x86-64-v3` and on arm64, is one `vfmadd` or `fmla` (D5174). On
   arm64, `fmla` can read a factor directly from a constant lane of a
-  vector of either float width. Every other target keeps the loop.
+  vector of either float width, including a vector read directly from a
+  slice and a lane whose index folds to a constant. Every other target
+  keeps the loop.
 - At `--optimize speed` on those targets a counted loop over slices runs
   its iterations a vector at a time, behind run-time guards, with the
   loop itself running the iterations left over and every iteration when a
@@ -334,10 +336,9 @@ what each selects.
   shifted integers, fills and copies, `core/big`'s limb shifts, and
   searches that stop at the first element that matches (D4780-D4782).
   A loop that carries a value from one iteration to the next, such as a
-  sum, stays scalar; but on x86-64 its float divisions of a vector's worth
-  of steps, spectral-norm's `1.0 / f64(...)` among them, are one vector
-  division, with whatever else the steps do still done one step at a time
-  and in order (D6160).
+  sum, can still divide several steps at once on x86-64. In spectral-norm
+  the compiler packs the divisors in pairs, divides and multiplies on
+  lanes, then adds the products in their original order (D6160).
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).
@@ -382,7 +383,7 @@ The README has [the commands in brief](../README.md#refine-in-brief),
   the one Linux archive of 0.2.11 and earlier does. Homebrew, the flake
   and the container image take the static one. A static `refine` linked
   against musl and jemalloc was tested once and is not published; the
-  README's [From source](../README.md#from-source) says what it took. The
+  [toolchain record](../compiler/ada/TOOLCHAIN.md#a-static-refine-on-musl-built-once) says what it took. The
   script picks the host's archive, on Linux the static one unless
   `--variant dynamic` asks for the other, refuses one whose `.sha256`
   differs, a host no archive serves and, rather than refusing hosts by
@@ -391,7 +392,7 @@ The README has [the commands in brief](../README.md#refine-in-brief),
   against its own packaged compiler served as a release would be, and
   runs the packaged static
   compiler in an empty root and on Alpine (D1790). The
-  [README's installing section](../README.md#installing) gives each route.
+  [installing guide](install.md) gives each route.
 - From the release after 0.2.11, a release also publishes two container
   images, each one tag of the version alone holding Linux amd64 and arm64
   (D1667, D1668): `ghcr.io/701-dev/landin`, the Linux archive in
@@ -1213,12 +1214,14 @@ module, and no `core` module is in an import cycle or reaches half of
   or `math.fma` on a hosted target (D3195-D3197, D5140). `fma_each`
   fuses whole arrays, one vector instruction from `x86-64-v3` and on
   arm64 and an exact emulation in SSE2 below `x86-64-v3` (D5174, D5175).
-  The `f32` sine, cosine and tangent reduce their argument in integers
-  and evaluate in `f32`, so an `f32` program links no double soft float
-  through them (D4155). Each routine's error is stated and
-  checked against MPFR on every target, and measured on every input of
-  each one-argument `f32` routine, on a host and recorded against the
-  code it checked, whose freshness the gate reports (D2553, D2874).
+  The `f32` sine, cosine and tangent reduce and evaluate in integers,
+  then round once to `f32`. On x86-64, arm64 and RV64 a single multiply
+  supplies each high word at `speed`. No double soft float enters an
+  `f32` program through these routines (D4155, D4820). Each routine's error
+  bound is checked against MPFR tables on every target. For each
+  one-argument `f32` routine, a host measures the error on every input
+  and records the code it checked. The gate reports whether that record
+  is current (D2553, D2874).
 - **Command-line arguments.** `core/args` reads a command line against
   a table the program declares as values: short and long options with
   `--name=value` and `--name value`, clustered and counted flags, `--`
@@ -1349,7 +1352,9 @@ module, and no `core` module is in an import cycle or reaches half of
   into caller-owned state. `core/sha2` implements SHA-256 and SHA-512,
   `core/sha3` all four SHA-3 digests and SHAKE128 and SHAKE256, and
   `core/blake3` unkeyed hashing with extendable output. `core/hmac` and
-  `core/hkdf` use either SHA-2 width. See the [examples](library.md#coresha2)
+  `core/hkdf` use either SHA-2 width. HMAC verifies full tags with
+  `mem.equal_constant_time`. A zeroed or consumed hash or MAC state
+  traps on update or finalization. See the [examples](library.md#coresha2)
   and [verification limits](crypto-verification.md).
 - **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
   implements X25519 and pure Ed25519, including public key derivation,
@@ -2005,7 +2010,9 @@ over `core/text`, whose `utf8` they read and write.
   and under one output name (D810).
 - **Switches.** D209 and D211 specify compact numeric-array arithmetic and
   optional evidence-proved specialization, which are independent switches;
-  fields are always placed in the order written (D1660). The driver selects
+  fields are always placed in the order written (D1660). A specialized
+  instance whose tables nothing reads any more no longer takes them as
+  parameters (D6957). The driver selects
   size/auto by default; `--optimize=none --specialize=off` selects the
   reference, and `--build-report=PATH` requests deterministic off-target
   JSON, [whose fields the compiler guide lists](../compiler/ada/README.md#the-build-report),

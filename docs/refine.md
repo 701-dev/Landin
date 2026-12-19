@@ -143,8 +143,8 @@ refine compile main.ldn -o two # keep an executable
 
 Linking a hosted executable, and so `refine run`, uses the system's C
 compiler driver as the linker: GCC on Linux, Xcode's command-line tools on
-macOS and the base system's `cc` on FreeBSD. The README's
-[linker section](../README.md#the-linker-on-linux-and-macos) says which
+macOS and the base system's `cc` on FreeBSD. The installing guide's
+[linker section](install.md#the-linker-on-linux-and-macos) says which
 names it looks for. `refine check` needs none of it.
 
 Once a program has more than one module, or needs another package, make it

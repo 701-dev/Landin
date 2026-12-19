@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""Run the cryptography's evidence as the gate does, each check by name.
+
+    python3 scripts/crypto/evidence.py [--refine REFINE] batch
+    python3 scripts/crypto/evidence.py [--refine REFINE] schedule
+    python3 scripts/crypto/evidence.py [--refine REFINE] CHECK...
+
+Without --refine it checks $LANDIN_REFINE, or else the debug build of the
+development shell's build tag, compiler/ada/build/$LANDIN_BUILD_TAG/debug.
+
+`batch` is what every batch's `crypto` job runs: the three secret-flow
+audits over the eleven native targets, the compiled leak controls, the Z3
+field, limb, Poly1305 and scalar proofs, the compiled arithmetic oracle
+and the Wycheproof files kept under
+compiler/tests/crypto/wycheproof.  `schedule` is what the nightly schedule
+and a full gate add: the comparison with the pinned wolfSSL and RFC 7748's
+million-step chain.  docs/crypto-verification.md says what each one checks.
+
+Each check prints one line, `PASS NAME: counts` or `FAIL NAME: reason`, and
+the run ends with the table of them.  A check that cannot run fails: a
+missing compiler, solver, C compiler or wolfSSL, a skipped compiled
+control, a missing routine, a vector file whose digest is not the pinned
+one, a solver's `unknown` or a Z3 other than the pinned version.  Nothing
+is skipped.  Run it from the checkout in the development shell; it reads
+no network.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import ctypes
+import io
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import lane_refine  # noqa: E402
+
+from scripts.crypto import (aead, aead_flow, arithmetic, arithmetic_proof, curve,
+                            curve_flow, field, hash_flow, limb_math, reference, vectors)
+from scripts.crypto.hash_flow import TARGETS
+from scripts.crypto.aead_flow import PROFILES
+
+#  The Z3 the development shell and the gate's nix-tools hold (flake.nix,
+#  nixpkgs at nix-packages' revision).  Another version is a stale input.
+Z3_VERSION = "4.16.0"
+#  The wolfSSL nix-packages builds, the last version nixpkgs carried.
+WOLFSSL_VERSION = "5.9.1"
+#  The Wycheproof files of C2SP/wycheproof cb2308fa39a7451e03405ef4796d62dc9924d82d,
+#  held in the tree; their runners pin each file's digest.
+VECTORS = ROOT / "compiler/tests/crypto/wycheproof"
+#  A query on a shared runner takes longer than on a contributor's host;
+#  `unknown` after this many seconds fails the proof.
+SOLVER_SECONDS = 60
+#  The compiled controls, run with LANDIN_REFINE set; a skip fails.
+COMPILED = ("scripts.tests.test_crypto", "scripts.tests.test_crypto_curve")
+#  The three of them that compile with refine; each must run and pass.
+REQUIRED_CONTROLS = (
+    "scripts.tests.test_crypto.CurveFlowTests.test_compiled_curve_leaks",
+    "scripts.tests.test_crypto.HashFlowTests.test_compiled_aead_leaks",
+    "scripts.tests.test_crypto.HashFlowTests.test_compiled_hash_leaks",
+)
+#  What the audits cover, written here rather than read from the tuples
+#  the audits and the word controls share: a target or profile dropped
+#  from those, or written twice, is a check that no longer covers it.
+EXPECTED_TARGETS = (
+    "linux-x86-64", "linux-arm64", "linux-rv64", "darwin-arm64",
+    "freebsd-x86-64", "freebsd-arm64", "windows-x86-64", "windows-arm64",
+    "cortex-m0", "rv32", "xtensa",
+)
+EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
+HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 23, 34
+
+BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
+         "field-proof", "limb-proof", "arithmetic-proof", "arithmetic-oracle", "wycheproof")
+SCHEDULE = ("wolfssl", "million")
+
+
+class Unavailable(Exception):
+    """A check could not run; the gate counts that as a failure."""
+
+
+def parallel(jobs, function, items):
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        return list(pool.map(function, items))
+
+
+def per_target(args, name, compile_one):
+    """Run COMPILE_ONE(item, ir) over items, each with its own IR file."""
+    def one(item):
+        with tempfile.TemporaryDirectory(dir=args.work) as work:
+            return item, compile_one(item, Path(work) / (name + ".ir"))
+    return one
+
+
+def coverage(targets, profiles=None):
+    """Refuse a target or profile list other than the expected one."""
+    for name, given, expected in (("targets", targets, EXPECTED_TARGETS),
+                                  ("profiles", profiles, EXPECTED_PROFILES)):
+        if given is None:
+            continue
+        given = tuple(given)
+        if len(set(given)) != len(given):
+            raise ValueError(f"duplicate {name}: {given}")
+        if set(given) != set(expected):
+            missing, extra = set(expected) - set(given), set(given) - set(expected)
+            raise ValueError(f"{name} differ from the expected eleven-target, four-profile "
+                             f"matrix: missing {sorted(missing)}, unexpected {sorted(extra)}")
+
+
+def complete(counts, keys, each, what):
+    """Every key of KEYS audited exactly EACH routines, and nothing else."""
+    keys = list(keys)
+    if set(counts) != set(keys) or len(counts) != len(keys):
+        raise ValueError(f"{what}: audited {sorted(counts)}, expected {sorted(keys)}")
+    wrong = {key: count for key, count in counts.items() if count != each}
+    if wrong:
+        raise ValueError(f"{what}: expected {each} per combination, got {wrong}")
+    return each * len(keys)
+
+
+def hash_flow_check(args):
+    coverage(TARGETS)
+    one = per_target(args, "hash", lambda target, ir: hash_flow.check_target(
+        str(args.refine), target, ir))
+    counts = dict(parallel(args.jobs, one, TARGETS))
+    complete(counts, EXPECTED_TARGETS, HASH_KERNELS, "hash and KDF kernels")
+    return f"{HASH_KERNELS} hash and KDF kernels at speed on {len(counts)} targets, {sum(counts.values())} audits"
+
+
+def aead_flow_check(args):
+    coverage(TARGETS, PROFILES)
+    items = [(t, p, a) for t in TARGETS for p in PROFILES for a in aead_flow.KERNELS]
+    one = per_target(args, "aead", lambda item, ir: aead_flow.check(
+        str(args.refine), *item, ir))
+    counts = parallel(args.jobs, one, items)
+    total = {}
+    for (target, profile, _), count in counts:
+        total[target, profile] = total.get((target, profile), 0) + count
+    complete(total, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
+             AEAD_KERNELS, "AEAD kernels")
+    return (f"{AEAD_KERNELS} AEAD and comparison kernels on {len(TARGETS)} targets by {len(PROFILES)} profiles, "
+            f"{sum(total.values())} audits")
+
+
+def curve_flow_check(args):
+    coverage(TARGETS, PROFILES)
+    items = [(t, p) for t in TARGETS for p in PROFILES]
+    one = per_target(args, "curve", lambda item, ir: curve_flow.check(
+        str(args.refine), *item, ir))
+    counts = {item: count for item, count in parallel(args.jobs, one, items)}
+    inventory = len(curve_flow.SIGNATURES)
+    if inventory != CURVE_ROUTINES:
+        raise ValueError(f"the curve inventory names {inventory} routines, not {CURVE_ROUTINES}")
+    complete(counts, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
+             CURVE_ROUTINES, "curve routines")
+    return (f"{inventory} curve routines on {len(TARGETS)} targets by {len(PROFILES)} "
+            f"profiles, {sum(counts.values())} audits")
+
+
+def compiled_controls(args):
+    os.environ["LANDIN_REFINE"] = str(args.refine)
+    suite = unittest.defaultTestLoader.loadTestsFromNames(COMPILED)
+    stream = io.StringIO()
+    result = unittest.TextTestRunner(stream=stream, verbosity=2,
+                                     resultclass=Recording).run(suite)
+    sys.stdout.write(stream.getvalue())
+    return judge_tests(result)
+
+
+class Recording(unittest.TextTestResult):
+    """A result that keeps the identities of the tests that passed."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.passed = []
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.passed.append(test.id())
+
+
+def judge_tests(result, required=REQUIRED_CONTROLS):
+    """Every REQUIRED control passed; a skip, a failure, an error, an
+    expected failure or an unexpected success fails the check."""
+    problems = [f"skipped {test.id()}: {why}" for test, why in result.skipped]
+    problems += [f"failed {test.id()}" for test, _ in result.failures + result.errors]
+    problems += [f"expected failure {test.id()}" for test, _ in result.expectedFailures]
+    problems += [f"unexpected success {test.id()}" for test in result.unexpectedSuccesses]
+    problems += [f"did not pass {name}" for name in required if name not in result.passed]
+    if problems or not result.testsRun:
+        raise ValueError("; ".join(problems) or "no compiled control ran")
+    return (f"{result.testsRun} tests, none skipped, the {len(required)} "
+            "compiled leak controls among them")
+
+
+def solver(args):
+    z3 = shutil.which(args.z3)
+    if not z3:
+        raise Unavailable(f"no Z3 solver `{args.z3}` on PATH; the development shell holds it")
+    run = subprocess.run([z3, "--version"], capture_output=True, text=True, check=False)
+    found = re.search(r"Z3 version (\S+)", run.stdout)
+    if run.returncode or not found:
+        raise Unavailable(f"{z3} --version did not name a Z3 version")
+    if found[1] != Z3_VERSION:
+        raise Unavailable(f"Z3 {found[1]} is not the pinned {Z3_VERSION}")
+    return z3
+
+
+def prove(args, groups):
+    z3 = solver(args)
+    record = []
+    for name, model in groups:
+        limb_math.check_model(z3, SOLVER_SECONDS, name, model, record)
+    wrong = [f"{group} / {claim} gave {status}, expected {expected}"
+             for group, claim, status, expected in record if status != expected]
+    if wrong:
+        raise ValueError("; ".join(wrong))
+    refuted = [f"{group} / {claim}" for group, claim, _, expected in record
+               if expected == "sat"]
+    return record, refuted
+
+
+def field_proof(args):
+    groups = field.models()
+    record, refuted = prove(args, groups)
+    if len(groups) != 10 or "limbs / mutated product bound" not in refuted:
+        raise ValueError("the ten field groups or the 29-bit bound's counterexample are missing")
+    return (f"{len(groups)} groups, {len(record)} obligations under Z3 {Z3_VERSION}; "
+            f"counterexamples found for {', '.join(refuted)}")
+
+
+def prove_arithmetic(args):
+    groups = arithmetic_proof.models()
+    record, refuted = prove(args, groups)
+    if len(groups) != 16 or len(record) != 45 or set(refuted) != {
+        "poly bounds / 14-bit digits",
+        "poly finish / lost first carry within loose bound",
+        "poly finish / dropped third pass",
+        "scalar control / changed order byte",
+    }:
+        raise ValueError("incomplete Poly1305 or scalar proof or missing counterexample")
+    return (f"{len(groups)} groups, {len(record)} obligations under Z3 {Z3_VERSION}; "
+            f"counterexamples found for {', '.join(refuted)}")
+
+
+def limb_proof(args):
+    groups = []
+    for width in (8, 16, 32, 64):
+        groups.append((f"u{width} add/carry", limb_math.add_carry(width)))
+        groups.append((f"u{width} modular add", limb_math.modular_add(width)))
+    record, refuted = prove(args, groups)
+    if not refuted:
+        raise ValueError("no broken variant was refuted")
+    return (f"{len(groups)} groups, {len(record)} obligations under Z3 {Z3_VERSION}, "
+            f"{len(refuted)} broken variants refuted")
+
+
+def candidate(args, source):
+    """Compile SOURCE at speed for this host and link it as a shared library."""
+    cc = shutil.which(args.cc)
+    if not cc:
+        raise Unavailable(f"no C compiler `{args.cc}` to link the candidate")
+    work = Path(tempfile.mkdtemp(dir=args.work))
+    assembly, library = work / (source.stem + ".s"), work / (source.stem + ".so")
+    subprocess.run([str(args.refine), "compile", "--library=.", "--optimize=speed",
+                    "--emit=asm", str(source), "-o", str(assembly)], check=True)
+    subprocess.run([cc, "-shared", str(assembly), "-o", str(library)], check=True)
+    return library
+
+
+def wycheproof(args):
+    library = ctypes.CDLL(str(candidate(args, ROOT / "scripts/crypto/aead.ldn").resolve()))
+    seal, unseal = aead.landin_call(library, False), aead.landin_call(library, True)
+    sealed = aead.vectors(args.vectors, seal, unseal)
+    curves = curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn"))
+    x_rfc, ed_rfc = curve.rfc(curves)
+    (x_cases, zero), ed, accepted = curve.wycheproof(curves, args.vectors)
+    hmac_library = candidate(args, ROOT / "scripts/crypto/hmac.ldn")
+    hmac_native = ctypes.CDLL(str(hmac_library.resolve()))
+    hmac_counts = vectors.pinned_wycheproof(
+        args.vectors, lambda width: vectors.landin_verifier(hmac_native, width))
+    hmac_text = "; ".join(
+        f"{name} {accepted} accepted, {refused} full tags refused, {truncated} truncated tags refused"
+        for name, (accepted, refused, truncated) in hmac_counts.items())
+    aead_text = ", ".join(f"{name} {valid} valid {invalid} invalid"
+                          for name, (valid, invalid) in sealed.items())
+    return (f"{aead_text}; X25519 {x_cases} cases ({zero} zero results refused); "
+            f"Ed25519 {ed.get('valid', 0)} valid, {ed.get('invalid', 0)} invalid, "
+            f"{ed.get('acceptable', 0)} acceptable ({accepted} accepted); "
+            f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors; {hmac_text}")
+
+
+def wolfssl_library(args):
+    if args.wolfssl:
+        path = args.wolfssl
+    else:
+        config = shutil.which("wolfssl-config")
+        if not config:
+            raise Unavailable("no wolfssl-config on PATH and no --wolfssl; "
+                              "the development shell holds the pinned wolfSSL")
+        libs = subprocess.run([config, "--libs"], capture_output=True, text=True,
+                              check=True).stdout
+        found = re.search(r"-L(\S+)", libs)
+        if not found:
+            raise Unavailable(f"wolfssl-config --libs named no directory: {libs.strip()}")
+        path = Path(found[1]) / "libwolfssl.so"
+    library = ctypes.CDLL(str(Path(path).resolve()))
+    library.wolfSSL_lib_version.restype = ctypes.c_char_p
+    version = library.wolfSSL_lib_version().decode()
+    if version != WOLFSSL_VERSION:
+        raise Unavailable(f"wolfSSL {version} is not the pinned {WOLFSSL_VERSION}")
+    return Path(path)
+
+
+def wolfssl(args):
+    path = wolfssl_library(args)
+    wolf_lib = ctypes.CDLL(str(path.resolve()))
+    sha = ctypes.CDLL(str(candidate(args, ROOT / "scripts/crypto/candidate.ldn").resolve()))
+    hashes = reference.differential(reference.native_hash(wolf_lib.wc_Sha256Hash),
+                                    reference.native_hash(sha.candidate_sha256))
+    library = ctypes.CDLL(str(candidate(args, ROOT / "scripts/crypto/aead.ldn").resolve()))
+    seal, unseal = aead.landin_call(library, False), aead.landin_call(library, True)
+    wolf_seal = aead.wolf_seal(wolf_lib)
+    sealed = sum(aead.compare(algorithm, wolf_seal, seal, unseal) for algorithm in aead.COUNTS)
+    curves = curve.compare(curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn")),
+                           curve.Wolf(path))
+    return (f"wolfSSL {WOLFSSL_VERSION}: {hashes} SHA-256 messages, {sealed} AEAD cases "
+            f"over four algorithms, {curves} curve cases per algorithm")
+
+
+def million(args):
+    path = wolfssl_library(args)
+    checkpoints = curve.million(curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn")),
+                                curve.Wolf(path))
+    return f"1,000,000 X25519 iterations, both words equal at {checkpoints} wolfSSL checkpoints"
+
+
+CHECKS = {
+    "hash-flow": hash_flow_check,
+    "aead-flow": aead_flow_check,
+    "curve-flow": curve_flow_check,
+    "compiled-controls": compiled_controls,
+    "field-proof": field_proof,
+    "limb-proof": limb_proof,
+    "arithmetic-proof": prove_arithmetic,
+    "arithmetic-oracle": lambda args: arithmetic.oracle(args, candidate),
+    "wycheproof": wycheproof,
+    "wolfssl": wolfssl,
+    "million": million,
+}
+
+
+def run(names, args):
+    """Run each check; [(name, passed, text, seconds)]."""
+    results = []
+    for name in names:
+        start = time.monotonic()
+        print(f"== {name}", flush=True)
+        try:
+            if not args.refine.is_file():
+                raise Unavailable(f"no compiler at {args.refine}")
+            passed, text = True, CHECKS[name](args)
+        except Exception as error:  # every way a check can stop is its failure
+            passed, text = False, f"{type(error).__name__}: {error}"
+        seconds = time.monotonic() - start
+        print(f"{'PASS' if passed else 'FAIL'} {name}: {text} ({seconds:.0f} s)", flush=True)
+        results.append((name, passed, text, seconds))
+    return results
+
+
+def table(results):
+    lines = ["| check | verdict | counts | seconds |", "|---|---|---|---:|"]
+    for name, passed, text, seconds in results:
+        lines.append(f"| `{name}` | {'pass' if passed else '**fail**'} | "
+                     f"{text.replace('|', '/')} | {seconds:.0f} |")
+    return "\n".join(lines) + "\n"
+
+
+def expand(names):
+    out = []
+    for name in names:
+        group = {"batch": BATCH, "schedule": SCHEDULE}.get(name, (name,))
+        out.extend(n for n in group if n not in out)
+    return out
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    lane_refine.argument(parser, required=False, environment=True,
+                         help="the compiler to check (default $LANDIN_REFINE, else "
+                              "this shell's debug build)")
+    parser.add_argument("--z3", default="z3", help="the Z3 executable (default z3 on PATH)")
+    parser.add_argument("--cc", default="cc", help="the C compiler that links candidates")
+    parser.add_argument("--wolfssl", type=Path, help="libwolfssl.so; default from wolfssl-config")
+    parser.add_argument("--vectors", type=Path, default=VECTORS, help=argparse.SUPPRESS)
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
+                        help="compilations at once (default one per CPU)")
+    parser.add_argument("--summary", type=Path, help="append the Markdown table to this file")
+    parser.add_argument("checks", nargs="+", metavar="CHECK",
+                        choices=("batch", "schedule", *CHECKS),
+                        help="batch, schedule or a check's name: " + ", ".join(CHECKS))
+    args = parser.parse_args(argv)
+    if args.jobs <= 0:
+        parser.error("--jobs must be positive")
+    if args.refine is None:
+        tag = os.environ.get("LANDIN_BUILD_TAG")
+        if not tag:
+            parser.error("name the compiler with --refine or $LANDIN_REFINE, or run in "
+                         "the development shell, whose debug build is the default")
+        args.refine = ROOT / "compiler/ada/build" / tag / "debug/bin/refine"
+    args.refine = Path(args.refine).resolve()
+    os.chdir(ROOT)
+    with tempfile.TemporaryDirectory(prefix="landin-crypto-") as work:
+        args.work = work
+        results = run(expand(args.checks), args)
+    text = table(results)
+    print()
+    print(text, end="")
+    if args.summary:
+        with open(args.summary, "a", encoding="utf-8") as summary:
+            summary.write("### Cryptography's evidence\n\n" + text)
+    failed = [name for name, passed, _, _ in results if not passed]
+    if failed:
+        print("failed: " + ", ".join(failed), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,34 @@
+--  The native caller supplies disjoint, non-null buffers of the indicated
+--  lengths, each with at least one addressable byte even when empty.
+import core/hmac
+
+public extern(c) candidate_hmac_verify: (
+    width: u32, key: ptr [1]u8, key_size: u32, source: ptr [1]u8, count: u32,
+    tag: ptr [1]u8, tag_size: u32) -> (status: i32) =
+    mut k := key.val[0..<1]
+    mut data := source.val[0..<1]
+    mut supplied := tag.val[0..<1]
+    unchecked begin
+        k = k[0..<usize(key_size)]
+        data = data[0..<usize(count)]
+        supplied = supplied[0..<usize(tag_size)]
+    end unchecked
+    status = 1
+    if width == 256 then
+        mut s: hmac.state_256 = zeroed
+        hmac.init_256(s, k)
+        hmac.update_256(s, data)
+        if hmac.verify_256(s, supplied) then status = 0 end if
+    elsif width == 512 then
+        mut s: hmac.state_512 = zeroed
+        hmac.init_512(s, k)
+        hmac.update_512(s, data)
+        if hmac.verify_512(s, supplied) then status = 0 end if
+    else
+        status = -1
+    end if
+end candidate_hmac_verify
+
+public main: () -> (code: i32) =
+    code = 0
+end main

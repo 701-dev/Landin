@@ -118,7 +118,7 @@ class Names(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertIn("sed -n 's/^macos_minimum=//p' install.sh", workflow)
         self.assertIn("vtool -show-build", workflow)
-        for name in ("README.md", "docs/capabilities.md"):
+        for name in ("README.md", "docs/install.md", "docs/capabilities.md"):
             text = " ".join((ROOT / name).read_text().split())
             self.assertIn("macOS %d or later" % minimum, text, name)
 
@@ -127,6 +127,16 @@ class Names(unittest.TestCase):
                              capture_output=True, text=True, check=True)
         self.assertIn("--version VERSION", ran.stdout)
         self.assertIn("LANDIN_RELEASES", ran.stdout)
+
+    def test_piped_help_names_every_option(self):
+        #  Run from a pipe the script cannot read its own text, so it
+        #  prints the one-line usage, which names each option.
+        with open(install_check.SCRIPT) as script:
+            ran = subprocess.run(["sh", "-s", "--", "--help"], stdin=script,
+                                 capture_output=True, text=True, check=True)
+        for option in ("--version", "--dir", "--platform", "--variant",
+                       "--list"):
+            self.assertIn(option, ran.stdout)
 
 
 if __name__ == "__main__":
