@@ -7431,6 +7431,42 @@ package body Landin.Backend.Cortex_M is
                         end;
                         return;
                      end if;
+                     --  R16.97: at the Thumb-2 levels a word from an
+                     --  eight-byte integer is its low word, read where a
+                     --  held or carried pair has it, after D1770's tests
+                     --  of its high one: no sign the result cannot carry,
+                     --  and the low word's sign or zero repeated.
+                     if Op = Landin.IR.Conversion and then Thumb2
+                       and then From in Landin.Types.Integer_Name
+                       and then Into_Type in Landin.Types.Integer_Name
+                       and then not Wide
+                       and then Size_Of_Value (Operand (1))
+                         = Landin.Targets.Byte_8
+                       and then Natural (Landin.Types.Width (Into_Type, Facts))
+                         = 32
+                     then
+                        declare
+                           Source : constant String := Pair_Operand
+                             (Operand (1), "r0", Carrying => True);
+                           Into : constant String := Result_In (Value);
+                        begin
+                           if not Unchecked then
+                              if Into_Signed /= From_Signed then
+                                 Emit ("cmp " & High (Source) & ", #0");
+                                 Branch ("lt", Trap);
+                              end if;
+                              Emit ("cmp " & High (Source) & ", "
+                                & (if Into_Signed then Source & ", asr #31"
+                                   else "#0"));
+                              Branch ("ne", Trap);
+                           end if;
+                           if Into /= Source then
+                              Emit ("mov " & Into & ", " & Source);
+                           end if;
+                           Store_Value (Value, Into);
+                        end;
+                        return;
+                     end if;
                      Load_Value (Operand (1));
                      Extend ("r0", From);
                      if From_Float and then Into_Float then
