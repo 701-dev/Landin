@@ -785,7 +785,7 @@ trigonometry fixtures no larger, with no double soft float linked;
 
 ### R22.117 — `strings/regex`'s search, captures and compile
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
