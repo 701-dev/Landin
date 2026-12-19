@@ -227,8 +227,10 @@ fetched example.com/demo/words v1.2.0 69fa4ee0fef8155913b00462da0a4ca3fa65c99e s
 
 Each `fetched` line holds a location, the version chosen, the commit it
 named when it was fetched and the SHA-256 of the package's tree, one line
-a location in byte order, so the same needs write the same file. Commit
-it: `refine build` and `refine test` read it and never fetch.
+a location in byte order, so the same records write the same file.
+Commit it: `refine build` and `refine test` read it and never fetch. No
+lock is written for a project that has never needed a remote package;
+one that drops its last keeps its lock with no `fetched` line.
 
 Which version is chosen (D6390): of the tags of one major version that the
 project's packages need, the highest, as Go's minimal version selection
@@ -260,184 +262,46 @@ Windows `refine` runs in WSL, a Linux program there, and uses WSL's
 `refine fetch --vendor` also writes the project's `vendor/`: each locked
 tree in `vendor/HOST/OWNER/NAME` and a file `vendor/locked`, a line that
 says refine fetch wrote the directory and then a copy of the lock. Commit
-`vendor/` and a build needs neither the network nor a cache (D6397). The
-new `vendor/` and lock are written in the project's `.landin/`, which one
-fetch at a time holds from before it reads the lock until it is done, and
-renamed into place, `vendor/` first; a fetch
-that fails puts back what it renamed, leaving both as they were, and
-nothing is written through a link. Later fetches keep such a `vendor/` up
-to date. A `vendor/` without `vendor/locked` is the project's own: no
-build reads it, no fetch changes it, and `--vendor` refuses to write over
-it. A `vendor/locked` that does not open with refine's line is refused,
-so it lets no fetch replace `vendor/`. A `needs` path, or its `landin.package`,
-that lies in the project's `vendor/` or `.landin/` or passes through them
-on its way, by a link or a `..`, or through a name refine cannot inspect,
-is refused, and so is a project whose own
-`landin.package` does. A build reads `vendor/` when it holds
-`vendor/locked` and the cache otherwise, and verifies each tree's SHA-256
-against the lock before it reads it (D6395).
+`vendor/` and a build needs neither the network nor a cache (D6397).
+
+The new `vendor/` and lock are written in the project's `.landin/`, which
+one fetch at a time holds from before it reads the lock until it is done,
+and renamed into place, `vendor/` first. A fetch that fails puts back what
+it renamed, leaving both as they were, and nothing is written through a
+link. Later fetches keep such a `vendor/` up to date.
+
+A `vendor/` without `vendor/locked` is the project's own: no build reads
+it, no fetch changes it, and `--vendor` refuses to write over it. A
+`vendor/locked` that does not open with refine's line is refused, so it
+lets no fetch replace `vendor/`.
+
+A `needs` path, or its `landin.package`, that lies in the project's
+`vendor/` or `.landin/` or passes through them on its way, by a link or a
+`..`, or through a name refine cannot inspect, is refused, and so is a
+project whose own `landin.package` does.
+
+A build reads `vendor/` when it holds `vendor/locked` and the cache
+otherwise, and verifies each tree's SHA-256 against the lock before it
+reads it (D6395).
 
 `refine fetch --check` changes nothing and exits 1, with L0706 or L0707,
 when the lock is not what `refine fetch` would write from the manifests,
 a locked tree is missing or changed, or `vendor/` holds what the lock
-does not; with `--vendor` it also requires `vendor/locked`. `--check` and
+does not. With `--vendor` it also requires a `vendor/` that `refine fetch
+--vendor` wrote, and refuses its absence as misuse, status 2. `--check` and
 `--update` are not given together. Git runs with a fixed environment
 that keeps its own configuration, credentials and proxies, never prompts,
 and runs no hook (D6394). A refusal says what to run: a missing,
 out-of-date or changed tree is L0707, a lock out of its form L0706, and a
-fetch that failed L0708 with Git's own words.
+fetch that failed L0708, with Git's own words when Git failed.
 
-## Starting and changing a project
+## The project commands
 
-Three built-in commands write and read the manifests for you; [Starting
-a project](starting.md) walks through them.
-
-`refine init OWNER/NAME [DIR]` starts a package in DIR, or the working
-directory, making DIR when its parent is there (D6398). It writes
-`landin.package`, a module `greeting/` with a test in
-`greeting_test.ldn`, and for a program, the default, a program NAME whose
-entry module is `cmd/NAME`; `--kind=library` writes no program. It
-writes only names that are not there: when one of its files, the
-directories they go in or the project's `.landin/` is taken, by a file or
-a link, it names them all and writes nothing. The files are staged in
-`.landin/init/` and moved into place by a hard link, which replaces
-nothing, so a filesystem without hard links, as FAT is, is refused; a
-failure takes back the files it made and, while they are empty, the
-directories, and nothing else. A name either of whose segments is a reserved word is refused, as
-is a program NAME over 64 bytes.
-
-`refine add ../DIR` and `refine add HOST/OWNER/NAME [VERSION]` add a
-`needs` line to the `landin.package` of the working directory, or of
-`--project=DIR`, and fetch as `refine fetch` does, so `landin.lock` and a
-`vendor/` it wrote hold the new package (D6399). A path is relative to
-the package's directory; a remote package named without a version is
-needed at its newest release. A remote package already needed takes the
-version given in place of its own. Every other byte of the file is kept,
-comments, layout and line endings included: the line goes after the last
-`needs` line, spaced as it is, or after the last statement before the
-first profile. The new text is staged in `.landin/` and renamed over the
-file, so nothing is written through a link, and a link is refused; when
-the fetch fails, the old text is renamed back, and the manifest, the lock
-and `vendor/` are as they were. A manifest edited while the fetch ran
-keeps the edit, and its text from before stays in
-`.landin/landin.package.old` until you remove it.
-
-`refine tree [DIR]` reads the project as `refine build` does, from its
-lock and offline, and prints its package, then under each package the
-packages its `needs` lines reach, each with the line as written (D6400):
-
-```text
-demo/app  .
-|-- demo/util  ../util
-|-- demo/greet  example.com/demo/greet v1.0.0
-|   `-- demo/words  example.com/demo/words v1.1.0
-`-- demo/words  example.com/demo/words v1.0.0 (locked v1.1.0) (shown above)
-```
-
-`(locked VERSION)` says the lock chose a higher version than the line
-asks, `(instead ...)` that the project's `instead` line stood in, `(shown
-above)` that the package's needs were printed already, and `(cycle)` that
-a package needs one it was reached through.
-
-## Documenting a project
-
-`refine doc [options] [DIR]` writes a project's documentation as static
-HTML into `DIR/.landin/doc/` (D6401). DIR, or the working directory,
-holds the project's `landin.package`. The command reads the project as
-`refine build` does, from `landin.lock` and offline: it never fetches, so
-run `refine fetch` first for remote packages. It checks every module of
-the project's own package and of every package its `needs` lines reach,
-local or fetched, as `refine build` checks a library's modules, and then
-writes the pages and says how many:
-
-```text
-documented 4 packages and 5 modules in 10 pages: .landin/doc/index.html
-```
-
-`index.html` lists the packages. Each package has a page at its name,
-`.landin/doc/me/hello/index.html`, and each module a page at its import
-path, `.landin/doc/me/hello/greeting/index.html`. The one stylesheet is
-`style.css`. The pages hold no JavaScript and fetch nothing from the
-network, they take light or dark colours from the reader's system
-setting, and the same project gives the same bytes on every host. Each
-run writes a fresh set of pages, so a module that was removed has no
-page left. While it writes them it holds the project's `.landin/` as
-`refine fetch` and `refine add` do, so it waits for one of them that is
-writing there.
-
-A package's page gives its kind, its licence, where it was fetched from
-when it is a remote package, the packages it needs, each a link, and its
-modules (D6402). The declarations of the module in the package's own top
-directory are on the package's page.
-
-A module's page lists each `public` declaration, a routine, type,
-concept, atom or binding, in the order of the file names and then of the
-source. A declaration that is not `public` is not shown. The page begins
-with an index: each name with the first paragraph of its doc comment. A
-section for each declaration follows, with the declaration as written,
-its `---` doc comment, and the file and line it is in. A routine is
-shown as its header without its body, a binding as its first line, and a
-type or concept whole.
-
-A `fixed if` declaration is documented as the options choose it. The
-root package's options and the settings of the `--profile=NAME` profile
-apply, as in `refine build`, and an option given on the command line
-replaces them. `refine doc` accepts `refine build`'s options, among them
-`--target`, `--option=NAME=VALUE`, `--profile` and the warning options.
-A needed package's modules take every option but `--option`, which names
-the root package's build options, so they are documented with their own
-option defaults (D6401).
-
-The text of a doc comment is read as a small part of Markdown (D6402):
-
-| written | shown as |
-| --- | --- |
-| lines separated by an empty `---` line | paragraphs |
-| lines beginning `- ` or `* ` | the items of a list |
-| lines between two ```` ``` ```` lines | code |
-| text in backticks | code |
-
-Anything else is plain text, and HTML in a comment is shown as text.
-
-A doc reference is a name in backticks inside square brackets (D6403).
-It becomes a link to the section or page that documents what it names.
-There are three forms:
-
-| form | names |
-| --- | --- |
-| ``[`name`]`` | what the declaration's own file means by `name` in code: a declaration of its module, or a module the file imports |
-| ``[`module.name`]`` | a public declaration of the module the file imports as `module` |
-| ``[`owner/name/module`]`` | a module, by its import path |
-
-```landin
-import demo/greet/hi
-import me/util/greeting as util
-
---- [`hi.twice`] and [`util.shout`], summed.
-public extra: () -> (result: i32) =
-    result = hi.twice() + util.shout(1)
-end extra
-```
-
-A reference to a declaration of the library, `core/...` or `hosted/...`,
-is checked and shown as code without a link. A name in backticks without
-the brackets is shown as code and never checked.
-
-A reference that names nothing, that names a declaration that is not
-public, or that is in none of the three forms is error L0709, which
-points at the reference in the source. So is a reference to a declaration
-the page it links to does not show: a module's page is made from its own
-package's check, with that package's options and roots, so a `fixed if`
-branch the root package's options choose in a needed package, or a file an
-extra `--root` answers an import with, has no section to link to.
-
-```text
-error[L0709]: the doc reference [`whisper`] in loudness's doc comment names nothing: me/util/greeting declares no whisper, and its file imports nothing as whisper
-  --> ../util/greeting/shout.ldn:1:9
-```
-
-Then nothing is written, and the pages of the previous run stay as they
-were (D6401).
+`refine init`, `add`, `tree` and `doc` write and read the manifests for
+you. [The refine manual](refine.md#projects-and-packages) describes each
+of them, and [Starting a project](starting.md) walks through them; the
+decisions behind them are D6398 for `init`, D6399 for `add`, D6400 for
+`tree` and D6401-D6403 for `doc`, its pages and its doc references.
 
 ## An example
 

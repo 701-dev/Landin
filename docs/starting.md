@@ -4,19 +4,23 @@ This guide takes you from an installed `refine` to a package that builds,
 runs and passes its test, and that uses two other packages: one beside it
 on your disk and one fetched with Git. It takes a few minutes.
 
+A package is a directory with a `landin.package` file, which names it and
+says what it needs. A project is the package you work in together with
+every package it needs.
+[The refine manual](refine.md#projects-and-packages) is the reference for
+each command this guide runs.
+
 ## What you need
 
 - `refine`, Landin's compiler, on your `PATH`.
+- The system's C compiler driver, which `refine` uses as the linker:
+  GCC on Linux, Xcode's command-line tools on macOS and the base system's
+  `cc` on FreeBSD. The README's
+  [linker section](../README.md#the-linker-on-linux-and-macos) says which
+  names it looks for.
 - Git, only for the packages you fetch from somewhere else.
 
 ## Start a package
-
-A package has a name of two lower-case segments, `owner/name`. Each
-segment is a lower-case letter followed by lower-case letters, digits or
-`_`. The first segment may not be `core`, `hosted`, `platform`, `strings`,
-`numeric` or `landin`: those are the roots of the library. Neither
-segment may be a reserved word of the language, as `if` is, and a
-program's name, the second segment, is at most 64 bytes.
 
 Make a directory and start a program package in it:
 
@@ -32,6 +36,14 @@ started program package me/hello in the working directory:
   cmd/hello/main.ldn
 refine build makes .landin/build/default/hello and refine test runs greeting's test
 ```
+
+A package's name has two lower-case segments, `owner/name`. Each
+segment is a lower-case letter followed by lower-case letters, digits or
+`_`, and neither may be a reserved word of the language, as `if` is. The
+first segment may not be `core`, `hosted`, `platform`, `strings` or
+`numeric`, the roots of the library, nor `landin`, which is reserved for
+the toolchain. In a program package the second segment is also the
+program's name, at most 64 bytes.
 
 The full form is `refine init [--kind=program|library] OWNER/NAME [DIR]`.
 `DIR` defaults to the working directory, and `refine init` makes it when
@@ -117,8 +129,10 @@ refine build
 built hello: .landin/build/default/hello
 ```
 
-The executable is `.landin/build/default/hello`; a build for a Windows
-target names it `hello.exe`. Run it:
+The executable is `.landin/build/default/hello`: `default` is the build
+made without a profile, and a build for a Windows target names it
+`hello.exe`. `refine run` reads no `landin.package`, so run the program
+by its path:
 
 ```sh
 .landin/build/default/hello
@@ -171,16 +185,26 @@ the project needs no remote package
 ```
 
 `refine add` wrote the line `needs    ../util` to `landin.package`. It
-puts the line after the last `needs` line, lays it out like that one, and
-keeps your comments and layout. The path is relative to the package's
+puts the line after the last `needs` line and lays it out like that one,
+or, as here where there is none, after the last statement before any
+profile. It keeps your comments and layout. The path is relative to the package's
 directory and is written with `/` on every host. To change a package
 other than the one in the working directory, name it with
 `--project=DIR`.
 
 A module of `me/hello` can now `import me/util/greeting`. Without the
-`needs` line the compiler refuses that import with error L0704, which
-calls it a phantom import: a package may import only what its manifest
-says it needs.
+`needs` line, `me/util` is not part of the project, and the compiler
+refuses that import with error L0006, module not found. A package may
+import only what its own manifest says it needs: importing a package that
+is in the project only because another package needs it is a phantom
+import, error L0704.
+
+An editor checks less than this. Its language server reads no
+`landin.package`, so it can mark `import me/hello/greeting` as module not
+found while `refine build` accepts it, and it does not report a phantom
+import. `refine build` and `refine test` decide;
+[What the editor checks](refine.md#what-the-editor-checks) lists the
+differences.
 
 `refine tree` shows what the project needs:
 
@@ -197,8 +221,8 @@ me/hello  .
 
 A remote package is named by where Git finds it, `HOST/OWNER/NAME`, and a
 version. `example.com` below only stands for a host: no package is
-served there, so run the command with the location of a real
-repository, and expect the lines it prints to name that one:
+served there. Run the command with the location of a real repository,
+and the lines it prints name that one:
 
 ```sh
 refine add example.com/demo/words v1.2.0
@@ -209,7 +233,16 @@ added needs example.com/demo/words v1.2.0 to landin.package
 locked example.com/demo/words v1.2.0
 ```
 
-Git fetches it from `https://example.com/demo/words`. Leave the version
+Git fetches it from `https://example.com/demo/words`. To try this with a
+repository on your disk, tell Git to fetch that host's locations from a
+directory. `/srv/git/demo/words` is then the package's repository, with
+a release tag such as `v1.2.0`:
+
+```sh
+git config --global url."file:///srv/git/".insteadOf https://example.com/
+```
+
+Leave the version
 out and `refine add` takes the newest release tag that `git ls-remote`
 lists. A release tag has the form `vMAJOR.MINOR.PATCH`; pre-releases are
 not considered.
@@ -218,15 +251,15 @@ After writing the `needs` line, `refine add` fetches as `refine fetch`
 does and writes `landin.lock`, which records the version chosen for every
 remote package.
 
-If the fetch fails, because there is no such tag or no network, nothing
-changes. `refine add` puts `landin.package` back exactly as it was and
-says so:
+If the fetch fails, because there is no such tag or no network,
+`refine add` puts `landin.package` back as it was, says so and exits 1:
 
 ```text
 refine add put landin.package back as it was, since the fetch failed
 ```
 
-`landin.lock` is unchanged as well.
+`landin.lock` and a `vendor/` that `refine fetch` wrote are unchanged as
+well.
 
 `refine tree` reads the lock and needs no network. This is a project
 that needs `../util` and two remote packages, one of which needs the
@@ -292,16 +325,31 @@ is not checked.
 
 ## What to commit
 
-- Commit `landin.package`, your sources and `landin.lock`.
+- Commit `landin.package`, your sources and `landin.lock`, which
+  `refine fetch` writes once the project needs a remote package.
 - `refine fetch --vendor` keeps the locked trees in `vendor/`, so that
   the project builds offline. Commit `vendor/` if you use it.
-- Do not commit `.landin/`. It holds builds and staging. Add `.landin/`
-  to your version control's ignore list.
+- Do not commit `.landin/`. It holds builds, documentation and the files
+  `refine` stages. `refine init` writes no ignore file; with Git, add one:
+
+```sh
+printf '.landin/\n' >> .gitignore
+```
+
+A fresh clone with a committed `vendor/` builds at once, offline. Without
+`vendor/`, `refine build` refuses each remote package with L0707 until
+`refine fetch` has fetched it into your cache. In CI, `refine fetch
+--check` exits 1 when the lock is out of date.
 
 ## Changing your mind
 
 To change the version of a remote package, run `refine add` for it again
-with the version you want. It changes the existing `needs` line.
+with the version you want. It changes the existing `needs` line. The
+lock keeps a version it already holds while that version still serves
+every `needs` line. So asking for a lower version of the same major
+leaves the higher one locked, and `refine tree` shows it as
+`(locked VERSION)`. `refine fetch --update` locks the newest release of
+each major version.
 
 There is no `refine remove`. To drop a need, delete its line from
 `landin.package` and run `refine fetch`.
@@ -310,10 +358,14 @@ There is no `refine remove`. To drop a need, delete its line from
 
 | read | for |
 | --- | --- |
-| [The project manifest](commands.md#the-project-manifest) | what each `landin.package` statement means |
-| [Remote packages](commands.md#remote-packages) | remote packages and the lock |
-| [Starting and changing a project](commands.md#starting-and-changing-a-project) | `refine init`, `refine add` and `refine tree` in reference form |
-| [Documenting a project](commands.md#documenting-a-project) | `refine doc`, its pages and doc references in reference form |
-| [The refine manual](refine.md) | every `refine` command, its options, files and exit statuses |
+| [Start a package](refine.md#start-a-package) | `refine init` |
+| [Build a project](refine.md#build-a-project) | `refine build` and its profiles |
+| [Test a module](refine.md#test-a-module) | `refine test`, writing tests and running them for another target |
+| [Use another package](refine.md#use-another-package) | `refine add`, imports and changing a version |
+| [Fetch remote packages](refine.md#fetch-remote-packages) | `refine fetch`, the lock, `vendor/` and CI |
+| [See what a project needs](refine.md#see-what-a-project-needs) | `refine tree` |
+| [Document a project](refine.md#document-a-project) | `refine doc`, its pages and doc references |
+| [The project files](refine.md#the-project-files) | what each `landin.package` statement means, the lock and `vendor/` |
+| [Exit status](refine.md#exit-status) and [Environment](refine.md#environment) | what each status means, and the variables `refine` reads |
 | [The tour](../tour.md) | the language |
 | [Examples](../examples.md) | complete programs |
