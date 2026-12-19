@@ -1714,7 +1714,7 @@ the million-step chain. Z3
 in nix-tools. nix-packages builds wolfSSL, published as Q-1296 answered.
 On 8f11f80a6 with the debug compiler, all nine checks passed locally:
 110, 968 and 1,408 audits, 29 compiled controls, ten field groups with
-the 29-bit bound refuted, and 1,148 Wycheproof cases. The comparison
+the 29-bit bound refuted, and 1,241 Wycheproof cases. The comparison
 covered 113 SHA-256 messages, 448 AEAD cases and 112 curve cases per
 algorithm. The chain matched at its 100 checkpoints. In gate run
 50465994503 the `crypto` job listed the seven batch checks with the same
