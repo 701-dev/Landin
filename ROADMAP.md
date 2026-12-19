@@ -2245,7 +2245,7 @@ the rewrites, and verifies `python3 check.py` and zero lost meaning.
 
 ### R32.20 — Second newcomer pass, with the first pass's open findings
 
-Status: active
+Status: complete
 Depends on: none
 
 Takes `SR-3881`. The surface is `README.md`, `tour.md`'s opening and its
@@ -2271,6 +2271,20 @@ destinations and the new ones within two clicks or one scroll of the
 README and the front page; the accuracy re-check finding no meaning lost
 or softened; `python3 check.py`, the site build and its link checks
 clean.
+
+Done: the README's install routes moved to `docs/install.md`, a page of
+the site's language group behind the README's table (Q-1301, so the item
+gates alone), and the musl account to `compiler/ada/TOOLCHAIN.md`; the
+README fell from 843 lines to under 500. A table under "What to read
+next" and a line under the front page's cards reach projects, data
+formats, dates, cryptography, HTTP and WebAssembly in one click, and
+WebAssembly has its own targets table. The dice listing writes `{:2}`
+and `{:3}` with its output unchanged. Gemini's newcomer audits and GPT's
+accuracy audit and three re-reads ran before and after; every open
+finding is fixed or declined in
+`roadmap/inputs/docs-pass-2026-12-19.md`, the last re-read found no
+meaning lost, and `SR-3881` is deleted. `SR-4226` holds the n-body
+comment.
 
 ### R32.21 — The project guide and the manual, walked through
 
