@@ -319,31 +319,31 @@ determinism manifest and every size baseline byte-identical to the base
 on every target; `SR-3453` deleted, or cut to the rebuilds left with
 their measured cost.
 
-Done: `Landin.IR.Origins.Fenced` now uses a bounded 16-element value set
-with overflow preserved and reused per-routine scratch buffers;
-`Landin.IR.Rewriting.Compact` compacts `Code`, `Blocks` and
-`Assembly_Operands` in place and truncates once when `Additions` is empty
-(and pre-reserves when non-empty); `Hoisting`, `Distinct_Scalars`,
-`If_Conversion`, `Loop_Vectors`, `Step_Vectors`, `In_Place`,
-`Simplification` and `Scalar_Replacement` read instructions by
+Done: `Landin.IR.Origins.Fenced` uses a bounded 16-element value set with
+overflow preserved and reused scratch buffers; `Landin.IR.Rewriting.Compact`
+compacts `Code`, `Blocks` and `Assembly_Operands` in place and truncates
+once when `Additions` is empty (pre-reserving when non-empty); `Hoisting`,
+`Distinct_Scalars`, `If_Conversion`, `Loop_Vectors`, `Step_Vectors`,
+`In_Place`, `Simplification` and `Scalar_Replacement` read instructions by
 `Constant_Reference`, skip `If_Conversion`'s rebuild when no branches
-convert, and pre-reserve capacities without per-instruction heap operand
-vectors. Release `refine compile --emit asm --optimize speed` user
-instructions against base `97f8cef0398b` (`measure-library-linalg`,
-`regex-redux`, `pidigits`): base 17.66B / 9.78B / 3.76B (523.1 / 317.1 /
-148.4 MiB RSS); `Origins` alone -4.23% / -3.82% / -3.68%; `Compact` alone
--3.01% / -2.21% / -2.09%; five passes alone -2.97% / -2.43% / -2.40%; all
-together 15.48B (-12.33%, 523.4 MiB) / 8.77B (-10.32%, 317.7 MiB) / 3.38B
-(-10.04%, 146.0 MiB). Copying (`memmove`/`memcpy`) fell from 21.65% /
-17.20% / 17.56% to 15.25% / 11.73% / 12.53%, and `Code_Vectors.Insert`
-from 2.00% / 1.62% / 1.23% to 0.58% / 0.50% / 0.55%. All 80,190
-determinism manifest entries (310 fixtures, all targets) and the three
-benchmark assemblies are byte-identical to base (`sha256: 5477fa19...`),
-debug-vs-release `modes` (38,620 requests) agreed with zero faults, and
-`scaling.sh` passed. `ir opt` adds cases for 0, 16 and 17 origins,
-mutually recursive cyclic join, and compaction removing nothing.
-`SR-3453` is cut to `Inlining`'s remaining rebuild (6.54% to 7.87% of
-instructions).
+convert, pre-reserve capacities, and reuse main-loop operand vectors
+(`Distinct_Scalars.One` and `Hoisting.Remake` keep local operand scratch).
+Release `refine compile --emit asm --optimize speed` user instructions vs
+base `97f8cef0398b` (`measure-library-linalg` / `regex-redux` / `pidigits`):
+base 17.66B / 9.78B / 3.76B (523.1 / 317.1 / 148.4 MiB RSS); `Origins` alone
+-4.23% / -3.82% / -3.68%; `Compact` alone -3.01% / -2.21% / -2.09%; five
+passes alone -2.97% / -2.43% / -2.40%; extra readers alone -2.90% / -2.37% /
+-2.39%; all together 15.48B (-12.33%, 523.4 MiB) / 8.77B (-10.32%, 317.7
+MiB) / 3.38B (-10.04%, 146.0 MiB). Self copying (`memmove`/`memcpy`) fell
+21.65% / 17.20% / 17.56% to 15.25% / 11.73% / 12.53%; inclusive
+`Code_Vectors.Insert__4` fell 2.00% / 1.62% / 1.23% to 0.58% / 0.50% /
+0.55%. All 80,190 determinism manifest entries (310 fixtures, all targets)
+are byte-identical (`sha256: 5477fa19...`); `modes` (38,620 requests) had 0
+disagreements; 8-target `measure.py size` compared 3,744 configurations (0
+undeclared, 0 unrecorded; Darwin and FreeBSD size lanes pending batch gate);
+`scaling.sh` passed. `ir opt` covers empty-set via unseeded cycle (`Fenced`
+directly), 16/17 origins, seeded cycle and no-op compaction. `SR-3453` is
+cut to `Inlining` (6.54% to 7.87% inclusive).
 
 ### R16.97 — Cortex-M's 64-bit values in register pairs
 
