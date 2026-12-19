@@ -803,10 +803,6 @@ def families():
             for f in make()]
 
 
-def control_key(family):
-    return literal("control_key", secret(f"{family.name} control", 32))
-
-
 SCANNER = """
 --  How far below the probe each entry's frames may reach. The paint
 --  covers it before each call, and a call that changes its lowest bytes
@@ -840,11 +836,12 @@ mut painter: () -> none = paint
 leak: () -> none =
     mut copy: [32]u8 = zeroed
     for i in usize(0)..<32 do
-        copy[i] = control_key[i]
+        compiler.volatile_store(addr copy[i], secrets[i])
     end for
-    compiler.volatile_store(addr copy[0], copy[0])
 end leak
+"""
 
+BYTES_AT = """
 --  The size bytes from base, a view of a binding this program owns.
 bytes_at: (base: usize, size: usize) -> (view: []u8) =
     first: ptr [1]u8 = ptr(base)
@@ -854,54 +851,58 @@ bytes_at: (base: usize, size: usize) -> (view: []u8) =
         view = view[0..<size]
     end unchecked
 end bytes_at
+"""
 
+FIXTURE_RESIDUE = """
+--  Whether window bytes in a row of secret stand in haystack; the
+--  generator gives no secret shorter than the window.
+found: (haystack: []u8, secret: []u8) -> (hit: bool) =
+    hit = false
+{guard}    for j in usize(0)..<(lenof haystack - window + 1) do
+        for k in usize(0)..<(lenof secret - window + 1) do
+            mut m: usize = 0
+            while m < window and haystack[j + m] == secret[k + m] do
+                m = m + 1
+            end while
+            if m == window then
+                hit = true
+                return
+            end if
+        end for
+    end for
+end found
+"""
+
+REPORT_RESIDUE = """
 --  The first offset from start of window bytes in a row of secret, or
 --  lenof haystack.
 search: (haystack: []u8, secret: []u8, start: usize) -> (at: usize) =
     at = lenof haystack
     return when lenof haystack < window or lenof secret < window
     for j in start..<(lenof haystack - window + 1) do
-        first := haystack[j]
         for k in usize(0)..<(lenof secret - window + 1) do
-            if secret[k] == first then
-                mut m: usize = 1
-                while m < window and haystack[j + m] == secret[k + m] do
-                    m = m + 1
-                end while
-                if m == window then
-                    at = j
-                    return
-                end if
+            mut m: usize = 0
+            while m < window and haystack[j + m] == secret[k + m] do
+                m = m + 1
+            end while
+            if m == window then
+                at = j
+                return
             end if
         end for
     end for
 end search
-"""
 
-FIXTURE_RESIDUE = """
---  Nonzero when the region or the entry's state holds the secret.
-residue: (entry: u32, pattern: u32, secret: []u8, state: []u8) -> (code: i32) =
-    _ = pattern
-    code = 0
-    if search(snapshot[0..<scan_depth], secret, 0) < scan_depth then
-        code = 100 + i32(entry)
-    elsif search(state, secret, 0) < lenof state then
-        code = 150 + i32(entry)
-    end if
-end residue
-"""
-
-REPORT_RESIDUE = """
 mut records: [512][5]usize = zeroed
 mut recorded: usize = 0
 mut overflowed: bool = false
 
-record: (entry: u32, pattern: u32, place: usize, depth: usize, length: usize) -> none =
+record: (entry: usize, pattern: usize, place: usize, depth: usize, length: usize) -> none =
     if recorded == lenof records then
         overflowed = true
         return
     end if
-    records[recorded] = [usize(entry), usize(pattern), place, depth, length]
+    records[recorded] = [entry, pattern, place, depth, length]
     recorded = recorded + 1
 end record
 
@@ -923,7 +924,7 @@ end extent
 
 --  Record every contiguous match in the region, by depth below its top,
 --  and in the state, by offset.
-residue: (entry: u32, pattern: u32, secret: []u8, state: []u8) -> (code: i32) =
+residue: (entry: usize, pattern: usize, secret: []u8, state: []u8) -> (code: i32) =
     code = 0
     for place in usize(0)..<2 do
         haystack: []u8 = if place == 0 then snapshot[0..<scan_depth] else state end if
@@ -959,18 +960,17 @@ end digits
 
 PROBE = """
 --  Paint, call, copy the region without a call, then search the copy.
-probe: (entry: u32) -> (code: i32) =
+probe: (entry: usize) -> (code: i32) =
     painter()
     runner(entry)
     for i in usize(0)..<scan_depth do
         cell: ptr u8 = ptr(region_low + i)
         snapshot[i] = compiler.volatile_load(cell)
     end for
-    code = 0
+    code = 60 + i32(entry)
     for i in usize(0)..<floor do
-        if snapshot[i] <> paint_value then code = 60 + i32(entry) end if
+        return when snapshot[i] <> paint_value
     end for
-    return when code <> 0
     code = check(entry)
 end probe
 """
@@ -986,11 +986,13 @@ def generate(family, report=False):
     out.append("".join(f"import {name}\n" for name in sorted(set(imports))))
     out.append(SCANNER.format(depth32=family.depth32, size32=family.size32,
                               window=REPORT_WINDOW if report else WINDOW))
-    out.append("\n" + control_key(family) + "\n")
     out.append(family.declarations + "\n")
     #  Every secret once, in one array; a row names an entry's pattern by
     #  where it lies, so an image carries each secret's bytes once.
-    blob, offsets, rows, notes = bytearray(), {}, [], []
+    #  The control's key comes first, entry 0's one row.
+    key = secret(f"{family.name} control", 32)
+    blob, offsets = bytearray(key), {key: 0}
+    rows, notes = ["[0, 0, 0, 32]"], ["--  0.0 control: control key\n"]
     for e, entry in enumerate(family.entries, start=1):
         for p, (label, data) in enumerate(entry.patterns):
             if data not in offsets:
@@ -1001,33 +1003,56 @@ def generate(family, report=False):
             notes.append(f"--  {e}.{p} {entry.name}: {label}\n")
     out.append("".join(notes) + literal("secrets", bytes(blob)))
     out.append(f"rows: [{len(rows)}][4]usize = [\n    " + ",\n    ".join(rows) + "]\n")
-    out.append("\nrun: (entry: u32) -> none =\n    if entry == 0 then\n        leak()\n")
+    out.append("\nrun: (entry: usize) -> none =\n    if entry == 0 then\n        leak()\n")
     for e, entry in enumerate(family.entries, start=1):
         out.append(f"    elsif entry == {e} then\n        run_{e}()\n")
-    out.append("    end if\nend run\nmut runner: (entry: u32) -> none = run\n")
+    out.append("    end if\nend run\nmut runner: (entry: usize) -> none = run\n")
     for e, entry in enumerate(family.entries, start=1):
         out.append(f"\n--  {entry.name}\nrun_{e}: () -> none =\n{entry.call}end run_{e}\n")
-    out.append(REPORT_RESIDUE if report else FIXTURE_RESIDUE)
-    out.append("\n--  The state an entry returns, or none.\n"
-               "held_by: (entry: u32) -> (held: []u8) =\n    held = snapshot[0..<0]\n")
     stateful = [(e, entry) for e, entry in enumerate(family.entries, start=1) if entry.state]
-    for i, (e, entry) in enumerate(stateful):
-        out.append(f"    {'if' if i == 0 else 'elsif'} entry == {e} then\n"
-                   f"        held = bytes_at(usize(addr {entry.state[0]}), "
-                   f"sizeof {entry.state[1]})\n")
-    out.append("    end if\n" if stateful else "    _ = entry\n")
-    out.append("end held_by\n")
+    #  An entry that returns no state passes an empty one.
+    guard = "    return when lenof haystack < window\n" if stateful else ""
+    out.append(REPORT_RESIDUE if report else FIXTURE_RESIDUE.replace("{guard}", guard))
+    if stateful:
+        out.append(BYTES_AT)
+        out.append("\n--  The state an entry returns, or none.\n"
+                   "held_by: (entry: usize) -> (held: []u8) =\n    held = snapshot[0..<0]\n")
+        for i, (e, entry) in enumerate(stateful):
+            out.append(f"    {'if' if i == 0 else 'elsif'} entry == {e} then\n"
+                       f"        held = bytes_at(usize(addr {entry.state[0]}), "
+                       f"sizeof {entry.state[1]})\n")
+        out.append("    end if\nend held_by\n")
+    #  A family whose entries return no state searches the region alone.
+    held = ("    held := held_by(entry)\n" if stateful else
+            "    held := snapshot[0..<0]\n" if report else "")
+    if report:
+        test = """        if rows[r][0] == entry then
+            code = residue(entry, rows[r][1], secrets[rows[r][2]..<rows[r][3]], held)
+        end if
+"""
+    elif stateful:
+        test = """        if rows[r][0] == entry then
+            secret := secrets[rows[r][2]..<rows[r][3]]
+            if found(snapshot[0..<scan_depth], secret) then
+                code = 100 + i32(entry)
+            elsif found(held, secret) then
+                code = 150 + i32(entry)
+            end if
+            return when code <> 0
+        end if
+"""
+    else:
+        test = """        if rows[r][0] == entry and found(snapshot[0..<scan_depth], secrets[rows[r][2]..<rows[r][3]]) then
+            code = 100 + i32(entry)
+            return
+        end if
+"""
     out.append("""
-check: (entry: u32) -> (code: i32) =
-    code = residue(0, 0, control_key, snapshot[0..<0])
-    return when entry == 0
+--  Nonzero when the region or the entry's state holds one of its secrets.
+check: (entry: usize) -> (code: i32) =
     code = 0
-    held := held_by(entry)
-    for row in rows do
-        if row[0] == usize(entry) then
-            code = residue(entry, u32(row[1]), secrets[row[2]..<row[3]], held)
-""" + ("" if report else "            return when code <> 0\n") + """        end if
-    end for
+""" + held + """    for r in usize(0)..<lenof rows do
+""" + test + """    end for
 end check
 """)
     out.append(PROBE)
@@ -1037,7 +1062,7 @@ end check
 public main: () -> (code: i32) =
     host := blocking.new()
     code = 1
-    for entry in u32(0)..<{count + 1} do
+    for entry in usize(0)..<{count + 1} do
         verdict := probe(entry)
         if verdict >= 60 and verdict < 100 then
             record(entry, 999, 2, 0, 0)
@@ -1063,7 +1088,7 @@ public main: () -> (code: i32) =
     --  The control's copy must be found in the region, nothing else.
     code = 2
     return when probe(0) <> 100
-    for entry in u32(1)..<{count + 1} do
+    for entry in usize(1)..<{count + 1} do
         code = probe(entry)
         return when code <> 0
     end for
