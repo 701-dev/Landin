@@ -1455,7 +1455,17 @@ package body Landin.Backend.Cortex_M is
                               Second : constant Natural :=
                                 Second_Of (Number, Kind);
                            begin
-                              if Clear (Number, Position + 1, Last)
+                              --  R16.97: a pair read only by the next
+                              --  value reaches it in r0:r1 as cheaply,
+                              --  so it takes no pair the routine would
+                              --  otherwise not save.
+                              if Second /= 0 and then Last = Position + 1
+                                and then (Result.Held
+                                          and (Bit (Number) or Bit (Second)))
+                                  = 0
+                              then
+                                 null;
+                              elsif Clear (Number, Position + 1, Last)
                                 and then Busy_Until (Number) < Position
                                 and then
                                   (Second = 0
@@ -2158,6 +2168,7 @@ package body Landin.Backend.Cortex_M is
       --  bytes, including alignment and at most 32 pool words.
       Pool_Distance : Natural := 0;
       Pool_Generation : Natural := 0;
+      Pool_Early : constant Natural := 256;
       Emission_Line : Natural := 0;
       --  D1567: while Recording names masks, Put adds what each line
       --  writes to the mask of position Record_At, unless Record_At is
@@ -2185,7 +2196,7 @@ package body Landin.Backend.Cortex_M is
       function Fresh return String;
       procedure Put (Line : String);
       procedure Emit (Instruction : String);
-      procedure Flush_Literals;
+      procedure Flush_Literals (Reached : Boolean := True);
       procedure Immediate (Register : String; Value : Pattern);
       procedure Address (Register, Name : String; Imported : Boolean := False);
       procedure Add_Offset
@@ -2265,7 +2276,9 @@ package body Landin.Backend.Cortex_M is
       --  A branch keeps literal words out of fallthrough control flow.  The
       --  oldest load is at most 512 bytes back, and 32 words plus alignment
       --  keep even the last entry within the 1020-byte M0 forward reach.
-      procedure Flush_Literals is
+      --  R16.97: a pool after an unconditional transfer, which Reached
+      --  says is not, needs no branch around it.
+      procedure Flush_Literals (Reached : Boolean := True) is
       begin
          if Literals.Is_Empty then
             return;
@@ -2275,13 +2288,17 @@ package body Landin.Backend.Cortex_M is
          begin
             Pool_Flushing := True;
             Pool_Generation := Pool_Generation + 1;
-            Emit ("b " & Done);
+            if Reached then
+               Emit ("b " & Done);
+            end if;
             Emit (".balign 4");
             for Literal of Literals loop
                Put (Unbounded.To_String (Literal.Label) & ":");
                Emit (".word " & Unbounded.To_String (Literal.Name));
             end loop;
-            Put (Done & ":");
+            if Reached then
+               Put (Done & ":");
+            end if;
             Literals.Clear;
             Pool_Distance := 0;
             Pool_Flushing := False;
@@ -4074,18 +4091,25 @@ package body Landin.Backend.Cortex_M is
             --  chooses its narrow or wide encoding.
             if Thumb2 then
                Emit ("b " & Target);
-               return;
+            else
+               Long_Jump (Target);
+               --  A distance-triggered pool may have been inserted in
+               --  this sequence. Its literals serve earlier loads, so
+               --  retain the complete sequence when shortening would also
+               --  erase them.
+               if Generation = Pool_Generation then
+                  Sites.Append
+                    (Branch_Site'(First, Unbounded.Length (Out_Text),
+                      Unbounded.To_Unbounded_String (Target),
+                      Unbounded.Null_Unbounded_String,
+                      Unbounded.Null_Unbounded_String));
+               end if;
             end if;
-            Long_Jump (Target);
-            --  A distance-triggered pool may have been inserted in this
-            --  sequence. Its literals serve earlier loads, so retain the
-            --  complete sequence when shortening would also erase them.
-            if Generation = Pool_Generation then
-               Sites.Append
-                 (Branch_Site'(First, Unbounded.Length (Out_Text),
-                   Unbounded.To_Unbounded_String (Target),
-                   Unbounded.Null_Unbounded_String,
-                   Unbounded.Null_Unbounded_String));
+            --  R16.97: a pool due soon goes behind this jump, where no
+            --  path runs through it, rather than behind a branch around
+            --  it later.
+            if Pool_Active and then Pool_Distance >= Pool_Early then
+               Flush_Literals (Reached => False);
             end if;
          end Jump;
 
@@ -10720,7 +10744,9 @@ package body Landin.Backend.Cortex_M is
             Put (Return_Label & ":");
             Epilogue;
          end if;
-         Flush_Literals;
+         --  R16.97: no path runs off a routine's end, so its last pool
+         --  needs no branch around it.
+         Flush_Literals (Reached => False);
          Pool_Active := False;
          if Debug /= null then
             Put (Dwarf.Label_Name (Debug_Prefix, "end", Item) & ":");

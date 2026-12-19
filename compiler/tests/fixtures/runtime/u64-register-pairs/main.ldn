@@ -1,0 +1,80 @@
+--  Eight-byte integers held in register pairs on a 32-bit core give what
+--  they give on a 64-bit host: rotations by each kind of constant count, a
+--  pair live across a loop's blocks, and more pairs live at once than
+--  registers hold.  Each check that fails returns its own code.
+
+rotate_1: (x: u64) -> (r: u64) =
+    r = (x << 1) | (x >> 63)
+end rotate_1
+
+rotate_13: (x: u64) -> (r: u64) =
+    r = (x << 13) | (x >> 51)
+end rotate_13
+
+rotate_31: (x: u64) -> (r: u64) =
+    r = (x << 31) | (x >> 33)
+end rotate_31
+
+rotate_32: (x: u64) -> (r: u64) =
+    r = (x << 32) | (x >> 32)
+end rotate_32
+
+rotate_33: (x: u64) -> (r: u64) =
+    r = (x << 33) | (x >> 31)
+end rotate_33
+
+rotate_63: (x: u64) -> (r: u64) =
+    r = (x << 63) | (x >> 1)
+end rotate_63
+
+rotate_word: (x: u32) -> (r: u32) =
+    r = (x << 7) | (x >> 25)
+end rotate_word
+
+--  Both words of a and b stay live around the loop.
+mixed: (n: u32) -> (r: u64) =
+    mut a: u64 = 0x0123456789abcdef
+    mut b: u64 = 0xfedcba9876543210
+    mut i: u32 = 0
+    while i < n do
+        a = a +% b
+        b = ((b << 13) | (b >> 51)) ^ a
+        i = i + 1
+    end while
+    r = a ^ b
+end mixed
+
+--  Seven pairs live at once, more than the registers offered hold.
+pressed: (s: u64) -> (r: u64) =
+    a := s +% 0x9e3779b97f4a7c15
+    b := s *% 0x00000100000001b3
+    c := s ^ 0x5555555555555555
+    d := (s << 7) | (s >> 57)
+    e := s -% 0x0000000900000009
+    f := a ^ (b >> 3)
+    g := c +% (d << 5)
+    r = ((a ^ g) +% (b ^ f)) ^ ((c +% e) ^ (d -% g)) ^ (e +% f)
+end pressed
+
+public main: () -> (code: i32) =
+    x: u64 = 0x8123456789abcdef
+    code = 1
+    return when rotate_1(x) <> 0x02468acf13579bdf
+    code = 2
+    return when rotate_13(x) <> 0x68acf13579bdf024
+    code = 3
+    return when rotate_31(x) <> 0xc4d5e6f7c091a2b3
+    code = 4
+    return when rotate_32(x) <> 0x89abcdef81234567
+    code = 5
+    return when rotate_33(x) <> 0x13579bdf02468acf
+    code = 6
+    return when rotate_63(x) <> 0xc091a2b3c4d5e6f7
+    code = 7
+    return when rotate_word(0x81234567) <> 0x91a2b3c0
+    code = 8
+    return when mixed(100) <> 0x8bf969555bb776a0
+    code = 9
+    return when pressed(x) <> 0x5e3727c3c8853153
+    code = 42
+end main

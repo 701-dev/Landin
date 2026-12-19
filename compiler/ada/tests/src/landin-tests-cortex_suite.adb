@@ -393,6 +393,148 @@ package body Landin.Tests.Cortex_Suite is
          "D1772: speed holds a value in r12 at Thumb-2 only");
    end Thumb2_Selection;
 
+   --  R16.97: at the Thumb-2 levels an eight-byte integer is held in a
+   --  register pair: a rotation by a constant count is two shifted-operand
+   --  ORRs a word, one by 32 only moves, a pair stays held around a loop,
+   --  and with more pairs live than the registers offered hold some go to
+   --  their homes by LDRD and STRD.  armv6-m keeps Thumb-1's homes and
+   --  rotates a word by RORS through a register.
+   procedure Pair_Selection (Item : in out Landin.Testing.Context);
+   procedure Pair_Selection (Item : in out Landin.Testing.Context) is
+      LF_Text : constant String := [1 => Character'Val (10)];
+      function Trimmed (Image : String) return String
+        is (Ada.Strings.Fixed.Trim (Image, Ada.Strings.Both));
+      function Rotation (Count : Positive) return String is
+        ("rotate_" & Trimmed (Count'Image)
+         & ": (x: u64) -> (r: u64) =" & LF_Text
+         & "    r = (x << " & Trimmed (Count'Image) & ") | (x >> "
+         & Trimmed (Positive'Image (64 - Count)) & ")" & LF_Text
+         & "end rotate_" & Trimmed (Count'Image) & LF_Text);
+      Program : constant String :=
+        Rotation (1) & Rotation (13) & Rotation (31) & Rotation (32)
+        & Rotation (33) & Rotation (63)
+        & "rotate_word: (x: u32) -> (r: u32) =" & LF_Text
+        & "    r = (x << 7) | (x >> 25)" & LF_Text
+        & "end rotate_word" & LF_Text
+        & "mixed: (n: u32) -> (r: u64) =" & LF_Text
+        & "    mut a: u64 = 0x0123456789abcdef" & LF_Text
+        & "    mut b: u64 = 0xfedcba9876543210" & LF_Text
+        & "    mut i: u32 = 0" & LF_Text
+        & "    while i < n do" & LF_Text
+        & "        a = a +% b" & LF_Text
+        & "        b = ((b << 13) | (b >> 51)) ^ a" & LF_Text
+        & "        i = i + 1" & LF_Text
+        & "    end while" & LF_Text
+        & "    r = a ^ b" & LF_Text
+        & "end mixed" & LF_Text
+        & "pressed: (s: u64) -> (r: u64) =" & LF_Text
+        & "    a := s +% 0x9e3779b97f4a7c15" & LF_Text
+        & "    b := s *% 0x00000100000001b3" & LF_Text
+        & "    c := s ^ 0x5555555555555555" & LF_Text
+        & "    d := (s << 7) | (s >> 57)" & LF_Text
+        & "    e := s -% 0x0000000900000009" & LF_Text
+        & "    f := a ^ (b >> 3)" & LF_Text
+        & "    g := c +% (d << 5)" & LF_Text
+        & "    r = ((a ^ g) +% (b ^ f)) ^ ((c +% e) ^ (d -% g))"
+        & " ^ (e +% f)" & LF_Text
+        & "end pressed" & LF_Text
+        & "public main: (x: u64) -> (code: i32) =" & LF_Text
+        & "    y := rotate_1(x) ^ rotate_13(x) ^ rotate_31(x)"
+        & " ^ rotate_32(x) ^ rotate_33(x) ^ rotate_63(x)" & LF_Text
+        & "    z := mixed(u32(x & 0xff)) ^ pressed(y)" & LF_Text
+        & "    code = i32(rotate_word(u32(z & 0xffff)) & 0x7f)" & LF_Text
+        & "end main" & LF_Text;
+
+      function Emitted (Level : String) return String;
+      function Emitted (Level : String) return String is
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Args : Landin.Platform.Path_List;
+      begin
+         Host.Add_File ("p.ldn", Program);
+         Args.Append ("--target=cortex-m0");
+         Args.Append ("--level=" & Level);
+         Args.Append ("--optimize=speed");
+         Args.Append ("--emit=asm");
+         Args.Append ("-o");
+         Args.Append ("p.s");
+         Args.Append ("p.ldn");
+         declare
+            Result : constant Landin.Driver.Outcome :=
+              Landin.Driver.Execute (Args, Host, Tools);
+         begin
+            Landin.Testing.Check_Equal
+              (Item, Result.Status, Landin.Driver.Status_Success,
+               U.To_String (Result.Report));
+         end;
+         return Host.Written ("p.s");
+      end Emitted;
+
+      --  The text of routine Name, from its label to its size.
+      function Routine (Text, Name : String) return String;
+      function Routine (Text, Name : String) return String is
+         Start : constant Natural :=
+           Ada.Strings.Fixed.Index (Text, LF_Text & Name & ":" & LF_Text);
+         Finish : constant Natural :=
+           (if Start = 0 then 0
+            else Ada.Strings.Fixed.Index
+              (Text, ".size " & Name & ",", Start));
+      begin
+         if Start = 0 or else Finish = 0 then
+            return "";
+         end if;
+         return Text (Start .. Finish);
+      end Routine;
+
+      Wide : constant String := Emitted ("armv7-m");
+      Narrow : constant String := Emitted ("armv6-m");
+      function Shifted (Text : String) return Boolean is
+        (Contains (Text, ", lsr #") or else Contains (Text, ", lsl #"));
+   begin
+      Landin.Testing.Check
+        (Item, Contains (Routine (Wide, "rotate_1"), ", lsr #31" & LF_Text)
+           and then Contains (Routine (Wide, "rotate_13"),
+                              ", lsr #19" & LF_Text)
+           and then Contains (Routine (Wide, "rotate_31"),
+                              ", lsr #1" & LF_Text)
+           and then Contains (Routine (Wide, "rotate_33"),
+                              ", lsr #31" & LF_Text)
+           and then Contains (Routine (Wide, "rotate_63"),
+                              ", lsr #1" & LF_Text)
+           and then not Contains (Routine (Wide, "rotate_13"), "bl ")
+           and then not Contains (Routine (Wide, "rotate_13"), "rsbs"),
+         "R16.97: Thumb-2 rotates a pair by a constant with shifted-operand"
+         & " ORRs");
+      Landin.Testing.Check
+        (Item, Routine (Wide, "rotate_32") /= ""
+           and then not Shifted (Routine (Wide, "rotate_32"))
+           and then not Contains (Routine (Wide, "rotate_32"), "lsls"),
+         "R16.97: a rotation by 32 exchanges the pair's words");
+      Landin.Testing.Check
+        (Item, Contains (Routine (Wide, "rotate_word"), HT & "ror r")
+           and then Contains (Routine (Wide, "rotate_word"),
+                              ", #25" & LF_Text)
+           and then Contains (Routine (Narrow, "rotate_word"),
+                              HT & "rors r")
+           and then not Shifted (Routine (Narrow, "rotate_13"))
+           and then Contains (Routine (Narrow, "rotate_13"), HT & "orrs "),
+         "R16.97: Thumb-2 rotates a word by one ROR, armv6-m by RORS and"
+         & " a pair by Thumb-1's shifts");
+      Landin.Testing.Check
+        (Item, Contains (Routine (Wide, "mixed"), HT & "adcs r")
+           and then not Contains (Routine (Wide, "mixed"), "strd r0")
+           and then not Contains (Routine (Wide, "mixed"), "ldrd r0")
+           and then not Contains (Routine (Wide, "mixed"), "str r1")
+           and then Contains (Routine (Narrow, "mixed"), "str r1, [sp"),
+         "R16.97: a pair stays held around a loop at Thumb-2 only");
+      Landin.Testing.Check
+        (Item, Contains (Routine (Wide, "pressed"), HT & "umull r8, r10,")
+           and then Contains (Routine (Wide, "pressed"), HT & "strd r")
+           and then Contains (Routine (Wide, "pressed"), HT & "ldrd r"),
+         "R16.97: more pairs live than registers hold go to their homes"
+         & " by LDRD and STRD");
+   end Pair_Selection;
+
    --  D5900: at armv6-m a subtraction, a product and a 64-bit integer
    --  converted to f32 call the runtime's own routines, each defined once
    --  after the program's and only when called; a Thumb-2 level keeps
@@ -3538,6 +3680,66 @@ package body Landin.Tests.Cortex_Suite is
             end if;
          end;
       end;
+      declare
+         Placed_Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Placed_Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Source : U.Unbounded_String := U.To_Unbounded_String
+           ("mut datum: u32 = 1 f: (x: u32) -> (r: u32) = r = 0 ");
+      begin
+         --  D6939: a pool 256 bytes from its first load goes behind the
+         --  early return's jump, and the routine's last one behind its
+         --  final transfer, neither with a branch around it.
+         for Index in 1 .. 14 loop
+            U.Append (Source, "r = r +% datum ");
+         end loop;
+         U.Append (Source, "return when x == 5 ");
+         for Index in 1 .. 30 loop
+            U.Append (Source, "r = r +% x ");
+         end loop;
+         U.Append (Source, "end f public main: () -> (code: i32) = "
+           & "code = i32(f(2) & 1) end main");
+         Placed_Host.Add_File ("pool.ldn", U.To_String (Source));
+         declare
+            Result : constant Landin.Driver.Outcome :=
+              Landin.Driver.Execute (Args, Placed_Host, Placed_Tools);
+         begin
+            Landin.Testing.Check_Equal
+              (Item, Result.Status, Landin.Driver.Status_Success,
+               U.To_String (Result.Report));
+            if Result.Status = Landin.Driver.Status_Success then
+               declare
+                  Code : constant String := Placed_Host.Written ("pool.s");
+                  Pool : constant String :=
+                    HT & ".balign 4" & LF & ".Lcm_step_";
+                  Cursor : Positive := Code'First;
+                  Found, Line : Natural;
+                  Pools, Skipped : Natural := 0;
+               begin
+                  loop
+                     Found := Ada.Strings.Fixed.Index
+                       (Code, Pool, From => Cursor);
+                     exit when Found = 0;
+                     Pools := Pools + 1;
+                     Line := Ada.Strings.Fixed.Index
+                       (Code (Code'First .. Found - 2), String'(1 => LF),
+                        Going => Ada.Strings.Backward);
+                     if Line > 0 and then Ada.Strings.Fixed.Index
+                       (Code (Line .. Found - 1), HT & "b .Lcm_step_") > 0
+                     then
+                        Skipped := Skipped + 1;
+                     end if;
+                     Cursor := Found + Pool'Length;
+                  end loop;
+                  Landin.Testing.Check
+                    (Item, Pools >= 1 and then Skipped = 0
+                       and then Contains
+                         (Code, "_return" & LF & Pool),
+                     "D6939: pools follow unconditional transfers with no"
+                     & " branch around them");
+               end;
+            end if;
+         end;
+      end;
    end Literal_Pooling;
 
    --  [1630]'s one instruction, from D230's shorthand and from the named
@@ -5943,6 +6145,9 @@ package body Landin.Tests.Cortex_Suite is
       Landin.Testing.Register
         (Into, "cortex ABI", "armv6-m soft float is the runtime's own",
          Own_Soft_Float'Access);
+      Landin.Testing.Register
+        (Into, "cortex ABI", "Thumb-2 register pairs",
+         Pair_Selection'Access);
    end Register;
 
 end Landin.Tests.Cortex_Suite;

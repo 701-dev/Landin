@@ -853,12 +853,13 @@ commutative integer operation is moved to the right first (D2247), so the
 four `4 * t` of SHA-256's load loop are one product. Integer identities
 such as `x + 0`, `x * 1`, `x & x` and `x == x` reduce to their operand or
 answer; none is applied to a float, where `-0.0 + 0.0` and a NaN's
-comparison with itself say otherwise. On x86-64 and arm64 an `|`, `^` or
-`+%` of `x << n` and `x >> (w - n)`, for one unsigned value x of 32 or 64
-bits and a constant n, becomes `Rotate_Left`, an operation lowering never
-makes, which those backends select as `rol` and `ror` (D1624); a shift
-nothing reads is then removed, since a shift traps only on a negative
-amount.
+comparison with itself say otherwise. On x86-64, arm64 and Cortex-M an
+`|`, `^` or `+%` of `x << n` and `x >> (w - n)`, for one unsigned value x
+of 32 or 64 bits and a constant n, becomes `Rotate_Left`, an operation
+lowering never makes, which x86-64 and arm64 select as `rol` and `ror`
+(D1624) and Cortex-M as `ror` or, for a pair, two shifted-operand `orr`
+(D6938); a shift nothing reads is then removed, since a shift traps only
+on a negative amount.
 On x86-64, arm64 and RV64 the high word of a `u64` product written as
 four products of 32-bit halves, as `core/bits`' `multiply_wide` writes
 it, becomes `Multiply_High` of the two words, another operation lowering
@@ -1402,8 +1403,10 @@ is emitted once with every value in a home while the registers each
 position writes are recorded, a location takes r4-r7, r3 or r1 only where
 that record writes none of them over its interval, and the second emission
 is checked against the plan, with D2307's stored value made in its slot's
-register at speed. Eight-byte values, and floats where the float
-unit computes them, keep their homes. Routines with
+register at speed. Eight-byte integers take the pairs r4:r5, r6:r7 and,
+at speed, r8:r10 at the Thumb-2 levels the same way and keep their homes
+at armv6-m (D6937); floats where the float unit computes them keep their
+homes. Routines with
 calls or transient stack changes construct the r11 frame record before
 publishing it; eligible leaves use SP-relative homes and preserve r11 and
 LR. The shared frame placer owns target-byte offsets and limits. Cortex-M

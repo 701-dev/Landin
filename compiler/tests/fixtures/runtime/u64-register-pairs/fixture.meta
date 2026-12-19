@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: eight-byte integers give the same results on a 32-bit core, Cortex-M0 included, as on a 64-bit host when held in register pairs: rotations by 1, 13, 31, 32, 33 and 63, a pair live around a loop and seven pairs live at once
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0150, 0300, 0320
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64

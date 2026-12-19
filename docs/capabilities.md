@@ -2073,9 +2073,12 @@ over `core/text`, whose `utf8` they read and write.
   register may be wider (D5417), drop stores no load reads and reach a home
   from sp where the compressed forms take it (D4660); RV32 lets the linker
   relax its calls and addresses (D4661). Cortex-M does the same
-  over r4-r7, r3 and r1 at every level, eight-byte values keeping their
-  homes (D1567), with r12, r8 and r10 at the Thumb-2 levels' speed (D1772)
-  and, with a float unit, floats in d0-d15 (D1771); it makes a word constant
+  over r4-r7, r3 and r1 at every level (D1567), with r12, r8 and r10 at
+  the Thumb-2 levels' speed (D1772), eight-byte integers in the pairs
+  r4:r5, r6:r7 and r8:r10 at the Thumb-2 levels and in their homes at
+  armv6-m (D6937), and, with a float unit, floats in d0-d15 (D1771); it
+  rotates by a constant in one form (D6938), places a literal pool behind
+  an unconditional jump where it can (D6939), makes a word constant
   where it is read, as an immediate where the operation has one (D1767),
   reads a frame part in place (D1769), converts between word integers with
   one comparison (D1770), at the Thumb-2 levels branches directly, builds
