@@ -1677,7 +1677,7 @@ speeds.
 
 ### R29.50 — The cryptography's evidence run by the gate
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
