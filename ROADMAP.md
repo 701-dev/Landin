@@ -2340,7 +2340,8 @@ new `exchange` in `runtime/http-events`, followed by tables of the
 message's fields, of who owns what and of when a stream retires; the
 re-check's predictions for an informational response, a close, a
 truncation, an idle end of input and an oversized body agreed with the
-sources, the idle end of input by reading, since no fixture reaches it.
+sources and fixtures, `runtime/http-stream` now refusing an idle end of
+input in both directions.
 `core/log`, `core/data`, the formats, the cryptography modules,
 `strings/base64`, `hex`, `uuid` and `url`, and `hosted/workers` were
 rewritten from the audits, with doc comments of `hosted/http`,
@@ -2352,6 +2353,8 @@ opening of the site's library index as content.
 `SR-4246` carries the findings it left open.
 The GPT accuracy re-check found fourteen places of lost meaning on its
 first read and two on its second, all repaired, and none on its third.
+The Codex review's two blocking findings, the untested idle end of input
+and open findings not described in the record, were repaired.
 
 ### R32.23 — Targets, firmware and WebAssembly guides
 

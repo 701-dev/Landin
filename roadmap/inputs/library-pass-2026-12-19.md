@@ -118,8 +118,10 @@ repaired. It confirmed the five HTTP stream-state predictions against
 the sources: an informational response leaves the stream usable, a
 closing message and an end of input inside a message retire it, an idle
 end of input fails `invalid`, and a body larger than the buffer fails
-`too_large`. No fixture reaches the idle end of input; that one was
-confirmed by reading. The second read confirmed all fourteen repairs and
+`too_large`. No fixture reached the idle end of input; the review after
+the re-check asked for one, and `runtime/http-stream` now refuses an
+empty input in both directions with `http.invalid`, retired and with no
+read on retry. The second read confirmed all fourteen repairs and
 found two more: the message table described framing headers as body
 bytes, and this record claimed an `f64` error figure the page does not
 have. Both were repaired. The third read confirmed them and that
