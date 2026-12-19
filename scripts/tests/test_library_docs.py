@@ -815,11 +815,13 @@ class GeneratedReference(unittest.TestCase):
         The index is one script beside the pages, loaded on first search.
         What a page carries beyond its own items and listing is the shell,
         bounded here; a module's size is then its declarations'. The first
-        page has no items: all of it is the reference's introduction and
-        task table, which stood 19 bytes under a bound of 96 KiB when two
-        paragraphs were added to it. The bound is a tenth of the index's
-        size, so a copy of the index still fails it, and the introduction
-        has room to be edited.
+        page has no items: its content is the reference's introduction and
+        task tables, which stood 19 bytes under a bound of 96 KiB when two
+        paragraphs were added to it, and passed the tenth of the index the
+        shell is held to when the table of modules by task was added. So
+        the opening counts as that page's content, held to a bound of its
+        own, and the shell's bound stays a tenth of the index's size, so a
+        copy of the index still fails it.
         """
         index = (self.destination / library.SEARCH_SCRIPT).read_text()
         probe = index[len('window.landinLibraryIndex='):][:200]
@@ -834,6 +836,13 @@ class GeneratedReference(unittest.TestCase):
                     r'|<pre class="api-signature">.*?</pre>'
                     r'|<section class="api-example".*?</section>'
                     r'|<ul class="api-index">.*?</ul>', text, re.S))
+                #  The opening holds sections of its own, so it runs to
+                #  the list of modules that follows it.
+                opening = re.search(r'<section class="api-opening">.*?(?=<section class="api-modules")',
+                                    text, re.S)
+                if opening:
+                    content += len(opening[0])
+                    self.assertLess(len(opening[0]), 192 * 1024)
                 self.assertLess(len(text) - content, 128 * 1024)
         self.assertLess(max((self.destination / n).stat().st_size
                             for n in self.pages), 1024 * 1024)

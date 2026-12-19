@@ -88,7 +88,8 @@ explicit obligation of the caller.
 
 Two kinds of reference appear on this page. A number in brackets, such as
 [1300], is a numbered paragraph of [the tour](../tour.md) or `spec.md`. A
-name such as `D503` is a decision recorded in `spec.md`. `refine explain`
+name such as `D503` is one of `spec.md`'s decisions, each kept under
+`docs/decisions/` and [indexed by subject](decisions.md). `refine explain`
 prints either one, as in `refine explain D503`.
 
 ## Common tasks
@@ -99,11 +100,11 @@ several of the tasks together.
 
 | Task | Calls | Module |
 |---|---|---|
-| Get the handle every hosted call takes | `host := blocking.new()` | [hosted/blocking](../hosted/blocking) |
+| Get the blocking provider most hosted calls take | `host := blocking.new()` | [hosted/blocking](../hosted/blocking) |
 | Print a formatted line | `io.write_format(host, io.out(host), "{} lines\n", [any(addr count)])` | [core/io](../core/io) |
 | Write a number as a person's locale writes it | `system.preferred_locale(system.new(), store)`, then `locale.choose(tag, locale.every(), locale.en)` and `locale.decimal(chosen, value)` in a `{}` | [strings/locale](../strings/locale) |
 | Print many lines | `io.buffered_over(host, io.out(host), storage)` once, then `io.format(out, "{} lines\n", [any(addr count)])` for each line, and `io.flush(out)`, checked, before reporting success | [core/io](../core/io) |
-| Read the command line's options and arguments | a table of `args.flag`, `args.option` and `args.positional` rows, `args.parse_process(memory, host, program, parsed)`, `args.reply(memory, host, parsed)` when it refuses, then `args.value_of(parsed, "name")` | [core/args](../core/args) |
+| Read the command line's options and arguments | a table of `args.flag`, `args.option` and `args.positional` rows, `args.parse_process(memory, host, program, parsed)`, `args.reply(memory, host, parsed)` when it refuses, then `args.value_of(parsed, "name")` for an argument that is required or has a default, and `args.get(parsed, "name")` for one that may be absent | [core/args](../core/args) |
 | Get a command-line argument as the system gave it | `io.argument(host, 0)`, and `io.arguments_length(host)` | [core/io](../core/io) |
 | Get the name the program was run by, `argv[0]` | `io.program_name(host)` | [core/io](../core/io) |
 | Find a program on the search path, as a shell does | `io.variable_named(host, text.os_string_over("PATH"))`, then `io.find_program(host, name, search, buffer)` | [core/io](../core/io) |
@@ -120,7 +121,7 @@ several of the tasks together.
 | Format a date as ISO 8601 writes it | `day := try date.of(2024, 2, 29)`, then `date.append_date(into, day)` into a `text.builder`; `append_time`, `append_date_time` and `append_moment` write the other forms | [core/date](../core/date) |
 | Count things in a map | `slot := try map.at_or_insert(counts, memory, key, 0)`, then `slot.val += 1` | [core/map](../core/map) |
 | Sort a map's entries, by count or anything else | `map.append_entries(counts, memory, list)` into a `vec.list(map.entry(key, item))`, then `sort.sort_by(vec.used(list), context, less)` | [core/map](../core/map), [core/sort](../core/sort) |
-| Read or write a record in any format | one function over `r: type is data.reader` or `w: type is data.writer`, called with the format's reader or writer, or with a `data.tree`'s | [core/data](../core/data) |
+| Read or write a record in any format that can carry it | one function over `r: type is data.reader` or `w: type is data.writer`, called with the format's reader or writer, or with a `data.tree`'s | [core/data](../core/data) |
 | Read a JSON document | `mut source := json.read(input, scratch)`, then `root := try data.read(addr source, addr tree)` into a tree that `data.over(nodes, store)` made, and `try json.finish(addr source)`; `data.member(addr tree, root, "name")` finds a member | [core/json](../core/json), [core/data](../core/data) |
 | Read a CSV file | `io.read_all` the file into a builder, then `mut rows := csv.read(text.used(whole), scratch, u8(','))`; while `csv.has_row(addr rows)`, `mut frame := try csv.begin_row(addr rows)`, `csv.field(addr rows)` while `csv.more(addr rows, frame)`, and `csv.end_row(addr rows, frame)` | [core/csv](../core/csv) |
 | Read or write XML 1.0 | `xml.parse` + `xml.next` to stream, `xml.document_over` + `xml.read_document` for a retained DOM, `xml.write_over` to write, or `xml.data_read_at` / `xml.data_write_over` for `core/data` | [core/data/xml](../core/data/xml) |
@@ -141,6 +142,8 @@ several of the tasks together.
 | Encrypt and authenticate a message | `chacha.seal(key, nonce, aad, plain, sealed, tag)` with a 32-byte key and a 12-byte nonce never used before with that key; `chacha.open(key, nonce, aad, sealed, plain, tag)` answers `false` and writes nothing when the message or tag was changed | [core/chacha](../core/chacha) |
 | Make an HTTP request | `fd := try net.connect(host, peer)`, `http.send(out, host, fd, false, false, head, body)` with the request's whole head, then `http.receive(back, host, fd, true, false, head_room, body_room)`, and `net.close(host, fd)` | [hosted/http](../hosted/http) |
 
+### Two ways to hold a whole file
+
 A program that reads a whole file into memory chooses between two
 builders:
 
@@ -159,6 +162,8 @@ and
 are the compiler's own tests.
 [Reverse-complement](../examples.md#benchmarks-game-reverse-complement)
 reads its standard input with the same call.
+
+### A complete small tool
 
 The next program does the common tasks of a small tool in one place. It
 numbers the lines of the file named on the command line, as `cat -n`
@@ -306,7 +311,7 @@ through.
 On the site, [the library reference](https://www.701.dev/library.html)
 gives each module a page that shows the full signature of every call. The
 signature of `io.argument`, for example, is
-`(provider: type is process, host: provider, index: usize) -> (value: text.os_string from host) ! no_argument`.
+`(provider: type is process, host: provider, index: usize) -> (value: text.os_string from host) ! mem.not_found`.
 A call writes far less: `io.argument(host, 0)`.
 
 This table says what each part of a signature means:
@@ -326,7 +331,7 @@ This table says what each part of a signature means:
 | `-> none` | The call returns nothing. |
 | `-> (lines: line_reader(provider) from buffer, host)` | A named result. `from buffer, host` says that the result borrows from both and must not outlive either [0790]. |
 | `-> (name: []u8, value: []u8)` | Several named results. The caller reads them as fields of the call's result or takes them apart by name [0990]. |
-| `! no_argument` | What the call can fail with [0940]. The caller passes the failure on with `try` or handles it with `else`. |
+| `! mem.not_found` | What the call can fail with [0940]. The caller passes the failure on with `try` or handles it with `else`. |
 | `! ...` | A function that is not `public` may let the compiler work its set out from its body [0960]. The library's public calls always write theirs. |
 | `inout` | The call may change the argument in place [0900]. |
 | `sink` | The call consumes the argument [0910]. |
@@ -510,6 +515,8 @@ copy borrows nothing. An empty copy asks the provider for nothing, and a
 refusal is `out_of_memory` with nothing taken. `allocate_bytes` is
 different: its `byte_buffer`'s view is lent from the binding, so it is
 for bytes used where they were made.
+
+### Copying and searching byte blocks
 
 Byte blocks are slices, with their lengths checked:
 
@@ -737,6 +744,8 @@ policy.
 Keep keys and their backing stable while the map stores them, and
 restart positions after any mutation.
 
+### Seeds and hashing
+
 A map hashes every key under the seed `map.new` is given, and keeps it
 through `release` and `clear`. A seed the key's chooser does not know
 keeps keys from being chosen to share one probe chain, where each
@@ -763,6 +772,8 @@ draws its seed from the system's entropy, and
 [a firmware map](../compiler/tests/fixtures/runtime/map-firmware-seed/main.ldn)
 is given two words.
 
+### Counting and ranking entries
+
 Counting each key takes one call per key: `map.at_or_insert(counts, memory,
 key, 0)` lends the key's count, first inserting the key with 0 when it is
 absent, and `slot.val += 1` counts it. The pointer borrows the map until
@@ -788,6 +799,8 @@ A program may instead give its entry type an order of its own,
 `map.entry(u64, u32) is cmp.ordered (less: before)`, and call `sort.sort`.
 [This program](../compiler/tests/fixtures/runtime/core-map-at-or-insert/main.ldn)
 counts keys and ranks them.
+
+### Walking a map and its counts
 
 There are two ways to walk a map. One starts at `map.entries()` and
 asks `map.at_end` before each `map.next_entry`, which never fails;
@@ -1030,6 +1043,8 @@ end key_steps
 `source[at]` traps: at the end and inside a scalar. A search from a
 position inside a scalar traps too.
 
+### Matches as ranges of the source
+
 A match begins and ends where scalars do. The text before the match, the
 match and the text after it are therefore each a range of the source:
 `utf8` with the source's origin, and nothing copied. This function splits
@@ -1206,6 +1221,8 @@ builder as it was:
 Each append takes exactly its own type, and nothing widens at the call:
 passing a `u8` to `append_u32` is refused, and `append_u8` takes it.
 
+### Appending text made of other texts
+
 Four appends write a text made of others, each whole or not at all:
 
 | Append | Writes |
@@ -1324,6 +1341,8 @@ values when `format` runs:
   `invalid_format`, and nothing is written.
 - A builder that fills partway is put back before `mem.out_of_memory` is reported.
 
+### Floating-point values
+
 A float has three forms, each also a typed call:
 
 | Call | Placeholder | Writes |
@@ -1437,6 +1456,8 @@ it was and what was expected.
 | `args.reply` | Answer a refusal as a hosted program does: help on standard output, or the refusal and the usage line on standard error, and the status to exit with. |
 | `args.explain`, `args.usage`, `args.usage_for`, `args.help`, `args.help_for`, `args.problem` | Write a refusal, the usage line or the help into a builder, and give the failure a parse ended with. |
 
+### Declaring a table
+
 There is no compile-time execution, so a table is an array of rows the
 program makes when it runs, and the program names each argument by its
 long name or a positional argument's name when it reads it back:
@@ -1492,6 +1513,8 @@ refused as `option --lines expects an unsigned number, given "x"`.
   records is allocated from the caller's allocator and nothing else is.
 - A value type is a reader, so an image links only the readers its table
   names: a table with no `as_float` links no float parsing.
+
+### Size and what is not covered
 
 On Cortex-M0, parsing a counted flag, an option and a positional argument
 into an arena is a 21.9 KB image at `size/auto`. Putting a refusal in
@@ -1720,6 +1743,8 @@ shell does, without starting it, and puts its path in the buffer for
 It works over `file_system`, so the volume fake's executable nodes are
 what it finds in a test.
 
+### Children and their pipes
+
 `spawn` returns a `child`: a value the caller keeps, whose fields are the
 provider's. These calls take it:
 
@@ -1798,6 +1823,8 @@ beside it, `synchronize` it, close it and rename it onto the old one.
 - A missing name is `mem.not_found`.
 - A rename across file systems is `io_failed`, and so is a rename of a
   directory onto a file or of a file onto a directory.
+
+### Status, positions and temporary files
 
 A `status` holds the size, its `entry_kind`, the last modification as a
 `wall_time`, whether it is `read_only`, and whether it is `executable`.
@@ -2293,7 +2320,8 @@ This is Python's `fold`: `fold=0` is `earlier` and `fold=1` is `later`.
 
 A daily meeting at nine in the morning is one calendar day later each
 time: add a day with `date.add_days` to the local date, then take
-`tz.wall_of`. Across a change that is 23 or 25 hours.
+`tz.wall_of`. Across a change of one hour, as New York's, that is 23 or
+25 hours.
 
 ### POSIX rules
 
@@ -2450,6 +2478,8 @@ for any socket, and other fibres run. The C library's resolver and
 Windows' hold the thread until they answer: nothing lets the loop wait for
 them.
 
+### Connecting by name
+
 `connect_by_name` connects to a host and port (D3076):
 
 - It resolves the name as `resolve` does, to at most sixteen addresses.
@@ -2582,6 +2612,8 @@ caller gives it, for a test whose client and server are fibres:
 - a call whose socket another fibre closed, or shut for what it waits
   for, while it waited fails `io_failed` when it wakes.
 
+### Which calls may wait
+
 `accept`, `send`, `receive`, `receive_from`, `read`, `write` and
 `write_some` are its calls that may wait, and so switch; the others never
 do.
@@ -2670,8 +2702,9 @@ level=info msg="user login" user="alice smith" id=-42 tries=3 flags=0xdead admin
 
 ### Levels, fields and time
 
-- The levels are the ordered atom set `trace | debug | info | warn |
-  error`. A `threshold` adds `off`, which silences a sink. `parse_level`
+- The levels, in order, are the atoms `trace | debug | info | warn |
+  error`; `log.allows`, `log.level_rank` and `log.threshold_rank` compare
+  them. A `threshold` adds `off`, which silences a sink. `parse_level`
   and `parse_threshold` read level names in any ASCII case.
 - A field, `log.field`, borrows its key bytes and holds a typed payload.
   `log.str`, `log.utf8_str`, `log.int`, `log.uint`, `log.hex`, `log.flag`
@@ -3424,11 +3457,14 @@ is the `f32` root; write `math.sqrt(f64(2.0))` or pass a typed value for
 the `f64` one. A constant converts with `f32()` to the `f32` nearest the
 real number.
 
+### Accuracy and rounding
+
 Each routine's error is stated in its doc comment in units in the last
 place of the exact result: zero for the exact routines, the square root
 and `fma`, which are correctly rounded; below one for most of the others;
-and up to 4.2 for the hyperbolic functions, `erfc`, `atan2` and `hypot`
-at `f32`, whose methods are msun's and carry its error.
+and above one for the hyperbolic functions, `erfc`, `atan2`, `hypot` and
+`log_gamma`, up to 3.2 for `erfc` at `f32` and 3.3 for `log_gamma` at
+`f64`, whose methods are msun's and carry its error.
 `log_gamma` is the `f64` routine rounded once at `f32`. The `math-*`
 fixtures check each bound on every target against MPFR's correctly
 rounded values, and
@@ -3498,6 +3534,8 @@ call however many steps it takes. A result of at most 64 limbs written
 over one of its operands is worked out on the stack. The rational
 routines carry the prefix `rational_` because the module's principal type
 is the integer, as `text.utf8_*` do.
+
+### Failures, algorithms and size
 
 What a caller can foresee is a failure: no memory, a value outside `i64`,
 text that is not a number, a float that is not finite, a value with no
@@ -3829,6 +3867,8 @@ How a round runs:
   ended, the round calls its `stacks.idler` before it goes on: a device
   waits for an interrupt there, and `stacks.spin` returns at once.
 
+### Stack limits and margins
+
 In a program that prepares a stack, every function checks its frame
 against the stack it runs on before it reserves the frame. It traps
 `stack_exhausted` at its own site when the frame would go below the
@@ -4045,6 +4085,8 @@ infinity. On a branch cut, the sign of a zero picks the side. Where
 Annex G leaves a sign unspecified, nearly always that of a zero or an
 infinity beside a NaN part, a routine gives whatever its arithmetic gives.
 
+### Accuracy, sources and size
+
 Each routine's error is stated in its doc comment for each part, in units
 in the last place of that part of the exact result: zero for `add` and
 `subtract`, which round each part once, and for the exact `negate`,
@@ -4120,6 +4162,8 @@ exercise: () -> (ok: bool) =
     error := found.at - f32(1.4142135)
     return when error > f32(0.000001) or error < f32(-0.000001)
 ```
+
+### Accuracy and stopping
 
 A root is located to the routine's stopping width: twice the caller's
 `tolerance` and four floats of the root, or wherever `f` is exactly zero.
@@ -4216,6 +4260,8 @@ sought, or a system of equations, are `f(by, x, residuals, jacobian)`:
 it writes its values into `residuals` and, when `jacobian` has rows,
 their derivatives there, row `i` those of value `i`.
 
+### The methods
+
 | Call | What it does |
 |---|---|
 | `optimize.bfgs`, `optimize.bfgs_scratch` | The least value near a point by the BFGS method, which keeps the whole inverse Hessian, n² of scratch for n variables, with a line search for the strong Wolfe conditions. |
@@ -4273,6 +4319,8 @@ ones the differences made included, which is what a method costs when
 tolerance are mistakes in the calling program and stop it, reported at
 the call.
 
+### Linear programs and choosing a method
+
 A linear program is the least of cᵀx over x ≥ 0, with each row of the
 constraints `at_most`, `equal` to or `at_least` its bound; it ends
 `optimal`, `infeasible`, when no point meets its rows, `unbounded`, when
@@ -4304,6 +4352,8 @@ family's routines share its name as a prefix and take its parameters in
 one order, after the point or the probability:
 `normal_below(x, mean, deviation)`. What is computed from data is
 `numeric/statistics`'.
+
+### Every family's routines
 
 | Call | What it does |
 |---|---|
@@ -4357,6 +4407,8 @@ exercise: () -> (failed: u8) =
         return
     end if
 ```
+
+### Domains and accuracy
 
 Every routine takes `f32` or `f64` and computes at `f64`, so an `f32`
 result is the `f64` one rounded once. A parameter outside its family's
@@ -4418,6 +4470,8 @@ The data are the caller's slices. The p-values come from
 | `statistics.coefficient_test` | The t and p of one coefficient from its estimate, its error and the residual degrees. |
 | `statistics.simple_regression`, `statistics.line` | The straight line through pairs, as SciPy's `linregress`: slope, intercept, correlation, p and both standard errors, without `numeric/dense`. |
 
+### A worked example
+
 ```landin
 import core/sort
 import numeric/statistics
@@ -4451,6 +4505,8 @@ exercise: () -> (failed: u8) =
     mut bins: [4]u64 = zeroed
     rest := statistics.histogram(readings[0..<8], f32(1000.0), f32(1020.0), bins[0..<4])
 ```
+
+### Accuracy, allocation and what is left out
 
 The moments are computed in the data's own width by methods that stay
 accurate far from zero, where the textbook Σx² - (Σx)²/n loses every
@@ -4530,6 +4586,8 @@ can be checked against the reference most readers have.
 | `learn.decision_tree_nodes`, `learn.decision_tree_scratch`, `learn.decision_tree_indices` | The most nodes a tree of so many samples under the limits can have, and the lengths of the scratch and of the indices growing it takes. |
 | `learn.decision_tree_leaf`, `learn.decision_tree_class`, `learn.decision_tree_proportions`, `learn.decision_tree_value` | The leaf a sample reaches, going left where its feature is at most the threshold; and that leaf's most frequent class, its class shares, or its mean target. |
 
+### A worked example
+
 ```landin
 import numeric/dense
 import numeric/learn
@@ -4575,6 +4633,8 @@ exercise: () -> (failed: u8) =
              else 0 end if
 end exercise
 ```
+
+### Data and models
 
 The data are a `dense.matrix` of samples by features, one sample a row,
 a view over the caller's values as `dense.rows_over` makes one. Classes
@@ -4662,6 +4722,8 @@ exercise: () -> (ok: bool) =
                              scratch[0..<ode.fixed_scratch(ode.runge_kutta, 1)])
 ```
 
+### Stiff systems, stopping and tolerance
+
 A stiff system is one with time scales far apart, such as chemical
 kinetics or a circuit. It makes an explicit method take steps as short as
 its fastest scale even where the solution is smooth. `rodas` takes the
@@ -4739,6 +4801,8 @@ grid: () -> (ok: bool) =
     ok = true
 end grid
 ```
+
+### Assembling and solving a system
 
 A system is assembled term by term, each `add_` routine adding its term
 integrated over the node's or cell's volume, and is solved by
@@ -4820,6 +4884,8 @@ as the angles do. `fractional.sin(fractional.q15(16384))` is the sine of
 a quarter-turn, the largest value. `atan2` gives -1 for a half-turn
 either way, the one the format holds, and zero for the point (0, 0).
 
+### Scaled results, filtering and accuracy
+
 A result that can leave -1 to 1 comes as a `fractional.scaled(item)`: a
 `fraction` whose magnitude is at least one half and a `power`, the value
 being fraction · 2^power. `fractional.shift(r.fraction, r.power)` brings
@@ -4880,6 +4946,8 @@ and by transform; and the transform in Q15 and Q31 for firmware, through
     end for
     fourier.forward_fraction(p, data)
 ```
+
+### Plans, lengths and the fixed-point transform
 
 A plan is made once for its length, in storage the caller gives, and
 then used for any number of transforms, each with work space the caller
@@ -4976,6 +5044,8 @@ exercise: () -> (ok: bool) =
 end exercise
 ```
 
+### Frequencies, windows and filter state
+
 A frequency is a fraction of the Nyquist frequency, half the sample
 rate: 0 is a constant signal and 1 one that alternates sign every
 sample, as `numeric/fractional` counts an angle in half-turns and as
@@ -5013,6 +5083,8 @@ have no gain to scale, or a Butterworth edge so near 0 or 1 that its
 prewarped value is not a normal float, are a mistake in the calling
 program and stop it, reported at the call.
 
+### Windowed and Butterworth designs
+
 The four `windowed_*` designs take the number of taps from the slice,
 and the window's shape and parameter as `window` takes them, and give
 what scipy.signal.firwin gives. A cutoff is the response's
@@ -5036,6 +5108,8 @@ the band's centre for a bandpass one, rather than scipy's whole gain in
 the first section, so a section's coefficients keep their scale for
 `to_fractional`. The sections ascend by their poles' magnitude, as scipy
 orders them, so an odd order's first-order section comes first.
+
+### Fixed-point filters and accuracy
 
 The Q15 and Q31 FIR filter is `fractional.fir`, which this module does
 not repeat. `to_fractional` divides a float section's five coefficients
@@ -5129,6 +5203,8 @@ or strips of the stored triangle. On a hosted system use `hosted/workers`.
 | `dense.multiply_symmetric`, `dense.add_symmetric_product`, `dense.add_symmetric_products` | `symm`, `syrk` and `syr2k`. |
 | `dense.multiply_triangular`, `dense.solve_triangular` | `trmm` and `trsm`: a triangular product or solve with many right-hand sides, in place. |
 
+### Vectors and matrices
+
 A `dense.vector(f64)` is a slice, a length and a step; a
 `dense.matrix(f64)` is a slice, its rows and columns, and a step for
 each, so the element in row `i` and column `j` is
@@ -5161,6 +5237,8 @@ operands are not read. An empty product is the mathematics' zero: a
 product with no columns gives `β·y`, where the reference BLAS returns
 early and leaves `y` as it was. A step is never negative, so the BLAS's
 negative increments have no counterpart.
+
+### Products and scratch space
 
 `dense.multiply` packs a panel of `B` and a block of `A` into the
 caller's `scratch`. The scalar kernel computes four rows by two columns
@@ -5222,6 +5300,8 @@ them. A matrix that is singular, a zero pivot, fails with
 `INFO` reports it, and one that is not positive definite fails
 `factor_cholesky` with `dense.not_positive_definite` at the column where
 it stops.
+
+### Work space and triangles
 
 Each routine that needs work space takes `scratch`, and the function
 beside it, `lu_scratch(rows, columns)` and the rest, gives the length it
@@ -5304,6 +5384,8 @@ caller storage and returns `low` and `high`, the block `low..<high` that
 the scaling worked on, and `undo_balance` takes `which`, `dense.right` or
 `dense.left`, for the side its eigenvectors are of.
 
+### Eigenvalues of a general matrix and the exponential
+
 An eigenvalue of a general matrix is a `complex.number(item)` of
 `numeric/complex`, and of a conjugate pair the one with the positive
 imaginary part comes first. The eigenvectors are real columns, as LAPACK
@@ -5377,6 +5459,8 @@ and restarted GMRES. Nothing allocates.
 | `sparse.solve_gmres`, `sparse.gmres_scratch` | `A·x = b` for a nonsingular `A` by GMRES restarted every `restart` iterations, preconditioned on the right. |
 | `sparse.report`, `sparse.outcome`, `sparse.converged`, `sparse.limit_reached`, `sparse.broke_down` | What a solve did: its iterations, the true residual it left, and how it ended. |
 
+### Compressed storage and building a matrix
+
 A `sparse.matrix(f64)` is three slices, its rows and columns, and a
 layout. Laid out by rows, row `i`'s elements are
 `values[starts[i]..<starts[i + 1]]` and their columns are at the same
@@ -5420,6 +5504,8 @@ the triplets and the matrix's order.
     sparse.multiply_vector(y, 1.0, a, x, 0.0)
 ```
 
+### Products and preconditioners
+
 The products take `numeric/dense`'s vectors and matrices of any steps. When
 `beta` is 0 the output is not read, and when `alpha` is 0 `multiply_vector`
 reads neither the matrix nor `x`. A dense matrix times a sparse one,
@@ -5448,6 +5534,8 @@ makes IC(0) of its matrix and solves by conjugate gradients with it:
     dense.fill(x, 0.0)
     done = sparse.solve_conjugate_gradients(x, a, b, factored, tolerance, 200, scratch[0..<256])
 ```
+
+### Solvers and their evidence
 
 A solver takes the first guess in `x` and leaves the solution there. It
 stops after `limit` iterations, or when the true residual, the Euclidean
@@ -5525,6 +5613,8 @@ rotated axes, and `m.y_axis.x` is the entry in the first row and second
 column. Vectors are columns, multiplied on the right.
 `multiply_matrices3(a, b)` applies `b` first, and so do
 `compose_rigid(a, b)` and `multiply_quaternions(a, b)`.
+
+### Quaternions, conversions and projection
 
 A quaternion is `(w, x, y, z)`, where `w` is its real part. An
 `axis_angle` is an `axis` of length 1 and an `angle` in radians. A
@@ -6885,6 +6975,8 @@ the first pages of the smallest run that holds it, and runs side by side
 join into one. Windows keeps whole mappings, and a block takes one that
 holds it with at most twice its pages.
 
+### Resizing and alignment
+
 A resize takes the first of these that applies:
 
 - The block grows or shrinks in place while its slot or mapping holds it.
@@ -6901,6 +6993,8 @@ reservation, and past that it is copied, since Windows moves no pages.
 
 The heap honours every `usize` alignment: it over-allocates and keeps a
 header before the block.
+
+### Threads, refusals and measurement
 
 Threads share the heap:
 
@@ -7008,6 +7102,7 @@ fails `http.invalid` and reads or writes nothing.
 | The end of input while waiting for the next request | fails `http.invalid` | retires | Closes. |
 | A body or head over the caller's buffer, or a line over its limit | fails `http.too_large` | retires | Closes. |
 | Unsupported or malformed input | fails `http.invalid` | retires | Closes. |
+| A head `send` refuses: malformed, a body that does not match its framing, or a head or line over its limit | fails `http.invalid`, or `http.too_large` for a limit, and sends nothing | retires | Closes. |
 | A transport failure, including a writer reporting zero progress on nonempty input | fails `io.io_failed`; a write may already have sent part of the message | retires | Closes. |
 
 ### Pipelining
@@ -7051,8 +7146,9 @@ exchange.
 
 A blocking exchange sends the one request and response shown first. Two
 clients and two servers then run as fibres. A separate blocking exchange
-checks that the server refuses a request with conflicting length fields
-and discards the next request on that connection.
+checks that the server refuses a request with both Content-Length and
+chunked Transfer-Encoding, and that its stream, retired by that refusal,
+refuses the request queued behind it.
 
 ## hosted/thread
 
@@ -7210,7 +7306,8 @@ The executable example makes a measured team over 1 MiB of stacks:
 [Executable example](../compiler/tests/fixtures/runtime/dense-threaded/main.ldn)
 
 The program lends 1 MiB for stacks, checks both precisions against the
-serial calls and repeats with an empty backing to exercise local fallback.
+serial calls and repeats the `f32` check with an empty backing to
+exercise local fallback.
 
 ## The platform modules
 
@@ -7419,6 +7516,8 @@ How SIGCHLD is handled:
   it finds it ignored. A handler is kept.
 - A program that wants its children discarded ignores SIGCHLD itself
   after the initializer has run.
+
+### Signals and stopping a child
 
 How signals reach a child:
 
