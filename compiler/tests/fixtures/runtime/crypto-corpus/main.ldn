@@ -75,6 +75,13 @@ keyed: (key: []u8, info: []u8, data: []u8) -> (ok: bool) =
     ok = true
 end keyed
 
+--  Every byte must change on success, even when opens share a buffer.
+prefill: (dest: []mut u8, data: []u8) -> none =
+    for byte, i in data do
+        dest[i] = byte ^ 0xff
+    end for
+end prefill
+
 aead: (key: []u8, nonce: []u8, aad: []u8, data: []u8) -> (ok: bool) =
     ok = false
     mut tag: [16]u8 = zeroed
@@ -82,6 +89,7 @@ aead: (key: []u8, nonce: []u8, aad: []u8, data: []u8) -> (ok: bool) =
     cipher: []mut u8 = output[0..<lenof data]
     recovered: []mut u8 = plain[0..<lenof data]
     chacha.seal(key, nonce, aad, data, cipher, tag)
+    prefill(recovered, data)
     return when not chacha.open(key, nonce, aad, cipher, recovered, tag)
     sha2.update_256(digest, cipher)
     sha2.update_256(digest, tag)
@@ -89,6 +97,7 @@ aead: (key: []u8, nonce: []u8, aad: []u8, data: []u8) -> (ok: bool) =
     mut width: usize = 16
     while width <= 32 do
         gcm.seal(key[0..<width], nonce, aad, data, cipher, tag)
+        prefill(recovered, data)
         return when not gcm.open(key[0..<width], nonce, aad, cipher, recovered, tag)
         sha2.update_256(digest, cipher)
         sha2.update_256(digest, tag)
