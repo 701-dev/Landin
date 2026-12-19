@@ -1,6 +1,20 @@
 --  Byte blocks: copying, filling and searching byte slices, with their
 --  lengths checked.  Comparing them is core/cmp's (D352).
 
+--- True when the two slices share at least one byte.
+public overlaps: (a: []u8, b: []u8) -> (shared: bool) =
+    shared = false
+    return when lenof a == 0 or lenof b == 0
+    a_start: usize = usize(addr a[0])
+    b_start: usize = usize(addr b[0])
+    --  Subtract the lower address instead of forming a past-the-end address.
+    if a_start <= b_start then
+        shared = b_start - a_start < lenof a
+    else
+        shared = a_start - b_start < lenof b
+    end if
+end overlaps
+
 --  On firmware, copy, fill and find move a byte at a time.  The word
 --  loops below take about 1.8 KiB more of a 32 KiB flash image at
 --  Cortex-M0's size/auto, and gain only on long copies: a 4 KiB copy

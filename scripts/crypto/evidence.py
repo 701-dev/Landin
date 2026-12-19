@@ -44,7 +44,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import lane_refine  # noqa: E402
 
-from scripts.crypto import aead, aead_flow, curve, curve_flow, field, hash_flow, limb_math, reference
+from scripts.crypto import aead, aead_flow, curve, curve_flow, field, hash_flow
+from scripts.crypto import limb_math, reference, vectors
 from scripts.crypto.hash_flow import TARGETS
 from scripts.crypto.aead_flow import PROFILES
 
@@ -54,7 +55,7 @@ Z3_VERSION = "4.16.0"
 #  The wolfSSL nix-packages builds, the last version nixpkgs carried.
 WOLFSSL_VERSION = "5.9.1"
 #  The Wycheproof files of C2SP/wycheproof cb2308fa39a7451e03405ef4796d62dc9924d82d,
-#  held in the tree; aead.py and curve.py pin each file's digest.
+#  held in the tree; their runners pin each file's digest.
 VECTORS = ROOT / "compiler/tests/crypto/wycheproof"
 #  A query on a shared runner takes longer than on a contributor's host;
 #  `unknown` after this many seconds fails the proof.
@@ -269,12 +270,19 @@ def wycheproof(args):
     curves = curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn"))
     x_rfc, ed_rfc = curve.rfc(curves)
     (x_cases, zero), ed, accepted = curve.wycheproof(curves, args.vectors)
+    hmac_library = candidate(args, ROOT / "scripts/crypto/hmac.ldn")
+    hmac_native = ctypes.CDLL(str(hmac_library.resolve()))
+    hmac_counts = vectors.pinned_wycheproof(
+        args.vectors, lambda width: vectors.landin_verifier(hmac_native, width))
+    hmac_text = "; ".join(
+        f"{name} {accepted} accepted, {refused} full tags refused, {truncated} truncated tags refused"
+        for name, (accepted, refused, truncated) in hmac_counts.items())
     aead_text = ", ".join(f"{name} {valid} valid {invalid} invalid"
                           for name, (valid, invalid) in sealed.items())
     return (f"{aead_text}; X25519 {x_cases} cases ({zero} zero results refused); "
             f"Ed25519 {ed.get('valid', 0)} valid, {ed.get('invalid', 0)} invalid, "
             f"{ed.get('acceptable', 0)} acceptable ({accepted} accepted); "
-            f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors")
+            f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors; {hmac_text}")
 
 
 def wolfssl_library(args):

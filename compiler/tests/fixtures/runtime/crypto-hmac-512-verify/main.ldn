@@ -1,0 +1,29 @@
+import core/hmac
+
+public main: () -> (code: i32) =
+    code = 1
+    mut output: [64]u8 = zeroed
+    mut s: hmac.state_512 = zeroed
+    key: [3]u8 = [1, 2, 3]
+    data: [3]u8 = [4, 5, 6]
+    hmac.init_512(s, key)
+    hmac.update_512(s, data)
+    hmac.finalize_512(s, output)
+    hmac.init_512(s, key)
+    hmac.update_512(s, data)
+    return when not hmac.verify_512(s, output)
+    hmac.init_512(s, key)
+    hmac.update_512(s, data)
+    return when hmac.verify_512(s, output[0..<63])
+    for i in usize(0)..<64 do
+        for bit in u8(0)..<8 do
+            mask := u8(1) << bit
+            output[i] = output[i] ^ mask
+            hmac.init_512(s, key)
+            hmac.update_512(s, data)
+            return when hmac.verify_512(s, output)
+            output[i] = output[i] ^ mask
+        end for
+    end for
+    code = 42
+end main

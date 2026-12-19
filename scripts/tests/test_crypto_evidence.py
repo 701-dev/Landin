@@ -182,7 +182,7 @@ class Driver(unittest.TestCase):
 
     def test_vector_files_are_the_pinned_ones(self):
         import hashlib
-        pins = {**evidence.aead.FILES, **evidence.curve.DIGESTS}
+        pins = {**evidence.aead.FILES, **evidence.curve.DIGESTS, **evidence.vectors.FILES}
         held = {path.name for path in evidence.VECTORS.glob("*.json")}
         self.assertEqual(held, set(pins))
         for name, digest in pins.items():

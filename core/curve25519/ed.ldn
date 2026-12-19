@@ -149,9 +149,10 @@ ed_expand: (seed: []u8, expanded: []mut u8) -> none =
 end ed_expand
 
 --- Derive the Ed25519 public key from a 32-byte secret seed.
---- Supply a separate 32-byte output buffer.
+--- Supply a separate 32-byte output buffer. Overlap with the seed traps.
 public ed_public: (seed: []u8, output: []mut u8) -> none =
     panic.require(lenof seed == 32 and lenof output == 32)
+    panic.require(not mem.overlaps(output, seed))
     mut expanded: [64]u8 = zeroed
     ed_expand(seed, expanded)
     ed_base_encoded(expanded[0..<32], output)
@@ -160,9 +161,10 @@ end ed_public
 
 --- Sign the message with pure Ed25519. Supply a 32-byte secret seed
 --- and a separate 64-byte signature buffer. Keep the message unchanged
---- throughout both passes.
+--- throughout both passes. Overlap with the signature traps.
 public ed_sign: (seed: []u8, message: []u8, signature: []mut u8) -> none =
     panic.require(lenof seed == 32 and lenof signature == 64)
+    panic.require(not (mem.overlaps(signature, seed) or mem.overlaps(signature, message)))
     mut expanded: [64]u8 = zeroed
     mut wide: [64]u8 = zeroed
     mut r: [32]u8 = zeroed
@@ -269,13 +271,10 @@ ed_equation: (key: []u8, signature: []u8, k: []u8) -> (ok: bool) =
     ed_wipe(q)
     mut encoded: [32]u8 = zeroed
     ed_encode(addr p, encoded)
-    mut diff := ed_small_mask(p)
+    small := ed_small_mask(p)
     ed_wipe(p)
-    for i in usize(0)..<32 do
-        diff = diff | u32(encoded[i] ^ signature[i])
-    end for
+    ok = mem.equal_constant_time(encoded, signature[0..<32]) and small == 0
     mem.zero_explicit(encoded)
-    ok = diff == 0
 end ed_equation
 
 --- Verify a pure Ed25519 signature. Reject wrong lengths, noncanonical
