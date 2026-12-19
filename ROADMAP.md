@@ -1730,7 +1730,7 @@ skipped control fail.
 
 ### R29.60 — Secret flow checked on emitted code, at every level and on WebAssembly
 
-Status: planned
+Status: active
 Depends on: R29.50
 Review: required
 
