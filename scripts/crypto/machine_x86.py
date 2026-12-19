@@ -405,7 +405,9 @@ def decode(line):
         kind = {"neg": "neg", "inc": "add", "dec": "add"}.get(stem, "other")
         srcs = (v, 1) if stem == "inc" else (v, -1) if stem == "dec" else (v,)
         ops.append(M.Op("alu", dst="%t1", srcs=srcs, detail=kind, extra={"bits": bits}))
-        if stem != "not" and stem != "bswap":
+        if stem in ("inc", "dec"):
+            ops.append(M.Op("flags", srcs=("%t1",), extra={"partial": True}))   # CF kept
+        elif stem != "not" and stem != "bswap":
             ops.append(M.Op("flags", srcs=("%t1",)))
         write_dst(d, ops, "%t1", bits)
         return ops
@@ -448,7 +450,8 @@ def decode(line):
         if len(operands) == 1 and kind in ("shl", "shr", "sar", "rol", "ror"):
             operands = [("imm", 1), operands[0]]
         s, d = operands
-        if kind == "or" and s == ("imm", 0) and d[0] == "mem":
+        if kind == "or" and s == ("imm", 0) and d[0] == "mem" and d[1].base == "rsp" \
+                and not d[1].index and not d[1].symbol:
             return [M.Op("nop")]        # a stack probe touches a page
         if kind == "xor" and s == d and d[0] == "reg":
             ops.append(M.Op("set", dst="%t1", extra={"value": M.const(0)}))
@@ -465,8 +468,11 @@ def decode(line):
             if kind == "mul":
                 ops.append(M.Op("mulcheck", srcs=(dv, sv), detail=mn))
             srcs = (dv, sv)
+            if kind == "sbb" and s == d and d[0] == "reg":
+                srcs = (0, 0)       # R - R - CF: minus the carry, whatever R holds
             if kind in ("adc", "sbb"):
-                ops.append(M.Op("alu", dst="%t1", srcs=srcs, detail="other", extra={"bits": bits}))
+                ops.append(M.Op("alu", dst="%t1", srcs=srcs, detail="other",
+                                extra={"bits": bits, "carry": True}))
                 ops.append(M.Op("flags_merge", srcs=("%t1",)))
                 write_dst(d, ops, "%t1", bits)
                 return ops
@@ -499,9 +505,9 @@ def rep(text):
     ops = []
     if m[1] == "movs":
         ops.append(M.Op("copy", srcs=("rdi", "rsi", "rcx"), width=width))
-        ops.append(M.Op("alu", dst="rsi", srcs=("rsi", "rcx"), detail="add"))
+        ops.append(M.Op("alu", dst="rsi", srcs=("rsi", "rcx"), detail="add", extra={"scale": width}))
     else:
         ops.append(M.Op("copy", srcs=("rdi", "rdi", "rcx"), width=width, extra={"fill": "rax"}))
-    ops.append(M.Op("alu", dst="rdi", srcs=("rdi", "rcx"), detail="add"))
+    ops.append(M.Op("alu", dst="rdi", srcs=("rdi", "rcx"), detail="add", extra={"scale": width}))
     ops.append(M.Op("set", dst="rcx", extra={"value": M.const(0)}))
     return ops

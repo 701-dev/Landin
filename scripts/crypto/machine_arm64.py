@@ -195,11 +195,11 @@ def fills(out):
                 if load:
                     source = load[3]
                     ops = [M.Op("copy", srcs=(pointer, source, counter), width=width),
-                           M.Op("alu", dst=source, srcs=(source, counter), detail="add")]
+                           M.Op("alu", dst=source, srcs=(source, counter), detail="add", extra={"scale": width})]
                 else:
                     ops = [M.Op("copy", srcs=(pointer, pointer, counter), width=width,
                                 extra={"fill": read(store[2])})]
-                ops += [M.Op("alu", dst=pointer, srcs=(pointer, counter), detail="add"),
+                ops += [M.Op("alu", dst=pointer, srcs=(pointer, counter), detail="add", extra={"scale": width}),
                         M.Op("set", dst=counter, extra={"value": M.const(0)}),
                         M.Op("flags", srcs=(counter,))]
                 if load:
@@ -438,7 +438,8 @@ def decode(line, darwin=False):
         a = read(texts[1])
         b = operand2(",".join(texts[2:]), ops, T1)
         if mn in ("adc", "adcs", "sbc", "sbcs"):
-            ops.append(M.Op("alu", dst=T, srcs=(a, b), detail="other", extra={"bits": bits_of(texts[0])}))
+            ops.append(M.Op("alu", dst=T, srcs=(a, b), detail="other",
+                            extra={"bits": bits_of(texts[0]), "carry": True}))
             ops.append(M.Op("flags_merge", srcs=(T,)))
             write(texts[0], ops, T)
             return ops
@@ -520,6 +521,13 @@ def decode(line, darwin=False):
         return ops
     if mn in ("csel", "csinc", "csinv", "csneg"):
         a, b = read(texts[1]), read(texts[2])
+        if mn != "csel":
+            # The second choice is B plus one, inverted or negated.
+            detail = {"csinc": "add", "csinv": "not", "csneg": "neg"}[mn]
+            srcs = (b, 1) if mn == "csinc" else (b,)
+            ops.append(M.Op("alu", dst=T1, srcs=srcs, detail=detail if mn != "csinv" else "other",
+                            extra={"bits": bits_of(texts[0])}))
+            b = T1
         ops.append(M.Op("select", dst=T, srcs=(a, b)))
         write(texts[0], ops, T)
         return ops
@@ -527,7 +535,12 @@ def decode(line, darwin=False):
         if mn in ("cset", "csetm"):
             ops.append(M.Op("select", dst=T, srcs=(), extra={"bool": mn == "cset"}))
         else:
-            ops.append(M.Op("select", dst=T, srcs=(read(texts[1]),)))
+            # cinc, cneg and cinv choose between A and A transformed.
+            a = read(texts[1])
+            detail = {"cinc": "add", "cneg": "neg", "cinv": "other"}[mn]
+            ops.append(M.Op("alu", dst=T1, srcs=(a, 1) if mn == "cinc" else (a,), detail=detail,
+                            extra={"bits": bits_of(texts[0])}))
+            ops.append(M.Op("select", dst=T, srcs=(a, T1)))
         write(texts[0], ops, T)
         return ops
     if mn in ("dup", "umov", "fmov", "cmeq", "umaxv", "movi"):

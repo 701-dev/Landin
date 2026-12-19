@@ -82,6 +82,70 @@ class Leaks(unittest.TestCase):
         self.assertEqual(run("linux-x86-64", proved, [M.SEC]), [])
 
 
+class Soundness(unittest.TestCase):
+    """Forms whose result a first version of the checker got wrong."""
+
+    def test_carry_chain_reads_the_flags(self):
+        # The carry of a secret comparison, materialised by a carry chain.
+        cases = (("linux-x86-64", "\tcmpq %rsi, %rdi\n\tsbbq %rax, %rax\n"
+                  "\ttestq %rax, %rax\n\tjne .L1\n\tmovl $7, %eax\n.L1:\n\tret\n"),
+                 ("linux-arm64", "\tcmp x0, x1\n\tadc x2, xzr, xzr\n"
+                  "\tcbnz x2, .L1\n\tmov x0, #7\n.L1:\n\tret\n"),
+                 ("cortex-m0", "\tcmp r0, r1\n\tmovs r2, #0\n\tsbcs r2, r2\n"
+                  "\tcmp r2, #0\n\tbne .L1\n\tmovs r0, #7\n.L1:\n\tbx lr\n"))
+        for target, code in cases:
+            with self.subTest(target=target):
+                self.assertIn("secret branch", run(target, code, [M.SEC, M.SEC]))
+                self.assertEqual(run(target, code, [M.PUB, M.PUB]), [])
+
+    def test_conditional_increment_is_not_its_operand(self):
+        # csinc makes zero or one from two zeros: the range is not (0, 0).
+        code = ("\tcmp x0, x1\n\tcsinc x2, xzr, xzr, eq\n"
+                "\tcbnz x2, .L1\n\tmov x0, #7\n.L1:\n\tret\n")
+        self.assertIn("secret branch", run("linux-arm64", code, [M.SEC, M.SEC]))
+        code = ("\tcmp x0, x1\n\tcinc x2, xzr, eq\n"
+                "\tcbnz x2, .L1\n\tmov x0, #7\n.L1:\n\tret\n")
+        self.assertIn("secret branch", run("linux-arm64", code, [M.SEC, M.SEC]))
+
+    def test_arithmetic_shift_of_a_possibly_negative_word(self):
+        # sar of a word that may have its sign bit set is no logical shift:
+        # the result can be all ones, so the check against zero is real.
+        a = M.V(True, num=(0, 2 ** 32 - 1))
+        machine = M.Machine("test", {}, None, F.isa_for("linux-x86-64").ABI, {}, {}, {}, {},
+                            frozenset())
+        st = M.State({"r": a}, {}, M.PUB)
+        v = machine.alu(st, None, M.Op("alu", dst="d", srcs=("r", 31), detail="sar",
+                                       extra={"bits": 32}))
+        self.assertNotEqual(v.num, (0, 1))
+        v = machine.alu(st, None, M.Op("alu", dst="d", srcs=("r", 31), detail="shr",
+                                       extra={"bits": 32}))
+        self.assertEqual(v.num, (0, 1))
+
+    def test_two_disclosures_that_read_alike_are_two(self):
+        import machine_disclose
+        code = ("\ttestq %rdi, %rdi\n\tjne .L1\n\tmovl $1, %eax\n"
+                ".L1:\n\ttestq %rsi, %rsi\n\tjne .L2\n\tmovl $2, %eax\n"
+                ".L2:\n\tret\n")
+        isa = F.isa_for("linux-x86-64")
+        locations = isa.locations([None] * 2, isa.ABI.word)
+        regs, stack = isa.entry([None] * 2, locations, [M.SEC, M.SEC], isa.ABI.word)
+        blocks, entry = M.blocks_of(isa.decode(code, {}))
+        disclosure = machine_disclose.Disclosure(None, None, {})
+        machine = M.Machine("test", blocks, entry, isa.ABI, {}, regs, stack, {},
+                            frozenset(), disclosure)
+        self.assertEqual(machine.run(), [])
+        self.assertEqual([f.what for f in disclosure.verdict(machine)],
+                         ["more than one disclosed status"])
+
+    def test_block_loop_pointer_advances_by_bytes(self):
+        # rep stosq over two words leaves rdi 16 bytes on, not 2.
+        code = "\tmovl $2, %ecx\n\txorl %eax, %eax\n\trep stosq\n\tret\n"
+        isa = F.isa_for("linux-x86-64")
+        ops = [op for ins in isa.decode(code, {}) for op in ins.ops
+               if op.kind == "alu" and op.dst == "rdi"]
+        self.assertEqual([op.extra.get("scale") for op in ops], [8])
+
+
 class Records(unittest.TestCase):
     key = ("linux-x86-64", "x86-64-v1", "speed/auto", "core.x.f")
 

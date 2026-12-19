@@ -1774,7 +1774,10 @@ audits. The three WebAssembly targets have control records, each wipe
 one zero store. Xtensa truth values lost their branch (D6998) and
 GCM's difference became one word (D6999); the Xtensa QEMU runs of seven
 crypto fixtures passed on both chips. A changed body invalidating its
-record is a unit test. Rows SR-4306, SR-4307.
+record is a unit test, as are the four soundness gaps the first review
+found and the item closed: a carry chain's carry, a conditional
+increment's range, an arithmetic shift's sign and two disclosures that
+read alike. Rows SR-4306, SR-4307.
 
 ### R29.70 — Misuse refused at the call
 

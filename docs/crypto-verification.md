@@ -149,10 +149,14 @@ Each routine starts with its secret arguments, the same ones the IR
 audits name, and its public addresses and lengths. The checker follows
 every register, flag, stack slot and caller buffer through each path
 until nothing changes, with value ranges for public indices. A finding
-is a conditional branch, a conditional select or a memory address fed by
-a secret, a division or remainder with a secret operand, a variable
+is a conditional branch, a WebAssembly `select` or a memory address fed
+by a secret, a division or remainder with a secret operand, a variable
 shift count that is secret, or a multiply the level lists as
-variable-latency with a secret operand. Only Cortex-M3's long multiplies
+variable-latency with a secret operand. A native conditional move or
+select (`cmov`, `csel`, `cset`) reads the flags as data: its result is
+secret, and a branch or address it feeds is the finding. A
+WebAssembly `select` is refused itself, since an engine may compile it
+to a branch. Only Cortex-M3's long multiplies
 at `armv7-m` are on that list: they end early on small operands. The
 x86-64, arm64, RV64, RV32 and Xtensa multiplies these levels emit, and
 Cortex-M0, M4, M7 and M33's, take the same time for every operand. A call

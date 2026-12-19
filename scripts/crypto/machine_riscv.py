@@ -415,10 +415,10 @@ def block_loop(out, i):
         return None
     if load:
         ops = [M.Op("copy", srcs=(dst, src, counter), width=width),
-               M.Op("alu", dst=src, srcs=(src, counter), detail="add")]
+               M.Op("alu", dst=src, srcs=(src, counter), detail="add", extra={"scale": width})]
     else:
         ops = [M.Op("copy", srcs=(dst, dst, counter), width=width, extra={"fill": read(sm[2])})]
-    ops += [M.Op("alu", dst=dst, srcs=(dst, counter), detail="add"),
+    ops += [M.Op("alu", dst=dst, srcs=(dst, counter), detail="add", extra={"scale": width}),
             M.Op("set", dst=counter, extra={"value": M.const(0)})]
     if load and reg(load[2]) != "x0":
         ops.append(M.Op("set", dst=reg(load[2]), extra={"value": M.SEC}))

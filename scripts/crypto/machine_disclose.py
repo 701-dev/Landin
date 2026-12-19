@@ -90,6 +90,6 @@ class Disclosure:
 
     def verdict(self, machine):
         if len(machine.disclosed) > 1:
-            return [Finding(f"{machine.name}: " + "; ".join(sorted(machine.disclosed)),
+            return [Finding(f"{machine.name}: " + "; ".join(sorted(t for t, _ in machine.disclosed)),
                             "more than one disclosed status")]
         return []

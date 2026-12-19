@@ -545,19 +545,32 @@ class Finding:
 
 
 class State:
-    def __init__(self, regs, mems, flags, flagcmp=None):
+    def __init__(self, regs, mems, flags, flagcmp=None, carry=None, nzonly=False):
         self.regs = regs            # name -> V
         self.mems = mems            # region -> Memory
-        self.flags = flags          # V
+        self.flags = flags          # V: the zero and sign flags
         self.flagcmp = flagcmp      # (a, b, width) of the last compare
+        # The carry and overflow flags, which an instruction that sets
+        # only the zero and sign flags (Thumb's MOVS, ANDS or TST, x86's
+        # INC) leaves as they were; NZONLY says the last compare wrote
+        # only the zero and sign flags, so it decides only EQ and NE.
+        self.carry = flags if carry is None else carry
+        self.nzonly = nzonly
 
     def copy(self):
         return State(dict(self.regs), {k: m.copy() for k, m in self.mems.items()},
-                     self.flags, self.flagcmp)
+                     self.flags, self.flagcmp, self.carry, self.nzonly)
 
     def __eq__(self, other):
         return (self.regs == other.regs and self.mems == other.mems
-                and self.flags == other.flags and self.flagcmp == other.flagcmp)
+                and self.flags == other.flags and self.flagcmp == other.flagcmp
+                and self.carry == other.carry and self.nzonly == other.nzonly)
+
+    def reads(self, cond):
+        """The secrecy of the flags a condition reads."""
+        if cond in ("eq", "ne"):
+            return self.flags.sec
+        return self.flags.sec or self.carry.sec
 
 
 class Machine:
@@ -734,6 +747,14 @@ class Machine:
             elif k == "flags":
                 vals = [self.value(st, s) for s in op.srcs]
                 st.flags = taint(*vals)
+                if op.extra.get("partial"):
+                    # Zero and sign only; a shift may also set the carry
+                    # from the value, so the carry joins it.
+                    st.carry = taint(st.carry, *vals)
+                    st.nzonly = True
+                else:
+                    st.carry = st.flags
+                    st.nzonly = False
                 st.flagcmp = op.extra.get("cmp")
                 if st.flagcmp:
                     a, b, w = st.flagcmp
@@ -741,7 +762,8 @@ class Machine:
             elif k == "flags_merge":
                 # Carry chains: flags depend on the old flags too.
                 vals = [self.value(st, s) for s in op.srcs]
-                st.flags = taint(st.flags, *vals)
+                st.flags = st.carry = taint(st.carry, *vals)
+                st.nzonly = False
                 st.flagcmp = None
             elif k == "select":
                 # A conditional move or set reads the flags as data.
@@ -751,9 +773,9 @@ class Machine:
                     v = join(v, x)
                 if op.extra.get("bool"):
                     v = V(num=(0, 1))
-                set_reg(st, op.dst, V(v.sec or st.flags.sec, v.ptrs, v.num))
+                set_reg(st, op.dst, V(v.sec or st.reads(op.cond), v.ptrs, v.num))
             elif k == "cbranch":
-                if st.flags.sec:
+                if st.reads(op.cond):
                     self.secret_branch(st, ins, block)
             elif k == "branch_regs":
                 vals = [self.value(st, s) for s in op.srcs]
@@ -766,7 +788,7 @@ class Machine:
                 if self.value(st, op.srcs[0]).sec:
                     if (op.extra.get("zero") and self.disclosure
                             and self.disclosure(self, st, ins, block)):
-                        self.disclosed.add(ins.text.strip())
+                        self.disclosed.add((ins.text.strip(), id(ins)))
                     else:
                         self.find(ins, op.detail)
             elif k == "mulcheck":
@@ -794,7 +816,7 @@ class Machine:
 
     def secret_branch(self, st, ins, block):
         for op in ins.ops:
-            if op.kind == "cbranch" and st.flagcmp:
+            if op.kind == "cbranch" and st.flagcmp and (not st.nzonly or op.cond in ("eq", "ne")):
                 _, _, _, va, vb = st.flagcmp
                 if decided(op.cond, va, vb) is not None:
                     return              # a check the ranges prove, never taken
@@ -803,12 +825,23 @@ class Machine:
                 if decided(op.cond, vals[0], vals[1]) is not None:
                     return
         if self.disclosure and self.disclosure(self, st, ins, block):
-            self.disclosed.add(ins.text.strip())
+            # By the instruction, not its text: two tests may read alike.
+            self.disclosed.add((ins.text.strip(), id(ins)))
             return
         self.find(ins, "secret branch")
 
     def alu(self, st, ins, op):
+        v = self._alu(st, ins, op)
+        if op.extra.get("carry") and st.carry.sec:
+            # A carry chain reads the carry: the old flags are an input.
+            v = V(True, v.ptrs, v.num)
+        return v
+
+    def _alu(self, st, ins, op):
         vals = [self.value(st, s) for s in op.srcs]
+        if op.extra.get("scale") and len(vals) == 2:
+            # A block loop's pointer advances by its count of elements.
+            vals[1] = scale(vals[1], op.extra["scale"])
         kind = op.detail
         bits = op.extra.get("bits", 64)
         srcs = list(op.srcs)
@@ -817,7 +850,7 @@ class Machine:
             if c.num is not None and c.num[0] == c.num[1] and not c.ptrs and not c.sec:
                 srcs[1] = int(c.num[0]) % bits
         op = Op(op.kind, op.dst, tuple(srcs), op.width, op.addr, op.cond, op.target, op.detail, op.extra) if srcs != list(op.srcs) else op
-        if kind in ("add", "sub") and bits < 64 and any(x.ptrs for x in vals):
+        if kind in ("add", "sub") and any(x.ptrs for x in vals):
             # An address plus a word that wrapped: the word is a negative
             # offset, as the hardware's modular addition takes it.
             vals = [V(x.sec, x.ptrs, (x.num[0] - 2 ** bits,) * 2, x.origin)
@@ -848,7 +881,10 @@ class Machine:
                 v = V(v.sec, v.ptrs, v.num, None, (m, j + k))
         elif kind in ("shr", "sar") and isinstance(op.srcs[1], int):
             a = vals[0]
-            if a.num is not None and not a.ptrs and a.num[0] >= 0 and a.num[1] < INF:
+            if (a.num is not None and not a.ptrs and a.num[0] >= 0 and a.num[1] < INF
+                    and (kind == "shr" or a.num[1] < 2 ** (bits - 1))):
+                # An arithmetic shift is a logical one only while the
+                # sign bit is clear.
                 v = V(a.sec, num=(int(a.num[0]) >> op.srcs[1], int(a.num[1]) >> op.srcs[1]))
                 if isinstance(a.same, tuple) and a.same[1] >= op.srcs[1]:
                     m, j = a.same[0], a.same[1] - op.srcs[1]
@@ -1227,7 +1263,8 @@ def merge(a, b, fn, machine):
             mb = Memory()
         mems[name] = ma.joined(mb, region, fn)
     flagcmp = a.flagcmp if a.flagcmp == b.flagcmp else None
-    return State(regs, mems, fn(a.flags, b.flags), flagcmp)
+    return State(regs, mems, fn(a.flags, b.flags), flagcmp, fn(a.carry, b.carry),
+                 a.nzonly or b.nzonly)
 
 
 NEGATE = {"eq": "ne", "ne": "eq", "ult": "uge", "uge": "ult", "ule": "ugt", "ugt": "ule",

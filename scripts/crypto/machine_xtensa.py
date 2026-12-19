@@ -395,11 +395,11 @@ def block_loop(out, i):
         return None
     if src:
         ops = [M.Op("copy", srcs=(dst, src, counter), width=width),
-               M.Op("alu", dst=src, srcs=(src, counter), detail="add"),
+               M.Op("alu", dst=src, srcs=(src, counter), detail="add", extra={"scale": width}),
                M.Op("set", dst=value, extra={"value": M.SEC})]
     else:
         ops = [M.Op("mov", dst=value, srcs=(fill,)),
                M.Op("copy", srcs=(dst, dst, counter), width=width, extra={"fill": value})]
-    ops += [M.Op("alu", dst=dst, srcs=(dst, counter), detail="add"),
+    ops += [M.Op("alu", dst=dst, srcs=(dst, counter), detail="add", extra={"scale": width}),
             M.Op("set", dst=counter, extra={"value": M.const(0)})]
     return len(body), ops

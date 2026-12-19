@@ -354,7 +354,7 @@ def decode(line, pool, conditional=False):
                 return ops
             write(texts[0], ops, read(src), conditional)
         if mn in ("movs", "mvns"):
-            ops.append(M.Op("flags", srcs=(reg(texts[0]),)))
+            ops.append(M.Op("flags", srcs=(reg(texts[0]),), extra={"partial": True}))
         return ops
     if mn == "movt":
         if texts[1].startswith("#:upper16:"):
@@ -367,7 +367,7 @@ def decode(line, pool, conditional=False):
         b = read(texts[1])
         if mn == "tst":
             ops.append(M.Op("alu", dst=T, srcs=(a, b), detail="and", extra={"bits": 32}))
-            ops.append(M.Op("flags", srcs=(T,), extra={"cmp": (T, 0, 32)}))
+            ops.append(M.Op("flags", srcs=(T,), extra={"cmp": (T, 0, 32), "partial": True}))
             return ops
         cmp = (a, b, 32) if mn == "cmp" else None
         ops.append(M.Op("flags", srcs=(a, b), extra={"cmp": cmp} if cmp else {}))
@@ -385,15 +385,21 @@ def decode(line, pool, conditional=False):
                                 extra={"bits": 32}))
                 b = T1
         kind = ALU[mn]
+        if mn in ("sbc", "sbcs") and a == b and isinstance(a, str):
+            # R - R - borrow: minus the borrow, whatever R holds.
+            a = b = 0
         if kind == "rsb":
             ops.append(M.Op("alu", dst=T, srcs=(b, a), detail="sub", extra={"bits": 32}))
         else:
-            ops.append(M.Op("alu", dst=T, srcs=(a, b), detail=kind, extra={"bits": 32}))
+            ops.append(M.Op("alu", dst=T, srcs=(a, b), detail=kind,
+                            extra={"bits": 32, "carry": mn in ("adcs", "sbcs", "adc", "sbc")}))
         if mn in ("adcs", "sbcs", "adc", "sbc"):
             ops.append(M.Op("flags_merge", srcs=(T,)))
         elif mn.endswith("s") and not conditional:
+            # ANDS, ORRS, EORS, BICS and the like set only N and Z.
             ops.append(M.Op("flags", srcs=(a, b),
-                            extra={"cmp": (a, b, 32)} if mn == "subs" else {}))
+                            extra={"cmp": (a, b, 32)} if mn == "subs"
+                            else {} if kind in ("add", "sub", "rsb") else {"partial": True}))
         if reg(dst) != "sp" or isinstance(a, str):
             write(dst, ops, T, conditional)
         return ops
@@ -406,7 +412,7 @@ def decode(line, pool, conditional=False):
             b &= 31
         ops.append(M.Op("alu", dst=T, srcs=(a, b), detail=SHIFTS[mn], extra={"bits": 32}))
         if mn.endswith("s"):
-            ops.append(M.Op("flags", srcs=(T,)))
+            ops.append(M.Op("flags", srcs=(T, b), extra={"partial": True}))
         write(texts[0], ops, T, conditional)
         return ops
     if mn in ("uxtb", "uxth", "sxtb", "sxth"):
@@ -423,7 +429,7 @@ def decode(line, pool, conditional=False):
         ops.append(M.Op("mulcheck", srcs=(a, b), detail=mn))
         ops.append(M.Op("alu", dst=T, srcs=(a, b), detail="mullo", extra={"bits": 32}))
         if mn == "muls":
-            ops.append(M.Op("flags", srcs=(T,)))
+            ops.append(M.Op("flags", srcs=(T,), extra={"partial": True}))
         write(texts[0], ops, T)
         return ops
     if mn in ("umull", "smull", "umlal", "smlal"):
@@ -532,7 +538,7 @@ def loops(out):
                         extra={"bits": 32 - int(left[3])}),
                    M.Op("mov", dst=left[1], srcs=("%t0",))]
             if right[1] == "lsrs":
-                ops.append(M.Op("flags", srcs=(left[1],)))
+                ops.append(M.Op("flags", srcs=(left[1], left[2]), extra={"partial": True}))
             result.append(M.Instruction(ins.text.strip() + "; " + out[i + 1].text.strip(), ops))
             i += 2
             continue
@@ -602,11 +608,11 @@ def block_loop(out, i):
         return None
     if src:
         ops = [M.Op("copy", srcs=(dst, src, counter), width=width),
-               M.Op("alu", dst=src, srcs=(src, counter), detail="add"),
+               M.Op("alu", dst=src, srcs=(src, counter), detail="add", extra={"scale": width}),
                M.Op("set", dst=value, extra={"value": M.SEC})]
     else:
         ops = [M.Op("copy", srcs=(dst, dst, counter), width=width, extra={"fill": value})]
-    ops += [M.Op("alu", dst=dst, srcs=(dst, counter), detail="add"),
+    ops += [M.Op("alu", dst=dst, srcs=(dst, counter), detail="add", extra={"scale": width}),
             M.Op("set", dst=counter, extra={"value": M.const(0)}),
             M.Op("flags", srcs=(counter,), extra={"cmp": (counter, 0, 32)})]
     return len(body), ops
