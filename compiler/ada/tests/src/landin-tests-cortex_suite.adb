@@ -529,8 +529,12 @@ package body Landin.Tests.Cortex_Suite is
          "D6937: a pair stays held around a loop at Thumb-2 only");
       Landin.Testing.Check
         (Item, Contains (Routine (Wide, "pressed"), HT & "umull r8, r10,")
-           and then Contains (Routine (Wide, "pressed"), HT & "strd r")
-           and then Contains (Routine (Wide, "pressed"), HT & "ldrd r"),
+           --  Beyond r8:r10's save and restore and the parameter's
+           --  load: a body's spill and its reload.
+           and then Ada.Strings.Fixed.Count
+             (Routine (Wide, "pressed"), HT & "strd r") >= 2
+           and then Ada.Strings.Fixed.Count
+             (Routine (Wide, "pressed"), HT & "ldrd r") >= 3,
          "D6937: more pairs live than registers hold go to their homes"
          & " by LDRD and STRD");
    end Pair_Selection;

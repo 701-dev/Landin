@@ -1237,9 +1237,18 @@ package body Landin.Backend.Cortex_M is
                        (Of_Unit, Item, Reader)
                      loop
                         declare
-                           Operand : constant Landin.IR.Value_Id :=
+                           Read : constant Landin.IR.Value_Id :=
                              Landin.IR.Nth_Operand
                                (Of_Unit, Item, Reader, Which);
+                           --  D6937: a widening made where it is read
+                           --  reads its source's register there.
+                           Operand : constant Landin.IR.Value_Id :=
+                             (if Read /= Landin.IR.No_Value
+                                and then Deferred_Widening
+                                  (Of_Unit, Item, Facts, Read)
+                              then Landin.IR.Nth_Operand
+                                (Of_Unit, Item, Read, 1)
+                              else Read);
                         begin
                            if Operand /= Landin.IR.No_Value
                              and then Positive (Operand) /= Value

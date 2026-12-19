@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: eight-byte integers give the same results on a 32-bit core, Cortex-M0 included, as on a 64-bit host when held in register pairs: rotations by 1, 13, 31, 32, 33 and 63, a pair live around a loop, seven pairs live at once, and a slot stored between a value and its own store
+summary: eight-byte integers give the same results on a 32-bit core, Cortex-M0 included, as on a 64-bit host when held in register pairs: rotations by 1, 13, 31, 32, 33 and 63, a pair live around a loop, seven pairs live at once, a slot stored between a value and its own store, and a widening read after its source's slot is stored
 program: main.ldn
 root: ../../../../..
 status: 42
