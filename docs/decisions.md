@@ -1197,6 +1197,7 @@ contract an optimization has to keep.
 | [D6794](decisions/D6794.md) | A freestanding WebAssembly module exports its entry without a host ABI |
 | [D6795](decisions/D6795.md) | A WASI command starts at _start and exits through Preview 1 |
 | [D6796](decisions/D6796.md) | Browser fibres have two stack limits |
+| [D6998](decisions/D6998.md) | Xtensa makes a comparison's truth value without a branch |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 
@@ -1861,3 +1862,6 @@ because writing the text layer is what forced them.
 | [D6591](decisions/D6591.md) | Hosted big integers use a wider GCD window and split decimal digits with powers of five |
 | [D6653](decisions/D6653.md) | A map holds at most 2^32 entries in 16-byte buckets |
 | [D6817](decisions/D6817.md) | The cryptography's evidence runs in the gate, and a check that cannot run fails |
+| [D6997](decisions/D6997.md) | The emitted code of every crypto routine is checked at every CPU level and profile |
+| [D6999](decisions/D6999.md) | AES-GCM's tag difference is one 32-bit word |
+| [D7000](decisions/D7000.md) | A WebAssembly build is checked as a module, and its engine's time is not promised |

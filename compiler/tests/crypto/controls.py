@@ -18,8 +18,9 @@ TARGETS = (
     "linux-x86-64", "linux-arm64", "linux-rv64", "darwin-arm64",
     "freebsd-x86-64", "freebsd-arm64", "windows-x86-64", "windows-arm64",
     "cortex-m0", "rv32", "xtensa",
-    "wasm32", "wasm32-wasi", "wasm32-browser",
 )
+# The IR audits read TARGETS; the controls run on WebAssembly as well.
+WASM_TARGETS = ("wasm32", "wasm32-wasi", "wasm32-browser")
 
 # Keep full, readable instruction records for the small controls. Comparing
 # whole bodies binds register definitions, address computations, labels,
@@ -228,5 +229,5 @@ if __name__ == "__main__":
     parser.add_argument("refine", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
-        for target in TARGETS:
+        for target in TARGETS + WASM_TARGETS:
             check(args.refine.resolve(), target, Path(work))
