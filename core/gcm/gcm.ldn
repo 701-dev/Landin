@@ -208,11 +208,13 @@ public seal: (key: []u8, nonce: []u8, aad: []u8, input: []u8,
     gcm_wipe(s)
 end seal
 
-gcm_difference: (inout s: gcm_state, tag: []u8) -> (difference: u64) =
+--- The difference fits a byte, so fold it in one word: a 32-bit target
+--- then tests it once, not each half of a u64 in turn.
+gcm_difference: (inout s: gcm_state, tag: []u8) -> (difference: u32) =
     difference = 0
     for i in usize(0)..<16 do
         shift := u64(7 - (i & 7)) << 3
-        difference = difference | (u64(tag[i]) ^ ((s.sum[i >> 3] >> shift) & 255))
+        difference = difference | u32(u64(tag[i]) ^ ((s.sum[i >> 3] >> shift) & 255))
     end for
 end gcm_difference
 
