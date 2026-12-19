@@ -104,7 +104,7 @@ Accuracy audit (G), by number:
 | 21-25 `core/data`, `core/data/xml`, `core/toml` details | left in `SR-4246` |
 | 26 "five modules below" | fixed |
 | 27 `min` and `max` with a NaN | fixed |
-| 28 `core/math`'s error figures | fixed: up to 3.2 ulp for `erfc` at `f32` and 3.3 for `log_gamma` at `f64` |
+| 28 `core/math`'s error figures | the `f32` figure fixed (up to 3.2 ulp, `erfc` among the routines at that bound); no `f64` figure added; the distinction between distance from the reference and real error, and the MPFR/Arb reference, left in `SR-4246` |
 | 29 the refused request in `runtime/http-events` | fixed |
 | 30 the empty-backing run checks `f32` only | fixed; when `numeric/dense` runs a batch serially stays its section's |
 
@@ -115,5 +115,5 @@ RECHECKDETAIL
 ## Findings left open
 
 Recorded in `SR-4246`: accuracy findings 9, 11, 13, 15, 16, 17 and 21 to
-25 above, the page's decision numbers, and the contributor evidence the
+25 above, the rest of 28, the page's decision numbers, and the contributor evidence the
 pass kept under subheads.

@@ -25,8 +25,9 @@ end stream
 
 --- Sizes of the complete head and decoded body, method and target offsets
 --- (method starts at zero), response status and framing facts: `chunked`
---- and `has_length` say how the body was framed, `closing` that the
---- message ends the connection, and `head_only` that it has no body.
+--- and `has_length` say which framing header the head carried, `closing`
+--- that the message ends the connection, and `head_only` that it is a
+--- response to HEAD, or a 1xx, 204 or 304 one, whose body is never read.
 public message: type = struct
     head_size: usize
     size: usize

@@ -240,6 +240,8 @@ Three points about it:
   is waiting. The deferred `io.close` closes the file however `numbered`
   ends.
 
+### Running it
+
 Compile the program and run it over a four-line file:
 
 ```sh
@@ -386,18 +388,46 @@ The library covers:
   `core/json`, `core/cbor` and `core/msgpack`, a retained TOML cursor and
   record writer in `core/toml`, CSV rows in `core/csv`, and XML 1.0 streaming,
   retained DOM and `core/data` projection in `core/data/xml`;
-- bit operations, integers in a stated byte order and LEB128 over the
-  caller's bytes, and sets of flags, `core/bits`;
-- the elementary mathematical functions of `f32` and `f64`, `core/math`,
-  and the special functions after them, `numeric/special`;
+- a command line parsed against the program's table of options and
+  arguments, with its usage and help, `core/args`;
+- blocking TCP and UDP sockets over IPv4 and IPv6, their options,
+  resolving a host name, connecting by name and Unix-domain sockets;
+- threads started as a group the function joins, `hosted/thread`, and
+  teams of them for `numeric/dense`'s threaded operations,
+  `hosted/workers`;
+- HTTP/1.1 messages over a connection the program holds, for clients and
+  servers, `hosted/http`;
+- hashing, message authentication, key derivation, authenticated
+  encryption, key agreement and signatures: SHA-2, SHA-3, BLAKE3, HMAC,
+  HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519, in `core/sha2`,
+  `core/sha3`, `core/blake3`, `core/hmac`, `core/hkdf`, `core/chacha`,
+  `core/gcm` and `core/curve25519`;
+- Base64, hexadecimal, UUIDs and URI references, `strings/base64`,
+  `strings/hex`, `strings/uuid` and `strings/url`;
+- the rest of the file system: opening with options, renaming, a file's
+  status, read-only files, synchronizing, truncation, reading and writing
+  at an offset, temporary files, the working directory's path and
+  terminals.
+
+### The text it covers
+
+For text, the library covers:
+
 - Unicode's properties, case mapping, normalization and the boundaries
   of characters, words and sentences, `strings/unicode`;
 - text converted between UTF-8 and the encodings of the WHATWG Encoding
   Standard, UTF-16 and the legacy ones, `strings/encoding`;
 - regular expressions over `utf8`, matched in linear time,
-  `strings/regex`;
-- a command line parsed against the program's table of options and
-  arguments, with its usage and help, `core/args`;
+  `strings/regex`.
+
+### The numbers it covers
+
+For numbers, the library covers:
+
+- bit operations, integers in a stated byte order and LEB128 over the
+  caller's bytes, and sets of flags, `core/bits`;
+- the elementary mathematical functions of `f32` and `f64`, `core/math`,
+  and the special functions after them, `numeric/special`;
 - complex numbers over `f32` and `f64`, `numeric/complex`;
 - the discrete Fourier and cosine transforms, convolution and
   correlation, in floating point and in Q15 and Q31, `numeric/fourier`;
@@ -422,25 +452,7 @@ The library covers:
   regression, `numeric/statistics`;
 - vectors and matrices of two to four elements, rotations as matrices,
   quaternions and an axis and angle, rigid and affine transforms and a
-  perspective projection, `numeric/geometry`;
-- blocking TCP and UDP sockets over IPv4 and IPv6, their options,
-  resolving a host name, connecting by name and Unix-domain sockets;
-- threads started as a group the function joins, `hosted/thread`, and
-  teams of them for `numeric/dense`'s threaded operations,
-  `hosted/workers`;
-- HTTP/1.1 messages over a connection the program holds, for clients and
-  servers, `hosted/http`;
-- hashing, message authentication, key derivation, authenticated
-  encryption, key agreement and signatures: SHA-2, SHA-3, BLAKE3, HMAC,
-  HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519, in `core/sha2`,
-  `core/sha3`, `core/blake3`, `core/hmac`, `core/hkdf`, `core/chacha`,
-  `core/gcm` and `core/curve25519`;
-- Base64, hexadecimal, UUIDs and URI references, `strings/base64`,
-  `strings/hex`, `strings/uuid` and `strings/url`;
-- the rest of the file system: opening with options, renaming, a file's
-  status, read-only files, synchronizing, truncation, reading and writing
-  at an offset, temporary files, the working directory's path and
-  terminals.
+  perspective projection, `numeric/geometry`.
 
 ### POSIX's own facilities
 
@@ -7092,9 +7104,9 @@ thread over a loopback connection:
 | `head_size`, `size` | The sizes of the complete head, empty line included, and of the decoded body. |
 | `method_end`, `target_end` | Where a request's method and target end in the head; the method starts at zero. |
 | `status` | A response's status code. |
-| `chunked`, `has_length` | Whether the body was chunked, or had a Content-Length. |
+| `chunked`, `has_length` | Whether the head carried `Transfer-Encoding: chunked`, or a Content-Length. A response to HEAD keeps them though no body is read. |
 | `closing` | Whether the message ends the connection. |
-| `head_only` | Whether the message has no body. |
+| `head_only` | Whether the message is a response that cannot carry a body: to a HEAD request, or with status 1xx, 204 or 304. Its `size` is zero whatever its head advertised. A request without a body has `head_only` false and `size` zero. |
 
 ### Who owns what
 
