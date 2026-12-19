@@ -4252,9 +4252,12 @@ package body Landin.Backend.Cortex_M is
                            else 0);
                      elsif Opened /= 0 then
                         Unbounded.Append (Held, Line & LF);
-                        Pure := Pure and then Line'Length > 5
-                          and then Line (Line'First .. Line'First + 4)
-                            = Character'Val (9) & "str ";
+                        Pure := Pure and then Line'Length > 6
+                          and then
+                            (Line (Line'First .. Line'First + 4)
+                               = Character'Val (9) & "str "
+                             or else Line (Line'First .. Line'First + 5)
+                               = Character'Val (9) & "strd ");
                      else
                         Unbounded.Append (Kept, Line & LF);
                      end if;
@@ -4697,6 +4700,17 @@ package body Landin.Backend.Cortex_M is
                          when Landin.Targets.Byte_2 => "h",
                          when others => "");
                begin
+                  --  R16.97: at the Thumb-2 levels an eight-byte home is
+                  --  one doubleword access where its word-aligned offset
+                  --  reaches.
+                  if Moved = Landin.Targets.Byte_8 and then Thumb2
+                    and then Above mod 4 = 0 and then Above <= 1020
+                  then
+                     Emit (Op & "d " & From & ", " & High (From) & ", [sp, #"
+                       & Trimmed (Integer'Image (Above)) & "]");
+                     Direct := True;
+                     return;
+                  end if;
                   Emit (Op & " " & From & ", [sp, #"
                     & Trimmed (Integer'Image (Above)) & "]");
                   if Moved = Landin.Targets.Byte_8 then
@@ -7694,6 +7708,39 @@ package body Landin.Backend.Cortex_M is
                                  & Trimmed (Natural'Image (32 - Power)));
                         end if;
                         Store_Value (Value);
+                     elsif Wide and then Multiply and then not Checked
+                       and then not Float and then Has_Long_Multiply
+                     then
+                        --  R16.97: D605's product from held or carried
+                        --  pairs into the result's, the cross products
+                        --  summed in r3, which no result word is and which
+                        --  only the first step reads as an operand's.
+                        declare
+                           First : constant String := Pair_Operand
+                             (Operand (1), "r0", Carrying => True);
+                           Second : constant String := Pair_Operand
+                             (Operand (2), (if First = "r2" then "r0"
+                                            else "r2"),
+                              Carrying => True, Except => First);
+                           --  The operand whose high word is r3, if
+                           --  either's is, reads it first.
+                           Left : constant String :=
+                             (if High (First) = "r3" then Second else First);
+                           Right : constant String :=
+                             (if High (First) = "r3" then First else Second);
+                           Into : constant String := Pair_Result (Value);
+                           Cross : constant String := "r3";
+                        begin
+                           Emit ("mul " & Cross & ", " & Left & ", "
+                             & High (Right));
+                           Emit ("mla " & Cross & ", " & High (Left) & ", "
+                             & Right & ", " & Cross);
+                           Emit ("umull " & Into & ", " & High (Into) & ", "
+                             & Left & ", " & Right);
+                           Emit ("add " & High (Into) & ", " & High (Into)
+                             & ", " & Cross);
+                           Store_Value (Value, Into);
+                        end;
                      else
                         Load_Value (Operand (1));
                         Load_Value (Operand (2), "r2");
@@ -8547,6 +8594,62 @@ package body Landin.Backend.Cortex_M is
                            function Image (Number : Natural) return String
                              is ("#" & Trimmed (Natural'Image (Number)));
                         begin
+                           --  R16.97: at the Thumb-2 levels from a held or
+                           --  carried pair into the result's, each word
+                           --  that takes the other's crossing bits ORing
+                           --  them in as a shifted operand.  The word
+                           --  written first is never a source word the
+                           --  second still reads: no low word is a high
+                           --  one.
+                           if Thumb2 then
+                              declare
+                                 Source : constant String := Pair_Operand
+                                   (Operand (1), "r0", Carrying => True);
+                                 Top : constant String := High (Source);
+                                 Into : constant String := Pair_Result (Value);
+                                 Into_Top : constant String := High (Into);
+                              begin
+                                 if Count = 0 then
+                                    Move_Pair (Into, Source);
+                                 elsif Op = Landin.IR.Shift_Left then
+                                    if Count < 32 then
+                                       Emit ("lsls " & Into_Top & ", " & Top
+                                         & ", " & Image (Count));
+                                       Emit ("orr " & Into_Top & ", "
+                                         & Into_Top & ", " & Source & ", lsr "
+                                         & Image (32 - Count));
+                                       Emit ("lsls " & Into & ", " & Source
+                                         & ", " & Image (Count));
+                                    else
+                                       Emit ((if Count = 32 then "mov "
+                                              else "lsls ")
+                                         & Into_Top & ", " & Source
+                                         & (if Count = 32 then ""
+                                            else ", " & Image (Count - 32)));
+                                       Emit ("movs " & Into & ", #0");
+                                    end if;
+                                 elsif Count < 32 then
+                                    Emit ("lsrs " & Into & ", " & Source & ", "
+                                      & Image (Count));
+                                    Emit ("orr " & Into & ", " & Into & ", "
+                                      & Top & ", lsl " & Image (32 - Count));
+                                    Emit (Right_Op & " " & Into_Top & ", "
+                                      & Top & ", " & Image (Count));
+                                 else
+                                    Emit ((if Count = 32 then "mov "
+                                           else Right_Op & " ")
+                                      & Into & ", " & Top
+                                      & (if Count = 32 then ""
+                                         else ", " & Image (Count - 32)));
+                                    Emit (if Signed
+                                          then "asrs " & Into_Top & ", " & Top
+                                            & ", #31"
+                                          else "movs " & Into_Top & ", #0");
+                                 end if;
+                                 Store_Value (Value, Into);
+                              end;
+                              return;
+                           end if;
                            Load_Value (Operand (1));
                            if Count = 0 then
                               null;
@@ -8828,7 +8931,12 @@ package body Landin.Backend.Cortex_M is
                      declare
                         Base : constant String :=
                           Operand_In (Operand (1), "r2");
-                        Into : constant String := Result_In (Value);
+                        --  R16.97: into a held pair's own registers.
+                        Into : constant String :=
+                          (if Value_Pair (Value) /= 0
+                             and then Base /= Name (Value_Pair (Value))
+                           then Pair_Result (Value)
+                           else Result_In (Value));
                      begin
                         Memory (False, Size_Of_Value (Value), Into, Base);
                         Store_Value (Value, Into, Extended => True);
@@ -8846,8 +8954,17 @@ package body Landin.Backend.Cortex_M is
                      declare
                         Base : constant String :=
                           Operand_In (Operand (1), "r2");
+                        --  R16.97: an eight-byte integer from its pair,
+                        --  held or still carrying it.
                         From : constant String :=
-                          Operand_In (Operand (2), "r0");
+                          (if Kind (Operand (2)) in Landin.Types.Integer_Name
+                             and then Size_Of_Value (Operand (2))
+                               = Landin.Targets.Byte_8
+                             and then Base /= "r0"
+                           then Pair_Operand (Operand (2), "r0",
+                                              Carrying => True,
+                                              Except => Base)
+                           else Operand_In (Operand (2), "r0"));
                      begin
                         Memory
                           (True, Size_Of_Value (Operand (2)), From, Base);
