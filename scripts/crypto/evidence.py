@@ -77,7 +77,7 @@ EXPECTED_TARGETS = (
     "cortex-m0", "rv32", "xtensa",
 )
 EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
-HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 22, 32
+HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 23, 34
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
          "field-proof", "limb-proof", "wycheproof")
@@ -133,7 +133,7 @@ def hash_flow_check(args):
         str(args.refine), target, ir))
     counts = dict(parallel(args.jobs, one, TARGETS))
     complete(counts, EXPECTED_TARGETS, HASH_KERNELS, "hash and KDF kernels")
-    return f"10 hash and KDF kernels at speed on {len(counts)} targets, {sum(counts.values())} audits"
+    return f"{HASH_KERNELS} hash and KDF kernels at speed on {len(counts)} targets, {sum(counts.values())} audits"
 
 
 def aead_flow_check(args):
@@ -147,7 +147,7 @@ def aead_flow_check(args):
         total[target, profile] = total.get((target, profile), 0) + count
     complete(total, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
              AEAD_KERNELS, "AEAD kernels")
-    return (f"22 AEAD kernels on {len(TARGETS)} targets by {len(PROFILES)} profiles, "
+    return (f"{AEAD_KERNELS} AEAD and comparison kernels on {len(TARGETS)} targets by {len(PROFILES)} profiles, "
             f"{sum(total.values())} audits")
 
 

@@ -12,8 +12,9 @@ end pair_256
 --- A partial HMAC-SHA-256, including both keyed chaining states.
 public state_256: type = pair_256
 
---  Keep the long-key digest off the stack while compressing the pads.
-prepare_256: (pad: []mut u8, key: []u8) -> none =
+--- Start a new MAC. Hash keys longer than one SHA-256 block first.
+public init_256: (inout result: state_256, key: []u8) -> none =
+    mut pad: [64]u8 = zeroed
     if lenof key > 64 then
         mut digest := sha2.new_256()
         sha2.update_256(digest, key)
@@ -23,21 +24,15 @@ prepare_256: (pad: []mut u8, key: []u8) -> none =
             pad[i] = byte
         end for
     end if
-end prepare_256
-
---- Start a new MAC. Hash keys longer than one SHA-256 block first.
-public init_256: (inout result: state_256, key: []u8) -> none =
-    mut pad: [64]u8 = zeroed
-    prepare_256(pad, key)
     for i in usize(0)..<64 do
         pad[i] = pad[i] ^ 0x36
     end for
     result.inner = sha2.new_256()
+    result.outer = result.inner
     sha2.update_256(result.inner, pad)
     for i in usize(0)..<64 do
         pad[i] = pad[i] ^ 0x6a
     end for
-    result.outer = sha2.new_256()
     sha2.update_256(result.outer, pad)
     mem.zero_explicit(pad)
 end init_256
@@ -65,8 +60,9 @@ end pair_512
 --- A partial HMAC-SHA-512, including both keyed chaining states.
 public state_512: type = pair_512
 
---  Keep the long-key digest off the stack while compressing the pads.
-prepare_512: (pad: []mut u8, key: []u8) -> none =
+--- Start a new MAC. Hash keys longer than one SHA-512 block first.
+public init_512: (inout result: state_512, key: []u8) -> none =
+    mut pad: [128]u8 = zeroed
     if lenof key > 128 then
         mut digest := sha2.new_512()
         sha2.update_512(digest, key)
@@ -76,21 +72,15 @@ prepare_512: (pad: []mut u8, key: []u8) -> none =
             pad[i] = byte
         end for
     end if
-end prepare_512
-
---- Start a new MAC. Hash keys longer than one SHA-512 block first.
-public init_512: (inout result: state_512, key: []u8) -> none =
-    mut pad: [128]u8 = zeroed
-    prepare_512(pad, key)
     for i in usize(0)..<128 do
         pad[i] = pad[i] ^ 0x36
     end for
     result.inner = sha2.new_512()
+    result.outer = result.inner
     sha2.update_512(result.inner, pad)
     for i in usize(0)..<128 do
         pad[i] = pad[i] ^ 0x6a
     end for
-    result.outer = sha2.new_512()
     sha2.update_512(result.outer, pad)
     mem.zero_explicit(pad)
 end init_512
