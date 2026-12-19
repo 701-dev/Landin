@@ -1,12 +1,12 @@
 {
   "status": "passed",
-  "image_sha256": "189ae7624cfc583ab95ed74f31a587c30bbe64cd12f732b0d4d43bd0d12ac278",
+  "image_sha256": "19a01a95b2f7a73c61cc6121218a8828deda093d2b2c3c80a822998f9e8a46f7",
   "image_name": "board.elf",
   "image": {
     "copied_text": {
-      "end": 16552,
+      "end": 16504,
       "load": 134218640,
-      "sha256": "4d107526a66176b069a49e163b251d1ea70838abec915bcc1993b7d3702eb68e",
+      "sha256": "31424d7c39d86bfc605c2b8a5b878bed76bdf339aacd5ca628be76d4dcda346b",
       "start": 0
     },
     "float_unit": "passed",
@@ -121,16 +121,16 @@
     "handled": 12014,
     "recoveries": 3,
     "dma_entries": 47,
-    "usart_entries": 154,
+    "usart_entries": 147,
     "s0ndtr": 229,
     "s0cr": 1049617,
     "itcm": {
       "start": 0,
-      "bytes": 16552,
-      "sha256": "4d107526a66176b069a49e163b251d1ea70838abec915bcc1993b7d3702eb68e"
+      "bytes": 16504,
+      "sha256": "31424d7c39d86bfc605c2b8a5b878bed76bdf339aacd5ca628be76d4dcda346b"
     }
   },
-  "uart_sha256": "ee49409e553d7b5d3ec43b19304157fca870cc88601779485db4b964ad828139",
+  "uart_sha256": "cdd6385b18c85b670e1dc0e7db85c1031192b73771ecaaeaeb1e688213fc4c7a",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -142,49 +142,49 @@
       "elf_sha256": "c5f75f968788e2c40455ea58f04a44161240150b8251c4c39ac0067ad6b12a29"
     }
   },
-  "seconds": 39.027,
+  "seconds": 35.557,
   "kernel_usb": {
-    "since": 1797681481.7543032,
-    "until": 1797681520.7533765,
+    "since": 1797720227.3893743,
+    "until": 1797720262.9267752,
     "lines": [
       {
-        "time": 1797681490.608732,
-        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 103"
+        "time": 1797720233.472702,
+        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 121"
       },
       {
-        "time": 1797681492.5687,
-        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 120 using xhci_hcd"
+        "time": 1797720235.372705,
+        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 122 using xhci_hcd"
       },
       {
-        "time": 1797681492.727426,
+        "time": 1797720235.521829,
         "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
       },
       {
-        "time": 1797681492.731462,
+        "time": 1797720235.525923,
         "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
       },
       {
-        "time": 1797681492.734723,
+        "time": 1797720235.536713,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
       },
       {
-        "time": 1797681517.712928,
-        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 120"
+        "time": 1797720259.944771,
+        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 122"
       },
       {
-        "time": 1797681519.63265,
-        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 121 using xhci_hcd"
+        "time": 1797720261.852664,
+        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 123 using xhci_hcd"
       },
       {
-        "time": 1797681519.784477,
+        "time": 1797720262.003526,
         "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
       },
       {
-        "time": 1797681519.789049,
+        "time": 1797720262.007797,
         "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
       },
       {
-        "time": 1797681519.791619,
+        "time": 1797720262.019133,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
       }
     ],
@@ -209,8 +209,8 @@
       "d": "00000002",
       "w": "0000002f",
       "k": "0000002f",
-      "m": "00003f87",
-      "u": "0000009a",
+      "m": "000040a5",
+      "u": "00000093",
       "p": "00000037",
       "n": "000000e5",
       "e": "0000001b",
