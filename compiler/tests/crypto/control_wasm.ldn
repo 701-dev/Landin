@@ -1,0 +1,86 @@
+--  control.ldn and leaks.ldn for WebAssembly, which has no C ABI: the same
+--  routines without extern(c), and a main that calls each so the module
+--  holds them.  controls.py reads each routine from the module.
+import core/bits
+import core/mem
+
+public ct_eq: (x: u32, y: u32) -> (mask: u32) =
+    mask = bits.ct_eq(x, y)
+end ct_eq
+
+public minimum: (x: u32, y: u32) -> (word: u32) =
+    word = bits.ct_select(bits.ct_lt(x, y), x, y)
+end minimum
+
+public wipe: (p: ptr mut [16]u8) -> none =
+    mem.zero_explicit(p.val[0..<16])
+end wipe
+
+--  No use of the local buffer follows its wipe.
+public forget: (secret: u8) -> none =
+    mut local: [4]u8 = [secret, secret, secret, secret]
+    mem.zero_explicit(local[0..<4])
+end forget
+
+public branch_leak: (x: u32) -> (word: u32) =
+    word = 0
+    return when (x ^ 42) == 1
+    word = 7
+end branch_leak
+
+public lookup_leak: (x: usize, p: ptr [16]u8) -> (word: u8) =
+    word = p.val[x & 15]
+end lookup_leak
+
+public divide_leak: (x: u32, y: u32) -> (word: u32) =
+    word = x / (y | 1)
+end divide_leak
+
+public compare_leak: (x: u32, y: u32) -> (result: bool) =
+    result = x < y
+end compare_leak
+
+public equal_leak: (x: u32, y: u32) -> (result: bool) =
+    result = x == y
+end equal_leak
+
+public invert_leak: (x: bool) -> (result: bool) =
+    result = not x
+end invert_leak
+
+spin: (x: u32, n: u32) -> (word: u32) =
+    word = x
+    return when n == 0
+    word = spin(x ^ n, n - 1)
+end spin
+
+public unknown_callee: (x: u32) -> (word: u32) =
+    word = spin(x, 3)
+end unknown_callee
+
+public narrow_leak: (x: u32) -> (word: u8) =
+    word = u8(x)
+end narrow_leak
+
+public early_status: (tag: ptr [16]u8, expected: ptr [16]u8) -> (ok: bool) =
+    ok = false
+    for byte, i in tag.val do
+        return when byte <> expected.val[i]
+    end for
+    ok = true
+end early_status
+
+public main: () -> (code: i32) =
+    mut buffer: [16]u8 = zeroed
+    wipe(addr buffer)
+    forget(buffer[1])
+    mut word := ct_eq(u32(buffer[3]), 0) ^ minimum(u32(buffer[4]), 9)
+    word = word ^ branch_leak(word) ^ u32(lookup_leak(usize(word), addr buffer))
+    word = word ^ divide_leak(word, 3) ^ unknown_callee(word) ^ u32(narrow_leak(word & 255))
+    mut other: [16]u8 = zeroed
+    word = word + u32(early_status(addr buffer, addr other))
+    if compare_leak(word, 5) or equal_leak(word, 6) or invert_leak(word == 7) then
+        word = word + 1
+    end if
+    code = i32(word & 1)
+end main

@@ -112,6 +112,8 @@ HELPERS = {
     "core.chacha.chacha_lengths": ((), False),
     "core.gcm.gcm_check": ((), False),
     "core.gcm.gcm_wipe": ((), False),
+    "core.bits.ct_lt": ((1, 2), True),
+    "core.bits.ct_select": ((1, 2, 3), True),
 }
 for _w in ("256", "512"):
     for _f in ("new", "update", "finalize", "store", "compress"):
@@ -499,6 +501,8 @@ def entry_state(r, isa, word, public_inputs):
 
 def check_routine(r, body, isa, word, routines_, inventory, policy, symbols):
     public_inputs = r.name in PUBLIC_INPUTS
+    # An extern(c) routine's entry follows the target's C convention.
+    isa.c_routine = " link " in r.body.partition("\n")[0]
     regions, regs, stack = entry_state(r, isa, word, public_inputs)
     instructions = isa.decode(body, symbols)
     blocks, entry = M.blocks_of(instructions)
@@ -599,6 +603,179 @@ def configurations(targets, levels, profiles):
                 yield target, level, profile
 
 
+# Reviewed records: a routine the check cannot clear may pass only on a
+# record of its reviewed body, `target level profile routine digest`, one a
+# line.  A changed body no longer matches its record and fails; a record
+# for a routine the check clears is stale and fails too.
+RECORDS = ROOT / "compiler/tests/crypto/machine-reviewed.txt"
+
+
+def read_records(path=RECORDS):
+    out = {}
+    for line in Path(path).read_text().splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        target, level, profile, routine, dig = line.split()
+        key = (target, level, profile, routine)
+        if key in out:
+            raise ValueError(f"{path}: two records for {' '.join(key)}")
+        out[key] = dig
+    return out
+
+
+def judge(key, dig, findings, records):
+    """The findings that stand for KEY after its reviewed record, if any."""
+    record = records.get(key)
+    if record is None:
+        return findings
+    name = key[3]
+    if not findings:
+        return [M.Finding(name, "stale reviewed record: the check clears this body")]
+    if record != dig:
+        return [M.Finding(name, f"changed body {dig} invalidates its reviewed record {record}")]
+    return []
+
+
+def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
+           routines_=None, jobs=0, records=None, out=print):
+    """Check the inventories' routines in every configuration.
+
+    Returns ({(target, level, profile): [checked, failed]}, failures)."""
+    targets = targets or list(LEVELS)
+    profiles = profiles or PROFILES
+    inventories = inventories or list(INVENTORIES)
+    records = read_records() if records is None else records
+    inventory = set(n for sources in INVENTORIES.values() for ns in sources.values() for n in ns)
+    work_items = []
+    for inv in inventories:
+        for source, names in INVENTORIES[inv].items():
+            if routines_:
+                names = tuple(n for n in names if n in routines_ or n.rpartition(".")[2] in routines_)
+                if not names:
+                    continue
+            for config in configurations(targets, levels, profiles):
+                work_items.append((inv, source, names, config, inventory))
+    failures = 0
+    rows = {key: [0, 0] for key in configurations(targets, levels, profiles)}
+    import os
+    with tempfile.TemporaryDirectory(prefix="landin-machine-") as work:
+        with ProcessPoolExecutor(max_workers=jobs or os.cpu_count() or 4) as pool:
+            for job, result, error in pool.map(run_job, [(refine, work, j) for j in work_items]):
+                inv, source, names, key, _ = job
+                if error is not None:
+                    failures += 1
+                    rows[key][1] += len(names)
+                    rows[key][0] += len(names)
+                    out(f"REFUSED {' '.join(key)} {source}: {error}")
+                    continue
+                for name, (dig, findings) in result.items():
+                    rows[key][0] += 1
+                    findings = judge((*key, name), dig, findings, records)
+                    if findings:
+                        failures += 1
+                        rows[key][1] += 1
+                        for f in findings:
+                            out(f"FAIL {' '.join(key)} {f}")
+    return rows, failures
+
+
+def table(rows, profiles=None):
+    profiles = profiles or PROFILES
+    lines = [f"{'target':16} {'level':22} " + " ".join(f"{p:>10}" for p in profiles)]
+    seen = []
+    for target, level, _ in rows:
+        if (target, level) not in seen:
+            seen.append((target, level))
+    for target, level in seen:
+        cells = []
+        for p in profiles:
+            checked, failed = rows.get((target, level, p), [0, 0])
+            cells.append(f"{checked - failed:>4}/{checked:<5}")
+        lines.append(f"{target:16} {level:22} " + " ".join(f"{c:>10}" for c in cells))
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Controls: the leaks compiler/tests/crypto holds, each with what the
+# emitted code must give at the target's first level and speed/auto.
+
+CONTROL_SOURCES = (Path("compiler/tests/crypto/leaks.ldn"), Path("compiler/tests/crypto/control.ldn"))
+WASM_CONTROLS = Path("compiler/tests/crypto/control_wasm.ldn")
+#  The backends that make a comparison's truth value with a branch.
+TRUTH_BY_BRANCH = {"cortex-m0", "xtensa"}
+CONTROLS = {
+    # name: (secret scalar positions, expectation)
+    "branch_leak": ((1,), "finding"),
+    "lookup_leak": ((1,), "finding"),
+    "divide_leak": ((1, 2), "finding"),
+    "narrow_leak": ((1,), "finding"),
+    "early_status": ((), "finding"),
+    "unknown_callee": ((1,), "refused"),
+    "compare_leak": ((1, 2), "truth"),
+    "equal_leak": ((1, 2), "truth"),
+    "invert_leak": ((1,), "clean"),
+    "ct_eq": ((1, 2), "clean"),
+    "minimum": ((1, 2), "clean"),
+    "wipe": ((), "clean"),
+    "forget": ((1,), "clean"),
+}
+
+
+def control_outcome(target, name, findings, refusal):
+    expected = CONTROLS[name][1]
+    if expected == "truth":
+        expected = "finding" if target in TRUTH_BY_BRANCH else "clean"
+    if refusal is not None:
+        got = "refused" if "unknown callee" in refusal else f"refused ({refusal})"
+    else:
+        got = "finding" if findings else "clean"
+    return expected, got
+
+
+def controls(refine, targets=None, out=print):
+    """Check every control on every target; the number checked."""
+    targets = targets or list(LEVELS)
+    checked = 0
+    problems = []
+    with tempfile.TemporaryDirectory(prefix="landin-controls-") as work:
+        for target in targets:
+            level = LEVELS[target][0]
+            isa = isa_for(target)
+            sources = (WASM_CONTROLS,) if target.startswith("wasm32") else CONTROL_SOURCES
+            for source in sources:
+                dump, code = compile_source(refine, source, target, level, "speed/auto", work)
+                routines_, _, _ = routines(dump)
+                symbols = isa.symbols(code, routines_)
+                for full in routines_:
+                    name = full.rpartition(".")[2]
+                    if name not in CONTROLS or full.startswith("core."):
+                        continue
+                    SECRET_SCALARS[full] = CONTROLS[name][0]
+                    if name == "early_status":
+                        DISCLOSURES[full] = None
+                    body = isa.function(code, symbols, full)
+                    findings, refusal = [], None
+                    try:
+                        findings = check_routine(routines_[full], body, isa, isa.ABI.word, routines_,
+                                                 {"core.bits.ct_eq"}, isa.variable_latency(level),
+                                                 symbols)
+                    except M.Refusal as error:
+                        refusal = str(error)
+                    expected, got = control_outcome(target, name, findings, refusal)
+                    checked += 1
+                    detail = "; ".join(f.what + " " + f.where.split(": ", 1)[-1] for f in findings)
+                    out(f"{target:16} {name:16} {got:10} {detail or refusal or ''}")
+                    if got != expected:
+                        problems.append(f"{target} {name}: expected {expected}, got {got}")
+    missing = len(targets) * len(CONTROLS) - checked
+    if missing:
+        problems.append(f"{missing} control(s) missing from the compiled sources")
+    if problems:
+        raise ValueError("; ".join(problems))
+    return checked
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -609,50 +786,20 @@ def main(argv=None):
     parser.add_argument("--inventory", action="append", choices=sorted(INVENTORIES))
     parser.add_argument("--routine", action="append", help="check only these routines")
     parser.add_argument("--jobs", type=int, default=0)
+    parser.add_argument("--controls", action="store_true",
+                        help="check the leak controls instead of the inventories")
     args = parser.parse_args(argv)
     refine = args.refine.resolve()
-    targets = args.target or list(LEVELS)
-    profiles = args.profile or PROFILES
-    inventories = args.inventory or list(INVENTORIES)
-    jobs = []
-    for inv in inventories:
-        for source, names in INVENTORIES[inv].items():
-            if args.routine:
-                names = tuple(n for n in names if n in args.routine or n.rpartition(".")[2] in args.routine)
-                if not names:
-                    continue
-            inventory = set(n for sources in INVENTORIES.values() for ns in sources.values() for n in ns)
-            for config in configurations(targets, args.level, profiles):
-                jobs.append((inv, source, names, config, inventory))
-    failures = 0
-    rows = {}
-    with tempfile.TemporaryDirectory(prefix="landin-machine-") as work:
-        import os
-        with ProcessPoolExecutor(max_workers=args.jobs or os.cpu_count() or 4) as pool:
-            for job, result, error in pool.map(run_job, [(refine, work, job) for job in jobs]):
-                inv, source, names, (target, level, profile), _ = job
-                key = (target, level, profile)
-                if error is not None:
-                    failures += 1
-                    print(f"REFUSED {target} {level} {profile} {source}: {error}", flush=True)
-                    continue
-                for name, (dig, findings) in result.items():
-                    rows.setdefault(key, [0, 0])[0] += 1
-                    if findings:
-                        failures += 1
-                        rows[key][1] += 1
-                        for f in findings:
-                            print(f"FAIL {target} {level} {profile} {f}", flush=True)
-    print(f"{'target':16} {'level':22} " + " ".join(f"{p:>10}" for p in profiles))
-    for target in targets:
-        for level in LEVELS[target]:
-            if args.level and level not in args.level:
-                continue
-            cells = []
-            for p in profiles:
-                checked, failed = rows.get((target, level, p), [0, 0])
-                cells.append(f"{checked - failed:>4}/{checked:<5}")
-            print(f"{target:16} {level:22} " + " ".join(f"{c:>10}" for c in cells))
+    if args.controls:
+        try:
+            print(f"{controls(refine, args.target)} controls as expected")
+        except ValueError as error:
+            print(error)
+            return 1
+        return 0
+    rows, failures = matrix(refine, args.target, args.level, args.profile, args.inventory,
+                            args.routine, args.jobs, out=lambda line: print(line, flush=True))
+    print(table(rows, args.profile))
     if failures:
         print(f"{failures} routine(s) failed or could not be checked")
         return 1

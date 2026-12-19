@@ -35,6 +35,7 @@ ABI = M.ABI(
     word=8,
 )
 CALLEE_SAVED = ("rbx", "rbp", "r12", "r13", "r14", "r15")
+WINDOWS_ARGS = ("rcx", "rdx", "r8", "r9")
 
 CONDITIONS = {
     "b": "ult", "c": "ult", "nae": "ult", "ae": "uge", "nc": "uge", "nb": "uge",
@@ -52,12 +53,23 @@ class Target:
     def __init__(self, target):
         self.target = target
         self.windows = target.startswith("windows-")
+        self.c_routine = False      # set for an extern(c) routine's own entry
 
     # -- calling convention ------------------------------------------------
+    def microsoft(self, call):
+        """Whether the routine's own parameters follow the Microsoft x64
+        convention: an extern(c) routine on Windows.  Landin's own calls,
+        and every routine elsewhere, take the System V registers."""
+        return self.windows and self.c_routine and not call
+
     def locations(self, params, word, call=False):
         out = []
         for i, _ in enumerate(params):
-            out.append(("reg", ABI.args[i]) if i < 6 else ("stack", 8 * (i - 6)))
+            if self.microsoft(call):
+                # Four registers, then the stack past the 32-byte home area.
+                out.append(("reg", WINDOWS_ARGS[i]) if i < 4 else ("stack", 32 + 8 * (i - 4)))
+            else:
+                out.append(("reg", ABI.args[i]) if i < 6 else ("stack", 8 * (i - 6)))
         return out
 
     def read_argument(self, machine, st, loc):
@@ -66,7 +78,7 @@ class Target:
         return machine.load(st, M.Instruction("<argument>", []), M.Addr(base="rsp", disp=loc[1]), 8)
 
     def entry(self, params, locations, values, word):
-        regs = {r: M.PUB for r in CALLEE_SAVED}
+        regs = {r: M.PUB for r in CALLEE_SAVED + (("rdi", "rsi") if self.microsoft(False) else ())}
         regs["rsp"] = M.pointer("stack", 0)
         stack = {0: (8, M.PUB)}
         for loc, v in zip(locations, values):

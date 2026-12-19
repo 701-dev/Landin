@@ -59,7 +59,8 @@ def secret_parameters(body, name, signatures=SCALAR_SECRETS):
 
 def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
           products=("poly_block", "poly_init", "poly_finish"),
-          forwarders=(), public_inputs=False, disclosure=None):
+          forwarders=(), public_inputs=False, disclosure=None, status=None,
+          helpers=()):
     name = body.split()[2]
     slots = secret_parameters(body, name, signatures)
     values = set()
@@ -102,7 +103,7 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
     aliases = {slot: addresses[defs[0]] for slot, defs in stores.items()
                if len(defs) == 1 and addresses.get(defs[0]) in aggregates}
     # Compiler-generated call status slots cannot be addressed by the kernel.
-    status = set(re.findall(r" CALL .* failure slot (\d+) <-", body))
+    failures = set(re.findall(r" CALL .* failure slot (\d+) <-", body))
     # An indexed address into caller-owned state cannot name a local
     # scalar. Require a single definition from the original reference.
     # Every indirect load remains secret.
@@ -135,7 +136,7 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
     reloads = {}
     instructions = []
     calls = set(re.findall(r"^  inline \d+ callee \d+ (\S+)", body, re.M))
-    allowed = {*kernels, "read_u32", "zero_explicit"}
+    allowed = {*kernels, *helpers, "read_u32", "zero_explicit"}
     if kernels and calls - allowed:
         raise ValueError(f"{name}: review new inline call {sorted(calls - allowed)}")
     for line in body.splitlines():
@@ -167,7 +168,7 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
             values.add(number)
         elif op in ("LOAD", "LOAD_ELEMENT", "LOAD_FIELD"):
             kind = before.split()[0]
-            if storage and public.isdisjoint(storage) and status.isdisjoint(storage):
+            if storage and public.isdisjoint(storage) and failures.isdisjoint(storage):
                 reloads.setdefault(kind, set()).add(number)
                 if op != "LOAD" and kind in ("u8", "u32", "u64") and not public_inputs:
                     values.add(number)
@@ -234,6 +235,11 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
                 # Only a caller-checked final status. Keep taint on the
                 # result so even this bit cannot drive a branch or lookup.
                 pass
+            elif number == status and op in ("EQUAL_TO", "NOT_EQUAL_TO"):
+                # A wrapper's one disclosed status: whether the whole fold
+                # is zero. Its truth value is the result the caller sees,
+                # so it may choose the path and be returned.
+                continue
             elif op in SINK or op not in {
                 "BITWISE_XOR", "BITWISE_OR", "BITWISE_AND", "COMPLEMENT",
                 "WRAPPING_ADD", "WRAPPING_SUBTRACT", "CONVERSION", "CHOOSE",

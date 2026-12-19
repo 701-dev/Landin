@@ -15,6 +15,7 @@ decide a branch, form an address, feed a division, give a shift count,
 reach a call outside its contract or feed a multiply the level lists as
 variable-latency. Anything the decoder does not know stops the check.
 """
+import bisect
 from dataclasses import dataclass, field
 import re
 
@@ -333,17 +334,23 @@ class Memory:
             return
         lo, end = int(lo), int(end)
         if lo == hi and not weak:
-            kept = []
-            for c in self.cells:
-                if c[1] <= lo or c[0] >= end:
-                    kept.append(c)
-                    continue
+            # Replace the bytes [lo, end) in place: the cells are sorted
+            # and disjoint, so only the ones overlapping it change.
+            cells = self.cells = list(self.cells)      # copies share the old list
+            i = bisect.bisect_right(cells, lo, key=lambda c: c[1])
+            j = i
+            new = []
+            while j < len(cells) and cells[j][0] < end:
+                c = cells[j]
                 if c[0] < lo:
-                    kept.append((c[0], lo, c[2]))
-                if c[1] > end:
-                    kept.append((end, c[1], c[2]))
-            kept.append((lo, end, value))
-            self.cells = sorted(kept, key=lambda c: c[0])
+                    new.append((c[0], lo, c[2]))
+                j += 1
+            new.append((lo, end, value))
+            if j > i and cells[j - 1][1] > end:
+                new.append((end, cells[j - 1][1], cells[j - 1][2]))
+            cells[i:j] = new
+            self._coalesce(max(i - 1, 0), i + len(new) + 1)
+            return
         else:
             out = []
             for c in self.cells:
@@ -362,7 +369,19 @@ class Memory:
             self.cells = sorted(out, key=lambda c: c[0])
         self._coalesce()
 
-    def _coalesce(self):
+    def _coalesce(self, start=None, stop=None):
+        if start is not None:
+            # Only cells in [start, stop) changed: merge around them.
+            cells = self.cells
+            k = max(start, 1)
+            while k < min(stop, len(cells)):
+                a, b = cells[k - 1], cells[k]
+                if a[1] == b[0] and a[2] == b[2]:
+                    cells[k - 1:k + 1] = [(a[0], b[1], a[2])]
+                    stop -= 1
+                else:
+                    k += 1
+            return
         out = []
         for c in self.cells:
             if out and out[-1][1] == c[0] and out[-1][2] == c[2]:
@@ -378,22 +397,42 @@ class Memory:
         return None
 
     def joined(self, other, region, fn=join):
-        points = sorted({p for c in (*self.cells, *other.cells) for p in c[:2]})
         out = Memory(smear=fn(self.smear, other.smear))
-
-        def at(cells, x):
-            for c in cells:
-                if c[0] <= x < c[1]:
-                    return c[2]
-            return None
-        for x, y in zip(points, points[1:]):
-            a, b = at(self.cells, x), at(other.cells, x)
+        if self.cells == other.cells and out.smear == self.smear:
+            out.cells = list(self.cells)
+            return out
+        # Walk both sorted, disjoint cell lists once. A byte only one side
+        # wrote joins that side's cell with what the region holds there.
+        a_cells, b_cells, res = self.cells, other.cells, out.cells
+        i = j = 0
+        x = -INF
+        while True:
+            while i < len(a_cells) and a_cells[i][1] <= x:
+                i += 1
+            while j < len(b_cells) and b_cells[j][1] <= x:
+                j += 1
+            a = a_cells[i] if i < len(a_cells) else None
+            b = b_cells[j] if j < len(b_cells) else None
             if a is None and b is None:
+                break
+            if a is not None and a == b and a[0] >= x:
+                res.append(a)
+                x = a[1]
                 continue
-            base = None
-            if a is None or b is None:
-                base = region.layout(x, x, y - x)
-            out.cells.append((x, y, fn(a if a is not None else base, b if b is not None else base)))
+            sa = max(a[0], x) if a is not None else INF
+            sb = max(b[0], x) if b is not None else INF
+            lo = min(sa, sb)
+            if sa == sb:
+                hi = min(a[1], b[1])
+                v = fn(a[2], b[2])
+            elif sa < sb:
+                hi = min(a[1], sb)
+                v = fn(a[2], region.layout(lo, lo, hi - lo))
+            else:
+                hi = min(b[1], sa)
+                v = fn(region.layout(lo, lo, hi - lo), b[2])
+            res.append((lo, hi, v))
+            x = hi
         out._coalesce()
         return out
 
