@@ -295,10 +295,10 @@ explanation of placement choices beyond instruction selection. Gate run
 
 ### R16.96 — Optimizing passes rewrite in place
 
-Status: active
+Status: complete
 Depends on: none
 
-Takes `SR-3453`. The optimizing passes rebuild the whole program's code
+Takes SR-3453. The optimizing passes rebuild the whole program's code
 vector by appending 320-byte instructions, and readers copy a record for
 each element they look at: copying is 13% to 17% of a large compile's
 samples at `speed` and vector growth another 8% to 18%, and
@@ -318,6 +318,32 @@ and 17 origins, a cyclic join and a compaction that removes nothing; the
 determinism manifest and every size baseline byte-identical to the base
 on every target; `SR-3453` deleted, or cut to the rebuilds left with
 their measured cost.
+
+Done: `Landin.IR.Origins.Fenced` now uses a bounded 16-element value set
+with overflow preserved and reused per-routine scratch buffers;
+`Landin.IR.Rewriting.Compact` compacts `Code`, `Blocks` and
+`Assembly_Operands` in place and truncates once when `Additions` is empty
+(and pre-reserves when non-empty); `Hoisting`, `Distinct_Scalars`,
+`If_Conversion`, `Loop_Vectors`, `Step_Vectors`, `In_Place`,
+`Simplification` and `Scalar_Replacement` read instructions by
+`Constant_Reference`, skip `If_Conversion`'s rebuild when no branches
+convert, and pre-reserve capacities without per-instruction heap operand
+vectors. Release `refine compile --emit asm --optimize speed` user
+instructions against base `97f8cef0398b` (`measure-library-linalg`,
+`regex-redux`, `pidigits`): base 17.66B / 9.78B / 3.76B (523.1 / 317.1 /
+148.4 MiB RSS); `Origins` alone -4.23% / -3.82% / -3.68%; `Compact` alone
+-3.01% / -2.21% / -2.09%; five passes alone -2.97% / -2.43% / -2.40%; all
+together 15.48B (-12.33%, 523.4 MiB) / 8.77B (-10.32%, 317.7 MiB) / 3.38B
+(-10.04%, 146.0 MiB). Copying (`memmove`/`memcpy`) fell from 21.65% /
+17.20% / 17.56% to 15.25% / 11.73% / 12.53%, and `Code_Vectors.Insert`
+from 2.00% / 1.62% / 1.23% to 0.58% / 0.50% / 0.55%. All 80,190
+determinism manifest entries (310 fixtures, all targets) and the three
+benchmark assemblies are byte-identical to base (`sha256: 5477fa19...`),
+debug-vs-release `modes` (38,620 requests) agreed with zero faults, and
+`scaling.sh` passed. `ir opt` adds cases for 0, 16 and 17 origins,
+mutually recursive cyclic join, and compaction removing nothing.
+`SR-3453` is cut to `Inlining`'s remaining rebuild (6.54% to 7.87% of
+instructions).
 
 ### R16.97 — Cortex-M's 64-bit values in register pairs
 
