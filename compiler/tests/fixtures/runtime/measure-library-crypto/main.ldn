@@ -1,0 +1,506 @@
+--  The library's measured crypto part: SHA-2, SHA-3, BLAKE3, HMAC,
+--  ChaCha20-Poly1305, AES-GCM and Curve25519 (X25519 and Ed25519), each
+--  operation as a user calls it.  compiler/tests/measure/library/crypto.c
+--  computes the same operations with portable C libraries (BearSSL,
+--  libtomcrypt, Monocypher and scalar BLAKE3) and accelerated libraries
+--  (OpenSSL and libblake3), and crypto.json says which is compared with
+--  which.
+--
+--  With no argument each operation runs once at its small size; with `OP
+--  REPS` one operation runs REPS times at its stated size, and `all REPS`
+--  runs every one.  Each line is the operation's name and a 64-bit FNV-1a
+--  checksum over every rep's output.  REPS may be 0, which makes the
+--  inputs and runs nothing, so a script can take the difference.
+
+import core/blake3
+import core/chacha
+import core/cmp
+import core/curve25519
+import core/gcm
+import core/hmac
+import core/io
+import core/mem
+import core/sha2
+import core/sha3
+import core/text
+import core/vec
+import hosted/blocking
+import hosted/heap
+
+memory_of: type = heap.heap
+
+bad_operation: atom
+
+names: [15][]u8 = ["sha2-256", "sha2-512", "sha3-256", "sha3-512",
+                   "blake3-hash", "hmac-sha256", "hmac-sha512",
+                   "chacha-seal", "chacha-open",
+                   "gcm-seal-128", "gcm-open-128", "gcm-seal-256",
+                   "curve25519-x25519", "curve25519-ed-sign",
+                   "curve25519-ed-verify"]
+
+fnv_offset: u64 = 0xcbf29ce484222325
+
+--- splitmix64's step, the inputs' one source.
+mix: (inout state: u64) -> (value: u64) =
+    state = state +% 0x9e3779b97f4a7c15
+    mut z: u64 = state
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    value = z ^ (z >> 31)
+end mix
+
+--- FNV-1a 64 over a slice of bytes.
+fold_bytes: (inout hash: u64, data: []u8) -> none =
+    for b in data do
+        hash = (hash ^ u64(b)) *% 0x100000001b3
+    end for
+end fold_bytes
+
+--- FNV-1a 64 over every 64th byte of a buffer.
+fold_sampled: (inout hash: u64, data: []u8) -> none =
+    mut i: usize = 0
+    while i < lenof data do
+        hash = (hash ^ u64(data[i])) *% 0x100000001b3
+        i += 64
+    end while
+end fold_sampled
+
+--- Fill a byte slice from consecutive splitmix64 words, low byte first.
+fill_bytes: (inout state: u64, out: []mut u8) -> none =
+    mut i: usize = 0
+    while i < lenof out do
+        word := mix(state)
+        for k in usize(0)..<8 do
+            break when i >= lenof out
+            out[i] = u8((word >> (u64(k) * 8)) & 0xff)
+            inc i
+        end for
+    end while
+end fill_bytes
+
+--- Allocate a zeroed byte buffer of `count` bytes.
+zero_bytes: (memory: memory_of, count: usize)
+            -> (buf: vec.list(u8)) ! mem.out_of_memory =
+    buf = vec.new(item: u8)
+    try vec.reserve(buf, memory, count)
+    for i in usize(0)..<count do
+        _ = i
+        try vec.push(buf, memory, 0)
+    end for
+end zero_bytes
+
+--- Allocate a filled byte buffer of `count` bytes from `state`.
+make_bytes: (memory: memory_of, inout state: u64, count: usize)
+            -> (buf: vec.list(u8)) ! mem.out_of_memory =
+    buf = try zero_bytes(memory, count)
+    fill_bytes(state, vec.used(buf))
+end make_bytes
+
+op_sha2_256: (memory: memory_of, size: usize, reps: usize)
+             -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 1
+    mut msg := try make_bytes(memory, state, size)
+    defer vec.release(msg, memory)
+    data := vec.used(msg)
+    mut digest: [32]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut s := sha2.new_256()
+        sha2.update_256(s, data)
+        sha2.finalize_256(s, digest)
+        fold_bytes(result, digest)
+    end for
+end op_sha2_256
+
+op_sha2_512: (memory: memory_of, size: usize, reps: usize)
+             -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 2
+    mut msg := try make_bytes(memory, state, size)
+    defer vec.release(msg, memory)
+    data := vec.used(msg)
+    mut digest: [64]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut s := sha2.new_512()
+        sha2.update_512(s, data)
+        sha2.finalize_512(s, digest)
+        fold_bytes(result, digest)
+    end for
+end op_sha2_512
+
+op_sha3_256: (memory: memory_of, size: usize, reps: usize)
+             -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 3
+    mut msg := try make_bytes(memory, state, size)
+    defer vec.release(msg, memory)
+    data := vec.used(msg)
+    mut digest: [32]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut s := sha3.new_256()
+        sha3.update(s, data)
+        sha3.finalize(s, digest)
+        fold_bytes(result, digest)
+    end for
+end op_sha3_256
+
+op_sha3_512: (memory: memory_of, size: usize, reps: usize)
+             -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 4
+    mut msg := try make_bytes(memory, state, size)
+    defer vec.release(msg, memory)
+    data := vec.used(msg)
+    mut digest: [64]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut s := sha3.new_512()
+        sha3.update(s, data)
+        sha3.finalize(s, digest)
+        fold_bytes(result, digest)
+    end for
+end op_sha3_512
+
+op_blake3: (memory: memory_of, size: usize, reps: usize)
+           -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 5
+    mut msg := try make_bytes(memory, state, size)
+    defer vec.release(msg, memory)
+    data := vec.used(msg)
+    mut digest: [32]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut s: blake3.state = zeroed
+        blake3.init(s)
+        blake3.update(s, data)
+        blake3.finalize(s, digest)
+        fold_bytes(result, digest)
+    end for
+end op_blake3
+
+op_hmac_256: (memory: memory_of, size: usize, reps: usize)
+             -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 6
+    mut key: [32]u8 = zeroed
+    fill_bytes(state, key)
+    mut msg := try make_bytes(memory, state, size)
+    defer vec.release(msg, memory)
+    data := vec.used(msg)
+    mut mac: [32]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut s: hmac.state_256 = zeroed
+        hmac.init_256(s, key)
+        hmac.update_256(s, data)
+        hmac.finalize_256(s, mac)
+        fold_bytes(result, mac)
+    end for
+end op_hmac_256
+
+op_hmac_512: (memory: memory_of, size: usize, reps: usize)
+             -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 7
+    mut key: [64]u8 = zeroed
+    fill_bytes(state, key)
+    mut msg := try make_bytes(memory, state, size)
+    defer vec.release(msg, memory)
+    data := vec.used(msg)
+    mut mac: [64]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut s: hmac.state_512 = zeroed
+        hmac.init_512(s, key)
+        hmac.update_512(s, data)
+        hmac.finalize_512(s, mac)
+        fold_bytes(result, mac)
+    end for
+end op_hmac_512
+
+op_chacha_seal: (memory: memory_of, size: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 8
+    mut key: [32]u8 = zeroed
+    mut nonce: [12]u8 = zeroed
+    mut aad: [64]u8 = zeroed
+    fill_bytes(state, key)
+    fill_bytes(state, nonce)
+    fill_bytes(state, aad)
+    mut plain := try make_bytes(memory, state, size)
+    defer vec.release(plain, memory)
+    mut cipher := try zero_bytes(memory, size)
+    defer vec.release(cipher, memory)
+    mut tag: [16]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        chacha.seal(key, nonce, aad, vec.used(plain), vec.used(cipher), tag)
+        fold_bytes(result, tag)
+        fold_sampled(result, vec.used(cipher))
+    end for
+end op_chacha_seal
+
+op_chacha_open: (memory: memory_of, size: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 9
+    mut key: [32]u8 = zeroed
+    mut nonce: [12]u8 = zeroed
+    mut aad: [64]u8 = zeroed
+    fill_bytes(state, key)
+    fill_bytes(state, nonce)
+    fill_bytes(state, aad)
+    mut plain := try make_bytes(memory, state, size)
+    defer vec.release(plain, memory)
+    mut cipher := try zero_bytes(memory, size)
+    defer vec.release(cipher, memory)
+    mut out := try zero_bytes(memory, size)
+    defer vec.release(out, memory)
+    mut tag: [16]u8 = zeroed
+    chacha.seal(key, nonce, aad, vec.used(plain), vec.used(cipher), tag)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        ok := chacha.open(key, nonce, aad, vec.used(cipher), vec.used(out), tag)
+        flag: [1]u8 = [if ok then 1 else 0 end if]
+        fold_bytes(result, flag)
+        fold_sampled(result, vec.used(out))
+    end for
+end op_chacha_open
+
+op_gcm_seal_128: (memory: memory_of, size: usize, reps: usize)
+                 -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 10
+    mut key: [16]u8 = zeroed
+    mut nonce: [12]u8 = zeroed
+    mut aad: [64]u8 = zeroed
+    fill_bytes(state, key)
+    fill_bytes(state, nonce)
+    fill_bytes(state, aad)
+    mut plain := try make_bytes(memory, state, size)
+    defer vec.release(plain, memory)
+    mut cipher := try zero_bytes(memory, size)
+    defer vec.release(cipher, memory)
+    mut tag: [16]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        gcm.seal(key, nonce, aad, vec.used(plain), vec.used(cipher), tag)
+        fold_bytes(result, tag)
+        fold_sampled(result, vec.used(cipher))
+    end for
+end op_gcm_seal_128
+
+op_gcm_open_128: (memory: memory_of, size: usize, reps: usize)
+                 -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 11
+    mut key: [16]u8 = zeroed
+    mut nonce: [12]u8 = zeroed
+    mut aad: [64]u8 = zeroed
+    fill_bytes(state, key)
+    fill_bytes(state, nonce)
+    fill_bytes(state, aad)
+    mut plain := try make_bytes(memory, state, size)
+    defer vec.release(plain, memory)
+    mut cipher := try zero_bytes(memory, size)
+    defer vec.release(cipher, memory)
+    mut out := try zero_bytes(memory, size)
+    defer vec.release(out, memory)
+    mut tag: [16]u8 = zeroed
+    gcm.seal(key, nonce, aad, vec.used(plain), vec.used(cipher), tag)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        ok := gcm.open(key, nonce, aad, vec.used(cipher), vec.used(out), tag)
+        flag: [1]u8 = [if ok then 1 else 0 end if]
+        fold_bytes(result, flag)
+        fold_sampled(result, vec.used(out))
+    end for
+end op_gcm_open_128
+
+op_gcm_seal_256: (memory: memory_of, size: usize, reps: usize)
+                 -> (result: u64) ! mem.out_of_memory =
+    mut state: u64 = 12
+    mut key: [32]u8 = zeroed
+    mut nonce: [12]u8 = zeroed
+    mut aad: [64]u8 = zeroed
+    fill_bytes(state, key)
+    fill_bytes(state, nonce)
+    fill_bytes(state, aad)
+    mut plain := try make_bytes(memory, state, size)
+    defer vec.release(plain, memory)
+    mut cipher := try zero_bytes(memory, size)
+    defer vec.release(cipher, memory)
+    mut tag: [16]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        gcm.seal(key, nonce, aad, vec.used(plain), vec.used(cipher), tag)
+        fold_bytes(result, tag)
+        fold_sampled(result, vec.used(cipher))
+    end for
+end op_gcm_seal_256
+
+op_x25519: (count: usize, reps: usize) -> (result: u64) =
+    mut state: u64 = 13
+    mut scalars: [512]u8 = zeroed
+    mut peers: [512]u8 = zeroed
+    mut basepoint: [32]u8 = zeroed
+    basepoint[0] = 9
+    for i in usize(0)..<count do
+        mut peer_priv: [32]u8 = zeroed
+        fill_bytes(state, scalars[i * 32..<(i + 1) * 32])
+        fill_bytes(state, peer_priv)
+        _ = curve25519.x25519(peer_priv, basepoint, peers[i * 32..<(i + 1) * 32])
+    end for
+    mut shared: [32]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<count do
+            ok := curve25519.x25519(scalars[i * 32..<(i + 1) * 32],
+                                    peers[i * 32..<(i + 1) * 32], shared)
+            flag: [1]u8 = [if ok then 1 else 0 end if]
+            fold_bytes(result, flag)
+            fold_bytes(result, shared)
+        end for
+    end for
+end op_x25519
+
+op_ed_sign: (count: usize, reps: usize) -> (result: u64) =
+    mut state: u64 = 14
+    mut seeds: [512]u8 = zeroed
+    mut msg: [256]u8 = zeroed
+    for i in usize(0)..<count do
+        fill_bytes(state, seeds[i * 32..<(i + 1) * 32])
+    end for
+    fill_bytes(state, msg)
+    mut sig: [64]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<count do
+            curve25519.ed_sign(seeds[i * 32..<(i + 1) * 32], msg, sig)
+            fold_bytes(result, sig)
+        end for
+    end for
+end op_ed_sign
+
+op_ed_verify: (count: usize, reps: usize) -> (result: u64) =
+    mut state: u64 = 15
+    mut seeds: [512]u8 = zeroed
+    mut keys: [512]u8 = zeroed
+    mut sigs: [1024]u8 = zeroed
+    mut msg: [256]u8 = zeroed
+    for i in usize(0)..<count do
+        fill_bytes(state, seeds[i * 32..<(i + 1) * 32])
+    end for
+    fill_bytes(state, msg)
+    for i in usize(0)..<count do
+        curve25519.ed_public(seeds[i * 32..<(i + 1) * 32], keys[i * 32..<(i + 1) * 32])
+        curve25519.ed_sign(seeds[i * 32..<(i + 1) * 32], msg, sigs[i * 64..<(i + 1) * 64])
+    end for
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<count do
+            ok := curve25519.ed_verify(keys[i * 32..<(i + 1) * 32], msg,
+                                       sigs[i * 64..<(i + 1) * 64])
+            flag: [1]u8 = [if ok then 1 else 0 end if]
+            fold_bytes(result, flag)
+        end for
+    end for
+end op_ed_verify
+
+run: (memory: memory_of, which: usize, small: bool, reps: usize)
+     -> (checksum: u64) ! mem.out_of_memory =
+    size: usize = if small then 256 else 65536 end if
+    count: usize = if small then 1 else 16 end if
+    if which == 0 then
+        checksum = try op_sha2_256(memory, size, reps)
+    elsif which == 1 then
+        checksum = try op_sha2_512(memory, size, reps)
+    elsif which == 2 then
+        checksum = try op_sha3_256(memory, size, reps)
+    elsif which == 3 then
+        checksum = try op_sha3_512(memory, size, reps)
+    elsif which == 4 then
+        checksum = try op_blake3(memory, size, reps)
+    elsif which == 5 then
+        checksum = try op_hmac_256(memory, size, reps)
+    elsif which == 6 then
+        checksum = try op_hmac_512(memory, size, reps)
+    elsif which == 7 then
+        checksum = try op_chacha_seal(memory, size, reps)
+    elsif which == 8 then
+        checksum = try op_chacha_open(memory, size, reps)
+    elsif which == 9 then
+        checksum = try op_gcm_seal_128(memory, size, reps)
+    elsif which == 10 then
+        checksum = try op_gcm_open_128(memory, size, reps)
+    elsif which == 11 then
+        checksum = try op_gcm_seal_256(memory, size, reps)
+    elsif which == 12 then
+        checksum = op_x25519(count, reps)
+    elsif which == 13 then
+        checksum = op_ed_sign(count, reps)
+    else
+        checksum = op_ed_verify(count, reps)
+    end if
+end run
+
+report: (host: blocking.host, name: []u8, checksum: u64)
+        -> none ! io.io_failed | mem.out_of_memory | text.invalid_format =
+    mut storage: [128]u8 = zeroed
+    mut line := text.over(storage)
+    try text.format(line, "{} {}\n", [any(addr name), any(addr checksum)])
+    try io.write(host, io.out(host), text.used(line))
+end report
+
+same: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = cmp.compare(left, right) == cmp.equal
+end same
+
+measure: (host: blocking.host) -> none ! ... =
+    memory := heap.new()
+    first: usize = 0
+    second: usize = 1
+    asked := io.argument(host, first) else (problem)
+        _ = problem
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(memory, which, true, 1))
+        end for
+        return
+    end
+    operation: []u8 = text.os_string_bytes(asked)
+    reps: usize = try text.parse_usize(text.os_string_bytes(try io.argument(host, second)))
+    if same(operation, "all") then
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(memory, which, false, reps))
+        end for
+        return
+    end if
+    for which in usize(0)..<lenof names do
+        if same(operation, names[which]) then
+            try report(host, names[which], try run(memory, which, false, reps))
+            return
+        end if
+    end for
+    fail bad_operation
+end measure
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    measure(host) else (problem)
+        _ = problem
+        io.write(host, io.err(host),
+                 "usage: measure-library-crypto [OP REPS | all REPS]\n") else none
+        return
+    end
+    code = 0
+end main

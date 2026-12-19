@@ -1197,6 +1197,7 @@ contract an optimization has to keep.
 | [D6794](decisions/D6794.md) | A freestanding WebAssembly module exports its entry without a host ABI |
 | [D6795](decisions/D6795.md) | A WASI command starts at _start and exits through Preview 1 |
 | [D6796](decisions/D6796.md) | Browser fibres have two stack limits |
+| [D6917](decisions/D6917.md) | The wire and crypto parts compare against nixpkgs' C and C++ libraries, with portable C and wolfSSL beside each other for crypto |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

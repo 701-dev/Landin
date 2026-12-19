@@ -169,6 +169,28 @@
     ],
     "pair_seconds": 47
    }
+  },
+  {
+   "name": "library-wire",
+   "fixture": "runtime/measure-library-wire",
+   "timing": {
+    "args": [
+     "all",
+     "1"
+    ],
+    "pair_seconds": 6
+   }
+  },
+  {
+   "name": "library-crypto",
+   "fixture": "runtime/measure-library-crypto",
+   "timing": {
+    "args": [
+     "all",
+     "1"
+    ],
+    "pair_seconds": 8
+   }
   }
  ],
  "firmware": [

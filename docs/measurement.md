@@ -23,7 +23,7 @@ failed measurement, never a figure.
 
 | set | workloads | runs on |
 |---|---|---|
-| hosted | the five Benchmarks Game ports of [`docs/benchmarks.md`](benchmarks.md) and the pidigits, regex-redux, k-nucleotide, n-body and spectral-norm ports of [`examples.md`](../examples.md); `measure-fibre-switches` and `measure-thread-switches`, two fibres taking turns through a chain of calls, on the main stack and on a started thread's, which pay the prologue's stack check on every call; and the library's five parts, `library-numbers` to `library-data` ([The library](#the-library)) | every hosted target |
+| hosted | the five Benchmarks Game ports of [`docs/benchmarks.md`](benchmarks.md) and the pidigits, regex-redux, k-nucleotide, n-body and spectral-norm ports of [`examples.md`](../examples.md); `measure-fibre-switches` and `measure-thread-switches`, two fibres taking turns through a chain of calls, on the main stack and on a started thread's, which pay the prologue's stack check on every call; and the library's seven parts, `library-numbers` to `library-crypto` ([The library](#the-library)) | every hosted target |
 | firmware | `sieve-of-eratosthenes`, `merge-sort`, `binary-search` and `cmp-siphash-vectors`, which the firmware lanes already execute; firmware forms of fannkuch-redux and mandelbrot, new fixtures; and `fractional-q15`, `fractional-q31` and `fractional-f32`, one block of signal work in fixed point at each width and in soft float, with `fractional-angle-q15`, `-q31` and `-f32` and `fractional-sine-q15` and `-q31`, the trigonometry apart, which compare their costs (D3381); `fourier-q15` and `fourier-q31`, a 256-point transform and its inverse at each (D3824); `library-float` and `library-integer`, what of the library fits (D4057); each fitting the constrained 32 KiB reference | every firmware target and level |
 | counterpart | prototype 5's firmware counterpart, which fits the constrained reference's 32 KiB at `size` and `speed` since D1567 | `cortex-m0`, on the 256 KiB description its lane uses (D1036) |
 
@@ -414,8 +414,12 @@ numbers (`core/math`, `numeric/complex`, `numeric/special`, `core/big`,
 `numeric/polynomial`), linear algebra (`numeric/dense`, `numeric/sparse`,
 `numeric/geometry`), the numerical methods (`numeric/fourier` to `numeric/learn`),
 text (`core/text`, `strings/unicode`, `strings/encoding`, `strings/regex`,
-`strings/locale`) and data (the containers, `core/sort`, `core/cmp`'s
-SipHash, `core/bits`, `core/random`, the allocators and `hosted/heap`).
+`strings/locale`), data (the containers, `core/sort`, `core/cmp`'s
+SipHash, `core/bits`, `core/random`, the allocators and `hosted/heap`),
+wire (`core/json`, `core/cbor`, `core/msgpack`, `core/csv`, `core/toml`,
+`core/data/xml`, `strings/base64`, `strings/hex`, `strings/url` and
+`core/date`'s text) and crypto (`core/sha2`, `core/sha3`, `core/blake3`,
+`core/hmac`, `core/chacha`, `core/gcm` and `core/curve25519`).
 Two firmware workloads, `library-float` and `library-integer`, run the
 freestanding parts that fit the 32 KiB reference. They are in the sets of
 `workloads.json`, so their size, instructions, wall time and cycles are
@@ -471,7 +475,9 @@ a reader can find. The references are msun's routines as
 openlibm packages them, GMP, OpenBLAS with its LAPACK, FFTW, RE2, PCRE2,
 ICU, GSL where none of those has the operation, and a plain C loop where
 no library has it, each at nixpkgs' version at `flake.lock`'s revision,
-built with `-O2 -march=native` and held to one thread (D4059).
+built with `-O2 -march=native` and held to one thread (D4059); D6917
+names the wire and crypto parts' references, with portable C libraries
+beside accelerated ones for crypto.
 
 The run also says what the system did for each operation, a rep at a
 time, Landin's program's and the reference's: the memory calls `mmap`,
