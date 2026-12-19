@@ -1223,8 +1223,11 @@ package body Landin.Backend.Cortex_M is
                      Reader : constant Landin.IR.Value_Id :=
                        Landin.IR.Value_Id (Sequence (Between));
                   begin
+                     --  A load of the slot reads its old contents, and
+                     --  another value's store would write the registers
+                     --  this value holds, by moves Holds does not see.
                      if Landin.IR.Op_Of (Of_Unit, Item, Reader)
-                         in Landin.IR.Load
+                         in Landin.IR.Load | Landin.IR.Store
                        and then Landin.IR.Slot_Of (Of_Unit, Item, Reader)
                          = Landin.IR.Slot_Id (Slot)
                      then
@@ -1242,7 +1245,12 @@ package body Landin.Backend.Cortex_M is
                              and then Positive (Operand) /= Value
                              and then
                                (Result.Values (Positive (Operand)).Register
-                                  in Number | Second
+                                  = Number
+                                or else
+                                  (Second /= 0
+                                   and then
+                                     Result.Values (Positive (Operand))
+                                       .Register = Second)
                                 or else
                                   (Result.Values (Positive (Operand)).Second
                                      /= 0

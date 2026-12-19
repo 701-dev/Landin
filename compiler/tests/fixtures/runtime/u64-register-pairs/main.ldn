@@ -56,6 +56,24 @@ pressed: (s: u64) -> (r: u64) =
     r = ((a ^ g) +% (b ^ f)) ^ ((c +% e) ^ (d -% g)) ^ (e +% f)
 end pressed
 
+--  A slot's pair holds a value only while no other value is stored into
+--  the slot: the store of 9 comes between the product and its own store.
+mut stored: u64 = 0
+
+restored: (x: u64, n: u32) -> (r: u64) =
+    mut a: u64 = x
+    mut i: u32 = 0
+    while i < n do
+        stored = a +% x
+        stored = x *% 5
+        a = 9
+        stored = a
+        a = x *% 5
+        i = i + 1
+    end while
+    r = a
+end restored
+
 public main: () -> (code: i32) =
     x: u64 = 0x8123456789abcdef
     code = 1
@@ -76,5 +94,7 @@ public main: () -> (code: i32) =
     return when mixed(100) <> 0x8bf969555bb776a0
     code = 9
     return when pressed(x) <> 0x5e3727c3c8853153
+    code = 10
+    return when restored(2, 1) <> 10 or stored <> 9
     code = 42
 end main
