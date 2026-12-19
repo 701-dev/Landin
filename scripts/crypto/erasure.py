@@ -663,7 +663,7 @@ def hash_families():
 
 def sponge_families():
     m3, mshake, mb3 = secret("sha3 message", 200), secret("shake message", 100), \
-        secret("blake3 message", 1100)
+        secret("blake3 message", 2100)
     t3, out3 = sponge(m3, 136, 0x06, 32)
     assert out3 == hashlib.sha3_256(m3).digest()
     tshake, out = sponge(mshake, 136, 0x1f, 300)
@@ -1171,14 +1171,20 @@ CONTROLS = (
      "row left by permutation"),
     ("core/blake3/blake3.ldn", "    erase(usize(addr block), sizeof output_block)\n", "blake3",
      "compression"),
+    ("core/blake3/blake3.ldn", "    erase(usize(addr right), sizeof output_block)\n", "blake3",
+     "compression"),
+    ("core/blake3/blake3.ldn", "        erase(usize(addr top), sizeof output_block)\n", "blake3",
+     "compression"),
+    ("core/blake3/blake3.ldn", "        erase(usize(addr next), sizeof output_block)\n", "blake3",
+     "compression"),
 )
 
 
 def control(args):
     found, total = [], 0
     with tempfile.TemporaryDirectory(prefix="landin-erasure-control-") as work:
-        for path, line, name, label in CONTROLS:
-            library = Path(work) / ("library-" + Path(path).stem)
+        for n, (path, line, name, label) in enumerate(CONTROLS):
+            library = Path(work) / f"library-{n}"
             for part in LIBRARY:
                 if (ROOT / part).is_dir():
                     shutil.copytree(ROOT / part, library / part)
@@ -1194,7 +1200,7 @@ def control(args):
                 hits = [r for r in rows if r[0] != "control" and r[1].startswith(label)
                         and r[2].startswith("copy")]
                 seen += bool(hits)
-                found.append(f"{Path(path).stem} {profile}: " + (
+                found.append(f"{Path(path).stem} {line.strip()} {profile}: " + (
                     f"{hits[0][0]}, {hits[0][1]}, {hits[0][2]}" if hits else
                     "not seen at this profile"))
             #  At none/off a later frame can overwrite the copy before the

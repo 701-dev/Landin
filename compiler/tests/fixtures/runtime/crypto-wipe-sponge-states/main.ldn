@@ -1,10 +1,11 @@
 --  Each new wipe of a SHA-3, SHAKE or BLAKE3 state clears every byte of
 --  the state and nothing beside it, after zero, one, an odd number and a
---  full block of input, and for BLAKE3 after a whole chunk has been saved.
+--  full block of input, and for BLAKE3 after a whole chunk has been saved
+--  and after two, which joins them.
 import core/blake3
 import core/sha3
 
-mut message: [1100]u8 = zeroed
+mut message: [2100]u8 = zeroed
 
 guarded_sponge: type = struct
     before: [16]u8
@@ -75,7 +76,7 @@ public main: () -> (code: i32) =
     --  SHA3-256's rate is 136 bytes and SHAKE128's 168.
     sponge: [4]usize = [0, 1, 37, 136]
     shake: [4]usize = [0, 1, 37, 168]
-    tree: [5]usize = [0, 1, 37, 64, 1025]
+    tree: [6]usize = [0, 1, 37, 64, 1025, 2049]
     for n in sponge do
         code = 10
         return when not case_sponge(false, n)

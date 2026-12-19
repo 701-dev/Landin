@@ -48,7 +48,7 @@ from the network.
 | `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
 | `wycheproof` | the six Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
 | `erasure-fixtures` | `erasure.py check`: the twelve stack-scan fixtures are what the generator writes | every batch |
-| `erasure-control` | `erasure.py control`: with the Keccak row's or a BLAKE3 output block's wipe removed, the scan finds the copy | every batch |
+| `erasure-control` | `erasure.py control`: with the Keccak row's or any of the four BLAKE3 output blocks' clear removed, the scan finds the copy | every batch |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
 
@@ -260,7 +260,9 @@ and wipe any state abandoned before finalization with its module's wipe:
 `sha2.wipe_256`, `sha2.wipe_512`, `sha3.wipe`, `blake3.wipe`,
 `hmac.wipe_256`, `hmac.wipe_512`, `hkdf.wipe_256` or `hkdf.wipe_512`. Each
 clears every byte of the state with `mem.zero_explicit` and consumes it,
-so a later update or finalization traps.
+so a later update or finalization traps, except that an HKDF
+finalization asked for more than its limit still returns `too_long`
+first, as it does before reading any state.
 
 Always reinitialize a consumed state. SHA-2, SHA-3, SHAKE, HMAC and
 BLAKE3 trap on update or finalization of a zeroed or consumed state.
@@ -368,11 +370,14 @@ by entry, secret, length and depth below the region's top on the hosted
 Linux targets, and fails if it would record more matches than it holds.
 It also prints the 8-byte matches that a single spilled 64-bit word, or two
 adjacent 32-bit ones, make. They are reported, but they do not fail the
-scan. `erasure.py control` removes the Keccak row's wipe, then a BLAKE3
-output block's, from a copy of the library and requires the report to
-find the copy. At none/off a later call at the same depth overwrites the
-Keccak row before the probe reads it, so that control shows at three of
-the four profiles.
+scan. `erasure.py control` removes, one at a time, each clear this scan
+exists to check, the Keccak row's and the four BLAKE3 output blocks'
+(`right`, `top`, `next` and the final `block`), from a copy of the
+library and requires the report to find a contiguous copy. The BLAKE3
+message is three chunks long so that `join` runs. At none/off a later
+call at the same depth can overwrite the copy before the probe reads it,
+so a control need show at one profile; on Linux x86-64 they show at 18
+of the 20.
 
 The scan cannot see a secret held in a register, a lone spilled word, or
 the bytes between the probe's frame and the region's top, where the
