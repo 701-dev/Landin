@@ -1677,7 +1677,7 @@ speeds.
 
 ### R29.50 — The cryptography's evidence run by the gate
 
-Status: active
+Status: complete
 Depends on: none
 Review: required
 
@@ -1705,6 +1705,22 @@ lane: a branch on the swap mask in the key exchange ladder, the 29-bit product
 bound, one flipped Wycheproof expectation; a missing solver and a
 skipped compiled control shown to fail; `docs/crypto-verification.md`
 saying for each check whether every batch or the schedule runs it.
+
+Done: D6817. `scripts/crypto/evidence.py` runs each check by name with
+its counts. The new `crypto` job runs the batch checks on every batch and
+adds the wolfSSL comparison and the million-step chain on a full gate. Z3
+4.16.0 and wolfSSL 5.9.1 are in the shell and in nix-tools. nix-packages
+builds wolfSSL, and Q-1296 asks whether that revision may be published.
+On 8f11f80a6 with the debug compiler, all nine checks passed locally:
+110, 968 and 1,408 audits, 29 compiled controls, ten field groups with
+the 29-bit bound refuted, and 1,148 Wycheproof cases. The comparison
+covered 113 SHA-256 messages, 448 AEAD cases and 112 curve cases per
+algorithm. The chain matched at its 100 checkpoints. Three seeded
+faults, each on its own branch, failed their checks: the ladder's swap
+mask (`curve-flow`), the 29-bit product bound (`field-proof`) and one
+flipped Ed25519 expectation (`wycheproof`).
+`scripts/tests/test_crypto_evidence.py` makes a missing solver and a
+skipped control fail.
 
 ### R29.60 — Secret flow checked on emitted code, at every level and on WebAssembly
 

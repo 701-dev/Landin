@@ -1258,6 +1258,8 @@
     "scripts/tests/test_crypto_curve.py",
     "compiler/tests/fixtures/runtime/library-shared-*/**",
     "compiler/tests/fixtures/runtime/crypto-*/**",
+    "scripts/lane_refine.py",
+    "scripts/refine_revision.py",
     "@workflow"
    ],
    "note": "The cryptography's evidence: secret-flow audits on eleven targets, compiled leak controls, Z3 proofs and Wycheproof on every batch; the wolfSSL comparison and the million-step chain on a full gate.",
