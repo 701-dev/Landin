@@ -731,6 +731,7 @@ that overran it; every other profile runs and must pass, and a lane run in
 which every profile fits fails, naming the stale entry. The RV32 lanes
 carry these where RV32's text or frames outgrow the reference's 32 KiB and
 4 KiB and Thumb's do not, each reason giving the measured overflow.
+Begin each lane limit reason with `D698: `, as the inventory test requires.
 
 The `runtime/crypto-corpus` fixture combines all the primitives in one
 image. When it exceeds a constrained map the lane retains the limit

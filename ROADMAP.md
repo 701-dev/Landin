@@ -1984,7 +1984,7 @@ carry. Both source pins reject constant and loop-bound edits. Batch 57 gate: run
 
 ### R29.110 — Wider vectors, differential runs and chunked input
 
-Status: active
+Status: complete
 Depends on: R29.50, R29.70
 Review: required
 
@@ -2002,12 +2002,19 @@ primitive and compares a digest of the outputs on every target, the
 firmware and WebAssembly targets included.
 
 Exit evidence: counts by algorithm, file and disposition in
-`docs/crypto-verification.md`, the 128 other-length GCM cases and
+`docs/crypto-verification.md`, the 128 other-length AEAD cases and
 Ed25519's accepted and refused policy cases kept apart; the seeded run
 on the schedule with its case count stated, no unexplained difference,
 failed authentication leaving the output unchanged, and a seeded fault,
 one wrong padding byte, found by it; minimized failures replayed
 deterministically; the cross-target digest identical on every lane.
+
+Done: Both HKDF files add 169 cases. The 128 other IV lengths split
+into 119 GCM and nine ChaCha20-Poly1305 cases. The scheduled 2,098
+comparisons catch and reduce a padding fault to empty input. The digest
+fixture runs on all seven firmware emulator configurations, with a second
+map for the four where it exceeds 32 KiB. The corpus guide now names
+the required D698 prefix for a lane limit.
 
 ### R29.120 — Timing checked at useful strength, on two hosts and the boards
 
