@@ -6384,6 +6384,7 @@ package body Landin.Backend.Cortex_M is
                Below : Landin.IR.Path_Step_Array := Landin.IR.No_Path_Steps);
 
             procedure Shift_Pair (Left : Boolean; Signed : Boolean := False);
+            procedure Rotate (Count : Natural);
             procedure Packed_Atom
               (Set_Id : Landin.IR.Atom_Set_Id; Encode : Boolean);
             procedure Packed_Access
@@ -6447,6 +6448,71 @@ package body Landin.Backend.Cortex_M is
                end if;
                Put (Done & ":");
             end Shift_Pair;
+
+            --  R16.97: Value is Operand (1) turned left by Count, from 1
+            --  to its width less one (Landin.IR.Simplification).  A word
+            --  is one ROR on Thumb-2 and a RORS by a count made in r2 on
+            --  Thumb-1.  An eight-byte value from 32 on swaps its words
+            --  and turns by the rest; each word of the result is then its
+            --  own word shifted left and the other's crossing bits, which
+            --  Thumb-2 ORs in as a shifted operand.  The result is made in
+            --  r2 and r3, so that neither word overwrites a source word
+            --  the other still reads.
+            procedure Rotate (Count : Natural) is
+               Bits : constant Natural := Natural
+                 (Landin.Types.Width (Kind (Value), Facts));
+               function Image (Number : Natural) return String
+                 is ("#" & Trimmed (Natural'Image (Number)));
+            begin
+               if Bits = 32 then
+                  if Thumb2 then
+                     declare
+                        Source : constant String :=
+                          Operand_In (Operand (1), "r0");
+                        Into : constant String := Result_In (Value);
+                     begin
+                        Emit ("ror " & Into & ", " & Source & ", "
+                          & Image (32 - Count));
+                        Store_Value (Value, Into);
+                     end;
+                  else
+                     Load_Value (Operand (1));
+                     Emit ("movs r2, " & Image (32 - Count));
+                     Emit ("rors r0, r2");
+                     Store_Value (Value);
+                  end if;
+                  return;
+               end if;
+               Load_Value (Operand (1));
+               declare
+                  Turn : constant Natural := Count mod 32;
+                  Low : constant String :=
+                    (if Count >= 32 then "r1" else "r0");
+                  Top : constant String :=
+                    (if Count >= 32 then "r0" else "r1");
+               begin
+                  if Turn = 0 then
+                     Emit ("mov r2, r1");
+                     Emit ("mov r3, r0");
+                  elsif Thumb2 then
+                     Emit ("lsls r2, " & Low & ", " & Image (Turn));
+                     Emit ("orr r2, r2, " & Top & ", lsr "
+                       & Image (32 - Turn));
+                     Emit ("lsls r3, " & Top & ", " & Image (Turn));
+                     Emit ("orr r3, r3, " & Low & ", lsr "
+                       & Image (32 - Turn));
+                  else
+                     Emit ("lsls r2, " & Low & ", " & Image (Turn));
+                     Emit ("lsrs r3, " & Top & ", " & Image (32 - Turn));
+                     Emit ("orrs r2, r3");
+                     Emit ("lsls r3, " & Top & ", " & Image (Turn));
+                     Emit ("lsrs " & Low & ", " & Low & ", "
+                       & Image (32 - Turn));
+                     Emit ("orrs r3, " & Low);
+                  end if;
+                  Store_Value (Value, "r2");
+               end;
+            end Rotate;
 
             procedure Packed_Atom
               (Set_Id : Landin.IR.Atom_Set_Id; Encode : Boolean) is
@@ -8048,9 +8114,7 @@ package body Landin.Backend.Cortex_M is
                      Store_Value (Value);
                   end;
                when Landin.IR.Rotate_Left =>
-                  --  Simplification forms one only for x86-64 and arm64.
-                  raise Compiler_Defect with
-                    "a rotate on a target that selects none";
+                  Rotate (Natural (Constant_Of (Operand (2))));
                when Landin.IR.Multiply_High =>
                   --  D4820: simplification forms one only for x86-64,
                   --  arm64 and RV64.

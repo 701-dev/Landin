@@ -328,9 +328,9 @@ package Landin.IR is
       --  `(x << n) | (x >> (w - n))` of an unsigned `x` of width w, 32 or
       --  64, by a constant n in 1 .. w - 1: its second operand is that
       --  Number.  Lowering never makes one; Landin.IR.Simplification forms
-      --  it for a target whose backend selects a rotate (x86-64 and
-      --  arm64), so no other backend meets it.  Neither shift could trap,
-      --  so neither does this.
+      --  it for a target whose backend selects a rotate (x86-64,
+      --  arm64 and Cortex-M), so no other backend meets it.  Neither
+      --  shift could trap, so neither does this.
       Rotate_Left,
       --  D4820: the high 64 bits of the 128-bit product of two u64
       --  operands, the `high` of the source's product formed from four
