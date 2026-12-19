@@ -834,6 +834,9 @@ package body Landin.Backend.Cortex_M is
          Interval_Slots : Counts renames Interval_Data.Data.all;
          Opening : Counts renames Opening_Data.Data.all;
          Busy_Until : array (0 .. 31) of Natural := [others => 0];
+         --  D6937: the last position a value placed in each register
+         --  lives through.
+         Value_Until : array (0 .. 31) of Natural := [others => 0];
          Called : array (1 .. Value_Count) of Boolean := [others => False];
          Placed : array (0 .. 31) of Reservations.Map;
          Upcoming : array (0 .. 31) of Reservations.Cursor :=
@@ -1221,25 +1224,12 @@ package body Landin.Backend.Cortex_M is
                --  A value already in the slot's registers that lives past
                --  Position, as an index a later access reads in place
                --  does, would read the new value there.
-               for Other in Result.Values.First_Index
-                 .. Result.Values.Last_Index
-               loop
-                  declare
-                     Held : Value_Location renames Result.Values (Other);
-                  begin
-                     if Other /= Value and then Held.Register /= 0
-                       and then Held.Live_Through > Position
-                       and then
-                         (Held.Register = Number
-                          or else (Second /= 0
-                                   and then Held.Register = Second)
-                          or else (Held.Second /= 0
-                                   and then Held.Second in Number | Second))
-                     then
-                        return 0;
-                     end if;
-                  end;
-               end loop;
+               if Value_Until (Number) > Position
+                 or else (Second /= 0
+                          and then Value_Until (Second) > Position)
+               then
+                  return 0;
+               end if;
                for Between in Position + 1 .. Store_At - 1 loop
                   declare
                      Reader : constant Landin.IR.Value_Id :=
@@ -1469,10 +1459,14 @@ package body Landin.Backend.Cortex_M is
                            Place.Live_Through := Last;
                            Busy_Until (Number) :=
                              Natural'Max (Busy_Until (Number), Last);
+                           Value_Until (Number) :=
+                             Natural'Max (Value_Until (Number), Last);
                            Result.Held := Result.Held or Bit (Number);
                            if Second /= 0 then
                               Busy_Until (Second) :=
                                 Natural'Max (Busy_Until (Second), Last);
+                              Value_Until (Second) :=
+                                Natural'Max (Value_Until (Second), Last);
                               Result.Held := Result.Held or Bit (Second);
                            end if;
                         end if;
