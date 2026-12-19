@@ -1900,7 +1900,7 @@ All 924 images of the 33 crypto fixtures fit their limits. Batch 57 gate: run `5
 
 ### R29.80 — Erasure complete and measured
 
-Status: active
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1926,6 +1926,30 @@ profiles, reported by entry and location, with a control whose wipe is
 removed found by it; the scan in the gate; flash and deepest stack on
 the constrained targets with no limit raised, HKDF-SHA-512's 40 spare
 bytes on Cortex-M0 included.
+
+Done: D7157 and D7158. Keccak's row and BLAKE3's four output blocks
+are cleared where they fall; each streaming state of sha2, sha3, blake3,
+hmac and hkdf has a public wipe; and every wipe and struct clear takes
+its length from `sizeof`, which `ClearLengths` in
+`scripts/tests/test_crypto_erasure.py` matches whole against each
+binding's declared type. `crypto-wipe-hash-states`, `-kdf-states` and
+`-sponge-states` check every wipe with guards beside it at lengths 0, 1,
+odd and full, after one and two BLAKE3 chunks and after `too_long`.
+`erasure.py` generates twelve `crypto-erasure-*` scans of each
+secret-bearing entry and each `init` and `update` alone, after a
+success, a refused `open` or tag, a zero exchange and an HKDF refusal,
+alone, retried and wiped; `erasure-fixtures` and `erasure-control` join
+the `crypto` job, the control removing each of the five added clears in
+turn (found at 18 of 20 Linux x86-64 profile runs). On 7fb52da89 every
+scan was clean: 76 images on the Cortex-M0, both RV32 lanes and Xtensa,
+and the report on Linux x86-64, arm64 and rv64, with 144 of 144 controls
+found and no 16-byte match, only 8-byte spilled words. No limit was
+raised: on the M0 the Ed25519 signing scan needs 32,656 of 32,768 flash
+bytes and HKDF-SHA-512 keeps 3,880 of 4,096 stack bytes (216 spare,
+since R29.50), and the existing crypto fixtures moved by at most 524
+flash and 48 stack bytes. Ed25519 signing at none/off on RV32 is a D698
+lane limit (Q-1382), and firmware reports entries without depths
+(Q-1381); SR-2145 and SR-4386 hold what this met.
 
 ### R29.90 — A function's frame and scratch registers cleared on return
 
