@@ -732,6 +732,14 @@ which every profile fits fails, naming the stale entry. The RV32 lanes
 carry these where RV32's text or frames outgrow the reference's 32 KiB and
 4 KiB and Thumb's do not, each reason giving the measured overflow.
 
+The `runtime/crypto-corpus` fixture combines all the primitives in one
+image. When it exceeds a constrained map the lane retains the limit
+and must also pass the same oracle on the same emulator with 128 KiB of
+text and 16 KiB of RAM, including an 8 KiB stack. On the ESP32-C3 the
+data alias starts at `0x3fca0000`, past those 128 KiB. The lane derives
+a separate linker script and records this execution under `replay` in
+the program's `result.json`. The measurement image never runs.
+
 A `restriction` row is a fixture the corpus cannot run for a reason no
 diagnostic names, and the corpus shows that reason is still the one
 (D986). It builds the fixture as it would execute it and stops at the

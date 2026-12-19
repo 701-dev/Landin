@@ -36,7 +36,7 @@ class Case:
 def split(rng, length, block):
     sizes = [0]
     while length:
-        size = rng.randint(1, min(length, block))
+        size = rng.randint(1, min(length, 2 * block + 1))
         sizes.append(size)
         length -= size
     sizes.insert(rng.randrange(len(sizes) + 1), 0)
@@ -59,11 +59,11 @@ def cases(name, seed=SEED):
         return
 
     edges = [block, 2 * block]
-    if width:
+    if width and not name.startswith("Sha3_"):
         padding = block - block // 8
         edges.extend([padding, block + padding])
     lengths = [0, 1, *(edge + d for edge in edges for d in (-1, 0, 1))]
-    lengths.extend(rng.randrange(4097) for _ in range(100))
+    lengths.extend(rng.randrange(4097) for _ in range((114 if width else 108) - len(lengths)))
     for i, size in enumerate(lengths):
         key = info = b""
         n = width
@@ -87,7 +87,8 @@ def wolf(library, case):
         function.argtypes = [P, P, c.c_int, P, c.c_int, P, c.POINTER(U)]
         function.restype = P
         size = U()
-        if not function(digest(), key, len(key), msg, len(msg), out, c.byref(size)) or size.value != case.width:
+        result = function(digest(), key, len(key), msg, len(msg), out, c.byref(size))
+        if not result or size.value != case.width:
             raise ValueError(f"wolfSSL {name} failed")
         return out.raw
     if name.startswith("Hkdf"):
@@ -176,7 +177,7 @@ def compare(library, candidate):
 
 def padding_control(library, broken):
     # Begin with a multi-update input just beyond the padding threshold.
-    case, _ = list(cases("Sha256"))[7]
+    case = next(c for c, _ in cases("Sha256") if len(c.message) == 57)
 
     def differs(test):
         return broken(test) != wolf(library, test)

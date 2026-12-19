@@ -708,6 +708,8 @@ def corpus_line(result):
         text += ': ' + ', '.join(result['codes']) + ' refuses ' + ', '.join(result['refused_imports'])
     elif 'stops' in result:
         text += ': stops at %s, %s' % (result['stops'], ', '.join(result['stopped_by']))
+    if 'replay' in result:
+        text += '; digest replay executed with %d KiB text' % (result['replay']['flash_limit'] // 1024)
     return text
 
 

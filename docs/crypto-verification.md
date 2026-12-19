@@ -32,7 +32,7 @@ wolfSSL, a skipped compiled control, a missing routine and a vector file
 whose digest is not pinned. It also includes a solver's `unknown` and a
 Z3 or wolfSSL other than the development shell's. The gate's `crypto`
 job runs the batch checks with the debug compiler, and its
-`crypto-schedule` job, which only a full gate runs, the scheduled two. The C compiler is the
+`crypto-schedule` job, which only a full gate runs, the three scheduled checks. The C compiler is the
 runner's, Z3 and wolfSSL come from the flake, and nothing is fetched
 from the network.
 
@@ -46,8 +46,9 @@ from the network.
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
 | `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
-| `wycheproof` | the six Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
+| `wycheproof` | the eight Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
+| `seeded` | Split updates, AEADs and curves against wolfSSL, unkeyed BLAKE3 against its vectors and a SHA-256 padding control | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
 
 The word and wipe controls, `controls.py`, run in the first Linux x86-64
@@ -58,8 +59,54 @@ No gate runs them.
 In the development shell, run the gate's checks against its debug
 build with `python3 scripts/crypto/evidence.py batch`. On Linux, `batch
 schedule` runs all of them; the shell on macOS has no wolfSSL, so there
-the two scheduled checks fail as unable to run. Name one check to run it alone. `--refine`
+the three scheduled checks fail as unable to run. Name one check to run it alone. `--refine`
 names another compiler.
+
+### Vector coverage and replay
+
+The eight files come from [Wycheproof at the pinned revision](https://github.com/C2SP/wycheproof/tree/cb2308fa39a7451e03405ef4796d62dc9924d82d/testvectors_v1).
+On a refresh compare each case by file and `tcId`, including its group,
+inputs, output, flags and disposition. Review additions and removals too
+before changing the pins, policy exceptions and counts together.
+
+| File | Checked results | Other dispositions |
+|---|---|---|
+| `aes_gcm_test.json` | AES-128, 40 valid and 27 invalid. AES-192, 37 and 27. AES-256, 39 and 27 | 119 other IV lengths excluded (113 valid, 6 invalid) |
+| `chacha20_poly1305_test.json` | 256 valid, 60 invalid | 9 other IV lengths excluded (all invalid) |
+| `x25519_test.json` | 264 valid, 254 acceptable | 31 of these produce zero and require refusal |
+| `ed25519_test.json` | 117 valid accepted, 64 invalid refused | Of 29 acceptable, 7 accepted and 22 refused under the policy below |
+| `hmac_sha256_test.json` | 33 full tags accepted, 54 refused | All 87 truncated tags refused |
+| `hmac_sha512_test.json` | 33 full tags accepted, 54 refused | All 87 truncated tags refused |
+| `hkdf_sha256_test.json` | 83 outputs matched | 3 requests for 8,161 bytes refused without writing |
+| `hkdf_sha512_test.json` | 80 outputs matched | 3 requests for 16,321 bytes refused without writing |
+
+Run `python3 scripts/crypto/evidence.py seeded` to repeat the scheduled
+2,098 cases with seed 24301. Each of SHA-256, SHA-512, all four SHA-3
+widths, both HMACs and both HKDFs has 114 cases. SHAKE128 and SHAKE256
+have 108 each. The runner compares random partitions, including empty
+updates, with wolfSSL on the whole input. Lengths straddle block,
+padding and sponge rate boundaries. SHAKE also squeezes across a rate
+boundary. For BLAKE3 the 35 unkeyed [reference messages](https://github.com/BLAKE3-team/BLAKE3/blob/1.5.5/test_vectors/test_vectors.json)
+include both sides of the 1,024-byte chunk boundary. Each runs with 32
+and 131 output bytes, for 70 comparisons. Each AEAD key width and
+ChaCha20-Poly1305 have 112 cases, as do X25519 and Ed25519. A changed
+tag must leave the entire output unchanged on refusal.
+
+A streaming mismatch reports the algorithm, zero-based case number,
+message prefix length, update lengths and output length. The runner
+shortens the failing prefix where the oracle allows it, merges adjacent
+updates and repeats the reduced case. To check the check, it compiles a
+private copy of SHA-256 with padding byte `0x81` in place of `0x80`.
+It must detect the difference and reproduce it with one empty update.
+
+The runtime fixture `crypto-corpus` takes the high byte after each step
+of a 32-bit linear congruential generator seeded with `0x9e3779b9`.
+Two records exercise all 19 variants. It hashes 3,410 output bytes in
+call order and returns 42 only after verification and a match with
+`359ae8553cc5b2ded40528c1858a2baffe7fb40ff5b6c205841f5442cf550d6b`.
+The same oracle runs on hosted targets, WebAssembly and firmware.
+The [firmware corpus](../environments/cortex-m/README.md#the-corpus-inventory)
+records the constrained image limits separately from larger-map runs.
 
 ### Poly1305 and Ed25519 arithmetic
 

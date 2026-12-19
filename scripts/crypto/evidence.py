@@ -13,7 +13,7 @@ audits over the eleven native targets, the compiled leak controls, the Z3
 field, limb, Poly1305 and scalar proofs, the compiled arithmetic oracle
 and the Wycheproof files kept under
 compiler/tests/crypto/wycheproof.  `schedule` is what the nightly schedule
-and a full gate add: the comparison with the pinned wolfSSL and RFC 7748's
+and a full gate add: the wolfSSL and split-update comparisons and RFC 7748's
 million-step chain.  docs/crypto-verification.md says what each one checks.
 
 Each check prints one line, `PASS NAME: counts` or `FAIL NAME: reason`, and
@@ -289,7 +289,8 @@ def wycheproof(args):
     hmac_native = ctypes.CDLL(str(hmac_library.resolve()))
     hmac_counts = vectors.pinned_wycheproof(
         args.vectors, lambda width: vectors.landin_verifier(hmac_native, width))
-    hkdf_text = hkdf.check(args.vectors, ctypes.CDLL(str(candidate(args, ROOT / "scripts/crypto/hkdf.ldn"))))
+    kdf = candidate(args, ROOT / "scripts/crypto/hkdf.ldn")
+    hkdf_text = hkdf.check(args.vectors, ctypes.CDLL(str(kdf)))
     hmac_text = "; ".join(
         f"{name} {accepted} accepted, {refused} full tags refused, {truncated} truncated tags refused"
         for name, (accepted, refused, truncated) in hmac_counts.items())
@@ -297,7 +298,7 @@ def wycheproof(args):
                           for name, (valid, invalid) in sealed.items())
     return (f"{aead_text}; X25519 {x_cases} cases ({zero} zero results refused); "
             f"Ed25519 {ed.get('valid', 0)} valid, {ed.get('invalid', 0)} invalid, "
-            f"{ed.get('acceptable', 0)} acceptable ({accepted} accepted); "
+            f"{ed.get('acceptable', 0)} acceptable ({accepted} accepted, {ed.get('acceptable', 0) - accepted} refused); "
             f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors; {hmac_text}; {hkdf_text}")
 
 
@@ -368,6 +369,8 @@ def seeded(args):
                            curve.Wolf(path), corpus_seed=stream.SEED)
     text = ", ".join(f"{name} {n}" for name, n in counts.items())
     total = sum(counts.values()) + sealed + 2 * curves
+    if total != 2098:
+        raise ValueError(f"incomplete seeded corpus ({total} cases)")
     return (f"seed {stream.SEED}, {total} cases: {text}, AEAD {sealed}, curves {curves} each; "
             "SHA-256 padding fault detected and replayed on empty input")
 
