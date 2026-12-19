@@ -262,6 +262,17 @@ class FoldStatus(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "found 2"):
             equality_status(body)
 
+    def test_seal_may_not_compare(self):
+        from aead_flow import check_wrapper
+        # Seal discloses nothing: a call of the comparison there is a new
+        # call to review, not a public status.
+        dump = ("item " + self.head.replace("open", "seal") +
+                "  block 0 BLOCK length 2\n"
+                "    1 CALL bool callee 3 equal_constant_time signature 2 <- 9 9\n"
+                "    2 LEAVE <- 1\n")
+        with self.assertRaisesRegex(ValueError, "seal: review new call"):
+            check_wrapper(dump, "chacha", "seal")
+
 
 if __name__ == "__main__":
     unittest.main()

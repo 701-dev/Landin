@@ -115,9 +115,6 @@ HELPERS = {
     "core.gcm.gcm_wipe": ((), False),
     "core.mem.overlaps": ((), False),
     "core.hkdf.require_separate": ((), False),
-    # The tag comparison, an inventory routine of its own: its one bit is
-    # the disclosed status, so a wrapper may branch on it.
-    "core.mem.equal_constant_time": ((), False),
     "core.bits.ct_lt": ((1, 2), True),
     "core.bits.ct_select": ((1, 2, 3), True),
 }

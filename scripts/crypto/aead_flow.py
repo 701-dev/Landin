@@ -65,11 +65,18 @@ def equality_status(body):
 
 def check_wrapper(dump, algorithm, name):
     body = routine(dump, "@" + name)
-    status = equality_status(body) if name == "open" else None
-    audit(body, kernels=KERNELS[algorithm], helpers=(*HELPERS[algorithm], EQUALITY),
+    # The overlap checks read only addresses and lengths. Only open compares
+    # the tag; seal discloses nothing, so it may not call the comparison.
+    public_calls = ("overlaps", "core.mem.overlaps")
+    helpers = HELPERS[algorithm]
+    status = None
+    if name == "open":
+        status = equality_status(body)
+        public_calls += (EQUALITY, f"core.mem.{EQUALITY}")
+        helpers += (EQUALITY,)
+    audit(body, kernels=KERNELS[algorithm], helpers=helpers,
           forwarders={name: FORWARD[algorithm]}, status=status,
-          # The overlap checks read only addresses and lengths.
-          public_calls=(EQUALITY, f"core.mem.{EQUALITY}", "overlaps", "core.mem.overlaps"))
+          public_calls=public_calls)
 
 
 def check(refine, target, profile, algorithm, ir):
