@@ -1664,8 +1664,8 @@ the exchange, signing and verification examples kept all three within
 32 KiB of flash at every profile. [Verification](docs/crypto-verification.md#curve25519)
 covers source-linked Z3 checks and their failing bound, the RFC and
 Wycheproof vectors, secret flow on eleven targets, native dudect samples
-and the wolfSSL comparison. SR-4134 records the citation check’s refusal
-of the key exchange function name. Tier 2 gate run 50092723280 (batch-52)
+and the wolfSSL comparison. `SR-4134` recorded the citation check’s refusal
+of the key exchange function name, which it now accepts. Tier 2 gate run 50092723280 (batch-52)
 passed.
 
 ### Continuous crypto validation and hardening
@@ -2067,7 +2067,7 @@ limits on locals and parameters, and excessive nesting on Node. Wasmtime
 and Node ran 1,198 fixtures with identical debug and release output.
 Another 285 gave the expected refusals and two require page protection.
 Both compilers agreed on 5,328 Wasm manifest requests. Sizes are in
-`docs/measurement.md`. SR-4204 records batch isolation for form edits.
+`docs/measurement.md`. `SR-4204` recorded batch isolation for form edits, now SR-2534's.
 Gate run `50233044131` passed on `42ca9ec92074`.
 
 ### R30.30 — `wasm32-wasi`
@@ -2298,9 +2298,11 @@ Done: the README's install routes moved to `docs/install.md`, a page of
 the site's language group behind the README's table (Q-1301, so the item
 gates alone), and the musl account to `compiler/ada/TOOLCHAIN.md`; the
 README fell from 843 lines to 511. A table under "What to read
-next" and a line under the front page's cards reach projects, data
-formats, dates, cryptography, HTTP and WebAssembly in one click, and
-WebAssembly has its own targets table. The dice listing writes `{:2}`
+next" reaches projects, data formats, dates, cryptography, HTTP and
+WebAssembly in one click, and a line under the front page's cards
+reaches each of them in one too, except cryptography, whose link goes
+to that table and its modules in a second; WebAssembly has its own
+targets table. The dice listing writes `{:2}`
 and `{:3}` with its output unchanged. Gemini's newcomer audits and GPT's
 accuracy audit and three re-reads ran before and after; every open
 finding is fixed or declined in
