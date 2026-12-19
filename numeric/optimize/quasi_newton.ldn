@@ -126,6 +126,12 @@ public bfgs: (item: type is math.floating, context: type,
     end while
 end bfgs
 
+fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64) then
+    vector_update: bool = true
+else
+    vector_update: bool = false
+end if
+
 --  H ← H + a·hy·sᵀ + a·s·hyᵀ + c·s·sᵀ, `h` square of `lenof s` with
 --  no gap between rows: the three rank-one updates `dense.add_outer`
 --  makes, in one pass, each element taking the three in the same order
@@ -148,7 +154,7 @@ update_inverse: (item: type is math.floating, h: dense.matrix(item), a: item, c:
             f_ss := c * s[i]
             mut at := i * n
             mut j: usize = 0
-            fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64) then
+            if vector_update then
                 --  Four adjacent columns share the row factors. All
                 --  three slices contain the whole group, even on the
                 --  last row. Keep the three additions in scalar order.
