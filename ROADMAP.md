@@ -1760,7 +1760,7 @@ a changed body invalidating its reviewed record.
 
 ### R29.70 — Misuse refused at the call
 
-Status: planned
+Status: active
 Depends on: R29.50
 Review: required
 
