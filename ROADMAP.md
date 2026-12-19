@@ -321,7 +321,7 @@ their measured cost.
 
 ### R16.97 — Cortex-M's 64-bit values in register pairs
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
