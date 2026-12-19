@@ -326,7 +326,9 @@ what each selects.
   D4982), and `compiler.fused_multiply_add` of three such arrays, from
   `x86-64-v3` and on arm64, is one `vfmadd` or `fmla` (D5174). On
   arm64, `fmla` can read a factor directly from a constant lane of a
-  vector of either float width. Every other target keeps the loop.
+  vector of either float width, including a vector read directly from a
+  slice and a lane whose index folds to a constant. Every other target
+  keeps the loop.
 - At `--optimize speed` on those targets a counted loop over slices runs
   its iterations a vector at a time, behind run-time guards, with the
   loop itself running the iterations left over and every iteration when a
@@ -334,10 +336,9 @@ what each selects.
   shifted integers, fills and copies, `core/big`'s limb shifts, and
   searches that stop at the first element that matches (D4780-D4782).
   A loop that carries a value from one iteration to the next, such as a
-  sum, stays scalar; but on x86-64 its float divisions of a vector's worth
-  of steps, spectral-norm's `1.0 / f64(...)` among them, are one vector
-  division, with whatever else the steps do still done one step at a time
-  and in order (D6160).
+  sum, can still divide several steps at once on x86-64. In spectral-norm
+  the compiler packs the divisors in pairs, divides and multiplies on
+  lanes, then adds the products in their original order (D6160).
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).

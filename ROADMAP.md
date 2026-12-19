@@ -377,7 +377,7 @@ rig's lock; `SR-3452` deleted, or cut to the part left.
 
 ### R16.98 — Vectors built from scalars in one or two instructions
 
-Status: active
+Status: complete
 Depends on: none
 Review: required
 
@@ -404,6 +404,18 @@ spills after the source cleanup, at both widths on Linux, macOS and
 Windows arm64, and `dense-multiply-fused`'s bits unchanged;
 `library_costs.py --part linalg` and the size baselines held; `SR-3773`
 and `SR-4092` deleted.
+
+Done: At `x86-64-v3` the loop builds two pairs and joins them, folds the
+adjacent load and reads the high half once. Four separate doubles take
+three instructions in total. Eight singles take seven. At order 100
+`spectral-norm` retired 7,442,119 instructions against 7,706,119 scalar
+and 8,542,119 before this change. At 5,500 its median fell from 2.041 s
+to 1.824 s. Arm64 stays scalar because even a single `zip1` took 6,734,672
+instructions against 6,502,672 with essentially the same time (D6160).
+Direct panel loads and folded lane indices now select indexed `fmla`
+without dummy copies or extra arguments. Both dense loops match their
+original instructions on Linux, macOS and Windows arm64. Removed
+`SR-3773` and `SR-4092`.
 
 ### R16.99 — Hosted frames without a cell for a slot nothing reads
 
@@ -651,7 +663,7 @@ Done: Arm64 keeps sixteen sums without spills. The 1000 by 1000
 the two 256 by 256 products took 26% and 30% less time. Six columns
 spilled. At `x86-64-v3` the spill-free twelve by four lost to eight
 by six. D5177 records the trials. The timing script now selects the
-checkout's library even with another tree's compiler. SR-4092 records
+checkout's library even with another tree's compiler. `SR-4092` records
 the extra copies and lane arguments needed for indexed `fmla`. Gate
 `50018152986` passed.
 
