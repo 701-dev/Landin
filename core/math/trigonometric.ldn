@@ -489,6 +489,10 @@ two_over_pi_f32: [30]u32 = [
     0x34ddc0db, 0xddc0db62, 0xc0db6295, 0xdb629599, 0x6295993c, 0x95993c43,
     0x993c4390, 0x3c439041, 0x439041fe, 0x9041fe51, 0x41fe5163, 0xfe5163ab]
 
+--  The intercept and slope of the first reciprocal estimate. Loading the
+--  slope whole keeps its two halves from folding before D4820 sees them.
+reciprocal_seed: [2]u64 = [0xb4b4b4b4b4b4b4b4, 0x7878787878787878]
+
 --  D4820 selects one high multiply from this expression. Keep both
 --  middle carries, including the contribution of the low product.
 fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
@@ -643,7 +647,7 @@ trig_f32: (x: f32, mode: u32) -> (result: f32) =
             bottom = bottom << u64(beneath)
             --  2^62/d for d = bottom·2^-64 in [1/2, 1), within 1/17 and
             --  then each step squaring the error.
-            mut inverse: u64 = 0xb4b4b4b4b4b4b4b4 - multiply_high(bottom, 0x7878787878787878)
+            mut inverse: u64 = reciprocal_seed[0] - multiply_high(bottom, reciprocal_seed[1])
             mut steps: u32 = 4
             while steps > 0 do
                 inverse = multiply_high(inverse, 0x8000000000000000 - multiply_high(bottom, inverse)) << 2
