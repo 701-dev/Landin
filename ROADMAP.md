@@ -811,7 +811,7 @@ limits, a part that costs flash kept under `library_kernels`.
 
 ### R22.118 — `core/text`'s split and replace
 
-Status: planned
+Status: active
 Depends on: none
 
 `text-split` takes 6.66 times a plain C loop's time on x86-64 and 3.72 on
