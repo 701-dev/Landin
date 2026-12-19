@@ -527,10 +527,10 @@ leading_zeros_f32: (x: u32) -> (count: u32) =
     end while
 end leading_zeros_f32
 
---  `value`, at least 2^32, rounded to the nearest f32, ties to even: the
---  float unit's conversion on a 64-bit host, and elsewhere by hand,
---  since libgcc converts a 64-bit integer through f64.
-fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+--  `value`, at least 2^32, rounded to the nearest f32, ties to even:
+--  the native conversion where it does not pull in soft double (D5900).
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64
+  or compiler.arch == rv32 or (compiler.arch == cortex_m0 and not compiler.feature.thumb2) then
     integer_to_f32: (value: u64) -> (result: f32) =
         result = f32(value)
     end integer_to_f32
