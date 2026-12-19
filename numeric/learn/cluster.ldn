@@ -53,36 +53,29 @@ end cluster_between
 
 --  The centre of `centres` nearest to row `sample` of `data`, the first
 --  of those nearest on a tie, and its squared distance.
-cluster_scan: (item: type is math.floating, data: dense.matrix(item), sample: usize,
-               centres: dense.matrix(item)) -> (centre: usize, distance: item) =
-    centre = 0
-    distance = cluster_distance(data, sample, centres, 0)
-    for j in 1..<centres.rows do
-        d := cluster_distance(data, sample, centres, j)
-        if d < distance then
-            centre = j
-            distance = d
-        end if
-    end for
-end cluster_scan
-
---  Keep only the general loop on firmware to fit in flash.
+--  Keep the short loop alone on firmware. Even a forwarding call
+--  exceeds the RV32 flash budget without optimization.
 fixed if compiler.os == freestanding then
     cluster_nearest: (item: type is math.floating, data: dense.matrix(item), sample: usize,
                       centres: dense.matrix(item)) -> (centre: usize, distance: item) =
-        nearest := cluster_scan(data, sample, centres)
-        centre = nearest.centre
-        distance = nearest.distance
+        centre = 0
+        distance = cluster_distance(data, sample, centres, 0)
+        for j in 1..<centres.rows do
+            d := cluster_distance(data, sample, centres, j)
+            if d < distance then
+                centre = j
+                distance = d
+            end if
+        end for
     end cluster_nearest
 else
     cluster_nearest: (item: type is math.floating, data: dense.matrix(item), sample: usize,
                       centres: dense.matrix(item)) -> (centre: usize, distance: item) =
         centre = 0
-        --  Keep a four-feature sample in registers across contiguous
+        --  For short contiguous rows keep the sample in registers across
         --  centres. Both views have been checked by the caller. The four
         --  squared differences are still added in feature order.
-        if data.columns == 4
-          and data.column_step == 1 and centres.column_step == 1 then
+        if data.columns == 4 and data.column_step == 1 and centres.column_step == 1 then
             xs := data.values
             cs := centres.values
             unchecked begin
@@ -107,9 +100,14 @@ else
             end unchecked
             return
         end if
-        nearest := cluster_scan(data, sample, centres)
-        centre = nearest.centre
-        distance = nearest.distance
+        distance = cluster_distance(data, sample, centres, 0)
+        for j in 1..<centres.rows do
+            d := cluster_distance(data, sample, centres, j)
+            if d < distance then
+                centre = j
+                distance = d
+            end if
+        end for
     end cluster_nearest
 end if
 
