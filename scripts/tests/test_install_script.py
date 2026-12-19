@@ -128,6 +128,16 @@ class Names(unittest.TestCase):
         self.assertIn("--version VERSION", ran.stdout)
         self.assertIn("LANDIN_RELEASES", ran.stdout)
 
+    def test_piped_help_names_every_option(self):
+        #  Run from a pipe the script cannot read its own text, so it
+        #  prints the one-line usage, which names each option.
+        with open(install_check.SCRIPT) as script:
+            ran = subprocess.run(["sh", "-s", "--", "--help"], stdin=script,
+                                 capture_output=True, text=True, check=True)
+        for option in ("--version", "--dir", "--platform", "--variant",
+                       "--list"):
+            self.assertIn(option, ran.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

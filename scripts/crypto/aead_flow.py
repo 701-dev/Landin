@@ -6,83 +6,70 @@ import subprocess
 import tempfile
 
 if __package__:
-    from .hash_flow import TARGETS, audit, routine
+    from .hash_flow import TARGETS, audit, audit_equality, routine
 else:
-    from hash_flow import TARGETS, audit, routine
+    from hash_flow import TARGETS, audit, audit_equality, routine
 
 
 # List each kernel explicitly. A missing definition fails the check. Only
 # lengths, counters, indices and buffer addresses cross as public values.
 KERNELS = {
     "chacha": ("chacha_quarter", "chacha_block", "chacha_xor", "poly_init",
-               "poly_block", "poly_feed", "poly_finish", "chacha_auth", "chacha_diff"),
+               "poly_block", "poly_feed", "poly_finish", "chacha_auth"),
     "gcm": ("gcm_double", "gcm_multiply", "gcm_subword", "gcm_word", "gcm_expand",
             "gcm_mix", "gcm_encrypt", "gcm_counter", "gcm_crypt", "gcm_product",
-            "gcm_absorb", "gcm_authenticate", "gcm_difference"),
+            "gcm_absorb", "gcm_authenticate", "gcm_tag"),
 }
 PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
-# The public wrappers, audited through their length checks to the one
-# status each may disclose: seal none, open whether the whole tag
-# difference its fold routine returns is zero.
+# The public wrappers, audited through their length and overlap checks to
+# the one status each may disclose: seal none, open the bit
+# mem.equal_constant_time returns for the whole tag, which
+# audit_equality checks on its own.
 WRAPPERS = ("seal", "open")
-FOLD = {"chacha": "chacha_diff", "gcm": "gcm_difference"}
-HELPERS = {"chacha": ("chacha_lengths", "require"), "gcm": ("gcm_check", "gcm_wipe")}
+EQUALITY = "equal_constant_time"
+HELPERS = {"chacha": ("chacha_lengths", "require", "overlaps"),
+           "gcm": ("gcm_check", "gcm_wipe", "require", "overlaps")}
 FORWARD = {"chacha": "chacha_xor", "gcm": "gcm_crypt"}
 
 
-def fold_status(dump, body, fold):
-    """The value number of open's one disclosed status: a zero test of the
-    fold routine's result, read after the fold returned. That is the
-    result of a call to it, or, inlined, a load of the slot standing for
-    its return slot in a block outside every block inlined from it."""
+def equality_status(body):
+    """Open's one disclosed status: the bit mem.equal_constant_time
+    returns. Called, its result is public by the comparison's own audit;
+    inlined, it is the one zero test of the comparison's fold inside the
+    blocks inlined from it, which the audit then lets choose the path."""
     header = body.partition("\n")[0]
-    calls = re.findall(rf"^    (\d+) CALL u32 callee \d+ {fold} signature \d+ ", body, re.M)
-    results = set(calls)
-    inlines = re.findall(rf"^  inline (\d+) callee \d+ {fold}$", body, re.M)
-    if inlines:
-        callee = routine(dump, "@" + fold)
-        ret = re.search(r"^  slot (\d+) \S+ u32 return$", callee, re.M)
-        if not ret:
-            raise ValueError(f"{fold}: no return slot")
-        slots = set()
-        for k in inlines:
-            slots.update(re.findall(rf"^  slot (\d+) \S+ u32 inline {k} from {ret[1]}$", body, re.M))
-        inside = set()
-        blocks = re.findall(r"^  block (\d+) .*?BLOCK length (\d+)(?: inline (\d+))?$", body, re.M)
-        values = [m for m in re.finditer(r"^    (\d+) (\w+)(.*)$", body, re.M)]
-        at = 0
-        for _, length, k in blocks:
-            for m in values[at:at + int(length)]:
-                if k in inlines:
-                    inside.add(m[1])
-            at += int(length)
-        for m in values:
-            slot = re.fullmatch(r" u32 slot (\d+)", m[3])
-            if m[2] == "LOAD" and slot and slot[1] in slots and m[1] not in inside:
-                results.add(m[1])
-    # Unoptimized code keeps the result in a temporary: a slot whose one
-    # store is that result.
-    stores = {}
-    for slot, value in re.findall(r"^    \d+ STORE slot (\d+) <- (\d+)$", body, re.M):
-        stores.setdefault(slot, []).append(value)
-    held = {slot for slot, defs in stores.items() if len(defs) == 1 and defs[0] in results}
-    results.update(n for n, slot in re.findall(r"^    (\d+) LOAD u32 slot (\d+)$", body, re.M)
-                   if slot in held)
+    calls = re.findall(rf"^    \d+ CALL bool callee \d+ (?:core\.mem\.)?{EQUALITY} signature ", body, re.M)
+    inlines = re.findall(rf"^  inline (\d+) callee \d+ (?:core\.mem\.)?{EQUALITY}$", body, re.M)
+    if len(calls) + len(inlines) != 1:
+        raise ValueError(f"{header.split()[2]}: expected one comparison of the whole tag, "
+                         f"found {len(calls) + len(inlines)}")
+    if calls:
+        return None
+    inside = set()
+    blocks = re.findall(r"^  block (\d+) .*?BLOCK length (\d+)(?: inline (\d+))?$", body, re.M)
+    values = list(re.finditer(r"^    (\d+) (\w+)(.*)$", body, re.M))
+    at = 0
+    for _, length, k in blocks:
+        if k in inlines:
+            inside.update(m[1] for m in values[at:at + int(length)])
+        at += int(length)
     zeros = set(re.findall(r"^    (\d+) NUMBER u32 0$", body, re.M))
     tests = [n for n, a, b in re.findall(
         r"^    (\d+) (?:EQUAL_TO|NOT_EQUAL_TO) bool <- (\d+) (\d+)$", body, re.M)
-        if {a, b} & results and {a, b} & zeros]
+        if n in inside and {a, b} & zeros]
     if len(tests) != 1:
-        raise ValueError(f"{header.split()[2]}: expected one zero test of {fold}'s whole result, "
-                         f"found {len(tests)}")
+        raise ValueError(f"{header.split()[2]}: expected one zero test of the inlined "
+                         f"comparison's fold, found {len(tests)}")
     return tests[0]
 
 
 def check_wrapper(dump, algorithm, name):
     body = routine(dump, "@" + name)
-    status = fold_status(dump, body, FOLD[algorithm]) if name == "open" else None
-    audit(body, kernels=KERNELS[algorithm], helpers=HELPERS[algorithm],
-          forwarders={name: FORWARD[algorithm]}, status=status)
+    status = equality_status(body) if name == "open" else None
+    audit(body, kernels=KERNELS[algorithm], helpers=(*HELPERS[algorithm], EQUALITY),
+          forwarders={name: FORWARD[algorithm]}, status=status,
+          # The overlap checks read only addresses and lengths.
+          public_calls=(EQUALITY, f"core.mem.{EQUALITY}", "overlaps", "core.mem.overlaps"))
 
 
 def check(refine, target, profile, algorithm, ir):
@@ -94,9 +81,10 @@ def check(refine, target, profile, algorithm, ir):
     dump = ir.read_text()
     for name in KERNELS[algorithm]:
         audit(routine(dump, "@" + name), kernels=KERNELS[algorithm])
+    audit_equality(routine(dump, "@equal_constant_time"))
     for name in WRAPPERS:
         check_wrapper(dump, algorithm, name)
-    return len(KERNELS[algorithm]) + len(WRAPPERS)
+    return len(KERNELS[algorithm]) + 1 + len(WRAPPERS)
 
 
 def main():
@@ -108,7 +96,7 @@ def main():
             for profile in PROFILES:
                 for algorithm in KERNELS:
                     check(args.refine, target, profile, algorithm, Path(work) / "aead.ir")
-                print(target, profile, "22 AEAD kernels and 4 wrappers checked")
+                print(target, profile, "23 AEAD and comparison kernels and 4 wrappers checked")
 
 
 if __name__ == "__main__":

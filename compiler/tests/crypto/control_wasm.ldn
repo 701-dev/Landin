@@ -1,4 +1,4 @@
---  control.ldn and leaks.ldn for WebAssembly, which has no C ABI: the same
+--  control.ldn, comparison.ldn and leaks.ldn for WebAssembly, which has no C ABI: the same
 --  routines without extern(c), and a main that calls each so the module
 --  holds them.  controls.py reads each routine from the module.
 import core/bits
@@ -70,6 +70,10 @@ public early_status: (tag: ptr [16]u8, expected: ptr [16]u8) -> (ok: bool) =
     ok = true
 end early_status
 
+public equal: (a: ptr [32]u8, b: ptr [32]u8) -> (same: bool) =
+    same = mem.equal_constant_time(a.val, b.val)
+end equal
+
 public main: () -> (code: i32) =
     mut buffer: [16]u8 = zeroed
     wipe(addr buffer)
@@ -81,6 +85,11 @@ public main: () -> (code: i32) =
     word = word + u32(early_status(addr buffer, addr other))
     if compare_leak(word, 5) or equal_leak(word, 6) or invert_leak(word == 7) then
         word = word + 1
+    end if
+    mut left: [32]u8 = zeroed
+    mut right: [32]u8 = zeroed
+    if equal(addr left, addr right) then
+        word = word + 2
     end if
     code = i32(word & 1)
 end main

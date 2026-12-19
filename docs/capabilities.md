@@ -1213,12 +1213,14 @@ module, and no `core` module is in an import cycle or reaches half of
   or `math.fma` on a hosted target (D3195-D3197, D5140). `fma_each`
   fuses whole arrays, one vector instruction from `x86-64-v3` and on
   arm64 and an exact emulation in SSE2 below `x86-64-v3` (D5174, D5175).
-  The `f32` sine, cosine and tangent reduce their argument in integers
-  and evaluate in `f32`, so an `f32` program links no double soft float
-  through them (D4155). Each routine's error is stated and
-  checked against MPFR on every target, and measured on every input of
-  each one-argument `f32` routine, on a host and recorded against the
-  code it checked, whose freshness the gate reports (D2553, D2874).
+  The `f32` sine, cosine and tangent reduce and evaluate in integers,
+  then round once to `f32`. On x86-64, arm64 and RV64 a single multiply
+  supplies each high word at `speed`. No double soft float enters an
+  `f32` program through these routines (D4155, D4820). Each routine's error
+  bound is checked against MPFR tables on every target. For each
+  one-argument `f32` routine, a host measures the error on every input
+  and records the code it checked. The gate reports whether that record
+  is current (D2553, D2874).
 - **Command-line arguments.** `core/args` reads a command line against
   a table the program declares as values: short and long options with
   `--name=value` and `--name value`, clustered and counted flags, `--`
@@ -1349,7 +1351,9 @@ module, and no `core` module is in an import cycle or reaches half of
   into caller-owned state. `core/sha2` implements SHA-256 and SHA-512,
   `core/sha3` all four SHA-3 digests and SHAKE128 and SHAKE256, and
   `core/blake3` unkeyed hashing with extendable output. `core/hmac` and
-  `core/hkdf` use either SHA-2 width. See the [examples](library.md#coresha2)
+  `core/hkdf` use either SHA-2 width. HMAC verifies full tags with
+  `mem.equal_constant_time`. A zeroed or consumed hash or MAC state
+  traps on update or finalization. See the [examples](library.md#coresha2)
   and [verification limits](crypto-verification.md).
 - **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
   implements X25519 and pure Ed25519, including public key derivation,
@@ -2009,7 +2013,9 @@ over `core/text`, whose `utf8` they read and write.
   and under one output name (D810).
 - **Switches.** D209 and D211 specify compact numeric-array arithmetic and
   optional evidence-proved specialization, which are independent switches;
-  fields are always placed in the order written (D1660). The driver selects
+  fields are always placed in the order written (D1660). A specialized
+  instance whose tables nothing reads any more no longer takes them as
+  parameters (D6957). The driver selects
   size/auto by default; `--optimize=none --specialize=off` selects the
   reference, and `--build-report=PATH` requests deterministic off-target
   JSON, [whose fields the compiler guide lists](../compiler/ada/README.md#the-build-report),

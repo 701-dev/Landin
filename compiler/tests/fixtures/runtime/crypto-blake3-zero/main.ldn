@@ -1,0 +1,9 @@
+import core/blake3
+
+mut s: blake3.state = zeroed
+
+public main: () -> (code: i32) =
+    code = 1
+    mut output: [32]u8 = zeroed
+    blake3.finalize(s, output)
+end main

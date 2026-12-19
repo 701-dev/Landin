@@ -591,6 +591,7 @@ class Machine:
         self.disclosed = set()
         self.marks = 0
         self.loops = set()
+        self.public_inputs = False
         regs = {r: SEC for r in abi.registers}
         regs.update(entry_regs)
         mems = {"stack": Memory()}
@@ -1188,6 +1189,27 @@ class Machine:
                         loaded.pop(op.dst, None)
         return tuple(sorted(out))
 
+    def loop_headers(self):
+        """The targets of back edges in a depth-first walk from the entry."""
+        headers, colour = set(), {}
+        stack = [(self.entry, iter(self.blocks[self.entry].successors))]
+        colour[self.entry] = 1
+        while stack:
+            name, edges = stack[-1]
+            for target, _, _ in edges:
+                if target not in self.blocks:
+                    continue
+                if colour.get(target) == 1:
+                    headers.add(target)
+                elif target not in colour:
+                    colour[target] = 1
+                    stack.append((target, iter(self.blocks[target].successors)))
+                    break
+            else:
+                colour[name] = 2
+                stack.pop()
+        return headers
+
     def run(self):
         thresholds = self.thresholds()
         states = {self.entry: self.initial}
@@ -1198,6 +1220,7 @@ class Machine:
         for b in self.blocks.values():
             for target, _, _ in b.successors:
                 preds.setdefault(target, set()).add(b.name)
+        headers = self.loop_headers()
         while work:
             work.sort(key=lambda n: order[n])
             name = work.pop(0)
@@ -1225,7 +1248,11 @@ class Machine:
                 # survives; count the changes a block's state takes, not
                 # the edges that arrive (a trap block has hundreds).
                 fn = join
-                if visits.get(target, 0) > 3 and len(preds.get(target, ())) > 1:
+                if visits.get(target, 0) > 3 and target in headers:
+                    # Every cycle passes a back edge's target, so widening
+                    # there alone ends the iteration; widening at a join
+                    # inside a loop body would lose the bound its
+                    # header's test gives (an index below 16).
                     fn = lambda a, b: widen(a, b, thresholds)
                 new = merge(old, edge, fn, self)
                 if not (new == old):

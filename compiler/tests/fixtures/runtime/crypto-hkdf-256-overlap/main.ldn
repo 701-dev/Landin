@@ -1,0 +1,10 @@
+import core/hkdf
+import core/hmac
+
+public main: () -> (code: i32) =
+    mut s: hmac.state_256 = zeroed
+    mut buffers: [5]u8 = zeroed
+    hkdf.init_256(s, buffers[0..<0])
+    code = 42
+    hkdf.finalize_256(s, buffers[0..<4], buffers[1..<5]) else begin return end
+end main

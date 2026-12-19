@@ -48,6 +48,29 @@ public append_joined: (inout into: builder, parts: []utf8, separator: utf8)
     end while
 end append_joined
 
+--  For short patterns scan for the last byte, then compare the
+--  candidate. The fixed bound keeps the work linear even on repeated
+--  bytes. Longer patterns use Two-Way as usual.
+replacement_match: (source: []u8, sought: []u8) -> (found: usize) =
+    width: usize = lenof sought
+    if width > 16 then
+        found = first_match(source, sought)
+        return
+    end if
+    last: usize = width - 1
+    mut at: usize = last
+    while at < lenof source do
+        at += scan_byte(source[at..<lenof source], sought[last])
+        break when at == lenof source
+        if equal_bytes(source[at - last..<at + 1], sought) then
+            found = at - last
+            return
+        end if
+        inc at
+    end while
+    found = lenof source
+end replacement_match
+
 --- Append `source` with each occurrence of `sought` replaced by
 --- `replacement`, the occurrences found from the left without overlapping,
 --- as `occurrences` counts them.  An empty `sought` occurs before each
@@ -58,6 +81,22 @@ public append_replaced: (inout into: builder, source: utf8, sought: utf8,
     undo truncate(into, start)
     held: []u8 = bytes(source)
     sought_bytes: []u8 = bytes(sought)
+    --  Equal widths preserve the byte count. Only pre-grow a buffer
+    --  when moving it cannot invalidate any input view.
+    if lenof sought == lenof replacement
+      and lenof held > lenof into.buffer - into.used
+      and not within(into.buffer, held)
+      and not within(into.buffer, sought_bytes)
+      and not within(into.buffer, bytes(replacement))
+    then
+        match into.growth
+            bounded: begin end
+            grows(memory): begin
+                _ = memory
+                try room(into, lenof held)
+            end
+        end match
+    end if
     if lenof sought_bytes == 0 then
         mut at: position = (offset: 0)
         while at.offset < lenof held do
@@ -72,7 +111,7 @@ public append_replaced: (inout into: builder, source: utf8, sought: utf8,
     mut at: usize = 0
     while lenof held - at >= lenof sought_bytes do
         rest: []u8 = held[at..<lenof held]
-        index: usize = first_match(rest, sought_bytes)
+        index: usize = replacement_match(rest, sought_bytes)
         break when index == lenof rest
         try append(into, rest[0..<index])
         try append_text(into, replacement)

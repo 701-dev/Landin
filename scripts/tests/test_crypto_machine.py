@@ -137,6 +137,19 @@ class Soundness(unittest.TestCase):
         self.assertEqual([f.what for f in disclosure.verdict(machine)],
                          ["more than one disclosed status"])
 
+    def test_narrow_argument_is_its_low_part(self):
+        # A bool argument written as its low byte: the stale high bits of
+        # the register are not the callee's.  The whole register is.
+        isa = F.isa_for("linux-x86-64")
+        require = F.Contract("core.panic.require", [("scalar", False, None, None)], (), False,
+                             "none", False, 8, isa, (1,))
+        code = "\tmovb $1, %dil\n\tcall require\n\tret\n"
+        self.assertEqual(run("linux-x86-64", code, [M.SEC], calls={"require": require}), [])
+        whole = F.Contract("core.panic.require", [("scalar", False, None, None)], (), False,
+                           "none", False, 8, isa, (8,))
+        self.assertIn("secret argument 1 to core.panic.require",
+                      run("linux-x86-64", code, [M.SEC], calls={"require": whole}))
+
     def test_block_loop_pointer_advances_by_bytes(self):
         # rep stosq over two words leaves rdi 16 bytes on, not 2.
         code = "\tmovl $2, %ecx\n\txorl %eax, %eax\n\trep stosq\n\tret\n"
@@ -209,27 +222,45 @@ class WipeStores(unittest.TestCase):
 
 
 class FoldStatus(unittest.TestCase):
+    """Open's one status is the bit mem.equal_constant_time returns for the
+    whole tag: called, or inlined as its fold's one zero test."""
     head = "7 ROUTINE open result bool signature 1 params 0 slots 9 blocks 1 values 6\n"
+    inline = ("  inline 1 callee 4 core.mem.equal_constant_time\n"
+              "  block 0 BLOCK length 1\n  block 1 BLOCK length 3 inline 1\n"
+              "  block 2 BLOCK length 1\n")
 
-    def test_one_zero_test_of_the_whole_fold(self):
-        from aead_flow import fold_status
-        body = self.head + ("    1 CALL u32 callee 3 chacha_diff signature 2 <- 9 9\n"
-                            "    2 NUMBER u32 0\n    3 EQUAL_TO bool <- 1 2\n")
-        self.assertEqual(fold_status("", body, "chacha_diff"), "3")
+    def test_the_comparison_called(self):
+        from aead_flow import equality_status
+        body = self.head + "    1 CALL bool callee 3 equal_constant_time signature 2 <- 9 9\n"
+        self.assertIsNone(equality_status(body))
+
+    def test_the_comparison_inlined(self):
+        from aead_flow import equality_status
+        body = self.head + self.inline + (
+            "    1 LOAD u32 slot 4\n    2 LOAD u32 slot 5\n    3 NUMBER u32 0\n"
+            "    4 EQUAL_TO bool <- 2 3\n    5 LEAVE <- 4\n")
+        self.assertEqual(equality_status(body), "4")
 
     def test_status_before_the_whole_fold_is_refused(self):
-        from aead_flow import fold_status
-        # A zero test of a partial difference, not the fold routine's result.
+        from aead_flow import equality_status
+        # A zero test of a partial difference outside the comparison: an
+        # early exit in the wrapper itself, and no comparison at all.
         body = self.head + ("    1 LOAD u32 slot 4\n    2 NUMBER u32 0\n"
                             "    3 NOT_EQUAL_TO bool <- 1 2\n")
-        with self.assertRaisesRegex(ValueError, "expected one zero test"):
-            fold_status("", body, "chacha_diff")
-        # Two tests: the result and something else.
-        body = self.head + ("    1 CALL u32 callee 3 chacha_diff signature 2 <- 9 9\n"
-                            "    2 NUMBER u32 0\n    3 EQUAL_TO bool <- 1 2\n"
-                            "    4 NOT_EQUAL_TO bool <- 1 2\n")
+        with self.assertRaisesRegex(ValueError, "expected one comparison of the whole tag"):
+            equality_status(body)
+        # Inlined, with a second zero test inside: a status taken before
+        # the fold is complete.
+        body = self.head + self.inline + (
+            "    1 LOAD u32 slot 4\n    2 NUMBER u32 0\n    3 EQUAL_TO bool <- 1 2\n"
+            "    4 NOT_EQUAL_TO bool <- 1 2\n    5 LEAVE <- 3\n")
         with self.assertRaisesRegex(ValueError, "found 2"):
-            fold_status("", body, "chacha_diff")
+            equality_status(body)
+        # Two comparisons: a status from part of the tag, then the rest.
+        body = self.head + ("    1 CALL bool callee 3 equal_constant_time signature 2 <- 9 9\n"
+                            "    2 CALL bool callee 3 equal_constant_time signature 2 <- 9 9\n")
+        with self.assertRaisesRegex(ValueError, "found 2"):
+            equality_status(body)
 
 
 if __name__ == "__main__":

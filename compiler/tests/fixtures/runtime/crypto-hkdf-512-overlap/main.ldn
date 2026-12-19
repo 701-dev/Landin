@@ -1,0 +1,11 @@
+import core/hkdf
+import core/hmac
+
+public main: () -> (code: i32) =
+    mut s: hmac.state_512 = zeroed
+    empty: [1]u8 = zeroed
+    hkdf.init_512(s, empty[0..<0])
+    raw: ptr mut [4]u8 = ptr(usize(addr s))
+    code = 42
+    hkdf.finalize_512(s, empty[0..<0], raw.val) else begin return end
+end main

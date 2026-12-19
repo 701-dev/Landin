@@ -273,4 +273,12 @@ package Landin.IR.Testing_Support is
       Pointee : Pointee_Id)
      with Pre => Holds (Into, Item, Value);
 
+   --  Runs Rewriting.Compact with every instruction kept.
+   procedure Compact_Keep_All (Into : in out Unit);
+
+   --  Returns Landin.IR.Origins.Fenced's verdict for a parameter slot.
+   function Is_Parameter_Fenced
+     (Into : Unit; Item : Item_Id; Slot : Slot_Id) return Boolean
+     with Pre => Holds (Into, Item, Slot);
+
 end Landin.IR.Testing_Support;

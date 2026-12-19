@@ -248,11 +248,12 @@ def check_hosted_measurements(measurements: dict[str, dict]) -> None:
         for decision in measured["build"]["specializations"]:
             specialized = decision["action"] == "specialized"
             require(decision["action"] in ("declined", "specialized")
-                    and specialized == (decision["direct_calls_made"] > 0)
-                    and (not specialized or decision["retains_evidence_abi"]),
+                    and specialized == (decision["direct_calls_made"] > 0),
                     f"{key}: hosted specialization evidence is not factual")
             if key.endswith("-off"):
-                require(not specialized and decision["reason"] == "disabled",
+                # D6957: only a specialization pass drops an unread table.
+                require(not specialized and decision["reason"] == "disabled"
+                        and decision["retains_evidence_abi"],
                         f"{key}: disabled hosted specialization took effect")
 
 
@@ -384,9 +385,12 @@ def main() -> None:
                 require(actual_indirect == 0,
                         f"{key}: proved single-instance dispatch stayed indirect")
                 decisions = measured["build"]["specializations"]
+                # D6957: the one instance's dispatch is direct, so nothing
+                # reads its table any more and the table leaves its calls.
                 require(any(d["direct_calls_made"] > 0
-                            and d["retains_evidence_abi"] for d in decisions),
-                        f"{key}: direct dispatch lacks retained-ABI evidence")
+                            and not d["retains_evidence_abi"]
+                            for d in decisions),
+                        f"{key}: direct dispatch kept a table nothing reads")
                 require(measured["text_bytes"]
                         <= dispatch_base["text_bytes"] + 128,
                         f"{key}: single-instance specialization grew over 128 bytes")
@@ -485,10 +489,9 @@ def main() -> None:
                 require(decision["action"] in ("declined", "specialized")
                         and specialized == (decision["direct_calls_made"] > 0),
                         f"{key}: container specialization action is not factual")
-                require(not specialized or decision["retains_evidence_abi"],
-                        f"{key}: specialized container dropped its evidence ABI")
                 if key.endswith("-off"):
-                    require(not specialized and decision["reason"] == "disabled",
+                    require(not specialized and decision["reason"] == "disabled"
+                            and decision["retains_evidence_abi"],
                             f"{key}: disabled container specialization took effect")
             if key.endswith("-all"):
                 require(any(d["item"] in container_items

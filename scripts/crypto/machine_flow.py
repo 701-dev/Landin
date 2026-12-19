@@ -66,7 +66,8 @@ HASH = {
 }
 AEAD = {
     FIXTURES / "library-shared-chacha/main.ldn": tuple(
-        "core.chacha." + k for k in (*AEAD_KERNELS["chacha"], "seal", "open")),
+        "core.chacha." + k for k in (*AEAD_KERNELS["chacha"], "seal", "open")) + (
+        "core.mem.equal_constant_time",),
     FIXTURES / "library-shared-gcm/main.ldn": tuple(
         "core.gcm." + k for k in (*AEAD_KERNELS["gcm"], "seal", "open")),
 }
@@ -112,6 +113,11 @@ HELPERS = {
     "core.chacha.chacha_lengths": ((), False),
     "core.gcm.gcm_check": ((), False),
     "core.gcm.gcm_wipe": ((), False),
+    "core.mem.overlaps": ((), False),
+    "core.hkdf.require_separate": ((), False),
+    # The tag comparison, an inventory routine of its own: its one bit is
+    # the disclosed status, so a wrapper may branch on it.
+    "core.mem.equal_constant_time": ((), False),
     "core.bits.ct_lt": ((1, 2), True),
     "core.bits.ct_select": ((1, 2, 3), True),
 }
@@ -121,11 +127,14 @@ for _w in ("256", "512"):
     for _f in ("init", "update", "finalize"):
         HELPERS[f"core.hmac.{_f}_{_w}"] = ((), False)
 
-# A wrapper's one disclosed status: the routine, and the fold whose whole
-# result it may compare with zero. The IR audit proves the fold complete.
+# The routines that may disclose one status, a zero test outside every
+# loop: the tag comparison's bit, open where the comparison is inlined
+# into it, and the exchange's zero result.  The IR audits prove the
+# tested value is the whole fold.
 DISCLOSURES = {
-    "core.chacha.open": "core.chacha.chacha_diff",
-    "core.gcm.open": "core.gcm.gcm_difference",
+    "core.mem.equal_constant_time": None,
+    "core.chacha.open": None,
+    "core.gcm.open": None,
     "core.curve25519.x25519": None,
 }
 
@@ -346,11 +355,17 @@ class Contract:
     fallible: bool
     word: int
     isa: object
+    widths: tuple = ()          # bytes of each scalar parameter, 0 otherwise
 
     def apply(self, machine, st, ins):
         public = machine.public_inputs
         locations = self.isa.locations(self.params, self.word, call=True)
         values = [self.isa.read_argument(machine, st, loc) for loc in locations]
+        for i, (loc, width) in enumerate(zip(locations, self.widths)):
+            if loc[0] == "reg" and 0 < width < self.word:
+                # A narrow argument is its register's low part: the bits
+                # above it are not the callee's, whatever they hold.
+                values[i] = machine.value(st, f"{loc[1]}:{8 * width}")
         for i, (v, p) in enumerate(zip(values, self.params), 1):
             if v.sec and i not in self.secret_args:
                 machine.find(ins, f"secret argument {i} to {self.name}")
@@ -441,8 +456,10 @@ def contract_for(name, routines_, isa, word, inventory):
         secret_args, secret_result = HELPERS[name]
     else:
         return None
+    widths = tuple(SCALARS.get(param_kind(p)[1], 0) if param_kind(p)[0] == "scalar" else 0
+                   for p in r.params)
     return Contract(name, typed_params(r, word), secret_args, secret_result,
-                    r.result, " errors " in r.signature, word, isa)
+                    r.result, " errors " in r.signature, word, isa, widths)
 
 
 def typed_params(r, word):

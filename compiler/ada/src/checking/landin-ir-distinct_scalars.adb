@@ -7,6 +7,8 @@ package body Landin.IR.Distinct_Scalars is
    use type Landin.Machine.Convention;
    use type Landin.Source.Names.Name_Id;
 
+   subtype Code_Ref is Code_Vectors.Constant_Reference_Type;
+
    package Flag_Vectors is new Ada.Containers.Vectors (Positive, Boolean);
    package Index_Vectors is new Ada.Containers.Vectors (Positive, Natural);
    package Kind_Vectors is new Ada.Containers.Vectors
@@ -255,6 +257,7 @@ package body Landin.IR.Distinct_Scalars is
          Assembled : Assembly_Operand_Vectors.Vector;
       begin
          Slots.Reserve_Capacity (Into.Slots.Length);
+         Params.Reserve_Capacity (Into.Parameters.Length);
          Code.Reserve_Capacity (Into.Code.Length);
          Args.Reserve_Capacity (Into.Operands.Length);
          Assembled.Reserve_Capacity (Into.Assembly_Operands.Length);
@@ -305,18 +308,14 @@ package body Landin.IR.Distinct_Scalars is
                  (Made : Instruction; Operands : Value_Ref_Vectors.Vector)
                   return Value_Id
                is
-                  Now : Instruction := Made;
                   At_Block : constant Positive :=
                     Old.Blocks.First + Positive (Made.In_Block);
+                  First_Arg : constant Natural := Natural (Args.Length);
+                  First_Asm : constant Natural := Natural (Assembled.Length);
                begin
-                  Now.First_Arg := Natural (Args.Length);
-                  Now.Args := Natural (Operands.Length);
                   for Operand of Operands loop
                      Args.Append (Operand);
                   end loop;
-                  Now.Assembly_Run :=
-                    (First => Natural (Assembled.Length),
-                     Count => Made.Assembly_Run.Count);
                   for A in 1 .. Made.Assembly_Run.Count loop
                      Assembled.Append
                        (Into.Assembly_Operands.Element
@@ -328,7 +327,15 @@ package body Landin.IR.Distinct_Scalars is
                   end if;
                   Into.Blocks (At_Block).Values :=
                     Into.Blocks (At_Block).Values + 1;
-                  Code.Append (Now);
+                  Code.Append (Made);
+                  declare
+                     Now : constant Code_Vectors.Reference_Type :=
+                       Code.Reference (Positive (Code.Length));
+                  begin
+                     Now.First_Arg := First_Arg;
+                     Now.Args := Natural (Operands.Length);
+                     Now.Assembly_Run.First := First_Asm;
+                  end;
                   Held.Values.Count := Held.Values.Count + 1;
                   return Value_Id (Held.Values.Count);
                end Append;
@@ -339,10 +346,14 @@ package body Landin.IR.Distinct_Scalars is
                function One (Value : Value_Id) return Value_Ref_Vectors.Vector
                  is (Value_Ref_Vectors.To_Vector (Value, 1));
 
+               Operands : Value_Ref_Vectors.Vector;
+               Passed : Value_Ref_Vectors.Vector;
+
                procedure Discard (Value : Value_Id) is null;
 
-               function Made_At (Value : Value_Id) return Instruction
-                 is (Code.Element (Held.Values.First + Positive (Value)));
+               function Made_At (Value : Value_Id) return Code_Ref
+                 is (Code.Constant_Reference
+                       (Held.Values.First + Positive (Value)));
 
                function Zero
                  (Of_Type : Landin.Types.Scalar_Name; Like : Instruction)
@@ -437,7 +448,7 @@ package body Landin.IR.Distinct_Scalars is
                --  ever holds one.
                function Addressed_Slot (Value : Value_Id) return Slot_Id;
                function Addressed_Slot (Value : Value_Id) return Slot_Id is
-                  Made : constant Instruction := Made_At (Value);
+                  Made : constant Code_Ref := Made_At (Value);
                begin
                   if Made.Op = Storage_Address
                     and then Made.Destination.Kind = Frame_Slot
@@ -464,10 +475,10 @@ package body Landin.IR.Distinct_Scalars is
                  (Nominal : Positive; Argument : Value_Id;
                   Like : Instruction) return Value_Id
                is
-                  Carrier : constant Instruction := Made_At (Argument);
+                  Is_Num : constant Boolean := Made_At (Argument).Op = Number;
                   Home_Slot : constant Slot_Id := Addressed_Slot (Argument);
                begin
-                  if Carrier.Op = Number then
+                  if Is_Num then
                      return Zero (Base (Nominal), Like);
                   end if;
                   return Append
@@ -529,8 +540,8 @@ package body Landin.IR.Distinct_Scalars is
                   end loop;
                   for V in 1 .. Old.Values.Count loop
                      declare
-                        Was : constant Instruction :=
-                          Into.Code.Element (Old.Values.First + V);
+                        Was : constant Code_Ref :=
+                          Into.Code.Constant_Reference (Old.Values.First + V);
                      begin
                         for A in 1 .. Was.Assembly_Run.Count loop
                            Mix (Into.Assembly_Operands
@@ -540,8 +551,8 @@ package body Landin.IR.Distinct_Scalars is
                           and then Address_Type (Was.Slot) /= 0
                         then
                            declare
-                              Stored : constant Instruction :=
-                                Into.Code.Element
+                              Stored : constant Code_Ref :=
+                                Into.Code.Constant_Reference
                                   (Old.Values.First + Positive
                                      (Into.Operands.Element
                                         (Was.First_Arg + 1)));
@@ -667,27 +678,24 @@ package body Landin.IR.Distinct_Scalars is
                  (Old.Values.Count));
                for V in 1 .. Old.Values.Count loop
                   declare
-                     Was : constant Instruction :=
-                       Into.Code.Element (Old.Values.First + V);
-                     Now : Instruction := Was;
-                     Operands : Value_Ref_Vectors.Vector;
+                     Was : constant Code_Ref :=
+                       Into.Code.Constant_Reference (Old.Values.First + V);
                   begin
+                     Operands.Clear;
                      if V = Entry_Value then
                         for E in 1 .. Natural (Entry_From.Length) loop
                            declare
-                              Like : constant Instruction :=
-                                (Was with delta In_Block => First_Block);
                               Value : constant Value_Id := Append
                                 (Instruction'(Op => Load,
                                               Result => Entry_Type (E),
-                                              Site => Like.Site,
+                                              Site => Was.Site,
                                               In_Block => First_Block,
                                               Slot => Entry_To (E),
                                               others => <>), None);
                            begin
                               Discard (Append
                                 (Instruction'(Op => Store_Field,
-                                              Site => Like.Site,
+                                              Site => Was.Site,
                                               In_Block => First_Block,
                                               Slot => Entry_From (E),
                                               Part => 1, others => <>),
@@ -724,9 +732,10 @@ package body Landin.IR.Distinct_Scalars is
                              Result_Moved (Positive (Was.Signature));
                            Moved_Result : constant Boolean :=
                              Result_Position /= 0;
-                           Passed : Value_Ref_Vectors.Vector;
                            Destination : Value_Id := No_Value;
+                           Now : Instruction := Was.Element.all;
                         begin
+                           Passed.Clear;
                            for A in 1 .. Offset loop
                               Passed.Append (Operands (A));
                            end loop;
@@ -756,7 +765,7 @@ package body Landin.IR.Distinct_Scalars is
                            end loop;
                            for A in Offset + Had_Hidden
                                       + Called.Parameters.Count + 1
-                                    .. Natural (Operands.Length)
+                                    .. Was.Args
                            loop
                               Passed.Append (Operands (A));
                            end loop;
@@ -836,10 +845,10 @@ package body Landin.IR.Distinct_Scalars is
                                            In_Block => Was.In_Block,
                                            Slot => Result_Slot,
                                            others => <>), One (Value)));
-                           Map (V) := Append (Now, One (Value));
+                           Map (V) := Append (Was.Element.all, One (Value));
                         end;
                      else
-                        Map (V) := Append (Now, Operands);
+                        Map (V) := Append (Was.Element.all, Operands);
                      end if;
                   end;
                end loop;
@@ -938,8 +947,8 @@ package body Landin.IR.Distinct_Scalars is
                   end loop;
                   for V in 1 .. Held.Values.Count loop
                      declare
-                        Code : constant Instruction :=
-                          Into.Code.Element (Held.Values.First + V);
+                        Code : constant Code_Ref :=
+                          Into.Code.Constant_Reference (Held.Values.First + V);
                      begin
                         for A in 1 .. Code.Args loop
                            declare
@@ -962,8 +971,8 @@ package body Landin.IR.Distinct_Scalars is
                   end loop;
                   for V in reverse 1 .. Held.Values.Count loop
                      declare
-                        Code : constant Instruction :=
-                          Into.Code.Element (Held.Values.First + V);
+                        Code : constant Code_Ref :=
+                          Into.Code.Constant_Reference (Held.Values.First + V);
                         Dead : Boolean := False;
                      begin
                         if Code.Op = Store and then Code.Slot /= No_Slot
@@ -1044,8 +1053,8 @@ package body Landin.IR.Distinct_Scalars is
                end loop;
                for V in 1 .. Held.Values.Count loop
                   declare
-                     Code : constant Instruction :=
-                       Into.Code.Element (Held.Values.First + V);
+                     Code : constant Code_Ref :=
+                       Into.Code.Constant_Reference (Held.Values.First + V);
                   begin
                      if Code.Slot = Whole_Slot
                        and then not (Code.Op in Load_Field | Store_Field
@@ -1066,13 +1075,13 @@ package body Landin.IR.Distinct_Scalars is
                   for V in 1 .. Held.Values.Count loop
                      declare
                         At_Code : constant Positive := Held.Values.First + V;
-                        Code : Instruction := Into.Code.Element (At_Code);
+                        Code : constant Code_Vectors.Reference_Type :=
+                          Into.Code.Reference (At_Code);
                      begin
                         if Code.Slot = Whole_Slot then
                            Code.Op :=
                              (if Code.Op = Load_Field then Load else Store);
                            Code.Slot := Piece;
-                           Into.Code.Replace_Element (At_Code, Code);
                         end if;
                      end;
                   end loop;
@@ -1080,8 +1089,8 @@ package body Landin.IR.Distinct_Scalars is
                   for V in 1 .. Held.Values.Count loop
                      declare
                         At_Code : constant Positive := Held.Values.First + V;
-                        Code : constant Instruction :=
-                          Into.Code.Element (At_Code);
+                        Code : constant Code_Ref :=
+                          Into.Code.Constant_Reference (At_Code);
                      begin
                         if Code.Op = Store and then Code.Slot = Piece
                           and then Code.Args = 1
@@ -1090,8 +1099,8 @@ package body Landin.IR.Distinct_Scalars is
                               Stored : constant Positive :=
                                 Held.Values.First + Positive
                                   (Into.Operands.Element (Code.First_Arg + 1));
-                              Source : constant Instruction :=
-                                Into.Code.Element (Stored);
+                              Source : constant Code_Ref :=
+                                Into.Code.Constant_Reference (Stored);
                            begin
                               if Source.Op = Load and then Source.Slot = Piece
                                 and then Source.In_Block = Code.In_Block
@@ -1131,8 +1140,9 @@ package body Landin.IR.Distinct_Scalars is
                   for V in 1 .. Held.Values.Count loop
                      if Keep (Held.Values.First + V) then
                         declare
-                           Code : constant Instruction :=
-                             Into.Code.Element (Held.Values.First + V);
+                           Code : constant Code_Ref :=
+                             Into.Code.Constant_Reference
+                               (Held.Values.First + V);
                         begin
                            for A in 1 .. Code.Args loop
                               declare
@@ -1147,16 +1157,20 @@ package body Landin.IR.Distinct_Scalars is
                      end if;
                   end loop;
                   for V in 1 .. Held.Values.Count loop
-                     if Keep (Held.Values.First + V) and then Uses (V) = 0
-                       and then Into.Code.Element
-                         (Held.Values.First + V).Op = Load
-                       and then Into.Code.Element
-                         (Held.Values.First + V).Slot /= No_Slot
-                       and then Is_Piece
-                         (Held.Slots.First + Positive (Into.Code.Element
-                            (Held.Values.First + V).Slot))
-                     then
-                        Keep (Held.Values.First + V) := False;
+                     if Keep (Held.Values.First + V) and then Uses (V) = 0 then
+                        declare
+                           Code : constant Code_Ref :=
+                             Into.Code.Constant_Reference
+                               (Held.Values.First + V);
+                        begin
+                           if Code.Op = Load
+                             and then Code.Slot /= No_Slot
+                             and then Is_Piece
+                               (Held.Slots.First + Positive (Code.Slot))
+                           then
+                              Keep (Held.Values.First + V) := False;
+                           end if;
+                        end;
                      end if;
                   end loop;
                end;

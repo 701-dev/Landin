@@ -190,3 +190,15 @@ t` walk them (D2048); `fibre.bridge`, which both groups make tasks with
 with their signatures, though a fibre group now holds one `any scheduler`
 (D2049); `map.next_entry`, which R20.50's entry reshapes; `zeroable`
 (D1958); and every I/O concept, since no pair merges (D2050).
+
+## After the library review
+
+* SHA-256, SHA-512, BLAKE3 and HMAC (D7017) used to accept updates and
+  finalization on zeroed and consumed states. Both operations now
+  trap. Start each message with `sha2.new_256`, `sha2.new_512`,
+  `blake3.init`, `hmac.init_256` or `hmac.init_512`. Verification also
+  consumes an HMAC state. There is no mechanical fix because only the
+  caller knows the key and where a new message starts.
+* AEAD, HKDF expansion, X25519 and Ed25519 signing and key generation
+  check output separation. Allocate a separate destination for each
+  output. A call that relied on overlap can now trap.

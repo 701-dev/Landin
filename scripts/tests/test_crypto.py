@@ -219,7 +219,7 @@ class CurveFlowTests(unittest.TestCase):
 class HashFlowTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("LANDIN_REFINE"), "set LANDIN_REFINE for compiled leaks")
     def test_compiled_aead_leaks(self):
-        from scripts.crypto.aead_flow import KERNELS, TARGETS, audit, routine
+        from scripts.crypto.aead_flow import KERNELS, TARGETS, audit, audit_equality, routine
 
         root = Path(__file__).resolve().parents[2]
         fixture = root / "compiler/tests/fixtures/runtime/library-shared-gcm/main.ldn"
@@ -236,32 +236,36 @@ class HashFlowTests(unittest.TestCase):
         source = source.replace("    for round in", """    local := s.block
     if local[0] == 7 then return end if
     for round in""")
-        source = source.replace("        difference = difference |",
-                                "        if tag[i] == 0 then return end if\n"
-                                "        difference = difference |")
+        comparison = (root / "core/mem/equal.ldn").read_text()
+        self.assertIn("        diff = diff |", comparison)
+        comparison = comparison.replace("        diff = diff |",
+                                        "        if a[i] == 0 then return end if\n"
+                                        "        diff = diff |")
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
-            (folder / "mutant").mkdir()
-            (folder / "mutant/gcm.ldn").write_text(source)
-            (folder / "main.ldn").write_text(fixture.read_text().replace(
-                "import core/gcm", "import mutant as gcm"))
+            for tree in ("core", "platform"):
+                shutil.copytree(root / tree, folder / tree)
+            (folder / "core/gcm/gcm.ldn").write_text(source)
+            (folder / "core/mem/equal.ldn").write_text(comparison)
             ir = folder / "test.ir"
             for target in TARGETS:
                 subprocess.run([os.environ["LANDIN_REFINE"], "compile", "--target=" + target,
-                                "--library=" + str(root), "--root=" + work, "--optimize=speed",
-                                "--emit=ir", folder / "main.ldn", "-o", ir], check=True)
+                                "--library=" + work, "--optimize=speed",
+                                "--emit=ir", fixture, "-o", ir], check=True)
                 dump = ir.read_text()
                 for name, sink in (("gcm_multiply", "EQUAL_TO"),
                                    ("gcm_double", "unresolved secret store"),
                                    ("gcm_mix", "LOAD_ELEMENT"),
-                                   ("gcm_encrypt", "EQUAL_TO"),
-                                   ("gcm_difference", "EQUAL_TO")):
+                                   ("gcm_encrypt", "EQUAL_TO")):
                     with self.subTest(target=target, routine=name):
                         body = routine(dump, "@" + name)
                         if name == "gcm_encrypt":
                             self.assertIn("LOAD_FIELD u32", body)
                         with self.assertRaisesRegex(ValueError, sink):
                             audit(body, kernels=KERNELS["gcm"])
+                with self.subTest(target=target, routine="equal_constant_time"):
+                    with self.assertRaisesRegex(ValueError, "EQUAL_TO"):
+                        audit_equality(routine(dump, "@equal_constant_time"))
 
     def test_secret_parameters(self):
         from scripts.crypto.hash_flow import secret_parameters

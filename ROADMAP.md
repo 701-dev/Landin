@@ -295,10 +295,10 @@ explanation of placement choices beyond instruction selection. Gate run
 
 ### R16.96 — Optimizing passes rewrite in place
 
-Status: planned
+Status: complete
 Depends on: none
 
-Takes `SR-3453`. The optimizing passes rebuild the whole program's code
+Takes SR-3453. The optimizing passes rebuild the whole program's code
 vector by appending 320-byte instructions, and readers copy a record for
 each element they look at: copying is 13% to 17% of a large compile's
 samples at `speed` and vector growth another 8% to 18%, and
@@ -318,6 +318,32 @@ and 17 origins, a cyclic join and a compaction that removes nothing; the
 determinism manifest and every size baseline byte-identical to the base
 on every target; `SR-3453` deleted, or cut to the rebuilds left with
 their measured cost.
+
+Done: `Landin.IR.Origins.Fenced` uses a bounded 16-element value set with
+overflow preserved and reused scratch buffers; `Landin.IR.Rewriting.Compact`
+compacts `Code`, `Blocks` and `Assembly_Operands` in place and truncates
+once when `Additions` is empty (pre-reserving when non-empty); `Hoisting`,
+`Distinct_Scalars`, `If_Conversion`, `Loop_Vectors`, `Step_Vectors`,
+`In_Place`, `Simplification` and `Scalar_Replacement` read instructions by
+`Constant_Reference`, skip `If_Conversion`'s rebuild when no branches
+convert, pre-reserve capacities, and reuse main-loop operand vectors
+(`Distinct_Scalars.One` and `Hoisting.Remake` keep local operand scratch).
+Release `refine compile --emit asm --optimize speed` user instructions vs
+base `97f8cef0398b` (`measure-library-linalg` / `regex-redux` / `pidigits`):
+base 17.66B / 9.78B / 3.76B (523.1 / 317.1 / 148.4 MiB RSS); `Origins` alone
+-4.23% / -3.82% / -3.68%; `Compact` alone -3.01% / -2.21% / -2.09%; five
+passes alone -2.97% / -2.43% / -2.40%; extra readers alone -2.90% / -2.37% /
+-2.39%; all together 15.48B (-12.33%, 523.4 MiB) / 8.77B (-10.32%, 317.7
+MiB) / 3.38B (-10.04%, 146.0 MiB). Self copying (`memmove`/`memcpy`) fell
+21.65% / 17.20% / 17.56% to 15.25% / 11.73% / 12.53%; inclusive
+`Code_Vectors.Insert__4` fell 2.00% / 1.62% / 1.23% to 0.58% / 0.50% /
+0.55%. All 80,190 determinism manifest entries (310 fixtures, all targets)
+are byte-identical (`sha256: 5477fa19...`); `modes` (38,620 requests) had 0
+disagreements; 8-target `measure.py size` compared against `97f8cef0398b`
+across 3,744 configurations (0 moves, 0 undeclared, 0 unrecorded; Darwin and
+FreeBSD size lanes pending batch gate); `scaling.sh` passed. `ir opt` covers empty-set via unseeded cycle (`Fenced`
+directly), 16/17 origins, seeded cycle and no-op compaction. `SR-3453` is
+cut to `Inlining` (6.54% to 7.87% inclusive). Batch 56 gate: run `50497291916`.
 
 ### R16.97 — Cortex-M's 64-bit values in register pairs
 
@@ -433,7 +459,7 @@ parameter slot and pressure-weighed placement.
 
 ### R16.101 — Specialized instances without their tables
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -454,6 +480,23 @@ fewer instructions and no larger `.text`; output byte-identical with
 `--specialize=off`; the verifier, the C ABI fixtures and a `--debug=full`
 session stepping through a specialized function unchanged; `SR-4021`
 deleted, or rewritten to the cause found.
+
+Done: on 97f8cef0398b the table parameter was the whole remaining
+instruction difference at `speed` on x86-64. D6957 drops a table nothing
+in a proven instance reads, and its argument at every call. At `speed` the
+generic reads and writes now retire exactly the instructions of those
+naming the format on x86-64, though x86-64 elapsed time was not
+measured under control; arm64 timings are within 1%. The `size`
+criterion is not met: there the table is not the cause, since D211's cost
+weighing declines the generic's three instances, which stay indirect and
+up to 3% slower on arm64; SR-4287 records it. `core/map` and `core/sort`
+retire up to 0.5% fewer instructions at `speed` (`sort-f64` 21%, a copy
+D339's budget now admits), with smaller `.text`. With `--specialize=off`
+the base and the change emit byte-identical assembly for every runtime
+fixture they target, on x86-64 at `speed` and `size` and the
+specialization fixtures on arm64, given each fixture's roots, link and sources:
+3,163 comparisons. `SR-4021` is deleted; SR-4286 records the frame space the
+unread slots keep. Batch 56 gate: run `50497291916`.
 
 ### R16 gate
 
@@ -665,7 +708,7 @@ and the library guide distinguishes 32-bit and 64-bit limbs. Gate run
 
 ### R22.115 — The library measured again, with parts for the new modules
 
-Status: planned
+Status: complete
 Depends on: none
 
 `library-costs.md`'s table of every operation predates `R22.110` to
@@ -691,9 +734,35 @@ they add to each lane stated; the table of every operation and the part
 means regenerated, each new leader attributed to the library or the
 compiler; `docs/benchmarks.md` and the performance page current.
 
+Done: Added `wire` (23 operations, 10 modules) and `crypto` (15 operations,
+7 modules, portable C primary and wolfSSL 5.9.1 / libblake3 second
+references per maintainer decision) under `compiler/tests/measure/library/`
+and `compiler/tests/fixtures/runtime/measure-library-{wire,crypto}`, with
+reference choices recorded in `D6917` (noting the handwritten C++ RFC 4180
+streaming-loop exception for CSV, as pinned nixpkgs's `rapidcsv` 8.99 is
+DOM-only). Recorded 288 size baseline keys
+across the five nix hosted targets (`linux-x86-64`, `linux-arm64`,
+`linux-rv64`, `windows-x86-64`, `windows-arm64`; +44 s combined) and 72
+`linux-rv64` instruction keys (+21 s); `library-wire` and `library-crypto`
+`all 1` run in 0.45 s and 0.67 s (`pair_seconds` 6 and 8). Ran the full
+7-part library comparison and Benchmarks Game on a rented Hetzner CCX33
+(x86-64) and the Cortex-X925 arm64 workstation at `97f8cef0398b`
+(`library-runs/2026-12-19-*`, `benchmarks-runs/2026-12-19-*`): 155 primary
+rows (154 ratios, 153 checked agreements, `cache-clean-cacheless` unreferenced,
+`text-format-f64` `compare: none`) and 21 agreeing second references, zero
+disagreements; part geometric means x86-64/arm64 are `methods` 1.08/0.99,
+`wire` 1.25/1.66, `linalg` 1.72/2.07, `text` 1.89/2.01, `numbers` 2.11/2.36,
+`data` 2.29/2.26, `crypto` 10.85/12.53 portable C (52.12/16.85 vs wolfSSL
+5.9.1 over 14 ops); Benchmarks Game geometric mean dropped to 1.23x C on
+CCX33 and 1.15x C on Cortex-X925. Regenerated `library-costs.md` with all
+new leaders attributed, updated `docs/benchmarks.md`, `docs/measurement.md`
+and the performance dashboard. The 144 `darwin-arm64` (36), `freebsd-x86-64`
+(72) and `freebsd-arm64` (36) size keys wait for the batch gate's
+`measure-size` artifacts. No library code changed. Batch 56 gate: run `50497291916`.
+
 ### R22.116 — An exact high product in `trig_f32`
 
-Status: planned
+Status: complete
 Depends on: none
 
 Takes `SR-2756`'s `trig_f32` clause. `core/math`'s `multiply_high` drops
@@ -714,9 +783,19 @@ trigonometry fixtures no larger, with no double soft float linked;
 `SR-2756` cut to its `bits.read_u32`, hardware AES-GCM and Cortex-M0
 `f32` clauses.
 
+Done: D4155 now takes D4820's exact high word at all eight sites on
+x86-64, arm64 and RV64. Loading the reciprocal slope whole prevented
+early constant folding, and forming the sine argument first removed
+two x86-64 spills. Sine, cosine and tangent took 7.7%, 8.3% and 35.5%
+less time on arm64 and 3.2%, 2.0% and 60.4% less on x86-64. No result
+changed over all `f32` inputs, and MPFR measured at most 0.5003 ulp.
+Small targets retain the three products. D5900's conversion shrank the
+`size/auto` probes by 36 bytes of text on Cortex-M0 and 96 on RV32IMAC,
+with no double helper. Removed the trig clause of `SR-2756`. Batch 57 gate: run `50527893577`.
+
 ### R22.117 — `strings/regex`'s search, captures and compile
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -740,9 +819,20 @@ on `runtime/regex-engines-agree`, `regex-linear-time`,
 unchanged; firmware images that reach `strings/regex` within their
 limits, a part that costs flash kept under `library_kernels`.
 
+Done: The forward DFA caches row offsets and flags together. Searches
+borrow the tables and accept one-byte prefixes after the watch counts
+them. The compiler builds ASCII classes directly from sorted ranges,
+and replacement appends a literal template in one call. Against
+`9d0bb1d74024`, median wall time fell on x86-64 and arm64 respectively
+by 22% and 46% for replace, 8% and 16% for captures, 8% and 20% for
+level, 13% and 27% for IP and 7% and 8% for compile. Variants took 12%
+and 27% less time and regex-redux 9% and 18% less. The seeded comparison
+gave identical work and fallbacks with the kernels on and off, and the
+56 firmware images met their limits. Batch 57 gate: run `50527893577`.
+
 ### R22.118 — `core/text`'s split and replace
 
-Status: planned
+Status: complete
 Depends on: none
 
 `text-split` takes 6.66 times a plain C loop's time on x86-64 and 3.72 on
@@ -760,9 +850,21 @@ included; the `text-*` fixtures unchanged, with cases for an empty
 field, a delimiter at either end and a multi-byte character beside the
 delimiter; firmware images that reach `core/text` within their limits.
 
+Done: A one-byte text separator goes straight to the vector search.
+For patterns up to 16 bytes, replacement scans for the last byte first.
+A growing builder reserves equal-width output once when no input
+borrows its buffer. Against 9d0bb1d74024, split and replace fell from
+8.37 and 2.90 times C to 5.38 and 1.59 on x86-64 (paired medians),
+and from 3.71 and 3.40 to 2.06 and 2.08 on arm64. The other text
+operations kept their instruction sequences. On x86-64, formatting
+f64 and decoding Shift JIS took 9% longer in the combined image,
+within 0.1% when linked at matching addresses. Both hosts kept
+identical code for regex-redux and reverse-complement. SR-4366 records
+the indirect calls left in the split loop. Batch 57 gate: run `50527893577`.
+
 ### R22.119 — The `numeric` leaders
 
-Status: planned
+Status: complete
 Depends on: R22.115
 
 The largest multiples left in `methods` at the last whole-library run,
@@ -785,6 +887,19 @@ bit-identical where the item claims no change; `math_oracle.py` passing
 and the `numeric/learn`, `numeric/optimize` and `numeric/distribution`
 fixtures converging as before; Cortex-M0 sizes of the float fixtures
 within their limits.
+
+Done: Against `9d0bb1d74024` on x86-64/arm64, reusing four contiguous
+features across centres took 0.755/0.627 of the time, skipping the
+standard normal's zero residual 0.947/0.892, computing just the requested
+gamma tail 0.535/0.550 and multiplying directly in the normal range for
+complex exp 0.884/0.777 at f64. Firmware retains the original distance
+loop to fit the RV32 shared learning image. BFGS already vectorizes its
+single update pass and explicit groups cost 3.47 times as much on arm64,
+so it stands. `compiler/tests/measure/library-costs.md` records the
+profiles, placement test for negation and comparison of all 25 methods.
+The reference checks, convergence fixtures and 100,000 complex oracle
+inputs per width passed. The Cortex-M0 float fixture used at most
+16,272 of 32,768 flash bytes.
 
 ### R22 gate
 
@@ -1447,7 +1562,7 @@ retained mode and a refusal into a tree, split so each fits 32 KiB
 unoptimized. Its benchmark (`--option=bench=true`, x86-64, `speed`) wrote
 MessagePack within 1% of the direct calls, read it and JSON up to 5%
 slower and wrote JSON 7% slower (at `size`, MessagePack read 6% slower and the rest
-within 3%) with no evidence call left indirect, filed as SR-4021; SR-4020 files the reader-first declaration
+within 3%) with no evidence call left indirect, filed as `SR-4021`; SR-4020 files the reader-first declaration
 order that lent text forces. The docs checker no longer takes a
 parameter's `data.rows` for `core/data`'s. Tier 2 gate run 49787685993
 (batch-46) passed.
@@ -1664,8 +1779,8 @@ the exchange, signing and verification examples kept all three within
 32 KiB of flash at every profile. [Verification](docs/crypto-verification.md#curve25519)
 covers source-linked Z3 checks and their failing bound, the RFC and
 Wycheproof vectors, secret flow on eleven targets, native dudect samples
-and the wolfSSL comparison. SR-4134 records the citation check’s refusal
-of the key exchange function name. Tier 2 gate run 50092723280 (batch-52)
+and the wolfSSL comparison. `SR-4134` recorded the citation check’s refusal
+of the key exchange function name, which it now accepts. Tier 2 gate run 50092723280 (batch-52)
 passed.
 
 ### Continuous crypto validation and hardening
@@ -1758,7 +1873,7 @@ whole result is folded each refused; WebAssembly rows in the control
 records for all three targets, the wipe's stores counted in the module;
 a changed body invalidating its reviewed record.
 
-Done: D6997-D7000. `scripts/crypto/machine_flow.py` interprets the
+Done: D6997, D6998, D7000. `scripts/crypto/machine_flow.py` interprets the
 emitted code, assembly or module, of the 68 inventory routines. With
 the item's debug compiler it cleared all 9,520
 checks, 14 targets at 35 levels by four profiles, the matrix printed,
@@ -1771,8 +1886,7 @@ returned comparison fails on Cortex-M0 and Xtensa alone, where the
 backend makes it by a branch; a secret negation is clean at machine
 level everywhere. `aead_flow.py` audits the four wrappers, 1,144
 audits. The three WebAssembly targets have control records, each wipe
-one zero store. Xtensa truth values lost their branch (D6998) and
-GCM's difference became one word (D6999); the Xtensa QEMU runs of seven
+one zero store. Xtensa truth values lost their branch (D6998); the Xtensa QEMU runs of seven
 crypto fixtures passed on both chips. A changed body invalidating its
 record is a unit test, as are the four soundness gaps the first review
 found and the item closed: a carry chain's carry, a conditional
@@ -1781,7 +1895,7 @@ read alike. Rows SR-4306, SR-4307.
 
 ### R29.70 — Misuse refused at the call
 
-Status: planned
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1807,6 +1921,15 @@ accepts the tag and refuses every one-bit change of it; overlap fixtures
 for each module; Wycheproof's HMAC-SHA-256 and HMAC-SHA-512 files run
 through the new verification, their accepted and refused counts
 recorded; every firmware fixture within its flash and stack limits.
+
+Done: D7017. SHA-2, HMAC and BLAKE3 trap on zeroed and consumed states.
+The compressors trap on a failed word read. AEAD, HKDF and curve
+outputs check for overlap. Both HMAC verifiers and the three private
+comparisons use `mem.equal_constant_time`, checked in IR and assembly.
+Each pinned HMAC file gave 33 accepted and 54 refused full tags and
+87 refused short tags. Sharing the initial SHA state between HMAC
+pads kept HKDF-SHA-512 within the Cortex-M0 stack at 3,880 bytes.
+All 924 images of the 33 crypto fixtures fit their limits. Batch 57 gate: run `50527893577`.
 
 ### R29.80 — Erasure complete and measured
 
@@ -1862,7 +1985,7 @@ passing, with the cost in instructions and bytes an entry recorded.
 
 ### R29.100 — Proofs for Poly1305 and Ed25519's scalar arithmetic
 
-Status: planned
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1886,6 +2009,12 @@ against an independent integer oracle at zero, either side of each
 modulus, maximal digits and long carry chains; all of it run by
 `R29.50`'s lanes.
 
+Done: The batch crypto lane checks source-linked Poly1305 and scalar
+proofs, four counterexamples and 111 compiled integer comparisons. The
+third pass control needs independent first-pass carry and remainder.
+The block bound proves that the second pass alone clears a reachable
+carry. Both source pins reject constant and loop-bound edits. Batch 57 gate: run `50527893577`.
+
 ### R29.110 — Wider vectors, differential runs and chunked input
 
 Status: planned
@@ -1895,8 +2024,8 @@ Review: required
 The wolfSSL comparison covers SHA-256, the AEADs and the curve at 112 or
 113 fixed cases each; SHA-512, SHA-3, SHAKE, BLAKE3, HMAC and HKDF have
 none, and nothing splits a streaming input at arbitrary points, where
-streaming hashes break. Wycheproof's HMAC and HKDF files join the
-runner by pinned commit, each refresh reviewed case by case. The
+streaming hashes break. Wycheproof's HKDF files join the pinned HMAC
+files in the runner, each refresh reviewed case by case. The
 comparison grows to every hash, HMAC and HKDF against wolfSSL, and
 BLAKE3 against its reference vectors. A seeded differential run
 exercises lengths around each block, rate and chunk boundary with random
@@ -2088,7 +2217,7 @@ limits on locals and parameters, and excessive nesting on Node. Wasmtime
 and Node ran 1,198 fixtures with identical debug and release output.
 Another 285 gave the expected refusals and two require page protection.
 Both compilers agreed on 5,328 Wasm manifest requests. Sizes are in
-`docs/measurement.md`. SR-4204 records batch isolation for form edits.
+`docs/measurement.md`. `SR-4204` recorded batch isolation for form edits, now SR-2534's.
 Gate run `50233044131` passed on `42ca9ec92074`.
 
 ### R30.30 — `wasm32-wasi`
@@ -2319,9 +2448,11 @@ Done: the README's install routes moved to `docs/install.md`, a page of
 the site's language group behind the README's table (Q-1301, so the item
 gates alone), and the musl account to `compiler/ada/TOOLCHAIN.md`; the
 README fell from 843 lines to 511. A table under "What to read
-next" and a line under the front page's cards reach projects, data
-formats, dates, cryptography, HTTP and WebAssembly in one click, and
-WebAssembly has its own targets table. The dice listing writes `{:2}`
+next" reaches projects, data formats, dates, cryptography, HTTP and
+WebAssembly in one click, and a line under the front page's cards
+reaches each of them in one too, except cryptography, whose link goes
+to that table and its modules in a second; WebAssembly has its own
+targets table. The dice listing writes `{:2}`
 and `{:3}` with its output unchanged. Gemini's newcomer audits and GPT's
 accuracy audit and three re-reads ran before and after; every open
 finding is fixed or declined in

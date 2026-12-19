@@ -13,16 +13,18 @@ import tempfile
 
 if __package__:
     from .aead_flow import PROFILES
-    from .hash_flow import TARGETS, audit
+    from .hash_flow import TARGETS, audit, audit_equality, secret_parameters, status_comparison
 else:
     from aead_flow import PROFILES
-    from hash_flow import TARGETS, audit
+    from hash_flow import TARGETS, audit, audit_equality, secret_parameters, status_comparison
 
 
 SOURCE = Path("scripts/crypto/curve.ldn")
 MODULE = "core.curve25519."
 FIELD = "address of [17]u32"
 SLICE = "elements 2 of usize"
+EQUALITY = "core.mem.equal_constant_time"
+OVERLAPS = "core.mem.overlaps"
 STATE = "address of struct (" + "[17]u32," * 8 + "[32]u8,u32) nominal x_state"
 POINT_SHAPE = "struct (" + ",".join(["[17]u32"] * 4) + ") nominal ed_point"
 POINT = "address of " + POINT_SHAPE
@@ -64,6 +66,8 @@ KERNELS = {
 }
 SIGNATURES = {MODULE + name: contract for name, contract in KERNELS.items()}
 SIGNATURES["core.bits.ct_eq"] = (("u32", "u32"), (1, 2))
+SIGNATURES[EQUALITY] = ((SLICE, SLICE), ())
+SIGNATURES[OVERLAPS] = ((SLICE, SLICE), ())
 CALLS = {*SIGNATURES, "core.mem.zero_explicit", "core.panic.require",
          "core.sha2.new_512", "core.sha2.update_512", "core.sha2.finalize_512"}
 PRODUCTS = {MODULE + name for name in ("fe_reduce", "fe_mul", "ed_mul_add")}
@@ -87,24 +91,23 @@ PUBLIC = {MODULE + name for name in (
     "ed_decode_negative", "ed_equation", "ed_verify")}
 
 
-def status_comparison(body):
-    """Allow only the last zero test feeding the X25519 return slot."""
-    result = re.search(r"^  slot (\d+) \S+ bool return$", body, re.M)
-    status = re.search(
-        r"^    (\d+) NOT_EQUAL_TO bool <- (\d+) (\d+)\n"
-        r"    \d+ STORE slot (\d+) <- \1\n"
-        r"(?:    (\d+) LOAD bool slot \4\n    \d+ LEAVE <- \5|    \d+ LEAVE <- \1)$",
-        body, re.M)
-    if (not result or not status or result[1] != status[4]
-            or not re.search(rf"^    {status[3]} NUMBER u32 0$", body, re.M)):
-        raise ValueError("x25519: expected final zero test")
-    return status[1]
-
-
 def check_kernel(body):
     name = body.split()[2]
     if name not in SIGNATURES:
         raise ValueError(f"unknown kernel {name}")
+    if name == EQUALITY:
+        secret_parameters(body, name, SIGNATURES)
+        audit_equality(body)
+        return
+    if name == OVERLAPS:
+        secret_parameters(body, name, SIGNATURES)
+        # Its callers may use this result in control flow. Only slice
+        # descriptors may be read, even when the slices hold secrets.
+        if re.search(r"^  inline |^    \d+ (?:CALL|LOAD_INDIRECT|LOAD_ELEMENT)\b"
+                     r"|^    \d+ LOAD_FIELD (?!usize )", body, re.M):
+            raise ValueError(f"{name}: expected address and length operations only")
+        audit(body, kernels=(OVERLAPS,), public_inputs=True)
+        return
     result = "none"
     if name in PUBLIC or name == MODULE + "x25519":
         result = "bool"
@@ -113,9 +116,9 @@ def check_kernel(body):
         result = "u32"
     if f" result {result} signature " not in body.partition("\n")[0]:
         raise ValueError(f"{name}: unexpected result signature")
-    audit(body, kernels=CALLS if name in PUBLIC else CALLS - PUBLIC,
+    audit(body, kernels=CALLS if name in PUBLIC else CALLS - PUBLIC - {EQUALITY},
           signatures=SIGNATURES, products=PRODUCTS, forwarders=FORWARDERS,
-          public_inputs=name in PUBLIC,
+          public_inputs=name in PUBLIC, public_calls=(OVERLAPS,),
           disclosure=status_comparison(body) if name == MODULE + "x25519" else None)
 
 

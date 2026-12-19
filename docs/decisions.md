@@ -457,6 +457,7 @@ call deduces, and the erased pair behind `any`.
 | [D1364](decisions/D1364.md) | An entry is called through a concrete type's name |
 | [D1368](decisions/D1368.md) | A report made in an instance names it |
 | [D6508](decisions/D6508.md) | An evidence call whose argument has its own `try` is specialized as a call without one is |
+| [D6957](decisions/D6957.md) | A specialized instance drops the tables nothing in it reads |
 
 ## MODULES AND COMPILE TIME
 
@@ -1198,6 +1199,7 @@ contract an optimization has to keep.
 | [D6795](decisions/D6795.md) | A WASI command starts at _start and exits through Preview 1 |
 | [D6796](decisions/D6796.md) | Browser fibres have two stack limits |
 | [D6998](decisions/D6998.md) | Xtensa makes a comparison's truth value without a branch |
+| [D6917](decisions/D6917.md) | The wire and crypto parts compare against nixpkgs' C and C++ libraries, with portable C and wolfSSL beside each other for crypto |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 
@@ -1863,5 +1865,5 @@ because writing the text layer is what forced them.
 | [D6653](decisions/D6653.md) | A map holds at most 2^32 entries in 16-byte buckets |
 | [D6817](decisions/D6817.md) | The cryptography's evidence runs in the gate, and a check that cannot run fails |
 | [D6997](decisions/D6997.md) | The emitted code of every crypto routine is checked at every CPU level and profile |
-| [D6999](decisions/D6999.md) | AES-GCM's tag difference is one 32-bit word |
 | [D7000](decisions/D7000.md) | A WebAssembly build is checked as a module, and its engine's time is not promised |
+| [D7017](decisions/D7017.md) | HMAC verification consumes the state and checks a full tag |

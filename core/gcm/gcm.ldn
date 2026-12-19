@@ -189,45 +189,51 @@ gcm_wipe: (inout s: gcm_state) -> none =
     mem.zero_explicit(raw.val[0..<sizeof gcm_state])
 end gcm_wipe
 
+gcm_tag: (inout s: gcm_state, tag: []mut u8) -> none =
+    for i in usize(0)..<16 do
+        shift := u64(7 - (i & 7)) << 3
+        tag[i] = u8((s.sum[i >> 3] >> shift) & 255)
+    end for
+end gcm_tag
+
 --- Encrypt input and authenticate aad and the ciphertext with AES-GCM.
 --- Use a 16-, 24- or 32-byte key. Never reuse a 12-byte nonce with that key.
 --- Keep the 16-byte tag and input-sized output separate from each other
---- and all inputs. Supply at most 2^36 - 32 input and 2^61 - 1 aad bytes.
+--- and all inputs. Overlap traps before writing. Supply at most
+--- 2^36 - 32 input and 2^61 - 1 aad bytes.
 public seal: (key: []u8, nonce: []u8, aad: []u8, input: []u8,
               output: []mut u8, tag: []mut u8) -> none =
     gcm_check(lenof key, lenof nonce, lenof aad, lenof input, lenof output, lenof tag)
+    panic.require(not (mem.overlaps(output, key) or mem.overlaps(output, nonce)
+                       or mem.overlaps(output, aad) or mem.overlaps(output, input)
+                       or mem.overlaps(output, tag)))
+    panic.require(not (mem.overlaps(tag, key) or mem.overlaps(tag, nonce)
+                       or mem.overlaps(tag, aad) or mem.overlaps(tag, input)))
     mut s: gcm_state = zeroed
     rounds := lenof key / 4 + 6
     gcm_expand(s, key, rounds)
     gcm_crypt(s, rounds, nonce, input, output)
     gcm_authenticate(s, rounds, nonce, aad, output)
-    for i in usize(0)..<16 do
-        shift := u64(7 - (i & 7)) << 3
-        tag[i] = u8((s.sum[i >> 3] >> shift) & 255)
-    end for
+    gcm_tag(s, tag)
     gcm_wipe(s)
 end seal
-
---- The difference fits a byte, so fold it in one word: a 32-bit target
---- then tests it once, not each half of a u64 in turn.
-gcm_difference: (inout s: gcm_state, tag: []u8) -> (difference: u32) =
-    difference = 0
-    for i in usize(0)..<16 do
-        shift := u64(7 - (i & 7)) << 3
-        difference = difference | u32(u64(tag[i]) ^ ((s.sum[i >> 3] >> shift) & 255))
-    end for
-end gcm_difference
 
 --- Verify the full tag before decrypting. On failure return false and leave
 --- output unchanged. Use the same lengths and separate buffers as for seal.
 public open: (key: []u8, nonce: []u8, aad: []u8, input: []u8,
               output: []mut u8, tag: []u8) -> (ok: bool) =
     gcm_check(lenof key, lenof nonce, lenof aad, lenof input, lenof output, lenof tag)
+    panic.require(not (mem.overlaps(output, key) or mem.overlaps(output, nonce)
+                       or mem.overlaps(output, aad) or mem.overlaps(output, input)
+                       or mem.overlaps(output, tag)))
     mut s: gcm_state = zeroed
     rounds := lenof key / 4 + 6
     gcm_expand(s, key, rounds)
     gcm_authenticate(s, rounds, nonce, aad, input)
-    ok = gcm_difference(s, tag) == 0
+    mut expected: [16]u8 = zeroed
+    gcm_tag(s, expected)
+    ok = mem.equal_constant_time(tag, expected)
+    mem.zero_explicit(expected)
     if ok then gcm_crypt(s, rounds, nonce, input, output) end if
     gcm_wipe(s)
 end open

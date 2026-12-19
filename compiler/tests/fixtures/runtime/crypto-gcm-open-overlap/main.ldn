@@ -1,0 +1,10 @@
+import core/gcm
+
+public main: () -> (code: i32) =
+    key: [16]u8 = zeroed
+    nonce: [12]u8 = zeroed
+    input: [4]u8 = zeroed
+    mut buffers: [19]u8 = zeroed
+    _ = gcm.open(key, nonce, input[0..<0], input, buffers[15..<19], buffers[0..<16])
+    code = 42
+end main
