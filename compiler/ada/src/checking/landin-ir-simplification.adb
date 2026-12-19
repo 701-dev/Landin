@@ -10,6 +10,7 @@ with Landin.IR.Rewriting;
 with Landin.IR.Scalar_Replacement;
 with Landin.IR.Scratch_Arrays;
 with Landin.IR.Shape_Measurement;
+with Landin.IR.Vector_Slots;
 with Landin.IR.Verifier;
 with Landin.Source.Names;
 with Landin.Targets.Layouts;
@@ -823,6 +824,12 @@ package body Landin.IR.Simplification is
          end;
          Required (Positive (Item)) := Parameter;
       end Find_Required;
+
+      --  Folding can make a run-time index a constant lane. Only
+      --  routines with such a read need forwarding again after it
+      --  becomes a whole load and an extraction.
+      Revisit_Owner : constant Flags.Owner := Flags.Create (Item_Count (Into));
+      Revisit : Flags.Elements renames Revisit_Owner.Data.all;
 
       procedure Simplify
         (Item : Item_Id; Keep : in out Rewriting.Keep_Vectors.Vector);
@@ -2064,6 +2071,15 @@ package body Landin.IR.Simplification is
                     (Code.First_Arg + A, Alias (Positive
                        (Into.Operands.Element (Code.First_Arg + A))));
                end loop;
+               if Code.Op = Load_Element and then Code.Slot /= No_Slot
+                 and then Is_Vector_Slot (Into, Item, Code.Slot)
+                 and then Integer_Constant (Operand (Code, 1))
+                 and then Numeric (Operand (Code, 1)) in 0 ..
+                   Integer_Value
+                     (Slot_Array_Length (Into, Item, Code.Slot)) - 1
+               then
+                  Revisit (Positive (Item)) := True;
+               end if;
                if Carriable (Code) then
                   for Index in 1 .. Carried_Count loop
                      --  Within its own block the earlier read is the
@@ -4644,6 +4660,22 @@ package body Landin.IR.Simplification is
          end loop;
          Rewriting.Compact (Into, Keep);
       end;
+      if (for some Again of Revisit => Again) then
+         Verifier.Verify_Pass (Into, Facts);
+         Vector_Slots.Run_On_Verified
+           (Into, Facts, Objective, Lanes_Only => True);
+         declare
+            Keep : Rewriting.Keep_Vectors.Vector :=
+              Rewriting.Keep_Vectors.To_Vector (True, Into.Code.Length);
+         begin
+            for I in Revisit'Range loop
+               if Revisit (I) then
+                  Simplify (Item_Id (I), Keep);
+               end if;
+            end loop;
+            Rewriting.Compact (Into, Keep);
+         end;
+      end if;
       --  D5141: a float's bits read through its address, once forwarding
       --  has given the load through it the address itself.
       Bit_Casts.Apply (Into, Facts, Objective);
