@@ -988,9 +988,19 @@ def generate(family, report=False):
                               window=REPORT_WINDOW if report else WINDOW))
     out.append("\n" + control_key(family) + "\n")
     out.append(family.declarations + "\n")
+    #  Every secret once, in one array; a row names an entry's pattern by
+    #  where it lies, so an image carries each secret's bytes once.
+    blob, offsets, rows, notes = bytearray(), {}, [], []
     for e, entry in enumerate(family.entries, start=1):
         for p, (label, data) in enumerate(entry.patterns):
-            out.append(f"--  {entry.name}: {label}\n" + literal(f"secret_{e}_{p}", data))
+            if data not in offsets:
+                offsets[data] = len(blob)
+                blob += data
+            start = offsets[data]
+            rows.append(f"[{e}, {p}, {start}, {start + len(data)}]")
+            notes.append(f"--  {e}.{p} {entry.name}: {label}\n")
+    out.append("".join(notes) + literal("secrets", bytes(blob)))
+    out.append(f"rows: [{len(rows)}][4]usize = [\n    " + ",\n    ".join(rows) + "]\n")
     out.append("\nrun: (entry: u32) -> none =\n    if entry == 0 then\n        leak()\n")
     for e, entry in enumerate(family.entries, start=1):
         out.append(f"    elsif entry == {e} then\n        run_{e}()\n")
@@ -998,19 +1008,28 @@ def generate(family, report=False):
     for e, entry in enumerate(family.entries, start=1):
         out.append(f"\n--  {entry.name}\nrun_{e}: () -> none =\n{entry.call}end run_{e}\n")
     out.append(REPORT_RESIDUE if report else FIXTURE_RESIDUE)
-    out.append("\ncheck: (entry: u32) -> (code: i32) =\n    none_held: []u8 = snapshot[0..<0]\n"
-               "    code = 0\n    if entry == 0 then\n"
-               "        code = residue(0, 0, control_key, none_held)\n")
-    for e, entry in enumerate(family.entries, start=1):
-        out.append(f"    elsif entry == {e} then\n")
-        state = (f"bytes_at(usize(addr {entry.state[0]}), sizeof {entry.state[1]})"
-                 if entry.state else "none_held")
-        out.append(f"        held := {state}\n")
-        for p, _ in enumerate(entry.patterns):
-            out.append(f"        code = residue({e}, {p}, secret_{e}_{p}, held)\n")
-            if not report:
-                out.append("        return when code <> 0\n")
-    out.append("    end if\nend check\n")
+    out.append("\n--  The state an entry returns, or none.\n"
+               "held_by: (entry: u32) -> (held: []u8) =\n    held = snapshot[0..<0]\n")
+    stateful = [(e, entry) for e, entry in enumerate(family.entries, start=1) if entry.state]
+    for i, (e, entry) in enumerate(stateful):
+        out.append(f"    {'if' if i == 0 else 'elsif'} entry == {e} then\n"
+                   f"        held = bytes_at(usize(addr {entry.state[0]}), "
+                   f"sizeof {entry.state[1]})\n")
+    out.append("    end if\n" if stateful else "    _ = entry\n")
+    out.append("end held_by\n")
+    out.append("""
+check: (entry: u32) -> (code: i32) =
+    code = residue(0, 0, control_key, snapshot[0..<0])
+    return when entry == 0
+    code = 0
+    held := held_by(entry)
+    for row in rows do
+        if row[0] == usize(entry) then
+            code = residue(entry, u32(row[1]), secrets[row[2]..<row[3]], held)
+""" + ("" if report else "            return when code <> 0\n") + """        end if
+    end for
+end check
+""")
     out.append(PROBE)
     count = len(family.entries)
     if report:
