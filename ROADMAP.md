@@ -762,7 +762,7 @@ and the performance dashboard. The 144 `darwin-arm64` (36), `freebsd-x86-64`
 
 ### R22.116 — An exact high product in `trig_f32`
 
-Status: planned
+Status: active
 Depends on: none
 
 Takes `SR-2756`'s `trig_f32` clause. `core/math`'s `multiply_high` drops
