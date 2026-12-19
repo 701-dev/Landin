@@ -2245,7 +2245,7 @@ the rewrites, and verifies `python3 check.py` and zero lost meaning.
 
 ### R32.20 — Second newcomer pass, with the first pass's open findings
 
-Status: planned
+Status: active
 Depends on: none
 
 Takes `SR-3881`. The surface is `README.md`, `tour.md`'s opening and its
