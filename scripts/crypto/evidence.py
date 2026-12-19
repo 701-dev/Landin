@@ -46,7 +46,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import lane_refine  # noqa: E402
 
 from scripts.crypto import (aead, aead_flow, arithmetic, arithmetic_proof, curve,
-                            curve_flow, field, hash_flow, limb_math, reference, stream, vectors)
+                            curve_flow, field, hash_flow, hkdf, limb_math, reference, stream, vectors)
 from scripts.crypto.hash_flow import TARGETS
 from scripts.crypto.aead_flow import PROFILES
 
@@ -289,6 +289,7 @@ def wycheproof(args):
     hmac_native = ctypes.CDLL(str(hmac_library.resolve()))
     hmac_counts = vectors.pinned_wycheproof(
         args.vectors, lambda width: vectors.landin_verifier(hmac_native, width))
+    hkdf_text = hkdf.check(args.vectors, ctypes.CDLL(str(candidate(args, ROOT / "scripts/crypto/hkdf.ldn"))))
     hmac_text = "; ".join(
         f"{name} {accepted} accepted, {refused} full tags refused, {truncated} truncated tags refused"
         for name, (accepted, refused, truncated) in hmac_counts.items())
@@ -297,7 +298,7 @@ def wycheproof(args):
     return (f"{aead_text}; X25519 {x_cases} cases ({zero} zero results refused); "
             f"Ed25519 {ed.get('valid', 0)} valid, {ed.get('invalid', 0)} invalid, "
             f"{ed.get('acceptable', 0)} acceptable ({accepted} accepted); "
-            f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors; {hmac_text}")
+            f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors; {hmac_text}; {hkdf_text}")
 
 
 def wolfssl_library(args):
@@ -349,6 +350,7 @@ def seeded(args):
     # detecting the deliberate one-byte change in the padding rule.
     root = Path(tempfile.mkdtemp(dir=args.work))
     shutil.copytree(ROOT / "core", root / "core")
+    shutil.copytree(ROOT / "platform", root / "platform")
     sha = root / "core/sha2/sha256.ldn"
     original = sha.read_text()
     marker = "s.block[s.used] = 0x80"
