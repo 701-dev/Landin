@@ -10,7 +10,8 @@ development shell's build tag, compiler/ada/build/$LANDIN_BUILD_TAG/debug.
 
 `batch` is what every batch's `crypto` job runs: the three secret-flow
 audits over the eleven native targets, the compiled leak controls, the Z3
-field and limb proofs and the Wycheproof files kept under
+field, limb, Poly1305 and scalar proofs, the compiled arithmetic oracle
+and the Wycheproof files kept under
 compiler/tests/crypto/wycheproof.  `schedule` is what the nightly schedule
 and a full gate add: the comparison with the pinned wolfSSL and RFC 7748's
 million-step chain.  docs/crypto-verification.md says what each one checks.
@@ -44,7 +45,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import lane_refine  # noqa: E402
 
-from scripts.crypto import aead, aead_flow, curve, curve_flow, field, hash_flow, limb_math, reference
+from scripts.crypto import (aead, aead_flow, arithmetic, arithmetic_proof, curve,
+                            curve_flow, field, hash_flow, limb_math, reference)
 from scripts.crypto.hash_flow import TARGETS
 from scripts.crypto.aead_flow import PROFILES
 
@@ -79,7 +81,7 @@ EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
 HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 22, 32
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
-         "field-proof", "limb-proof", "wycheproof")
+         "field-proof", "limb-proof", "arithmetic-proof", "arithmetic-oracle", "wycheproof")
 SCHEDULE = ("wolfssl", "million")
 
 
@@ -237,6 +239,20 @@ def field_proof(args):
             f"counterexamples found for {', '.join(refuted)}")
 
 
+def prove_arithmetic(args):
+    groups = arithmetic_proof.models()
+    record, refuted = prove(args, groups)
+    if len(groups) != 16 or len(record) != 45 or set(refuted) != {
+        "poly bounds / 14-bit digits",
+        "poly finish / lost first carry within loose bound",
+        "poly finish / dropped third pass",
+        "scalar control / changed order byte",
+    }:
+        raise ValueError("incomplete Poly1305 or scalar proof or missing counterexample")
+    return (f"{len(groups)} groups, {len(record)} obligations under Z3 {Z3_VERSION}; "
+            f"counterexamples found for {', '.join(refuted)}")
+
+
 def limb_proof(args):
     groups = []
     for width in (8, 16, 32, 64):
@@ -329,6 +345,8 @@ CHECKS = {
     "compiled-controls": compiled_controls,
     "field-proof": field_proof,
     "limb-proof": limb_proof,
+    "arithmetic-proof": prove_arithmetic,
+    "arithmetic-oracle": lambda args: arithmetic.oracle(args, candidate),
     "wycheproof": wycheproof,
     "wolfssl": wolfssl,
     "million": million,

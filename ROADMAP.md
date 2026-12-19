@@ -785,7 +785,7 @@ trigonometry fixtures no larger, with no double soft float linked;
 
 ### R22.117 — `strings/regex`'s search, captures and compile
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -808,6 +808,17 @@ on `runtime/regex-engines-agree`, `regex-linear-time`,
 `regex-prefilter-watch` and `regex-redux-patterns`, and the fuzz corpus
 unchanged; firmware images that reach `strings/regex` within their
 limits, a part that costs flash kept under `library_kernels`.
+
+Done: The forward DFA caches row offsets and flags together. Searches
+borrow the tables and accept one-byte prefixes after the watch counts
+them. The compiler builds ASCII classes directly from sorted ranges,
+and replacement appends a literal template in one call. Against
+`9d0bb1d74024`, median wall time fell on x86-64 and arm64 respectively
+by 22% and 46% for replace, 8% and 16% for captures, 8% and 20% for
+level, 13% and 27% for IP and 7% and 8% for compile. Variants took 12%
+and 27% less time and regex-redux 9% and 18% less. The seeded comparison
+gave identical work and fallbacks with the kernels on and off, and the
+56 firmware images met their limits.
 
 ### R22.118 — `core/text`'s split and replace
 
@@ -1922,7 +1933,7 @@ passing, with the cost in instructions and bytes an entry recorded.
 
 ### R29.100 — Proofs for Poly1305 and Ed25519's scalar arithmetic
 
-Status: planned
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1945,6 +1956,12 @@ constant or loop bound in `core/chacha/chacha.ldn` or
 against an independent integer oracle at zero, either side of each
 modulus, maximal digits and long carry chains; all of it run by
 `R29.50`'s lanes.
+
+Done: The batch crypto lane checks source-linked Poly1305 and scalar
+proofs, four counterexamples and 111 compiled integer comparisons. The
+third pass control needs independent first-pass carry and remainder.
+The block bound proves that the second pass alone clears a reachable
+carry. Both source pins reject constant and loop-bound edits.
 
 ### R29.110 — Wider vectors, differential runs and chunked input
 
