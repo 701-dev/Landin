@@ -1,0 +1,20 @@
+--  The curve inventory's caller on WebAssembly, which has no C ABI for
+--  curve.ldn's entry points: main calls each wrapper once so every kernel
+--  is emitted. The machine check reads each routine from its own entry.
+import core/curve25519
+
+public main: () -> (code: i32) =
+    code = 0
+    seed: [32]u8 = zeroed
+    message: [3]u8 = zeroed
+    mut shared: [32]u8 = zeroed
+    mut key: [32]u8 = zeroed
+    mut signature: [64]u8 = zeroed
+    code = 1
+    return when not curve25519.x25519(seed, seed, shared)
+    curve25519.ed_public(seed, key)
+    curve25519.ed_sign(seed, message, signature)
+    code = 2
+    return when not curve25519.ed_verify(key, message, signature)
+    code = 0
+end main

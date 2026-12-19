@@ -1885,7 +1885,7 @@ skipped control fail.
 
 ### R29.60 — Secret flow checked on emitted code, at every level and on WebAssembly
 
-Status: planned
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1912,6 +1912,26 @@ unknown callee, an unproved narrowing and a status used before the
 whole result is folded each refused; WebAssembly rows in the control
 records for all three targets, the wipe's stores counted in the module;
 a changed body invalidating its reviewed record.
+
+Done: D6997, D6998, D7000. `scripts/crypto/machine_flow.py` interprets the
+emitted code, assembly or module, of the 68 inventory routines. With
+the item's debug compiler it cleared all 9,520
+checks, 14 targets at 35 levels by four profiles, the matrix printed,
+no reviewed record needed. `evidence.py` runs `machine-flow` (first
+levels, 3,808 checks) and `machine-controls` on every batch and
+`machine-matrix` on the schedule; the whole batch group passed. Of 13
+controls on 14 targets, the branch, lookup, division, narrowing and
+early-status leaks fail everywhere, an unknown callee is refused, and a
+returned comparison fails on Cortex-M0 and Xtensa alone, where the
+backend makes it by a branch; a secret negation is clean at machine
+level everywhere. `aead_flow.py` audits the four wrappers, 1,144
+audits. The three WebAssembly targets have control records, each wipe
+one zero store. Xtensa truth values lost their branch (D6998); the Xtensa QEMU runs of seven
+crypto fixtures passed on both chips. A changed body invalidating its
+record is a unit test, as are the four soundness gaps the first review
+found and the item closed: a carry chain's carry, a conditional
+increment's range, an arithmetic shift's sign and two disclosures that
+read alike. Rows SR-4306, SR-4307.
 
 ### R29.70 — Misuse refused at the call
 

@@ -46,7 +46,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import lane_refine  # noqa: E402
 
 from scripts.crypto import (aead, aead_flow, arithmetic, arithmetic_proof, curve,
-                            curve_flow, field, hash_flow, limb_math, reference, vectors)
+                            curve_flow, field, hash_flow, limb_math, machine_flow, reference, vectors)
 from scripts.crypto.hash_flow import TARGETS
 from scripts.crypto.aead_flow import PROFILES
 
@@ -78,11 +78,17 @@ EXPECTED_TARGETS = (
     "cortex-m0", "rv32", "xtensa",
 )
 EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
-HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 23, 34
+HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 23 + 4, 34
+#  The emitted-code check: the native targets and the three WebAssembly
+#  ones, the routines of the three inventories in each configuration,
+#  and the 13 controls on each target.
+MACHINE_TARGETS = EXPECTED_TARGETS + ("wasm32", "wasm32-wasi", "wasm32-browser")
+MACHINE_ROUTINES, MACHINE_CONTROLS = 68, 13
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
-         "field-proof", "limb-proof", "arithmetic-proof", "arithmetic-oracle", "wycheproof")
-SCHEDULE = ("wolfssl", "million")
+         "machine-controls", "machine-flow", "field-proof", "limb-proof",
+         "arithmetic-proof", "arithmetic-oracle", "wycheproof")
+SCHEDULE = ("machine-matrix", "wolfssl", "million")
 
 
 class Unavailable(Exception):
@@ -147,8 +153,9 @@ def aead_flow_check(args):
     for (target, profile, _), count in counts:
         total[target, profile] = total.get((target, profile), 0) + count
     complete(total, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
-             AEAD_KERNELS, "AEAD kernels")
-    return (f"{AEAD_KERNELS} AEAD and comparison kernels on {len(TARGETS)} targets by {len(PROFILES)} profiles, "
+             AEAD_KERNELS, "AEAD kernels and wrappers")
+    return (f"{AEAD_KERNELS - 4} AEAD and comparison kernels and 4 wrappers on {len(TARGETS)} targets "
+            f"by {len(PROFILES)} profiles, "
             f"{sum(total.values())} audits")
 
 
@@ -165,6 +172,57 @@ def curve_flow_check(args):
              CURVE_ROUTINES, "curve routines")
     return (f"{inventory} curve routines on {len(TARGETS)} targets by {len(PROFILES)} "
             f"profiles, {sum(counts.values())} audits")
+
+
+def machine_levels(args):
+    """Every target and level `refine targets` lists, synthetic-32 aside,
+    refused unless machine_flow.py's matrix holds exactly them."""
+    listed = subprocess.run([str(args.refine), "targets"], check=True, capture_output=True,
+                            text=True).stdout
+    levels = {}
+    for line in listed.splitlines():
+        m = re.fullmatch(r"([\w-]+): ([^;]*); debug: \w+", line)
+        if m and m[1] != "synthetic-32":
+            levels[m[1]] = tuple(level.strip() for level in m[2].split(","))
+    if set(levels) != set(MACHINE_TARGETS) or len(MACHINE_TARGETS) != len(set(MACHINE_TARGETS)):
+        raise ValueError(f"refine targets lists {sorted(levels)}, expected {sorted(MACHINE_TARGETS)}")
+    if levels != {t: tuple(v) for t, v in machine_flow.LEVELS.items()}:
+        raise ValueError(f"machine_flow.py's levels differ from refine targets: {levels}")
+    return levels
+
+
+def machine_check(args, levels):
+    rows, failures = machine_flow.matrix(args.refine, list(levels), sorted({l for v in levels.values() for l in v}),
+                                         EXPECTED_PROFILES, jobs=args.jobs)
+    print(machine_flow.table(rows, EXPECTED_PROFILES), flush=True)
+    keys = [(t, l, p) for t, ls in levels.items() for l in ls for p in EXPECTED_PROFILES]
+    counts = {key: rows.get(key, [0, 0])[0] for key in keys if key in rows}
+    complete(counts, keys, MACHINE_ROUTINES, "emitted-code routines")
+    if failures:
+        raise ValueError(f"{failures} routine(s) failed or could not be checked")
+    return (f"{MACHINE_ROUTINES} routines on {len(levels)} targets at "
+            f"{sum(len(v) for v in levels.values())} levels by {len(EXPECTED_PROFILES)} profiles, "
+            f"{sum(counts.values())} checks")
+
+
+def machine_flow_check(args):
+    """Every batch: each target's first level, the four profiles."""
+    levels = machine_levels(args)
+    return machine_check(args, {t: v[:1] for t, v in levels.items()})
+
+
+def machine_matrix(args):
+    """The schedule: every level of every target."""
+    return machine_check(args, machine_levels(args))
+
+
+def machine_controls(args):
+    machine_levels(args)
+    checked = machine_flow.controls(args.refine, list(MACHINE_TARGETS))
+    if checked != MACHINE_CONTROLS * len(MACHINE_TARGETS):
+        raise ValueError(f"checked {checked} controls, expected {MACHINE_CONTROLS * len(MACHINE_TARGETS)}")
+    return (f"{MACHINE_CONTROLS} controls on {len(MACHINE_TARGETS)} targets as expected, "
+            f"the truth value made by a branch on {', '.join(sorted(machine_flow.TRUTH_BY_BRANCH))}")
 
 
 def compiled_controls(args):
@@ -350,6 +408,9 @@ CHECKS = {
     "aead-flow": aead_flow_check,
     "curve-flow": curve_flow_check,
     "compiled-controls": compiled_controls,
+    "machine-controls": machine_controls,
+    "machine-flow": machine_flow_check,
+    "machine-matrix": machine_matrix,
     "field-proof": field_proof,
     "limb-proof": limb_proof,
     "arithmetic-proof": prove_arithmetic,

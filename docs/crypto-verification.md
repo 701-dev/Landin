@@ -32,15 +32,17 @@ wolfSSL, a skipped compiled control, a missing routine and a vector file
 whose digest is not pinned. It also includes a solver's `unknown` and a
 Z3 or wolfSSL other than the development shell's. The gate's `crypto`
 job runs the batch checks with the debug compiler, and its
-`crypto-schedule` job, which only a full gate runs, the scheduled two. The C compiler is the
+`crypto-schedule` job, which only a full gate runs, the scheduled three. The C compiler is the
 runner's, Z3 and wolfSSL come from the flake, and nothing is fetched
 from the network.
 
 | Check | What it runs | When |
 |---|---|---|
 | `hash-flow` | `hash_flow.py`: ten hash and KDF kernels at `speed` on the eleven native targets | every batch |
-| `aead-flow` | `aead_flow.py`: 23 AEAD and comparison audits on eleven targets by four profiles | every batch |
+| `aead-flow` | `aead_flow.py`: 23 AEAD and comparison audits and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
 | `curve-flow` | `curve_flow.py`: 34 curve and helper routines on eleven targets by four profiles | every batch |
+| `machine-flow` | `machine_flow.py`: the 68 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
+| `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `field-proof` | `field.py`'s ten groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
@@ -48,6 +50,7 @@ from the network.
 | `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
 | `wycheproof` | the six Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
+| `machine-matrix` | `machine_flow.py`: the 68 routines at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
 
 The word and wipe controls, `controls.py`, run in the first Linux x86-64
@@ -58,7 +61,7 @@ No gate runs them.
 In the development shell, run the gate's checks against its debug
 build with `python3 scripts/crypto/evidence.py batch`. On Linux, `batch
 schedule` runs all of them; the shell on macOS has no wolfSSL, so there
-the two scheduled checks fail as unable to run. Name one check to run it alone. `--refine`
+the two wolfSSL checks fail as unable to run. Name one check to run it alone. `--refine`
 names another compiler.
 
 ### Poly1305 and Ed25519 arithmetic
@@ -132,7 +135,8 @@ indirect stores also stop the check. Run it on scalar routines and review
 the surrounding program separately, including how it uses the result.
 
 The first Linux x86-64 debug compiler shard runs the controls at speed
-for all eleven native targets at their default levels. The sources and
+for the eleven native and three WebAssembly targets at their default
+levels. The sources and
 reviewed output live under `compiler/tests/crypto` so changes to them
 invalidate a previous compiler pass. The commands under `scripts/crypto`
 link there. The three word routines must pass and the leaky controls must
@@ -146,16 +150,19 @@ records under `compiler/tests/crypto/assembly`. It includes the exported
 equality and minimum routines, the three word operations, the wipe and
 both callers. A separate control records the complete body of
 `mem.equal_constant_time`. Follow its public length check and byte loop
-through the final zero test. Cortex-M0 and Xtensa may branch on the
-returned bit after the loop. Local label numbers may change if their
-uses move with them. The two FreeBSD targets share the corresponding Linux records.
+through the final zero test. Cortex-M0 may branch on the returned bit
+after the loop. Local label numbers may change if their uses move with
+them. The two FreeBSD targets share the corresponding Linux records. On
+the WebAssembly targets the records are the disassembled functions of
+the module, and each wipe must hold exactly one store of zero.
 When a comparison fails, trace the input registers, branches and
 addresses through the printed diff before editing a record. In particular,
 check the literal shift count, including the register loaded with 31 on
 Xtensa, and follow the wipe from entry through its loop test, byte store,
 increment and exit. A changed register allocation also needs this review.
-The general IR checker cannot see a later instruction selection change
-in a routine outside these records.
+The IR checker cannot see a later instruction selection change in a
+routine outside these records; the [emitted-code check](#check-the-emitted-code)
+can.
 
 For each shipping configuration, inspect the final machine code too.
 Trace conditions, effective addresses and variable-latency instructions
@@ -163,6 +170,101 @@ back to their inputs. Check the actual processor's instruction timings.
 Repeat after changing the compiler, options or target. Neither this
 discipline nor a timing sample rules out speculative execution, power
 or electromagnetic leakage.
+
+## Check the emitted code
+
+The IR audits below read what the backend receives, so they cannot see
+a branch the backend makes on its own, such as Cortex-M0 and Xtensa
+turning a comparison into a truth value. `scripts/crypto/machine_flow.py`
+reads what the backend emits: the assembly file on the eleven native
+targets and the module on the three WebAssembly targets. It checks the
+68 routines of the hash, AEAD and curve inventories at every CPU level
+`refine targets` lists, by the four profiles none/off, size/off,
+size/auto and speed/auto, and prints the matrix.
+
+```sh
+python3 scripts/crypto/machine_flow.py "$REFINE"
+python3 scripts/crypto/machine_flow.py "$REFINE" --target cortex-m0 --level armv7-m --profile speed/auto
+python3 scripts/crypto/machine_flow.py "$REFINE" --controls
+```
+
+Each routine starts with its secret arguments, the same ones the IR
+audits name, and its public addresses and lengths. The checker follows
+every register, flag, stack slot and caller buffer through each path
+until nothing changes, with value ranges for public indices. A finding
+is a conditional branch, a WebAssembly `select` or a memory address fed
+by a secret, a division or remainder with a secret operand, a variable
+shift count that is secret, or a multiply the level lists as
+variable-latency with a secret operand. A native conditional move or
+select (`cmov`, `csel`, `cset`) reads the flags as data: its result is
+secret, and a branch or address it feeds is the finding. A
+WebAssembly `select` is refused itself, since an engine may compile it
+to a branch. Only Cortex-M3's long multiplies
+at `armv7-m` are on that list: they end early on small operands. The
+x86-64, arm64, RV64, RV32 and Xtensa multiplies these levels emit, and
+Cortex-M0, M4, M7 and M33's, take the same time for every operand. A call
+must reach a routine of the inventory, under the contract of what it
+reads and writes, or one of the helpers the checker knows; any other
+callee is refused. A narrowing conversion is accepted only where its
+range is proved, since its check would otherwise branch. An instruction
+the decoder does not know stops the check.
+
+The public wrappers, `seal` and `open` of both AEADs, signing and the
+exchange, and `mem.equal_constant_time`, may disclose one status. It is a
+single test against zero, made after the whole result is folded and
+outside any loop; `open` may branch on the comparison's bit. A status tested
+before then, such as a tag compared byte by byte with an early return,
+is refused. The IR audit of `aead_flow.py` checks the same disclosure in
+the wrappers before lowering. Its conversions to the status are checked
+ones.
+
+A routine the checker cannot clear may pass on a reviewed record in
+`compiler/tests/crypto/machine-reviewed.txt`. The record names the target,
+level, profile and routine, and the first 16 digits of the body's SHA-256
+as the check prints them. A changed body fails, and so does a record for
+a body the check clears. No routine needs one today.
+
+`--controls` checks 13 controls on each target's first level at
+speed/auto. The leaks of a branch, a table lookup, a division, an
+unproved narrowing and an early status each produce a finding on every
+target. An unknown callee is refused everywhere. A comparison returned as
+a truth value is a finding only where the backend makes it by a branch,
+on Cortex-M0 and Xtensa. A secret logical negation is clean on every
+target, because each backend makes it without a branch; the IR checker
+still refuses it. The word operations, the wipes and the forgotten
+local are clean. `scripts/tests/test_crypto_machine.py` holds the unit
+tests of the checker and its records.
+
+`evidence.py machine-flow` runs each target's first level on every batch,
+`machine-matrix` every level on the schedule, and `machine-controls`
+the controls. With four jobs on the development host the first took about
+three minutes and the controls a little over one.
+
+## Time on a WebAssembly engine
+
+WebAssembly fixes what each instruction computes, not how long it takes.
+The checker can show that no `if`, `br_if`, `br_table`, `select`, load or
+store address and division in the module depends on a secret, and the
+wipe controls count the zero stores of each wipe in the module. What the
+engine makes of the module is outside that evidence.
+
+An engine compiles the module to machine code of its own, by one or
+more tiers that may replace a function while it runs. The specification
+promises none of the following: that a `select` stays a conditional move
+rather than becoming a branch, that an `i32.mul` or `i64.mul` takes the
+same time for every operand on the host processor, that bounds checks do
+not depend on the address beyond the memory's size, or that stores to
+memory nothing reads again are kept. A garbage-collecting embedding may
+also copy linear memory when it grows, leaving an old copy the wipe
+cannot reach. Browsers coarsen their timers, which makes a measurement
+harder but removes no difference.
+
+What it does promise is that every instruction completes with the
+result the specification gives, that linear memory is private to the
+instance and the threads that share it, and that a store is visible to a
+later load in the same thread. Treat a WebAssembly build like a build
+for an unknown processor: the module is checked, and the engine and
+processor that run it need the same review as any native target.
 
 ## Check the test equipment
 
@@ -393,9 +495,11 @@ through an indexed reference to caller state cannot alias a local scalar.
 The checker follows single-definition copies of that reference and
 treats indirect reads as secret. Compiled controls exercise a renamed
 operand, a field read, a module store and a branch on a tag byte.
-Review the public wrappers, the final disclosure, calling conventions,
-implicit checks and machine instructions separately. In particular,
-check multiplication timing on the intended processor.
+The audit also checks the four `seal` and `open` wrappers: each calls
+only its kernels and checks, and `open` discloses only the bit
+`mem.equal_constant_time` returns for the whole tag. Calling conventions, implicit checks and machine
+instructions are the [emitted-code check](#check-the-emitted-code)'s.
+Check multiplication timing on the intended processor.
 
 On Linux x86-64 (AMD EPYC 7302), the speed build passed 513 Wycheproof
 cases including 141 invalid cases. The other 128 cases use different

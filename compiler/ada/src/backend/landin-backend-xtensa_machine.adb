@@ -252,15 +252,6 @@ package body Landin.Backend.Xtensa_Machine is
          Raw ("s32i a14, a7, "
               & Byte_Image (Word_Offset (31, Scratch_Registers)));
       end Call;
-      procedure Boolean_Result (Condition, Left, Right : String);
-      procedure Boolean_Result (Condition, Left, Right : String) is
-         Done : constant String := Fresh;
-      begin
-         Raw ("movi a10, 1");
-         Raw (Condition & " " & Left & ", " & Right & ", " & Done);
-         Raw ("movi a10, 0");
-         U.Append (Into, Done & ":" & LF);
-      end Boolean_Result;
    begin
       if Text'Length = 0 then return; end if;
       for Index in Text'Range loop
@@ -461,16 +452,33 @@ package body Landin.Backend.Xtensa_Machine is
       elsif Op in "seqz" | "snez" | "sgtz" | "sltu" | "slt"
         | "slti" | "sltiu"
       then
+         --  The truth value is made without a branch, as Select makes
+         --  it (D6998): see Truth_Value there.
          Read (Arg (2), "a8");
-         if Op in "seqz" | "snez" | "sgtz" then Raw ("movi a9, 0");
-         elsif Op in "slti" | "sltiu" then Raw ("movi a9, " & Arg (3));
-         else Read (Arg (3), "a9"); end if;
-         if Op = "sgtz" then Boolean_Result ("blt", "a9", "a8");
+         if Op in "seqz" | "snez" then
+            Raw ("neg a9, a8");
+            Raw ("or a9, a9, a8");
+            if Op = "snez" then
+               Raw ("extui a10, a9, 31, 1");
+            else
+               Raw ("srai a9, a9, 31");
+               Raw ("addi a10, a9, 1");
+            end if;
          else
-            Boolean_Result
-              ((if Op = "seqz" then "beq" elsif Op = "snez" then "bne"
-                elsif Op in "sltu" | "sltiu" then "bltu" else "blt"),
-               "a8", "a9");
+            if Op = "sgtz" then
+               Raw ("movi a9, 0");
+               Raw ("min a10, a9, a8");
+               Raw ("xor a10, a10, a8");
+            else
+               if Op in "slti" | "sltiu" then Raw ("movi a9, " & Arg (3));
+               else Read (Arg (3), "a9"); end if;
+               Raw ((if Op in "sltu" | "sltiu" then "minu" else "min")
+                    & " a10, a8, a9");
+               Raw ("xor a10, a10, a9");
+            end if;
+            Raw ("neg a9, a10");
+            Raw ("or a10, a10, a9");
+            Raw ("extui a10, a10, 31, 1");
          end if;
          Write (Arg (1), "a10");
       elsif Op in "beq" | "bne" | "blt" | "bge" | "bltu" | "bgeu"
@@ -2129,38 +2137,6 @@ package body Landin.Backend.Xtensa_Machine is
             function Small (Text : String) return Boolean is
               (Numeric (Text)
                and then Long_Long_Integer'Value (Text) in -128 .. 127);
-
-            procedure Boolean_Of
-              (Condition, Left, Right : String; Result : Location);
-            --  Result is one when Condition holds of Left and Right.
-            procedure Boolean_Of
-              (Condition, Left, Right : String; Result : Location)
-            is
-               Into_Register : constant String := Target (Result);
-               Done : constant String := Fresh;
-            begin
-               if Into_Register /= Left and then Into_Register /= Right then
-                  Raw ("movi " & Into_Register & ", 1");
-                  Raw (Condition & " " & Left & ", "
-                       & (if Right = "" then "" else Right & ", ") & Done);
-                  Raw ("movi " & Into_Register & ", 0");
-                  U.Append (Output, Done & ":" & LF);
-                  Settle (Result, Into_Register);
-               else
-                  declare
-                     Yes : constant String := Fresh;
-                  begin
-                     Raw (Condition & " " & Left & ", "
-                          & (if Right = "" then "" else Right & ", ") & Yes);
-                     Raw ("movi a8, 0");
-                     Raw ("j " & Done);
-                     U.Append (Output, Yes & ":" & LF);
-                     Raw ("movi a8, 1");
-                     U.Append (Output, Done & ":" & LF);
-                     Settle (Result, "a8");
-                  end;
-               end if;
-            end Boolean_Of;
          begin
             if Op in "li" | "lui" | "la" | "lla" then
                declare
@@ -2455,27 +2431,59 @@ package body Landin.Backend.Xtensa_Machine is
             elsif Op in "seqz" | "snez" | "sgtz" | "sltu" | "slt" | "slti"
               | "sltiu"
             then
+               --  Truth_Value: a comparison's result is made without a
+               --  branch (D6998). A branch would make the time depend on
+               --  the operands, and the carry of a 64-bit sum is such a
+               --  comparison, so a branch here put a secret's bits into
+               --  SHA-512's and GHASH's time. X | -X has its top bit set
+               --  exactly when X is not zero, and MIN or MINU gives the
+               --  right operand exactly when the left is not less, so
+               --  the left is less exactly when MIN (L, R) xor R is not
+               --  zero. Each operand is read before a8 or a9 is reused,
+               --  so the two scratch registers suffice whatever the
+               --  places, and the result is written last.
                declare
                   Result : constant Location := Place (1);
                   Left : constant String := Source (Place (2), "a8");
+                  Into_Register : constant String := Target (Result);
                begin
                   if Result.Kind = Nowhere then
                      return;
-                  elsif Op = "seqz" then
-                     Boolean_Of ("beqz", Left, "", Result);
-                  elsif Op = "snez" then
-                     Boolean_Of ("bnez", Left, "", Result);
+                  elsif Op in "seqz" | "snez" then
+                     Raw ("neg a9, " & Left);
+                     Raw ("or a9, a9, " & Left);
+                     if Op = "snez" then
+                        Raw ("extui " & Into_Register & ", a9, 31, 1");
+                     else
+                        Raw ("srai a9, a9, 31");
+                        Raw ("addi " & Into_Register & ", a9, 1");
+                     end if;
                   elsif Op = "sgtz" then
                      Raw ("movi a9, 0");
-                     Boolean_Of ("blt", "a9", Left, Result);
-                  elsif Op in "slti" | "sltiu" then
-                     Raw ("movi a9, " & Arg (3));
-                     Boolean_Of ((if Op = "slti" then "blt" else "bltu"),
-                                 Left, "a9", Result);
+                     Raw ("min a9, a9, " & Left);
+                     Raw ("xor a9, a9, " & Left);
+                     Raw ("neg a8, a9");
+                     Raw ("or a8, a8, a9");
+                     Raw ("extui " & Into_Register & ", a8, 31, 1");
                   else
-                     Boolean_Of ((if Op = "slt" then "blt" else "bltu"),
-                                 Left, Source (Place (3), "a9"), Result);
+                     declare
+                        Right : constant String :=
+                          (if Op in "slti" | "sltiu" then "a9"
+                           else Source (Place (3), "a9"));
+                     begin
+                        if Op in "slti" | "sltiu" then
+                           Raw ("movi a9, " & Arg (3));
+                        end if;
+                        Raw ((if Op in "sltu" | "sltiu" then "minu "
+                              else "min ")
+                             & "a8, " & Left & ", " & Right);
+                        Raw ("xor a8, a8, " & Right);
+                        Raw ("neg a9, a8");
+                        Raw ("or a8, a8, a9");
+                        Raw ("extui " & Into_Register & ", a8, 31, 1");
+                     end;
                   end if;
+                  Settle (Result, Into_Register);
                end;
             elsif At_Step.Kind = Branch and then At_Step.Tests /= 0 then
                declare
