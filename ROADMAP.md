@@ -1910,7 +1910,7 @@ passing, with the cost in instructions and bytes an entry recorded.
 
 ### R29.100 — Proofs for Poly1305 and Ed25519's scalar arithmetic
 
-Status: planned
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1933,6 +1933,12 @@ constant or loop bound in `core/chacha/chacha.ldn` or
 against an independent integer oracle at zero, either side of each
 modulus, maximal digits and long carry chains; all of it run by
 `R29.50`'s lanes.
+
+Done: The batch crypto lane checks source-linked Poly1305 and scalar
+proofs, four counterexamples and 111 compiled integer comparisons. The
+third pass control needs independent first-pass carry and remainder.
+The block bound proves that the second pass alone clears a reachable
+carry. Both source pins reject constant and loop-bound edits.
 
 ### R29.110 — Wider vectors, differential runs and chunked input
 
