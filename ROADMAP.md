@@ -791,7 +791,7 @@ less time on arm64 and 3.2%, 2.0% and 60.4% less on x86-64. No result
 changed over all `f32` inputs, and MPFR measured at most 0.5003 ulp.
 Small targets retain the three products. D5900's conversion shrank the
 `size/auto` probes by 36 bytes of text on Cortex-M0 and 96 on RV32IMAC,
-with no double helper. Removed the trig clause of `SR-2756`.
+with no double helper. Removed the trig clause of `SR-2756`. Batch 57 gate: run `50527893577`.
 
 ### R22.117 — `strings/regex`'s search, captures and compile
 
@@ -828,7 +828,7 @@ by 22% and 46% for replace, 8% and 16% for captures, 8% and 20% for
 level, 13% and 27% for IP and 7% and 8% for compile. Variants took 12%
 and 27% less time and regex-redux 9% and 18% less. The seeded comparison
 gave identical work and fallbacks with the kernels on and off, and the
-56 firmware images met their limits.
+56 firmware images met their limits. Batch 57 gate: run `50527893577`.
 
 ### R22.118 — `core/text`'s split and replace
 
@@ -860,7 +860,7 @@ operations kept their instruction sequences. On x86-64, formatting
 f64 and decoding Shift JIS took 9% longer in the combined image,
 within 0.1% when linked at matching addresses. Both hosts kept
 identical code for regex-redux and reverse-complement. SR-4366 records
-the indirect calls left in the split loop.
+the indirect calls left in the split loop. Batch 57 gate: run `50527893577`.
 
 ### R22.119 — The `numeric` leaders
 
@@ -1896,7 +1896,7 @@ comparisons use `mem.equal_constant_time`, checked in IR and assembly.
 Each pinned HMAC file gave 33 accepted and 54 refused full tags and
 87 refused short tags. Sharing the initial SHA state between HMAC
 pads kept HKDF-SHA-512 within the Cortex-M0 stack at 3,880 bytes.
-All 924 images of the 33 crypto fixtures fit their limits.
+All 924 images of the 33 crypto fixtures fit their limits. Batch 57 gate: run `50527893577`.
 
 ### R29.80 — Erasure complete and measured
 
@@ -1980,7 +1980,7 @@ Done: The batch crypto lane checks source-linked Poly1305 and scalar
 proofs, four counterexamples and 111 compiled integer comparisons. The
 third pass control needs independent first-pass carry and remainder.
 The block bound proves that the second pass alone clears a reachable
-carry. Both source pins reject constant and loop-bound edits.
+carry. Both source pins reject constant and loop-bound edits. Batch 57 gate: run `50527893577`.
 
 ### R29.110 — Wider vectors, differential runs and chunked input
 
