@@ -71,6 +71,38 @@ class Solver(unittest.TestCase):
         self.assertEqual(claims[("limbs", "mutated product bound")], "sat")
 
 
+class Arithmetic(unittest.TestCase):
+    def test_batch_checks_proofs_and_compiled_oracle(self):
+        for name in ("arithmetic-proof", "arithmetic-oracle"):
+            self.assertIn(name, evidence.BATCH)
+        groups = evidence.arithmetic_proof.models()
+        self.assertEqual(len(dict(groups)), 16)
+        self.assertEqual({o.name for _, m in groups for o in m.obligations
+                          if o.expected == "sat"},
+                         {"14-bit digits", "lost first carry within loose bound",
+                          "dropped third pass", "changed order byte"})
+
+    def test_source_pins_reject_changed_constants_and_loop_bounds(self):
+        arithmetic = evidence.arithmetic
+        paths = ("chacha/chacha.ldn", "curve25519/scalar.ldn")
+        with tempfile.TemporaryDirectory() as work:
+            core = Path(work)
+            for path in paths:
+                (core / path).parent.mkdir()
+                (core / path).write_text((arithmetic.CORE / path).read_text())
+            arithmetic.sources(core)
+            for path, old, new in ((paths[0], "*% 5", "*% 4"),
+                                   (paths[0], "..<3 do", "..<2 do"),
+                                   (paths[1], "237,", "236,"),
+                                   (paths[1], "..<512", "..<511")):
+                with self.subTest(path=path, old=old):
+                    original = (core / path).read_text()
+                    (core / path).write_text(original.replace(old, new))
+                    with self.assertRaisesRegex(ValueError, "source changed"):
+                        arithmetic.sources(core)
+                    (core / path).write_text(original)
+
+
 class Coverage(unittest.TestCase):
     def test_the_matrix_is_the_expected_one(self):
         evidence.coverage(evidence.TARGETS, evidence.PROFILES)

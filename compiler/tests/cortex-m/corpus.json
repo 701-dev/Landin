@@ -4513,6 +4513,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/measure-library-crypto": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/measure-library-data": {
       "codes": [
         "L0015"
@@ -4538,6 +4544,12 @@
       "mode": "refuse"
     },
     "runtime/measure-library-text": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/measure-library-wire": {
       "codes": [
         "L0015"
       ],

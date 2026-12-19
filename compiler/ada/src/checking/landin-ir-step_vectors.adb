@@ -9,6 +9,8 @@ package body Landin.IR.Step_Vectors is
    use type Landin.Targets.Architecture;
    use type Landin.Types.Magnitude;
 
+   subtype Code_Ref is Code_Vectors.Constant_Reference_Type;
+
    --  The most instructions the W steps may hold together, which bounds
    --  the copy and the cost of trying each operation's packing.
    Most_Copied : constant := 512;
@@ -481,8 +483,8 @@ package body Landin.IR.Step_Vectors is
            Flag_Vectors.To_Vector
              (False, Ada.Containers.Count_Type (Own.Slots.Count));
 
-         function Code_At (V : Value_Id) return Instruction
-           is (Into.Code.Element (Own.Values.First + Positive (V)));
+         function Code_At (V : Value_Id) return Code_Ref
+           is (Into.Code.Constant_Reference (Own.Values.First + Positive (V)));
 
          function Operand (V : Value_Id; A : Positive) return Value_Id
            is (Into.Operands.Element (Code_At (V).First_Arg + A));
@@ -525,7 +527,7 @@ package body Landin.IR.Step_Vectors is
          --  movable operations (D4713) and a constant.
          function Cannot_Trap (V : Value_Id) return Boolean;
          function Cannot_Trap (V : Value_Id) return Boolean is
-            Code : constant Instruction := Code_At (V);
+            Code : constant Code_Ref := Code_At (V);
          begin
             case Code.Op is
                when Number =>
@@ -567,7 +569,7 @@ package body Landin.IR.Step_Vectors is
          begin
             for V in 1 .. Own.Values.Count loop
                declare
-                  Code : constant Instruction := Code_At (Value_Id (V));
+                  Code : constant Code_Ref := Code_At (Value_Id (V));
 
                   function Names (Place : Storage) return Boolean
                     is (case Place.Kind is
@@ -589,7 +591,7 @@ package body Landin.IR.Step_Vectors is
          function Analyse (Head : Block_Id; Made : out Plan) return Boolean;
          function Analyse (Head : Block_Id; Made : out Plan) return Boolean is
             Last : constant Value_Id := Last_Of (Head);
-            Ends : constant Instruction := Code_At (Last);
+            Ends : constant Code_Ref := Code_At (Last);
             Order : Block_Lists.Vector;
             Counter, Bound_Slot : Slot_Id := No_Slot;
             Position_Of : Position_Maps.Map;
@@ -695,7 +697,7 @@ package body Landin.IR.Step_Vectors is
                for B of Order loop
                   for V in First_Of (B) .. Last_Of (B) - 1 loop
                      declare
-                        Code : constant Instruction := Code_At (V);
+                        Code : constant Code_Ref := Code_At (V);
                      begin
                         if Code.Lanes /= 0
                           or else Code.Result = Landin.Types.Fixed_Array
@@ -718,7 +720,7 @@ package body Landin.IR.Step_Vectors is
                                  declare
                                     Step : constant Value_Id :=
                                       Operand (V, 1);
-                                    Step_Code : constant Instruction :=
+                                    Step_Code : constant Code_Ref :=
                                       Code_At (Step);
                                  begin
                                     if Step_Code.Op not in Add | Wrapping_Add
@@ -796,7 +798,7 @@ package body Landin.IR.Step_Vectors is
                      declare
                         V : constant Value_Id :=
                           Value_Id (Body_Values.Element (P));
-                        Code : constant Instruction := Code_At (V);
+                        Code : constant Code_Ref := Code_At (V);
                         Each : Node :=
                           (Original => V, Step => K, others => <>);
                         N : constant Positive := Node_At (Made, K, P);
@@ -819,7 +821,7 @@ package body Landin.IR.Step_Vectors is
                               Each.Kind := Pure;
                               for C of Constants loop
                                  declare
-                                    Other : constant Instruction :=
+                                    Other : constant Code_Ref :=
                                       Code_At
                                         (Made.Nodes.Element (C).Original);
                                  begin
@@ -875,7 +877,7 @@ package body Landin.IR.Step_Vectors is
                            declare
                               Left : constant Node :=
                                 Made.Nodes.Element (Arg (Made, N, 1));
-                              Right : constant Instruction := Code_At
+                              Right : constant Code_Ref := Code_At
                                 (Made.Nodes.Element (Arg (Made, N, 2))
                                    .Original);
                            begin
@@ -935,7 +937,7 @@ package body Landin.IR.Step_Vectors is
                --  one slice, read in their steps' order.
                function Adjacent (P : Positive) return Boolean;
                function Adjacent (P : Positive) return Boolean is
-                  Code : constant Instruction :=
+                  Code : constant Code_Ref :=
                     Code_At (Made.Nodes.Element (P).Original);
                   First_Address : constant Natural := Arg (Made, P, 1);
                begin
@@ -951,7 +953,7 @@ package body Landin.IR.Step_Vectors is
                      declare
                         Address : constant Natural :=
                           Arg (Made, Node_At (Made, K, P), 1);
-                        Forms : constant Instruction :=
+                        Forms : constant Code_Ref :=
                           Code_At (Made.Nodes.Element (Address).Original);
                      begin
                         if Forms.Op /= Slice_Address
@@ -964,7 +966,7 @@ package body Landin.IR.Step_Vectors is
                      declare
                         Address : constant Natural :=
                           Arg (Made, Node_At (Made, K, P), 1);
-                        Forms : constant Instruction :=
+                        Forms : constant Code_Ref :=
                           Code_At (Made.Nodes.Element (Address).Original);
                         Index : constant Node :=
                           Made.Nodes.Element (Arg (Made, Address, 3));
@@ -1032,7 +1034,7 @@ package body Landin.IR.Step_Vectors is
             begin
                for P in 1 .. Made.Length loop
                   declare
-                     Code : constant Instruction :=
+                     Code : constant Code_Ref :=
                        Code_At (Made.Nodes.Element (P).Original);
                      Before : constant Natural := Natural (Made.Groups.Length);
                      Made_Group : Group := (Position => P, others => <>);
@@ -1116,7 +1118,7 @@ package body Landin.IR.Step_Vectors is
       begin
          for V in 1 .. Own.Values.Count loop
             declare
-               Code : constant Instruction := Code_At (Value_Id (V));
+               Code : constant Code_Ref := Code_At (Value_Id (V));
             begin
                if Code.Op in Storage_Address | Place_Address
                  and then Code.Destination.Kind = Frame_Slot
@@ -1173,13 +1175,16 @@ package body Landin.IR.Step_Vectors is
          end loop;
          for V in 1 .. Old.Values.Count loop
             declare
-               Code : Instruction := Into.Code.Element (Old.Values.First + V);
+               Was : constant Code_Ref :=
+                 Into.Code.Constant_Reference (Old.Values.First + V);
+               First_Arg : constant Natural := Natural (New_Args.Length);
             begin
-               for A in 1 .. Code.Args loop
-                  New_Args.Append (Into.Operands.Element (Code.First_Arg + A));
+               for A in 1 .. Was.Args loop
+                  New_Args.Append (Into.Operands.Element (Was.First_Arg + A));
                end loop;
-               Code.First_Arg := Natural (New_Args.Length) - Code.Args;
-               New_Code.Append (Code);
+               New_Code.Append (Was.Element.all);
+               New_Code.Reference (Positive (New_Code.Length)).First_Arg :=
+                 First_Arg;
             end;
          end loop;
       end Copy_Item;
@@ -1197,8 +1202,8 @@ package body Landin.IR.Step_Vectors is
          Current : Block_Id := No_Block;
          Current_At : Positive := 1;
 
-         function Old_Code (V : Value_Id) return Instruction
-           is (Into.Code.Element (Old.Values.First + Positive (V)));
+         function Old_Code (V : Value_Id) return Code_Ref
+           is (Into.Code.Constant_Reference (Old.Values.First + Positive (V)));
 
          function Old_Block (B : Block_Id) return Block_Record
            is (Into.Blocks.Element (Old.Blocks.First + Positive (B)));
@@ -1523,7 +1528,7 @@ package body Landin.IR.Step_Vectors is
                if U <= Total then
                   declare
                      Each : constant Node := Made.Nodes.Element (U);
-                     Code : constant Instruction := Old_Code (Each.Original);
+                     Code : constant Code_Ref := Old_Code (Each.Original);
                      Operands : Value_Id_Array (1 .. Each.Args);
                   begin
                      if Restepped (Made, U) then
@@ -1557,7 +1562,7 @@ package body Landin.IR.Step_Vectors is
                      Each : constant Group := Made.Groups.Element (G);
                      First : constant Node := Made.Nodes.Element
                        (Node_At (Made, 0, Each.Position));
-                     Code : constant Instruction := Old_Code (First.Original);
+                     Code : constant Code_Ref := Old_Code (First.Original);
                   begin
                      if Each.Loads then
                         declare
@@ -1601,14 +1606,8 @@ package body Landin.IR.Step_Vectors is
             Unroll (Made);
          end loop;
          for Index in 1 .. Natural (Preheader_Jumps.Length) loop
-            declare
-               Code : Instruction :=
-                 New_Code.Element (Preheader_Jumps.Element (Index));
-            begin
-               Code.Target := Block_Id (First_Blocks.Element (Index));
-               New_Code.Replace_Element
-                 (Preheader_Jumps.Element (Index), Code);
-            end;
+            New_Code.Reference (Preheader_Jumps.Element (Index)).Target :=
+              Block_Id (First_Blocks.Element (Index));
          end loop;
          Now.Slots.Count := Slot_Total;
          Now.Blocks.Count := Block_Total;

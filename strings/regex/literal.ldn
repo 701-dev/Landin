@@ -318,20 +318,20 @@ end cross_alternate
 --  watch finds the set no longer worth searching for, the search stops
 --  at the position it has reached, which no literal before it begins at,
 --  with `stopped`, and the watch is inert from then on.
-next_literal: (set: literal_set, inout watch: prefilter_watch, bytes: []u8,
+next_literal: (set: ptr literal_set, inout watch: prefilter_watch, bytes: []u8,
                origin: usize, may_stop: bool)
               -> (at: usize, length: usize, stopped: bool) =
     length = 0
     stopped = false
-    ends: []u32 = vec.used(set.ends)
-    held: []u8 = vec.used(set.bytes)
+    ends: []u32 = vec.used(set.val.ends)
+    held: []u8 = vec.used(set.val.bytes)
     mut place: usize = origin
     while place < lenof bytes do
         --  Skip to the next byte that begins a literal: by the byte loop
         --  when one byte begins them all, by the table otherwise.
-        if set.lone < 256 then
+        if set.val.lone < 256 then
             rest: []u8 = bytes[place..<lenof bytes]
-            sought: u8 = u8(set.lone)
+            sought: u8 = u8(set.val.lone)
             mut index: usize = 0
             while index < lenof rest do
                 break when rest[index] == sought
@@ -339,7 +339,7 @@ next_literal: (set: literal_set, inout watch: prefilter_watch, bytes: []u8,
             end while
             place += index
         else
-            while place < lenof bytes and not set.first[usize(bytes[place])] do
+            while place < lenof bytes and not set.val.first[usize(bytes[place])] do
                 inc place
             end while
         end if
@@ -347,11 +347,20 @@ next_literal: (set: literal_set, inout watch: prefilter_watch, bytes: []u8,
         byte: u8 = bytes[place]
         inc watch.tries
         if may_stop and watch.tries >= watch_minimum_tries
-          and not worth_searching(watch, set, place - origin) then
+          and not worth_searching(watch, ends, place - origin) then
             watch.inert = true
             watch.moved += place - origin
             at = place
             stopped = true
+            return
+        end if
+        --  Every usable literal is nonempty. Equal byte and literal
+        --  counts mean the first byte is the whole literal. The watch
+        --  still counts this try and may stop before we accept it.
+        if regex_kernels and lenof held == lenof ends then
+            watch.moved += place - origin
+            at = place
+            length = 1
             return
         end if
         mut begins: usize = 0
@@ -393,13 +402,13 @@ new_watch: () -> (watch: prefilter_watch) =
     watch = (tries: 0, moved: 0, longest: 0, inert: false)
 end new_watch
 
---  Whether `set` has moved far enough a try, counting `moving` more than
+--  Whether the search has moved far enough a try, counting `moving` more than
 --  the watch holds, to be worth searching for still.
-worth_searching: (inout watch: prefilter_watch, set: literal_set,
+worth_searching: (inout watch: prefilter_watch, ends: []u32,
                   moving: usize) -> (yes: bool) =
     if watch.longest == 0 then
         mut begins: usize = 0
-        for ending in vec.used(set.ends) do
+        for ending in ends do
             if usize(ending) - begins > watch.longest then
                 watch.longest = usize(ending) - begins
             end if

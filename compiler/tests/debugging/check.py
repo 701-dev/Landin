@@ -1332,14 +1332,14 @@ def check_specialization(report_path: Path, optimize: str,
                 f"specialization report has unknown action {action!r}")
         require((action == "specialized") == (direct_calls > 0),
                 "specialization action disagrees with direct_calls_made")
-        if action == "specialized":
-            require(decision["retains_evidence_abi"],
-                    "specialization report dropped its evidence ABI")
     if specialize == "off":
         require(all(decision["action"] == "declined" and
                     decision["reason"] == "disabled"
                     for decision in decisions),
                 "specialization-off report is not factual")
+        # D6957: only a specialization pass drops a table nothing reads.
+        require(all(decision["retains_evidence_abi"] for decision in decisions),
+                "specialization-off report dropped an evidence ABI")
     elif specialize == "all":
         require(has_concrete_specialization(build),
                 f"{optimize}/{specialize} did not specialize a constrained entry")

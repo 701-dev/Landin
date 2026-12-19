@@ -141,6 +141,9 @@ def build_reference(part: dict, out: Path, cc: str, cxx: str) -> tuple[Path, str
     spec = part["reference"]
     source = PARTS / spec["source"]
     require(source.is_file(), f"{source} is missing")
+    extra_sources = [PARTS / name for name in spec.get("sources", [])]
+    for extra in extra_sources:
+        require(extra.is_file(), f"{extra} is missing")
     attributes = list(spec.get("nix", []))
     compiler = cxx if spec.get("language") == "c++" else cc
     flags, env = reference_environment(attributes)
@@ -148,7 +151,8 @@ def build_reference(part: dict, out: Path, cc: str, cxx: str) -> tuple[Path, str
     #  benchmarks.json pins by URL and SHA-256.
     flags += [f"-I{fetched_file(name).parent}" for name in spec.get("files", [])]
     image = out / f"reference-{part['part']}"
-    command = [compiler, *FLAGS, *spec.get("flags", []), str(source), *flags,
+    command = [compiler, *FLAGS, *spec.get("flags", []),
+               str(source), *[str(p) for p in extra_sources], *flags,
                "-o", str(image), *spec.get("link", []), "-lm"]
     done = subprocess.run(command, capture_output=True, text=True, env=env)
     require(done.returncode == 0, f"{' '.join(command)}\n{done.stdout}{done.stderr}")

@@ -2007,7 +2007,9 @@ over `core/text`, whose `utf8` they read and write.
   and under one output name (D810).
 - **Switches.** D209 and D211 specify compact numeric-array arithmetic and
   optional evidence-proved specialization, which are independent switches;
-  fields are always placed in the order written (D1660). The driver selects
+  fields are always placed in the order written (D1660). A specialized
+  instance whose tables nothing reads any more no longer takes them as
+  parameters (D6957). The driver selects
   size/auto by default; `--optimize=none --specialize=off` selects the
   reference, and `--build-report=PATH` requests deterministic off-target
   JSON, [whose fields the compiler guide lists](../compiler/ada/README.md#the-build-report),
