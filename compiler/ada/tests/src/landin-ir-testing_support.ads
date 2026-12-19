@@ -273,4 +273,7 @@ package Landin.IR.Testing_Support is
       Pointee : Pointee_Id)
      with Pre => Holds (Into, Item, Value);
 
+   --  Runs Rewriting.Compact with every instruction kept.
+   procedure Compact_Keep_All (Into : in out Unit);
+
 end Landin.IR.Testing_Support;

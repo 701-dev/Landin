@@ -124,6 +124,10 @@ package body Landin.Tests.IR_Optimization_Suite is
    procedure Element_Addresses (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
    procedure Bit_Casts (Item : in out Landin.Testing.Context);
+   procedure Origins_Bound_And_Cyclic_Join
+     (Item : in out Landin.Testing.Context);
+   procedure Compaction_Removing_Nothing
+     (Item : in out Landin.Testing.Context);
 
    --  Source lowered, simplified and if-converted at Objective: the
    --  branches and choices left, and how many choices take two constants.
@@ -4542,6 +4546,154 @@ package body Landin.Tests.IR_Optimization_Suite is
                      IR.Multiply_High), 0, "none keeps the products");
    end High_Products;
 
+   procedure Origins_Bound_And_Cyclic_Join
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "pair: type = struct left: u64 right: u64 end pair "
+        & "mut mark: u64 = 0 "
+        & "zero_origins: (value: pair) -> (seen: u64) = "
+        & "mark = 1 seen = value.left end zero_origins "
+        & "leaf16: (value: pair) -> (seen: u64) = "
+        & "mark = 2 seen = value.left end leaf16 "
+        & "relay16: (inout p: pair) -> (seen: u64) = "
+        & "seen = leaf16(p) end relay16 "
+        & "leaf17: (value: pair) -> (seen: u64) = "
+        & "mark = 3 seen = value.left end leaf17 "
+        & "relay17: (inout p: pair) -> (seen: u64) = "
+        & "seen = leaf17(p) end relay17 "
+        & "leaf_cyclic: (value: pair) -> (seen: u64) = "
+        & "mark = 4 seen = value.left end leaf_cyclic "
+        & "cyclic_a: (inout p: pair, depth: u64) -> (seen: u64) = "
+        & "if depth == 0 then seen = leaf_cyclic(p) "
+        & "else seen = cyclic_b(p, depth - 1) end if "
+        & "end cyclic_a "
+        & "cyclic_b: (inout p: pair, depth: u64) -> (seen: u64) = "
+        & "if depth == 0 then seen = leaf_cyclic(p) "
+        & "else seen = cyclic_a(p, depth - 1) end if "
+        & "end cyclic_b "
+        & "public main: () -> (code: i32) = "
+        & "mut a0: pair = zeroed mut a1: pair = zeroed "
+        & "mut a2: pair = zeroed mut a3: pair = zeroed "
+        & "mut a4: pair = zeroed mut a5: pair = zeroed "
+        & "mut a6: pair = zeroed mut a7: pair = zeroed "
+        & "mut a8: pair = zeroed mut a9: pair = zeroed "
+        & "mut a10: pair = zeroed mut a11: pair = zeroed "
+        & "mut a12: pair = zeroed mut a13: pair = zeroed "
+        & "mut a14: pair = zeroed mut a15: pair = zeroed "
+        & "mut b0: pair = zeroed mut b1: pair = zeroed "
+        & "mut b2: pair = zeroed mut b3: pair = zeroed "
+        & "mut b4: pair = zeroed mut b5: pair = zeroed "
+        & "mut b6: pair = zeroed mut b7: pair = zeroed "
+        & "mut b8: pair = zeroed mut b9: pair = zeroed "
+        & "mut b10: pair = zeroed mut b11: pair = zeroed "
+        & "mut b12: pair = zeroed mut b13: pair = zeroed "
+        & "mut b14: pair = zeroed mut b15: pair = zeroed "
+        & "mut b16: pair = zeroed "
+        & "mut c0: pair = zeroed "
+        & "mut total: u64 = 0 "
+        & "total = total + relay16(a0) + relay16(a1) "
+        & "+ relay16(a2) + relay16(a3) "
+        & "+ relay16(a4) + relay16(a5) "
+        & "+ relay16(a6) + relay16(a7) "
+        & "+ relay16(a8) + relay16(a9) "
+        & "+ relay16(a10) + relay16(a11) "
+        & "+ relay16(a12) + relay16(a13) "
+        & "+ relay16(a14) + relay16(a15) "
+        & "total = total + relay17(b0) + relay17(b1) "
+        & "+ relay17(b2) + relay17(b3) "
+        & "+ relay17(b4) + relay17(b5) "
+        & "+ relay17(b6) + relay17(b7) "
+        & "+ relay17(b8) + relay17(b9) "
+        & "+ relay17(b10) + relay17(b11) "
+        & "+ relay17(b12) + relay17(b13) "
+        & "+ relay17(b14) + relay17(b15) "
+        & "+ relay17(b16) "
+        & "total = total + cyclic_a(c0, 3) "
+        & "code = i32(total + mark) end main";
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+   begin
+      Lower (Item, Work, Source);
+      declare
+         Code : IR.Unit renames Landin.Stages.Code (Work).all;
+
+         function Named (Spelling : String) return IR.Item_Id;
+         function Named (Spelling : String) return IR.Item_Id is
+         begin
+            for Which in 1 .. IR.Item_Count (Code) loop
+               declare
+                  Id : constant IR.Item_Id := IR.Item_Id (Which);
+               begin
+                  if IR.Declares (Code, Id) /= IR.No_Declaration
+                    and then Landin.Source.Names.Spelling
+                      (Landin.Stages.Identities (Work).all,
+                       Landin.Resolution.Name_Of
+                         (Landin.Stages.Meanings (Work).all,
+                          IR.Declares (Code, Id))) = Spelling
+                  then
+                     return Id;
+                  end if;
+               end;
+            end loop;
+            raise Landin.Compiler_Defect with "missing item " & Spelling;
+         end Named;
+
+         function In_Place (Spelling : String) return Boolean
+           is (IR.In_Place_Home
+                 (Code, Named (Spelling),
+                  IR.Nth_Parameter (Code, Named (Spelling), 1))
+               /= IR.No_Slot);
+      begin
+         IR.In_Place.Run (Code, Landin.Stages.Target (Work), Opt.Speed);
+         Landin.Testing.Check
+           (Item, IR.Verifier.Check (Code).Kind = IR.Verifier.Nothing_Wrong,
+            "origins bound and cyclic join verifies");
+         Landin.Testing.Check
+           (Item, not In_Place ("zero_origins"),
+            "0 origins is not fenced");
+         Landin.Testing.Check
+           (Item, In_Place ("leaf16"),
+            "16 distinct private origins stay within bound and are fenced");
+         Landin.Testing.Check
+           (Item, not In_Place ("leaf17"),
+            "17 distinct private origins overflow bound and are not fenced");
+         Landin.Testing.Check
+           (Item, In_Place ("leaf_cyclic"),
+            "mutually recursive cyclic join converges and fences");
+      end;
+   end Origins_Bound_And_Cyclic_Join;
+
+   procedure Compaction_Removing_Nothing
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "helper: (x: u64, y: u64) -> (out: u64) = "
+        & "if x < y then out = x + y else out = x - y end if end helper "
+        & "public main: () -> (code: i32) = "
+        & "mut i: u64 = 0 mut sum: u64 = 0 "
+        & "loop do if i == 5 then break end if "
+        & "sum = sum + helper(i, 3) i = i + 1 end loop "
+        & "code = i32(sum) end main";
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+   begin
+      Lower (Item, Work, Source);
+      declare
+         Before : constant String := Text (Work);
+      begin
+         IR.Testing_Support.Compact_Keep_All (Landin.Stages.Code (Work).all);
+         Landin.Testing.Check
+           (Item,
+            IR.Verifier.Check (Landin.Stages.Code (Work).all).Kind
+              = IR.Verifier.Nothing_Wrong,
+            "compaction that removes nothing verifies");
+         Landin.Testing.Check_Equal
+           (Item, Text (Work), Before,
+            "compaction that removes nothing leaves the IR unchanged");
+      end;
+   end Compaction_Removing_Nothing;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
       Landin.Testing.Register
@@ -4651,5 +4803,11 @@ package body Landin.Tests.IR_Optimization_Suite is
         (Into, "ir opt",
          "if-conversion keeps a branch whose arm could be observed",
          Branches_Around_Observable_Arms'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "origins bound and cyclic join",
+         Origins_Bound_And_Cyclic_Join'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "compaction that removes nothing",
+         Compaction_Removing_Nothing'Access);
    end Register;
 end Landin.Tests.IR_Optimization_Suite;

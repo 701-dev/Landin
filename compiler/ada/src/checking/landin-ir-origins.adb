@@ -3,9 +3,6 @@ with Landin.Types;
 package body Landin.IR.Origins is
 
    package Count_Vectors is new Ada.Containers.Vectors (Positive, Natural);
-   use type Count_Vectors.Vector;
-   package Set_Vectors is new Ada.Containers.Vectors
-     (Positive, Count_Vectors.Vector);
 
    --  A set of origins: global positions of private slots, sorted, or
    --  one of these two.
@@ -13,60 +10,122 @@ package body Landin.IR.Origins is
    Many : constant Natural := Natural'Last;  --  any slot at all
    Bound : constant := 16;
 
-   Empty : Count_Vectors.Vector renames Count_Vectors.Empty_Vector;
+   subtype Origin_Index is Positive range 1 .. Bound;
+   subtype Origin_Count is Natural range 0 .. Bound;
+   type Origin_Array is array (Origin_Index) of Natural;
+
+   type Origin_Set is record
+      Length   : Origin_Count := 0;
+      Overflow : Boolean      := False;
+      Items    : Origin_Array := [others => 0];
+   end record;
+
+   package Set_Vectors is new Ada.Containers.Vectors (Positive, Origin_Set);
+
+   Empty : constant Origin_Set := (others => <>);
+   Other_Set : constant Origin_Set :=
+     (Length => 1, Overflow => False, Items => [1 => Other, others => 0]);
+
+   function Singleton (Root : Natural) return Origin_Set
+     is (if Root = Many
+         then (Length => 0, Overflow => True, Items => [others => 0])
+         else (Length => 1, Overflow => False,
+               Items => [1 => Root, others => 0]));
+
+   function Is_Empty (Set : Origin_Set) return Boolean
+     is (not Set.Overflow and then Set.Length = 0);
+
+   function Has_Non_Private (Set : Origin_Set) return Boolean
+     is (Set.Overflow
+         or else (Set.Length > 0 and then Set.Items (1) = Other));
 
    procedure Join
-     (Into : in out Count_Vectors.Vector; Root : Natural;
-      Grew : in out Boolean);
+     (Into : in out Origin_Set; Root : Natural; Grew : in out Boolean);
    procedure Join
-     (Into : in out Count_Vectors.Vector; Root : Natural;
-      Grew : in out Boolean)
+     (Into : in out Origin_Set; Root : Natural; Grew : in out Boolean)
    is
       At_Index : Positive := 1;
    begin
-      if not Into.Is_Empty and then Into.Last_Element = Many then
+      if Into.Overflow then
          return;
       elsif Root = Many then
-         Into := Count_Vectors.To_Vector (Many, 1);
+         Into.Length := 0;
+         Into.Overflow := True;
          Grew := True;
          return;
       end if;
-      while At_Index <= Natural (Into.Length)
-        and then Into (At_Index) < Root
+      while At_Index <= Into.Length
+        and then Into.Items (At_Index) < Root
       loop
          At_Index := At_Index + 1;
       end loop;
-      if At_Index <= Natural (Into.Length) and then Into (At_Index) = Root
-      then
+      if At_Index <= Into.Length and then Into.Items (At_Index) = Root then
          return;
       end if;
-      if Natural (Into.Length) >= Bound then
-         Into := Count_Vectors.To_Vector (Many, 1);
+      if Into.Length = Bound then
+         Into.Length := 0;
+         Into.Overflow := True;
       else
-         Into.Insert (At_Index, Root);
+         for Shift in reverse At_Index .. Into.Length loop
+            Into.Items (Shift + 1) := Into.Items (Shift);
+         end loop;
+         Into.Items (At_Index) := Root;
+         Into.Length := Into.Length + 1;
       end if;
       Grew := True;
    end Join;
 
    procedure Join
-     (Into : in out Count_Vectors.Vector; From : Count_Vectors.Vector;
-      Grew : in out Boolean);
+     (Into : in out Origin_Set; From : Origin_Set; Grew : in out Boolean);
    procedure Join
-     (Into : in out Count_Vectors.Vector; From : Count_Vectors.Vector;
-      Grew : in out Boolean) is
+     (Into : in out Origin_Set; From : Origin_Set; Grew : in out Boolean) is
    begin
-      for Root of From loop
-         Join (Into, Root, Grew);
+      if Into.Overflow then
+         return;
+      elsif From.Overflow then
+         Into.Length := 0;
+         Into.Overflow := True;
+         Grew := True;
+         return;
+      end if;
+      for Index in 1 .. From.Length loop
+         Join (Into, From.Items (Index), Grew);
+         exit when Into.Overflow;
       end loop;
    end Join;
 
    --  Whether two sets may share a private slot.
-   function Meets (Left, Right : Count_Vectors.Vector) return Boolean;
-   function Meets (Left, Right : Count_Vectors.Vector) return Boolean is
-     (for some L of Left =>
-        L = Many
-        or else (for some R of Right =>
-                   R = Many or else (R = L and then R /= Other)));
+   function Meets (Left, Right : Origin_Set) return Boolean;
+   function Meets (Left, Right : Origin_Set) return Boolean is
+   begin
+      if Left.Overflow then
+         return True;
+      elsif Left.Length = 0 then
+         return False;
+      elsif Right.Overflow then
+         return True;
+      end if;
+      for I in 1 .. Left.Length loop
+         if Left.Items (I) /= Other then
+            for J in 1 .. Right.Length loop
+               if Right.Items (J) = Left.Items (I) then
+                  return True;
+               end if;
+            end loop;
+         end if;
+      end loop;
+      return False;
+   end Meets;
+
+   procedure Reset (Into : in out Set_Vectors.Vector; Count : Natural);
+   procedure Reset (Into : in out Set_Vectors.Vector; Count : Natural) is
+   begin
+      Into.Clear;
+      Into.Reserve_Capacity (Ada.Containers.Count_Type (Count));
+      for Index in 1 .. Count loop
+         Into.Append (Empty);
+      end loop;
+   end Reset;
 
    function Fenced (Into : Unit) return Flag_Vectors.Vector is
       Items : constant Natural := Item_Count (Into);
@@ -78,8 +137,7 @@ package body Landin.IR.Origins is
       --  Per parameter slot, by global position.
       Retains : Flag_Vectors.Vector :=
         Flag_Vectors.To_Vector (False, Ada.Containers.Count_Type (Total));
-      Roots : Set_Vectors.Vector :=
-        Set_Vectors.To_Vector (Empty, Ada.Containers.Count_Type (Total));
+      Roots : Set_Vectors.Vector;
       Called : Flag_Vectors.Vector :=
         Flag_Vectors.To_Vector (False, Ada.Containers.Count_Type (Items));
       Bad : Flag_Vectors.Vector :=
@@ -118,8 +176,9 @@ package body Landin.IR.Origins is
             and then not Is_External (Into, Item));
 
       function Code_Of (Held : Item_Record; Value : Value_Id)
-        return Instruction
-        is (Into.Code.Element (Held.Values.First + Positive (Value)));
+        return Code_Vectors.Constant_Reference_Type
+        is (Into.Code.Constant_Reference
+              (Held.Values.First + Positive (Value)));
 
       function Operand (Code : Instruction; Index : Positive) return Value_Id
         is (Into.Operands.Element (Code.First_Arg + Index));
@@ -237,7 +296,7 @@ package body Landin.IR.Origins is
       begin
          if Code.Op = Indirect_Call then
             declare
-               Callee : constant Instruction :=
+               Callee : constant Code_Vectors.Constant_Reference_Type :=
                  Code_Of (Current, Operand (Code, 1));
                Position : constant Natural := Index - 1;
                Hidden : constant Natural := Hidden_Count (Code.Signature);
@@ -322,7 +381,8 @@ package body Landin.IR.Origins is
          Marked := [others => False];
          for V in 1 .. Values loop
             declare
-               Code : constant Instruction := Code_Of (Held, Value_Id (V));
+               Code : constant Code_Vectors.Constant_Reference_Type :=
+                 Code_Of (Held, Value_Id (V));
             begin
                if Code.Op = Store then
                   First (Positive (Code.Slot) + 1) :=
@@ -336,7 +396,8 @@ package body Landin.IR.Origins is
          Fill := First;
          for V in 1 .. Values loop
             declare
-               Code : constant Instruction := Code_Of (Held, Value_Id (V));
+               Code : constant Code_Vectors.Constant_Reference_Type :=
+                 Code_Of (Held, Value_Id (V));
             begin
                if Code.Op = Store then
                   Fill (Positive (Code.Slot)) :=
@@ -377,7 +438,7 @@ package body Landin.IR.Origins is
                   end loop;
                else
                   declare
-                     Code : constant Instruction :=
+                     Code : constant Code_Vectors.Constant_Reference_Type :=
                        Code_Of (Held, Value_Id (Node));
                   begin
                      if Code.Op = Load then
@@ -428,7 +489,8 @@ package body Landin.IR.Origins is
          end loop;
          for V in 1 .. Held.Values.Count loop
             declare
-               Code : constant Instruction := Code_Of (Held, Value_Id (V));
+               Code : constant Code_Vectors.Constant_Reference_Type :=
+                 Code_Of (Held, Value_Id (V));
             begin
                if Code.Op in Storage_Address | Place_Address
                  and then Code.Destination.Kind = Frame_Slot
@@ -447,18 +509,19 @@ package body Landin.IR.Origins is
       --  The origins of every value of a routine, from its parameters'
       --  origins and what it stores in its own slots.
       procedure Value_Origins
-        (Item : Item_Id; Values : in out Set_Vectors.Vector);
+        (Item : Item_Id;
+         Slots : in out Set_Vectors.Vector;
+         Values : in out Set_Vectors.Vector);
       procedure Value_Origins
-        (Item : Item_Id; Values : in out Set_Vectors.Vector)
+        (Item : Item_Id;
+         Slots : in out Set_Vectors.Vector;
+         Values : in out Set_Vectors.Vector)
       is
          Held : constant Item_Record := Held_Of (Item);
-         Slots : Set_Vectors.Vector :=
-           Set_Vectors.To_Vector
-             (Empty, Ada.Containers.Count_Type (Held.Slots.Count));
          Moving : Boolean := True;
       begin
-         Values := Set_Vectors.To_Vector
-           (Empty, Ada.Containers.Count_Type (Held.Values.Count));
+         Reset (Slots, Held.Slots.Count);
+         Reset (Values, Held.Values.Count);
          for P in 1 .. Held.Parameters.Count loop
             declare
                Slot : constant Slot_Id :=
@@ -467,8 +530,7 @@ package body Landin.IR.Origins is
                if Is_Address (Into, Item, Slot) then
                   Slots (Positive (Slot)) := Roots (Global (Held, Slot));
                elsif Slot_Of (Held, Slot).Of_Type = Landin.Types.Usize then
-                  Slots (Positive (Slot)) :=
-                    Count_Vectors.To_Vector (Other, 1);
+                  Slots (Positive (Slot)) := Other_Set;
                end if;
             end;
          end loop;
@@ -476,8 +538,9 @@ package body Landin.IR.Origins is
             Moving := False;
             for V in 1 .. Held.Values.Count loop
                declare
-                  Code : constant Instruction := Code_Of (Held, Value_Id (V));
-                  Found : Count_Vectors.Vector;
+                  Code : constant Code_Vectors.Constant_Reference_Type :=
+                    Code_Of (Held, Value_Id (V));
+                  Found : Origin_Set := Empty;
                   Unused : Boolean := False;
                begin
                   if Code.Op in Storage_Address | Place_Address then
@@ -489,16 +552,16 @@ package body Landin.IR.Origins is
                              or else not Private_Slot
                                (Item, Code.Destination.Slot)
                            then
-                              Found := Count_Vectors.To_Vector (Other, 1);
+                              Found := Other_Set;
                            else
-                              Found := Count_Vectors.To_Vector
-                                (Global (Held, Code.Destination.Slot), 1);
+                              Found := Singleton
+                                (Global (Held, Code.Destination.Slot));
                            end if;
                         when Runtime_Address =>
                            Found := Slots
                              (Positive (Code.Destination.Address));
                         when Module_Datum =>
-                           Found := Count_Vectors.To_Vector (Other, 1);
+                           Found := Other_Set;
                      end case;
                   elsif Code.Op = Load then
                      Found := Slots (Positive (Code.Slot));
@@ -513,19 +576,16 @@ package body Landin.IR.Origins is
                   elsif Code.Result /= Landin.Types.Not_Typed
                     and then not Defines_Nothing (Code.Op)
                   then
-                     Found := Count_Vectors.To_Vector (Other, 1);
+                     Found := Other_Set;
                   end if;
                   Values (V) := Found;
                   if Code.Op = Store then
                      declare
                         Grew : Boolean := False;
-                        Kept : Count_Vectors.Vector :=
-                          Slots (Positive (Code.Slot));
                      begin
-                        Join (Kept, Values (Positive (Operand (Code, 1))),
-                              Grew);
+                        Join (Slots (Positive (Code.Slot)),
+                              Values (Positive (Operand (Code, 1))), Grew);
                         if Grew then
-                           Slots (Positive (Code.Slot)) := Kept;
                            Moving := True;
                         end if;
                      end;
@@ -538,7 +598,10 @@ package body Landin.IR.Origins is
       Work : Count_Vectors.Vector;
       Queued : Flag_Vectors.Vector :=
         Flag_Vectors.To_Vector (False, Ada.Containers.Count_Type (Items));
+      Scratch_Slots : Set_Vectors.Vector;
+      Scratch_Values : Set_Vectors.Vector;
    begin
+      Reset (Roots, Total);
       Visit_Address_Exposures (Into, Expose'Access);
       for I in 1 .. Items loop
          if Has_Body (Item_Id (I)) then
@@ -547,7 +610,7 @@ package body Landin.IR.Origins is
             begin
                for V in 1 .. Held.Values.Count loop
                   declare
-                     Code : constant Instruction :=
+                     Code : constant Code_Vectors.Constant_Reference_Type :=
                        Code_Of (Held, Value_Id (V));
                   begin
                      if Code.Op = Code_Address
@@ -593,7 +656,7 @@ package body Landin.IR.Origins is
             begin
                for V in 1 .. Held.Values.Count loop
                   declare
-                     Code : constant Instruction :=
+                     Code : constant Code_Vectors.Constant_Reference_Type :=
                        Code_Of (Held, Value_Id (V));
                   begin
                      if Code.Op = Call and then Has_Body (Code.Named) then
@@ -614,7 +677,7 @@ package body Landin.IR.Origins is
                      Roots (Global
                        (Held,
                         Into.Parameters.Element (Held.Parameters.First + P)))
-                       := Count_Vectors.To_Vector (Other, 1);
+                       := Other_Set;
                   end loop;
                end;
             end if;
@@ -626,14 +689,14 @@ package body Landin.IR.Origins is
          declare
             Item : constant Item_Id := Item_Id (Work.Last_Element);
             Held : constant Item_Record := Held_Of (Item);
-            Values : Set_Vectors.Vector;
          begin
             Work.Delete_Last;
             Queued (Positive (Item)) := False;
-            Value_Origins (Item, Values);
+            Value_Origins (Item, Scratch_Slots, Scratch_Values);
             for V in 1 .. Held.Values.Count loop
                declare
-                  Code : constant Instruction := Code_Of (Held, Value_Id (V));
+                  Code : constant Code_Vectors.Constant_Reference_Type :=
+                    Code_Of (Held, Value_Id (V));
                begin
                   if Code.Op = Call and then Has_Body (Code.Named) then
                      for A in 1 .. Code.Args loop
@@ -644,15 +707,9 @@ package body Landin.IR.Origins is
                            if Slot /= 0
                              and then not Exposed (Positive (Code.Named))
                            then
-                              declare
-                                 Kept : Count_Vectors.Vector := Roots (Slot);
-                              begin
-                                 Join (Kept, Values (Positive
-                                   (Operand (Code, A))), Grew);
-                                 if Grew then
-                                    Roots (Slot) := Kept;
-                                 end if;
-                              end;
+                              Join (Roots (Slot),
+                                    Scratch_Values (Positive
+                                      (Operand (Code, A))), Grew);
                            end if;
                            if Grew and then not Queued (Positive (Code.Named))
                            then
@@ -674,12 +731,11 @@ package body Landin.IR.Origins is
             declare
                Item : constant Item_Id := Item_Id (I);
                Held : constant Item_Record := Held_Of (Item);
-               Values : Set_Vectors.Vector;
             begin
-               Value_Origins (Item, Values);
+               Value_Origins (Item, Scratch_Slots, Scratch_Values);
                for V in 1 .. Held.Values.Count loop
                   declare
-                     Code : constant Instruction :=
+                     Code : constant Code_Vectors.Constant_Reference_Type :=
                        Code_Of (Held, Value_Id (V));
                   begin
                      if Code.Op = Call and then Has_Body (Code.Named) then
@@ -688,12 +744,12 @@ package body Landin.IR.Origins is
                              and then Callee_Slot (Code, A) /= 0
                            then
                               declare
-                                 Mine : constant Count_Vectors.Vector :=
-                                   Values (Positive (Operand (Code, A)));
+                                 Mine : Origin_Set renames
+                                   Scratch_Values
+                                     (Positive (Operand (Code, A)));
                               begin
-                                 if Mine.Is_Empty
-                                   or else (for some R of Mine =>
-                                              R in Other | Many)
+                                 if Is_Empty (Mine)
+                                   or else Has_Non_Private (Mine)
                                    or else
                                      (for some B in 1 .. Code.Args =>
                                         B /= A
@@ -703,7 +759,7 @@ package body Landin.IR.Origins is
                                            or else B <= Hidden_Count
                                              (Code.Signature))
                                         and then Meets
-                                          (Values (Positive
+                                          (Scratch_Values (Positive
                                              (Operand (Code, B))),
                                            Mine))
                                  then
@@ -736,7 +792,7 @@ package body Landin.IR.Origins is
                      if not Kept.Addressed
                        and then (Kept.Aggregate or else Kept.Array_Shape)
                        and then not Bad (At_Slot)
-                       and then not Roots (At_Slot).Is_Empty
+                       and then not Is_Empty (Roots (At_Slot))
                      then
                         Result (At_Slot) := True;
                      end if;
