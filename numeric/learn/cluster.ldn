@@ -51,15 +51,19 @@ cluster_between: (item: type is math.floating, data: dense.matrix(item), a: usiz
     distance = cluster_distance(data, a, data, b)
 end cluster_between
 
+cluster_hosted: bool = compiler.os <> freestanding
+
 --  The centre of `centres` nearest to row `sample` of `data`, the first
 --  of those nearest on a tie, and its squared distance.
 cluster_nearest: (item: type is math.floating, data: dense.matrix(item), sample: usize,
                   centres: dense.matrix(item)) -> (centre: usize, distance: item) =
     centre = 0
-    --  For short contiguous rows keep the sample in registers across
+    --  Firmware keeps one loop to fit in flash. On hosted targets
+    --  keep a four-feature sample in registers across contiguous
     --  centres. Both views have been checked by the caller. The four
     --  squared differences are still added in feature order.
-    if data.columns == 4 and data.column_step == 1 and centres.column_step == 1 then
+    if cluster_hosted and data.columns == 4
+      and data.column_step == 1 and centres.column_step == 1 then
         xs := data.values
         cs := centres.values
         unchecked begin
