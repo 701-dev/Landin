@@ -39,12 +39,12 @@ from the network.
 | Check | What it runs | When |
 |---|---|---|
 | `hash-flow` | `hash_flow.py`: ten hash and KDF kernels at `speed` on the eleven native targets | every batch |
-| `aead-flow` | `aead_flow.py`: 22 AEAD kernels on eleven targets by four profiles | every batch |
-| `curve-flow` | `curve_flow.py`: the curve's 32 routines on eleven targets by four profiles | every batch |
+| `aead-flow` | `aead_flow.py`: 23 AEAD and comparison audits on eleven targets by four profiles | every batch |
+| `curve-flow` | `curve_flow.py`: 34 curve and helper routines on eleven targets by four profiles | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `field-proof` | `field.py`'s ten groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
-| `wycheproof` | the four Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
+| `wycheproof` | the six Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
 
@@ -104,8 +104,11 @@ array that nobody reads again.
 For these controls the gate compares complete assembly bodies with the
 records under `compiler/tests/crypto/assembly`. It includes the exported
 equality and minimum routines, the three word operations, the wipe and
-both callers. Local label numbers may change if their uses move with
-them. The two FreeBSD targets share the corresponding Linux records.
+both callers. A separate control records the complete body of
+`mem.equal_constant_time`. Follow its public length check and byte loop
+through the final zero test. Cortex-M0 and Xtensa may branch on the
+returned bit after the loop. Local label numbers may change if their
+uses move with them. The two FreeBSD targets share the corresponding Linux records.
 When a comparison fails, trace the input registers, branches and
 addresses through the printed diff before editing a record. In particular,
 check the literal shift count, including the register loaded with 31 on
@@ -152,11 +155,15 @@ or `--nist SHA256LongMsg.rsp` for the NIST byte-oriented SHA-256 files.
 The runner requires the pinned file digest after normalizing line endings
 and checks the count of 65 short or 64 long cases. Only explicit
 `excerpt=True` calls to `run_nist` skip the full-file checks. Supply
-`--wycheproof hmac_sha256_test.json` for the HMACSHA256 file. Record
-hashes and case counts. Use
-`run_nist` with the candidate digest and `run_wycheproof` with its tag
-verifier. Check rejection as well as acceptance. Passing examples gives
-no certification.
+`--wycheproof hmac_sha256_test.json` or `--wycheproof hmac_sha512_test.json`
+to check the original verdicts with Python's HMAC, including truncated
+tags. The gate reads both pinned files and calls Landin's verification
+for all 174 cases per file. Each call initializes and updates a fresh
+state. It expects 33 accepted and 54 refused full-length tags per file.
+It checks all 87 truncated tags per file for refusal under Landin's
+full-length tag policy, including 33 tags Wycheproof marks valid for
+truncated verification. To run these checks against a local build, use
+`python3 scripts/crypto/evidence.py --refine "$REFINE" wycheproof`.
 
 The Z3 script models add with carry at 8, 16, 32 and 64 bits and a
 widened modular addition with two reduced inputs. It checks bounds and
@@ -197,8 +204,8 @@ nm -S --radix=d "$work/candidate.so" "$wolf/libwolfssl.so" \
 
 The hosted limits probe refuses a request one byte too long, retries on
 the same state and compares block 255 for both widths. On the Cortex-M0
-reference, the HKDF-SHA-512 runtime fixture used 4,056 of 4,096 stack
-bytes at none/off and 2,624 at size/auto. Budget for your own callers
+reference, the HKDF-SHA-512 runtime fixture used 3,880 of 4,096 stack
+bytes at none/off and 2,344 at size/auto. Budget for your own callers
 and interrupt frames separately.
 
 Treat message, salt, key, context and derived bytes as secret. Chaining
@@ -206,11 +213,14 @@ words, message schedules and the BLAKE3 tree contents are secret too.
 Only expose the requested result to its caller. Lengths, addresses,
 algorithm choices, tree shape, padding positions, rounds and rotation
 counts are public. The HMAC long-key path depends on key length. HKDF
-refuses by output length alone. Keep the output separate from all inputs
+returns `too_long` before consuming the state. Keep writable buffers disjoint
 and wipe any state abandoned before finalization.
 
-Always reinitialize a consumed state. SHA-3 and SHAKE trap on reuse.
-Other modules can silently give an invalid result. BLAKE3 reads the
+Always reinitialize a consumed state. SHA-2, SHA-3, SHAKE, HMAC and
+BLAKE3 trap on update or finalization of a zeroed or consumed state.
+HMAC verification consumes the state even for a wrong-length tag.
+The runtime fixtures flip each of the 256 or 512 tag bits individually
+and require every changed tag to fail. BLAKE3 reads the
 original message block through a pointer and permutes public indices.
 This avoids leaving a whole block in schedule arrays or argument copies.
 Wiping the caller's state does not guarantee erasure of local working
@@ -301,8 +311,9 @@ addresses and lengths. The nonce and associated data may be public.
 Treat the key, plaintext, working words and unverified tag comparison
 as secret. Sealing releases ciphertext and a tag. Opening combines all
 16 byte differences with bitwise OR before revealing a single success
-bit. Only success starts decryption. Keep all buffers disjoint and
-stable throughout the call. Neither operation prevents replay.
+bit. Only success starts decryption. Any overlap between a writable
+slice and another argument traps. Keep inputs stable throughout the
+call. Neither operation prevents replay.
 
 ChaCha20 reads its starting words again after the rounds. Poly1305
 uses ten 13-bit limbs so products fit in 32 bits. A wide product can
@@ -334,8 +345,8 @@ python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" 
 scripts/crypto/timing.sh --aead "$work/aead.so"
 ```
 
-The IR check covers 22 kernels on eleven targets at the default level
-with none/off, size/off, size/auto and speed/auto. It shares the hash
+The IR check covers 21 kernels and both uses of the shared comparison
+on eleven targets at the default level with none/off, size/off, size/auto and speed/auto. It shares the hash
 checker’s rules and checks the four AES scalar signatures. It treats
 word results as secret, including calls inside key expansion. A store
 through an indexed reference to caller state cannot alias a local scalar.
@@ -440,14 +451,13 @@ processors. Check in particular that
 the target’s 32-bit multiply has operand-independent timing.
 
 Separate exchange, signing and verification examples fit the 32 KiB
-firmware profile even without optimization. The deepest observed
-Cortex-M and RV32 stack was 3,456 of 4,096 bytes during signing.
-The largest compiler-reported Xtensa depth was 2,608 bytes. Allow
+firmware profile even without optimization. At none/off, signing used
+3,536 of 4,096 stack bytes on Cortex-M0 and 3,548 on RV32IMC. Allow
 space for your own callers and interrupts.
 
-The IR audit checks the curve routines and the equality mask used in
-verification at four profiles on eleven targets. Lowered parameter
-positions identify secret scalar arguments. Slice addresses and lengths
+The IR audit checks the curve routines, the overlap check, the shared byte
+comparison and the equality mask used in verification at four profiles
+on eleven targets. Lowered parameter positions identify secret scalar arguments. Slice addresses and lengths
 are public, and the audit follows secret data through field loads and
 stores. It rejects unresolved secret writes. Verification inputs are
 public. The checker separates the routines that branch on them from
