@@ -90,6 +90,8 @@ package body Landin.Tests.IR_Optimization_Suite is
    procedure Bitwise_Identities (Item : in out Landin.Testing.Context);
    procedure Memory_Events (Item : in out Landin.Testing.Context);
    procedure Static_Dispatch (Item : in out Landin.Testing.Context);
+   procedure Dropped_Table_Return_Source
+     (Item : in out Landin.Testing.Context);
    procedure Exposed_Evidence (Item : in out Landin.Testing.Context);
    procedure Raw_Any (Item : in out Landin.Testing.Context);
    procedure Incoming_Evidence (Item : in out Landin.Testing.Context);
@@ -736,6 +738,73 @@ package body Landin.Tests.IR_Optimization_Suite is
          end;
       end loop;
    end Static_Dispatch;
+
+   procedure Dropped_Table_Return_Source
+     (Item : in out Landin.Testing.Context)
+   is
+      --  D6957: the instance returns a struct through a hidden result
+      --  address and its result is held by its last parameter, so the
+      --  dropped table sits between the hidden address and the source.
+      Source : constant String :=
+        "ordered: type = concept (t: type) "
+        & "less: (a: t, b: t) -> (r: bool) end ordered "
+        & "less: (a: i32, b: i32) -> (r: bool) = a < b end less "
+        & "i32 is ordered (less: less) "
+        & "view: type = struct data: []u8 end view "
+        & "pick: (t: type is ordered, x: t, y: t, s: []u8) "
+        & "-> (r: view from s) = "
+        & "if t.less(x, y) then r = (data: s) "
+        & "else r = (data: s[0..<0]) end if end pick "
+        & "public main: () -> (r: i32) = "
+        & "v := pick(1, 2, ""ab"") r = i32(lenof v.data) end main";
+   begin
+      for Mode in Opt.Specialization_Mode loop
+         declare
+            Work : Landin.Stages.Compilation :=
+              Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+            Report : Reports.Report;
+            Kept : constant Positive := (if Mode = Opt.Off then 5 else 4);
+         begin
+            Lower (Item, Work, Source);
+            IR.Specialization.Run
+              (Landin.Stages.Code (Work).all, Landin.Stages.Target (Work),
+               (Opt.None, Mode), Report);
+            Landin.Testing.Check_Equal
+              (Item, Reports.Specialization_Count (Report), 1,
+               "one instance gets one decision");
+            declare
+               Code : IR.Unit renames Landin.Stages.Code (Work).all;
+               Instance : constant IR.Item_Id :=
+                 Reports.Nth_Specialization (Report, 1).Item;
+               Signature : constant IR.Signature_Id :=
+                 IR.Signature_Of (Code, Instance);
+            begin
+               Landin.Testing.Check_Equal
+                 (Item, IR.Parameter_Count (Code, Instance), Kept,
+                  "the table leaves only when specialized");
+               Landin.Testing.Check_Equal
+                 (Item, IR.Signature_Parameter_Count (Code, Signature),
+                  Kept - 1, "the signature loses the same parameter");
+               Landin.Testing.Check_Equal
+                 (Item, IR.Signature_Return_Source_Count
+                    (Code, Signature, 1), 1,
+                  "the result keeps its one source");
+               Landin.Testing.Check_Equal
+                 (Item, IR.Nth_Signature_Return_Source
+                    (Code, Signature, 1, 1), Kept - 1,
+                  "the source follows s past the dropped table");
+               Landin.Testing.Check_Equal
+                 (Item, Count (Code, IR.Evidence_Address),
+                  (if Mode = Opt.Off then 1 else 0),
+                  "main passes no table once it is dropped");
+            end;
+            --  A call whose surviving operands shifted to the wrong place
+            --  would pass an i32 where the slice is declared.
+            IR.Verifier.Verify
+              (Landin.Stages.Code (Work).all, Landin.Stages.Target (Work));
+         end;
+      end loop;
+   end Dropped_Table_Return_Source;
 
    procedure Exposed_Evidence (Item : in out Landin.Testing.Context) is
       Work : Landin.Stages.Compilation :=
@@ -4629,6 +4698,9 @@ package body Landin.Tests.IR_Optimization_Suite is
         (Into, "ir opt", "scalar replacement", Scalar_Replacement'Access);
       Landin.Testing.Register
         (Into, "ir opt", "static dispatch", Static_Dispatch'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "dropped table return source",
+         Dropped_Table_Return_Source'Access);
       Landin.Testing.Register
         (Into, "ir opt", "exposed evidence", Exposed_Evidence'Access);
       Landin.Testing.Register
