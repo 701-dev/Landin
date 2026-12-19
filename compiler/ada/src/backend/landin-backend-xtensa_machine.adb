@@ -453,7 +453,7 @@ package body Landin.Backend.Xtensa_Machine is
         | "slti" | "sltiu"
       then
          --  The truth value is made without a branch, as Select makes
-         --  it (R29.60): see Truth_Value there.
+         --  it (D6998): see Truth_Value there.
          Read (Arg (2), "a8");
          if Op in "seqz" | "snez" then
             Raw ("neg a9, a8");
@@ -2432,7 +2432,7 @@ package body Landin.Backend.Xtensa_Machine is
               | "sltiu"
             then
                --  Truth_Value: a comparison's result is made without a
-               --  branch (R29.60). A branch would make the time depend on
+               --  branch (D6998). A branch would make the time depend on
                --  the operands, and the carry of a 64-bit sum is such a
                --  comparison, so a branch here put a secret's bits into
                --  SHA-512's and GHASH's time. X | -X has its top bit set
