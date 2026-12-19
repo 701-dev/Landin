@@ -2011,7 +2011,7 @@ deterministically; the cross-target digest identical on every lane.
 
 ### R29.120 — Timing checked at useful strength, on two hosts and the boards
 
-Status: planned
+Status: active
 Depends on: R29.50, R29.70
 Review: required
 
