@@ -1855,11 +1855,11 @@
       "lanes": {
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 32568 bytes at none/off; at none/off RV32's needs FLASH 34472 of this lane's 32 KiB, over by 1704, Ed25519 signing beside the stack scan (D7158)."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 32656 bytes at none/off; at none/off RV32's needs FLASH 34608 of this lane's 32 KiB, over by 1840, Ed25519 signing beside the stack scan (D7158)."
         },
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 32568 bytes at none/off; at none/off RV32's needs FLASH 34216 of this lane's 32 KiB, over by 1448, Ed25519 signing beside the stack scan (D7158)."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 32656 bytes at none/off; at none/off RV32's needs FLASH 34352 of this lane's 32 KiB, over by 1584, Ed25519 signing beside the stack scan (D7158)."
         }
       }
     },

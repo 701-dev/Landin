@@ -362,8 +362,9 @@ block, the info and the counter. Three kinds of public entry are not scanned,
 since they read no secret: `ed_verify`, which reads a public key, a
 message and a signature, and the constructors `sha2.new_256`,
 `sha2.new_512`, `sha3.new_224` to `new_512`, `sha3.shake_128`,
-`sha3.shake_256` and `blake3.init`, which take no input. The constructors
-run inside the scanned entries. Entry
+`sha3.shake_256` and `blake3.init`, which take no input. Of these,
+`sha2.new_256`, `sha2.new_512`, `sha3.new_256`, `sha3.shake_256` and
+`blake3.init` run inside the scanned entries. Entry
 0 copies a key into a local without wiping it, and each program fails
 unless the scan finds that copy in the region. A
 program also fails if an entry reaches the bottom 64 bytes of the
