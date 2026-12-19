@@ -65,6 +65,10 @@ class Fixtures(unittest.TestCase):
         for family in erasure.families():
             text = erasure.generate(family)
             self.assertIn("return when probe(0) <> 100", text)
+            # An entry's outcome is checked after the snapshot, never by a
+            # call between the entry and it.
+            self.assertNotIn("panic.", text)
+            self.assertIn("    return when wrong\n", text)
             self.assertIn(f"window: usize = {erasure.WINDOW}\n", text)
             for entry in family.entries:
                 self.assertTrue(entry.patterns, entry.name)
@@ -99,26 +103,67 @@ class ClearLengths(unittest.TestCase):
         return ({f"sizeof {declared}", f"{array[1]} * sizeof {array[2]}"} if array
                 else {f"sizeof {declared}"})
 
-    def test_each_clear_spans_its_bindings_declared_type(self):
+    @staticmethod
+    def clears(text, name):
+        """Each clear of NAME in TEXT: (line, the declared type in the routine
+        that holds it, every size the clear writes, in full)."""
         import re
+        lines = text.splitlines()
+        found = []
+        for i, line in enumerate(lines):
+            erase = re.fullmatch(rf"\s*erase\(usize\(addr {name}\), (.+)\)", line)
+            view = re.fullmatch(rf"\s*(\w+): ptr mut \[(.+)\]u8 = ptr\(usize\(addr {name}\)\)",
+                                line)
+            if not erase and not view:
+                continue
+            start = max(j for j in range(i + 1)
+                        if re.match(r"^(public )?\w+: \(", lines[j]))
+            end = next(j for j in range(i, len(lines)) if re.match(r"^end \w+", lines[j]))
+            routine = "\n".join(lines[start:end])
+            declared = re.search(rf"(?:mut |inout |\()?\b{name}: ([\w.\[\]]+)", routine)
+            if erase:
+                sizes = [erase[1]]
+            elif view[2] == "1":
+                #  A one-byte view widened under unchecked to the whole binding.
+                widen = re.search(r"\w+ = \w+\[0\.\.<(.+)\]\n", "\n".join(lines[i:end]) + "\n")
+                sizes = [widen[1] if widen else None]
+            else:
+                #  A view of the binding's size, cleared whole.
+                use = re.search(rf"zero_explicit\({view[1]}\.val\[0\.\.<(.+)\]\)",
+                                "\n".join(lines[i:end]))
+                sizes = [view[2], use[1] if use else None]
+            found.append((i + 1, declared[1] if declared else None, sizes))
+        return found
+
+    def check(self, text, path, name, count):
+        clears = self.clears(text, name)
+        self.assertEqual(len(clears), count, (path, name))
+        for line, declared, sizes in clears:
+            self.assertTrue(declared, (path, name, line))
+            for size in sizes:
+                self.assertIn(size, self.size_of(declared), (path, name, line, declared))
+
+    def test_each_clear_spans_its_bindings_declared_type(self):
         for path, name, count in self.CLEARS:
-            lines = (ROOT / path).read_text().splitlines()
-            found = 0
-            for i, line in enumerate(lines):
-                if f"usize(addr {name})" not in line or not (
-                        "erase(" in line or "ptr mut [" in line):
-                    continue
-                start = max(j for j in range(i + 1) if re.match(r"^\w+: \(", lines[j]))
-                routine = "\n".join(lines[start:i + 8])
-                declared = re.search(rf"\b{name}: ([\w.\[\]]+)", routine)
-                self.assertTrue(declared, (path, name, i + 1))
-                window = "\n".join(lines[i:i + 8])
-                sizes = set(re.findall(r"(\d+ \* sizeof \w+|sizeof [\w.]+)", window))
-                if "ptr mut [1]u8" in line or "erase(" in line or "ptr mut [5" in line:
-                    self.assertTrue(sizes & self.size_of(declared[1]),
-                                    (path, name, i + 1, declared[1], sizes))
-                    found += 1
-            self.assertEqual(found, count, (path, name))
+            self.check((ROOT / path).read_text(), path, name, count)
+
+    def test_a_clear_past_or_short_of_its_binding_is_refused(self):
+        blake3 = (ROOT / "core/blake3/blake3.ldn").read_text()
+        sha3 = (ROOT / "core/sha3/sha3.ldn").read_text()
+        gcm = (ROOT / "core/gcm/gcm.ldn").read_text()
+        wrong = [
+            ("blake3", "right", blake3.replace("erase(usize(addr right), sizeof output_block)",
+                                               "erase(usize(addr right), sizeof output_block + 1)")),
+            ("sha3", "row", sha3.replace("raw.val[0..<5 * sizeof u64]",
+                                         "raw.val[0..<4 * sizeof u64]")),
+            ("sha3", "row", sha3.replace("ptr mut [5 * sizeof u64]u8", "ptr mut [6 * sizeof u64]u8")),
+            ("gcm", "s", gcm.replace("bytes[0..<sizeof gcm_state]",
+                                     "bytes[0..<sizeof gcm_state - 8]")),
+        ]
+        for label, name, text in wrong:
+            with self.subTest(label):
+                with self.assertRaises(AssertionError):
+                    self.check(text, label, name, 1)
 
 
 class Report(unittest.TestCase):

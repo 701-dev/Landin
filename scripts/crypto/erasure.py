@@ -16,10 +16,13 @@ byte order the library keeps it in memory.  The patterns come from the
 reference code here, not from the library.  Entry 0 is a control that
 copies the key into a local and does not wipe it; the program fails unless
 the scan finds it.  A program returns 42 when every entry is clean, 2
-when the control went unseen, 60 + E when entry E reached the bottom of
-the painted region, 100 + E for a residue in the region and 150 + E for
-one in the returned state.  Every hosted and firmware lane runs it at the
-four standard profiles.
+when the control went unseen, 30 + E when entry E's call did not end as
+expected (a refusal accepted, a success refused), 60 + E when it reached
+the bottom of the painted region, 100 + E for a residue in the region and
+150 + E for one in the returned state.  An entry records its outcome
+without a call and the program checks it after the snapshot.  Every
+hosted and firmware lane runs it at the four standard profiles, except
+where a corpus row records a lane's capacity limit.
 
 `write` regenerates the fixtures and `check` fails when one differs from
 what the generator writes.  `report` builds a variant that prints every
@@ -565,8 +568,8 @@ def hash_families():
     macs = [("key", key), ("message", body)] + mac
     macs512 = [("key", key512), ("message", body)] + mac512
     sha = ["core/sha2"]
-    mac_imports = ["core/hmac", "core/panic"]
-    kdf_imports = ["core/hkdf", "core/hmac", "core/panic"]
+    mac_imports = ["core/hmac"]
+    kdf_imports = ["core/hkdf", "core/hmac"]
     #  One byte past HKDF-SHA-256's limit, refused before anything is
     #  written; the snapshot's storage serves, filled only after the call.
     too_much = "snapshot[0..<8161]"
@@ -614,7 +617,7 @@ def hash_families():
         Entry("hmac.verify_256 refusing a tag", """    hmac.init_256(mac_256, mac_key)
     hmac.update_256(mac_256, mac_body)
     ok := hmac.verify_256(mac_256, wrong_tag[0..<32])
-    panic.require(not ok)
+    wrong = wrong or ok
 """, macs, ("mac_256", "hmac.state_256"), m256d + (wrong,), mac_imports),
         Entry("hmac.wipe_256", """    hmac.init_256(mac_256, mac_key)
     hmac.update_256(mac_256, mac_body)
@@ -634,7 +637,7 @@ def hash_families():
         Entry("hmac.verify_512 refusing a tag", """    hmac.init_512(mac_512, mac_key_512)
     hmac.update_512(mac_512, mac_body)
     ok := hmac.verify_512(mac_512, wrong_tag)
-    panic.require(not ok)
+    wrong = wrong or ok
 """, macs512, ("mac_512", "hmac.state_512"), m512d + (wrong,), mac_imports),
         Entry("hmac.wipe_512", """    hmac.init_512(mac_512, mac_key_512)
     hmac.update_512(mac_512, mac_body)
@@ -655,24 +658,24 @@ def hash_families():
     hkdf.update_256(mac_256, ikm)
     mut refused := false
     hkdf.finalize_256(mac_256, info, {too_much}) else begin refused = true end
-    panic.require(refused)
+    wrong = wrong or not refused
 """, keyed, None, kdf_in + (h256,), kdf_imports),
         Entry("hkdf.finalize_256", """    hkdf.init_256(mac_256, salt)
     hkdf.update_256(mac_256, ikm)
-    hkdf.finalize_256(mac_256, info, derived[0..<42]) else begin panic.require(false) end
+    hkdf.finalize_256(mac_256, info, derived[0..<42]) else begin wrong = true end
 """, kdf, ("mac_256", "hmac.state_256"), kdf_in + (h256,), kdf_imports),
         Entry("hkdf.finalize_256 refusing too_long, then a retry", f"""    hkdf.init_256(mac_256, salt)
     hkdf.update_256(mac_256, ikm)
     mut refused := false
     hkdf.finalize_256(mac_256, info, {too_much}) else begin refused = true end
-    panic.require(refused)
-    hkdf.finalize_256(mac_256, info, derived[0..<42]) else begin panic.require(false) end
+    wrong = wrong or not refused
+    hkdf.finalize_256(mac_256, info, derived[0..<42]) else begin wrong = true end
 """, kdf, ("mac_256", "hmac.state_256"), kdf_in + (h256,), kdf_imports),
         Entry("hkdf.wipe_256 after too_long", f"""    hkdf.init_256(mac_256, salt)
     hkdf.update_256(mac_256, ikm)
     mut refused := false
     hkdf.finalize_256(mac_256, info, {too_much}) else begin refused = true end
-    panic.require(refused)
+    wrong = wrong or not refused
     hkdf.wipe_256(mac_256)
 """, keyed, ("mac_256", "hmac.state_256"), kdf_in + (h256,), kdf_imports),
         Entry("hkdf.init_512, the state still live", """    hkdf.init_512(mac_512, salt)
@@ -682,7 +685,7 @@ def hash_families():
 """, keyed512, None, kdf_in + (h512,), kdf_imports),
         Entry("hkdf.finalize_512", """    hkdf.init_512(mac_512, salt)
     hkdf.update_512(mac_512, ikm)
-    hkdf.finalize_512(mac_512, info, derived) else begin panic.require(false) end
+    hkdf.finalize_512(mac_512, info, derived) else begin wrong = true end
 """, kdf512, ("mac_512", "hmac.state_512"), kdf_in + (h512,), kdf_imports),
         Entry("hkdf.wipe_512", """    hkdf.init_512(mac_512, salt)
     hkdf.update_512(mac_512, ikm)
@@ -771,13 +774,13 @@ def aead_families():
     seal_c = "    chacha.seal(chacha_key, chacha_nonce, aad, plain, sealed, tag)\n"
     seal_g = "    gcm.seal(gcm_key, gcm_nonce, aad, plain, sealed, tag)\n"
     open_c = """    ok := chacha.open(chacha_key, chacha_nonce, aad, sealed, opened, {tag})
-    panic.require(ok == {want})
+    wrong = wrong or ok <> {want}
 """
     open_g = """    ok := gcm.open(gcm_key, gcm_nonce, aad, sealed, opened, {tag})
-    panic.require(ok == {want})
+    wrong = wrong or ok <> {want}
 """
     forge = "    forged = tag\n    forged[0] = forged[0] ^ 1\n"
-    ci, gi = ["core/chacha", "core/panic"], ["core/gcm", "core/panic"]
+    ci, gi = ["core/chacha"], ["core/gcm"]
     return [
         Family("chacha", "ChaCha20-Poly1305", [
             Entry("chacha.seal", seal_c, chacha, None, cdecl, ci),
@@ -808,18 +811,18 @@ def curve_families():
     x = [("scalar", scalar), ("clamped scalar", clamp_x(scalar))]
     ed_names = ("expanded seed", "seed digest words", "nonce digest", "nonce digest words",
                 "nonce")
-    imports = ["core/curve25519", "core/panic"]
+    imports = ["core/curve25519"]
     return [
         Family("x25519", "X25519", [
             Entry("x25519 with the base point", """    base[0] = 9
     ok := curve25519.x25519(scalar, base, output[0..<32])
-    panic.require(ok)
+    wrong = wrong or not ok
 """, x, None, xdecl + ("mut base: [32]u8 = zeroed\n",), imports),
             Entry("x25519 with a peer", """    ok := curve25519.x25519(scalar, peer, output[0..<32])
-    panic.require(ok)
+    wrong = wrong or not ok
 """, x + [("shared secret", shared)], None, xdecl + (literal("peer", public),), imports),
             Entry("x25519 refusing a zero exchange", """    ok := curve25519.x25519(scalar, zero, output[0..<32])
-    panic.require(not ok)
+    wrong = wrong or ok
 """, x, None, xdecl + ("mut zero: [32]u8 = zeroed\n",), imports)], depth32=3712),
         Family("ed25519-public", "Ed25519 public keys", [
             Entry("curve25519.ed_public", """    curve25519.ed_public(seed, output[0..<32])
@@ -857,6 +860,9 @@ floor: usize = 64
 window: usize = {window}
 
 mut region_low: usize = 0
+--  An entry's unexpected outcome, kept without a call and checked only
+--  after the snapshot, so no check's frame overwrites what it left.
+mut wrong: bool = false
 mut snapshot: [snapshot_size]u8 = zeroed
 
 --  Paint the region just below the probe and record where it starts. It
@@ -1039,6 +1045,7 @@ end digits
 PROBE = """
 --  Paint, call, copy the region without a call, then search the copy.
 probe: (entry: usize) -> (code: i32) =
+    wrong = false
     painter()
     runner(entry)
     code = 60 + i32(entry)
@@ -1053,6 +1060,8 @@ probe: (entry: usize) -> (code: i32) =
             return when snapshot[i] <> paint_value
         end for
     end unchecked
+    code = 30 + i32(entry)
+    return when wrong
     code = check(entry)
 end probe
 """
@@ -1161,6 +1170,8 @@ public main: () -> (code: i32) =
         verdict := probe(entry)
         if verdict >= 60 and verdict < 100 then
             record(entry, 999, 2, 0, 0)
+        elsif verdict >= 30 and verdict < 60 then
+            record(entry, 998, 2, 0, 0)
         end if
     end for
     code = 3
@@ -1269,6 +1280,8 @@ def report_rows(refine, family, target, profile, work, library=None):
         name = "control" if entry == 0 else family.entries[entry - 1].name
         if pattern == 999:
             label, where = "-", "reached the bottom of the region"
+        elif pattern == 998:
+            label, where = "-", "the call's outcome was not the one expected"
         else:
             label = "control key" if entry == 0 else family.entries[entry - 1].patterns[pattern][0]
             kind = "copy" if length >= WINDOW else "spilled word"

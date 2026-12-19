@@ -1945,13 +1945,10 @@
       "mode": "execute"
     },
     "runtime/crypto-wipe-hash-states": {
-      "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 30968 bytes at none/off; at none/off RV32's needs FLASH 32968 of this lane's 32 KiB, over by 200; sifive-e's map fits it."
-        }
-      }
+      "mode": "execute"
+    },
+    "runtime/crypto-wipe-kdf-states": {
+      "mode": "execute"
     },
     "runtime/crypto-wipe-sponge-states": {
       "mode": "execute"

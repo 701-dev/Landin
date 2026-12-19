@@ -5,7 +5,6 @@
 --  state. Entry 0 is the control the scan must find.
 import core/hkdf
 import core/hmac
-import core/panic
 
 --  How far below the probe each entry's frames may reach. The paint
 --  covers it before each call, and a call that changes its lowest bytes
@@ -22,6 +21,9 @@ floor: usize = 64
 window: usize = 16
 
 mut region_low: usize = 0
+--  An entry's unexpected outcome, kept without a call and checked only
+--  after the snapshot, so no check's frame overwrites what it left.
+mut wrong: bool = false
 mut snapshot: [snapshot_size]u8 = zeroed
 
 --  Paint the region just below the probe and record where it starts. It
@@ -243,14 +245,14 @@ run_3: () -> none =
     hkdf.update_256(mac_256, ikm)
     mut refused := false
     hkdf.finalize_256(mac_256, info, snapshot[0..<8161]) else begin refused = true end
-    panic.require(refused)
+    wrong = wrong or not refused
 end run_3
 
 --  hkdf.finalize_256
 run_4: () -> none =
     hkdf.init_256(mac_256, salt)
     hkdf.update_256(mac_256, ikm)
-    hkdf.finalize_256(mac_256, info, derived[0..<42]) else begin panic.require(false) end
+    hkdf.finalize_256(mac_256, info, derived[0..<42]) else begin wrong = true end
 end run_4
 
 --  hkdf.finalize_256 refusing too_long, then a retry
@@ -259,8 +261,8 @@ run_5: () -> none =
     hkdf.update_256(mac_256, ikm)
     mut refused := false
     hkdf.finalize_256(mac_256, info, snapshot[0..<8161]) else begin refused = true end
-    panic.require(refused)
-    hkdf.finalize_256(mac_256, info, derived[0..<42]) else begin panic.require(false) end
+    wrong = wrong or not refused
+    hkdf.finalize_256(mac_256, info, derived[0..<42]) else begin wrong = true end
 end run_5
 
 --  hkdf.wipe_256 after too_long
@@ -269,7 +271,7 @@ run_6: () -> none =
     hkdf.update_256(mac_256, ikm)
     mut refused := false
     hkdf.finalize_256(mac_256, info, snapshot[0..<8161]) else begin refused = true end
-    panic.require(refused)
+    wrong = wrong or not refused
     hkdf.wipe_256(mac_256)
 end run_6
 
@@ -336,6 +338,7 @@ end check
 
 --  Paint, call, copy the region without a call, then search the copy.
 probe: (entry: usize) -> (code: i32) =
+    wrong = false
     painter()
     runner(entry)
     code = 60 + i32(entry)
@@ -350,6 +353,8 @@ probe: (entry: usize) -> (code: i32) =
             return when snapshot[i] <> paint_value
         end for
     end unchecked
+    code = 30 + i32(entry)
+    return when wrong
     code = check(entry)
 end probe
 

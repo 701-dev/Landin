@@ -71,6 +71,7 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-1381 — What does R29.80's emulator evidence have to report?](questions/Q-1381.md) | option 1. R29.80 closes with emulator verdicts by entry and place and hosted depths. | R29.80's promotion. |
+| [Q-1382 — May R29.80's Ed25519 signing scan go unmeasured at none/off on RV32?](questions/Q-1382.md) | option 1: the D698 lane limit stands, the Ed25519 signing scan runs at three profiles on RV32 and four elsewhere, and the documents say so. | R29.80's promotion. |
 
 Answered:
 

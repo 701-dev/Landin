@@ -4,7 +4,6 @@
 --  of a secret stay on the stack below the caller or in the returned
 --  state. Entry 0 is the control the scan must find.
 import core/hmac
-import core/panic
 
 --  How far below the probe each entry's frames may reach. The paint
 --  covers it before each call, and a call that changes its lowest bytes
@@ -21,6 +20,9 @@ floor: usize = 64
 window: usize = 16
 
 mut region_low: usize = 0
+--  An entry's unexpected outcome, kept without a call and checked only
+--  after the snapshot, so no check's frame overwrites what it left.
+mut wrong: bool = false
 mut snapshot: [snapshot_size]u8 = zeroed
 
 --  Paint the region just below the probe and record where it starts. It
@@ -241,7 +243,7 @@ run_4: () -> none =
     hmac.init_512(mac_512, mac_key_512)
     hmac.update_512(mac_512, mac_body)
     ok := hmac.verify_512(mac_512, wrong_tag)
-    panic.require(not ok)
+    wrong = wrong or ok
 end run_4
 
 --  hmac.wipe_512
@@ -314,6 +316,7 @@ end check
 
 --  Paint, call, copy the region without a call, then search the copy.
 probe: (entry: usize) -> (code: i32) =
+    wrong = false
     painter()
     runner(entry)
     code = 60 + i32(entry)
@@ -328,6 +331,8 @@ probe: (entry: usize) -> (code: i32) =
             return when snapshot[i] <> paint_value
         end for
     end unchecked
+    code = 30 + i32(entry)
+    return when wrong
     code = check(entry)
 end probe
 

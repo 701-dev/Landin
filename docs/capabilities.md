@@ -1355,7 +1355,9 @@ module, and no `core` module is in an import cycle or reaches half of
   `mem.equal_constant_time`. A zeroed or consumed hash or MAC state
   traps on update or finalization, and each state has a wipe for one
   abandoned before finalization. Runtime fixtures scan the stack each
-  public entry leaves on every target for unwiped copies of its secrets. See the [examples](library.md#coresha2)
+  public entry that handles a secret leaves on every target for unwiped
+  copies of it (on RV32, Ed25519 signing at none/off is a recorded lane
+  limit). See the [examples](library.md#coresha2)
   and [verification limits](crypto-verification.md).
 - **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
   implements X25519 and pure Ed25519, including public key derivation,

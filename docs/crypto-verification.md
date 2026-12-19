@@ -338,8 +338,8 @@ VariableOut. The firmware fixtures use the selections above.
 ## What the stack keeps
 
 The `crypto-erasure-*` runtime fixtures measure what each public entry
-of the hashes, MACs, key derivation, both AEADs, X25519 and Ed25519
-leaves behind. `scripts/crypto/erasure.py` generates them. Each program
+that handles a secret, in the hashes, MACs, key derivation, both AEADs,
+X25519 and Ed25519, leaves behind. `scripts/crypto/erasure.py` generates them. Each program
 keeps its keys, messages, states and outputs in static storage. It
 paints the stack below a probe, calls one entry and copies the painted
 region to static storage with a loop that makes no call. Then it
@@ -358,16 +358,26 @@ also stops after `init` or `update`, and HKDF after a refused
 finalization, with its state still live, so its own frames are scanned
 before a later call reuses them; only the stack is searched then. HKDF's
 expansion patterns are each output block's own HMAC, over the previous
-block, the info and the counter. `ed_verify` is the one public entry not
-scanned: a public key, a message and a signature are all it reads. Entry
+block, the info and the counter. Three kinds of public entry are not scanned,
+since they read no secret: `ed_verify`, which reads a public key, a
+message and a signature, and the constructors `sha2.new_256`,
+`sha2.new_512`, `sha3.new_224` to `new_512`, `sha3.shake_128`,
+`sha3.shake_256` and `blake3.init`, which take no input. The constructors
+run inside the scanned entries. Entry
 0 copies a key into a local without wiping it, and each program fails
 unless the scan finds that copy in the region. A
 program also fails if an entry reaches the bottom 64 bytes of the
 painted region, which it would otherwise leave unsearched. The region is
 16 KiB on 64-bit targets and 3,584 or 3,712 bytes on 32-bit ones. Every
 hosted and firmware lane runs the twelve programs at the four standard
-profiles. A firmware program reports only its status: 42, or which
-entry left a secret and whether in the region or in the state.
+profiles, with one exception: at none/off, Ed25519 signing alone already
+needs nearly all of an RV32 lane's 32 KiB, so `crypto-erasure-ed25519-sign`
+is recorded there as that lane's capacity limit (D698). It runs on RV32
+at the other three profiles. A firmware program reports only its status:
+42, or which entry left a secret and whether in the region or in the
+state. An entry records its call's outcome, a refusal or a success,
+without making a call. The program checks that outcome only after the
+snapshot, so no check's frame overwrites what the entry left.
 
 `python3 scripts/crypto/erasure.py report` prints every contiguous match
 by entry, secret, length and depth below the region's top on the hosted

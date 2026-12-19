@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: sha2, hmac and hkdf wipes clear every byte of the state and neither guard beside it, after 0, 1, odd and full-block inputs and after hkdf's too_long
+summary: sha2 and hmac wipes clear every byte of the state and neither guard beside it, after 0, 1, odd and full-block inputs
 root: ../../../../..
 constructs: 0150, 0570, 1030
 program: main.ldn

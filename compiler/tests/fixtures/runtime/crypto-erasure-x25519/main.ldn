@@ -4,7 +4,6 @@
 --  of a secret stay on the stack below the caller or in the returned
 --  state. Entry 0 is the control the scan must find.
 import core/curve25519
-import core/panic
 
 --  How far below the probe each entry's frames may reach. The paint
 --  covers it before each call, and a call that changes its lowest bytes
@@ -21,6 +20,9 @@ floor: usize = 64
 window: usize = 16
 
 mut region_low: usize = 0
+--  An entry's unexpected outcome, kept without a call and checked only
+--  after the snapshot, so no check's frame overwrites what it left.
+mut wrong: bool = false
 mut snapshot: [snapshot_size]u8 = zeroed
 
 --  Paint the region just below the probe and record where it starts. It
@@ -106,19 +108,19 @@ mut runner: (entry: usize) -> none = run
 run_1: () -> none =
     base[0] = 9
     ok := curve25519.x25519(scalar, base, output[0..<32])
-    panic.require(ok)
+    wrong = wrong or not ok
 end run_1
 
 --  x25519 with a peer
 run_2: () -> none =
     ok := curve25519.x25519(scalar, peer, output[0..<32])
-    panic.require(ok)
+    wrong = wrong or not ok
 end run_2
 
 --  x25519 refusing a zero exchange
 run_3: () -> none =
     ok := curve25519.x25519(scalar, zero, output[0..<32])
-    panic.require(not ok)
+    wrong = wrong or ok
 end run_3
 
 --  Whether window bytes in a row of secret stand in the region; the
@@ -158,6 +160,7 @@ end check
 
 --  Paint, call, copy the region without a call, then search the copy.
 probe: (entry: usize) -> (code: i32) =
+    wrong = false
     painter()
     runner(entry)
     code = 60 + i32(entry)
@@ -172,6 +175,8 @@ probe: (entry: usize) -> (code: i32) =
             return when snapshot[i] <> paint_value
         end for
     end unchecked
+    code = 30 + i32(entry)
+    return when wrong
     code = check(entry)
 end probe
 

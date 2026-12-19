@@ -20,6 +20,9 @@ floor: usize = 64
 window: usize = 16
 
 mut region_low: usize = 0
+--  An entry's unexpected outcome, kept without a call and checked only
+--  after the snapshot, so no check's frame overwrites what it left.
+mut wrong: bool = false
 mut snapshot: [snapshot_size]u8 = zeroed
 
 --  Paint the region just below the probe and record where it starts. It
@@ -906,6 +909,7 @@ end check
 
 --  Paint, call, copy the region without a call, then search the copy.
 probe: (entry: usize) -> (code: i32) =
+    wrong = false
     painter()
     runner(entry)
     code = 60 + i32(entry)
@@ -920,6 +924,8 @@ probe: (entry: usize) -> (code: i32) =
             return when snapshot[i] <> paint_value
         end for
     end unchecked
+    code = 30 + i32(entry)
+    return when wrong
     code = check(entry)
 end probe
 
