@@ -1,0 +1,26 @@
+--  ChaCha20-Poly1305 opening refused: each trial's secret key, a ciphertext and a
+--  tag that does not authenticate it, wrong in one byte.
+import core/chacha
+
+mut key: [32]u8 = zeroed
+mut ciphertext: [32]u8 = zeroed
+mut tag: [16]u8 = zeroed
+mut plaintext: [32]u8 = zeroed
+mut accepted: u32 = 0
+
+stage: (trial: usize) -> none =
+    for i in usize(0)..<32 do key[i] = secrets[trial][i] end for
+    for i in usize(0)..<32 do ciphertext[i] = secrets[trial][32 + i] end for
+    for i in usize(0)..<16 do tag[i] = secrets[trial][64 + i] end for
+end stage
+
+operate: () -> none =
+    nonce: [12]u8 = [7, 0, 0, 0, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47]
+    aad: [13]u8 = [0x50, 0x51, 0x52, 0x53, 0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8]
+    if chacha.open(key, nonce, aad, ciphertext, plaintext, tag) then accepted = accepted + 1 end if
+end operate
+
+--  No tag authenticates its ciphertext.
+outcome: () -> (code: i32) =
+    code = i32(accepted)
+end outcome

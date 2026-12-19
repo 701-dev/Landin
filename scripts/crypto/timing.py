@@ -19,8 +19,11 @@ delayed control, the family's call with a secret branch in one class,
 which must reach the plan's detection bar, and a null control, two classes
 drawn alike, which must stay below the threshold.  A family whose delayed
 control is missed, whose null control is flagged, or whose samples have
-more outliers than the plan allows is inconclusive, and so is the run.
-Otherwise a test passes with its statistic below the threshold.
+more outliers than the plan allows is inconclusive.  It is timed again,
+up to the plan's `retries` times, with seeds derived from the run's, and
+every attempt is kept in the result; a family still inconclusive makes
+the run inconclusive.  Otherwise a test passes with its statistic below
+the threshold.
 
 `judge` reads results and requires every test passed in every run: three
 runs on each of two hosts unless --runs and --hosts say otherwise.
@@ -511,40 +514,67 @@ def run(args):
             noise = subprocess.Popen([sys.executable, "-c", "while True: pass"],
                                      preexec_fn=lambda: os.sched_setaffinity(0, {args.core}))
         started = time.monotonic()
+        families = {}
         for index, test in enumerate(tests):
-            rng = random.Random("%s/%s/%s" % (plan["runs"][args.run], index, test["name"]))
-            records, counts_path = work / "records", work / "counts"
-            classes = write_records(records, test, plan, rng, library)
-            began = time.monotonic()
-            done = subprocess.run([str(sampler), str(records), str(counts_path)],
-                                  preexec_fn=lambda: os.sched_setaffinity(0, {args.core}),
-                                  capture_output=True, text=True)
-            if done.returncode:
-                raise SystemExit("%s: the sampler failed: %s" % (test["name"], done.stderr.strip()))
-            counter = json.loads(done.stdout)
-            counts = array.array("Q")
-            counts.frombytes(counts_path.read_bytes())
-            warmup = plan["warmup"]
-            row = dict(name=test["name"], family=test["family"], role=test.get("role", "test"),
-                       classes=test["classes"], samples=test["samples"],
-                       spin=test.get("spin", 0), seconds=round(time.monotonic() - began, 3),
-                       **judge_samples(list(counts[warmup:]), classes[warmup:], plan))
-            result["counter"] = counter
-            result["tests"].append(row)
-            print("%-40s t=%8.2f  median=%10d  outliers=%.4f  %.1fs" % (
-                test["name"], row["statistic"], row["median"], row["outliers"], row["seconds"]),
-                flush=True)
+            families.setdefault(test["family"], []).append((index, test))
+        result["retried"] = []
+        for family, members in families.items():
+            for attempt in range(1 + plan["retries"]):
+                rows = [time_test(args, plan, work, library, sampler, index, test, attempt,
+                                  result) for index, test in members]
+                trial = dict(tests=rows)
+                verdicts(trial, plan)
+                if trial["verdict"] != "inconclusive" or attempt == plan["retries"]:
+                    break
+                print("%s: inconclusive, retried: %s" % (family, "; ".join(trial["reasons"])),
+                      flush=True)
+                result["retried"].append(dict(family=family, attempt=attempt,
+                                              reasons=trial["reasons"], tests=rows))
+            result["tests"] += rows
         result["seconds"] = round(time.monotonic() - started, 3)
         verdicts(result, plan)
         (output / "result.json").write_text(json.dumps(result, indent=1) + "\n")
         print("run %s: %s%s" % (args.run, result["verdict"],
                                  "".join("\n  " + why for why in result["reasons"])))
+        if args.summary:
+            with open(args.summary, "a") as out:
+                out.write(run_summary(result))
+        if result["verdict"] == "inconclusive" and args.allow_inconclusive:
+            return 0
         return 0 if result["verdict"] == "passed" else 1
     finally:
         if noise:
             noise.send_signal(signal.SIGKILL)
             noise.wait()
         shutil.rmtree(work, ignore_errors=True)
+
+
+def time_test(args, plan, work, library, sampler, index, test, attempt, result):
+    """One test's records written, timed and judged: ATTEMPT 0 with the
+    run's seed, a retry of an inconclusive family with one derived from
+    it."""
+    seed = "%s/%s/%s" % (plan["runs"][args.run], index, test["name"])
+    rng = random.Random(seed + ("/retry-%d" % attempt if attempt else ""))
+    records, counts_path = work / "records", work / "counts"
+    classes = write_records(records, test, plan, rng, library)
+    began = time.monotonic()
+    done = subprocess.run([str(sampler), str(records), str(counts_path)],
+                          preexec_fn=lambda: os.sched_setaffinity(0, {args.core}),
+                          capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit("%s: the sampler failed: %s" % (test["name"], done.stderr.strip()))
+    result["counter"] = json.loads(done.stdout)
+    counts = array.array("Q")
+    counts.frombytes(counts_path.read_bytes())
+    warmup = plan["warmup"]
+    row = dict(name=test["name"], family=test["family"], role=test.get("role", "test"),
+               classes=test["classes"], samples=test["samples"], attempt=attempt,
+               spin=test.get("spin", 0), seconds=round(time.monotonic() - began, 3),
+               **judge_samples(list(counts[warmup:]), classes[warmup:], plan))
+    print("%-40s t=%8.2f  median=%10d  outliers=%.4f  %.1fs" % (
+        test["name"], row["statistic"], row["median"], row["outliers"], row["seconds"]),
+        flush=True)
+    return row
 
 
 def verdicts(result, plan):
@@ -589,6 +619,19 @@ def verdicts(result, plan):
     result["verdict"] = ("inconclusive" if "inconclusive" in states else
                          "failed" if "failed" in states else "passed")
     result["reasons"] = reasons
+
+
+def run_summary(result):
+    """The run's families and the largest |t| of each, in Markdown."""
+    lines = ["### Timing run %s on %s: %s" % (result["run"], result["host"]["machine"],
+                                             result["verdict"]), "",
+             "| family | verdict | delayed control | largest test |t| |", "|---|---|---:|---:|"]
+    for name, family in result["families"].items():
+        rows = [r for r in result["tests"] if r["family"] == name]
+        control = max((r["statistic"] for r in rows if r["role"] == "delayed-control"), default=0)
+        largest = max((r["statistic"] for r in rows if r["role"] == "test"), default=0)
+        lines.append("| %s | %s | %.2f | %.2f |" % (name, family["verdict"], control, largest))
+    return "\n".join(lines + [""] + ["- " + why for why in result["reasons"]]) + "\n"
 
 
 def judge(args):
@@ -659,6 +702,10 @@ def main(argv=None):
     one.add_argument("--plan", type=Path, default=PLAN)
     one.add_argument("--test", action="append", help="a test or family alone (FILTERED)")
     one.add_argument("--noise", action="store_true", help="a busy competitor on the same CPU")
+    one.add_argument("--summary", type=Path, help="append the run's table in Markdown")
+    one.add_argument("--allow-inconclusive", action="store_true",
+                     help="exit 0 on an inconclusive run, as a shared runner's schedule does;"
+                     " a failed test still fails")
     many = commands.add_parser("judge")
     many.add_argument("--plan", type=Path, default=PLAN)
     many.add_argument("--hosts", type=int, default=2)

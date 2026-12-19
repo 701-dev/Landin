@@ -1,0 +1,8 @@
+--  Boards whose core counter the probe starts and whose figure is exact
+--  alone: nothing to prepare and no coarse counter.
+prepare: () -> none =
+end prepare
+
+coarse: () -> (count: u32) =
+    count = 0
+end coarse

@@ -1,0 +1,71 @@
+--  The board timing loop of scripts/crypto/boards.py.  This file joins its
+--  module with one operation's file, the secrets boards.py generated, and
+--  the board's counter: compiler/tests/measure/firmware/boards/BOARD.ldn
+--  with plain.ldn, or rp2040.ldn here.  With every maskable interrupt
+--  masked, each trial, eight or fewer, stages its secret, reads the counter,
+--  runs the operation once and reads the counter again.  Once the entry
+--  has returned the probe reads the status, which the operation's
+--  `outcome` decides, and `counts_0` to `counts_3`, four words each, as a
+--  timing run reads at most four symbols of four words: per trial the core
+--  counter's difference and the coarse counter's, which only the RP2040
+--  has.
+import platform/cortex_m
+import platform/riscv
+import platform/xtensa
+
+mut measured_status: i32 = -1
+mut counts: [16]u32 = zeroed
+mut counts_0: [4]u32 = zeroed
+mut counts_1: [4]u32 = zeroed
+mut counts_2: [4]u32 = zeroed
+mut counts_3: [4]u32 = zeroed
+
+fixed if compiler.arch == cortex_m0 then
+    masked: () -> (previous: u32) =
+        previous = cortex_m.disable_interrupts()
+    end masked
+
+    unmasked: (previous: u32) -> none =
+        cortex_m.restore_interrupts(previous)
+    end unmasked
+elsif compiler.arch == rv32 then
+    masked: () -> (previous: u32) =
+        previous = riscv.disable_interrupts()
+    end masked
+
+    unmasked: (previous: u32) -> none =
+        riscv.restore_interrupts(previous)
+    end unmasked
+else
+    masked: () -> (previous: u32) =
+        previous = xtensa.disable_interrupts()
+    end masked
+
+    unmasked: (previous: u32) -> none =
+        xtensa.restore_interrupts(previous)
+    end unmasked
+end if
+
+start: () -> none =
+    measured_status = 1
+    previous := masked()
+    prepare()
+    for trial in usize(0)..<trials do
+        stage(trial)
+        coarse_before := coarse()
+        before := counted()
+        operate()
+        after := counted()
+        coarse_after := coarse()
+        counts[2 * trial] = after -% before
+        counts[2 * trial + 1] = coarse_after -% coarse_before
+    end for
+    unmasked(previous)
+    for i in usize(0)..<4 do
+        counts_0[i] = counts[i]
+        counts_1[i] = counts[4 + i]
+        counts_2[i] = counts[8 + i]
+        counts_3[i] = counts[12 + i]
+    end for
+    measured_status = outcome()
+end start
