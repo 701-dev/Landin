@@ -459,8 +459,8 @@ Done: on 97f8cef0398b the table parameter was the whole remaining
 instruction difference at `speed` on x86-64. D6957 drops a table nothing
 in a proven instance reads, and its argument at every call. At `speed` the
 generic reads and writes now retire exactly the instructions of those
-naming the format on x86-64, their code being identical, though x86-64
-elapsed time was not measured under control; arm64 timings are within 1%. The `size`
+naming the format on x86-64, though x86-64 elapsed time was not
+measured under control; arm64 timings are within 1%. The `size`
 criterion is not met: there the table is not the cause, since D211's cost
 weighing declines the generic's three instances, which stay indirect and
 up to 3% slower on arm64; SR-4287 records it. `core/map` and `core/sort`
@@ -468,10 +468,8 @@ retire up to 0.5% fewer instructions at `speed` (`sort-f64` 21%, a copy
 D339's budget now admits), with smaller `.text`. With `--specialize=off`
 the base and the change emit byte-identical assembly for every runtime
 fixture they target, on x86-64 at `speed` and `size` and the
-specialization fixtures on arm64, given each fixture's roots: 3,153
-comparisons. Five fixtures that need a fixture option the comparison
-did not pass, or that read the library beside each compiler, were not
-compared. `SR-4021` is deleted; SR-4286 records the frame space the
+specialization fixtures on arm64, given each fixture's roots, link and sources:
+3,163 comparisons. `SR-4021` is deleted; SR-4286 records the frame space the
 unread slots keep.
 
 ### R16 gate
