@@ -1566,11 +1566,20 @@ package body Landin.IR.Step_Vectors is
                   begin
                      if Each.Loads then
                         declare
-                           Address : constant Value_Id := Through
-                             (Scalar (Arg (Made, Each.Position, 1)),
-                              Old_Code (First.Address_Load));
+                           --  The tail reads through the original slot.
+                           --  Give this whole load its own address witness
+                           --  so the backend can fold the single use.
+                           Carrier : Slot_Record := Into.Slots.Element
+                             (Old.Slots.First + Positive (Code.Slot));
+                           Read : Instruction := Old_Code (First.Address_Load);
                            Made_Load : Instruction := Code;
+                           Address : Value_Id;
                         begin
+                           Carrier.Declaration := No_Declaration;
+                           Read.Slot := New_Slot (Carrier);
+                           Made_Load.Slot := Read.Slot;
+                           Address := Through
+                             (Scalar (Arg (Made, Each.Position, 1)), Read);
                            Made_Load.Result := Landin.Types.Fixed_Array;
                            Made_Load.Lanes := Made.Lanes;
                            Made_Load.Lane_Type := Of_Lane;
