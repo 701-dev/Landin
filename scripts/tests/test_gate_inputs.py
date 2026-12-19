@@ -1948,18 +1948,25 @@ class Workflow(unittest.TestCase):
 
     def test_crypto_runs_the_batch_evidence_and_the_schedule_on_a_full_gate(self):
         self.assertIn("crypto", gate_inputs.TIER2_CORE)
+        self.assertNotIn("crypto-schedule", gate_inputs.TIER2_CORE)
+        self.assertIn("crypto-schedule", gate_inputs.FULL_ONLY)
         jobs = workflow_jobs((ROOT / ".github/workflows/gate.yml").read_text())
-        job = " ".join(line.strip() for line in jobs["crypto"])
-        self.assertIn("needs: [inputs, linux-debug-build]", job)
-        self.assertIn("packages: z3 ", job)
-        self.assertIn("packages: z3 wolfssl", job)
-        for group in ("batch", "schedule"):
+        for name, group in (("crypto", "batch"), ("crypto-schedule", "schedule")):
+            job = " ".join(line.strip() for line in jobs[name])
+            self.assertIn("needs: [inputs, linux-debug-build]", job)
             self.assertIn("python3 scripts/crypto/evidence.py "
                           "--refine compiler/ada/build/linux-amd64/debug/bin/refine "
                           '--summary "$GITHUB_STEP_SUMMARY" ' + group, job)
-        schedule = job.index('"$GITHUB_STEP_SUMMARY" schedule')
-        step = job[job.rindex("- name:", 0, schedule):schedule]
-        self.assertIn("if: needs.inputs.outputs.tier != 'lean'", step)
+        batch = " ".join(line.strip() for line in jobs["crypto"])
+        self.assertIn("packages: z3", batch)
+        self.assertNotIn("schedule", batch.replace("crypto-schedule", ""))
+        schedule = " ".join(line.strip() for line in jobs["crypto-schedule"])
+        self.assertIn("packages: wolfssl", schedule)
+        self.assertIn("&& needs.inputs.outputs.tier != 'lean'", schedule)
+        self.assertNotIn("selected", schedule)
+        names = gate_inputs.reuse_jobs(GATE.read_text())
+        self.assertIn("crypto", names)
+        self.assertIn("crypto-schedule", names)
 
     def test_wasm_runs_all_corpora_with_both_builds_in_the_lean_gate(self):
         self.assertIn("wasm", gate_inputs.TIER2_CORE)
@@ -4394,6 +4401,21 @@ class ThreeTier(unittest.TestCase):
                 selected = gate_inputs.select_lean([path], self.units)
                 self.assertTrue({"darwin-host", "windows-runtime", "freebsd",
                                  "cortex-m", "rv64-qemu", "flake"}.issubset(selected), selected)
+
+    def test_a_lean_gate_never_runs_the_full_only_jobs(self):
+        #  D6817: even a workflow or pin change, which selects every other
+        #  software job, leaves crypto-schedule to the full gate, so a lean
+        #  pass (which skips it) is never the full pass a reuse requires.
+        for paths in ([".github/workflows/gate.yml"], ["flake.lock"],
+                      ["scripts/crypto/evidence.py"]):
+            with self.subTest(paths=paths):
+                selected = gate_inputs.select_lean(paths, self.units)
+                self.assertIn("crypto", selected)
+                self.assertNotIn("crypto-schedule", selected)
+        lean = [{"name": name, "conclusion": "success"}
+                for name in gate_inputs.reuse_jobs(GATE.read_text()) if name != "crypto-schedule"]
+        lean.append({"name": "crypto-schedule", "conclusion": "skipped"})
+        self.assertFalse(gate_inputs.passed_every(lean, ["crypto", "crypto-schedule"]))
 
     def test_backend_and_platform_triggers(self):
         sf = gate_inputs.select_lean(["compiler/ada/src/backend/landin-backend-soft_float.adb"], self.units)

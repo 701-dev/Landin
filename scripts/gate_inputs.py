@@ -242,6 +242,11 @@ PHYSICAL = ("board-bundles", "board")
 #  schedule and on a dispatch, whatever its scope, and on no other event,
 #  unless the dispatch's key was timed on its branch already (D1649).
 TIMING = ("measure-time",)
+#  Jobs that run on a full gate only, never selected on a lean one, even
+#  when a workflow or pin change selects every other software job: a lean
+#  run skips them, so it can never be the full pass a reuse stands on
+#  (D6817: the cryptography's wolfSSL comparison and million-step chain).
+FULL_ONLY = ("crypto-schedule",)
 #  measure-time's shards per target, gate.yml's matrix, and its legs by
 #  name, which a timed run must have passed: every shard of every target.
 TIMING_SHARDS = {"linux-x86-64": 6, "linux-arm64": 4, "darwin-arm64": 4}
@@ -2407,7 +2412,7 @@ def select_lean(changed, table_units):
     if history.reaches(changed, TIER3_FULL_PATHS) is not None:
         return sorted(job for job, unit in table_units.items()
                       if not unit["always"] and job not in PHYSICAL
-                      and job not in TIMING)
+                      and job not in TIMING and job not in FULL_ONLY)
     selected = set(TIER2_CORE)
     for job, globs in TIER2_TRIGGERS.items():
         if history.reaches(changed, globs) is not None:

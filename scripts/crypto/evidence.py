@@ -61,6 +61,22 @@ VECTORS = ROOT / "compiler/tests/crypto/wycheproof"
 SOLVER_SECONDS = 60
 #  The compiled controls, run with LANDIN_REFINE set; a skip fails.
 COMPILED = ("scripts.tests.test_crypto", "scripts.tests.test_crypto_curve")
+#  The three of them that compile with refine; each must run and pass.
+REQUIRED_CONTROLS = (
+    "scripts.tests.test_crypto.CurveFlowTests.test_compiled_curve_leaks",
+    "scripts.tests.test_crypto.HashFlowTests.test_compiled_aead_leaks",
+    "scripts.tests.test_crypto.HashFlowTests.test_compiled_hash_leaks",
+)
+#  What the audits cover, written here rather than read from the tuples
+#  the audits and the word controls share: a target or profile dropped
+#  from those, or written twice, is a check that no longer covers it.
+EXPECTED_TARGETS = (
+    "linux-x86-64", "linux-arm64", "linux-rv64", "darwin-arm64",
+    "freebsd-x86-64", "freebsd-arm64", "windows-x86-64", "windows-arm64",
+    "cortex-m0", "rv32", "xtensa",
+)
+EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
+HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 22, 32
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
          "field-proof", "limb-proof", "wycheproof")
@@ -84,16 +100,43 @@ def per_target(args, name, compile_one):
     return one
 
 
+def coverage(targets, profiles=None):
+    """Refuse a target or profile list other than the expected one."""
+    for name, given, expected in (("targets", targets, EXPECTED_TARGETS),
+                                  ("profiles", profiles, EXPECTED_PROFILES)):
+        if given is None:
+            continue
+        given = tuple(given)
+        if len(set(given)) != len(given):
+            raise ValueError(f"duplicate {name}: {given}")
+        if set(given) != set(expected):
+            missing, extra = set(expected) - set(given), set(given) - set(expected)
+            raise ValueError(f"{name} differ from the expected eleven-target, four-profile "
+                             f"matrix: missing {sorted(missing)}, unexpected {sorted(extra)}")
+
+
+def complete(counts, keys, each, what):
+    """Every key of KEYS audited exactly EACH routines, and nothing else."""
+    keys = list(keys)
+    if set(counts) != set(keys) or len(counts) != len(keys):
+        raise ValueError(f"{what}: audited {sorted(counts)}, expected {sorted(keys)}")
+    wrong = {key: count for key, count in counts.items() if count != each}
+    if wrong:
+        raise ValueError(f"{what}: expected {each} per combination, got {wrong}")
+    return each * len(keys)
+
+
 def hash_flow_check(args):
+    coverage(TARGETS)
     one = per_target(args, "hash", lambda target, ir: hash_flow.check_target(
         str(args.refine), target, ir))
     counts = dict(parallel(args.jobs, one, TARGETS))
-    if set(counts.values()) != {10}:
-        raise ValueError(f"expected ten hash and KDF kernels per target, got {counts}")
+    complete(counts, EXPECTED_TARGETS, HASH_KERNELS, "hash and KDF kernels")
     return f"10 hash and KDF kernels at speed on {len(counts)} targets, {sum(counts.values())} audits"
 
 
 def aead_flow_check(args):
+    coverage(TARGETS, PROFILES)
     items = [(t, p, a) for t in TARGETS for p in PROFILES for a in aead_flow.KERNELS]
     one = per_target(args, "aead", lambda item, ir: aead_flow.check(
         str(args.refine), *item, ir))
@@ -101,20 +144,23 @@ def aead_flow_check(args):
     total = {}
     for (target, profile, _), count in counts:
         total[target, profile] = total.get((target, profile), 0) + count
-    if set(total.values()) != {22}:
-        raise ValueError(f"expected 22 AEAD kernels per target and profile, got {total}")
+    complete(total, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
+             AEAD_KERNELS, "AEAD kernels")
     return (f"22 AEAD kernels on {len(TARGETS)} targets by {len(PROFILES)} profiles, "
             f"{sum(total.values())} audits")
 
 
 def curve_flow_check(args):
+    coverage(TARGETS, PROFILES)
     items = [(t, p) for t in TARGETS for p in PROFILES]
     one = per_target(args, "curve", lambda item, ir: curve_flow.check(
         str(args.refine), *item, ir))
     counts = {item: count for item, count in parallel(args.jobs, one, items)}
     inventory = len(curve_flow.SIGNATURES)
-    if set(counts.values()) != {inventory}:
-        raise ValueError(f"expected {inventory} curve routines everywhere, got {counts}")
+    if inventory != CURVE_ROUTINES:
+        raise ValueError(f"the curve inventory names {inventory} routines, not {CURVE_ROUTINES}")
+    complete(counts, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
+             CURVE_ROUTINES, "curve routines")
     return (f"{inventory} curve routines on {len(TARGETS)} targets by {len(PROFILES)} "
             f"profiles, {sum(counts.values())} audits")
 
@@ -123,19 +169,36 @@ def compiled_controls(args):
     os.environ["LANDIN_REFINE"] = str(args.refine)
     suite = unittest.defaultTestLoader.loadTestsFromNames(COMPILED)
     stream = io.StringIO()
-    result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+    result = unittest.TextTestRunner(stream=stream, verbosity=2,
+                                     resultclass=Recording).run(suite)
     sys.stdout.write(stream.getvalue())
     return judge_tests(result)
 
 
-def judge_tests(result):
-    """A compiled control that skipped, failed or erred fails the check."""
+class Recording(unittest.TextTestResult):
+    """A result that keeps the identities of the tests that passed."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.passed = []
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.passed.append(test.id())
+
+
+def judge_tests(result, required=REQUIRED_CONTROLS):
+    """Every REQUIRED control passed; a skip, a failure, an error, an
+    expected failure or an unexpected success fails the check."""
     problems = [f"skipped {test.id()}: {why}" for test, why in result.skipped]
     problems += [f"failed {test.id()}" for test, _ in result.failures + result.errors]
+    problems += [f"expected failure {test.id()}" for test, _ in result.expectedFailures]
     problems += [f"unexpected success {test.id()}" for test in result.unexpectedSuccesses]
+    problems += [f"did not pass {name}" for name in required if name not in result.passed]
     if problems or not result.testsRun:
         raise ValueError("; ".join(problems) or "no compiled control ran")
-    return f"{result.testsRun} tests, none skipped"
+    return (f"{result.testsRun} tests, none skipped, the {len(required)} "
+            "compiled leak controls among them")
 
 
 def solver(args):

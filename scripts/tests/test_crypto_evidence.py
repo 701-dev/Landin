@@ -26,6 +26,14 @@ def fake_z3(directory, version="4.16.0", answer=None):
     return str(path)
 
 
+def iter_tests(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from iter_tests(item)
+        else:
+            yield item
+
+
 def quietly(function, *args):
     with redirect_stdout(io.StringIO()):
         return function(*args)
@@ -63,10 +71,70 @@ class Solver(unittest.TestCase):
         self.assertEqual(claims[("limbs", "mutated product bound")], "sat")
 
 
+class Coverage(unittest.TestCase):
+    def test_the_matrix_is_the_expected_one(self):
+        evidence.coverage(evidence.TARGETS, evidence.PROFILES)
+        self.assertEqual(len(evidence.EXPECTED_TARGETS), 11)
+        self.assertEqual(len(evidence.EXPECTED_PROFILES), 4)
+        self.assertEqual(len(evidence.curve_flow.SIGNATURES), evidence.CURVE_ROUTINES)
+
+    def test_a_dropped_target_or_profile_fails(self):
+        with self.assertRaisesRegex(ValueError, r"missing \['xtensa'\]"):
+            evidence.coverage(evidence.EXPECTED_TARGETS[:-1])
+        with self.assertRaisesRegex(ValueError, r"missing \['speed/auto'\]"):
+            evidence.coverage(evidence.EXPECTED_TARGETS, evidence.EXPECTED_PROFILES[:3])
+
+    def test_a_duplicated_target_or_profile_fails(self):
+        with self.assertRaisesRegex(ValueError, "duplicate targets"):
+            evidence.coverage(evidence.EXPECTED_TARGETS + ("rv32",))
+        with self.assertRaisesRegex(ValueError, "duplicate profiles"):
+            evidence.coverage(evidence.EXPECTED_TARGETS,
+                              evidence.EXPECTED_PROFILES + ("none/off",))
+
+    def test_every_combination_is_counted(self):
+        keys = [(t, p) for t in evidence.EXPECTED_TARGETS for p in evidence.EXPECTED_PROFILES]
+        counts = dict.fromkeys(keys, 22)
+        self.assertEqual(evidence.complete(counts, keys, 22, "AEAD"), 968)
+        del counts[keys[-1]]
+        with self.assertRaisesRegex(ValueError, "AEAD: audited"):
+            evidence.complete(counts, keys, 22, "AEAD")
+        counts[keys[-1]] = 21
+        with self.assertRaisesRegex(ValueError, "expected 22 per combination"):
+            evidence.complete(counts, keys, 22, "AEAD")
+
+    def test_each_check_refuses_a_shrunken_matrix(self):
+        args = SimpleNamespace(refine=Path("/nonexistent/refine"), jobs=1, work=None)
+        saved = evidence.TARGETS, evidence.PROFILES
+        self.addCleanup(lambda: setattr(evidence, "TARGETS", saved[0])
+                        or setattr(evidence, "PROFILES", saved[1]))
+        evidence.TARGETS, evidence.PROFILES = saved[0][:1], saved[1][:1]
+        for check in (evidence.hash_flow_check, evidence.aead_flow_check,
+                      evidence.curve_flow_check):
+            with self.assertRaisesRegex(ValueError, "differ from the expected"):
+                check(args)
+
+
 class CompiledControls(unittest.TestCase):
-    def result(self, skipped=(), failures=(), ran=3):
+    def result(self, skipped=(), failures=(), ran=3, passed=evidence.REQUIRED_CONTROLS,
+               expected=()):
         return SimpleNamespace(skipped=list(skipped), failures=list(failures), errors=[],
-                               unexpectedSuccesses=[], testsRun=ran)
+                               expectedFailures=list(expected), unexpectedSuccesses=[],
+                               testsRun=ran, passed=list(passed))
+
+    def test_a_control_lost_from_discovery_fails(self):
+        with self.assertRaisesRegex(ValueError, "did not pass .*test_compiled_hash_leaks"):
+            evidence.judge_tests(self.result(passed=evidence.REQUIRED_CONTROLS[:2]))
+
+    def test_an_expected_failure_fails(self):
+        test = SimpleNamespace(id=lambda: "scripts.tests.test_crypto.X.test_compiled")
+        with self.assertRaisesRegex(ValueError, "expected failure .*test_compiled"):
+            evidence.judge_tests(self.result(expected=[(test, "trace")]))
+
+    def test_the_required_controls_exist(self):
+        import unittest as ut
+        names = {t.id() for t in iter_tests(ut.defaultTestLoader.loadTestsFromNames(
+            evidence.COMPILED))}
+        self.assertTrue(set(evidence.REQUIRED_CONTROLS) <= names)
 
     def test_a_skipped_control_fails(self):
         test = SimpleNamespace(id=lambda: "scripts.tests.test_crypto.X.test_compiled")
@@ -78,7 +146,7 @@ class CompiledControls(unittest.TestCase):
             evidence.judge_tests(self.result(ran=0))
 
     def test_all_run(self):
-        self.assertEqual(evidence.judge_tests(self.result()), "3 tests, none skipped")
+        self.assertIn("3 tests, none skipped", evidence.judge_tests(self.result()))
 
 
 class Driver(unittest.TestCase):

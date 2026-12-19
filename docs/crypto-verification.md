@@ -31,7 +31,8 @@ cannot run fails. That includes a missing compiler, Z3, C compiler or
 wolfSSL, a skipped compiled control, a missing routine and a vector file
 whose digest is not pinned. It also includes a solver's `unknown` and a
 Z3 or wolfSSL other than the development shell's. The gate's `crypto`
-job runs the checks with the debug compiler. The C compiler is the
+job runs the batch checks with the debug compiler, and its
+`crypto-schedule` job, which only a full gate runs, the scheduled two. The C compiler is the
 runner's, Z3 and wolfSSL come from the flake, and nothing is fetched
 from the network.
 
@@ -53,8 +54,9 @@ figures and symbol sizes later in this document are local measurements.
 No gate runs them.
 
 In the development shell, run the gate's checks against its debug
-build with `python3 scripts/crypto/evidence.py batch`, or `batch
-schedule` for all of them. Name one check to run it alone. `--refine`
+build with `python3 scripts/crypto/evidence.py batch`. On Linux, `batch
+schedule` runs all of them; the shell on macOS has no wolfSSL, so there
+the two scheduled checks fail as unable to run. Name one check to run it alone. `--refine`
 names another compiler.
 
 ## Inspect the compiler output
@@ -121,10 +123,11 @@ or electromagnetic leakage.
 
 ## Check the test equipment
 
-These commands exercise the adapters with independent controls. The
-development shell holds wolfSSL 5.9.1, a test dependency that no
-compiled program links. `wolfssl-config` names its library. The shell
-also holds Z3.
+These commands exercise the adapters with independent controls. On
+Linux, the development shell holds wolfSSL 5.9.1, a test dependency that
+no compiled program links. `wolfssl-config` names its library. The
+shell holds Z3 on every system, but on macOS it has no wolfSSL, so the
+commands that name `--wolfssl` run on Linux.
 
 ```sh
 wolf=$(wolfssl-config --libs | sed -n 's/^-L\([^ ]*\).*/\1/p')
@@ -186,9 +189,9 @@ python3 scripts/crypto/hash_flow.py "$REFINE"
 "$REFINE" compile --library=. --optimize=speed --emit=asm \
     scripts/crypto/candidate.ldn -o "$work/candidate.s"
 cc -shared "$work/candidate.s" -o "$work/candidate.so"
-python3 scripts/crypto/reference.py --wolfssl "$wolf/lib/libwolfssl.so" \
+python3 scripts/crypto/reference.py --wolfssl "$wolf/libwolfssl.so" \
     --candidate "$work/candidate.so"
-nm -S --radix=d "$work/candidate.so" "$wolf/lib/libwolfssl.so" \
+nm -S --radix=d "$work/candidate.so" "$wolf/libwolfssl.so" \
     | grep -E ' (compress_256|Transform_Sha256|Transform_Sha256_AVX1_Sha)$'
 ```
 
@@ -316,7 +319,8 @@ and NIST CAVS 14.0 `gcmEncryptExtIV128.rsp` count zero with a 96-bit
 IV, 128-bit tag and plaintext/AAD lengths of 408/384 and 0/0 bits.
 They flip each tag byte separately and check the destination after
 each refusal. Run the following in the development shell with
-`WOLFSSL` set to the shared library path, `$wolf/libwolfssl.so` above.
+`WOLFSSL` set to the shared library path, `$wolf/libwolfssl.so` above,
+on Linux.
 
 ```sh
 python3 scripts/crypto/aead_flow.py "$REFINE"
