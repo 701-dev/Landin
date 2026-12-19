@@ -1,9 +1,9 @@
 # Library reference
 
 Landin's library is ordinary Landin source that ships with the compiler.
-Find the module for a task in the first table below and the calls for a
-common task in the second. Each module's own section follows them,
-grouped by namespace.
+Find the module for a task in [Modules by task](#modules-by-task) and
+the calls for a common task in [Common tasks](#common-tasks). Each
+module's own section follows them, grouped by namespace.
 
 ## Modules by task
 
@@ -49,6 +49,11 @@ grouped by namespace.
 | Mask interrupts, wait and order memory on a microcontroller | [platform/cortex_m](../platform/cortex_m), [platform/riscv](../platform/riscv), [platform/riscv/hazard3](../platform/riscv/hazard3), [platform/xtensa](../platform/xtensa) |
 | Hand a buffer between the CPU and a device, or set up a serial line | [core/cache](../core/cache), [platform/cortex_m/l1](../platform/cortex_m/l1), [core/line](../core/line) |
 | Ask an x86-64 processor what it supports | [platform/x86_64](../platform/x86_64) |
+
+A module is available where its namespace says, and a hosted target may
+still lack a service: WASI has no sockets, threads or events provider,
+and the browser's events provider serves byte streams and timers.
+[What refine does today](capabilities.md) says what each target has.
 
 ## Namespaces and where a module is available
 
@@ -104,10 +109,10 @@ several of the tasks together.
 | Print a formatted line | `io.write_format(host, io.out(host), "{} lines\n", [any(addr count)])` | [core/io](../core/io) |
 | Write a number as a person's locale writes it | `system.preferred_locale(system.new(), store)`, then `locale.choose(tag, locale.every(), locale.en)` and `locale.decimal(chosen, value)` in a `{}` | [strings/locale](../strings/locale) |
 | Print many lines | `io.buffered_over(host, io.out(host), storage)` once, then `io.format(out, "{} lines\n", [any(addr count)])` for each line, and `io.flush(out)`, checked, before reporting success | [core/io](../core/io) |
-| Read the command line's options and arguments | a table of `args.flag`, `args.option` and `args.positional` rows, `args.parse_process(memory, host, program, parsed)`, `args.reply(memory, host, parsed)` when it refuses, then `args.value_of(parsed, "name")` for an argument that is required or has a default, and `args.get(parsed, "name")` for one that may be absent | [core/args](../core/args) |
+| Read the command line's options and arguments | a table of `args.flag`, `args.option` and `args.positional` rows, `args.parse_process(memory, host, program, parsed)`; when it refuses, return the status `args.reply(memory, host, parsed)` gives; when it succeeds, `args.value_of(parsed, "name")` for an argument that is required or has a default, and `args.get(parsed, "name")` for one that may be absent; `args.release` gives the entries back | [core/args](../core/args) |
 | Get a command-line argument as the system gave it | `io.argument(host, 0)`, and `io.arguments_length(host)` | [core/io](../core/io) |
 | Get the name the program was run by, `argv[0]` | `io.program_name(host)` | [core/io](../core/io) |
-| Find a program on the search path, as a shell does | `io.variable_named(host, text.os_string_over("PATH"))`, then `io.find_program(host, name, search, buffer)` | [core/io](../core/io) |
+| Find a program on the search path | `io.variable_named(host, text.os_string_over("PATH"))`, then `io.find_program(host, name, search, buffer)` | [core/io](../core/io) |
 | Run a program in another directory | `io.spawn_in(host, directory, path, arguments, variables, io.inheriting)`, then `io.wait(host, child)` | [core/io](../core/io) |
 | Keep a copy of bytes you were only lent | `mem.allocate_copy(memory, bytes)`, and `mem.release_copy(memory, copied)` when done | [core/mem](../core/mem) |
 | Give a shorter lifetime inside a region its own memory | `zone.over(space, parent)` over the region's parent, and `zone.reset(scratch)` after each round | [core/zone](../core/zone) |
@@ -131,7 +136,7 @@ several of the tasks together.
 | Turn a failure into words for a person | `compiler.summary(problem)`, for the library's atoms, an errno from `platform/posix` and a program's own; `compiler` needs no import | [A failure in words](#a-failure-in-words) |
 | Right-align a number in a column | `io.format(out, "{:8}\n", [any(addr value)])`: a number goes to the right of its width, text to the left, and `{:<8}`, `{:>8}` and `{:^8}` say otherwise | [core/text](../core/text) |
 | Print a float with two decimals | `io.format(out, "{:.2}\n", [any(addr value)])`, or `text.append_f64_fixed(line, value, 2)`: the exact value rounded once, as C's `printf("%.2f")` writes it | [core/text](../core/text) |
-| Read a float from text | `text.parse_f64(bytes)`, rounded once to the nearest `f64`; it reads back everything the library writes | [core/text](../core/text) |
+| Read a float from text | `text.parse_f64(bytes)`, rounded once to the nearest `f64`; it reads back everything `text.append_f64` writes | [core/text](../core/text) |
 | Change the case of text | `text.utf8_over(buffer)` makes a builder, `unicode.append_upper(into, source)`, `append_lower` or `append_title` writes the text, and `text.utf8_used(into)` lends it | [strings/unicode](../strings/unicode) |
 | Count characters as a reader does | `for cluster in unicode.graphemes(source) do`, counting the items | [strings/unicode](../strings/unicode) |
 | Compare text ignoring case | `unicode.append_folded(into, source)` for each text, `unicode.append_nfc` over each result where accents may be spelled apart, then `text.equal` | [strings/unicode](../strings/unicode) |
@@ -139,8 +144,8 @@ several of the tasks together.
 | Decode bytes in another encoding to text | `encoding.decoder_new(encoding.windows_1252, encoding.replacing)`, `text.utf8_over(buffer)` for a builder, `encoding.decode(decoding, into, bytes, true)`, and `text.utf8_used(into)` lends the text | [strings/encoding](../strings/encoding) |
 | Encode text in another encoding | `encoding.encoder_new(japanese.shift_jis, encoding.refusing)`, `text.over(buffer)` for a builder, `encoding.encode(encoder, into, source, true)`, and `text.used(into)` lends the bytes | [strings/encoding](../strings/encoding) |
 | Hash bytes with SHA-256 | `mut state := sha2.new_256()`, `sha2.update_256(state, bytes)` for each piece, then `sha2.finalize_256(state, digest)` into 32 bytes | [core/sha2](../core/sha2) |
-| Encrypt and authenticate a message | `chacha.seal(key, nonce, aad, plain, sealed, tag)` with a 32-byte key and a 12-byte nonce never used before with that key; `chacha.open(key, nonce, aad, sealed, plain, tag)` answers `false` and writes nothing when the message or tag was changed | [core/chacha](../core/chacha) |
-| Make an HTTP request | `fd := try net.connect(host, peer)`, `http.send(out, host, fd, false, false, head, body)` with the request's whole head, then `http.receive(back, host, fd, true, false, head_room, body_room)`, and `net.close(host, fd)` | [hosted/http](../hosted/http) |
+| Encrypt and authenticate a message | `chacha.seal(key, nonce, aad, plain, sealed, tag)` with a 32-byte key, a 12-byte nonce never used before with that key, `sealed` as long as `plain` and a 16-byte `tag`; `chacha.open(key, nonce, aad, sealed, plain, tag)` answers `false`, leaving `plain` unchanged, when the tag does not match | [core/chacha](../core/chacha) |
+| Make an HTTP GET request | `fd := try net.connect(host, peer)` and `defer net.close(host, fd) else none`, `http.send(out, host, fd, false, false, head, "")` with the request's whole head, then `http.receive(back, host, fd, true, false, head_room, body_room)`, again while the answer's `status` is below 200 | [hosted/http](../hosted/http) |
 
 ### Two ways to hold a whole file
 
@@ -480,7 +485,7 @@ work. Prefer a typed wrapper where `platform/linux` has one, and prefer
 
 ## The core modules
 
-Memory and allocators come first, then lists, maps and sorting, text, the command line and the system's files and processes, time, dates and the network, diagnostics, logging and tests, the data formats, cryptography, bits and numbers, and last atomics, fibres and hardware.
+Memory and allocators; lists, maps and sorting; text; the command line and the system's files and processes; time, dates and the network; diagnostics, logging and tests; the data formats; cryptography; bits and numbers; atomics, fibres and hardware.
 
 ## core/mem
 
@@ -2719,7 +2724,7 @@ level=info msg="user login" user="alice smith" id=-42 tries=3 flags=0xdead admin
 
 `key_value` writes logfmt and `json_lines` writes RFC 8259 JSON, one
 record a line. Both keep valid UTF-8 and replace malformed or truncated
-UTF-8 bytes with `�`. `json_lines` writes the non-finite floats as
+UTF-8 bytes with the escape `\ufffd`. `json_lines` writes the non-finite floats as
 quoted strings: `NaN`, `inf` and `-inf`.
 
 ### Sinks and adapters
@@ -2894,8 +2899,8 @@ whose JSON and MessagePack readers and writers show a format's side.
 
 XML 1.0 (Fifth Edition) and Namespaces in XML 1.0, with no heap
 allocation (D6565): a streaming pull-parser and writer, a document tree
-in storage the caller gives, and a projection into `core/data`'s
-`data.reader` and `data.writer` for data-oriented XML.
+in storage the caller gives, and an optional projection into
+`core/data`'s `data.reader` and `data.writer` for data-oriented XML.
 
 | Call | What it does |
 |---|---|
@@ -2958,6 +2963,7 @@ to a writer and once into a tree:
     try json.finish(addr again)
 ```
 
+- An object reads as a `data.record` and an array as a `data.list`.
 - Strings must be UTF-8. A string without escapes borrows the input. An
   escaped key or value, including a surrogate pair written as two
   Unicode escapes, decodes into the scratch bytes you supplied. Give it
@@ -3295,8 +3301,9 @@ context bytes into a destination of up to 8,160 bytes. Use the suffix
 `_512` for SHA-512 and up to 16,320 bytes. A longer request fails with
 `hkdf.too_long` and leaves the state and output intact for a retry.
 
-The rules [core/sha2](../core/sha2) gives for caller-owned memory,
-finalization and secret data hold here too.
+The rules [core/sha2](../core/sha2) gives for caller-owned memory and
+secret data hold here too. A finalization that succeeds consumes the
+state; `hkdf.too_long` keeps it, as said above.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-hkdf/main.ldn)
 
@@ -3443,8 +3450,9 @@ result is, which is the target's own.
 | `math.largest`, `math.least_normal`, `math.least_subnormal`, `math.epsilon`, `math.precision`, `math.least_exponent`, `math.greatest_exponent`, `math.infinity`, `math.nan` | The width's facts, for generic code: `math.epsilon(item: item)`; its positive infinity, and a positive quiet NaN with no payload. |
 | `math.to_f64`, `math.from_f64` | A value widened to `f64` exactly, and an `f64` rounded once to the width, an infinity where it overflows: a constant written once for both widths. |
 
-`math.min` and `math.max` drop a NaN: when one operand is NaN they return
-the other, as C's `fmin` and `fmax` do. A clamp written with them turns a
+`math.min` and `math.max` drop a NaN: when exactly one operand is NaN
+they return the other, as C's `fmin` and `fmax` do, and when both are,
+a NaN. A clamp written with them turns a
 NaN into the bound, so `math.min(1.0, 2.0 * tail)` turns a NaN `tail`,
 from invalid input, into 1.0. A comparison keeps the NaN instead, since
 an ordered comparison with a NaN is false: after
@@ -3462,9 +3470,8 @@ real number.
 Each routine's error is stated in its doc comment in units in the last
 place of the exact result: zero for the exact routines, the square root
 and `fma`, which are correctly rounded; below one for most of the others;
-and above one for the hyperbolic functions, `erfc`, `atan2`, `hypot` and
-`log_gamma`, up to 3.2 for `erfc` at `f32` and 3.3 for `log_gamma` at
-`f64`, whose methods are msun's and carry its error.
+and up to 3.2 for the hyperbolic functions, `erfc`, `atan2` and `hypot`
+at `f32`, whose methods are msun's and carry its error.
 `log_gamma` is the `f64` routine rounded once at `f32`. The `math-*`
 fixtures check each bound on every target against MPFR's correctly
 rounded values, and
@@ -4014,7 +4021,7 @@ is its frame's data and nothing else.
 
 ## The numeric modules
 
-Special functions, complex numbers, calculus, polynomials and interpolation, optimization, probability, statistics and learning, differential equations, fixed-point numbers and signal processing, then linear algebra and geometry.
+Special functions; complex numbers; calculus, polynomials and interpolation; optimization; probability, statistics and learning; differential equations; fixed-point numbers and signal processing; linear algebra and geometry.
 
 ## numeric/special
 
@@ -5668,7 +5675,7 @@ out too.
 
 ## The strings modules
 
-Unicode, the character encodings, regular expressions and locales, then Base64, hexadecimal, UUIDs and URI references.
+Unicode; the character encodings; regular expressions; locales; Base64, hexadecimal, UUIDs and URI references.
 
 ## strings/unicode
 
@@ -6433,8 +6440,9 @@ read only the returned count of bytes. An error leaves the output untouched.
 
 ## strings/uuid
 
-UUIDs: version 4, of random bytes, and version 7, ordered by time, made,
-read from text and written as text.
+UUIDs: made as version 4, of random bytes, or version 7, which sorts by
+the Unix millisecond it records, and of any version read from text and
+written as text.
 
 `uuid.v4(entropy)` draws sixteen bytes from an `io.entropy` provider.
 `uuid.v7(clock, entropy)` reads a `time.wall_clock` once for Unix
@@ -7077,6 +7085,17 @@ thread over a loopback connection:
 - Give `send` a complete head, including the empty line, and the decoded
   body apart from it.
 
+`receive` answers an `http.message`:
+
+| Field | Holds |
+|---|---|
+| `head_size`, `size` | The sizes of the complete head, empty line included, and of the decoded body. |
+| `method_end`, `target_end` | Where a request's method and target end in the head; the method starts at zero. |
+| `status` | A response's status code. |
+| `chunked`, `has_length` | Whether the body was chunked, or had a Content-Length. |
+| `closing` | Whether the message ends the connection. |
+| `head_only` | Whether the message has no body. |
+
 ### Who owns what
 
 | What | Who owns it | What to do with it |
@@ -7094,9 +7113,9 @@ fails `http.invalid` and reads or writes nothing.
 
 | What happens | The call | The stream | What the caller does |
 |---|---|---|---|
-| An informational response, 1xx | succeeds | stays open | Reads again for the same request until its final response arrives. |
+| An otherwise valid informational response, 1xx other than 101, with no Content-Length, Transfer-Encoding or `Connection: close` | succeeds | stays open | The sender sends again, and the receiver reads again, for the same request until its final response. |
 | An informational response with `Connection: close` | `send` and `receive` both fail `http.invalid`; the writer emits none of that head, and the reader treats the exchange as incomplete even if it has buffered another response | retires | Closes without retrying. |
-| A message with `Connection: close` | succeeds | retires | Finishes the exchange and closes. |
+| A valid request or final response with `Connection: close` | succeeds | retires | Finishes the exchange and closes. |
 | A response that permits a body and has neither Content-Length nor chunked framing | succeeds; the body ends at the end of input | retires | Closes. |
 | The end of input inside a message | fails `http.invalid` | retires | Closes. |
 | The end of input while waiting for the next request | fails `http.invalid` | retires | Closes. |
@@ -7144,8 +7163,8 @@ exchange.
 
 [Executable example](../compiler/tests/fixtures/runtime/http-events/main.ldn)
 
-A blocking exchange sends the one request and response shown first. Two
-clients and two servers then run as fibres. A separate blocking exchange
+Two clients and two servers run as fibres. A blocking exchange then sends
+the one request and response shown first, and a separate blocking exchange
 checks that the server refuses a request with both Content-Length and
 chunked Transfer-Encoding, and that its stream, retired by that refusal,
 refuses the request queued behind it.
@@ -7311,7 +7330,7 @@ exercise local fallback.
 
 ## The platform modules
 
-Each system's own interface, raw: POSIX, the C library, Linux, kqueue, WebAssembly's two hosts and Windows, then C's scalar types and each processor family's interrupts, barriers and features.
+Each system's own interface, raw: POSIX, the C library, Linux, kqueue, WebAssembly's two hosts and Windows; C's scalar types; each processor family's interrupts, barriers and features.
 
 ## platform/posix
 
