@@ -1984,7 +1984,7 @@ carry. Both source pins reject constant and loop-bound edits. Batch 57 gate: run
 
 ### R29.110 — Wider vectors, differential runs and chunked input
 
-Status: planned
+Status: active
 Depends on: R29.50, R29.70
 Review: required
 
