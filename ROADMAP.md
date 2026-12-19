@@ -2274,7 +2274,7 @@ clean.
 
 ### R32.21 — The project guide and the manual, walked through
 
-Status: planned
+Status: active
 Depends on: none
 
 `docs/starting.md`, `docs/refine.md`'s "Projects and packages" and
