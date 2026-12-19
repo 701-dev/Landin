@@ -1716,10 +1716,15 @@ On 8f11f80a6 with the debug compiler, all nine checks passed locally:
 110, 968 and 1,408 audits, 29 compiled controls, ten field groups with
 the 29-bit bound refuted, and 1,148 Wycheproof cases. The comparison
 covered 113 SHA-256 messages, 448 AEAD cases and 112 curve cases per
-algorithm. The chain matched at its 100 checkpoints. Three seeded
-faults, each on its own branch, failed their checks: the ladder's swap
-mask (`curve-flow`), the 29-bit product bound (`field-proof`) and one
-flipped Ed25519 expectation (`wycheproof`).
+algorithm. The chain matched at its 100 checkpoints. In gate run
+50465994503 the `crypto` job listed the seven batch checks with the same
+counts, Z3 from the cache, and the push gate 50474795199 kept it and
+passed. Three seeded faults, each on its own branch, failed the `crypto`
+job's named check and nothing else in it: the ladder's swap mask
+(`curve-flow`, with the compiled curve control, run 50475398542), the
+29-bit product bound (`field-proof`, 50476558185) and one flipped
+Ed25519 expectation (`wycheproof`, 50477541929). `crypto-schedule`
+first runs on the next full gate.
 `scripts/tests/test_crypto_evidence.py` makes a missing solver and a
 skipped control fail.
 
