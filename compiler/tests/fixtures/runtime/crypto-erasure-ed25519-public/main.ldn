@@ -26,9 +26,12 @@ mut snapshot: [snapshot_size]u8 = zeroed
 --  is called through a mutable function value, so no profile inlines it.
 paint: () -> none =
     mut area: [scan_depth]u8 = zeroed
-    for i in usize(0)..<scan_depth do
-        compiler.volatile_store(addr area[i], paint_value)
-    end for
+    unchecked begin
+        --  i stays below the area's length.
+        for i in usize(0)..<scan_depth do
+            compiler.volatile_store(addr area[i], paint_value)
+        end for
+    end unchecked
     region_low = usize(addr area)
 end paint
 mut painter: () -> none = paint
@@ -36,9 +39,12 @@ mut painter: () -> none = paint
 --  The control: a copy of a key left in a local, which the scan must find.
 leak: () -> none =
     mut copy: [32]u8 = zeroed
-    for i in usize(0)..<32 do
-        compiler.volatile_store(addr copy[i], secrets[i])
-    end for
+    unchecked begin
+        --  The key is the secrets' first 32 bytes.
+        for i in usize(0)..<32 do
+            compiler.volatile_store(addr copy[i], secrets[i])
+        end for
+    end unchecked
 end leak
 seed: [32]u8 = [
     0xf2, 0x09, 0x70, 0x4a, 0x77, 0xe6, 0x94, 0x61, 0xc2, 0x12, 0x95, 0x2a,
@@ -67,11 +73,11 @@ secrets: [192]u8 = [
     0xe1, 0x4b, 0x85, 0x12, 0x99, 0xdd, 0x83, 0x94, 0xf1, 0x5e, 0xd3, 0xfe,
     0xad, 0x21, 0x63, 0xba, 0x46, 0x17, 0xb9, 0xb3, 0x80, 0x99, 0x11, 0x38,
     0xbc, 0xed, 0x7a, 0x6c, 0xbe, 0xd0, 0x7b, 0xce, 0xfc, 0x6c, 0x4a, 0xb1]
-rows: [4][4]usize = [
-    [0, 0, 0, 32],
-    [1, 0, 32, 64],
-    [1, 1, 64, 128],
-    [1, 2, 128, 192]]
+rows: [4][3]usize = [
+    [0, 0, 32],
+    [1, 32, 64],
+    [1, 64, 128],
+    [1, 128, 192]]
 
 run: (entry: usize) -> none =
     if entry == 0 then
@@ -87,32 +93,38 @@ run_1: () -> none =
     curve25519.ed_public(seed, output[0..<32])
 end run_1
 
---  Whether window bytes in a row of secret stand in haystack; the
+--  Whether window bytes in a row of secret stand in the region; the
 --  generator gives no secret shorter than the window.
-found: (haystack: []u8, secret: []u8) -> (hit: bool) =
+found: (secret: []u8) -> (hit: bool) =
     hit = false
-    for j in usize(0)..<(lenof haystack - window + 1) do
-        for k in usize(0)..<(lenof secret - window + 1) do
-            mut m: usize = 0
-            while m < window and haystack[j + m] == secret[k + m] do
-                m = m + 1
-            end while
-            if m == window then
-                hit = true
-                return
-            end if
+    unchecked begin
+        --  j + m and k + m stay below each length, m below the window.
+        for j in usize(0)..<(scan_depth - window + 1) do
+            for k in usize(0)..<(lenof secret - window + 1) do
+                mut m: usize = 0
+                while m < window and snapshot[j + m] == secret[k + m] do
+                    m = m + 1
+                end while
+                if m == window then
+                    hit = true
+                    return
+                end if
+            end for
         end for
-    end for
+    end unchecked
 end found
 
 --  Nonzero when the region or the entry's state holds one of its secrets.
 check: (entry: usize) -> (code: i32) =
     code = 0
     for r in usize(0)..<lenof rows do
-        if rows[r][0] == entry and found(snapshot[0..<scan_depth], secrets[rows[r][2]..<rows[r][3]]) then
-            code = 100 + i32(entry)
-            return
-        end if
+        unchecked begin
+            --  The generator writes every row inside the secrets.
+            if rows[r][0] == entry and found(secrets[rows[r][1]..<rows[r][2]]) then
+                code = 100 + i32(entry)
+                return
+            end if
+        end unchecked
     end for
 end check
 
@@ -120,14 +132,18 @@ end check
 probe: (entry: usize) -> (code: i32) =
     painter()
     runner(entry)
-    for i in usize(0)..<scan_depth do
-        cell: ptr u8 = ptr(region_low + i)
-        snapshot[i] = compiler.volatile_load(cell)
-    end for
     code = 60 + i32(entry)
-    for i in usize(0)..<floor do
-        return when snapshot[i] <> paint_value
-    end for
+    unchecked begin
+        --  i stays below the painted region's length, which the snapshot
+        --  holds, and the floor lies inside it.
+        for i in usize(0)..<scan_depth do
+            cell: ptr u8 = ptr(region_low + i)
+            snapshot[i] = compiler.volatile_load(cell)
+        end for
+        for i in usize(0)..<floor do
+            return when snapshot[i] <> paint_value
+        end for
+    end unchecked
     code = check(entry)
 end probe
 

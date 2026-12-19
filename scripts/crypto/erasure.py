@@ -825,9 +825,12 @@ mut snapshot: [snapshot_size]u8 = zeroed
 --  is called through a mutable function value, so no profile inlines it.
 paint: () -> none =
     mut area: [scan_depth]u8 = zeroed
-    for i in usize(0)..<scan_depth do
-        compiler.volatile_store(addr area[i], paint_value)
-    end for
+    unchecked begin
+        --  i stays below the area's length.
+        for i in usize(0)..<scan_depth do
+            compiler.volatile_store(addr area[i], paint_value)
+        end for
+    end unchecked
     region_low = usize(addr area)
 end paint
 mut painter: () -> none = paint
@@ -835,10 +838,38 @@ mut painter: () -> none = paint
 --  The control: a copy of a key left in a local, which the scan must find.
 leak: () -> none =
     mut copy: [32]u8 = zeroed
-    for i in usize(0)..<32 do
-        compiler.volatile_store(addr copy[i], secrets[i])
-    end for
+    unchecked begin
+        --  The key is the secrets' first 32 bytes.
+        for i in usize(0)..<32 do
+            compiler.volatile_store(addr copy[i], secrets[i])
+        end for
+    end unchecked
 end leak
+"""
+
+#  A family whose entries return no state searches only the region, so
+#  its search reads the snapshot directly.
+REGION_FOUND = """
+--  Whether window bytes in a row of secret stand in the region; the
+--  generator gives no secret shorter than the window.
+found: (secret: []u8) -> (hit: bool) =
+    hit = false
+    unchecked begin
+        --  j + m and k + m stay below each length, m below the window.
+        for j in usize(0)..<(scan_depth - window + 1) do
+            for k in usize(0)..<(lenof secret - window + 1) do
+                mut m: usize = 0
+                while m < window and snapshot[j + m] == secret[k + m] do
+                    m = m + 1
+                end while
+                if m == window then
+                    hit = true
+                    return
+                end if
+            end for
+        end for
+    end unchecked
+end found
 """
 
 BYTES_AT = """
@@ -858,18 +889,21 @@ FIXTURE_RESIDUE = """
 --  generator gives no secret shorter than the window.
 found: (haystack: []u8, secret: []u8) -> (hit: bool) =
     hit = false
-{guard}    for j in usize(0)..<(lenof haystack - window + 1) do
-        for k in usize(0)..<(lenof secret - window + 1) do
-            mut m: usize = 0
-            while m < window and haystack[j + m] == secret[k + m] do
-                m = m + 1
-            end while
-            if m == window then
-                hit = true
-                return
-            end if
+{guard}    unchecked begin
+        --  j + m and k + m stay below each length, m below the window.
+        for j in usize(0)..<(lenof haystack - window + 1) do
+            for k in usize(0)..<(lenof secret - window + 1) do
+                mut m: usize = 0
+                while m < window and haystack[j + m] == secret[k + m] do
+                    m = m + 1
+                end while
+                if m == window then
+                    hit = true
+                    return
+                end if
+            end for
         end for
-    end for
+    end unchecked
 end found
 """
 
@@ -963,14 +997,18 @@ PROBE = """
 probe: (entry: usize) -> (code: i32) =
     painter()
     runner(entry)
-    for i in usize(0)..<scan_depth do
-        cell: ptr u8 = ptr(region_low + i)
-        snapshot[i] = compiler.volatile_load(cell)
-    end for
     code = 60 + i32(entry)
-    for i in usize(0)..<floor do
-        return when snapshot[i] <> paint_value
-    end for
+    unchecked begin
+        --  i stays below the painted region's length, which the snapshot
+        --  holds, and the floor lies inside it.
+        for i in usize(0)..<scan_depth do
+            cell: ptr u8 = ptr(region_low + i)
+            snapshot[i] = compiler.volatile_load(cell)
+        end for
+        for i in usize(0)..<floor do
+            return when snapshot[i] <> paint_value
+        end for
+    end unchecked
     code = check(entry)
 end probe
 """
@@ -992,17 +1030,22 @@ def generate(family, report=False):
     #  The control's key comes first, entry 0's one row.
     key = secret(f"{family.name} control", 32)
     blob, offsets = bytearray(key), {key: 0}
-    rows, notes = ["[0, 0, 0, 32]"], ["--  0.0 control: control key\n"]
+    rows, notes = [(0, 0, 0, 32)], ["--  0.0 control: control key\n"]
     for e, entry in enumerate(family.entries, start=1):
         for p, (label, data) in enumerate(entry.patterns):
             if data not in offsets:
                 offsets[data] = len(blob)
                 blob += data
             start = offsets[data]
-            rows.append(f"[{e}, {p}, {start}, {start + len(data)}]")
+            rows.append((e, p, start, start + len(data)))
             notes.append(f"--  {e}.{p} {entry.name}: {label}\n")
     out.append("".join(notes) + literal("secrets", bytes(blob)))
-    out.append(f"rows: [{len(rows)}][4]usize = [\n    " + ",\n    ".join(rows) + "]\n")
+    #  A fixture's row is its entry and where the secret lies; the report's
+    #  names the pattern too.
+    columns = 4 if report else 3
+    cells = [row if report else (row[0],) + row[2:] for row in rows]
+    out.append(f"rows: [{len(rows)}][{columns}]usize = [\n    "
+               + ",\n    ".join("[" + ", ".join(map(str, c)) + "]" for c in cells) + "]\n")
     out.append("\nrun: (entry: usize) -> none =\n    if entry == 0 then\n        leak()\n")
     for e, entry in enumerate(family.entries, start=1):
         out.append(f"    elsif entry == {e} then\n        run_{e}()\n")
@@ -1012,7 +1055,12 @@ def generate(family, report=False):
     stateful = [(e, entry) for e, entry in enumerate(family.entries, start=1) if entry.state]
     #  An entry that returns no state passes an empty one.
     guard = "    return when lenof haystack < window\n" if stateful else ""
-    out.append(REPORT_RESIDUE if report else FIXTURE_RESIDUE.replace("{guard}", guard))
+    if report:
+        out.append(REPORT_RESIDUE)
+    elif stateful:
+        out.append(FIXTURE_RESIDUE.replace("{guard}", guard))
+    else:
+        out.append(REGION_FOUND)
     if stateful:
         out.append(BYTES_AT)
         out.append("\n--  The state an entry returns, or none.\n"
@@ -1032,7 +1080,7 @@ def generate(family, report=False):
 """
     elif stateful:
         test = """        if rows[r][0] == entry then
-            secret := secrets[rows[r][2]..<rows[r][3]]
+            secret := secrets[rows[r][1]..<rows[r][2]]
             if found(snapshot[0..<scan_depth], secret) then
                 code = 100 + i32(entry)
             elsif found(held, secret) then
@@ -1042,10 +1090,13 @@ def generate(family, report=False):
         end if
 """
     else:
-        test = """        if rows[r][0] == entry and found(snapshot[0..<scan_depth], secrets[rows[r][2]..<rows[r][3]]) then
-            code = 100 + i32(entry)
-            return
-        end if
+        test = """        unchecked begin
+            --  The generator writes every row inside the secrets.
+            if rows[r][0] == entry and found(secrets[rows[r][1]..<rows[r][2]]) then
+                code = 100 + i32(entry)
+                return
+            end if
+        end unchecked
 """
     out.append("""
 --  Nonzero when the region or the entry's state holds one of its secrets.

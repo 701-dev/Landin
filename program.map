@@ -1,0 +1,280 @@
+
+Merging object attributes
+
+
+Discarded input sections
+
+ .text          0x00000000        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+ .data          0x00000000        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+ .note.GNU-stack
+                0x00000000        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+ .text          0x00000000        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .data          0x00000000        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .bss           0x00000000        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_2
+                0x00000000        0x4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .note.GNU-stack
+                0x00000000        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+FLASH            0x00000000         0x00008000         xr
+RAM              0x20000000         0x00004000         xrw
+*default*        0x00000000         0xffffffff
+
+Linker script and memory map
+
+                0x20004000                        _landin_firmware_stack_top = (ORIGIN (RAM) + LENGTH (RAM))
+                0x20003000                        _landin_firmware_stack_bottom = (_landin_firmware_stack_top - 0x1000)
+
+.isr_vector     0x00000000       0xc0
+ *(.isr_vector)
+ .isr_vector    0x00000000       0xc0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+
+.text           0x000000c0     0x78b6
+ *(.text .text.*)
+ .text.landin_firmware_reset
+                0x000000c0       0xbc /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+                0x000000c0                _landin_firmware_reset
+                0x0000010a                backend_painted
+                0x00000116                backend_done
+                0x00000144                backend_fault_done
+ .text.landin_8
+                0x0000017c       0xd4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_10
+                0x00000250       0xb4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_16
+                0x00000304       0x68 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_18
+                0x0000036c       0x88 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_19
+                0x000003f4      0x244 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_20
+                0x00000638      0x1b4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_21
+                0x000007ec      0x1f0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_22
+                0x000009dc       0xea /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+                0x000009dc                main
+ .text.landin_26
+                0x00000ac6      0x130 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ *fill*         0x00000bf6        0x2 
+ .text.landin_27
+                0x00000bf8      0xa70 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_28
+                0x00001668      0x186 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_29
+                0x000017ee       0xd6 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_30
+                0x000018c4      0x262 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ *fill*         0x00001b26        0x2 
+ .text.landin_31
+                0x00001b28      0x110 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_32
+                0x00001c38      0x3ac /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_33
+                0x00001fe4       0xaa /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_34
+                0x0000208e      0x108 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_35
+                0x00002196      0x1f8 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_36
+                0x0000238e      0x7e0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ *fill*         0x00002b6e        0x2 
+ .text.landin_37
+                0x00002b70      0x308 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_38
+                0x00002e78      0x164 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_39
+                0x00002fdc      0x248 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_40
+                0x00003224      0x47c /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_41
+                0x000036a0       0x76 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_42
+                0x00003716      0x3d2 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_43
+                0x00003ae8      0x28c /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_45
+                0x00003d74      0x130 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_46
+                0x00003ea4      0x51c /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_47
+                0x000043c0      0x33e /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_48
+                0x000046fe       0x8a /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_49
+                0x00004788      0x378 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_50
+                0x00004b00      0x302 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_51
+                0x00004e02      0x3aa /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_52
+                0x000051ac      0x2d4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_53
+                0x00005480      0x1d0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_54
+                0x00005650       0xba /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_55
+                0x0000570a       0xd0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_56
+                0x000057da      0x16e /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_59
+                0x00005948       0x54 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_60
+                0x0000599c     0x1538 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_61
+                0x00006ed4      0x338 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_62
+                0x0000720c       0xe6 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .text.landin_63
+                0x000072f2      0x684 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+
+.glue_7         0x00007978        0x0
+ .glue_7        0x00007978        0x0 linker stubs
+
+.glue_7t        0x00007978        0x0
+ .glue_7t       0x00007978        0x0 linker stubs
+
+.vfp11_veneer   0x00007978        0x0
+ .vfp11_veneer  0x00007978        0x0 linker stubs
+
+.v4_bx          0x00007978        0x0
+ .v4_bx         0x00007978        0x0 linker stubs
+
+.iplt           0x00007978        0x0
+ .iplt          0x00007978        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+
+.rodata         0x00007978      0x5b8
+ *(.rodata .rodata.*)
+ .rodata.landin_1
+                0x00007978        0x4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_3
+                0x0000797c        0x1 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ *fill*         0x0000797d        0x3 
+ .rodata.landin_4
+                0x00007980        0x4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_5
+                0x00007984        0x4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_11
+                0x00007988       0x20 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_12
+                0x000079a8       0x28 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_14
+                0x000079d0      0x160 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_15
+                0x00007b30       0x54 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_23
+                0x00007b84       0x44 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_24
+                0x00007bc8       0x44 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_25
+                0x00007c0c       0x44 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_44
+                0x00007c50       0x20 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_57
+                0x00007c70       0x40 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .rodata.landin_58
+                0x00007cb0      0x280 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+
+.rel.dyn        0x00007f30        0x0
+ .rel.iplt      0x00007f30        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+
+.ARM.extab
+ *(.ARM.extab*)
+
+.ARM.exidx
+ *(.ARM.exidx*)
+
+.data           0x20000000        0x8 load address 0x00007f30
+                0x20000000                        _landin_firmware_data_start = .
+ *(.data .data.*)
+ .data.landin_9
+                0x20000000        0x4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .data.landin_17
+                0x20000004        0x4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+                0x20000008                        _landin_firmware_data_end = .
+                0x00007f30                        _landin_firmware_data_load = LOADADDR (.data)
+
+.igot.plt       0x20000008        0x0 load address 0x00007f38
+ .igot.plt      0x20000008        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+
+.ramtext        0x20000008        0x0 load address 0x00007f38
+                0x20000008                        _landin_firmware_ramtext_start = .
+ *(.ramtext.*)
+                0x20000008                        _landin_firmware_ramtext_end = .
+                0x00007f38                        _landin_firmware_ramtext_load = LOADADDR (.ramtext)
+
+.bss            0x20000008      0xed8
+                0x20000008                        _landin_firmware_bss_start = .
+ *(.bss .bss.* COMMON)
+ .bss           0x20000008       0x14 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+                0x20000008                backend_result
+                0x20000014                backend_fault
+ .bss.landin_6  0x2000001c        0x4 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .bss.landin_7  0x20000020      0xe80 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+ .bss.landin_13
+                0x20000ea0       0x40 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+                0x20000ee0                        _landin_firmware_bss_end = .
+
+/DISCARD/
+ *(.comment .note.GNU-stack)
+                0x00000001                        ASSERT ((ADDR (.isr_vector) == 0x0), vectors must start at zero)
+                0x00000001                        ASSERT ((SIZEOF (.isr_vector) == 0xc0), vectors must contain 48 words)
+                0x00000001                        ASSERT (((_landin_firmware_stack_top & 0x7) == 0x0), unaligned initial stack)
+                0x00000001                        ASSERT ((_landin_firmware_bss_end <= _landin_firmware_stack_bottom), RAM image overlaps the reserved 4 KiB stack)
+                0x00000001                        ASSERT (((LOADADDR (.ramtext) + SIZEOF (.ramtext)) <= (ORIGIN (FLASH) + LENGTH (FLASH))), initialized image exceeds flash)
+LOAD /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+LOAD /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+LOAD /home/jan/.cache/landin/cortex-m-gtc/gcc-arm-eabi/bin/../lib/gcc/arm-eabi/16.1.0/thumb/v6-m/nofp/libgcc.a
+OUTPUT(/tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/program.elf elf32-littlearm)
+LOAD linker stubs
+
+.ARM.attributes
+                0x00000000       0x23
+ .ARM.attributes
+                0x00000000       0x21 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+ .ARM.attributes
+                0x00000021       0x23 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+
+.landin_id      0x00000000       0x40
+ .landin_id     0x00000000       0x40 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+
+.debug_line     0x00000000     0x3e6f
+ .debug_line    0x00000000       0x9e /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+ .debug_line    0x0000009e     0x3dd1 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+
+.debug_line_str
+                0x00000000       0xaf
+ .debug_line_str
+                0x00000000       0xaf /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+                                 0x65 (size before relaxing)
+ .debug_line_str
+                0x000000af        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+                                 0x66 (size before relaxing)
+
+.debug_info     0x00000000      0x2a1
+ .debug_info    0x00000000       0x25 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+ .debug_info    0x00000025      0x27c /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+
+.debug_abbrev   0x00000000       0x3a
+ .debug_abbrev  0x00000000       0x14 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+ .debug_abbrev  0x00000014       0x26 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+
+.debug_aranges  0x00000000      0x190
+ .debug_aranges
+                0x00000000       0x20 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+ .debug_aranges
+                0x00000020      0x170 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+
+.debug_str      0x00000000      0x233
+ .debug_str     0x00000000      0x233 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-0.o
+                                 0x73 (size before relaxing)
+ .debug_str     0x00000233        0x0 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
+                                0x1ea (size before relaxing)
+
+.debug_rnglists
+                0x00000000      0x137
+ .debug_rnglists
+                0x00000000      0x137 /tmp/tmprb35b_i6/runtime--crypto-erasure-ed25519-sign--none-off/input-1.o
