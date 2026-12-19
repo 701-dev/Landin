@@ -91,11 +91,12 @@ it did before the switch.
 
 A Linux job that needs Clang, LLD, LLDB's adapter, QEMU, the riscv64 cross
 driver, GDB, bubblewrap, Emacs, Neovim, the tree-sitter CLI, actionlint,
-shellcheck or lychee takes it through `.github/actions/nix-tools` with the
-flake's package names: `llvm-19`, `qemu-system`, `qemu-user`,
+shellcheck, lychee, Z3 or wolfSSL takes it through `.github/actions/nix-tools`
+with the flake's package names: `llvm-19`, `qemu-system`, `qemu-user`,
 `cross-riscv64`, `gdb-multiarch`, `bubblewrap`, `emacs-nox`, `neovim`,
-`tree-sitter`, `actionlint`, `shellcheck` and `lychee` (`flake.nix`,
-`ciTools`). They are the derivations
+`tree-sitter`, `actionlint`, `shellcheck`, `lychee`, `z3` and `wolfssl`
+(`flake.nix`, `ciTools`). nixpkgs no longer carries wolfSSL, so
+nix-packages builds the last recipe nixpkgs had (D6817). They are the derivations
 `nix develop` holds, so a job and a contributor's shell run one tool. The
 action installs Nix with the binary cache of
 [701-dev/nix-packages](https://github.com/701-dev/nix-packages), the

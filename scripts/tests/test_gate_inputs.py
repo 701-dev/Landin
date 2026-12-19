@@ -1946,6 +1946,21 @@ class FiguresReuse(unittest.TestCase):
 class Workflow(unittest.TestCase):
     """Hold every required matrix leg to the literal reuse inventory."""
 
+    def test_crypto_runs_the_batch_evidence_and_the_schedule_on_a_full_gate(self):
+        self.assertIn("crypto", gate_inputs.TIER2_CORE)
+        jobs = workflow_jobs((ROOT / ".github/workflows/gate.yml").read_text())
+        job = " ".join(line.strip() for line in jobs["crypto"])
+        self.assertIn("needs: [inputs, linux-debug-build]", job)
+        self.assertIn("packages: z3 ", job)
+        self.assertIn("packages: z3 wolfssl", job)
+        for group in ("batch", "schedule"):
+            self.assertIn("python3 scripts/crypto/evidence.py "
+                          "--refine compiler/ada/build/linux-amd64/debug/bin/refine "
+                          '--summary "$GITHUB_STEP_SUMMARY" ' + group, job)
+        schedule = job.index('"$GITHUB_STEP_SUMMARY" schedule')
+        step = job[job.rindex("- name:", 0, schedule):schedule]
+        self.assertIn("if: needs.inputs.outputs.tier != 'lean'", step)
+
     def test_wasm_runs_all_corpora_with_both_builds_in_the_lean_gate(self):
         self.assertIn("wasm", gate_inputs.TIER2_CORE)
         lanes = json.loads((ROOT / ".github/gate-lanes.json").read_text())["lanes"]

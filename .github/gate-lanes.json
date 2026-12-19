@@ -1241,6 +1241,54 @@
     "none": "compiler/tests/wasm.py, wasi.py and browser.py need Wasmtime, Node, headless Chromium and both compiler builds"
    }
   },
+  "crypto": {
+   "jobs": [
+    "crypto"
+   ],
+   "job": "crypto",
+   "needs": [
+    "linux-debug-build"
+   ],
+   "inputs": [
+    "@build",
+    "@library",
+    "scripts/crypto/**",
+    "compiler/tests/crypto/**",
+    "scripts/tests/test_crypto.py",
+    "scripts/tests/test_crypto_curve.py",
+    "compiler/tests/fixtures/runtime/library-shared-*/**",
+    "compiler/tests/fixtures/runtime/crypto-*/**",
+    "@workflow"
+   ],
+   "note": "The cryptography's evidence: secret-flow audits on eleven targets, compiled leak controls, Z3 proofs and Wycheproof on every batch; the wolfSSL comparison and the million-step chain on a full gate.",
+   "local": [
+    {
+     "when": [
+      "scripts/crypto/**",
+      "compiler/tests/crypto/**",
+      "scripts/tests/test_crypto.py",
+      "scripts/tests/test_crypto_curve.py",
+      "core/bits/**",
+      "core/blake3/**",
+      "core/chacha/**",
+      "core/curve25519/**",
+      "core/gcm/**",
+      "core/hkdf/**",
+      "core/hmac/**",
+      "core/mem/**",
+      "core/sha2/**",
+      "core/sha3/**"
+     ],
+     "commands": [
+      [
+       "python3",
+       "scripts/crypto/evidence.py",
+       "batch"
+      ]
+     ]
+    }
+   ]
+  },
   "measure-size": {
    "jobs": [
     "measure-size"

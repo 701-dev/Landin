@@ -6204,6 +6204,8 @@ def third_party_notices():
             ("Apache License", "Version 2.0, January 2004"),
         "devices/notices/LICENSE-Apache-2.0.cmsis":
             ("Apache License", "Version 2.0, January 2004"),
+        "compiler/tests/crypto/wycheproof/LICENSE":
+            ("Apache License", "Version 2.0, January 2004"),
     }
     for relative, markers in notices.items():
         if relative not in inventory:

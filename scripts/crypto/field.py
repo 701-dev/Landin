@@ -380,6 +380,17 @@ def codec(decode):
     ))
 
 
+def models(source=SOURCE):
+    """The ten groups of obligations, read against SOURCE's constants."""
+    c = constants(source)
+    return (
+        ("u32", split()), ("limbs", limbs(c)), ("expansion", expansion(c)),
+        ("convolution", convolution(c)), ("bounds", bounds(c)),
+        ("carry", carry_pass()), ("reduction", reduction(c)),
+        ("inverse", inverse(c)), ("decode", codec(True)), ("encode", codec(False)),
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--z3", default="z3", help="path to Z3")
@@ -389,13 +400,7 @@ def main():
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     try:
-        c = constants(args.source)
-        for name, model in (
-            ("u32", split()), ("limbs", limbs(c)), ("expansion", expansion(c)),
-            ("convolution", convolution(c)), ("bounds", bounds(c)),
-            ("carry", carry_pass()), ("reduction", reduction(c)),
-            ("inverse", inverse(c)), ("decode", codec(True)), ("encode", codec(False)),
-        ):
+        for name, model in models(args.source):
             if not check_model(args.z3, args.timeout, name, model):
                 return 1
     except (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError) as error:

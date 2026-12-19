@@ -246,6 +246,31 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
             return
 
 
+def check_target(refine, target, ir):
+    """Audit the hash and KDF kernels for TARGET at speed; the count audited."""
+    count = 0
+    for fixture, names in KERNELS.items():
+        source = Path("compiler/tests/fixtures/runtime") / fixture / "main.ldn"
+        subprocess.run([refine, "compile", "--library=.", "--optimize=speed",
+                        "--target=" + target, "--emit=ir", source, "-o", ir], check=True)
+        dump = ir.read_text()
+        for name in names:
+            audit(routine(dump, "@" + name))
+            count += 1
+        if "hkdf" in fixture:
+            # HKDF and HMAC use the same local names. Select the
+            # HMAC constructor by its pad, HKDF by its three inputs.
+            bodies = re.split(r"^item ", dump, flags=re.M)
+            for function, marker in (("init", " pad elements "), ("finalize", " params 3 ")):
+                matches = [body for body in bodies if f" ROUTINE {function}_" in
+                           body.partition("\n")[0] and marker in body]
+                if len(matches) != 1:
+                    raise ValueError(f"{target}: missing or ambiguous {function}")
+                audit(matches[0])
+                count += 1
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("refine")
@@ -253,24 +278,8 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         ir = Path(work) / "hash.ir"
         for target in TARGETS:
-            for fixture, names in KERNELS.items():
-                source = Path("compiler/tests/fixtures/runtime") / fixture / "main.ldn"
-                subprocess.run([args.refine, "compile", "--library=.", "--optimize=speed",
-                                "--target=" + target, "--emit=ir", source, "-o", ir], check=True)
-                dump = ir.read_text()
-                for name in names:
-                    audit(routine(dump, "@" + name))
-                if "hkdf" in fixture:
-                    # HKDF and HMAC use the same local names. Select the
-                    # HMAC constructor by its pad, HKDF by its three inputs.
-                    bodies = re.split(r"^item ", dump, flags=re.M)
-                    for function, marker in (("init", " pad elements "), ("finalize", " params 3 ")):
-                        matches = [body for body in bodies if f" ROUTINE {function}_" in
-                                   body.partition("\n")[0] and marker in body]
-                        if len(matches) != 1:
-                            raise ValueError(f"{target}: missing or ambiguous {function}")
-                        audit(matches[0])
-            print(target, "ten hash and KDF kernels checked")
+            count = check_target(args.refine, target, ir)
+            print(target, count, "hash and KDF kernels checked")
 
 
 if __name__ == "__main__":

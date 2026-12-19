@@ -31,6 +31,7 @@ def check(refine, target, profile, algorithm, ir):
     dump = ir.read_text()
     for name in KERNELS[algorithm]:
         audit(routine(dump, "@" + name), kernels=KERNELS[algorithm])
+    return len(KERNELS[algorithm])
 
 
 def main():

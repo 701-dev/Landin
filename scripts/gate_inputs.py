@@ -2180,6 +2180,7 @@ TIER2_CORE = frozenset({
     "linux-release-clean",
     "linux-release-compare",
     "wasm",
+    "crypto",
     "measure-size",
 })
 #  Paths that affect every lane (CI workflow, actions, toolchain pins, flake):
