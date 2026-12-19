@@ -46,7 +46,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import lane_refine  # noqa: E402
 
 from scripts.crypto import (aead, aead_flow, arithmetic, arithmetic_proof, curve,
-                            curve_flow, field, hash_flow, limb_math, reference, vectors)
+                            curve_flow, field, hash_flow, limb_math, reference, stream, vectors)
 from scripts.crypto.hash_flow import TARGETS
 from scripts.crypto.aead_flow import PROFILES
 
@@ -82,7 +82,7 @@ HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 23, 34
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
          "field-proof", "limb-proof", "arithmetic-proof", "arithmetic-oracle", "wycheproof")
-SCHEDULE = ("wolfssl", "million")
+SCHEDULE = ("wolfssl", "seeded", "million")
 
 
 class Unavailable(Exception):
@@ -265,14 +265,14 @@ def limb_proof(args):
             f"{len(refuted)} broken variants refuted")
 
 
-def candidate(args, source):
+def candidate(args, source, *, root="."):
     """Compile SOURCE at speed for this host and link it as a shared library."""
     cc = shutil.which(args.cc)
     if not cc:
         raise Unavailable(f"no C compiler `{args.cc}` to link the candidate")
     work = Path(tempfile.mkdtemp(dir=args.work))
     assembly, library = work / (source.stem + ".s"), work / (source.stem + ".so")
-    subprocess.run([str(args.refine), "compile", "--library=.", "--optimize=speed",
+    subprocess.run([str(args.refine), "compile", f"--library={root}", "--optimize=speed",
                     "--emit=asm", str(source), "-o", str(assembly)], check=True)
     subprocess.run([cc, "-shared", str(assembly), "-o", str(library)], check=True)
     return library
@@ -338,6 +338,38 @@ def wolfssl(args):
             f"over four algorithms, {curves} curve cases per algorithm")
 
 
+def seeded(args):
+    path = wolfssl_library(args)
+    wolf = ctypes.CDLL(str(path.resolve()))
+    source = ROOT / "scripts/crypto/stream.ldn"
+    native = stream.native(ctypes.CDLL(str(candidate(args, source))))
+    counts = stream.compare(wolf, native)
+
+    # Compile a separate copy. A build failure or bad ABI cannot count as
+    # detecting the deliberate one-byte change in the padding rule.
+    root = Path(tempfile.mkdtemp(dir=args.work))
+    shutil.copytree(ROOT / "core", root / "core")
+    sha = root / "core/sha2/sha256.ldn"
+    original = sha.read_text()
+    marker = "s.block[s.used] = 0x80"
+    if original.count(marker) != 1:
+        raise ValueError("cannot locate SHA-256 padding assignment")
+    sha.write_text(original.replace(marker, "s.block[s.used] = 0x81"))
+    broken = stream.native(ctypes.CDLL(str(candidate(args, source, root=root))))
+    stream.padding_control(wolf, broken)
+
+    lib = ctypes.CDLL(str(candidate(args, ROOT / "scripts/crypto/aead.ldn")))
+    seal, unseal = aead.landin_call(lib, False), aead.landin_call(lib, True)
+    sealed = sum(aead.compare(alg, aead.wolf_seal(wolf), seal, unseal,
+                              corpus_seed=stream.SEED) for alg in aead.COUNTS)
+    curves = curve.compare(curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn")),
+                           curve.Wolf(path), corpus_seed=stream.SEED)
+    text = ", ".join(f"{name} {n}" for name, n in counts.items())
+    total = sum(counts.values()) + sealed + 2 * curves
+    return (f"seed {stream.SEED}, {total} cases: {text}, AEAD {sealed}, curves {curves} each; "
+            "SHA-256 padding fault detected and replayed on empty input")
+
+
 def million(args):
     path = wolfssl_library(args)
     checkpoints = curve.million(curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn")),
@@ -356,6 +388,7 @@ CHECKS = {
     "arithmetic-oracle": lambda args: arithmetic.oracle(args, candidate),
     "wycheproof": wycheproof,
     "wolfssl": wolfssl,
+    "seeded": seeded,
     "million": million,
 }
 
