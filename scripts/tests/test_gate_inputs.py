@@ -4478,6 +4478,33 @@ class ThreeTier(unittest.TestCase):
         problems = gate_inputs.verdict(bad_core, ("inputs", "documents", "scripts"), lean, {})
         self.assertTrue(any("omitted Tier 2 core" in p for p in problems), problems)
 
+    def test_an_unknown_base_selects_no_full_only_job_and_the_verdict_holds(self):
+        #  D6817: with no merge base the lean gate selects every software
+        #  job, but never crypto-schedule, which gate.yml skips on lean; a
+        #  selection naming it would fail the verdict as skipped.
+        lean = gate_inputs.scope("push", "refs/heads/topic",
+                                 gate_inputs.BOARD_REPOSITORY_ID, {})
+        with mock.patch.object(gate_inputs, "lean_base_changed", return_value=None):
+            selected = gate_inputs.lean_selection("push", "refs/heads/topic", {}, self.units)
+        self.assertEqual(selected, gate_inputs.every_software_job(self.units))
+        self.assertIn("crypto", selected)
+        self.assertNotIn("crypto-schedule", selected)
+        outputs = {"reuse": "false", "software": "true", "boards": "false",
+                   "timing": "false", "tier": "lean", "selected": json.dumps(selected)}
+        needs = {"inputs": {"result": "success", "outputs": outputs},
+                 "documents": job("success"), "scripts": job("success"),
+                 "board-bundles": job("skipped"), "board": job("skipped"),
+                 "measure-time": job("skipped"), "crypto-schedule": job("skipped")}
+        for name in selected:
+            needs[name] = job("success")
+        always = ("inputs", "documents", "scripts")
+        self.assertEqual(gate_inputs.verdict(needs, always, lean, {}), [])
+        #  The defect it replaces: crypto-schedule selected yet skipped.
+        wrong = dict(outputs, selected=json.dumps(sorted(selected + ["crypto-schedule"])))
+        problems = gate_inputs.verdict(
+            dict(needs, inputs={"result": "success", "outputs": wrong}), always, lean, {})
+        self.assertTrue(any("crypto-schedule" in p for p in problems), problems)
+
     def test_fetch_http_error_matches_download_py_504(self):
         table = json.loads(gate_inputs.LANES.read_text())
         sig = next(s for s in table["signatures"] if s["name"] == "fetch-http-error")

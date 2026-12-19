@@ -2402,6 +2402,25 @@ TIER2_TRIGGERS = {
 }
 
 
+def every_software_job(table_units):
+    """Every software job a lean gate can select: all but the always-run,
+    the physical, the timing and the full-only ones (FULL_ONLY), which a
+    lean gate skips whatever changed."""
+    return sorted(job for job, unit in table_units.items()
+                  if not unit["always"] and job not in PHYSICAL
+                  and job not in TIMING and job not in FULL_ONLY)
+
+
+def lean_selection(event_name, ref, event, table_units, cwd=None):
+    """`selected` for a lean gate: select_lean over the changes since the
+    base, or every software job (every_software_job) when the base is
+    unknown, which is no less than any change could select."""
+    changed = lean_base_changed(event_name, ref, event, cwd)
+    if changed is None:
+        return every_software_job(table_units)
+    return select_lean(changed, table_units)
+
+
 def select_lean(changed, table_units):
     """The workflow job identities selected for a Tier 2 (lean) gate:
     every software job when CHANGED touches TIER3_FULL_PATHS (CI workflows,
@@ -2410,9 +2429,7 @@ def select_lean(changed, table_units):
     CHANGED, closed over workflow `needs`."""
     history = gate_history()
     if history.reaches(changed, TIER3_FULL_PATHS) is not None:
-        return sorted(job for job, unit in table_units.items()
-                      if not unit["always"] and job not in PHYSICAL
-                      and job not in TIMING and job not in FULL_ONLY)
+        return every_software_job(table_units)
     selected = set(TIER2_CORE)
     for job, globs in TIER2_TRIGGERS.items():
         if history.reaches(changed, globs) is not None:
@@ -3155,14 +3172,9 @@ def main(argv):
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
                 event = json.load(stream)
             table_units = units(json.loads(LANES.read_text(encoding="utf-8")))
-            changed = lean_base_changed(
-                os.environ["GITHUB_EVENT_NAME"], os.environ.get("GITHUB_REF", ""), event)
-            if changed is None:
-                selected = sorted(job for job, unit in table_units.items()
-                                  if not unit["always"] and job not in PHYSICAL
-                                  and job not in TIMING)
-            else:
-                selected = select_lean(changed, table_units)
+            selected = lean_selection(
+                os.environ["GITHUB_EVENT_NAME"], os.environ.get("GITHUB_REF", ""), event,
+                table_units)
         print("gate_inputs: software lanes %s, physical boards %s (%s)" % (
             "run" if found["software"] else "do not run",
             "run" if found["boards"] else "do not run",
