@@ -295,7 +295,7 @@ explanation of placement choices beyond instruction selection. Gate run
 
 ### R16.96 — Optimizing passes rewrite in place
 
-Status: planned
+Status: active
 Depends on: none
 
 Takes `SR-3453`. The optimizing passes rebuild the whole program's code
