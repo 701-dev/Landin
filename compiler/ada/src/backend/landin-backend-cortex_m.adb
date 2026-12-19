@@ -8389,6 +8389,15 @@ package body Landin.Backend.Cortex_M is
                           when Landin.IR.Greater_Than => "hi",
                           when Landin.IR.Greater_Or_Equal => "cs",
                           when others => Condition);
+                     --  The words compared: r1:r0 and r3:r2 once loaded.
+                     Left_Low : Unbounded.Unbounded_String :=
+                       Unbounded.To_Unbounded_String ("r0");
+                     Left_High : Unbounded.Unbounded_String :=
+                       Unbounded.To_Unbounded_String ("r1");
+                     Right_Low : Unbounded.Unbounded_String :=
+                       Unbounded.To_Unbounded_String ("r2");
+                     Right_High : Unbounded.Unbounded_String :=
+                       Unbounded.To_Unbounded_String ("r3");
                      Fuses : constant Boolean :=
                        Next_Value /= Landin.IR.No_Value
                        and then Landin.IR.Op_Of (Of_Unit, Item, Next_Value)
@@ -8465,10 +8474,51 @@ package body Landin.Backend.Cortex_M is
                         end;
                         return;
                      end if;
-                     Load_Value (Operand (1));
-                     Load_Value (Operand (2), "r2");
-                     Extend ("r0", Scalar);
-                     Extend ("r2", Scalar);
+                     if Wide and then Scalar not in Landin.Types.Float_Name
+                     then
+                        --  R16.97: an eight-byte integer's words compared
+                        --  where a held or carried pair has them, and a
+                        --  constant's where each is an eight-bit immediate.
+                        declare
+                           Left : constant String := Pair_Operand
+                             (Operand (1), "r0", Carrying => True);
+                           Small : constant Boolean :=
+                             Deferred (Operand (2))
+                             and then Constant_Of (Operand (2)) mod 2 ** 32
+                               <= 255
+                             and then Constant_Of (Operand (2)) / 2 ** 32
+                               <= 255;
+                           Right : constant String :=
+                             (if Small then ""
+                              else Pair_Operand
+                                (Operand (2),
+                                 (if Left = "r2" then "r0" else "r2"),
+                                 Carrying => True, Except => Left));
+                        begin
+                           Left_Low := Unbounded.To_Unbounded_String (Left);
+                           Left_High :=
+                             Unbounded.To_Unbounded_String (High (Left));
+                           if Small then
+                              Right_Low := Unbounded.To_Unbounded_String
+                                ("#" & Trimmed (Pattern'Image
+                                   (Constant_Of (Operand (2))
+                                      mod 2 ** 32)));
+                              Right_High := Unbounded.To_Unbounded_String
+                                ("#" & Trimmed (Pattern'Image
+                                   (Constant_Of (Operand (2)) / 2 ** 32)));
+                           else
+                              Right_Low :=
+                                Unbounded.To_Unbounded_String (Right);
+                              Right_High :=
+                                Unbounded.To_Unbounded_String (High (Right));
+                           end if;
+                        end;
+                     else
+                        Load_Value (Operand (1));
+                        Load_Value (Operand (2), "r2");
+                        Extend ("r0", Scalar);
+                        Extend ("r2", Scalar);
+                     end if;
                      if Scalar in Landin.Types.Float_Name then
                         if not Wide then
                            Emit ("mov r1, r2");
@@ -8489,7 +8539,8 @@ package body Landin.Backend.Cortex_M is
                         return;
                      end if;
                      if Wide then
-                        Emit ("cmp r1, r3");
+                        Emit ("cmp " & Unbounded.To_String (Left_High) & ", "
+                          & Unbounded.To_String (Right_High));
                         if Op = Landin.IR.Equal_To then
                            Branch ("ne", No);
                         elsif Op = Landin.IR.Not_Equal_To then
@@ -8502,7 +8553,8 @@ package body Landin.Backend.Cortex_M is
                            Branch ("ne", No);
                         end if;
                      end if;
-                     Emit ("cmp r0, r2");
+                     Emit ("cmp " & Unbounded.To_String (Left_Low) & ", "
+                       & Unbounded.To_String (Right_Low));
                      if Fuses then
                         --  D1566: the branch after a comparison that only
                         --  it reads tests the comparison's flags.
