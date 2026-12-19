@@ -44,7 +44,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import lane_refine  # noqa: E402
 
-from scripts.crypto import aead, aead_flow, curve, curve_flow, field, hash_flow, limb_math, reference
+from scripts.crypto import aead, aead_flow, arithmetic, curve, curve_flow, field, hash_flow, limb_math, reference
 from scripts.crypto.hash_flow import TARGETS
 from scripts.crypto.aead_flow import PROFILES
 
@@ -79,7 +79,7 @@ EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
 HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 22, 32
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
-         "field-proof", "limb-proof", "wycheproof")
+         "field-proof", "limb-proof", "arithmetic-oracle", "wycheproof")
 SCHEDULE = ("wolfssl", "million")
 
 
@@ -329,6 +329,7 @@ CHECKS = {
     "compiled-controls": compiled_controls,
     "field-proof": field_proof,
     "limb-proof": limb_proof,
+    "arithmetic-oracle": lambda args: arithmetic.oracle(args, candidate),
     "wycheproof": wycheproof,
     "wolfssl": wolfssl,
     "million": million,
