@@ -74,19 +74,20 @@ Two of its refusals concern your host:
 - A host no archive serves: Intel Macs, Macs older than macOS 26, FreeBSD
   on arm64, Windows and other CPU architectures among them.
 - An archive whose `refine` does not start on your host. After
-  downloading the archive, checking its sum and its layout, and before
+  downloading the archive and checking its sum and its layout, and before
   touching an earlier install, the script runs the new `refine version`.
-  The dynamic archive, and every Linux archive of 0.2.11 and earlier,
-  usually fails there on NixOS, on musl distributions and with a glibc
-  older than 2.38, which lack the glibc and loader it needs. With
+  An archive of 0.2.7 or earlier fails the layout check before that. The
+  dynamic Linux archive, and the Linux archives of 0.2.8 to 0.2.11, need
+  glibc 2.38 or later and the standard loader; either may be missing, as
+  on a typical NixOS or musl installation or with an older glibc. With
   `--platform`, which names an archive rather than letting the script
   pick the host's, the script neither detects the host nor runs the new
   `refine`; it still checks the sum and the layout.
 
 In both cases it says so, installs nothing, and names nix and the source
-build instead. When the dynamic archive was asked for with `--variant
-dynamic`, it also says that that archive needs glibc 2.38 and that the
-static one starts on any Linux.
+build instead. If the new `refine` fails to start on Linux under
+`--variant dynamic`, it also says that that archive needs glibc 2.38 and
+that the static one starts on any Linux.
 
 With the GitHub CLI installed, the script also prints the commands that
 check the archive's attestation, as [From a release](#from-a-release)
@@ -141,14 +142,14 @@ In the names, `ARCH` is `x86_64` or `aarch64`:
 
 | archive | name | what it needs |
 | --- | --- | --- |
-| Linux, static | `landin-VERSION-ARCH-linux.tar.gz` | nothing of the system's: its `refine` and the commands it runs have glibc linked in and ask for no loader or shared library, so it runs on musl distributions such as Alpine, on NixOS and on distributions whose glibc is older |
+| Linux, static | `landin-VERSION-ARCH-linux.tar.gz` | no system loader or shared library to start: its `refine` and the commands it runs have glibc linked in and ask for no loader or shared library, so it runs on musl distributions such as Alpine, on NixOS and on distributions whose glibc is older |
 | Linux, dynamic | `landin-VERSION-ARCH-linux-dynamic.tar.gz` | glibc 2.38 or later and its standard loader, `/lib64/ld-linux-x86-64.so.2` on x86-64 and `/lib/ld-linux-aarch64.so.1` on arm64; it takes the system's glibc fixes |
 | macOS | `landin-VERSION-aarch64-darwin.tar.gz` | macOS 26 or later |
 | FreeBSD x86-64 | `landin-VERSION-x86_64-freebsd.tar.gz` | only the base system; it links with its `cc` and binutils' `as` (`pkg install binutils`) |
 
 An unmodified Debian 12 (glibc 2.36), Ubuntu 22.04 (2.35) or RHEL 9
-(2.34) has too old a glibc for the dynamic archive, and NixOS and musl
-distributions have neither that glibc nor its loader where it looks.
+(2.34) has too old a glibc for the dynamic archive, and a typical NixOS
+or musl installation lacks that glibc or its loader where it looks.
 
 ### glibc's licence
 
@@ -207,8 +208,9 @@ the compiler itself; debugging your own programs does not use it.
 
 ### Older releases
 
-**0.2.11 and earlier** have one Linux archive for each architecture, and
-those stay published. Each has the platform's name but is a dynamic one,
+**Through 0.2.11** a release published one dynamic Linux archive for
+each architecture it supported, and those stay published. Each has the
+platform's name but is a dynamic one,
 linked against the glibc of Ubuntu 24.04, with the same needs as the
 dynamic archive above; for them, leave out `--variant`. Where it does not
 start, install with nix or build from source. Releases 0.2.1 to 0.2.3

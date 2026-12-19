@@ -1408,9 +1408,9 @@ GUIDES = [
     dict(key="diagnostics", src="docs/diagnostics.md",
          out="diagnostics.html",
          nav="what each diagnostic means",
-         blurb="Every diagnostic code: the rule it enforces, the paragraph "
-               "that states it, and what to change. What `refine explain` "
-               "prints."),
+         blurb="Every diagnostic code, as `refine explain` prints it: the "
+               "rule or decision behind it where there is one, and what to "
+               "change where a change helps."),
     dict(key="format", src="docs/format.md", out="format.html",
          nav="how a source is laid out",
          blurb="The one layout `refine fmt` gives every source that scans "
@@ -3186,10 +3186,11 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
          "programs up through modules; the sections after that are "
          "reference, for when you need them."),
         ("examples.html", "examples", "run real programs",
-         "Short lessons in printing and failures, the classic exercises, "
-         "then tools: counting lines, a directory listing, a shell, an "
-         "echo server and a tree copy; then firmware in an emulator and "
-         "the Benchmarks Game ports."),
+         "Short lessons in printing, reporting failures and counting "
+         "lines; the classic exercises; small tools such as word count; "
+         "larger ones such as a directory listing, a shell, an echo "
+         "server and a tree copy; firmware in an emulator and the "
+         "Benchmarks Game ports."),
         ("from-c.html", "from C", "come from C",
          "The Landin form of each C habit: strings, structs, pointers, "
          "errors and allocation, with examples the compiler accepts."),

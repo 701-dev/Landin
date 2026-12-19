@@ -288,9 +288,9 @@ tar -xzf "$work/$archive" -C "$work/prefix" \
 [ -x "$work/prefix/bin/refine" ] && [ -d "$work/prefix/lib/landin" ] \
     || refuse "$archive holds no bin/refine and lib/landin; nothing was installed"
 
-#  A Linux archive's refine has glibc linked into it and starts on any
-#  Linux, musl and NixOS ones among them.  The archives of 0.2.11 and
-#  earlier did not: they ask for glibc 2.38 or later and its loader at the
+#  The static Linux archive's refine, from 0.2.12, has glibc linked into
+#  it and starts on any Linux, musl and NixOS ones among them.  The
+#  dynamic archive and the archives of 0.2.11 and earlier do not: they ask for glibc 2.38 or later and its loader at the
 #  standard path.  An archive for this host whose refine does not start
 #  here is refused rather than installed.
 if [ "$native" = yes ]; then

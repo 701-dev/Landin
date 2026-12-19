@@ -153,9 +153,9 @@ its place where the source is known: for example
 `main.ldn:4:9: trap: out_of_range`. Nothing runs after it, not even a
 `defer`.
 
-The program then ends as an illegal instruction ends one. On Linux that
-is SIGILL on x86-64 and RV64 and a trace trap, SIGTRAP, on arm64, which a
-shell usually reports as status 132 or 133. `refine run` exits with 128
+The default handler then ends the program with a trap instruction. On
+Linux, x86-64 and RV64 receive SIGILL and arm64 receives SIGTRAP, which a
+shell usually reports as status 132 and 133. `refine run` exits with 128
 plus the signal's number. On Windows the program ends with the status
 `0xC000001D`. That is the check stopping the program, not the compiler
 crashing.
@@ -288,8 +288,8 @@ WASI command, which runs from its `_start`, or `--target=wasm32-browser`
 for a module the JavaScript bridge runs. All three use 32-bit linear
 memory, and `refine` writes the module itself, with no linker.
 [The target contracts](docs/targets.md#freestanding-webassembly) say what
-each provides: WASI's providers reach files the host opens for the
-program, and have no sockets, subprocesses, threads, events or stack
+each provides: WASI's providers can open files under directories the
+host preopens for the program, and have no sockets, subprocesses, threads, events or stack
 switching; the browser target runs fibres and Workers.
 
 Firmware targets:

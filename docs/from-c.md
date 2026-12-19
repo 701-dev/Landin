@@ -172,10 +172,10 @@ a `fill_level` afterwards trusts it [0660]. The language does not stop other
 code writing `fill_level(200)`; converting only inside the checking function
 is a habit you keep.
 
-A distinct type costs nothing at run time: it adds no storage. What runs
-is the checking in the function that makes the value: the test against 100
-here, beside the checks every division, multiplication and narrowing
-conversion carries.
+A distinct type costs nothing at run time: it adds no storage and no
+check of its own. Here `tank_level` tests the percentage against 100, and
+the ordinary rules for multiplication, division and conversion also
+apply.
 
 That one test is not all the care this input needs. The example expects a
 `capacity` above zero and a `litres * 100` that fits a `u32`: a zero
@@ -429,8 +429,8 @@ rather than C's letters, since the value says its own type. The C forms
 here are the nearest analogies, not exact equivalents: `{:5}` is like
 `%5u`, `{:<10}` like `%-10s`, `{:05}` like `%05d`, `{:x}` like `%x`,
 `{:#x}` like `%#x`, `{:.2}` like `%.2f` and `{:.3e}` like `%.3e`. A width
-counts Unicode scalar values, and an exponent is written `e23`, without
-C's sign. A fixed number of decimals is the exact value rounded once, as
+counts Unicode scalar values. A positive exponent omits C's plus sign,
+as in `e23`; a negative one keeps the minus, as in `e-324`. A fixed number of decimals is the exact value rounded once, as
 `printf("%.2f")` writes it. A placeholder has no named or positional
 argument, and takes no width or precision from an argument:
 
