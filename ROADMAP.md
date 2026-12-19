@@ -321,7 +321,7 @@ their measured cost.
 
 ### R16.97 — Cortex-M's 64-bit values in register pairs
 
-Status: active
+Status: complete
 Depends on: none
 Review: required
 
@@ -348,6 +348,25 @@ the SipHash and SHA-2 vectors and `core/big`'s Cortex-M0 fixtures
 unchanged in output; every image within its flash limit and the firmware
 workloads' `.text` not larger in aggregate; boards re-recorded under the
 rig's lock; `SR-3452` deleted, or cut to the part left.
+
+Done: at the Thumb-2 levels an eight-byte integer is held in r4:r5, r6:r7
+or, at `speed`, r8:r10 (D6937), a constant rotation is one `ror` or two
+shifted-operand `orr` (D6938), and a literal pool goes behind an
+unconditional jump rather than behind a branch around it (D6939).
+armv6-m keeps the homes: its two low pairs are the registers its loops
+write, and holding them gained nothing. Against `97f8cef0398b`,
+`cmp-siphash-vectors` fell 15.0% at armv6-m `size/auto` (282,753 to
+240,352), 14.5% at `speed`, and 33.3% and 36.2% at the three Thumb-2
+levels; `library-integer` fell 2.1% at armv6-m and 13.1% and 12.6% at
+Thumb-2. Of the 648 Cortex-M0 configurations 456 fell and none rose; the
+pool part alone, measured against the same compiler without it, lowered
+417 and raised none, and moved SipHash's armv6-m pool out of its message
+loop. Firmware `.text` fell in aggregate at every level and profile. A
+pair read only by the next value takes no pair, which had cost
+`fractional-sine-q31` 128 instructions. Backend cases and
+`runtime/u64-register-pairs` pin rotations by 1, 13, 31, 32, 33 and 63,
+a pair across a loop and seven pairs live at once. `SR-3452` is deleted;
+`SR-4277` holds two costs left, `SR-4276` the measuring friction met.
 
 ### R16.98 — Vectors built from scalars in one or two instructions
 
