@@ -1829,19 +1829,19 @@
     "runtime/crypto-corpus": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "The combined transcript exceeds 32 KiB by 12364 bytes at size/off. The emulator also runs it with a separate 128 KiB text map.",
+      "reason": "The combined transcript exceeds 32 KiB by 12556 bytes at size/off. The emulator also runs it with a separate 128 KiB text map.",
       "lanes": {
         "mps2-an505": {
           "mode": "limit",
-          "reason": "D698: At size/off the combined transcript exceeds 32 KiB by 10868 bytes."
+          "reason": "D698: At size/off the combined transcript exceeds 32 KiB by 11060 bytes."
         },
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: At speed/auto the combined transcript exceeds 32 KiB by 21716 bytes."
+          "reason": "D698: At speed/auto the combined transcript exceeds 32 KiB by 21948 bytes."
         },
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: At speed/auto the combined transcript exceeds 32 KiB by 21460 bytes."
+          "reason": "D698: At speed/auto the combined transcript exceeds 32 KiB by 21692 bytes."
         }
       }
     },
