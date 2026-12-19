@@ -555,6 +555,53 @@ def overflowed(run, error, profile):
     return overflows or None
 
 
+def crypto_replay(run, refine, name, opt, spec, level, profile):
+    """Run the same digest oracle beyond the selected 32 KiB map.
+
+    Keep the constrained link and its verdict intact. Derive a second
+    linker script for this emulator with 128 KiB text, 16 KiB data and
+    an 8 KiB stack. On C3 the two SRAM views alias, so move the data
+    origin past the enlarged text as well.
+    """
+    out = run.out / 'replay'
+    desc = out / 'descriptions' / 'replay'
+    desc.mkdir(parents=True)
+    replay = Run(out, run.tools)
+    device = profile['device']
+    text, data = region(profile, 'text'), region(profile, 'data')
+    origin = 0x3fca0000 if device == 'esp32c3' else data['origin']
+    source = [
+        f'compiler.device("{device}")',
+        f'compiler.core("{backend.PROFILES[device]["core"]}")',
+        f'compiler.vectors({profile["vector_words"]})',
+        f'linker.region("{text["name"]}", {text["origin"]}, 131072, "rx")',
+        f'linker.region("{data["name"]}", {origin}, 16384, "rwx")',
+        'compiler.boot("vector-table")',
+    ]
+    for part, area in profile['placed'].items():
+        size = ', 8192' if part == 'stack' else ''
+        source.append(f'linker.place("{part}", "{area}"{size})')
+    (desc / 'memory.ldn').write_text('\n'.join(source) + '\n')
+    (out / 'probe.ldn').write_text('import descriptions/replay\n')
+    replay.command('derive-replay', [
+        *compile_command(refine), '--root=' + str(out), '--target=' + target(level),
+        '--emit=linker-script', '--build-report=profile.json', 'probe.ldn', '-o', 'profile.ld'])
+    report = json.loads((out / 'profile.json').read_text())['firmware']
+    require(report['device'] == device and report['placed'] == profile['placed']
+            and report['vector_address'] == profile['vector_address']
+            and report['flash_limit'] == 131072 and report['stack_reserved'] == 8192
+            and report['stack_top'] == origin + 16384, 'unexpected crypto replay map')
+    report['script'] = str(out / 'profile.ld')
+    fixture_dir = ROOT / 'compiler/tests/fixtures' / name
+    meta = metadata(fixture_dir / 'fixture.meta')
+    elf = build(replay, refine, meta.module_arguments(fixture_dir), opt, spec,
+                level=level, profile=report)
+    qemu(replay, elf, meta.status_at(refine_level(level)), meta.traps,
+         level=level, profile=report)
+    return {'verdict': 'executed', 'flash_limit': report['flash_limit'],
+            'stack': observed_stack(out)}
+
+
 def image_limit(run, row, error, profile, level='armv6-m'):
     text = str(error)
     result = {'verdict': 'selected-image-limit', 'reason': row.get('reason', '')}
@@ -1202,6 +1249,8 @@ def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=
                         result.update(image_limit(
                             run, dict(row, profile_limit='selected-image', reason=own['reason'])
                             if own.get('mode') == 'limit' else row, error, profile, level))
+                    if name == 'runtime/crypto-corpus':
+                        result['replay'] = crypto_replay(run, refine, name, opt, spec, level, profile)
                     if level == 'armv6-m':
                         result['profiles'] = {device: against(run, profile, result)
                                               for device, profile in others.items()}
