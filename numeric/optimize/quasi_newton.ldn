@@ -114,7 +114,6 @@ public bfgs: (item: type is math.floating, context: type,
                 dense.scale_matrix(h, sy / inner(space.kept, space.kept))
                 scaled = true
             end if
-            s := dense.vector_over(d)
             y := dense.vector_over(space.kept)
             hy := dense.vector_over(space.kept_gradient)
             dense.multiply_vector(hy, item(1), h, y, item(0))
@@ -148,10 +147,25 @@ update_inverse: (item: type is math.floating, h: dense.matrix(item), a: item, c:
             f_s := a * s[i]
             f_ss := c * s[i]
             mut at := i * n
-            for j in 0..<n do
+            mut j: usize = 0
+            fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64) then
+                --  Four adjacent columns share the row factors. All
+                --  three slices contain the whole group, even on the
+                --  last row. Keep the three additions in scalar order.
+                while j + 4 <= n do
+                    row: ptr mut [4]item = ptr(usize(addr values[at]))
+                    step: ptr [4]item = ptr(usize(addr s[j]))
+                    change: ptr [4]item = ptr(usize(addr hy[j]))
+                    row.val = ((row.val + f_hy * step.val) + f_s * change.val) + f_ss * step.val
+                    j += 4
+                    at += 4
+                end while
+            end if
+            while j < n do
                 values[at] = ((values[at] + f_hy * s[j]) + f_s * hy[j]) + f_ss * s[j]
                 inc at
-            end for
+                inc j
+            end while
         end for
     end unchecked
 end update_inverse
