@@ -92,6 +92,34 @@ widened: (x: u32, n: u32) -> (r: u32) =
     r = u32(widened_store)
 end widened
 
+--  An element's store reads its index from the slot's register after the
+--  index's slot takes its next value.
+mut bytes: [16]u8 = zeroed
+
+indexed: (v: ptr mut [16]u8, x: usize, n: usize) -> (r: usize) =
+    mut i: usize = x
+    mut j: usize = 0
+    while j < n do
+        v.val[i] = u8(x *% 5)
+        i = x *% 5
+        j = j + 1
+    end while
+    r = i
+end indexed
+
+mut words: [16]usize = zeroed
+
+indexed_words: (v: ptr mut [16]usize, x: usize, n: usize) -> (r: usize) =
+    mut i: usize = x
+    mut j: usize = 0
+    while j < n do
+        v.val[i] = x *% 5
+        i = x *% 5
+        j = j + 1
+    end while
+    r = i
+end indexed_words
+
 public main: () -> (code: i32) =
     x: u64 = 0x8123456789abcdef
     code = 1
@@ -116,5 +144,9 @@ public main: () -> (code: i32) =
     return when restored(2, 1) <> 10 or stored <> 9
     code = 11
     return when widened(2, 1) <> 2 or widened_word <> 10
+    code = 12
+    return when indexed(addr bytes, 2, 1) <> 10 or bytes[2] <> 10
+    code = 13
+    return when indexed_words(addr words, 2, 1) <> 10 or words[2] <> 10
     code = 42
 end main

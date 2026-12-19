@@ -363,14 +363,15 @@ pool part alone, measured against the same compiler without it, lowered
 417 and raised none, and moved SipHash's armv6-m pool out of its message
 loop. Firmware `.text` fell in aggregate at every level and profile. A
 pair read only by the next value takes no pair, which had cost
-`fractional-sine-q31` 128 instructions. The reviews found a value given
-its slot's registers although another store wrote the slot first,
-returning 9 for 10, and, once that was fixed, a widening made where it
-is read whose source's register the slot's new value wrote, returning 10
-for 2; a slot shared so now refuses any store in between and checks a
-widening's source. Backend cases and `runtime/u64-register-pairs` pin
-rotations by 1, 13, 31, 32, 33 and 63, a pair across a loop, seven pairs
-live at once and both cases. The RP2040, RP2350 and STM32H753 boards were re-recorded
+`fractional-sine-q31` 128 instructions. Three reviews found a slot's
+registers given to its next value while the old one was still needed:
+across another store into the slot (9 for 10), by a widening of the old
+value (10 for 2) and by an element access's index (`data[10]` for
+`data[2]`); the last two were already wrong at `speed` on the base,
+through D2307's sharing of a word slot. Sharing now refuses all three.
+Backend cases and `runtime/u64-register-pairs` pin rotations by 1, 13,
+31, 32, 33 and 63, a pair across a loop, seven pairs live at once and
+the four reviewed cases. The RP2040, RP2350 and STM32H753 boards were re-recorded
 under the rig's lock, RAM and boot, the cached STM32H753 profile too. `SR-3452` is deleted; `SR-4277` holds
 two costs left, `SR-4276` the measuring friction met.
 

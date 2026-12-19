@@ -857,9 +857,10 @@ comparison with itself say otherwise. On x86-64, arm64 and Cortex-M an
 `|`, `^` or `+%` of `x << n` and `x >> (w - n)`, for one unsigned value x
 of 32 or 64 bits and a constant n, becomes `Rotate_Left`, an operation
 lowering never makes, which x86-64 and arm64 select as `rol` and `ror`
-(D1624) and Cortex-M as `ror` or, for a pair, two shifted-operand `orr`
-(D6938); a shift nothing reads is then removed, since a shift traps only
-on a negative amount.
+(D1624) and Cortex-M at its Thumb-2 levels as `ror` or, for a pair, two
+shifted-operand `orr`, at armv6-m as `rors` through a register or
+Thumb-1's shifts and `orrs` (D6938); a shift nothing reads is then
+removed, since a shift traps only on a negative amount.
 On x86-64, arm64 and RV64 the high word of a `u64` product written as
 four products of 32-bit halves, as `core/bits`' `multiply_wide` writes
 it, becomes `Multiply_High` of the two words, another operation lowering

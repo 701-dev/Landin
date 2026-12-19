@@ -1218,6 +1218,28 @@ package body Landin.Backend.Cortex_M is
                      end if;
                   end;
                end loop;
+               --  A value already in the slot's registers that lives past
+               --  Position, as an index a later access reads in place
+               --  does, would read the new value there.
+               for Other in Result.Values.First_Index
+                 .. Result.Values.Last_Index
+               loop
+                  declare
+                     Held : Value_Location renames Result.Values (Other);
+                  begin
+                     if Other /= Value and then Held.Register /= 0
+                       and then Held.Live_Through > Position
+                       and then
+                         (Held.Register = Number
+                          or else (Second /= 0
+                                   and then Held.Register = Second)
+                          or else (Held.Second /= 0
+                                   and then Held.Second in Number | Second))
+                     then
+                        return 0;
+                     end if;
+                  end;
+               end loop;
                for Between in Position + 1 .. Store_At - 1 loop
                   declare
                      Reader : constant Landin.IR.Value_Id :=
