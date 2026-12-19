@@ -19,6 +19,7 @@ package body Landin.IR.Simplification is
    use type Landin.Optimization.Objective;
    subtype Bits is Interfaces.Unsigned_64;
    subtype Integer_Value is Landin.Types.Folded;
+   subtype Code_Ref is Code_Vectors.Constant_Reference_Type;
 
    package Flags is new Scratch_Arrays (Boolean, False);
 
@@ -562,8 +563,8 @@ package body Landin.IR.Simplification is
          then
             for V in 1 .. Held.Values.Count loop
                declare
-                  Code : constant Instruction :=
-                    Into.Code.Element (Held.Values.First + V);
+                  Code : constant Code_Ref :=
+                    Into.Code.Constant_Reference (Held.Values.First + V);
 
                   function Argument (Position : Positive) return Positive
                     is (Positive (Into.Operands.Element
@@ -595,7 +596,7 @@ package body Landin.IR.Simplification is
                           and then Known (Argument (1))
                           and then (Code.Args = 1
                                     or else Known (Argument (Code.Args)))
-                          and then Into.Code.Element
+                          and then Into.Code.Constant_Reference
                             (Held.Values.First + Argument (1)).Result
                             in Landin.Types.Integer_Name
                         then
@@ -604,7 +605,7 @@ package body Landin.IR.Simplification is
                            begin
                               Compute
                                 (Code, Landin.Types.Integer_Name
-                                   (Into.Code.Element
+                                   (Into.Code.Constant_Reference
                                       (Held.Values.First
                                        + Argument (1)).Result),
                                  Value (Argument (1)),
@@ -652,8 +653,9 @@ package body Landin.IR.Simplification is
                      if Held.Kind = IR.Datum then
                         for V in 1 .. Held.Values.Count loop
                            declare
-                              Code : constant Instruction :=
-                                Into.Code.Element (Held.Values.First + V);
+                              Code : constant Code_Ref :=
+                                Into.Code.Constant_Reference
+                                  (Held.Values.First + V);
                            begin
                               if Code.Op = Load_Datum
                                 and then Datum_At (Positive (Code.Named))
@@ -724,8 +726,9 @@ package body Landin.IR.Simplification is
       procedure Find_Required (Item : Item_Id) is
          Held : constant Item_Record := Into.Items.Element (Positive (Item));
 
-         function Code_At (Value : Value_Id) return Instruction
-           is (Into.Code.Element (Held.Values.First + Positive (Value)));
+         function Code_At (Value : Value_Id) return Code_Ref
+           is (Into.Code.Constant_Reference
+                 (Held.Values.First + Positive (Value)));
 
          function Operand
            (Code : Instruction; Position : Positive) return Value_Id
@@ -934,8 +937,9 @@ package body Landin.IR.Simplification is
             end if;
          end Remember;
 
-         function Code_At (Value : Value_Id) return Instruction
-           is (Into.Code.Element (Held.Values.First + Positive (Value)));
+         function Code_At (Value : Value_Id) return Code_Ref
+           is (Into.Code.Constant_Reference
+                 (Held.Values.First + Positive (Value)));
 
          procedure Pin (Place : Storage);
          procedure Pin (Place : Storage) is
@@ -1174,8 +1178,8 @@ package body Landin.IR.Simplification is
                Right := Turned;
             end if;
             declare
-               Up : constant Instruction := Code_At (Left);
-               Down : constant Instruction := Code_At (Right);
+               Up : constant Code_Ref := Code_At (Left);
+               Down : constant Code_Ref := Code_At (Right);
             begin
                if Up.Op /= Shift_Left or else Down.Op /= Shift_Right
                  or else not Plain (Up) or else not Plain (Down)
@@ -1416,7 +1420,7 @@ package body Landin.IR.Simplification is
                return No_Value;
             end if;
             declare
-               Writer : constant Instruction := Code_At (Indirect_Store);
+               Writer : constant Code_Ref := Code_At (Indirect_Store);
                Stored : constant Value_Id := Operand (Writer, 2);
                Before : constant Value_Id := Operand (Writer, 1);
                After : constant Value_Id := Operand (Code, 1);
@@ -1469,7 +1473,7 @@ package body Landin.IR.Simplification is
                return;
             end if;
             declare
-               Masked : constant Instruction := Code_At (Operand (Code, 1));
+               Masked : constant Code_Ref := Code_At (Operand (Code, 1));
                Into_Width : constant Positive := Positive
                  (Landin.Types.Width
                     (Landin.Types.Integer_Name (Code.Result), Facts));
@@ -1551,7 +1555,7 @@ package body Landin.IR.Simplification is
          function Same (Earlier : Value_Id; Code : Instruction)
            return Boolean
          is
-            Prior : constant Instruction := Code_At (Earlier);
+            Prior : constant Code_Ref := Code_At (Earlier);
          begin
             if Normal (Prior) /= Normal (Code)
               or else not Unchanged (Prior.Source, Earlier)
@@ -1740,7 +1744,7 @@ package body Landin.IR.Simplification is
          begin
             for V in Alias'Range loop
                declare
-                  Code : constant Instruction := Code_At (Value_Id (V));
+                  Code : constant Code_Ref := Code_At (Value_Id (V));
                begin
                   if Code.Op = Store and then Eligible (Positive (Code.Slot))
                   then
@@ -1753,7 +1757,7 @@ package body Landin.IR.Simplification is
             for S in Source'Range loop
                if Store_Total (S) = 1 then
                   declare
-                     Stored_Value : constant Instruction := Code_At
+                     Stored_Value : constant Code_Ref := Code_At
                        (Into.Operands.Element
                           (Code_At (Store_At (S)).First_Arg + 1));
                   begin
@@ -1780,7 +1784,7 @@ package body Landin.IR.Simplification is
                Dominance.Build (Tree, Graph);
                for V in Alias'Range loop
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                   begin
                      if Code.Op = Load
                        and then Source (Positive (Code.Slot)) /= No_Value
@@ -1850,7 +1854,7 @@ package body Landin.IR.Simplification is
          function Same_Read (Earlier : Value_Id; Code : Instruction)
            return Boolean
          is
-            Prior : constant Instruction := Code_At (Earlier);
+            Prior : constant Code_Ref := Code_At (Earlier);
          begin
             if Prior.Op /= Code.Op or else Prior.Slot /= Code.Slot
               or else Prior.Part /= Code.Part
@@ -1920,7 +1924,7 @@ package body Landin.IR.Simplification is
          for V in Alias'Range loop
             Alias (V) := Value_Id (V);
             declare
-               Code : constant Instruction := Code_At (Value_Id (V));
+               Code : constant Code_Ref := Code_At (Value_Id (V));
             begin
                Pin (Code.Source);
                Pin (Code.Destination);
@@ -1979,7 +1983,7 @@ package body Landin.IR.Simplification is
          --  pass, which keeps any calls or traps.
          for V in Alias'Range loop
             declare
-               Code : constant Instruction := Code_At (Value_Id (V));
+               Code : constant Code_Ref := Code_At (Value_Id (V));
             begin
                if Code.In_Block /= Last_Block then
                   Forget_Pending;
@@ -2007,7 +2011,7 @@ package body Landin.IR.Simplification is
          end loop;
          for B in 1 .. Held.Blocks.Count loop
             declare
-               Last : constant Instruction := Code_At
+               Last : constant Code_Ref := Code_At
                  (Value_Id (Into.Blocks.Element (Held.Blocks.First + B)
                     .First_Value - Held.Values.First
                     + Into.Blocks.Element (Held.Blocks.First + B).Values));
@@ -2172,7 +2176,7 @@ package body Landin.IR.Simplification is
                   end if;
                   if Code.Op = Branch then
                      declare
-                        Condition : constant Instruction := Code_At
+                        Condition : constant Code_Ref := Code_At
                           (Into.Operands.Element (Code.First_Arg + 1));
                      begin
                         if Condition.Op = Truth then
@@ -2203,7 +2207,7 @@ package body Landin.IR.Simplification is
                      declare
                         Given : constant Value_Id :=
                           Into.Operands.Element (Code.First_Arg + 1);
-                        Stored_Value : constant Instruction :=
+                        Stored_Value : constant Code_Ref :=
                           Code_At (Given);
                      begin
                         if Stored_Value.Op in Number | Truth | Atom
@@ -2316,7 +2320,7 @@ package body Landin.IR.Simplification is
          end loop;
          for V in Alias'Range loop
             declare
-               Code : constant Instruction := Code_At (Value_Id (V));
+               Code : constant Code_Ref := Code_At (Value_Id (V));
             begin
                if Code.Op = Store and then Eligible (Positive (Code.Slot))
                  and then not Loaded (Positive (Code.Slot))
@@ -2682,7 +2686,7 @@ package body Landin.IR.Simplification is
               (Value : Value_Id; Depth : Natural;
                Low, High : out Integer_Value)
             is
-               Code : constant Instruction := Code_At (Value);
+               Code : constant Code_Ref := Code_At (Value);
                Below_Low, Below_High : Integer_Value;
             begin
                Low := Type_Low (Value);
@@ -2978,7 +2982,7 @@ package body Landin.IR.Simplification is
             function Partner_High (Value : Value_Id; Block : Positive)
               return Integer_Value
             is
-               Code : constant Instruction := Code_At (Value);
+               Code : constant Code_Ref := Code_At (Value);
                B : Positive;
                A : Slot_Id;
             begin
@@ -3027,7 +3031,7 @@ package body Landin.IR.Simplification is
             function Not_Above (Y, X : Value_Id; Depth : Natural)
               return Boolean
             is
-               Code : constant Instruction := Code_At (Y);
+               Code : constant Code_Ref := Code_At (Y);
             begin
                if Class (Positive (Y)) = Class (Positive (X))
                  or else Same_Term (Value_Term (Positive (Y)),
@@ -3245,7 +3249,7 @@ package body Landin.IR.Simplification is
             --  The relations the branch ending Block proves on one edge.
             procedure Note_Edges (Block : Positive);
             procedure Note_Edges (Block : Positive) is
-               Last : constant Instruction :=
+               Last : constant Code_Ref :=
                  Code_At (Code_In (Block, Length_Of (Block)));
 
                --  A term a store in this block has overtaken says nothing
@@ -3360,7 +3364,7 @@ package body Landin.IR.Simplification is
                   end loop;
                end Take;
 
-               Code : constant Instruction := Code_At (Argument);
+               Code : constant Code_Ref := Code_At (Argument);
                Way : Block_Id := No_Block;
                Way_Value : Value_Id := No_Value;
                Edge_At : Natural;
@@ -3383,7 +3387,7 @@ package body Landin.IR.Simplification is
                   declare
                      From : constant Block_Id :=
                        Control_Flow.Predecessor (Graph, Edge_At);
-                     Ending : constant Instruction :=
+                     Ending : constant Code_Ref :=
                        Code_At (Code_In (Positive (From),
                                          Length_Of (Positive (From))));
                      Stored : Value_Id := No_Value;
@@ -3752,7 +3756,7 @@ package body Landin.IR.Simplification is
                            --  traps first, or x's bound leaves room for k.
                            declare
                               Step : constant Value_Id := Operand (Code, 1);
-                              Step_Code : constant Instruction :=
+                              Step_Code : constant Code_Ref :=
                                 Code_At (Step);
                               Count : constant Value_Id :=
                                 (if Code_At (Operand (Step_Code, 1)).Op = Load
@@ -3985,7 +3989,7 @@ package body Landin.IR.Simplification is
             for V in 1 .. Value_Total loop
                if Keep (Held.Values.First + V) then
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                   begin
                      for Place of Storage_Array'(Code.Source, Code.Destination)
                      loop
@@ -4071,7 +4075,7 @@ package body Landin.IR.Simplification is
                  and then Code_At (Value_Id (V)).Args >= 2
                then
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                      Element : constant Field_Shape := Code.Element_Shape;
                      Length : Value_Id := Operand (Code, 2);
                      Size : Integer_Value := 0;
@@ -4090,7 +4094,7 @@ package body Landin.IR.Simplification is
                         Most := Type_High (Length) / Size;
                         for Step in 1 .. 4 loop
                            declare
-                              Reached : constant Instruction :=
+                              Reached : constant Code_Ref :=
                                 Code_At (Length);
                               Found : Natural := 0;
                               Part : Natural := 0;
@@ -4155,7 +4159,7 @@ package body Landin.IR.Simplification is
             for V in 1 .. Value_Total loop
                if Keep (Held.Values.First + V) then
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                   begin
                      if Code.Op = Store and then Code.Slot /= No_Slot
                        and then Eligible (Positive (Code.Slot))
@@ -4163,7 +4167,7 @@ package body Landin.IR.Simplification is
                      then
                         declare
                            S : constant Positive := Positive (Code.Slot);
-                           Step : constant Instruction :=
+                           Step : constant Code_Ref :=
                              Code_At (Operand (Code, 1));
 
                            function Own_Load (X : Value_Id) return Boolean
@@ -4210,7 +4214,7 @@ package body Landin.IR.Simplification is
                   declare
                      First_Block : constant Block_Id :=
                        Code_At (First_Store (S)).In_Block;
-                     Step : constant Instruction :=
+                     Step : constant Code_Ref :=
                        Code_At (Operand (Code_At (Step_Store (S)), 1));
                      Count : constant Value_Id :=
                        (if Code_At (Operand (Step, 1)).Op = Load
@@ -4370,7 +4374,7 @@ package body Landin.IR.Simplification is
                --  Count each slot's positions, then place them.
                for V in 1 .. Value_Total loop
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                   begin
                      if Keep (Held.Values.First + V) and then Code.Op = Store
                        and then Eligible (Positive (Code.Slot))
@@ -4394,7 +4398,7 @@ package body Landin.IR.Simplification is
                end loop;
                for V in 1 .. Value_Total loop
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                   begin
                      if Keep (Held.Values.First + V) and then Code.Op = Store
                        and then Eligible (Positive (Code.Slot))
@@ -4570,7 +4574,7 @@ package body Landin.IR.Simplification is
             end loop;
             for V in Alias'Range loop
                declare
-                  Code : constant Instruction := Code_At (Value_Id (V));
+                  Code : constant Code_Ref := Code_At (Value_Id (V));
                begin
                   if Kept (V) then
                      if Code.Op = Store
@@ -4588,7 +4592,7 @@ package body Landin.IR.Simplification is
             while Top > 0 loop
                declare
                   V : constant Value_Id := Work (Top);
-                  Code : constant Instruction := Code_At (V);
+                  Code : constant Code_Ref := Code_At (V);
                begin
                   Top := Top - 1;
                   for A in 1 .. Code.Args loop

@@ -6,9 +6,12 @@ with Landin.IR.Scratch_Arrays;
 with Landin.IR.Verifier;
 
 package body Landin.IR.Hoisting is
+   use type Ada.Containers.Count_Type;
    use type Landin.Optimization.Objective;
    use type Landin.Types.Magnitude;
    use type Landin.Targets.Architecture;
+
+   subtype Code_Ref is Code_Vectors.Constant_Reference_Type;
 
    package Block_Arrays is new Scratch_Arrays (Block_Id, No_Block);
    package Counts is new Scratch_Arrays (Natural, 0);
@@ -141,9 +144,12 @@ package body Landin.IR.Hoisting is
            Counts.Create (Natural (Into.Slots.Length));
          First_Move_Owner : constant Counts.Owner :=
            Counts.Create (Natural (Into.Blocks.Length));
+         Touched_Owner : constant Flags.Owner :=
+           Flags.Create (Item_Count (Into));
 
          procedure Plan_Item (Item : Item_Id);
          procedure Plan_Item (Item : Item_Id) is
+            Item_Before_Moves : constant Natural := Natural (Moves.Length);
             Held : constant Item_Record :=
               Into.Items.Element (Positive (Item));
             Root : Counts.Elements renames Root_Owner.Data.all;
@@ -270,8 +276,9 @@ package body Landin.IR.Hoisting is
             Dominators : Dominance.Tree;
             Dominators_Built : Boolean := False;
 
-            function Code_At (Value : Value_Id) return Instruction
-              is (Into.Code.Element (Held.Values.First + Positive (Value)));
+            function Code_At (Value : Value_Id) return Code_Ref
+              is (Into.Code.Constant_Reference
+                    (Held.Values.First + Positive (Value)));
 
             function Operand (Code : Instruction; Position : Positive)
               return Value_Id
@@ -285,7 +292,7 @@ package body Landin.IR.Hoisting is
               is (Into.Blocks.Element (Held.Blocks.First + Positive (Block))
                     .Values);
 
-            function Ending (Block : Block_Id) return Instruction
+            function Ending (Block : Block_Id) return Code_Ref
               is (Code_At (Value_Id (Block_Start (Block)
                                      + Block_Length (Block))));
 
@@ -421,8 +428,8 @@ package body Landin.IR.Hoisting is
                   return False;
                end if;
                declare
-                  L : constant Instruction := Code_At (Operand (Left, 1));
-                  R : constant Instruction := Code_At (Operand (Right, 1));
+                  L : constant Code_Ref := Code_At (Operand (Left, 1));
+                  R : constant Code_Ref := Code_At (Operand (Right, 1));
                begin
                   return L.Result = R.Result and then L.Op = R.Op
                     and then
@@ -439,14 +446,14 @@ package body Landin.IR.Hoisting is
             --  carrier that is not Addressed says V fills none.
             function Carrier_Of (V : Positive) return Slot_Record;
             function Carrier_Of (V : Positive) return Slot_Record is
-               Made : constant Instruction := Code_At (Value_Id (V));
+               Made : constant Code_Ref := Code_At (Value_Id (V));
                Block : constant Block_Id := Made.In_Block;
             begin
                for Later in V + 1
                  .. Block_Start (Block) + Block_Length (Block)
                loop
                   declare
-                     Code : constant Instruction :=
+                     Code : constant Code_Ref :=
                        Code_At (Value_Id (Later));
                   begin
                      if Code.Op = Store and then Code.Args = 1
@@ -592,7 +599,7 @@ package body Landin.IR.Hoisting is
                      for Index in Loop_Moves + 1 .. Natural (Moves.Length)
                      loop
                         declare
-                           Earlier : constant Instruction :=
+                           Earlier : constant Code_Ref :=
                              Code_At (Moves.Element (Index).Value);
                         begin
                            if not Moves.Element (Index).Existing
@@ -614,7 +621,7 @@ package body Landin.IR.Hoisting is
                      for Index in Loop_Moves + 1 .. Natural (Moves.Length)
                      loop
                         declare
-                           Earlier : constant Instruction :=
+                           Earlier : constant Code_Ref :=
                              Code_At (Moves.Element (Index).Value);
                         begin
                            if Earlier.Op = Number
@@ -643,7 +650,7 @@ package body Landin.IR.Hoisting is
                         if Loop_Of (Positive (Block)) = Head then
                            for V in First .. Last loop
                               declare
-                                 Code : constant Instruction :=
+                                 Code : constant Code_Ref :=
                                    Code_At (Value_Id (V));
                                  All_Invariant : Boolean := True;
                               begin
@@ -784,7 +791,7 @@ package body Landin.IR.Hoisting is
                        .. Block_Start (Block) + Block_Length (Block)
                      loop
                         declare
-                           Code : constant Instruction :=
+                           Code : constant Code_Ref :=
                              Code_At (Value_Id (V));
                         begin
                            if Code.Op in Store | Store_Field
@@ -831,7 +838,7 @@ package body Landin.IR.Hoisting is
                        .. Block_Start (Block) + Block_Length (Block)
                      loop
                         declare
-                           Code : constant Instruction :=
+                           Code : constant Code_Ref :=
                              Code_At (Value_Id (V));
                         begin
                            Calls := Calls
@@ -879,7 +886,7 @@ package body Landin.IR.Hoisting is
                              .. Block_Start (Block) + Block_Length (Block)
                            loop
                               declare
-                                 Code : constant Instruction :=
+                                 Code : constant Code_Ref :=
                                    Code_At (Value_Id (V));
                               begin
                                  if Code.Op = Store
@@ -924,7 +931,7 @@ package body Landin.IR.Hoisting is
                              .. Block_Start (Block) + Block_Length (Block)
                            loop
                               declare
-                                 Code : constant Instruction :=
+                                 Code : constant Code_Ref :=
                                    Code_At (Value_Id (V));
                               begin
                                  if Code.Op = Load
@@ -961,7 +968,7 @@ package body Landin.IR.Hoisting is
                              .. Block_Start (Block) + Block_Length (Block)
                            loop
                               declare
-                                 Code : constant Instruction :=
+                                 Code : constant Code_Ref :=
                                    Code_At (Value_Id (V));
                               begin
                                  if Code.Op = Store
@@ -996,7 +1003,7 @@ package body Landin.IR.Hoisting is
                         --  here, and the rest stay and read their operands.
                         for V in reverse First .. Last loop
                            declare
-                              Code : constant Instruction :=
+                              Code : constant Code_Ref :=
                                 Code_At (Value_Id (V));
                               At_Code : constant Positive :=
                                 Held.Values.First + V;
@@ -1063,7 +1070,7 @@ package body Landin.IR.Hoisting is
                                       and then Code.Op in Comparison_Kind
                                     then
                                        declare
-                                          Read : constant Instruction :=
+                                          Read : constant Code_Ref :=
                                             Code_At (Operand (Code, A));
                                        begin
                                           Compared
@@ -1092,7 +1099,7 @@ package body Landin.IR.Hoisting is
                           .. Block_Start (Block) + Block_Length (Block)
                         loop
                            declare
-                              Code : constant Instruction :=
+                              Code : constant Code_Ref :=
                                 Code_At (Value_Id (V));
                               Place : Storage;
                               Shape : Field_Shape;
@@ -1193,7 +1200,7 @@ package body Landin.IR.Hoisting is
                     .. Block_Start (Block) + Block_Length (Block)
                   loop
                      declare
-                        Code : constant Instruction := Code_At (Value_Id (V));
+                        Code : constant Code_Ref := Code_At (Value_Id (V));
                      begin
                         for A in 1 .. Code.Args loop
                            if Operand (Code, A) = Value then
@@ -1214,7 +1221,7 @@ package body Landin.IR.Hoisting is
                     .. Block_Start (Block_Id (B)) + Block_Length (Block_Id (B))
                   loop
                      declare
-                        Code : constant Instruction := Code_At (Value_Id (V));
+                        Code : constant Code_Ref := Code_At (Value_Id (V));
                         Within : Block_Id := Block_Id (B);
                         At_Value : Natural := V - 1;
                         Steps : Natural := 0;
@@ -1241,7 +1248,7 @@ package body Landin.IR.Hoisting is
                                  end if;
                               else
                                  declare
-                                    Earlier : constant Instruction :=
+                                    Earlier : constant Code_Ref :=
                                       Code_At (Value_Id (At_Value));
                                  begin
                                     --  Across a call the slot would wait
@@ -1351,7 +1358,7 @@ package body Landin.IR.Hoisting is
             begin
                for V in 1 .. Held.Values.Count loop
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                   begin
                      if Code.Op = Store then
                         Stores (Positive (Code.Slot)) :=
@@ -1377,7 +1384,7 @@ package body Landin.IR.Hoisting is
                --  is judged against the one store when it is the only one.
                for V in 1 .. Held.Values.Count loop
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                   begin
                      Reached (Code.Source, V);
                      Reached (Code.Destination, V);
@@ -1386,7 +1393,7 @@ package body Landin.IR.Hoisting is
                for V in 1 .. Held.Values.Count loop
                   declare
                      At_Code : constant Positive := Held.Values.First + V;
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                      Moved : constant Natural :=
                        (if Carry (At_Code) /= 0 then Carry (At_Code)
                         elsif Code.Op = Storage_Address
@@ -1402,7 +1409,7 @@ package body Landin.IR.Hoisting is
                           + Block_Length (Code.In_Block)
                         loop
                            declare
-                              Reader : constant Instruction :=
+                              Reader : constant Code_Ref :=
                                 Code_At (Value_Id (Later));
                            begin
                               for A in 1 .. Reader.Args loop
@@ -1473,7 +1480,7 @@ package body Landin.IR.Hoisting is
             end loop;
             for V in 1 .. Held.Values.Count loop
                declare
-                  Code : constant Instruction := Code_At (Value_Id (V));
+                  Code : constant Code_Ref := Code_At (Value_Id (V));
                begin
                   Pin (Code.Source);
                   if Code.Op = Place_Address
@@ -1548,7 +1555,7 @@ package body Landin.IR.Hoisting is
                end loop;
                for V in 1 .. Held.Values.Count loop
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                   begin
                      if Code.Slot /= No_Slot
                        and then Code.Op not in Load | Store | Load_Indirect
@@ -1600,7 +1607,7 @@ package body Landin.IR.Hoisting is
                end loop;
                for V in 1 .. Held.Values.Count loop
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                   begin
                      if Code.Op = Load and then Escapes (V) then
                         Reads_Only (Positive (Code.Slot)) := False;
@@ -1609,7 +1616,7 @@ package body Landin.IR.Hoisting is
                end loop;
                for V in 1 .. Held.Values.Count loop
                   declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Code : constant Code_Ref := Code_At (Value_Id (V));
                   begin
                      if Code.Op = Place_Address
                        and then Code.Destination.Kind = Frame_Slot
@@ -1682,6 +1689,9 @@ package body Landin.IR.Hoisting is
             end loop;
             Reuse_Chains;
             Alias_Temporaries;
+            if Natural (Moves.Length) > Item_Before_Moves then
+               Touched_Owner.Data (Positive (Item)) := True;
+            end if;
          end Plan_Item;
 
          --  Copy every item into fresh slot, code and operand runs: each
@@ -1695,249 +1705,375 @@ package body Landin.IR.Hoisting is
             Carry : Counts.Elements renames Carry_Owner.Data.all;
             Alias : Counts.Elements renames Alias_Owner.Data.all;
             First_Move : Counts.Elements renames First_Move_Owner.Data.all;
+            Touched : Flags.Elements renames Touched_Owner.Data.all;
             Slots : Slot_Vectors.Vector;
             Code : Code_Vectors.Vector;
             Args : Value_Ref_Vectors.Vector;
             Assembled : Assembly_Operand_Vectors.Vector;
             Next_Move : Positive := 1;
          begin
+            Slots.Reserve_Capacity (Into.Slots.Length + Moves.Length);
+            Code.Reserve_Capacity (Into.Code.Length + 2 * Moves.Length);
+            Args.Reserve_Capacity (Into.Operands.Length + 2 * Moves.Length);
+            Assembled.Reserve_Capacity (Into.Assembly_Operands.Length);
             for I in 1 .. Item_Count (Into) loop
-               declare
-                  Old : constant Item_Record := Into.Items.Element (I);
-                  Held : Item_Record := Old;
-                  Map : Value_Maps.Vector;
-                  Made_Map : Value_Maps.Vector;
-                  Made_In : Block_Maps.Vector;
-
-                  function Old_Code (Value : Value_Id) return Instruction
-                    is (Into.Code.Element
-                          (Old.Values.First + Positive (Value)));
-
-                  --  A runtime address read through a temporary a carrier
-                  --  stands for reads through the carrier.
-                  function Through (Place : Storage) return Storage
-                    is (if Place.Kind = Runtime_Address
-                          and then Place.Address /= No_Slot
-                          and then Alias
-                            (Old.Slots.First + Positive (Place.Address)) /= 0
-                        then (Kind => Runtime_Address,
-                              Address => Slot_Id
-                                (Alias (Old.Slots.First
-                                        + Positive (Place.Address))))
-                        else Place);
-
-                  function Append
-                    (Made : Instruction; Operands : Value_Ref_Vectors.Vector)
-                     return Value_Id;
-                  function Append
-                    (Made : Instruction; Operands : Value_Ref_Vectors.Vector)
-                     return Value_Id
-                  is
-                     Now : Instruction := Made;
-                     At_Block : constant Positive :=
-                       Old.Blocks.First + Positive (Made.In_Block);
+               if not Touched (I) then
+                  declare
+                     Old : constant Item_Record := Into.Items.Element (I);
+                     Held : Item_Record := Old;
                   begin
-                     Now.First_Arg := Natural (Args.Length);
-                     Now.Args := Natural (Operands.Length);
-                     for Operand of Operands loop
-                        Args.Append (Operand);
+                     Held.Slots := (First => Natural (Slots.Length),
+                                    Count => Old.Slots.Count);
+                     for S in 1 .. Old.Slots.Count loop
+                        Slots.Append
+                          (Into.Slots.Element (Old.Slots.First + S));
                      end loop;
-                     Now.Assembly_Run :=
-                       (First => Natural (Assembled.Length),
-                        Count => Made.Assembly_Run.Count);
-                     for A in 1 .. Made.Assembly_Run.Count loop
-                        Assembled.Append
-                          (Into.Assembly_Operands.Element
-                             (Made.Assembly_Run.First + A));
+                     Held.Values := (First => Natural (Code.Length),
+                                     Count => Old.Values.Count);
+                     for B in 1 .. Old.Blocks.Count loop
+                        declare
+                           At_Block : constant Positive :=
+                             Old.Blocks.First + B;
+                        begin
+                           if Into.Blocks (At_Block).Values > 0 then
+                              Into.Blocks (At_Block).First_Value :=
+                                Into.Blocks (At_Block).First_Value
+                                - Old.Values.First + Held.Values.First;
+                           end if;
+                        end;
                      end loop;
-                     if Into.Blocks (At_Block).Values = 0 then
-                        Into.Blocks (At_Block).First_Value :=
-                          Natural (Code.Length);
-                     end if;
-                     Into.Blocks (At_Block).Values :=
-                       Into.Blocks (At_Block).Values + 1;
-                     Code.Append (Now);
-                     Held.Values.Count := Held.Values.Count + 1;
-                     return Value_Id (Held.Values.Count);
-                  end Append;
-
-                  --  Value made again in Block from its invariant operands.
-                  function Remake (Value : Value_Id; Block : Block_Id)
-                    return Value_Id;
-                  function Remake (Value : Value_Id; Block : Block_Id)
-                    return Value_Id
-                  is
-                     Was : constant Instruction := Old_Code (Value);
-                     Now : Instruction := Was;
-                     Operands : Value_Ref_Vectors.Vector;
-                  begin
-                     if Made_In (Positive (Value)) = Block then
-                        return Made_Map (Positive (Value));
-                     end if;
-                     for A in 1 .. Was.Args loop
-                        Operands.Append
-                          (Remake (Into.Operands.Element (Was.First_Arg + A),
-                                   Block));
-                     end loop;
-                     Now.In_Block := Block;
-                     Made_Map (Positive (Value)) := Append (Now, Operands);
-                     Made_In (Positive (Value)) := Block;
-                     return Made_Map (Positive (Value));
-                  end Remake;
-
-                  --  The moves Block makes at its end, store moves or the
-                  --  others.
-                  procedure Make_Moves (Block : Block_Id; Existing : Boolean);
-                  procedure Make_Moves (Block : Block_Id; Existing : Boolean)
-                  is
-                     Scan : Positive :=
-                       First_Move (Old.Blocks.First + Positive (Block));
-                  begin
-                     while Scan <= Natural (Moves.Length)
-                       and then Moves.Element (Scan).Item = Item_Id (I)
-                       and then Moves.Element (Scan).Preheader = Block
-                     loop
-                        if Moves.Element (Scan).Existing = Existing then
+                     for V in 1 .. Old.Values.Count loop
+                        declare
+                           Was : constant Code_Ref :=
+                             Into.Code.Constant_Reference
+                               (Old.Values.First + V);
+                           First_Arg : constant Natural :=
+                             Natural (Args.Length);
+                           First_Asm : constant Natural :=
+                             Natural (Assembled.Length);
+                        begin
+                           for A in 1 .. Was.Args loop
+                              Args.Append
+                                (Into.Operands.Element (Was.First_Arg + A));
+                           end loop;
+                           for A in 1 .. Was.Assembly_Run.Count loop
+                              Assembled.Append
+                                (Into.Assembly_Operands.Element
+                                   (Was.Assembly_Run.First + A));
+                           end loop;
+                           Code.Append (Was.Element.all);
                            declare
-                              Moved : constant Move := Moves.Element (Scan);
-                              Made : constant Value_Id :=
-                                (if Moved.Address
-                                 then Append
+                              Placed : constant Code_Vectors.Reference_Type :=
+                                Code.Reference (Positive (Code.Length));
+                           begin
+                              Placed.First_Arg := First_Arg;
+                              Placed.Assembly_Run.First := First_Asm;
+                           end;
+                        end;
+                     end loop;
+                     Into.Items (I) := Held;
+                  end;
+               else
+                  declare
+                     Old : constant Item_Record := Into.Items.Element (I);
+                     Held : Item_Record := Old;
+                     Map : Value_Maps.Vector;
+                     Made_Map : Value_Maps.Vector;
+                     Made_In : Block_Maps.Vector;
+
+                     function Old_Code (Value : Value_Id) return Code_Ref
+                       is (Into.Code.Constant_Reference
+                             (Old.Values.First + Positive (Value)));
+
+                     --  A runtime address read through a temporary a carrier
+                     --  stands for reads through the carrier.
+                     function Through (Place : Storage) return Storage
+                       is (if Place.Kind = Runtime_Address
+                             and then Place.Address /= No_Slot
+                             and then Alias
+                               (Old.Slots.First + Positive (Place.Address))
+                                 /= 0
+                           then (Kind => Runtime_Address,
+                                 Address => Slot_Id
+                                   (Alias (Old.Slots.First
+                                           + Positive (Place.Address))))
+                           else Place);
+
+                     function Append
+                       (Made : Instruction;
+                        Operands : Value_Ref_Vectors.Vector)
+                        return Value_Id;
+                     function Append
+                       (Made : Instruction;
+                        Operands : Value_Ref_Vectors.Vector)
+                        return Value_Id
+                     is
+                        At_Block : constant Positive :=
+                          Old.Blocks.First + Positive (Made.In_Block);
+                        First_Arg : constant Natural := Natural (Args.Length);
+                        First_Asm : constant Natural :=
+                          Natural (Assembled.Length);
+                     begin
+                        for Operand of Operands loop
+                           Args.Append (Operand);
+                        end loop;
+                        for A in 1 .. Made.Assembly_Run.Count loop
+                           Assembled.Append
+                             (Into.Assembly_Operands.Element
+                                (Made.Assembly_Run.First + A));
+                        end loop;
+                        if Into.Blocks (At_Block).Values = 0 then
+                           Into.Blocks (At_Block).First_Value :=
+                             Natural (Code.Length);
+                        end if;
+                        Into.Blocks (At_Block).Values :=
+                          Into.Blocks (At_Block).Values + 1;
+                        Code.Append (Made);
+                        declare
+                           Now : constant Code_Vectors.Reference_Type :=
+                             Code.Reference (Positive (Code.Length));
+                        begin
+                           Now.First_Arg := First_Arg;
+                           Now.Args := Natural (Operands.Length);
+                           Now.Assembly_Run.First := First_Asm;
+                        end;
+                        Held.Values.Count := Held.Values.Count + 1;
+                        return Value_Id (Held.Values.Count);
+                     end Append;
+
+                     function Append_One
+                       (Made : Instruction; Operand : Value_Id)
+                        return Value_Id;
+                     function Append_One
+                       (Made : Instruction; Operand : Value_Id)
+                        return Value_Id
+                     is
+                        At_Block : constant Positive :=
+                          Old.Blocks.First + Positive (Made.In_Block);
+                        First_Arg : constant Natural := Natural (Args.Length);
+                        First_Asm : constant Natural :=
+                          Natural (Assembled.Length);
+                     begin
+                        Args.Append (Operand);
+                        for A in 1 .. Made.Assembly_Run.Count loop
+                           Assembled.Append
+                             (Into.Assembly_Operands.Element
+                                (Made.Assembly_Run.First + A));
+                        end loop;
+                        if Into.Blocks (At_Block).Values = 0 then
+                           Into.Blocks (At_Block).First_Value :=
+                             Natural (Code.Length);
+                        end if;
+                        Into.Blocks (At_Block).Values :=
+                          Into.Blocks (At_Block).Values + 1;
+                        Code.Append (Made);
+                        declare
+                           Now : constant Code_Vectors.Reference_Type :=
+                             Code.Reference (Positive (Code.Length));
+                        begin
+                           Now.First_Arg := First_Arg;
+                           Now.Args := 1;
+                           Now.Assembly_Run.First := First_Asm;
+                        end;
+                        Held.Values.Count := Held.Values.Count + 1;
+                        return Value_Id (Held.Values.Count);
+                     end Append_One;
+
+                     --  Value made again in Block from its invariant operands.
+                     function Remake (Value : Value_Id; Block : Block_Id)
+                       return Value_Id;
+                     function Remake (Value : Value_Id; Block : Block_Id)
+                       return Value_Id
+                     is
+                        Was : constant Code_Ref := Old_Code (Value);
+                        Operands : Value_Ref_Vectors.Vector;
+                     begin
+                        if Made_In (Positive (Value)) = Block then
+                           return Made_Map (Positive (Value));
+                        end if;
+                        for A in 1 .. Was.Args loop
+                           Operands.Append
+                             (Remake
+                                (Into.Operands.Element (Was.First_Arg + A),
+                                 Block));
+                        end loop;
+                        declare
+                           Now : Instruction := Was.Element.all;
+                        begin
+                           Now.In_Block := Block;
+                           Made_Map (Positive (Value)) :=
+                             Append (Now, Operands);
+                        end;
+                        Made_In (Positive (Value)) := Block;
+                        return Made_Map (Positive (Value));
+                     end Remake;
+
+                     --  The moves Block makes at its end, store moves or the
+                     --  others.
+                     procedure Make_Moves (Block : Block_Id;
+                                           Existing : Boolean);
+                     procedure Make_Moves (Block : Block_Id;
+                                           Existing : Boolean)
+                     is
+                        Scan : Positive :=
+                          First_Move (Old.Blocks.First + Positive (Block));
+                     begin
+                        while Scan <= Natural (Moves.Length)
+                          and then Moves.Element (Scan).Item = Item_Id (I)
+                          and then Moves.Element (Scan).Preheader = Block
+                        loop
+                           if Moves.Element (Scan).Existing = Existing then
+                              declare
+                                 Moved : constant Move := Moves.Element (Scan);
+                                 Made : constant Value_Id :=
+                                   (if Moved.Address
+                                    then Append
+                                      (Instruction'
+                                         (Op => Storage_Address,
+                                          Result => Landin.Types.Usize,
+                                          Site => Old_Code (Moved.Value).Site,
+                                          In_Block => Block,
+                                          Destination => Moved.Place,
+                                          others => <>),
+                                       Value_Ref_Vectors.Empty_Vector)
+                                    else Remake (Moved.Value, Block));
+                              begin
+                                 if Append_One
                                    (Instruction'
-                                      (Op => Storage_Address,
-                                       Result => Landin.Types.Usize,
+                                      (Op => Store,
                                        Site => Old_Code (Moved.Value).Site,
                                        In_Block => Block,
-                                       Destination => Moved.Place,
-                                       others => <>),
-                                    Value_Ref_Vectors.Empty_Vector)
-                                 else Remake (Moved.Value, Block));
-                           begin
-                              if Append
+                                       Slot => Moved.Slot, others => <>),
+                                    Made)
+                                   = No_Value
+                                 then
+                                    raise Landin.Compiler_Defect;
+                                 end if;
+                              end;
+                           end if;
+                           Scan := Scan + 1;
+                        end loop;
+                     end Make_Moves;
+                     Operands : Value_Ref_Vectors.Vector;
+                  begin
+                     Held.Slots := (First => Natural (Slots.Length),
+                                    Count => 0);
+                     for S in 1 .. Old.Slots.Count loop
+                        Slots.Append
+                          (Into.Slots.Element (Old.Slots.First + S));
+                     end loop;
+                     declare
+                        Scan : Natural := Next_Move;
+                     begin
+                        while Scan <= Natural (Moves.Length)
+                          and then Moves.Element (Scan).Item = Item_Id (I)
+                        loop
+                           if not Moves.Element (Scan).Existing then
+                              Slots.Append (Moves.Element (Scan).Carrier);
+                              if Slot_Id
+                                  (Natural (Slots.Length) - Held.Slots.First)
+                                /= Moves.Element (Scan).Slot
+                              then
+                                 raise Landin.Compiler_Defect with
+                                   "hoisting misnumbered a slot";
+                              end if;
+                           end if;
+                           Scan := Scan + 1;
+                        end loop;
+                        Next_Move := Scan;
+                     end;
+                     Held.Slots.Count :=
+                       Natural (Slots.Length) - Held.Slots.First;
+
+                     Held.Values := (First => Natural (Code.Length),
+                                     Count => 0);
+                     for B in 1 .. Old.Blocks.Count loop
+                        Into.Blocks (Old.Blocks.First + B).First_Value := 0;
+                        Into.Blocks (Old.Blocks.First + B).Values := 0;
+                     end loop;
+                     Map.Append (No_Value, Ada.Containers.Count_Type
+                       (Old.Values.Count));
+                     Made_Map.Append (No_Value, Ada.Containers.Count_Type
+                       (Old.Values.Count));
+                     Made_In.Append (No_Block, Ada.Containers.Count_Type
+                       (Old.Values.Count));
+                     for V in 1 .. Old.Values.Count loop
+                        declare
+                           At_Code : constant Positive := Old.Values.First + V;
+                           Was : constant Code_Ref :=
+                             Into.Code.Constant_Reference (At_Code);
+                        begin
+                           if Was.Op = Jump
+                             and then First_Move
+                               (Old.Blocks.First + Positive (Was.In_Block))
+                               /= 0
+                           then
+                              --  Store moves first, so that a moved value
+                              --  reading a slot whose store moved reads what
+                              --  the loop would have.
+                              Make_Moves (Was.In_Block, Existing => True);
+                              Make_Moves (Was.In_Block, Existing => False);
+                           end if;
+                           if Drop (At_Code) then
+                              null;
+                           elsif Root (At_Code) /= 0 then
+                              Map (V) := Append
                                 (Instruction'
-                                   (Op => Store,
-                                    Site => Old_Code (Moved.Value).Site,
-                                    In_Block => Block,
-                                    Slot => Moved.Slot, others => <>),
-                                 Value_Ref_Vectors.To_Vector (Made, 1))
-                                = No_Value
+                                   (Op => Load, Result => Was.Result,
+                                    Site => Was.Site,
+                                    In_Block => Was.In_Block,
+                                    Slot => Moves.Element
+                                      (Root (At_Code)).Slot,
+                                    others => <>),
+                                 Value_Ref_Vectors.Empty_Vector);
+                           else
+                              Operands.Clear;
+                              for A in 1 .. Was.Args loop
+                                 declare
+                                    Before : constant Value_Id :=
+                                      Into.Operands.Element
+                                        (Was.First_Arg + A);
+                                 begin
+                                    if Map (Positive (Before)) = No_Value
+                                    then
+                                       raise Landin.Compiler_Defect with
+                                         "hoisting dropped a value still "
+                                         & "read";
+                                    end if;
+                                    Operands.Append (Map (Positive (Before)));
+                                 end;
+                              end loop;
+                              declare
+                                 Now : Instruction := Was.Element.all;
+                              begin
+                                 Now.Source := Through (Was.Source);
+                                 Now.Destination := Through (Was.Destination);
+                                 if Reach (At_Code) /= 0 then
+                                    Now.Slot := Moves.Element
+                                      (Reach (At_Code)).Slot;
+                                    Now.Named := No_Item;
+                                 end if;
+                                 Map (V) := Append (Now, Operands);
+                              end;
+                              if Carry (At_Code) /= 0
+                                and then Append_One
+                                  (Instruction'
+                                     (Op => Store, Site => Was.Site,
+                                      In_Block => Was.In_Block,
+                                      Slot => Moves.Element
+                                        (Carry (At_Code)).Slot,
+                                      others => <>),
+                                   Map (V))
+                                  = No_Value
                               then
                                  raise Landin.Compiler_Defect;
                               end if;
-                           end;
-                        end if;
-                        Scan := Scan + 1;
-                     end loop;
-                  end Make_Moves;
-               begin
-                  Held.Slots := (First => Natural (Slots.Length), Count => 0);
-                  for S in 1 .. Old.Slots.Count loop
-                     Slots.Append (Into.Slots.Element (Old.Slots.First + S));
-                  end loop;
-                  declare
-                     Scan : Natural := Next_Move;
-                  begin
-                     while Scan <= Natural (Moves.Length)
-                       and then Moves.Element (Scan).Item = Item_Id (I)
-                     loop
-                        if not Moves.Element (Scan).Existing then
-                           Slots.Append (Moves.Element (Scan).Carrier);
-                           if Slot_Id
-                               (Natural (Slots.Length) - Held.Slots.First)
-                             /= Moves.Element (Scan).Slot
-                           then
-                              raise Landin.Compiler_Defect with
-                                "hoisting misnumbered a slot";
                            end if;
-                        end if;
-                        Scan := Scan + 1;
+                        end;
                      end loop;
-                     Next_Move := Scan;
+                     Into.Items (I) := Held;
                   end;
-                  Held.Slots.Count :=
-                    Natural (Slots.Length) - Held.Slots.First;
-
-                  Held.Values := (First => Natural (Code.Length), Count => 0);
-                  for B in 1 .. Old.Blocks.Count loop
-                     Into.Blocks (Old.Blocks.First + B).First_Value := 0;
-                     Into.Blocks (Old.Blocks.First + B).Values := 0;
-                  end loop;
-                  Map.Append (No_Value, Ada.Containers.Count_Type
-                    (Old.Values.Count));
-                  Made_Map.Append (No_Value, Ada.Containers.Count_Type
-                    (Old.Values.Count));
-                  Made_In.Append (No_Block, Ada.Containers.Count_Type
-                    (Old.Values.Count));
-                  for V in 1 .. Old.Values.Count loop
-                     declare
-                        At_Code : constant Positive := Old.Values.First + V;
-                        Was : constant Instruction :=
-                          Into.Code.Element (At_Code);
-                        Operands : Value_Ref_Vectors.Vector;
-                     begin
-                        if Was.Op = Jump
-                          and then First_Move
-                            (Old.Blocks.First + Positive (Was.In_Block)) /= 0
-                        then
-                           --  Store moves first, so that a moved value
-                           --  reading a slot whose store moved reads what
-                           --  the loop would have.
-                           Make_Moves (Was.In_Block, Existing => True);
-                           Make_Moves (Was.In_Block, Existing => False);
-                        end if;
-                        if Drop (At_Code) then
-                           null;
-                        elsif Root (At_Code) /= 0 then
-                           Map (V) := Append
-                             (Instruction'
-                                (Op => Load, Result => Was.Result,
-                                 Site => Was.Site, In_Block => Was.In_Block,
-                                 Slot => Moves.Element (Root (At_Code)).Slot,
-                                 others => <>),
-                              Value_Ref_Vectors.Empty_Vector);
-                        else
-                           for A in 1 .. Was.Args loop
-                              declare
-                                 Before : constant Value_Id :=
-                                   Into.Operands.Element (Was.First_Arg + A);
-                              begin
-                                 if Map (Positive (Before)) = No_Value then
-                                    raise Landin.Compiler_Defect with
-                                      "hoisting dropped a value still read";
-                                 end if;
-                                 Operands.Append (Map (Positive (Before)));
-                              end;
-                           end loop;
-                           declare
-                              Now : Instruction := Was;
-                           begin
-                              Now.Source := Through (Was.Source);
-                              Now.Destination := Through (Was.Destination);
-                              if Reach (At_Code) /= 0 then
-                                 Now.Slot := Moves.Element
-                                   (Reach (At_Code)).Slot;
-                                 Now.Named := No_Item;
-                              end if;
-                              Map (V) := Append (Now, Operands);
-                           end;
-                           if Carry (At_Code) /= 0
-                             and then Append
-                               (Instruction'
-                                  (Op => Store, Site => Was.Site,
-                                   In_Block => Was.In_Block,
-                                   Slot => Moves.Element
-                                     (Carry (At_Code)).Slot,
-                                   others => <>),
-                                Value_Ref_Vectors.To_Vector (Map (V), 1))
-                               = No_Value
-                           then
-                              raise Landin.Compiler_Defect;
-                           end if;
-                        end if;
-                     end;
-                  end loop;
-                  Into.Items.Replace_Element (I, Held);
-               end;
+               end if;
             end loop;
             Into.Slots.Move (Slots);
             Into.Code.Move (Code);

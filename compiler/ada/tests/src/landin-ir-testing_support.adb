@@ -1,3 +1,6 @@
+with Landin.IR.Origins;
+with Landin.IR.Rewriting;
+
 package body Landin.IR.Testing_Support is
 
    procedure Overwrite_Representation_Check
@@ -424,5 +427,20 @@ package body Landin.IR.Testing_Support is
    begin
       Into.Code (Position).Pointee := Pointee;
    end Overwrite_Value_Pointee;
+
+   procedure Compact_Keep_All (Into : in out Unit) is
+   begin
+      Rewriting.Compact
+        (Into, Rewriting.Keep_Vectors.To_Vector (True, Into.Code.Length));
+   end Compact_Keep_All;
+
+   function Is_Parameter_Fenced
+     (Into : Unit; Item : Item_Id; Slot : Slot_Id) return Boolean
+   is
+      Fenced : constant Origins.Flag_Vectors.Vector := Origins.Fenced (Into);
+   begin
+      return Fenced.Element
+        (Into.Items (Positive (Item)).Slots.First + Positive (Slot));
+   end Is_Parameter_Fenced;
 
 end Landin.IR.Testing_Support;

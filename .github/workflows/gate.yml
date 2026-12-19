@@ -172,7 +172,7 @@ jobs:
             windows-emit windows-runtime windows-microsoft windows-debugger \
             windows-arm64-emit windows-arm64-runtime windows-arm64-microsoft \
             windows-arm64-debugger \
-            measure-size wasm build-modes-1 build-modes-2 \
+            measure-size wasm crypto crypto-schedule build-modes-1 build-modes-2 \
             build-modes-3 build-modes-4 build-modes-5 build-modes-6 build-modes-7 build-modes-8 build-modes-9 build-modes-10 build-modes-11 rv64-qemu-1 rv64-qemu-2 outside-user-stock \
             linux-release-clean linux-release-compare \
             'determinism / manifest (x86_64-linux 1)' \
@@ -923,6 +923,77 @@ jobs:
         with:
           name: wasm-browser
           path: ${{ runner.temp }}/browser.log
+
+  #  The cryptography's evidence (docs/crypto-verification.md), each check
+  #  by name with its counts in the log and the summary: the three
+  #  secret-flow audits over the eleven native targets and four profiles,
+  #  the compiled leak controls, the Z3 field and limb proofs and the
+  #  Wycheproof files the tree holds, on every batch.  A check that cannot
+  #  run fails (scripts/crypto/evidence.py).  About a minute.
+  crypto:
+    needs: [inputs, linux-debug-build]
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'crypto')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The pinned Z3
+        uses: ./.github/actions/nix-tools
+        with:
+          packages: z3
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: linux-amd64-debug
+          path: ${{ runner.temp }}/linux-amd64-debug
+
+      - name: Restore the debug compiler
+        run: |
+          mkdir -p compiler/ada/build/linux-amd64/debug
+          tar -xzf "$RUNNER_TEMP/linux-amd64-debug/linux-amd64-debug.tar.gz" \
+            -C compiler/ada/build/linux-amd64/debug
+
+      - name: Secret-flow audits, compiled controls, proofs and Wycheproof
+        run: >-
+          python3 scripts/crypto/evidence.py
+          --refine compiler/ada/build/linux-amd64/debug/bin/refine
+          --summary "$GITHUB_STEP_SUMMARY" batch
+
+  #  The comparison with the pinned wolfSSL and RFC 7748's million-step
+  #  chain, on a full gate only: the schedule, a full dispatch and
+  #  `Gate: complete`.  A job of its own rather than a step of `crypto`, so
+  #  a lean run, in which it is skipped, can never stand in for a full one
+  #  (gate_inputs.py's FULL_ONLY; reuse requires it to have passed).
+  crypto-schedule:
+    needs: [inputs, linux-debug-build]
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'crypto-schedule') && needs.inputs.outputs.tier != 'lean'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The pinned wolfSSL
+        uses: ./.github/actions/nix-tools
+        with:
+          packages: wolfssl
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: linux-amd64-debug
+          path: ${{ runner.temp }}/linux-amd64-debug
+
+      - name: Restore the debug compiler
+        run: |
+          mkdir -p compiler/ada/build/linux-amd64/debug
+          tar -xzf "$RUNNER_TEMP/linux-amd64-debug/linux-amd64-debug.tar.gz" \
+            -C compiler/ada/build/linux-amd64/debug
+
+      - name: The wolfSSL comparison and the million-step chain
+        run: >-
+          python3 scripts/crypto/evidence.py
+          --refine compiler/ada/build/linux-amd64/debug/bin/refine
+          --summary "$GITHUB_STEP_SUMMARY" schedule
 
   #  The determinism manifests compare hosts with their debug compilers, but
   #  people run the release one: here both builds of this tree compile the
@@ -4117,7 +4188,7 @@ jobs:
     needs: [inputs, documents, scripts, linux-debug-build, compiler,
             compiler-checks, linux-release-build, linux-release-clean,
             linux-release-compare, release,
-            outside-user-stock, wasm, build-modes,
+            outside-user-stock, wasm, crypto, crypto-schedule, build-modes,
             bindings, editor-grammar, flake, measure-size, measure-time, cortex-m,
             xtensa, scaling,
             darwin-debug-build,

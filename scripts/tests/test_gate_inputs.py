@@ -1946,6 +1946,28 @@ class FiguresReuse(unittest.TestCase):
 class Workflow(unittest.TestCase):
     """Hold every required matrix leg to the literal reuse inventory."""
 
+    def test_crypto_runs_the_batch_evidence_and_the_schedule_on_a_full_gate(self):
+        self.assertIn("crypto", gate_inputs.TIER2_CORE)
+        self.assertNotIn("crypto-schedule", gate_inputs.TIER2_CORE)
+        self.assertIn("crypto-schedule", gate_inputs.FULL_ONLY)
+        jobs = workflow_jobs((ROOT / ".github/workflows/gate.yml").read_text())
+        for name, group in (("crypto", "batch"), ("crypto-schedule", "schedule")):
+            job = " ".join(line.strip() for line in jobs[name])
+            self.assertIn("needs: [inputs, linux-debug-build]", job)
+            self.assertIn("python3 scripts/crypto/evidence.py "
+                          "--refine compiler/ada/build/linux-amd64/debug/bin/refine "
+                          '--summary "$GITHUB_STEP_SUMMARY" ' + group, job)
+        batch = " ".join(line.strip() for line in jobs["crypto"])
+        self.assertIn("packages: z3", batch)
+        self.assertNotIn("schedule", batch.replace("crypto-schedule", ""))
+        schedule = " ".join(line.strip() for line in jobs["crypto-schedule"])
+        self.assertIn("packages: wolfssl", schedule)
+        self.assertIn("&& needs.inputs.outputs.tier != 'lean'", schedule)
+        self.assertNotIn("selected", schedule)
+        names = gate_inputs.reuse_jobs(GATE.read_text())
+        self.assertIn("crypto", names)
+        self.assertIn("crypto-schedule", names)
+
     def test_wasm_runs_all_corpora_with_both_builds_in_the_lean_gate(self):
         self.assertIn("wasm", gate_inputs.TIER2_CORE)
         lanes = json.loads((ROOT / ".github/gate-lanes.json").read_text())["lanes"]
@@ -4380,6 +4402,21 @@ class ThreeTier(unittest.TestCase):
                 self.assertTrue({"darwin-host", "windows-runtime", "freebsd",
                                  "cortex-m", "rv64-qemu", "flake"}.issubset(selected), selected)
 
+    def test_a_lean_gate_never_runs_the_full_only_jobs(self):
+        #  D6817: even a workflow or pin change, which selects every other
+        #  software job, leaves crypto-schedule to the full gate, so a lean
+        #  pass (which skips it) is never the full pass a reuse requires.
+        for paths in ([".github/workflows/gate.yml"], ["flake.lock"],
+                      ["scripts/crypto/evidence.py"]):
+            with self.subTest(paths=paths):
+                selected = gate_inputs.select_lean(paths, self.units)
+                self.assertIn("crypto", selected)
+                self.assertNotIn("crypto-schedule", selected)
+        lean = [{"name": name, "conclusion": "success"}
+                for name in gate_inputs.reuse_jobs(GATE.read_text()) if name != "crypto-schedule"]
+        lean.append({"name": "crypto-schedule", "conclusion": "skipped"})
+        self.assertFalse(gate_inputs.passed_every(lean, ["crypto", "crypto-schedule"]))
+
     def test_backend_and_platform_triggers(self):
         sf = gate_inputs.select_lean(["compiler/ada/src/backend/landin-backend-soft_float.adb"], self.units)
         self.assertTrue({"cortex-m", "xtensa"}.issubset(sf), sf)
@@ -4440,6 +4477,33 @@ class ThreeTier(unittest.TestCase):
                         bindings=job("skipped"))
         problems = gate_inputs.verdict(bad_core, ("inputs", "documents", "scripts"), lean, {})
         self.assertTrue(any("omitted Tier 2 core" in p for p in problems), problems)
+
+    def test_an_unknown_base_selects_no_full_only_job_and_the_verdict_holds(self):
+        #  D6817: with no merge base the lean gate selects every software
+        #  job, but never crypto-schedule, which gate.yml skips on lean; a
+        #  selection naming it would fail the verdict as skipped.
+        lean = gate_inputs.scope("push", "refs/heads/topic",
+                                 gate_inputs.BOARD_REPOSITORY_ID, {})
+        with mock.patch.object(gate_inputs, "lean_base_changed", return_value=None):
+            selected = gate_inputs.lean_selection("push", "refs/heads/topic", {}, self.units)
+        self.assertEqual(selected, gate_inputs.every_software_job(self.units))
+        self.assertIn("crypto", selected)
+        self.assertNotIn("crypto-schedule", selected)
+        outputs = {"reuse": "false", "software": "true", "boards": "false",
+                   "timing": "false", "tier": "lean", "selected": json.dumps(selected)}
+        needs = {"inputs": {"result": "success", "outputs": outputs},
+                 "documents": job("success"), "scripts": job("success"),
+                 "board-bundles": job("skipped"), "board": job("skipped"),
+                 "measure-time": job("skipped"), "crypto-schedule": job("skipped")}
+        for name in selected:
+            needs[name] = job("success")
+        always = ("inputs", "documents", "scripts")
+        self.assertEqual(gate_inputs.verdict(needs, always, lean, {}), [])
+        #  The defect it replaces: crypto-schedule selected yet skipped.
+        wrong = dict(outputs, selected=json.dumps(sorted(selected + ["crypto-schedule"])))
+        problems = gate_inputs.verdict(
+            dict(needs, inputs={"result": "success", "outputs": wrong}), always, lean, {})
+        self.assertTrue(any("crypto-schedule" in p for p in problems), problems)
 
     def test_fetch_http_error_matches_download_py_504(self):
         table = json.loads(gate_inputs.LANES.read_text())

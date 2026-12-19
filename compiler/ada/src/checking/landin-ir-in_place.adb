@@ -31,9 +31,12 @@ package body Landin.IR.In_Place is
    procedure Free is new Ada.Unchecked_Deallocation
      (Count_Array, Count_Access);
 
+   subtype Code_Ref is Code_Vectors.Constant_Reference_Type;
+
    function Code_Of
-     (Into : Unit; Held : Item_Record; Value : Value_Id) return Instruction
-     is (Into.Code.Element (Held.Values.First + Positive (Value)));
+     (Into : aliased Unit; Held : Item_Record; Value : Value_Id)
+      return Code_Ref
+     is (Into.Code.Constant_Reference (Held.Values.First + Positive (Value)));
 
    function Slot_Of
      (Into : Unit; Held : Item_Record; Slot : Slot_Id) return Slot_Record
@@ -77,11 +80,11 @@ package body Landin.IR.In_Place is
       end loop;
       for V in 1 .. Held.Values.Count loop
          declare
-            Code : constant Instruction := Code_Of (Into, Held, Value_Id (V));
+            Code : constant Code_Ref := Code_Of (Into, Held, Value_Id (V));
          begin
             if Code.Op = Store then
                declare
-                  Value : constant Instruction :=
+                  Value : constant Code_Ref :=
                     Code_Of (Into, Held, Operand (Into, Code, 1));
                begin
                   if Value.Op in Storage_Address | Place_Address
@@ -153,7 +156,7 @@ package body Landin.IR.In_Place is
             --  written where its hidden destination says.
             if Hidden_Count (Into, Code.Signature) = 1 then
                declare
-                  Destination : constant Instruction :=
+                  Destination : constant Code_Ref :=
                     Code_Of (Into, Held, Operand (Into, Code, 1));
                begin
                   return not
@@ -340,7 +343,7 @@ package body Landin.IR.In_Place is
       end loop;
       for V in 1 .. Held.Values.Count loop
          declare
-            Code : constant Instruction := Code_Of (Into, Held, Value_Id (V));
+            Code : constant Code_Ref := Code_Of (Into, Held, Value_Id (V));
          begin
             for Index in 1 .. Code.Args loop
                declare
@@ -360,7 +363,7 @@ package body Landin.IR.In_Place is
             declare
                Value : constant Value_Id :=
                  Nth_Value (Into, Item, Block_Id (B), Position);
-               Code : constant Instruction := Code_Of (Into, Held, Value);
+               Code : constant Code_Ref := Code_Of (Into, Held, Value);
             begin
                --  An address taken of an open temporary, and the call that
                --  receives it by value.
@@ -408,13 +411,13 @@ package body Landin.IR.In_Place is
                            declare
                               Copy_At : constant Positive :=
                                 Held.Values.First + Copy_Of (Slot);
-                              Copy : constant Instruction :=
-                                Into.Code.Element (Copy_At);
+                              Copy : constant Code_Ref :=
+                                Into.Code.Constant_Reference (Copy_At);
                               Address_At : constant Positive :=
                                 Held.Values.First
                                 + Taken_At (Positive (Argument));
                               Address : Instruction :=
-                                Into.Code.Element (Address_At);
+                                Into.Code.Constant_Reference (Address_At);
                            begin
                               Address.Destination := Copy.Source;
                               Address.Element_Field := Copy.Source_Field;
@@ -444,7 +447,8 @@ package body Landin.IR.In_Place is
                      for Slot of Open loop
                         if Copy_Of (Slot) /= 0 then
                            declare
-                              Source : constant Storage := Into.Code.Element
+                              Source : constant Storage :=
+                                Into.Code.Constant_Reference
                                 (Held.Values.First + Copy_Of (Slot)).Source;
                            begin
                               Reached := Reached
@@ -519,7 +523,7 @@ package body Landin.IR.In_Place is
       end loop;
       for V in 1 .. Held.Values.Count loop
          declare
-            Code : constant Instruction := Code_Of (Into, Held, Value_Id (V));
+            Code : constant Code_Ref := Code_Of (Into, Held, Value_Id (V));
          begin
             if Code.Op = Assembly then
                for Which in 1 .. Code.Assembly_Run.Count loop
@@ -609,7 +613,7 @@ package body Landin.IR.In_Place is
                   begin
                      for V in 1 .. Held.Values.Count loop
                         declare
-                           Code : constant Instruction :=
+                           Code : constant Code_Ref :=
                              Code_Of (Into, Held, Value_Id (V));
                         begin
                            if Writes_Outside (Into, Held, Framed, Code) then
@@ -886,7 +890,7 @@ package body Landin.IR.In_Place is
             for B in 1 .. Blocks loop
                for Position in 1 .. Length (Into, Item, Block_Id (B)) loop
                   declare
-                     Code : constant Instruction := Code_Of
+                     Code : constant Code_Ref := Code_Of
                        (Into, Held,
                         Nth_Value (Into, Item, Block_Id (B), Position));
                   begin
@@ -922,7 +926,7 @@ package body Landin.IR.In_Place is
             --  slots carry nothing else.
             for V in 1 .. Held.Values.Count loop
                declare
-                  Code : constant Instruction :=
+                  Code : constant Code_Ref :=
                     Code_Of (Into, Held, Value_Id (V));
                begin
                   if Code.Op = Storage_Address
@@ -950,7 +954,7 @@ package body Landin.IR.In_Place is
             end loop;
             for V in 1 .. Held.Values.Count loop
                declare
-                  Code : constant Instruction :=
+                  Code : constant Code_Ref :=
                     Code_Of (Into, Held, Value_Id (V));
                begin
                   if Code.Op = Store then
@@ -989,7 +993,7 @@ package body Landin.IR.In_Place is
                   declare
                      Value : constant Value_Id :=
                        Nth_Value (Into, Item, Block_Id (B), Position);
-                     Code : constant Instruction :=
+                     Code : constant Code_Ref :=
                        Code_Of (Into, Held, Value);
                   begin
                      --  A load of a saved carrier is the address again, and
@@ -1352,7 +1356,7 @@ package body Landin.IR.In_Place is
          Graph : constant Control_Flow.Graph := Control_Flow.Make (Into, Item);
          Blocks : constant Natural := Held.Blocks.Count;
 
-         function Code_At (Value : Value_Id) return Instruction
+         function Code_At (Value : Value_Id) return Code_Ref
            is (Code_Of (Into, Held, Value));
 
          --  The frame slot a carrier stands for, or No_Slot.
@@ -1466,7 +1470,7 @@ package body Landin.IR.In_Place is
                      return True;
                   elsif Hidden_Count (Into, Code.Signature) = 1 then
                      declare
-                        Destination : constant Instruction :=
+                        Destination : constant Code_Ref :=
                           Code_At (Operand (Into, Code, 1));
                      begin
                         return Destination.Op /= Storage_Address
@@ -1514,7 +1518,7 @@ package body Landin.IR.In_Place is
          --  Uses of values, and the user of a value used once.
          for V in 1 .. Held.Values.Count loop
             declare
-               Code : constant Instruction := Code_At (Value_Id (V));
+               Code : constant Code_Ref := Code_At (Value_Id (V));
             begin
                for Index in 1 .. Code.Args loop
                   declare
@@ -1588,13 +1592,13 @@ package body Landin.IR.In_Place is
             end loop;
             for V in 1 .. Held.Values.Count loop
                declare
-                  Code : constant Instruction := Code_At (Value_Id (V));
+                  Code : constant Code_Ref := Code_At (Value_Id (V));
                begin
                   case Code.Op is
                      when Store =>
                         declare
                            Slot : constant Positive := Positive (Code.Slot);
-                           Value : constant Instruction :=
+                           Value : constant Code_Ref :=
                              Code_At (Operand (Into, Code, 1));
                            Address : constant Natural := 0;
                         begin
@@ -1620,13 +1624,19 @@ package body Landin.IR.In_Place is
                      when Load =>
                         --  A view's address may only be loaded through.
                         Spoil (Code.Slot, View_Too => False);
-                        if Used (V) /= 1
-                          or else Code_At (Value_Id (User (V))).Op
-                                    /= Load_Indirect
-                          or else Code_At (Value_Id (User (V))).Slot
-                                    /= Code.Slot
-                        then
+                        if Used (V) /= 1 then
                            Not_View (Positive (Code.Slot)) := True;
+                        else
+                           declare
+                              Reader : constant Code_Ref :=
+                                Code_At (Value_Id (User.Element (V)));
+                           begin
+                              if Reader.Op /= Load_Indirect
+                                or else Reader.Slot /= Code.Slot
+                              then
+                                 Not_View (Positive (Code.Slot)) := True;
+                              end if;
+                           end;
                         end if;
                      when Load_Field | Load_Element =>
                         null;
@@ -1672,7 +1682,7 @@ package body Landin.IR.In_Place is
                begin
                   for V in 1 .. Held.Values.Count loop
                      declare
-                        Code : constant Instruction := Code_At (Value_Id (V));
+                        Code : constant Code_Ref := Code_At (Value_Id (V));
                      begin
                         if Code.Op = Store
                           and then not Not_View (Positive (Code.Slot))
@@ -1707,7 +1717,7 @@ package body Landin.IR.In_Place is
                begin
                   for V in 1 .. Held.Values.Count loop
                      declare
-                        Code : constant Instruction := Code_At (Value_Id (V));
+                        Code : constant Code_Ref := Code_At (Value_Id (V));
                      begin
                         if Code.Op = Store
                           and then View_Of (Positive (Code.Slot)) /= 0
@@ -1727,7 +1737,7 @@ package body Landin.IR.In_Place is
             --  a view stored once only.
             for V in 1 .. Held.Values.Count loop
                declare
-                  Code : constant Instruction := Code_At (Value_Id (V));
+                  Code : constant Code_Ref := Code_At (Value_Id (V));
                begin
                   if Code.Op = Store
                     and then View_Of (Positive (Code.Slot)) /= 0
@@ -1750,7 +1760,7 @@ package body Landin.IR.In_Place is
          --  frame slots have an address that goes elsewhere.
          for V in 1 .. Held.Values.Count loop
             declare
-               Code : constant Instruction := Code_At (Value_Id (V));
+               Code : constant Code_Ref := Code_At (Value_Id (V));
             begin
                case Code.Op is
                   when Load_Field | Load_Element =>
@@ -1775,9 +1785,11 @@ package body Landin.IR.In_Place is
                         Slot : constant Slot_Id :=
                           (if Place.Kind = Frame_Slot
                            then Place.Slot else No_Slot);
-                        Reader : constant Instruction :=
-                          (if Used (V) = 1 then Code_At (Value_Id (User (V)))
-                           else Code);
+                        Reader : constant Code_Ref :=
+                          Code_At
+                            (if Used (V) = 1
+                             then Value_Id (User.Element (V))
+                             else Value_Id (V));
                         Passed : constant Boolean :=
                           Used (V) = 1
                           and then Reader.Op = Call
@@ -2009,7 +2021,7 @@ package body Landin.IR.In_Place is
                            Value : constant Value_Id :=
                              Nth_Value
                                (Into, Item, Block_Id (Block), Position);
-                           Code : constant Instruction := Code_At (Value);
+                           Code : constant Code_Ref := Code_At (Value);
                            Filling : constant Natural := Fills (Code);
                         begin
                            Through_View (Read_View (Code));
@@ -2070,7 +2082,7 @@ package body Landin.IR.In_Place is
                   Root := Flag_Vectors.To_Vector (False, Slots);
                   for V in 1 .. Held.Values.Count loop
                      declare
-                        Code : constant Instruction := Code_At (Value_Id (V));
+                        Code : constant Code_Ref := Code_At (Value_Id (V));
                      begin
                         if Live (Fills (Code))
                           and then Resolve (Code.Source).Kind = Frame_Slot
@@ -2273,7 +2285,7 @@ package body Landin.IR.In_Place is
                                  declare
                                     Value : constant Value_Id := Nth_Value
                                       (Into, Item, Block_Id (B), Position);
-                                    Code : constant Instruction :=
+                                    Code : constant Code_Ref :=
                                       Code_At (Value);
                                     Filling : constant Natural := Fills (Code);
                                  begin
@@ -2426,7 +2438,7 @@ package body Landin.IR.In_Place is
                   Root := Flag_Vectors.To_Vector (False, Slots);
                   for V in 1 .. Held.Values.Count loop
                      declare
-                        Code : constant Instruction := Code_At (Value_Id (V));
+                        Code : constant Code_Ref := Code_At (Value_Id (V));
                      begin
                         if Live (Fills (Code))
                           and then Resolve (Code.Source).Kind = Frame_Slot
@@ -2441,7 +2453,7 @@ package body Landin.IR.In_Place is
                   Number (Fills_Too => True, Marks => Fill_Epoch);
                   for V in 1 .. Held.Values.Count loop
                      declare
-                        Code : constant Instruction := Code_At (Value_Id (V));
+                        Code : constant Code_Ref := Code_At (Value_Id (V));
                      begin
                         if Control_Flow.Is_Reachable
                           (Graph, Code.In_Block)

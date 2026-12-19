@@ -116,7 +116,13 @@ def z3_query(z3, seconds, model, assertion):
     return status
 
 
-def check_model(z3, seconds, name, model):
+def check_model(z3, seconds, name, model, record=None):
+    """Whether every obligation of MODEL gave its expected answer.
+
+    RECORD, a list when given, receives (group, obligation, status,
+    expected) for each, so a caller can count them; `unknown` is never
+    an expected answer and fails like a wrong one.
+    """
     # Unsatisfiable preconditions would make all the claims vacuously true.
     if z3_query(z3, seconds, model, "") != "sat":
         raise RuntimeError(f"{name} preconditions did not return sat")
@@ -124,6 +130,8 @@ def check_model(z3, seconds, name, model):
     for obligation in model.obligations:
         status = z3_query(z3, seconds, model, f"(assert (not {obligation.claim}))")
         print(f"{name} / {obligation.name} → {status} (expected {obligation.expected})")
+        if record is not None:
+            record.append((name, obligation.name, status, obligation.expected))
         passed &= status == obligation.expected
     return passed
 

@@ -1,0 +1,1032 @@
+--  The library's measured wire part: JSON, CBOR, MessagePack, CSV, TOML,
+--  XML (streaming, DOM and writer), base64, hex, URL and RFC 3339 dates,
+--  each operation as a user calls it.  compiler/tests/measure/library/wire.cc
+--  computes the same operations with nixpkgs' C/C++ libraries (D6917), and
+--  wire.json says which is compared with which.
+--
+--  With no argument each operation runs once at its small size; with `OP
+--  REPS` one operation runs REPS times at its stated size, and `all REPS`
+--  runs every one.  Each line is the operation's name and a 64-bit FNV-1a
+--  checksum over every rep's result.  REPS may be 0, which makes the
+--  inputs and runs nothing, so a script can take the difference.
+
+import core/cbor
+import core/cmp
+import core/csv
+import core/data
+import core/data/xml
+import core/date
+import core/io
+import core/json
+import core/mem
+import core/msgpack
+import core/text
+import core/time
+import core/toml
+import core/vec
+import hosted/blocking
+import hosted/heap
+import strings/base64
+import strings/hex
+import strings/url
+
+memory_of: type = heap.heap
+
+bad_operation: atom
+
+names: [23][]u8 = ["json-read", "json-write",
+                   "cbor-read", "cbor-write",
+                   "msgpack-read", "msgpack-write",
+                   "csv-read", "csv-write",
+                   "toml-read", "toml-write",
+                   "xml-read", "xml-dom", "xml-write",
+                   "base64-encode", "base64-decode",
+                   "hex-encode", "hex-decode",
+                   "url-parse", "url-resolve", "url-encode", "url-decode",
+                   "date-parse-rfc3339", "date-format-rfc3339"]
+
+fnv_offset: u64 = 0xcbf29ce484222325
+
+--- splitmix64's step, the inputs' one source.
+mix: (inout state: u64) -> (value: u64) =
+    state = state +% 0x9e3779b97f4a7c15
+    mut z: u64 = state
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    value = z ^ (z >> 31)
+end mix
+
+--- An i64's two's-complement bits as u64.
+i64_bits: (v: i64) -> (word: u64) =
+    view: ptr u64 = ptr(usize(addr v))
+    word = view.val
+end i64_bits
+
+--- FNV-1a 64 over a u64, low byte first.
+fold_u64: (inout hash: u64, word: u64) -> none =
+    for k in u64(0)..<8 do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 0x100000001b3
+    end for
+end fold_u64
+
+--- FNV-1a 64 over a slice of bytes.
+fold_bytes: (inout hash: u64, bytes: []u8) -> none =
+    for b in bytes do
+        hash = (hash ^ u64(b)) *% 0x100000001b3
+    end for
+end fold_bytes
+
+--- FNV-1a 64 over length then every 16th byte.
+fold_sampled: (inout hash: u64, bytes: []u8) -> none =
+    fold_u64(hash, u64(lenof bytes))
+    mut i: usize = 0
+    while i < lenof bytes do
+        hash = (hash ^ u64(bytes[i])) *% 0x100000001b3
+        i += 16
+    end while
+end fold_sampled
+
+--- Fill a byte slice from consecutive splitmix64 words, low byte first.
+fill_bytes: (inout state: u64, out: []mut u8) -> none =
+    mut i: usize = 0
+    while i < lenof out do
+        word := mix(state)
+        for k in usize(0)..<8 do
+            break when i >= lenof out
+            out[i] = u8((word >> (u64(k) * 8)) & 0xff)
+            inc i
+        end for
+    end while
+end fill_bytes
+
+same: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = cmp.compare(left, right) == cmp.equal
+end same
+
+--- Deterministic record for JSON, CBOR and MessagePack.
+wire_record: type = struct
+    id: u64
+    name_num: u64
+    value: i64
+    ok: bool
+    tags: [4]i64
+end wire_record
+
+make_records: (memory: memory_of, seed: u64, count: usize)
+              -> (items: vec.list(wire_record)) ! mem.out_of_memory =
+    items = vec.new(item: wire_record)
+    try vec.reserve(items, memory, count)
+    mut st: u64 = seed
+    for i in usize(0)..<count do
+        w1 := mix(st)
+        w2 := mix(st)
+        val: i64 = i64(w1 % 200000) - 100000
+        rec: wire_record = (id: u64(i),
+                            name_num: w1 % 10000,
+                            value: val,
+                            ok: (w2 & 1) == 0,
+                            tags: [i64((w2 >> 1) & 1023),
+                                   i64((w2 >> 11) & 1023),
+                                   i64((w2 >> 21) & 1023),
+                                   i64((w2 >> 31) & 1023)])
+        try vec.push(items, memory, rec)
+    end for
+end make_records
+
+--- Format "item-XXXX" (9 bytes) into buf.
+format_item_name: (num: u64, buf: []mut u8) -> none =
+    buf[0] = u8('i')
+    buf[1] = u8('t')
+    buf[2] = u8('e')
+    buf[3] = u8('m')
+    buf[4] = u8('-')
+    buf[5] = u8('0') + u8((num / 1000) % 10)
+    buf[6] = u8('0') + u8((num / 100) % 10)
+    buf[7] = u8('0') + u8((num / 10) % 10)
+    buf[8] = u8('0') + u8(num % 10)
+end format_item_name
+
+--- Generic writer for an array of wire_record via data.writer.
+write_records: (t: type is data.writer, w: ptr mut t, items: []wire_record)
+               -> none ! data.refused | data.full =
+    try t.begin_list(w, lenof items)
+    mut name_buf: [9]u8 = zeroed
+    for i in usize(0)..<lenof items do
+        rec := items[i]
+        format_item_name(rec.name_num, name_buf)
+        try t.begin_record(w, 5)
+        try t.key(w, "id")
+        try t.unsigned(w, rec.id)
+        try t.key(w, "name")
+        try t.text(w, name_buf)
+        try t.key(w, "value")
+        try t.integer(w, rec.value)
+        try t.key(w, "ok")
+        try t.boolean(w, rec.ok)
+        try t.key(w, "tags")
+        try t.begin_list(w, 4)
+        for k in usize(0)..<4 do
+            try t.integer(w, rec.tags[k])
+        end for
+        try t.end_list(w)
+        try t.end_record(w)
+    end for
+    try t.end_list(w)
+end write_records
+
+--- Generic reader for an array of wire_record via data.reader.
+read_records: (t: type is data.reader, r: ptr mut t, inout hash: u64)
+              -> none ! data.refused =
+    mut outer := try t.begin_list(r)
+    while try t.more(r, outer) do
+        mut obj := try t.begin_record(r)
+        while try t.more(r, obj) do
+            k := try t.key(r)
+            if same(k, "id") then
+                fold_u64(hash, try t.unsigned(r))
+            elsif same(k, "name") then
+                fold_bytes(hash, try t.text(r))
+            elsif same(k, "value") then
+                fold_u64(hash, i64_bits(try t.integer(r)))
+            elsif same(k, "ok") then
+                fold_u64(hash, if try t.boolean(r) then 1 else 0 end if)
+            elsif same(k, "tags") then
+                mut arr := try t.begin_list(r)
+                while try t.more(r, arr) do
+                    fold_u64(hash, i64_bits(try t.integer(r)))
+                end while
+                try t.end_list(r, arr)
+            else
+                try t.skip(r)
+            end if
+        end while
+        try t.end_record(r, obj)
+    end while
+    try t.end_list(r, outer)
+end read_records
+
+--- Allocate a list of `count` copies of `fill`.
+zero_list: (item: type, memory: memory_of, count: usize, fill: item)
+           -> (buf: vec.list(item)) ! mem.out_of_memory =
+    buf = vec.new(item: item)
+    try vec.reserve(buf, memory, count)
+    for i in usize(0)..<count do
+        _ = i
+        try vec.push(buf, memory, fill)
+    end for
+end zero_list
+
+zero_bytes: (memory: memory_of, count: usize)
+            -> (buf: vec.list(u8)) ! mem.out_of_memory =
+    buf = try zero_list(item: u8, memory: memory, count: count, fill: 0)
+end zero_bytes
+
+--  1: json-read
+op_json_read: (memory: memory_of, count: usize, reps: usize)
+              -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut items := try make_records(memory, 1, count)
+    defer vec.release(items, memory)
+    mut buf := try zero_bytes(memory, count * 128 + 64)
+    defer vec.release(buf, memory)
+    raw_buf := vec.used(buf)
+    mut w := json.write(raw_buf)
+    try write_records(t: json.writer, w: addr w, items: vec.used(items))
+    encoded := raw_buf[0..<json.written(addr w)]
+    mut scratch: [256]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut r := json.read(encoded, scratch)
+        try read_records(t: json.reader, r: addr r, hash: result)
+        try json.finish(addr r)
+    end for
+end op_json_read
+
+--  2: json-write
+op_json_write: (memory: memory_of, count: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut items := try make_records(memory, 2, count)
+    defer vec.release(items, memory)
+    mut buf := try zero_bytes(memory, count * 128 + 64)
+    defer vec.release(buf, memory)
+    raw_buf := vec.used(buf)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut w := json.write(raw_buf)
+        try write_records(t: json.writer, w: addr w, items: vec.used(items))
+        fold_sampled(result, raw_buf[0..<json.written(addr w)])
+    end for
+end op_json_write
+
+--  3: cbor-read
+op_cbor_read: (memory: memory_of, count: usize, reps: usize)
+              -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut items := try make_records(memory, 3, count)
+    defer vec.release(items, memory)
+    mut buf := try zero_bytes(memory, count * 96 + 64)
+    defer vec.release(buf, memory)
+    raw_buf := vec.used(buf)
+    mut w := cbor.write(raw_buf)
+    try write_records(t: cbor.writer, w: addr w, items: vec.used(items))
+    encoded := raw_buf[0..<cbor.written(addr w)]
+    mut scratch: [256]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut r := cbor.read(encoded, scratch)
+        try read_records(t: cbor.reader, r: addr r, hash: result)
+    end for
+end op_cbor_read
+
+--  4: cbor-write
+op_cbor_write: (memory: memory_of, count: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut items := try make_records(memory, 4, count)
+    defer vec.release(items, memory)
+    mut buf := try zero_bytes(memory, count * 96 + 64)
+    defer vec.release(buf, memory)
+    raw_buf := vec.used(buf)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut w := cbor.write(raw_buf)
+        try write_records(t: cbor.writer, w: addr w, items: vec.used(items))
+        fold_sampled(result, raw_buf[0..<cbor.written(addr w)])
+    end for
+end op_cbor_write
+
+--  5: msgpack-read
+op_msgpack_read: (memory: memory_of, count: usize, reps: usize)
+                 -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut items := try make_records(memory, 5, count)
+    defer vec.release(items, memory)
+    mut buf := try zero_bytes(memory, count * 96 + 64)
+    defer vec.release(buf, memory)
+    raw_buf := vec.used(buf)
+    mut w := msgpack.write(raw_buf)
+    try write_records(t: msgpack.writer, w: addr w, items: vec.used(items))
+    encoded := raw_buf[0..<msgpack.written(addr w)]
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut r := msgpack.read(encoded)
+        try read_records(t: msgpack.reader, r: addr r, hash: result)
+    end for
+end op_msgpack_read
+
+--  6: msgpack-write
+op_msgpack_write: (memory: memory_of, count: usize, reps: usize)
+                  -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut items := try make_records(memory, 6, count)
+    defer vec.release(items, memory)
+    mut buf := try zero_bytes(memory, count * 96 + 64)
+    defer vec.release(buf, memory)
+    raw_buf := vec.used(buf)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut w := msgpack.write(raw_buf)
+        try write_records(t: msgpack.writer, w: addr w, items: vec.used(items))
+        fold_sampled(result, raw_buf[0..<msgpack.written(addr w)])
+    end for
+end op_msgpack_write
+
+--  7 & 8: CSV rows (6 fields each, with commas and quotes in field 2).
+write_csv_rows: (w: ptr mut csv.writer, seed: u64, rows: usize)
+                -> none ! data.refused | data.full =
+    mut st: u64 = seed
+    mut f0: [16]u8 = zeroed
+    mut f1: [9]u8 = zeroed
+    mut f3: [16]u8 = zeroed
+    mut f5: [16]u8 = zeroed
+    for i in usize(0)..<rows do
+        w1 := mix(st)
+        w2 := mix(st)
+        mut b0 := text.over(f0)
+        text.append_u64(b0, u64(i)) else none
+        format_item_name(w1 % 10000, f1)
+        mut b3 := text.over(f3)
+        text.append_i64(b3, i64(w1 % 100000) - 50000) else none
+        mut b5 := text.over(f5)
+        text.append_u64(b5, w2 % 1000000) else none
+        try csv.start_row(w, 6)
+        try csv.write_field(w, text.used(b0))
+        try csv.write_field(w, f1)
+        if (w2 & 3) == 0 then
+            try csv.write_field(w, "alpha, \"beta\", gamma")
+        else
+            try csv.write_field(w, "plain-note")
+        end if
+        try csv.write_field(w, text.used(b3))
+        try csv.write_field(w, if (w2 & 4) == 0 then "true" else "false" end if)
+        try csv.write_field(w, text.used(b5))
+        try csv.finish_row(w)
+    end for
+end write_csv_rows
+
+op_csv_read: (memory: memory_of, rows: usize, reps: usize)
+             -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut buf := try zero_bytes(memory, rows * 96 + 64)
+    defer vec.release(buf, memory)
+    raw_buf := vec.used(buf)
+    mut w := csv.write(raw_buf, u8(','))
+    try write_csv_rows(addr w, 7, rows)
+    encoded := raw_buf[0..<csv.written(addr w)]
+    mut scratch: [256]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut r := csv.read(encoded, scratch, u8(','))
+        while csv.has_row(addr r) do
+            mut f := try csv.begin_row(addr r)
+            while try csv.more(addr r, f) do
+                field := try csv.field(addr r)
+                fold_u64(result, u64(lenof field))
+                fold_bytes(result, field)
+            end while
+            try csv.end_row(addr r, f)
+        end while
+    end for
+end op_csv_read
+
+op_csv_write: (memory: memory_of, rows: usize, reps: usize)
+              -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut buf := try zero_bytes(memory, rows * 96 + 64)
+    defer vec.release(buf, memory)
+    raw_buf := vec.used(buf)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut w := csv.write(raw_buf, u8(','))
+        try write_csv_rows(addr w, 8, rows)
+        fold_sampled(result, raw_buf[0..<csv.written(addr w)])
+    end for
+end op_csv_write
+
+--  9: toml-read
+op_toml_read: (memory: memory_of, count: usize, reps: usize)
+              -> (result: u64) ! mem.out_of_memory | data.refused | data.full | text.invalid_format =
+    mut items := try make_records(memory, 9, count)
+    defer vec.release(items, memory)
+    mut doc_buf := try zero_bytes(memory, count * 140 + 64)
+    defer vec.release(doc_buf, memory)
+    mut tb := text.over(vec.used(doc_buf))
+    item_slice := vec.used(items)
+    mut name_buf: [9]u8 = zeroed
+    for i in usize(0)..<count do
+        rec := item_slice[i]
+        format_item_name(rec.name_num, name_buf)
+        name_slice: []u8 = name_buf[0..<9]
+        ok_str: []u8 = if rec.ok then "true" else "false" end if
+        try text.format(tb, "[section_{}]\nid = {}\nname = \"{}\"\nvalue = {}\nok = {}\ntags = [{}, {}, {}, {}]\n",
+                        [any(addr i), any(addr rec.id), any(addr name_slice),
+                         any(addr rec.value), any(addr ok_str),
+                         any(addr rec.tags[0]), any(addr rec.tags[1]),
+                         any(addr rec.tags[2]), any(addr rec.tags[3])])
+    end for
+    src := text.used(tb)
+    zero_node: toml.node = zeroed
+    mut nodes := try zero_list(item: toml.node, memory: memory, count: count * 12 + 16, fill: zero_node)
+    defer vec.release(nodes, memory)
+    mut store := try zero_bytes(memory, count * 64 + 64)
+    defer vec.release(store, memory)
+    mut sec_name: [24]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut r := toml.read(src, vec.used(nodes), vec.used(store), true)
+        try toml.finish(addr r)
+        for i in usize(0)..<count do
+            mut sb := text.over(sec_name)
+            try text.format(sb, "section_{}", [any(addr i)])
+            sec := toml.member(addr r, 0, text.used(sb))
+            v_id := toml.value(addr r, toml.member(addr r, sec, "id"))
+            fold_u64(result, i64_bits(v_id.whole))
+            fold_bytes(result, toml.content(addr r, toml.member(addr r, sec, "name")))
+            v_val := toml.value(addr r, toml.member(addr r, sec, "value"))
+            fold_u64(result, i64_bits(v_val.whole))
+            v_ok := toml.value(addr r, toml.member(addr r, sec, "ok"))
+            fold_u64(result, if v_ok.truth then 1 else 0 end if)
+        end for
+    end for
+end op_toml_read
+
+--  10: toml-write (fold non-space, non-quote bytes so both writers agree).
+fold_toml_canonical: (inout hash: u64, bytes: []u8) -> none =
+    for b in bytes do
+        if b <> u8(' ') and b <> u8('"') and b <> u8('\'') then
+            hash = (hash ^ u64(b)) *% 0x100000001b3
+        end if
+    end for
+end fold_toml_canonical
+
+op_toml_write: (memory: memory_of, count: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut items := try make_records(memory, 10, count)
+    defer vec.release(items, memory)
+    mut out := try zero_bytes(memory, count * 48 + 64)
+    defer vec.release(out, memory)
+    out_buf := vec.used(out)
+    item_slice := vec.used(items)
+    mut key_buf: [5]u8 = zeroed
+    mut name_buf: [9]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut w := toml.write(out_buf)
+        for i in usize(0)..<count do
+            rec := item_slice[i]
+            key_buf[0] = u8('k')
+            key_buf[1] = u8('0') + u8((i / 1000) % 10)
+            key_buf[2] = u8('0') + u8((i / 100) % 10)
+            key_buf[3] = u8('0') + u8((i / 10) % 10)
+            key_buf[4] = u8('0') + u8(i % 10)
+            format_item_name(rec.name_num, name_buf)
+            try toml.write_string(addr w, key_buf, name_buf)
+        end for
+        fold_toml_canonical(result, out_buf[0..<toml.written(addr w)])
+    end for
+end op_toml_write
+
+--  11, 12, 13: XML (streaming read, DOM read, write).
+build_xml_doc: (memory: memory_of, items: []wire_record, inout used_len: usize)
+               -> (buf: vec.list(u8)) ! mem.out_of_memory | data.refused | data.full =
+    buf = try zero_bytes(memory, lenof items * 128 + 64)
+    mut stack: [16]xml.write_frame = zeroed
+    mut w := xml.write_over(vec.used(buf), stack)
+    try xml.start_tag(addr w, "root")
+    mut id_buf: [16]u8 = zeroed
+    mut val_buf: [16]u8 = zeroed
+    mut name_buf: [9]u8 = zeroed
+    for i in usize(0)..<lenof items do
+        rec := items[i]
+        mut ib := text.over(id_buf)
+        text.append_u64(ib, rec.id) else none
+        mut vb := text.over(val_buf)
+        text.append_i64(vb, rec.value) else none
+        format_item_name(rec.name_num, name_buf)
+        try xml.start_tag(addr w, "item")
+        try xml.write_attribute(addr w, "id", text.used(ib))
+        try xml.write_attribute(addr w, "kind", if rec.ok then "a" else "b" end if)
+        try xml.start_tag(addr w, "name")
+        try xml.write_text(addr w, name_buf)
+        try xml.end_tag(addr w)
+        try xml.start_tag(addr w, "value")
+        try xml.write_text(addr w, text.used(vb))
+        try xml.end_tag(addr w)
+        try xml.end_tag(addr w)
+    end for
+    try xml.end_tag(addr w)
+    _ = try xml.finish(addr w)
+    used_len = xml.written_length(addr w)
+end build_xml_doc
+
+op_xml_read: (memory: memory_of, count: usize, reps: usize)
+             -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut items := try make_records(memory, 11, count)
+    defer vec.release(items, memory)
+    mut doc_len: usize = 0
+    mut doc := try build_xml_doc(memory, vec.used(items), doc_len)
+    defer vec.release(doc, memory)
+    doc_raw := vec.used(doc)
+    src := doc_raw[0..<doc_len]
+    mut stack: [16]xml.frame = zeroed
+    mut bindings: [16]xml.binding = zeroed
+    mut attrs: [16]xml.attr_slot = zeroed
+    mut scratch: [256]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut p := xml.parse(src, stack, bindings, attrs, scratch)
+        loop do
+            ev := try xml.next(addr p)
+            break when ev.what == xml.end_document
+            if ev.what == xml.start_element then
+                fold_bytes(result, ev.name)
+                if same(ev.name, "item") then
+                    id_val := (xml.attribute_named(addr p, "id") else "")
+                    kind_val := (xml.attribute_named(addr p, "kind") else "")
+                    fold_bytes(result, id_val)
+                    fold_bytes(result, kind_val)
+                end if
+            elsif ev.what == xml.text then
+                fold_bytes(result, ev.value)
+            end if
+        end loop
+    end for
+end op_xml_read
+
+op_xml_dom: (memory: memory_of, count: usize, reps: usize)
+            -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut items := try make_records(memory, 12, count)
+    defer vec.release(items, memory)
+    mut doc_len: usize = 0
+    mut doc_bytes := try build_xml_doc(memory, vec.used(items), doc_len)
+    defer vec.release(doc_bytes, memory)
+    doc_raw := vec.used(doc_bytes)
+    src := doc_raw[0..<doc_len]
+    mut stack: [16]xml.frame = zeroed
+    mut bindings: [16]xml.binding = zeroed
+    mut attrs: [16]xml.attr_slot = zeroed
+    mut scratch: [256]u8 = zeroed
+    zn: xml.dom_node = zeroed
+    mut dnodes := try zero_list(item: xml.dom_node, memory: memory, count: count * 6 + 16, fill: zn)
+    defer vec.release(dnodes, memory)
+    za: xml.dom_attr = zeroed
+    mut dattrs := try zero_list(item: xml.dom_attr, memory: memory, count: count * 3 + 16, fill: za)
+    defer vec.release(dattrs, memory)
+    zns: xml.dom_ns = zeroed
+    mut dns := try zero_list(item: xml.dom_ns, memory: memory, count: 16, fill: zns)
+    defer vec.release(dns, memory)
+    mut dstore := try zero_bytes(memory, count * 64 + 64)
+    defer vec.release(dstore, memory)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut p := xml.parse(src, stack, bindings, attrs, scratch)
+        mut dom := xml.document_over(vec.used(dnodes), vec.used(dattrs),
+                                     vec.used(dns), vec.used(dstore))
+        try xml.read_document(addr p, addr dom)
+        root := xml.doc_root(addr dom)
+        mut child := xml.node_first_child(addr dom, root)
+        while child <> data.unknown do
+            id_val := (xml.node_attr(addr dom, child, "id") else "")
+            kind_val := (xml.node_attr(addr dom, child, "kind") else "")
+            fold_bytes(result, id_val)
+            fold_bytes(result, kind_val)
+            name_node := (xml.child_named(addr dom, child, "name") else data.unknown)
+            if name_node <> data.unknown then
+                t := (xml.element_text(addr dom, name_node) else "")
+                fold_bytes(result, t)
+            end if
+            val_node := (xml.child_named(addr dom, child, "value") else data.unknown)
+            if val_node <> data.unknown then
+                t := (xml.element_text(addr dom, val_node) else "")
+                fold_bytes(result, t)
+            end if
+            child = xml.node_next_sibling(addr dom, child)
+        end while
+    end for
+end op_xml_dom
+
+op_xml_write: (memory: memory_of, count: usize, reps: usize)
+              -> (result: u64) ! mem.out_of_memory | data.refused | data.full =
+    mut items := try make_records(memory, 13, count)
+    defer vec.release(items, memory)
+    mut buf := try zero_bytes(memory, count * 128 + 64)
+    defer vec.release(buf, memory)
+    mut stack: [16]xml.write_frame = zeroed
+    item_slice := vec.used(items)
+    mut id_buf: [16]u8 = zeroed
+    mut val_buf: [16]u8 = zeroed
+    mut name_buf: [9]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut w := xml.write_over(vec.used(buf), stack)
+        try xml.start_tag(addr w, "root")
+        for i in usize(0)..<count do
+            rec := item_slice[i]
+            mut ib := text.over(id_buf)
+            text.append_u64(ib, rec.id) else none
+            mut vb := text.over(val_buf)
+            text.append_i64(vb, rec.value) else none
+            format_item_name(rec.name_num, name_buf)
+            try xml.start_tag(addr w, "item")
+            try xml.write_attribute(addr w, "id", text.used(ib))
+            try xml.write_attribute(addr w, "kind", if rec.ok then "a" else "b" end if)
+            try xml.start_tag(addr w, "name")
+            try xml.write_text(addr w, name_buf)
+            try xml.end_tag(addr w)
+            try xml.start_tag(addr w, "value")
+            try xml.write_text(addr w, text.used(vb))
+            try xml.end_tag(addr w)
+            try xml.end_tag(addr w)
+        end for
+        try xml.end_tag(addr w)
+        written := try xml.finish(addr w)
+        fold_sampled(result, written)
+    end for
+end op_xml_write
+
+--  14 & 15: base64
+op_base64_encode: (memory: memory_of, size: usize, reps: usize)
+                  -> (result: u64) ! mem.out_of_memory =
+    mut st: u64 = 14
+    mut raw := try zero_bytes(memory, size)
+    defer vec.release(raw, memory)
+    fill_bytes(st, vec.used(raw))
+    mut out := try zero_bytes(memory, (size + 2) / 3 * 4 + 4)
+    defer vec.release(out, memory)
+    out_buf := vec.used(out)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        n := try base64.encode(vec.used(raw), out_buf, base64.standard, base64.padded)
+        fold_sampled(result, out_buf[0..<n])
+    end for
+end op_base64_encode
+
+op_base64_decode: (memory: memory_of, size: usize, reps: usize)
+                  -> (result: u64) ! mem.out_of_memory | base64.malformed =
+    mut st: u64 = 15
+    mut raw := try zero_bytes(memory, size)
+    defer vec.release(raw, memory)
+    fill_bytes(st, vec.used(raw))
+    mut enc := try zero_bytes(memory, (size + 2) / 3 * 4 + 4)
+    defer vec.release(enc, memory)
+    enc_buf := vec.used(enc)
+    enc_len := try base64.encode(vec.used(raw), enc_buf, base64.standard, base64.padded)
+    mut out := try zero_bytes(memory, size + 4)
+    defer vec.release(out, memory)
+    out_buf := vec.used(out)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        n := try base64.decode(enc_buf[0..<enc_len], out_buf,
+                               base64.standard, base64.padded)
+        fold_sampled(result, out_buf[0..<n])
+    end for
+end op_base64_decode
+
+--  16 & 17: hex
+op_hex_encode: (memory: memory_of, size: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory =
+    mut st: u64 = 16
+    mut raw := try zero_bytes(memory, size)
+    defer vec.release(raw, memory)
+    fill_bytes(st, vec.used(raw))
+    mut out := try zero_bytes(memory, size * 2)
+    defer vec.release(out, memory)
+    out_buf := vec.used(out)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        n := try hex.encode(vec.used(raw), out_buf, hex.lower)
+        fold_sampled(result, out_buf[0..<n])
+    end for
+end op_hex_encode
+
+op_hex_decode: (memory: memory_of, size: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory | hex.malformed =
+    mut st: u64 = 17
+    mut raw := try zero_bytes(memory, size)
+    defer vec.release(raw, memory)
+    fill_bytes(st, vec.used(raw))
+    mut enc := try zero_bytes(memory, size * 2)
+    defer vec.release(enc, memory)
+    _ = try hex.encode(vec.used(raw), vec.used(enc), hex.lower)
+    mut out := try zero_bytes(memory, size)
+    defer vec.release(out, memory)
+    out_buf := vec.used(out)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        n := try hex.decode(vec.used(enc), out_buf)
+        fold_sampled(result, out_buf[0..<n])
+    end for
+end op_hex_decode
+
+--  18, 19, 20, 21: strings/url
+op_url_parse: (memory: memory_of, count: usize, reps: usize)
+              -> (result: u64) ! mem.out_of_memory | url.invalid_url | text.invalid_format =
+    mut st: u64 = 18
+    mut buf := try zero_bytes(memory, count * 80 + 64)
+    defer vec.release(buf, memory)
+    mut starts := vec.new(item: usize)
+    defer vec.release(starts, memory)
+    try vec.reserve(starts, memory, count + 1)
+    mut tb := text.over(vec.used(buf))
+    for i in usize(0)..<count do
+        _ = i
+        try vec.push(starts, memory, text.length(tb))
+        w := mix(st)
+        h := w % 1000
+        p := (w >> 10) % 100
+        q := (w >> 20) % 10000
+        f := (w >> 34) % 100
+        try text.format(tb, "https://host{}.example.com:8080/api/v{}/items?id={}&ok=1#sec{}",
+                        [any(addr h), any(addr p), any(addr q), any(addr f)])
+    end for
+    try vec.push(starts, memory, text.length(tb))
+    all := text.used(tb)
+    offs := vec.used(starts)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<count do
+            r := try url.parse(all[offs[i]..<offs[i + 1]])
+            len_sum: u64 = u64(r.scheme.past - r.scheme.first)
+                           + u64(r.host.past - r.host.first)
+                           + u64(r.port.past - r.port.first)
+                           + u64(r.path.past - r.path.first)
+                           + u64(r.query.past - r.query.first)
+                           + u64(r.fragment.past - r.fragment.first)
+            fold_u64(result, len_sum)
+        end for
+    end for
+end op_url_parse
+
+op_url_resolve: (memory: memory_of, count: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory | url.invalid_url | text.invalid_format =
+    mut st: u64 = 19
+    base: []u8 = "https://example.com/a/b/c/d"
+    mut buf := try zero_bytes(memory, count * 48 + 64)
+    defer vec.release(buf, memory)
+    mut starts := vec.new(item: usize)
+    defer vec.release(starts, memory)
+    try vec.reserve(starts, memory, count + 1)
+    mut tb := text.over(vec.used(buf))
+    for i in usize(0)..<count do
+        _ = i
+        try vec.push(starts, memory, text.length(tb))
+        w := mix(st)
+        kind := w & 3
+        n := (w >> 4) % 1000
+        if kind == 0 then
+            try text.format(tb, "../x/y{}?k=1", [any(addr n)])
+        elsif kind == 1 then
+            try text.format(tb, "./item/{}/view", [any(addr n)])
+        elsif kind == 2 then
+            try text.format(tb, "/root/{}#top", [any(addr n)])
+        else
+            try text.format(tb, "../../z/{}", [any(addr n)])
+        end if
+    end for
+    try vec.push(starts, memory, text.length(tb))
+    all := text.used(tb)
+    offs := vec.used(starts)
+    mut out: [128]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<count do
+            n := try url.resolve(base, all[offs[i]..<offs[i + 1]], out)
+            fold_bytes(result, out[0..<n])
+        end for
+    end for
+end op_url_resolve
+
+op_url_encode: (memory: memory_of, count: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory =
+    mut st: u64 = 20
+    alpha: []u8 = "abcdef0123456789 -._~/+&=:%?#@"
+    mut raw := try zero_bytes(memory, count * 48)
+    defer vec.release(raw, memory)
+    rb := vec.used(raw)
+    for i in usize(0)..<lenof rb do
+        rb[i] = alpha[usize(mix(st) % u64(lenof alpha))]
+    end for
+    mut out: [160]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<count do
+            n := try url.encode(rb[i * 48..<(i + 1) * 48], out)
+            fold_bytes(result, out[0..<n])
+        end for
+    end for
+end op_url_encode
+
+op_url_decode: (memory: memory_of, count: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory | url.invalid_url =
+    mut st: u64 = 21
+    alpha: []u8 = "abcdef0123456789 -._~/+&=:%?#@"
+    mut raw := try zero_bytes(memory, count * 48)
+    defer vec.release(raw, memory)
+    rb := vec.used(raw)
+    for i in usize(0)..<lenof rb do
+        rb[i] = alpha[usize(mix(st) % u64(lenof alpha))]
+    end for
+    mut enc := try zero_bytes(memory, count * 144 + 64)
+    defer vec.release(enc, memory)
+    mut starts := vec.new(item: usize)
+    defer vec.release(starts, memory)
+    try vec.reserve(starts, memory, count + 1)
+    mut pos: usize = 0
+    eb := vec.used(enc)
+    for i in usize(0)..<count do
+        try vec.push(starts, memory, pos)
+        n := try url.encode(rb[i * 48..<(i + 1) * 48], eb[pos..<lenof eb])
+        pos += n
+    end for
+    try vec.push(starts, memory, pos)
+    offs := vec.used(starts)
+    mut out: [64]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<count do
+            n := try url.decode(eb[offs[i]..<offs[i + 1]], out)
+            fold_bytes(result, out[0..<n])
+        end for
+    end for
+end op_url_decode
+
+--  22 & 23: core/date RFC 3339 parse and format
+offset_table: [6]i32 = [-28800, -18000, 3600, 7200, 19800, 32400]
+
+op_date_parse: (memory: memory_of, count: usize, reps: usize)
+               -> (result: u64) ! mem.out_of_memory | date.invalid_date | date.invalid_time | date.invalid_offset | date.invalid_text =
+    mut st: u64 = 22
+    mut buf := try zero_bytes(memory, count * 32 + 64)
+    defer vec.release(buf, memory)
+    mut starts := vec.new(item: usize)
+    defer vec.release(starts, memory)
+    try vec.reserve(starts, memory, count + 1)
+    mut tb := text.over(vec.used(buf))
+    for i in usize(0)..<count do
+        _ = i
+        try vec.push(starts, memory, text.length(tb))
+        w := mix(st)
+        secs: i64 = i64(w % 3000000000)
+        off := offset_table[usize((w >> 32) % 6)]
+        m := try date.moment_of((seconds: secs, nanoseconds: 0), off)
+        try date.append_rfc3339(tb, m, 0)
+    end for
+    try vec.push(starts, memory, text.length(tb))
+    all := text.used(tb)
+    offs := vec.used(starts)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<count do
+            m := try date.parse_rfc3339(all[offs[i]..<offs[i + 1]])
+            w := date.wall_of(m)
+            fold_u64(result, i64_bits(w.seconds))
+        end for
+    end for
+end op_date_parse
+
+op_date_format: (memory: memory_of, count: usize, reps: usize)
+                -> (result: u64) ! mem.out_of_memory | date.invalid_date | date.invalid_offset =
+    mut st: u64 = 23
+    mut moments := vec.new(item: date.moment)
+    defer vec.release(moments, memory)
+    try vec.reserve(moments, memory, count)
+    for i in usize(0)..<count do
+        _ = i
+        w := mix(st)
+        secs: i64 = i64(w % 3000000000)
+        off := offset_table[usize((w >> 32) % 6)]
+        try vec.push(moments, memory, try date.moment_of((seconds: secs, nanoseconds: 0), off))
+    end for
+    ms := vec.used(moments)
+    mut out: [32]u8 = zeroed
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        for i in usize(0)..<count do
+            mut tb := text.over(out)
+            try date.append_rfc3339(tb, ms[i], 0)
+            fold_bytes(result, text.used(tb))
+        end for
+    end for
+end op_date_format
+
+run: (memory: memory_of, which: usize, small: bool, reps: usize)
+     -> (checksum: u64) ! ... =
+    recs: usize = if small then 20 else 2000 end if
+    csv_rows: usize = if small then 50 else 10000 end if
+    toml_n: usize = if small then 10 else 500 end if
+    blob: usize = if small then 4096 else 1048576 end if
+    url_p: usize = if small then 100 else 20000 end if
+    url_n: usize = if small then 50 else 10000 end if
+    date_n: usize = if small then 100 else 50000 end if
+    if which == 0 then
+        checksum = try op_json_read(memory, recs, reps)
+    elsif which == 1 then
+        checksum = try op_json_write(memory, recs, reps)
+    elsif which == 2 then
+        checksum = try op_cbor_read(memory, recs, reps)
+    elsif which == 3 then
+        checksum = try op_cbor_write(memory, recs, reps)
+    elsif which == 4 then
+        checksum = try op_msgpack_read(memory, recs, reps)
+    elsif which == 5 then
+        checksum = try op_msgpack_write(memory, recs, reps)
+    elsif which == 6 then
+        checksum = try op_csv_read(memory, csv_rows, reps)
+    elsif which == 7 then
+        checksum = try op_csv_write(memory, csv_rows, reps)
+    elsif which == 8 then
+        checksum = try op_toml_read(memory, toml_n, reps)
+    elsif which == 9 then
+        checksum = try op_toml_write(memory, toml_n, reps)
+    elsif which == 10 then
+        checksum = try op_xml_read(memory, recs, reps)
+    elsif which == 11 then
+        checksum = try op_xml_dom(memory, recs, reps)
+    elsif which == 12 then
+        checksum = try op_xml_write(memory, recs, reps)
+    elsif which == 13 then
+        checksum = try op_base64_encode(memory, blob, reps)
+    elsif which == 14 then
+        checksum = try op_base64_decode(memory, blob, reps)
+    elsif which == 15 then
+        checksum = try op_hex_encode(memory, blob, reps)
+    elsif which == 16 then
+        checksum = try op_hex_decode(memory, blob, reps)
+    elsif which == 17 then
+        checksum = try op_url_parse(memory, url_p, reps)
+    elsif which == 18 then
+        checksum = try op_url_resolve(memory, url_n, reps)
+    elsif which == 19 then
+        checksum = try op_url_encode(memory, url_n, reps)
+    elsif which == 20 then
+        checksum = try op_url_decode(memory, url_n, reps)
+    elsif which == 21 then
+        checksum = try op_date_parse(memory, date_n, reps)
+    else
+        checksum = try op_date_format(memory, date_n, reps)
+    end if
+end run
+
+report: (host: blocking.host, name: []u8, checksum: u64)
+        -> none ! io.io_failed | mem.out_of_memory | text.invalid_format =
+    mut storage: [128]u8 = zeroed
+    mut line := text.over(storage)
+    try text.format(line, "{} {}\n", [any(addr name), any(addr checksum)])
+    try io.write(host, io.out(host), text.used(line))
+end report
+
+measure: (host: blocking.host) -> none ! ... =
+    memory := heap.new()
+    first: usize = 0
+    second: usize = 1
+    asked := io.argument(host, first) else (problem)
+        _ = problem
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(memory, which, true, 1))
+        end for
+        return
+    end
+    operation: []u8 = text.os_string_bytes(asked)
+    reps: usize = try text.parse_usize(text.os_string_bytes(try io.argument(host, second)))
+    if same(operation, "all") then
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(memory, which, false, reps))
+        end for
+        return
+    end if
+    for which in usize(0)..<lenof names do
+        if same(operation, names[which]) then
+            try report(host, names[which], try run(memory, which, false, reps))
+            return
+        end if
+    end for
+    fail bad_operation
+end measure
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    measure(host) else (problem)
+        _ = problem
+        io.write(host, io.err(host),
+                 "usage: measure-library-wire [OP REPS | all REPS]\n") else none
+        return
+    end
+    code = 0
+end main

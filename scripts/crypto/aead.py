@@ -116,6 +116,7 @@ def vectors(directory, seal, unseal):
         if (valid, invalid) != COUNTS[algorithm]:
             raise ValueError("incomplete Wycheproof coverage")
         print(f"PASS {name(algorithm)} Wycheproof {valid} valid, {invalid} invalid")
+    return {name(algorithm): tuple(pair) for algorithm, pair in counts.items()}
 
 
 def compare(algorithm, wolf, seal, unseal):
@@ -134,6 +135,7 @@ def compare(algorithm, wolf, seal, unseal):
                 invoke(unseal, *args, ct, bytes(bad)) is not None):
             raise ValueError(f"{name(algorithm)} mismatch at case {index}")
     print(f"PASS {name(algorithm)} {len(lengths)} wolfSSL comparisons")
+    return len(lengths)
 
 
 def benchmark(algorithm, label, seal):

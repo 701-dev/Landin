@@ -295,10 +295,10 @@ explanation of placement choices beyond instruction selection. Gate run
 
 ### R16.96 — Optimizing passes rewrite in place
 
-Status: planned
+Status: complete
 Depends on: none
 
-Takes `SR-3453`. The optimizing passes rebuild the whole program's code
+Takes SR-3453. The optimizing passes rebuild the whole program's code
 vector by appending 320-byte instructions, and readers copy a record for
 each element they look at: copying is 13% to 17% of a large compile's
 samples at `speed` and vector growth another 8% to 18%, and
@@ -318,6 +318,32 @@ and 17 origins, a cyclic join and a compaction that removes nothing; the
 determinism manifest and every size baseline byte-identical to the base
 on every target; `SR-3453` deleted, or cut to the rebuilds left with
 their measured cost.
+
+Done: `Landin.IR.Origins.Fenced` uses a bounded 16-element value set with
+overflow preserved and reused scratch buffers; `Landin.IR.Rewriting.Compact`
+compacts `Code`, `Blocks` and `Assembly_Operands` in place and truncates
+once when `Additions` is empty (pre-reserving when non-empty); `Hoisting`,
+`Distinct_Scalars`, `If_Conversion`, `Loop_Vectors`, `Step_Vectors`,
+`In_Place`, `Simplification` and `Scalar_Replacement` read instructions by
+`Constant_Reference`, skip `If_Conversion`'s rebuild when no branches
+convert, pre-reserve capacities, and reuse main-loop operand vectors
+(`Distinct_Scalars.One` and `Hoisting.Remake` keep local operand scratch).
+Release `refine compile --emit asm --optimize speed` user instructions vs
+base `97f8cef0398b` (`measure-library-linalg` / `regex-redux` / `pidigits`):
+base 17.66B / 9.78B / 3.76B (523.1 / 317.1 / 148.4 MiB RSS); `Origins` alone
+-4.23% / -3.82% / -3.68%; `Compact` alone -3.01% / -2.21% / -2.09%; five
+passes alone -2.97% / -2.43% / -2.40%; extra readers alone -2.90% / -2.37% /
+-2.39%; all together 15.48B (-12.33%, 523.4 MiB) / 8.77B (-10.32%, 317.7
+MiB) / 3.38B (-10.04%, 146.0 MiB). Self copying (`memmove`/`memcpy`) fell
+21.65% / 17.20% / 17.56% to 15.25% / 11.73% / 12.53%; inclusive
+`Code_Vectors.Insert__4` fell 2.00% / 1.62% / 1.23% to 0.58% / 0.50% /
+0.55%. All 80,190 determinism manifest entries (310 fixtures, all targets)
+are byte-identical (`sha256: 5477fa19...`); `modes` (38,620 requests) had 0
+disagreements; 8-target `measure.py size` compared against `97f8cef0398b`
+across 3,744 configurations (0 moves, 0 undeclared, 0 unrecorded; Darwin and
+FreeBSD size lanes pending batch gate); `scaling.sh` passed. `ir opt` covers empty-set via unseeded cycle (`Fenced`
+directly), 16/17 origins, seeded cycle and no-op compaction. `SR-3453` is
+cut to `Inlining` (6.54% to 7.87% inclusive).
 
 ### R16.97 — Cortex-M's 64-bit values in register pairs
 
@@ -433,7 +459,7 @@ parameter slot and pressure-weighed placement.
 
 ### R16.101 — Specialized instances without their tables
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -454,6 +480,23 @@ fewer instructions and no larger `.text`; output byte-identical with
 `--specialize=off`; the verifier, the C ABI fixtures and a `--debug=full`
 session stepping through a specialized function unchanged; `SR-4021`
 deleted, or rewritten to the cause found.
+
+Done: on 97f8cef0398b the table parameter was the whole remaining
+instruction difference at `speed` on x86-64. D6957 drops a table nothing
+in a proven instance reads, and its argument at every call. At `speed` the
+generic reads and writes now retire exactly the instructions of those
+naming the format on x86-64, though x86-64 elapsed time was not
+measured under control; arm64 timings are within 1%. The `size`
+criterion is not met: there the table is not the cause, since D211's cost
+weighing declines the generic's three instances, which stay indirect and
+up to 3% slower on arm64; SR-4287 records it. `core/map` and `core/sort`
+retire up to 0.5% fewer instructions at `speed` (`sort-f64` 21%, a copy
+D339's budget now admits), with smaller `.text`. With `--specialize=off`
+the base and the change emit byte-identical assembly for every runtime
+fixture they target, on x86-64 at `speed` and `size` and the
+specialization fixtures on arm64, given each fixture's roots, link and sources:
+3,163 comparisons. `SR-4021` is deleted; SR-4286 records the frame space the
+unread slots keep.
 
 ### R16 gate
 
@@ -665,7 +708,7 @@ and the library guide distinguishes 32-bit and 64-bit limbs. Gate run
 
 ### R22.115 — The library measured again, with parts for the new modules
 
-Status: planned
+Status: complete
 Depends on: none
 
 `library-costs.md`'s table of every operation predates `R22.110` to
@@ -690,6 +733,32 @@ baselines recorded on every target their set runs on, with the seconds
 they add to each lane stated; the table of every operation and the part
 means regenerated, each new leader attributed to the library or the
 compiler; `docs/benchmarks.md` and the performance page current.
+
+Done: Added `wire` (23 operations, 10 modules) and `crypto` (15 operations,
+7 modules, portable C primary and wolfSSL 5.9.1 / libblake3 second
+references per maintainer decision) under `compiler/tests/measure/library/`
+and `compiler/tests/fixtures/runtime/measure-library-{wire,crypto}`, with
+reference choices recorded in `D6917` (noting the handwritten C++ RFC 4180
+streaming-loop exception for CSV, as pinned nixpkgs's `rapidcsv` 8.99 is
+DOM-only). Recorded 288 size baseline keys
+across the five nix hosted targets (`linux-x86-64`, `linux-arm64`,
+`linux-rv64`, `windows-x86-64`, `windows-arm64`; +44 s combined) and 72
+`linux-rv64` instruction keys (+21 s); `library-wire` and `library-crypto`
+`all 1` run in 0.45 s and 0.67 s (`pair_seconds` 6 and 8). Ran the full
+7-part library comparison and Benchmarks Game on a rented Hetzner CCX33
+(x86-64) and the Cortex-X925 arm64 workstation at `97f8cef0398b`
+(`library-runs/2026-12-19-*`, `benchmarks-runs/2026-12-19-*`): 155 primary
+rows (154 ratios, 153 checked agreements, `cache-clean-cacheless` unreferenced,
+`text-format-f64` `compare: none`) and 21 agreeing second references, zero
+disagreements; part geometric means x86-64/arm64 are `methods` 1.08/0.99,
+`wire` 1.25/1.66, `linalg` 1.72/2.07, `text` 1.89/2.01, `numbers` 2.11/2.36,
+`data` 2.29/2.26, `crypto` 10.85/12.53 portable C (52.12/16.85 vs wolfSSL
+5.9.1 over 14 ops); Benchmarks Game geometric mean dropped to 1.23x C on
+CCX33 and 1.15x C on Cortex-X925. Regenerated `library-costs.md` with all
+new leaders attributed, updated `docs/benchmarks.md`, `docs/measurement.md`
+and the performance dashboard. The 144 `darwin-arm64` (36), `freebsd-x86-64`
+(72) and `freebsd-arm64` (36) size keys wait for the batch gate's
+`measure-size` artifacts. No library code changed.
 
 ### R22.116 — An exact high product in `trig_f32`
 
@@ -1447,7 +1516,7 @@ retained mode and a refusal into a tree, split so each fits 32 KiB
 unoptimized. Its benchmark (`--option=bench=true`, x86-64, `speed`) wrote
 MessagePack within 1% of the direct calls, read it and JSON up to 5%
 slower and wrote JSON 7% slower (at `size`, MessagePack read 6% slower and the rest
-within 3%) with no evidence call left indirect, filed as SR-4021; SR-4020 files the reader-first declaration
+within 3%) with no evidence call left indirect, filed as `SR-4021`; SR-4020 files the reader-first declaration
 order that lent text forces. The docs checker no longer takes a
 parameter's `data.rows` for `core/data`'s. Tier 2 gate run 49787685993
 (batch-46) passed.
@@ -1677,7 +1746,7 @@ speeds.
 
 ### R29.50 — The cryptography's evidence run by the gate
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -1705,6 +1774,28 @@ lane: a branch on the swap mask in the key exchange ladder, the 29-bit product
 bound, one flipped Wycheproof expectation; a missing solver and a
 skipped compiled control shown to fail; `docs/crypto-verification.md`
 saying for each check whether every batch or the schedule runs it.
+
+Done: D6817. `scripts/crypto/evidence.py` runs each check by name with
+its counts. The new `crypto` job runs the batch checks on every batch,
+and `crypto-schedule`, on a full gate only, the wolfSSL comparison and
+the million-step chain. Z3
+4.16.0 is in every shell, wolfSSL 5.9.1 in the Linux shells, and both
+in nix-tools. nix-packages builds wolfSSL, published as Q-1296 answered.
+On 8f11f80a6 with the debug compiler, all nine checks passed locally:
+110, 968 and 1,408 audits, 29 compiled controls, ten field groups with
+the 29-bit bound refuted, and 1,241 Wycheproof cases. The comparison
+covered 113 SHA-256 messages, 448 AEAD cases and 112 curve cases per
+algorithm. The chain matched at its 100 checkpoints. In gate run
+50465994503 the `crypto` job listed the seven batch checks with the same
+counts, Z3 from the cache, and the push gate 50474795199 kept it and
+passed. Three seeded faults, each on its own branch, failed the `crypto`
+job's named check and nothing else in it: the ladder's swap mask
+(`curve-flow`, with the compiled curve control, run 50475398542), the
+29-bit product bound (`field-proof`, 50476558185) and one flipped
+Ed25519 expectation (`wycheproof`, 50477541929). `crypto-schedule`
+first runs on the next full gate.
+`scripts/tests/test_crypto_evidence.py` makes a missing solver and a
+skipped control fail.
 
 ### R29.60 — Secret flow checked on emitted code, at every level and on WebAssembly
 
@@ -2245,7 +2336,7 @@ the rewrites, and verifies `python3 check.py` and zero lost meaning.
 
 ### R32.20 — Second newcomer pass, with the first pass's open findings
 
-Status: planned
+Status: complete
 Depends on: none
 
 Takes `SR-3881`. The surface is `README.md`, `tour.md`'s opening and its
@@ -2271,6 +2362,20 @@ destinations and the new ones within two clicks or one scroll of the
 README and the front page; the accuracy re-check finding no meaning lost
 or softened; `python3 check.py`, the site build and its link checks
 clean.
+
+Done: the README's install routes moved to `docs/install.md`, a page of
+the site's language group behind the README's table (Q-1301, so the item
+gates alone), and the musl account to `compiler/ada/TOOLCHAIN.md`; the
+README fell from 843 lines to 511. A table under "What to read
+next" and a line under the front page's cards reach projects, data
+formats, dates, cryptography, HTTP and WebAssembly in one click, and
+WebAssembly has its own targets table. The dice listing writes `{:2}`
+and `{:3}` with its output unchanged. Gemini's newcomer audits and GPT's
+accuracy audit and three re-reads ran before and after; every open
+finding is fixed or declined in
+`roadmap/inputs/docs-pass-2026-12-19.md`, the last re-read found no
+meaning lost, and `SR-3881` is deleted. `SR-4226` holds the n-body
+comment.
 
 ### R32.21 — The project guide and the manual, walked through
 

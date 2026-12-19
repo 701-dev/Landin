@@ -526,6 +526,11 @@
 
           qemuSystem = inputs.nix-packages.packages.${system}.qemu-system;
 
+          #  wolfSSL 5.9.1, which nixpkgs no longer carries: nix-packages
+          #  builds the last recipe it had.  Only the cryptography's
+          #  comparison uses it, and no Landin program links it.
+          wolfssl = inputs.nix-packages.packages.${system}.wolfssl;
+
           #  What a gate job takes through .github/actions/nix-tools: the
           #  same derivations this shell holds, by the names the jobs ask
           #  for, so a job and this shell run one tool.  Each comes from the
@@ -538,8 +543,13 @@
               inherit (inputs.nix-packages.packages.${system}) emacs-nox;
               tree-sitter = treeSitter;
               inherit actionlint shellcheck lychee;
+              #  The crypto job's field and limb proofs (scripts/crypto/evidence.py).
+              inherit (pkgs) z3;
             }
             // lib.optionalAttrs (system == "x86_64-linux") {
+              #  The scheduled crypto comparison's reference; its dev output
+              #  holds wolfssl-config, which names the library.
+              wolfssl = wolfssl.dev;
               qemu-system = qemuSystem;
               gdb-multiarch = gdbMultiarch;
               cross-riscv64 = crossLane {
@@ -831,6 +841,10 @@
               shellcheck
               #  The link checker links.yml runs, at the version it runs.
               lychee
+              #  The solver of the cryptography's field and limb proofs, the
+              #  version the gate's crypto job holds them to
+              #  (scripts/crypto/evidence.py, Z3_VERSION).
+              pkgs.z3
               #  stdenv's bash is built without readline, so it has no
               #  `compgen` or `complete` and a completion script run through
               #  `bash` fails here as it does on no contributor's system.
@@ -855,6 +869,10 @@
               #  "Profiling" in compiler/ada/README.md.
               pkgs.perf
               pkgs.valgrind
+              #  The wolfSSL the cryptography's scheduled comparison checks
+              #  Landin's SHA-256, AEADs and Curve25519 against, with the
+              #  wolfssl-config that names its library.
+              wolfssl.dev
             ] ++ lib.optionals (system == "x86_64-linux") [
               #  The embedded lanes' pinned cross compilers on NixOS.
               lockedToolsFhs

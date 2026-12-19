@@ -59,6 +59,7 @@ on:
       - 'docs/format.md'
       - 'docs/server.md'
       - 'docs/commands.md'
+      - 'docs/install.md'
       - 'docs/starting.md'
       - 'docs/refine.md'
       - 'docs/ir.md'
