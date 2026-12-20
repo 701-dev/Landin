@@ -228,6 +228,36 @@ class Compiled(unittest.TestCase):
                         self.assertNotIn("call ", body[start:finish])
                         self.assertNotIn("bl ", body[start:finish])
 
+                        if target == "cortex-m0":
+                            restore = body.rindex("ldmia r3!, {r4, r5, r6, r7}")
+                            release = body.index("mov sp, r3", restore)
+                            for offset in range(0, 16, 4):
+                                self.assertIn(f"str r2, [sp, #{offset}]", body[restore:release])
+
+    def test_narrow_result_and_outgoing_words(self):
+        from scripts.crypto import machine_flow as flow
+
+        with tempfile.TemporaryDirectory() as work:
+            for target, store, release in (
+                    ("linux-x86-64", "movq %rdx, 0(%rsp)", "addq $"),
+                    ("cortex-m0", "stmia r3!, {r2}", "add sp, #")):
+                isa = flow.isa_for(target)
+                dump, code = flow.compile_source(
+                    os.environ["LANDIN_REFINE"], flow.FIXTURES / "library-shared-blake3/main.ldn",
+                    target, flow.LEVELS[target][0], "none/off", work)
+                body = isa.function(code, isa.symbols(code, flow.routines(dump)[0]),
+                                    "core.blake3.compress")
+                for call in body.split(" mix\n")[1:]:
+                    self.assertIn(store, call[:call.index(release)])
+                self.assertIn(" mix\n", body)
+            target = "linux-x86-64"
+            isa = flow.isa_for(target)
+            dump, code = flow.compile_source(
+                os.environ["LANDIN_REFINE"], flow.FIXTURES / "library-shared-gcm/main.ldn",
+                target, flow.LEVELS[target][0], "none/off", work)
+            body = isa.function(code, isa.symbols(code, flow.routines(dump)[0]), "core.gcm.open")
+            self.assertIn("movzbl %al, %edx", body[:body.index("rep stosb")])
+
     def test_the_report_finds_the_control_and_nothing_else(self):
         refine = Path(os.environ["LANDIN_REFINE"])
         family = next(f for f in erasure.families() if f.name == "x25519")
