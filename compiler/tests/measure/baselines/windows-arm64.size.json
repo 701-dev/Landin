@@ -60,8 +60,8 @@
   },
   "armv8-a/none-all/library-crypto": {
    "sections": {
-    ".text": 657740,
-    ".rdata": 9012,
+    ".text": 709808,
+    ".rdata": 9492,
     ".buildid": 81,
     ".data": 652,
     ".pdata": 2304,
@@ -280,8 +280,8 @@
   },
   "armv8-a/none-auto/library-crypto": {
    "sections": {
-    ".text": 657740,
-    ".rdata": 9012,
+    ".text": 709808,
+    ".rdata": 9492,
     ".buildid": 81,
     ".data": 652,
     ".pdata": 2304,
@@ -500,8 +500,8 @@
   },
   "armv8-a/none-off/library-crypto": {
    "sections": {
-    ".text": 658612,
-    ".rdata": 9012,
+    ".text": 710680,
+    ".rdata": 9492,
     ".buildid": 81,
     ".data": 652,
     ".pdata": 2304,
@@ -720,8 +720,8 @@
   },
   "armv8-a/size-all/library-crypto": {
    "sections": {
-    ".text": 135588,
-    ".rdata": 8868,
+    ".text": 143428,
+    ".rdata": 9348,
     ".buildid": 81,
     ".data": 652,
     ".pdata": 2304,
@@ -940,8 +940,8 @@
   },
   "armv8-a/size-auto/library-crypto": {
    "sections": {
-    ".text": 135588,
-    ".rdata": 8868,
+    ".text": 143428,
+    ".rdata": 9348,
     ".buildid": 81,
     ".data": 652,
     ".pdata": 2304,
@@ -1160,8 +1160,8 @@
   },
   "armv8-a/size-off/library-crypto": {
    "sections": {
-    ".text": 136084,
-    ".rdata": 8868,
+    ".text": 143924,
+    ".rdata": 9348,
     ".buildid": 81,
     ".data": 652,
     ".pdata": 2304,
@@ -1380,8 +1380,8 @@
   },
   "armv8-a/speed-all/library-crypto": {
    "sections": {
-    ".text": 161828,
-    ".rdata": 8868,
+    ".text": 167976,
+    ".rdata": 9348,
     ".buildid": 81,
     ".data": 652,
     ".pdata": 2304,
@@ -1600,8 +1600,8 @@
   },
   "armv8-a/speed-auto/library-crypto": {
    "sections": {
-    ".text": 161828,
-    ".rdata": 8868,
+    ".text": 167976,
+    ".rdata": 9348,
     ".buildid": 81,
     ".data": 652,
     ".pdata": 2304,
@@ -1820,8 +1820,8 @@
   },
   "armv8-a/speed-off/library-crypto": {
    "sections": {
-    ".text": 160348,
-    ".rdata": 8868,
+    ".text": 166496,
+    ".rdata": 9348,
     ".buildid": 81,
     ".data": 652,
     ".pdata": 2304,
@@ -2040,8 +2040,8 @@
   },
   "armv8.1-a/none-all/library-crypto": {
    "sections": {
-    ".text": 661952,
-    ".rdata": 9304,
+    ".text": 714020,
+    ".rdata": 9784,
     ".buildid": 81,
     ".data": 668,
     ".pdata": 2352,
@@ -2260,8 +2260,8 @@
   },
   "armv8.1-a/none-auto/library-crypto": {
    "sections": {
-    ".text": 661952,
-    ".rdata": 9304,
+    ".text": 714020,
+    ".rdata": 9784,
     ".buildid": 81,
     ".data": 668,
     ".pdata": 2352,
@@ -2480,8 +2480,8 @@
   },
   "armv8.1-a/none-off/library-crypto": {
    "sections": {
-    ".text": 662824,
-    ".rdata": 9304,
+    ".text": 714892,
+    ".rdata": 9784,
     ".buildid": 81,
     ".data": 668,
     ".pdata": 2352,
@@ -2700,8 +2700,8 @@
   },
   "armv8.1-a/size-all/library-crypto": {
    "sections": {
-    ".text": 136992,
-    ".rdata": 9160,
+    ".text": 144832,
+    ".rdata": 9640,
     ".buildid": 81,
     ".data": 668,
     ".pdata": 2352,
@@ -2920,8 +2920,8 @@
   },
   "armv8.1-a/size-auto/library-crypto": {
    "sections": {
-    ".text": 136992,
-    ".rdata": 9160,
+    ".text": 144832,
+    ".rdata": 9640,
     ".buildid": 81,
     ".data": 668,
     ".pdata": 2352,
@@ -3140,8 +3140,8 @@
   },
   "armv8.1-a/size-off/library-crypto": {
    "sections": {
-    ".text": 137488,
-    ".rdata": 9160,
+    ".text": 145328,
+    ".rdata": 9640,
     ".buildid": 81,
     ".data": 668,
     ".pdata": 2352,
@@ -3360,8 +3360,8 @@
   },
   "armv8.1-a/speed-all/library-crypto": {
    "sections": {
-    ".text": 163088,
-    ".rdata": 9160,
+    ".text": 169236,
+    ".rdata": 9640,
     ".buildid": 81,
     ".data": 668,
     ".pdata": 2352,
@@ -3580,8 +3580,8 @@
   },
   "armv8.1-a/speed-auto/library-crypto": {
    "sections": {
-    ".text": 163088,
-    ".rdata": 9160,
+    ".text": 169236,
+    ".rdata": 9640,
     ".buildid": 81,
     ".data": 668,
     ".pdata": 2352,
@@ -3800,8 +3800,8 @@
   },
   "armv8.1-a/speed-off/library-crypto": {
    "sections": {
-    ".text": 161860,
-    ".rdata": 9160,
+    ".text": 168008,
+    ".rdata": 9640,
     ".buildid": 81,
     ".data": 668,
     ".pdata": 2352,
