@@ -1,0 +1,239 @@
+"""scripts/crypto/erasure.py: the scan's patterns, fixtures and report."""
+import hashlib
+import os
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from scripts.crypto import erasure  # noqa: E402
+
+
+class References(unittest.TestCase):
+    """The patterns come from reference code the library does not share."""
+
+    def test_sha2_chains_end_in_the_digest(self):
+        message = erasure.secret("test", 200)
+        for wide, digest in ((False, hashlib.sha256), (True, hashlib.sha512)):
+            chains, out = erasure.sha2_chain(message, wide)
+            self.assertEqual(out, digest(message).digest())
+            self.assertEqual(erasure.be_words64(out) if wide else erasure.be_words32(out),
+                             chains[-1])
+
+    def test_the_sponge_matches_hashlib_and_records_each_permutation(self):
+        message = erasure.secret("sponge", 300)
+        trace, out = erasure.sponge(message, 136, 0x06, 32)
+        self.assertEqual(out, hashlib.sha3_256(message).digest())
+        self.assertEqual(len(trace), 2 * 3)
+        self.assertEqual([len(t) for t in trace], [200, 40] * 3)
+
+    def test_blake3_records_every_compression(self):
+        trace, out = erasure.blake3(b"", 32)
+        self.assertEqual(out.hex(),
+                         "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262")
+        self.assertEqual(len(trace), 1)
+        # Two chunks: sixteen blocks, then two, then the root parent.
+        self.assertEqual(len(erasure.blake3(bytes(1100), 32)[0]), 16 + 2 + 1)
+
+    def test_hmac_patterns_carry_every_chaining_state_and_label(self):
+        key, message = erasure.secret("k", 32), erasure.secret("m", 150)
+        found, tag = erasure.hmac_secrets(key, message, False)
+        labels = [label for label, _ in found]
+        self.assertEqual(len(labels), len(set(labels)))
+        # Three blocks of inner input: the keyed pad and two of the message.
+        self.assertEqual(sum("after message block" in label for label in labels), 3)
+        self.assertEqual(dict(found)["tag"], tag)
+
+    def test_x25519_is_rfc_7748(self):
+        scalar = bytes.fromhex("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4")
+        u = bytes.fromhex("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c")
+        self.assertEqual(erasure.x25519(scalar, u).hex(),
+                         "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552")
+
+
+class Fixtures(unittest.TestCase):
+    def test_the_fixtures_are_what_the_generator_writes(self):
+        self.assertEqual(erasure.check(None), 0)
+
+    def test_every_family_has_a_control_and_one_fixture_per_target_set(self):
+        names = [f.name for f in erasure.families()]
+        self.assertEqual(len(names), len(set(names)))
+        for family in erasure.families():
+            text = erasure.generate(family)
+            self.assertIn("return when probe(0) <> 100", text)
+            # An entry's outcome is checked after the snapshot, never by a
+            # call between the entry and it.
+            self.assertNotIn("panic.", text)
+            self.assertIn("    return when wrong\n", text)
+            self.assertIn(f"window: usize = {erasure.WINDOW}\n", text)
+            for entry in family.entries:
+                self.assertTrue(entry.patterns, entry.name)
+            report = erasure.generate(family, report=True)
+            self.assertIn(f"window: usize = {erasure.REPORT_WINDOW}\n", report)
+
+    def test_a_pattern_shorter_than_the_window_is_dropped(self):
+        entry = erasure.Entry("x", "", [("short", bytes(erasure.WINDOW - 1)),
+                                        ("long", bytes(erasure.WINDOW))])
+        self.assertEqual([label for label, _ in entry.patterns], ["long"])
+
+
+class ClearLengths(unittest.TestCase):
+    """Each clear D7157 added or changed takes its length
+    from `sizeof` of the type its binding is declared with, in the routine
+    that declares it, so it covers the binding and nothing beside it."""
+
+    #  (file, binding, how many clears of it)
+    CLEARS = [("core/sha3/sha3.ldn", "row", 1), ("core/sha3/sha3.ldn", "s", 1),
+              ("core/blake3/blake3.ldn", "right", 1), ("core/blake3/blake3.ldn", "top", 1),
+              ("core/blake3/blake3.ldn", "next", 1), ("core/blake3/blake3.ldn", "block", 1),
+              ("core/blake3/blake3.ldn", "s", 1), ("core/sha2/sha256.ldn", "s", 1),
+              ("core/sha2/sha512.ldn", "s", 1), ("core/gcm/gcm.ldn", "s", 1),
+              ("core/chacha/chacha.ldn", "s", 1), ("core/curve25519/ed.ldn", "p", 1),
+              ("core/curve25519/x.ldn", "s", 1)]
+
+    @staticmethod
+    def size_of(declared):
+        """What `sizeof` expression covers a binding of this type."""
+        import re
+        array = re.fullmatch(r"\[(\d+)\](\w+)", declared)
+        return ({f"sizeof {declared}", f"{array[1]} * sizeof {array[2]}"} if array
+                else {f"sizeof {declared}"})
+
+    @staticmethod
+    def clears(text, name):
+        """Each clear of NAME in TEXT: (line, the declared type in the routine
+        that holds it, every size the clear writes, in full)."""
+        import re
+        lines = text.splitlines()
+        found = []
+        for i, line in enumerate(lines):
+            erase = re.fullmatch(rf"\s*erase\(usize\(addr {name}\), (.+)\)", line)
+            view = re.fullmatch(rf"\s*(\w+): ptr mut \[(.+)\]u8 = ptr\(usize\(addr {name}\)\)",
+                                line)
+            if not erase and not view:
+                continue
+            start = max(j for j in range(i + 1)
+                        if re.match(r"^(public )?\w+: \(", lines[j]))
+            end = next(j for j in range(i, len(lines)) if re.match(r"^end \w+", lines[j]))
+            routine = "\n".join(lines[start:end])
+            declared = re.search(rf"(?:mut |inout |\()?\b{name}: ([\w.\[\]]+)", routine)
+            if erase:
+                sizes = [erase[1]]
+            elif view[2] == "1":
+                #  A one-byte view widened under unchecked to the whole binding.
+                widen = re.search(r"\w+ = \w+\[0\.\.<(.+)\]\n", "\n".join(lines[i:end]) + "\n")
+                sizes = [widen[1] if widen else None]
+            else:
+                #  A view of the binding's size, cleared whole.
+                use = re.search(rf"zero_explicit\({view[1]}\.val\[0\.\.<(.+)\]\)",
+                                "\n".join(lines[i:end]))
+                sizes = [view[2], use[1] if use else None]
+            found.append((i + 1, declared[1] if declared else None, sizes))
+        return found
+
+    def check(self, text, path, name, count):
+        clears = self.clears(text, name)
+        self.assertEqual(len(clears), count, (path, name))
+        for line, declared, sizes in clears:
+            self.assertTrue(declared, (path, name, line))
+            for size in sizes:
+                self.assertIn(size, self.size_of(declared), (path, name, line, declared))
+
+    def test_each_clear_spans_its_bindings_declared_type(self):
+        for path, name, count in self.CLEARS:
+            self.check((ROOT / path).read_text(), path, name, count)
+
+    def test_a_clear_past_or_short_of_its_binding_is_refused(self):
+        blake3 = (ROOT / "core/blake3/blake3.ldn").read_text()
+        sha3 = (ROOT / "core/sha3/sha3.ldn").read_text()
+        gcm = (ROOT / "core/gcm/gcm.ldn").read_text()
+        wrong = [
+            ("blake3", "right", blake3.replace("erase(usize(addr right), sizeof output_block)",
+                                               "erase(usize(addr right), sizeof output_block + 1)")),
+            ("sha3", "row", sha3.replace("raw.val[0..<5 * sizeof u64]",
+                                         "raw.val[0..<4 * sizeof u64]")),
+            ("sha3", "row", sha3.replace("ptr mut [5 * sizeof u64]u8", "ptr mut [6 * sizeof u64]u8")),
+            ("gcm", "s", gcm.replace("bytes[0..<sizeof gcm_state]",
+                                     "bytes[0..<sizeof gcm_state - 8]")),
+        ]
+        for label, name, text in wrong:
+            with self.subTest(label):
+                with self.assertRaises(AssertionError):
+                    self.check(text, label, name, 1)
+
+
+class Report(unittest.TestCase):
+    """The report counts a control only as a contiguous copy in the region."""
+
+    def run_report(self, rows):
+        family = erasure.Family("only", "Only", [erasure.Entry("e", "", [])])
+        args = types.SimpleNamespace(refine=None, target=["linux-x86-64"], all=False)
+        with mock.patch.object(erasure, "families", return_value=[family]), \
+                mock.patch.object(erasure, "report_rows", return_value=rows), \
+                mock.patch("sys.stdout"):
+            return erasure.report(args)
+
+    def test_a_copy_passes(self):
+        self.assertEqual(self.run_report(
+            [("control", "control key", "copy in the region, 32 bytes from 90 below its top")]), 0)
+
+    def test_a_control_that_reached_the_floor_fails(self):
+        self.assertEqual(self.run_report(
+            [("control", "-", "reached the bottom of the region")]), 1)
+
+    def test_a_control_seen_only_as_a_spilled_word_fails(self):
+        self.assertEqual(self.run_report(
+            [("control", "control key", "spilled word in the region, 8 bytes from 90 below")]), 1)
+
+
+@unittest.skipUnless(os.environ.get("LANDIN_REFINE"), "needs LANDIN_REFINE")
+class Compiled(unittest.TestCase):
+    """With a compiler: the control is found and the x25519 family is clean."""
+
+    def test_the_report_finds_the_control_and_nothing_else(self):
+        refine = Path(os.environ["LANDIN_REFINE"])
+        family = next(f for f in erasure.families() if f.name == "x25519")
+        with tempfile.TemporaryDirectory() as work:
+            rows = erasure.report_rows(refine, family, "linux-x86-64", "size/auto", work)
+        self.assertTrue(any(r[0] == "control" and r[2].startswith("copy") for r in rows))
+        self.assertFalse([r for r in rows if r[0] != "control"
+                          and not r[2].startswith("spilled")])
+
+
+    def test_the_report_finds_a_copy_that_overlaps_a_shorter_match(self):
+        # The review's case: 8 bytes of the secret, then from the eighth
+        # byte on 16 more that stand in a row of it elsewhere.
+        refine = Path(os.environ["LANDIN_REFINE"])
+        s = erasure.secret("sha256 message", 100)
+        h = s[6:14] + s[27:42]
+        self.assertEqual(h[7:], s[26:42])
+        program = (erasure.SCANNER.format(depth32=3584, size32=3584,
+                                          window=erasure.REPORT_WINDOW)
+                   + erasure.literal("secrets", s) + erasure.literal("planted", h)
+                   + erasure.REPORT_RESIDUE + """
+public main: () -> (code: i32) =
+    for i in usize(0)..<lenof planted do
+        snapshot[100 + i] = planted[i]
+    end for
+    _ = residue(1, 0, secrets, snapshot[0..<0])
+    code = 0
+    for i in usize(0)..<recorded do
+        if i32(records[i][4]) > code then
+            code = i32(records[i][4])
+        end if
+    end for
+end main
+""")
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "main.ldn"
+            source.write_text(program)
+            status, _ = erasure.compile_run(refine, source, "linux-x86-64", "size/auto", work)
+        self.assertEqual(status, 16)
+
+
+if __name__ == "__main__":
+    unittest.main()

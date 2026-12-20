@@ -31,6 +31,13 @@ package Landin.IR.Liveness is
    package Interval_Vectors is new Ada.Containers.Vectors
      (Positive, Interval);
 
+   --  A declared scalar left without a reference after optimization.
+   --  The backend must also establish register eligibility, excluding
+   --  its implicit ABI and storage uses.
+   function Unused_Local
+     (Of_Unit : Unit; Item : Item_Id; Slot : Slot_Id; Span : Interval)
+      return Boolean;
+
    --  Each slot's interval.  A parameter is written at entry.  A load, a
    --  field or element operation reaching the slot, a storage operand
    --  naming it, a call's failure slot and, at a leave, the result slot

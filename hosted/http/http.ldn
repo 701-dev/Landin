@@ -11,7 +11,11 @@ public too_large: atom
 --- Close the connection after any failure, including partial output.
 public failure: type = invalid | too_large | io.io_failed
 
---- Zero once per connection. Keep across messages for pipelined input.
+--- One direction of one connection: zero one for reading and one for
+--- writing once per connection, and keep each across messages, since the
+--- reader keeps bytes of later messages. `retired` is set by any failure
+--- and by a message that ends the connection; a call on a retired stream
+--- fails `invalid` and reads or writes nothing.
 public stream: type = struct
     bytes: [2048]u8
     first: usize
@@ -20,7 +24,10 @@ public stream: type = struct
 end stream
 
 --- Sizes of the complete head and decoded body, method and target offsets
---- (method starts at zero), response status and framing facts.
+--- (method starts at zero), response status and framing facts: `chunked`
+--- and `has_length` say which framing header the head carried, `closing`
+--- that the message ends the connection, and `head_only` that it is a
+--- response to HEAD, or a 1xx, 204 or 304 one, whose body is never read.
 public message: type = struct
     head_size: usize
     size: usize

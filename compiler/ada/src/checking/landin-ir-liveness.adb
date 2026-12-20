@@ -2,6 +2,16 @@ with Landin.Types;
 
 package body Landin.IR.Liveness is
 
+   function Unused_Local
+     (Of_Unit : Unit; Item : Item_Id; Slot : Slot_Id; Span : Interval)
+      return Boolean
+     is (Of_Unit.Drop_Unused_Homes and then Is_Empty (Span)
+         and then Slot /= Result_Slot (Of_Unit, Item)
+         and then Declares (Of_Unit, Item, Slot) /= No_Declaration
+         and then not Is_Address (Of_Unit, Item, Slot)
+         and then not Is_Array (Of_Unit, Item, Slot)
+         and then not Is_Aggregate (Of_Unit, Item, Slot));
+
    function Zeroes (Count : Natural) return Count_Vectors.Vector
      is (Count_Vectors.To_Vector (0, Ada.Containers.Count_Type (Count)));
 

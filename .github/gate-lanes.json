@@ -1317,6 +1317,31 @@
     "none": "python3 scripts/crypto/evidence.py schedule in the Linux development shell, which holds wolfSSL; about five minutes"
    }
   },
+  "crypto-timing": {
+   "jobs": [
+    "crypto-timing-x86-64",
+    "crypto-timing-arm64"
+   ],
+   "job": "crypto-timing",
+   "needs": [
+    "linux-debug-build",
+    "arm64-debug-build"
+   ],
+   "inputs": [
+    "@build",
+    "@library",
+    "scripts/crypto/timing.py",
+    "scripts/crypto/timing.c",
+    "scripts/crypto/timing_plan.json",
+    "scripts/crypto/timed.ldn",
+    "scripts/lane_refine.py",
+    "@workflow"
+   ],
+   "note": "On a full gate only: one run of scripts/crypto/timing_plan.json's schedule seed on Linux x86-64 and arm64, failing on a test at or above the threshold in a conclusive family (D7197).",
+   "local": {
+    "none": "python3 scripts/crypto/timing.py run --run schedule --core CPU on a native Linux x86-64 or arm64 host; about 45 minutes"
+   }
+  },
   "measure-size": {
    "jobs": [
     "measure-size"

@@ -215,8 +215,13 @@ chacha_auth: (key: []u8, nonce: []u8, aad: []u8, ciphertext: []u8, tag: []mut u8
     poly_finish(s, addr v, tag)
     raw: ptr mut [64]u8 = ptr(usize(addr v))
     mem.zero_explicit(raw.val[0..<64])
-    scratch: ptr mut [176]u8 = ptr(usize(addr s))
-    mem.zero_explicit(scratch.val[0..<sizeof poly_state])
+    first: ptr mut [1]u8 = ptr(usize(addr s))
+    mut bytes := first.val[0..<1]
+    unchecked begin
+        --  The view starts at s and spans its whole representation.
+        bytes = bytes[0..<sizeof poly_state]
+    end unchecked
+    mem.zero_explicit(bytes)
 end chacha_auth
 
 chacha_lengths: (key: usize, nonce: usize, input: usize, output: usize, tag: usize) -> none =

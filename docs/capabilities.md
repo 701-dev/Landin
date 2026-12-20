@@ -1359,7 +1359,11 @@ module, and no `core` module is in an import cycle or reaches half of
   `core/blake3` unkeyed hashing with extendable output. `core/hmac` and
   `core/hkdf` use either SHA-2 width. HMAC verifies full tags with
   `mem.equal_constant_time`. A zeroed or consumed hash or MAC state
-  traps on update or finalization. See the [examples](library.md#coresha2)
+  traps on update or finalization, and each state has a wipe for one
+  abandoned before finalization. Runtime fixtures scan the stack each
+  public entry that handles a secret leaves on every target for unwiped
+  copies of it (on RV32, Ed25519 signing at none/off is a recorded lane
+  limit). See the [examples](library.md#coresha2)
   and [verification limits](crypto-verification.md).
 - **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
   implements X25519 and pure Ed25519, including public key derivation,
@@ -1371,7 +1375,9 @@ module, and no `core` module is in an import cycle or reaches half of
 - **Secret data.** `core/bits` provides `ct_eq`, `ct_lt` and `ct_select` for
   unsigned 32-bit words. `core/mem.zero_explicit` clears a mutable byte
   slice with volatile stores. The [verification contract](crypto-verification.md)
-  describes the checks and their limits: the IR audits, and a check of
+  describes the checks and their limits: the IR audits, timing judged
+  against a declared plan on Linux x86-64 and arm64 and counted in cycles
+  on every board port (D7197), and a check of
   the emitted code of every crypto routine at every CPU level of all
   fourteen targets, WebAssembly included, that no branch, address,
   division, shift count, unknown call or variable-latency multiply is fed

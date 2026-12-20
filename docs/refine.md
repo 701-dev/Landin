@@ -4,8 +4,10 @@
 compiles, runs, tests, formats and documents Landin programs, keeps a
 project's packages, and serves editors and debuggers. This manual covers
 each of its commands: what it is for, how to use it, every option it takes,
-and the files it reads and writes. It ends with reference sections on
-shared options, environment variables, files and exit statuses.
+and the files it reads and writes. It ends with reference sections:
+[options for compiling](#options-for-compiling),
+[environment variables](#environment), [files](#files) and
+[exit statuses](#exit-status).
 
 `refine help reference` prints the interface of every built-in command,
 exactly as the `refine` you have installed takes it, and `refine COMMAND
@@ -29,17 +31,17 @@ one links to them where they start:
 | command | what it does |
 | --- | --- |
 | [`refine check`](#refine-check) | check a whole program and write nothing |
-| [`refine compile`](#refine-compile) | compile a whole program to an executable, assembly or IR |
+| [`refine compile`](#refine-compile) | compile a whole program to an executable, assembly or IR, its intermediate representation |
 | [`refine run`](#refine-run) | compile a program to a temporary executable, run it and remove it |
 | [`refine fix`](#refine-fix) | apply the exact fixes a check reports |
 | [`refine fmt`](#refine-fmt) | rewrite sources in the one Landin layout |
-| [`refine test`](#refine-test) | compile a module with its `*_test.ldn` files and run its tests |
-| [`refine init`](#refine-init) | start a package |
-| [`refine build`](#refine-build) | build a project's programs as its `landin.package` says |
-| [`refine add`](#refine-add) | add a needed package and update the lock |
-| [`refine fetch`](#refine-fetch) | fetch, lock and vendor the remote packages a project needs |
-| [`refine tree`](#refine-tree) | show the packages a project needs |
-| [`refine doc`](#refine-doc) | write a project's documentation as HTML |
+| [`refine test`](#test-a-module) | compile a module with its `*_test.ldn` files and run its tests |
+| [`refine init`](#start-a-package) | start a package |
+| [`refine build`](#build-a-project) | build a project's programs as its `landin.package` says |
+| [`refine add`](#use-another-package) | add a needed package and update the lock |
+| [`refine fetch`](#fetch-remote-packages) | fetch, lock and vendor the remote packages a project needs |
+| [`refine tree`](#see-what-a-project-needs) | show the packages a project needs |
+| [`refine doc`](#document-a-project) | write a project's documentation as HTML |
 | [`refine explain`](#refine-explain) | explain a diagnostic code, a numbered paragraph or a decision |
 | [`refine lsp`](#refine-lsp) | serve the Language Server Protocol to an editor |
 | [`refine dap`](#refine-dap) | serve the Debug Adapter Protocol to an editor |
@@ -184,7 +186,7 @@ refine check --root=me/hello=. --root=me/util=../util cmd/hello
 
 A module is a directory, and all the `.ldn` files directly in it are one
 module. A file named `*_test.ldn` belongs to the module's tests and only
-[`refine test`](#refine-test) reads it.
+[`refine test`](#test-a-module) reads it.
 
 ### refine check
 
@@ -390,17 +392,18 @@ left as it was.
 
 ## Projects and packages
 
-A package is a directory with a `landin.package` file. It has a name of
-two lower-case segments, `owner/name`, and every directory below it that
-holds `.ldn` files is one of its modules, imported as the package's name
-followed by the directory: `greeting/` of `me/hello` is
+A package is a directory with a `landin.package` file, its manifest. It
+has a name of two lower-case segments, `owner/name`. Each directory that
+holds its `.ldn` files is one of its modules, imported as the package's
+name followed by the directory: `greeting/` of `me/hello` is
 `me/hello/greeting`. A directory with a `landin.package` of its own is
 another package, not a module of the one around it.
 
 A project is the package in the directory you name, or the working
 directory, together with every package its `needs` lines reach. `refine
-build`, `test`, `doc` and `tree` read the project; `refine init`, `add` and
-`fetch` write its files.
+build`, `test`, `doc` and `tree` read the project; `refine init`, `add`
+and `fetch` write its files. [Starting a project](starting.md) walks
+through all of them from an empty directory.
 
 A project's layout, as `refine init me/hello` starts it and the other
 commands add to it:
@@ -418,98 +421,40 @@ hello/
   .landin/                  builds, documentation and staging; never commit it
 ```
 
-Commit `landin.package`, your sources, `landin.lock` and, if you use it,
-`vendor/`. Do not commit `.landin/`.
+Commit `landin.package`, your sources, `landin.lock` when there is one
+and, if you use it, `vendor/`. Do not commit `.landin/`: it holds builds,
+documentation and the files `init`, `fetch` and `add` stage before moving
+them into place. `refine init` writes no ignore file, so with Git add the
+line yourself:
 
-### landin.package
-
-The manifest is data, not code: one statement a line, each begun by its
-keyword, with `--` beginning a comment. This one describes a program that
-needs a library beside it and one fetched with Git, and has a profile for
-another target:
-
-```text
--- An application that needs a library in a sibling checkout.
-package  me/hello
-kind     program
-licence  MIT OR Apache-2.0
-program  hello  cmd/hello
-needs    ../util
-needs    example.com/demo/words  v1.2.0
-option   loud false
-
-profile  arm64
-   target  linux-arm64
-   runner  qemu-aarch64
-end arm64
+```sh
+printf '.landin/\n' >> .gitignore
 ```
 
-| statement | what it says |
-| --- | --- |
-| `package OWNER/NAME` | first and once: the package's name, which begins its modules' import paths |
-| `kind program` or `kind library` | once: whether `refine build` links programs or only checks modules |
-| `licence TERMS...` | at most once, kept as written |
-| `program NAME MODULE` | in a program package: an executable's name and its entry module's directory, `.` for the package's own directory |
-| `needs PATH` | a local package this one imports from, by a relative path beginning `./` or `../`, written with `/` on every host |
-| `needs HOST/OWNER/NAME VERSION` | a remote package, fetched by [`refine fetch`](#refine-fetch); VERSION is a release tag `vMAJOR.MINOR.PATCH`, with an optional `-PRERELEASE`, or a commit of 40 or 64 lower-case hexadecimal digits |
-| `instead HOST/OWNER/NAME PATH` | in the project's own package only: a local checkout stands in for a remote package wherever it is needed |
-| `instead HOST/OWNER/NAME HOST/OWNER/NAME VERSION` | the same, with another location, such as a fork |
-| `option NAME VALUE` | a build option for every build: `true`, `false` or a decimal integer |
-| `profile NAME` ... `end NAME` | settings that `--profile=NAME` applies |
+| to | run | section |
+| --- | --- | --- |
+| start a package | `refine init` | [Start a package](#start-a-package) |
+| build its programs | `refine build` | [Build a project](#build-a-project) |
+| run its tests | `refine test` | [Test a module](#test-a-module) |
+| need another package | `refine add` | [Use another package](#use-another-package) |
+| fetch, lock and vendor remote packages | `refine fetch` | [Fetch remote packages](#fetch-remote-packages) |
+| see what it needs | `refine tree` | [See what a project needs](#see-what-a-project-needs) |
+| write its documentation | `refine doc` | [Document a project](#document-a-project) |
 
-Inside a profile, each line is one setting:
+[What the editor checks](#what-the-editor-checks) says where an editor's
+report differs from these commands', and [The project files](#the-project-files)
+is the reference for `landin.package`, `landin.lock` and `vendor/`.
+[Exit status](#exit-status) and [Environment](#environment) list what
+each command's status means and the variables `refine` reads.
 
-| setting | same as |
-| --- | --- |
-| `target NAME` | `--target=NAME` |
-| `level LEVEL` | `--level=LEVEL` |
-| `option NAME VALUE` | `--option=NAME=VALUE` |
-| `layout boot` or `layout ram` | `--firmware-layout` |
-| `entry NAME` | `--firmware-entry=NAME` |
-| `build-mode debug` or `build-mode release` | `--build-mode` |
-| `debug none`, `debug full` or `debug lines` | `--debug` |
-| `runner COMMAND WORDS...` | `refine test --runner="COMMAND WORDS..."` |
-
-Settings are applied in order: the package's `option` lines, then the
-profile's settings, then the command line, each replacing the one before.
-
-An `option` names a build option that the program declares in its source
-with `option NAME: TYPE = DEFAULT`; the manifest only sets its value:
-
-```landin
---- Whether the greeting is shouted.
-option loud: bool = false
-
-fixed if loud then
-    words: []u8 = "HELLO FROM ME/HELLO"
-else
-    words: []u8 = "hello from me/hello"
-end if
-```
-
-A build option that no compiled module declares is refused as unknown. The
-package's `option` lines, and those of the profile in use, reach every
-module that `refine test` and `refine doc` compile, so set an option in the
-manifest only if every module that is tested or documented reaches its
-declaration; otherwise pass it to `refine build` as `--option=NAME=VALUE`.
-
-A file is at most 64 KiB, a line 1,024 bytes, a word 255 bytes and a
-statement 16 words; outside comments it is ASCII. A line out of form is
-refused with L0702 at the word that is wrong. The reference form of the
-manifest is in [Writing a command for refine](commands.md#the-project-manifest).
-
-A module may import its own package, the library and the packages its
-package `needs`. Importing any other package is a phantom import, refused
-with L0704: add a `needs` line for it.
-
-### refine init
+### Start a package
 
 ```text
 refine init [--kind=program|library] OWNER/NAME [DIR]
 ```
 
-Starts a package named OWNER/NAME in DIR, or in the working directory. DIR
-is made when its parent exists.
+`refine init` starts a package named OWNER/NAME in DIR, or in the working
+directory. DIR is made when its parent exists.
 
 ```text
 $ mkdir hello && cd hello && refine init me/hello
@@ -528,75 +473,34 @@ refine build makes .landin/build/default/hello and refine test runs greeting's t
 
 Each segment of the name is a lower-case letter followed by lower-case
 letters, digits or `_`, and is not a reserved word. The first segment may
-not be `core`, `hosted`, `platform`, `strings`, `numeric` or `landin`, the
-library's roots. The program's name, the second segment, is at most 64
-bytes.
+not be `core`, `hosted`, `platform`, `strings` or `numeric`, the library's
+roots, nor `landin`, which is reserved for the toolchain's modules. For a
+program package, the second segment is also the program's name, at most
+64 bytes.
 
 `init` never overwrites. If any file it would write, a directory it would
 put one in, or the package's `.landin/`, is taken by a file or a link, it
 names them all, writes nothing and exits 2. The files are written into
 `.landin/init/` first and moved into place with hard links, so a
-filesystem without hard links, such as FAT, is refused.
+filesystem without hard links, such as FAT, is refused. A failure takes
+back the files it made and, while they are empty, the directories, and
+nothing else.
 
-What it writes is a complete package. The manifest:
+What it writes is a complete package: the manifest, the module
+`greeting/greeting.ldn`, its test `greeting/greeting_test.ldn` and, for a
+program, `cmd/NAME/main.ldn`. [What init wrote](starting.md#what-init-wrote)
+shows each file. The test is described under
+[Writing tests](#writing-tests).
 
-```text
--- The package me/hello. docs/commands.md says what each statement
--- means: refine build builds it, refine test runs its tests, and
--- refine add adds a package it needs.
-package  me/hello
-kind     program
-program  hello  cmd/hello
-```
-
-The module `greeting/greeting.ldn`:
-
-```landin
---  What the package says, in a module of its own so that a test
---  can check it.
-public line: () -> (result: []u8) =
-    result = "hello from me/hello"
-end line
-```
-
-Its test, `greeting/greeting_test.ldn`, as described under
-[Writing tests](#writing-tests):
-
-```landin
---  refine test runs each test_ routine of this file, which no other
---  command reads.
-import core/test
-
-test_line: (inout each: test.case) -> none =
-    test.equal_bytes(each, line(), "hello from me/hello")
-end test_line
-```
-
-And the program, `cmd/hello/main.ldn`:
-
-```landin
---  The program refine build makes: it prints the greeting and returns 0.
-import core/io
-import hosted/blocking
-import me/hello/greeting
-
-public main: () -> (code: i32) =
-    host := blocking.new()
-    line := greeting.line()
-    io.write_format(host, io.out(host), "{}\n", [any(addr line)]) else none
-    code = 0
-end main
-```
-
-### refine build
+### Build a project
 
 ```text
 refine build [options] [DIR]
 ```
 
-Reads the project in DIR, or the working directory, and builds it. A
-program package's programs are compiled and linked; a library package's
-modules are checked.
+`refine build` reads the project in DIR, or the working directory, and
+builds it. A program package's programs are compiled and linked; a library
+package's modules are checked.
 
 ```text
 $ refine build
@@ -607,8 +511,13 @@ hello from me/hello
 
 Each program goes to `DIR/.landin/build/PROFILE/NAME`, PROFILE being
 `default` without `--profile`; a Windows target adds `.exe`. A library's
-modules are reported as `checked OWNER/NAME/MODULE`. A program that failed
-to compile is not printed.
+modules are reported as `checked OWNER/NAME/MODULE`, the module in the
+package's own directory as `checked OWNER/NAME`. A program that failed to
+compile is not printed.
+
+`refine run` reads no manifest: it compiles the files or directory it is
+given, as under [Checking, compiling and running](#checking-compiling-and-running).
+To run a project's program, build it and run it by its path, as above.
 
 | option | effect |
 | --- | --- |
@@ -623,31 +532,60 @@ refine build --root=me/util=../util-fork
 Every package of the project is given to the compiler as
 `--root=OWNER/NAME=DIR`. A `--root` on the command line is searched before
 those, so a local checkout can stand in for a package the manifest needs.
-`build` takes the compiling options listed under
-[Options for compiling](#options-for-compiling), except the report options
-and `-o`. It reads remote packages from `landin.lock` and never fetches;
-see [refine fetch](#refine-fetch).
 
-### refine test
+Settings come from the package's `option` lines, then the profile, then
+the command line, each replacing the one before; [The manifest](#the-manifest)
+describes options and profiles. `build` takes the compiling options listed
+under [Options for compiling](#options-for-compiling), except the report
+options and `-o`.
+
+`build` reads remote packages from `landin.lock` and never fetches; see
+[Fetch remote packages](#fetch-remote-packages).
+
+### Test a module
 
 ```text
 refine test [options] [MODULE ...]
 ```
 
-Compiles a module together with its `*_test.ldn` files into one program,
-runs it, and reports each test. MODULE is a module's directory, one of its
-files, or a library module's import path such as `core/fault`. In a
-project's directory, `refine test` with no MODULE tests every module of the
-package that has a test file.
+`refine test` compiles a module together with its `*_test.ldn` files into
+one program, runs it, and reports each test. MODULE is a module's
+directory, one of its files, or a library module's import path such as
+`core/fault`. In a project's directory, `refine test` with no MODULE tests
+every module of the package that has a test file.
+
+| option | effect |
+| --- | --- |
+| `--filter TEXT` | run only the tests whose names contain TEXT; repeatable, a test matching any one runs |
+| `--list` | print the name of each test that would run; run nothing |
+| `--runner COMMAND` | run a test program built for another target as `COMMAND IMAGE` |
+| `--profile NAME` | apply the manifest's profile NAME, its `runner` included |
+| `-v` | also show what a passing test wrote |
+
+`refine test` also takes `run`'s options except `--firmware-entry`, which
+it supplies itself, and the options that write reports or maps. In a
+project's directory it reads the manifest as `refine build` does: each
+import is held to the `needs` lines, the package's `option` lines apply,
+and `--profile` takes a profile's settings.
+
+A profile that sets `entry` is for building a firmware program: `test`
+refuses it, since it supplies its own entry. Give `test` a profile without
+`entry`, or `--target` alone.
+
+The test program is built in a new directory only you can enter, under
+[`TMPDIR`](#environment) or `/tmp`, and removed afterwards. `refine test` writes nothing
+else. Its exit statuses are listed under [Exit status](#exit-status).
 
 #### Writing tests
 
 A module's tests live beside its sources, in files whose names end in
-`_test.ldn`. No other command reads these files, so a test can use the
-module's private declarations and nothing it needs reaches a program.
+`_test.ldn`. `refine test` joins these files to the module it tests; no
+other command joins them to a module, so a test can use the module's
+private declarations and nothing it needs reaches a program.
 
-A test is a routine named `test_NAME` that takes one `inout` case of
-`core/test` and returns nothing. Here is a module, `geometry/geometry.ldn`:
+A test is a routine named `test_NAME`, declared at the top level of a test
+file and not generic, that takes one `inout` case of `core/test` and
+returns nothing. Here is a module, `geometry/geometry.ldn`:
 
 ```landin
 --- A rectangle's sides, in whole units.
@@ -724,7 +662,7 @@ Each test is reported once:
 | verdict | meaning |
 | --- | --- |
 | `ok` | every check held |
-| `FAILED` | a check failed; each failed check follows, at its file, line and column |
+| `FAILED` | a check failed, or the test returned an error; each failed check follows, at its file, line and column |
 | `STOPPED` | the program stopped in this test, at a trap or a signal; what the program wrote follows |
 | `not run` | an earlier test stopped the program |
 
@@ -758,19 +696,6 @@ me/hello/geometry: 2 passed, 1 stopped, 1 not run
 
 Tests run, and are listed, in the order they are written.
 
-| option | effect |
-| --- | --- |
-| `--filter TEXT` | run only the tests whose names contain TEXT; repeatable, a test matching any one runs |
-| `--list` | print the name of each test that would run; run nothing |
-| `--runner COMMAND` | run a test program built for another target as `COMMAND IMAGE` |
-| `--profile NAME` | apply the manifest's profile NAME, its `runner` included |
-| `-v` | also show what a passing test wrote |
-
-A profile that sets `entry` is for building a firmware program: `test`
-refuses it, and `doc` fails with L0502 on each module that is not the
-entry's. Give `test` and `doc` a profile without `entry`, or `--target`
-alone.
-
 ```text
 $ refine test --list
 me/hello/geometry: test_area
@@ -782,19 +707,6 @@ $ refine test --filter=area geometry
 me/hello/geometry: test_area: ok
 me/hello/geometry: 1 passed
 ```
-
-The status is 0 when every test passed, 1 when one failed or stopped, and 2
-when there was nothing to run: no module, no test, or no test that a
-`--filter` matches.
-
-The test program is built in a new directory only you can enter, under
-`TMPDIR` or `/tmp`, and removed afterwards. `refine test` writes nothing
-else. It takes `run`'s options except `--firmware-entry`, which it supplies
-itself, and the options that write reports or maps.
-
-In a project's directory, `refine test` reads the manifest as `refine
-build` does: each import is held to the `needs` lines, the package's
-`option` lines apply, and `--profile` takes a profile's settings.
 
 #### Tests for another target
 
@@ -826,107 +738,16 @@ the runner wrote. Turning a stopped image into a nonzero status is the
 runner's job: an emulator script, for example, that exits 1 when the image
 traps.
 
-### refine fetch
-
-```text
-refine fetch [options] [DIR]
-```
-
-Fetches the remote packages the project in DIR, or the working directory,
-needs, and those packages' own needs in turn, and records each in
-`landin.lock`. Each `needs HOST/OWNER/NAME VERSION` is fetched with Git
-from `https://HOST/OWNER/NAME` into your cache. `refine build`, `test`,
-`doc` and `tree` read remote packages only as the lock names them, and
-never reach the network.
-
-| option | effect |
-| --- | --- |
-| `--vendor` | also keep each locked tree in the project's `vendor/`, so the project builds offline |
-| `--update` | lock the newest release, not a pre-release, of each major version needed |
-| `--check` | write nothing and reach no network; exit 1 if the lock or a tree is not what a fetch would leave |
-
-`--check` and `--update` are not given together.
-
-```sh
-refine fetch
-refine fetch --vendor
-refine fetch --check      # in CI: is the lock up to date?
-```
-
-Which version is locked: of the release tags of one major version that the
-project's packages need, the highest, and a version already in the lock
-while it still serves every need. Two major versions of one package, a tag
-and a commit, two commits, or two locations of one `owner/name` are
-refused with L0703, because a program holds one version of each package.
-An `instead` line in the project's own manifest settles such a conflict.
-
-A HOST is a lower-case DNS name with a `.` in it. The fetched package's
-`landin.package` must declare the name `OWNER/NAME`. A mirror, or a
-repository on disk, stands in for a location through Git's own
-`url.BASE.insteadOf` setting. Git runs with a fixed environment that keeps
-your Git configuration, credentials and proxies, and it never prompts and
-runs no hook.
-
-#### landin.lock
-
-```text
--- Written by refine fetch from the landin.package files: what each
--- remote package was locked at, and its tree's SHA-256.
--- Edit the landin.package files and run refine fetch, not this.
-lock 1
-fetched example.com/demo/words v1.2.0 69fa4ee0fef8155913b00462da0a4ca3fa65c99e sha256:a3d589c4647a9741ee4abae84ec065be4ab3d69fdc7585ab8bf8cf3f62de00f9
-```
-
-Each `fetched` line holds a location, the version chosen, the commit it
-named when fetched, and the SHA-256 of the package's tree. The lines are
-in byte order, so the same records always write the same bytes. A lock
-holds at most 256 records and 128 KiB. A project that needs no remote
-package has no lock. Edit the manifests and run
-`refine fetch`; never edit the lock.
-
-A fetched tree holds only files and directories: one with a link, a
-submodule or anything else, a name Windows or macOS cannot hold apart, or
-more than 10,000 files or 64 MiB is refused, so every locked tree checks
-out on every host.
-
-Every build checks each tree against its SHA-256 before reading it. A
-missing, changed or out-of-date tree is L0707, a lock out of form L0706,
-and a fetch that failed L0708 with Git's own words.
-
-#### vendor/
-
-`refine fetch --vendor` writes each locked tree to
-`vendor/HOST/OWNER/NAME/` and a file `vendor/locked` that says `refine
-fetch` wrote the directory and holds a copy of the lock:
-
-```text
-vendor/
-  locked
-  example.com/
-    demo/
-      words/
-        landin.package
-        text/...
-```
-
-A build reads `vendor/` when it holds `vendor/locked`, and your cache
-otherwise. Later fetches keep that `vendor/` up to date. A `vendor/`
-without `vendor/locked` is your own directory: no build reads it, no fetch
-changes it, and `--vendor` refuses to write over it.
-
-A fetch writes the new lock and `vendor/` in `.landin/` first and renames
-them into place; one that fails leaves both as they were.
-
-### refine add
+### Use another package
 
 ```text
 refine add [--project=DIR] ../DIR
 refine add [--project=DIR] HOST/OWNER/NAME [VERSION]
 ```
 
-Adds a `needs` line to the manifest and then fetches as `refine fetch`
-does, so the lock, and a `vendor/` that `refine fetch` wrote, hold the new
-package.
+`refine add` adds a `needs` line to the manifest and then fetches as
+[`refine fetch`](#fetch-remote-packages) does, so the lock, and a
+`vendor/` that `refine fetch` wrote, hold the new package.
 
 ```text
 $ refine add ../util
@@ -943,27 +764,139 @@ locked example.com/demo/words v1.2.0
 
 - A local package is named by its directory, beginning `./` or `../`,
   relative to the package being changed.
-- A remote package is named `HOST/OWNER/NAME`. Without VERSION it is needed
-  at its newest release tag. One already needed takes the version given,
-  so `refine add` is also how you change a version.
-- Every other byte of the manifest is kept, comments and layout included.
-  The new line goes after the last `needs` line, spaced like it.
-- When the fetch fails, the manifest is put back as it was, and the lock
-  and `vendor/` are unchanged. If you edited the manifest while the fetch
-  ran, your edit is kept and the earlier text is left in
-  `.landin/landin.package.old`.
+- A remote package is named `HOST/OWNER/NAME`. Without VERSION it is
+  needed at its newest release tag, not a pre-release. One already needed
+  takes the version given, or that newest release; a line that already
+  asks for it is left as it is.
+- Every other byte of the manifest is kept, comments, layout and line
+  endings included. The new line goes after the last `needs` line, spaced
+  like it, or, when there is none, after the last statement before the
+  first profile. The new text is staged in `.landin/` and renamed over the
+  file, so nothing is written through a link, and a manifest that is a
+  link is refused.
+- When the fetch fails, the earlier text is renamed back, so the manifest
+  is as it was, and the lock and a `vendor/` that `refine fetch` wrote are
+  unchanged.
+- If you edited the manifest while the fetch ran, or the staged earlier
+  text in `.landin/landin.package.old` changed, `refine add` leaves both
+  files as it finds them and says so; that file then holds the earlier
+  text unless it was changed too. While the file is there, every `refine
+  add` is refused, status 2, until you remove it.
 
-There is no `refine remove`: delete the `needs` line and run `refine fetch`.
+A module may import its own package, the library and the packages its
+own package `needs`. An import that no root answers, the project's
+packages', a `--root`'s or the library's, finds no module: L0006, module
+not found. For a package you meant to use, add a `needs` line for it. An
+import of another package of the project that the importing package
+does not need is a phantom import, refused with L0704: add a `needs`
+line for it to the importing package's manifest.
 
-### refine tree
+**Changing a version.** Run `refine add` again with the version you want:
+it changes the existing `needs` line and says so. The lock keeps a
+version it already holds while that version still serves every `needs`
+line. So asking for a lower release of the same major leaves the higher
+one locked, and `refine tree` shows it as `(locked VERSION)`. A commit
+stays as written. For a package an `instead` line replaces with another
+location, that location's version is the one compared; one a local
+checkout replaces is not locked. To lock the newest release,
+not a pre-release, of each major version needed, run `refine fetch
+--update`; a pre-release asked for stays when no release of its major is
+higher.
+
+**Dropping a package.** There is no `refine remove`: delete the `needs`
+line and run `refine fetch`.
+
+### Fetch remote packages
+
+```text
+refine fetch [options] [DIR]
+```
+
+`refine fetch` fetches the remote packages the project in DIR, or the
+working directory, needs, and those packages' own needs in turn, and
+records each in `landin.lock`. Each `needs HOST/OWNER/NAME VERSION` is
+fetched with Git from `https://HOST/OWNER/NAME` into your cache, which
+[Environment](#environment) locates. `refine build`, `test`, `doc` and
+`tree` read remote packages only as the lock names them, and never reach
+the network.
+
+| option | effect |
+| --- | --- |
+| `--vendor` | also keep each locked tree in the project's `vendor/`, so the project builds offline |
+| `--update` | lock the newest release, not a pre-release, of each major version needed |
+| `--check` | write nothing and reach no network; exit 1 if the lock or a tree is not what a fetch would leave |
+
+`--check` and `--update` are not given together.
+
+```sh
+refine fetch
+refine fetch --vendor
+refine fetch --check      # in CI: is the lock up to date?
+```
+
+#### Which version is locked
+
+Of the release tags of one major version that
+the project's packages need, the highest, and a version already in the
+lock while it still serves every need. Two major versions of one package,
+a tag and a commit, two commits, or two locations of one `owner/name` are
+refused with L0703, because a program holds one version of each package.
+An [`instead` line](#the-manifest) in the project's own manifest settles
+such a conflict.
+
+#### A fresh clone
+
+A build reads each remote package from the project's
+`vendor/` when the project has one that `refine fetch --vendor` wrote, and
+from your cache otherwise, and checks each tree against the lock. So
+after a clone, a project with such a `vendor/` builds offline, with no
+cache. Without one, it builds when your cache already holds the locked
+trees, and otherwise each missing one is refused with L0707 until `refine
+fetch` has fetched it, from the network or from where Git is pointed. The
+local packages its `needs` paths name must be there as well.
+
+#### In CI
+
+`refine fetch --check` exits 1 when the lock is not what a
+fetch would write from the manifests, when a locked tree is missing or
+changed, or when `vendor/` holds what the lock does not. With `--vendor`
+it also requires `vendor/locked`.
+
+#### A mirror or a repository on disk
+
+A HOST is a lower-case DNS name
+with a `.` in it. To fetch its packages from somewhere else, such as a
+mirror or repositories on your disk, use Git's own `url.BASE.insteadOf`
+setting. This setting makes every `example.com` location a directory under
+`/srv/git`:
+
+```sh
+git config --global url."file:///srv/git/".insteadOf https://example.com/
+```
+
+The `instead` line of a manifest is different: it stands a local checkout
+or another location in for one package, and it changes what the lock
+records.
+
+The fetched package's `landin.package` must declare the name
+`OWNER/NAME`. Git runs with a fixed environment that keeps your Git
+configuration, credentials and proxies; it never prompts and runs no hook.
+[Environment](#environment) lists the variables it keeps.
+
+A refusal says what to run. A missing, changed or out-of-date tree is
+L0707, a lock out of form L0706, and a fetch that failed L0708, with
+Git's own words when Git failed.
+
+### See what a project needs
 
 ```text
 refine tree [DIR]
 ```
 
-Prints the project's package, and under each package the packages its
-`needs` lines reach, each with its line as written. It reads the project as
-`refine build` does, from the lock and offline.
+`refine tree` prints the project's package, and under each package the
+packages its `needs` lines reach, each with its `needs` line's location
+or path and version. It reads the project as `refine build` does, from
+the lock and offline.
 
 ```text
 $ refine tree
@@ -981,22 +914,49 @@ me/hello  .
 | `(shown above)` | the package's own needs were printed already |
 | `(cycle)` | the package needs one it was reached through |
 
-### refine doc
+### Document a project
 
 ```text
 refine doc [options] [DIR]
 ```
 
-Checks every module of the project's package and of every package it
-needs, and writes their documentation as static HTML into
-`DIR/.landin/doc/`. The pages hold no JavaScript, fetch nothing, follow the
-reader's light or dark setting, and are the same bytes on every host.
+`refine doc` checks every module of the project's package and of every
+package it needs, local or fetched, as `refine build` checks a library's
+modules, and writes their documentation as static HTML into
+`DIR/.landin/doc/`. The pages hold no JavaScript, fetch nothing, follow
+the reader's light or dark setting, and are the same bytes on every host.
+Each run writes a fresh set of pages, so a module that was removed has no
+page left. While it writes them it holds the project's `.landin/` as
+`refine fetch` and `refine add` do, so it waits for one of them that is
+writing there.
+
+It reads the project as `refine build` does, from `landin.lock` and
+offline, and never fetches: when a locked tree is missing from
+`vendor/` and the cache, run `refine fetch` first.
+
+#### Options for refine doc
+
+`refine doc` accepts `refine build`'s options, among them `--target`,
+`--option=NAME=VALUE`, `--profile` and the warning options. A `fixed if`
+declaration, chosen at compile time and often by a build option, is
+documented as the options choose it: the root package's
+`option` lines, the settings of the `--profile` profile and the command
+line, as in `refine build`. A needed package's modules take every option
+but `--option` that the check accepts, so, with `--option` naming the
+root package's build options, they are documented with their own option
+defaults. Options that only a build uses, such as `--debug`, are accepted
+and change no page.
+
+For a firmware target, give `refine doc` a profile without `entry`, or
+`--target` alone: a module that is not the entry's fails with L0502.
+
+#### The pages
 
 Documentation comes from doc comments: lines beginning `---` directly above
 a `public` declaration. A declaration that is not `public` is not shown.
 Here is the start of `geometry/geometry.ldn` from
-[refine test](#refine-test), with a reference added to `area`'s comment;
-`perimeter` stays below it, or the reference fails:
+[Writing tests](#writing-tests), with a reference added to `area`'s
+comment; `perimeter` stays below it, or the reference fails:
 
 ```landin
 --- A rectangle's sides, in whole units.
@@ -1018,6 +978,11 @@ $ refine doc
 documented 1 package and 3 modules in 5 pages: .landin/doc/index.html
 ```
 
+The counts include every package the project needs, as in `documented 4
+packages and 5 modules in 10 pages`. `index.html` lists the packages.
+Each package has a page at its name, `OWNER/NAME/index.html`, and each
+module a page at its import path. The one stylesheet is `style.css`:
+
 ```text
 .landin/doc/
   index.html                       the packages
@@ -1028,11 +993,16 @@ documented 1 package and 3 modules in 5 pages: .landin/doc/index.html
   me/hello/cmd/hello/index.html
 ```
 
-A package's page gives its kind, its licence, where it was fetched from,
-the packages it needs and its modules. A module's page opens with an index
-of its public names, each with the first paragraph of its doc comment, and
-then a section for each declaration: the declaration as written, a routine
-without its body, its doc comment, and its file and line. This is the
+A package's page gives its kind, its licence, where it was fetched from
+when it is a remote package, the packages it needs, each a link, and its
+modules; the module in the package's own
+directory is documented on that page. A module's page lists each `public`
+routine, type, concept, atom or binding, in the order of the file names
+and then of the source. It opens with an index of those names, each with
+the first paragraph of its doc comment, and then a section for each
+declaration: the declaration as written, its doc comment, and its file
+and line. A routine is shown as its header without its body, a binding as
+its first line, and a type or concept whole. This is the
 section `area` above gets, the reference to `perimeter` a link to that
 routine's section:
 
@@ -1046,6 +1016,8 @@ routine's section:
 </section>
 ```
 
+#### Doc comments
+
 The text of a doc comment is read as a small part of Markdown:
 
 | written | shown as |
@@ -1057,8 +1029,11 @@ The text of a doc comment is read as a small part of Markdown:
 
 Anything else is plain text; HTML in a comment is shown as text.
 
+#### Doc references
+
 A doc reference, a name in backticks inside square brackets, becomes a
-link:
+link to the section or page that documents what it names. There are
+three forms:
 
 | form | names |
 | --- | --- |
@@ -1066,18 +1041,202 @@ link:
 | ``[`module.name`]`` | a public declaration of the module the file imports as `module` |
 | ``[`owner/name/module`]`` | a module, by its import path |
 
-A reference into the library is checked and shown as code without a link.
-A reference that names nothing, or a declaration that is not public, is
-error L0709 at the reference, and nothing is written; the pages of the
-previous run stay. A name in backticks without the brackets is code and is
-not checked.
+```landin
+import demo/greet/hi
+import me/util/greeting as util
 
-`refine doc` takes `refine build`'s options. `fixed if` declarations are
-documented as the root package's options, the `--profile` and the command
-line choose them; a needed package's modules are documented with their own
-option defaults. A profile that sets `entry` fails, as under
-[refine test](#refine-test); use one without it. It never fetches: run
-`refine fetch` first.
+--- [`hi.twice`] and [`util.shout`], summed.
+public extra: () -> (result: i32) =
+    result = hi.twice() + util.shout(1)
+end extra
+```
+
+A reference into the library, such as a declaration of `core/...` or
+`hosted/...`, is checked and shown as code without a link, and so is a
+reference to anything else that has no page. A name in backticks without
+the brackets is code and is not checked.
+
+A reference that names nothing, that names a declaration that is not
+public, or that is in none of the three forms is error L0709 at the
+reference. So is a reference to a declaration the page it links to does
+not show: a module's page is made from its own package's check, with that
+package's options and roots, so a `fixed if` branch the root package's
+options choose in a needed package, or a file an extra `--root` answers an
+import with, has no section to link to.
+
+```text
+error[L0709]: the doc reference [`whisper`] in loudness's doc comment names nothing: me/util/greeting declares no whisper, and its file imports nothing as whisper
+  --> ../util/greeting/shout.ldn:1:9
+```
+
+Then nothing is written, and the pages of the previous run stay as they
+were.
+
+### What the editor checks
+
+An editor's diagnostics come from [`refine lsp`](#refine-lsp), which reads
+no `landin.package`. Given roots, it checks a saved file with the other
+files of its directory, under the roots the editor gives it, its
+workspace folders or root directory, and the library; without them, or
+for a buffer with no file, it checks the file alone with the library; [What the language server
+answers](server.md) says how it finds them. In a project, `refine build`,
+`test` and `doc` read the manifests first. So the two differ:
+
+| | `refine build`, `test`, `doc` | the editor |
+| --- | --- | --- |
+| imports of the project's packages, `me/hello/greeting` | found through the manifests' packages | not found, L0006, unless a root holds them as `me/hello/greeting/` |
+| a phantom import, L0704; an import across a package's boundary, or a program path inside another package, L0705 | refused | not reported |
+| the trees the lock names, from `vendor/` or the cache | each one the project reaches verified | not read |
+| the manifest's `option` lines, and a profile `--profile` names | applied | not applied; the editor's own settings choose the target and options |
+| `*_test.ldn` files | joined to their module by `refine test` | not joined to their module |
+| doc references, L0709 | checked by `refine doc` | not checked |
+
+A file the editor shows clean can still fail `refine build`, and a
+project's own imports can show L0006 in the editor while `refine build`
+accepts them. `refine build` and `refine test` decide. [What the language
+server answers](server.md) also lists the settings an editor can pass.
+
+### The project files
+
+This is the reference for the files the commands above read and write.
+
+#### The manifest
+
+`landin.package` is data, not code: one statement a line, each begun by
+its keyword. A word beginning `--` begins a comment that runs to the end
+of the line. This one describes a program that needs a library beside it
+and one fetched with Git, and has a profile for another target:
+
+```text
+-- An application that needs a library in a sibling checkout.
+package  me/hello
+kind     program
+licence  MIT OR Apache-2.0
+program  hello  cmd/hello
+needs    ../util
+needs    example.com/demo/words  v1.2.0
+option   loud false
+
+profile  arm64
+   target  linux-arm64
+   runner  qemu-aarch64
+end arm64
+```
+
+| statement | what it says |
+| --- | --- |
+| `package OWNER/NAME` | first and once: the package's name, which begins its modules' import paths |
+| `kind program` or `kind library` | once: whether `refine build` links programs or only checks modules |
+| `licence TERMS...` | at most once, kept as written |
+| `program NAME MODULE` | in a program package: an executable's name and its entry module's directory, `.` for the package's own directory |
+| `needs PATH` | a local package this one imports from, by a relative path beginning `./` or `../`, written with `/` on every host |
+| `needs HOST/OWNER/NAME VERSION` | a remote package, fetched by [`refine fetch`](#fetch-remote-packages); VERSION is a release tag `vMAJOR.MINOR.PATCH`, with an optional `-PRERELEASE`, or a commit of 40 or 64 lower-case hexadecimal digits |
+| `instead HOST/OWNER/NAME PATH` | in the project's own package only: a local checkout stands in for a remote package wherever it is needed |
+| `instead HOST/OWNER/NAME HOST/OWNER/NAME VERSION` | the same, with another location, such as a fork |
+| `option NAME VALUE` | a build option for every build: `true`, `false` or a decimal integer |
+| `profile NAME` ... `end NAME` | settings that `--profile=NAME` applies |
+
+#### Profiles
+
+A profile is a named set of settings that `--profile=NAME` applies.
+Inside a profile, each line is one setting:
+
+| setting | same as |
+| --- | --- |
+| `target NAME` | `--target=NAME` |
+| `level LEVEL` | `--level=LEVEL` |
+| `option NAME VALUE` | `--option=NAME=VALUE` |
+| `layout boot` or `layout ram` | `--firmware-layout` |
+| `entry NAME` | `--firmware-entry=NAME` |
+| `build-mode debug` or `build-mode release` | `--build-mode` |
+| `debug none`, `debug full` or `debug lines` | `--debug` |
+| `runner COMMAND WORDS...` | `refine test --runner="COMMAND WORDS..."` |
+
+Settings are applied in order: the package's `option` lines, then the
+profile's settings, then the command line, each replacing the one before.
+
+#### Build options
+
+An `option` names a build option that the program declares in its source
+with `option NAME: TYPE = DEFAULT`; the manifest only sets its value:
+
+```landin
+--- Whether the greeting is shouted.
+option loud: bool = false
+
+fixed if loud then
+    words: []u8 = "HELLO FROM ME/HELLO"
+else
+    words: []u8 = "hello from me/hello"
+end if
+```
+
+A build option that no compiled module declares is refused as unknown. The
+package's `option` lines, and those of the profile in use, reach every
+module of the package that `refine test` and `refine doc` compile, so set
+an option in the manifest only if each such module reaches its
+declaration; otherwise pass it to `refine build` as `--option=NAME=VALUE`.
+A needed package's modules are documented with their own option defaults.
+
+#### The manifest's limits
+
+A file is at most 64 KiB, a line 1,024 bytes, a word 255 bytes and a
+statement 16 words; outside comments it is ASCII. A line out of form is
+refused with L0702 at the word that is wrong. The reference form of the
+manifest is in [Writing a command for refine](commands.md#the-project-manifest).
+
+#### The lock
+
+```text
+-- Written by refine fetch from the landin.package files: what each
+-- remote package was locked at, and its tree's SHA-256.
+-- Edit the landin.package files and run refine fetch, not this.
+lock 1
+fetched example.com/demo/words v1.2.0 69fa4ee0fef8155913b00462da0a4ca3fa65c99e sha256:a3d589c4647a9741ee4abae84ec065be4ab3d69fdc7585ab8bf8cf3f62de00f9
+```
+
+Each `fetched` line holds a location, the version chosen, the commit it
+named when fetched, and the SHA-256 of the package's tree. The lines are
+in byte order, so the same records always write the same bytes. A lock
+holds at most 256 records and 128 KiB. Edit the manifests and run
+`refine fetch`; never edit the lock.
+
+`refine fetch` writes no lock for a project that has never needed a
+remote package. Once written, a lock stays: after the last remote
+package is dropped, `refine fetch` leaves it with no `fetched` line.
+
+A fetched tree holds only files and directories: one with a link, a
+submodule or anything else, a name Windows or macOS cannot hold apart, or
+more than 10,000 files or 64 MiB is refused, so every locked tree checks
+out on every host.
+
+Every build checks each tree against its SHA-256 before reading it. A
+missing, changed or out-of-date tree is L0707, a lock out of form L0706,
+and a fetch that failed L0708.
+
+#### vendor/
+
+`refine fetch --vendor` writes each locked tree to
+`vendor/HOST/OWNER/NAME/` and a file `vendor/locked` that says `refine
+fetch` wrote the directory and holds a copy of the lock:
+
+```text
+vendor/
+  locked
+  example.com/
+    demo/
+      words/
+        landin.package
+        text/...
+```
+
+A build reads `vendor/` when it holds `vendor/locked`, and your cache
+otherwise. Later fetches, and `refine add`, keep that `vendor/` up to
+date. A `vendor/` without `vendor/locked` is your own directory: no build
+reads it, no fetch changes it, and `--vendor` refuses to write over it.
+
+A fetch writes the new lock and `vendor/` in `.landin/` first and renames
+them into place; one that fails leaves both as they were.
 
 ## Diagnostics
 
@@ -1316,7 +1475,10 @@ refine lsp [--stdio]
 
 A language server an editor starts and talks to over standard input and
 output. It gives diagnostics, definitions, hover types, formatting and
-quick fixes from the compiler's own stages. `--stdio` is accepted, since
+quick fixes from the compiler's own stages. It reads no `landin.package`,
+so in a project it can report what `refine build` accepts and miss what
+`refine build` refuses; [What the editor checks](#what-the-editor-checks)
+lists the differences. `--stdio` is accepted, since
 many editors add it, and changes nothing. The session's status is 0 after
 the editor's `shutdown` and `exit`, and 1 for any other end.
 
@@ -1583,27 +1745,29 @@ are `sources`, every file the program was read from with its SHA-256, and
 | variable | read by | meaning |
 | --- | --- | --- |
 | `PATH` | every command | where the C compiler driver, Git, debuggers and contributed `refine-NAME` commands are found; an empty element names no directory |
-| `TMPDIR` | `run`, `test` | where the private build directory is made; `/tmp` when unset |
+| `TMPDIR` | `run`, `test` | where the private build directory is made; `/tmp` when unset or empty |
 | `NO_COLOR` | every command | when set, `--color=auto` gives no colour |
 | `TERM` | every command | `dumb` turns off colour under `--color=auto` |
-| `LANDIN_CACHE` | `fetch`, `add`, `build`, `test`, `doc`, `tree` | the cache of fetched packages |
-| `XDG_CACHE_HOME`, `HOME` | the same | without `LANDIN_CACHE`, the cache is `$XDG_CACHE_HOME/landin` or `~/.cache/landin` on Linux and FreeBSD, and `~/Library/Caches/landin` on macOS |
+| `LANDIN_CACHE` | `fetch`, `add`, `build`, `test`, `doc`, `tree` | the cache of fetched packages, when set and not empty |
+| `XDG_CACHE_HOME`, `HOME` | the same | without `LANDIN_CACHE`, the cache is `$XDG_CACHE_HOME/landin` when that is an absolute path, or `~/.cache/landin`, on Linux and FreeBSD, and `~/Library/Caches/landin` on macOS |
 | `LOCALAPPDATA` | the same | without `LANDIN_CACHE`, a `refine` built for Windows keeps its cache in `%LOCALAPPDATA%\landin\cache` |
 | `LANDIN_REFINE` | contributed commands | set by `refine` to its own absolute path when it runs a `refine-NAME` |
 
 On Windows, `refine` runs in WSL as a Linux program and uses WSL's
 `~/.cache/landin`.
 
-`fetch` and `add` run Git with only these of your variables: `HOME`,
-`PATH`, `USER`, `LOGNAME`, `TMPDIR`, `TEMP`, `TMP`, `SYSTEMROOT`,
-`USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`,
-`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`,
-`GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
-`NIX_SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `GIT_ASKPASS`, `DEVELOPER_DIR` and
-the proxy variables `http_proxy`, `https_proxy`, `no_proxy`, `all_proxy`
-in either case. They add `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C` and settings
-that turn off hooks, submodules, background maintenance and the `ext::`
-transport.
+`fetch` and `add` run Git with only these of your variables:
+
+| kind | variables |
+| --- | --- |
+| the user and temporary files | `HOME`, `PATH`, `USER`, `LOGNAME`, `TMPDIR`, `TEMP`, `TMP`, `SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`, `DEVELOPER_DIR` |
+| Git's configuration | `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM` |
+| certificates | `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`, `CURL_CA_BUNDLE` |
+| credentials | `GIT_ASKPASS` |
+| proxies, in either case | `http_proxy`, `https_proxy`, `no_proxy`, `all_proxy` |
+
+They add `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C` and settings that turn off
+hooks, submodules, background maintenance and the `ext::` transport.
 
 ## Files
 
@@ -1612,8 +1776,8 @@ transport.
 | `landin.package` | you, `refine init`, `refine add` | the package's manifest |
 | `*_test.ldn` | you, `refine init` | a module's tests |
 | `landin.lock` | `refine fetch`, `refine add` | the version, commit and tree digest of each remote package |
-| `vendor/` | `refine fetch --vendor` | the locked trees, for offline builds |
-| `vendor/locked` | `refine fetch --vendor` | the mark that `refine` owns `vendor/`, and a copy of the lock |
+| `vendor/` | `refine fetch --vendor`, then later fetches and `refine add` | the locked trees, for offline builds |
+| `vendor/locked` | the same | the mark that `refine` owns `vendor/`, and a copy of the lock |
 | `.landin/build/PROFILE/NAME` | `refine build` | a built program |
 | `.landin/doc/` | `refine doc` | the HTML documentation |
 | `.landin/landin.package.old` | `refine add` | the manifest's earlier text, when you edited it during a fetch |
@@ -1627,6 +1791,8 @@ transport.
 
 ## Exit status
 
+`refine`'s own statuses are these:
+
 | status | meaning |
 | --- | --- |
 | 0 | success: the program is accepted, every test passed, nothing to change |
@@ -1637,11 +1803,23 @@ transport.
 | 72 | an external tool failed in a way no command reported; `refine` prints `refine: an external tool could not be run`. A tool a command looks for and reports, such as a missing C compiler driver, is status 1 |
 | 128 + N | cancelled by signal N; `refine` prints `refine: cancelled by signal N` |
 
-`refine run` exits with its program's status instead, or with 128 plus the
-number of the signal that ended the program. A contributed command's status
-is passed on unchanged. `refine lsp` exits 0 after a clean shutdown and 1
-otherwise.
+What 0, 1 and 2 mean for each command that gives them a meaning of its
+own, and the commands that pass on another status:
+
+| command | status |
+| --- | --- |
+| `refine check`, `compile`, `fix`, `build`, `doc` | 0 when accepted; 1 for an error or a denied warning |
+| `refine fix --check`, `refine fmt --check` | 1 when something would change |
+| `refine test` | 0 when every test that ran passed, for a `--list` that succeeds, and for a test program built for a target this host cannot run and given no `--runner`; 1 when a test failed or stopped, or a firmware runner exited nonzero; 2 when there was nothing to run: no module, no test, or no test that a `--filter` matches |
+| `refine init` | 2 when a name it would write is taken |
+| `refine add` | the fetch's status when the fetch failed, 1 or 2, the manifest put back as [Use another package](#use-another-package) says; 2 while `.landin/landin.package.old` is there |
+| `refine fetch --check` | 1 when the lock or a tree is not what a fetch would leave; 2 with `--vendor` when there is no `vendor/` that `refine fetch --vendor` wrote |
+| `refine run` | its program's status, or 128 plus the number of the signal that ended the program |
+| `refine lsp` | 0 after a clean shutdown, 1 otherwise |
+| a contributed `refine-NAME` | its own status, passed on unchanged |
 
 An interrupt, termination or hangup cancels a command: at once if it holds
 nothing, otherwise at the next stage boundary, after stopping the tool it
-runs and restoring its outputs.
+runs and restoring its outputs. Unless `refine` was started with
+`SIGALRM` ignored, a command that has not reached such a boundary 10
+seconds after the signal ends by that signal then.

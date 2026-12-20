@@ -9,11 +9,14 @@ Without --refine it checks $LANDIN_REFINE, or else the debug build of the
 development shell's build tag, compiler/ada/build/$LANDIN_BUILD_TAG/debug.
 
 `batch` is what every batch's `crypto` job runs: the three secret-flow
-audits over the eleven native targets, the compiled leak controls, the Z3
-field, limb, Poly1305 and scalar proofs, the compiled arithmetic oracle
-and the Wycheproof files kept under
-compiler/tests/crypto/wycheproof.  `schedule` is what the nightly schedule
-and a full gate add: the comparison with the pinned wolfSSL and RFC 7748's
+audits over the eleven native targets, the compiled leak controls, the
+emitted-code controls and first-level checks on fourteen targets, the Z3
+field, limb, Poly1305 and scalar proofs, the compiled arithmetic oracle,
+the Wycheproof files kept under compiler/tests/crypto/wycheproof, and
+the erasure scan's generated fixtures and removed-wipe controls.
+`schedule` is what the nightly schedule and a full gate add: the
+emitted-code matrix at every CPU level, the
+wolfSSL and split-update comparisons, BLAKE3 vectors and RFC 7748's
 million-step chain.  docs/crypto-verification.md says what each one checks.
 
 Each check prints one line, `PASS NAME: counts` or `FAIL NAME: reason`, and
@@ -46,7 +49,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import lane_refine  # noqa: E402
 
 from scripts.crypto import (aead, aead_flow, arithmetic, arithmetic_proof, curve,
-                            curve_flow, field, hash_flow, limb_math, machine_flow, reference, vectors)
+                            curve_flow, erasure, field, hash_flow, hkdf, limb_math,
+                            machine_flow, reference, stream, vectors)
 from scripts.crypto.hash_flow import TARGETS
 from scripts.crypto.aead_flow import PROFILES
 
@@ -87,8 +91,9 @@ MACHINE_ROUTINES, MACHINE_CONTROLS = 68, 13
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
          "machine-controls", "machine-flow", "field-proof", "limb-proof",
-         "arithmetic-proof", "arithmetic-oracle", "wycheproof")
-SCHEDULE = ("machine-matrix", "wolfssl", "million")
+         "arithmetic-proof", "arithmetic-oracle", "wycheproof",
+         "erasure-fixtures", "erasure-control")
+SCHEDULE = ("machine-matrix", "wolfssl", "seeded", "million")
 
 
 class Unavailable(Exception):
@@ -323,14 +328,14 @@ def limb_proof(args):
             f"{len(refuted)} broken variants refuted")
 
 
-def candidate(args, source):
+def candidate(args, source, *, root="."):
     """Compile SOURCE at speed for this host and link it as a shared library."""
     cc = shutil.which(args.cc)
     if not cc:
         raise Unavailable(f"no C compiler `{args.cc}` to link the candidate")
     work = Path(tempfile.mkdtemp(dir=args.work))
     assembly, library = work / (source.stem + ".s"), work / (source.stem + ".so")
-    subprocess.run([str(args.refine), "compile", "--library=.", "--optimize=speed",
+    subprocess.run([str(args.refine), "compile", f"--library={root}", "--optimize=speed",
                     "--emit=asm", str(source), "-o", str(assembly)], check=True)
     subprocess.run([cc, "-shared", str(assembly), "-o", str(library)], check=True)
     return library
@@ -347,6 +352,8 @@ def wycheproof(args):
     hmac_native = ctypes.CDLL(str(hmac_library.resolve()))
     hmac_counts = vectors.pinned_wycheproof(
         args.vectors, lambda width: vectors.landin_verifier(hmac_native, width))
+    kdf = candidate(args, ROOT / "scripts/crypto/hkdf.ldn")
+    hkdf_text = hkdf.check(args.vectors, ctypes.CDLL(str(kdf)))
     hmac_text = "; ".join(
         f"{name} {accepted} accepted, {refused} full tags refused, {truncated} truncated tags refused"
         for name, (accepted, refused, truncated) in hmac_counts.items())
@@ -354,8 +361,8 @@ def wycheproof(args):
                           for name, (valid, invalid) in sealed.items())
     return (f"{aead_text}; X25519 {x_cases} cases ({zero} zero results refused); "
             f"Ed25519 {ed.get('valid', 0)} valid, {ed.get('invalid', 0)} invalid, "
-            f"{ed.get('acceptable', 0)} acceptable ({accepted} accepted); "
-            f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors; {hmac_text}")
+            f"{ed.get('acceptable', 0)} acceptable ({accepted} accepted, {ed.get('acceptable', 0) - accepted} refused); "
+            f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors; {hmac_text}; {hkdf_text}")
 
 
 def wolfssl_library(args):
@@ -396,11 +403,70 @@ def wolfssl(args):
             f"over four algorithms, {curves} curve cases per algorithm")
 
 
+def seeded(args):
+    path = wolfssl_library(args)
+    wolf = ctypes.CDLL(str(path.resolve()))
+    source = ROOT / "scripts/crypto/stream.ldn"
+    native = stream.native(ctypes.CDLL(str(candidate(args, source))))
+    counts = stream.compare(wolf, native)
+
+    # Compile a separate copy. A build failure or bad ABI cannot count as
+    # detecting the deliberate one-byte change in the padding rule.
+    root = Path(tempfile.mkdtemp(dir=args.work))
+    shutil.copytree(ROOT / "core", root / "core")
+    shutil.copytree(ROOT / "platform", root / "platform")
+    sha = root / "core/sha2/sha256.ldn"
+    original = sha.read_text()
+    marker = "s.block[s.used] = 0x80"
+    if original.count(marker) != 1:
+        raise ValueError("cannot locate SHA-256 padding assignment")
+    sha.write_text(original.replace(marker, "s.block[s.used] = 0x81"))
+    broken = stream.native(ctypes.CDLL(str(candidate(args, source, root=root))))
+    stream.padding_control(wolf, broken)
+
+    lib = ctypes.CDLL(str(candidate(args, ROOT / "scripts/crypto/aead.ldn")))
+    seal, unseal = aead.landin_call(lib, False), aead.landin_call(lib, True)
+    sealed = sum(aead.compare(alg, aead.wolf_seal(wolf), seal, unseal,
+                              corpus_seed=stream.SEED) for alg in aead.COUNTS)
+    curves = curve.compare(curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn")),
+                           curve.Wolf(path), corpus_seed=stream.SEED)
+    text = ", ".join(f"{name} {n}" for name, n in counts.items())
+    total = sum(counts.values()) + sealed + 2 * curves
+    if total != 2098:
+        raise ValueError(f"incomplete seeded corpus ({total} cases)")
+    return (f"seed {stream.SEED}, {total} cases: {text}, AEAD {sealed}, curves {curves} each; "
+            "SHA-256 padding fault detected and replayed on empty input")
+
+
 def million(args):
     path = wolfssl_library(args)
     checkpoints = curve.million(curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn")),
                                 curve.Wolf(path))
     return f"1,000,000 X25519 iterations, both words equal at {checkpoints} wolfSSL checkpoints"
+
+
+def erasure_fixtures(args):
+    """The erasure scan's fixtures are what its generator writes."""
+    out = io.StringIO()
+    stderr, sys.stderr = sys.stderr, out
+    try:
+        status = erasure.check(args)
+    finally:
+        sys.stderr = stderr
+    if status != 0:
+        raise ValueError(out.getvalue().strip())
+    return f"{len(erasure.families())} generated scan fixtures current"
+
+
+def erasure_control(args):
+    """Each wipe the controls remove leaves what the scan finds."""
+    out = io.StringIO()
+    stdout, sys.stdout = sys.stdout, out
+    try:
+        erasure.control(args)
+    finally:
+        sys.stdout = stdout
+    return out.getvalue().strip().splitlines()[-1]
 
 
 CHECKS = {
@@ -416,7 +482,10 @@ CHECKS = {
     "arithmetic-proof": prove_arithmetic,
     "arithmetic-oracle": lambda args: arithmetic.oracle(args, candidate),
     "wycheproof": wycheproof,
+    "erasure-fixtures": erasure_fixtures,
+    "erasure-control": erasure_control,
     "wolfssl": wolfssl,
+    "seeded": seeded,
     "million": million,
 }
 

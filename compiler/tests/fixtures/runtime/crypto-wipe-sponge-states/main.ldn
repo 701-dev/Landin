@@ -1,0 +1,93 @@
+--  Each new wipe of a SHA-3, SHAKE or BLAKE3 state clears every byte of
+--  the state and nothing beside it, after zero, one, an odd number and a
+--  full block of input, and for BLAKE3 after a whole chunk has been saved
+--  and after two, which joins them.
+import core/blake3
+import core/sha3
+
+mut message: [2100]u8 = zeroed
+
+guarded_sponge: type = struct
+    before: [16]u8
+    s: sha3.state
+    after: [16]u8
+end guarded_sponge
+
+guarded_tree: type = struct
+    before: [16]u8
+    s: blake3.state
+    after: [16]u8
+end guarded_tree
+
+--  Nearly two kilobytes, kept out of a firmware stack.
+mut tree_guard: guarded_tree = zeroed
+
+--  The size bytes from base, a view of a binding this file owns.
+bytes_at: (base: usize, size: usize) -> (view: []u8) =
+    first: ptr [1]u8 = ptr(base)
+    view = first.val[0..<1]
+    unchecked begin
+        --  Each caller names a binding and its whole size.
+        view = view[0..<size]
+    end unchecked
+end bytes_at
+
+every: (bytes: []u8, value: u8) -> (ok: bool) =
+    ok = false
+    for byte in bytes do
+        return when byte <> value
+    end for
+    ok = true
+end every
+
+paint: (inout bytes: [16]u8) -> none =
+    for i in usize(0)..<16 do
+        bytes[i] = 0xa5
+    end for
+end paint
+
+case_sponge: (shake: bool, n: usize) -> (ok: bool) =
+    mut g: guarded_sponge = zeroed
+    paint(g.before)
+    paint(g.after)
+    g.s = if shake then sha3.shake_128() else sha3.new_256() end if
+    sha3.update(g.s, message[0..<n])
+    sha3.wipe(g.s)
+    ok = every(g.before, 0xa5) and every(g.after, 0xa5)
+         and every(bytes_at(usize(addr g.s), sizeof sha3.state), 0)
+end case_sponge
+
+case_tree: (n: usize) -> (ok: bool) =
+    tree_guard = zeroed
+    paint(tree_guard.before)
+    paint(tree_guard.after)
+    blake3.init(tree_guard.s)
+    blake3.update(tree_guard.s, message[0..<n])
+    blake3.wipe(tree_guard.s)
+    ok = every(tree_guard.before, 0xa5) and every(tree_guard.after, 0xa5)
+         and every(bytes_at(usize(addr tree_guard.s), sizeof blake3.state), 0)
+end case_tree
+
+public main: () -> (code: i32) =
+    code = 1
+    for i in usize(0)..<lenof message do
+        message[i] = u8((i * 7 + 3) & 255)
+    end for
+    --  SHA3-256's rate is 136 bytes and SHAKE128's 168.
+    sponge: [4]usize = [0, 1, 37, 136]
+    shake: [4]usize = [0, 1, 37, 168]
+    tree: [6]usize = [0, 1, 37, 64, 1025, 2049]
+    for n in sponge do
+        code = 10
+        return when not case_sponge(false, n)
+    end for
+    for n in shake do
+        code = 11
+        return when not case_sponge(true, n)
+    end for
+    for n in tree do
+        code = 12
+        return when not case_tree(n)
+    end for
+    code = 42
+end main

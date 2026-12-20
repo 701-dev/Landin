@@ -1,0 +1,87 @@
+--  The board timing loop of scripts/crypto/boards.py.  This file joins its
+--  module with one operation's file, the secrets boards.py generated, and
+--  the board's counter: compiler/tests/measure/firmware/boards/BOARD.ldn
+--  with plain.ldn, or rp2040.ldn here.  With every maskable interrupt
+--  masked, trial 0's operation runs once uncounted, so no trial pays for
+--  a cold first pass, then each trial, eight or fewer, stages its secret,
+--  reads the counter, runs the operation once and reads the counter again.  Once the entry
+--  has returned the probe reads the status, which the operation's
+--  `outcome` decides, and `counts_0` to `counts_3`, four words each, as a
+--  timing run reads at most four symbols of four words: per trial the core
+--  counter's difference and the coarse counter's, which only the RP2040
+--  has.  After every operation, uncounted, `record` folds its outputs into
+--  `check`, a 32-bit FNV-1a, and the status adds 1000 unless `check` is the
+--  `expected` value boards.py computed with the host's build of the same
+--  routines, so each count is of a correct answer.
+import platform/cortex_m
+import platform/riscv
+import platform/xtensa
+
+mut measured_status: i32 = -1
+mut counts: [16]u32 = zeroed
+mut check: u32 = 0x811c9dc5
+mut counts_0: [4]u32 = zeroed
+mut counts_1: [4]u32 = zeroed
+mut counts_2: [4]u32 = zeroed
+mut counts_3: [4]u32 = zeroed
+
+fixed if compiler.arch == cortex_m0 then
+    masked: () -> (previous: u32) =
+        previous = cortex_m.disable_interrupts()
+    end masked
+
+    unmasked: (previous: u32) -> none =
+        cortex_m.restore_interrupts(previous)
+    end unmasked
+elsif compiler.arch == rv32 then
+    masked: () -> (previous: u32) =
+        previous = riscv.disable_interrupts()
+    end masked
+
+    unmasked: (previous: u32) -> none =
+        riscv.restore_interrupts(previous)
+    end unmasked
+else
+    masked: () -> (previous: u32) =
+        previous = xtensa.disable_interrupts()
+    end masked
+
+    unmasked: (previous: u32) -> none =
+        xtensa.restore_interrupts(previous)
+    end unmasked
+end if
+
+fold: (data: []u8) -> none =
+    for i in 0..<lenof data do
+        check = (check ^ u32(data[i])) *% 0x01000193
+    end for
+end fold
+
+start: () -> none =
+    measured_status = 1
+    previous := masked()
+    prepare()
+    stage(0)
+    operate()
+    record()
+    for trial in usize(0)..<trials do
+        stage(trial)
+        coarse_before := coarse()
+        before := counted()
+        operate()
+        after := counted()
+        coarse_after := coarse()
+        counts[2 * trial] = after -% before
+        counts[2 * trial + 1] = coarse_after -% coarse_before
+        record()
+    end for
+    unmasked(previous)
+    for i in usize(0)..<4 do
+        counts_0[i] = counts[i]
+        counts_1[i] = counts[4 + i]
+        counts_2[i] = counts[8 + i]
+        counts_3[i] = counts[12 + i]
+    end for
+    measured_status = outcome()
+    if check <> expected then measured_status = measured_status + 1000 end if
+end start

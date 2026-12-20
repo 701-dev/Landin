@@ -1,0 +1,23 @@
+--  Ed25519 signing of a fixed message with each trial's secret seed.
+import core/curve25519
+
+mut seed: [32]u8 = zeroed
+mut signature: [64]u8 = zeroed
+
+stage: (trial: usize) -> none =
+    for i in usize(0)..<32 do seed[i] = secrets[trial][i] end for
+end stage
+
+operate: () -> none =
+    message: [16]u8 = [0x4c, 0x61, 0x6e, 0x64, 0x69, 0x6e, 0x20, 0x74,
+                       0x69, 0x6d, 0x69, 0x6e, 0x67, 0x20, 0x31, 0x32]
+    curve25519.ed_sign(seed, message, signature)
+end operate
+
+record: () -> none =
+    fold(signature)
+end record
+
+outcome: () -> (code: i32) =
+    code = 0
+end outcome

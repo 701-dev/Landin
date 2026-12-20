@@ -1236,6 +1236,14 @@ of the slot reads it, and the loop nesting of every block. Its work is the
 routine plus the blocks each slot is live into, bounded by a multiple of the
 routine past which the remaining slots get the whole routine.
 
+On hosted x86-64, arm64 and RV64, the slot of a named scalar local
+can remain in the IR after its last reference disappears. At size and
+speed without full debug, the allocator omits its frame cell when the
+live interval is empty and placement finds no uses. The slot must be
+eligible for a register. Parameters, results, address carriers and
+storage reached through an address retain their usual placement rules.
+Routines containing assembly keep their frame cells.
+
 x86-64 offers rbx and r12-r14 to slots over these intervals, heaviest first
 by references weighted with loop depth, so slots whose intervals are
 disjoint share a register. A slot holding an address through which an

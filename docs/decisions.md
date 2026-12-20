@@ -1870,3 +1870,6 @@ because writing the text layer is what forced them.
 | [D6997](decisions/D6997.md) | The emitted code of every crypto routine is checked at every CPU level and profile |
 | [D7000](decisions/D7000.md) | A WebAssembly build is checked as a module, and its engine's time is not promised |
 | [D7017](decisions/D7017.md) | HMAC verification consumes the state and checks a full tag |
+| [D7157](decisions/D7157.md) | Every streaming state has a wipe, and the hashes clear their working blocks |
+| [D7158](decisions/D7158.md) | What the cryptography leaves on the stack is scanned on every target |
+| [D7197](decisions/D7197.md) | The cryptography's timing is judged against a declared plan on two hosts, and counted exactly on the boards |

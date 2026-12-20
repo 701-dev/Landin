@@ -1,0 +1,30 @@
+--  The RP2040's Cortex-M0+ has no cycle counter.  SysTick, clocked by the
+--  processor, counts its cycles down in 24 bits, and the timer's raw low
+--  word, TIMERAWL, counts microseconds of the same 12 MHz crystal, twelve
+--  cycles each: boards.py takes the exact count from the two.
+import descriptions/rp2040
+
+prepare: () -> none =
+    reload: ptr mut u32 = ptr(usize(0xe000e014))
+    current: ptr mut u32 = ptr(usize(0xe000e018))
+    control: ptr mut u32 = ptr(usize(0xe000e010))
+    compiler.register_write(reload, 0x00ffffff, compiler.normal_write,
+                            compiler.write_zero, 0xffffffff)
+    compiler.register_write(current, 0, compiler.normal_write,
+                            compiler.write_zero, 0xffffffff)
+    --  Enabled, processor clock, no interrupt.
+    compiler.register_write(control, 5, compiler.normal_write,
+                            compiler.write_zero, 0xffffffff)
+end prepare
+
+--  SysTick counts down: the difference after minus before is the negated
+--  count, which boards.py takes modulo 2^24.
+counted: () -> (count: u32) =
+    port: ptr u32 = ptr(usize(0xe000e018))
+    count = compiler.register_read(port, compiler.normal_read)
+end counted
+
+coarse: () -> (count: u32) =
+    port: ptr u32 = ptr(usize(0x40054028))
+    count = compiler.register_read(port, compiler.normal_read)
+end coarse

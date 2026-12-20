@@ -157,3 +157,21 @@ public finalize_256: (inout s: state_256, output: []mut u8) -> none =
     s.active = false
     s.bytes = 0
 end finalize_256
+
+--- Erase a state abandoned before finalize_256, its chaining words and
+--- buffered bytes. Using it again without new_256 traps.
+public wipe_256: (inout s: state_256) -> none =
+    erase(usize(addr s), sizeof state_256)
+end wipe_256
+
+--  Clear size bytes from base with mem.zero_explicit. The caller names a
+--  binding it owns and that binding's whole size.
+erase: (base: usize, size: usize) -> none =
+    first: ptr mut [1]u8 = ptr(base)
+    mut bytes := first.val[0..<1]
+    unchecked begin
+        --  The view starts at base and spans the caller's size.
+        bytes = bytes[0..<size]
+    end unchecked
+    mem.zero_explicit(bytes)
+end erase

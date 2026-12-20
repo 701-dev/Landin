@@ -1,0 +1,121 @@
+--  Each new wipe of a SHA-2 or HMAC state clears every byte of the state
+--  and nothing beside it, after zero, one, an odd number and a full block
+--  of input.  crypto-wipe-kdf-states holds HKDF's.
+import core/hmac
+import core/sha2
+
+mut message: [256]u8 = zeroed
+
+guarded_256: type = struct
+    before: [16]u8
+    s: sha2.state_256
+    after: [16]u8
+end guarded_256
+
+guarded_512: type = struct
+    before: [16]u8
+    s: sha2.state_512
+    after: [16]u8
+end guarded_512
+
+guarded_mac_256: type = struct
+    before: [16]u8
+    s: hmac.state_256
+    after: [16]u8
+end guarded_mac_256
+
+guarded_mac_512: type = struct
+    before: [16]u8
+    s: hmac.state_512
+    after: [16]u8
+end guarded_mac_512
+
+--  The size bytes from base, a view of a binding this file owns.
+bytes_at: (base: usize, size: usize) -> (view: []u8) =
+    first: ptr [1]u8 = ptr(base)
+    view = first.val[0..<1]
+    unchecked begin
+        --  Each caller names a binding and its whole size.
+        view = view[0..<size]
+    end unchecked
+end bytes_at
+
+every: (bytes: []u8, value: u8) -> (ok: bool) =
+    ok = false
+    for byte in bytes do
+        return when byte <> value
+    end for
+    ok = true
+end every
+
+paint: (inout bytes: [16]u8) -> none =
+    for i in usize(0)..<16 do
+        bytes[i] = 0xa5
+    end for
+end paint
+
+case_256: (n: usize) -> (ok: bool) =
+    mut g: guarded_256 = zeroed
+    paint(g.before)
+    paint(g.after)
+    g.s = sha2.new_256()
+    sha2.update_256(g.s, message[0..<n])
+    sha2.wipe_256(g.s)
+    ok = every(g.before, 0xa5) and every(g.after, 0xa5)
+         and every(bytes_at(usize(addr g.s), sizeof sha2.state_256), 0)
+end case_256
+
+case_512: (n: usize) -> (ok: bool) =
+    mut g: guarded_512 = zeroed
+    paint(g.before)
+    paint(g.after)
+    g.s = sha2.new_512()
+    sha2.update_512(g.s, message[0..<n])
+    sha2.wipe_512(g.s)
+    ok = every(g.before, 0xa5) and every(g.after, 0xa5)
+         and every(bytes_at(usize(addr g.s), sizeof sha2.state_512), 0)
+end case_512
+
+case_mac_256: (n: usize) -> (ok: bool) =
+    mut g: guarded_mac_256 = zeroed
+    paint(g.before)
+    paint(g.after)
+    hmac.init_256(g.s, message[100..<132])
+    hmac.update_256(g.s, message[0..<n])
+    hmac.wipe_256(g.s)
+    ok = every(g.before, 0xa5) and every(g.after, 0xa5)
+         and every(bytes_at(usize(addr g.s), sizeof hmac.state_256), 0)
+end case_mac_256
+
+case_mac_512: (n: usize) -> (ok: bool) =
+    mut g: guarded_mac_512 = zeroed
+    paint(g.before)
+    paint(g.after)
+    hmac.init_512(g.s, message[100..<164])
+    hmac.update_512(g.s, message[0..<n])
+    hmac.wipe_512(g.s)
+    ok = every(g.before, 0xa5) and every(g.after, 0xa5)
+         and every(bytes_at(usize(addr g.s), sizeof hmac.state_512), 0)
+end case_mac_512
+
+public main: () -> (code: i32) =
+    code = 1
+    for i in usize(0)..<lenof message do
+        message[i] = u8((i * 7 + 3) & 255)
+    end for
+    short: [4]usize = [0, 1, 37, 64]
+    long: [4]usize = [0, 1, 111, 128]
+    for n in short do
+        code = 10
+        return when not case_256(n)
+        code = 11
+        return when not case_mac_256(n)
+    end for
+    for n in long do
+        code = 20
+        return when not case_512(n)
+        code = 21
+        return when not case_mac_512(n)
+    end for
+    code = 42
+end main

@@ -861,6 +861,59 @@ package body Landin.Tests.Xtensa_Backend_Suite is
          "no jump goes to the label after it" & LF & Text);
    end Branches_Fall_Through;
 
+   --  A comparison's value, as a wide borrow or carry is, is computed
+   --  without a branch, so it takes the same cycles for any words (D6998).
+   --  A source Boolean's value is the lowering's control flow, not this.
+   procedure Values_Without_Branches (Item : in out Landin.Testing.Context);
+   procedure Values_Without_Branches (Item : in out Landin.Testing.Context)
+   is
+      HT : constant Character := ASCII.HT;
+      Text : constant String := Emitted
+        (Item,
+         "borrow: (a: u64, b: u64) -> (r: u64) =" & LF
+         & "    r = a -% b" & LF
+         & "end borrow" & LF
+         & "carry: (a: u64, b: u64) -> (r: u64) =" & LF
+         & "    r = a +% b" & LF
+         & "end carry" & LF
+         & "wide: (a: i64, b: i64) -> (r: i64) =" & LF
+         & "    r = b -% a" & LF
+         & "end wide" & LF);
+      Found : U.Unbounded_String;
+      First : Positive := Text'First;
+   begin
+      for Index in Text'Range loop
+         if Text (Index) = LF then
+            declare
+               Line : constant String := Text (First .. Index - 1);
+               Space : constant Natural :=
+                 Ada.Strings.Fixed.Index (Line, " ");
+            begin
+               --  The stack check alone compares SP, a1, and branches.
+               if Line'Length > 2 and then Line (Line'First) = HT
+                 and then Space > Line'First + 1
+                 and then Line (Line'First + 1 .. Space - 1) in
+                   "beq" | "bne" | "blt" | "bge" | "bltu" | "bgeu" | "beqz"
+                   | "bnez" | "bltz" | "bgez" | "beqi" | "bnei" | "blti"
+                   | "bgei" | "bltui" | "bgeui" | "bany" | "bnone" | "ball"
+                   | "bnall" | "bbc" | "bbs" | "bbci" | "bbsi"
+                 and then Ada.Strings.Fixed.Index (Line, " a1,") = 0
+               then
+                  U.Append (Found, Line & LF);
+               end if;
+            end;
+            First := Index + 1;
+         end if;
+      end loop;
+      Landin.Testing.Check
+        (Item, U.Length (Found) = 0,
+         "no comparison's value is a branch" & LF & U.To_String (Found)
+         & LF & Text);
+      Landin.Testing.Check
+        (Item, Contains (Text, HT & "minu "),
+         "a borrow or carry compares with minu" & LF & Text);
+   end Values_Without_Branches;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
       Landin.Testing.Register
@@ -917,5 +970,8 @@ package body Landin.Tests.Xtensa_Backend_Suite is
       Landin.Testing.Register
         (Into, "xtensa backend", "opaque assembly retains range and homes",
          Assembly_Ranges'Access);
+      Landin.Testing.Register
+        (Into, "xtensa backend", "a comparison's value takes no branch",
+         Values_Without_Branches'Access);
    end Register;
 end Landin.Tests.Xtensa_Backend_Suite;

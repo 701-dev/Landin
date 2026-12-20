@@ -31,38 +31,87 @@ cannot run fails. That includes a missing compiler, Z3, C compiler or
 wolfSSL, a skipped compiled control, a missing routine and a vector file
 whose digest is not pinned. It also includes a solver's `unknown` and a
 Z3 or wolfSSL other than the development shell's. The gate's `crypto`
-job runs the batch checks with the debug compiler, and its
-`crypto-schedule` job, which only a full gate runs, the scheduled three. The C compiler is the
-runner's, Z3 and wolfSSL come from the flake, and nothing is fetched
-from the network.
+job runs the batch checks with the debug compiler. A full gate also runs
+the four scheduled checks in `crypto-schedule`. The runner supplies the C
+compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 
 | Check | What it runs | When |
 |---|---|---|
 | `hash-flow` | `hash_flow.py`: ten hash and KDF kernels at `speed` on the eleven native targets | every batch |
 | `aead-flow` | `aead_flow.py`: 23 AEAD and comparison audits and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
 | `curve-flow` | `curve_flow.py`: 34 curve and helper routines on eleven targets by four profiles | every batch |
-| `machine-flow` | `machine_flow.py`: the 68 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
-| `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
+| `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
+| `machine-flow` | `machine_flow.py`: the 68 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
 | `field-proof` | `field.py`'s ten groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
 | `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
-| `wycheproof` | the six Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
-| `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
+| `wycheproof` | the eight Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
+| `erasure-fixtures` | `erasure.py check`: the twelve stack-scan fixtures are what the generator writes | every batch |
+| `erasure-control` | `erasure.py control`: with the Keccak row's or any of the four BLAKE3 output blocks' clear removed, the scan finds the copy | every batch |
 | `machine-matrix` | `machine_flow.py`: the 68 routines at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
+| `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
+| `seeded` | Split updates, AEADs and curves against wolfSSL, unkeyed BLAKE3 against its vectors and a SHA-256 padding control | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
 
 The word and wipe controls, `controls.py`, run in the first Linux x86-64
-debug compiler shard, as described below. The timing samples, throughput
-figures and symbol sizes later in this document are local measurements.
-No gate runs them.
+debug compiler shard, as described below. A full gate's `crypto-timing`
+job runs the [timing checks](#timing-checks) once on each Linux host.
+The throughput figures and symbol sizes later in this document are
+local measurements. No gate runs them.
 
 In the development shell, run the gate's checks against its debug
 build with `python3 scripts/crypto/evidence.py batch`. On Linux, `batch
 schedule` runs all of them; the shell on macOS has no wolfSSL, so there
-the two wolfSSL checks fail as unable to run. Name one check to run it alone. `--refine`
+the three wolfSSL checks fail as unable to run. Name one check to run it alone. `--refine`
 names another compiler.
+
+### Vector coverage and replay
+
+The eight files come from [Wycheproof at the pinned revision](https://github.com/C2SP/wycheproof/tree/cb2308fa39a7451e03405ef4796d62dc9924d82d/testvectors_v1).
+On a refresh compare each case by file and `tcId`, including its group,
+inputs, output, flags and disposition. Review additions and removals too
+before changing the pins, policy exceptions and counts together.
+
+| File | Checked results | Other dispositions |
+|---|---|---|
+| `aes_gcm_test.json` | AES-128, 40 valid and 27 invalid. AES-192, 37 and 27. AES-256, 39 and 27 | 119 other IV lengths excluded (113 valid, 6 invalid) |
+| `chacha20_poly1305_test.json` | 256 valid, 60 invalid | 9 other IV lengths excluded (all invalid) |
+| `x25519_test.json` | 264 valid, 254 acceptable | 31 of these produce zero and require refusal |
+| `ed25519_test.json` | 117 valid accepted, 64 invalid refused | Of 29 acceptable, 7 accepted and 22 refused under the policy below |
+| `hmac_sha256_test.json` | 33 full tags accepted, 54 refused | All 87 truncated tags refused |
+| `hmac_sha512_test.json` | 33 full tags accepted, 54 refused | All 87 truncated tags refused |
+| `hkdf_sha256_test.json` | 83 outputs matched | 3 requests for 8,161 bytes refused without writing |
+| `hkdf_sha512_test.json` | 80 outputs matched | 3 requests for 16,321 bytes refused without writing |
+
+Run `python3 scripts/crypto/evidence.py seeded` to repeat the scheduled
+2,098 cases with seed 24301. Each of SHA-256, SHA-512, all four SHA-3
+widths, both HMACs and both HKDFs has 114 cases. SHAKE128 and SHAKE256
+have 108 each. The runner compares random partitions, including empty
+updates, with wolfSSL on the whole input. Lengths straddle block,
+padding and sponge rate boundaries. SHAKE also squeezes across a rate
+boundary. For BLAKE3 the 35 unkeyed [reference messages](https://github.com/BLAKE3-team/BLAKE3/blob/1.5.5/test_vectors/test_vectors.json)
+include both sides of the 1,024-byte chunk boundary. Each runs with 32
+and 131 output bytes, for 70 comparisons. Each AEAD key width and
+ChaCha20-Poly1305 have 112 cases, as do X25519 and Ed25519. A changed
+tag must leave the entire output unchanged on refusal.
+
+A streaming mismatch reports the algorithm, zero-based case number,
+message prefix length, update lengths and output length. The runner
+shortens the failing prefix where the oracle allows it, merges adjacent
+updates and repeats the reduced case. To check the check, it compiles a
+private copy of SHA-256 with padding byte `0x81` in place of `0x80`.
+It must detect the difference and reproduce it with one empty update.
+
+The runtime fixture `crypto-corpus` takes the high byte after each step
+of a 32-bit linear congruential generator seeded with `0x9e3779b9`.
+Two records exercise all 19 variants. It hashes 3,410 output bytes in
+call order and returns 42 only after verification and a match with
+`359ae8553cc5b2ded40528c1858a2baffe7fb40ff5b6c205841f5442cf550d6b`.
+The same oracle runs on hosted targets, WebAssembly and firmware.
+The [firmware corpus](../environments/cortex-m/README.md#the-corpus-inventory)
+records the constrained image limits separately from larger-map runs.
 
 ### Poly1305 and Ed25519 arithmetic
 
@@ -356,7 +405,13 @@ Only expose the requested result to its caller. Lengths, addresses,
 algorithm choices, tree shape, padding positions, rounds and rotation
 counts are public. The HMAC long-key path depends on key length. HKDF
 returns `too_long` before consuming the state. Keep writable buffers disjoint
-and wipe any state abandoned before finalization.
+and wipe any state abandoned before finalization with its module's wipe:
+`sha2.wipe_256`, `sha2.wipe_512`, `sha3.wipe`, `blake3.wipe`,
+`hmac.wipe_256`, `hmac.wipe_512`, `hkdf.wipe_256` or `hkdf.wipe_512`. Each
+clears every byte of the state with `mem.zero_explicit` and consumes it,
+so a later update or finalization traps, except that an HKDF
+finalization asked for more than its limit still returns `too_long`
+first, as it does before reading any state.
 
 Always reinitialize a consumed state. SHA-2, SHA-3, SHAKE, HMAC and
 BLAKE3 trap on update or finalization of a zeroed or consumed state.
@@ -365,8 +420,10 @@ The runtime fixtures flip each of the 256 or 512 tag bits individually
 and require every changed tag to fail. BLAKE3 reads the
 original message block through a pointer and permutes public indices.
 This avoids leaving a whole block in schedule arrays or argument copies.
-Wiping the caller's state does not guarantee erasure of local working
-words, chaining values, output blocks, Keccak rows or register spills.
+Each BLAKE3 compression writes its sixteen words into a block its caller
+owns and wipes, and the Keccak permutation wipes the row it keeps in a
+local. [What the stack keeps](#what-the-stack-keeps) says how that is
+measured and what stays unprotected.
 
 The hash flow check inspects speed IR at the default level on eleven
 targets. It tracks words in the two SHA-2 compressors, Keccak absorption
@@ -427,24 +484,255 @@ VariableOut. The firmware fixtures use the selections above.
 | SHAKE128 | 337 | 100 | 1,126 |
 | SHAKE256 | 273 | 100 | 1,246 |
 
-## Sample native timing
+## What the stack keeps
 
-On Linux x86-64, use the same work directory and compiler as above.
+The `crypto-erasure-*` runtime fixtures measure what each public entry
+that handles a secret, in the hashes, MACs, key derivation, both AEADs,
+X25519 and Ed25519, leaves behind. `scripts/crypto/erasure.py` generates them. Each program
+keeps its keys, messages, states and outputs in static storage. It
+paints the stack below a probe, calls one entry and copies the painted
+region to static storage with a loop that makes no call. Then it
+searches the copy and the state the entry returned for 16 bytes in a row
+of any secret. The secrets are the key or message, the clamped scalar,
+AES round keys, the GHASH key and counter blocks, ChaCha20 keystream
+blocks and the Poly1305 key, the SHA-2 and BLAKE3 chaining words, the
+Keccak lanes and rows, and the Ed25519 expanded seed and nonce, in the
+byte order the library keeps them in. Python reference code computes
+them, not the library. The HMAC patterns include the message and the inner chaining words after
+each of its blocks, and HKDF's include every chaining state of its
+extract. The entries run after a success, a refused
+`open`, a refused tag, a zero exchange, and an HKDF `too_long` followed
+by a retry and by a wipe. Each streaming hash, MAC and key derivation
+also stops after `init` or `update`, and HKDF after a refused
+finalization, with its state still live, so its own frames are scanned
+before a later call reuses them; only the stack is searched then. HKDF's
+expansion patterns are each output block's own HMAC, over the previous
+block, the info and the counter. Three kinds of public entry are not scanned,
+since they read no secret: `ed_verify`, which reads a public key, a
+message and a signature, and the constructors `sha2.new_256`,
+`sha2.new_512`, `sha3.new_224` to `new_512`, `sha3.shake_128`,
+`sha3.shake_256` and `blake3.init`, which take no input. Of these,
+`sha2.new_256`, `sha2.new_512`, `sha3.new_256`, `sha3.shake_256` and
+`blake3.init` run inside the scanned entries. Entry
+0 copies a key into a local without wiping it, and each program fails
+unless the scan finds that copy in the region. A
+program also fails if an entry reaches the bottom 64 bytes of the
+painted region, which it would otherwise leave unsearched. The region is
+16 KiB on 64-bit targets and 3,584 or 3,712 bytes on 32-bit ones. Every
+hosted and firmware lane runs the twelve programs at the four standard
+profiles, with one exception: at none/off, Ed25519 signing alone already
+needs nearly all of an RV32 lane's 32 KiB, so `crypto-erasure-ed25519-sign`
+is recorded there as that lane's capacity limit (D698). It runs on RV32
+at the other three profiles. A firmware program reports only its status:
+42, or which entry left a secret and whether in the region or in the
+state. An entry records its call's outcome, a refusal or a success,
+without making a call. The program checks that outcome only after the
+snapshot, so no check's frame overwrites what the entry left.
+
+`python3 scripts/crypto/erasure.py report` prints every contiguous match
+by entry, secret, length and depth below the region's top on the hosted
+Linux targets, and fails if it would record more matches than it holds.
+It also prints the 8-byte matches that a single spilled 64-bit word, or two
+adjacent 32-bit ones, make. They are reported, but they do not fail the
+scan. `erasure.py control` removes, one at a time, each clear this scan
+exists to check, the Keccak row's and the four BLAKE3 output blocks'
+(`right`, `top`, `next` and the final `block`), from a copy of the
+library and requires the report to find a contiguous copy. The BLAKE3
+message is three chunks long so that `join` runs. At none/off a later
+call at the same depth can overwrite the copy before the probe reads it,
+so a control need show at one profile; on Linux x86-64 they show at 18
+of the 20.
+
+The scan cannot see a secret held in a register, a lone spilled word, or
+the bytes between the probe's frame and the region's top, where the
+entry's return address and saved registers go. It cannot see the
+Curve25519 field elements either, which are radix 2¹⁵ limbs the
+patterns do not model. The whole working state is wiped at once instead.
+A trap or an interrupt before cleanup leaves everything in place, and an
+interrupt handler's own frame is outside the region.
+
+## Timing checks
+
+`scripts/crypto/timing.py` times the AEADs, HMAC, HKDF, X25519 and
+Ed25519 on a native Linux x86-64 or arm64 host. It follows the plan in
+`scripts/crypto/timing_plan.json`, which fixes every test before a run:
+its two classes of inputs, its samples, the test order, the seed for
+each run, the threshold and the outlier bound. Run it in the development
+shell on a CPU nothing else is pinned to:
 
 ```sh
-"$REFINE" compile --library=. --optimize=speed --emit=asm \
-    scripts/crypto/control.ldn -o "$work/control.s"
-cc -c "$work/control.s" -o "$work/control.o"
-scripts/crypto/timing.sh "$work/control.o"
+python3 scripts/crypto/timing.py run --run 1 --core 15 --refine "$REFINE" --output "$work/run-1"
+python3 scripts/crypto/timing.py judge RUN_DIRECTORY ...
 ```
 
-The script verifies the pinned dudect header after download or reads
-a local copy named by `DUDECT_HEADER`. It must detect a deliberately
-delayed control. It then compares equal and unequal random pairs using
-the linked Landin equality routine. Keep sample counts and the largest
-absolute t statistic. Investigate any detection or inconclusive run
-before relying on the result. A clean smoke only means this sample did
-not distinguish those classes. Design new classes for each new routine.
+The command compiles `scripts/crypto/timed.ldn` at `speed` and links it
+into the sampler, `scripts/crypto/timing.c`. On a host without the
+compiler, `--assembly` takes the file `--emit=asm --target=linux-arm64`
+or `linux-x86-64` wrote elsewhere. The sampler is pinned to the CPU. It
+reads RDTSC on x86-64 and CNTVCT_EL0 on arm64. Each test interleaves its
+classes in an order the run's seed fixes, and the first 1,000 calls are
+not counted. Welch's t compares the classes at five crops of the pooled
+distribution, without a crop, and as a second-order test at the 90th
+percentile. The test's statistic is the largest |t|.
+
+Every family starts with two controls. The delayed control is the
+family's own call with a short secret branch in one class, and it must
+reach 10. The null control draws both classes alike and must stay below
+4.5. A family is inconclusive if it misses the delayed control, flags
+the null control, or has more than 5% of samples above 1.5 times the
+median. One inconclusive family makes the run inconclusive. Otherwise
+every test must stay below 4.5. `judge` asks for three passed runs, one
+for each declared seed, on each of two hosts. `--noise` starts a busy
+process on the same CPU. A noise run is marked as such and never counts
+as evidence. It shows whether the verdicts notice the damage: a run
+passes only if its controls and outlier bound still hold.
+
+| Routine | Classes compared |
+|---|---|
+| X25519 | fixed against random scalars; scalars with every bit clear, every bit set, or one bit changed from either, against random; peer coordinates from p − 3 to p + 18 and 2^255 − 1, with and without the masked top bit, against random; the low-order points and their non-canonical forms against random |
+| Ed25519 public key and signing | fixed against random seeds; extreme-weight seeds against random |
+| each AEAD, sealing | fixed against random keys; extreme-weight keys against random; fixed against random plaintexts |
+| each AEAD, refused opening | a tag wrong in byte *i* against a tag wrong in a random byte, for each of the 16 bytes; fixed against random keys |
+| ChaCha20-Poly1305 | plaintexts and ciphertexts whose Poly1305 accumulator is at or above 2^130 − 5 when the final reduction compares it, against random, for sealing and for accepted opening |
+| HMAC-SHA-256 and -512 verification | fixed against random keys; extreme-weight keys against random; a tag wrong in its first byte against one wrong in its last |
+| HKDF-SHA-256 and -512 | fixed against random input key material; extreme-weight material against random |
+
+The exit evidence for the plan in this checkout, digest `a3a37a07`,
+comes from runs 1, 2 and 3 on two hosts. They timed the compiler as it
+stood before batch 58 was merged, which changed the x86-64 backend. The
+full gate's job times every later tree. Both are Linux, with the
+sampler pinned to one CPU. The x86-64 host is an AMD EPYC 7302 on CPU
+15, read with RDTSC, and it is shared: its load average was 5 to 8 as
+each run started. The arm64 host is an Arm Cortex-X925 (CPU part `0xd87`) on CPU
+5, read with CNTVCT_EL0 at 1 GHz under the `performance` governor. All
+six runs passed. The arm64 runs needed no retry. The x86-64 runs retried
+five families nine times between them. Every retried attempt had more
+than 5% of some test's samples past the outlier bound, and one also
+missed its delayed control (3.4). No discarded attempt had a test above
+2.85. The table gives each
+family's largest test statistic over the three runs and its weakest
+delayed control. The threshold is 4.5 and the detection bar 10.
+
+| family | largest test, x86-64 | largest test, arm64 | weakest delayed control, x86-64 | weakest delayed control, arm64 |
+|---|---:|---:|---:|---:|
+| x25519 | 2.73 | 2.54 | 23.9 | 130.6 |
+| ed25519-public | 2.17 | 2.44 | 20.5 | 180.4 |
+| ed25519-sign | 2.52 | 2.39 | 96.2 | 696.2 |
+| chacha20-poly1305 | 2.93 | 1.73 | 682.2 | 547.4 |
+| chacha20-poly1305-open | 2.87 | 3.23 | 622.6 | 674.2 |
+| aes-128-gcm | 2.71 | 1.80 | 281.3 | 338.7 |
+| aes-128-gcm-open | 3.54 | 3.64 | 425.8 | 325.9 |
+| aes-192-gcm | 2.18 | 1.82 | 249.4 | 304.8 |
+| aes-192-gcm-open | 3.30 | 3.23 | 426.4 | 335.5 |
+| aes-256-gcm | 2.25 | 2.39 | 254.4 | 214.1 |
+| aes-256-gcm-open | 3.04 | 3.07 | 413.4 | 322.4 |
+| hmac-sha-256 | 2.44 | 3.00 | 324.6 | 516.2 |
+| hmac-sha-512 | 1.96 | 2.22 | 775.6 | 349.6 |
+| hkdf-sha-256 | 2.69 | 3.82 | 210.6 | 292.5 |
+| hkdf-sha-512 | 2.70 | 2.37 | 145.7 | 177.4 |
+
+Every null control stayed below 3. A run with `--noise`, restricted to
+X25519, signing, ChaCha20-Poly1305 and HMAC-SHA-256, was reported
+inconclusive on arm64: 28% of the X25519 samples lay past 1.5 times the
+median. On x86-64 the scheduler shared the CPU evenly, so the noise
+stretched every X25519 sample about 2.7 times instead of producing
+outliers. That family's first attempt missed its delayed control, its
+retry reached 11.6, and the run passed. An earlier x86-64 run of
+Ed25519 key derivation alone with `--noise` missed the delayed control
+in all three attempts and was reported inconclusive.
+
+A full gate runs the plan's `schedule` seed once on GitHub's Linux
+x86-64 and arm64 runners, in the `crypto-timing` job. A failed test
+fails the job. An inconclusive run is reported in the job summary and
+passes, because a shared runner cannot promise a quiet core. A passed
+run only says that these classes were not told apart on that processor
+with this compiler. It does not rule out other inputs, other processors,
+speculative execution or physical channels.
+
+### On the boards
+
+`scripts/crypto/boards.py` counts X25519 from the base point, Ed25519
+signing, ChaCha20-Poly1305 and AES-256-GCM sealing, and both openings
+refused, on every board port at its target and level, at `speed`.
+`build` makes one RAM image for each set of secrets. The program,
+`scripts/crypto/boards/loop.ldn`, masks maskable interrupts and reads
+the core's cycle counter around each operation: DWT CYCCNT on the
+RP2350's M33 and the STM32H753's M7, `mcycle` on Hazard3 and the
+ESP32-C5, `mpccr` on the ESP32-C3, and CCOUNT on the Xtensa chips. The
+RP2040's M0+ has no cycle counter. There SysTick counts the processor's
+cycles in 24 bits, and the microsecond timer of the same 12 MHz crystal
+counts its wraps. Each operation runs over 16 secrets: all zeros, all
+ones and 14 drawn from the recorded seed. The bundle records every
+secret. Before the counted trials, the first trial's operation runs
+once uncounted, so no trial pays for a cold first pass. After each
+operation, also uncounted, the image folds its outputs into a 32-bit
+FNV-1a checksum. `build` computes the expected value with the host's
+build of the same routines, `scripts/crypto/timed.ldn`, and a load whose
+checksum differs fails, so every count is of a correct answer. `remote` runs
+each image three times on the rig through the SRAM helper's timing plan.
+
+`judge` sorts each operation's counts on each port into one of three
+kinds, and any other result fails:
+
+- **exact:** one count for every secret and load;
+- **positional:** one count at each trial position for every secret and
+  load, which differs only between positions, as a core's warm state
+  does after the trials before it;
+- **noise:** the same secret's count varies from load to load, and a
+  permutation test finds no difference between secrets. It exchanges
+  counts among the secrets at one trial position, and 2,000 seeded
+  permutations must give p of at least 0.01.
+
+The control runs a ChaCha20-Poly1305 seal behind one branch on a key
+bit. Its two sets of secrets have the bit set at opposite trial
+positions, and the same test must find the bit.
+
+```sh
+python3 scripts/crypto/boards.py build --refine "$REFINE" --output BUNDLE
+python3 scripts/crypto/boards.py remote --bundle BUNDLE --output RESULTS
+python3 scripts/crypto/boards.py judge --results RESULTS
+```
+
+The Pico 2's Arm port needs an `rp2350` boot check first, as
+[the board tools](../environments/boards/README.md#one-pico-2-port-alone)
+describe. A Hazard3 boot check afterwards leaves the board on its
+resting image.
+
+The exit evidence ran on every port with one compiler of this checkout
+and seed `r29.120-boards`. Every operation had 16 secrets and three loads
+of each image, and the RP2040's signing used eight sets of two. Every
+load's checksum matched the host's answers. The bundle's `boards.json`
+records each image's secrets, expected checksum, digest and placement.
+The STM32H753 runs from its tightly coupled memories, and every other
+port from SRAM. Each count below is the fewest cycles an operation took.
+A count with no mark was the same for every secret and load. (p) marks a
+count that was positional, and (n) one that was noise.
+
+| port | level, clock, counter | X25519 | signing | ChaCha seal | GCM seal | ChaCha open | GCM open |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `rp2040` | `cortex-m0`, 12 MHz, SysTick and TIMERAWL | 84,921,946 | 300,314,558 | 87,881 | 1,692,416 | 61,607 | 947,924 |
+| `rp2350` | `armv8-m.main`, 12 MHz, DWT_CYCCNT | 59,897,598 (n) | 211,759,715 (n) | 54,503 (n) | 1,232,936 (n) | 39,358 (n) | 680,388 (n) |
+| `rp2350_hazard3` | `rv32imac`, 12 MHz, mcycle | 43,057,630 | 153,226,805 | 50,458 | 1,224,934 | 35,144 | 691,743 |
+| `stm32h753` | `armv7e-m`, 64 MHz, DWT_CYCCNT | 42,134,368 (n) | 148,529,661 (n) | 41,154 | 931,884 | 29,019 | 513,588 |
+| `esp32c3` | `rv32imc`, 20 MHz, mpccr | 46,572,458 | 167,053,320 | 53,129 | 1,266,224 | 37,440 | 715,114 |
+| `esp32c5` | `rv32imac`, 48 MHz, mcycle | 43,215,609 (p) | 153,868,653 (p) | 51,862 (p) | 1,171,493 (p) | 36,147 (p) | 664,731 (p) |
+| `esp32` | `xtensa-esp32`, 40 MHz, CCOUNT | 79,377,359 | 283,089,289 | 80,208 | 2,567,602 | 56,553 | 1,418,304 |
+| `esp32s3` | `xtensa-esp32s3`, 40 MHz, CCOUNT | 70,064,702 | 249,782,886 | 70,231 | 2,263,185 | 49,605 | 1,250,900 |
+
+On the ESP32-C5 the first trial, and sometimes the next two, cost up to
+309 cycles more. The same position costs the same for every secret and
+load. The RP2350's Arm port varies by up to 397 cycles in signing and 6
+in a ChaCha20-Poly1305 seal, with p between 0.09 and 0.98. On the
+STM32H753, signing varies by 6 cycles (p 0.04). In X25519 one trial in 48
+took exactly 540 cycles more (p 1.0). In earlier passes, events of 540 or
+580 cycles fell on every second trial and came and went from load to load
+for the same secret. The register records
+the open question of where this noise comes from. Every control was
+found at p = 0.0005, the smallest p that 2,000 permutations give. The
+ESP32 and the ESP32-S3 were counted exactly only after their selector
+stopped deciding comparison values with a branch (D6998). Before that,
+AES-GCM and signing gave each secret its own count, repeatable from load
+to load and up to 136 cycles apart.
 
 ## Authenticated encryption
 
@@ -484,7 +772,6 @@ vectors=compiler/tests/crypto/wycheproof
     scripts/crypto/aead.ldn -o "$work/aead.s"
 cc -shared "$work/aead.s" -o "$work/aead.so"
 python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" --wycheproof "$vectors"
-scripts/crypto/timing.sh --aead "$work/aead.so"
 ```
 
 The IR check covers 21 kernels and both uses of the shared comparison
@@ -515,13 +802,8 @@ of 16 calls with 4 KiB messages and 13 bytes of associated data.
 | AES-192-GCM | 1.391 | 213.399 |
 | AES-256-GCM | 1.190 | 194.777 |
 
-The native dudect run used 32-byte messages and 13 bytes of associated
-data. For each row it compared fixed and random keys when sealing,
-then first and last tag-byte mismatches when opening. Each comparison
-retained 79,978 raw samples. The largest reported absolute t statistic
-was 3.70, with 2,133.72 for the delayed control. This sample detected
-no difference for the selected classes. It says nothing about other
-processors, compiler settings or physical side channels.
+[Timing checks](#timing-checks) gives the classes and runs for both
+AEADs.
 
 ## Curve25519
 
@@ -564,7 +846,6 @@ vectors=compiler/tests/crypto/wycheproof
 cc -shared "$work/curve.s" -o "$work/curve.so"
 python3 scripts/crypto/curve.py --candidate "$work/curve.so" --wolfssl "$WOLFSSL" --wycheproof "$vectors"
 python3 scripts/crypto/curve.py --candidate "$work/curve.so" --wolfssl "$WOLFSSL" --million
-scripts/crypto/timing.sh --curve "$work/curve.so"
 ```
 
 On Linux x86-64 the speed build passed the two X25519 function vectors,
@@ -586,13 +867,9 @@ used a 64-byte message. These are sample costs on that machine.
 | Ed25519 signing | 6955.68 | 47.86 |
 | Ed25519 verification | 9761.07 | 62.10 |
 
-The dudect run compared fixed and random private inputs for exchange,
-public key derivation and signing. Each class had over 12,000 raw
-measurements per operation. The largest reported absolute t statistic
-was 1.89. The delayed control reached 2102.61. Only the first-order test
-had enough samples. This run cannot establish constant time on other
-processors. Check in particular that
-the target’s 32-bit multiply has operand-independent timing.
+[Timing checks](#timing-checks) gives the classes and runs for the
+curve. Check in particular that the target’s 32-bit multiply has
+operand-independent timing.
 
 Separate exchange, signing and verification examples fit the 32 KiB
 firmware profile even without optimization. At none/off, signing used

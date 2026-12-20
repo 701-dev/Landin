@@ -59,10 +59,26 @@ mix: (inout v: [16]u32, a: usize, b: usize, c: usize, d: usize,
     v[b] = (fourth >> 7) | (fourth << 25)
 end mix
 
---  Borrow both arrays. A by-value block would leave a complete copy
---  below the caller even after its state has been cleared.
-compress: (cv: ptr [8]u32, words: ptr [16]u32, counter: u64, size: usize,
-           flags: u32) -> (v: [16]u32) =
+--  The sixteen words a compression leaves, chaining words and output.
+output_block: type = [16]u32
+
+--  Clear size bytes from base with mem.zero_explicit. The caller names a
+--  binding it owns and that binding's whole size.
+erase: (base: usize, size: usize) -> none =
+    first: ptr mut [1]u8 = ptr(base)
+    mut bytes := first.val[0..<1]
+    unchecked begin
+        --  The view starts at base and spans the caller's size.
+        bytes = bytes[0..<size]
+    end unchecked
+    mem.zero_explicit(bytes)
+end erase
+
+--  Borrow both arrays and write into the caller's block, which the caller
+--  wipes. A by-value block or result would leave a complete copy below
+--  the caller even after its state has been cleared.
+compress: (inout v: output_block, cv: ptr [8]u32, words: ptr [16]u32,
+           counter: u64, size: usize, flags: u32) -> none =
     v = zeroed
     for i in usize(0)..<8 do
         v[i] = cv.val[i]
@@ -94,12 +110,14 @@ end compress
 --  Replace the current node with the parent of the last saved subtree
 --  and this node. Keep the parent uncompressed until its role is known.
 join: (inout s: state, counter: u64, flags: u32) -> none =
-    right := compress(addr s.cv, addr s.words, counter, s.used, flags)
+    mut right: output_block = zeroed
+    compress(right, addr s.cv, addr s.words, counter, s.used, flags)
     s.depth = s.depth - 1
     for i in usize(0)..<8 do
         s.words[i] = s.stack[s.depth * 8 + i]
         s.words[i + 8] = right[i]
     end for
+    erase(usize(addr right), sizeof output_block)
     s.cv = iv
     s.used = 64
 end join
@@ -117,19 +135,23 @@ advance: (inout s: state) -> none =
             flags = parent
             total = total >> 1
         end while
-        top := compress(addr s.cv, addr s.words, counter, 64, flags)
+        mut top: output_block = zeroed
+        compress(top, addr s.cv, addr s.words, counter, 64, flags)
         for i in usize(0)..<8 do
             s.stack[s.depth * 8 + i] = top[i]
         end for
+        erase(usize(addr top), sizeof output_block)
         s.depth = s.depth + 1
         s.cv = iv
         s.blocks = 0
     else
         flags: u32 = if s.blocks == 0 then chunk_start else 0 end if
-        next := compress(addr s.cv, addr s.words, s.chunks, 64, flags)
+        mut next: output_block = zeroed
+        compress(next, addr s.cv, addr s.words, s.chunks, 64, flags)
         for i in usize(0)..<8 do
             s.cv[i] = next[i]
         end for
+        erase(usize(addr next), sizeof output_block)
         s.blocks = s.blocks + 1
     end if
     s.words = zeroed
@@ -162,8 +184,9 @@ public finalize: (inout s: state, output: []mut u8) -> none =
     end while
     counter = 0
     mut at: usize = 0
+    mut block: output_block = zeroed
     while at < lenof output do
-        block := compress(addr s.cv, addr s.words, counter, s.used, flags | root)
+        compress(block, addr s.cv, addr s.words, counter, s.used, flags | root)
         mut i: usize = 0
         while i < 64 and at < lenof output do
             shift := u32(i & 3) << 3
@@ -173,11 +196,12 @@ public finalize: (inout s: state, output: []mut u8) -> none =
         end while
         counter = counter + 1
     end while
-    first: ptr mut [1]u8 = ptr(usize(addr s))
-    mut bytes := first.val[0..<1]
-    unchecked begin
-        --  The view starts at s and spans its complete representation.
-        bytes = bytes[0..<sizeof state]
-    end unchecked
-    mem.zero_explicit(bytes)
+    erase(usize(addr block), sizeof output_block)
+    wipe(s)
 end finalize
+
+--- Erase a state abandoned before finalize, its chaining words and tree.
+--- Using it again without init traps, as after finalize.
+public wipe: (inout s: state) -> none =
+    erase(usize(addr s), sizeof state)
+end wipe

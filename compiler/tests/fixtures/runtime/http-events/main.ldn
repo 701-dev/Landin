@@ -125,6 +125,40 @@ run: (host: events.host) -> none ! failures =
     try fibre.join(tasks)
 end run
 
+-- One request and its response. Both ends run in this thread: each
+-- message fits the connection's buffer, so no send waits for a read.
+exchange: (host: blocking.host) -> none ! ... =
+    listener := try net.listen(host, net.loopback(net.ipv4, 0))
+    defer net.close(host, listener) else none
+    peer := try net.local_address(host, listener)
+    client := try net.connect(host, peer)
+    defer net.close(host, client) else none
+    server := try net.accept(host, listener)
+    defer net.close(host, server) else none
+    mut head: [512]u8 = zeroed
+    mut body: [64]u8 = zeroed
+
+    -- The client sends a request; GET has no body.
+    mut client_out: http.stream = zeroed
+    try http.send(client_out, host, client, false, false,
+                  "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n", "")
+
+    -- The server reads it and answers.
+    mut server_in: http.stream = zeroed
+    request := try http.receive(server_in, host, server, false, false, head, body)
+    target := head[request.method_end + 1..<request.target_end]
+    fail io.io_failed when not text.equal_bytes(target, "/hello")
+    mut server_out: http.stream = zeroed
+    try http.send(server_out, host, server, true, false,
+                  "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", "hello")
+
+    -- The client reads the response: its request was no HEAD.
+    mut client_in: http.stream = zeroed
+    response := try http.receive(client_in, host, client, true, false, head, body)
+    fail io.io_failed when response.status <> 200
+    fail io.io_failed when not text.equal_bytes(body[0..<response.size], "hello")
+end exchange
+
 -- A blocking peer pipelines a valid request behind conflicting framing.
 -- Neither request may reach the application.
 reject: (host: blocking.host) -> none ! ... =
@@ -164,6 +198,11 @@ public main: () -> (code: i32) =
         return
     end
     code = 3
+    exchange(blocking.new()) else (problem)
+        _ = problem
+        return
+    end
+    code = 4
     reject(blocking.new()) else (problem)
         _ = problem
         return
