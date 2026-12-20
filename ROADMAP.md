@@ -1943,7 +1943,7 @@ the `crypto` job, the control removing each of the five added clears in
 turn (found at 18 of 20 Linux x86-64 profile runs). On 7fb52da89 every
 scan was clean: 76 images on the Cortex-M0, both RV32 lanes and Xtensa,
 and the report on Linux x86-64, arm64 and rv64, with 144 of 144 controls
-found and no 16-byte match, only 8-byte spilled words. No limit was
+found and no 16-byte match, only 8- and 9-byte matches. No limit was
 raised: on the M0 the Ed25519 signing scan needs 32,656 of 32,768 flash
 bytes and HKDF-SHA-512 keeps 3,880 of 4,096 stack bytes (216 spare,
 since R29.50), and the existing crypto fixtures moved by at most 524
