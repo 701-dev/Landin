@@ -1,5 +1,6 @@
 with Ada.Containers.Vectors;
 with Landin.IR.Control_Flow;
+with Landin.IR.Effects;
 with Landin.IR.Verifier;
 
 package body Landin.IR.Scalar_Replacement is
@@ -15,10 +16,11 @@ package body Landin.IR.Scalar_Replacement is
    subtype Part_Index is Positive range 1 .. Most_Parts;
    type Part_Flags is array (Part_Index) of Boolean;
    type Part_Slots is array (Part_Index) of Slot_Id;
+   type Part_Blocks is array (Part_Index) of Block_Id;
 
    --  Whole leaves a slot alone.  Entry_Copy reads a parameter's parts
    --  from scalar copies taken on entry; Split moves every part.
-   type Form is (Whole, Entry_Copy, Split);
+   type Form is (Whole, Entry_Copy, Reference_Copy, Exit_Copy, Split);
 
    type Slot_Plan is record
       --  Every part is a scalar whose load carries no check: no packing,
@@ -35,6 +37,10 @@ package body Landin.IR.Scalar_Replacement is
       Accessed : Boolean := False;
       Read : Part_Flags := [others => False];
       Use_As : Form := Whole;
+      Cache, Dirty : Slot_Id := No_Slot;
+      Modified : Natural := 0;
+      Access_Block : Part_Blocks := [others => No_Block];
+      Ready : Part_Slots := [others => No_Slot];
       Pieces : Part_Slots := [others => No_Slot];
    end record;
 
@@ -136,16 +142,24 @@ package body Landin.IR.Scalar_Replacement is
       Objective : Landin.Optimization.Objective) is
    begin
       Verifier.Verify (Into, Facts);
-      Replace (Into, Objective);
+      Replace (Into, Facts, False, Objective);
       Verifier.Verify (Into, Facts);
    end Run;
 
    procedure Replace
      (Into : in out Unit;
+      Facts : Landin.Targets.Target_Facts;
+      Keep_Locals : Boolean;
       Objective : Landin.Optimization.Objective)
    is
+      use Landin.Targets;
+      Promote : constant Boolean :=
+        Objective = Landin.Optimization.Speed and then not Keep_Locals
+        and then Architecture_Of (Facts) in X86_64 | Arm64 | RV64;
+
       --  One plan per slot of the unit, at the slot's place in Into.Slots.
       Plans : Plan_Vectors.Vector;
+      Drop : Flag_Vectors.Vector;
       Changed : Boolean := False;
       --  How many pieces every item gains, together.
       Added_Total : Natural := 0;
@@ -278,6 +292,8 @@ package body Landin.IR.Scalar_Replacement is
          begin
             if Place.Kind /= Frame_Slot or else Place.Slot = No_Slot then
                return;
+            elsif Place.Slot = Held.Returns_To then
+               Bar (Place.Slot);
             elsif Whole_Copy (Code) then
                if Is_Destination then
                   Plans.Reference (Plan_Of (Place.Slot)).Written := True;
@@ -301,6 +317,265 @@ package body Landin.IR.Scalar_Replacement is
          Looping : constant Flag_Vectors.Vector :=
            (if Objective = Landin.Optimization.Speed
             then Cyclic (Into, Item) else Flag_Vectors.Empty_Vector);
+
+         --  A single inout record, reached through simple field addresses.
+         --  Use the whole routine as the region. All indirect accesses
+         --  must resolve to that record, and the only other writes allowed
+         --  are private slots. A call or an unknown store loses the proof.
+         procedure Plan_Reference;
+         procedure Plan_Reference is
+            Root : Slot_Id := No_Slot;
+            Written : Natural := 0;
+            May_Trap : Boolean := False;
+            Reads, Barred : Part_Flags := [others => False];
+            At_Block : Part_Blocks := [others => No_Block];
+            Trapped : Block_Id := No_Block;
+            Fields, Definitions, Uses : Index_Vectors.Vector;
+            function First_Arg (C : Instruction) return Positive
+              is (Positive (Into.Operands.Element (C.First_Arg + 1)));
+            function At_Value (V : Positive) return Code_Ref
+              is (Into.Code.Constant_Reference (Held.Values.First + V));
+         begin
+            if not Promote or else Convention /= Landin.Machine.Ordinary
+              or else Held.Parameters.Count = 0
+              or else not (for some B of Looping => B)
+              or else Looping (Positive (First_Block))
+            then
+               return;
+            end if;
+            for P in 1 .. Held.Parameters.Count loop
+               declare
+                  S : constant Slot_Id :=
+                    Into.Parameters.Element (Held.Parameters.First + P);
+                  Slot : constant Slot_Record :=
+                    Into.Slots.Element (Plan_Of (S));
+               begin
+                  if Slot.Addressed and then not Slot.Unaligned
+                    and then Slot.Element.Kind = Aggregate_Field_Shape
+                  then
+                     if Root /= No_Slot then
+                        return;
+                     end if;
+                     Root := S;
+                  end if;
+               end;
+            end loop;
+            if Root = No_Slot then
+               return;
+            end if;
+            Fields.Append (0, Ada.Containers.Count_Type (Held.Slots.Count));
+            Definitions := Fields;
+            Uses.Append (0, Ada.Containers.Count_Type (Held.Values.Count));
+            for V in 1 .. Held.Values.Count loop
+               declare
+                  C : constant Code_Ref := At_Value (V);
+               begin
+                  for A in 1 .. C.Args loop
+                     declare
+                        Id : constant Positive :=
+                          Positive (Into.Operands.Element (C.First_Arg + A));
+                     begin
+                        Uses (Id) := Uses.Element (Id) + 1;
+                     end;
+                  end loop;
+                  if C.Source.Kind = Runtime_Address
+                    or else (C.Destination.Kind = Runtime_Address
+                             and then C.Op /= Place_Address)
+                  then
+                     return;
+                  elsif C.Op = Store then
+                     if C.Slot = Root then
+                        return;
+                     end if;
+                     declare
+                        S : constant Positive := Positive (C.Slot);
+                        A : constant Code_Ref :=
+                          At_Value (First_Arg (C));
+                     begin
+                        if Definitions.Element (S) /= 0 then
+                           Fields (S) := 0;
+                        elsif A.Op = Place_Address
+                          and then A.Destination =
+                            Storage'(Runtime_Address, Root)
+                          and then A.Element_Field in Part_Index
+                          and then A.Nested.Count = 0
+                          and then Into.Slots.Element (Base + S).Addressed
+                          and then not Plans.Element (Base + S).Parameter
+                        then
+                           Fields (S) := A.Element_Field;
+                        end if;
+                        Definitions (S) := V;
+                     end;
+                  elsif C.Op in Load_Indirect | Store_Indirect then
+                     null;
+                  elsif C.Op = Place_Address then
+                     if C.Destination /= Storage'(Runtime_Address, Root)
+                       or else C.Nested.Count /= 0
+                     then
+                        return;
+                     end if;
+                  elsif C.Op = Load then
+                     May_Trap := May_Trap or else C.Atom_Set /= No_Atom_Set;
+                  elsif C.Op = Fail or else Effects.Of_Code (C.Op).Calls
+                    or else Effects.Of_Code (C.Op).Writes
+                  then
+                     return;
+                  elsif Effects.Of_Code (C.Op).Traps then
+                     --  Module and element reads also carry Traps. They
+                     --  could see the record through a module binding,
+                     --  so the written field must stay in memory.
+                     May_Trap := True;
+                  end if;
+               end;
+            end loop;
+            for V in 1 .. Held.Values.Count loop
+               declare
+                  C : constant Code_Ref := At_Value (V);
+               begin
+                  --  No first read may move across a potential trap.
+                  --  Plain direct accesses through the checked carriers
+                  --  below need no dynamic check.
+                  if C.Op not in Place_Address | Load_Indirect | Store_Indirect
+                    and then Effects.Of_Code (C.Op).Traps
+                    and then (C.Op /= Load or else C.Atom_Set /= No_Atom_Set)
+                  then
+                     Trapped := C.In_Block;
+                  end if;
+                  --  A carrier and its address calculations must serve
+                  --  only the accesses that we replace.
+                  if C.Op = Store
+                    and then Fields.Element (Positive (C.Slot)) /= 0
+                    and then Uses.Element (First_Arg (C)) /= 1
+                  then
+                     return;
+                  elsif C.Op = Load
+                    and then Fields.Element (Positive (C.Slot)) /= 0
+                  then
+                     if Uses.Element (V) /= 1 or else V = Held.Values.Count
+                       or else At_Value (V + 1).Op not in
+                         Load_Indirect | Store_Indirect
+                       or else First_Arg (At_Value (V + 1)) /= V
+                       or else At_Value (V + 1).Slot /= C.Slot
+                     then
+                        return;
+                     end if;
+                  elsif C.Op in Load_Indirect | Store_Indirect then
+                     if C.Slot = No_Slot or else C.Lanes /= 0 then
+                        return;
+                     end if;
+                     declare
+                        S : constant Positive := Positive (C.Slot);
+                        F : constant Natural := Fields.Element (S);
+                        A : constant Positive := First_Arg (C);
+                        Leaf : constant Field_Shape :=
+                          Into.Slots.Element (Base + S).Element;
+                     begin
+                        --  Demand a dominating definition in this block.
+                        if F = 0 or else Definitions.Element (S) >= A
+                          or else At_Value
+                            (Definitions.Element (S)).In_Block /=
+                            C.In_Block
+                          or else Leaf.Packing.Bits /= 0
+                          or else Leaf.Signature /= No_Signature
+                          or else Leaf.Atoms /= No_Atom_Set
+                          or else Leaf.Pointee /= No_Pointee
+                          or else Into.Slots.Element (Base + S).Unaligned
+                        then
+                           return;
+                        end if;
+                        --  Cache only fields whose accesses share a block
+                        --  and start with an unavoidable read in that block.
+                        if At_Block (F) = No_Block then
+                           At_Block (F) := C.In_Block;
+                           Barred (F) := C.Op /= Load_Indirect
+                             or else Trapped = C.In_Block;
+                        elsif At_Block (F) /= C.In_Block then
+                           Barred (F) := True;
+                        end if;
+                        if C.Op = Store_Indirect then
+                           if Written /= 0 and then Written /= F then
+                              return;
+                           end if;
+                           Written := F;
+                        elsif Looping (Positive (C.In_Block)) then
+                           Reads (F) := True;
+                        end if;
+                     end;
+                  end if;
+               end;
+            end loop;
+            if Written /= 0 and then May_Trap then
+               --  Keep the store visible but still cache disjoint fields.
+               Reads (Written) := False;
+            end if;
+            declare
+               Plan : Slot_Plan renames Plans.Reference (Plan_Of (Root));
+            begin
+               for F in Part_Index loop
+                  Reads (F) := Reads (F) and then not Barred (F);
+                  if Reads (F) then
+                     Plan.Access_Block (F) := At_Block (F);
+                     Plan.Use_As := Reference_Copy;
+                     Plan.Parts := F;
+                     Added := Added + 1;
+                     Plan.Pieces (F) := Slot_Id (Held.Slots.Count + Added);
+                     if Written = F then
+                        Plan.Modified := F;
+                     end if;
+                  end if;
+               end loop;
+               if Plan.Modified /= 0 then
+                  Added := Added + 1;
+                  Plan.Dirty := Slot_Id (Held.Slots.Count + Added);
+               end if;
+               --  One first-visit flag per block. The dirty flag already
+               --  records a visit to the block that performs the store.
+               for F in 1 .. Plan.Parts loop
+                  if Reads (F) then
+                     if Plan.Modified /= 0
+                       and then At_Block (F) = At_Block (Plan.Modified)
+                     then
+                        Plan.Ready (F) := Plan.Dirty;
+                     else
+                        for J in 1 .. F - 1 loop
+                           if Reads (J) and then At_Block (J) = At_Block (F)
+                           then
+                              Plan.Ready (F) := Plan.Ready (J);
+                           end if;
+                        end loop;
+                        if Plan.Ready (F) = No_Slot then
+                           Added := Added + 1;
+                           Plan.Ready (F) :=
+                             Slot_Id (Held.Slots.Count + Added);
+                        end if;
+                     end if;
+                  end if;
+               end loop;
+            end;
+            for S in 1 .. Held.Slots.Count loop
+               if Fields.Element (S) /= 0
+                 and then Reads (Fields.Element (S))
+               then
+                  Plans.Reference (Base + S).Cache :=
+                    Plans.Element (Plan_Of (Root)).Pieces
+                      (Fields.Element (S));
+               end if;
+            end loop;
+            for V in 1 .. Held.Values.Count loop
+               declare
+                  C : constant Code_Ref := At_Value (V);
+               begin
+                  if C.Op in Store | Load
+                    and then Plans.Element (Plan_Of (C.Slot)).Cache /= No_Slot
+                  then
+                     Drop (Held.Values.First + V) := True;
+                     if C.Op = Store then
+                        Drop (Held.Values.First + First_Arg (C)) := True;
+                     end if;
+                  end if;
+               end;
+            end loop;
+         end Plan_Reference;
       begin
          Used.Append (False, Ada.Containers.Count_Type (Held.Values.Count));
          for V in 1 .. Held.Values.Count loop
@@ -322,7 +597,9 @@ package body Landin.IR.Scalar_Replacement is
               (Plan_Of (Into.Parameters.Element (Held.Parameters.First + P)))
               .Parameter := True;
          end loop;
-         Bar (Held.Returns_To);
+         if not Promote then
+            Bar (Held.Returns_To);
+         end if;
          --  A source alias is described through its storage, except that
          --  at speed a copied parameter read in place, which names a whole
          --  slot, is described by that slot's pieces when it is split
@@ -334,6 +611,7 @@ package body Landin.IR.Scalar_Replacement is
                Place : constant Storage := Alias.Info.Place;
             begin
                if Place.Kind = Frame_Slot
+                 and then Place.Slot /= Held.Returns_To
                  and then not (Objective = Landin.Optimization.Speed
                                and then Alias.Parameter /= No_Slot
                                and then Alias.Info.Field = 0
@@ -388,6 +666,19 @@ package body Landin.IR.Scalar_Replacement is
                  or else Convention /= Landin.Machine.Ordinary
                then
                   null;
+               elsif Slot_Id (S) = Held.Returns_To then
+                  --  Keep the ABI slot intact. Only a result updated and
+                  --  read on a cycle pays for rebuilding it at each leave.
+                  if Plan.Plain and then Plan.Written
+                    and then (for some R of Plan.Read => R)
+                  then
+                     Plan.Use_As := Exit_Copy;
+                     for Part in 1 .. Plan.Parts loop
+                        Added := Added + 1;
+                        Plan.Pieces (Part) :=
+                          Slot_Id (Held.Slots.Count + Added);
+                     end loop;
+                  end if;
                elsif Plan.Parameter then
                   if not Plan.Written then
                      for Part in 1 .. Plan.Parts loop
@@ -412,6 +703,7 @@ package body Landin.IR.Scalar_Replacement is
                end if;
             end;
          end loop;
+         Plan_Reference;
          Changed := Changed or else Added > 0;
          Added_Total := Added_Total + Added;
       end Plan_Item;
@@ -422,6 +714,7 @@ package body Landin.IR.Scalar_Replacement is
       procedure Rebuild;
       procedure Rebuild is
          Slots : Slot_Vectors.Vector;
+         Blocks : Block_Vectors.Vector;
          Code : Code_Vectors.Vector;
          Args : Value_Ref_Vectors.Vector;
          Assembled : Assembly_Operand_Vectors.Vector;
@@ -464,7 +757,7 @@ package body Landin.IR.Scalar_Replacement is
                is
                   Now : Instruction := Made;
                   At_Block : constant Positive :=
-                    Old.Blocks.First + Positive (Made.In_Block);
+                    Held.Blocks.First + Positive (Made.In_Block);
                begin
                   Now.First_Arg := Natural (Args.Length);
                   Now.Args := Natural (Operands.Length);
@@ -479,12 +772,12 @@ package body Landin.IR.Scalar_Replacement is
                        (Into.Assembly_Operands.Element
                           (Made.Assembly_Run.First + A));
                   end loop;
-                  if Into.Blocks (At_Block).Values = 0 then
-                     Into.Blocks (At_Block).First_Value :=
+                  if Blocks (At_Block).Values = 0 then
+                     Blocks (At_Block).First_Value :=
                        Natural (Code.Length);
                   end if;
-                  Into.Blocks (At_Block).Values :=
-                    Into.Blocks (At_Block).Values + 1;
+                  Blocks (At_Block).Values :=
+                    Blocks (At_Block).Values + 1;
                   Code.Append (Now);
                   Held.Values.Count := Held.Values.Count + 1;
                   return Value_Id (Held.Values.Count);
@@ -563,6 +856,137 @@ package body Landin.IR.Scalar_Replacement is
                   end if;
                end Write_Part;
 
+               Root : Slot_Id := No_Slot;
+               Reference : Slot_Plan;
+
+               function Address (F : Positive; Like : Instruction)
+                 return Value_Id
+                 is (Append
+                       ((Op => Place_Address, Result => Landin.Types.Usize,
+                         Destination => (Runtime_Address, Root),
+                         Element_Field => F, Site => Like.Site,
+                         In_Block => Like.In_Block, others => <>),
+                        No_Operands));
+
+               function First_Use (F : Positive) return Boolean is
+                 (Reference.Ready (F) /= No_Slot
+                  and then (for all J in 1 .. F - 1 =>
+                    Reference.Ready (J) /= Reference.Ready (F)));
+
+               procedure Set_Flag
+                 (Slot : Slot_Id; Flag : Boolean; Like : Instruction);
+               procedure Set_Flag
+                 (Slot : Slot_Id; Flag : Boolean; Like : Instruction) is
+               begin
+                  Put (Slot,
+                       Append ((Op => Truth, Result => Landin.Types.Bool,
+                                Truth => Flag, Site => Like.Site,
+                                In_Block => Like.In_Block, others => <>),
+                               No_Operands), Like);
+               end Set_Flag;
+
+               --  Redirect incoming edges through a first-visit test.
+               --  A path skipping the block must never touch these fields
+               --  (D227), even when it returns without writing anything.
+               procedure Guard (F, Last : Positive);
+               procedure Guard (F, Last : Positive) is
+                  Dest : constant Block_Id := Reference.Access_Block (F);
+                  Test : constant Block_Id := Block_Id (Held.Blocks.Count + 1);
+                  Fill : constant Block_Id := Test + 1;
+                  Parent : Block_Record :=
+                    Blocks.Element (Held.Blocks.First + Positive (Dest));
+                  Like : Instruction := Code.Element (Parent.First_Value + 1);
+                  Ready : constant Slot_Id := Reference.Ready (F);
+                  Flag, Ignore : Value_Id;
+               begin
+                  for V in Held.Values.First + 1 .. Last loop
+                     declare
+                        C : Instruction renames Code.Reference (V);
+                     begin
+                        if C.Op in Jump | Branch and then C.Target = Dest then
+                           C.Target := Test;
+                        end if;
+                        if C.Op = Branch and then C.Alternative = Dest then
+                           C.Alternative := Test;
+                        end if;
+                     end;
+                  end loop;
+                  Parent.First_Value := 0;
+                  Parent.Values := 0;
+                  Blocks.Append (Parent, 2);
+                  Held.Blocks.Count := Held.Blocks.Count + 2;
+                  Flag := Append
+                    ((Op => Load, Result => Landin.Types.Bool,
+                      Slot => Ready, In_Block => Test, Site => Like.Site,
+                      others => <>), No_Operands);
+                  Ignore := Append
+                    ((Op => Branch, Target => Dest, Alternative => Fill,
+                      Site => Like.Site, In_Block => Test, others => <>),
+                     One (Flag));
+                  Like.In_Block := Fill;
+                  for J in F .. Reference.Parts loop
+                     if Reference.Ready (J) = Ready then
+                        Put (Reference.Pieces (J),
+                             Append
+                               ((Op => Load_Indirect,
+                                 Result => Nth_Aggregate_Field
+                                   (Into, Slot_Of (Root).Element, J).Element,
+                                 Site => Like.Site, In_Block => Fill,
+                                 others => <>),
+                                One (Address (J, Like))), Like);
+                     end if;
+                  end loop;
+                  if Ready /= Reference.Dirty then
+                     Set_Flag (Ready, True, Like);
+                  end if;
+                  Ignore := Append
+                    ((Op => Jump, Target => Dest, In_Block => Fill,
+                      Site => Like.Site, others => <>), No_Operands);
+               end Guard;
+
+               --  No store on a zero trip or an exit before the update.
+               --  Fork each leave into a conditional flush and its join.
+               procedure Flush (Like : in out Instruction);
+               procedure Flush (Like : in out Instruction) is
+                  Save : constant Block_Id := Block_Id (Held.Blocks.Count + 1);
+                  Done : constant Block_Id := Save + 1;
+                  Parent : Block_Record :=
+                    Blocks.Element
+                      (Held.Blocks.First + Positive (Like.In_Block));
+                  F : constant Positive := Reference.Modified;
+                  Piece : constant Slot_Id := Reference.Pieces (F);
+                  Test, Ignore : Value_Id;
+                  Pair : Value_Ref_Vectors.Vector;
+               begin
+                  Parent.First_Value := 0;
+                  Parent.Values := 0;
+                  Blocks.Append (Parent, 2);
+                  Held.Blocks.Count := Held.Blocks.Count + 2;
+                  Test := Append
+                    ((Op => Load, Result => Landin.Types.Bool,
+                      Slot => Reference.Dirty, In_Block => Like.In_Block,
+                      Site => Like.Site, others => <>), No_Operands);
+                  Ignore := Append
+                    ((Op => Branch, Target => Save, Alternative => Done,
+                      Site => Like.Site, In_Block => Like.In_Block,
+                      others => <>), One (Test));
+                  Like.In_Block := Save;
+                  Pair.Append (Address (F, Like));
+                  Pair.Append (Append
+                    ((Op => Load, Slot => Piece,
+                      Result => Slots
+                        (Held.Slots.First + Positive (Piece)).Of_Type,
+                      Site => Like.Site, In_Block => Save, others => <>),
+                     No_Operands));
+                  Ignore := Append
+                    ((Op => Store_Indirect, In_Block => Save,
+                      Site => Like.Site, others => <>), Pair);
+                  Ignore := Append
+                    ((Op => Jump, Target => Done, In_Block => Save,
+                      Site => Like.Site, others => <>), No_Operands);
+                  Like.In_Block := Done;
+               end Flush;
+
                --  Whether Was is a use this pass rewrites rather than copies.
                function Rewritten (Was : Instruction) return Boolean is
                  (case Was.Op is
@@ -605,8 +1029,14 @@ package body Landin.IR.Scalar_Replacement is
                      Slot : constant Slot_Record :=
                        Into.Slots.Element (Old.Slots.First + S);
                   begin
+                     if Plan.Use_As = Reference_Copy then
+                        Root := Slot_Id (S);
+                        Reference := Plan;
+                     end if;
                      for Part in 1 .. Plan.Parts loop
-                        if Plan.Pieces (Part) /= No_Slot then
+                        if Plan.Use_As /= Reference_Copy
+                          and then Plan.Pieces (Part) /= No_Slot
+                        then
                            declare
                               Shape : constant Field_Shape :=
                                 Part_Shape (Slot, Part);
@@ -632,12 +1062,34 @@ package body Landin.IR.Scalar_Replacement is
                      end loop;
                   end;
                end loop;
+               for F in 1 .. Reference.Parts loop
+                  if Reference.Pieces (F) /= No_Slot then
+                     Slots.Append
+                       (Slot_Record'(Of_Type => Nth_Aggregate_Field
+                          (Into, Slot_Of (Root).Element, F).Element,
+                          Site => Slot_Of (Root).Site, others => <>));
+                  end if;
+               end loop;
+               if Reference.Dirty /= No_Slot then
+                  Slots.Append (Slot_Record'(Of_Type => Landin.Types.Bool,
+                                             others => <>));
+               end if;
+               for F in 1 .. Reference.Parts loop
+                  if First_Use (F)
+                    and then Reference.Ready (F) /= Reference.Dirty
+                  then
+                     Slots.Append (Slot_Record'(Of_Type => Landin.Types.Bool,
+                                                others => <>));
+                  end if;
+               end loop;
                Held.Slots.Count := Natural (Slots.Length) - Held.Slots.First;
 
                Held.Values := (First => Natural (Code.Length), Count => 0);
+               Held.Blocks.First := Natural (Blocks.Length);
                for B in 1 .. Old.Blocks.Count loop
-                  Into.Blocks (Old.Blocks.First + B).First_Value := 0;
-                  Into.Blocks (Old.Blocks.First + B).Values := 0;
+                  Blocks.Append (Into.Blocks.Element (Old.Blocks.First + B));
+                  Blocks (Held.Blocks.First + B).First_Value := 0;
+                  Blocks (Held.Blocks.First + B).Values := 0;
                end loop;
                Map.Append (No_Value, Ada.Containers.Count_Type
                  (Old.Values.Count));
@@ -647,8 +1099,17 @@ package body Landin.IR.Scalar_Replacement is
                        Into.Code.Constant_Reference (Old.Values.First + V);
                      Now : Instruction := Was;
                      Operands : Value_Ref_Vectors.Vector;
+                     Cached : constant Boolean :=
+                       Was.Op in Load_Indirect | Store_Indirect
+                       and then Was.Slot /= No_Slot
+                       and then Plan_Of (Was.Slot).Cache /= No_Slot;
                   begin
                      if V = Entry_Value then
+                        for F in 1 .. Reference.Parts loop
+                           if First_Use (F) then
+                              Set_Flag (Reference.Ready (F), False, Was);
+                           end if;
+                        end loop;
                         --  A parameter's parts, copied once before the
                         --  first block's first instruction.
                         for S in 1 .. Old.Slots.Count loop
@@ -687,7 +1148,11 @@ package body Landin.IR.Scalar_Replacement is
                            end;
                         end loop;
                      end if;
-                     for A in 1 .. Was.Args loop
+                     if Promote and then Drop (Old.Values.First + V) then
+                        goto Next_Value;
+                     end if;
+                     --  A cached access no longer takes its address.
+                     for A in (if Cached then 2 else 1) .. Was.Args loop
                         declare
                            Before : constant Value_Id :=
                              Into.Operands.Element (Was.First_Arg + A);
@@ -699,7 +1164,30 @@ package body Landin.IR.Scalar_Replacement is
                            Operands.Append (Map (Positive (Before)));
                         end;
                      end loop;
-                     if not Rewritten (Was) then
+                     if Was.Op = Leave and then Old.Returns_To /= No_Slot
+                       and then Plan_Of (Old.Returns_To).Use_As = Exit_Copy
+                     then
+                        for Part in 1 .. Plan_Of (Old.Returns_To).Parts loop
+                           Write_Part
+                             (Old.Returns_To, Part,
+                              Read_Part (Old.Returns_To, Part, Was), Was);
+                        end loop;
+                     end if;
+                     if Was.Op = Leave and then Reference.Dirty /= No_Slot
+                     then
+                        Flush (Now);
+                     end if;
+                     if Cached then
+                        Now.Slot := Plan_Of (Was.Slot).Cache;
+                        if Was.Op = Load_Indirect then
+                           Now.Op := Load;
+                           Map (V) := Append (Now, No_Operands);
+                        else
+                           Now.Op := Store;
+                           Map (V) := Append (Now, Operands);
+                           Set_Flag (Reference.Dirty, True, Was);
+                        end if;
+                     elsif not Rewritten (Was) then
                         Map (V) := Append (Now, Operands);
                      elsif Was.Op = Load_Field then
                         declare
@@ -755,12 +1243,23 @@ package body Landin.IR.Scalar_Replacement is
                            end;
                         end loop;
                      end if;
+                     <<Next_Value>>
                   end;
                end loop;
+               declare
+                  Last : constant Natural := Natural (Code.Length);
+               begin
+                  for F in 1 .. Reference.Parts loop
+                     if First_Use (F) then
+                        Guard (F, Last);
+                     end if;
+                  end loop;
+               end;
                Into.Items.Replace_Element (I, Held);
             end;
          end loop;
          Into.Slots.Move (Slots);
+         Into.Blocks.Move (Blocks);
          Into.Code.Move (Code);
          Into.Operands.Move (Args);
          Into.Assembly_Operands.Move (Assembled);
@@ -770,6 +1269,9 @@ package body Landin.IR.Scalar_Replacement is
          return;
       end if;
       Plans.Append ((others => <>), Into.Slots.Length);
+      if Promote then
+         Drop.Append (False, Into.Code.Length);
+      end if;
       for I in 1 .. Item_Count (Into) loop
          if Kind_Of (Into, Item_Id (I)) = Routine
            and then not Is_External (Into, Item_Id (I))

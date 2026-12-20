@@ -12,7 +12,10 @@ with Landin.Targets;
 --  is split: part reads and writes become scalar loads and stores, a whole
 --  copy one load and store per part, a clear one store of zero per part.
 --  An address taken, a partial copy, a nested path or any other use keeps
---  the slot whole, and so does its being a routine's result.  A parameter
+--  the slot whole, and so does its being a routine's result. D7277 lets
+--  a loop use scalar copies of the latter, restored at each leave, and
+--  of direct inout fields when no other access can observe the change.
+--  Both require hosted speed without full debug. A parameter
 --  the routine never writes stays whole as its caller's copy arrived; at
 --  speed, each part a loop reads is copied out of it once on entry, where
 --  a register can hold it, and every read of that part becomes a load of
@@ -29,10 +32,10 @@ with Landin.Targets;
 --  forwarding, folding and the proofs of checks as scalars, and verifies
 --  the two passes' output together: one walk of the unit, not two.
 --
---  Linear in instructions plus slots plus blocks: one scan classifies
+--  Linear in instructions plus slots plus blocks: bounded scans classify
 --  every slot's uses, one strongly connected component walk finds the
---  blocks on a loop, and one rebuild copies each instruction once and adds
---  at most one load and one store per moved part.
+--  blocks on a loop, and one rebuild copies each instruction once with
+--  bounded extra work at entry and each return.
 package Landin.IR.Scalar_Replacement is
    --  Input is verified, even when the objective disables edits, and so
    --  is the output.  For callers other than simplification.
@@ -46,5 +49,7 @@ package Landin.IR.Scalar_Replacement is
    --  its own output, which this pass's edits are part of.
    procedure Replace
      (Into : in out Unit;
+      Facts : Landin.Targets.Target_Facts;
+      Keep_Locals : Boolean;
       Objective : Landin.Optimization.Objective);
 end Landin.IR.Scalar_Replacement;

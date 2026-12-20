@@ -1,0 +1,55 @@
+box: type = struct
+    stride: usize
+    limit: usize
+    work: usize
+end box
+
+public scan: (inout c: box, n: usize) -> none =
+    mut i: usize = 0
+    while i < n do
+        return when i == c.limit
+        c.work = c.work +% c.stride
+        i = i +% 1
+    end while
+end scan
+
+public named: (x: f64, n: usize) -> (sum: f64, count: usize) =
+    sum = 0.0
+    count = 0
+    while count < n do
+        sum += x
+        count = count +% 1
+    end while
+end named
+
+public local: (x: f64, n: usize) -> (sum: f64, count: usize) =
+    mut acc: f64 = 0.0
+    mut i: usize = 0
+    while i < n do
+        acc += x
+        i = i +% 1
+    end while
+    sum = acc
+    count = i
+end local
+
+public main: () -> (code: i32) =
+    mut c: box = (stride: 3, limit: 4, work: 7)
+    code = 1
+    scan(c, 0)
+    return when c.work <> 7
+    code = 2
+    scan(c, 2)
+    return when c.work <> 13
+    code = 3
+    scan(c, 8)
+    return when c.work <> 25
+    (sum: a, count: n) := named(1.5, 6)
+    (sum: b, count: m) := local(1.5, 6)
+    code = 4
+    return when a <> 9.0 or a <> b or n <> 6 or n <> m
+    (sum: empty, count) := named(2.0, 0)
+    code = 5
+    return when empty <> 0.0 or count <> 0
+    code = 42
+end main

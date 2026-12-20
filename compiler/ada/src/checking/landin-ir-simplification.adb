@@ -4639,7 +4639,7 @@ package body Landin.IR.Simplification is
          return;
       end if;
       --  Verified below with this pass's own edits.
-      Scalar_Replacement.Replace (Into, Objective);
+      Scalar_Replacement.Replace (Into, Facts, Keep_Locals, Objective);
       declare
          Keep : Rewriting.Keep_Vectors.Vector :=
            Rewriting.Keep_Vectors.To_Vector

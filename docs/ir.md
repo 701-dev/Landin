@@ -797,10 +797,23 @@ then be read in place. Parts with packing, atom codes or an erased receiver
 are left alone, so every load the pass rewrites carries no check and no trap
 moves; a slice's bounds checks read its length from the new scalar slot.
 Size keeps declared variables in their frame cells and splits only compiler
-temporaries. The analysis is one scan over the instructions and slots and
-one strongly connected component walk over the blocks; the rebuild copies
-each instruction once and adds at most one load and one store per moved
-part.
+temporaries. The pass finds cycles by a strongly connected component walk and
+scans the instructions and slots a bounded number of times.
+
+D7277 extends the speed pass on x86-64, arm64 and RV64. A small plain
+result record written by parts and read in a loop gets scalar pieces.
+Every successful return copies them into the original result record.
+For a single `inout` record the pass follows direct field addresses
+through their private carriers. All indirect accesses must resolve to
+those fields, with no call or other possible writer. A cached field's
+accesses must share one loop block and begin with a read before any
+possible trap in it. A guard copies the field on the first visit to
+that block. A zero trip or an earlier return skips the read (D227).
+One field can change. If the routine
+can trap, that field keeps its loads and stores. Otherwise its scalar
+piece goes back to memory at each exit, guarded by a flag set on update
+so an early return or a zero trip adds no write. Full debugging disables
+both transformations.
 
 Simplification folds supported constants, forwards eligible local slot
 values, simplifies known branches and removes unused computations when
