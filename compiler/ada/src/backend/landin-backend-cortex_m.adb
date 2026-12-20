@@ -383,6 +383,9 @@ package body Landin.Backend.Cortex_M is
    --  layout order.  Register 0 is none: r0 is never offered.
    type Value_Location is record
       Register : Natural := 0;
+      --  D6937: an eight-byte integer's high word's register, the
+      --  partner of the low word's Register (Partner), else 0.
+      Second : Natural := 0;
       Live_From, Live_Through : Natural := 0;
       --  D2307: the value is made in the register of the slot its last
       --  use stores it into, so its own operation's write there, at
@@ -393,6 +396,7 @@ package body Landin.Backend.Cortex_M is
      (Positive, Value_Location);
    type Slot_Location is record
       Register : Natural := 0;
+      Second : Natural := 0;
       Live_From, Live_Through : Natural := 0;
    end record;
    package Slot_Vectors is new Ada.Containers.Vectors
@@ -409,6 +413,13 @@ package body Landin.Backend.Cortex_M is
      (Key_Type => Natural, Element_Type => Positive);
 
    type Register_List is array (Positive range <>) of Natural;
+
+   --  D6937: the registers that may hold an eight-byte integer's high
+   --  word, by its low word's: r4:r5 and r6:r7, and r8:r10 where the high
+   --  registers are offered (D1772).  0 for any other register.
+   function Partner (Number : Natural) return Natural
+     is (case Number is
+            when 4 => 5, when 6 => 7, when 8 => 10, when others => 0);
 
    --  D1767: at size and speed an integer constant of at most a word is
    --  made where an operation reads it, as an immediate operand where the
@@ -823,6 +834,9 @@ package body Landin.Backend.Cortex_M is
          Interval_Slots : Counts renames Interval_Data.Data.all;
          Opening : Counts renames Opening_Data.Data.all;
          Busy_Until : array (0 .. 31) of Natural := [others => 0];
+         --  D6937: the last position a value placed in each register
+         --  lives through.
+         Value_Until : array (0 .. 31) of Natural := [others => 0];
          Called : array (1 .. Value_Count) of Boolean := [others => False];
          Placed : array (0 .. 31) of Reservations.Map;
          Upcoming : array (0 .. 31) of Reservations.Cursor :=
@@ -838,13 +852,32 @@ package body Landin.Backend.Cortex_M is
          function VFP_Holdable (Kind : Landin.Types.Type_Kind)
            return Boolean is
            (Hard and then Kind in Landin.Types.Float_Name);
+         --  D6937: an eight-byte integer in a pair of core registers,
+         --  its low word in Number and its high word in Partner (Number).
+         --  At the Thumb-2 levels only: armv6-m's text writes r4 to r7
+         --  in the loops that would gain, forming its byte homes' addresses
+         --  and its checks' operands there, so a pair it held there would
+         --  be a block's value moved in and out of r0:r1.
+         function Pair_Holdable (Kind : Landin.Types.Type_Kind)
+           return Boolean is
+           (Thumb2 and then Kind in Landin.Types.Integer_Name
+            and then Size_Of (Kind, Facts) = Landin.Targets.Byte_8);
          function Holdable (Kind : Landin.Types.Type_Kind) return Boolean is
-           (Core_Holdable (Kind) or else VFP_Holdable (Kind));
-         --  Whether register Number may hold a scalar of Kind.
+           (Core_Holdable (Kind) or else VFP_Holdable (Kind)
+            or else Pair_Holdable (Kind));
+         --  Whether register Number may hold a scalar of Kind, or the low
+         --  word of a pair.
          function Suits (Number : Natural; Kind : Landin.Types.Type_Kind)
            return Boolean is
            (if Number >= 16 then VFP_Holdable (Kind)
+            elsif Pair_Holdable (Kind) then Partner (Number) /= 0
             else Core_Holdable (Kind));
+         --  The register a location of Kind whose low word Number holds
+         --  holds its high word in, else 0.
+         function Second_Of
+           (Number : Natural; Kind : Landin.Types.Type_Kind) return Natural
+           is (if Number < 16 and then Pair_Holdable (Kind)
+               then Partner (Number) else 0);
 
          --  Whether the text writes register Number at some position from
          --  First through Last.
@@ -887,12 +920,21 @@ package body Landin.Backend.Cortex_M is
          procedure Place_Intervals is
             Count : Natural := 0;
 
+            --  D6937: a pair saves a word's moves for each of its two
+            --  words.
+            function Weight (Slot : Positive) return Natural is
+              (Weights (Slot)
+               * (if Pair_Holdable (Landin.IR.Type_Of
+                                      (Of_Unit, Item,
+                                       Landin.IR.Slot_Id (Slot)))
+                  then 2 else 1));
+
             function Before (Left, Right : Positive) return Boolean is
-              (Weights (Interval_Slots (Left))
-                 > Weights (Interval_Slots (Right))
+              (Weight (Interval_Slots (Left))
+                 > Weight (Interval_Slots (Right))
                or else
-                 (Weights (Interval_Slots (Left))
-                    = Weights (Interval_Slots (Right))
+                 (Weight (Interval_Slots (Left))
+                    = Weight (Interval_Slots (Right))
                   and then Interval_Slots (Left) < Interval_Slots (Right)));
 
             procedure Swap (Left, Right : Positive);
@@ -911,6 +953,8 @@ package body Landin.Backend.Cortex_M is
                Index : constant Positive := Interval_Slots (Position);
                Span : constant Landin.IR.Liveness.Interval := Spans (Index);
                Slot : Slot_Location renames Result.Slots (Index);
+               Kind : constant Landin.Types.Type_Kind :=
+                 Landin.IR.Type_Of (Of_Unit, Item, Landin.IR.Slot_Id (Index));
 
                --  Whether no interval placed in Number meets Span.
                function Open_In (Number : Natural) return Boolean;
@@ -925,17 +969,29 @@ package body Landin.Backend.Cortex_M is
             begin
                for Number of Offered loop
                   exit when Slot.Register /= 0;
-                  if Suits (Number, Landin.IR.Type_Of
-                              (Of_Unit, Item, Landin.IR.Slot_Id (Index)))
-                    and then Fits (Number, Span.First, Span.Last)
-                    and then Open_In (Number)
-                  then
-                     Placed (Number).Insert (Span.First, Index);
-                     Slot.Register := Number;
-                     Result.Held := Result.Held or Bit (Number);
-                     Slot.Live_From := Span.First;
-                     Slot.Live_Through := Span.Last;
-                  end if;
+                  declare
+                     Second : constant Natural := Second_Of (Number, Kind);
+                  begin
+                     if Suits (Number, Kind)
+                       and then Fits (Number, Span.First, Span.Last)
+                       and then Open_In (Number)
+                       and then (Second = 0
+                                 or else
+                                   (Fits (Second, Span.First, Span.Last)
+                                    and then Open_In (Second)))
+                     then
+                        Placed (Number).Insert (Span.First, Index);
+                        Slot.Register := Number;
+                        Result.Held := Result.Held or Bit (Number);
+                        if Second /= 0 then
+                           Placed (Second).Insert (Span.First, Index);
+                           Slot.Second := Second;
+                           Result.Held := Result.Held or Bit (Second);
+                        end if;
+                        Slot.Live_From := Span.First;
+                        Slot.Live_Through := Span.Last;
+                     end if;
+                  end;
                end loop;
             end Place;
          begin
@@ -1025,14 +1081,18 @@ package body Landin.Backend.Cortex_M is
                Slot : constant Positive := Positive (Landin.IR.Slot_Of
                  (Of_Unit, Item, Landin.IR.Value_Id (Value)));
                Number : constant Natural := Result.Slots (Slot).Register;
+               Second : constant Natural := Result.Slots (Slot).Second;
+               function Free (Register : Natural) return Boolean is
+                 (Busy_Until (Register) <= Position
+                  and then
+                    (not Reservations.Has_Element (Upcoming (Register))
+                     or else Lasts (Value)
+                       < Reservations.Key (Upcoming (Register))));
             begin
                if Interval_Slots (Slot) /= 0
                  and then Holds_Through (Slot) = Position
-                 and then Busy_Until (Number) <= Position
-                 and then
-                   (not Reservations.Has_Element (Upcoming (Number))
-                    or else Lasts (Value)
-                      < Reservations.Key (Upcoming (Number)))
+                 and then Free (Number)
+                 and then (Second = 0 or else Free (Second))
                then
                   return Number;
                end if;
@@ -1056,14 +1116,19 @@ package body Landin.Backend.Cortex_M is
                Slot : constant Positive :=
                  Positive (Landin.IR.Slot_Of (Of_Unit, Item, User));
                Number : constant Natural := Result.Slots (Slot).Register;
+               Second : constant Natural := Result.Slots (Slot).Second;
+               function Opens (Register : Natural) return Boolean is
+                 (Busy_Until (Register) < Position
+                  and then Reservations.Has_Element (Upcoming (Register))
+                  and then Reservations.Key (Upcoming (Register))
+                    = Lasts (Value)
+                  and then Reservations.Element (Upcoming (Register))
+                    = Slot);
             begin
                if Interval_Slots (Slot) /= 0
                  and then Spans (Slot).First = Lasts (Value)
-                 and then Busy_Until (Number) < Position
-                 and then Reservations.Has_Element (Upcoming (Number))
-                 and then Reservations.Key (Upcoming (Number))
-                   = Lasts (Value)
-                 and then Reservations.Element (Upcoming (Number)) = Slot
+                 and then Opens (Number)
+                 and then (Second = 0 or else Opens (Second))
                then
                   return Number;
                end if;
@@ -1080,14 +1145,48 @@ package body Landin.Backend.Cortex_M is
          --  old contents where it is made and the store moves nothing;
          --  Replaces tells Holds that the value's own write there is the
          --  slot's.  Speed only.
+         --  D6937: at size too, an eight-byte integer stored into a slot
+         --  before its last use shares the slot's pair from the first such
+         --  store on, where nothing else is stored into the slot through
+         --  its last use: the slot's registers hold the value meanwhile.
+         function First_Store (Value : Positive; Position : Natural)
+            return Natural;
+         function First_Store (Value : Positive; Position : Natural)
+            return Natural is
+         begin
+            if not Pair_Holdable (Landin.IR.Result_Of
+                                    (Of_Unit, Item,
+                                     Landin.IR.Value_Id (Value)))
+            then
+               return Lasts (Value);
+            end if;
+            for Later in Position + 1 .. Lasts (Value) loop
+               declare
+                  User : constant Landin.IR.Value_Id :=
+                    Landin.IR.Value_Id (Sequence (Later));
+               begin
+                  if Landin.IR.Op_Of (Of_Unit, Item, User) = Landin.IR.Store
+                    and then Landin.IR.Nth_Operand (Of_Unit, Item, User, 1)
+                      = Landin.IR.Value_Id (Value)
+                  then
+                     return Later;
+                  end if;
+               end;
+            end loop;
+            return Lasts (Value);
+         end First_Store;
+
          function Stored_Late (Value : Positive; Position : Natural)
             return Natural
          is
-            Store_At : constant Natural := Lasts (Value);
+            Pair : constant Boolean := Pair_Holdable
+              (Landin.IR.Result_Of
+                 (Of_Unit, Item, Landin.IR.Value_Id (Value)));
+            Store_At : constant Natural := First_Store (Value, Position);
             User : constant Landin.IR.Value_Id :=
               Landin.IR.Value_Id (Sequence (Store_At));
          begin
-            if not Speed
+            if not (Speed or else Pair)
               or else Landin.IR.Op_Of (Of_Unit, Item, User) /= Landin.IR.Store
             then
                return 0;
@@ -1096,12 +1195,38 @@ package body Landin.Backend.Cortex_M is
                Slot : constant Positive :=
                  Positive (Landin.IR.Slot_Of (Of_Unit, Item, User));
                Number : constant Natural := Result.Slots (Slot).Register;
+               Second : constant Natural := Result.Slots (Slot).Second;
                Span : constant Landin.IR.Liveness.Interval := Spans (Slot);
             begin
                if Interval_Slots (Slot) /= 1
                  or else Number = 0
                  or else Span.First > Position
-                 or else Span.Last < Store_At
+                 or else Span.Last < Lasts (Value)
+               then
+                  return 0;
+               end if;
+               for Later in Store_At + 1 .. Lasts (Value) loop
+                  declare
+                     Other : constant Landin.IR.Value_Id :=
+                       Landin.IR.Value_Id (Sequence (Later));
+                  begin
+                     if Landin.IR.Op_Of (Of_Unit, Item, Other)
+                         = Landin.IR.Store
+                       and then Landin.IR.Slot_Of (Of_Unit, Item, Other)
+                         = Landin.IR.Slot_Id (Slot)
+                       and then Landin.IR.Nth_Operand (Of_Unit, Item, Other, 1)
+                         /= Landin.IR.Value_Id (Value)
+                     then
+                        return 0;
+                     end if;
+                  end;
+               end loop;
+               --  A value already in the slot's registers that lives past
+               --  Position, as an index a later access reads in place
+               --  does, would read the new value there.
+               if Value_Until (Number) > Position
+                 or else (Second /= 0
+                          and then Value_Until (Second) > Position)
                then
                   return 0;
                end if;
@@ -1110,8 +1235,11 @@ package body Landin.Backend.Cortex_M is
                      Reader : constant Landin.IR.Value_Id :=
                        Landin.IR.Value_Id (Sequence (Between));
                   begin
+                     --  A load of the slot reads its old contents, and
+                     --  another value's store would write the registers
+                     --  this value holds, by moves Holds does not see.
                      if Landin.IR.Op_Of (Of_Unit, Item, Reader)
-                         in Landin.IR.Load
+                         in Landin.IR.Load | Landin.IR.Store
                        and then Landin.IR.Slot_Of (Of_Unit, Item, Reader)
                          = Landin.IR.Slot_Id (Slot)
                      then
@@ -1121,14 +1249,34 @@ package body Landin.Backend.Cortex_M is
                        (Of_Unit, Item, Reader)
                      loop
                         declare
-                           Operand : constant Landin.IR.Value_Id :=
+                           Read : constant Landin.IR.Value_Id :=
                              Landin.IR.Nth_Operand
                                (Of_Unit, Item, Reader, Which);
+                           --  D6937: a widening made where it is read
+                           --  reads its source's register there.
+                           Operand : constant Landin.IR.Value_Id :=
+                             (if Read /= Landin.IR.No_Value
+                                and then Deferred_Widening
+                                  (Of_Unit, Item, Facts, Read)
+                              then Landin.IR.Nth_Operand
+                                (Of_Unit, Item, Read, 1)
+                              else Read);
                         begin
                            if Operand /= Landin.IR.No_Value
                              and then Positive (Operand) /= Value
-                             and then Result.Values (Positive (Operand))
-                               .Register = Number
+                             and then
+                               (Result.Values (Positive (Operand)).Register
+                                  = Number
+                                or else
+                                  (Second /= 0
+                                   and then
+                                     Result.Values (Positive (Operand))
+                                       .Register = Second)
+                                or else
+                                  (Result.Values (Positive (Operand)).Second
+                                     /= 0
+                                   and then Result.Values (Positive (Operand))
+                                     .Second in Number | Second))
                            then
                               return 0;
                            end if;
@@ -1147,6 +1295,8 @@ package body Landin.Backend.Cortex_M is
          procedure Open_Span (Index : Positive; Position : Natural) is
             Slot : Slot_Location renames Result.Slots (Index);
             Last : constant Natural := Last_Use (Index);
+            Kind : constant Landin.Types.Type_Kind :=
+              Landin.IR.Type_Of (Of_Unit, Item, Landin.IR.Slot_Id (Index));
             Stored : constant Natural := Result.Values (Positive
               (Landin.IR.Nth_Operand
                  (Of_Unit, Item, Landin.IR.Value_Id (Sequence (Position)),
@@ -1154,18 +1304,25 @@ package body Landin.Backend.Cortex_M is
 
             procedure Take (Number : Natural);
             procedure Take (Number : Natural) is
+               Second : constant Natural := Second_Of (Number, Kind);
             begin
                if Slot.Register = 0 and then Number /= 0
-                 and then Suits (Number, Landin.IR.Type_Of
-                                   (Of_Unit, Item, Landin.IR.Slot_Id (Index)))
+                 and then Suits (Number, Kind)
                  and then Fits (Number, Position, Last)
+                 and then (Second = 0 or else Fits (Second, Position, Last))
                then
                   Slot.Register := Number;
+                  Slot.Second := Second;
                   Slot.Live_From := Position;
                   Slot.Live_Through := Last;
                   Busy_Until (Number) :=
                     Natural'Max (Busy_Until (Number), Last);
                   Result.Held := Result.Held or Bit (Number);
+                  if Second /= 0 then
+                     Busy_Until (Second) :=
+                       Natural'Max (Busy_Until (Second), Last);
+                     Result.Held := Result.Held or Bit (Second);
+                  end if;
                end if;
             end Take;
 
@@ -1174,12 +1331,19 @@ package body Landin.Backend.Cortex_M is
                and then
                  (not Reservations.Has_Element (Upcoming (Number))
                   or else Last < Reservations.Key (Upcoming (Number))));
+            Stored_Second : constant Natural := Second_Of (Stored, Kind);
          begin
-            if Stored /= 0 and then Free_After (Stored) then
+            if Stored /= 0 and then Free_After (Stored)
+              and then (Stored_Second = 0 or else Free_After (Stored_Second))
+            then
                Take (Stored);
             end if;
             for Number of Offered loop
-               if Clear (Number, Position, Last) then
+               if Clear (Number, Position, Last)
+                 and then (Second_Of (Number, Kind) = 0
+                           or else Clear
+                             (Second_Of (Number, Kind), Position, Last))
+               then
                   Take (Number);
                end if;
             end loop;
@@ -1262,6 +1426,9 @@ package body Landin.Backend.Cortex_M is
                if Holdable (Kind)
                  and then not Deferred_Constant
                    (Of_Unit, Item, Landin.IR.Value_Id (Index))
+                 --  D6937: a widening made where it is read holds nothing.
+                 and then not Deferred_Widening
+                   (Of_Unit, Item, Facts, Landin.IR.Value_Id (Index))
                  and then not (VFP_Holdable (Kind) and then Called (Index))
                  --  D5437: a value the text never makes.
                  and then
@@ -1278,17 +1445,30 @@ package body Landin.Backend.Cortex_M is
                      --  Last, if it has none yet and Number fits there.
                      procedure Share (Number : Natural);
                      procedure Share (Number : Natural) is
+                        Second : constant Natural := Second_Of (Number, Kind);
                      begin
                         if Place.Register = 0 and then Number /= 0
                           and then Suits (Number, Kind)
                           and then Fits (Number, Position + 1, Last)
+                          and then (Second = 0
+                                    or else Fits (Second, Position + 1, Last))
                         then
                            Place.Register := Number;
+                           Place.Second := Second;
                            Place.Live_From := Position;
                            Place.Live_Through := Last;
                            Busy_Until (Number) :=
                              Natural'Max (Busy_Until (Number), Last);
+                           Value_Until (Number) :=
+                             Natural'Max (Value_Until (Number), Last);
                            Result.Held := Result.Held or Bit (Number);
+                           if Second /= 0 then
+                              Busy_Until (Second) :=
+                                Natural'Max (Busy_Until (Second), Last);
+                              Value_Until (Second) :=
+                                Natural'Max (Value_Until (Second), Last);
+                              Result.Held := Result.Held or Bit (Second);
+                           end if;
                         end if;
                      end Share;
                   begin
@@ -1304,11 +1484,32 @@ package body Landin.Backend.Cortex_M is
                         end if;
                         for Number of Offered loop
                            exit when Place.Register /= 0;
-                           if Clear (Number, Position + 1, Last)
-                             and then Busy_Until (Number) < Position
-                           then
-                              Share (Number);
-                           end if;
+                           declare
+                              Second : constant Natural :=
+                                Second_Of (Number, Kind);
+                           begin
+                              --  D6937: a pair read only by the next
+                              --  value reaches it in r0:r1 as cheaply,
+                              --  so it takes no pair the routine would
+                              --  otherwise not save.
+                              if Second /= 0 and then Last = Position + 1
+                                and then (Result.Held
+                                          and (Bit (Number) or Bit (Second)))
+                                  = 0
+                              then
+                                 null;
+                              elsif Clear (Number, Position + 1, Last)
+                                and then Busy_Until (Number) < Position
+                                and then
+                                  (Second = 0
+                                   or else
+                                     (Clear (Second, Position + 1, Last)
+                                      and then Busy_Until (Second)
+                                        < Position))
+                              then
+                                 Share (Number);
+                              end if;
+                           end;
                         end loop;
                      end if;
                   end;
@@ -1335,6 +1536,10 @@ package body Landin.Backend.Cortex_M is
          if Place.Replaces and then Place.Live_From in Result'Range then
             Result (Place.Live_From) :=
               Result (Place.Live_From) and not Bit (Place.Register);
+            if Place.Second /= 0 then
+               Result (Place.Live_From) :=
+                 Result (Place.Live_From) and not Bit (Place.Second);
+            end if;
          end if;
       end loop;
       return Result;
@@ -1397,10 +1602,14 @@ package body Landin.Backend.Cortex_M is
       Free_Masks (Into_Slots);
       return (for all Place of Plan.Values =>
                 Value_Clear (Place.Register, Place.Live_From,
-                             Place.Live_Through))
+                             Place.Live_Through)
+                and then Value_Clear (Place.Second, Place.Live_From,
+                                      Place.Live_Through))
         and then (for all Place of Plan.Slots =>
                     Slot_Clear (Place.Register, Place.Live_From,
-                                Place.Live_Through));
+                                Place.Live_Through)
+                    and then Slot_Clear (Place.Second, Place.Live_From,
+                                         Place.Live_Through));
    end Holds;
 
    --  D2108: the register and the position of the first write that
@@ -1443,10 +1652,15 @@ package body Landin.Backend.Cortex_M is
                   Place.Live_Through - 1);
             Scan (Place.Register, Place.Live_Through, Place.Live_Through,
                   True);
+            Scan (Place.Second, Place.Live_From + 1,
+                  Place.Live_Through - 1);
+            Scan (Place.Second, Place.Live_Through, Place.Live_Through,
+                  True);
          end if;
       end loop;
       for Place of Plan.Slots loop
          Scan (Place.Register, Place.Live_From, Place.Live_Through, True);
+         Scan (Place.Second, Place.Live_From, Place.Live_Through, True);
       end loop;
       Free_Masks (Into_Slots);
       Into.Kept_Homes := True;
@@ -1472,14 +1686,16 @@ package body Landin.Backend.Cortex_M is
       Facts : Landin.Targets.Target_Facts;
       Maximum : Landin.Targets.Byte_Count;
       Registers : access constant Register_Plan := null;
-      Deferring : Boolean := False) return Frame;
+      Deferring : Boolean := False;
+      Thumb2 : Boolean := False) return Frame;
 
    function Allocated_Frame
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
       Facts : Landin.Targets.Target_Facts;
       Maximum : Landin.Targets.Byte_Count;
       Registers : access constant Register_Plan := null;
-      Deferring : Boolean := False) return Frame
+      Deferring : Boolean := False;
+      Thumb2 : Boolean := False) return Frame
    is
       package IR renames Landin.IR;
       package L renames Landin.Targets.Layouts;
@@ -1496,6 +1712,17 @@ package body Landin.Backend.Cortex_M is
       Count : Natural := 0;
       Block_Homes : Natural := 0;
       Heap_Count : Natural := 0;
+      function Element_Reaches return Value_Marks;
+      function Element_Reaches return Value_Marks is
+         Result : Value_Marks (1 .. IR.Value_Count (Of_Unit, Item));
+      begin
+         Find_Element_Reaches (Of_Unit, Item, Facts, Thumb2, Result);
+         return Result;
+      end Element_Reaches;
+      --  The element addresses the emission leaves unformed (D5437).
+      Reached : constant Value_Marks :=
+        (if Deferring then Element_Reaches
+         else [1 .. IR.Value_Count (Of_Unit, Item) => IR.No_Value]);
 
       --  Keep the lowest available home, as the former linear search did.
       --  A heap bounds selection by the logarithm of the block's peak
@@ -1640,6 +1867,34 @@ package body Landin.Backend.Cortex_M is
             end;
          end loop;
          if Deferring then
+            --  D5437: an element address not formed reads its index at
+            --  each access, as Allocate_Registers extends it, so the
+            --  index's home stays its own until the last access.  Freed
+            --  at the address, it went to the next value spilled, which
+            --  overwrote it before an access reloaded it (D6937).
+            for Position in 1 .. IR.Length
+              (Of_Unit, Item, IR.Block_Id (Block))
+            loop
+               declare
+                  Value : constant IR.Value_Id := IR.Nth_Value
+                    (Of_Unit, Item, IR.Block_Id (Block), Position);
+                  Anchor : constant IR.Value_Id :=
+                    Reached (Positive (Value));
+               begin
+                  if IR."/=" (Anchor, IR.No_Value)
+                    and then IR.Op_Of (Of_Unit, Item, Value)
+                      in IR.Load_Indirect | IR.Store_Indirect
+                  then
+                     declare
+                        Index_Value : constant Positive := Positive
+                          (IR.Nth_Operand (Of_Unit, Item, Anchor, 1));
+                     begin
+                        Last.Data (Index_Value) := Natural'Max
+                          (Last.Data (Index_Value), Position);
+                     end;
+                  end if;
+               end;
+            end loop;
             --  D2120: a widening made where it is read reads its operand
             --  there, so the operand's home stays its own until the
             --  widening's last reader, as its register does in the plan.
@@ -1878,7 +2133,10 @@ package body Landin.Backend.Cortex_M is
          Reserved : constant Landin.Targets.Byte_Count :=
            Extent (Allocated_Frame
              (Of_Unit, Item, Facts, Limit,
-              Deferring => Options.Optimize /= Landin.Optimization.None));
+              Deferring => Options.Optimize /= Landin.Optimization.None,
+              --  Thumb-2 leaves more element addresses unformed, so its
+              --  index homes live at least as long: the larger frame.
+              Thumb2 => True));
       begin
          return Reserved <= Limit and then Calls_Fit (Reserved);
       end;
@@ -1987,6 +2245,7 @@ package body Landin.Backend.Cortex_M is
       --  bytes, including alignment and at most 32 pool words.
       Pool_Distance : Natural := 0;
       Pool_Generation : Natural := 0;
+      Pool_Early : constant Natural := 256;
       Emission_Line : Natural := 0;
       --  D1567: while Recording names masks, Put adds what each line
       --  writes to the mask of position Record_At, unless Record_At is
@@ -2014,7 +2273,7 @@ package body Landin.Backend.Cortex_M is
       function Fresh return String;
       procedure Put (Line : String);
       procedure Emit (Instruction : String);
-      procedure Flush_Literals;
+      procedure Flush_Literals (Reached : Boolean := True);
       procedure Immediate (Register : String; Value : Pattern);
       procedure Address (Register, Name : String; Imported : Boolean := False);
       procedure Add_Offset
@@ -2081,15 +2340,22 @@ package body Landin.Backend.Cortex_M is
          Put (Character'Val (9) & Instruction);
       end Emit;
 
+      --  An eight-byte value's high word's register by its low word's:
+      --  r0:r1, r2:r3, r4:r5, and the pairs Partner holds values in.
       function High (Register : String) return String is
-        (case Register (Register'Last) is
-            when '0' => "r1", when '2' => "r3", when '4' => "r5",
-            when others => raise Compiler_Defect with "invalid word pair");
+        (if Register = "r0" then "r1"
+         elsif Register = "r2" then "r3"
+         elsif Register = "r4" then "r5"
+         elsif Register = "r6" then "r7"
+         elsif Register = "r8" then "r10"
+         else raise Compiler_Defect with "invalid word pair");
 
       --  A branch keeps literal words out of fallthrough control flow.  The
       --  oldest load is at most 512 bytes back, and 32 words plus alignment
       --  keep even the last entry within the 1020-byte M0 forward reach.
-      procedure Flush_Literals is
+      --  D6939: a pool after an unconditional transfer, which Reached
+      --  says is not, needs no branch around it.
+      procedure Flush_Literals (Reached : Boolean := True) is
       begin
          if Literals.Is_Empty then
             return;
@@ -2099,13 +2365,17 @@ package body Landin.Backend.Cortex_M is
          begin
             Pool_Flushing := True;
             Pool_Generation := Pool_Generation + 1;
-            Emit ("b " & Done);
+            if Reached then
+               Emit ("b " & Done);
+            end if;
             Emit (".balign 4");
             for Literal of Literals loop
                Put (Unbounded.To_String (Literal.Label) & ":");
                Emit (".word " & Unbounded.To_String (Literal.Name));
             end loop;
-            Put (Done & ":");
+            if Reached then
+               Put (Done & ":");
+            end if;
             Literals.Clear;
             Pool_Distance := 0;
             Pool_Flushing := False;
@@ -3437,11 +3707,25 @@ package body Landin.Backend.Cortex_M is
          function Value_Register (Value : Landin.IR.Value_Id) return Natural
            is (if Registers = null
                  or else Registers.Values (Positive (Value)).Register >= 16
+                 or else Registers.Values (Positive (Value)).Second /= 0
                then 0
                else Registers.Values (Positive (Value)).Register);
          function Slot_Register (Slot : Landin.IR.Slot_Id) return Natural
            is (if Registers = null
                  or else Registers.Slots (Positive (Slot)).Register >= 16
+                 or else Registers.Slots (Positive (Slot)).Second /= 0
+               then 0
+               else Registers.Slots (Positive (Slot)).Register);
+         --  D6937: the register an eight-byte integer held in a pair
+         --  holds its low word in, else 0; High names its high word's.
+         function Value_Pair (Value : Landin.IR.Value_Id) return Natural
+           is (if Registers = null
+                 or else Registers.Values (Positive (Value)).Second = 0
+               then 0
+               else Registers.Values (Positive (Value)).Register);
+         function Slot_Pair (Slot : Landin.IR.Slot_Id) return Natural
+           is (if Registers = null
+                 or else Registers.Slots (Positive (Slot)).Second = 0
                then 0
                else Registers.Slots (Positive (Slot)).Register);
          --  D1771: the VFP register dN a float is held in, as N + 1,
@@ -3555,6 +3839,17 @@ package body Landin.Backend.Cortex_M is
          end Hold;
          function Size_Of_Value (Value : Landin.IR.Value_Id) return Held_Size
            is (Size_Of (Kind (Value), Facts));
+
+         --  D6937: an eight-byte value from the pair whose low word From
+         --  names into Into's, which no word of it overlaps.
+         procedure Move_Pair (Into, From : String);
+         procedure Move_Pair (Into, From : String) is
+         begin
+            if Into /= From then
+               Emit ("mov " & Into & ", " & From);
+               Emit ("mov " & High (Into) & ", " & High (From));
+            end if;
+         end Move_Pair;
 
          --  D2122: at size and speed, in a routine without assembly, a
          --  word or eight-byte integer value in its home is read from the
@@ -3681,7 +3976,10 @@ package body Landin.Backend.Cortex_M is
                  (Landin.IR.Slot_Of (Of_Unit, Item, Value)) = 0
                and then Slot_VFP
                  (Landin.IR.Slot_Of (Of_Unit, Item, Value)) = 0
+               and then Slot_Pair
+                 (Landin.IR.Slot_Of (Of_Unit, Item, Value)) = 0
                and then Value_Register (Value) = 0
+               and then Value_Pair (Value) = 0
                and then Value_VFP (Value) = 0);
 
          function Carried (Value : Landin.IR.Value_Id) return Boolean
@@ -3693,6 +3991,7 @@ package body Landin.Backend.Cortex_M is
                and then not Widened_Later (Value)
                and then not Loaded_Later (Value)
                and then Value_Register (Value) = 0
+               and then Value_Pair (Value) = 0
                and then Value_VFP (Value) = 0);
          --  Register, a low one, and its pair's high one for an eight-byte
          --  value, now hold Value.
@@ -3869,18 +4168,25 @@ package body Landin.Backend.Cortex_M is
             --  chooses its narrow or wide encoding.
             if Thumb2 then
                Emit ("b " & Target);
-               return;
+            else
+               Long_Jump (Target);
+               --  A distance-triggered pool may have been inserted in
+               --  this sequence. Its literals serve earlier loads, so
+               --  retain the complete sequence when shortening would also
+               --  erase them.
+               if Generation = Pool_Generation then
+                  Sites.Append
+                    (Branch_Site'(First, Unbounded.Length (Out_Text),
+                      Unbounded.To_Unbounded_String (Target),
+                      Unbounded.Null_Unbounded_String,
+                      Unbounded.Null_Unbounded_String));
+               end if;
             end if;
-            Long_Jump (Target);
-            --  A distance-triggered pool may have been inserted in this
-            --  sequence. Its literals serve earlier loads, so retain the
-            --  complete sequence when shortening would also erase them.
-            if Generation = Pool_Generation then
-               Sites.Append
-                 (Branch_Site'(First, Unbounded.Length (Out_Text),
-                   Unbounded.To_Unbounded_String (Target),
-                   Unbounded.Null_Unbounded_String,
-                   Unbounded.Null_Unbounded_String));
+            --  D6939: a pool due soon goes behind this jump, where no
+            --  path runs through it, rather than behind a branch around
+            --  it later.
+            if Pool_Active and then Pool_Distance >= Pool_Early then
+               Flush_Literals (Reached => False);
             end if;
          end Jump;
 
@@ -4047,9 +4353,12 @@ package body Landin.Backend.Cortex_M is
                            else 0);
                      elsif Opened /= 0 then
                         Unbounded.Append (Held, Line & LF);
-                        Pure := Pure and then Line'Length > 5
-                          and then Line (Line'First .. Line'First + 4)
-                            = Character'Val (9) & "str ";
+                        Pure := Pure and then Line'Length > 6
+                          and then
+                            (Line (Line'First .. Line'First + 4)
+                               = Character'Val (9) & "str "
+                             or else Line (Line'First .. Line'First + 5)
+                               = Character'Val (9) & "strd ");
                      else
                         Unbounded.Append (Kept, Line & LF);
                      end if;
@@ -4473,7 +4782,8 @@ package body Landin.Backend.Cortex_M is
             Last : constant Integer :=
               Above + (if Moved = Landin.Targets.Byte_8 then 4 else 0);
          begin
-            if Above >= 0 and then Register /= "r6"
+            if Above >= 0
+              and then (Register /= "r6" or else Moved = Landin.Targets.Byte_8)
               and then
                 ((Moved in Landin.Targets.Byte_4 | Landin.Targets.Byte_8
                   and then Above mod 4 = 0 and then Last <= 1020)
@@ -4491,6 +4801,17 @@ package body Landin.Backend.Cortex_M is
                          when Landin.Targets.Byte_2 => "h",
                          when others => "");
                begin
+                  --  D6937: at the Thumb-2 levels an eight-byte home is
+                  --  one doubleword access where its word-aligned offset
+                  --  reaches.
+                  if Moved = Landin.Targets.Byte_8 and then Thumb2
+                    and then Above mod 4 = 0 and then Above <= 1020
+                  then
+                     Emit (Op & "d " & From & ", " & High (From) & ", [sp, #"
+                       & Trimmed (Integer'Image (Above)) & "]");
+                     Direct := True;
+                     return;
+                  end if;
                   Emit (Op & " " & From & ", [sp, #"
                     & Trimmed (Integer'Image (Above)) & "]");
                   if Moved = Landin.Targets.Byte_8 then
@@ -4502,6 +4823,21 @@ package body Landin.Backend.Cortex_M is
                return;
             end if;
             Direct := False;
+            --  D6937: a pair held in r6:r7 moves through r0:r1 where
+            --  its home's address is formed in r6.
+            if Register = "r6" and then Moved = Landin.Targets.Byte_8 then
+               if Store then
+                  Emit ("mov r0, r6");
+                  Emit ("mov r1, r7");
+                  Scalar_Memory (True, Size, Offset, "r0");
+               else
+                  Scalar_Memory (False, Size, Offset, "r0");
+                  Emit ("mov r6, r0");
+                  Emit ("mov r7, r1");
+               end if;
+               Direct := False;
+               return;
+            end if;
             if Home_Ready and then Home_Line = Emission_Line
               and then Register /= "r6"
               and then Offset = Home_Offset
@@ -4599,6 +4935,10 @@ package body Landin.Backend.Cortex_M is
                   Emit ("mov " & Register & ", "
                     & Name (Value_Register (Value)));
                end if;
+               return;
+            end if;
+            if Value_Pair (Value) /= 0 then
+               Move_Pair (Register, Name (Value_Pair (Value)));
                return;
             end if;
             Scalar_Memory (False, Size_Of_Value (Value),
@@ -4745,6 +5085,12 @@ package body Landin.Backend.Cortex_M is
                       else Size_Of_Value (Value)));
                return;
             end if;
+            if Value_Pair (Value) /= 0 then
+               Intended := True;
+               Move_Pair (Name (Value_Pair (Value)), Register);
+               Intended := False;
+               return;
+            end if;
             if Carried (Value) then
                Put (Store_Opens & Trimmed (Value'Image));
             end if;
@@ -4774,6 +5120,10 @@ package body Landin.Backend.Cortex_M is
                end if;
                return;
             end if;
+            if Slot_Pair (Slot) /= 0 then
+               Move_Pair (Register, Name (Slot_Pair (Slot)));
+               return;
+            end if;
             Scalar_Memory (False, Size_Of
               (Landin.IR.Type_Of (Of_Unit, Item, Slot), Facts),
               Slot_Offset (Layout, Slot), Register);
@@ -4790,6 +5140,12 @@ package body Landin.Backend.Cortex_M is
             if Slot_Register (Slot) /= 0 then
                Hold (Slot_Register (Slot), Register, Size_Of
                  (Landin.IR.Type_Of (Of_Unit, Item, Slot), Facts));
+               return;
+            end if;
+            if Slot_Pair (Slot) /= 0 then
+               Intended := True;
+               Move_Pair (Name (Slot_Pair (Slot)), Register);
+               Intended := False;
                return;
             end if;
             Scalar_Memory (True, Size_Of
@@ -4840,6 +5196,46 @@ package body Landin.Backend.Cortex_M is
            is (if Value_Register (Value) /= 0
                  and then not Landin.IR.Validates_Atoms (Of_Unit, Item, Value)
                then Name (Value_Register (Value)) else Default);
+
+         --  D6937: as Operand_In and Result_In for an eight-byte integer,
+         --  the register of its low word, High naming its high word's: its
+         --  pair's when held, else Default's pair.
+         --  With Carrying, also the pair of r0:r1, r2:r3 and r4:r5 other
+         --  than Except's that still carries the value (D2122).
+         function Pair_Operand
+           (Value : Landin.IR.Value_Id; Default : String;
+            Carrying : Boolean := False; Except : String := "")
+            return String;
+         function Pair_Operand
+           (Value : Landin.IR.Value_Id; Default : String;
+            Carrying : Boolean := False; Except : String := "")
+            return String is
+         begin
+            if Value_Pair (Value) /= 0 then
+               return Name (Value_Pair (Value));
+            end if;
+            if Carrying and then Carried (Value)
+              and then Size_Of_Value (Value) = Landin.Targets.Byte_8
+            then
+               for Number in 0 .. 2 loop
+                  if Carries (2 * Number) = 2 * Natural (Value)
+                    and then Carries (2 * Number + 1)
+                      = 2 * Natural (Value) + 1
+                    and then Name (2 * Number) /= Except
+                  then
+                     return Name (2 * Number);
+                  end if;
+               end loop;
+            end if;
+            Load_Value (Value, Default);
+            return Default;
+         end Pair_Operand;
+         function Pair_Result
+           (Value : Landin.IR.Value_Id; Default : String := "r0")
+            return String
+           is (if Value_Pair (Value) /= 0
+                 and then not Landin.IR.Validates_Atoms (Of_Unit, Item, Value)
+               then Name (Value_Pair (Value)) else Default);
 
          --  D1567: the restores follow every read of the exit that runs
          --  them, after which nothing is live, so they are not recorded.
@@ -6384,6 +6780,7 @@ package body Landin.Backend.Cortex_M is
                Below : Landin.IR.Path_Step_Array := Landin.IR.No_Path_Steps);
 
             procedure Shift_Pair (Left : Boolean; Signed : Boolean := False);
+            procedure Rotate (Count : Natural);
             procedure Packed_Atom
               (Set_Id : Landin.IR.Atom_Set_Id; Encode : Boolean);
             procedure Packed_Access
@@ -6447,6 +6844,113 @@ package body Landin.Backend.Cortex_M is
                end if;
                Put (Done & ":");
             end Shift_Pair;
+
+            --  D6938: Value is Operand (1) turned left by Count, from 1
+            --  to its width less one (Landin.IR.Simplification).  A word
+            --  is one ROR on Thumb-2 and a RORS by a count made in r2 on
+            --  Thumb-1.  An eight-byte value from 32 on swaps its words
+            --  and turns by the rest; each word of the result is then its
+            --  own word shifted left and the other's crossing bits, which
+            --  Thumb-2 ORs in as a shifted operand.  The result is made in
+            --  r2 and r3, so that neither word overwrites a source word
+            --  the other still reads.
+            procedure Rotate (Count : Natural) is
+               Bits : constant Natural := Natural
+                 (Landin.Types.Width (Kind (Value), Facts));
+               function Image (Number : Natural) return String
+                 is ("#" & Trimmed (Natural'Image (Number)));
+            begin
+               if Bits = 32 then
+                  if Thumb2 then
+                     declare
+                        Source : constant String :=
+                          Operand_In (Operand (1), "r0");
+                        Into : constant String := Result_In (Value);
+                     begin
+                        Emit ("ror " & Into & ", " & Source & ", "
+                          & Image (32 - Count));
+                        Store_Value (Value, Into);
+                     end;
+                  else
+                     Load_Value (Operand (1));
+                     Emit ("movs r2, " & Image (32 - Count));
+                     Emit ("rors r0, r2");
+                     Store_Value (Value);
+                  end if;
+                  return;
+               end if;
+               declare
+                  Turn : constant Natural := Count mod 32;
+                  Source : constant String := Pair_Operand
+                    (Operand (1), "r0", Carrying => Thumb2, Except => "r2");
+                  Low : constant String :=
+                    (if Count >= 32 then High (Source) else Source);
+                  Top : constant String :=
+                    (if Count >= 32 then Source else High (Source));
+                  Into : constant String :=
+                    (if Thumb2 then Pair_Result (Value, "r2") else "r2");
+                  Into_High : constant String := High (Into);
+                  --  The high word is made first, where it reads both
+                  --  source words, and in r3 unless its own register is
+                  --  neither; then the low word, in r2 if its own is the
+                  --  source's top word, which it reads after writing.
+                  Made_High : constant String :=
+                    (if Into_High = Low or else Into_High = Top then "r3"
+                     else Into_High);
+                  Made_Low : constant String :=
+                    (if Into = Top then "r2" else Into);
+               begin
+                  if not Thumb2 and then Source /= "r0" then
+                     Move_Pair ("r0", Source);
+                  end if;
+                  if not Thumb2 then
+                     declare
+                        Low_0 : constant String :=
+                          (if Count >= 32 then "r1" else "r0");
+                        Top_0 : constant String :=
+                          (if Count >= 32 then "r0" else "r1");
+                     begin
+                        if Turn = 0 then
+                           Emit ("mov r2, r1");
+                           Emit ("mov r3, r0");
+                        else
+                           Emit ("lsls r2, " & Low_0 & ", " & Image (Turn));
+                           Emit ("lsrs r3, " & Top_0 & ", "
+                             & Image (32 - Turn));
+                           Emit ("orrs r2, r3");
+                           Emit ("lsls r3, " & Top_0 & ", " & Image (Turn));
+                           Emit ("lsrs " & Low_0 & ", " & Low_0 & ", "
+                             & Image (32 - Turn));
+                           Emit ("orrs r3, " & Low_0);
+                        end if;
+                        Store_Value (Value, "r2");
+                     end;
+                     return;
+                  end if;
+                  if Turn = 0 then
+                     Emit ("mov " & Made_High & ", " & Top);
+                     if Made_Low /= Low then
+                        Emit ("mov " & Made_Low & ", " & Low);
+                     end if;
+                  else
+                     Emit ("lsls " & Made_High & ", " & Top & ", "
+                       & Image (Turn));
+                     Emit ("orr " & Made_High & ", " & Made_High & ", "
+                       & Low & ", lsr " & Image (32 - Turn));
+                     Emit ("lsls " & Made_Low & ", " & Low & ", "
+                       & Image (Turn));
+                     Emit ("orr " & Made_Low & ", " & Made_Low & ", "
+                       & Top & ", lsr " & Image (32 - Turn));
+                  end if;
+                  if Made_High /= Into_High then
+                     Emit ("mov " & Into_High & ", " & Made_High);
+                  end if;
+                  if Made_Low /= Into then
+                     Emit ("mov " & Into & ", " & Made_Low);
+                  end if;
+                  Store_Value (Value, Into);
+               end;
+            end Rotate;
 
             procedure Packed_Atom
               (Set_Id : Landin.IR.Atom_Set_Id; Encode : Boolean) is
@@ -7028,6 +7532,42 @@ package body Landin.Backend.Cortex_M is
                         end;
                         return;
                      end if;
+                     --  D6937: at the Thumb-2 levels a word from an
+                     --  eight-byte integer is its low word, read where a
+                     --  held or carried pair has it, after D1770's tests
+                     --  of its high one: no sign the result cannot carry,
+                     --  and the low word's sign or zero repeated.
+                     if Op = Landin.IR.Conversion and then Thumb2
+                       and then From in Landin.Types.Integer_Name
+                       and then Into_Type in Landin.Types.Integer_Name
+                       and then not Wide
+                       and then Size_Of_Value (Operand (1))
+                         = Landin.Targets.Byte_8
+                       and then Natural (Landin.Types.Width (Into_Type, Facts))
+                         = 32
+                     then
+                        declare
+                           Source : constant String := Pair_Operand
+                             (Operand (1), "r0", Carrying => True);
+                           Into : constant String := Result_In (Value);
+                        begin
+                           if not Unchecked then
+                              if Into_Signed /= From_Signed then
+                                 Emit ("cmp " & High (Source) & ", #0");
+                                 Branch ("lt", Trap);
+                              end if;
+                              Emit ("cmp " & High (Source) & ", "
+                                & (if Into_Signed then Source & ", asr #31"
+                                   else "#0"));
+                              Branch ("ne", Trap);
+                           end if;
+                           if Into /= Source then
+                              Emit ("mov " & Into & ", " & Source);
+                           end if;
+                           Store_Value (Value, Into);
+                        end;
+                        return;
+                     end if;
                      Load_Value (Operand (1));
                      Extend ("r0", From);
                      if From_Float and then Into_Float then
@@ -7305,6 +7845,39 @@ package body Landin.Backend.Cortex_M is
                                  & Trimmed (Natural'Image (32 - Power)));
                         end if;
                         Store_Value (Value);
+                     elsif Wide and then Multiply and then not Checked
+                       and then not Float and then Has_Long_Multiply
+                     then
+                        --  D6937: D605's product from held or carried
+                        --  pairs into the result's, the cross products
+                        --  summed in r3, which no result word is and which
+                        --  only the first step reads as an operand's.
+                        declare
+                           First : constant String := Pair_Operand
+                             (Operand (1), "r0", Carrying => True);
+                           Second : constant String := Pair_Operand
+                             (Operand (2), (if First = "r2" then "r0"
+                                            else "r2"),
+                              Carrying => True, Except => First);
+                           --  The operand whose high word is r3, if
+                           --  either's is, reads it first.
+                           Left : constant String :=
+                             (if High (First) = "r3" then Second else First);
+                           Right : constant String :=
+                             (if High (First) = "r3" then First else Second);
+                           Into : constant String := Pair_Result (Value);
+                           Cross : constant String := "r3";
+                        begin
+                           Emit ("mul " & Cross & ", " & Left & ", "
+                             & High (Right));
+                           Emit ("mla " & Cross & ", " & High (Left) & ", "
+                             & Right & ", " & Cross);
+                           Emit ("umull " & Into & ", " & High (Into) & ", "
+                             & Left & ", " & Right);
+                           Emit ("add " & High (Into) & ", " & High (Into)
+                             & ", " & Cross);
+                           Store_Value (Value, Into);
+                        end;
                      else
                         Load_Value (Operand (1));
                         Load_Value (Operand (2), "r2");
@@ -7817,6 +8390,57 @@ package body Landin.Backend.Cortex_M is
                         end;
                         return;
                      end if;
+                     --  D6937: an eight-byte integer's operation reads a
+                     --  held pair, or a pair that still carries a value, in
+                     --  place and writes a held result's directly, with
+                     --  Thumb-2's three-register forms word by word.  No
+                     --  low word is the high word of another pair, so the
+                     --  low result never overwrites what the high word's
+                     --  operation still reads.
+                     if Wide and then Thumb2
+                       and then Kind (Value) in Landin.Types.Integer_Name
+                       and then (Value_Pair (Value) /= 0
+                                 or else Value_Pair (Operand (1)) /= 0
+                                 or else Value_Pair (Operand (2)) /= 0)
+                     then
+                        declare
+                           Low_Op : constant String :=
+                             (case Op is
+                                when Landin.IR.Add
+                                   | Landin.IR.Wrapping_Add => "adds",
+                                when Landin.IR.Subtract
+                                   | Landin.IR.Wrapping_Subtract => "subs",
+                                when Landin.IR.Bitwise_And => "ands",
+                                when Landin.IR.Bitwise_Or => "orrs",
+                                when others => "eors");
+                           High_Op : constant String :=
+                             (case Op is
+                                when Landin.IR.Add
+                                   | Landin.IR.Wrapping_Add => "adcs",
+                                when Landin.IR.Subtract
+                                   | Landin.IR.Wrapping_Subtract => "sbcs",
+                                when others => Low_Op);
+                           Left : constant String := Pair_Operand
+                             (Operand (1), "r0", Carrying => True);
+                           Right : constant String := Pair_Operand
+                             (Operand (2), (if Left = "r2" then "r0"
+                                            else "r2"),
+                              Carrying => True, Except => Left);
+                           Into : constant String := Pair_Result (Value);
+                        begin
+                           Emit (Low_Op & " " & Into & ", " & Left & ", "
+                             & Right);
+                           Emit (High_Op & " " & High (Into) & ", "
+                             & High (Left) & ", " & High (Right));
+                           if Checked then
+                              Branch ((if Signed then "vs"
+                                elsif Op = Landin.IR.Add then "cs" else "cc"),
+                                Trap);
+                           end if;
+                           Store_Value (Value, Into);
+                        end;
+                        return;
+                     end if;
                      Load_Value (Operand (1));
                      Load_Value (Operand (2), "r2");
                      Extend ("r0", Kind (Value));
@@ -7902,6 +8526,15 @@ package body Landin.Backend.Cortex_M is
                           when Landin.IR.Greater_Than => "hi",
                           when Landin.IR.Greater_Or_Equal => "cs",
                           when others => Condition);
+                     --  The words compared: r1:r0 and r3:r2 once loaded.
+                     Left_Low : Unbounded.Unbounded_String :=
+                       Unbounded.To_Unbounded_String ("r0");
+                     Left_High : Unbounded.Unbounded_String :=
+                       Unbounded.To_Unbounded_String ("r1");
+                     Right_Low : Unbounded.Unbounded_String :=
+                       Unbounded.To_Unbounded_String ("r2");
+                     Right_High : Unbounded.Unbounded_String :=
+                       Unbounded.To_Unbounded_String ("r3");
                      Fuses : constant Boolean :=
                        Next_Value /= Landin.IR.No_Value
                        and then Landin.IR.Op_Of (Of_Unit, Item, Next_Value)
@@ -7978,10 +8611,51 @@ package body Landin.Backend.Cortex_M is
                         end;
                         return;
                      end if;
-                     Load_Value (Operand (1));
-                     Load_Value (Operand (2), "r2");
-                     Extend ("r0", Scalar);
-                     Extend ("r2", Scalar);
+                     if Wide and then Scalar not in Landin.Types.Float_Name
+                     then
+                        --  D6937: an eight-byte integer's words compared
+                        --  where a held or carried pair has them, and a
+                        --  constant's where each is an eight-bit immediate.
+                        declare
+                           Left : constant String := Pair_Operand
+                             (Operand (1), "r0", Carrying => True);
+                           Small : constant Boolean :=
+                             Deferred (Operand (2))
+                             and then Constant_Of (Operand (2)) mod 2 ** 32
+                               <= 255
+                             and then Constant_Of (Operand (2)) / 2 ** 32
+                               <= 255;
+                           Right : constant String :=
+                             (if Small then ""
+                              else Pair_Operand
+                                (Operand (2),
+                                 (if Left = "r2" then "r0" else "r2"),
+                                 Carrying => True, Except => Left));
+                        begin
+                           Left_Low := Unbounded.To_Unbounded_String (Left);
+                           Left_High :=
+                             Unbounded.To_Unbounded_String (High (Left));
+                           if Small then
+                              Right_Low := Unbounded.To_Unbounded_String
+                                ("#" & Trimmed (Pattern'Image
+                                   (Constant_Of (Operand (2))
+                                      mod 2 ** 32)));
+                              Right_High := Unbounded.To_Unbounded_String
+                                ("#" & Trimmed (Pattern'Image
+                                   (Constant_Of (Operand (2)) / 2 ** 32)));
+                           else
+                              Right_Low :=
+                                Unbounded.To_Unbounded_String (Right);
+                              Right_High :=
+                                Unbounded.To_Unbounded_String (High (Right));
+                           end if;
+                        end;
+                     else
+                        Load_Value (Operand (1));
+                        Load_Value (Operand (2), "r2");
+                        Extend ("r0", Scalar);
+                        Extend ("r2", Scalar);
+                     end if;
                      if Scalar in Landin.Types.Float_Name then
                         if not Wide then
                            Emit ("mov r1, r2");
@@ -8002,7 +8676,8 @@ package body Landin.Backend.Cortex_M is
                         return;
                      end if;
                      if Wide then
-                        Emit ("cmp r1, r3");
+                        Emit ("cmp " & Unbounded.To_String (Left_High) & ", "
+                          & Unbounded.To_String (Right_High));
                         if Op = Landin.IR.Equal_To then
                            Branch ("ne", No);
                         elsif Op = Landin.IR.Not_Equal_To then
@@ -8015,7 +8690,8 @@ package body Landin.Backend.Cortex_M is
                            Branch ("ne", No);
                         end if;
                      end if;
-                     Emit ("cmp r0, r2");
+                     Emit ("cmp " & Unbounded.To_String (Left_Low) & ", "
+                       & Unbounded.To_String (Right_Low));
                      if Fuses then
                         --  D1566: the branch after a comparison that only
                         --  it reads tests the comparison's flags.
@@ -8048,9 +8724,7 @@ package body Landin.Backend.Cortex_M is
                      Store_Value (Value);
                   end;
                when Landin.IR.Rotate_Left =>
-                  --  Simplification forms one only for x86-64 and arm64.
-                  raise Compiler_Defect with
-                    "a rotate on a target that selects none";
+                  Rotate (Natural (Constant_Of (Operand (2))));
                when Landin.IR.Multiply_High =>
                   --  D4820: simplification forms one only for x86-64,
                   --  arm64 and RV64.
@@ -8109,6 +8783,62 @@ package body Landin.Backend.Cortex_M is
                            function Image (Number : Natural) return String
                              is ("#" & Trimmed (Natural'Image (Number)));
                         begin
+                           --  D6937: at the Thumb-2 levels from a held or
+                           --  carried pair into the result's, each word
+                           --  that takes the other's crossing bits ORing
+                           --  them in as a shifted operand.  The word
+                           --  written first is never a source word the
+                           --  second still reads: no low word is a high
+                           --  one.
+                           if Thumb2 then
+                              declare
+                                 Source : constant String := Pair_Operand
+                                   (Operand (1), "r0", Carrying => True);
+                                 Top : constant String := High (Source);
+                                 Into : constant String := Pair_Result (Value);
+                                 Into_Top : constant String := High (Into);
+                              begin
+                                 if Count = 0 then
+                                    Move_Pair (Into, Source);
+                                 elsif Op = Landin.IR.Shift_Left then
+                                    if Count < 32 then
+                                       Emit ("lsls " & Into_Top & ", " & Top
+                                         & ", " & Image (Count));
+                                       Emit ("orr " & Into_Top & ", "
+                                         & Into_Top & ", " & Source & ", lsr "
+                                         & Image (32 - Count));
+                                       Emit ("lsls " & Into & ", " & Source
+                                         & ", " & Image (Count));
+                                    else
+                                       Emit ((if Count = 32 then "mov "
+                                              else "lsls ")
+                                         & Into_Top & ", " & Source
+                                         & (if Count = 32 then ""
+                                            else ", " & Image (Count - 32)));
+                                       Emit ("movs " & Into & ", #0");
+                                    end if;
+                                 elsif Count < 32 then
+                                    Emit ("lsrs " & Into & ", " & Source & ", "
+                                      & Image (Count));
+                                    Emit ("orr " & Into & ", " & Into & ", "
+                                      & Top & ", lsl " & Image (32 - Count));
+                                    Emit (Right_Op & " " & Into_Top & ", "
+                                      & Top & ", " & Image (Count));
+                                 else
+                                    Emit ((if Count = 32 then "mov "
+                                           else Right_Op & " ")
+                                      & Into & ", " & Top
+                                      & (if Count = 32 then ""
+                                         else ", " & Image (Count - 32)));
+                                    Emit (if Signed
+                                          then "asrs " & Into_Top & ", " & Top
+                                            & ", #31"
+                                          else "movs " & Into_Top & ", #0");
+                                 end if;
+                                 Store_Value (Value, Into);
+                              end;
+                              return;
+                           end if;
                            Load_Value (Operand (1));
                            if Count = 0 then
                               null;
@@ -8281,6 +9011,27 @@ package body Landin.Backend.Cortex_M is
                         Scalar => Kind (Value));
                      return;
                   end if;
+                  --  D6937: an eight-byte integer from or into a pair, read
+                  --  in place where the value shares the slot's.
+                  if (Slot_Pair (Landin.IR.Slot_Of (Of_Unit, Item, Value)) /= 0
+                      or else Value_Pair (Value) /= 0)
+                    and then not Landin.IR.Validates_Atoms
+                      (Of_Unit, Item, Value)
+                  then
+                     declare
+                        Slot : constant Landin.IR.Slot_Id :=
+                          Landin.IR.Slot_Of (Of_Unit, Item, Value);
+                     begin
+                        if Slot_Pair (Slot) = Value_Pair (Value) then
+                           null;
+                        elsif Value_Pair (Value) /= 0 then
+                           Load_Slot (Slot, Name (Value_Pair (Value)));
+                        else
+                           Store_Value (Value, Name (Slot_Pair (Slot)));
+                        end if;
+                     end;
+                     return;
+                  end if;
                   --  D1567: a value read in place is its slot's register
                   --  and moves nothing; a held slot is already extended.
                   declare
@@ -8319,6 +9070,20 @@ package body Landin.Backend.Cortex_M is
                         Scalar => Kind (Operand (1)));
                      return;
                   end if;
+                  --  D6937: an eight-byte integer into or from a pair: one
+                  --  sharing its slot's moves nothing.
+                  --  Any other from the pair that still carries it.
+                  if Slot_Pair (Landin.IR.Slot_Of (Of_Unit, Item, Value)) /= 0
+                    or else Value_Pair (Operand (1)) /= 0
+                    or else (Kind (Operand (1)) in Landin.Types.Integer_Name
+                             and then Size_Of_Value (Operand (1))
+                               = Landin.Targets.Byte_8)
+                  then
+                     Store_Slot (Landin.IR.Slot_Of (Of_Unit, Item, Value),
+                                 Pair_Operand (Operand (1), "r0",
+                                               Carrying => True));
+                     return;
+                  end if;
                   --  A value stored into the slot it shares a register
                   --  with moves nothing.
                   declare
@@ -8355,7 +9120,12 @@ package body Landin.Backend.Cortex_M is
                      declare
                         Base : constant String :=
                           Operand_In (Operand (1), "r2");
-                        Into : constant String := Result_In (Value);
+                        --  D6937: into a held pair's own registers.
+                        Into : constant String :=
+                          (if Value_Pair (Value) /= 0
+                             and then Base /= Name (Value_Pair (Value))
+                           then Pair_Result (Value)
+                           else Result_In (Value));
                      begin
                         Memory (False, Size_Of_Value (Value), Into, Base);
                         Store_Value (Value, Into, Extended => True);
@@ -8373,8 +9143,17 @@ package body Landin.Backend.Cortex_M is
                      declare
                         Base : constant String :=
                           Operand_In (Operand (1), "r2");
+                        --  D6937: an eight-byte integer from its pair,
+                        --  held or still carrying it.
                         From : constant String :=
-                          Operand_In (Operand (2), "r0");
+                          (if Kind (Operand (2)) in Landin.Types.Integer_Name
+                             and then Size_Of_Value (Operand (2))
+                               = Landin.Targets.Byte_8
+                             and then Base /= "r0"
+                           then Pair_Operand (Operand (2), "r0",
+                                              Carrying => True,
+                                              Except => Base)
+                           else Operand_In (Operand (2), "r0"));
                      begin
                         Memory
                           (True, Size_Of_Value (Operand (2)), From, Base);
@@ -10042,7 +10821,9 @@ package body Landin.Backend.Cortex_M is
             Put (Return_Label & ":");
             Epilogue;
          end if;
-         Flush_Literals;
+         --  D6939: no path runs off a routine's end, so its last pool
+         --  needs no branch around it.
+         Flush_Literals (Reached => False);
          Pool_Active := False;
          if Debug /= null then
             Put (Dwarf.Label_Name (Debug_Prefix, "end", Item) & ":");
@@ -11588,7 +12369,8 @@ package body Landin.Backend.Cortex_M is
                   Emit_Routine
                     (Item, Allocated_Frame
                        (Of_Unit, Item, Facts, 16#FFFF_FFC0#,
-                        Deferring => Recording /= null));
+                        Deferring => Recording /= null,
+                        Thumb2 => Thumb2));
                   if Recording /= null then
                      --  D2108: a second emission may write a register
                      --  the first left alone, where the plan holds a
@@ -11616,7 +12398,8 @@ package body Landin.Backend.Cortex_M is
                               Emit_Routine
                                 (Item, Allocated_Frame
                                    (Of_Unit, Item, Facts, 16#FFFF_FFC0#,
-                                    Placed'Access, Deferring => True),
+                                    Placed'Access, Deferring => True,
+                                    Thumb2 => Thumb2),
                                  Registers => Placed'Access);
                               Kept := Holds (Placed, Recording.all);
                               exit when Kept;

@@ -10,7 +10,8 @@ with Landin.Targets;
 --
 --  * a whole copy between two array slots of one vector shape, one of
 --    them marked, is a load of the one and a store to the other, and the
---    other is marked too, until no copy marks another;
+--    other is marked too. A marked fill from a lane of another array
+--    of that shape marks the source too, until no mark spreads;
 --  * a whole clear of a marked slot is a store of zero in every lane, and
 --    a whole fill a store of its value in every lane;
 --  * a read of one element at a constant index inside the array is a
@@ -35,9 +36,11 @@ with Landin.Targets;
 --  least one slot, and one rebuild.
 package Landin.IR.Vector_Slots is
 
+   --  Lanes_Only revisits just the indexed reads after constant folding.
    procedure Run_On_Verified
      (Into : in out Unit;
       Facts : Landin.Targets.Target_Facts;
-      Objective : Landin.Optimization.Objective);
+      Objective : Landin.Optimization.Objective;
+      Lanes_Only : Boolean := False);
 
 end Landin.IR.Vector_Slots;

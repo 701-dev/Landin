@@ -27,10 +27,10 @@
    "instructions": 51447474
   },
   "rv64gc/none-all/library-methods": {
-   "instructions": 69609674
+   "instructions": 57781367
   },
   "rv64gc/none-all/library-numbers": {
-   "instructions": 134350832
+   "instructions": 133014832
   },
   "rv64gc/none-all/library-text": {
    "instructions": 309025389
@@ -84,10 +84,10 @@
    "instructions": 51964019
   },
   "rv64gc/none-auto/library-methods": {
-   "instructions": 70408975
+   "instructions": 58424407
   },
   "rv64gc/none-auto/library-numbers": {
-   "instructions": 137484311
+   "instructions": 136112311
   },
   "rv64gc/none-auto/library-text": {
    "instructions": 309026089
@@ -141,10 +141,10 @@
    "instructions": 52063451
   },
   "rv64gc/none-off/library-methods": {
-   "instructions": 70967517
+   "instructions": 58919103
   },
   "rv64gc/none-off/library-numbers": {
-   "instructions": 137725052
+   "instructions": 136353052
   },
   "rv64gc/none-off/library-text": {
    "instructions": 309056229
@@ -198,10 +198,10 @@
    "instructions": 18795109
   },
   "rv64gc/size-all/library-methods": {
-   "instructions": 24680396
+   "instructions": 20154504
   },
   "rv64gc/size-all/library-numbers": {
-   "instructions": 41936606
+   "instructions": 41096606
   },
   "rv64gc/size-all/library-text": {
    "instructions": 111010467
@@ -255,10 +255,10 @@
    "instructions": 20090279
   },
   "rv64gc/size-auto/library-methods": {
-   "instructions": 26795722
+   "instructions": 21889161
   },
   "rv64gc/size-auto/library-numbers": {
-   "instructions": 48295008
+   "instructions": 47399008
   },
   "rv64gc/size-auto/library-text": {
    "instructions": 111011405
@@ -312,10 +312,10 @@
    "instructions": 20332311
   },
   "rv64gc/size-off/library-methods": {
-   "instructions": 28005698
+   "instructions": 22937116
   },
   "rv64gc/size-off/library-numbers": {
-   "instructions": 48955268
+   "instructions": 48059268
   },
   "rv64gc/size-off/library-text": {
    "instructions": 111100258
@@ -369,10 +369,10 @@
    "instructions": 11887233
   },
   "rv64gc/speed-all/library-methods": {
-   "instructions": 13083060
+   "instructions": 11006352
   },
   "rv64gc/speed-all/library-numbers": {
-   "instructions": 20649963
+   "instructions": 19811963
   },
   "rv64gc/speed-all/library-text": {
    "instructions": 77357045
@@ -426,10 +426,10 @@
    "instructions": 11887233
   },
   "rv64gc/speed-auto/library-methods": {
-   "instructions": 13083060
+   "instructions": 11006352
   },
   "rv64gc/speed-auto/library-numbers": {
-   "instructions": 20649963
+   "instructions": 19811963
   },
   "rv64gc/speed-auto/library-text": {
    "instructions": 77357045
@@ -483,10 +483,10 @@
    "instructions": 12819621
   },
   "rv64gc/speed-off/library-methods": {
-   "instructions": 15819541
+   "instructions": 13282457
   },
   "rv64gc/speed-off/library-numbers": {
-   "instructions": 26059317
+   "instructions": 25255317
   },
   "rv64gc/speed-off/library-text": {
    "instructions": 77527420
@@ -540,10 +540,10 @@
    "instructions": 50922400
   },
   "rv64gc_xtheadba/none-all/library-methods": {
-   "instructions": 69193845
+   "instructions": 57426321
   },
   "rv64gc_xtheadba/none-all/library-numbers": {
-   "instructions": 134162931
+   "instructions": 132826931
   },
   "rv64gc_xtheadba/none-all/library-text": {
    "instructions": 308476891
@@ -597,10 +597,10 @@
    "instructions": 51438945
   },
   "rv64gc_xtheadba/none-auto/library-methods": {
-   "instructions": 69993146
+   "instructions": 58069361
   },
   "rv64gc_xtheadba/none-auto/library-numbers": {
-   "instructions": 137296410
+   "instructions": 135924410
   },
   "rv64gc_xtheadba/none-auto/library-text": {
    "instructions": 308477591
@@ -654,10 +654,10 @@
    "instructions": 51538377
   },
   "rv64gc_xtheadba/none-off/library-methods": {
-   "instructions": 70551688
+   "instructions": 58564057
   },
   "rv64gc_xtheadba/none-off/library-numbers": {
-   "instructions": 137537151
+   "instructions": 136165151
   },
   "rv64gc_xtheadba/none-off/library-text": {
    "instructions": 308507731
@@ -711,10 +711,10 @@
    "instructions": 18270022
   },
   "rv64gc_xtheadba/size-all/library-methods": {
-   "instructions": 24264570
+   "instructions": 19799461
   },
   "rv64gc_xtheadba/size-all/library-numbers": {
-   "instructions": 41748613
+   "instructions": 40908613
   },
   "rv64gc_xtheadba/size-all/library-text": {
    "instructions": 110461969
@@ -768,10 +768,10 @@
    "instructions": 19565192
   },
   "rv64gc_xtheadba/size-auto/library-methods": {
-   "instructions": 26379896
+   "instructions": 21534118
   },
   "rv64gc_xtheadba/size-auto/library-numbers": {
-   "instructions": 48107015
+   "instructions": 47211015
   },
   "rv64gc_xtheadba/size-auto/library-text": {
    "instructions": 110462907
@@ -825,10 +825,10 @@
    "instructions": 19807224
   },
   "rv64gc_xtheadba/size-off/library-methods": {
-   "instructions": 27589872
+   "instructions": 22582073
   },
   "rv64gc_xtheadba/size-off/library-numbers": {
-   "instructions": 48767275
+   "instructions": 47871275
   },
   "rv64gc_xtheadba/size-off/library-text": {
    "instructions": 110551760
@@ -882,10 +882,10 @@
    "instructions": 11363999
   },
   "rv64gc_xtheadba/speed-all/library-methods": {
-   "instructions": 12674030
+   "instructions": 10658105
   },
   "rv64gc_xtheadba/speed-all/library-numbers": {
-   "instructions": 20508209
+   "instructions": 19670209
   },
   "rv64gc_xtheadba/speed-all/library-text": {
    "instructions": 76814171
@@ -939,10 +939,10 @@
    "instructions": 11363999
   },
   "rv64gc_xtheadba/speed-auto/library-methods": {
-   "instructions": 12674030
+   "instructions": 10658105
   },
   "rv64gc_xtheadba/speed-auto/library-numbers": {
-   "instructions": 20508209
+   "instructions": 19670209
   },
   "rv64gc_xtheadba/speed-auto/library-text": {
    "instructions": 76814171
@@ -996,10 +996,10 @@
    "instructions": 12296432
   },
   "rv64gc_xtheadba/speed-off/library-methods": {
-   "instructions": 15410511
+   "instructions": 12934210
   },
   "rv64gc_xtheadba/speed-off/library-numbers": {
-   "instructions": 25917563
+   "instructions": 25113563
   },
   "rv64gc_xtheadba/speed-off/library-text": {
    "instructions": 76984546
@@ -1053,10 +1053,10 @@
    "instructions": 50922739
   },
   "rv64gc_zba/none-all/library-methods": {
-   "instructions": 69194184
+   "instructions": 57426660
   },
   "rv64gc_zba/none-all/library-numbers": {
-   "instructions": 134163270
+   "instructions": 132827270
   },
   "rv64gc_zba/none-all/library-text": {
    "instructions": 308477230
@@ -1110,10 +1110,10 @@
    "instructions": 51439284
   },
   "rv64gc_zba/none-auto/library-methods": {
-   "instructions": 69993485
+   "instructions": 58069700
   },
   "rv64gc_zba/none-auto/library-numbers": {
-   "instructions": 137296749
+   "instructions": 135924749
   },
   "rv64gc_zba/none-auto/library-text": {
    "instructions": 308477930
@@ -1167,10 +1167,10 @@
    "instructions": 51538716
   },
   "rv64gc_zba/none-off/library-methods": {
-   "instructions": 70552027
+   "instructions": 58564396
   },
   "rv64gc_zba/none-off/library-numbers": {
-   "instructions": 137537490
+   "instructions": 136165490
   },
   "rv64gc_zba/none-off/library-text": {
    "instructions": 308508070
@@ -1224,10 +1224,10 @@
    "instructions": 18270107
   },
   "rv64gc_zba/size-all/library-methods": {
-   "instructions": 24262674
+   "instructions": 19797565
   },
   "rv64gc_zba/size-all/library-numbers": {
-   "instructions": 41731849
+   "instructions": 40891849
   },
   "rv64gc_zba/size-all/library-text": {
    "instructions": 110462205
@@ -1281,10 +1281,10 @@
    "instructions": 19565277
   },
   "rv64gc_zba/size-auto/library-methods": {
-   "instructions": 26378000
+   "instructions": 21532222
   },
   "rv64gc_zba/size-auto/library-numbers": {
-   "instructions": 48090251
+   "instructions": 47194251
   },
   "rv64gc_zba/size-auto/library-text": {
    "instructions": 110463143
@@ -1338,10 +1338,10 @@
    "instructions": 19807309
   },
   "rv64gc_zba/size-off/library-methods": {
-   "instructions": 27587976
+   "instructions": 22580177
   },
   "rv64gc_zba/size-off/library-numbers": {
-   "instructions": 48750511
+   "instructions": 47854511
   },
   "rv64gc_zba/size-off/library-text": {
    "instructions": 110551996
@@ -1395,10 +1395,10 @@
    "instructions": 11364043
   },
   "rv64gc_zba/speed-all/library-methods": {
-   "instructions": 12672093
+   "instructions": 10656168
   },
   "rv64gc_zba/speed-all/library-numbers": {
-   "instructions": 20491404
+   "instructions": 19653404
   },
   "rv64gc_zba/speed-all/library-text": {
    "instructions": 76814366
@@ -1452,10 +1452,10 @@
    "instructions": 11364043
   },
   "rv64gc_zba/speed-auto/library-methods": {
-   "instructions": 12672093
+   "instructions": 10656168
   },
   "rv64gc_zba/speed-auto/library-numbers": {
-   "instructions": 20491404
+   "instructions": 19653404
   },
   "rv64gc_zba/speed-auto/library-text": {
    "instructions": 76814366
@@ -1509,10 +1509,10 @@
    "instructions": 12296476
   },
   "rv64gc_zba/speed-off/library-methods": {
-   "instructions": 15408574
+   "instructions": 12932273
   },
   "rv64gc_zba/speed-off/library-numbers": {
-   "instructions": 25900758
+   "instructions": 25096758
   },
   "rv64gc_zba/speed-off/library-text": {
    "instructions": 76984741
@@ -1566,10 +1566,10 @@
    "instructions": 50922739
   },
   "rv64gc_zba_xtheadba/none-all/library-methods": {
-   "instructions": 69194184
+   "instructions": 57426660
   },
   "rv64gc_zba_xtheadba/none-all/library-numbers": {
-   "instructions": 134163270
+   "instructions": 132827270
   },
   "rv64gc_zba_xtheadba/none-all/library-text": {
    "instructions": 308477230
@@ -1623,10 +1623,10 @@
    "instructions": 51439284
   },
   "rv64gc_zba_xtheadba/none-auto/library-methods": {
-   "instructions": 69993485
+   "instructions": 58069700
   },
   "rv64gc_zba_xtheadba/none-auto/library-numbers": {
-   "instructions": 137296749
+   "instructions": 135924749
   },
   "rv64gc_zba_xtheadba/none-auto/library-text": {
    "instructions": 308477930
@@ -1680,10 +1680,10 @@
    "instructions": 51538716
   },
   "rv64gc_zba_xtheadba/none-off/library-methods": {
-   "instructions": 70552027
+   "instructions": 58564396
   },
   "rv64gc_zba_xtheadba/none-off/library-numbers": {
-   "instructions": 137537490
+   "instructions": 136165490
   },
   "rv64gc_zba_xtheadba/none-off/library-text": {
    "instructions": 308508070
@@ -1737,10 +1737,10 @@
    "instructions": 18270107
   },
   "rv64gc_zba_xtheadba/size-all/library-methods": {
-   "instructions": 24262674
+   "instructions": 19797565
   },
   "rv64gc_zba_xtheadba/size-all/library-numbers": {
-   "instructions": 41731849
+   "instructions": 40891849
   },
   "rv64gc_zba_xtheadba/size-all/library-text": {
    "instructions": 110462205
@@ -1794,10 +1794,10 @@
    "instructions": 19565277
   },
   "rv64gc_zba_xtheadba/size-auto/library-methods": {
-   "instructions": 26378000
+   "instructions": 21532222
   },
   "rv64gc_zba_xtheadba/size-auto/library-numbers": {
-   "instructions": 48090251
+   "instructions": 47194251
   },
   "rv64gc_zba_xtheadba/size-auto/library-text": {
    "instructions": 110463143
@@ -1851,10 +1851,10 @@
    "instructions": 19807309
   },
   "rv64gc_zba_xtheadba/size-off/library-methods": {
-   "instructions": 27587976
+   "instructions": 22580177
   },
   "rv64gc_zba_xtheadba/size-off/library-numbers": {
-   "instructions": 48750511
+   "instructions": 47854511
   },
   "rv64gc_zba_xtheadba/size-off/library-text": {
    "instructions": 110551996
@@ -1908,10 +1908,10 @@
    "instructions": 11364043
   },
   "rv64gc_zba_xtheadba/speed-all/library-methods": {
-   "instructions": 12672093
+   "instructions": 10656168
   },
   "rv64gc_zba_xtheadba/speed-all/library-numbers": {
-   "instructions": 20491404
+   "instructions": 19653404
   },
   "rv64gc_zba_xtheadba/speed-all/library-text": {
    "instructions": 76814366
@@ -1965,10 +1965,10 @@
    "instructions": 11364043
   },
   "rv64gc_zba_xtheadba/speed-auto/library-methods": {
-   "instructions": 12672093
+   "instructions": 10656168
   },
   "rv64gc_zba_xtheadba/speed-auto/library-numbers": {
-   "instructions": 20491404
+   "instructions": 19653404
   },
   "rv64gc_zba_xtheadba/speed-auto/library-text": {
    "instructions": 76814366
@@ -2022,10 +2022,10 @@
    "instructions": 12296476
   },
   "rv64gc_zba_xtheadba/speed-off/library-methods": {
-   "instructions": 15408574
+   "instructions": 12932273
   },
   "rv64gc_zba_xtheadba/speed-off/library-numbers": {
-   "instructions": 25900758
+   "instructions": 25096758
   },
   "rv64gc_zba_xtheadba/speed-off/library-text": {
    "instructions": 76984741

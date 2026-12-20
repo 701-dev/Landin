@@ -862,7 +862,7 @@ package body Landin.Tests.Xtensa_Backend_Suite is
    end Branches_Fall_Through;
 
    --  A comparison's value, as a wide borrow or carry is, is computed
-   --  without a branch, so it takes the same cycles for any words (D7198).
+   --  without a branch, so it takes the same cycles for any words (D6998).
    --  A source Boolean's value is the lowering's control flow, not this.
    procedure Values_Without_Branches (Item : in out Landin.Testing.Context);
    procedure Values_Without_Branches (Item : in out Landin.Testing.Context)
@@ -910,9 +910,8 @@ package body Landin.Tests.Xtensa_Backend_Suite is
          "no comparison's value is a branch" & LF & U.To_String (Found)
          & LF & Text);
       Landin.Testing.Check
-        (Item, Contains (Text, HT & "maxu ")
-           and then Contains (Text, HT & "nsau "),
-         "a borrow or carry uses maxu and nsau" & LF & Text);
+        (Item, Contains (Text, HT & "minu "),
+         "a borrow or carry compares with minu" & LF & Text);
    end Values_Without_Branches;
 
    procedure Register (Into : in out Landin.Testing.Registry) is

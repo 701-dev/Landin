@@ -460,11 +460,16 @@ and keeps vectors out of every other instruction.
 
 `Landin.IR.Vector_Slots` then says the other whole uses of a vector slot
 as whole loads and stores, at `size` and `speed`: a whole copy between two
-slots of one vector shape, a clear and a fill, and spreads the mark across
-the copies; a read of an element at a constant position becomes a whole
+slots of one vector shape, a clear and a fill. The mark spreads across
+copies and back from a fill to the array that supplied its lane when
+both arrays have the same shape. A read at a constant position becomes a whole
 load and an `Extract_Lane`, a write of one a whole load, an `Insert_Lane`
 and a whole store, and an array literal written whole the first element's
-`Broadcast` with each other element inserted, stored once. A slot that
+`Broadcast` with each other element inserted, stored once. When
+simplification folds an index such as `lanes - 1` to an in-range constant,
+the pass revisits indexed reads and simplification forwards the new
+whole loads in the affected routines. This gives arm64's indexed `fmla`
+the lane directly from the panel vector in a dense product. A slot that
 nothing else names is then held in a vector register like a float slot,
 across blocks though not across a call, so a loop's sums need no frame
 cell. One element read at a run-time index or a taken address keeps the
@@ -542,7 +547,18 @@ keeps its order among the others that can, a read of memory never moves
 before one, the body writes no memory, and the sum each step adds to is
 still added in the steps' order. A guard once before the loop asks that W
 iterations can remain at all, and one before each W steps that the counter
-is below the bound less W − 1; the original loop runs the rest.
+is below the bound less W − 1. The original loop runs the rest.
+
+Each adjacent vector load has its own address slot so the backend can
+fold that address into the load even when the tail uses the original
+slot. On x86-64, a consecutive chain that fills every lane in order can
+pack pairs directly when the scalars are in registers, the intermediates
+have no other reader and the chain stays in one register. At `x86-64-v3`
+four doubles take two unpacks and a join. For eight singles each half
+also takes two single-lane inserts. When every extraction feeds just
+the following scalar addition in registers, the first lane is already
+in place and one extraction serves the entire upper half. The additions
+keep their order and operand positions.
 
 ## Calls, evidence and failure
 
@@ -856,12 +872,14 @@ commutative integer operation is moved to the right first (D2247), so the
 four `4 * t` of SHA-256's load loop are one product. Integer identities
 such as `x + 0`, `x * 1`, `x & x` and `x == x` reduce to their operand or
 answer; none is applied to a float, where `-0.0 + 0.0` and a NaN's
-comparison with itself say otherwise. On x86-64 and arm64 an `|`, `^` or
-`+%` of `x << n` and `x >> (w - n)`, for one unsigned value x of 32 or 64
-bits and a constant n, becomes `Rotate_Left`, an operation lowering never
-makes, which those backends select as `rol` and `ror` (D1624); a shift
-nothing reads is then removed, since a shift traps only on a negative
-amount.
+comparison with itself say otherwise. On x86-64, arm64 and Cortex-M an
+`|`, `^` or `+%` of `x << n` and `x >> (w - n)`, for one unsigned value x
+of 32 or 64 bits and a constant n, becomes `Rotate_Left`, an operation
+lowering never makes, which x86-64 and arm64 select as `rol` and `ror`
+(D1624) and Cortex-M at its Thumb-2 levels as `ror` or, for a pair, two
+shifted-operand `orr`, at armv6-m as `rors` through a register or
+Thumb-1's shifts and `orrs` (D6938); a shift nothing reads is then
+removed, since a shift traps only on a negative amount.
 On x86-64, arm64 and RV64 the high word of a `u64` product written as
 four products of 32-bit halves, as `core/bits`' `multiply_wide` writes
 it, becomes `Multiply_High` of the two words, another operation lowering
@@ -1405,8 +1423,10 @@ is emitted once with every value in a home while the registers each
 position writes are recorded, a location takes r4-r7, r3 or r1 only where
 that record writes none of them over its interval, and the second emission
 is checked against the plan, with D2307's stored value made in its slot's
-register at speed. Eight-byte values, and floats where the float
-unit computes them, keep their homes. Routines with
+register at speed. Eight-byte integers take the pairs r4:r5, r6:r7 and,
+at speed, r8:r10 at the Thumb-2 levels the same way and keep their homes
+at armv6-m (D6937); floats where the float unit computes them keep their
+homes. Routines with
 calls or transient stack changes construct the r11 frame record before
 publishing it; eligible leaves use SP-relative homes and preserve r11 and
 LR. The shared frame placer owns target-byte offsets and limits. Cortex-M

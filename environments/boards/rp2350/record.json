@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "image_sha256": "4ae89b3898f866e07703956ddbdf6625c15e6a4704c5d5eb6a25399a2b2e499a",
+  "image_sha256": "07d7d881577879d6c7a73f36e3a99335630541ca1df6858c23002ca91eb5c4c8",
   "image_name": "board.elf",
   "flash_readback": "matches",
   "verdicts": {
@@ -28,7 +28,7 @@
       "held_by_fifo": 32,
       "restarts": 3,
       "dma_completions": 2,
-      "timer_events": 1632,
+      "timer_events": 1627,
       "echoed": 11202,
       "sent": 11572
     },
@@ -43,22 +43,22 @@
     "usb_events": 1,
     "trans_count": 1094
   },
-  "uart_sha256": "9e49782f62e9088668f13b6eee23f39f56419dc843a407a0290e82ee648ecd47",
+  "uart_sha256": "36f314dbc5ecbef4fb14b779e3a9f01361c42576d9a3861406c84fe650e60390",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
-    "sha256": "498a9c6ce9a469eb8536f6b4b0413cbc8da1ee5b437d9a0b1fd4d14fe2a78998",
+    "sha256": "5c1f4cb1dd3d24a8d00f2fb232b36f309ddf36cf0cdcdf15b07ca56310f25f29",
     "marker": {
       "symbol": "_landin_fixed_ready",
       "address": 536870912,
       "value": 1279678513,
-      "elf_sha256": "498a9c6ce9a469eb8536f6b4b0413cbc8da1ee5b437d9a0b1fd4d14fe2a78998"
+      "elf_sha256": "5c1f4cb1dd3d24a8d00f2fb232b36f309ddf36cf0cdcdf15b07ca56310f25f29"
     }
   },
-  "seconds": 42.421,
+  "seconds": 51.504,
   "kernel_usb": {
-    "since": 1797498246.8522906,
-    "until": 1797498289.2548819,
+    "since": 1797681307.91945,
+    "until": 1797681359.39903,
     "lines": [],
     "status": "captured"
   },
@@ -75,7 +75,7 @@
       "h": "00002bc2",
       "c": "00000003",
       "d": "00000002",
-      "m": "00000660",
+      "m": "0000065b",
       "u": "00000001",
       "p": "0000001e",
       "n": "00000446",
