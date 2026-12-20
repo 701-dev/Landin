@@ -2518,7 +2518,7 @@ comment.
 
 ### R32.21 — The project guide and the manual, walked through
 
-Status: planned
+Status: complete
 Depends on: none
 
 `docs/starting.md`, `docs/refine.md`'s "Projects and packages" and
@@ -2540,6 +2540,26 @@ them; each command reachable within two clicks of the starting guide;
 `check.py`'s hold of `docs/refine.md` to the command reference clean and
 `docs/commands.md`'s example still run by the native CLI tests; the
 accuracy re-check finding no flag, default or failure rule lost.
+
+Done: `docs/starting.md` was walked from an empty directory with every
+command as written, on Linux x86-64 with the base's compiler and on
+macOS 26 arm64 with the published 0.2.14; both printed the same lines.
+The walk found the guide's L0704 claim wrong (a missing `needs` line is
+L0006), the emptied lock, the lower version a lock does not follow and
+the editor's false L0006, and the guide now names the C toolchain, a
+repository on disk through Git's `insteadOf`, the ignore line, a fresh
+clone and CI. "Projects and packages" is split by task with the
+manifest, lock and `vendor/` after, takes `docs/commands.md`'s `init`,
+`add`, `tree` and `doc` sections, and states what the editor checks;
+the manual has one exit-status table, per command, and one of
+environment variables. Each project command's `--help` names exactly
+the options its section gives, and each is one click from the guide.
+A Gemini newcomer audit and GPT accuracy audits ran before and after;
+of the re-checks' 17, 13, 4 and 3 items all were repaired but the
+editor's case of a file directly under `/`, declined with its reason.
+`roadmap/inputs/docs-pass-2026-12-19.md` records the pass and its
+transcript; `SR-4236` carries the commands' wording, and `SR-3914` the
+editor's.
 
 ### R32.22 — The library guide: finding a module, and the new modules' prose
 
