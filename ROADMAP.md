@@ -2183,7 +2183,7 @@ kept R29.60's form. `SR-4407` holds Xtensa's constant-amount wide shifts.
 
 ### R29.130 — Portable speed, behind the checks
 
-Status: planned
+Status: active
 Depends on: R29.60, R29.100, R29.110, R29.120
 
 Against wolfSSL on one machine SHA-256 runs at 46 MiB/s to 1,135,
