@@ -18,7 +18,7 @@
    "instructions": 143145013
   },
   "rv64gc/none-all/library-crypto": {
-   "instructions": 4189881215
+   "instructions": 4190086618
   },
   "rv64gc/none-all/library-data": {
    "instructions": 160395034
@@ -75,7 +75,7 @@
    "instructions": 143116253
   },
   "rv64gc/none-auto/library-crypto": {
-   "instructions": 4189881215
+   "instructions": 4190086618
   },
   "rv64gc/none-auto/library-data": {
    "instructions": 160902133
@@ -132,7 +132,7 @@
    "instructions": 144193939
   },
   "rv64gc/none-off/library-crypto": {
-   "instructions": 4189881881
+   "instructions": 4190087284
   },
   "rv64gc/none-off/library-data": {
    "instructions": 161048575
@@ -174,7 +174,7 @@
    "instructions": 4474845
   },
   "rv64gc/size-all/binary-trees": {
-   "instructions": 64402474
+   "instructions": 64402434
   },
   "rv64gc/size-all/fannkuch-redux": {
    "instructions": 2081790
@@ -183,55 +183,55 @@
    "instructions": 2012549
   },
   "rv64gc/size-all/fibre": {
-   "instructions": 2468765
+   "instructions": 2468759
   },
   "rv64gc/size-all/k-nucleotide": {
-   "instructions": 68330059
+   "instructions": 68329745
   },
   "rv64gc/size-all/library-crypto": {
-   "instructions": 1043018594
+   "instructions": 1043011826
   },
   "rv64gc/size-all/library-data": {
-   "instructions": 57864146
+   "instructions": 57859620
   },
   "rv64gc/size-all/library-linalg": {
-   "instructions": 18795109
+   "instructions": 18721758
   },
   "rv64gc/size-all/library-methods": {
-   "instructions": 20154504
+   "instructions": 20128313
   },
   "rv64gc/size-all/library-numbers": {
-   "instructions": 41096606
+   "instructions": 41004423
   },
   "rv64gc/size-all/library-text": {
-   "instructions": 111010467
+   "instructions": 111007669
   },
   "rv64gc/size-all/library-wire": {
-   "instructions": 46740800
+   "instructions": 46740698
   },
   "rv64gc/size-all/mandelbrot": {
-   "instructions": 28968263
+   "instructions": 28968261
   },
   "rv64gc/size-all/n-body": {
    "instructions": 1211947
   },
   "rv64gc/size-all/pidigits": {
-   "instructions": 1131761
+   "instructions": 1131711
   },
   "rv64gc/size-all/regex-redux": {
-   "instructions": 44597241
+   "instructions": 44595215
   },
   "rv64gc/size-all/reverse-complement": {
-   "instructions": 665729
+   "instructions": 665707
   },
   "rv64gc/size-all/spectral-norm": {
-   "instructions": 26599462
+   "instructions": 26599456
   },
   "rv64gc/size-all/thread": {
-   "instructions": 2473608
+   "instructions": 2473596
   },
   "rv64gc/size-auto/binary-trees": {
-   "instructions": 64402474
+   "instructions": 64402434
   },
   "rv64gc/size-auto/fannkuch-redux": {
    "instructions": 2081790
@@ -240,55 +240,55 @@
    "instructions": 2012549
   },
   "rv64gc/size-auto/fibre": {
-   "instructions": 2468765
+   "instructions": 2468759
   },
   "rv64gc/size-auto/k-nucleotide": {
-   "instructions": 68331681
+   "instructions": 68331367
   },
   "rv64gc/size-auto/library-crypto": {
-   "instructions": 1043018594
+   "instructions": 1043011826
   },
   "rv64gc/size-auto/library-data": {
-   "instructions": 58812251
+   "instructions": 58807725
   },
   "rv64gc/size-auto/library-linalg": {
-   "instructions": 20090279
+   "instructions": 20016616
   },
   "rv64gc/size-auto/library-methods": {
-   "instructions": 21889161
+   "instructions": 21862732
   },
   "rv64gc/size-auto/library-numbers": {
-   "instructions": 47399008
+   "instructions": 47305619
   },
   "rv64gc/size-auto/library-text": {
-   "instructions": 111011405
+   "instructions": 111008607
   },
   "rv64gc/size-auto/library-wire": {
-   "instructions": 46750280
+   "instructions": 46750178
   },
   "rv64gc/size-auto/mandelbrot": {
-   "instructions": 28968263
+   "instructions": 28968261
   },
   "rv64gc/size-auto/n-body": {
    "instructions": 1211947
   },
   "rv64gc/size-auto/pidigits": {
-   "instructions": 1131761
+   "instructions": 1131711
   },
   "rv64gc/size-auto/regex-redux": {
-   "instructions": 44597241
+   "instructions": 44595215
   },
   "rv64gc/size-auto/reverse-complement": {
-   "instructions": 665729
+   "instructions": 665707
   },
   "rv64gc/size-auto/spectral-norm": {
-   "instructions": 26599462
+   "instructions": 26599456
   },
   "rv64gc/size-auto/thread": {
-   "instructions": 2473608
+   "instructions": 2473596
   },
   "rv64gc/size-off/binary-trees": {
-   "instructions": 65764216
+   "instructions": 65764176
   },
   "rv64gc/size-off/fannkuch-redux": {
    "instructions": 2081819
@@ -297,52 +297,52 @@
    "instructions": 2013959
   },
   "rv64gc/size-off/fibre": {
-   "instructions": 2468792
+   "instructions": 2468786
   },
   "rv64gc/size-off/k-nucleotide": {
-   "instructions": 73133506
+   "instructions": 73133192
   },
   "rv64gc/size-off/library-crypto": {
-   "instructions": 1043019467
+   "instructions": 1043012699
   },
   "rv64gc/size-off/library-data": {
-   "instructions": 59032441
+   "instructions": 59027915
   },
   "rv64gc/size-off/library-linalg": {
-   "instructions": 20332311
+   "instructions": 20258492
   },
   "rv64gc/size-off/library-methods": {
-   "instructions": 22937116
+   "instructions": 22910369
   },
   "rv64gc/size-off/library-numbers": {
-   "instructions": 48059268
+   "instructions": 47965879
   },
   "rv64gc/size-off/library-text": {
-   "instructions": 111100258
+   "instructions": 111097460
   },
   "rv64gc/size-off/library-wire": {
-   "instructions": 46750681
+   "instructions": 46750579
   },
   "rv64gc/size-off/mandelbrot": {
-   "instructions": 28969933
+   "instructions": 28969931
   },
   "rv64gc/size-off/n-body": {
    "instructions": 1542849
   },
   "rv64gc/size-off/pidigits": {
-   "instructions": 1144260
+   "instructions": 1144210
   },
   "rv64gc/size-off/regex-redux": {
-   "instructions": 44599867
+   "instructions": 44597841
   },
   "rv64gc/size-off/reverse-complement": {
-   "instructions": 667335
+   "instructions": 667313
   },
   "rv64gc/size-off/spectral-norm": {
-   "instructions": 26599732
+   "instructions": 26599726
   },
   "rv64gc/size-off/thread": {
-   "instructions": 2473675
+   "instructions": 2473663
   },
   "rv64gc/speed-all/binary-trees": {
    "instructions": 42493425
@@ -354,31 +354,31 @@
    "instructions": 1039971
   },
   "rv64gc/speed-all/fibre": {
-   "instructions": 2278713
+   "instructions": 2278707
   },
   "rv64gc/speed-all/k-nucleotide": {
-   "instructions": 30271890
+   "instructions": 30271754
   },
   "rv64gc/speed-all/library-crypto": {
-   "instructions": 837988742
+   "instructions": 837988047
   },
   "rv64gc/speed-all/library-data": {
-   "instructions": 34065448
+   "instructions": 34040347
   },
   "rv64gc/speed-all/library-linalg": {
-   "instructions": 11887233
+   "instructions": 11886981
   },
   "rv64gc/speed-all/library-methods": {
-   "instructions": 11006352
+   "instructions": 10958427
   },
   "rv64gc/speed-all/library-numbers": {
-   "instructions": 19811963
+   "instructions": 19807050
   },
   "rv64gc/speed-all/library-text": {
-   "instructions": 77357045
+   "instructions": 77353665
   },
   "rv64gc/speed-all/library-wire": {
-   "instructions": 30277544
+   "instructions": 30277477
   },
   "rv64gc/speed-all/mandelbrot": {
    "instructions": 17614850
@@ -390,16 +390,16 @@
    "instructions": 865918
   },
   "rv64gc/speed-all/regex-redux": {
-   "instructions": 33819854
+   "instructions": 33816108
   },
   "rv64gc/speed-all/reverse-complement": {
    "instructions": 517477
   },
   "rv64gc/speed-all/spectral-norm": {
-   "instructions": 8531484
+   "instructions": 8531443
   },
   "rv64gc/speed-all/thread": {
-   "instructions": 2282035
+   "instructions": 2282023
   },
   "rv64gc/speed-auto/binary-trees": {
    "instructions": 42493425
@@ -411,31 +411,31 @@
    "instructions": 1039971
   },
   "rv64gc/speed-auto/fibre": {
-   "instructions": 2278713
+   "instructions": 2278707
   },
   "rv64gc/speed-auto/k-nucleotide": {
-   "instructions": 30271890
+   "instructions": 30271754
   },
   "rv64gc/speed-auto/library-crypto": {
-   "instructions": 837988742
+   "instructions": 837988047
   },
   "rv64gc/speed-auto/library-data": {
-   "instructions": 34065448
+   "instructions": 34040347
   },
   "rv64gc/speed-auto/library-linalg": {
-   "instructions": 11887233
+   "instructions": 11886981
   },
   "rv64gc/speed-auto/library-methods": {
-   "instructions": 11006352
+   "instructions": 10958427
   },
   "rv64gc/speed-auto/library-numbers": {
-   "instructions": 19811963
+   "instructions": 19807050
   },
   "rv64gc/speed-auto/library-text": {
-   "instructions": 77357045
+   "instructions": 77353665
   },
   "rv64gc/speed-auto/library-wire": {
-   "instructions": 30277544
+   "instructions": 30277477
   },
   "rv64gc/speed-auto/mandelbrot": {
    "instructions": 17614850
@@ -447,16 +447,16 @@
    "instructions": 865918
   },
   "rv64gc/speed-auto/regex-redux": {
-   "instructions": 33819854
+   "instructions": 33816108
   },
   "rv64gc/speed-auto/reverse-complement": {
    "instructions": 517477
   },
   "rv64gc/speed-auto/spectral-norm": {
-   "instructions": 8531484
+   "instructions": 8531443
   },
   "rv64gc/speed-auto/thread": {
-   "instructions": 2282035
+   "instructions": 2282023
   },
   "rv64gc/speed-off/binary-trees": {
    "instructions": 43183528
@@ -468,31 +468,31 @@
    "instructions": 1041439
   },
   "rv64gc/speed-off/fibre": {
-   "instructions": 2278857
+   "instructions": 2278851
   },
   "rv64gc/speed-off/k-nucleotide": {
-   "instructions": 39263991
+   "instructions": 39262943
   },
   "rv64gc/speed-off/library-crypto": {
-   "instructions": 838001945
+   "instructions": 838001250
   },
   "rv64gc/speed-off/library-data": {
-   "instructions": 37188560
+   "instructions": 37163008
   },
   "rv64gc/speed-off/library-linalg": {
-   "instructions": 12819621
+   "instructions": 12819350
   },
   "rv64gc/speed-off/library-methods": {
-   "instructions": 13282457
+   "instructions": 13279452
   },
   "rv64gc/speed-off/library-numbers": {
-   "instructions": 25255317
+   "instructions": 25250677
   },
   "rv64gc/speed-off/library-text": {
-   "instructions": 77527420
+   "instructions": 77524040
   },
   "rv64gc/speed-off/library-wire": {
-   "instructions": 30560489
+   "instructions": 30560422
   },
   "rv64gc/speed-off/mandelbrot": {
    "instructions": 17616649
@@ -501,10 +501,10 @@
    "instructions": 1168473
   },
   "rv64gc/speed-off/pidigits": {
-   "instructions": 872216
+   "instructions": 867758
   },
   "rv64gc/speed-off/regex-redux": {
-   "instructions": 33836623
+   "instructions": 33832877
   },
   "rv64gc/speed-off/reverse-complement": {
    "instructions": 519729
@@ -513,7 +513,7 @@
    "instructions": 8532611
   },
   "rv64gc/speed-off/thread": {
-   "instructions": 2282292
+   "instructions": 2282280
   },
   "rv64gc_xtheadba/none-all/binary-trees": {
    "instructions": 109011687
@@ -531,7 +531,7 @@
    "instructions": 142862059
   },
   "rv64gc_xtheadba/none-all/library-crypto": {
-   "instructions": 4094626675
+   "instructions": 4094832078
   },
   "rv64gc_xtheadba/none-all/library-data": {
    "instructions": 160115229
@@ -588,7 +588,7 @@
    "instructions": 142833299
   },
   "rv64gc_xtheadba/none-auto/library-crypto": {
-   "instructions": 4094626675
+   "instructions": 4094832078
   },
   "rv64gc_xtheadba/none-auto/library-data": {
    "instructions": 160622328
@@ -645,7 +645,7 @@
    "instructions": 143910985
   },
   "rv64gc_xtheadba/none-off/library-crypto": {
-   "instructions": 4094627341
+   "instructions": 4094832744
   },
   "rv64gc_xtheadba/none-off/library-data": {
    "instructions": 160768770
@@ -687,7 +687,7 @@
    "instructions": 4458818
   },
   "rv64gc_xtheadba/size-all/binary-trees": {
-   "instructions": 64402311
+   "instructions": 64402271
   },
   "rv64gc_xtheadba/size-all/fannkuch-redux": {
    "instructions": 2052189
@@ -696,55 +696,55 @@
    "instructions": 1952645
   },
   "rv64gc_xtheadba/size-all/fibre": {
-   "instructions": 2452744
+   "instructions": 2452738
   },
   "rv64gc_xtheadba/size-all/k-nucleotide": {
-   "instructions": 68047105
+   "instructions": 68046791
   },
   "rv64gc_xtheadba/size-all/library-crypto": {
-   "instructions": 951562684
+   "instructions": 951556012
   },
   "rv64gc_xtheadba/size-all/library-data": {
-   "instructions": 57584357
+   "instructions": 57579831
   },
   "rv64gc_xtheadba/size-all/library-linalg": {
-   "instructions": 18270022
+   "instructions": 18196671
   },
   "rv64gc_xtheadba/size-all/library-methods": {
-   "instructions": 19799461
+   "instructions": 19773270
   },
   "rv64gc_xtheadba/size-all/library-numbers": {
-   "instructions": 40908613
+   "instructions": 40816430
   },
   "rv64gc_xtheadba/size-all/library-text": {
-   "instructions": 110461969
+   "instructions": 110459171
   },
   "rv64gc_xtheadba/size-all/library-wire": {
-   "instructions": 46729766
+   "instructions": 46729664
   },
   "rv64gc_xtheadba/size-all/mandelbrot": {
-   "instructions": 28967772
+   "instructions": 28967770
   },
   "rv64gc_xtheadba/size-all/n-body": {
    "instructions": 1211633
   },
   "rv64gc_xtheadba/size-all/pidigits": {
-   "instructions": 1112501
+   "instructions": 1112451
   },
   "rv64gc_xtheadba/size-all/regex-redux": {
-   "instructions": 44205206
+   "instructions": 44203180
   },
   "rv64gc_xtheadba/size-all/reverse-complement": {
-   "instructions": 660456
+   "instructions": 660434
   },
   "rv64gc_xtheadba/size-all/spectral-norm": {
-   "instructions": 26194290
+   "instructions": 26194284
   },
   "rv64gc_xtheadba/size-all/thread": {
-   "instructions": 2457581
+   "instructions": 2457569
   },
   "rv64gc_xtheadba/size-auto/binary-trees": {
-   "instructions": 64402311
+   "instructions": 64402271
   },
   "rv64gc_xtheadba/size-auto/fannkuch-redux": {
    "instructions": 2052189
@@ -753,55 +753,55 @@
    "instructions": 1952645
   },
   "rv64gc_xtheadba/size-auto/fibre": {
-   "instructions": 2452744
+   "instructions": 2452738
   },
   "rv64gc_xtheadba/size-auto/k-nucleotide": {
-   "instructions": 68048727
+   "instructions": 68048413
   },
   "rv64gc_xtheadba/size-auto/library-crypto": {
-   "instructions": 951562684
+   "instructions": 951556012
   },
   "rv64gc_xtheadba/size-auto/library-data": {
-   "instructions": 58532462
+   "instructions": 58527936
   },
   "rv64gc_xtheadba/size-auto/library-linalg": {
-   "instructions": 19565192
+   "instructions": 19491529
   },
   "rv64gc_xtheadba/size-auto/library-methods": {
-   "instructions": 21534118
+   "instructions": 21507689
   },
   "rv64gc_xtheadba/size-auto/library-numbers": {
-   "instructions": 47211015
+   "instructions": 47117626
   },
   "rv64gc_xtheadba/size-auto/library-text": {
-   "instructions": 110462907
+   "instructions": 110460109
   },
   "rv64gc_xtheadba/size-auto/library-wire": {
-   "instructions": 46739246
+   "instructions": 46739144
   },
   "rv64gc_xtheadba/size-auto/mandelbrot": {
-   "instructions": 28967772
+   "instructions": 28967770
   },
   "rv64gc_xtheadba/size-auto/n-body": {
    "instructions": 1211633
   },
   "rv64gc_xtheadba/size-auto/pidigits": {
-   "instructions": 1112501
+   "instructions": 1112451
   },
   "rv64gc_xtheadba/size-auto/regex-redux": {
-   "instructions": 44205206
+   "instructions": 44203180
   },
   "rv64gc_xtheadba/size-auto/reverse-complement": {
-   "instructions": 660456
+   "instructions": 660434
   },
   "rv64gc_xtheadba/size-auto/spectral-norm": {
-   "instructions": 26194290
+   "instructions": 26194284
   },
   "rv64gc_xtheadba/size-auto/thread": {
-   "instructions": 2457581
+   "instructions": 2457569
   },
   "rv64gc_xtheadba/size-off/binary-trees": {
-   "instructions": 65764053
+   "instructions": 65764013
   },
   "rv64gc_xtheadba/size-off/fannkuch-redux": {
    "instructions": 2052218
@@ -810,52 +810,52 @@
    "instructions": 1954055
   },
   "rv64gc_xtheadba/size-off/fibre": {
-   "instructions": 2452771
+   "instructions": 2452765
   },
   "rv64gc_xtheadba/size-off/k-nucleotide": {
-   "instructions": 72850552
+   "instructions": 72850238
   },
   "rv64gc_xtheadba/size-off/library-crypto": {
-   "instructions": 951563557
+   "instructions": 951556885
   },
   "rv64gc_xtheadba/size-off/library-data": {
-   "instructions": 58752652
+   "instructions": 58748126
   },
   "rv64gc_xtheadba/size-off/library-linalg": {
-   "instructions": 19807224
+   "instructions": 19733405
   },
   "rv64gc_xtheadba/size-off/library-methods": {
-   "instructions": 22582073
+   "instructions": 22555326
   },
   "rv64gc_xtheadba/size-off/library-numbers": {
-   "instructions": 47871275
+   "instructions": 47777886
   },
   "rv64gc_xtheadba/size-off/library-text": {
-   "instructions": 110551760
+   "instructions": 110548962
   },
   "rv64gc_xtheadba/size-off/library-wire": {
-   "instructions": 46739647
+   "instructions": 46739545
   },
   "rv64gc_xtheadba/size-off/mandelbrot": {
-   "instructions": 28969442
+   "instructions": 28969440
   },
   "rv64gc_xtheadba/size-off/n-body": {
    "instructions": 1542535
   },
   "rv64gc_xtheadba/size-off/pidigits": {
-   "instructions": 1125000
+   "instructions": 1124950
   },
   "rv64gc_xtheadba/size-off/regex-redux": {
-   "instructions": 44207832
+   "instructions": 44205806
   },
   "rv64gc_xtheadba/size-off/reverse-complement": {
-   "instructions": 662062
+   "instructions": 662040
   },
   "rv64gc_xtheadba/size-off/spectral-norm": {
-   "instructions": 26194560
+   "instructions": 26194554
   },
   "rv64gc_xtheadba/size-off/thread": {
-   "instructions": 2457648
+   "instructions": 2457636
   },
   "rv64gc_xtheadba/speed-all/binary-trees": {
    "instructions": 42493262
@@ -867,31 +867,31 @@
    "instructions": 980086
   },
   "rv64gc_xtheadba/speed-all/fibre": {
-   "instructions": 2262692
+   "instructions": 2262686
   },
   "rv64gc_xtheadba/speed-all/k-nucleotide": {
-   "instructions": 29989136
+   "instructions": 29989000
   },
   "rv64gc_xtheadba/speed-all/library-crypto": {
-   "instructions": 746532832
+   "instructions": 746532233
   },
   "rv64gc_xtheadba/speed-all/library-data": {
-   "instructions": 33820493
+   "instructions": 33795392
   },
   "rv64gc_xtheadba/speed-all/library-linalg": {
-   "instructions": 11363999
+   "instructions": 11363747
   },
   "rv64gc_xtheadba/speed-all/library-methods": {
-   "instructions": 10658105
+   "instructions": 10610180
   },
   "rv64gc_xtheadba/speed-all/library-numbers": {
-   "instructions": 19670209
+   "instructions": 19665296
   },
   "rv64gc_xtheadba/speed-all/library-text": {
-   "instructions": 76814171
+   "instructions": 76810791
   },
   "rv64gc_xtheadba/speed-all/library-wire": {
-   "instructions": 30266510
+   "instructions": 30266443
   },
   "rv64gc_xtheadba/speed-all/mandelbrot": {
    "instructions": 17614359
@@ -903,16 +903,16 @@
    "instructions": 846658
   },
   "rv64gc_xtheadba/speed-all/regex-redux": {
-   "instructions": 33427819
+   "instructions": 33424073
   },
   "rv64gc_xtheadba/speed-all/reverse-complement": {
    "instructions": 512204
   },
   "rv64gc_xtheadba/speed-all/spectral-norm": {
-   "instructions": 8126522
+   "instructions": 8126481
   },
   "rv64gc_xtheadba/speed-all/thread": {
-   "instructions": 2266008
+   "instructions": 2265996
   },
   "rv64gc_xtheadba/speed-auto/binary-trees": {
    "instructions": 42493262
@@ -924,31 +924,31 @@
    "instructions": 980086
   },
   "rv64gc_xtheadba/speed-auto/fibre": {
-   "instructions": 2262692
+   "instructions": 2262686
   },
   "rv64gc_xtheadba/speed-auto/k-nucleotide": {
-   "instructions": 29989136
+   "instructions": 29989000
   },
   "rv64gc_xtheadba/speed-auto/library-crypto": {
-   "instructions": 746532832
+   "instructions": 746532233
   },
   "rv64gc_xtheadba/speed-auto/library-data": {
-   "instructions": 33820493
+   "instructions": 33795392
   },
   "rv64gc_xtheadba/speed-auto/library-linalg": {
-   "instructions": 11363999
+   "instructions": 11363747
   },
   "rv64gc_xtheadba/speed-auto/library-methods": {
-   "instructions": 10658105
+   "instructions": 10610180
   },
   "rv64gc_xtheadba/speed-auto/library-numbers": {
-   "instructions": 19670209
+   "instructions": 19665296
   },
   "rv64gc_xtheadba/speed-auto/library-text": {
-   "instructions": 76814171
+   "instructions": 76810791
   },
   "rv64gc_xtheadba/speed-auto/library-wire": {
-   "instructions": 30266510
+   "instructions": 30266443
   },
   "rv64gc_xtheadba/speed-auto/mandelbrot": {
    "instructions": 17614359
@@ -960,16 +960,16 @@
    "instructions": 846658
   },
   "rv64gc_xtheadba/speed-auto/regex-redux": {
-   "instructions": 33427819
+   "instructions": 33424073
   },
   "rv64gc_xtheadba/speed-auto/reverse-complement": {
    "instructions": 512204
   },
   "rv64gc_xtheadba/speed-auto/spectral-norm": {
-   "instructions": 8126522
+   "instructions": 8126481
   },
   "rv64gc_xtheadba/speed-auto/thread": {
-   "instructions": 2266008
+   "instructions": 2265996
   },
   "rv64gc_xtheadba/speed-off/binary-trees": {
    "instructions": 43183365
@@ -981,31 +981,31 @@
    "instructions": 981554
   },
   "rv64gc_xtheadba/speed-off/fibre": {
-   "instructions": 2262836
+   "instructions": 2262830
   },
   "rv64gc_xtheadba/speed-off/k-nucleotide": {
-   "instructions": 38981237
+   "instructions": 38980189
   },
   "rv64gc_xtheadba/speed-off/library-crypto": {
-   "instructions": 746546035
+   "instructions": 746545436
   },
   "rv64gc_xtheadba/speed-off/library-data": {
-   "instructions": 36943605
+   "instructions": 36918053
   },
   "rv64gc_xtheadba/speed-off/library-linalg": {
-   "instructions": 12296432
+   "instructions": 12296161
   },
   "rv64gc_xtheadba/speed-off/library-methods": {
-   "instructions": 12934210
+   "instructions": 12931205
   },
   "rv64gc_xtheadba/speed-off/library-numbers": {
-   "instructions": 25113563
+   "instructions": 25108923
   },
   "rv64gc_xtheadba/speed-off/library-text": {
-   "instructions": 76984546
+   "instructions": 76981166
   },
   "rv64gc_xtheadba/speed-off/library-wire": {
-   "instructions": 30549455
+   "instructions": 30549388
   },
   "rv64gc_xtheadba/speed-off/mandelbrot": {
    "instructions": 17616158
@@ -1014,10 +1014,10 @@
    "instructions": 1168181
   },
   "rv64gc_xtheadba/speed-off/pidigits": {
-   "instructions": 852956
+   "instructions": 848498
   },
   "rv64gc_xtheadba/speed-off/regex-redux": {
-   "instructions": 33444588
+   "instructions": 33440842
   },
   "rv64gc_xtheadba/speed-off/reverse-complement": {
    "instructions": 514456
@@ -1026,7 +1026,7 @@
    "instructions": 8127649
   },
   "rv64gc_xtheadba/speed-off/thread": {
-   "instructions": 2266265
+   "instructions": 2266253
   },
   "rv64gc_zba/none-all/binary-trees": {
    "instructions": 109012026
@@ -1044,7 +1044,7 @@
    "instructions": 142862398
   },
   "rv64gc_zba/none-all/library-crypto": {
-   "instructions": 4094627014
+   "instructions": 4094832417
   },
   "rv64gc_zba/none-all/library-data": {
    "instructions": 160115568
@@ -1101,7 +1101,7 @@
    "instructions": 142833638
   },
   "rv64gc_zba/none-auto/library-crypto": {
-   "instructions": 4094627014
+   "instructions": 4094832417
   },
   "rv64gc_zba/none-auto/library-data": {
    "instructions": 160622667
@@ -1158,7 +1158,7 @@
    "instructions": 143911324
   },
   "rv64gc_zba/none-off/library-crypto": {
-   "instructions": 4094627680
+   "instructions": 4094833083
   },
   "rv64gc_zba/none-off/library-data": {
    "instructions": 160769109
@@ -1200,7 +1200,7 @@
    "instructions": 4459186
   },
   "rv64gc_zba/size-all/binary-trees": {
-   "instructions": 64402547
+   "instructions": 64402507
   },
   "rv64gc_zba/size-all/fannkuch-redux": {
    "instructions": 2052425
@@ -1209,55 +1209,55 @@
    "instructions": 1952881
   },
   "rv64gc_zba/size-all/fibre": {
-   "instructions": 2452998
+   "instructions": 2452992
   },
   "rv64gc_zba/size-all/k-nucleotide": {
-   "instructions": 68047341
+   "instructions": 68047027
   },
   "rv64gc_zba/size-all/library-crypto": {
-   "instructions": 951562920
+   "instructions": 951556248
   },
   "rv64gc_zba/size-all/library-data": {
-   "instructions": 57584593
+   "instructions": 57580067
   },
   "rv64gc_zba/size-all/library-linalg": {
-   "instructions": 18270107
+   "instructions": 18196756
   },
   "rv64gc_zba/size-all/library-methods": {
-   "instructions": 19797565
+   "instructions": 19771374
   },
   "rv64gc_zba/size-all/library-numbers": {
-   "instructions": 40891849
+   "instructions": 40799666
   },
   "rv64gc_zba/size-all/library-text": {
-   "instructions": 110462205
+   "instructions": 110459407
   },
   "rv64gc_zba/size-all/library-wire": {
-   "instructions": 46730002
+   "instructions": 46729900
   },
   "rv64gc_zba/size-all/mandelbrot": {
-   "instructions": 28968008
+   "instructions": 28968006
   },
   "rv64gc_zba/size-all/n-body": {
    "instructions": 1211869
   },
   "rv64gc_zba/size-all/pidigits": {
-   "instructions": 1112737
+   "instructions": 1112687
   },
   "rv64gc_zba/size-all/regex-redux": {
-   "instructions": 44205442
+   "instructions": 44203416
   },
   "rv64gc_zba/size-all/reverse-complement": {
-   "instructions": 660692
+   "instructions": 660670
   },
   "rv64gc_zba/size-all/spectral-norm": {
-   "instructions": 26194526
+   "instructions": 26194520
   },
   "rv64gc_zba/size-all/thread": {
-   "instructions": 2457835
+   "instructions": 2457823
   },
   "rv64gc_zba/size-auto/binary-trees": {
-   "instructions": 64402547
+   "instructions": 64402507
   },
   "rv64gc_zba/size-auto/fannkuch-redux": {
    "instructions": 2052425
@@ -1266,55 +1266,55 @@
    "instructions": 1952881
   },
   "rv64gc_zba/size-auto/fibre": {
-   "instructions": 2452998
+   "instructions": 2452992
   },
   "rv64gc_zba/size-auto/k-nucleotide": {
-   "instructions": 68048963
+   "instructions": 68048649
   },
   "rv64gc_zba/size-auto/library-crypto": {
-   "instructions": 951562920
+   "instructions": 951556248
   },
   "rv64gc_zba/size-auto/library-data": {
-   "instructions": 58532698
+   "instructions": 58528172
   },
   "rv64gc_zba/size-auto/library-linalg": {
-   "instructions": 19565277
+   "instructions": 19491614
   },
   "rv64gc_zba/size-auto/library-methods": {
-   "instructions": 21532222
+   "instructions": 21505793
   },
   "rv64gc_zba/size-auto/library-numbers": {
-   "instructions": 47194251
+   "instructions": 47100862
   },
   "rv64gc_zba/size-auto/library-text": {
-   "instructions": 110463143
+   "instructions": 110460345
   },
   "rv64gc_zba/size-auto/library-wire": {
-   "instructions": 46739482
+   "instructions": 46739380
   },
   "rv64gc_zba/size-auto/mandelbrot": {
-   "instructions": 28968008
+   "instructions": 28968006
   },
   "rv64gc_zba/size-auto/n-body": {
    "instructions": 1211869
   },
   "rv64gc_zba/size-auto/pidigits": {
-   "instructions": 1112737
+   "instructions": 1112687
   },
   "rv64gc_zba/size-auto/regex-redux": {
-   "instructions": 44205442
+   "instructions": 44203416
   },
   "rv64gc_zba/size-auto/reverse-complement": {
-   "instructions": 660692
+   "instructions": 660670
   },
   "rv64gc_zba/size-auto/spectral-norm": {
-   "instructions": 26194526
+   "instructions": 26194520
   },
   "rv64gc_zba/size-auto/thread": {
-   "instructions": 2457835
+   "instructions": 2457823
   },
   "rv64gc_zba/size-off/binary-trees": {
-   "instructions": 65764289
+   "instructions": 65764249
   },
   "rv64gc_zba/size-off/fannkuch-redux": {
    "instructions": 2052454
@@ -1323,52 +1323,52 @@
    "instructions": 1954291
   },
   "rv64gc_zba/size-off/fibre": {
-   "instructions": 2453025
+   "instructions": 2453019
   },
   "rv64gc_zba/size-off/k-nucleotide": {
-   "instructions": 72850788
+   "instructions": 72850474
   },
   "rv64gc_zba/size-off/library-crypto": {
-   "instructions": 951563793
+   "instructions": 951557121
   },
   "rv64gc_zba/size-off/library-data": {
-   "instructions": 58752888
+   "instructions": 58748362
   },
   "rv64gc_zba/size-off/library-linalg": {
-   "instructions": 19807309
+   "instructions": 19733490
   },
   "rv64gc_zba/size-off/library-methods": {
-   "instructions": 22580177
+   "instructions": 22553430
   },
   "rv64gc_zba/size-off/library-numbers": {
-   "instructions": 47854511
+   "instructions": 47761122
   },
   "rv64gc_zba/size-off/library-text": {
-   "instructions": 110551996
+   "instructions": 110549198
   },
   "rv64gc_zba/size-off/library-wire": {
-   "instructions": 46739883
+   "instructions": 46739781
   },
   "rv64gc_zba/size-off/mandelbrot": {
-   "instructions": 28969678
+   "instructions": 28969676
   },
   "rv64gc_zba/size-off/n-body": {
    "instructions": 1542771
   },
   "rv64gc_zba/size-off/pidigits": {
-   "instructions": 1125236
+   "instructions": 1125186
   },
   "rv64gc_zba/size-off/regex-redux": {
-   "instructions": 44208068
+   "instructions": 44206042
   },
   "rv64gc_zba/size-off/reverse-complement": {
-   "instructions": 662298
+   "instructions": 662276
   },
   "rv64gc_zba/size-off/spectral-norm": {
-   "instructions": 26194796
+   "instructions": 26194790
   },
   "rv64gc_zba/size-off/thread": {
-   "instructions": 2457902
+   "instructions": 2457890
   },
   "rv64gc_zba/speed-all/binary-trees": {
    "instructions": 42493457
@@ -1380,31 +1380,31 @@
    "instructions": 980281
   },
   "rv64gc_zba/speed-all/fibre": {
-   "instructions": 2262899
+   "instructions": 2262893
   },
   "rv64gc_zba/speed-all/k-nucleotide": {
-   "instructions": 29989331
+   "instructions": 29989195
   },
   "rv64gc_zba/speed-all/library-crypto": {
-   "instructions": 746533027
+   "instructions": 746532428
   },
   "rv64gc_zba/speed-all/library-data": {
-   "instructions": 33820688
+   "instructions": 33795587
   },
   "rv64gc_zba/speed-all/library-linalg": {
-   "instructions": 11364043
+   "instructions": 11363791
   },
   "rv64gc_zba/speed-all/library-methods": {
-   "instructions": 10656168
+   "instructions": 10608243
   },
   "rv64gc_zba/speed-all/library-numbers": {
-   "instructions": 19653404
+   "instructions": 19648491
   },
   "rv64gc_zba/speed-all/library-text": {
-   "instructions": 76814366
+   "instructions": 76810986
   },
   "rv64gc_zba/speed-all/library-wire": {
-   "instructions": 30266705
+   "instructions": 30266638
   },
   "rv64gc_zba/speed-all/mandelbrot": {
    "instructions": 17614554
@@ -1416,16 +1416,16 @@
    "instructions": 846853
   },
   "rv64gc_zba/speed-all/regex-redux": {
-   "instructions": 33428014
+   "instructions": 33424268
   },
   "rv64gc_zba/speed-all/reverse-complement": {
    "instructions": 512399
   },
   "rv64gc_zba/speed-all/spectral-norm": {
-   "instructions": 8126717
+   "instructions": 8126676
   },
   "rv64gc_zba/speed-all/thread": {
-   "instructions": 2266215
+   "instructions": 2266203
   },
   "rv64gc_zba/speed-auto/binary-trees": {
    "instructions": 42493457
@@ -1437,31 +1437,31 @@
    "instructions": 980281
   },
   "rv64gc_zba/speed-auto/fibre": {
-   "instructions": 2262899
+   "instructions": 2262893
   },
   "rv64gc_zba/speed-auto/k-nucleotide": {
-   "instructions": 29989331
+   "instructions": 29989195
   },
   "rv64gc_zba/speed-auto/library-crypto": {
-   "instructions": 746533027
+   "instructions": 746532428
   },
   "rv64gc_zba/speed-auto/library-data": {
-   "instructions": 33820688
+   "instructions": 33795587
   },
   "rv64gc_zba/speed-auto/library-linalg": {
-   "instructions": 11364043
+   "instructions": 11363791
   },
   "rv64gc_zba/speed-auto/library-methods": {
-   "instructions": 10656168
+   "instructions": 10608243
   },
   "rv64gc_zba/speed-auto/library-numbers": {
-   "instructions": 19653404
+   "instructions": 19648491
   },
   "rv64gc_zba/speed-auto/library-text": {
-   "instructions": 76814366
+   "instructions": 76810986
   },
   "rv64gc_zba/speed-auto/library-wire": {
-   "instructions": 30266705
+   "instructions": 30266638
   },
   "rv64gc_zba/speed-auto/mandelbrot": {
    "instructions": 17614554
@@ -1473,16 +1473,16 @@
    "instructions": 846853
   },
   "rv64gc_zba/speed-auto/regex-redux": {
-   "instructions": 33428014
+   "instructions": 33424268
   },
   "rv64gc_zba/speed-auto/reverse-complement": {
    "instructions": 512399
   },
   "rv64gc_zba/speed-auto/spectral-norm": {
-   "instructions": 8126717
+   "instructions": 8126676
   },
   "rv64gc_zba/speed-auto/thread": {
-   "instructions": 2266215
+   "instructions": 2266203
   },
   "rv64gc_zba/speed-off/binary-trees": {
    "instructions": 43183560
@@ -1494,31 +1494,31 @@
    "instructions": 981749
   },
   "rv64gc_zba/speed-off/fibre": {
-   "instructions": 2263043
+   "instructions": 2263037
   },
   "rv64gc_zba/speed-off/k-nucleotide": {
-   "instructions": 38981432
+   "instructions": 38980384
   },
   "rv64gc_zba/speed-off/library-crypto": {
-   "instructions": 746546230
+   "instructions": 746545631
   },
   "rv64gc_zba/speed-off/library-data": {
-   "instructions": 36943800
+   "instructions": 36918248
   },
   "rv64gc_zba/speed-off/library-linalg": {
-   "instructions": 12296476
+   "instructions": 12296205
   },
   "rv64gc_zba/speed-off/library-methods": {
-   "instructions": 12932273
+   "instructions": 12929268
   },
   "rv64gc_zba/speed-off/library-numbers": {
-   "instructions": 25096758
+   "instructions": 25092118
   },
   "rv64gc_zba/speed-off/library-text": {
-   "instructions": 76984741
+   "instructions": 76981361
   },
   "rv64gc_zba/speed-off/library-wire": {
-   "instructions": 30549650
+   "instructions": 30549583
   },
   "rv64gc_zba/speed-off/mandelbrot": {
    "instructions": 17616353
@@ -1527,10 +1527,10 @@
    "instructions": 1168376
   },
   "rv64gc_zba/speed-off/pidigits": {
-   "instructions": 853151
+   "instructions": 848693
   },
   "rv64gc_zba/speed-off/regex-redux": {
-   "instructions": 33444783
+   "instructions": 33441037
   },
   "rv64gc_zba/speed-off/reverse-complement": {
    "instructions": 514651
@@ -1539,7 +1539,7 @@
    "instructions": 8127844
   },
   "rv64gc_zba/speed-off/thread": {
-   "instructions": 2266472
+   "instructions": 2266460
   },
   "rv64gc_zba_xtheadba/none-all/binary-trees": {
    "instructions": 109012026
@@ -1557,7 +1557,7 @@
    "instructions": 142862398
   },
   "rv64gc_zba_xtheadba/none-all/library-crypto": {
-   "instructions": 4094627014
+   "instructions": 4094832417
   },
   "rv64gc_zba_xtheadba/none-all/library-data": {
    "instructions": 160115568
@@ -1614,7 +1614,7 @@
    "instructions": 142833638
   },
   "rv64gc_zba_xtheadba/none-auto/library-crypto": {
-   "instructions": 4094627014
+   "instructions": 4094832417
   },
   "rv64gc_zba_xtheadba/none-auto/library-data": {
    "instructions": 160622667
@@ -1671,7 +1671,7 @@
    "instructions": 143911324
   },
   "rv64gc_zba_xtheadba/none-off/library-crypto": {
-   "instructions": 4094627680
+   "instructions": 4094833083
   },
   "rv64gc_zba_xtheadba/none-off/library-data": {
    "instructions": 160769109
@@ -1713,7 +1713,7 @@
    "instructions": 4459186
   },
   "rv64gc_zba_xtheadba/size-all/binary-trees": {
-   "instructions": 64402547
+   "instructions": 64402507
   },
   "rv64gc_zba_xtheadba/size-all/fannkuch-redux": {
    "instructions": 2052425
@@ -1722,55 +1722,55 @@
    "instructions": 1952881
   },
   "rv64gc_zba_xtheadba/size-all/fibre": {
-   "instructions": 2452998
+   "instructions": 2452992
   },
   "rv64gc_zba_xtheadba/size-all/k-nucleotide": {
-   "instructions": 68047341
+   "instructions": 68047027
   },
   "rv64gc_zba_xtheadba/size-all/library-crypto": {
-   "instructions": 951562920
+   "instructions": 951556248
   },
   "rv64gc_zba_xtheadba/size-all/library-data": {
-   "instructions": 57584593
+   "instructions": 57580067
   },
   "rv64gc_zba_xtheadba/size-all/library-linalg": {
-   "instructions": 18270107
+   "instructions": 18196756
   },
   "rv64gc_zba_xtheadba/size-all/library-methods": {
-   "instructions": 19797565
+   "instructions": 19771374
   },
   "rv64gc_zba_xtheadba/size-all/library-numbers": {
-   "instructions": 40891849
+   "instructions": 40799666
   },
   "rv64gc_zba_xtheadba/size-all/library-text": {
-   "instructions": 110462205
+   "instructions": 110459407
   },
   "rv64gc_zba_xtheadba/size-all/library-wire": {
-   "instructions": 46730002
+   "instructions": 46729900
   },
   "rv64gc_zba_xtheadba/size-all/mandelbrot": {
-   "instructions": 28968008
+   "instructions": 28968006
   },
   "rv64gc_zba_xtheadba/size-all/n-body": {
    "instructions": 1211869
   },
   "rv64gc_zba_xtheadba/size-all/pidigits": {
-   "instructions": 1112737
+   "instructions": 1112687
   },
   "rv64gc_zba_xtheadba/size-all/regex-redux": {
-   "instructions": 44205442
+   "instructions": 44203416
   },
   "rv64gc_zba_xtheadba/size-all/reverse-complement": {
-   "instructions": 660692
+   "instructions": 660670
   },
   "rv64gc_zba_xtheadba/size-all/spectral-norm": {
-   "instructions": 26194526
+   "instructions": 26194520
   },
   "rv64gc_zba_xtheadba/size-all/thread": {
-   "instructions": 2457835
+   "instructions": 2457823
   },
   "rv64gc_zba_xtheadba/size-auto/binary-trees": {
-   "instructions": 64402547
+   "instructions": 64402507
   },
   "rv64gc_zba_xtheadba/size-auto/fannkuch-redux": {
    "instructions": 2052425
@@ -1779,55 +1779,55 @@
    "instructions": 1952881
   },
   "rv64gc_zba_xtheadba/size-auto/fibre": {
-   "instructions": 2452998
+   "instructions": 2452992
   },
   "rv64gc_zba_xtheadba/size-auto/k-nucleotide": {
-   "instructions": 68048963
+   "instructions": 68048649
   },
   "rv64gc_zba_xtheadba/size-auto/library-crypto": {
-   "instructions": 951562920
+   "instructions": 951556248
   },
   "rv64gc_zba_xtheadba/size-auto/library-data": {
-   "instructions": 58532698
+   "instructions": 58528172
   },
   "rv64gc_zba_xtheadba/size-auto/library-linalg": {
-   "instructions": 19565277
+   "instructions": 19491614
   },
   "rv64gc_zba_xtheadba/size-auto/library-methods": {
-   "instructions": 21532222
+   "instructions": 21505793
   },
   "rv64gc_zba_xtheadba/size-auto/library-numbers": {
-   "instructions": 47194251
+   "instructions": 47100862
   },
   "rv64gc_zba_xtheadba/size-auto/library-text": {
-   "instructions": 110463143
+   "instructions": 110460345
   },
   "rv64gc_zba_xtheadba/size-auto/library-wire": {
-   "instructions": 46739482
+   "instructions": 46739380
   },
   "rv64gc_zba_xtheadba/size-auto/mandelbrot": {
-   "instructions": 28968008
+   "instructions": 28968006
   },
   "rv64gc_zba_xtheadba/size-auto/n-body": {
    "instructions": 1211869
   },
   "rv64gc_zba_xtheadba/size-auto/pidigits": {
-   "instructions": 1112737
+   "instructions": 1112687
   },
   "rv64gc_zba_xtheadba/size-auto/regex-redux": {
-   "instructions": 44205442
+   "instructions": 44203416
   },
   "rv64gc_zba_xtheadba/size-auto/reverse-complement": {
-   "instructions": 660692
+   "instructions": 660670
   },
   "rv64gc_zba_xtheadba/size-auto/spectral-norm": {
-   "instructions": 26194526
+   "instructions": 26194520
   },
   "rv64gc_zba_xtheadba/size-auto/thread": {
-   "instructions": 2457835
+   "instructions": 2457823
   },
   "rv64gc_zba_xtheadba/size-off/binary-trees": {
-   "instructions": 65764289
+   "instructions": 65764249
   },
   "rv64gc_zba_xtheadba/size-off/fannkuch-redux": {
    "instructions": 2052454
@@ -1836,52 +1836,52 @@
    "instructions": 1954291
   },
   "rv64gc_zba_xtheadba/size-off/fibre": {
-   "instructions": 2453025
+   "instructions": 2453019
   },
   "rv64gc_zba_xtheadba/size-off/k-nucleotide": {
-   "instructions": 72850788
+   "instructions": 72850474
   },
   "rv64gc_zba_xtheadba/size-off/library-crypto": {
-   "instructions": 951563793
+   "instructions": 951557121
   },
   "rv64gc_zba_xtheadba/size-off/library-data": {
-   "instructions": 58752888
+   "instructions": 58748362
   },
   "rv64gc_zba_xtheadba/size-off/library-linalg": {
-   "instructions": 19807309
+   "instructions": 19733490
   },
   "rv64gc_zba_xtheadba/size-off/library-methods": {
-   "instructions": 22580177
+   "instructions": 22553430
   },
   "rv64gc_zba_xtheadba/size-off/library-numbers": {
-   "instructions": 47854511
+   "instructions": 47761122
   },
   "rv64gc_zba_xtheadba/size-off/library-text": {
-   "instructions": 110551996
+   "instructions": 110549198
   },
   "rv64gc_zba_xtheadba/size-off/library-wire": {
-   "instructions": 46739883
+   "instructions": 46739781
   },
   "rv64gc_zba_xtheadba/size-off/mandelbrot": {
-   "instructions": 28969678
+   "instructions": 28969676
   },
   "rv64gc_zba_xtheadba/size-off/n-body": {
    "instructions": 1542771
   },
   "rv64gc_zba_xtheadba/size-off/pidigits": {
-   "instructions": 1125236
+   "instructions": 1125186
   },
   "rv64gc_zba_xtheadba/size-off/regex-redux": {
-   "instructions": 44208068
+   "instructions": 44206042
   },
   "rv64gc_zba_xtheadba/size-off/reverse-complement": {
-   "instructions": 662298
+   "instructions": 662276
   },
   "rv64gc_zba_xtheadba/size-off/spectral-norm": {
-   "instructions": 26194796
+   "instructions": 26194790
   },
   "rv64gc_zba_xtheadba/size-off/thread": {
-   "instructions": 2457902
+   "instructions": 2457890
   },
   "rv64gc_zba_xtheadba/speed-all/binary-trees": {
    "instructions": 42493457
@@ -1893,31 +1893,31 @@
    "instructions": 980281
   },
   "rv64gc_zba_xtheadba/speed-all/fibre": {
-   "instructions": 2262899
+   "instructions": 2262893
   },
   "rv64gc_zba_xtheadba/speed-all/k-nucleotide": {
-   "instructions": 29989331
+   "instructions": 29989195
   },
   "rv64gc_zba_xtheadba/speed-all/library-crypto": {
-   "instructions": 746533027
+   "instructions": 746532428
   },
   "rv64gc_zba_xtheadba/speed-all/library-data": {
-   "instructions": 33820688
+   "instructions": 33795587
   },
   "rv64gc_zba_xtheadba/speed-all/library-linalg": {
-   "instructions": 11364043
+   "instructions": 11363791
   },
   "rv64gc_zba_xtheadba/speed-all/library-methods": {
-   "instructions": 10656168
+   "instructions": 10608243
   },
   "rv64gc_zba_xtheadba/speed-all/library-numbers": {
-   "instructions": 19653404
+   "instructions": 19648491
   },
   "rv64gc_zba_xtheadba/speed-all/library-text": {
-   "instructions": 76814366
+   "instructions": 76810986
   },
   "rv64gc_zba_xtheadba/speed-all/library-wire": {
-   "instructions": 30266705
+   "instructions": 30266638
   },
   "rv64gc_zba_xtheadba/speed-all/mandelbrot": {
    "instructions": 17614554
@@ -1929,16 +1929,16 @@
    "instructions": 846853
   },
   "rv64gc_zba_xtheadba/speed-all/regex-redux": {
-   "instructions": 33428014
+   "instructions": 33424268
   },
   "rv64gc_zba_xtheadba/speed-all/reverse-complement": {
    "instructions": 512399
   },
   "rv64gc_zba_xtheadba/speed-all/spectral-norm": {
-   "instructions": 8126717
+   "instructions": 8126676
   },
   "rv64gc_zba_xtheadba/speed-all/thread": {
-   "instructions": 2266215
+   "instructions": 2266203
   },
   "rv64gc_zba_xtheadba/speed-auto/binary-trees": {
    "instructions": 42493457
@@ -1950,31 +1950,31 @@
    "instructions": 980281
   },
   "rv64gc_zba_xtheadba/speed-auto/fibre": {
-   "instructions": 2262899
+   "instructions": 2262893
   },
   "rv64gc_zba_xtheadba/speed-auto/k-nucleotide": {
-   "instructions": 29989331
+   "instructions": 29989195
   },
   "rv64gc_zba_xtheadba/speed-auto/library-crypto": {
-   "instructions": 746533027
+   "instructions": 746532428
   },
   "rv64gc_zba_xtheadba/speed-auto/library-data": {
-   "instructions": 33820688
+   "instructions": 33795587
   },
   "rv64gc_zba_xtheadba/speed-auto/library-linalg": {
-   "instructions": 11364043
+   "instructions": 11363791
   },
   "rv64gc_zba_xtheadba/speed-auto/library-methods": {
-   "instructions": 10656168
+   "instructions": 10608243
   },
   "rv64gc_zba_xtheadba/speed-auto/library-numbers": {
-   "instructions": 19653404
+   "instructions": 19648491
   },
   "rv64gc_zba_xtheadba/speed-auto/library-text": {
-   "instructions": 76814366
+   "instructions": 76810986
   },
   "rv64gc_zba_xtheadba/speed-auto/library-wire": {
-   "instructions": 30266705
+   "instructions": 30266638
   },
   "rv64gc_zba_xtheadba/speed-auto/mandelbrot": {
    "instructions": 17614554
@@ -1986,16 +1986,16 @@
    "instructions": 846853
   },
   "rv64gc_zba_xtheadba/speed-auto/regex-redux": {
-   "instructions": 33428014
+   "instructions": 33424268
   },
   "rv64gc_zba_xtheadba/speed-auto/reverse-complement": {
    "instructions": 512399
   },
   "rv64gc_zba_xtheadba/speed-auto/spectral-norm": {
-   "instructions": 8126717
+   "instructions": 8126676
   },
   "rv64gc_zba_xtheadba/speed-auto/thread": {
-   "instructions": 2266215
+   "instructions": 2266203
   },
   "rv64gc_zba_xtheadba/speed-off/binary-trees": {
    "instructions": 43183560
@@ -2007,31 +2007,31 @@
    "instructions": 981749
   },
   "rv64gc_zba_xtheadba/speed-off/fibre": {
-   "instructions": 2263043
+   "instructions": 2263037
   },
   "rv64gc_zba_xtheadba/speed-off/k-nucleotide": {
-   "instructions": 38981432
+   "instructions": 38980384
   },
   "rv64gc_zba_xtheadba/speed-off/library-crypto": {
-   "instructions": 746546230
+   "instructions": 746545631
   },
   "rv64gc_zba_xtheadba/speed-off/library-data": {
-   "instructions": 36943800
+   "instructions": 36918248
   },
   "rv64gc_zba_xtheadba/speed-off/library-linalg": {
-   "instructions": 12296476
+   "instructions": 12296205
   },
   "rv64gc_zba_xtheadba/speed-off/library-methods": {
-   "instructions": 12932273
+   "instructions": 12929268
   },
   "rv64gc_zba_xtheadba/speed-off/library-numbers": {
-   "instructions": 25096758
+   "instructions": 25092118
   },
   "rv64gc_zba_xtheadba/speed-off/library-text": {
-   "instructions": 76984741
+   "instructions": 76981361
   },
   "rv64gc_zba_xtheadba/speed-off/library-wire": {
-   "instructions": 30549650
+   "instructions": 30549583
   },
   "rv64gc_zba_xtheadba/speed-off/mandelbrot": {
    "instructions": 17616353
@@ -2040,10 +2040,10 @@
    "instructions": 1168376
   },
   "rv64gc_zba_xtheadba/speed-off/pidigits": {
-   "instructions": 853151
+   "instructions": 848693
   },
   "rv64gc_zba_xtheadba/speed-off/regex-redux": {
-   "instructions": 33444783
+   "instructions": 33441037
   },
   "rv64gc_zba_xtheadba/speed-off/reverse-complement": {
    "instructions": 514651
@@ -2052,7 +2052,7 @@
    "instructions": 8127844
   },
   "rv64gc_zba_xtheadba/speed-off/thread": {
-   "instructions": 2266472
+   "instructions": 2266460
   }
  },
  "environment": null
