@@ -1,0 +1,129 @@
+--  The routines scripts/crypto/timing.py times, linked into its native
+--  sampler. The caller provides disjoint, non-null buffers of at least the
+--  stated lengths, with one addressable byte even for an empty one.
+--  Algorithm 0 selects ChaCha20-Poly1305; otherwise it is the AES key
+--  length in bytes. Width is the HMAC or HKDF hash width in bits.
+import core/chacha
+import core/curve25519
+import core/gcm
+import core/hkdf
+import core/hmac
+
+public extern(c) timed_x25519: (
+    scalar: ptr [32]u8, peer: ptr [32]u8, output: ptr mut [32]u8) -> (status: i32) =
+    status = 0
+    if not curve25519.x25519(scalar.val[0..<32], peer.val[0..<32], output.val[0..<32]) then
+        status = 1
+    end if
+end timed_x25519
+
+public extern(c) timed_ed_public: (seed: ptr [32]u8, output: ptr mut [32]u8) -> none =
+    curve25519.ed_public(seed.val[0..<32], output.val[0..<32])
+end timed_ed_public
+
+public extern(c) timed_ed_sign: (
+    seed: ptr [32]u8, message: ptr [1]u8, count: u32, signature: ptr mut [64]u8) -> none =
+    mut data := message.val[0..<1]
+    unchecked begin
+        data = data[0..<usize(count)]
+    end unchecked
+    curve25519.ed_sign(seed.val[0..<32], data, signature.val[0..<64])
+end timed_ed_sign
+
+public extern(c) timed_aead: (
+    algorithm: u32, decrypt: u32, key: ptr [1]u8, nonce: ptr [12]u8,
+    header: ptr [1]u8, header_size: u32, source: ptr [1]u8, count: u32,
+    output: ptr mut [1]u8, tag: ptr mut [16]u8) -> (status: i32) =
+    status = -1
+    mut width := usize(algorithm)
+    if algorithm == 0 then width = 32 end if
+    return when width <> 16 and width <> 24 and width <> 32
+    mut k := key.val[0..<1]
+    mut aad := header.val[0..<1]
+    mut data := source.val[0..<1]
+    mut dest: []mut u8 = output.val[0..<1]
+    unchecked begin
+        k = k[0..<width]
+        aad = aad[0..<usize(header_size)]
+        data = data[0..<usize(count)]
+        dest = dest[0..<usize(count)]
+    end unchecked
+    iv := nonce.val[0..<12]
+    mac: []mut u8 = tag.val[0..<16]
+    status = 0
+    if algorithm == 0 then
+        if decrypt == 0 then
+            chacha.seal(k, iv, aad, data, dest, mac)
+        elsif not chacha.open(k, iv, aad, data, dest, mac) then
+            status = 1
+        end if
+    elsif decrypt == 0 then
+        gcm.seal(k, iv, aad, data, dest, mac)
+    elsif not gcm.open(k, iv, aad, data, dest, mac) then
+        status = 1
+    end if
+end timed_aead
+
+public extern(c) timed_hmac_verify: (
+    width: u32, key: ptr [1]u8, key_size: u32, source: ptr [1]u8, count: u32,
+    tag: ptr [1]u8, tag_size: u32) -> (status: i32) =
+    mut k := key.val[0..<1]
+    mut data := source.val[0..<1]
+    mut supplied := tag.val[0..<1]
+    unchecked begin
+        k = k[0..<usize(key_size)]
+        data = data[0..<usize(count)]
+        supplied = supplied[0..<usize(tag_size)]
+    end unchecked
+    status = 1
+    if width == 256 then
+        mut s: hmac.state_256 = zeroed
+        hmac.init_256(s, k)
+        hmac.update_256(s, data)
+        if hmac.verify_256(s, supplied) then status = 0 end if
+    elsif width == 512 then
+        mut s: hmac.state_512 = zeroed
+        hmac.init_512(s, k)
+        hmac.update_512(s, data)
+        if hmac.verify_512(s, supplied) then status = 0 end if
+    else
+        status = -1
+    end if
+end timed_hmac_verify
+
+public extern(c) timed_hkdf: (
+    width: u32, salt: ptr [1]u8, salt_size: u32, secret: ptr [1]u8, secret_size: u32,
+    info: ptr [1]u8, info_size: u32, output: ptr mut [1]u8, size: u32) -> (status: i32) =
+    mut s1 := salt.val[0..<1]
+    mut ikm := secret.val[0..<1]
+    mut i1 := info.val[0..<1]
+    mut dest: []mut u8 = output.val[0..<1]
+    unchecked begin
+        s1 = s1[0..<usize(salt_size)]
+        ikm = ikm[0..<usize(secret_size)]
+        i1 = i1[0..<usize(info_size)]
+        dest = dest[0..<usize(size)]
+    end unchecked
+    status = 0
+    if width == 256 then
+        mut s: hmac.state_256 = zeroed
+        hkdf.init_256(s, s1)
+        hkdf.update_256(s, ikm)
+        hkdf.finalize_256(s, i1, dest) else (problem)
+            status = 1
+        end
+    elsif width == 512 then
+        mut s: hmac.state_512 = zeroed
+        hkdf.init_512(s, s1)
+        hkdf.update_512(s, ikm)
+        hkdf.finalize_512(s, i1, dest) else (problem)
+            status = 1
+        end
+    else
+        status = -1
+    end if
+end timed_hkdf
+
+public main: () -> (code: i32) =
+    code = 0
+end main

@@ -1370,7 +1370,9 @@ module, and no `core` module is in an import cycle or reaches half of
 - **Secret data.** `core/bits` provides `ct_eq`, `ct_lt` and `ct_select` for
   unsigned 32-bit words. `core/mem.zero_explicit` clears a mutable byte
   slice with volatile stores. The [verification contract](crypto-verification.md)
-  describes the checks and their limits: the IR audits, and a check of
+  describes the checks and their limits: the IR audits, timing judged
+  against a declared plan on Linux x86-64 and arm64 and counted in cycles
+  on every board port (D7197), and a check of
   the emitted code of every crypto routine at every CPU level of all
   fourteen targets, WebAssembly included, that no branch, address,
   division, shift count, unknown call or variable-latency multiply is fed

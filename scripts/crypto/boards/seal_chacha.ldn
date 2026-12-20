@@ -1,0 +1,27 @@
+--  ChaCha20-Poly1305 sealing of each trial's secret plaintext under its secret key.
+import core/chacha
+
+mut key: [32]u8 = zeroed
+mut plaintext: [32]u8 = zeroed
+mut ciphertext: [32]u8 = zeroed
+mut tag: [16]u8 = zeroed
+
+stage: (trial: usize) -> none =
+    for i in usize(0)..<32 do key[i] = secrets[trial][i] end for
+    for i in usize(0)..<32 do plaintext[i] = secrets[trial][32 + i] end for
+end stage
+
+operate: () -> none =
+    nonce: [12]u8 = [7, 0, 0, 0, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47]
+    aad: [13]u8 = [0x50, 0x51, 0x52, 0x53, 0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8]
+    chacha.seal(key, nonce, aad, plaintext, ciphertext, tag)
+end operate
+
+record: () -> none =
+    fold(ciphertext)
+    fold(tag)
+end record
+
+outcome: () -> (code: i32) =
+    code = 0
+end outcome

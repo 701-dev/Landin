@@ -245,8 +245,9 @@ TIMING = ("measure-time",)
 #  Jobs that run on a full gate only, never selected on a lean one, even
 #  when a workflow or pin change selects every other software job: a lean
 #  run skips them, so it can never be the full pass a reuse stands on
-#  (D6817: the cryptography's wolfSSL comparison and million-step chain).
-FULL_ONLY = ("crypto-schedule",)
+#  (D6817: the cryptography's wolfSSL comparison and million-step chain;
+#  D7197: its native timing runs).
+FULL_ONLY = ("crypto-schedule", "crypto-timing")
 #  measure-time's shards per target, gate.yml's matrix, and its legs by
 #  name, which a timed run must have passed: every shard of every target.
 TIMING_SHARDS = {"linux-x86-64": 6, "linux-arm64": 4, "darwin-arm64": 4}

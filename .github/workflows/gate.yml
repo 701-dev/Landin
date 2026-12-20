@@ -172,7 +172,8 @@ jobs:
             windows-emit windows-runtime windows-microsoft windows-debugger \
             windows-arm64-emit windows-arm64-runtime windows-arm64-microsoft \
             windows-arm64-debugger \
-            measure-size wasm crypto crypto-schedule build-modes-1 build-modes-2 \
+            measure-size wasm crypto crypto-schedule crypto-timing-x86-64 crypto-timing-arm64 \
+            build-modes-1 build-modes-2 \
             build-modes-3 build-modes-4 build-modes-5 build-modes-6 build-modes-7 build-modes-8 build-modes-9 build-modes-10 build-modes-11 rv64-qemu-1 rv64-qemu-2 outside-user-stock \
             linux-release-clean linux-release-compare \
             'determinism / manifest (x86_64-linux 1)' \
@@ -994,6 +995,61 @@ jobs:
           python3 scripts/crypto/evidence.py
           --refine compiler/ada/build/linux-amd64/debug/bin/refine
           --summary "$GITHUB_STEP_SUMMARY" schedule
+
+  #  The native timing checks on a full gate only (D7197): one run of
+  #  scripts/crypto/timing_plan.json with its `schedule` seed on each Linux
+  #  host, the sampler pinned to the runner's second CPU, every family's
+  #  delayed and null control judging its own run.  A test at or above the
+  #  plan's threshold in a family its controls call conclusive fails the
+  #  leg; a run they call inconclusive, as a shared runner's can be, is
+  #  reported in the summary and kept as the leg's artifact, and passes.
+  crypto-timing:
+    name: crypto-timing-${{ matrix.host }}
+    needs: [inputs, linux-debug-build, arm64-debug-build]
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'crypto-timing') && needs.inputs.outputs.tier != 'lean'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: x86-64
+            runner: ubuntu-24.04
+            build: linux-amd64
+          - host: arm64
+            runner: ubuntu-24.04-arm
+            build: linux-arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ matrix.build }}-debug
+          path: ${{ runner.temp }}/${{ matrix.build }}-debug
+
+      - name: Restore the debug compiler
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          mkdir -p "compiler/ada/build/$BUILD/debug"
+          tar -xzf "$RUNNER_TEMP/$BUILD-debug/$BUILD-debug.tar.gz" -C "compiler/ada/build/$BUILD/debug"
+
+      - name: The plan's scheduled run, pinned to CPU 1
+        env:
+          BUILD: ${{ matrix.build }}
+        run: >-
+          python3 scripts/crypto/timing.py run --run schedule --core 1
+          --refine "compiler/ada/build/$BUILD/debug/bin/refine"
+          --output "$RUNNER_TEMP/crypto-timing" --summary "$GITHUB_STEP_SUMMARY"
+          --allow-inconclusive
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: crypto-timing-${{ matrix.host }}
+          path: ${{ runner.temp }}/crypto-timing
+          if-no-files-found: warn
+          retention-days: 90
 
   #  The determinism manifests compare hosts with their debug compilers, but
   #  people run the release one: here both builds of this tree compile the
@@ -4188,7 +4244,7 @@ jobs:
     needs: [inputs, documents, scripts, linux-debug-build, compiler,
             compiler-checks, linux-release-build, linux-release-clean,
             linux-release-compare, release,
-            outside-user-stock, wasm, crypto, crypto-schedule, build-modes,
+            outside-user-stock, wasm, crypto, crypto-schedule, crypto-timing, build-modes,
             bindings, editor-grammar, flake, measure-size, measure-time, cortex-m,
             xtensa, scaling,
             darwin-debug-build,
