@@ -133,8 +133,10 @@ cancels the internal carries. A borrow counts as a negative carry.
   `ed_reduce` maintains the canonical residue of the prefix after each
   of 512 bits. The shifted value needs at most one subtraction of the
   order. The model checks the intentional wrapping subtractions in
-  `ed_borrow` byte by byte and in `ed_reduce` word by word. The final
-  borrow selects the shifted value or the difference with a mask.
+  `ed_borrow` byte by byte. On freestanding targets the reduction
+  subtracts a masked order byte by byte. Elsewhere it subtracts in
+  16-bit digits as it shifts, then uses the final borrow to select
+  the shifted value or the difference.
 
 Z3 must find counterexamples for 14-bit limbs, losing the first carry,
 omitting the third finish pass and changing an order byte. The third
@@ -750,7 +752,8 @@ ChaCha20 reads its starting words again after the rounds. Poly1305
 uses ten 13-bit limbs so products fit in 32 bits. A wide product can
 call a helper that branches on its operands on Cortex-M0. AES computes
 the substitution in four byte lanes with field arithmetic, including
-in the key schedule. GHASH uses a fixed sequence of shifts and masks.
+in the key schedule. A linear map squares each byte in the field.
+One key expansion serves all blocks of a seal or open call. GHASH uses a fixed sequence of shifts and masks.
 No [CPU level](targets.md) currently guarantees AES-NI or the Arm
 Crypto extension, so every level uses the portable code. The modules
 wipe the working blocks, Poly1305 state, temporary tag and expanded
@@ -775,9 +778,9 @@ cc -shared "$work/aead.s" -o "$work/aead.so"
 python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" --wycheproof "$vectors"
 ```
 
-The IR check covers 21 kernels and both uses of the shared comparison
+The IR check covers 22 kernels and both uses of the shared comparison
 on eleven targets at the default level with none/off, size/off, size/auto and speed/auto. It shares the hash
-checker’s rules and checks the four AES scalar signatures. It treats
+checker’s rules and checks the five AES scalar signatures. It treats
 word results as secret, including calls inside key expansion. A store
 through an indexed reference to caller state cannot alias a local scalar.
 The checker follows single-definition copies of that reference and
@@ -822,12 +825,23 @@ group order and compares the encoded point [S]B − [k]A with R. It uses
 all 512 challenge bits and rejects small-order A and R. It does not
 require prime-subgroup membership.
 
-Field elements have 17 limbs of 15 bits. Splitting each 30-bit product
-before column accumulation keeps the arithmetic within 32 bits. The
+Field elements have 17 limbs of 15 bits. Freestanding targets share the
+ladder for both kinds of point multiplication, double by addition and
+square by multiplication to fit the firmware profile. Elsewhere a square
+uses 17 diagonal products and 136 doubled cross products. Splitting each
+product of at most 31 bits before column accumulation keeps the arithmetic
+within 32 bits. The short addition chain for inversion uses 254 squares
+and 11 multiplications. Ed25519 doubles with four squares and four
+multiplications. For a fixed base, each of 128 steps reads all three
+cached points and selects one of them or the identity with masks. The
+table test reconstructs the points from the RFC 8032 base point using
+affine addition.
+
+The
 Z3 script matches the source loops, checks the bounds, and proves the
 integer identities for addition, biased subtraction, multiplication,
 squaring and reduction modulo 2²⁵⁵ − 19. It also checks byte packing and
-the exponent for inversion. A deliberately narrowed 29-bit product
+both inversion exponents. A deliberately narrowed 29-bit product
 bound must produce a counterexample. These checks assume the language
 operations behave as specified. They do not prove the group formulas,
 signature algorithm or generated machine code.

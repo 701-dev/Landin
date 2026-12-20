@@ -88,6 +88,7 @@ FORWARDERS = {
 }
 COMPACT_FORWARDERS = {
     **FORWARDERS,
+    MODULE + "ed_base": MODULE + "ed_mul",
     MODULE + "fe_sq": MODULE + "fe_mul",
     MODULE + "ed_double": MODULE + "ed_add",
 }
