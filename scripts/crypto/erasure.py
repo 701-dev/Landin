@@ -1368,10 +1368,13 @@ def control(args):
 
 
 def main(argv=None):
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    import lane_refine
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--refine", type=Path, help="the compiler (default $LANDIN_REFINE, "
-                        "else this shell's debug build)")
+    lane_refine.argument(parser, required=False, environment=True,
+                         help="the compiler (default $LANDIN_REFINE, else this shell's debug build)")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("write", help="regenerate the fixtures")
     sub.add_parser("check", help="fail when a fixture differs from the generator's")
@@ -1382,9 +1385,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command in ("report", "control") and args.refine is None:
         import os
-        if os.environ.get("LANDIN_REFINE"):
-            args.refine = Path(os.environ["LANDIN_REFINE"])
-        elif os.environ.get("LANDIN_BUILD_TAG"):
+        if os.environ.get("LANDIN_BUILD_TAG"):
             args.refine = ROOT / "compiler/ada/build" / os.environ["LANDIN_BUILD_TAG"] / "debug/bin/refine"
         else:
             parser.error("name the compiler with --refine or $LANDIN_REFINE")
