@@ -485,7 +485,7 @@ unnamed slots and SR-3050 the missing placement report. Gate run
 
 ### R16.100 — Named results and fields held in registers across a loop
 
-Status: active
+Status: complete
 Depends on: R16.99
 Review: required
 
@@ -511,6 +511,15 @@ against the item's base with none slower, and RV64's total instructions
 not up; `text-parse-f64` timed at two placements 32 bytes apart on arm64;
 `SR-2543` cut to what is left, the `for` element alias, the copied body's
 parameter slot and pressure-weighed placement.
+
+Done: D7277 splits small named results and keeps direct fields of a
+single `inout` record in scalars when the whole routine proves it safe.
+The named and local loops have no stack traffic per iteration and took
+18.32 ms each on x86-64 and 10.28 ms each on arm64. The DFA reads its
+scalar fields directly. All three workload counts fell on both targets
+and the timings showed no clear slowdown. RV64 fell by 441,844
+instructions. The two arm64 parse placements took 83.49 and 83.68 ms.
+`SR-2543` retains the element alias, copied parameter and placement work.
 
 ### R16.101 — Specialized instances without their tables
 
