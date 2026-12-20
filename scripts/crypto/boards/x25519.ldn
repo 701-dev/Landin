@@ -15,6 +15,10 @@ operate: () -> none =
     if not curve25519.x25519(scalar, base, shared) then status = status + 1 end if
 end operate
 
+record: () -> none =
+    fold(shared)
+end record
+
 --  Every scalar gives a nonzero result from the base point.
 outcome: () -> (code: i32) =
     code = i32(status)

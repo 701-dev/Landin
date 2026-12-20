@@ -1364,7 +1364,11 @@ module, and no `core` module is in an import cycle or reaches half of
   and check the full 16-byte tag before writing plaintext.
 - **Secret data.** `core/bits` provides `ct_eq`, `ct_lt` and `ct_select` for
   unsigned 32-bit words. `core/mem.zero_explicit` clears a mutable byte
-  slice with volatile stores. The [verification contract](crypto-verification.md)
+  slice with volatile stores. The cryptography's timing is checked
+  against a declared plan on Linux x86-64 and arm64 and counted in
+  cycles on every board port (D7197). On Xtensa a comparison's value,
+  a wide borrow or carry among them, takes no branch (D7198). The
+  [verification contract](crypto-verification.md#timing-checks)
   describes the checks and their limits.
 - **Bits and byte order.** `core/bits` has the bit operations of `u8`,
   `u16`, `u32` and `u64`, written from shifts and masks so every target

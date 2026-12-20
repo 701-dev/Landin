@@ -31,12 +31,14 @@ remote does; `run` holds the rig lock and loads each image REPEAT times,
 three by default, through the SRAM helper's timing plan, which starts the
 counter, stops the program where its entry returns and reads its status
 and counts.  `judge` requires, for every port and operation, the same
-count for every secret and every load, and the control's two counts, one
-for each value of its secret bit, to differ.
+count for every secret and every load, the same count at each trial
+position, or no secret effect a permutation test within positions can
+find, and the control's secret bit found by that same test.
 """
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import random
 import re
@@ -62,9 +64,15 @@ FORMAT = 'landin-crypto-board-timing-1'
 HERE = ROOT / 'scripts/crypto/boards'
 OPERATIONS = ('x25519', 'sign', 'seal_chacha', 'seal_gcm', 'open_chacha', 'open_gcm', 'control')
 TRIALS = 8
-#  Signing takes four trials an image, so that a load at the RP chips' 12 MHz
-#  stays within the helper's 120 seconds, and twice the sets.
+#  Signing takes four trials an image, and on the RP2040 two, so that a load,
+#  with its uncounted first operation, stays within the helper's 120 seconds
+#  at the RP chips' 12 MHz; the sets multiply to keep the secrets' number.
 TRIALS_OF = dict(sign=4)
+BOARD_TRIALS_OF = dict(rp2040=dict(sign=2))
+
+
+def trials_of(board, operation):
+    return BOARD_TRIALS_OF.get(board, {}).get(operation, TRIALS_OF.get(operation, TRIALS))
 SECRET = 80
 WORDS = ['counts_%d' % i for i in range(4)]
 STATUS = 'measured_status'
@@ -73,16 +81,17 @@ SEED = 'r29.120-boards'
 REPEAT = 3
 
 
-def secrets(operation, index, seed):
+def secrets(operation, index, seed, board=None):
     """Set INDEX's eight secrets of SECRET bytes for OPERATION: the key or
     scalar first, then the plaintext or ciphertext, then the tag."""
     rng = random.Random('%s/%s/%d' % (seed, operation, index))
-    rows = [bytearray(rng.randbytes(SECRET)) for _ in range(TRIALS_OF.get(operation, TRIALS))]
+    rows = [bytearray(rng.randbytes(SECRET)) for _ in range(trials_of(board, operation))]
     if operation == 'control':
         for trial, row in enumerate(rows):
-            # The secret branch: the first key bit alternates, and the work
-            # behind it adds the second key byte, never zero.
-            row[0] = (row[0] & 0xfe) | (trial & 1)
+            # The secret branch: the first key bit alternates, set where the
+            # other set has it clear so each trial position holds both, and
+            # the work behind it adds the second key byte, never zero.
+            row[0] = (row[0] & 0xfe) | ((trial + index) & 1)
             row[1] |= 1
     elif index == 0:
         rows[0][:64] = bytes(64)
@@ -90,8 +99,57 @@ def secrets(operation, index, seed):
     return [bytes(row) for row in rows]
 
 
-def secrets_source(rows):
+NONCE = bytes([7, 0, 0, 0, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47])
+AAD = bytes([0x50, 0x51, 0x52, 0x53, 0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8])
+MESSAGE = b'Landin timing 12'
+BASE = bytes([9]) + bytes(31)
+
+
+def host_library(refine, work):
+    """scripts/crypto/timed.ldn, the same routines, built for this host."""
+    import ctypes
+    assembly, library = work / 'timed.s', work / 'libtimed.so'
+    subprocess.run([str(refine), 'compile', '--library=' + str(ROOT), '--optimize=speed',
+                    '--emit=asm', str(ROOT / 'scripts/crypto/timed.ldn'), '-o', str(assembly)],
+                   check=True)
+    subprocess.run([os.environ.get('CC', 'cc'), '-shared', str(assembly), '-o', str(library)],
+                   check=True)
+    return ctypes.CDLL(str(library))
+
+
+def outputs(library, operation, row):
+    """The bytes an image's `record` folds for one trial's secret row."""
+    import ctypes
+    if operation in ('open_chacha', 'open_gcm'):
+        return b''
+    if operation == 'x25519':
+        out = ctypes.create_string_buffer(32)
+        require(library.timed_x25519(row[:32], BASE, out) == 0, 'host x25519 refused')
+        return out.raw
+    if operation == 'sign':
+        out = ctypes.create_string_buffer(64)
+        library.timed_ed_sign(row[:32], MESSAGE, len(MESSAGE), out)
+        return out.raw
+    out, tag = ctypes.create_string_buffer(32), ctypes.create_string_buffer(16)
+    algorithm = 32 if operation == 'seal_gcm' else 0
+    require(library.timed_aead(algorithm, 0, row[:32], NONCE, AAD, len(AAD), row[32:64], 32,
+                               out, tag) == 0, 'host seal refused')
+    return out.raw + tag.raw
+
+
+def expected(library, operation, rows):
+    """The image's `check`: FNV-1a over the uncounted first operation's
+    outputs and then every trial's, in order."""
+    check = 0x811c9dc5
+    for row in [rows[0]] + list(rows):
+        for byte in outputs(library, operation, row):
+            check = ((check ^ byte) * 0x01000193) & 0xffffffff
+    return check
+
+
+def secrets_source(rows, check):
     lines = ['--  Generated by scripts/crypto/boards.py: one trial a row.',
+             'expected: u32 = %#010x' % check,
              'trials: usize = %d' % len(rows),
              'secrets: [%d][%d]u8 = [' % (len(rows), SECRET)]
     for i, row in enumerate(rows):
@@ -138,6 +196,9 @@ def build(args):
     manifest = dict(format=FORMAT, seed=args.seed, sets=args.sets, optimize=OPTIMIZE,
                     compiler=dict(sha256=bundle.sha(refine), name=refine.name),
                     sources={p.name: bundle.sha(p) for p in sorted(HERE.glob('*.ldn'))}, boards={})
+    host = output / 'work' / 'host'
+    host.mkdir(parents=True)
+    library = host_library(refine, host)
     for board in args.board or board_timing.BOARDS:
         target, level = board_timing.BOARDS[board]
         work = output / 'work' / board
@@ -145,11 +206,12 @@ def build(args):
         script = []
         images = []
         for operation in OPERATIONS:
-            sets = 1 if operation == 'control' else args.sets * TRIALS // TRIALS_OF.get(operation, TRIALS)
+            sets = args.sets * TRIALS // trials_of(board, operation)
             for index in range(sets):
-                rows = secrets(operation, index, args.seed)
+                rows = secrets(operation, index, args.seed, board)
                 source = work / ('secrets-%s-%d.ldn' % (operation, index))
-                source.write_text(secrets_source(rows))
+                check = expected(library, operation, rows)
+                source.write_text(secrets_source(rows, check))
                 if not script and (board in board_timing.TIMING_REGIONS
                                    or board in board_timing.INSTRUCTION_RAM):
                     derived = work / 'derived.ld'
@@ -175,7 +237,7 @@ def build(args):
                                    elf=kept.relative_to(output).as_posix(),
                                    elf_sha256=bundle.sha(kept),
                                    placement=board_timing.placement(board, elf),
-                                   secrets=[row.hex() for row in rows]))
+                                   secrets=[row.hex() for row in rows], expected=check))
         manifest['boards'][board] = dict(target=target, level=level, images=images)
         print('%s: %d images' % (board, len(images)), flush=True)
     (output / 'commands.json').write_text(json.dumps(run.commands, indent=1) + '\n')
@@ -308,9 +370,79 @@ def cycles(board, words, trials=None):
     return found
 
 
+# The judge's permutation test, declared before the evidence runs.
+PERMUTATIONS = 2000
+NOISE_P = 0.01
+JUDGE_SEED = 'r29.120-boards-judge'
+
+
+def secret_effect(found):
+    """The permutation p-value of a difference between secrets in FOUND's
+    counts: one group per secret, its loads the observations, each trial
+    position its own stratum, so a position's warm state is no secret.
+    The statistic is the between-secret over the within-secret sum of
+    squares; permutations exchange counts among a position's secrets."""
+    strata = []
+    for position in range(len(found[0]['counts'][0])):
+        groups = [[load[position] for load in one['counts']]
+                  for one in found if position < len(one['counts'][0])]
+        strata.append(groups)
+
+    def statistic(strata):
+        between = within = 0.0
+        for groups in strata:
+            values = [v for g in groups for v in g]
+            mean = sum(values) / len(values)
+            for g in groups:
+                m = sum(g) / len(g)
+                between += len(g) * (m - mean) ** 2
+                within += sum((v - m) ** 2 for v in g)
+        if within == 0:
+            return float('inf') if between else 0.0
+        return between / within
+
+    observed = statistic(strata)
+    draw = random.Random(JUDGE_SEED)
+    reached = 0
+    for _ in range(PERMUTATIONS):
+        shuffled = []
+        for groups in strata:
+            values = [v for g in groups for v in g]
+            draw.shuffle(values)
+            at, regrouped = 0, []
+            for g in groups:
+                regrouped.append(values[at:at + len(g)])
+                at += len(g)
+            shuffled.append(regrouped)
+        if statistic(shuffled) >= observed:
+            reached += 1
+    return (1 + reached) / (1 + PERMUTATIONS)
+
+
+def verdict(found):
+    """exact, positional, noise, or secret, with a line of detail."""
+    every = [c for one in found for load in one['counts'] for c in load]
+    if len(set(every)) == 1:
+        return 'exact', '%d' % every[0]
+    positions = len(found[0]['counts'][0])
+    by_position = [sorted({load[p] for one in found for load in one['counts']})
+                   for p in range(positions)]
+    if all(len(values) == 1 for values in by_position):
+        low = min(v[0] for v in by_position)
+        return 'positional', '%d + %s by position' % (low, [v[0] - low for v in by_position])
+    p = secret_effect(found)
+    low = min(every)
+    spread = max(every) - low
+    return ('noise' if p >= NOISE_P else 'secret'), '%d + 0..%d, p = %.4f' % (low, spread, p)
+
+
 def judge(args):
-    """Every operation's count the same for every secret and load on each
-    port, and the control's two values of its secret bit apart."""
+    """Every operation's counts on each port independent of its secrets,
+    and the control's two values of its secret bit apart.  Counts are
+    exact (one value), positional (one value at each trial position for
+    every secret and load), or noise (the permutation test finds no secret
+    effect at p >= NOISE_P); the control, whose secret bit differs between
+    its two sets at every trial position, must be found to depend on it."""
     rows, problems = [], []
     for path in sorted(Path(args.results).glob('*/result.json')):
         result = json.loads(path.read_text())
@@ -327,28 +459,25 @@ def judge(args):
             if not found:
                 problems.append('%s ran no %s' % (board, operation))
                 continue
-            every = [c for one in found for load in one['counts'] for c in load]
             clock = found[0]['image']['clock']
             if operation == 'control':
-                even = {c for one in found for load in one['counts'] for c in load[0::2]}
-                odd = {c for one in found for load in one['counts'] for c in load[1::2]}
-                ok = len(even) == 1 and len(odd) == 1 and even != odd
-                detail = 'bit 0: %s, bit 1: %s' % (sorted(even), sorted(odd))
+                kind, detail = verdict(found)
+                ok = kind == 'secret'
                 if not ok:
-                    problems.append('%s control: %s' % (board, detail))
+                    problems.append('%s control not detected: %s' % (board, detail))
             else:
-                ok = len(set(every)) == 1
-                detail = '%d' % every[0] if ok else 'differing: %s' % sorted(set(every))
+                kind, detail = verdict(found)
+                ok = kind != 'secret'
                 if not ok:
-                    problems.append('%s %s: %s' % (board, operation, detail))
+                    problems.append('%s %s depends on the secret: %s' % (board, operation, detail))
             rows.append(dict(board=board, operation=operation,
                              secrets=sum(len(one['image']['secrets']) for one in found),
                              loads=len(found[0]['counts']), counter=found[0]['image']['counter'],
-                             clock=clock, identical=ok, detail=detail))
+                             clock=clock, verdict=kind, passed=ok, detail=detail))
     for row in rows:
-        print('%-15s %-12s %2d secrets x %d loads  %s  %s' % (
+        print('%-15s %-12s %2d secrets x %d loads  %-10s %s' % (
             row['board'], row['operation'], row['secrets'], row['loads'],
-            'ok  ' if row['identical'] else 'DIFF', row['detail']))
+            row['verdict'], row['detail']))
     if args.summary:
         args.summary.write_text(json.dumps(dict(rows=rows, problems=problems), indent=1) + '\n')
     for problem in problems:

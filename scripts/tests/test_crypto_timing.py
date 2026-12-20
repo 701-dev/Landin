@@ -165,12 +165,57 @@ class Boards(unittest.TestCase):
     def test_secrets(self):
         control = boards.secrets("control", 0, "seed")
         self.assertEqual([row[0] & 1 for row in control], [0, 1] * 4)
-        self.assertTrue(all(row[1] & 1 for row in control))
+        other = boards.secrets("control", 1, "seed")
+        self.assertEqual([row[0] & 1 for row in other], [1, 0] * 4)
+        self.assertTrue(all(row[1] & 1 for row in control + other))
         first = boards.secrets("x25519", 0, "seed")
         self.assertEqual(first[0][:64], bytes(64))
         self.assertEqual(first[1][:64], bytes([255] * 64))
         self.assertEqual(len({row for row in first}), boards.TRIALS)
         self.assertNotEqual(boards.secrets("x25519", 1, "seed"), first)
+
+    def test_expected_checksum(self):
+        class Host:
+            # Stands in for libtimed: the shared secret is the scalar reversed.
+            def timed_x25519(self, scalar, base, out):
+                out.raw = bytes(reversed(scalar))
+                return 0
+
+        def fnv(data):
+            check = 0x811c9dc5
+            for byte in data:
+                check = ((check ^ byte) * 0x01000193) & 0xffffffff
+            return check
+
+        rows = [bytes([i]) * 80 for i in range(1, 4)]
+        made = [bytes(reversed(row[:32])) for row in rows]
+        # The uncounted first operation, then every trial in order.
+        self.assertEqual(boards.expected(Host(), "x25519", rows),
+                         fnv(made[0] + b"".join(made)))
+        self.assertEqual(boards.expected(Host(), "open_gcm", rows), 0x811c9dc5)
+
+    @staticmethod
+    def found(sets):
+        # sets[s][load][position]
+        return [dict(counts=loads) for loads in sets]
+
+    def test_verdicts(self):
+        exact = self.found([[[7] * 8] * 3] * 2)
+        self.assertEqual(boards.verdict(exact)[0], "exact")
+        warm = [21, 0, 0, 0, 0, 0, 0, 0]
+        positional = self.found([[[100 + w for w in warm]] * 3] * 2)
+        self.assertEqual(boards.verdict(positional)[0], "positional")
+        # Noise: each count varies from load to load, whatever the secret.
+        noise = [[[100 + (load * 7 + position * 3 + s * 5) % 11 for position in range(8)]
+                  for load in range(3)] for s in range(2)]
+        self.assertEqual(boards.verdict(self.found(noise))[0], "noise")
+        # A secret effect repeats in every load, at whatever position.
+        leak = [[[100 + 10 * ((position + s) & 1) + (load * 7 + position) % 3
+                  for position in range(8)] for load in range(3)] for s in range(2)]
+        self.assertEqual(boards.verdict(self.found(leak))[0], "secret")
+        exact_leak = self.found([[[100 + 14 * ((position + s) & 1) for position in range(8)]] * 3
+                                 for s in range(2)])
+        self.assertEqual(boards.verdict(exact_leak)[0], "secret")
 
 
 if __name__ == "__main__":

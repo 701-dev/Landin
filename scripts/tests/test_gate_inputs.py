@@ -1968,6 +1968,20 @@ class Workflow(unittest.TestCase):
         self.assertIn("crypto", names)
         self.assertIn("crypto-schedule", names)
 
+    def test_crypto_timing_runs_both_hosts_on_a_full_gate(self):
+        #  D7197: the native timing runs, never on a lean gate, one leg a host.
+        self.assertIn("crypto-timing", gate_inputs.FULL_ONLY)
+        self.assertNotIn("crypto-timing", gate_inputs.TIER2_CORE)
+        jobs = workflow_jobs(GATE.read_text())
+        job = " ".join(line.strip() for line in jobs["crypto-timing"])
+        self.assertIn("needs: [inputs, linux-debug-build, arm64-debug-build]", job)
+        self.assertIn("&& needs.inputs.outputs.tier != 'lean'", job)
+        self.assertIn("python3 scripts/crypto/timing.py run --run schedule --core 1", job)
+        self.assertIn("--allow-inconclusive", job)
+        names = gate_inputs.reuse_jobs(GATE.read_text())
+        self.assertIn("crypto-timing-x86-64", names)
+        self.assertIn("crypto-timing-arm64", names)
+
     def test_wasm_runs_all_corpora_with_both_builds_in_the_lean_gate(self):
         self.assertIn("wasm", gate_inputs.TIER2_CORE)
         lanes = json.loads((ROOT / ".github/gate-lanes.json").read_text())["lanes"]

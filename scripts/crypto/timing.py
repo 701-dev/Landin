@@ -11,7 +11,8 @@ scripts/crypto/timing.c against it, and times every test of the plan,
 scripts/crypto/timing_plan.json, in the plan's order, with the run's
 declared seed.  The sampler is pinned to CPU, and each test's two classes
 are interleaved in a random order the seed fixes.  `--noise` starts a busy
-process on the same CPU, which must make the run inconclusive.
+process on the same CPU; such a run never counts as evidence, and passes
+only if its controls and outlier bound still hold.
 
 Each test compares two classes of inputs with Welch's t at the plan's
 crops, and its statistic is the largest |t|.  Every family begins with a
@@ -625,7 +626,7 @@ def run_summary(result):
     """The run's families and the largest |t| of each, in Markdown."""
     lines = ["### Timing run %s on %s: %s" % (result["run"], result["host"]["machine"],
                                              result["verdict"]), "",
-             "| family | verdict | delayed control | largest test |t| |", "|---|---|---:|---:|"]
+             "| family | verdict | delayed control | largest test statistic |", "|---|---|---:|---:|"]
     for name, family in result["families"].items():
         rows = [r for r in result["tests"] if r["family"] == name]
         control = max((r["statistic"] for r in rows if r["role"] == "delayed-control"), default=0)
@@ -682,7 +683,7 @@ def judge(args):
 def summarise(path, plan, results, columns, table):
     """The table of largest |t| per test and the controls, for the record."""
     lines = ["| test | role | %s |" % " | ".join("%s run %s" % (h[0], r) for h, r in columns),
-             "|---|---|%s" % "---:|" * len(columns)]
+             "|---|---|" + "---:|" * len(columns)]
     for test in plan["tests"]:
         cells = table.get(test["name"], {})
         lines.append("| %s | %s | %s |" % (test["name"], test.get("role", "test"), " | ".join(

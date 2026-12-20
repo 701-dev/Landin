@@ -14,6 +14,10 @@ operate: () -> none =
     curve25519.ed_sign(seed, message, signature)
 end operate
 
+record: () -> none =
+    fold(signature)
+end record
+
 outcome: () -> (code: i32) =
     code = 0
 end outcome

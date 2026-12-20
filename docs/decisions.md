@@ -1199,6 +1199,7 @@ contract an optimization has to keep.
 | [D6795](decisions/D6795.md) | A WASI command starts at _start and exits through Preview 1 |
 | [D6796](decisions/D6796.md) | Browser fibres have two stack limits |
 | [D6917](decisions/D6917.md) | The wire and crypto parts compare against nixpkgs' C and C++ libraries, with portable C and wolfSSL beside each other for crypto |
+| [D7198](decisions/D7198.md) | Xtensa computes a comparison's value without a branch |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 
@@ -1864,3 +1865,4 @@ because writing the text layer is what forced them.
 | [D6653](decisions/D6653.md) | A map holds at most 2^32 entries in 16-byte buckets |
 | [D6817](decisions/D6817.md) | The cryptography's evidence runs in the gate, and a check that cannot run fails |
 | [D7017](decisions/D7017.md) | HMAC verification consumes the state and checks a full tag |
+| [D7197](decisions/D7197.md) | The cryptography's timing is judged against a declared plan on two hosts, and counted exactly on the boards |

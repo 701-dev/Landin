@@ -51,9 +51,10 @@ from the network.
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
 
 The word and wipe controls, `controls.py`, run in the first Linux x86-64
-debug compiler shard, as described below. The timing samples, throughput
-figures and symbol sizes later in this document are local measurements.
-No gate runs them.
+debug compiler shard, as described below. A full gate's `crypto-timing`
+job runs the [timing checks](#timing-checks) once on each Linux host.
+The throughput figures and symbol sizes later in this document are
+local measurements. No gate runs them.
 
 In the development shell, run the gate's checks against its debug
 build with `python3 scripts/crypto/evidence.py batch`. On Linux, `batch
@@ -325,24 +326,181 @@ VariableOut. The firmware fixtures use the selections above.
 | SHAKE128 | 337 | 100 | 1,126 |
 | SHAKE256 | 273 | 100 | 1,246 |
 
-## Sample native timing
+## Timing checks
 
-On Linux x86-64, use the same work directory and compiler as above.
+`scripts/crypto/timing.py` times the AEADs, HMAC, HKDF, X25519 and
+Ed25519 on a native Linux x86-64 or arm64 host. It follows the plan in
+`scripts/crypto/timing_plan.json`, which fixes every test before a run:
+its two classes of inputs, its samples, the test order, the seed for
+each run, the threshold and the outlier bound. Run it in the development
+shell on a CPU nothing else is pinned to:
 
 ```sh
-"$REFINE" compile --library=. --optimize=speed --emit=asm \
-    scripts/crypto/control.ldn -o "$work/control.s"
-cc -c "$work/control.s" -o "$work/control.o"
-scripts/crypto/timing.sh "$work/control.o"
+python3 scripts/crypto/timing.py run --run 1 --core 15 --refine "$REFINE" --output "$work/run-1"
+python3 scripts/crypto/timing.py judge RUN_DIRECTORY ...
 ```
 
-The script verifies the pinned dudect header after download or reads
-a local copy named by `DUDECT_HEADER`. It must detect a deliberately
-delayed control. It then compares equal and unequal random pairs using
-the linked Landin equality routine. Keep sample counts and the largest
-absolute t statistic. Investigate any detection or inconclusive run
-before relying on the result. A clean smoke only means this sample did
-not distinguish those classes. Design new classes for each new routine.
+The command compiles `scripts/crypto/timed.ldn` at `speed` and links it
+into the sampler, `scripts/crypto/timing.c`. On a host without the
+compiler, `--assembly` takes the file `--emit=asm --target=linux-arm64`
+or `linux-x86-64` wrote elsewhere. The sampler is pinned to the CPU. It
+reads RDTSC on x86-64 and CNTVCT_EL0 on arm64. Each test interleaves its
+classes in an order the run's seed fixes, and the first 1,000 calls are
+not counted. Welch's t compares the classes at five crops of the pooled
+distribution, without a crop, and as a second-order test at the 90th
+percentile. The test's statistic is the largest |t|.
+
+Every family starts with two controls. The delayed control is the
+family's own call with a short secret branch in one class, and it must
+reach 10. The null control draws both classes alike and must stay below
+4.5. A family is inconclusive if it misses the delayed control, flags
+the null control, or has more than 5% of samples above 1.5 times the
+median. One inconclusive family makes the run inconclusive. Otherwise
+every test must stay below 4.5. `judge` asks for three passed runs, one
+for each declared seed, on each of two hosts. `--noise` starts a busy
+process on the same CPU. A noise run is marked as such and never counts
+as evidence. It shows whether the verdicts notice the damage: a run
+passes only if its controls and outlier bound still hold.
+
+| Routine | Classes compared |
+|---|---|
+| X25519 | fixed against random scalars; scalars with every bit clear, every bit set, or one bit changed from either, against random; peer coordinates from p − 3 to p + 18 and 2^255 − 1, with and without the masked top bit, against random; the low-order points and their non-canonical forms against random |
+| Ed25519 public key and signing | fixed against random seeds; extreme-weight seeds against random |
+| each AEAD, sealing | fixed against random keys; extreme-weight keys against random; fixed against random plaintexts |
+| each AEAD, refused opening | a tag wrong in byte *i* against a tag wrong in a random byte, for each of the 16 bytes; fixed against random keys |
+| ChaCha20-Poly1305 | plaintexts and ciphertexts whose Poly1305 accumulator is at or above 2^130 − 5 when the final reduction compares it, against random, for sealing and for accepted opening |
+| HMAC-SHA-256 and -512 verification | fixed against random keys; extreme-weight keys against random; a tag wrong in its first byte against one wrong in its last |
+| HKDF-SHA-256 and -512 | fixed against random input key material; extreme-weight material against random |
+
+The exit evidence for the plan in this checkout, digest `a3a37a07`,
+comes from runs 1, 2 and 3 on two hosts. Both are Linux, with the
+sampler pinned to one CPU. The x86-64 host is an AMD EPYC 7302 on CPU
+15, read with RDTSC, and it is shared: its load average was 5 to 8 as
+each run started. The arm64 host is an Arm Cortex-X925 (CPU part `0xd87`) on CPU
+5, read with CNTVCT_EL0 at 1 GHz under the `performance` governor. All
+six runs passed, and no family needed a retry. The table gives each
+family's largest test statistic over the three runs and its weakest
+delayed control. The threshold is 4.5 and the detection bar 10.
+
+| family | largest test, x86-64 | largest test, arm64 | weakest delayed control, x86-64 | weakest delayed control, arm64 |
+|---|---:|---:|---:|---:|
+| x25519 | 2.73 | 2.54 | 23.9 | 130.6 |
+| ed25519-public | 2.17 | 2.44 | 20.5 | 180.4 |
+| ed25519-sign | 2.52 | 2.39 | 96.2 | 696.2 |
+| chacha20-poly1305 | 2.93 | 1.73 | 682.2 | 547.4 |
+| chacha20-poly1305-open | 2.87 | 3.23 | 622.6 | 674.2 |
+| aes-128-gcm | 2.71 | 1.80 | 281.3 | 338.7 |
+| aes-128-gcm-open | 3.54 | 3.64 | 425.8 | 325.9 |
+| aes-192-gcm | 2.18 | 1.82 | 249.4 | 304.8 |
+| aes-192-gcm-open | 3.30 | 3.23 | 426.4 | 335.5 |
+| aes-256-gcm | 2.25 | 2.39 | 254.4 | 214.1 |
+| aes-256-gcm-open | 3.04 | 3.07 | 413.4 | 322.4 |
+| hmac-sha-256 | 2.44 | 3.00 | 324.6 | 516.2 |
+| hmac-sha-512 | 1.96 | 2.22 | 775.6 | 349.6 |
+| hkdf-sha-256 | 2.69 | 3.82 | 210.6 | 292.5 |
+| hkdf-sha-512 | 2.70 | 2.37 | 145.7 | 177.4 |
+
+Every null control stayed below 3. A run with `--noise`, restricted to
+X25519, signing, ChaCha20-Poly1305 and HMAC-SHA-256, was reported
+inconclusive on arm64: 28% of the X25519 samples lay past 1.5 times the
+median. On x86-64 the scheduler shared the CPU evenly, so the noise
+stretched every X25519 sample about 2.7 times instead of producing
+outliers. That family's first attempt missed its delayed control, its
+retry reached 11.6, and the run passed. An earlier x86-64 run of
+Ed25519 key derivation alone with `--noise` missed the delayed control
+in all three attempts and was reported inconclusive.
+
+A full gate runs the plan's `schedule` seed once on GitHub's Linux
+x86-64 and arm64 runners, in the `crypto-timing` job. A failed test
+fails the job. An inconclusive run is reported in the job summary and
+passes, because a shared runner cannot promise a quiet core. A passed
+run only says that these classes were not told apart on that processor
+with this compiler. It does not rule out other inputs, other processors,
+speculative execution or physical channels.
+
+### On the boards
+
+`scripts/crypto/boards.py` counts X25519 from the base point, Ed25519
+signing, ChaCha20-Poly1305 and AES-256-GCM sealing, and both openings
+refused, on every board port at its target and level, at `speed`.
+`build` makes one RAM image for each set of secrets. The program,
+`scripts/crypto/boards/loop.ldn`, masks maskable interrupts and reads
+the core's cycle counter around each operation: DWT CYCCNT on the
+RP2350's M33 and the STM32H753's M7, `mcycle` on Hazard3 and the
+ESP32-C5, `mpccr` on the ESP32-C3, and CCOUNT on the Xtensa chips. The
+RP2040's M0+ has no cycle counter. There SysTick counts the processor's
+cycles in 24 bits, and the microsecond timer of the same 12 MHz crystal
+counts its wraps. Each operation runs over 16 secrets: all zeros, all
+ones and 14 drawn from the recorded seed. The bundle records every
+secret. Before the counted trials, the first trial's operation runs
+once uncounted, so no trial pays for a cold first pass. After each
+operation, also uncounted, the image folds its outputs into a 32-bit
+FNV-1a checksum. `build` computes the expected value with the host's
+build of the same routines, `scripts/crypto/timed.ldn`, and a load whose
+checksum differs fails, so every count is of a correct answer. `remote` runs
+each image three times on the rig through the SRAM helper's timing plan.
+
+`judge` sorts each operation's counts on each port into one of three
+kinds, and any other result fails:
+
+- **exact:** one count for every secret and load;
+- **positional:** one count at each trial position for every secret and
+  load, which differs only between positions, as a core's warm state
+  does after the trials before it;
+- **noise:** the same secret's count varies from load to load, and a
+  permutation test finds no difference between secrets. It exchanges
+  counts among the secrets at one trial position, and 2,000 seeded
+  permutations must give p of at least 0.01.
+
+The control runs a ChaCha20-Poly1305 seal behind one branch on a key
+bit. Its two sets of secrets have the bit set at opposite trial
+positions, and the same test must find the bit.
+
+```sh
+python3 scripts/crypto/boards.py build --refine "$REFINE" --output BUNDLE
+python3 scripts/crypto/boards.py remote --bundle BUNDLE --output RESULTS
+python3 scripts/crypto/boards.py judge --results RESULTS
+```
+
+The Pico 2's Arm port needs an `rp2350` boot check first, as
+[the board tools](../environments/boards/README.md#one-pico-2-port-alone)
+describe. A Hazard3 boot check afterwards leaves the board on its
+resting image.
+
+The exit evidence ran on every port with one compiler of this checkout
+and seed `r29.120-boards`. Every operation had 16 secrets and three loads
+of each image, and the RP2040's signing used eight sets of two. Every
+load's checksum matched the host's answers. The bundle's `boards.json`
+records each image's secrets, expected checksum, digest and placement.
+The STM32H753 runs from its tightly coupled memories, and every other
+port from SRAM. Each count below is the fewest cycles an operation took.
+A count with no mark was the same for every secret and load. (p) marks a
+count that was positional, and (n) one that was noise.
+
+| port | level, clock, counter | X25519 | signing | ChaCha seal | GCM seal | ChaCha open | GCM open |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `rp2040` | `cortex-m0`, 12 MHz, SysTick and TIMERAWL | 84,921,946 | 300,629,396 | 88,445 | 1,692,416 | 61,929 | 947,924 |
+| `rp2350` | `armv8-m.main`, 12 MHz, DWT_CYCCNT | 59,897,553 (n) | 211,810,219 (n) | 56,431 (n) | 1,244,664 (n) | 40,326 (n) | 691,489 (n) |
+| `rp2350_hazard3` | `rv32imac`, 12 MHz, mcycle | 43,057,630 | 153,226,805 | 50,458 | 1,224,934 | 35,144 | 691,743 |
+| `stm32h753` | `armv7e-m`, 64 MHz, DWT_CYCCNT | 42,181,081 (n) | 148,444,802 (n) | 42,442 | 937,473 | 29,667 | 518,936 |
+| `esp32c3` | `rv32imc`, 20 MHz, mpccr | 46,572,458 | 167,053,320 | 53,129 | 1,266,224 | 37,440 | 715,114 |
+| `esp32c5` | `rv32imac`, 48 MHz, mcycle | 43,215,609 (p) | 153,868,653 (p) | 51,862 (p) | 1,171,493 (p) | 36,147 (p) | 664,731 (p) |
+| `esp32` | `xtensa-esp32`, 40 MHz, CCOUNT | 79,377,360 | 283,092,386 | 80,300 | 2,569,803 | 56,601 | 1,420,505 |
+| `esp32s3` | `xtensa-esp32s3`, 40 MHz, CCOUNT | 70,064,703 | 249,785,983 | 70,323 | 2,265,386 | 49,653 | 1,253,101 |
+
+On the ESP32-C5 the first trial, and sometimes the next two, cost up to
+309 cycles more. The same position costs the same for every secret and
+load. The RP2350's Arm port varies by up to 444 cycles in signing and 4
+in a ChaCha20-Poly1305 seal, with p between 0.18 and 0.96. On the
+STM32H753, signing varies by 41 cycles (p 0.78). In X25519, single events
+of exactly 580 cycles fall on every second trial, and they come and go
+from load to load for the same secret (p 0.015). The register records
+the open question of where this noise comes from. Every control was
+found at p = 0.0005, the smallest p that 2,000 permutations give. The
+ESP32 and the ESP32-S3 were counted exactly only after their selector
+stopped deciding comparison values with a branch (D7198). Before that,
+AES-GCM and signing gave each secret its own count, repeatable from load
+to load and up to 136 cycles apart.
 
 ## Authenticated encryption
 
@@ -382,7 +540,6 @@ vectors=compiler/tests/crypto/wycheproof
     scripts/crypto/aead.ldn -o "$work/aead.s"
 cc -shared "$work/aead.s" -o "$work/aead.so"
 python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" --wycheproof "$vectors"
-scripts/crypto/timing.sh --aead "$work/aead.so"
 ```
 
 The IR check covers 21 kernels and both uses of the shared comparison
@@ -411,13 +568,8 @@ of 16 calls with 4 KiB messages and 13 bytes of associated data.
 | AES-192-GCM | 1.391 | 213.399 |
 | AES-256-GCM | 1.190 | 194.777 |
 
-The native dudect run used 32-byte messages and 13 bytes of associated
-data. For each row it compared fixed and random keys when sealing,
-then first and last tag-byte mismatches when opening. Each comparison
-retained 79,978 raw samples. The largest reported absolute t statistic
-was 3.70, with 2,133.72 for the delayed control. This sample detected
-no difference for the selected classes. It says nothing about other
-processors, compiler settings or physical side channels.
+[Timing checks](#timing-checks) gives the classes and runs for both
+AEADs.
 
 ## Curve25519
 
@@ -460,7 +612,6 @@ vectors=compiler/tests/crypto/wycheproof
 cc -shared "$work/curve.s" -o "$work/curve.so"
 python3 scripts/crypto/curve.py --candidate "$work/curve.so" --wolfssl "$WOLFSSL" --wycheproof "$vectors"
 python3 scripts/crypto/curve.py --candidate "$work/curve.so" --wolfssl "$WOLFSSL" --million
-scripts/crypto/timing.sh --curve "$work/curve.so"
 ```
 
 On Linux x86-64 the speed build passed the two X25519 function vectors,
@@ -482,13 +633,9 @@ used a 64-byte message. These are sample costs on that machine.
 | Ed25519 signing | 6955.68 | 47.86 |
 | Ed25519 verification | 9761.07 | 62.10 |
 
-The dudect run compared fixed and random private inputs for exchange,
-public key derivation and signing. Each class had over 12,000 raw
-measurements per operation. The largest reported absolute t statistic
-was 1.89. The delayed control reached 2102.61. Only the first-order test
-had enough samples. This run cannot establish constant time on other
-processors. Check in particular that
-the target’s 32-bit multiply has operand-independent timing.
+[Timing checks](#timing-checks) gives the classes and runs for the
+curve. Check in particular that the target’s 32-bit multiply has
+operand-independent timing.
 
 Separate exchange, signing and verification examples fit the 32 KiB
 firmware profile even without optimization. At none/off, signing used

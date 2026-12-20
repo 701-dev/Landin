@@ -17,6 +17,11 @@ operate: () -> none =
     chacha.seal(key, nonce, aad, plaintext, ciphertext, tag)
 end operate
 
+record: () -> none =
+    fold(ciphertext)
+    fold(tag)
+end record
+
 outcome: () -> (code: i32) =
     code = 0
 end outcome

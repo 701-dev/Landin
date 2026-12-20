@@ -253,13 +253,27 @@ package body Landin.Backend.Xtensa_Machine is
               & Byte_Image (Word_Offset (31, Scratch_Registers)));
       end Call;
       procedure Boolean_Result (Condition, Left, Right : String);
+      --  A10 is one when Condition holds of Left and Right, decided
+      --  without a branch as the selector's Boolean_Of is (D7198).
       procedure Boolean_Result (Condition, Left, Right : String) is
-         Done : constant String := Fresh;
       begin
-         Raw ("movi a10, 1");
-         Raw (Condition & " " & Left & ", " & Right & ", " & Done);
-         Raw ("movi a10, 0");
-         U.Append (Into, Done & ":" & LF);
+         if Condition in "beq" | "bne" then
+            Raw ("sub a10, " & Left & ", " & Right);
+            Raw ("nsau a10, a10");
+            Raw ("srli a10, a10, 5");
+            if Condition = "bne" then
+               Raw ("addi a10, a10, -1");
+               Raw ("neg a10, a10");
+            end if;
+         else
+            Raw ((if Condition = "blt" then "max a10, " else "maxu a10, ")
+                 & Left & ", " & Right);
+            Raw ("sub a10, a10, " & Left);
+            Raw ("nsau a10, a10");
+            Raw ("srli a10, a10, 5");
+            Raw ("addi a10, a10, -1");
+            Raw ("neg a10, a10");
+         end if;
       end Boolean_Result;
    begin
       if Text'Length = 0 then return; end if;
@@ -2132,33 +2146,42 @@ package body Landin.Backend.Xtensa_Machine is
 
             procedure Boolean_Of
               (Condition, Left, Right : String; Result : Location);
-            --  Result is one when Condition holds of Left and Right.
+            --  Result is one when Condition holds of Left and Right:
+            --  "beqz" and "bnez" test Left alone, "blt" and "bltu" order
+            --  Left before Right. No branch decides the value, so a
+            --  comparison of secret words, a wide subtraction's borrow
+            --  among them, takes the same cycles whatever the words are
+            --  (D7198). MAX, MAXU and NSAU are in both Xtensa levels.
             procedure Boolean_Of
               (Condition, Left, Right : String; Result : Location)
             is
                Into_Register : constant String := Target (Result);
-               Done : constant String := Fresh;
+               --  The order's scratch may overwrite Right, never Left.
+               Scratch : constant String :=
+                 (if Into_Register /= Left then Into_Register
+                  elsif Left = "a8" then "a9" else "a8");
             begin
-               if Into_Register /= Left and then Into_Register /= Right then
-                  Raw ("movi " & Into_Register & ", 1");
-                  Raw (Condition & " " & Left & ", "
-                       & (if Right = "" then "" else Right & ", ") & Done);
-                  Raw ("movi " & Into_Register & ", 0");
-                  U.Append (Output, Done & ":" & LF);
+               if Condition in "beqz" | "bnez" then
+                  --  NSAU counts 32 leading zeros only of zero.
+                  Raw ("nsau " & Into_Register & ", " & Left);
+                  Raw ("srli " & Into_Register & ", " & Into_Register
+                       & ", 5");
+                  if Condition = "bnez" then
+                     Raw ("addi " & Into_Register & ", " & Into_Register
+                          & ", -1");
+                     Raw ("neg " & Into_Register & ", " & Into_Register);
+                  end if;
                   Settle (Result, Into_Register);
                else
-                  declare
-                     Yes : constant String := Fresh;
-                  begin
-                     Raw (Condition & " " & Left & ", "
-                          & (if Right = "" then "" else Right & ", ") & Yes);
-                     Raw ("movi a8, 0");
-                     Raw ("j " & Done);
-                     U.Append (Output, Yes & ":" & LF);
-                     Raw ("movi a8, 1");
-                     U.Append (Output, Done & ":" & LF);
-                     Settle (Result, "a8");
-                  end;
+                  --  Left < Right exactly when the larger is not Left.
+                  Raw ((if Condition = "blt" then "max " else "maxu ")
+                       & Scratch & ", " & Left & ", " & Right);
+                  Raw ("sub " & Scratch & ", " & Scratch & ", " & Left);
+                  Raw ("nsau " & Scratch & ", " & Scratch);
+                  Raw ("srli " & Scratch & ", " & Scratch & ", 5");
+                  Raw ("addi " & Scratch & ", " & Scratch & ", -1");
+                  Raw ("neg " & Scratch & ", " & Scratch);
+                  Settle (Result, Scratch);
                end if;
             end Boolean_Of;
          begin

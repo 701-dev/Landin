@@ -20,6 +20,10 @@ operate: () -> none =
     if gcm.open(key, nonce, aad, ciphertext, plaintext, tag) then accepted = accepted + 1 end if
 end operate
 
+--  A refused open writes nothing to check.
+record: () -> none =
+end record
+
 --  No tag authenticates its ciphertext.
 outcome: () -> (code: i32) =
     code = i32(accepted)

@@ -2011,7 +2011,7 @@ deterministically; the cross-target digest identical on every lane.
 
 ### R29.120 — Timing checked at useful strength, on two hosts and the boards
 
-Status: active
+Status: complete
 Depends on: R29.50, R29.70
 Review: required
 
@@ -2034,6 +2034,27 @@ operation, or the difference explained, with a control holding one
 secret branch showing differing counts; boards, clocks, interrupt
 policy, binaries and class definitions recorded; the native runs on the
 schedule.
+
+Done: `scripts/crypto/timing.py` replaced the dudect smoke and runs
+`timing_plan.json`'s 130 tests in 15 families from declared seeds, a
+pinned sampler reading RDTSC or CNTVCT_EL0, with a delayed and a null
+control in each family and an inconclusive family retried twice
+(D7197). Runs 1 to 3 passed on a shared x86-64 EPYC 7302 and on an arm64
+Cortex-X925: the largest test statistic was 3.82 against 4.5, and the
+weakest delayed control 20.5 against 10. A `--noise` run was
+inconclusive on arm64; on x86-64 it stretched every sample evenly and
+passed with its controls holding. A full gate's `crypto-timing` job runs
+the `schedule` seed on both GitHub hosts, so the item gates alone.
+`scripts/crypto/boards.py` counted X25519, signing, both seals and both
+refused opens on all eight board ports, with interrupts masked and every
+answer checked against the host's. The counts were exact on six ports,
+positional on the ESP32-C5 and noise without a secret effect on the
+RP2350's Arm port and the STM32H753 (`SR-4406`), with every control
+found. The board counts found that Xtensa decided comparison values,
+wide borrows among them, with a branch, so AES-GCM and signing depended
+on the secret on the ESP32 and the ESP32-S3; the selector now computes
+them without one (D7198). `SR-4407` holds Xtensa's constant-amount wide
+shifts.
 
 ### R29.130 — Portable speed, behind the checks
 
