@@ -2044,7 +2044,7 @@ passed (73 jobs).
 
 ### R29.90 — A function's frame and scratch registers cleared on return
 
-Status: planned
+Status: active
 Depends on: R29.80
 Review: required
 
