@@ -119,8 +119,8 @@ def vectors(directory, seal, unseal):
     return {name(algorithm): tuple(pair) for algorithm, pair in counts.items()}
 
 
-def compare(algorithm, wolf, seal, unseal):
-    rng = random.Random(0)
+def compare(algorithm, wolf, seal, unseal, *, corpus_seed=0):
+    rng = random.Random(corpus_seed)
     lengths = [0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 4096]
     lengths.extend(rng.randrange(4097) for _ in range(100))
     for index, size in enumerate(lengths):

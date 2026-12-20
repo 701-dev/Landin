@@ -256,8 +256,8 @@ def wycheproof(candidate, directory):
     return x25519, dict(counts), accepted
 
 
-def compare(candidate, wolf):
-    rng = random.Random(0)
+def compare(candidate, wolf, *, corpus_seed=0):
+    rng = random.Random(corpus_seed)
     lengths = [0, 1, 47, 48, 79, 80, 111, 112, 127, 128, 129, 4096]
     lengths.extend(rng.randrange(4097) for _ in range(100))
     for i, size in enumerate(lengths):

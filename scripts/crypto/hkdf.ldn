@@ -1,0 +1,43 @@
+--  The native caller supplies disjoint, non-null buffers of the indicated
+--  lengths, each with at least one addressable byte even when empty.
+import core/hmac
+import core/hkdf
+
+public extern(c) candidate_hkdf: (
+    width: u32, ikm: ptr [1]u8, ikm_size: u32, salt: ptr [1]u8, salt_size: u32,
+    info: ptr [1]u8, info_size: u32, output: ptr mut [1]u8, output_size: u32) -> (status: i32) =
+    mut key := ikm.val[0..<1]
+    mut s := salt.val[0..<1]
+    mut context := info.val[0..<1]
+    mut dest: []mut u8 = output.val[0..<1]
+    unchecked begin
+        key = key[0..<usize(ikm_size)]
+        s = s[0..<usize(salt_size)]
+        context = context[0..<usize(info_size)]
+        dest = dest[0..<usize(output_size)]
+    end unchecked
+    status = 0
+    if width == 256 then
+        mut state: hmac.state_256 = zeroed
+        hkdf.init_256(state, s)
+        hkdf.update_256(state, key)
+        hkdf.finalize_256(state, context, dest) else (problem)
+            status = -1
+            if problem == hkdf.too_long then status = 1 end if
+        end
+    elsif width == 512 then
+        mut state: hmac.state_512 = zeroed
+        hkdf.init_512(state, s)
+        hkdf.update_512(state, key)
+        hkdf.finalize_512(state, context, dest) else (problem)
+            status = -1
+            if problem == hkdf.too_long then status = 1 end if
+        end
+    else
+        status = -1
+    end if
+end candidate_hkdf
+
+public main: () -> (code: i32) =
+    code = 0
+end main

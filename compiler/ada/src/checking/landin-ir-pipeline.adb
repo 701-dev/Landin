@@ -61,6 +61,7 @@ package body Landin.IR.Pipeline is
         (Into, Facts, Level, Options.Optimize);
       Landin.IR.In_Place.Run_On_Verified (Into, Facts, Options.Optimize);
       Landin.IR.Layout.Run_On_Verified (Into, Facts, Options.Optimize);
+      Into.Drop_Unused_Homes := not Keep_Locals;
    end Run_Passes;
 
    procedure Verify_Passes

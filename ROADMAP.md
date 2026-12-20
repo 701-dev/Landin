@@ -157,7 +157,7 @@ fourier-q31 instructions by 0.95% and 0.91%, all 22 big fixtures together
 by 2.33% and the 18 workloads' text by 0.55%. Fannkuch saved only two
 instructions because its swap already used register offsets. Text fell
 in aggregate on all eight measured targets. This settles `SR-3170`.
-SR-4102 records larger frames and a 0.14% RV64 speed instruction increase.
+`SR-4102` records larger frames and a 0.14% RV64 speed instruction increase.
 Board records and cycles passed in batch-50 (gate `50018152986`, boards
 `50018157632`).
 
@@ -452,7 +452,7 @@ original instructions on Linux, macOS and Windows arm64. Removed
 
 ### R16.99 — Hosted frames without a cell for a slot nothing reads
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -472,6 +472,15 @@ required; each of RV64's 17 workloads at or below its count before
 `R16.87`, or k-nucleotide's cause stated; no new spill in any measured
 workload; `R29.10`'s wipe and barrier controls passing on all eleven
 native targets; `SR-4102` deleted, or cut to what is left.
+
+Done: Hosted allocators omit unused private named scalar homes at size
+and speed, including RV64's stack fallback. Both wrapper frames fell to
+48 bytes with full debug unchanged. The earlier RV64 increase came from
+longer stack addresses in `rehash`. All 17 original counts beat the old
+baseline. Against this item's base, 12 of 19 fell and seven held steady.
+Spills stayed unchanged on all three Linux architectures. The eleven
+native wipe controls passed. This settles `SR-4102`. SR-4286 keeps the
+unnamed slots and SR-3050 the missing placement report.
 
 ### R16.100 — Named results and fields held in registers across a loop
 
@@ -2064,7 +2073,7 @@ carry. Both source pins reject constant and loop-bound edits. Batch 57 gate: run
 
 ### R29.110 — Wider vectors, differential runs and chunked input
 
-Status: planned
+Status: complete
 Depends on: R29.50, R29.70
 Review: required
 
@@ -2082,12 +2091,19 @@ primitive and compares a digest of the outputs on every target, the
 firmware and WebAssembly targets included.
 
 Exit evidence: counts by algorithm, file and disposition in
-`docs/crypto-verification.md`, the 128 other-length GCM cases and
+`docs/crypto-verification.md`, the 128 other-length AEAD cases and
 Ed25519's accepted and refused policy cases kept apart; the seeded run
 on the schedule with its case count stated, no unexplained difference,
 failed authentication leaving the output unchanged, and a seeded fault,
 one wrong padding byte, found by it; minimized failures replayed
 deterministically; the cross-target digest identical on every lane.
+
+Done: Both HKDF files add 169 cases. The 128 other IV lengths split
+into 119 GCM and nine ChaCha20-Poly1305 cases. The scheduled 2,098
+comparisons catch and reduce a padding fault to empty input. The digest
+fixture runs on all seven firmware emulator configurations, with a second
+map for the four where it exceeds 32 KiB. The corpus guide now names
+the required D698 prefix for a lane limit.
 
 ### R29.120 — Timing checked at useful strength, on two hosts and the boards
 
@@ -2509,7 +2525,7 @@ comment.
 
 ### R32.21 — The project guide and the manual, walked through
 
-Status: planned
+Status: complete
 Depends on: none
 
 `docs/starting.md`, `docs/refine.md`'s "Projects and packages" and
@@ -2531,6 +2547,26 @@ them; each command reachable within two clicks of the starting guide;
 `check.py`'s hold of `docs/refine.md` to the command reference clean and
 `docs/commands.md`'s example still run by the native CLI tests; the
 accuracy re-check finding no flag, default or failure rule lost.
+
+Done: `docs/starting.md` was walked from an empty directory with every
+command as written, on Linux x86-64 with the base's compiler and on
+macOS 26 arm64 with the published 0.2.14; both printed the same lines.
+The walk found the guide's L0704 claim wrong (a missing `needs` line is
+L0006), the emptied lock, the lower version a lock does not follow and
+the editor's false L0006, and the guide now names the C toolchain, a
+repository on disk through Git's `insteadOf`, the ignore line, a fresh
+clone and CI. "Projects and packages" is split by task with the
+manifest, lock and `vendor/` after, takes `docs/commands.md`'s `init`,
+`add`, `tree` and `doc` sections, and states what the editor checks;
+the manual has one exit-status table, per command, and one of
+environment variables. Each project command's `--help` names exactly
+the options its section gives, and each is one click from the guide.
+A Gemini newcomer audit and GPT accuracy audits ran before and after;
+of the re-checks' 17, 13, 4 and 3 items all were repaired but the
+editor's case of a file directly under `/`, declined with its reason.
+`roadmap/inputs/docs-pass-2026-12-19.md` records the pass and its
+transcript; `SR-4236` carries the commands' wording, and `SR-3914` the
+editor's.
 
 ### R32.22 — The library guide: finding a module, and the new modules' prose
 

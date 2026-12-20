@@ -4871,6 +4871,9 @@ private
       --  A pass changed the unit and left its verification to the end of
       --  the pipeline (`Landin.IR.Verifier.Verify_Pass`).
       Unverified : Boolean := False;
+      --  Only the optimized pipeline without full debug permits a
+      --  backend to discard a declared local's unused home.
+      Drop_Unused_Homes : Boolean := False;
       Caller_Sources : Caller_Source_Vectors.Vector;
       Ready      : Boolean := False;
       Items      : Item_Vectors.Vector;

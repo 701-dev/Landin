@@ -2232,7 +2232,14 @@ package body Landin.Backend.X86_64.Allocation is
                   else Saves and then not Permanent (Register)));
          begin
             for Index in 1 .. Slot_Count loop
-               if Eligible (Index) and then not Deferred (Index)
+               if not Has_Assembly and then Eligible (Index)
+                 and then Uses (Index) = 0 and then not Parameter_Slot (Index)
+                 and then Landin.IR.Liveness.Unused_Local
+                   (Of_Unit, Item, Landin.IR.Slot_Id (Index), Spans (Index))
+               then
+                  Result.Slot (Index).Kind := Absent;
+                  Result.Slot (Index).Home := 0;
+               elsif Eligible (Index) and then not Deferred (Index)
                  and then Uses (Index)
                    >= (if Parameter_Slot (Index) then 1 else 2)
                  and then not Landin.IR.Liveness.Is_Empty (Spans (Index))

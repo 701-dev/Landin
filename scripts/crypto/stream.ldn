@@ -1,0 +1,135 @@
+--  The native caller supplies non-null, disjoint buffers of the indicated
+--  lengths, each with at least one addressable element even when empty.
+--  Each size is a separate update, including zeros. HKDF takes salt in
+--  key and input key material in source. Status is 0 for success, 1 for
+--  HKDF too_long and -1 for a malformed request.
+import core/sha2
+import core/sha3
+import core/blake3
+import core/hmac
+import core/hkdf
+
+public extern(c) candidate_stream: (
+    algorithm: u32, source: ptr [1]u8, count: u32,
+    sizes: ptr [1]u32, parts: u32, key: ptr [1]u8, key_size: u32,
+    info: ptr [1]u8, info_size: u32, output: ptr mut [1]u8,
+    output_size: u32) -> (status: i32) =
+    mut data := source.val[0..<1]
+    mut lengths := sizes.val[0..<1]
+    mut k := key.val[0..<1]
+    mut context := info.val[0..<1]
+    mut dest: []mut u8 = output.val[0..<1]
+    unchecked begin
+        data = data[0..<usize(count)]
+        lengths = lengths[0..<usize(parts)]
+        k = k[0..<usize(key_size)]
+        context = context[0..<usize(info_size)]
+        dest = dest[0..<usize(output_size)]
+    end unchecked
+
+    status = -1
+    mut remaining := count
+    for size in lengths do
+        return when size > remaining
+        remaining = remaining - size
+    end for
+    return when remaining <> 0
+
+    mut at: usize = 0
+    if algorithm == 1 then
+        return when output_size <> 32
+        mut s := sha2.new_256()
+        for size in lengths do
+            sha2.update_256(s, data[at..<at + usize(size)])
+            at = at + usize(size)
+        end for
+        sha2.finalize_256(s, dest)
+    elsif algorithm == 2 then
+        return when output_size <> 64
+        mut s := sha2.new_512()
+        for size in lengths do
+            sha2.update_512(s, data[at..<at + usize(size)])
+            at = at + usize(size)
+        end for
+        sha2.finalize_512(s, dest)
+    elsif algorithm >= 3 and algorithm <= 8 then
+        mut s: sha3.state = zeroed
+        if algorithm == 3 then
+            return when output_size <> 28
+            s = sha3.new_224()
+        elsif algorithm == 4 then
+            return when output_size <> 32
+            s = sha3.new_256()
+        elsif algorithm == 5 then
+            return when output_size <> 48
+            s = sha3.new_384()
+        elsif algorithm == 6 then
+            return when output_size <> 64
+            s = sha3.new_512()
+        elsif algorithm == 7 then
+            s = sha3.shake_128()
+        else
+            s = sha3.shake_256()
+        end if
+        for size in lengths do
+            sha3.update(s, data[at..<at + usize(size)])
+            at = at + usize(size)
+        end for
+        sha3.finalize(s, dest)
+    elsif algorithm == 9 then
+        mut s: blake3.state = zeroed
+        blake3.init(s)
+        for size in lengths do
+            blake3.update(s, data[at..<at + usize(size)])
+            at = at + usize(size)
+        end for
+        blake3.finalize(s, dest)
+    elsif algorithm == 10 then
+        return when output_size <> 32
+        mut s: hmac.state_256 = zeroed
+        hmac.init_256(s, k)
+        for size in lengths do
+            hmac.update_256(s, data[at..<at + usize(size)])
+            at = at + usize(size)
+        end for
+        hmac.finalize_256(s, dest)
+    elsif algorithm == 11 then
+        return when output_size <> 64
+        mut s: hmac.state_512 = zeroed
+        hmac.init_512(s, k)
+        for size in lengths do
+            hmac.update_512(s, data[at..<at + usize(size)])
+            at = at + usize(size)
+        end for
+        hmac.finalize_512(s, dest)
+    elsif algorithm == 12 then
+        mut s: hmac.state_256 = zeroed
+        hkdf.init_256(s, k)
+        for size in lengths do
+            hkdf.update_256(s, data[at..<at + usize(size)])
+            at = at + usize(size)
+        end for
+        hkdf.finalize_256(s, context, dest) else (problem)
+            if problem == hkdf.too_long then status = 1 end if
+            return
+        end
+    elsif algorithm == 13 then
+        mut s: hmac.state_512 = zeroed
+        hkdf.init_512(s, k)
+        for size in lengths do
+            hkdf.update_512(s, data[at..<at + usize(size)])
+            at = at + usize(size)
+        end for
+        hkdf.finalize_512(s, context, dest) else (problem)
+            if problem == hkdf.too_long then status = 1 end if
+            return
+        end
+    else
+        return
+    end if
+    status = 0
+end candidate_stream
+
+public main: () -> (code: i32) =
+    code = 0
+end main
