@@ -1,8 +1,9 @@
 --  D6160: at speed, a loop whose float divisions of several steps do not
---  depend on each other makes them one vector division.  Each workload is
+--  depend on each other makes them one vector division.  The first three loops are
 --  computed twice, by the loop the speed objective packs and by a loop
 --  that first writes each step's quotient to an array, which it leaves
 --  alone, and the two are compared exactly.
+
 mut f64_v: [40]f64 = zeroed
 mut f64_terms: [40]f64 = zeroed
 mut f32_x: [40]f32 = zeroed
@@ -63,6 +64,32 @@ chained_reference: (n: usize, terms: []mut f64) -> (q: f64) =
     end for
 end chained_reference
 
+bits64: (x: f64) -> (b: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    b = view.val
+end bits64
+
+bits32: (x: f32) -> (b: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    b = view.val
+end bits32
+
+--- An ordered sum starting at negative zero stays negative only if
+--- every quotient has that sign, including the scalar tail.
+zeros64: (v: []f64) -> (s: f64) =
+    s = -0.0
+    for j in usize(0)..<lenof v do
+        s += v[j] / (f64(j) + 1.0)
+    end for
+end zeros64
+
+zeros32: (v: []f32) -> (s: f32) =
+    s = -0.0
+    for j in usize(0)..<lenof v do
+        s += v[j] / (f32(j) + 1.0)
+    end for
+end zeros32
+
 public main: () -> (code: i32) =
     code = 42
     for k in usize(0)..<40 do
@@ -97,5 +124,25 @@ public main: () -> (code: i32) =
                 return
             end if
         end for
+    end for
+    for k in usize(0)..<9 do
+        f64_v[k] = -0.0
+        f32_x[k] = -0.0
+    end for
+    if bits64(zeros64(f64_v[0..<9])) <> 0x8000000000000000
+      or bits32(zeros32(f32_x[0..<9])) <> 0x80000000 then
+        code = 5
+        return
+    end if
+    for k in usize(0)..<9 do
+        f64_v[k] = 0.0
+        f32_x[k] = 0.0
+        if bits64(zeros64(f64_v[0..<9])) <> 0
+          or bits32(zeros32(f32_x[0..<9])) <> 0 then
+            code = 6
+            return
+        end if
+        f64_v[k] = -0.0
+        f32_x[k] = -0.0
     end for
 end main

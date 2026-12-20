@@ -31,6 +31,7 @@ rounds_256: [64]u32 = [
 context_256: type = struct
     hash: [8]u32
     block: [64]u8
+    active: bool
     used: usize
     bytes: u64
 end context_256
@@ -41,6 +42,7 @@ public state_256: type = context_256
 --- Start a new SHA-256 message.
 public new_256: () -> (s: state_256) =
     s = zeroed
+    s.active = true
     s.hash = initial_256
 end new_256
 
@@ -49,7 +51,10 @@ compress_256: (inout s: state_256) -> none =
     mut words: [16]u32 = zeroed
     mut at: usize = 0
     for i in usize(0)..<16 do
-        words[i] = bits.read_u32(s.block, at, bits.big) else 0
+        words[i] = bits.read_u32(s.block, at, bits.big) else (problem)
+            _ = problem
+            compiler.unreachable()
+        end
     end for
     mut a: u32 = s.hash[0]
     mut b: u32 = s.hash[1]
@@ -107,6 +112,7 @@ end compress_256
 --- Append bytes. The message length is public and must stay below
 --- 2^61 bytes. An empty slice leaves the state unchanged.
 public update_256: (inout s: state_256, data: []u8) -> none =
+    panic.require(s.active)
     panic.require(u64(lenof data) <= 0x1fffffffffffffff - s.bytes)
     s.bytes = s.bytes + u64(lenof data)
     for i in 0..<lenof data do
@@ -126,6 +132,7 @@ end store_256
 --- Write the digest to exactly 32 bytes and erase the state.
 --- Start again with new_256 before using the state for another message.
 public finalize_256: (inout s: state_256, output: []mut u8) -> none =
+    panic.require(s.active)
     panic.require(lenof output == 32)
     s.block[s.used] = 0x80
     s.used = s.used + 1
@@ -147,5 +154,6 @@ public finalize_256: (inout s: state_256, output: []mut u8) -> none =
     raw: ptr mut [32]u8 = ptr(usize(addr s.hash))
     mem.zero_explicit(raw.val[0..<32])
     mem.zero_explicit(s.block[0..<64])
+    s.active = false
     s.bytes = 0
 end finalize_256

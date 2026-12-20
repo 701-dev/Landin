@@ -1,0 +1,9 @@
+import core/curve25519
+
+public main: () -> (code: i32) =
+    scalar: [32]u8 = zeroed
+    mut buffers: [33]u8 = zeroed
+    buffers[0] = 9
+    _ = curve25519.x25519(scalar, buffers[0..<32], buffers[1..<33])
+    code = 42
+end main

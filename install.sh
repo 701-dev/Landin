@@ -101,7 +101,7 @@ while [ "$#" -gt 0 ]; do
             if [ -f "$0" ] && grep -q '^#  Options:' "$0" 2>/dev/null; then
                 usage
             else
-                echo "usage: install.sh [--version VERSION] [--dir DIR] [--platform NAME] [--list]"
+                echo "usage: install.sh [--version VERSION] [--dir DIR] [--platform NAME] [--variant static|dynamic] [--list]"
                 echo "The script's own text explains each: https://www.701.dev/install.sh"
             fi
             exit 0 ;;

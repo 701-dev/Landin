@@ -404,3 +404,83 @@ ret
 call .Llandin_trap_report
 .4byte 19*4096+23
 .2byte 5+0*8192
+
+[equal_constant_time]
+.seh_proc equal_constant_time
+pushq %rbp
+.seh_pushreg %rbp
+movq %rsp, %rbp
+.seh_setframe %rbp, 0
+.seh_endprologue
+subq $144, %rsp
+movq %rbx, -104(%rbp)
+movq %r12, -112(%rbp)
+movq %r13, -120(%rbp)
+movq %r14, -128(%rbp)
+movq %r15, -136(%rbp)
+movq %rdi, %r8
+testq %r8, %r8
+jnz .L16_1_zero_arg_1_done
+leaq -80(%rbp), %rdi
+xorl %eax, %eax
+movq %rax, 0(%rdi)
+movq %rax, 8(%rdi)
+leaq -80(%rbp), %rax
+movq %rax, %r8
+.L16_1_zero_arg_1_done:
+testq %rsi, %rsi
+jnz .L16_1_zero_arg_2_done
+leaq -96(%rbp), %rdi
+xorl %eax, %eax
+movq %rax, 0(%rdi)
+movq %rax, 8(%rdi)
+leaq -96(%rbp), %rax
+movq %rax, %rsi
+.L16_1_zero_arg_2_done:
+.L16_1:
+movq (%r8), %rbx
+movq 8(%r8), %r10
+movq (%rsi), %r12
+movq 8(%rsi), %r13
+movb $0, %r14b
+cmpq %r13, %r10
+je .L16_3
+.L16_2:
+movzbl %r14b, %eax
+jmp .L16_1_epilogue
+.L16_3:
+movl $0, %r9d
+movq $0, %r8
+movq %r10, %r11
+jmp .L16_6
+.p2align 5
+.L16_4:
+movzbl (%rbx,%r8), %edi
+cmpq %r13, %r8
+jae .L16_V37_trap_range
+xorb (%r12,%r8), %dil
+movzbl %dil, %edi
+orl %edi, %r9d
+.L16_5:
+addq $1, %r8
+.L16_6:
+cmpq %r11, %r8
+jb .L16_4
+.L16_7:
+cmpl $0, %r9d
+sete %al
+movzbl %al, %r14d
+movzbl %r14b, %eax
+.L16_1_epilogue:
+movq -104(%rbp), %rbx
+movq -112(%rbp), %r12
+movq -120(%rbp), %r13
+movq -128(%rbp), %r14
+movq -136(%rbp), %r15
+leaq (%rbp), %rsp
+popq %rbp
+ret
+.L16_V37_trap_range:
+call .Llandin_trap_report
+.4byte 8*4096+34
+.2byte 6+0*8192

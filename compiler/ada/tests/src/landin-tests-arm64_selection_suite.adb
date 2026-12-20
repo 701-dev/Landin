@@ -1530,11 +1530,15 @@ package body Landin.Tests.Arm64_Selection_Suite is
         & "    r = s[0] + s[1]" & LF
         & "end across" & LF
         & Pressure
-        & "public indexed: (a: [2]f64, b: [4]f32) -> (r: f64) =" & LF
-        & "    x := a + a" & LF
-        & "    y := b + b" & LF
-        & "    u: [2]f64 = [of x[1]]" & LF
-        & "    v: [4]f32 = [of y[3]]" & LF
+        & "public indexed: (a: [][2]f64, b: [][4]f32) -> (r: f64) =" & LF
+        & "    x := a[0]" & LF
+        & "    y := b[0]" & LF
+        & "    cols := a[1]" & LF
+        & "    rows := b[1]" & LF
+        & "    n: usize = 2" & LF
+        & "    m: usize = 4" & LF
+        & "    u: [2]f64 = [of cols[n - 1]]" & LF
+        & "    v: [4]f32 = [of rows[m - 1]]" & LF
         & "    f := compiler.fused_multiply_add(x, u, x)" & LF
         & "    g := compiler.fused_multiply_add(v, y, y)" & LF
         & "    r = f[0] + f64(g[1])" & LF

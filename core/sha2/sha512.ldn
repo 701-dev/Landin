@@ -43,6 +43,7 @@ rounds_512: [80]u64 = [
 context_512: type = struct
     hash: [8]u64
     block: [128]u8
+    active: bool
     used: usize
     high: u64
     bytes: u64
@@ -54,6 +55,7 @@ public state_512: type = context_512
 --- Start a new SHA-512 message.
 public new_512: () -> (s: state_512) =
     s = zeroed
+    s.active = true
     s.hash = initial_512
 end new_512
 
@@ -62,7 +64,10 @@ compress_512: (inout s: state_512) -> none =
     mut words: [16]u64 = zeroed
     mut at: usize = 0
     for i in usize(0)..<16 do
-        words[i] = bits.read_u64(s.block, at, bits.big) else 0
+        words[i] = bits.read_u64(s.block, at, bits.big) else (problem)
+            _ = problem
+            compiler.unreachable()
+        end
     end for
     mut a: u64 = s.hash[0]
     mut b: u64 = s.hash[1]
@@ -120,6 +125,7 @@ end compress_512
 --- Append bytes. The message length is public and must stay below
 --- 2^125 bytes. An empty slice leaves the state unchanged.
 public update_512: (inout s: state_512, data: []u8) -> none =
+    panic.require(s.active)
     s.bytes = s.bytes +% u64(lenof data)
     if s.bytes < u64(lenof data) then
         s.high = s.high + 1
@@ -142,6 +148,7 @@ end store_512
 --- Write the digest to exactly 64 bytes and erase the state.
 --- Start again with new_512 before using the state for another message.
 public finalize_512: (inout s: state_512, output: []mut u8) -> none =
+    panic.require(s.active)
     panic.require(lenof output == 64)
     s.block[s.used] = 0x80
     s.used = s.used + 1
@@ -161,6 +168,7 @@ public finalize_512: (inout s: state_512, output: []mut u8) -> none =
     raw: ptr mut [64]u8 = ptr(usize(addr s.hash))
     mem.zero_explicit(raw.val[0..<64])
     mem.zero_explicit(s.block[0..<128])
+    s.active = false
     s.bytes = 0
     s.high = 0
 end finalize_512

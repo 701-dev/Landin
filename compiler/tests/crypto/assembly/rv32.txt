@@ -397,3 +397,87 @@ addi sp, sp, 16
 ret
 .L4_1_trap:
 unimp
+
+[equal_constant_time]
+addi sp, sp, -16
+sw x8, 8(sp)
+sw ra, 12(sp)
+addi x8, sp, 16
+addi sp, sp, -32
+sw x9, 12(sp)
+sw x18, 8(sp)
+sw x19, 4(sp)
+mv x6, x10
+mv x9, x6
+bnez x6, .Llandin_step_40
+addi x5, x8, -24
+sw zero, 0(x5)
+sw zero, 4(x5)
+addi x6, x8, -24
+mv x9, x6
+.Llandin_step_40:
+mv x6, x11
+mv x18, x6
+bnez x6, .Llandin_step_42
+addi x5, x8, -32
+sw zero, 0(x5)
+sw zero, 4(x5)
+addi x6, x8, -32
+mv x18, x6
+.Llandin_step_42:
+.L8_1:
+lw x12, 0(x9)
+lw x17, 4(x9)
+mv x14, x17
+lw x11, 0(x18)
+mv x6, x18
+addi x6, x6, 4
+lw x16, 0(x6)
+mv x9, x16
+li x18, 0
+beq x17, x16, .L8_3
+.L8_2:
+mv x10, x18
+li x31, 0
+j .L8_1_exit
+.L8_3:
+li x16, 0
+li x17, 0
+mv x13, x14
+j .L8_6
+.p2align 2
+.L8_4:
+add x15, x12, x17
+lbu x10, 0(x15)
+bgeu x17, x9, .L8_1_trap
+add x15, x11, x17
+lbu x19, 0(x15)
+xor x15, x10, x19
+slli x15, x15, 24
+srli x15, x15, 24
+mv x5, x15
+mv x10, x5
+or x16, x16, x10
+.L8_5:
+addi x17, x17, 1
+.L8_6:
+bltu x17, x13, .L8_4
+.L8_7:
+li x17, 0
+xor x15, x16, x17
+seqz x15, x15
+mv x18, x15
+mv x10, x15
+li x31, 0
+j .L8_1_exit
+.L8_1_exit:
+lw x9, 12(sp)
+lw x18, 8(sp)
+lw x19, 4(sp)
+lw ra, 44(sp)
+addi sp, x8, -16
+lw x8, 8(sp)
+addi sp, sp, 16
+ret
+.L8_1_trap:
+unimp

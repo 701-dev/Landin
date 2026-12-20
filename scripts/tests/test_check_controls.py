@@ -1099,6 +1099,22 @@ class Citations(unittest.TestCase):
                 [str(root / "ROADMAP.md")])]
         self.assertEqual(said, ["%s is cited and not defined" % missing])
 
+    def test_a_standard_function_name_in_the_roadmap_is_no_finding(self):
+        #  RFC 7748's X25519 is spelt like a finding; an unknown finding
+        #  beside it is still reported.
+        from check_controls import tree
+        missing = "X%d" % 9926
+        text = ("# Roadmap\n\nX25519 and X448 exchange keys.\n\n"
+                "%s is cited.\n" % missing)
+        written = {"ROADMAP.md": text, "tour.md": "# Tour\n",
+                   "spec.md": "# Spec\n"}
+        written.update({name: "# Prototype\n"
+                        for name in checker.PROTOTYPE_FILES})
+        with tree(written=written) as root:
+            said = [why for _, _, why in checker.check_citations(
+                [str(root / "ROADMAP.md")])]
+        self.assertEqual(said, ["%s is cited and not defined" % missing])
+
 
 class UntrackedNotes(unittest.TestCase):
     """A refused file Git does not track is said to be untracked, with
@@ -2445,6 +2461,37 @@ class Transcriptions(unittest.TestCase):
         self.assertEqual(
             checker.test_evidence_text('a "L0001";  --  not evidence\nb\n'),
             "b\n")
+
+    def test_a_code_inside_a_longer_literal_is_refused_with_its_form(self):
+        #  A case writing "error[L0702]" owns nothing; both refusals say
+        #  the code must stand whole as one quoted literal, and how.
+        from check_controls import tree
+        inputs = ["compiler/tests/diagnostics.matrix", "compiler/ada/src",
+                  "compiler/ada/tests", "compiler/tests/fixtures",
+                  "spec.md", "tour.md"]
+        with tree(copied=inputs) as root:
+            source = (root / "compiler/ada/tests/src"
+                      / "landin-tests-commands_suite.adb")
+            text = source.read_text()
+            whole = '"error[" & "L0702" & "]'
+            self.assertEqual(text.count(whole), 1)
+            source.write_text(text.replace(whole, '"error[L0702]'))
+            said = [why for _, _, why in checker.check_diagnostic_matrix(True)]
+            owner = [why for why in said
+                     if why.startswith("L0702 has no test owner")]
+            self.assertEqual(len(owner), 1, said)
+            self.assertIn('quoted literal, "L0702", not inside a longer one',
+                          owner[0])
+            case = [why for why in said if why.startswith(
+                "L0702 has no case of the invocation that raises it")]
+            self.assertEqual(len(case), 1, said)
+            self.assertIn('quoted literal, "L0702"', case[0])
+            self.assertIn('write "error[" & "L0702" & "]" rather than'
+                          ' "error[L0702]"', case[0])
+            source.write_text(text)
+            said = [why for _, _, why in checker.check_diagnostic_matrix(True)]
+            self.assertFalse([why for why in said
+                              if why.startswith("L0702")], said)
 
     def test_a_fixture_naming_a_missing_fix_result_is_reported(self):
         from check_controls import tree

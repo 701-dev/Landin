@@ -489,16 +489,33 @@ two_over_pi_f32: [30]u32 = [
     0x34ddc0db, 0xddc0db62, 0xc0db6295, 0xdb629599, 0x6295993c, 0x95993c43,
     0x993c4390, 0x3c439041, 0x439041fe, 0x9041fe51, 0x41fe5163, 0xfe5163ab]
 
---  The high 64 bits of a·b less at most 2, from three 32-bit products:
---  the low halves' product and the carries out of the middle ones are
---  dropped, the same on every target.
-multiply_high: (a: u64, b: u64) -> (result: u64) =
-    ah := a >> 32
-    al := a & 0xffffffff
-    bh := b >> 32
-    bl := b & 0xffffffff
-    result = (ah *% bh) +% ((ah *% bl) >> 32) +% ((al *% bh) >> 32)
-end multiply_high
+--  The intercept and slope of the first reciprocal estimate. Loading the
+--  slope whole keeps its two halves from folding before D4820 sees them.
+reciprocal_seed: [2]u64 = [0xb4b4b4b4b4b4b4b4, 0x7878787878787878]
+
+--  D4820 selects one high multiply from this expression. Keep both
+--  middle carries, including the contribution of the low product.
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+    multiply_high: (x: u64, y: u64) -> (high: u64) =
+        high = (x >> 32) * (y >> 32)
+               + (((x >> 32) * (y & 0xffffffff)
+                   + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32)) >> 32)
+               + (((((x >> 32) * (y & 0xffffffff)
+                     + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32))
+                    & 0xffffffff)
+                   + (x & 0xffffffff) * (y >> 32)) >> 32)
+    end multiply_high
+else
+    --  Without that instruction use three products of halves. Dropping
+    --  the low product and middle carries costs at most two low units.
+    multiply_high: (a: u64, b: u64) -> (result: u64) =
+        ah := a >> 32
+        al := a & 0xffffffff
+        bh := b >> 32
+        bl := b & 0xffffffff
+        result = (ah *% bh) +% ((ah *% bl) >> 32) +% ((al *% bh) >> 32)
+    end multiply_high
+end if
 
 --  How many zeros lead a nonzero x, which here is at most 18.
 leading_zeros_f32: (x: u32) -> (count: u32) =
@@ -510,10 +527,10 @@ leading_zeros_f32: (x: u32) -> (count: u32) =
     end while
 end leading_zeros_f32
 
---  `value`, at least 2^32, rounded to the nearest f32, ties to even: the
---  float unit's conversion on a 64-bit host, and elsewhere by hand,
---  since libgcc converts a 64-bit integer through f64.
-fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+--  `value`, at least 2^32, rounded to the nearest f32, ties to even:
+--  the native conversion where it does not pull in soft double (D5900).
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64
+  or compiler.arch == rv32 or (compiler.arch == cortex_m0 and not compiler.feature.thumb2) then
     integer_to_f32: (value: u64) -> (result: f32) =
         result = f32(value)
     end integer_to_f32
@@ -592,14 +609,14 @@ trig_f32: (x: f32, mode: u32) -> (result: f32) =
         mut sine: u64 = 0
         mut deep: bool = false
         if mode == 2 or not odd then
-            mut p: u32 = 0xa838e726 - u32((uh * 0xeeaa4030) >> 38)
-            p = 0x99696322 - u32((uh * u64(p)) >> 37)
-            p = 0xa335e339 - u32((uh * u64(p)) >> 36)
             mut far: u64 = y
             if rest < 0x400000000000 then
                 far = (rest << 18) | ((extra & 0xffffffff) >> 14)
                 deep = true
             end if
+            mut p: u32 = 0xa838e726 - u32((uh * 0xeeaa4030) >> 38)
+            p = 0x99696322 - u32((uh * u64(p)) >> 37)
+            p = 0xa335e339 - u32((uh * u64(p)) >> 36)
             sine = multiply_high(far, 0xc90fdaa22167cfe0
                                       - multiply_high(u, 0x52aef39895e8a896 - ((uh * u64(p)) >> 4)))
         end if
@@ -630,7 +647,7 @@ trig_f32: (x: f32, mode: u32) -> (result: f32) =
             bottom = bottom << u64(beneath)
             --  2^62/d for d = bottom·2^-64 in [1/2, 1), within 1/17 and
             --  then each step squaring the error.
-            mut inverse: u64 = 0xb4b4b4b4b4b4b4b4 - multiply_high(bottom, 0x7878787878787878)
+            mut inverse: u64 = reciprocal_seed[0] - multiply_high(bottom, reciprocal_seed[1])
             mut steps: u32 = 4
             while steps > 0 do
                 inverse = multiply_high(inverse, 0x8000000000000000 - multiply_high(bottom, inverse)) << 2

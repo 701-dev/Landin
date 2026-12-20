@@ -57,9 +57,30 @@ def secret_parameters(body, name, signatures=SCALAR_SECRETS):
     return {params[i - 1][0] for i in positions}
 
 
+def status_comparison(body, operation="NOT_EQUAL_TO"):
+    """Identify the final zero test feeding a bool return slot."""
+    result = re.search(r"^  slot (\d+) \S+ bool return$", body, re.M)
+    status = re.search(
+        rf"^    (\d+) {operation} bool <- (\d+) (\d+)\n"
+        r"    \d+ STORE slot (\d+) <- \1\n"
+        r"(?:    (\d+) LOAD bool slot \4\n    \d+ LEAVE <- \5|    \d+ LEAVE <- \1)$",
+        body, re.M)
+    if (not result or not status or result[1] != status[4]
+            or not re.search(rf"^    {status[3]} NUMBER u32 0$", body, re.M)):
+        raise ValueError(f"{body.split()[2]}: expected final zero test")
+    return status[1]
+
+
+def audit_equality(body):
+    """Audit the shared byte comparison, permitting only its returned bit."""
+    name = body.split()[2]
+    audit(body, kernels=(name,), disclosure=status_comparison(body, "EQUAL_TO"))
+
+
 def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
           products=("poly_block", "poly_init", "poly_finish"),
-          forwarders=(), public_inputs=False, disclosure=None):
+          forwarders=(), public_inputs=False, public_calls=(), disclosure=None, status=None,
+          helpers=()):
     name = body.split()[2]
     slots = secret_parameters(body, name, signatures)
     values = set()
@@ -102,7 +123,7 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
     aliases = {slot: addresses[defs[0]] for slot, defs in stores.items()
                if len(defs) == 1 and addresses.get(defs[0]) in aggregates}
     # Compiler-generated call status slots cannot be addressed by the kernel.
-    status = set(re.findall(r" CALL .* failure slot (\d+) <-", body))
+    failures = set(re.findall(r" CALL .* failure slot (\d+) <-", body))
     # An indexed address into caller-owned state cannot name a local
     # scalar. Require a single definition from the original reference.
     # Every indirect load remains secret.
@@ -135,7 +156,7 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
     reloads = {}
     instructions = []
     calls = set(re.findall(r"^  inline \d+ callee \d+ (\S+)", body, re.M))
-    allowed = {*kernels, "read_u32", "zero_explicit"}
+    allowed = {*kernels, *helpers, "read_u32", "zero_explicit"}
     if kernels and calls - allowed:
         raise ValueError(f"{name}: review new inline call {sorted(calls - allowed)}")
     for line in body.splitlines():
@@ -153,10 +174,10 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
             if not match or match[2] not in allowed:
                 raise ValueError(f"{name}: review new call {line}")
             calls.add(match[2])
-            if match[1] != "none" and not public_inputs:
+            if match[1] != "none" and not public_inputs and match[2] not in public_calls:
                 values.add(number)
         elif op == "CALL":
-            if not re.search(r" (read_u32|read_u64|mix|zero_explicit|"
+            if not re.search(r" (read_u32|read_u64|mix|zero_explicit|require_separate|"
                              r"(?:init|new|update|finalize)_(?:256|512)) signature ", before):
                 raise ValueError(f"{name}: review new call {line}")
             if " read_u" in before:
@@ -167,7 +188,7 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
             values.add(number)
         elif op in ("LOAD", "LOAD_ELEMENT", "LOAD_FIELD"):
             kind = before.split()[0]
-            if storage and public.isdisjoint(storage) and status.isdisjoint(storage):
+            if storage and public.isdisjoint(storage) and failures.isdisjoint(storage):
                 reloads.setdefault(kind, set()).add(number)
                 if op != "LOAD" and kind in ("u8", "u32", "u64") and not public_inputs:
                     values.add(number)
@@ -216,8 +237,8 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
                 if len(refs) != len(types) or any(
                         ref in values and i not in positions for i, ref in enumerate(refs, 1)):
                     raise ValueError(f"{name}: unexpected secret argument {line}")
-            elif kernels and op == "LEAVE" and name in (
-                    *signatures, "gcm_word", "gcm_difference", "chacha_diff"):
+            elif kernels and op == "LEAVE" and (
+                    disclosure is not None or name in (*signatures, "gcm_word")):
                 # The caller marks the whole result secret.
                 continue
             elif op == "WRAPPING_MULTIPLY" and name in products and (
@@ -230,10 +251,15 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
             elif op.startswith(("SHIFT_", "ROTATE_")):
                 if refs[-1] in values:
                     raise ValueError(f"{name}: secret shift {line}")
-            elif number == disclosure and op == "NOT_EQUAL_TO":
+            elif number == disclosure and op in ("EQUAL_TO", "NOT_EQUAL_TO"):
                 # Only a caller-checked final status. Keep taint on the
                 # result so even this bit cannot drive a branch or lookup.
                 pass
+            elif number == status and op in ("EQUAL_TO", "NOT_EQUAL_TO"):
+                # A wrapper's one disclosed status: whether the whole fold
+                # is zero. Its truth value is the result the caller sees,
+                # so it may choose the path and be returned.
+                continue
             elif op in SINK or op not in {
                 "BITWISE_XOR", "BITWISE_OR", "BITWISE_AND", "COMPLEMENT",
                 "WRAPPING_ADD", "WRAPPING_SUBTRACT", "CONVERSION", "CHOOSE",
