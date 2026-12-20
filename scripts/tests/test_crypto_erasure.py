@@ -169,9 +169,9 @@ class ClearLengths(unittest.TestCase):
 class Report(unittest.TestCase):
     """The report counts a control only as a contiguous copy in the region."""
 
-    def run_report(self, rows):
+    def run_report(self, rows, target="linux-x86-64"):
         family = erasure.Family("only", "Only", [erasure.Entry("e", "", [])])
-        args = types.SimpleNamespace(refine=None, target=["linux-x86-64"], all=False)
+        args = types.SimpleNamespace(refine=None, target=[target], all=False)
         with mock.patch.object(erasure, "families", return_value=[family]), \
                 mock.patch.object(erasure, "report_rows", return_value=rows), \
                 mock.patch("sys.stdout"):
@@ -180,6 +180,12 @@ class Report(unittest.TestCase):
     def test_a_copy_passes(self):
         self.assertEqual(self.run_report(
             [("control", "control key", "copy in the region, 32 bytes from 90 below its top")]), 0)
+
+    def test_one_spilled_word_fails_on_the_covered_targets(self):
+        rows = [("control", "key", "copy in the region, 32 bytes"),
+                ("entry", "key", "spilled word in the region, 8 bytes")]
+        for target in erasure.HOSTED:
+            self.assertEqual(self.run_report(rows, target), int(target != "linux-rv64"))
 
     def test_a_control_that_reached_the_floor_fails(self):
         self.assertEqual(self.run_report(
@@ -194,14 +200,41 @@ class Report(unittest.TestCase):
 class Compiled(unittest.TestCase):
     """With a compiler: the control is found and the x25519 family is clean."""
 
+    def test_return_clears_follow_the_last_use(self):
+        from scripts.crypto import machine_flow as flow
+
+        # open returns a scalar after the tag check and a conditional
+        # decrypt. write_u64 has both success and failure exits.
+        with tempfile.TemporaryDirectory() as work:
+            for target, clear, scratch, ret in (
+                    ("linux-x86-64", "rep stosb", "xorl %r11d, %r11d", "ret"),
+                    ("linux-arm64", "str xzr, [x9], #8", "mov x17, xzr", "ret"),
+                    ("cortex-m0", "str r2, [r3]", "mov r3, r2", "bx lr")):
+                isa = flow.isa_for(target)
+                for fixture, name in (("library-shared-gcm", "core.gcm.open"),
+                                      ("crypto-erasure-sha2", "core.bits.write_u64")):
+                    with self.subTest(target=target, routine=name):
+                        dump, code = flow.compile_source(
+                            os.environ["LANDIN_REFINE"], flow.FIXTURES / fixture / "main.ldn",
+                            target, flow.LEVELS[target][0], "size/auto", work)
+                        body = isa.function(code, isa.symbols(code, flow.routines(dump)[0]), name)
+                        lines = [line.strip() for line in body.splitlines()]
+                        self.assertEqual(lines.count(ret), 1)
+                        self.assertLess(lines.index(scratch), lines.index(ret))
+                        finish = body.rindex(scratch)
+                        start = body.rindex(clear, 0, finish)
+                        self.assertLess(body.rindex("gcm_wipe" if name.endswith("open")
+                                                    else "write_u32"), start)
+                        self.assertNotIn("call ", body[start:finish])
+                        self.assertNotIn("bl ", body[start:finish])
+
     def test_the_report_finds_the_control_and_nothing_else(self):
         refine = Path(os.environ["LANDIN_REFINE"])
         family = next(f for f in erasure.families() if f.name == "x25519")
         with tempfile.TemporaryDirectory() as work:
             rows = erasure.report_rows(refine, family, "linux-x86-64", "size/auto", work)
         self.assertTrue(any(r[0] == "control" and r[2].startswith("copy") for r in rows))
-        self.assertFalse([r for r in rows if r[0] != "control"
-                          and not r[2].startswith("spilled")])
+        self.assertFalse([r for r in rows if r[0] != "control"])
 
 
     def test_the_report_finds_a_copy_that_overlaps_a_shorter_match(self):
