@@ -4,7 +4,7 @@
 > 32 TB*. Move fast, keep the pointers, and let the compiler tell you
 > when you are being an idiot.
 
-**Status: version 0.2.14. Landin programs build and run on Linux,
+**Status: version 0.2.15. Landin programs build and run on Linux,
 macOS, FreeBSD, Windows and WebAssembly, and firmware builds for
 Cortex-M, RV32 and Xtensa microcontrollers.**
 
