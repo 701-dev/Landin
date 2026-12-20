@@ -21,9 +21,10 @@ and `--target=NAME` names another.
 
 What a host needs for another target is that target's linker, and the one
 target a host cannot link is `darwin-arm64` anywhere but on a Mac, since
-Apple's linker runs only there. Checking a program, formatting it, and
-`--emit=asm` or `--emit=ir` need no linker and work for every target on
-every host. There is no `refine` for Windows itself: a Windows program is
+Apple's linker runs only there. Checking a program, formatting it and
+`--emit=ir` need no linker and work for every target on every host, and
+so does `--emit=asm` for every target but the three WebAssembly ones,
+which write their module directly and refuse it. There is no `refine` for Windows itself: a Windows program is
 built on another host, or under WSL.
 
 A cell is the strongest evidence the gate has for that host building that
@@ -32,9 +33,10 @@ target, and hovering over it names the gate's lanes:
 - `run`: linked on the host, and the image run: natively, under an
   emulator, in a virtual machine, or on a runner of the target's own.
 - `linked`: linked on the host and measured, never run.
-- `emitted`: its assembly emitted on the host and held to the other
-  hosts' byte for byte. With the target's linker installed a link is
-  expected to work, and the gate does not try it.
+- `emitted`: its assembly, or for a WebAssembly target its module,
+  emitted on the host and held to the other hosts' byte for byte. For a
+  target that links, with its linker installed a link is expected to
+  work, and the gate does not try it.
 - `run, outside the gate`: linked and run on the host in a named run that
   is no lane of the gate.
 - a dash: nothing checks it.

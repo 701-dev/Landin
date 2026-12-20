@@ -2592,7 +2592,7 @@ Done: Cortex-M, RV32, Xtensa and WebAssembly each have a page,
 `docs/target-xtensa.md` and `docs/target-wasm.md`, that says what works,
 runs a first program under QEMU, Wasmtime, Node or a browser, says how
 to package it for a board and then carries the family's contracts,
-moved from `docs/targets.md`, which fell from 1,735 lines to about 920
+moved from `docs/targets.md`, which fell from 1,735 lines to 925
 and opens with a table of every target `refine targets` lists, one click
 from each recipe. The site groups the pages with it and the target
 matrix, so the item gates alone, as the board guide's edit already
@@ -2602,7 +2602,9 @@ them are described against the workflow, and the board guide names its
 ports by family. Every recipe ran as written, a missing preopened
 directory, a Node without JSPI and a page without cross-origin isolation
 among them, and the transcripts, the audits' dispositions and a local
-repeat of the `wasm` job are in `roadmap/inputs/docs-pass-2026-12-20.md`.
+repeat of the `wasm` job, with the debug compiler alone and a local
+Chromium in place of the pinned one, are in
+`roadmap/inputs/docs-pass-2026-12-20.md`.
 Gemini's newcomer audit and GPT's accuracy audit ran before, GPT's
 re-check four times after, the last finding no meaning lost. The board
 guide's misstated tool defaults are fixed. `SR-4436` (a folded constant

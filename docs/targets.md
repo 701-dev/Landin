@@ -622,7 +622,11 @@ platform's assembler and linker. The relation that sentence needs is stated
 here and gated by
 [`compiler/tests/test_determinism.py`](../compiler/tests/test_determinism.py),
 which the gate runs with both compiler build modes on Linux and on macOS. The
-test exercises each target's default CPU feature level.
+test exercises nine targets, each at its default CPU feature level: the
+Linux, macOS and FreeBSD hosted targets, Cortex-M, RV32 and Xtensa;
+Windows and WebAssembly are outside it. The gate's cross-host manifest,
+which compares the emitted assembly or module of every target but
+`synthetic-32` across hosts, is a separate check.
 
 Two compilations are *equivalent closures* when they agree on the source
 bytes, the module closure, the target, the selected CPU feature level (default
