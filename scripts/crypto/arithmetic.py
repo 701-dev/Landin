@@ -16,7 +16,7 @@ def sources(core=CORE):
     scalar = (core / "curve25519/scalar.ldn").read_text()
     for name, body, digest in (
         ("Poly1305", poly, "85415b0afe6ea39c3dbbb520364c5cfd2735638f175a46ee053895daff441d47"),
-        ("Ed25519", scalar, "f8427577a598fedf36e64998cd98106763d5cc461daa5c3d6865281ded498275"),
+        ("Ed25519", scalar, "f83a0dad8e46d0af1a5b339ae80e9570946f1acfe8dceb0d51982087cc3e1161"),
     ):
         if hashlib.sha256(body.encode()).hexdigest() != digest:
             raise ValueError(f"{name} source changed: review the arithmetic model against it")

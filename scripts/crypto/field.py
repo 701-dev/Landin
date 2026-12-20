@@ -86,102 +86,128 @@ fe_mul: (inout dst: [17]u32, a: []u32, b: []u32) -> none =
     mem.zero_explicit(raw.val[0..<136])
     fe_reduce(dst)
 end fe_mul
-fe_sq: (inout dst: [17]u32, a: []u32) -> none =
-    mut t: [34]u32 = zeroed
-    for i in usize(0)..<17 do
-        digit := a[i]
-        twice := digit +% digit
-        for j in usize(0)..<i do
-            product := twice *% a[j]
-            t[i + j] = t[i + j] +% (product & 32767)
-            t[i + j + 1] = t[i + j + 1] +% (product >> 15)
+fixed if compiler.os == freestanding then
+    fe_sq: (inout dst: [17]u32, a: []u32) -> none =
+        fe_mul(dst, a, a)
+    end fe_sq
+    fe_inv: (inout dst: [17]u32, a: []u32) -> none =
+        mut x: [17]u32 = zeroed
+        mut y: [17]u32 = zeroed
+        fe_sq(x, a)
+        for i in usize(0)..<249 do
+            fe_mul(y, x, a)
+            fe_sq(x, y)
         end for
-        diagonal := digit *% digit
-        t[i + i] = t[i + i] +% (diagonal & 32767)
-        t[i + i + 1] = t[i + i + 1] +% (diagonal >> 15)
-    end for
-    for i in usize(0)..<17 do
-        dst[i] = t[i] +% (t[i + 17] *% @sq_high)
-    end for
-    raw: ptr mut [136]u8 = ptr(usize(addr t))
-    mem.zero_explicit(raw.val[0..<136])
-    fe_reduce(dst)
-end fe_sq
-fe_inv: (inout dst: [17]u32, a: []u32) -> none =
-    mut scratch: [17]u32 = zeroed
-    mut x: [17]u32 = zeroed
-    mut y: [17]u32 = zeroed
-    mut z: [17]u32 = zeroed
-    fe_sq(x, a)
-    fe_sq(y, x)
-    fe_sq(z, y)
-    fe_mul(y, z, a)
-    fe_mul(z, x, y)
-    fe_sq(x, z)
-    fe_mul(scratch, x, y)
-    fe_sq(x, scratch)
-    for i in usize(0)..<2 do
-        fe_sq(dst, x)
-        fe_sq(x, dst)
-    end for
-    fe_mul(y, x, scratch)
-    fe_sq(scratch, y)
-    fe_sq(dst, scratch)
-    for i in usize(0)..<4 do
-        fe_sq(scratch, dst)
-        fe_sq(dst, scratch)
-    end for
-    fe_mul(x, dst, y)
-    fe_sq(scratch, x)
-    fe_sq(dst, scratch)
-    for i in usize(0)..<9 do
-        fe_sq(scratch, dst)
-        fe_sq(dst, scratch)
-    end for
-    fe_mul(scratch, dst, x)
-    fe_sq(x, scratch)
-    fe_sq(dst, x)
-    for i in usize(0)..<4 do
-        fe_sq(x, dst)
-        fe_sq(dst, x)
-    end for
-    fe_mul(x, dst, y)
-    fe_sq(y, x)
-    fe_sq(dst, y)
-    for i in usize(0)..<24 do
-        fe_sq(y, dst)
-        fe_sq(dst, y)
-    end for
-    fe_mul(scratch, dst, x)
-    fe_sq(y, scratch)
-    fe_sq(dst, y)
-    for i in usize(0)..<49 do
-        fe_sq(y, dst)
-        fe_sq(dst, y)
-    end for
-    fe_mul(y, dst, scratch)
-    fe_sq(scratch, y)
-    fe_sq(dst, scratch)
-    for i in usize(0)..<24 do
-        fe_sq(scratch, dst)
-        fe_sq(dst, scratch)
-    end for
-    fe_mul(scratch, dst, x)
-    fe_sq(y, scratch)
-    for i in usize(0)..<2 do
-        fe_sq(x, y)
         fe_sq(y, x)
-    end for
-    fe_mul(dst, y, z)
-    raw_x: ptr mut [68]u8 = ptr(usize(addr x))
-    raw_y: ptr mut [68]u8 = ptr(usize(addr y))
-    raw_z: ptr mut [68]u8 = ptr(usize(addr z))
-    mem.zero_explicit(raw_x.val[0..<68])
-    mem.zero_explicit(raw_y.val[0..<68])
-    mem.zero_explicit(raw_z.val[0..<68])
-    temp: ptr mut [68]u8 = ptr(usize(addr scratch))
-    mem.zero_explicit(temp.val[0..<68])
-end fe_inv
+        fe_mul(x, y, a)
+        fe_sq(y, x)
+        fe_sq(x, y)
+        fe_mul(y, x, a)
+        fe_sq(x, y)
+        fe_mul(dst, x, a)
+        raw_x: ptr mut [68]u8 = ptr(usize(addr x))
+        raw_y: ptr mut [68]u8 = ptr(usize(addr y))
+        mem.zero_explicit(raw_x.val[0..<68])
+        mem.zero_explicit(raw_y.val[0..<68])
+    end fe_inv
+else
+    fe_sq: (inout dst: [17]u32, a: []u32) -> none =
+        mut t: [34]u32 = zeroed
+        for i in usize(0)..<17 do
+            digit := a[i]
+            twice := digit +% digit
+            for j in usize(0)..<i do
+                product := twice *% a[j]
+                t[i + j] = t[i + j] +% (product & 32767)
+                t[i + j + 1] = t[i + j + 1] +% (product >> 15)
+            end for
+            diagonal := digit *% digit
+            t[i + i] = t[i + i] +% (diagonal & 32767)
+            t[i + i + 1] = t[i + i + 1] +% (diagonal >> 15)
+        end for
+        for i in usize(0)..<17 do
+            dst[i] = t[i] +% (t[i + 17] *% @sq_high)
+        end for
+        raw: ptr mut [136]u8 = ptr(usize(addr t))
+        mem.zero_explicit(raw.val[0..<136])
+        fe_reduce(dst)
+    end fe_sq
+    fe_inv: (inout dst: [17]u32, a: []u32) -> none =
+        mut scratch: [17]u32 = zeroed
+        mut x: [17]u32 = zeroed
+        mut y: [17]u32 = zeroed
+        mut z: [17]u32 = zeroed
+        fe_sq(x, a)
+        fe_sq(y, x)
+        fe_sq(z, y)
+        fe_mul(y, z, a)
+        fe_mul(z, x, y)
+        fe_sq(x, z)
+        fe_mul(scratch, x, y)
+        fe_sq(x, scratch)
+        for i in usize(0)..<2 do
+            fe_sq(dst, x)
+            fe_sq(x, dst)
+        end for
+        fe_mul(y, x, scratch)
+        fe_sq(scratch, y)
+        fe_sq(dst, scratch)
+        for i in usize(0)..<4 do
+            fe_sq(scratch, dst)
+            fe_sq(dst, scratch)
+        end for
+        fe_mul(x, dst, y)
+        fe_sq(scratch, x)
+        fe_sq(dst, scratch)
+        for i in usize(0)..<9 do
+            fe_sq(scratch, dst)
+            fe_sq(dst, scratch)
+        end for
+        fe_mul(scratch, dst, x)
+        fe_sq(x, scratch)
+        fe_sq(dst, x)
+        for i in usize(0)..<4 do
+            fe_sq(x, dst)
+            fe_sq(dst, x)
+        end for
+        fe_mul(x, dst, y)
+        fe_sq(y, x)
+        fe_sq(dst, y)
+        for i in usize(0)..<24 do
+            fe_sq(y, dst)
+            fe_sq(dst, y)
+        end for
+        fe_mul(scratch, dst, x)
+        fe_sq(y, scratch)
+        fe_sq(dst, y)
+        for i in usize(0)..<49 do
+            fe_sq(y, dst)
+            fe_sq(dst, y)
+        end for
+        fe_mul(y, dst, scratch)
+        fe_sq(scratch, y)
+        fe_sq(dst, scratch)
+        for i in usize(0)..<24 do
+            fe_sq(scratch, dst)
+            fe_sq(dst, scratch)
+        end for
+        fe_mul(scratch, dst, x)
+        fe_sq(y, scratch)
+        for i in usize(0)..<2 do
+            fe_sq(x, y)
+            fe_sq(y, x)
+        end for
+        fe_mul(dst, y, z)
+        raw_x: ptr mut [68]u8 = ptr(usize(addr x))
+        raw_y: ptr mut [68]u8 = ptr(usize(addr y))
+        raw_z: ptr mut [68]u8 = ptr(usize(addr z))
+        mem.zero_explicit(raw_x.val[0..<68])
+        mem.zero_explicit(raw_y.val[0..<68])
+        mem.zero_explicit(raw_z.val[0..<68])
+        temp: ptr mut [68]u8 = ptr(usize(addr scratch))
+        mem.zero_explicit(temp.val[0..<68])
+    end fe_inv
+end if
 
 fe_decode: (inout dst: [17]u32, bytes: []u8) -> none =
     mut packed: u32 = 0
@@ -412,26 +438,25 @@ def reduction(c):
 
 
 def inverse():
-    # Evaluate the source-pinned instruction schedule on symbolic exponents.
-    # Updates read all operands before replacing the destination, as proved
-    # for the aliased arithmetic loops above.
-    body = ARITHMETIC.split("fe_inv:", 1)[1].split("end fe_inv", 1)[0]
-    values = {"a": "1"}
-    definitions = []
-    # Expand the fixed loops before evaluating each call in source order.
-    body = re.sub(r"for i in usize\(0\)\.\.<(\d+) do(.*?)end for",
-                  lambda m: m[2] * int(m[1]), body, flags=re.S)
-    for line in map(str.strip, body.splitlines()):
-        if call := re.fullmatch(r"fe_(sq|mul)\((\w+), (\w+)(?:, (\w+))?\)", line):
-            op, dst, left, right = call.groups()
-            term = (f"(* 2 {values[left]})" if op == "sq"
-                    else f"(+ {values[left]} {values[right]})")
-            name = f"e{len(definitions)}"
-            definitions.append(f"(define-fun {name} () Int {term})")
-            values[dst] = name
-    return Model("QF_LIA", "\n".join(definitions), (
-        Obligation("Fermat exponent", f"(= {values['dst']} {P-2})"),
-    ))
+    # The source match fixes both schedules, including the loop bounds.
+    # Expand the loops and evaluate each call on symbolic exponents.
+    definitions, claims = [], []
+    for body in ARITHMETIC.split("fe_inv:")[1:]:
+        values = {"a": "1"}
+        body = re.sub(r"for i in usize\(0\)\.\.<(\d+) do(.*?)end for",
+                      lambda m: m[2] * int(m[1]), body.split("end fe_inv")[0], flags=re.S)
+        for line in map(str.strip, body.splitlines()):
+            if call := re.fullmatch(r"fe_(sq|mul)\((\w+), (\w+)(?:, (\w+))?\)", line):
+                op, dst, left, right = call.groups()
+                term = (f"(* 2 {values[left]})" if op == "sq"
+                        else f"(+ {values[left]} {values[right]})")
+                name = f"e{len(definitions)}"
+                definitions.append(f"(define-fun {name} () Int {term})")
+                values[dst] = name
+        claims.append(Obligation(f"Fermat exponent {len(claims)+1}", f"(= {values['dst']} {P-2})"))
+    if len(claims) != 2:
+        raise ValueError("expected both inversion schedules")
+    return Model("QF_LIA", "\n".join(definitions), tuple(claims))
 
 
 def codec(decode):

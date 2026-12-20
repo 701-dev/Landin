@@ -75,11 +75,12 @@ PRODUCTS = {MODULE + name for name in ("fe_reduce", "fe_mul", "fe_sq", "ed_mul_a
 # Some profiles only forward buffer addresses. Require the operation that
 # consumes them to be present as a call or inlined body in those profiles.
 FORWARDERS = {
+    MODULE + "fe_sq": MODULE + "fe_mul",
     MODULE + "fe_inv": MODULE + "fe_mul",
     MODULE + "x_step": MODULE + "fe_mul",
     MODULE + "ed_wipe": "core.mem.zero_explicit",
     MODULE + "ed_add": MODULE + "fe_mul",
-    MODULE + "ed_double": MODULE + "fe_mul",
+    MODULE + "ed_double": MODULE + "ed_add",
     MODULE + "ed_base": MODULE + "fe_mul",
     MODULE + "ed_base_encoded": MODULE + "ed_encode",
     MODULE + "ed_hash": "core.sha2.finalize_512",

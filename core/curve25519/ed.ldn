@@ -19,36 +19,47 @@ ed_d: [17]u32 = [
 ed_sqrt_m1: [17]u32 = [
     8368, 5149, 27805, 10096, 18316, 9724, 427, 8588, 10031,
     30639, 25847, 26628, 12980, 15329, 5104, 4672, 11139]
---  Two-column fixed-base comb. Each row stores (y-x, y+x, 2dxy)
---  for B, [2^128]B or their sum in affine coordinates, in that order.
---  The implicit zero digit uses (1,1,0).
-ed_comb_minus_1: [17]u32 = [
-    4414, 11905, 25623, 26753, 27449, 10263, 16756, 7375, 2557,
-    7956, 20898, 3105, 31324, 588, 9790, 6089, 17661]
-ed_comb_plus_1: [17]u32 = [
-    15237, 27416, 20251, 32228, 24978, 29057, 29118, 18838, 17103,
-    31365, 24976, 23108, 21104, 5964, 3317, 20125, 1999]
-ed_comb_product_1: [17]u32 = [
-    10856, 3829, 18454, 24136, 18922, 5464, 2291, 27892, 3110,
-    1715, 12149, 23534, 1441, 3253, 10179, 15796, 28433]
-ed_comb_minus_2: [17]u32 = [
-    15943, 22139, 21899, 31187, 2949, 22452, 5411, 29980, 6647,
-    26853, 17685, 7977, 4108, 31402, 17801, 29939, 4868]
-ed_comb_plus_2: [17]u32 = [
-    3746, 22875, 4862, 16856, 2117, 4477, 31237, 23457, 23337,
-    8587, 27680, 29377, 8881, 30581, 25516, 9458, 11092]
-ed_comb_product_2: [17]u32 = [
-    7422, 21945, 21321, 17600, 20663, 26907, 20450, 3541, 2620,
-    29580, 32741, 32527, 15776, 15058, 24331, 28438, 17512]
-ed_comb_minus_3: [17]u32 = [
-    14830, 10054, 13548, 19089, 21138, 6930, 21531, 10514, 29061,
-    27105, 21171, 20950, 28158, 20101, 7760, 13789, 18903]
-ed_comb_plus_3: [17]u32 = [
-    26440, 18296, 7735, 2241, 28530, 5697, 22580, 4094, 6375,
-    30563, 18201, 3570, 24405, 1961, 13333, 6962, 9889]
-ed_comb_product_3: [17]u32 = [
-    26141, 6829, 2254, 10194, 6561, 27173, 20912, 3740, 1305,
-    23395, 13982, 27323, 8775, 7608, 27199, 22513, 19999]
+
+--  The 32 KiB firmware profile shares the variable-base ladder and addition.
+fixed if compiler.os == freestanding then
+    ed_bx: [17]u32 = [
+        21786, 7755, 13698, 19121, 31532, 9396, 22565, 5731, 23657,
+        11704, 18423, 10001, 27658, 19071, 29531, 7017, 8553]
+    ed_by: [17]u32 = [
+        26200, 19660, 6553, 13107, 26214, 19660, 6553, 13107, 26214,
+        19660, 6553, 13107, 26214, 19660, 6553, 13107, 26214]
+else
+    --  Two-column fixed-base comb. Each row stores (y-x, y+x, 2dxy)
+    --  for B, [2^128]B or their sum in affine coordinates, in that order.
+    --  The implicit zero digit uses (1,1,0).
+    ed_comb_minus_1: [17]u32 = [
+        4414, 11905, 25623, 26753, 27449, 10263, 16756, 7375, 2557,
+        7956, 20898, 3105, 31324, 588, 9790, 6089, 17661]
+    ed_comb_plus_1: [17]u32 = [
+        15237, 27416, 20251, 32228, 24978, 29057, 29118, 18838, 17103,
+        31365, 24976, 23108, 21104, 5964, 3317, 20125, 1999]
+    ed_comb_product_1: [17]u32 = [
+        10856, 3829, 18454, 24136, 18922, 5464, 2291, 27892, 3110,
+        1715, 12149, 23534, 1441, 3253, 10179, 15796, 28433]
+    ed_comb_minus_2: [17]u32 = [
+        15943, 22139, 21899, 31187, 2949, 22452, 5411, 29980, 6647,
+        26853, 17685, 7977, 4108, 31402, 17801, 29939, 4868]
+    ed_comb_plus_2: [17]u32 = [
+        3746, 22875, 4862, 16856, 2117, 4477, 31237, 23457, 23337,
+        8587, 27680, 29377, 8881, 30581, 25516, 9458, 11092]
+    ed_comb_product_2: [17]u32 = [
+        7422, 21945, 21321, 17600, 20663, 26907, 20450, 3541, 2620,
+        29580, 32741, 32527, 15776, 15058, 24331, 28438, 17512]
+    ed_comb_minus_3: [17]u32 = [
+        14830, 10054, 13548, 19089, 21138, 6930, 21531, 10514, 29061,
+        27105, 21171, 20950, 28158, 20101, 7760, 13789, 18903]
+    ed_comb_plus_3: [17]u32 = [
+        26440, 18296, 7735, 2241, 28530, 5697, 22580, 4094, 6375,
+        30563, 18201, 3570, 24405, 1961, 13333, 6962, 9889]
+    ed_comb_product_3: [17]u32 = [
+        26141, 6829, 2254, 10194, 6561, 27173, 20912, 3740, 1305,
+        23395, 13982, 27323, 8775, 7608, 27199, 22513, 19999]
+end if
 
 ed_wipe: (inout p: ed_point) -> none =
     first: ptr mut [1]u8 = ptr(usize(addr p))
@@ -95,34 +106,40 @@ ed_add: (p: ptr mut ed_point, q: ptr ed_point) -> none =
     mem.zero_explicit(third.val[0..<68])
 end ed_add
 
---  RFC 8032 section 5.1.4 doubling for a = -1. In its notation
---  H = A+B, G = A-B, F = 2Z^2+G and E = H-(X+Y)^2 give the same
---  outputs as negating all four factors E,F,G,H together.
-ed_double: (inout p: ed_point) -> none =
-    mut scratch: [17]u32 = zeroed
-    mut h: [17]u32 = zeroed
-    mut f: [17]u32 = zeroed
-    fe_add(p.t, p.x, p.y)
-    fe_sq(f, p.x)
-    fe_sq(p.x, p.y)
-    fe_sq(p.y, p.t)
-    fe_add(h, f, p.x)
-    fe_sub(scratch, h, p.y)
-    fe_sub(p.t, f, p.x)
-    fe_sq(p.x, p.z)
-    fe_add(p.z, p.x, p.x)
-    fe_add(f, p.z, p.t)
-    fe_mul(p.y, p.t, h)
-    fe_mul(p.z, f, p.t)
-    fe_mul(p.x, scratch, f)
-    fe_mul(p.t, scratch, h)
-    first: ptr mut [68]u8 = ptr(usize(addr h))
-    second: ptr mut [68]u8 = ptr(usize(addr f))
-    mem.zero_explicit(first.val[0..<68])
-    mem.zero_explicit(second.val[0..<68])
-    temp: ptr mut [68]u8 = ptr(usize(addr scratch))
-    mem.zero_explicit(temp.val[0..<68])
-end ed_double
+fixed if compiler.os == freestanding then
+    ed_double: (inout p: ed_point) -> none =
+        ed_add(addr p, addr p)
+    end ed_double
+else
+    --  RFC 8032 section 5.1.4 doubling for a = -1. In its notation
+    --  H = A+B, G = A-B, F = 2Z^2+G and E = H-(X+Y)^2 give the same
+    --  outputs as negating all four factors E,F,G,H together.
+    ed_double: (inout p: ed_point) -> none =
+        mut scratch: [17]u32 = zeroed
+        mut h: [17]u32 = zeroed
+        mut f: [17]u32 = zeroed
+        fe_add(p.t, p.x, p.y)
+        fe_sq(f, p.x)
+        fe_sq(p.x, p.y)
+        fe_sq(p.y, p.t)
+        fe_add(h, f, p.x)
+        fe_sub(scratch, h, p.y)
+        fe_sub(p.t, f, p.x)
+        fe_sq(p.x, p.z)
+        fe_add(p.z, p.x, p.x)
+        fe_add(f, p.z, p.t)
+        fe_mul(p.y, p.t, h)
+        fe_mul(p.z, f, p.t)
+        fe_mul(p.x, scratch, f)
+        fe_mul(p.t, scratch, h)
+        first: ptr mut [68]u8 = ptr(usize(addr h))
+        second: ptr mut [68]u8 = ptr(usize(addr f))
+        mem.zero_explicit(first.val[0..<68])
+        mem.zero_explicit(second.val[0..<68])
+        temp: ptr mut [68]u8 = ptr(usize(addr scratch))
+        mem.zero_explicit(temp.val[0..<68])
+    end ed_double
+end if
 
 ed_swap: (inout a: [17]u32, inout b: [17]u32, mask: u32) -> none =
     for i in usize(0)..<17 do
@@ -160,61 +177,72 @@ ed_mul: (inout p: ed_point, inout q: ed_point, scalar: []u8) -> none =
     ed_wipe(q)
 end ed_mul
 
---  Each step doubles the accumulator, then adds a masked affine
---  table entry. All callers supply one 32-byte little-endian scalar.
-ed_base: (inout p: ed_point, scalar: []u8) -> none =
-    mut scratch: [17]u32 = zeroed
-    mut minus: [17]u32 = zeroed
-    mut plus: [17]u32 = zeroed
-    mut product: [17]u32 = zeroed
-    ed_wipe(p)
-    p.y[0] = 1
-    p.z[0] = 1
-    mut bit: usize = 128
-    while bit > 0 do
-        bit = bit - 1
-        ed_double(p)
-        shift := u32(bit & 7)
-        lo := (u32(scalar[bit >> 3]) >> shift) & 1
-        hi := (u32(scalar[16 + (bit >> 3)]) >> shift) & 1
-        digit := lo | (hi << 1)
-        m1 := bits.ct_eq(digit, 1)
-        m2 := bits.ct_eq(digit, 2)
-        m3 := bits.ct_eq(digit, 3)
-        for i in usize(0)..<17 do
-            minus[i] = (ed_comb_minus_1[i] & m1) | (ed_comb_minus_2[i] & m2) | (ed_comb_minus_3[i] & m3)
-            plus[i] = (ed_comb_plus_1[i] & m1) | (ed_comb_plus_2[i] & m2) | (ed_comb_plus_3[i] & m3)
-            product[i] = (ed_comb_product_1[i] & m1) | (ed_comb_product_2[i] & m2) | (ed_comb_product_3[i] & m3)
-        end for
-        unit := bits.ct_eq(digit, 0) & 1
-        minus[0] = minus[0] | unit
-        plus[0] = plus[0] | unit
-        --  Mixed complete addition with affine Z = 1. Form C = T * 2dxy
-        --  before reusing T to form A and B. D = 2Z.
-        fe_mul(scratch, product, p.t)
-        fe_sub(p.t, p.y, p.x)
-        fe_mul(product, minus, p.t)
-        fe_add(minus, p.y, p.x)
-        fe_mul(p.x, plus, minus)
-        fe_add(p.y, p.z, p.z)
-        fe_sub(minus, p.x, product)
-        fe_add(p.z, p.x, product)
-        fe_sub(product, p.y, scratch)
-        fe_add(plus, p.y, scratch)
-        fe_mul(p.y, plus, p.z)
-        fe_mul(p.t, minus, p.z)
-        fe_mul(p.z, product, plus)
-        fe_mul(p.x, minus, product)
-    end while
-    first: ptr mut [68]u8 = ptr(usize(addr minus))
-    second: ptr mut [68]u8 = ptr(usize(addr plus))
-    third: ptr mut [68]u8 = ptr(usize(addr product))
-    mem.zero_explicit(first.val[0..<68])
-    mem.zero_explicit(second.val[0..<68])
-    mem.zero_explicit(third.val[0..<68])
-    temp: ptr mut [68]u8 = ptr(usize(addr scratch))
-    mem.zero_explicit(temp.val[0..<68])
-end ed_base
+fixed if compiler.os == freestanding then
+    ed_base: (inout p: ed_point, scalar: []u8) -> none =
+        mut q: ed_point = zeroed
+        q.x = ed_bx
+        q.y = ed_by
+        q.z[0] = 1
+        fe_mul(q.t, ed_bx, ed_by)
+        ed_mul(p, q, scalar)
+    end ed_base
+else
+    --  Each step doubles the accumulator, then adds a masked affine
+    --  table entry. All callers supply one 32-byte little-endian scalar.
+    ed_base: (inout p: ed_point, scalar: []u8) -> none =
+        mut scratch: [17]u32 = zeroed
+        mut minus: [17]u32 = zeroed
+        mut plus: [17]u32 = zeroed
+        mut product: [17]u32 = zeroed
+        ed_wipe(p)
+        p.y[0] = 1
+        p.z[0] = 1
+        mut bit: usize = 128
+        while bit > 0 do
+            bit = bit - 1
+            ed_double(p)
+            shift := u32(bit & 7)
+            lo := (u32(scalar[bit >> 3]) >> shift) & 1
+            hi := (u32(scalar[16 + (bit >> 3)]) >> shift) & 1
+            digit := lo | (hi << 1)
+            m1 := bits.ct_eq(digit, 1)
+            m2 := bits.ct_eq(digit, 2)
+            m3 := bits.ct_eq(digit, 3)
+            for i in usize(0)..<17 do
+                minus[i] = (ed_comb_minus_1[i] & m1) | (ed_comb_minus_2[i] & m2) | (ed_comb_minus_3[i] & m3)
+                plus[i] = (ed_comb_plus_1[i] & m1) | (ed_comb_plus_2[i] & m2) | (ed_comb_plus_3[i] & m3)
+                product[i] = (ed_comb_product_1[i] & m1) | (ed_comb_product_2[i] & m2) | (ed_comb_product_3[i] & m3)
+            end for
+            unit := bits.ct_eq(digit, 0) & 1
+            minus[0] = minus[0] | unit
+            plus[0] = plus[0] | unit
+            --  Mixed complete addition with affine Z = 1. Form C = T * 2dxy
+            --  before reusing T to form A and B. D = 2Z.
+            fe_mul(scratch, product, p.t)
+            fe_sub(p.t, p.y, p.x)
+            fe_mul(product, minus, p.t)
+            fe_add(minus, p.y, p.x)
+            fe_mul(p.x, plus, minus)
+            fe_add(p.y, p.z, p.z)
+            fe_sub(minus, p.x, product)
+            fe_add(p.z, p.x, product)
+            fe_sub(product, p.y, scratch)
+            fe_add(plus, p.y, scratch)
+            fe_mul(p.y, plus, p.z)
+            fe_mul(p.t, minus, p.z)
+            fe_mul(p.z, product, plus)
+            fe_mul(p.x, minus, product)
+        end while
+        first: ptr mut [68]u8 = ptr(usize(addr minus))
+        second: ptr mut [68]u8 = ptr(usize(addr plus))
+        third: ptr mut [68]u8 = ptr(usize(addr product))
+        mem.zero_explicit(first.val[0..<68])
+        mem.zero_explicit(second.val[0..<68])
+        mem.zero_explicit(third.val[0..<68])
+        temp: ptr mut [68]u8 = ptr(usize(addr scratch))
+        mem.zero_explicit(temp.val[0..<68])
+    end ed_base
+end if
 
 ed_encode: (p: ptr ed_point, output: []mut u8) -> none =
     mut inverse: [17]u32 = zeroed
