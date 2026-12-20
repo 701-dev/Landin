@@ -5,6 +5,7 @@ The compiled matrix and controls run as scripts/crypto/evidence.py checks."""
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "crypto"))
@@ -12,6 +13,16 @@ sys.path.insert(0, str(ROOT / "compiler" / "tests" / "crypto"))
 
 import machine as M  # noqa: E402
 import machine_flow as F  # noqa: E402
+
+
+class ParameterTests(unittest.TestCase):
+    def test_fixed_alternatives(self):
+        name = "core.curve25519.fe_sq"
+        self.assertEqual(F.source_params(name), [("dst", True, None), ("a", False, 4)])
+        with patch.object(Path, "read_text", return_value=(
+                "    fe_sq: (a: []u32) -> none\n    fe_sq: (a: []mut u32) -> none")):
+            with self.assertRaisesRegex(M.Refusal, "parameter lists differ"):
+                F.source_params(name)
 
 
 def run(target, code, args, regions=None, calls=None, policy=frozenset()):
