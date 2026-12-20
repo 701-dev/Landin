@@ -2564,7 +2564,7 @@ an idle end of input and an oversized body agreeing with the fixtures;
 
 ### R32.23 — Targets, firmware and WebAssembly guides
 
-Status: planned
+Status: active
 Depends on: none
 
 Since the last read of `docs/targets.md` and `docs/target-matrix.md`,
