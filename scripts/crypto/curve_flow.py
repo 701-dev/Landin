@@ -75,17 +75,21 @@ PRODUCTS = {MODULE + name for name in ("fe_reduce", "fe_mul", "fe_sq", "ed_mul_a
 # Some profiles only forward buffer addresses. Require the operation that
 # consumes them to be present as a call or inlined body in those profiles.
 FORWARDERS = {
-    MODULE + "fe_sq": MODULE + "fe_mul",
     MODULE + "fe_inv": MODULE + "fe_mul",
     MODULE + "x_step": MODULE + "fe_mul",
     MODULE + "ed_wipe": "core.mem.zero_explicit",
     MODULE + "ed_add": MODULE + "fe_mul",
-    MODULE + "ed_double": MODULE + "ed_add",
+    MODULE + "ed_double": MODULE + "fe_mul",
     MODULE + "ed_base": MODULE + "fe_mul",
     MODULE + "ed_base_encoded": MODULE + "ed_encode",
     MODULE + "ed_hash": "core.sha2.finalize_512",
     MODULE + "ed_public": MODULE + "ed_expand",
     MODULE + "ed_sign": MODULE + "ed_mul_add",
+}
+COMPACT_FORWARDERS = {
+    **FORWARDERS,
+    MODULE + "fe_sq": MODULE + "fe_mul",
+    MODULE + "ed_double": MODULE + "ed_add",
 }
 # Verification can branch on public encodings. Keep its entry and the
 # helpers which do so unreachable from secret-bearing kernels.
@@ -93,7 +97,7 @@ PUBLIC = {MODULE + name for name in (
     "ed_decode_negative", "ed_equation", "ed_verify")}
 
 
-def check_kernel(body):
+def check_kernel(body, forwarders=FORWARDERS):
     name = body.split()[2]
     if name not in SIGNATURES:
         raise ValueError(f"unknown kernel {name}")
@@ -119,7 +123,7 @@ def check_kernel(body):
     if f" result {result} signature " not in body.partition("\n")[0]:
         raise ValueError(f"{name}: unexpected result signature")
     audit(body, kernels=CALLS if name in PUBLIC else CALLS - PUBLIC - {EQUALITY},
-          signatures=SIGNATURES, products=PRODUCTS, forwarders=FORWARDERS,
+          signatures=SIGNATURES, products=PRODUCTS, forwarders=forwarders,
           public_inputs=name in PUBLIC, public_calls=(OVERLAPS,),
           disclosure=status_comparison(body) if name == MODULE + "x25519" else None)
 
@@ -142,13 +146,13 @@ def routines(dump):
         yield header[2], re.sub(r" pointee \d+$", "", body, flags=re.M)
 
 
-def check_dump(dump):
+def check_dump(dump, forwarders=FORWARDERS):
     seen = set()
     for name, body in routines(dump):
         if name not in SIGNATURES or name in seen:
             raise ValueError(f"unexpected or duplicate kernel {name}")
         seen.add(name)
-        check_kernel(body)
+        check_kernel(body, forwarders)
     if missing := SIGNATURES.keys() - seen:
         raise ValueError(f"missing kernels {sorted(missing)}")
     return len(seen)
@@ -160,7 +164,8 @@ def check(refine, target, profile, ir):
     subprocess.run([refine, "compile", "--library=.", "--target=" + target,
                     "--optimize=" + optimize, "--specialize=" + specialize,
                     "--emit=ir-annotated", SOURCE, "-o", ir], check=True)
-    return check_dump(ir.read_text())
+    compact = target in ("cortex-m0", "rv32", "xtensa")
+    return check_dump(ir.read_text(), COMPACT_FORWARDERS if compact else FORWARDERS)
 
 
 def main():
