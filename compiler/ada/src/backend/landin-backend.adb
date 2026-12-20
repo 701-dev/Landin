@@ -1387,7 +1387,8 @@ package body Landin.Backend is
           "core/sha2" | "core/sha3" | "core/blake3" | "core/hmac"
           | "core/hkdf" | "core/chacha" | "core/gcm" | "core/curve25519"
           --  SHA-512 passes its chaining words by value to this writer.
-          or else (Landin.Resolution.Module_Path_Of (Meanings, Id) = "core/bits"
+          or else (Landin.Resolution.Module_Path_Of (Meanings, Id)
+                     = "core/bits"
             and then Landin.Source.Names.Spelling
               (Names, Landin.Resolution.Name_Of (Meanings, Id))
               in "write_u64" | "write_u32"));
