@@ -605,8 +605,21 @@ branch to `.Llandin_clear_return` on Cortex-M0.
 | All other scanned entries | 28/105 | 46/184 | 4/10 |
 
 The hosted report on RV64 still found 189 short matches across the
-four profiles. RV32 and Xtensa retain the 16-byte fixture threshold
-and have no register or frame clearing convention.
+four profiles. To repeat the eight-byte measurement on firmware, copy
+each generated program to a separate file, change only
+`window: usize = 16` to `window: usize = 8`, then use the
+[firmware runner](../environments/cortex-m/README.md) or
+[Xtensa runner](../environments/xtensa/README.md) with `--program`
+and the checkout as `--root`. These measurements leave the committed
+16-byte fixtures unchanged. Each program stops at its first match.
+
+On Cortex-M0 all 48 programs returned 42. On both RV32 lanes nine
+of the 47 programs that fit found a match. SHA-3 update did at every
+profile, SHA-512 update and HMAC-SHA-512 and HKDF-SHA-512 init at
+none/off, and SHA-512 finalize at size/off and size/auto. Ed25519
+signing still exceeded flash at none/off. On both Xtensa chips the
+two matches in 48 programs were SHA-512 finalize and SHA-3 update at
+none/off. These backends have no return clearing convention.
 
 ## Timing checks
 
