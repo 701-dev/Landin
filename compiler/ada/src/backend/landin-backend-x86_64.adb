@@ -4166,6 +4166,50 @@ package body Landin.Backend.X86_64 is
                   end loop;
                end;
             end if;
+            if Clears_Frame (Of_Unit, Meanings, Names, Item) then
+               --  Keep the result across STOS and the error in r10.
+               if Result in Landin.Types.Scalar_Name then
+                  case Size_Of (Result, Facts) is
+                     when Landin.Targets.Byte_1 =>
+                        Emit ("movzbl %al, %edx");
+                     when Landin.Targets.Byte_2 =>
+                        Emit ("movzwl %ax, %edx");
+                     when Landin.Targets.Byte_4 =>
+                        Emit ("movl %eax, %edx");
+                     when others =>
+                        Emit ("movq %rax, %rdx");
+                  end case;
+               end if;
+               Emit ("xorl %eax, %eax");
+               Emit ("movq %rsp, %rdi");
+               Emit ("movq $" & Trimmed
+                 (Landin.Targets.Byte_Count'Image (Extent (Layout)))
+                 & ", %rcx");
+               Emit ("cld");
+               Emit ("rep stosb");
+               if Result in Landin.Types.Scalar_Name then
+                  Emit ("movq %rdx, %rax");
+               end if;
+               Emit ("xorl %edx, %edx");
+               Emit ("xorl %edi, %edi");
+               Emit ("xorl %esi, %esi");
+               Emit ("xorl %r8d, %r8d");
+               Emit ("xorl %r9d, %r9d");
+               if Landin.IR.Signature_Errors
+                 (Of_Unit, Landin.IR.Signature_Of (Of_Unit, Item))
+                 = Landin.IR.No_Atom_Set
+               then
+                  Emit ("xorl %r10d, %r10d");
+               end if;
+               Emit ("xorl %r11d, %r11d");
+               for Index in 0 .. 15 loop
+                  declare
+                     X : constant String := "%xmm" & Trimmed (Index'Image);
+                  begin
+                     Emit ("pxor " & X & ", " & X);
+                  end;
+               end loop;
+            end if;
             --  Windows' unwinder reads an epilogue only in the forms it
             --  knows, of which restoring the stack pointer by LEA from the
             --  frame pointer is one and MOV is not.
@@ -10378,6 +10422,14 @@ package body Landin.Backend.X86_64 is
                      end if;
 
                      if Stack_Bytes > 0 then
+                        if Clears_Frame (Of_Unit, Meanings, Names, Item) then
+                           Emit ("xorl %edx, %edx");
+                           for I in 1 .. Stack_Bytes / 8 loop
+                              Emit ("movq %rdx, " & Trimmed
+                                (Landin.Targets.Byte_Count'Image
+                                  ((I - 1) * 8)) & "(%rsp)");
+                           end loop;
+                        end if;
                         Emit ("addq $"
                               & Trimmed
                                   (Landin.Targets.Byte_Count'Image
@@ -10485,6 +10537,9 @@ package body Landin.Backend.X86_64 is
 
                when Landin.IR.Fail =>
                   Emit ("movl " & Value_Operand (Operand (1)) & ", %r10d");
+                  if Clears_Frame (Of_Unit, Meanings, Names, Item) then
+                     Emit ("xorl %eax, %eax");
+                  end if;
                   Emit_Epilogue (Value);
             end case;
             declare

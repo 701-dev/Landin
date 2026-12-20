@@ -1370,6 +1370,30 @@ package body Landin.Backend is
       return (if Path = "" then "main" else Path) & "." & Spelling;
    end Qualified_Symbol;
 
+   function Clears_Frame
+     (Of_Unit  : Landin.IR.Unit;
+      Meanings : Landin.Resolution.Table;
+      Names    : Landin.Source.Names.Table;
+      Item     : Landin.IR.Item_Id) return Boolean
+   is
+      use type IR.Signature_Id;
+      Id : constant IR.Declaration_Id := IR.Declares (Of_Unit, Item);
+      Sig : constant IR.Signature_Id := IR.Signature_Of (Of_Unit, Item);
+   begin
+      return Id /= IR.No_Declaration
+        and then Sig /= IR.No_Signature
+        and then not IR.Signature_Uses_C_ABI (Of_Unit, Sig)
+        and then (Landin.Resolution.Module_Path_Of (Meanings, Id) in
+          "core/sha2" | "core/sha3" | "core/blake3" | "core/hmac"
+          | "core/hkdf" | "core/chacha" | "core/gcm" | "core/curve25519"
+          --  SHA-512 passes its chaining words by value to this writer.
+          or else (Landin.Resolution.Module_Path_Of (Meanings, Id)
+                     = "core/bits"
+            and then Landin.Source.Names.Spelling
+              (Names, Landin.Resolution.Name_Of (Meanings, Id))
+              in "write_u64" | "write_u32"));
+   end Clears_Frame;
+
    function Symbol_Declaration
      (Of_Unit : Landin.IR.Unit;
       Item    : Landin.IR.Item_Id) return Landin.IR.Declaration_Id

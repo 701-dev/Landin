@@ -563,6 +563,14 @@ package Landin.Backend is
       Firmware_Entry : Landin.IR.Item_Id := Landin.IR.No_Item)
       return Boolean;
 
+   --  Library policy for native integer routines. Never infer the
+   --  module from a linker spelling, which may omit it or be overridden.
+   function Clears_Frame
+     (Of_Unit  : Landin.IR.Unit;
+      Meanings : Landin.Resolution.Table;
+      Names    : Landin.Source.Names.Table;
+      Item     : Landin.IR.Item_Id) return Boolean;
+
    --  D417: the symbol an item takes when another item of the program
    --  holds its own spelling.  Its module's logical path with every `/`
    --  a `.`, or `main` for the entry module, then `.` and the spelling:

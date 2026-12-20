@@ -4311,6 +4311,23 @@ package body Landin.Backend.Arm64 is
                Emit (".cfi_remember_state");
             end if;
             Restore_Saves;
+            if Clears_Frame (Of_Unit, Meanings, Names, Item) then
+               Emit ("mov x9, sp");
+               Move_Units (Extent (Layout), 8, Copy => False);
+               --  x8 carries failure, x18 belongs to the platform.
+               for Index in 0 .. 17 loop
+                  if Index /= 8 and then
+                    (Index /= 0 or else Result not in Landin.Types.Scalar_Name)
+                  then
+                     Emit ("mov x" & Trimmed (Index'Image) & ", xzr");
+                  end if;
+               end loop;
+               for Index in 0 .. 31 loop
+                  if Index not in 8 .. 15 then
+                     Emit ("movi v" & Trimmed (Index'Image) & ".16b, #0");
+                  end if;
+               end loop;
+            end if;
             --  D5701: on Windows the teardown of the frame record is an
             --  epilogue scope, the prologue's codes undone, so an unwinder
             --  stopped between `mov sp, x29` and `ret` reads the record
@@ -8631,6 +8648,12 @@ package body Landin.Backend.Arm64 is
                      then
                         Store_Value (Value, "x0");
                      end if;
+                     if Bytes > 0 and then
+                       Clears_Frame (Of_Unit, Meanings, Names, Item)
+                     then
+                        Emit ("mov x9, sp");
+                        Move_Units (Bytes, 8, Copy => False);
+                     end if;
                      Restore_Stack (Bytes);
                   end;
                when Landin.IR.Jump =>
@@ -8700,6 +8723,9 @@ package body Landin.Backend.Arm64 is
 
                when Landin.IR.Fail =>
                   Load_Value (Operand (1), "x8");
+                  if Clears_Frame (Of_Unit, Meanings, Names, Item) then
+                     Emit ("mov x0, xzr");
+                  end if;
                   Finish_Exit;
             end case;
          end Instruction;

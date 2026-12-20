@@ -223,3 +223,4 @@ Answered:
 - [Q-1301 — May the install page's publishing path make R32.20 gate alone?](questions/Q-1301.md)
 - [Q-1381 — What does R29.80's emulator evidence have to report?](questions/Q-1381.md)
 - [Q-1382 — May R29.80's Ed25519 signing scan go unmeasured at none/off on RV32?](questions/Q-1382.md)
+- [Q-1416 — How should crypto routines request clearing on return?](questions/Q-1416.md)

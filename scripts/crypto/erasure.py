@@ -1309,7 +1309,8 @@ def report(args):
                     others = [r for r in rows if r[0] != "control" or r[1] == "-"]
                     for row in rows if args.all else others or [("every entry", "-", "clean")]:
                         print(f"| {family.name} | {target} | {profile} | " + " | ".join(row) + " |")
-                    failed = failed or any(not r[2].startswith("spilled") for r in others)
+                    failed = failed or any(target != "linux-rv64" or not r[2].startswith("spilled")
+                                           for r in others)
     return 1 if failed else 0
 
 
@@ -1346,6 +1347,13 @@ def control(args):
                 raise RuntimeError(f"{path} no longer holds the wipe {line.strip()!r}")
             source.write_text(text.replace(line, ""))
             family = next(f for f in families() if f.name == name)
+            # Keep the removed-wipe control independent of the compiler's
+            # module policy. The final path component still names the import.
+            copied = library / "core" / "control" / name
+            copied.parent.mkdir()
+            (library / "core" / name).rename(copied)
+            family.imports = [f"core/control/{name}" if m == f"core/{name}" else m
+                              for m in family.imports]
             seen = 0
             for profile in PROFILES:
                 rows = report_rows(args.refine, family, "linux-x86-64", profile, work, library)

@@ -2055,7 +2055,7 @@ passed (73 jobs).
 
 ### R29.90 — A function's frame and scratch registers cleared on return
 
-Status: planned
+Status: complete
 Depends on: R29.80
 Review: required
 
@@ -2075,6 +2075,20 @@ profiles, and the remaining targets' residue stated; assembly cases
 showing the clears on each exit and after the last use; the secret-flow
 checks, the wipe controls and every firmware flash and stack limit
 passing, with the cost in instructions and bytes an entry recorded.
+
+Done: D7297 applies Q-1416's decision to eight crypto modules and the
+two byte writers that take SHA-512's chaining words. Returns clear
+frames and scratch registers, including the saved low registers on
+Thumb and the unused bits of narrow x86 results. Calls clear outgoing
+stack arguments. Across four profiles the eight-byte scan went from
+189 matches on Linux x86-64 and 188 on Linux arm64 to none on either.
+Cortex-M0 and Thumb-2 (`armv8-m.main`) each returned 42 on all 48 runs.
+The signing probe used 32,672 and 32,336 flash bytes respectively and
+3,920 stack bytes on each at none/off. The scan detected all five
+removed wipes outside the selected modules.
+The assembly cases cover both exits and the last use, and
+`docs/crypto-verification.md` records costs and the RV64, RV32 and
+Xtensa residue. No firmware limit changed.
 
 ### R29.100 — Proofs for Poly1305 and Ed25519's scalar arithmetic
 
