@@ -403,7 +403,9 @@ store into the slot; it now refuses one. Backend cases and `runtime/u64-register
 pin rotations by 1, 13, 31, 32, 33 and 63, a pair across a loop, seven
 pairs live at once and the five reviewed cases. The RP2040, RP2350 and STM32H753 boards were re-recorded
 under the rig's lock, RAM and boot, the cached STM32H753 profile too. `SR-3452` is deleted; `SR-4277` holds
-two costs left, `SR-4276` the measuring friction met.
+two costs left, `SR-4276` the measuring friction met. Batch 58 gate
+`50568182271` (72 jobs) and boards `50568190015` (89 jobs) passed on
+`c2f6b4d8b4aa`.
 
 ### R16.98 — Vectors built from scalars in one or two instructions
 
@@ -445,7 +447,8 @@ instructions against 6,502,672 with essentially the same time (D6160).
 Direct panel loads and folded lane indices now select indexed `fmla`
 without dummy copies or extra arguments. Both dense loops match their
 original instructions on Linux, macOS and Windows arm64. Removed
-`SR-3773` and `SR-4092`.
+`SR-3773` and `SR-4092`. Batch 58 gate `50568182271` (72 jobs) and boards
+`50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R16.99 — Hosted frames without a cell for a slot nothing reads
 
@@ -941,7 +944,8 @@ so it stands. `compiler/tests/measure/library-costs.md` records the
 profiles, placement test for negation and comparison of all 25 methods.
 The reference checks, convergence fixtures and 100,000 complex oracle
 inputs per width passed. The Cortex-M0 float fixture used at most
-16,272 of 32,768 flash bytes.
+16,272 of 32,768 flash bytes. Batch 58 gate `50568182271` (72 jobs) and
+boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R22 gate
 
@@ -1933,7 +1937,8 @@ crypto fixtures passed on both chips. A changed body invalidating its
 record is a unit test, as are the four soundness gaps the first review
 found and the item closed: a carry chain's carry, a conditional
 increment's range, an arithmetic shift's sign and two disclosures that
-read alike. Rows SR-4306, SR-4307.
+read alike. Rows SR-4306, SR-4307. Batch 58 gate `50568182271` (72 jobs)
+and boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R29.70 — Misuse refused at the call
 
