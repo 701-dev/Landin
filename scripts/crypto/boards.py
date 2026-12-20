@@ -192,6 +192,7 @@ def build(args):
     bundle.check_output(output, ROOT)
     output.mkdir(parents=True)
     run = common.Run(output)
+    common.warn_stale_refine(args)
     refine = args.refine.resolve()
     manifest = dict(format=FORMAT, seed=args.seed, sets=args.sets, optimize=OPTIMIZE,
                     compiler=dict(sha256=bundle.sha(refine), name=refine.name),

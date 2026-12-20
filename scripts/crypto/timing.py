@@ -51,6 +51,9 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import lane_refine  # noqa: E402
+
 PLAN = ROOT / "scripts/crypto/timing_plan.json"
 FORMAT = "landin-crypto-timing-1"
 OPERATIONS = dict(x25519=1, ed_public=2, ed_sign=3, seal=4, open=5, hmac_verify=6, hkdf=7)
@@ -445,7 +448,7 @@ def build(args, work):
     if args.assembly:
         shutil.copyfile(args.assembly, assembly)
     else:
-        refine = args.refine or os.environ.get("LANDIN_REFINE")
+        refine = args.refine
         if not refine:
             raise SystemExit("name the compiler with --refine or LANDIN_REFINE, or --assembly")
         subprocess.run([str(refine), "compile", "--library=" + str(ROOT), "--optimize=speed",
@@ -698,7 +701,8 @@ def main(argv=None):
     one.add_argument("--run", required=True, help="a run the plan declares a seed for")
     one.add_argument("--core", type=int, required=True, help="the CPU to pin the sampler to")
     one.add_argument("--output", type=Path, required=True)
-    one.add_argument("--refine", type=Path)
+    lane_refine.argument(one, required=False, environment=True,
+                         help="the compiler, $LANDIN_REFINE when not given")
     one.add_argument("--assembly", type=Path, help="timed.ldn's assembly for this host")
     one.add_argument("--plan", type=Path, default=PLAN)
     one.add_argument("--test", action="append", help="a test or family alone (FILTERED)")

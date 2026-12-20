@@ -1334,6 +1334,7 @@
     "scripts/crypto/timing.c",
     "scripts/crypto/timing_plan.json",
     "scripts/crypto/timed.ldn",
+    "scripts/lane_refine.py",
     "@workflow"
    ],
    "note": "On a full gate only: one run of scripts/crypto/timing_plan.json's schedule seed on Linux x86-64 and arm64, failing on a test at or above the threshold in a conclusive family (D7197).",
