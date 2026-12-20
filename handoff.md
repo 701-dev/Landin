@@ -124,9 +124,7 @@ preserve r11. Linux x86-64 comes first, native macOS arm64 second, and emulator-
 LLVM, which is a dependency larger than the language, and not C, which
 loses the calling convention, traps and debug information the design
 spends its precision on. Ada package boundaries are tested seams for
-possible stage replacement under a future self-hosting roadmap;
-self-hosting is not part of the current roadmap and no cross-language
-stage protocol is frozen now.
+a self-hosting trial. No cross-language stage protocol is frozen.
 
 **Deliberately absent:** classes, inheritance, methods, runtime type
 information, exceptions, unwinding, garbage collection, reference
@@ -254,23 +252,17 @@ optimization phase continued in the third roadmap, which rebuilt the process,
 split `refine` into commands, simplified the language, divided the standard
 library by subject (`core/*`, `numeric/*`, `strings/*`), added Windows and
 expanded the library with numerical methods, Unicode, encodings, locales and
-regular expressions. The current roadmap trims the gate with cross-provider
-reviews, makes `spec.md` standalone and readable, closes the RV32/Xtensa C
-ABI gaps, brings `refine test`, `refine build`, package management
-(`refine fetch`, `landin.lock`, `vendor/`), project commands and `refine doc`
-into mainline, adds dates
-and time zones, wire/web primitives, structured logging, serdes with XML,
-pure-Landin cryptography with constant-time verification and a native
-WebAssembly (`wasm32`) backend; compiler/library optimization, crypto
-validation and multi-provider documentation passes run continuously beside
-all of it. Separate compilation, self-hosting, central package registries
-and publishing, and every
-release or version decision stay outside it, owned by the successor families
-`ROADMAP.md` names. The register is one file a row under `roadmap/register/`,
+regular expressions. The fourth added the project workflow, everyday libraries,
+cryptography and WebAssembly. The fifth roadmap expands the library and language, tests a Debian
+source bootstrap and makes self-hosting conditional on a measured trial.
+It then covers resource costs, deterministic replay, developer tools and
+adoption. Compiler and library optimization, cryptographic optimization,
+validation and hardening, and recurring documentation reviews continue
+alongside the serial phases. The register is one file a row under `roadmap/register/`,
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Next roadmap item: R16.91 — A routine weighed on its body after simplification (held for R16.92) (planned).**
+**Next roadmap item: R33.10 — Library boundaries and missing facilities (planned).**
 
 ## Versions
 

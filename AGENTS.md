@@ -271,7 +271,7 @@ Nine more are derived the same way:
 
 All ten are derived; none decides anything.
 
-Compiler stages are Ada packages behind tested seams so a future self-hosting roadmap may replace them incrementally. The current roadmap neither schedules self-hosting nor freezes a serialized cross-language stage protocol.
+Compiler stages are Ada packages behind tested seams for the self-hosting trial. No serialized stage protocol is frozen.
 
 The standard library uses `core/*` for shared modules, `hosted/*` for hosted
 services and `platform/*` for modules with a declared target scope. Target
@@ -295,14 +295,18 @@ the second to half a megabyte. A completed item gets a short `Done:` paragraph, 
 the commit and in `spec.md`'s register of decisions. For current compiler
 capabilities, see [what refine does today](docs/capabilities.md).
 
-The current roadmap covers the three-tier gate and cross-provider reviews,
-a standalone spec, target C ABI closure, built-in `refine` project tooling
-(`test`, `build`, `fetch`/`landin.lock`/`vendor/`, `init`/`add`/`tree`,
-`doc`), everyday libraries (dates/TZ, wire, logging, serdes, crypto) and
-`wasm32`, with measured optimization, crypto validation and doc passes.
-Separate compilation, self-hosting, central registries and publishing stay
-outside it, owned by `ROADMAP.md`'s successor families. Do
-not change any version or release designation without explicit user
+The fifth roadmap expands the library and language, tests a Debian
+source bootstrap and makes self-hosting conditional on a measured trial.
+It then covers resource costs, deterministic replay, developer tools and
+adoption. Compiler and library optimization, cryptographic optimization,
+validation and hardening, and recurring documentation reviews continue
+alongside the serial phases.
+
+When the self-hosted compiler needs a missing library facility, add it to
+the standard library, test it there and use it in the compiler. Do not
+work around it in the compiler, even temporarily.
+
+Do not change any version or release designation without explicit user
 approval, and do not assume SemVer. Cite a roadmap item or register record
 in `ROADMAP.md` and the files under `roadmap/` and nowhere else: `check.py`
 refuses a work item or register identity of any roadmap anywhere else,
