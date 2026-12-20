@@ -485,7 +485,7 @@ unnamed slots and SR-3050 the missing placement report. Gate run
 
 ### R16.100 — Named results and fields held in registers across a loop
 
-Status: planned
+Status: active
 Depends on: R16.99
 Review: required
 
