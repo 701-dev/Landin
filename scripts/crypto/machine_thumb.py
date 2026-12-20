@@ -115,7 +115,17 @@ class Target:
         end = re.search(rf"^\s*\.size {re.escape(label)}, ", rest, re.M)
         if not end:
             raise M.Refusal(f"{self.target}: no end of {label}")
-        return rest[:end.start()]
+        body = rest[:end.start()]
+        # A BL to this tail gives up lr. The tail restores the original
+        # lr from the frame and returns directly. Check its actual text.
+        tail = ".Llandin_clear_return"
+        if tail in body:
+            start = code.partition("\n" + tail + ":\n")[2]
+            text, marker, _ = start.partition(".size " + tail + ",")
+            if not marker:
+                raise M.Refusal("missing frame clear tail")
+            body = body.replace("bl " + tail, text)
+        return body
 
     def disclosure(self, routine, fold, symbols):
         if __package__:

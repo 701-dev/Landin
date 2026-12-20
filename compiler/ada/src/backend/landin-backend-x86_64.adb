@@ -4173,8 +4173,9 @@ package body Landin.Backend.X86_64 is
                end if;
                Emit ("xorl %eax, %eax");
                Emit ("movq %rsp, %rdi");
-               Emit ("movq %rbp, %rcx");
-               Emit ("subq %rsp, %rcx");
+               Emit ("movq $" & Trimmed
+                 (Landin.Targets.Byte_Count'Image (Extent (Layout)))
+                 & ", %rcx");
                Emit ("cld");
                Emit ("rep stosb");
                if Result in Landin.Types.Scalar_Name then

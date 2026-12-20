@@ -2229,6 +2229,7 @@ package body Landin.Backend.Cortex_M is
       --  D467: the deepest Sp_Depth a routine's body reaches, and how
       --  many runtime helpers it calls.
       Deepest_Below : Landin.Targets.Byte_Count := 0;
+      Shared_Clear : Boolean := False;
       Helpers_Called : Natural := 0;
       type Low_Set is array (4 .. 7) of Boolean;
       type Literal_Entry is record
@@ -5252,33 +5253,39 @@ package body Landin.Backend.Cortex_M is
             Restore_Saves;
          end Epilogue;
 
+         Scrub : constant Boolean := Ordinary
+           and then Clears_Frame (Of_Unit, Meanings, Item);
+         Wide_Result : constant Boolean := Result in Landin.Types.Scalar_Name
+           and then Size_Of (Result, Facts) = Landin.Targets.Byte_8;
+
          procedure Clear_Frame;
          procedure Clear_Frame is
+            Count : constant String :=
+              (if not Leaf then "r6" elsif Wide_Result then "r4" else "r1");
          begin
-            if not Clears_Frame (Of_Unit, Meanings, Item) then
+            --  r12 is the error word. A framed routine has saved lr,
+            --  so the whole teardown can be shared without a new push.
+            if Result not in Landin.Types.Scalar_Name then
+               Emit ("movs r0, #0");
+            end if;
+            if not Wide_Result and then (not Leaf or else Homes = 0) then
+               Emit ("movs r1, #0");
+            end if;
+            if Homes > 0 then
+               Immediate (Count, Pattern (Homes / 4));
+            end if;
+            if not Leaf and then Homes > 0 and then Debug = null then
+               Shared_Clear := True;
+               Emit ("bl .Llandin_clear_return");
                return;
             end if;
-            --  r12 is the error word. A framed routine has saved r6,
-            --  while a leaf may have only r2 and r3 to spare.
             Emit ("movs r2, #0");
-            if Result not in Landin.Types.Scalar_Name then
-               Emit ("mov r0, r2");
-            end if;
-            if Result not in Landin.Types.Scalar_Name
-              or else Size_Of (Result, Facts) /= Landin.Targets.Byte_8
-            then
-               Emit ("mov r1, r2");
-            end if;
-            if Leaf then
-               for Index in 1 .. Homes / 4 loop
-                  Emit ("str r2, [sp, #" & Trimmed
-                    (Landin.Targets.Byte_Count'Image ((Index - 1) * 4)) & "]");
-               end loop;
-            elsif Homes > 0 then
+            if Homes > 0 then
                Emit ("mov r3, sp");
                Put (Return_Label & "_clear:");
-               Emit ("stmia r3!, {r2}");
-               Emit ("cmp r3, r11");
+               Emit ("str r2, [r3]");
+               Emit ("adds r3, #4");
+               Emit ("subs " & Count & ", #1");
                Emit ("bne " & Return_Label & "_clear");
             end if;
             Emit ("mov r3, r2");
@@ -5311,7 +5318,9 @@ package body Landin.Backend.Cortex_M is
                      Emit (".cfi_restore d" & Trimmed (Reg'Image));
                   end if;
                end loop;
-               Clear_Frame;
+               if Scrub then
+                  Clear_Frame;
+               end if;
                if Homes in 1 .. 508 then
                   Emit ("add sp, #" & Trimmed (Homes'Image));
                elsif Homes > 0 then
@@ -5358,7 +5367,12 @@ package body Landin.Backend.Cortex_M is
                   end loop;
                end if;
             end if;
-            Clear_Frame;
+            if Scrub then
+               Clear_Frame;
+               if Homes > 0 and then Debug = null then
+                  return;
+               end if;
+            end if;
             Emit ("mov r6, r11");
             Emit ("mov sp, r6");
             if Debug /= null then
@@ -10888,6 +10902,9 @@ package body Landin.Backend.Cortex_M is
                   end loop;
                end loop;
                Mark_Low (Text);
+               if Scrub and then Wide_Result and then Homes > 0 then
+                  Used_Low (4) := True;
+               end if;
                Unbounded.Delete
                  (Out_Text, Routine_Start, Unbounded.Length (Out_Text));
                Serial := Before_Serial;
@@ -12461,6 +12478,29 @@ package body Landin.Backend.Cortex_M is
             end if;
          end;
       end loop;
+      if Shared_Clear then
+         Emit (".text");
+         Emit (".thumb_func");
+         Put (".Llandin_clear_return:");
+         Emit ("movs r2, #0");
+         Emit ("mov r3, sp");
+         Put (".Llandin_clear_words:");
+         Emit ("str r2, [r3]");
+         Emit ("adds r3, #4");
+         Emit ("subs r6, #1");
+         Emit ("bne .Llandin_clear_words");
+         Emit ("mov r3, r2");
+         Emit ("mov r6, r11");
+         Emit ("mov sp, r6");
+         Emit ("ldr r7, [r6, #4]");
+         Emit ("ldr r6, [r6]");
+         Emit ("mov lr, r7");
+         Emit ("mov r11, r6");
+         Emit ("add sp, #8");
+         Emit ("pop {r4, r5, r6, r7}");
+         Emit ("bx lr");
+         Emit (".size .Llandin_clear_return, . - .Llandin_clear_return");
+      end if;
       --  D450, D447 and D460.  The switch routine is out of line, one per
       --  program, so that its unwind information is exact at every
       --  instruction.  It is called with the address to save through in r0

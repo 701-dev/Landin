@@ -4313,12 +4313,7 @@ package body Landin.Backend.Arm64 is
             Restore_Saves;
             if Clears_Frame (Of_Unit, Meanings, Item) then
                Emit ("mov x9, sp");
-               Put (Shared_Exit & "_clear:");
-               Emit ("cmp x9, x29");
-               Emit ("b.eq " & Shared_Exit & "_done");
-               Emit ("str xzr, [x9], #8");
-               Emit ("b " & Shared_Exit & "_clear");
-               Put (Shared_Exit & "_done:");
+               Move_Units (Extent (Layout), 8, Copy => False);
                --  x8 carries failure, x18 belongs to the platform.
                for Index in 0 .. 17 loop
                   if Index /= 8 and then
