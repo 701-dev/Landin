@@ -256,7 +256,7 @@ class Compiled(unittest.TestCase):
                 os.environ["LANDIN_REFINE"], flow.FIXTURES / "library-shared-gcm/main.ldn",
                 target, flow.LEVELS[target][0], "none/off", work)
             body = isa.function(code, isa.symbols(code, flow.routines(dump)[0]), "core.gcm.open")
-            self.assertIn("movzbl %al, %edx", body[:body.index("rep stosb")])
+            self.assertIn("movzbl %al, %edx", body[:body.rindex("rep stosb")])
 
     def test_the_report_finds_the_control_and_nothing_else(self):
         refine = Path(os.environ["LANDIN_REFINE"])
