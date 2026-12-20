@@ -517,7 +517,7 @@ scalar fields directly. All three workload counts fell on both targets
 and the timings showed no clear slowdown. RV64 fell by 441,844
 instructions. The two arm64 parse placements took 83.49 and 83.68 ms.
 `SR-2543` retains loop-scoped field promotion, the element alias, copied
-parameter and placement work.
+parameter and placement work. Gate run 50664249121 passed (72 jobs).
 
 ### R16.101 — Specialized instances without their tables
 
@@ -2084,7 +2084,8 @@ The signing probe used 32,672 and 32,336 flash bytes respectively and
 removed wipes outside the selected modules.
 The assembly cases cover both exits and the last use, and
 `docs/crypto-verification.md` records costs and the RV64, RV32 and
-Xtensa residue. No firmware limit changed.
+Xtensa residue. No firmware limit changed. Gate run 50664249121 passed
+(72 jobs).
 
 ### R29.100 — Proofs for Poly1305 and Ed25519's scalar arithmetic
 
