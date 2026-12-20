@@ -397,7 +397,9 @@ value (10 for 2) and by an element access's index (`data[10]` for
 through D2307's sharing of a word slot. Sharing now refuses all three.
 A fourth review found a spilled pair given the frame home of an element
 access's index before the access read it; frame homes now keep such an
-index as registers do. Backend cases and `runtime/u64-register-pairs`
+index as registers do. Batch 58's gate found the first case wrong on
+RV32 at `speed` too, through its own D2307 sharing, which missed another
+store into the slot; it now refuses one. Backend cases and `runtime/u64-register-pairs`
 pin rotations by 1, 13, 31, 32, 33 and 63, a pair across a loop, seven
 pairs live at once and the five reviewed cases. The RP2040, RP2350 and STM32H753 boards were re-recorded
 under the rig's lock, RAM and boot, the cached STM32H753 profile too. `SR-3452` is deleted; `SR-4277` holds
