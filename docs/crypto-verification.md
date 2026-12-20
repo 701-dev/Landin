@@ -38,11 +38,11 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | Check | What it runs | When |
 |---|---|---|
 | `hash-flow` | `hash_flow.py`: ten hash and KDF kernels at `speed` on the eleven native targets | every batch |
-| `aead-flow` | `aead_flow.py`: 23 AEAD and comparison audits and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
-| `curve-flow` | `curve_flow.py`: 34 curve and helper routines on eleven targets by four profiles | every batch |
+| `aead-flow` | `aead_flow.py`: 24 AEAD and comparison audits and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
+| `curve-flow` | `curve_flow.py`: 35 curve and helper routines on eleven targets by four profiles | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
-| `machine-flow` | `machine_flow.py`: the 68 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
+| `machine-flow` | `machine_flow.py`: the 70 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
 | `field-proof` | `field.py`'s ten groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
@@ -50,7 +50,7 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | `wycheproof` | the eight Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
 | `erasure-fixtures` | `erasure.py check`: the twelve stack-scan fixtures are what the generator writes | every batch |
 | `erasure-control` | `erasure.py control`: with the Keccak row's or any of the four BLAKE3 output blocks' clear removed, the scan finds the copy | every batch |
-| `machine-matrix` | `machine_flow.py`: the 68 routines at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
+| `machine-matrix` | `machine_flow.py`: the 70 routines at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
 | `seeded` | Split updates, AEADs and curves against wolfSSL, unkeyed BLAKE3 against its vectors and a SHA-256 padding control | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
@@ -133,7 +133,10 @@ cancels the internal carries. A borrow counts as a negative carry.
   `ed_reduce` maintains the canonical residue of the prefix after each
   of 512 bits. The shifted value needs at most one subtraction of the
   order. The model checks the intentional wrapping subtractions in
-  `ed_borrow` and the masked subtraction byte by byte.
+  `ed_borrow` byte by byte. On freestanding targets the reduction
+  subtracts a masked order byte by byte. Elsewhere it subtracts in
+  16-bit digits as it shifts, then uses the final borrow to select
+  the shifted value or the difference.
 
 Z3 must find counterexamples for 14-bit limbs, losing the first carry,
 omitting the third finish pass and changing an order byte. The third
@@ -227,7 +230,7 @@ a branch the backend makes on its own, such as Cortex-M0 and Xtensa
 turning a comparison into a truth value. `scripts/crypto/machine_flow.py`
 reads what the backend emits: the assembly file on the eleven native
 targets and the module on the three WebAssembly targets. It checks the
-68 routines of the hash, AEAD and curve inventories at every CPU level
+70 routines of the hash, AEAD and curve inventories at every CPU level
 `refine targets` lists, by the four profiles none/off, size/off,
 size/auto and speed/auto, and prints the matrix.
 
@@ -829,7 +832,8 @@ ChaCha20 reads its starting words again after the rounds. Poly1305
 uses ten 13-bit limbs so products fit in 32 bits. A wide product can
 call a helper that branches on its operands on Cortex-M0. AES computes
 the substitution in four byte lanes with field arithmetic, including
-in the key schedule. GHASH uses a fixed sequence of shifts and masks.
+in the key schedule. A linear map squares each byte in the field.
+One key expansion serves all blocks of a seal or open call. GHASH uses a fixed sequence of shifts and masks.
 No [CPU level](targets.md) currently guarantees AES-NI or the Arm
 Crypto extension, so every level uses the portable code. The modules
 wipe the working blocks, Poly1305 state, temporary tag and expanded
@@ -854,9 +858,9 @@ cc -shared "$work/aead.s" -o "$work/aead.so"
 python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" --wycheproof "$vectors"
 ```
 
-The IR check covers 21 kernels and both uses of the shared comparison
+The IR check covers 22 kernels and both uses of the shared comparison
 on eleven targets at the default level with none/off, size/off, size/auto and speed/auto. It shares the hash
-checker’s rules and checks the four AES scalar signatures. It treats
+checker’s rules and checks the five AES scalar signatures. It treats
 word results as secret, including calls inside key expansion. A store
 through an indexed reference to caller state cannot alias a local scalar.
 The checker follows single-definition copies of that reference and
@@ -901,12 +905,22 @@ group order and compares the encoded point [S]B − [k]A with R. It uses
 all 512 challenge bits and rejects small-order A and R. It does not
 require prime-subgroup membership.
 
-Field elements have 17 limbs of 15 bits. Splitting each 30-bit product
-before column accumulation keeps the arithmetic within 32 bits. The
-Z3 script matches the source loops, checks the bounds, and proves the
+Field elements have 17 limbs of 15 bits. Freestanding targets share the
+ladder for both kinds of point multiplication, double by addition and
+square by multiplication to fit the firmware profile. Elsewhere a square
+uses 17 diagonal products and 136 doubled cross products. Splitting each
+product of at most 31 bits before column accumulation keeps the arithmetic
+within 32 bits. The short addition chain for inversion uses 254 squares
+and 11 multiplications. Ed25519 doubles with four squares and four
+multiplications. For a fixed base, each of 128 steps reads all three
+cached points and selects one of them or the identity with masks. The
+table test reconstructs the points from the RFC 8032 base point using
+affine addition.
+
+The Z3 script matches the source loops, checks the bounds, and proves the
 integer identities for addition, biased subtraction, multiplication,
 squaring and reduction modulo 2²⁵⁵ − 19. It also checks byte packing and
-the exponent for inversion. A deliberately narrowed 29-bit product
+both inversion exponents. A deliberately narrowed 29-bit product
 bound must produce a counterexample. These checks assume the language
 operations behave as specified. They do not prove the group formulas,
 signature algorithm or generated machine code.
@@ -953,7 +967,7 @@ operand-independent timing.
 
 Separate exchange, signing and verification examples fit the 32 KiB
 firmware profile even without optimization. At none/off, signing used
-3,536 of 4,096 stack bytes on Cortex-M0 and 3,548 on RV32IMC. Allow
+3,504 of 4,096 stack bytes on Cortex-M0 and 3,408 on RV32IMC. Allow
 space for your own callers and interrupts.
 
 The IR audit checks the curve routines, the overlap check, the shared byte
@@ -966,3 +980,60 @@ the signing and exchange paths. X25519 releases a single status bit
 after combining every byte. The module explicitly erases the clamped
 scalar, expanded seed, private scalar buffers, working points and
 field scratch. The limits on registers and compiler spills still apply.
+
+## Portable performance
+
+The largest single improvement in Ed25519 signing came from reading
+three cached points per step for multiplication by the fixed base.
+Portable AES-256-GCM still takes far longer to seal a message
+than wolfSSL's dispatched implementation.
+
+These are median microseconds per call on Linux. Before uses the
+library at `6d05d05d5652`. After uses the portable changes described
+below. Each host used one compiler at `speed` with its default CPU
+level for both builds, and wolfSSL 5.9.1 for comparison. The x86-64
+host was an AMD EPYC 7302 and the arm64 host a Cortex-X925.
+
+| Operation | x86-64 before | After | wolfSSL | arm64 before | After | wolfSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| SHA-256 | 1,219.5 | 1,090.7 | 40.2 | 361.6 | 333.9 | 175.9 |
+| SHA-512 | 1,225.5 | 1,040.1 | 159.1 | 322.0 | 274.1 | 76.2 |
+| ChaCha20-Poly1305 | 2,445.5 | 2,291.5 | 44.1 | 794.2 | 748.0 | 104.8 |
+| AES-256-GCM | 86,865.2 | 45,856.5 | 31.8 | 41,947.5 | 22,966.8 | 350.6 |
+| X25519 | 1,818.6 | 1,497.6 | 33.8 | 850.9 | 677.9 | 45.8 |
+| Ed25519 sign | 7,369.5 | 3,052.0 | 41.9 | 3,142.5 | 1,156.8 | 37.3 |
+| Ed25519 verify | 15,145.9 | 10,668.1 | 66.1 | 4,589.7 | 3,147.9 | 42.2 |
+
+The programs from `scripts/library_costs.py` used 64 KiB for each
+hash and seal, with 64 bytes of associated data for sealing. Each
+curve repetition made 16 calls, with a 256-byte message for signing
+and verification. One repetition had to match the reference checksum.
+Nine samples on one pinned CPU alternated the order of the builds.
+Each sample subtracts a zero-repetition process's user CPU time from
+the measured process's and divides by the call count. Host load varied,
+especially on x86-64, where the original AES-256-GCM samples ranged
+from 56 to 91 ms. Compare builds within a trial. The earlier measurements
+above used different workloads or builds.
+
+Each row gives the drop in time for the whole operation from adding
+one change. The curve changes build on each other in the order shown.
+The two X25519 changes were already present when measuring doubling.
+
+| Change | x86-64 | arm64 |
+|---|---:|---:|
+| SHA-256 words | 10.6% | 7.6% |
+| SHA-512 words | 15.1% | 14.9% |
+| ChaCha20 words | 6.3% | 5.8% |
+| AES S-box | 47.2% | 45.2% |
+| Field squaring in X25519 | 7.6% | 13.0% |
+| Inversion chain in X25519 | 10.9% | 8.4% |
+| Point doubling in signing | 8.8% | 12.4% |
+| Fixed-base comb in signing | 43.6% | 53.5% |
+| Scalar reduction in signing | 8.3% | 4.4% |
+
+SHA-512 assembles each word from two 32-bit halves. Shifting each
+byte into a 64-bit word raised the x86-64 median from 645 to 887 µs
+in a separate trial. AES already expanded its key once per call.
+With the faster S-box in place, a four-bit GHASH product raised the
+median seal time from 30,250 to 30,335 µs on x86-64 and from 22,962 to
+23,634 µs on arm64. The original product remains.

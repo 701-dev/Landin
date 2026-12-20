@@ -33,6 +33,7 @@ KERNELS = {
 SCALAR_SECRETS = {
     "gcm_double": (("u32",), (1,)),
     "gcm_multiply": (("u32", "u32"), (1, 2)),
+    "gcm_square": (("u32",), (1,)),
     "gcm_mix": (("u32",), (1,)),
     "gcm_subword": (("u32",), (1,)),
     "absorb": (("address of struct ([25]u64,usize,usize,usize)", "usize", "u8"), (3,)),

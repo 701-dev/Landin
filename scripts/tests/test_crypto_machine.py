@@ -5,6 +5,7 @@ The compiled matrix and controls run as scripts/crypto/evidence.py checks."""
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "crypto"))
@@ -12,6 +13,16 @@ sys.path.insert(0, str(ROOT / "compiler" / "tests" / "crypto"))
 
 import machine as M  # noqa: E402
 import machine_flow as F  # noqa: E402
+
+
+class ParameterTests(unittest.TestCase):
+    def test_fixed_alternatives(self):
+        name = "core.curve25519.fe_sq"
+        self.assertEqual(F.source_params(name), [("dst", True, None), ("a", False, 4)])
+        with patch.object(Path, "read_text", return_value=(
+                "    fe_sq: (a: []u32) -> none\n    fe_sq: (a: []mut u32) -> none")):
+            with self.assertRaisesRegex(M.Refusal, "parameter lists differ"):
+                F.source_params(name)
 
 
 def run(target, code, args, regions=None, calls=None, policy=frozenset()):
@@ -149,6 +160,26 @@ class Soundness(unittest.TestCase):
                            "none", False, 8, isa, (8,))
         self.assertIn("secret argument 1 to core.panic.require",
                       run("linux-x86-64", code, [M.SEC], calls={"require": whole}))
+
+    def test_thumb_fill_across_literal_pool(self):
+        isa = F.isa_for("cortex-m0")
+        code = """.Lhead:
+    b .Lbody
+    .balign 4
+.Lpool:
+    .word 299
+.Lbody:
+    str r5, [r0]
+    adds r0, #4
+    subs r4, #1
+    bne .Lhead
+"""
+        decoded = isa.decode(code, {})
+        self.assertEqual([ins.label for ins in decoded if ins.label], [".Lhead", ".Lbody"])
+        self.assertEqual([op.kind for ins in decoded for op in ins.ops][:2], ["jump", "copy"])
+        for branch in ("bne .Lbody", "b .Lother"):
+            altered = isa.decode(code.replace("b .Lbody", branch), {})
+            self.assertNotIn("copy", [op.kind for ins in altered for op in ins.ops])
 
     def test_block_loop_pointer_advances_by_bytes(self):
         # rep stosq over two words leaves rdi 16 bytes on, not 2.

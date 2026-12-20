@@ -144,15 +144,15 @@ def poly_finish():
     ))
 
 
-def scalar_words():
+def scalar_words(radix):
     # The only intentional wraps are subtraction and construction of
     # masks. Check both subtractions including the intermediate wrap.
     return Model("QF_LIA", f"""
 (declare-const a Int)
 (declare-const b Int)
 (declare-const c Int)
-(assert {fits('a', 256)})
-(assert {fits('b', 256)})
+(assert {fits('a', radix)})
+(assert {fits('b', radix)})
 (assert {fits('c', 2)})
 (define-fun delta () Int (- a b c))
 (define-fun diff () Int (mod (- (mod (- a b) {W}) c) {W}))
@@ -160,9 +160,9 @@ def scalar_words():
 (define-fun shift () Int (+ (* 2 a) c))
 """, (
         Obligation("wrapped borrow", "(= borrow (ite (< delta 0) 1 0))"),
-        Obligation("difference digit", "(= delta (- (mod diff 256) (* 256 borrow)))"),
-        Obligation("shift carry", fits("shift", 512)),
-        Obligation("tag byte plus pad and carry", fits("(+ a b c)", 512)),
+        Obligation("difference digit", f"(= delta (- (mod diff {radix}) (* {radix} borrow)))"),
+        Obligation("shift carry", fits("shift", 2 * radix)),
+        Obligation("tag byte plus pad and carry", fits("(+ a b c)", 2 * radix)),
     ))
 
 
@@ -190,8 +190,8 @@ def scalar_columns():
 
 
 def scalar_step(order):
-    # The byte pass gives a-b = low - N*borrow. It serves both
-    # ed_borrow on arbitrary 32 bytes and the masked subtraction.
+    # The byte comparison and the 16-bit subtraction both yield
+    # a-order = low - N*borrow. A final borrow selects the shifted input.
     return Model("QF_LIA", f"""
 (declare-const a Int)
 (declare-const low Int)
@@ -228,6 +228,9 @@ def masks():
 """, (
         Obligation("finish selection",
                    "(= (bvxor x (bvand (bvxor x y) mask)) (ite (= bit (_ bv1 32)) y x))"),
+        Obligation("select difference unless borrowed",
+                   "(= (bvxor x (bvand (bvxor x y) (bvsub bit (_ bv1 32)))) "
+                   "(ite (= bit (_ bv0 32)) y x))"),
         Obligation("masked order",
                    "(= (bvand x (bvsub bit (_ bv1 32))) (ite (= bit (_ bv0 32)) x (_ bv0 32)))"),
         Obligation("shift inserts low bit",
@@ -272,6 +275,11 @@ def codecs():
         limbs = [extract(extract(block, 8*((13*i) >> 3), 24), (13*i) & 7, 13)
                  for i in range(10)]
         claims.append(Obligation(name+" digits", f"(= {join(limbs)} {extract(block, 0, 130)})"))
+    words = [f"(concat {extract('v', i+8, 8)} {extract('v', i, 8)})"
+             for i in range(0, 256, 16)]
+    claims.append(Obligation("order words", f"(= {join(words)} v)"))
+    result = [extract(word, shift, 8) for word in words for shift in (0, 8)]
+    claims.append(Obligation("residue bytes", f"(= {join(result)} v)"))
     packed, available, output = "#x00000000", 0, []
     for i in range(10):
         digit = f"((_ zero_extend 19) {extract('digits', 13*i, 13)})"
@@ -307,7 +315,8 @@ def models():
         ("block", block()), ("poly bounds", poly_bounds()), ("poly expansion", convolution(True)),
         ("poly pass", carry_pass(B, 10)), ("poly finish", poly_finish()),
         ("poly codec", codecs()), ("tag pass", carry_pass(256, 16)),
-        ("scalar words", scalar_words()), ("scalar columns", scalar_columns()),
+        ("byte differences", scalar_words(256)),
+        ("scalar words", scalar_words(65536)), ("word pass", carry_pass(65536, 16)), ("scalar columns", scalar_columns()),
         ("scalar expansion", convolution(False)), ("wide pass", carry_pass(256, 64)),
         ("scalar pass", carry_pass(256, 32)), ("scalar step", correct),
         ("scalar control", Model(mutant.logic, mutant.definitions, (

@@ -300,43 +300,48 @@ def source_params(name):
     module, _, short = name.rpartition(".")
     directory = ROOT / module.replace(".", "/")
     files = sorted(directory.glob("*.ldn")) if directory.is_dir() else []
+    # A module-level fixed if can give a routine two bodies. Use a
+    # shared contract only when every parameter list agrees.
+    declarations = set()
     for path in files:
         text = path.read_text()
-        m = re.search(rf"^(?:public )?{re.escape(short)}\s*:\s*\(", text, re.M)
-        if not m:
-            continue
-        depth, i = 1, m.end()
-        while depth:
-            depth += {"(": 1, ")": -1}.get(text[i], 0)
-            i += 1
-        inner = text[m.end():i - 1]
-        parts, depth, cur = [], 0, ""
-        for ch in inner:
-            depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(ch, 0)
-            if ch == "," and depth == 0:
-                parts.append(cur)
-                cur = ""
-            else:
-                cur += ch
-        if cur.strip():
+        for m in re.finditer(rf"^[ \t]*(?:public )?{re.escape(short)}\s*:\s*\(", text, re.M):
+            depth, i = 1, m.end()
+            while depth:
+                depth += {"(": 1, ")": -1}.get(text[i], 0)
+                i += 1
+            declarations.add(" ".join(text[m.end():i - 1].split()))
+    if not declarations:
+        return None
+    if len(declarations) != 1:
+        raise M.Refusal(f"{name}: parameter lists differ between declarations")
+    inner = declarations.pop()
+    parts, depth, cur = [], 0, ""
+    for ch in inner:
+        depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(ch, 0)
+        if ch == "," and depth == 0:
             parts.append(cur)
-        out = []
-        for part in parts:
-            pm = SOURCE_PARAM.match(part.strip())
-            if not pm:
-                raise M.Refusal(f"{name}: unreadable parameter {part!r}")
-            mode, pname, ptype = pm.groups()
-            ptype = " ".join(ptype.split())
-            if ptype.startswith("type") or " is " in ptype:
-                continue
-            writes = bool(mode) or ptype.startswith(("ptr mut", "[]mut"))
-            element = None
-            em = re.match(r"\[\](?:mut )?(\w+)$", ptype)
-            if em:
-                element = SCALARS.get(em[1], 8 if em[1] in ("usize", "isize") else None)
-            out.append((pname, writes, element))
-        return out
-    return None
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        parts.append(cur)
+    out = []
+    for part in parts:
+        pm = SOURCE_PARAM.match(part.strip())
+        if not pm:
+            raise M.Refusal(f"{name}: unreadable parameter {part!r}")
+        mode, pname, ptype = pm.groups()
+        ptype = " ".join(ptype.split())
+        if ptype.startswith("type") or " is " in ptype:
+            continue
+        writes = bool(mode) or ptype.startswith(("ptr mut", "[]mut"))
+        element = None
+        em = re.match(r"\[\](?:mut )?(\w+)$", ptype)
+        if em:
+            element = SCALARS.get(em[1], 8 if em[1] in ("usize", "isize") else None)
+        out.append((pname, writes, element))
+    return out
 
 
 # ---------------------------------------------------------------------------

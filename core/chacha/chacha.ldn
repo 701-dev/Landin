@@ -1,7 +1,6 @@
 --  ChaCha20-Poly1305 with a 96-bit nonce (RFC 8439, section 2.8).
 --  Lengths and addresses are public. Only open reveals the aggregate
 --  authentication result. No input byte selects an address or a branch.
-import core/bits
 import core/mem
 import core/panic
 
@@ -41,15 +40,17 @@ chacha_block: (inout v: [16]u32, key: []u8, nonce: []u8, counter: u32) -> none =
         for i in usize(0)..<4 do
             v[i] = v[i] +% chacha_constants[i]
         end for
-        mut at: usize = 0
         for i in usize(4)..<12 do
-            word := bits.read_u32(key, at, bits.little) else begin compiler.unreachable() end
+            at := (i - 4) * 4
+            word := u32(key[at]) | (u32(key[at + 1]) << 8) |
+                (u32(key[at + 2]) << 16) | (u32(key[at + 3]) << 24)
             v[i] = v[i] +% word
         end for
         v[12] = v[12] +% counter
-        at = 0
         for i in usize(13)..<16 do
-            word := bits.read_u32(nonce, at, bits.little) else begin compiler.unreachable() end
+            at := (i - 13) * 4
+            word := u32(nonce[at]) | (u32(nonce[at + 1]) << 8) |
+                (u32(nonce[at + 2]) << 16) | (u32(nonce[at + 3]) << 24)
             v[i] = v[i] +% word
         end for
     end for

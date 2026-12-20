@@ -16,7 +16,7 @@ else:
 KERNELS = {
     "chacha": ("chacha_quarter", "chacha_block", "chacha_xor", "poly_init",
                "poly_block", "poly_feed", "poly_finish", "chacha_auth"),
-    "gcm": ("gcm_double", "gcm_multiply", "gcm_subword", "gcm_word", "gcm_expand",
+    "gcm": ("gcm_double", "gcm_multiply", "gcm_square", "gcm_subword", "gcm_word", "gcm_expand",
             "gcm_mix", "gcm_encrypt", "gcm_counter", "gcm_crypt", "gcm_product",
             "gcm_absorb", "gcm_authenticate", "gcm_tag"),
 }
@@ -103,7 +103,7 @@ def main():
             for profile in PROFILES:
                 for algorithm in KERNELS:
                     check(args.refine, target, profile, algorithm, Path(work) / "aead.ir")
-                print(target, profile, "23 AEAD and comparison kernels and 4 wrappers checked")
+                print(target, profile, "24 AEAD and comparison kernels and 4 wrappers checked")
 
 
 if __name__ == "__main__":

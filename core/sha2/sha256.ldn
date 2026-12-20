@@ -49,12 +49,12 @@ end new_256
 compress_256: (inout s: state_256) -> none =
     --  Only the preceding sixteen schedule words are live.
     mut words: [16]u32 = zeroed
-    mut at: usize = 0
     for i in usize(0)..<16 do
-        words[i] = bits.read_u32(s.block, at, bits.big) else (problem)
-            _ = problem
-            compiler.unreachable()
-        end
+        at := i * 4
+        words[i] = (u32(s.block[at]) << 24) |
+            (u32(s.block[at + 1]) << 16) |
+            (u32(s.block[at + 2]) << 8) |
+                   u32(s.block[at + 3])
     end for
     mut a: u32 = s.hash[0]
     mut b: u32 = s.hash[1]

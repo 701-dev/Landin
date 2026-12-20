@@ -169,7 +169,7 @@ class CurveFlowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected or duplicate"):
             check_dump("item 1 ROUTINE core.curve25519.unknown result none")
 
-        body = ("1 ROUTINE core.curve25519.fe_sq result none signature 1 params 2 values 1\n"
+        body = ("1 ROUTINE core.curve25519.fe_inv result none signature 1 params 2 values 1\n"
                 "  slot 1 - address of [17]u32 param 1\n"
                 "  slot 2 - elements 2 of usize param 2\n"
                 "    1 CALL none callee 2 core.curve25519.fe_mul signature 2 <- 1 2 2")
