@@ -466,8 +466,23 @@ def drift_report(modules):
               for module, name, places in found)]
 
 
+#  A namespace's heading in docs/library.md, `## The core modules`, with
+#  the paragraph that says what its modules are, before its first module.
+NAMESPACE = re.compile(r'^## The (%s) modules[ \t]*\n(.*?)(?=^## |\Z)' % '|'.join(ROOTS),
+                       re.M | re.S)
+
+
+def namespaces(text):
+    """Each namespace heading's paragraph in docs/library.md's TEXT, by
+    namespace.  The page groups each namespace's modules under one; on the
+    site each module is a page of its own, so the paragraph goes with the
+    namespace's group of the index rather than with the module before it.
+    """
+    return {found[1]: found[2].strip() for found in NAMESPACE.finditer(text)}
+
+
 def overviews(root, modules):
-    text = (root / 'docs/library.md').read_text()
+    text = NAMESPACE.sub('', (root / 'docs/library.md').read_text())
     parts = re.split(r'^## ((?:core|numeric|strings|hosted|platform)(?:/\w+)+)\s*$', text, flags=re.M)
     result = {}
     for module, body in zip(parts[1::2], parts[2::2]):
@@ -1439,9 +1454,17 @@ def write(root, destination, render):
     body += ('<section class="api-modules" id="modules" data-title="Modules">\n'
              '<h2>Modules</h2>\n')
     toc.append(('#modules', 'Modules', 'sect'))
+    groups = namespaces((root / 'docs/library.md').read_text())
     for base in ROOTS:
         body += (f'<div class="api-group" id="modules-{base}">'
-                 f'<h3 class="api-group-title">{base}</h3>\n<ul class="api-modules-list">\n')
+                 f'<h3 class="api-group-title">{base}</h3>\n')
+        if groups.get(base):
+            body += ('<p>' + render.inline(' '.join(groups[base].split()),
+                                           lambda ref: anchors.get(ref),
+                                           render.guide_targets(render.DOCS + render.GUIDES,
+                                                                'docs/library.md'))
+                     + '</p>\n')
+        body += '<ul class="api-modules-list">\n'
         toc.append((f'#modules-{base}', base, 'api-toc-kind'))
         for module in modules:
             if module.startswith(base + '/'):

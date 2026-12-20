@@ -52,7 +52,9 @@ end state
 --- A pull reader with a name index in caller storage.
 public reader: type = state
 
---- Borrow three disjoint slices. Retain all values if keep is true.
+--- A TOML 1.0 reader over `input`, with `nodes` for its name index and
+--- `store` for decoded names and strings. Borrow three disjoint slices.
+--- Retain all values if keep is true.
 public read: (input: []u8, nodes: []mut node, store: []mut u8, keep: bool)
              -> (result: reader from input, nodes, store) =
     result = (source: input, nodes: nodes, store: store, used: 0, count: 0,

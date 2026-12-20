@@ -2594,7 +2594,7 @@ editor's.
 
 ### R32.22 — The library guide: finding a module, and the new modules' prose
 
-Status: planned
+Status: complete
 Depends on: none
 
 `docs/library.md` is the largest page a reader meets, 105 sections in
@@ -2621,6 +2621,35 @@ sources finding no meaning lost, reviewers' predictions of an HTTP
 stream's state after an informational response, a close, a truncation,
 an idle end of input and an oversized body agreeing with the fixtures;
 `SR-1895` cut to its normative half.
+
+Done: `docs/library.md` opens with a table of modules by task, linking
+all 106 modules, so each is two clicks from the README; "Common tasks"
+gained a date in ISO 8601, a JSON document, a CSV file, SHA-256,
+ChaCha20-Poly1305 and an HTTP GET. The sections are grouped by
+namespace, each group under a heading with a paragraph naming its
+subjects, which the site's library index shows. Runs of over 60 lines
+without a subhead in module sections went from 27 to none; modules with
+a compiled example inline went from 17 to 20, and all 106 link one.
+`hosted/http` opens with one request and one response, compiled from a
+new `exchange` in `runtime/http-events`, followed by tables of the
+message's fields, of who owns what and of when a stream retires; the
+re-check's predictions for an informational response, a close, a
+truncation, an idle end of input and an oversized body agreed with the
+sources and fixtures, `runtime/http-stream` now refusing an idle end of
+input in both directions.
+`core/log`, `core/data`, the formats, the cryptography modules,
+`strings/base64`, `hex`, `uuid` and `url`, and `hosted/workers` were
+rewritten from the audits, with doc comments of `hosted/http`,
+`hosted/workers`, `core/toml` and `core/math`. `core/math` says that
+`min` and `max` drop one NaN and that a comparison keeps it, and
+`SR-1895` keeps only the normative half. `test_library_docs` counts the
+opening of the site's library index as content.
+`roadmap/inputs/library-pass-2026-12-19.md` records the pass, and
+`SR-4246` carries the findings it left open.
+The GPT accuracy re-check found fourteen places of lost meaning on its
+first read and two on its second, all repaired, and none on its third.
+The Codex review's two blocking findings, the untested idle end of input
+and open findings not described in the record, were repaired.
 
 ### R32.23 — Targets, firmware and WebAssembly guides
 
