@@ -804,9 +804,12 @@ D7277 extends the speed pass on x86-64, arm64 and RV64. A small plain
 result record written by parts and read in a loop gets scalar pieces.
 Every successful return copies them into the original result record.
 For a single `inout` record the pass follows direct field addresses
-through their private carriers. It copies a loop's scalar reads on
-entry when all indirect accesses resolve to those fields and there is
-no call or other possible writer. One field can change. If the routine
+through their private carriers. All indirect accesses must resolve to
+those fields, with no call or other possible writer. A cached field's
+accesses must share one loop block and begin with a read before any
+possible trap in it. A guard copies the field on the first visit to
+that block. A zero trip or an earlier return skips the read (D227).
+One field can change. If the routine
 can trap, that field keeps its loads and stores. Otherwise its scalar
 piece goes back to memory at each exit, guarded by a flag set on update
 so an early return or a zero trip adds no write. Full debugging disables

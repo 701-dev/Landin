@@ -397,11 +397,13 @@ package body Landin.Tests.IR_Optimization_Suite is
       --  field, which for a parameter are its copies on entry.
       procedure Check
         (Label, Source : String; Objective : Opt.Objective;
-         Pieces, Split_Declared, Field_Loads : Natural);
+         Pieces, Split_Declared, Field_Loads : Natural;
+         Guards : Boolean := False);
 
       procedure Check
         (Label, Source : String; Objective : Opt.Objective;
-         Pieces, Split_Declared, Field_Loads : Natural)
+         Pieces, Split_Declared, Field_Loads : Natural;
+         Guards : Boolean := False)
       is
          Work : Landin.Stages.Compilation :=
            Landin.Stages.Create (Landin.Targets.Linux_X86_64);
@@ -436,6 +438,37 @@ package body Landin.Tests.IR_Optimization_Suite is
                   end if;
                end loop;
             end loop;
+            if Guards then
+               --  Zero trips skip both the first read and the flush.
+               --  The early exit precedes the first read too. Each fill
+               --  is reached on a false flag, each flush on a true one.
+               Landin.Testing.Check_Equal
+                 (Item, Count (Code, IR.Load_Indirect), 2, "one fill");
+               Landin.Testing.Check_Equal
+                 (Item, Count (Code, IR.Store_Indirect), 2, "two flushes");
+               for V in 1 .. IR.Value_Count (Code, 1) loop
+                  declare
+                     Op : constant IR.Opcode :=
+                       IR.Op_Of (Code, 1, IR.Value_Id (V));
+                     B : constant IR.Block_Id :=
+                       IR.Block_Of (Code, 1, IR.Value_Id (V));
+                  begin
+                     if Op in IR.Load_Indirect | IR.Store_Indirect then
+                        Landin.Testing.Check
+                          (Item, B /= IR.First_Block
+                           and then (for some J in 1 .. IR.Value_Count
+                             (Code, 1) =>
+                               IR.Op_Of (Code, 1, IR.Value_Id (J)) = IR.Branch
+                               and then (if Op = IR.Load_Indirect
+                                 then IR.Alternative_Of
+                                   (Code, 1, IR.Value_Id (J))
+                                 else IR.Target_Of
+                                   (Code, 1, IR.Value_Id (J))) = B),
+                           Label & ": guarded field access");
+                     end if;
+                  end;
+               end loop;
+            end if;
             Landin.Testing.Check_Equal
               (Item, Slots (Code) - Before, Pieces, Label & ": pieces");
             Landin.Testing.Check_Equal
@@ -470,11 +503,13 @@ package body Landin.Tests.IR_Optimization_Suite is
              & "count = count +% 1 end while end f",
              Opt.Speed, 2, 0, 0);
       --  Two fields and the flag that guards the store on both exits.
-      Check ("two exits", Scan (Step), Opt.Speed, 3, 0, 0);
+      Check ("two exits", Scan (Step), Opt.Speed, 3, 0, 0, Guards => True);
+      Check ("unknown store", Scan (Step & " p.val = i", ", p: ptr mut usize"),
+             Opt.Speed, 0, 0, 0);
       Check ("size", Scan (Step), Opt.Size, 0, 0, 0);
       --  A trap leaves the changed field in memory. The disjoint
       --  step is still invariant.
-      Check ("trap", Scan ("c.work += c.step"), Opt.Speed, 1, 0, 0);
+      Check ("trap", Scan ("c.work += c.step"), Opt.Speed, 2, 0, 0);
       Check ("alias", Scan (Step & " other.work = i", ", inout other: box"),
              Opt.Speed, 0, 0, 0);
       Check ("call", Scan (Step & " visit(c)",

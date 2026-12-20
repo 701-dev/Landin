@@ -514,12 +514,14 @@ parameter slot and pressure-weighed placement.
 
 Done: D7277 splits small named results and keeps direct fields of a
 single `inout` record in scalars when the whole routine proves it safe.
+A first-visit guard keeps skipped reads off zero-trip and early exits.
 The named and local loops have no stack traffic per iteration and took
 18.32 ms each on x86-64 and 10.28 ms each on arm64. The DFA reads its
 scalar fields directly. All three workload counts fell on both targets
 and the timings showed no clear slowdown. RV64 fell by 441,844
 instructions. The two arm64 parse placements took 83.49 and 83.68 ms.
-`SR-2543` retains the element alias, copied parameter and placement work.
+`SR-2543` retains loop-scoped field promotion, the element alias, copied
+parameter and placement work.
 
 ### R16.101 — Specialized instances without their tables
 

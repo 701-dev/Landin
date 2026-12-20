@@ -922,10 +922,10 @@ package body Landin.Tests.Optimization_Driver_Suite is
             & " i = i +% 1 end while end scan");
       Step : constant String := "c.work = c.work +% c.stride";
       procedure Check (Target, Program, Label : String;
-                       Kept : Boolean; Result : Boolean := False);
+                       Kept : Boolean; Result, Guarded : Boolean := False);
 
       procedure Check (Target, Program, Label : String;
-                       Kept : Boolean; Result : Boolean := False) is
+                       Kept : Boolean; Result, Guarded : Boolean := False) is
          Host : Landin.Testing.Fakes.Fake_Filesystem;
          Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
          Status : Landin.Driver.Outcome;
@@ -942,16 +942,31 @@ package body Landin.Tests.Optimization_Driver_Suite is
          end if;
          declare
             Code : constant String := Host.Written ("a.s");
-            First : constant Natural := Index (Code, ".L1_2:");
-            Last : constant Natural :=
-              Index (Code, (if Result then ".L1_4:" else ".L1_5:"));
-            --  Inspect just the loop, excluding the entry and both exits.
             Memory : constant String :=
               (if Arm then "[" elsif Result then "(%rbp)" else "(");
+            function Clear (Start, Stop : String) return Boolean;
+            function Clear (Start, Stop : String) return Boolean is
+               First : constant Natural := Index (Code, Start);
+               Last : constant Natural := Index (Code, Stop);
+            begin
+               return First > 0 and then Last > First
+                 and then Index (Code (First .. Last), Memory) = 0;
+            end Clear;
          begin
+            --  The two guarded fills are blocks 4 and 6. The entry,
+            --  guards and loop body must stay clear of field accesses,
+            --  except that a checked update still touches memory.
             Landin.Testing.Check
-              (Item, First > 0 and then Last > First
-               and then (Index (Code (First .. Last), Memory) = 0) = Kept,
+              (Item, (if Result then Clear (".L1_2:", ".L1_4:")
+                      elsif Guarded then
+                         Clear (".L1_1:", ".L1_4:")
+                         and then Clear (".L1_5:", ".L1_6:")
+                         and then Index (Code, ".L1_7:") > 0
+                         and then Index (Code, ".L1_9:") > 0
+                         and then Clear (".L1_7:", ".L1_9:") = Kept
+                      else Index (Code, ".L1_2:") > 0
+                        and then Index (Code, ".L1_5:") > 0
+                        and then not Clear (".L1_2:", ".L1_5:")),
                Target & " " & Label & ASCII.LF & Code);
          end;
       end Check;
@@ -960,8 +975,9 @@ package body Landin.Tests.Optimization_Driver_Suite is
       procedure Both (Target : String) is
       begin
          Check (Target, Named, "named sum", True, Result => True);
-         Check (Target, Scan (Step), "two exits", True);
-         Check (Target, Scan ("c.work += c.stride"), "trap", False);
+         Check (Target, Scan (Step), "two exits", True, Guarded => True);
+         Check (Target, Scan ("c.work += c.stride"), "trap", False,
+                Guarded => True);
          Check (Target, Scan (Step & " other.work = i", ", inout other: box"),
                 "possible alias", False);
          Check (Target, Scan (Step & " visit(c)",
