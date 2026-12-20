@@ -161,6 +161,26 @@ class Soundness(unittest.TestCase):
         self.assertIn("secret argument 1 to core.panic.require",
                       run("linux-x86-64", code, [M.SEC], calls={"require": whole}))
 
+    def test_thumb_fill_across_literal_pool(self):
+        isa = F.isa_for("cortex-m0")
+        code = """.Lhead:
+    b .Lbody
+    .balign 4
+.Lpool:
+    .word 299
+.Lbody:
+    str r5, [r0]
+    adds r0, #4
+    subs r4, #1
+    bne .Lhead
+"""
+        decoded = isa.decode(code, {})
+        self.assertEqual([ins.label for ins in decoded if ins.label], [".Lhead", ".Lbody"])
+        self.assertEqual([op.kind for ins in decoded for op in ins.ops][:2], ["jump", "copy"])
+        for branch in ("bne .Lbody", "b .Lother"):
+            altered = isa.decode(code.replace("b .Lbody", branch), {})
+            self.assertNotIn("copy", [op.kind for ins in altered for op in ins.ops])
+
     def test_block_loop_pointer_advances_by_bytes(self):
         # rep stosq over two words leaves rdi 16 bytes on, not 2.
         code = "\tmovl $2, %ecx\n\txorl %eax, %eax\n\trep stosq\n\tret\n"

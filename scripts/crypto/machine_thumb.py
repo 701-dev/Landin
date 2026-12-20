@@ -542,20 +542,29 @@ def loops(out):
             result.append(M.Instruction(ins.text.strip() + "; " + out[i + 1].text.strip(), ops))
             i += 2
             continue
-        found = ins.label and block_loop(out, i)
+        # A literal pool can separate the loop header from its first
+        # store. The decoder has omitted the data. Keep the jump and
+        # both entry labels, and require the very next block as target.
+        start = i
+        if ins.label and i + 2 < len(out) and out[i+2].label:
+            jump = out[i+1].ops
+            if (len(jump) == 1 and jump[0].kind == "jump"
+                    and jump[0].target == out[i+2].label):
+                start += 2
+        found = ins.label and block_loop(out, start, ins.label)
         if found:
             n, ops = found
-            result.append(ins)
-            result.append(M.Instruction("; ".join(out[j].text.strip() for j in range(i + 1, i + 1 + n)), ops))
-            i += 1 + n
+            result.extend(out[i:start+1])
+            body = out[start+1:start+1+n]
+            result.append(M.Instruction("; ".join(x.text.strip() for x in body), ops))
+            i = start + 1 + n
             continue
         result.append(ins)
         i += 1
     return result
 
 
-def block_loop(out, i):
-    label = out[i].label
+def block_loop(out, i, label):
     body = []
     for x in out[i + 1:i + 8]:
         if x.label:
