@@ -862,6 +862,49 @@ package body Landin.Tests.Optimization_Driver_Suite is
       end;
    end Stage_Reports;
 
+   procedure Unused_Homes (Item : in out Landin.Testing.Context);
+
+   procedure Unused_Homes (Item : in out Landin.Testing.Context) is
+      --  Four unused words cross a frame alignment boundary even when
+      --  the ABI rounds up. Compare the whole routine, including the C
+      --  entry and result transport, without fixing their offsets here.
+      function Emit (Target, Mode, Locals : String) return String;
+
+      function Emit (Target, Mode, Locals : String) return String is
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Result : Landin.Driver.Outcome;
+      begin
+         Host.Add_File ("main.ldn",
+           "public extern(c) f: (x: u64) -> (r: u64) = " & Locals
+           & "r = x end f");
+         Result := Landin.Driver.Execute
+           (["--target=" & Target, "--optimize=" & Mode,
+             "--link=libc", "--emit=asm", "main.ldn"], Host, Tools);
+         Landin.Testing.Check_Equal
+           (Item, Result.Status, 0, US.To_String (Result.Report));
+         return Host.Written ("a.s");
+      end Emit;
+
+      procedure Compare (Target, Mode : String);
+
+      procedure Compare (Target, Mode : String) is
+         Plain : constant String := Emit (Target, Mode, "");
+         With_Locals : constant String := Emit
+           (Target, Mode, "a: u64 = x b: u64 = x c: u64 = x d: u64 = x ");
+      begin
+         Landin.Testing.Check_Equal
+           (Item, With_Locals, Plain, Target & " " & Mode & " unused homes");
+      end Compare;
+   begin
+      Compare ("linux-x86-64", "size");
+      Compare ("linux-x86-64", "speed");
+      Compare ("linux-arm64", "size");
+      Compare ("linux-arm64", "speed");
+      Compare ("linux-rv64", "size");
+      Compare ("linux-rv64", "speed");
+   end Unused_Homes;
+
    procedure Named_Stores (Item : in out Landin.Testing.Context);
 
    procedure Named_Stores (Item : in out Landin.Testing.Context) is
@@ -954,6 +997,8 @@ package body Landin.Tests.Optimization_Driver_Suite is
 
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
+      Landin.Testing.Register
+        (Into, "opt driver", "unused local homes", Unused_Homes'Access);
       Landin.Testing.Register
         (Into, "opt driver", "named local stores", Named_Stores'Access);
       Landin.Testing.Register
