@@ -62,6 +62,13 @@ public finalize_256: (inout s: hmac.state_256, info: []u8,
     mem.zero_explicit(prk)
 end finalize_256
 
+--- Erase a state abandoned before finalize_256, including one left after
+--- too_long. Using it again without init_256 traps, except that a
+--- finalize_256 asked for more than its limit returns too_long first.
+public wipe_256: (inout s: hmac.state_256) -> none =
+    hmac.wipe_256(s)
+end wipe_256
+
 --- Start HKDF-Extract with HMAC-SHA-512.
 public init_512: (inout result: hmac.state_512, salt: []u8) -> none =
     require_separate(usize(addr result), sizeof hmac.state_512, salt, salt[0..<0])
@@ -104,3 +111,10 @@ public finalize_512: (inout s: hmac.state_512, info: []u8,
     mem.zero_explicit(block)
     mem.zero_explicit(prk)
 end finalize_512
+
+--- Erase a state abandoned before finalize_512, including one left after
+--- too_long. Using it again without init_512 traps, except that a
+--- finalize_512 asked for more than its limit returns too_long first.
+public wipe_512: (inout s: hmac.state_512) -> none =
+    hmac.wipe_512(s)
+end wipe_512

@@ -48,6 +48,8 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
 | `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
 | `wycheproof` | the eight Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
+| `erasure-fixtures` | `erasure.py check`: the twelve stack-scan fixtures are what the generator writes | every batch |
+| `erasure-control` | `erasure.py control`: with the Keccak row's or any of the four BLAKE3 output blocks' clear removed, the scan finds the copy | every batch |
 | `machine-matrix` | `machine_flow.py`: the 68 routines at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
 | `seeded` | Split updates, AEADs and curves against wolfSSL, unkeyed BLAKE3 against its vectors and a SHA-256 padding control | the nightly schedule, a full dispatch and `Gate: complete` |
@@ -402,7 +404,13 @@ Only expose the requested result to its caller. Lengths, addresses,
 algorithm choices, tree shape, padding positions, rounds and rotation
 counts are public. The HMAC long-key path depends on key length. HKDF
 returns `too_long` before consuming the state. Keep writable buffers disjoint
-and wipe any state abandoned before finalization.
+and wipe any state abandoned before finalization with its module's wipe:
+`sha2.wipe_256`, `sha2.wipe_512`, `sha3.wipe`, `blake3.wipe`,
+`hmac.wipe_256`, `hmac.wipe_512`, `hkdf.wipe_256` or `hkdf.wipe_512`. Each
+clears every byte of the state with `mem.zero_explicit` and consumes it,
+so a later update or finalization traps, except that an HKDF
+finalization asked for more than its limit still returns `too_long`
+first, as it does before reading any state.
 
 Always reinitialize a consumed state. SHA-2, SHA-3, SHAKE, HMAC and
 BLAKE3 trap on update or finalization of a zeroed or consumed state.
@@ -411,8 +419,10 @@ The runtime fixtures flip each of the 256 or 512 tag bits individually
 and require every changed tag to fail. BLAKE3 reads the
 original message block through a pointer and permutes public indices.
 This avoids leaving a whole block in schedule arrays or argument copies.
-Wiping the caller's state does not guarantee erasure of local working
-words, chaining values, output blocks, Keccak rows or register spills.
+Each BLAKE3 compression writes its sixteen words into a block its caller
+owns and wipes, and the Keccak permutation wipes the row it keeps in a
+local. [What the stack keeps](#what-the-stack-keeps) says how that is
+measured and what stays unprotected.
 
 The hash flow check inspects speed IR at the default level on eleven
 targets. It tracks words in the two SHA-2 compressors, Keccak absorption
@@ -472,6 +482,73 @@ VariableOut. The firmware fixtures use the selections above.
 | SHA3-512 | 73 | 100 | — |
 | SHAKE128 | 337 | 100 | 1,126 |
 | SHAKE256 | 273 | 100 | 1,246 |
+
+## What the stack keeps
+
+The `crypto-erasure-*` runtime fixtures measure what each public entry
+that handles a secret, in the hashes, MACs, key derivation, both AEADs,
+X25519 and Ed25519, leaves behind. `scripts/crypto/erasure.py` generates them. Each program
+keeps its keys, messages, states and outputs in static storage. It
+paints the stack below a probe, calls one entry and copies the painted
+region to static storage with a loop that makes no call. Then it
+searches the copy and the state the entry returned for 16 bytes in a row
+of any secret. The secrets are the key or message, the clamped scalar,
+AES round keys, the GHASH key and counter blocks, ChaCha20 keystream
+blocks and the Poly1305 key, the SHA-2 and BLAKE3 chaining words, the
+Keccak lanes and rows, and the Ed25519 expanded seed and nonce, in the
+byte order the library keeps them in. Python reference code computes
+them, not the library. The HMAC patterns include the message and the inner chaining words after
+each of its blocks, and HKDF's include every chaining state of its
+extract. The entries run after a success, a refused
+`open`, a refused tag, a zero exchange, and an HKDF `too_long` followed
+by a retry and by a wipe. Each streaming hash, MAC and key derivation
+also stops after `init` or `update`, and HKDF after a refused
+finalization, with its state still live, so its own frames are scanned
+before a later call reuses them; only the stack is searched then. HKDF's
+expansion patterns are each output block's own HMAC, over the previous
+block, the info and the counter. Three kinds of public entry are not scanned,
+since they read no secret: `ed_verify`, which reads a public key, a
+message and a signature, and the constructors `sha2.new_256`,
+`sha2.new_512`, `sha3.new_224` to `new_512`, `sha3.shake_128`,
+`sha3.shake_256` and `blake3.init`, which take no input. Of these,
+`sha2.new_256`, `sha2.new_512`, `sha3.new_256`, `sha3.shake_256` and
+`blake3.init` run inside the scanned entries. Entry
+0 copies a key into a local without wiping it, and each program fails
+unless the scan finds that copy in the region. A
+program also fails if an entry reaches the bottom 64 bytes of the
+painted region, which it would otherwise leave unsearched. The region is
+16 KiB on 64-bit targets and 3,584 or 3,712 bytes on 32-bit ones. Every
+hosted and firmware lane runs the twelve programs at the four standard
+profiles, with one exception: at none/off, Ed25519 signing alone already
+needs nearly all of an RV32 lane's 32 KiB, so `crypto-erasure-ed25519-sign`
+is recorded there as that lane's capacity limit (D698). It runs on RV32
+at the other three profiles. A firmware program reports only its status:
+42, or which entry left a secret and whether in the region or in the
+state. An entry records its call's outcome, a refusal or a success,
+without making a call. The program checks that outcome only after the
+snapshot, so no check's frame overwrites what the entry left.
+
+`python3 scripts/crypto/erasure.py report` prints every contiguous match
+by entry, secret, length and depth below the region's top on the hosted
+Linux targets, and fails if it would record more matches than it holds.
+It also prints the 8-byte matches that a single spilled 64-bit word, or two
+adjacent 32-bit ones, make. They are reported, but they do not fail the
+scan. `erasure.py control` removes, one at a time, each clear this scan
+exists to check, the Keccak row's and the four BLAKE3 output blocks'
+(`right`, `top`, `next` and the final `block`), from a copy of the
+library and requires the report to find a contiguous copy. The BLAKE3
+message is three chunks long so that `join` runs. At none/off a later
+call at the same depth can overwrite the copy before the probe reads it,
+so a control need show at one profile; on Linux x86-64 they show at 18
+of the 20.
+
+The scan cannot see a secret held in a register, a lone spilled word, or
+the bytes between the probe's frame and the region's top, where the
+entry's return address and saved registers go. It cannot see the
+Curve25519 field elements either, which are radix 2¹⁵ limbs the
+patterns do not model. The whole working state is wiped at once instead.
+A trap or an interrupt before cleanup leaves everything in place, and an
+interrupt handler's own frame is outside the region.
 
 ## Sample native timing
 

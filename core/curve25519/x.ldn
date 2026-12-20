@@ -79,8 +79,13 @@ public x25519: (scalar: []u8, peer: []u8, output: []mut u8) -> (ok: bool) =
     fe_inv(s.t, s.z2)
     fe_mul(s.a, s.x2, s.t)
     fe_encode(output, s.a)
-    raw: ptr mut [580]u8 = ptr(usize(addr s))
-    mem.zero_explicit(raw.val[0..<sizeof x_state])
+    first: ptr mut [1]u8 = ptr(usize(addr s))
+    mut bytes := first.val[0..<1]
+    unchecked begin
+        --  The view starts at s and spans its whole representation.
+        bytes = bytes[0..<sizeof x_state]
+    end unchecked
+    mem.zero_explicit(bytes)
     mut diff: u32 = 0
     for i in usize(0)..<32 do
         diff = diff | u32(output[i])

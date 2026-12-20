@@ -1817,6 +1817,9 @@
     "runtime/crypto-blake3-reuse": {
       "mode": "execute"
     },
+    "runtime/crypto-blake3-wipe-reuse": {
+      "mode": "execute"
+    },
     "runtime/crypto-blake3-zero": {
       "mode": "execute"
     },
@@ -1857,6 +1860,52 @@
     "runtime/crypto-ed25519-verify": {
       "mode": "execute"
     },
+    "runtime/crypto-erasure-blake3": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-chacha": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-ed25519-public": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-ed25519-sign": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 32656 bytes at none/off; at none/off RV32's needs FLASH 34608 of this lane's 32 KiB, over by 1840, Ed25519 signing beside the stack scan (D7158)."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 32656 bytes at none/off; at none/off RV32's needs FLASH 34352 of this lane's 32 KiB, over by 1584, Ed25519 signing beside the stack scan (D7158)."
+        }
+      }
+    },
+    "runtime/crypto-erasure-gcm": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-hkdf": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-hkdf-512": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-hmac": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-hmac-512": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-sha2": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-sha3": {
+      "mode": "execute"
+    },
+    "runtime/crypto-erasure-x25519": {
+      "mode": "execute"
+    },
     "runtime/crypto-gcm-open-overlap": {
       "mode": "execute"
     },
@@ -1876,6 +1925,9 @@
       "mode": "execute"
     },
     "runtime/crypto-hmac-256-verify": {
+      "mode": "execute"
+    },
+    "runtime/crypto-hmac-256-wipe-reuse": {
       "mode": "execute"
     },
     "runtime/crypto-hmac-256-zero": {
@@ -1906,6 +1958,18 @@
       "mode": "execute"
     },
     "runtime/crypto-sha2-512-zero": {
+      "mode": "execute"
+    },
+    "runtime/crypto-sha3-wipe-reuse": {
+      "mode": "execute"
+    },
+    "runtime/crypto-wipe-hash-states": {
+      "mode": "execute"
+    },
+    "runtime/crypto-wipe-kdf-states": {
+      "mode": "execute"
+    },
+    "runtime/crypto-wipe-sponge-states": {
       "mode": "execute"
     },
     "runtime/crypto-x25519-overlap": {

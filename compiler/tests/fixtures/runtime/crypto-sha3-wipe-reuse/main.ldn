@@ -1,0 +1,10 @@
+import core/sha3
+
+public main: () -> (code: i32) =
+    code = 1
+    data: [3]u8 = [1, 2, 3]
+    mut s: sha3.state = sha3.new_256()
+    sha3.update(s, data)
+    sha3.wipe(s)
+    sha3.update(s, data[0..<0])
+end main

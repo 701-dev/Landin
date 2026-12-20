@@ -1,0 +1,11 @@
+import core/blake3
+
+public main: () -> (code: i32) =
+    code = 1
+    data: [3]u8 = [1, 2, 3]
+    mut s: blake3.state = zeroed
+    blake3.init(s)
+    blake3.update(s, data)
+    blake3.wipe(s)
+    blake3.update(s, data[0..<0])
+end main

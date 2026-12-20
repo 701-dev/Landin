@@ -185,8 +185,13 @@ gcm_check: (key: usize, nonce: usize, aad: usize, input: usize,
 end gcm_check
 
 gcm_wipe: (inout s: gcm_state) -> none =
-    raw: ptr mut [288]u8 = ptr(usize(addr s))
-    mem.zero_explicit(raw.val[0..<sizeof gcm_state])
+    first: ptr mut [1]u8 = ptr(usize(addr s))
+    mut bytes := first.val[0..<1]
+    unchecked begin
+        --  The view starts at s and spans its whole representation.
+        bytes = bytes[0..<sizeof gcm_state]
+    end unchecked
+    mem.zero_explicit(bytes)
 end gcm_wipe
 
 gcm_tag: (inout s: gcm_state, tag: []mut u8) -> none =

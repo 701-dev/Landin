@@ -52,6 +52,13 @@ public finalize_256: (inout s: state_256, output: []mut u8) -> none =
     sha2.finalize_256(s.outer, output)
 end finalize_256
 
+--- Erase a state abandoned before finalize_256 or verify_256, both keyed
+--- chaining states. Using it again without init_256 traps.
+public wipe_256: (inout s: state_256) -> none =
+    sha2.wipe_256(s.inner)
+    sha2.wipe_256(s.outer)
+end wipe_256
+
 pair_512: type = struct
     inner: sha2.state_512
     outer: sha2.state_512
@@ -99,6 +106,13 @@ public finalize_512: (inout s: state_512, output: []mut u8) -> none =
     mem.zero_explicit(inner)
     sha2.finalize_512(s.outer, output)
 end finalize_512
+
+--- Erase a state abandoned before finalize_512 or verify_512, both keyed
+--- chaining states. Using it again without init_512 traps.
+public wipe_512: (inout s: state_512) -> none =
+    sha2.wipe_512(s.inner)
+    sha2.wipe_512(s.outer)
+end wipe_512
 
 --- Consume the state and check a full 32-byte tag. Other lengths fail.
 public verify_256: (inout s: state_256, tag: []u8) -> (ok: bool) =
