@@ -455,7 +455,31 @@ package body Landin.Tests.IR_Optimization_Suite is
       Local_Source : constant String :=
         "public f: (s: []u8) -> (r: usize) = mut t: []u8 = s "
         & "t = t[1..<lenof t] r = lenof t end f";
+      Box : constant String :=
+        "box: type = struct step: usize work: usize end box ";
+      function Scan (Update : String; Extra : String := "") return String
+        is (Box & "public scan: (inout c: box, n: usize" & Extra
+            & ") -> none = mut i: usize = 0 while i < n do "
+            & "return when i == 5 " & Update
+            & " i = i +% 1 end while end scan");
+      Step : constant String := "c.work = c.work +% c.step";
    begin
+      Check ("named results",
+             "public f: (x: f64, n: usize) -> (sum: f64, count: usize) = "
+             & "sum = 0.0 count = 0 while count < n do sum += x "
+             & "count = count +% 1 end while end f",
+             Opt.Speed, 2, 0, 0);
+      --  Two fields and the flag that guards the store on both exits.
+      Check ("two exits", Scan (Step), Opt.Speed, 3, 0, 0);
+      Check ("size", Scan (Step), Opt.Size, 0, 0, 0);
+      --  A trap leaves the changed field in memory. The disjoint
+      --  step is still invariant.
+      Check ("trap", Scan ("c.work += c.step"), Opt.Speed, 1, 0, 0);
+      Check ("alias", Scan (Step & " other.work = i", ", inout other: box"),
+             Opt.Speed, 0, 0, 0);
+      Check ("call", Scan (Step & " visit(c)",
+                           ", visit: (inout b: box) -> none"),
+             Opt.Speed, 0, 0, 0);
       Check ("none", Loop_Source, Opt.None, 0, 0, 4);
       --  The parameter stays whole as it arrived; its two parts are
       --  copied out once and every loop read becomes a scalar load.

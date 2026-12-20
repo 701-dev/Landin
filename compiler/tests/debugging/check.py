@@ -1534,11 +1534,17 @@ REGISTER_STOPS = {
                     "vector": {"registers": ["sums"],
                                "values": {"sums[0]": 3.0,
                                           "sums[1]": 6.0}}},
+    "results-ready": {"function": "register_results",
+                      "values": {"sum": 5, "index": 0}, "registers": []},
+    "fields-ready": {"function": "register_fields",
+                     "values": {"c.work": 11}, "registers": []},
 }
 #  The targets whose backend holds a [2]f64 in a vector register at its
 #  default level, of those whose debuggers these sessions drive.
 VECTOR_TARGETS = ("linux-x86-64", "linux-arm64", "darwin-arm64")
 REGISTER_LINES = {
+    "results-ready": source_line(REGISTER_SOURCE, "index = index +% 1"),
+    "fields-ready": source_line(REGISTER_SOURCE, "left = left -% 1"),
     "pick-ready": source_line(REGISTER_SOURCE,
                               "result = inner(picked)"),
     "inner-ready": source_line(REGISTER_SOURCE, "result = held + 1"),

@@ -2032,7 +2032,10 @@ over `core/text`, whose `utf8` they read and write.
 - **The simplifier.** At size and speed it forwards a slot's value across
   writes that cannot reach it and computes identical operations and checks
   within a block once. It drops unread stores to a private named local
-  unless `--debug=full` needs the local's home (D6632). Immutable module
+  unless `--debug=full` needs the local's home (D6632). At `speed` on
+  x86-64, arm64 and RV64 a loop can keep named results and direct fields
+  of an `inout` record in registers, with stores at return. Full debugging
+  keeps their memory locations current (D7277). Immutable module
   values fold, a check a dominating
   comparison proves is removed, and a callee reads an aggregate argument
   where its caller keeps it when nothing can change it. A slot stored once

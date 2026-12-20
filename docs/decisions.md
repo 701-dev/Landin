@@ -1203,6 +1203,7 @@ contract an optimization has to keep.
 | [D6937](decisions/D6937.md) | At the Thumb-2 levels an eight-byte integer is held in a register pair |
 | [D6938](decisions/D6938.md) | Cortex-M rotates by a constant in one form |
 | [D6939](decisions/D6939.md) | Cortex-M places a literal pool where no path runs through it |
+| [D7277](decisions/D7277.md) | Scalar loop state in a result or an inout record |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

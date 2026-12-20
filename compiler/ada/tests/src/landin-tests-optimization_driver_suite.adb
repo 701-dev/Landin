@@ -905,6 +905,74 @@ package body Landin.Tests.Optimization_Driver_Suite is
       Compare ("linux-rv64", "speed");
    end Unused_Homes;
 
+   procedure Loop_Fields (Item : in out Landin.Testing.Context);
+
+   procedure Loop_Fields (Item : in out Landin.Testing.Context) is
+      use Ada.Strings.Fixed;
+      Named : constant String :=
+        "public named: (x: f64, n: usize) -> (sum: f64, count: usize) = "
+        & "sum = 0.0 count = 0 while count < n do sum += x "
+        & "count = count +% 1 end while end named";
+      Box : constant String :=
+        "box: type = struct stride: usize limit: usize work: usize end box ";
+      function Scan (Update : String; Extra : String := "") return String
+        is (Box & "public scan: (inout c: box, n: usize" & Extra
+            & ") -> none = mut i: usize = 0 while i < n do "
+            & "return when i == c.limit " & Update
+            & " i = i +% 1 end while end scan");
+      Step : constant String := "c.work = c.work +% c.stride";
+      procedure Check (Target, Program, Label : String;
+                       Kept : Boolean; Result : Boolean := False);
+
+      procedure Check (Target, Program, Label : String;
+                       Kept : Boolean; Result : Boolean := False) is
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Status : Landin.Driver.Outcome;
+         Arm : constant Boolean := Target = "linux-arm64";
+      begin
+         Host.Add_File ("main.ldn", Program);
+         Status := Landin.Driver.Execute
+           (["--target=" & Target, "--optimize=speed", "--link=libc",
+             "--emit=asm", "main.ldn"], Host, Tools);
+         Landin.Testing.Check_Equal
+           (Item, Status.Status, 0, US.To_String (Status.Report));
+         if Status.Status /= 0 then
+            return;
+         end if;
+         declare
+            Code : constant String := Host.Written ("a.s");
+            First : constant Natural := Index (Code, ".L1_2:");
+            Last : constant Natural :=
+              Index (Code, (if Result then ".L1_4:" else ".L1_5:"));
+            --  Inspect just the loop, excluding the entry and both exits.
+            Memory : constant String :=
+              (if Arm then "[" elsif Result then "(%rbp)" else "(");
+         begin
+            Landin.Testing.Check
+              (Item, First > 0 and then Last > First
+               and then (Index (Code (First .. Last), Memory) = 0) = Kept,
+               Target & " " & Label & ASCII.LF & Code);
+         end;
+      end Check;
+
+      procedure Both (Target : String);
+      procedure Both (Target : String) is
+      begin
+         Check (Target, Named, "named sum", True, Result => True);
+         Check (Target, Scan (Step), "two exits", True);
+         Check (Target, Scan ("c.work += c.stride"), "trap", False);
+         Check (Target, Scan (Step & " other.work = i", ", inout other: box"),
+                "possible alias", False);
+         Check (Target, Scan (Step & " visit(c)",
+                              ", visit: (inout b: box) -> none"),
+                "call", False);
+      end Both;
+   begin
+      Both ("linux-x86-64");
+      Both ("linux-arm64");
+   end Loop_Fields;
+
    procedure Named_Stores (Item : in out Landin.Testing.Context);
 
    procedure Named_Stores (Item : in out Landin.Testing.Context) is
@@ -997,6 +1065,8 @@ package body Landin.Tests.Optimization_Driver_Suite is
 
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
+      Landin.Testing.Register
+        (Into, "opt driver", "loop fields", Loop_Fields'Access);
       Landin.Testing.Register
         (Into, "opt driver", "unused local homes", Unused_Homes'Access);
       Landin.Testing.Register

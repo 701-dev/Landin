@@ -4350,6 +4350,9 @@
     "runtime/loop-control-flow": {
       "mode": "execute"
     },
+    "runtime/loop-fields": {
+      "mode": "execute"
+    },
     "runtime/map-firmware-seed": {
       "mode": "execute",
       "profile_limit": "selected-image",
