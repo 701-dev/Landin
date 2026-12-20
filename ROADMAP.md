@@ -480,7 +480,8 @@ longer stack addresses in `rehash`. All 17 original counts beat the old
 baseline. Against this item's base, 12 of 19 fell and seven held steady.
 Spills stayed unchanged on all three Linux architectures. The eleven
 native wipe controls passed. This settles `SR-4102`. SR-4286 keeps the
-unnamed slots and SR-3050 the missing placement report.
+unnamed slots and SR-3050 the missing placement report. Gate run
+50627473025 passed (73 jobs).
 
 ### R16.100 — Named results and fields held in registers across a loop
 
@@ -2038,7 +2039,8 @@ bytes and HKDF-SHA-512 keeps 3,880 of 4,096 stack bytes (216 spare,
 since R29.50), and the existing crypto fixtures moved by at most 524
 flash and 48 stack bytes. Ed25519 signing at none/off on RV32 is a D698
 lane limit (Q-1382), and firmware reports entries without depths
-(Q-1381); SR-2145 and SR-4386 hold what this met.
+(Q-1381); SR-2145 and SR-4386 hold what this met. Gate run 50627473025
+passed (73 jobs).
 
 ### R29.90 — A function's frame and scratch registers cleared on return
 
@@ -2127,7 +2129,8 @@ into 119 GCM and nine ChaCha20-Poly1305 cases. The scheduled 2,098
 comparisons catch and reduce a padding fault to empty input. The digest
 fixture runs on all seven firmware emulator configurations, with a second
 map for the four where it exceeds 32 KiB. The corpus guide now names
-the required D698 prefix for a lane limit.
+the required D698 prefix for a lane limit. Gate run 50627473025 passed
+(73 jobs).
 
 ### R29.120 — Timing checked at useful strength, on two hosts and the boards
 
@@ -2613,7 +2616,7 @@ of the re-checks' 17, 13, 4 and 3 items all were repaired but the
 editor's case of a file directly under `/`, declined with its reason.
 `roadmap/inputs/docs-pass-2026-12-19.md` records the pass and its
 transcript; `SR-4236` carries the commands' wording, and `SR-3914` the
-editor's.
+editor's. Gate run 50627473025 passed (73 jobs).
 
 ### R32.22 — The library guide: finding a module, and the new modules' prose
 
@@ -2672,7 +2675,8 @@ opening of the site's library index as content.
 The GPT accuracy re-check found fourteen places of lost meaning on its
 first read and two on its second, all repaired, and none on its third.
 The Codex review's two blocking findings, the untested idle end of input
-and open findings not described in the record, were repaired.
+and open findings not described in the record, were repaired. Gate run
+50627473025 passed (73 jobs).
 
 ### R32.23 — Targets, firmware and WebAssembly guides
 
