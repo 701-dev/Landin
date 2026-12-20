@@ -1409,9 +1409,13 @@ package body Landin.Backend.RiscV is
                --  RV32 has line information only. Placement counts entry
                --  and return and excludes storage reached by other means.
                --  Assembly routines never reach this allocator.
-               if Pairs and then Eligible (Index) and then Uses (Index) = 0
-                 and then not Landin.IR.Is_Address
-                   (Of_Unit, Item, Landin.IR.Slot_Id (Index))
+               if Eligible (Index) and then Uses (Index) = 0
+                 and then
+                   (if Pairs then not Landin.IR.Is_Address
+                      (Of_Unit, Item, Landin.IR.Slot_Id (Index))
+                    else Landin.IR.Liveness.Unused_Local
+                      (Of_Unit, Item, Landin.IR.Slot_Id (Index),
+                       Spans (Index)))
                then
                   Result.Slots (Index).Unused := True;
                elsif Eligible (Index) and then Uses (Index) >= 2
