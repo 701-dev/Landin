@@ -2218,7 +2218,8 @@ counted fill across a literal pool. Batch and scheduled crypto checks
 passed, as did all three native timing seeds on both hosts after
 rerunning inconclusive x86-64 measurements. All 132 board images built
 with host reference answers. Fresh cycle counts remain for the shared
-rig. `SR-2756` retains hardware acceleration and complex arithmetic.
+rig. `SR-2756` retains the shared `bits.read_u32` cost, hardware
+acceleration and complex arithmetic.
 
 ### R29.140 — Cryptography and hashing with CPU instructions
 
