@@ -3358,6 +3358,30 @@ package body Landin.Backend.Cortex_M is
 
       --  Layout is the routine's one planned frame, which the tentative
       --  emission hands the final one.
+      --  Recover the caller's low registers before erasing their
+      --  copies. Keep sp below the saves until the last store.
+      procedure Clear_Saves (List : String; Bytes : Natural);
+      procedure Clear_Saves (List : String; Bytes : Natural) is
+      begin
+         Emit ("mov r3, sp");
+         Emit ("ldmia r3!, {" & List & "}");
+         if Debug /= null then
+            for Reg in 4 .. 7 loop
+               if Ada.Strings.Fixed.Index (List, "r" & Trimmed (Reg'Image))
+                 /= 0
+               then
+                  Emit (".cfi_restore r" & Trimmed (Reg'Image));
+               end if;
+            end loop;
+         end if;
+         for I in 1 .. Bytes / 4 loop
+            Emit ("str r2, [sp, #" & Trimmed
+              (Natural'Image ((I - 1) * 4)) & "]");
+         end loop;
+         Emit ("mov sp, r3");
+         Emit ("mov r3, r2");
+      end Clear_Saves;
+
       procedure Emit_Routine
         (Item : Landin.IR.Item_Id; Layout : Frame; Probe : Boolean := True;
          Leaf : Boolean := False; Saves : Low_Set := [others => True];
@@ -5334,7 +5358,11 @@ package body Landin.Backend.Cortex_M is
                   Emit (".cfi_def_cfa_offset " & Trimmed (Save_Count'Image));
                end if;
                if Save_Count > 0 then
-                  Emit ("pop {" & Low_List & "}");
+                  if Scrub then
+                     Clear_Saves (Low_List, Natural (Save_Count));
+                  else
+                     Emit ("pop {" & Low_List & "}");
+                  end if;
                end if;
                if Debug /= null then
                   Emit (".cfi_def_cfa_offset 0");
@@ -5397,7 +5425,11 @@ package body Landin.Backend.Cortex_M is
                Emit (".cfi_def_cfa_offset " & Trimmed (Integer'Image
                  (16 + Kept)));
             end if;
-            Emit ("pop {r4, r5, r6, r7}");
+            if Scrub then
+               Clear_Saves ("r4, r5, r6, r7", 16);
+            else
+               Emit ("pop {r4, r5, r6, r7}");
+            end if;
             if Debug /= null then
                Emit (".cfi_def_cfa_offset " & Trimmed (Kept'Image));
                for Reg in 4 .. 7 loop
@@ -9912,6 +9944,13 @@ package body Landin.Backend.Cortex_M is
                      then
                         Store_Value (Value);
                      end if;
+                     if Scrub and then Bytes > 0 then
+                        Emit ("movs r2, #0");
+                        Emit ("mov r3, sp");
+                        for I in 1 .. Bytes / 4 loop
+                           Emit ("stmia r3!, {r2}");
+                        end loop;
+                     end if;
                      Release (Bytes);
                   end;
                when Landin.IR.Memory_Access =>
@@ -12504,7 +12543,7 @@ package body Landin.Backend.Cortex_M is
          Emit ("mov lr, r7");
          Emit ("mov r11, r6");
          Emit ("add sp, #8");
-         Emit ("pop {r4, r5, r6, r7}");
+         Clear_Saves ("r4, r5, r6, r7", 16);
          Emit ("bx lr");
          Emit (".size .Llandin_clear_return, . - .Llandin_clear_return");
       end if;

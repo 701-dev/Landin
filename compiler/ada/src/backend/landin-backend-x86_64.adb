@@ -4169,7 +4169,16 @@ package body Landin.Backend.X86_64 is
             if Clears_Frame (Of_Unit, Meanings, Names, Item) then
                --  Keep the result across STOS and the error in r10.
                if Result in Landin.Types.Scalar_Name then
-                  Emit ("movq %rax, %rdx");
+                  case Size_Of (Result, Facts) is
+                     when Landin.Targets.Byte_1 =>
+                        Emit ("movzbl %al, %edx");
+                     when Landin.Targets.Byte_2 =>
+                        Emit ("movzwl %ax, %edx");
+                     when Landin.Targets.Byte_4 =>
+                        Emit ("movl %eax, %edx");
+                     when others =>
+                        Emit ("movq %rax, %rdx");
+                  end case;
                end if;
                Emit ("xorl %eax, %eax");
                Emit ("movq %rsp, %rdi");
@@ -10413,6 +10422,14 @@ package body Landin.Backend.X86_64 is
                      end if;
 
                      if Stack_Bytes > 0 then
+                        if Clears_Frame (Of_Unit, Meanings, Names, Item) then
+                           Emit ("xorl %edx, %edx");
+                           for I in 1 .. Stack_Bytes / 8 loop
+                              Emit ("movq %rdx, " & Trimmed
+                                (Landin.Targets.Byte_Count'Image
+                                  ((I - 1) * 8)) & "(%rsp)");
+                           end loop;
+                        end if;
                         Emit ("addq $"
                               & Trimmed
                                   (Landin.Targets.Byte_Count'Image

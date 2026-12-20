@@ -8648,6 +8648,12 @@ package body Landin.Backend.Arm64 is
                      then
                         Store_Value (Value, "x0");
                      end if;
+                     if Bytes > 0 and then
+                       Clears_Frame (Of_Unit, Meanings, Names, Item)
+                     then
+                        Emit ("mov x9, sp");
+                        Move_Units (Bytes, 8, Copy => False);
+                     end if;
                      Restore_Stack (Bytes);
                   end;
                when Landin.IR.Jump =>
