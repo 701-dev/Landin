@@ -837,8 +837,7 @@ cached points and selects one of them or the identity with masks. The
 table test reconstructs the points from the RFC 8032 base point using
 affine addition.
 
-The
-Z3 script matches the source loops, checks the bounds, and proves the
+The Z3 script matches the source loops, checks the bounds, and proves the
 integer identities for addition, biased subtraction, multiplication,
 squaring and reduction modulo 2²⁵⁵ − 19. It also checks byte packing and
 both inversion exponents. A deliberately narrowed 29-bit product
@@ -888,7 +887,7 @@ operand-independent timing.
 
 Separate exchange, signing and verification examples fit the 32 KiB
 firmware profile even without optimization. At none/off, signing used
-3,536 of 4,096 stack bytes on Cortex-M0 and 3,548 on RV32IMC. Allow
+3,504 of 4,096 stack bytes on Cortex-M0 and 3,408 on RV32IMC. Allow
 space for your own callers and interrupts.
 
 The IR audit checks the curve routines, the overlap check, the shared byte
@@ -901,3 +900,60 @@ the signing and exchange paths. X25519 releases a single status bit
 after combining every byte. The module explicitly erases the clamped
 scalar, expanded seed, private scalar buffers, working points and
 field scratch. The limits on registers and compiler spills still apply.
+
+## Portable performance
+
+The largest single improvement in Ed25519 signing came from reading
+three cached points per step for multiplication by the fixed base.
+Portable AES-256-GCM still takes far longer to seal a message
+than wolfSSL's dispatched implementation.
+
+These are median microseconds per call on Linux. Before uses the
+library at `6d05d05d5652`. After uses the portable changes described
+below. Each host used one compiler at `speed` with its default CPU
+level for both builds, and wolfSSL 5.9.1 for comparison. The x86-64
+host was an AMD EPYC 7302 and the arm64 host a Cortex-X925.
+
+| Operation | x86-64 before | After | wolfSSL | arm64 before | After | wolfSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| SHA-256 | 1,219.5 | 1,090.7 | 40.2 | 361.6 | 333.9 | 175.9 |
+| SHA-512 | 1,225.5 | 1,040.1 | 159.1 | 322.0 | 274.1 | 76.2 |
+| ChaCha20-Poly1305 | 2,445.5 | 2,291.5 | 44.1 | 794.2 | 748.0 | 104.8 |
+| AES-256-GCM | 86,865.2 | 45,856.5 | 31.8 | 41,947.5 | 22,966.8 | 350.6 |
+| X25519 | 1,818.6 | 1,497.6 | 33.8 | 850.9 | 677.9 | 45.8 |
+| Ed25519 sign | 7,369.5 | 3,052.0 | 41.9 | 3,142.5 | 1,156.8 | 37.3 |
+| Ed25519 verify | 15,145.9 | 10,668.1 | 66.1 | 4,589.7 | 3,147.9 | 42.2 |
+
+The programs from `scripts/library_costs.py` used 64 KiB for each
+hash and seal, with 64 bytes of associated data for sealing. Each
+curve repetition made 16 calls, with a 256-byte message for signing
+and verification. One repetition had to match the reference checksum.
+Nine samples on one pinned CPU alternated the order of the builds.
+Each sample subtracts a zero-repetition process's user CPU time from
+the measured process's and divides by the call count. Host load varied,
+especially on x86-64, where the original AES-256-GCM samples ranged
+from 56 to 91 ms. Compare builds within a trial. The earlier measurements
+above used different workloads or builds.
+
+Each row gives the drop in time for the whole operation from adding
+one change. The curve changes build on each other in the order shown.
+The two X25519 changes were already present when measuring doubling.
+
+| Change | x86-64 | arm64 |
+|---|---:|---:|
+| SHA-256 words | 10.6% | 7.6% |
+| SHA-512 words | 15.1% | 14.9% |
+| ChaCha20 words | 6.3% | 5.8% |
+| AES S-box | 47.2% | 45.2% |
+| Field squaring in X25519 | 7.6% | 13.0% |
+| Inversion chain in X25519 | 10.9% | 8.4% |
+| Point doubling in signing | 8.8% | 12.4% |
+| Fixed-base comb in signing | 43.6% | 53.5% |
+| Scalar reduction in signing | 8.3% | 4.4% |
+
+SHA-512 assembles each word from two 32-bit halves. Shifting each
+byte into a 64-bit word raised the x86-64 median from 645 to 887 µs
+in a separate trial. AES already expanded its key once per call.
+With the faster S-box in place, a four-bit GHASH product raised the
+median seal time from 30,250 to 30,335 µs on x86-64 and from 22,962 to
+23,634 µs on arm64. The original product remains.

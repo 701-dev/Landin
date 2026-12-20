@@ -2183,7 +2183,7 @@ kept R29.60's form. `SR-4407` holds Xtensa's constant-amount wide shifts.
 
 ### R29.130 — Portable speed, behind the checks
 
-Status: active
+Status: complete
 Depends on: R29.60, R29.100, R29.110, R29.120
 
 Against wolfSSL on one machine SHA-256 runs at 46 MiB/s to 1,135,
@@ -2205,6 +2205,20 @@ secret-flow, erasure and timing check of `R29.50` to `R29.120` passing
 on the changed code, the field proof covering the new squaring; every
 firmware example within 32 KiB and its stack limit; `SR-2756` cut to
 what is left.
+
+Done: [Paired measurements](docs/crypto-verification.md#portable-performance)
+against `6d05d05d5652` and wolfSSL put Ed25519 signing at 3.05 ms
+on x86-64 and 1.16 ms on arm64, down from 7.37 and 3.14 ms. Word
+loads, the AES S-box, field squaring, inversion, doubling, fixed-base
+selection and scalar reduction paid on both hosts. The four-bit GHASH
+product did not. AES already expanded the key once. Compact freestanding
+curve paths kept standalone examples within flash and stack limits.
+The field proof covers both paths. The Thumb audit now recognizes a
+counted fill across a literal pool. Batch and scheduled crypto checks
+passed, as did all three native timing seeds on both hosts after
+rerunning inconclusive x86-64 measurements. All 132 board images built
+with host reference answers. Fresh cycle counts remain for the shared
+rig. `SR-2756` retains hardware acceleration and complex arithmetic.
 
 ### R29.140 — Cryptography and hashing with CPU instructions
 
