@@ -11595,6 +11595,7 @@ package body Landin.Backend.RiscV is
                         Placed : constant Allocation_Plan :=
                           Allocate_Registers
                             (Of_Unit, Item, Facts, Options, Recording.all);
+                        Trimmed : Boolean := False;
                      begin
                         if Placed.Held /= 0 then
                            Restore;
@@ -11611,13 +11612,27 @@ package body Landin.Backend.RiscV is
                            else
                               Find_Refusal
                                 (Placed, Recording.all, Refused);
-                              Free_Masks (Recording);
-                              Restore;
-                              Emit_Routine
-                                (Item, Homes, Frame_For
-                                   (Of_Unit, Item, Facts, Options, Homes,
-                                    16#7fff_ffff#));
                            end if;
+                        end if;
+                        --  The first emission also serves when no register
+                        --  was placed or the writes ruled the plan out.
+                        --  Unused homes depend only on the IR. Carry just
+                        --  that fact back to the stack plan on RV64.
+                        if Chosen.Held = 0 and then not Pairs then
+                           for S in 1 .. Natural (Placed.Slots.Length) loop
+                              if Placed.Slots (S).Unused then
+                                 Chosen.Slots (S).Unused := True;
+                                 Trimmed := True;
+                              end if;
+                           end loop;
+                        end if;
+                        if Refused.Kept_Homes or else Trimmed then
+                           Free_Masks (Recording);
+                           Restore;
+                           Emit_Routine
+                             (Item, Chosen, Frame_For
+                                (Of_Unit, Item, Facts, Options, Chosen,
+                                 16#7fff_ffff#));
                         end if;
                      end;
                      Free_Masks (Recording);
