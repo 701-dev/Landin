@@ -4166,7 +4166,7 @@ package body Landin.Backend.X86_64 is
                   end loop;
                end;
             end if;
-            if Clears_Frame (Of_Unit, Meanings, Item) then
+            if Clears_Frame (Of_Unit, Meanings, Names, Item) then
                --  Keep the result across STOS and the error in r10.
                if Result in Landin.Types.Scalar_Name then
                   Emit ("movq %rax, %rdx");
@@ -10520,6 +10520,9 @@ package body Landin.Backend.X86_64 is
 
                when Landin.IR.Fail =>
                   Emit ("movl " & Value_Operand (Operand (1)) & ", %r10d");
+                  if Clears_Frame (Of_Unit, Meanings, Names, Item) then
+                     Emit ("xorl %eax, %eax");
+                  end if;
                   Emit_Epilogue (Value);
             end case;
             declare

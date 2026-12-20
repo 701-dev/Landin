@@ -568,6 +568,7 @@ package Landin.Backend is
    function Clears_Frame
      (Of_Unit  : Landin.IR.Unit;
       Meanings : Landin.Resolution.Table;
+      Names    : Landin.Source.Names.Table;
       Item     : Landin.IR.Item_Id) return Boolean;
 
    --  D417: the symbol an item takes when another item of the program

@@ -4311,7 +4311,7 @@ package body Landin.Backend.Arm64 is
                Emit (".cfi_remember_state");
             end if;
             Restore_Saves;
-            if Clears_Frame (Of_Unit, Meanings, Item) then
+            if Clears_Frame (Of_Unit, Meanings, Names, Item) then
                Emit ("mov x9, sp");
                Move_Units (Extent (Layout), 8, Copy => False);
                --  x8 carries failure, x18 belongs to the platform.
@@ -8717,6 +8717,9 @@ package body Landin.Backend.Arm64 is
 
                when Landin.IR.Fail =>
                   Load_Value (Operand (1), "x8");
+                  if Clears_Frame (Of_Unit, Meanings, Names, Item) then
+                     Emit ("mov x0, xzr");
+                  end if;
                   Finish_Exit;
             end case;
          end Instruction;

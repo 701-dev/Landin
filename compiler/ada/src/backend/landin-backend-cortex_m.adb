@@ -5254,7 +5254,7 @@ package body Landin.Backend.Cortex_M is
          end Epilogue;
 
          Scrub : constant Boolean := Ordinary
-           and then Clears_Frame (Of_Unit, Meanings, Item);
+           and then Clears_Frame (Of_Unit, Meanings, Names, Item);
          Wide_Result : constant Boolean := Result in Landin.Types.Scalar_Name
            and then Size_Of (Result, Facts) = Landin.Targets.Byte_8;
 
@@ -5326,6 +5326,9 @@ package body Landin.Backend.Cortex_M is
                elsif Homes > 0 then
                   Immediate ("r2", Pattern (Homes));
                   Emit ("add sp, r2");
+                  if Scrub then
+                     Emit ("movs r2, #0");
+                  end if;
                end if;
                if Debug /= null then
                   Emit (".cfi_def_cfa_offset " & Trimmed (Save_Count'Image));
@@ -10137,6 +10140,10 @@ package body Landin.Backend.Cortex_M is
                when Landin.IR.Fail =>
                   Load_Value (Operand (1));
                   Emit ("mov r12, r0");
+                  if Scrub then
+                     Emit ("movs r0, #0");
+                     Emit ("movs r1, #0");
+                  end if;
                   Return_From_Routine;
             end case;
          end Instruction;
