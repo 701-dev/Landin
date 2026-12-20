@@ -5,7 +5,7 @@ targets: the gate's evidence that firmware runs, and not a guide to
 writing it. To write firmware, start from
 [the firmware example](../../examples.md#firmware-for-a-microcontroller), a
 complete program with its build and run commands;
-[the targets guide](../../docs/targets.md#running-a-firmware-image-under-qemu)
+[the targets guide](../../docs/target-cortex-m.md#running-a-firmware-image-under-qemu)
 says how to run an image under a QEMU you install yourself. The harness
 installs locked QEMU, GDB and cross tools, and its lanes run
 independent C and assembly controls, compiler-generated firmware with
@@ -68,7 +68,7 @@ hermetic operating-system image.
 
 These C probe flags select base AAPCS soft-float transport and ELF32 EABI;
 the internal Landin transport is selected separately, as the
-[target guide](../../docs/targets.md#cortex-m-layout-and-abi-planning) describes.
+[target guide](../../docs/target-cortex-m.md#cortex-m-layout-and-abi-planning) describes.
 The compiler-generated assembly lane keeps external startup and linking; the
 firmware lane uses compiler-owned reset, vectors and linking. Landin's C
 boundary on Cortex-M is AAPCS32 signatures and records, in the base and VFP
@@ -327,7 +327,7 @@ module-qualified spelling, `main.geometry` beside `l1.geometry`. An image
 compiled with `--debug=lines` names the binding by its source name with
 its type, so `print geometry` reads it (D1291); without debugging
 information the bare name is no symbol at all, and the
-[target guide](../../docs/targets.md#cortex-source-debugging) says how to
+[target guide](../../docs/target-cortex-m.md#cortex-source-debugging) says how to
 find and read the binding's spelling.
 
 ### On NixOS
@@ -981,7 +981,7 @@ Filtered commands are development feedback. The current `cortex-m-corpus` gate j
 runs `run.py --part=corpus` with the built compiler. Its mandatory `backend_acceptance.py`
 lane executes the complete compiler-generated corpus and controls under the
 pinned tools and records their results in `backend/result.json`. The
-[target guide](../../docs/targets.md#cortex-m-assembly-implementation) records instruction, allocation, ABI, runtime-helper and memory decisions.
+[target guide](../../docs/target-cortex-m.md#cortex-m-assembly-implementation) records instruction, allocation, ABI, runtime-helper and memory decisions.
 Language startup/linking/sections/interrupt/naked/inline-assembly surfaces,
 the freestanding core and `noreturn`, the checked-in device fixtures and the
 complete driver each have their own lane below; `refine svd` writes the
@@ -1577,7 +1577,7 @@ control; `--scenario` and `--control` repeat, and a run that selects any is
 The mandatory `run.py` entry invokes `evidence.py` after every inherited lane.
 It builds the complete application, protocol client and layout control with
 `--target=cortex-m0 --firmware-entry=start --emit=exe --debug=lines` in all six
-optimization/specialization profiles. The [Cortex debugging contract](../../docs/targets.md#cortex-source-debugging)
+optimization/specialization profiles. The [Cortex debugging contract](../../docs/target-cortex-m.md#cortex-source-debugging)
 is line/function debugging with ordinary-frame CFI; full variable/type debug
 remains refused. QEMU runs source breakpoints, stepping and call-stack
 assertions, including imported core/device code, copied RAM code, veneers,

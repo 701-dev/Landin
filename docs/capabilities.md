@@ -15,7 +15,10 @@ paragraph of `tour.md` or `spec.md`; `refine explain D542` prints either.
 ## Targets
 
 [The target matrix](target-matrix.md) counts the programs the gate runs on
-each target, by language construct and by library module.
+each target, by language construct and by library module. Each firmware
+and WebAssembly family has a page that runs a first program and gives
+its contracts: [Cortex-M](target-cortex-m.md), [RV32](target-rv32.md),
+[Xtensa](target-xtensa.md) and [WebAssembly](target-wasm.md).
 
 | target | builds | where the gate runs it | debugger |
 | --- | --- | --- | --- |

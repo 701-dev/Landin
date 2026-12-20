@@ -1,14 +1,25 @@
 # Board tools
 
-These tools build and exercise eight supported ports: RP2040, RP2350 Arm,
-RP2350 Hazard3, STM32H753, ESP32-C3, ESP32-C5, ESP32 and ESP32-S3. Both RP2350 ports use the
-same physical Pico 2, and the STM32H753's board also runs its cached
-profile, `stm32h753_cached`, from SRAM alone
+These tools serve the maintainer's rig. To load an image onto a board of
+your own, the ELF on a Cortex-M or RP2350 board and `OUT.bin` at the
+description's flash offset on an ESP chip, see [Loading an image onto
+your own board](../../docs/targets.md#loading-an-image-onto-your-own-board),
+and for a first program each family's page: [Cortex-M](../../docs/target-cortex-m.md),
+[RV32](../../docs/target-rv32.md) and [Xtensa](../../docs/target-xtensa.md).
+
+The tools build and exercise eight supported ports of the three firmware
+families:
+
+| family | ports |
+| --- | --- |
+| Cortex-M | RP2040, RP2350 Arm, STM32H753 |
+| RV32 | RP2350 Hazard3, ESP32-C3, ESP32-C5 |
+| Xtensa | ESP32, ESP32-S3 |
+
+Both RP2350 ports use the same physical Pico 2, and the STM32H753's board
+also runs its cached profile, `stm32h753_cached`, from SRAM alone
 ([below](#the-stm32h753s-cached-profile)). Other boards on the rig are not
-selected by these commands. The tools serve the maintainer's rig; to load
-an image onto a board of your own, the ELF on a Cortex-M or RP2350 board
-and `OUT.bin` at the description's flash offset on an ESP chip, see
-[the firmware guide](../../docs/targets.md#loading-an-image-onto-your-own-board).
+selected by these commands.
 
 The rig has names of its own. The build host is the maintainer's x86-64
 Linux machine. rigpi is the Raspberry Pi the boards hang off. The cascade is
@@ -22,9 +33,10 @@ Build on the build host in Landin's pinned environment. The board tools and
 their physical checks run on rigpi, by hand through `run.py` or in the gate
 through [`gate.py`](#the-board-gate-on-the-rig). A RAM run enters an image
 loaded into SRAM through the debugger, so it establishes nothing about
-power-on or boot-ROM behavior. `refine` defaults to the boot layout; the
-board tools default to `--mode=ram` and pass `--firmware-layout=ram`
-explicitly.
+power-on or boot-ROM behavior. `refine` defaults to the boot layout. `run.py`
+defaults to `--mode=ram`, and a RAM build passes `--firmware-layout=ram`
+explicitly; `build.py` defaults to `--mode=boot`, and `--mode=both`
+prepares the RAM images too.
 
 Run the Python commands below inside `nix develop`. It carries
 `arm-eabi-gcc`, `riscv64-elf-gcc` and the Xtensa compilers, patched to run

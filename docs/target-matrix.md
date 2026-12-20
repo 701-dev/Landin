@@ -13,9 +13,10 @@ docs/site/matrix.py` prints the library's table as text.
 ## Where refine runs
 
 `refine` runs on five hosts, the rows, and on each of them it builds for
-every target, the columns: it emits the same assembly or WebAssembly module
-whatever host it runs on, and the gate compares three hosts' output byte
-for byte. A build that names no target is for the host itself, in bold,
+every target, the columns: each target `refine targets` lists but
+`synthetic-32`, which only checks. It emits the same assembly or
+WebAssembly module whatever host it runs on, and the gate compares three
+hosts' output byte for byte. A build that names no target is for the host itself, in bold,
 and `--target=NAME` names another.
 
 What a host needs for another target is that target's linker, and the one
@@ -70,9 +71,12 @@ A count is a claim the fixtures make, and no measure of a target:
   only through another module is not counted.
 
 The hosted columns are targets as `refine --target=` spells them, each
-counting the fixtures whose `targets:` name it. The firmware columns are
-the emulator lanes of the firmware corpus, read from its inventory,
-`compiler/tests/cortex-m/corpus.json`:
+counting the fixtures whose `targets:` name it. The WebAssembly targets
+have no column in these tables: their own runners, which
+[WebAssembly](target-wasm.md#how-the-project-tests-these-targets)
+describes, run their selections of the runtime corpus apart from these
+counts. The firmware columns are the emulator lanes of the firmware
+corpus, read from its inventory, `compiler/tests/cortex-m/corpus.json`:
 
 | column | lane | what one program has |
 |---|---|---|
@@ -95,8 +99,9 @@ tools](../environments/boards/README.md) record.
 
 Every program the gate runs, by where it runs. A program run against C is
 an ABI fixture: it is linked with independently compiled C and each side
-checks what the other passed. RV32's and Xtensa's C conventions are not
-enabled, so those two run none.
+checks what the other passed. The firmware columns' ABI fixtures run
+against freestanding C on the emulators, Cortex-M's under AAPCS32,
+RV32's under `ilp32` and Xtensa's under the windowed ILP32 convention.
 
 ## The language
 

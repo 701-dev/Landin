@@ -618,7 +618,7 @@ It uses `--debug=lines`, source/function/ordinary-frame assertions and fail-clos
 artifact selection, with no advertised variable/type interface. Complete-driver
 device execution, QEMU CPU/startup and independent exception/stack controls stay
 distinct. See the [embedded evidence guide](../../environments/cortex-m/README.md#freestanding-evidence)
-and [target contract](../../docs/targets.md#cortex-source-debugging).
+and [target contract](../../docs/target-cortex-m.md#cortex-source-debugging).
 
 `python3 compiler/tests/test_native_report_identity.py --refine ABSOLUTE_PATH`
 checks real destination identities without substituting the fake filesystem.

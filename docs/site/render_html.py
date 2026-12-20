@@ -1446,8 +1446,33 @@ GUIDES = [
                "and why it takes this form. A derived implementation guide."),
     dict(key="targets", src="docs/targets.md", out="targets.html",
          nav="target contracts",
-         blurb="Target descriptions, ABI capabilities, symbol spelling "
-               "and backend boundaries."),
+         blurb="Every target at a glance, leading to its family's page, "
+               "then the hosted targets' contracts: package boundaries, "
+               "link modes, levels, debugging and determinism."),
+    dict(key="target-cortex-m", src="docs/target-cortex-m.md",
+         out="target-cortex-m.html", nav="Cortex-M firmware",
+         reference_after="Loading it onto a board",
+         blurb="Firmware for Cortex-M0 to M33: what works, a first program "
+               "under QEMU and on a board, then the layout, calling "
+               "conventions, startup and image the compiler keeps."),
+    dict(key="target-rv32", src="docs/target-rv32.md",
+         out="target-rv32.html", nav="RV32 firmware",
+         reference_after="Loading it onto a board",
+         blurb="Firmware for 32-bit RISC-V microcontrollers: what works, a "
+               "first program under QEMU, reading a trap and loading a "
+               "board, then the image, trap entry and code generation."),
+    dict(key="target-xtensa", src="docs/target-xtensa.md",
+         out="target-xtensa.html", nav="Xtensa firmware",
+         reference_after="Loading it onto a board",
+         blurb="Firmware for the ESP32 and ESP32-S3: what works, a first "
+               "program under Espressif's QEMU and on a board, then code "
+               "generation, windows, interrupts and the C boundary."),
+    dict(key="target-wasm", src="docs/target-wasm.md",
+         out="target-wasm.html", nav="WebAssembly",
+         reference_after="How the project tests these targets",
+         blurb="The three WebAssembly targets: what a program can use on "
+               "each, a first program in Wasmtime, Node and a browser, how "
+               "the project tests them, then the module contracts."),
     dict(key="toolchain", src="compiler/ada/TOOLCHAIN.md", out="toolchain.html",
          nav="the pinned toolchain",
          blurb="One compiler, recorded exactly, with the warning policy and "
@@ -2441,10 +2466,12 @@ NAV_GROUPS = [
     ("the language", ["tour", "spec", "spec-targets", "examples",
                       "from-c", "install", "starting", "refine", "library",
                       "editors"]),
-    ("the project", ["readme", "capabilities", "target-matrix", "roadmap",
+    ("the targets", ["targets", "target-cortex-m", "target-rv32",
+                     "target-xtensa", "target-wasm", "target-matrix"]),
+    ("the project", ["readme", "capabilities", "roadmap",
                      "handoff", "documents"]),
     ("the compiler", ["compiler", "ir", "diagnostics", "format", "server",
-                      "commands", "targets", "core", "bindings", "toolchain"]),
+                      "commands", "core", "bindings", "toolchain"]),
     ("tests and evidence", ["fixtures", "registers", "harness", "process",
                             "environments", "devices", "driver",
                             "cortex-m", "native-ci"]),
@@ -3030,7 +3057,8 @@ FRONT_SUBJECTS = [
     ("dates and time zones", "docs/library.md#coredate"),
     ("cryptography", "README.md#straight-to-a-subject"),
     ("HTTP", "docs/library.md#hostedhttp"),
-    ("WebAssembly", "docs/refine.md#browser-webassembly"),
+    ("WebAssembly", "docs/target-wasm.md"),
+    ("firmware", "docs/targets.md"),
 ]
 LIBRARY_CARD = dict(key="library", out="library.html", nav="the library reference",
                     blurb="Every module's calls and signatures, from I/O "

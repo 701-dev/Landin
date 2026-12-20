@@ -190,7 +190,8 @@ it names.
 | dates and time zones | [`core/date`](docs/library.md#coredate) and [`core/date/tz`](docs/library.md#coredatetz) |
 | cryptography | hashes in [`core/sha2`](docs/library.md#coresha2), [`core/sha3`](docs/library.md#coresha3) and [`core/blake3`](docs/library.md#coreblake3); [HMAC generation and verification](docs/library.md#corehmac) and [HKDF](docs/library.md#corehkdf); [ChaCha20-Poly1305](docs/library.md#corechacha) and [AES-GCM](docs/library.md#coregcm); [X25519 and Ed25519](docs/library.md#corecurve25519); and [how secret-dependent code is checked](docs/crypto-verification.md) |
 | HTTP | [`hosted/http`](docs/library.md#hostedhttp): HTTP/1.1 clients and servers over connections you open |
-| WebAssembly | [compiling for the browser](docs/refine.md#browser-webassembly), and the contracts of [freestanding modules](docs/targets.md#freestanding-webassembly), [WASI commands](docs/targets.md#wasi-commands) and [browser Workers](docs/targets.md#browser-workers) |
+| WebAssembly | [a first program on each of the three targets](docs/target-wasm.md), [choosing between them](docs/refine.md#webassembly) and [compiling for the browser](docs/refine.md#browser-webassembly) |
+| firmware | a first program under QEMU and on a board for [Cortex-M](docs/target-cortex-m.md), [RV32](docs/target-rv32.md) and [Xtensa](docs/target-xtensa.md) |
 
 Questions, bugs and ideas go to
 [Discussions](https://github.com/701-dev/Landin/discussions), as
@@ -277,9 +278,9 @@ WebAssembly targets, each with its own contract:
 
 | target | builds | tested |
 | --- | --- | --- |
-| `wasm32` | a freestanding module with no imports | under Wasmtime and Node |
-| `wasm32-wasi` | a WASI Preview 1 command, run with `wasmtime main.wasm` | under Wasmtime |
-| `wasm32-browser` | a module for a web page, with [its JavaScript bridge](docs/refine.md#browser-webassembly), shared memory and Workers | under Node and headless Chromium |
+| [`wasm32`](docs/target-wasm.md#a-first-module-wasm32) | a freestanding module with no imports | under Wasmtime and Node |
+| [`wasm32-wasi`](docs/target-wasm.md#a-first-command-wasm32-wasi) | a WASI Preview 1 command, run with `wasmtime main.wasm` | under Wasmtime |
+| [`wasm32-browser`](docs/target-wasm.md#a-first-browser-program-wasm32-browser) | a module for a web page, with [its JavaScript bridge](docs/refine.md#browser-webassembly), shared memory and Workers | under Node and headless Chromium |
 
 Build a freestanding module with
 `refine compile --target=wasm32 main.ldn -o main.wasm`, whose host calls
@@ -287,18 +288,19 @@ its `landin_main` when it has one; write `--target=wasm32-wasi` for a
 WASI command, which runs from its `_start`, or `--target=wasm32-browser`
 for a module the JavaScript bridge runs. All three use 32-bit linear
 memory, and `refine` writes the module itself, with no linker.
-[The target contracts](docs/targets.md#freestanding-webassembly) say what
-each provides: WASI's providers can open files under directories the
-host preopens for the program, and have no sockets, subprocesses, threads, events or stack
-switching; the browser target runs fibres and Workers.
+[WebAssembly](docs/target-wasm.md) says what each provides and runs a
+first program on each: WASI's providers can open files under directories
+the host preopens for the program, and have no sockets, subprocesses,
+threads, events or stack switching; the browser target runs fibres and
+Workers.
 
 Firmware targets:
 
 | target | builds | on boards | tested |
 | --- | --- | --- | --- |
-| Cortex-M | boot or RAM firmware for the device description it imports, or for the reference firmware profile of 32 KiB flash and 16 KiB RAM | RP2040, RP2350 and STM32H753, whose Cortex-M7 uses its float unit and caches | under the pinned QEMU, with GDB |
-| Xtensa | firmware at `xtensa-esp32` (LX6, default) or `xtensa-esp32s3` (LX7) | ESP32 and ESP32-S3 | under Espressif's QEMU |
-| RV32 | firmware at `rv32imc` or `rv32imac` for the device description it imports, or within the same reference's capacities | ESP32-C3, ESP32-C5 and RP2350 Hazard3 | under Espressif's QEMU |
+| [Cortex-M](docs/target-cortex-m.md) | boot or RAM firmware for the device description it imports, or for the reference firmware profile of 32 KiB flash and 16 KiB RAM | RP2040, RP2350 and STM32H753, whose Cortex-M7 uses its float unit and caches | under the pinned QEMU, with GDB |
+| [Xtensa](docs/target-xtensa.md) | firmware at `xtensa-esp32` (LX6, default) or `xtensa-esp32s3` (LX7) | ESP32 and ESP32-S3 | under Espressif's QEMU |
+| [RV32](docs/target-rv32.md) | firmware at `rv32imc` or `rv32imac` for the device description it imports, or within the same reference's capacities | ESP32-C3, ESP32-C5 and RP2350 Hazard3 | under Espressif's QEMU |
 
 [What refine does today](docs/capabilities.md#targets) says what each board
 run records and what CI checks for each target.

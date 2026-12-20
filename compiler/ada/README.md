@@ -1586,10 +1586,10 @@ emission and compiler-generated QEMU execution. `--target=cortex-m0`
 accepts checking, `--emit=asm` and D229 firmware linking with explicit
 `--firmware-entry=NAME`. C signatures and records follow AAPCS32 (D920), and
 firmware links C archives (D923); variadic C calls remain refused (D922). Cortex
-`--debug=lines` enables the explicit [line/function contract](../../docs/targets.md#cortex-source-debugging);
+`--debug=lines` enables the explicit [line/function contract](../../docs/target-cortex-m.md#cortex-source-debugging);
 `--debug=full` remains refused. `Backend.Firmware` owns reset/script generation; the older external
 startup/linker probes remain independently identified test harnesses. See
-[target contracts](../../docs/targets.md#cortex-m-layout-and-abi-planning).
+[target contracts](../../docs/target-cortex-m.md#cortex-m-layout-and-abi-planning).
 
 `Landin.Memory` owns the neutral operation/order vocabulary.
 `Configuration` recognizes the exact compiler member syntax; resolution visits

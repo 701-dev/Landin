@@ -51,7 +51,7 @@ instruction encodings. Each backend translates its operations into machine
 instructions and supplies the calling convention and object-format details.
 Xtensa's does so in two steps: its emitter writes RISC-V-form instructions
 over words kept in memory, and a selector turns each into Xtensa
-instructions as it is written ([target contracts](targets.md#xtensa-firmware)).
+instructions as it is written ([target contracts](target-xtensa.md)).
 
 There is a reason for having a representation between syntax and assembly.
 The syntax already preserves nested statements and expressions. Repeating
@@ -1436,8 +1436,8 @@ adds the physical result address before the signature's evidence and
 parameter run; the emitter consumes the same plans, and external C and
 internal Landin transport stay separate. Eight source controls compare
 detailed IR, pointer metadata included, against synthetic-32. The
-[target guide](targets.md#cortex-m-assembly-implementation) records the
-physical choices and [the planning section](targets.md#cortex-m-layout-and-abi-planning)
+[target guide](target-cortex-m.md#cortex-m-assembly-implementation) records the
+physical choices and [the planning section](target-cortex-m.md#cortex-m-layout-and-abi-planning)
 the ABI.
 
 The shared `Backend.Dwarf` encoder uses neutral source identities and
@@ -1632,7 +1632,7 @@ routine's slots are not described. Existing
 optimization, volatile transaction and private call-status effects remain
 unchanged; executable LOAD-image comparisons verify that adding debug metadata
 does not change firmware execution or initialization. See the
-[target debugger contract](targets.md#cortex-source-debugging).
+[target debugger contract](target-cortex-m.md#cortex-source-debugging).
 
 ELF DWARF location and lexical-range references use section relocations.
 They remain correct when another linked object contributes DWARF before the

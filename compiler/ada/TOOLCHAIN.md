@@ -516,6 +516,6 @@ compiler above. Generated arithmetic may require its GCC 16.1.0
 `thumb/v6-m/nofp/libgcc.a` multilib. This is a target runtime dependency, not an Ada bootstrap dependency
 or a C backend. Each linked test records its archive hash, requested helpers,
 map members, ELF attributes and unresolved-symbol check. The
-[target guide](../../docs/targets.md#runtime-helper-boundary) records provenance,
+[target guide](../../docs/target-cortex-m.md#runtime-helper-boundary) records provenance,
 calling conventions and the handoff to compiler-owned startup and the
 freestanding core.

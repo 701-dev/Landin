@@ -1230,7 +1230,7 @@ the program says what in words on standard error and returns 1.
 The program runs on the host and reads the sections of a `.wasm` file;
 compiling Landin to WebAssembly is in
 [the refine manual](docs/refine.md#browser-webassembly) and
-[the target contracts](docs/targets.md#freestanding-webassembly).
+[the target contracts](docs/target-wasm.md#freestanding-webassembly).
 
 - Every `core/bits` read takes the bytes and `at`, the offset of the next
   byte, and moves `at` past what it read. Only `at` is `inout` [0900], so
@@ -4692,7 +4692,7 @@ sum of squares: 385
 
 and keeps running until you stop the emulator with Ctrl-C. The image takes
 about 11 KiB of the flash; `--build-report=PATH` gives the exact figures.
-[Running a firmware image under QEMU](docs/targets.md#running-a-firmware-image-under-qemu)
+[Running a firmware image under QEMU](docs/target-cortex-m.md#running-a-firmware-image-under-qemu)
 says where QEMU comes from and how to read a program that prints nothing.
 The project's automated tests run this example on that emulator alone,
 not on the systems the others run on.

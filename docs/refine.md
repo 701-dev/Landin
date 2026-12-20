@@ -20,7 +20,8 @@ one links to them where they start:
 | [What each diagnostic means](diagnostics.md) | every diagnostic code, the text `refine explain` prints |
 | [How `refine fmt` lays out a source](format.md) | each rule of the one layout |
 | [What the language server answers](server.md) | `refine lsp`, request by request |
-| [Target contracts](targets.md) | link modes, debugging, firmware images and boards |
+| [Target contracts](targets.md) | the targets at a glance, link modes, levels, debugging and boards |
+| [Cortex-M](target-cortex-m.md), [RV32](target-rv32.md), [Xtensa](target-xtensa.md) and [WebAssembly](target-wasm.md) | each family's first program, how to run it and its contracts |
 | [What refine does today](capabilities.md) | the inventory of everything `refine` supports |
 
 ## Commands at a glance
@@ -1170,17 +1171,29 @@ $ refine targets
 linux-x86-64: x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4; debug: full
 linux-arm64: armv8-a, armv8.1-a; debug: full
 darwin-arm64: armv8-a, armv8.1-a; debug: full
-...
+freebsd-x86-64: x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4; debug: full
+freebsd-arm64: armv8-a, armv8.1-a; debug: full
+linux-rv64: rv64gc, rv64gc_zba, rv64gc_xtheadba, rv64gc_zba_xtheadba; debug: full
 cortex-m0: armv6-m, armv7-m, armv7e-m, armv8-m.main; debug: lines
   cores by level: armv6-m: cortex-m0, cortex-m0plus; armv7-m: cortex-m3; armv7e-m: cortex-m4, cortex-m7; armv8-m.main: cortex-m33
 rv32: rv32imc, rv32imac; debug: lines
-...
+  cores by level: rv32imc: esp-rv32imc; rv32imac: hazard3, sifive-e31, esp-rv32imac-clic
+synthetic-32 (checking only): ; debug: none
+xtensa: xtensa-esp32, xtensa-esp32s3; debug: lines
+  cores by level: xtensa-esp32: xtensa-lx6; xtensa-esp32s3: xtensa-lx7
+windows-x86-64: x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4; debug: full
+windows-arm64: armv8-a, armv8.1-a; debug: full
+wasm32: wasm32; debug: none
+wasm32-wasi: wasm32; debug: none
+wasm32-browser: wasm32; debug: none
 ```
 
-Each line is a target, its CPU feature levels and the `--debug` modes it
+Each line is a target, its CPU feature levels and the `--debug` mode it
 accepts; a firmware target also names the cores each level covers.
-`--json` gives the same as JSON. [Target contracts](targets.md) describes
-each target in depth.
+`synthetic-32` is for checking only and builds nothing. `--json` gives
+the same as JSON, with each target's default level and the features of
+each level. [Target contracts](targets.md) opens with a table of the
+targets that leads to each family's page.
 
 | option | effect |
 | --- | --- |
@@ -1195,9 +1208,19 @@ Windows image built so, run on a processor without it, stops before `main`,
 writes one line naming the missing feature, and exits 127. Build with
 `--level=x86-64-v1` for older processors.
 
+### WebAssembly
+
+Three targets build WebAssembly. The compiler writes the module itself,
+so a build takes no assembly, linker or debug options:
+
+| target | the module | what its host gives it | run it with |
+| --- | --- | --- | --- |
+| `wasm32` | a module with no imports, exporting `landin_main`: no arguments, the `i32` status `main` returns | nothing beyond its own linear memory; `hosted` modules are refused | any engine that instantiates it and calls `landin_main`, such as Wasmtime's `--invoke` or Node |
+| `wasm32-wasi` | a WASI Preview 1 command, whose `_start` calls `main` and passes its status to `proc_exit` | arguments, environment, the standard streams, clocks and entropy, and files under the directories the runtime preopens | Wasmtime, with `--dir=DIR` for each directory the program may use |
+| `wasm32-browser` | a module that the JavaScript bridge in `runtime/browser` runs on Workers over shared memory | the standard streams and timers through the bridge, threads as Workers, and fibres through JavaScript Promise Integration (JSPI); the engine's stack is a limit apart from a fibre's own | a page served cross-origin isolated, or Node 24 |
+
 For a freestanding WebAssembly module, run
-`refine compile --target=wasm32 main.ldn -o program.wasm`. The compiler
-writes the binary directly. Omit assembly, linker and debug options.
+`refine compile --target=wasm32 main.ldn -o program.wasm`.
 Instantiate without imports and call the exported `landin_main()` for
 the status. See [the module contract](../spec-targets.md#freestanding-webassembly).
 
@@ -1207,33 +1230,14 @@ For a WASI Preview 1 command, run
 the arguments after the module name. Grant access to files explicitly
 with a preopened directory, for example `wasmtime --dir=. program.wasm`.
 
-A firmware target, `cortex-m0`, `rv32` or `xtensa`, builds an image with no
-operating system under it. Its entry is an ordinary routine that takes and
-returns nothing, named on the command line:
-
-```sh
-refine compile --target=cortex-m0 --firmware-entry=start main.ldn -o firmware.elf
-qemu-system-arm -M microbit -display none -monitor none -serial stdio -kernel firmware.elf
-```
-
-| option | effect |
-| --- | --- |
-| `--firmware-entry NAME` | the routine reset calls; required for a firmware executable |
-| `--firmware-layout boot\|ram` | `boot`, the default, an image that boots from flash; `ram`, one loaded into and run from RAM |
-| `--linker-script FILE` | link with your own script, which is checked against what the image needs |
-| `--debug lines` | line information for a debugger; firmware takes `lines`, hosted targets `full` |
-
-A firmware link needs the target's GCC: `arm-none-eabi-gcc` or
-`arm-eabi-gcc` for Cortex-M, `riscv64-unknown-elf-gcc` for RV32, and the
-ESP toolchain's `xtensa-esp32-elf-gcc` or `xtensa-esp32s3-elf-gcc` for
-Xtensa. [Running a firmware image under QEMU](targets.md#running-a-firmware-image-under-qemu)
-and [Loading an image onto your own board](targets.md#loading-an-image-onto-your-own-board)
-continue from here.
+[WebAssembly](target-wasm.md) runs a first program on each of the three
+and says how the project tests them.
 
 ### Browser WebAssembly
 
 Compile with `refine compile --target=wasm32-browser main.ldn -o program.wasm`.
-Serve the module alongside the repository's `runtime/browser` directory.
+Serve the module alongside the repository's `runtime/browser` directory,
+which a release archive does not include.
 From a JavaScript module on the page, run
 
 ```js
@@ -1248,8 +1252,10 @@ console.log(status, new TextDecoder().decode(output))
 Serve the page over HTTPS or loopback with
 `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp`. The bridge uses module Workers,
-shared memory and Wasm atomics. Calls that suspend need JavaScript Promise
-Integration (JSPI). Node can run the same bridge with worker threads.
+shared memory and Wasm atomics. A module that imports an operation that
+may suspend, a blocking `read`, `delay`, `start`, `join` or a fibre's
+switch, needs JavaScript Promise Integration (JSPI), even if no call
+suspends. Node can run the same bridge with worker threads.
 On Node 24, pass `--experimental-wasm-jspi`.
 
 The input can be a `Uint8Array` or a promise for one, such as a pending
@@ -1258,6 +1264,37 @@ A rejected promise reports an I/O failure. The bridge collects standard
 output and delivers standard error to the optional `onStderr` callback.
 It grants no filesystem or network access. A fatal failure rejects the
 promise and ends the Workers. See [the two stack limits](../spec-targets.md#browser-execution).
+
+### Firmware
+
+A firmware target, `cortex-m0`, `rv32` or `xtensa`, builds an image with no
+operating system under it. `cortex-m0` is the whole Cortex-M family,
+Cortex-M0 to Cortex-M33, and `--level` chooses the architecture. The
+entry is a routine of the entry module named on the command line: an
+ordinary routine that takes nothing, returns nothing or never returns,
+and declares no failures, or a naked one that takes and returns nothing:
+
+```sh
+refine compile --target=cortex-m0 --firmware-entry=start main.ldn -o firmware.elf
+qemu-system-arm -M microbit -display none -monitor none -serial stdio -kernel firmware.elf
+```
+
+| option | effect |
+| --- | --- |
+| `--firmware-entry NAME` | the routine reset calls; required for a firmware executable |
+| `--firmware-layout boot\|ram` | `boot`, the default, an image the chip boots by itself after reset, from flash or through its boot ROM; `ram`, one a debugger loads into RAM and starts |
+| `--linker-script FILE` | link a firmware executable with your own script, which is checked against what the image needs |
+| `--debug lines` | line information for a debugger; firmware takes `lines`, hosted targets `full`, and WebAssembly none |
+
+A firmware link needs the target's GCC: `arm-eabi-gcc` or
+`arm-none-eabi-gcc` for Cortex-M, `riscv64-elf-gcc` or
+`riscv64-unknown-elf-gcc` for RV32, each tried in that order, and the
+ESP toolchain's `xtensa-esp32-elf-gcc` or `xtensa-esp32s3-elf-gcc` for
+Xtensa. Each family's page runs a first program under QEMU and says how
+to load it onto a board: [Cortex-M](target-cortex-m.md),
+[RV32](target-rv32.md) and [Xtensa](target-xtensa.md).
+[Loading an image onto your own board](targets.md#loading-an-image-onto-your-own-board)
+gives the route for every chip.
 
 ## Editors and debuggers
 
