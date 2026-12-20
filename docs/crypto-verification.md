@@ -533,23 +533,80 @@ snapshot, so no check's frame overwrites what the entry left.
 by entry, secret, length and depth below the region's top on the hosted
 Linux targets, and fails if it would record more matches than it holds.
 It also prints the 8-byte matches that a single spilled 64-bit word, or two
-adjacent 32-bit ones, make. They are reported, but they do not fail the
-scan. `erasure.py control` removes, one at a time, each clear this scan
+adjacent 32-bit ones, make. A match that short fails the report on
+Linux x86-64 and arm64. On Linux RV64 the report prints it and keeps
+the 16-byte failure threshold. `erasure.py control` removes, one at a time, each clear this scan
 exists to check, the Keccak row's and the four BLAKE3 output blocks'
 (`right`, `top`, `next` and the final `block`), from a copy of the
-library and requires the report to find a contiguous copy. The BLAKE3
+library under `core/control/`, outside the compiler’s module selection,
+and requires the report to find a contiguous copy. The BLAKE3
 message is three chunks long so that `join` runs. At none/off a later
 call at the same depth can overwrite the copy before the probe reads it,
 so a control need show at one profile; on Linux x86-64 they show at 18
 of the 20.
 
-The scan cannot see a secret held in a register, a lone spilled word, or
+The report cannot see a secret held in a register, fewer than eight
+consecutive bytes of a pattern, or
 the bytes between the probe's frame and the region's top, where the
 entry's return address and saved registers go. It cannot see the
 Curve25519 field elements either, which are radix 2¹⁵ limbs the
 patterns do not model. The whole working state is wiped at once instead.
 A trap or an interrupt before cleanup leaves everything in place, and an
 interrupt handler's own frame is outside the region.
+
+### What a return clears
+
+[The module list](decisions/D7297.md) includes SHA-512's two byte
+writers. The compiler clears each part of the frame after its last use. An ordinary failure uses the same
+teardown. On x86-64 the error travels in r10, on arm64 in x8 and on
+Cortex-M in r12. Integer scratch registers are cleared, along with
+xmm0–15 on x86-64 and v0–7 and v16–31 on arm64. The Cortex-M routines
+use integer registers. The caller clears outgoing stack arguments when
+the call returns. The frame pointer and return address survive. Clearing a frame does not erase
+data in other routines, in an inlined copy in an unprotected caller,
+or in a processor's internal buffers.
+
+For example, compile `runtime/library-shared-gcm` at size/auto at the
+first CPU level. In `open`, the Boolean result survives the call to
+`gcm_wipe`. These are static instructions and text bytes from the
+start of the return clear up to the ordinary teardown, excluding call
+sites in the body. The Thumb branch replaces the teardown, so its
+shared destination is listed separately.
+
+| Target | Frame bytes cleared | Instructions | Text bytes |
+|---|---:|---:|---:|
+| Linux x86-64 | 896 | 30 | 111 |
+| Linux arm64 | 896 | 45 | 180 |
+| Cortex-M0 | 432 | 3 | 8 |
+| Cortex-M0 shared return including saved registers and return | 16 more | 23 | 46 |
+
+The x86 count includes one `rep stosb`. The arm64 loop runs 112 times,
+three instructions each, and the Thumb loop 108 times, four each.
+The same machine code serves every frame size whose count fits the
+same immediate. Small arm64 frames can use straight-line stores.
+
+Here are the corresponding return costs for the 37 distinct scanned
+entries at none/off, where each has its own routine. Each cell gives
+instructions and text bytes, with the shared Thumb return counted once
+above. The hash and KDF rows include both widths. These counts come
+from the `crypto-erasure-*` assembly at the first CPU level. Count
+from the result save or accumulator clear through the last XMM clear
+on x86-64, from `mov x9, sp` through the last vector clear on arm64,
+and from preparing the result registers and word count through the
+branch to `.Llandin_clear_return` on Cortex-M0.
+
+| Entry | Linux x86-64 | Linux arm64 | Cortex-M0 |
+|---|---:|---:|---:|
+| HMAC verify, ChaCha and GCM open, X25519 | 30/111 | 45/180 | 3/8 |
+| HKDF finalize | 27/102 | 46/184 | 4/10 |
+| SHA-2, SHA-3 and BLAKE3 wipe | 28/105 | 45/180 | 4/10 |
+| HMAC wipe | 28/105 | 44/176 | 4/10 |
+| HKDF wipe | 28/105 | 43/172 | 4/10 |
+| All other scanned entries | 28/105 | 46/184 | 4/10 |
+
+The hosted report on RV64 still found 189 short matches across the
+four profiles. RV32 and Xtensa retain the 16-byte fixture threshold
+and have no register or frame clearing convention.
 
 ## Timing checks
 

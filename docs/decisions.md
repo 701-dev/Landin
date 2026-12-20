@@ -1873,3 +1873,4 @@ because writing the text layer is what forced them.
 | [D7157](decisions/D7157.md) | Every streaming state has a wipe, and the hashes clear their working blocks |
 | [D7158](decisions/D7158.md) | What the cryptography leaves on the stack is scanned on every target |
 | [D7197](decisions/D7197.md) | The cryptography's timing is judged against a declared plan on two hosts, and counted exactly on the boards |
+| [D7297](decisions/D7297.md) | Crypto routines clear their frames on ordinary return |

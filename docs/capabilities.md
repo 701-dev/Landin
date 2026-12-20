@@ -1369,7 +1369,10 @@ module, and no `core` module is in an import cycle or reaches half of
   and check the full 16-byte tag before writing plaintext.
 - **Secret data.** `core/bits` provides `ct_eq`, `ct_lt` and `ct_select` for
   unsigned 32-bit words. `core/mem.zero_explicit` clears a mutable byte
-  slice with volatile stores. The [verification contract](crypto-verification.md)
+  slice with volatile stores. On x86-64, arm64 and Cortex-M the crypto
+  routines also clear their frames and scratch registers on ordinary
+  returns, including errors ([scope](decisions/D7297.md)).
+  The [verification contract](crypto-verification.md)
   describes the checks and their limits: the IR audits, timing judged
   against a declared plan on Linux x86-64 and arm64 and counted in cycles
   on every board port (D7197), and a check of
