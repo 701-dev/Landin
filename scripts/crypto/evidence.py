@@ -82,12 +82,12 @@ EXPECTED_TARGETS = (
     "cortex-m0", "rv32", "xtensa",
 )
 EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
-HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 23 + 4, 34
+HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 24 + 4, 35
 #  The emitted-code check: the native targets and the three WebAssembly
 #  ones, the routines of the three inventories in each configuration,
 #  and the 13 controls on each target.
 MACHINE_TARGETS = EXPECTED_TARGETS + ("wasm32", "wasm32-wasi", "wasm32-browser")
-MACHINE_ROUTINES, MACHINE_CONTROLS = 68, 13
+MACHINE_ROUTINES, MACHINE_CONTROLS = 70, 13
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
          "machine-controls", "machine-flow", "field-proof", "limb-proof",
@@ -305,7 +305,7 @@ def field_proof(args):
 def prove_arithmetic(args):
     groups = arithmetic_proof.models()
     record, refuted = prove(args, groups)
-    if len(groups) != 16 or len(record) != 45 or set(refuted) != {
+    if len(groups) != 18 or len(record) != 54 or set(refuted) != {
         "poly bounds / 14-bit digits",
         "poly finish / lost first carry within loose bound",
         "poly finish / dropped third pass",

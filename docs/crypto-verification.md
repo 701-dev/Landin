@@ -38,11 +38,11 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | Check | What it runs | When |
 |---|---|---|
 | `hash-flow` | `hash_flow.py`: ten hash and KDF kernels at `speed` on the eleven native targets | every batch |
-| `aead-flow` | `aead_flow.py`: 23 AEAD and comparison audits and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
-| `curve-flow` | `curve_flow.py`: 34 curve and helper routines on eleven targets by four profiles | every batch |
+| `aead-flow` | `aead_flow.py`: 24 AEAD and comparison audits and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
+| `curve-flow` | `curve_flow.py`: 35 curve and helper routines on eleven targets by four profiles | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
-| `machine-flow` | `machine_flow.py`: the 68 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
+| `machine-flow` | `machine_flow.py`: the 70 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
 | `field-proof` | `field.py`'s ten groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
@@ -50,7 +50,7 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | `wycheproof` | the eight Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
 | `erasure-fixtures` | `erasure.py check`: the twelve stack-scan fixtures are what the generator writes | every batch |
 | `erasure-control` | `erasure.py control`: with the Keccak row's or any of the four BLAKE3 output blocks' clear removed, the scan finds the copy | every batch |
-| `machine-matrix` | `machine_flow.py`: the 68 routines at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
+| `machine-matrix` | `machine_flow.py`: the 70 routines at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
 | `seeded` | Split updates, AEADs and curves against wolfSSL, unkeyed BLAKE3 against its vectors and a SHA-256 padding control | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
@@ -133,7 +133,8 @@ cancels the internal carries. A borrow counts as a negative carry.
   `ed_reduce` maintains the canonical residue of the prefix after each
   of 512 bits. The shifted value needs at most one subtraction of the
   order. The model checks the intentional wrapping subtractions in
-  `ed_borrow` and the masked subtraction byte by byte.
+  `ed_borrow` byte by byte and in `ed_reduce` word by word. The final
+  borrow selects the shifted value or the difference with a mask.
 
 Z3 must find counterexamples for 14-bit limbs, losing the first carry,
 omitting the third finish pass and changing an order byte. The third
@@ -227,7 +228,7 @@ a branch the backend makes on its own, such as Cortex-M0 and Xtensa
 turning a comparison into a truth value. `scripts/crypto/machine_flow.py`
 reads what the backend emits: the assembly file on the eleven native
 targets and the module on the three WebAssembly targets. It checks the
-68 routines of the hash, AEAD and curve inventories at every CPU level
+70 routines of the hash, AEAD and curve inventories at every CPU level
 `refine targets` lists, by the four profiles none/off, size/off,
 size/auto and speed/auto, and prints the matrix.
 

@@ -45,6 +45,7 @@ KERNELS = {
     "x25519": ((SLICE, SLICE, SLICE), ()),
     "ed_wipe": ((POINT,), ()),
     "ed_add": ((PTR, PTR), ()),
+    "ed_double": ((POINT,), ()),
     "ed_swap": ((FIELD, FIELD, "u32"), (3,)),
     "ed_swap_points": ((POINT, POINT, "u32"), (3,)),
     "ed_mul": ((POINT, POINT, SLICE), ()),
@@ -70,16 +71,16 @@ SIGNATURES[EQUALITY] = ((SLICE, SLICE), ())
 SIGNATURES[OVERLAPS] = ((SLICE, SLICE), ())
 CALLS = {*SIGNATURES, "core.mem.zero_explicit", "core.panic.require",
          "core.sha2.new_512", "core.sha2.update_512", "core.sha2.finalize_512"}
-PRODUCTS = {MODULE + name for name in ("fe_reduce", "fe_mul", "ed_mul_add")}
+PRODUCTS = {MODULE + name for name in ("fe_reduce", "fe_mul", "fe_sq", "ed_mul_add")}
 # Some profiles only forward buffer addresses. Require the operation that
 # consumes them to be present as a call or inlined body in those profiles.
 FORWARDERS = {
-    MODULE + "fe_sq": MODULE + "fe_mul",
     MODULE + "fe_inv": MODULE + "fe_mul",
     MODULE + "x_step": MODULE + "fe_mul",
     MODULE + "ed_wipe": "core.mem.zero_explicit",
     MODULE + "ed_add": MODULE + "fe_mul",
-    MODULE + "ed_base": MODULE + "ed_mul",
+    MODULE + "ed_double": MODULE + "fe_mul",
+    MODULE + "ed_base": MODULE + "fe_mul",
     MODULE + "ed_base_encoded": MODULE + "ed_encode",
     MODULE + "ed_hash": "core.sha2.finalize_512",
     MODULE + "ed_public": MODULE + "ed_expand",

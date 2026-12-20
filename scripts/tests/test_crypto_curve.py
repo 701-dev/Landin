@@ -14,7 +14,7 @@ class FieldTests(unittest.TestCase):
         # Gate the correspondence even on hosts without Z3.
         actual = field.constants(field.SOURCE)
         self.assertEqual(actual, dict(first=65498, rest=65534, high=19,
-                                      fold=19, test=19, select=19, rounds=249))
+                                      fold=19, test=19, select=19, sq_high=19))
         with tempfile.TemporaryDirectory() as work:
             source = Path(work, "field.ldn")
             text = field.SOURCE.read_text()

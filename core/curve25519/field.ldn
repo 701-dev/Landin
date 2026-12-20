@@ -62,33 +62,110 @@ fe_mul: (inout dst: [17]u32, a: []u32, b: []u32) -> none =
     fe_reduce(dst)
 end fe_mul
 
+--  The off-diagonal terms occur twice. Double one input digit before
+--  multiplying so each pair needs one split and two additions.
 fe_sq: (inout dst: [17]u32, a: []u32) -> none =
-    fe_mul(dst, a, a)
+    mut t: [34]u32 = zeroed
+    for i in usize(0)..<17 do
+        digit := a[i]
+        twice := digit +% digit
+        for j in usize(0)..<i do
+            product := twice *% a[j]
+            t[i + j] = t[i + j] +% (product & 32767)
+            t[i + j + 1] = t[i + j + 1] +% (product >> 15)
+        end for
+        diagonal := digit *% digit
+        t[i + i] = t[i + i] +% (diagonal & 32767)
+        t[i + i + 1] = t[i + i + 1] +% (diagonal >> 15)
+    end for
+    for i in usize(0)..<17 do
+        dst[i] = t[i] +% (t[i + 17] *% 19)
+    end for
+    raw: ptr mut [136]u8 = ptr(usize(addr t))
+    mem.zero_explicit(raw.val[0..<136])
+    fe_reduce(dst)
 end fe_sq
 
---  Exponent p - 2 has 250 leading ones and the suffix 01011.
---  Alternate buffers to keep the base live until the last multiply.
---  Zero maps to zero.
+--  Raise to p - 2 with 254 squarings and 11 multiplies. The first
+--  write to dst follows the last read of a, allowing either to alias.
 fe_inv: (inout dst: [17]u32, a: []u32) -> none =
+    mut scratch: [17]u32 = zeroed
     mut x: [17]u32 = zeroed
     mut y: [17]u32 = zeroed
+    mut z: [17]u32 = zeroed
     fe_sq(x, a)
-    for i in usize(0)..<249 do
-        fe_mul(y, x, a)
-        fe_sq(x, y)
+    fe_sq(y, x)
+    scratch = y
+    fe_sq(y, scratch)
+    scratch = y
+    fe_mul(y, scratch, a)
+    scratch = x
+    fe_mul(x, scratch, y)
+    fe_sq(z, x)
+    scratch = y
+    fe_mul(y, z, scratch)
+    --  y = a^(2^5 - 1), x = a^11.
+    fe_sq(z, y)
+    for i in usize(1)..<5 do
+        scratch = z
+        fe_sq(z, scratch)
     end for
-    --  x holds a^(2 * (2^250 - 1)), including the first zero.
-    fe_sq(y, x)
-    fe_mul(x, y, a)
-    fe_sq(y, x)
-    fe_sq(x, y)
-    fe_mul(y, x, a)
-    fe_sq(x, y)
-    fe_mul(dst, x, a)
+    scratch = y
+    fe_mul(y, z, scratch)
+    fe_sq(z, y)
+    for i in usize(1)..<10 do
+        scratch = z
+        fe_sq(z, scratch)
+    end for
+    scratch = z
+    fe_mul(z, scratch, y)
+    fe_sq(dst, z)
+    for i in usize(1)..<20 do
+        scratch = dst
+        fe_sq(dst, scratch)
+    end for
+    scratch = z
+    fe_mul(z, dst, scratch)
+    for i in usize(0)..<10 do
+        scratch = z
+        fe_sq(z, scratch)
+    end for
+    scratch = y
+    fe_mul(y, z, scratch)
+    --  y = a^(2^50 - 1).
+    fe_sq(z, y)
+    for i in usize(1)..<50 do
+        scratch = z
+        fe_sq(z, scratch)
+    end for
+    scratch = z
+    fe_mul(z, scratch, y)
+    fe_sq(dst, z)
+    for i in usize(1)..<100 do
+        scratch = dst
+        fe_sq(dst, scratch)
+    end for
+    scratch = z
+    fe_mul(z, dst, scratch)
+    for i in usize(0)..<50 do
+        scratch = z
+        fe_sq(z, scratch)
+    end for
+    scratch = z
+    fe_mul(z, scratch, y)
+    for i in usize(0)..<5 do
+        scratch = z
+        fe_sq(z, scratch)
+    end for
+    fe_mul(dst, z, x)
     raw_x: ptr mut [68]u8 = ptr(usize(addr x))
     raw_y: ptr mut [68]u8 = ptr(usize(addr y))
+    raw_z: ptr mut [68]u8 = ptr(usize(addr z))
     mem.zero_explicit(raw_x.val[0..<68])
     mem.zero_explicit(raw_y.val[0..<68])
+    mem.zero_explicit(raw_z.val[0..<68])
+    temp: ptr mut [68]u8 = ptr(usize(addr scratch))
+    mem.zero_explicit(temp.val[0..<68])
 end fe_inv
 
 --  Consume only the low 255 bits and accept noncanonical inputs.

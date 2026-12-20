@@ -16,7 +16,7 @@ def sources(core=CORE):
     scalar = (core / "curve25519/scalar.ldn").read_text()
     for name, body, digest in (
         ("Poly1305", poly, "85415b0afe6ea39c3dbbb520364c5cfd2735638f175a46ee053895daff441d47"),
-        ("Ed25519", scalar, "92ba7e7d1c6ac59f0b832ecec45a9af43a9cb8ff3a8a3c34e4629347919f54e2"),
+        ("Ed25519", scalar, "fd8adadba3397399e73c346db64169b77562d28b0e7dddf568d1df6aee92a5e1"),
     ):
         if hashlib.sha256(body.encode()).hexdigest() != digest:
             raise ValueError(f"{name} source changed: review the arithmetic model against it")
@@ -130,5 +130,5 @@ def compiled(lib):
 
 def oracle(args, candidate):
     path = Path(args.work) / "arithmetic.ldn"
-    path.write_text("\n".join((*sources(), CALLERS)))
+    path.write_text("\n".join((*reversed(sources()), CALLERS)))
     return compiled(ctypes.CDLL(str(candidate(args, path).resolve())))

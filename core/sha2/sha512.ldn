@@ -62,12 +62,16 @@ end new_512
 compress_512: (inout s: state_512) -> none =
     --  Only the preceding sixteen schedule words are live.
     mut words: [16]u64 = zeroed
-    mut at: usize = 0
     for i in usize(0)..<16 do
-        words[i] = bits.read_u64(s.block, at, bits.big) else (problem)
-            _ = problem
-            compiler.unreachable()
-        end
+        at := i * 8
+        words[i] = (u64(s.block[at]) << 56) |
+            (u64(s.block[at + 1]) << 48) |
+            (u64(s.block[at + 2]) << 40) |
+            (u64(s.block[at + 3]) << 32) |
+            (u64(s.block[at + 4]) << 24) |
+            (u64(s.block[at + 5]) << 16) |
+            (u64(s.block[at + 6]) << 8) |
+                   u64(s.block[at + 7])
     end for
     mut a: u64 = s.hash[0]
     mut b: u64 = s.hash[1]

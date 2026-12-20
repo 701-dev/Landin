@@ -76,7 +76,7 @@ class Arithmetic(unittest.TestCase):
         for name in ("arithmetic-proof", "arithmetic-oracle"):
             self.assertIn(name, evidence.BATCH)
         groups = evidence.arithmetic_proof.models()
-        self.assertEqual(len(dict(groups)), 16)
+        self.assertEqual(len(dict(groups)), 18)
         self.assertEqual({o.name for _, m in groups for o in m.obligations
                           if o.expected == "sat"},
                          {"14-bit digits", "lost first carry within loose bound",

@@ -33,7 +33,7 @@ CARRY = LIMIT // B
 
 
 # Match the entire arithmetic section, including the read/write order,
-# scratch initialization, and dispatch from square to multiply. Fail closed
+# scratch initialization, and fixed inversion schedule. Fail closed
 # on changes to the loop structure or operators. Capture decimal operands
 # whose values matter to the identities and range checks below.
 ARITHMETIC = """
@@ -87,27 +87,102 @@ fe_mul: (inout dst: [17]u32, a: []u32, b: []u32) -> none =
     fe_reduce(dst)
 end fe_mul
 fe_sq: (inout dst: [17]u32, a: []u32) -> none =
-    fe_mul(dst, a, a)
+    mut t: [34]u32 = zeroed
+    for i in usize(0)..<17 do
+        digit := a[i]
+        twice := digit +% digit
+        for j in usize(0)..<i do
+            product := twice *% a[j]
+            t[i + j] = t[i + j] +% (product & 32767)
+            t[i + j + 1] = t[i + j + 1] +% (product >> 15)
+        end for
+        diagonal := digit *% digit
+        t[i + i] = t[i + i] +% (diagonal & 32767)
+        t[i + i + 1] = t[i + i + 1] +% (diagonal >> 15)
+    end for
+    for i in usize(0)..<17 do
+        dst[i] = t[i] +% (t[i + 17] *% @sq_high)
+    end for
+    raw: ptr mut [136]u8 = ptr(usize(addr t))
+    mem.zero_explicit(raw.val[0..<136])
+    fe_reduce(dst)
 end fe_sq
 fe_inv: (inout dst: [17]u32, a: []u32) -> none =
+    mut scratch: [17]u32 = zeroed
     mut x: [17]u32 = zeroed
     mut y: [17]u32 = zeroed
+    mut z: [17]u32 = zeroed
     fe_sq(x, a)
-    for i in usize(0)..<@rounds do
-        fe_mul(y, x, a)
-        fe_sq(x, y)
+    fe_sq(y, x)
+    scratch = y
+    fe_sq(y, scratch)
+    scratch = y
+    fe_mul(y, scratch, a)
+    scratch = x
+    fe_mul(x, scratch, y)
+    fe_sq(z, x)
+    scratch = y
+    fe_mul(y, z, scratch)
+    fe_sq(z, y)
+    for i in usize(1)..<5 do
+        scratch = z
+        fe_sq(z, scratch)
     end for
-    fe_sq(y, x)
-    fe_mul(x, y, a)
-    fe_sq(y, x)
-    fe_sq(x, y)
-    fe_mul(y, x, a)
-    fe_sq(x, y)
-    fe_mul(dst, x, a)
+    scratch = y
+    fe_mul(y, z, scratch)
+    fe_sq(z, y)
+    for i in usize(1)..<10 do
+        scratch = z
+        fe_sq(z, scratch)
+    end for
+    scratch = z
+    fe_mul(z, scratch, y)
+    fe_sq(dst, z)
+    for i in usize(1)..<20 do
+        scratch = dst
+        fe_sq(dst, scratch)
+    end for
+    scratch = z
+    fe_mul(z, dst, scratch)
+    for i in usize(0)..<10 do
+        scratch = z
+        fe_sq(z, scratch)
+    end for
+    scratch = y
+    fe_mul(y, z, scratch)
+    fe_sq(z, y)
+    for i in usize(1)..<50 do
+        scratch = z
+        fe_sq(z, scratch)
+    end for
+    scratch = z
+    fe_mul(z, scratch, y)
+    fe_sq(dst, z)
+    for i in usize(1)..<100 do
+        scratch = dst
+        fe_sq(dst, scratch)
+    end for
+    scratch = z
+    fe_mul(z, dst, scratch)
+    for i in usize(0)..<50 do
+        scratch = z
+        fe_sq(z, scratch)
+    end for
+    scratch = z
+    fe_mul(z, scratch, y)
+    for i in usize(0)..<5 do
+        scratch = z
+        fe_sq(z, scratch)
+    end for
+    fe_mul(dst, z, x)
     raw_x: ptr mut [68]u8 = ptr(usize(addr x))
     raw_y: ptr mut [68]u8 = ptr(usize(addr y))
+    raw_z: ptr mut [68]u8 = ptr(usize(addr z))
     mem.zero_explicit(raw_x.val[0..<68])
     mem.zero_explicit(raw_y.val[0..<68])
+    mem.zero_explicit(raw_z.val[0..<68])
+    temp: ptr mut [68]u8 = ptr(usize(addr scratch))
+    mem.zero_explicit(temp.val[0..<68])
 end fe_inv
 
 fe_decode: (inout dst: [17]u32, bytes: []u8) -> none =
@@ -182,6 +257,7 @@ def split():
         Obligation("mask and shift", """
 (and (bvult low #x00008000)
      (=> (bvult x #x40000000) (bvult high #x00008000))
+     (=> (bvult x #x80000000) (bvult high #x00010000))
      (= ((_ zero_extend 32) x)
         (bvadd ((_ zero_extend 32) low)
                (bvmul ((_ zero_extend 32) high) (_ bv32768 64)))))
@@ -193,6 +269,8 @@ def limbs(c):
     checks = [
         Obligation("addition", fits("(+ a b)", LIMIT)),
         Obligation("product", fits("(* a b)", B*B)),
+        Obligation("twice digit", fits("(+ a a)", 2*B)),
+        Obligation("doubled product", fits("(* (+ a a) b)", 2*B*B)),
         # A 29-bit accumulator cannot hold every product.
         Obligation("mutated product bound", fits("(* a b)", 1 << 29), "sat"),
     ]
@@ -219,45 +297,52 @@ def expansion(c):
         return total(f"(* {B**(i+j)} {x} {y})"
                      for i, x in enumerate(left) for j, y in enumerate(right))
 
+    square = total(f"(* {B**(i+j)} {1 if i == j else 2} {a[i]} {a[j]})"
+                   for i in range(N) for j in range(i+1))
     return Model("QF_NIA", declarations(a + b), (
         Obligation("addition", f"(= {add} (+ {value(a)} {value(b)}))"),
         Obligation("subtraction", f"(= {sub} (+ (- {value(a)} {value(b)}) {2*P}))"),
         Obligation("multiply", f"(= {products(a, b)} (* {value(a)} {value(b)}))"),
-        Obligation("square", f"(= {products(a, a)} (* {value(a)} {value(a)}))"),
+        Obligation("square", f"(= {square} (* {value(a)} {value(a)}))"),
     ))
 
 
 def convolution(c):
-    # Replace each exact a[i]*b[j] by low + B*high from split(). Both
-    # pieces are below B since the product is below B^2. For the identity
-    # they can be independent, covering square and multiply together.
-    pieces, products = [], []
-    columns = [[] for _ in range(2*N)]
-    for i in range(N):
-        for j in range(N):
-            lo, hi = f"lo{i}_{j}", f"hi{i}_{j}"
-            pieces.extend([lo, hi])
-            products.append(f"(* {B**(i+j)} (+ {lo} (* {B} {hi})))")
-            columns[i+j].append(lo)
-            columns[i+j+1].append(hi)
-    # Induct on the number of additions to a column, starting at zero.
-    # The longest column bounds every prefix in the nested loop.
-    count = max(map(len, columns))
-    t = [total(column) for column in columns]
-    folded = value(f"(+ {t[i]} (* {t[i+N]} {c['high']}))" for i in range(N))
-    return Model("QF_LIA", declarations(pieces) + f"""
-(declare-const n Int)
-(declare-const partial Int)
-(declare-const piece Int)
-(assert {fits('n', count)})
-(assert (and (<= 0 partial) (<= partial (* n {B-1}))))
-(assert {fits('piece', B)})
-""", (
-        Obligation("all partial sums", f"(and {fits('(+ partial piece)', COLUMN)}"
-                   f" (<= (+ partial piece) (* (+ n 1) {B-1})))"),
-        Obligation("folded product",
-                   f"(= {total(products)} (+ {folded} (* {P} {value(t[N:])})))"),
-    ))
+    # Model both loop nests. A doubled cross product has pieces below
+    # 2*B; each diagonal or ordinary product has pieces below B. The
+    # sum of their weights bounds every prefix since all are nonnegative.
+    declarations_list = ["n", "partial", "piece"]
+    checks = []
+    for square in (False, True):
+        tag = "sq" if square else "mul"
+        products = []
+        columns = [[] for _ in range(2*N)]
+        weights = [0] * (2*N)
+        for i in range(N):
+            for j in range(i+1 if square else N):
+                weight = 2 if square and i != j else 1
+                lo, hi = f"{tag}_lo{i}_{j}", f"{tag}_hi{i}_{j}"
+                declarations_list.extend((lo, hi))
+                products.append(f"(* {B**(i+j)} (+ {lo} (* {B} {hi})))")
+                for col, piece in ((i+j, lo), (i+j+1, hi)):
+                    columns[col].append(piece)
+                    weights[col] += weight
+        for weight in range(1, 3 if square else 2):
+            # For n=0 the partial sum is zero. At n>0 it is below n*B.
+            room = f"(<= (+ n {weight}) {max(weights)})"
+            pre = f"(and {room} {fits('piece', weight*B)})"
+            checks.append(Obligation(f"{tag} partial sum (weight {weight})",
+                          f"(=> {pre} (and {fits('(+ partial piece)', COLUMN)}"
+                          f" (< (+ partial piece) (* (+ n {weight}) {B}))))"))
+        t = [total(column) for column in columns]
+        high = c["sq_high" if square else "high"]
+        folded = value(f"(+ {t[i]} (* {t[i+N]} {high}))" for i in range(N))
+        checks.append(Obligation(f"{tag} folded product",
+                      f"(= {total(products)} (+ {folded} (* {P} {value(t[N:])})))"))
+    return Model("QF_LIA", declarations(declarations_list) + f"""
+(assert (<= 0 n))
+(assert (and (<= 0 partial) (<= partial (* n {B}))))
+""", tuple(checks))
 
 
 def bounds(c):
@@ -327,25 +412,35 @@ def reduction(c):
     ))
 
 
-def inverse(c):
-    # Square doubles an exponent. Multiplication by the base adds one.
-    # After the initial square, n loop iterations give 2^(n+2) - 2.
-    # Check that invariant and apply the seven final operations.
-    if c["rounds"] > 255:
-        raise ValueError("unexpected inversion loop count")
-    return Model("QF_LIA", f"""
-(declare-const power Int)
-(define-fun x () Int (- {2**(c['rounds']+2)} 2))
-(define-fun y1 () Int (* 2 x))
-(define-fun x1 () Int (+ y1 1))
-(define-fun y2 () Int (* 2 x1))
-(define-fun x2 () Int (* 2 y2))
-(define-fun y3 () Int (+ x2 1))
-(define-fun x3 () Int (* 2 y3))
-""", (
-        Obligation("loop base and step",
-                   "(and (= 2 (- 4 2)) (= (* 2 (+ (- power 2) 1)) (- (* 2 power) 2)))"),
-        Obligation("Fermat exponent", f"(= (+ x3 1) {P-2})"),
+def inverse():
+    # Evaluate the source-pinned instruction schedule on symbolic exponents.
+    # Updates read all operands before replacing the destination, as proved
+    # for the aliased arithmetic loops above.
+    body = ARITHMETIC.split("fe_inv:", 1)[1].split("end fe_inv", 1)[0]
+    values = {"a": "1"}
+    definitions = []
+    repeat = 1
+    for line in map(str.strip, body.splitlines()):
+        loop = re.fullmatch(r"for i in usize\((\d+)\)\.\.<(\d+) do", line)
+        if loop:
+            repeat = int(loop[2]) - int(loop[1])
+        elif line == "end for":
+            repeat = 1
+        elif line.startswith("scratch = "):
+            values["scratch"] = values[line.split()[-1]]
+        elif call := re.fullmatch(r"fe_(sq|mul)\((\w+), (\w+)(?:, (\w+))?\)", line):
+            op, dst, left, right = call.groups()
+            if op == "sq":
+                term = f"(* {2**repeat} {values[left]})"
+            else:
+                if repeat != 1:
+                    raise ValueError("unexpected multiplication loop")
+                term = f"(+ {values[left]} {values[right]})"
+            name = f"e{len(definitions)}"
+            definitions.append(f"(define-fun {name} () Int {term})")
+            values[dst] = name
+    return Model("QF_LIA", "\n".join(definitions), (
+        Obligation("Fermat exponent", f"(= {values['dst']} {P-2})"),
     ))
 
 
@@ -387,7 +482,7 @@ def models(source=SOURCE):
         ("u32", split()), ("limbs", limbs(c)), ("expansion", expansion(c)),
         ("convolution", convolution(c)), ("bounds", bounds(c)),
         ("carry", carry_pass()), ("reduction", reduction(c)),
-        ("inverse", inverse(c)), ("decode", codec(True)), ("encode", codec(False)),
+        ("inverse", inverse()), ("decode", codec(True)), ("encode", codec(False)),
     )
 
 
