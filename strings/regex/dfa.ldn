@@ -643,18 +643,16 @@ dfa_forward: (inout cache: dfa_cache, code: ptr program, literals: ptr literal_s
         begin
             --  Run over the bytes whose transitions are built; the views
             --  end before a new state is built.
-            --  The cache's fields the loop reads are locals, and the
-            --  bytes it reads are counted once it leaves.
+            --  Name the slices for indexing. Count the bytes only
+            --  once the loop ends.
             classes: []u8 = mem.used(cache.classes)
             table: []u32 = mem.used(cache.table)
             states: []dfa_state = mem.used(cache.states)
-            stride: usize = cache.stride
-            quit_from: usize = cache.quit_from
             began: usize = at
             --  Choose once per run of built transitions. Only the cold
             --  paths outside the loop need the state number again.
             if packed_rows(cache.table) then
-                mut row: u32 = u32(usize(state) * stride)
+                mut row: u32 = u32(usize(state) * cache.stride)
                 if states[usize(state)].flags & start_flag <> 0 then
                     row = row | row_start
                 end if
@@ -665,7 +663,7 @@ dfa_forward: (inout cache: dfa_cache, code: ptr program, literals: ptr literal_s
                         break
                     end if
                     class: usize = usize(classes[usize(bytes[at])])
-                    if class >= quit_from then
+                    if class >= cache.quit_from then
                         cache.work += u64(at - began)
                         return
                     end if
@@ -687,7 +685,7 @@ dfa_forward: (inout cache: dfa_cache, code: ptr program, literals: ptr literal_s
                     end if
                     break when row == dead_state
                 end while
-                state = u32(usize(row & row_mask) / stride)
+                state = u32(usize(row & row_mask) / cache.stride)
             else
                 while at < lenof bytes do
                     if skipping and at <> skipped_at
@@ -696,11 +694,11 @@ dfa_forward: (inout cache: dfa_cache, code: ptr program, literals: ptr literal_s
                         break
                     end if
                     class: usize = usize(classes[usize(bytes[at])])
-                    if class >= quit_from then
+                    if class >= cache.quit_from then
                         cache.work += u64(at - began)
                         return
                     end if
-                    target: u32 = table[usize(state) * stride + class]
+                    target: u32 = table[usize(state) * cache.stride + class]
                     if target == unknown_state then
                         pending = true
                         break
@@ -798,16 +796,14 @@ dfa_reverse: (inout cache: dfa_cache, code: ptr program, bytes: []u8,
             classes: []u8 = mem.used(cache.classes)
             table: []u32 = mem.used(cache.table)
             states: []dfa_state = mem.used(cache.states)
-            stride: usize = cache.stride
-            quit_from: usize = cache.quit_from
             began: usize = at
             while at > origin do
                 class: usize = usize(classes[usize(bytes[at - 1])])
-                if class >= quit_from then
+                if class >= cache.quit_from then
                     cache.work += u64(began - at)
                     return
                 end if
-                target: u32 = table[usize(state) * stride + class]
+                target: u32 = table[usize(state) * cache.stride + class]
                 if target == unknown_state then
                     pending = true
                     break
