@@ -5,9 +5,11 @@ import hosted/system
 import hosted/thread
 import numeric/dense
 
---- A provider for dense operations. Use one batch at a time. Lend the
---- backing exclusively until the operation returns. For n participants
---- allow n - 1 thread stacks plus the group header and alignment padding.
+--- A provider of `numeric/dense`'s threaded operations. The caller is one
+--- of the n participants and starts up to n - 1 threads. Use one batch at a
+--- time. Lend the backing exclusively until the operation returns. For n
+--- participants allow n - 1 thread stacks plus the group header and
+--- alignment padding.
 public team: type = struct
     host: system.host
     backing: []mut u8
