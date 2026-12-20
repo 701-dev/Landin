@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: D6160 a loop whose float divisions of several steps do not depend on each other, which the speed objective makes one vector division over a vector register's steps, gives the steps' own answers bit for bit at every length around the steps a vector holds, from every start, with a counter that starts past its bound, with both operands of the division varying, and with a division that depends on the step before
+summary: D6160 a loop whose float divisions of several steps do not depend on each other, which the speed objective makes one vector division over a vector register's steps, gives the steps' own answers bit for bit at every length around the steps a vector holds, from every start, with a counter that starts past its bound, with both operands of the division varying, with a division that depends on the step before, and with one positive zero among negative zeros at each position and in the tail
 constructs: 0300, 0310, 0570, 0590, 1140
 program: main.ldn
 status: 42

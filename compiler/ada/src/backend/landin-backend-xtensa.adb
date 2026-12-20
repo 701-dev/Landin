@@ -4619,7 +4619,8 @@ package body Landin.Backend.Xtensa is
                   end if;
                   Store_Value (Value);
                when Landin.IR.Rotate_Left =>
-                  --  Simplification forms one only for x86-64 and arm64.
+                  --  Simplification forms one only for x86-64, arm64 and
+                  --  Cortex-M.
                   raise Compiler_Defect with
                     "a rotate on a target that selects none";
                when Landin.IR.Multiply_High =>

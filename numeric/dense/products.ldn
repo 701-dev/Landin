@@ -320,12 +320,11 @@ fixed if compiler.arch == arm64 then
     --  The vector kernel: `alpha` times the product of the packed sliver of
     --  `a` at `at_a`, `4 * lanes` rows, and of `b` at `at_b`, four columns,
     --  over `depth`, added to the `height` by `width` block of `c` from
-    --  (`row`, `column`).  Each of the eight arrays of sums holds `lanes`
+    --  (`row`, `column`).  Each of the sixteen arrays of sums holds `lanes`
     --  rows of one column, and each lane adds its row's products in order
     --  of depth, as the scalar kernel's sums do, each step fused:
     --  NEON's `fmla` on arm64.
     kernel_lanes: (item: type is math.floating, fixed lanes: usize,
-                   fixed third: usize, fixed fourth: usize,
                    packed: []mut item, at_a: usize, at_b: usize, depth: usize,
                    alpha: item, c: matrix(item), row: usize, column: usize,
                    height: usize, width: usize, clear: bool) -> none =
@@ -347,7 +346,7 @@ fixed if compiler.arch == arm64 then
         mut s33: [lanes]item = zeroed
         --  Each step of the right panel holds four columns in two
         --  f64 vectors or one f32 vector. The last two columns use
-        --  lanes (third, fourth) of the last vector in either case.
+        --  the last two lanes of the last vector in either case.
         _ = addr packed[at_b + 4 * depth - 1]
         right: ptr [1][lanes]item = ptr(usize(addr packed[at_b]))
         mut panel: [][lanes]item = right.val[0..<1]
@@ -368,11 +367,7 @@ fixed if compiler.arch == arm64 then
                 a1 := steps[q + 1]
                 a2 := steps[q + 2]
                 a3 := steps[q + 3]
-                --  Starting each pair from a vector tells refine to load
-                --  the replacement whole. The initial copies disappear
-                --  and the constant lanes feed indexed fmla directly.
-                mut cols0 := a0
-                cols0 = panel[pb]
+                cols0 := panel[pb]
                 b0: [lanes]item = [of cols0[0]]
                 s00 = compiler.fused_multiply_add(a0, b0, s00)
                 s10 = compiler.fused_multiply_add(a1, b0, s10)
@@ -383,14 +378,13 @@ fixed if compiler.arch == arm64 then
                 s11 = compiler.fused_multiply_add(a1, b1, s11)
                 s21 = compiler.fused_multiply_add(a2, b1, s21)
                 s31 = compiler.fused_multiply_add(a3, b1, s31)
-                mut cols2 := a1
-                cols2 = panel[pb + 2 / lanes]
-                b2: [lanes]item = [of cols2[third]]
+                cols2 := panel[pb + 2 / lanes]
+                b2: [lanes]item = [of cols2[lanes - 2]]
                 s02 = compiler.fused_multiply_add(a0, b2, s02)
                 s12 = compiler.fused_multiply_add(a1, b2, s12)
                 s22 = compiler.fused_multiply_add(a2, b2, s22)
                 s32 = compiler.fused_multiply_add(a3, b2, s32)
-                b3: [lanes]item = [of cols2[fourth]]
+                b3: [lanes]item = [of cols2[lanes - 1]]
                 s03 = compiler.fused_multiply_add(a0, b3, s03)
                 s13 = compiler.fused_multiply_add(a1, b3, s13)
                 s23 = compiler.fused_multiply_add(a2, b3, s23)
@@ -549,7 +543,6 @@ else
     --  of depth, as the scalar kernel's sums do, each step fused:
     --  `math.fma_each`'s exact emulation at x86-64's baseline.
     kernel_lanes: (item: type is math.floating, fixed lanes: usize,
-                   fixed third: usize, fixed fourth: usize,
                    packed: []mut item, at_a: usize, at_b: usize, depth: usize,
                    alpha: item, c: matrix(item), row: usize, column: usize,
                    height: usize, width: usize, clear: bool) -> none =
@@ -870,13 +863,13 @@ elsif library_kernels and compiler.arch == x86_64 or library_kernels and compile
                      c: matrix(item), row: usize, column: usize,
                      height: usize, width: usize, clear: bool) -> none =
         if sizeof item == 8 then
-            kernel_lanes(item: item, lanes: 2, third: 0, fourth: 1,
+            kernel_lanes(item: item, lanes: 2,
                          packed: packed, at_a: at_a,
                          at_b: at_b, depth: depth, alpha: alpha, c: c,
                          row: row, column: column, height: height,
                          width: width, clear: clear)
         else
-            kernel_lanes(item: item, lanes: 4, third: 2, fourth: 3,
+            kernel_lanes(item: item, lanes: 4,
                          packed: packed, at_a: at_a,
                          at_b: at_b, depth: depth, alpha: alpha, c: c,
                          row: row, column: column, height: height,

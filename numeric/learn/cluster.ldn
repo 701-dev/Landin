@@ -53,18 +53,63 @@ end cluster_between
 
 --  The centre of `centres` nearest to row `sample` of `data`, the first
 --  of those nearest on a tie, and its squared distance.
-cluster_nearest: (item: type is math.floating, data: dense.matrix(item), sample: usize,
-                  centres: dense.matrix(item)) -> (centre: usize, distance: item) =
-    centre = 0
-    distance = cluster_distance(data, sample, centres, 0)
-    for j in 1..<centres.rows do
-        d := cluster_distance(data, sample, centres, j)
-        if d < distance then
-            centre = j
-            distance = d
+--  Keep the short loop alone on firmware. Even a forwarding call
+--  exceeds the RV32 flash budget without optimization.
+fixed if compiler.os == freestanding then
+    cluster_nearest: (item: type is math.floating, data: dense.matrix(item), sample: usize,
+                      centres: dense.matrix(item)) -> (centre: usize, distance: item) =
+        centre = 0
+        distance = cluster_distance(data, sample, centres, 0)
+        for j in 1..<centres.rows do
+            d := cluster_distance(data, sample, centres, j)
+            if d < distance then
+                centre = j
+                distance = d
+            end if
+        end for
+    end cluster_nearest
+else
+    cluster_nearest: (item: type is math.floating, data: dense.matrix(item), sample: usize,
+                      centres: dense.matrix(item)) -> (centre: usize, distance: item) =
+        centre = 0
+        --  For short contiguous rows keep the sample in registers across
+        --  centres. Both views have been checked by the caller. The four
+        --  squared differences are still added in feature order.
+        if data.columns == 4 and data.column_step == 1 and centres.column_step == 1 then
+            xs := data.values
+            cs := centres.values
+            unchecked begin
+                at := sample * data.row_step
+                x0 := xs[at]
+                x1 := xs[at + 1]
+                x2 := xs[at + 2]
+                x3 := xs[at + 3]
+                distance = item(0)
+                for j in 0..<centres.rows do
+                    base := j * centres.row_step
+                    a := x0 - cs[base]
+                    b := x1 - cs[base + 1]
+                    c := x2 - cs[base + 2]
+                    d := x3 - cs[base + 3]
+                    total := a * a + b * b + c * c + d * d
+                    if j == 0 or total < distance then
+                        centre = j
+                        distance = total
+                    end if
+                end for
+            end unchecked
+            return
         end if
-    end for
-end cluster_nearest
+        distance = cluster_distance(data, sample, centres, 0)
+        for j in 1..<centres.rows do
+            d := cluster_distance(data, sample, centres, j)
+            if d < distance then
+                centre = j
+                distance = d
+            end if
+        end for
+    end cluster_nearest
+end if
 
 --  Copy row `sample` of `data` into row `centre` of `centres`.
 cluster_copy_row: (item: type is math.floating, centres: dense.matrix(item), centre: usize,

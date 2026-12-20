@@ -328,9 +328,9 @@ package Landin.IR is
       --  `(x << n) | (x >> (w - n))` of an unsigned `x` of width w, 32 or
       --  64, by a constant n in 1 .. w - 1: its second operand is that
       --  Number.  Lowering never makes one; Landin.IR.Simplification forms
-      --  it for a target whose backend selects a rotate (x86-64 and
-      --  arm64), so no other backend meets it.  Neither shift could trap,
-      --  so neither does this.
+      --  it for a target whose backend selects a rotate (x86-64,
+      --  arm64 and Cortex-M), so no other backend meets it.  Neither
+      --  shift could trap, so neither does this.
       Rotate_Left,
       --  D4820: the high 64 bits of the 128-bit product of two u64
       --  operands, the `high` of the source's product formed from four
@@ -4871,6 +4871,9 @@ private
       --  A pass changed the unit and left its verification to the end of
       --  the pipeline (`Landin.IR.Verifier.Verify_Pass`).
       Unverified : Boolean := False;
+      --  Only the optimized pipeline without full debug permits a
+      --  backend to discard a declared local's unused home.
+      Drop_Unused_Homes : Boolean := False;
       Caller_Sources : Caller_Source_Vectors.Vector;
       Ready      : Boolean := False;
       Items      : Item_Vectors.Vector;

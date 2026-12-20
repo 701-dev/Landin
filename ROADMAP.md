@@ -157,7 +157,7 @@ fourier-q31 instructions by 0.95% and 0.91%, all 22 big fixtures together
 by 2.33% and the 18 workloads' text by 0.55%. Fannkuch saved only two
 instructions because its swap already used register offsets. Text fell
 in aggregate on all eight measured targets. This settles `SR-3170`.
-SR-4102 records larger frames and a 0.14% RV64 speed instruction increase.
+`SR-4102` records larger frames and a 0.14% RV64 speed instruction increase.
 Board records and cycles passed in batch-50 (gate `50018152986`, boards
 `50018157632`).
 
@@ -347,7 +347,7 @@ cut to `Inlining` (6.54% to 7.87% inclusive). Batch 56 gate: run `50497291916`.
 
 ### R16.97 — Cortex-M's 64-bit values in register pairs
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -375,9 +375,41 @@ unchanged in output; every image within its flash limit and the firmware
 workloads' `.text` not larger in aggregate; boards re-recorded under the
 rig's lock; `SR-3452` deleted, or cut to the part left.
 
+Done: at the Thumb-2 levels an eight-byte integer is held in r4:r5, r6:r7
+or, at `speed`, r8:r10 (D6937), a constant rotation is one `ror` or two
+shifted-operand `orr` (D6938), and a literal pool goes behind an
+unconditional jump rather than behind a branch around it (D6939).
+armv6-m keeps the homes: its two low pairs are the registers its loops
+write, and holding them gained nothing. Against `97f8cef0398b`,
+`cmp-siphash-vectors` fell 15.0% at armv6-m `size/auto` (282,753 to
+240,352), 14.5% at `speed`, and 33.3% and 36.2% at the three Thumb-2
+levels; `library-integer` fell 2.1% at armv6-m and 13.1% and 12.6% at
+Thumb-2. Of the 648 Cortex-M0 configurations 456 fell and none rose; the
+pool part alone, measured against the same compiler without it, lowered
+417 and raised none, and moved SipHash's armv6-m pool out of its message
+loop. Firmware `.text` fell in aggregate at every level and profile. A
+pair read only by the next value takes no pair, which had cost
+`fractional-sine-q31` 128 instructions. Three reviews found a slot's
+registers given to its next value while the old one was still needed:
+across another store into the slot (9 for 10), by a widening of the old
+value (10 for 2) and by an element access's index (`data[10]` for
+`data[2]`); the last two were already wrong at `speed` on the base,
+through D2307's sharing of a word slot. Sharing now refuses all three.
+A fourth review found a spilled pair given the frame home of an element
+access's index before the access read it; frame homes now keep such an
+index as registers do. Batch 58's gate found the first case wrong on
+RV32 at `speed` too, through its own D2307 sharing, which missed another
+store into the slot; it now refuses one. Backend cases and `runtime/u64-register-pairs`
+pin rotations by 1, 13, 31, 32, 33 and 63, a pair across a loop, seven
+pairs live at once and the five reviewed cases. The RP2040, RP2350 and STM32H753 boards were re-recorded
+under the rig's lock, RAM and boot, the cached STM32H753 profile too. `SR-3452` is deleted; `SR-4277` holds
+two costs left, `SR-4276` the measuring friction met. Batch 58 gate
+`50568182271` (72 jobs) and boards `50568190015` (89 jobs) passed on
+`c2f6b4d8b4aa`.
+
 ### R16.98 — Vectors built from scalars in one or two instructions
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -405,9 +437,22 @@ Windows arm64, and `dense-multiply-fused`'s bits unchanged;
 `library_costs.py --part linalg` and the size baselines held; `SR-3773`
 and `SR-4092` deleted.
 
+Done: At `x86-64-v3` the loop builds two pairs and joins them, folds the
+adjacent load and reads the high half once. Four separate doubles take
+three instructions in total. Eight singles take seven. At order 100
+`spectral-norm` retired 7,442,119 instructions against 7,706,119 scalar
+and 8,542,119 before this change. At 5,500 its median fell from 2.041 s
+to 1.824 s. Arm64 stays scalar because even a single `zip1` took 6,734,672
+instructions against 6,502,672 with essentially the same time (D6160).
+Direct panel loads and folded lane indices now select indexed `fmla`
+without dummy copies or extra arguments. Both dense loops match their
+original instructions on Linux, macOS and Windows arm64. Removed
+`SR-3773` and `SR-4092`. Batch 58 gate `50568182271` (72 jobs) and boards
+`50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
+
 ### R16.99 — Hosted frames without a cell for a slot nothing reads
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -427,6 +472,15 @@ required; each of RV64's 17 workloads at or below its count before
 `R16.87`, or k-nucleotide's cause stated; no new spill in any measured
 workload; `R29.10`'s wipe and barrier controls passing on all eleven
 native targets; `SR-4102` deleted, or cut to what is left.
+
+Done: Hosted allocators omit unused private named scalar homes at size
+and speed, including RV64's stack fallback. Both wrapper frames fell to
+48 bytes with full debug unchanged. The earlier RV64 increase came from
+longer stack addresses in `rehash`. All 17 original counts beat the old
+baseline. Against this item's base, 12 of 19 fell and seven held steady.
+Spills stayed unchanged on all three Linux architectures. The eleven
+native wipe controls passed. This settles `SR-4102`. SR-4286 keeps the
+unnamed slots and SR-3050 the missing placement report.
 
 ### R16.100 — Named results and fields held in registers across a loop
 
@@ -651,7 +705,7 @@ Done: Arm64 keeps sixteen sums without spills. The 1000 by 1000
 the two 256 by 256 products took 26% and 30% less time. Six columns
 spilled. At `x86-64-v3` the spill-free twelve by four lost to eight
 by six. D5177 records the trials. The timing script now selects the
-checkout's library even with another tree's compiler. SR-4092 records
+checkout's library even with another tree's compiler. `SR-4092` records
 the extra copies and lane arguments needed for indexed `fmla`. Gate
 `50018152986` passed.
 
@@ -864,7 +918,7 @@ the indirect calls left in the split loop. Batch 57 gate: run `50527893577`.
 
 ### R22.119 — The `numeric` leaders
 
-Status: planned
+Status: complete
 Depends on: R22.115
 
 The largest multiples left in `methods` at the last whole-library run,
@@ -887,6 +941,20 @@ bit-identical where the item claims no change; `math_oracle.py` passing
 and the `numeric/learn`, `numeric/optimize` and `numeric/distribution`
 fixtures converging as before; Cortex-M0 sizes of the float fixtures
 within their limits.
+
+Done: Against `9d0bb1d74024` on x86-64/arm64, reusing four contiguous
+features across centres took 0.755/0.627 of the time, skipping the
+standard normal's zero residual 0.947/0.892, computing just the requested
+gamma tail 0.535/0.550 and multiplying directly in the normal range for
+complex exp 0.884/0.777 at f64. Firmware retains the original distance
+loop to fit the RV32 shared learning image. BFGS already vectorizes its
+single update pass and explicit groups cost 3.47 times as much on arm64,
+so it stands. `compiler/tests/measure/library-costs.md` records the
+profiles, placement test for negation and comparison of all 25 methods.
+The reference checks, convergence fixtures and 100,000 complex oracle
+inputs per width passed. The Cortex-M0 float fixture used at most
+16,272 of 32,768 flash bytes. Batch 58 gate `50568182271` (72 jobs) and
+boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R22 gate
 
@@ -1832,7 +1900,7 @@ skipped control fail.
 
 ### R29.60 — Secret flow checked on emitted code, at every level and on WebAssembly
 
-Status: planned
+Status: complete
 Depends on: R29.50
 Review: required
 
@@ -1859,6 +1927,27 @@ unknown callee, an unproved narrowing and a status used before the
 whole result is folded each refused; WebAssembly rows in the control
 records for all three targets, the wipe's stores counted in the module;
 a changed body invalidating its reviewed record.
+
+Done: D6997, D6998, D7000. `scripts/crypto/machine_flow.py` interprets the
+emitted code, assembly or module, of the 68 inventory routines. With
+the item's debug compiler it cleared all 9,520
+checks, 14 targets at 35 levels by four profiles, the matrix printed,
+no reviewed record needed. `evidence.py` runs `machine-flow` (first
+levels, 3,808 checks) and `machine-controls` on every batch and
+`machine-matrix` on the schedule; the whole batch group passed. Of 13
+controls on 14 targets, the branch, lookup, division, narrowing and
+early-status leaks fail everywhere, an unknown callee is refused, and a
+returned comparison fails on Cortex-M0 and Xtensa alone, where the
+backend makes it by a branch; a secret negation is clean at machine
+level everywhere. `aead_flow.py` audits the four wrappers, 1,144
+audits. The three WebAssembly targets have control records, each wipe
+one zero store. Xtensa truth values lost their branch (D6998); the Xtensa QEMU runs of seven
+crypto fixtures passed on both chips. A changed body invalidating its
+record is a unit test, as are the four soundness gaps the first review
+found and the item closed: a carry chain's carry, a conditional
+increment's range, an arithmetic shift's sign and two disclosures that
+read alike. Rows SR-4306, SR-4307. Batch 58 gate `50568182271` (72 jobs)
+and boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R29.70 — Misuse refused at the call
 

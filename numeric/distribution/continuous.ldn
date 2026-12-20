@@ -333,28 +333,25 @@ continuous_gamma_log_fallback: (x: f64, k: f64, theta: f64) -> (result: f64) =
     result = (k - 1.0) * (lx - lt) - math.exp(lx - lt) - math.log_gamma(k) - lt
 end continuous_gamma_log_fallback
 
---  P(X <= x) and P(X > x) for the gamma of shape k and scale theta.
-continuous_gamma_tails_f64: (x: f64, k: f64, theta: f64) -> (below: f64, above: f64) =
+--  Each regularized gamma function already chooses which side to
+--  evaluate for accuracy. Ask for just the tail the caller needs.
+continuous_gamma_tail_f64: (x: f64, k: f64, theta: f64, upper: bool) -> (p: f64) =
     if not (continuous_positive(k) and continuous_positive(theta)) or math.is_nan(x) then
-        below = not_a_number()
-        above = below
+        p = not_a_number()
     elsif x <= 0.0 then
-        below = 0.0
-        above = 1.0
+        p = if upper then 1.0 else 0.0 end if
     else
         y := continuous_ratio(continuous_single(x), theta)
-        below = special.gamma_lower(k, y.high)
-        above = special.gamma_upper(k, y.high)
+        p = if upper then special.gamma_upper(k, y.high) else special.gamma_lower(k, y.high) end if
         if y.low <> 0.0 and y.high < f64.infinity then
-            --  The first-order term of x / theta's rounding: the density
-            --  at the rounded quotient times its remainder.
+            --  The density times the remainder of x / theta, with
+            --  opposite signs for the two tails.
             parts := continuous_gamma_parts(k, continuous_single(y.high))
             step := continuous_assemble(parts.exponent, parts.factor, 1.0) * y.low
-            below += step
-            above -= step
+            p = if upper then p - step else p + step end if
         end if
     end if
-end continuous_gamma_tails_f64
+end continuous_gamma_tail_f64
 
 --  The gamma quantile of lower probability p, or of upper probability p
 --  when `upper`.
@@ -500,7 +497,9 @@ continuous_normal_tails_f64: (x: f64, mean: f64, deviation: f64, upper: bool) ->
     elsif math.is_infinite(x) then
         p = if (x > 0.0) == upper then 0.0 else 1.0 end if
     else
-        z := continuous_standard(x, mean, deviation)
+        --  Subtracting zero and dividing by one leave no residual.
+        z := if mean == 0.0 and deviation == 1.0 then continuous_single(x - mean)
+             else continuous_standard(x, mean, deviation) end if
         p = continuous_normal_tail(if upper then z else continuous_negate(z) end if)
     end if
 end continuous_normal_tails_f64
@@ -1511,8 +1510,8 @@ end gamma_log_density
 --- f64; correctly rounded at f32 on every input.
 public gamma_below: (item: type is math.floating, x: item, shape: item, scale: item)
                     -> (p: item) =
-    t := continuous_gamma_tails_f64(item.to_f64(x), item.to_f64(shape), item.to_f64(scale))
-    p = item.from_f64(t.below)
+    t := continuous_gamma_tail_f64(item.to_f64(x), item.to_f64(shape), item.to_f64(scale), false)
+    p = item.from_f64(t)
 end gamma_below
 
 --- The probability that a gamma value is above `x`, `gamma_upper`.  Measured
@@ -1522,8 +1521,8 @@ end gamma_below
 --- within 5.53 ulp at f64; correctly rounded at f32 on every input.
 public gamma_above: (item: type is math.floating, x: item, shape: item, scale: item)
                     -> (q: item) =
-    t := continuous_gamma_tails_f64(item.to_f64(x), item.to_f64(shape), item.to_f64(scale))
-    q = item.from_f64(t.above)
+    t := continuous_gamma_tail_f64(item.to_f64(x), item.to_f64(shape), item.to_f64(scale), true)
+    q = item.from_f64(t)
 end gamma_above
 
 --- The gamma quantile, scale times `gamma_lower_inverse(shape, p)`: 0 at `p` =
@@ -1581,8 +1580,8 @@ end chi_squared_log_density
 --- 1e-300, from either end: within 7.78 ulp at f64; correctly rounded at f32
 --- on every input.
 public chi_squared_below: (item: type is math.floating, x: item, degrees: item) -> (p: item) =
-    t := continuous_gamma_tails_f64(item.to_f64(x), 0.5 * item.to_f64(degrees), 2.0)
-    p = item.from_f64(t.below)
+    t := continuous_gamma_tail_f64(item.to_f64(x), 0.5 * item.to_f64(degrees), 2.0, false)
+    p = item.from_f64(t)
 end chi_squared_below
 
 --- The probability that a chi-squared value of `degrees` degrees of freedom is
@@ -1592,8 +1591,8 @@ end chi_squared_below
 --- from either end: within 8.17 ulp at f64; correctly rounded at f32 on every
 --- input.
 public chi_squared_above: (item: type is math.floating, x: item, degrees: item) -> (q: item) =
-    t := continuous_gamma_tails_f64(item.to_f64(x), 0.5 * item.to_f64(degrees), 2.0)
-    q = item.from_f64(t.above)
+    t := continuous_gamma_tail_f64(item.to_f64(x), 0.5 * item.to_f64(degrees), 2.0, true)
+    q = item.from_f64(t)
 end chi_squared_above
 
 --- The chi-squared quantile, 2 `gamma_lower_inverse(degrees / 2, p)`.

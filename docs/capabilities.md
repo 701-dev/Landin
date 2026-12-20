@@ -326,7 +326,9 @@ what each selects.
   D4982), and `compiler.fused_multiply_add` of three such arrays, from
   `x86-64-v3` and on arm64, is one `vfmadd` or `fmla` (D5174). On
   arm64, `fmla` can read a factor directly from a constant lane of a
-  vector of either float width. Every other target keeps the loop.
+  vector of either float width, including a vector read directly from a
+  slice and a lane whose index folds to a constant. Every other target
+  keeps the loop.
 - At `--optimize speed` on those targets a counted loop over slices runs
   its iterations a vector at a time, behind run-time guards, with the
   loop itself running the iterations left over and every iteration when a
@@ -334,10 +336,9 @@ what each selects.
   shifted integers, fills and copies, `core/big`'s limb shifts, and
   searches that stop at the first element that matches (D4780-D4782).
   A loop that carries a value from one iteration to the next, such as a
-  sum, stays scalar; but on x86-64 its float divisions of a vector's worth
-  of steps, spectral-norm's `1.0 / f64(...)` among them, are one vector
-  division, with whatever else the steps do still done one step at a time
-  and in order (D6160).
+  sum, can still divide several steps at once on x86-64. In spectral-norm
+  the compiler packs the divisors in pairs, divides and multiplies on
+  lanes, then adds the products in their original order (D6160).
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).
@@ -1365,7 +1366,11 @@ module, and no `core` module is in an import cycle or reaches half of
 - **Secret data.** `core/bits` provides `ct_eq`, `ct_lt` and `ct_select` for
   unsigned 32-bit words. `core/mem.zero_explicit` clears a mutable byte
   slice with volatile stores. The [verification contract](crypto-verification.md)
-  describes the checks and their limits.
+  describes the checks and their limits: the IR audits, and a check of
+  the emitted code of every crypto routine at every CPU level of all
+  fourteen targets, WebAssembly included, that no branch, address,
+  division, shift count, unknown call or variable-latency multiply is fed
+  by a secret.
 - **Bits and byte order.** `core/bits` has the bit operations of `u8`,
   `u16`, `u32` and `u64`, written from shifts and masks so every target
   gives the same answer; integers in either byte order and LEB128 read
@@ -2079,9 +2084,12 @@ over `core/text`, whose `utf8` they read and write.
   register may be wider (D5417), drop stores no load reads and reach a home
   from sp where the compressed forms take it (D4660); RV32 lets the linker
   relax its calls and addresses (D4661). Cortex-M does the same
-  over r4-r7, r3 and r1 at every level, eight-byte values keeping their
-  homes (D1567), with r12, r8 and r10 at the Thumb-2 levels' speed (D1772)
-  and, with a float unit, floats in d0-d15 (D1771); it makes a word constant
+  over r4-r7, r3 and r1 at every level (D1567), with r12, r8 and r10 at
+  the Thumb-2 levels' speed (D1772), eight-byte integers in the pairs
+  r4:r5, r6:r7 and r8:r10 at the Thumb-2 levels and in their homes at
+  armv6-m (D6937), and, with a float unit, floats in d0-d15 (D1771); it
+  rotates by a constant in one form (D6938), places a literal pool behind
+  an unconditional jump where it can (D6939), makes a word constant
   where it is read, as an immediate where the operation has one (D1767),
   reads a frame part in place (D1769), converts between word integers with
   one comparison (D1770), at the Thumb-2 levels branches directly, builds

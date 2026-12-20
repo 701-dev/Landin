@@ -1,12 +1,12 @@
 {
   "status": "passed",
-  "image_sha256": "24cb2619488d3cb42e9bd2a7b00e129002199334898c88138664351cfa8f6eb1",
+  "image_sha256": "19a01a95b2f7a73c61cc6121218a8828deda093d2b2c3c80a822998f9e8a46f7",
   "image_name": "board.elf",
   "image": {
     "copied_text": {
-      "end": 16560,
+      "end": 16504,
       "load": 134218640,
-      "sha256": "d3b4753eee74769a573762177dab0a736285c3af35e730a0a3691c446d313f73",
+      "sha256": "31424d7c39d86bfc605c2b8a5b878bed76bdf339aacd5ca628be76d4dcda346b",
       "start": 0
     },
     "float_unit": "passed",
@@ -121,70 +121,70 @@
     "handled": 12014,
     "recoveries": 3,
     "dma_entries": 47,
-    "usart_entries": 158,
+    "usart_entries": 147,
     "s0ndtr": 229,
     "s0cr": 1049617,
     "itcm": {
       "start": 0,
-      "bytes": 16560,
-      "sha256": "d3b4753eee74769a573762177dab0a736285c3af35e730a0a3691c446d313f73"
+      "bytes": 16504,
+      "sha256": "31424d7c39d86bfc605c2b8a5b878bed76bdf339aacd5ca628be76d4dcda346b"
     }
   },
-  "uart_sha256": "88541ec732845eb99ad5fdfb9dfa7a538b2a4f7c79125ee11aa20b2797a16ec5",
+  "uart_sha256": "cdd6385b18c85b670e1dc0e7db85c1031192b73771ecaaeaeb1e688213fc4c7a",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
-    "sha256": "413ac4b4224bcd5083b2bcd10dc429d34623bbfa9222eae4419ae4ae4fb8271d",
+    "sha256": "c5f75f968788e2c40455ea58f04a44161240150b8251c4c39ac0067ad6b12a29",
     "marker": {
       "symbol": "_landin_fixed_ready",
       "address": 603979776,
       "value": 1279678513,
-      "elf_sha256": "413ac4b4224bcd5083b2bcd10dc429d34623bbfa9222eae4419ae4ae4fb8271d"
+      "elf_sha256": "c5f75f968788e2c40455ea58f04a44161240150b8251c4c39ac0067ad6b12a29"
     }
   },
-  "seconds": 36.11,
+  "seconds": 35.557,
   "kernel_usb": {
-    "since": 1797498408.720313,
-    "until": 1797498444.8093817,
+    "since": 1797720227.3893743,
+    "until": 1797720262.9267752,
     "lines": [
       {
-        "time": 1797498414.740696,
-        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 11"
+        "time": 1797720233.472702,
+        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 121"
       },
       {
-        "time": 1797498416.652674,
-        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 30 using xhci_hcd"
+        "time": 1797720235.372705,
+        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 122 using xhci_hcd"
       },
       {
-        "time": 1797498416.8027,
+        "time": 1797720235.521829,
         "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
       },
       {
-        "time": 1797498416.806599,
+        "time": 1797720235.525923,
         "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
       },
       {
-        "time": 1797498416.816689,
+        "time": 1797720235.536713,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
       },
       {
-        "time": 1797498441.220772,
-        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 30"
+        "time": 1797720259.944771,
+        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 122"
       },
       {
-        "time": 1797498443.164674,
-        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 31 using xhci_hcd"
+        "time": 1797720261.852664,
+        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 123 using xhci_hcd"
       },
       {
-        "time": 1797498443.314892,
+        "time": 1797720262.003526,
         "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
       },
       {
-        "time": 1797498443.318973,
+        "time": 1797720262.007797,
         "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
       },
       {
-        "time": 1797498443.324702,
+        "time": 1797720262.019133,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
       }
     ],
@@ -209,8 +209,8 @@
       "d": "00000002",
       "w": "0000002f",
       "k": "0000002f",
-      "m": "00004096",
-      "u": "0000009e",
+      "m": "000040a5",
+      "u": "00000093",
       "p": "00000037",
       "n": "000000e5",
       "e": "0000001b",
@@ -237,7 +237,6 @@
     "flash-readback",
     "hub-status",
     "power-cycle",
-    "hub-wait",
     "hub-wait",
     "resident-ready"
   ]
