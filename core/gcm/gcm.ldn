@@ -144,33 +144,20 @@ end gcm_crypt
 --  GHASH represents the constant term at the high bit of the first
 --  word. A right shift multiplies by x, reducing by x^128 + x^7 + x^2 + x + 1.
 gcm_product: (inout s: gcm_state) -> none =
-    --  Evaluate four coefficients at a time, starting at highest degree.
-    --  Precompute H, xH, x^2 H and x^3 H at fixed addresses.
-    high0 := s.h[0]
-    low0 := s.h[1]
-    high1 := (high0 >> 1) ^ ((u64(0) -% (low0 & 1)) & 0xe100000000000000)
-    low1 := (low0 >> 1) | (high0 << 63)
-    high2 := (high1 >> 1) ^ ((u64(0) -% (low1 & 1)) & 0xe100000000000000)
-    low2 := (low1 >> 1) | (high1 << 63)
-    high3 := (high2 >> 1) ^ ((u64(0) -% (low2 & 1)) & 0xe100000000000000)
-    low3 := (low2 >> 1) | (high2 << 63)
+    mut high := s.h[0]
+    mut low := s.h[1]
     mut a: u64 = 0
     mut b: u64 = 0
     for i in usize(0)..<2 do
-        mut word := s.sum[1 - i]
-        for j in usize(0)..<16 do
-            --  Multiplication by x^4 drops the low nibble. Reduce its
-            --  four coefficients with x^128 = x^7 + x^2 + x + 1.
-            tail := b & 15
-            b = (b >> 4) | (a << 60)
-            a = (a >> 4) ^ (tail << 60) ^ (tail << 59) ^ (tail << 58) ^ (tail << 53)
-            m0 := u64(0) -% ((word >> 3) & 1)
-            m1 := u64(0) -% ((word >> 2) & 1)
-            m2 := u64(0) -% ((word >> 1) & 1)
-            m3 := u64(0) -% (word & 1)
-            a = a ^ (m0 & high0) ^ (m1 & high1) ^ (m2 & high2) ^ (m3 & high3)
-            b = b ^ (m0 & low0) ^ (m1 & low1) ^ (m2 & low2) ^ (m3 & low3)
-            word = word >> 4
+        mut word := s.sum[i]
+        for j in usize(0)..<64 do
+            mask := u64(0) -% (word >> 63)
+            a = a ^ (mask & high)
+            b = b ^ (mask & low)
+            reduce := u64(0) -% (low & 1)
+            low = (low >> 1) | (high << 63)
+            high = (high >> 1) ^ (reduce & 0xe100000000000000)
+            word = word << 1
         end for
     end for
     s.sum[0] = a

@@ -103,26 +103,18 @@ ed_double: (inout p: ed_point) -> none =
     mut h: [17]u32 = zeroed
     mut f: [17]u32 = zeroed
     fe_add(p.t, p.x, p.y)
-    scratch = p.t
-    fe_sq(p.t, scratch)
-    scratch = p.x
-    fe_sq(p.x, scratch)
-    scratch = p.y
-    fe_sq(p.y, scratch)
-    scratch = p.z
-    fe_sq(p.z, scratch)
-    scratch = p.z
-    fe_add(p.z, scratch, scratch)
-    fe_add(h, p.x, p.y)
-    scratch = p.x
-    fe_sub(p.x, scratch, p.y)
-    scratch = p.t
-    fe_sub(p.t, h, scratch)
-    fe_add(f, p.z, p.x)
-    fe_mul(p.y, p.x, h)
-    fe_mul(p.z, f, p.x)
-    fe_mul(p.x, p.t, f)
-    scratch = p.t
+    fe_sq(f, p.x)
+    fe_sq(p.x, p.y)
+    fe_sq(p.y, p.t)
+    fe_add(h, f, p.x)
+    fe_sub(scratch, h, p.y)
+    fe_sub(p.t, f, p.x)
+    fe_sq(p.x, p.z)
+    fe_add(p.z, p.x, p.x)
+    fe_add(f, p.z, p.t)
+    fe_mul(p.y, p.t, h)
+    fe_mul(p.z, f, p.t)
+    fe_mul(p.x, scratch, f)
     fe_mul(p.t, scratch, h)
     first: ptr mut [68]u8 = ptr(usize(addr h))
     second: ptr mut [68]u8 = ptr(usize(addr f))
@@ -199,25 +191,20 @@ ed_base: (inout p: ed_point, scalar: []u8) -> none =
         plus[0] = plus[0] | unit
         --  Mixed complete addition with affine Z = 1. Form C = T * 2dxy
         --  before reusing T to form A and B. D = 2Z.
-        scratch = product
-        fe_mul(product, scratch, p.t)
+        fe_mul(scratch, product, p.t)
         fe_sub(p.t, p.y, p.x)
-        scratch = minus
-        fe_mul(minus, scratch, p.t)
-        scratch = p.x
-        fe_add(p.x, p.y, scratch)
-        scratch = plus
-        fe_mul(plus, scratch, p.x)
+        fe_mul(product, minus, p.t)
+        fe_add(minus, p.y, p.x)
+        fe_mul(p.x, plus, minus)
         fe_add(p.y, p.z, p.z)
-        fe_sub(p.x, plus, minus)
-        fe_add(p.z, plus, minus)
-        fe_sub(minus, p.y, product)
-        fe_add(plus, p.y, product)
+        fe_sub(minus, p.x, product)
+        fe_add(p.z, p.x, product)
+        fe_sub(product, p.y, scratch)
+        fe_add(plus, p.y, scratch)
         fe_mul(p.y, plus, p.z)
-        fe_mul(p.t, p.x, p.z)
-        fe_mul(p.z, minus, plus)
-        scratch = p.x
-        fe_mul(p.x, scratch, minus)
+        fe_mul(p.t, minus, p.z)
+        fe_mul(p.z, product, plus)
+        fe_mul(p.x, minus, product)
     end while
     first: ptr mut [68]u8 = ptr(usize(addr minus))
     second: ptr mut [68]u8 = ptr(usize(addr plus))

@@ -40,7 +40,7 @@ ed_reduce: (output: []mut u8, wide: []u8) -> none =
     end for
     for i in usize(0)..<16 do
         output[2 * i] = u8(words[i] & 255)
-        output[2 * i + 1] = u8(words[i] >> 8)
+        output[2 * i + 1] = u8((words[i] >> 8) & 255)
     end for
     first: ptr mut [64]u8 = ptr(usize(addr words))
     second: ptr mut [64]u8 = ptr(usize(addr difference))

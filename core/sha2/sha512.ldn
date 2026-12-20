@@ -64,14 +64,11 @@ compress_512: (inout s: state_512) -> none =
     mut words: [16]u64 = zeroed
     for i in usize(0)..<16 do
         at := i * 8
-        words[i] = (u64(s.block[at]) << 56) |
-            (u64(s.block[at + 1]) << 48) |
-            (u64(s.block[at + 2]) << 40) |
-            (u64(s.block[at + 3]) << 32) |
-            (u64(s.block[at + 4]) << 24) |
-            (u64(s.block[at + 5]) << 16) |
-            (u64(s.block[at + 6]) << 8) |
-                   u64(s.block[at + 7])
+        high := (u32(s.block[at]) << 24) | (u32(s.block[at + 1]) << 16) |
+            (u32(s.block[at + 2]) << 8) | u32(s.block[at + 3])
+        low := (u32(s.block[at + 4]) << 24) | (u32(s.block[at + 5]) << 16) |
+            (u32(s.block[at + 6]) << 8) | u32(s.block[at + 7])
+        words[i] = (u64(high) << 32) | u64(low)
     end for
     mut a: u64 = s.hash[0]
     mut b: u64 = s.hash[1]

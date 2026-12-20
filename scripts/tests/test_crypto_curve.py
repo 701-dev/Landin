@@ -1,5 +1,6 @@
 """Offline checks for the Curve25519 field model and native vector runner."""
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -23,6 +24,31 @@ class FieldTests(unittest.TestCase):
                 field.constants(source)
             source.write_text(text.replace("fold +% 19", "fold +% 18"))
             self.assertEqual(field.constants(source)["test"], 18)
+
+    def test_comb_entries(self):
+        # Reconstruct the three cached affine points from the RFC 8032
+        # base point, independently of the extended-coordinate kernels.
+        p = 2**255 - 19
+        d = -121665 * pow(121666, -1, p) % p
+        base = (15112221349535400772501151409588531511454012693041857206046113283949847762202,
+                4 * pow(5, -1, p) % p)
+
+        def add(a, b):
+            x, y = a
+            u, v = b
+            t = d*x*y*u*v
+            return ((x*v+y*u)*pow(1+t, -1, p) % p, (y*v+x*u)*pow(1-t, -1, p) % p)
+
+        high = base
+        for _ in range(128):
+            high = add(high, high)
+        text = field.SOURCE.with_name("ed.ldn").read_text()
+        for i, (x, y) in enumerate((base, high, add(base, high)), 1):
+            for name, value in (("minus", y-x), ("plus", y+x), ("product", 2*d*x*y)):
+                row = re.search(rf"ed_comb_{name}_{i}: \[17\]u32 = \[([^]]+)\]", text)
+                self.assertIsNotNone(row)
+                self.assertEqual(list(map(int, row[1].split(","))),
+                                 [(value % p >> (15*j)) & 32767 for j in range(17)])
 
 
 class CurveTests(unittest.TestCase):

@@ -114,67 +114,65 @@ fe_inv: (inout dst: [17]u32, a: []u32) -> none =
     mut z: [17]u32 = zeroed
     fe_sq(x, a)
     fe_sq(y, x)
-    scratch = y
+    fe_sq(z, y)
+    fe_mul(y, z, a)
+    fe_mul(z, x, y)
+    fe_sq(x, z)
+    fe_mul(scratch, x, y)
+    fe_sq(x, scratch)
+    for i in usize(0)..<2 do
+        fe_sq(dst, x)
+        fe_sq(x, dst)
+    end for
+    fe_mul(y, x, scratch)
+    fe_sq(scratch, y)
+    fe_sq(dst, scratch)
+    for i in usize(0)..<4 do
+        fe_sq(scratch, dst)
+        fe_sq(dst, scratch)
+    end for
+    fe_mul(x, dst, y)
+    fe_sq(scratch, x)
+    fe_sq(dst, scratch)
+    for i in usize(0)..<9 do
+        fe_sq(scratch, dst)
+        fe_sq(dst, scratch)
+    end for
+    fe_mul(scratch, dst, x)
+    fe_sq(x, scratch)
+    fe_sq(dst, x)
+    for i in usize(0)..<4 do
+        fe_sq(x, dst)
+        fe_sq(dst, x)
+    end for
+    fe_mul(x, dst, y)
+    fe_sq(y, x)
+    fe_sq(dst, y)
+    for i in usize(0)..<24 do
+        fe_sq(y, dst)
+        fe_sq(dst, y)
+    end for
+    fe_mul(scratch, dst, x)
     fe_sq(y, scratch)
-    scratch = y
-    fe_mul(y, scratch, a)
-    scratch = x
-    fe_mul(x, scratch, y)
-    fe_sq(z, x)
-    scratch = y
-    fe_mul(y, z, scratch)
-    fe_sq(z, y)
-    for i in usize(1)..<5 do
-        scratch = z
-        fe_sq(z, scratch)
+    fe_sq(dst, y)
+    for i in usize(0)..<49 do
+        fe_sq(y, dst)
+        fe_sq(dst, y)
     end for
-    scratch = y
-    fe_mul(y, z, scratch)
-    fe_sq(z, y)
-    for i in usize(1)..<10 do
-        scratch = z
-        fe_sq(z, scratch)
-    end for
-    scratch = z
-    fe_mul(z, scratch, y)
-    fe_sq(dst, z)
-    for i in usize(1)..<20 do
-        scratch = dst
+    fe_mul(y, dst, scratch)
+    fe_sq(scratch, y)
+    fe_sq(dst, scratch)
+    for i in usize(0)..<24 do
+        fe_sq(scratch, dst)
         fe_sq(dst, scratch)
     end for
-    scratch = z
-    fe_mul(z, dst, scratch)
-    for i in usize(0)..<10 do
-        scratch = z
-        fe_sq(z, scratch)
+    fe_mul(scratch, dst, x)
+    fe_sq(y, scratch)
+    for i in usize(0)..<2 do
+        fe_sq(x, y)
+        fe_sq(y, x)
     end for
-    scratch = y
-    fe_mul(y, z, scratch)
-    fe_sq(z, y)
-    for i in usize(1)..<50 do
-        scratch = z
-        fe_sq(z, scratch)
-    end for
-    scratch = z
-    fe_mul(z, scratch, y)
-    fe_sq(dst, z)
-    for i in usize(1)..<100 do
-        scratch = dst
-        fe_sq(dst, scratch)
-    end for
-    scratch = z
-    fe_mul(z, dst, scratch)
-    for i in usize(0)..<50 do
-        scratch = z
-        fe_sq(z, scratch)
-    end for
-    scratch = z
-    fe_mul(z, scratch, y)
-    for i in usize(0)..<5 do
-        scratch = z
-        fe_sq(z, scratch)
-    end for
-    fe_mul(dst, z, x)
+    fe_mul(dst, y, z)
     raw_x: ptr mut [68]u8 = ptr(usize(addr x))
     raw_y: ptr mut [68]u8 = ptr(usize(addr y))
     raw_z: ptr mut [68]u8 = ptr(usize(addr z))
@@ -365,6 +363,7 @@ def bounds(c):
 """, (
         Obligation("u32 bounds", f"(and (< {B*B} {WORD}) (< {LIMIT} {WORD})"
                    f" (< {COLUMN} {WORD}) (< {CARRY} {B}))"),
+        Obligation("same high half bound for square", f"(= {c['sq_high']} {c['high']})"),
         Obligation("high half", f"(and {fits(high)} {fits(f'(+ low {high})', LIMIT)})"),
         Obligation("first pass", f"(and {fits('(+ limb carry)')}"
                    f" (< (+ limb carry) {(CARRY+1)*B}))"),
@@ -419,23 +418,14 @@ def inverse():
     body = ARITHMETIC.split("fe_inv:", 1)[1].split("end fe_inv", 1)[0]
     values = {"a": "1"}
     definitions = []
-    repeat = 1
+    # Expand the fixed loops before evaluating each call in source order.
+    body = re.sub(r"for i in usize\(0\)\.\.<(\d+) do(.*?)end for",
+                  lambda m: m[2] * int(m[1]), body, flags=re.S)
     for line in map(str.strip, body.splitlines()):
-        loop = re.fullmatch(r"for i in usize\((\d+)\)\.\.<(\d+) do", line)
-        if loop:
-            repeat = int(loop[2]) - int(loop[1])
-        elif line == "end for":
-            repeat = 1
-        elif line.startswith("scratch = "):
-            values["scratch"] = values[line.split()[-1]]
-        elif call := re.fullmatch(r"fe_(sq|mul)\((\w+), (\w+)(?:, (\w+))?\)", line):
+        if call := re.fullmatch(r"fe_(sq|mul)\((\w+), (\w+)(?:, (\w+))?\)", line):
             op, dst, left, right = call.groups()
-            if op == "sq":
-                term = f"(* {2**repeat} {values[left]})"
-            else:
-                if repeat != 1:
-                    raise ValueError("unexpected multiplication loop")
-                term = f"(+ {values[left]} {values[right]})"
+            term = (f"(* 2 {values[left]})" if op == "sq"
+                    else f"(+ {values[left]} {values[right]})")
             name = f"e{len(definitions)}"
             definitions.append(f"(define-fun {name} () Int {term})")
             values[dst] = name

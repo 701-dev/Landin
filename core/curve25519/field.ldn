@@ -95,69 +95,65 @@ fe_inv: (inout dst: [17]u32, a: []u32) -> none =
     mut z: [17]u32 = zeroed
     fe_sq(x, a)
     fe_sq(y, x)
-    scratch = y
+    fe_sq(z, y)
+    fe_mul(y, z, a)
+    fe_mul(z, x, y)
+    fe_sq(x, z)
+    fe_mul(scratch, x, y)
+    fe_sq(x, scratch)
+    for i in usize(0)..<2 do
+        fe_sq(dst, x)
+        fe_sq(x, dst)
+    end for
+    fe_mul(y, x, scratch)
+    fe_sq(scratch, y)
+    fe_sq(dst, scratch)
+    for i in usize(0)..<4 do
+        fe_sq(scratch, dst)
+        fe_sq(dst, scratch)
+    end for
+    fe_mul(x, dst, y)
+    fe_sq(scratch, x)
+    fe_sq(dst, scratch)
+    for i in usize(0)..<9 do
+        fe_sq(scratch, dst)
+        fe_sq(dst, scratch)
+    end for
+    fe_mul(scratch, dst, x)
+    fe_sq(x, scratch)
+    fe_sq(dst, x)
+    for i in usize(0)..<4 do
+        fe_sq(x, dst)
+        fe_sq(dst, x)
+    end for
+    fe_mul(x, dst, y)
+    fe_sq(y, x)
+    fe_sq(dst, y)
+    for i in usize(0)..<24 do
+        fe_sq(y, dst)
+        fe_sq(dst, y)
+    end for
+    fe_mul(scratch, dst, x)
     fe_sq(y, scratch)
-    scratch = y
-    fe_mul(y, scratch, a)
-    scratch = x
-    fe_mul(x, scratch, y)
-    fe_sq(z, x)
-    scratch = y
-    fe_mul(y, z, scratch)
-    --  y = a^(2^5 - 1), x = a^11.
-    fe_sq(z, y)
-    for i in usize(1)..<5 do
-        scratch = z
-        fe_sq(z, scratch)
+    fe_sq(dst, y)
+    for i in usize(0)..<49 do
+        fe_sq(y, dst)
+        fe_sq(dst, y)
     end for
-    scratch = y
-    fe_mul(y, z, scratch)
-    fe_sq(z, y)
-    for i in usize(1)..<10 do
-        scratch = z
-        fe_sq(z, scratch)
-    end for
-    scratch = z
-    fe_mul(z, scratch, y)
-    fe_sq(dst, z)
-    for i in usize(1)..<20 do
-        scratch = dst
+    fe_mul(y, dst, scratch)
+    fe_sq(scratch, y)
+    fe_sq(dst, scratch)
+    for i in usize(0)..<24 do
+        fe_sq(scratch, dst)
         fe_sq(dst, scratch)
     end for
-    scratch = z
-    fe_mul(z, dst, scratch)
-    for i in usize(0)..<10 do
-        scratch = z
-        fe_sq(z, scratch)
+    fe_mul(scratch, dst, x)
+    fe_sq(y, scratch)
+    for i in usize(0)..<2 do
+        fe_sq(x, y)
+        fe_sq(y, x)
     end for
-    scratch = y
-    fe_mul(y, z, scratch)
-    --  y = a^(2^50 - 1).
-    fe_sq(z, y)
-    for i in usize(1)..<50 do
-        scratch = z
-        fe_sq(z, scratch)
-    end for
-    scratch = z
-    fe_mul(z, scratch, y)
-    fe_sq(dst, z)
-    for i in usize(1)..<100 do
-        scratch = dst
-        fe_sq(dst, scratch)
-    end for
-    scratch = z
-    fe_mul(z, dst, scratch)
-    for i in usize(0)..<50 do
-        scratch = z
-        fe_sq(z, scratch)
-    end for
-    scratch = z
-    fe_mul(z, scratch, y)
-    for i in usize(0)..<5 do
-        scratch = z
-        fe_sq(z, scratch)
-    end for
-    fe_mul(dst, z, x)
+    fe_mul(dst, y, z)
     raw_x: ptr mut [68]u8 = ptr(usize(addr x))
     raw_y: ptr mut [68]u8 = ptr(usize(addr y))
     raw_z: ptr mut [68]u8 = ptr(usize(addr z))
