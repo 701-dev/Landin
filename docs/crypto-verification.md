@@ -561,8 +561,9 @@ writers. The compiler clears each part of the frame after its last use. An ordin
 teardown. On x86-64 the error travels in r10, on arm64 in x8 and on
 Cortex-M in r12. Integer scratch registers are cleared, along with
 xmm0–15 on x86-64 and v0–7 and v16–31 on arm64. The Cortex-M routines
-use integer registers. The caller clears outgoing stack arguments when
-the call returns. The frame pointer and return address survive. Clearing a frame does not erase
+use integer registers. The selected routines clear outgoing stack
+arguments when a Landin call returns. This does not cover the stack
+area for a call through the C ABI. The frame pointer and return address survive. Clearing a frame does not erase
 data in other routines, in an inlined copy in an unprotected caller,
 or in a processor's internal buffers.
 
