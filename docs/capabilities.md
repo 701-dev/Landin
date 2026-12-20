@@ -9,8 +9,9 @@ Keep it an inventory rather than a log: when a capability changes, edit the
 entry that describes it, and put a new one where a reader would look for it.
 Evidence belongs to the README that owns it; an entry links there.
 
-`D542` names a decision recorded in `spec.md`, and `[1480]` a numbered
-paragraph of `tour.md` or `spec.md`; `refine explain D542` prints either.
+`D542` names a decision, recorded under `docs/decisions/`, and `[1480]`
+a numbered paragraph of `tour.md` or `spec.md`; `refine explain --full
+D542` and `refine explain --full '[1480]'` print them.
 
 ## Targets
 
@@ -42,8 +43,9 @@ its contracts: [Cortex-M](target-cortex-m.md), [RV32](target-rv32.md),
   streams and timers. `hosted/thread` uses Workers and shared memory.
   A fibre checks its caller-supplied stack separately from the engine's
   stack. Engine exhaustion ends the whole run.
-- **Freestanding WebAssembly and WASI** use private 32-bit linear memory. The freestanding
-  export is `landin_main`. On WASI the runtime calls `_start`. The
+- **Freestanding WebAssembly and WASI** use private 32-bit linear memory. A program whose
+  entry module has [1970]'s entry exports it as `landin_main` on
+  freestanding WebAssembly; on WASI the runtime calls its `_start`. The
   `platform/wasi` bindings give `hosted/system` and `hosted/blocking`
   arguments, environment, streams, files under preopened directories,
   entropy and clocks. `hosted/heap` grows memory and reuses released pages.

@@ -3,7 +3,7 @@
 `--target=xtensa` builds firmware for Espressif's ESP32 and ESP32-S3: an
 image with no operating system under it, which the core starts from
 reset. This page says what works, runs a first program under Espressif's
-QEMU, says how to load it onto a board, and then gives the contracts the
+QEMU, says how to package it for a board, and then gives the contracts the
 compiler keeps, from [How the compiler builds an
 image](#how-the-compiler-builds-an-image) on.
 
@@ -18,10 +18,14 @@ Each level is one chip's configuration, and neither contains the other:
 the classic ESP32 has instructions the S3 lacks, and the S3 has
 instructions the ESP32 lacks. Build for the chip you run on.
 
-- **The program** has no `main` and no exit status. Its entry is an
-  ordinary routine that takes and returns nothing, named with
-  `--firmware-entry`; the compiler supplies the vectors and the startup
-  that calls it.
+- **The program** has no hosted `main` convention and no exit status.
+  The examples here use an entry `start: () -> none`, named with
+  `--firmware-entry`, and the compiler supplies the vectors and the
+  startup that calls it. The entry is a defined, nongeneric routine of
+  the entry module, not a C one, and need not be public: an ordinary
+  `() -> none` or `() -> noreturn` routine or a naked `() -> none` one,
+  declaring no failures, as [firmware images and
+  reset](../spec-targets.md#firmware-images-and-reset) states in full.
 - **The library:** `core`, `numeric` and `strings`, and `platform/xtensa`
   for interrupt masks, pending and enabled lines, cycle counting, waiting
   and barriers. The `hosted` modules need an operating system and are
@@ -30,18 +34,21 @@ instructions the ESP32 lacks. Build for the chip you run on.
   imports, and the ESP32's and ESP32-S3's descriptions each admit only
   their own level. With none, the image has the level's reference map in
   the chip's internal SRAM: 32 KiB of instruction RAM and 16 KiB of data
-  RAM. Images use internal SRAM only, with the caches off and the second
-  core stalled.
+  RAM. Images use internal SRAM only; the ESP32 and ESP32-S3
+  descriptions' startup keeps the caches off and stalls the second
+  core.
 - **C** follows the windowed ILP32 convention at both levels: `layout(c)`
   records, fixed-arity C function types, `extern(c)` imports and `public
   extern(c)` definitions, and C archives linked with `linker.library`. A
   variadic C routine needs a fixed-arity C wrapper.
 - **Interrupts:** handlers run with ordinary interrupts masked, and
-  nested handlers are not supported.
-- **Debugging:** `--debug=lines` writes line tables.
-- **The link** needs Espressif's GCC for the chip, `xtensa-esp32-elf-gcc`
-  or `xtensa-esp32s3-elf-gcc`, from Espressif's `xtensa-esp-elf`
-  toolchain. Checking and `--emit=asm` need neither.
+  nested handlers are not claimed.
+- **Debugging:** `--debug=lines` writes line tables; `--debug=none` is
+  the default.
+- **The link** needs Espressif's GCC for the chip: unless `--toolchain`
+  names one, `xtensa-esp32-elf-gcc` at `xtensa-esp32` and
+  `xtensa-esp32s3-elf-gcc` at `xtensa-esp32s3`, from Espressif's
+  `xtensa-esp-elf` toolchain. Checking and `--emit=asm` need neither.
 
 ## Running a firmware image under QEMU
 
@@ -105,9 +112,14 @@ whose `qemu-system-xtensa` lacks it. Espressif publishes builds of it,
 and Nix users can take `github:701-dev/nix-packages#qemu-espressif-static`,
 the build the project's tests use:
 
+```sh
+refine compile --target=xtensa --firmware-entry=start main.ldn -o firmware.elf
+qemu-system-xtensa -M esp32 -display none -monitor none -serial stdio -kernel firmware.elf
+```
+
+The emulator prints two warnings of its own and the program's line:
+
 ```text
-$ refine compile --target=xtensa --firmware-entry=start main.ldn -o firmware.elf
-$ qemu-system-xtensa -M esp32 -display none -monitor none -serial stdio -kernel firmware.elf
 Not initializing SPI Flash
 Warning: both -bios and -kernel arguments specified. Only loading the the -kernel file.
 sum of squares: 385
@@ -116,9 +128,15 @@ sum of squares: 385
 The two warnings are QEMU's: `-kernel` loads the ELF in place of a flash
 image and the ROM. The emulator runs until you stop it, with Ctrl-C.
 
-## Loading it onto a board
+## Packaging it for a board
 
-A board needs its chip's map and boot image, so the program imports the
+The example writes to the UART QEMU's `esp32` machine gives at
+`0x3ff4_0000`. Before a board can print anything, check that address
+against the chip's manual and add the code that sets up its pins and
+clock; nothing here does that for you, and the project's own board runs
+check builds and recorded programs, not this example.
+
+A board needs its chip's map and boot format, so the program imports the
 board's description. The descriptions are in the source repository's
 `devices/` directory, not in a release archive; name that directory with
 `--root`. For an ESP32, with `board.ldn` holding only `import
@@ -141,8 +159,8 @@ for every chip.
 
 The sections from here on are the contracts the compiler keeps, for work
 on the compiler and for firmware that links C or handles interrupts.
-`D1627` names a decision recorded in `spec.md`; `refine explain D1627`
-prints it.
+`D1627` names a decision, recorded under `docs/decisions/`; `refine
+explain --full D1627` prints it.
 
 ### The target
 

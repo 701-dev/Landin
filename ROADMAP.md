@@ -2564,7 +2564,7 @@ an idle end of input and an oversized body agreeing with the fixtures;
 
 ### R32.23 — Targets, firmware and WebAssembly guides
 
-Status: active
+Status: complete
 Depends on: none
 
 Since the last read of `docs/targets.md` and `docs/target-matrix.md`,
@@ -2586,6 +2586,30 @@ within two clicks of the target table; the target matrix agreeing with
 what `refine` lists; every statement that the gate runs something
 checked against the workflow; the accuracy re-check finding no ABI or
 target rule lost; link checks clean.
+
+Done: Cortex-M, RV32, Xtensa and WebAssembly each have a page,
+`docs/target-cortex-m.md`, `docs/target-rv32.md`,
+`docs/target-xtensa.md` and `docs/target-wasm.md`, that says what works,
+runs a first program under QEMU, Wasmtime, Node or a browser, says how
+to package it for a board and then carries the family's contracts,
+moved from `docs/targets.md`, which fell from 1,735 lines to about 920
+and opens with a table of every target `refine targets` lists, one click
+from each recipe. The site groups the pages with it and the target
+matrix, so the item gates alone, as the board guide's edit already
+does; the manual has the whole listing, the three-row WebAssembly table
+and the firmware entry rule; the `wasm` job's runners and how to repeat
+them are described against the workflow, and the board guide names its
+ports by family. Every recipe ran as written, a missing preopened
+directory, a Node without JSPI and a page without cross-origin isolation
+among them, and the transcripts, the audits' dispositions and a local
+repeat of the `wasm` job are in `roadmap/inputs/docs-pass-2026-12-20.md`.
+Gemini's newcomer audit and GPT's accuracy audit ran before, GPT's
+re-check four times after, the last finding no meaning lost. The board
+guide's misstated tool defaults are fixed. `SR-4436` (a folded constant
+read wrong in GDB), `SR-4437` (no `runtime/browser` or `devices/` in a
+release archive), `SR-4438` (`hosted/blocking` refused inside the
+library on `wasm32-browser`), `SR-4439` (the findings left open) and
+`SR-4440` (D681 names only RISC-V) record what the pass met.
 
 ### R32 gate
 

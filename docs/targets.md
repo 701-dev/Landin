@@ -2,8 +2,9 @@
 
 `refine targets` lists fifteen targets. Each firmware and WebAssembly
 family has a page of its own that says what works, runs a first program
-and then gives the family's contracts; a hosted target runs [the README's
-first program](../README.md#your-first-program) as it is:
+and then gives the family's contracts. A native hosted target, and
+`wasm32-wasi`, runs [the README's first
+program](../README.md#your-first-program) as it is:
 
 | target | builds | a first program and the family's contracts |
 | --- | --- | --- |
@@ -25,8 +26,9 @@ target's images are linked, loaded and debugged.
 `spec.md` [1975] and its companion `spec-targets.md` own the language-facing C,
 link-name and target rules; this page
 explains the package boundaries, not a second work list. `D257` names a
-decision recorded in `spec.md`, and `[1975]` a numbered paragraph of
-`tour.md` or `spec.md`; `refine explain D257` prints either.
+decision, recorded under `docs/decisions/`, and `[1975]` a numbered
+paragraph of `tour.md` or `spec.md`; `refine explain --full D257` and
+`refine explain --full '[1975]'` print them.
 
 ## The package boundaries
 
@@ -885,15 +887,28 @@ assumed; the native execution lane confirms XTheadBa before executing it.
 
 This holds for every firmware target, Cortex-M, RV32 and Xtensa. The
 program imports the board's device description, which gives the image
-the chip's memory map and boot stage. The descriptions are in the source
-repository's `devices/` directory, not in a release archive: name that
-directory with `--root`, and add a source file holding only `import
-descriptions/NAME` when the program's own files import none, as
-[Cortex-M firmware images](target-cortex-m.md#cortex-m-firmware-images)
-explains. Build the image in the default boot layout, `refine compile
-app --target=TARGET --level=LEVEL --firmware-entry=start --emit=exe -o
-OUT`, and load it with the probe or loader the board's vendor documents.
-What is loaded depends on how the chip boots:
+the chip's memory map and boot format: a second boot stage the
+description supplies on the RP2040, an IMAGE_DEF block on the RP2350,
+an application image for the ESP chips' ROM. The descriptions are in the
+source repository's `devices/` directory, not in a release archive: name
+that directory with `--root`. When the program's own files import no
+description, add a source file `board.ldn` holding only `import
+descriptions/NAME`, as [Cortex-M firmware
+images](target-cortex-m.md#cortex-m-firmware-images) explains, and build
+in the default boot layout:
+
+```sh
+refine compile --root=PATH/TO/devices --target=TARGET --level=LEVEL --firmware-entry=start --emit=exe main.ldn board.ldn -o OUT
+```
+
+A project directory whose sources already import the description builds
+the same way with the directory in place of the two files, `refine
+compile app --root=PATH/TO/devices --target=TARGET --level=LEVEL
+--firmware-entry=start --emit=exe -o OUT`. Load the image with the probe
+or loader the board's vendor documents. The examples on the family pages
+write to an emulator's UART; a program for a board writes to that chip's
+serial port, after setting up its pins and clock. What is loaded depends
+on how the chip boots:
 
 | chips | what to load | how |
 |---|---|---|

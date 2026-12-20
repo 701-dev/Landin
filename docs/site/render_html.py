@@ -1451,21 +1451,23 @@ GUIDES = [
                "link modes, levels, debugging and determinism."),
     dict(key="target-cortex-m", src="docs/target-cortex-m.md",
          out="target-cortex-m.html", nav="Cortex-M firmware",
-         reference_after="Loading it onto a board",
+         reference_after="Packaging it for a board",
          blurb="Firmware for Cortex-M0 to M33: what works, a first program "
-               "under QEMU and on a board, then the layout, calling "
+               "under QEMU and how to package it for a board, then the "
+               "layout, calling "
                "conventions, startup and image the compiler keeps."),
     dict(key="target-rv32", src="docs/target-rv32.md",
          out="target-rv32.html", nav="RV32 firmware",
-         reference_after="Loading it onto a board",
+         reference_after="Packaging it for a board",
          blurb="Firmware for 32-bit RISC-V microcontrollers: what works, a "
-               "first program under QEMU, reading a trap and loading a "
-               "board, then the image, trap entry and code generation."),
+               "first program under QEMU, reading a trap and packaging "
+               "it for a board, then the image, trap entry and code generation."),
     dict(key="target-xtensa", src="docs/target-xtensa.md",
          out="target-xtensa.html", nav="Xtensa firmware",
-         reference_after="Loading it onto a board",
+         reference_after="Packaging it for a board",
          blurb="Firmware for the ESP32 and ESP32-S3: what works, a first "
-               "program under Espressif's QEMU and on a board, then code "
+               "program under Espressif's QEMU and how to package it for "
+               "a board, then code "
                "generation, windows, interrupts and the C boundary."),
     dict(key="target-wasm", src="docs/target-wasm.md",
          out="target-wasm.html", nav="WebAssembly",

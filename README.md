@@ -191,7 +191,7 @@ it names.
 | cryptography | hashes in [`core/sha2`](docs/library.md#coresha2), [`core/sha3`](docs/library.md#coresha3) and [`core/blake3`](docs/library.md#coreblake3); [HMAC generation and verification](docs/library.md#corehmac) and [HKDF](docs/library.md#corehkdf); [ChaCha20-Poly1305](docs/library.md#corechacha) and [AES-GCM](docs/library.md#coregcm); [X25519 and Ed25519](docs/library.md#corecurve25519); and [how secret-dependent code is checked](docs/crypto-verification.md) |
 | HTTP | [`hosted/http`](docs/library.md#hostedhttp): HTTP/1.1 clients and servers over connections you open |
 | WebAssembly | [a first program on each of the three targets](docs/target-wasm.md), [choosing between them](docs/refine.md#webassembly) and [compiling for the browser](docs/refine.md#browser-webassembly) |
-| firmware | a first program under QEMU and on a board for [Cortex-M](docs/target-cortex-m.md), [RV32](docs/target-rv32.md) and [Xtensa](docs/target-xtensa.md) |
+| firmware | a first program under QEMU, and how to package it for a board, for [Cortex-M](docs/target-cortex-m.md), [RV32](docs/target-rv32.md) and [Xtensa](docs/target-xtensa.md) |
 
 Questions, bugs and ideas go to
 [Discussions](https://github.com/701-dev/Landin/discussions), as

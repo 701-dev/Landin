@@ -1188,11 +1188,12 @@ wasm32-wasi: wasm32; debug: none
 wasm32-browser: wasm32; debug: none
 ```
 
-Each line is a target, its CPU feature levels and the `--debug` mode it
-accepts; a firmware target also names the cores each level covers.
-`synthetic-32` is for checking only and builds nothing. `--json` gives
-the same as JSON, with each target's default level and the features of
-each level. [Target contracts](targets.md) opens with a table of the
+Each line is a target, its CPU feature levels and the source debugging
+format it can give; every target also accepts `--debug=none`, the
+default. A firmware target also names its cores, each under its own
+level. `synthetic-32` is for checking only and builds nothing. `--json`
+gives the same as JSON, with each target's default level, the features
+of each level and whether the target can emit code. [Target contracts](targets.md) opens with a table of the
 targets that leads to each family's page.
 
 | option | effect |
@@ -1211,18 +1212,23 @@ writes one line naming the missing feature, and exits 127. Build with
 ### WebAssembly
 
 Three targets build WebAssembly. The compiler writes the module itself,
-so a build takes no assembly, linker or debug options:
+so a build takes no assembly inputs and none of `--emit=asm`,
+`--keep-asm`, `--toolchain` or `--linker`, which the compiler refuses;
+`--debug` takes only `none`. A module exports its entry only when the designated entry module
+has [1970]'s `public main: () -> (code: i32) =`, which declares no
+failures; a `main` in an imported module does not count:
 
 | target | the module | what its host gives it | run it with |
 | --- | --- | --- | --- |
-| `wasm32` | a module with no imports, exporting `landin_main`: no arguments, the `i32` status `main` returns | nothing beyond its own linear memory; `hosted` modules are refused | any engine that instantiates it and calls `landin_main`, such as Wasmtime's `--invoke` or Node |
-| `wasm32-wasi` | a WASI Preview 1 command, whose `_start` calls `main` and passes its status to `proc_exit` | arguments, environment, the standard streams, clocks and entropy, and files under the directories the runtime preopens | Wasmtime, with `--dir=DIR` for each directory the program may use |
-| `wasm32-browser` | a module that the JavaScript bridge in `runtime/browser` runs on Workers over shared memory | the standard streams and timers through the bridge, threads as Workers, and fibres through JavaScript Promise Integration (JSPI); the engine's stack is a limit apart from a fibre's own | a page served cross-origin isolated, or Node 24 |
+| `wasm32` | a module with no imports; with the entry it exports `landin_main`, which takes no arguments and returns the `i32` status `main` returns | nothing beyond its own linear memory; `hosted` modules are refused | an engine with the features the module uses, bulk memory among them, that instantiates it and calls `landin_main`, such as Wasmtime's `--invoke` or Node |
+| `wasm32-wasi` | a WASI Preview 1 command; with the entry it exports `_start() -> ()`, which the runtime calls once, and which calls `main` and passes its status to `proc_exit` | arguments, environment, the standard streams, clocks and entropy, and files under the directories the runtime preopens | Wasmtime, with `--dir=DIR` for each directory the program may use |
+| `wasm32-browser` | a module that the JavaScript bridge in `runtime/browser` runs on Workers over shared memory, calling its `landin_main`, so it needs the entry | the standard streams and timers through the bridge, threads as Workers, and fibres through JavaScript Promise Integration (JSPI); the engine's stack is a limit apart from a fibre's own | a page served cross-origin isolated, or Node 24 |
 
 For a freestanding WebAssembly module, run
 `refine compile --target=wasm32 main.ldn -o program.wasm`.
 Instantiate without imports and call the exported `landin_main()` for
-the status. See [the module contract](../spec-targets.md#freestanding-webassembly).
+the status; plain `wasmtime program.wasm` instantiates the module and
+calls no export. See [the module contract](../spec-targets.md#freestanding-webassembly).
 
 For a WASI Preview 1 command, run
 `refine compile --target=wasm32-wasi main.ldn -o program.wasm`, then
@@ -1270,9 +1276,12 @@ promise and ends the Workers. See [the two stack limits](../spec-targets.md#brow
 A firmware target, `cortex-m0`, `rv32` or `xtensa`, builds an image with no
 operating system under it. `cortex-m0` is the whole Cortex-M family,
 Cortex-M0 to Cortex-M33, and `--level` chooses the architecture. The
-entry is a routine of the entry module named on the command line: an
-ordinary routine that takes nothing, returns nothing or never returns,
-and declares no failures, or a naked one that takes and returns nothing:
+entry is a defined, nongeneric routine of the entry module, not a C one,
+named by its source name on the command line; it need not be public. It
+is an ordinary routine `() -> none` or `() -> noreturn` or a naked one
+`() -> none`, and either declares no failures ([firmware images and
+reset](../spec-targets.md#firmware-images-and-reset)). The examples use
+`start: () -> none`:
 
 ```sh
 refine compile --target=cortex-m0 --firmware-entry=start main.ldn -o firmware.elf
@@ -1282,16 +1291,17 @@ qemu-system-arm -M microbit -display none -monitor none -serial stdio -kernel fi
 | option | effect |
 | --- | --- |
 | `--firmware-entry NAME` | the routine reset calls; required for a firmware executable |
-| `--firmware-layout boot\|ram` | `boot`, the default, an image the chip boots by itself after reset, from flash or through its boot ROM; `ram`, one a debugger loads into RAM and starts |
+| `--firmware-layout boot\|ram` | `boot`, the default, an image in the profile's boot format, which on a supported board the chip loads after reset from flash or through its boot ROM; `ram`, one a debugger loads into RAM and starts |
 | `--linker-script FILE` | link a firmware executable with your own script, which is checked against what the image needs |
-| `--debug lines` | line information for a debugger; firmware takes `lines`, hosted targets `full`, and WebAssembly none |
+| `--debug lines` | line information for a debugger; every target accepts `none`, the default, and beyond it firmware takes `lines`, native hosted targets `full`, and WebAssembly nothing more |
 
-A firmware link needs the target's GCC: `arm-eabi-gcc` or
-`arm-none-eabi-gcc` for Cortex-M, `riscv64-elf-gcc` or
-`riscv64-unknown-elf-gcc` for RV32, each tried in that order, and the
-ESP toolchain's `xtensa-esp32-elf-gcc` or `xtensa-esp32s3-elf-gcc` for
-Xtensa. Each family's page runs a first program under QEMU and says how
-to load it onto a board: [Cortex-M](target-cortex-m.md),
+A firmware link needs the target's GCC. Unless `--toolchain` names one,
+`refine` tries `arm-eabi-gcc`, then `arm-none-eabi-gcc` for Cortex-M,
+and `riscv64-elf-gcc`, then `riscv64-unknown-elf-gcc` for RV32; for
+Xtensa it uses the ESP toolchain's `xtensa-esp32-elf-gcc` at
+`xtensa-esp32` and `xtensa-esp32s3-elf-gcc` at `xtensa-esp32s3`. Each
+family's page runs a first program under QEMU and says how to package it
+for a board: [Cortex-M](target-cortex-m.md),
 [RV32](target-rv32.md) and [Xtensa](target-xtensa.md).
 [Loading an image onto your own board](targets.md#loading-an-image-onto-your-own-board)
 gives the route for every chip.

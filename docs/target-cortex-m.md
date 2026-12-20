@@ -4,27 +4,34 @@
 with no operating system under it, which the core starts from reset. It
 is one target for the whole family, Cortex-M0 to Cortex-M33, and
 `--level` chooses the architecture. This page says what works, runs a
-first program under QEMU, says how to load it onto a board, and then
+first program under QEMU, says how to package it for a board, and then
 gives the contracts the compiler keeps, from [How the compiler builds an
 image](#how-the-compiler-builds-an-image) on.
 
 ## What works
 
-| `--level` | cores |
+| `--level` | cores built at this level |
 | --- | --- |
 | `armv6-m`, the default | Cortex-M0, Cortex-M0+ |
 | `armv7-m` | Cortex-M3 |
 | `armv7e-m` | Cortex-M4, Cortex-M7 |
 | `armv8-m.main` | Cortex-M33 |
 
+Each core is listed at its own level. For the M3, `refine` also accepts
+`armv6-m`; for the M4, M7 and M33, it also accepts `armv6-m` and
+`armv7-m`. Neither `armv7e-m` nor `armv8-m.main` includes the other.
 [CPU feature levels](targets.md#cpu-feature-levels) says what each level
 lets the compiler use; layout and calling conventions are the same at
 every level.
 
-- **The program** has no `main` and no exit status. Its entry is an
-  ordinary routine that takes and returns nothing, named on the command
-  line with `--firmware-entry`; the compiler supplies the vector table
-  and the reset code that calls it.
+- **The program** has no hosted `main` convention and no exit status.
+  The examples here use an entry `start: () -> none`, named on the
+  command line with `--firmware-entry`, and the compiler supplies the
+  vector table and the reset code that calls it. The entry is a defined,
+  nongeneric routine of the entry module, not a C one, and need not be
+  public: an ordinary `() -> none` or `() -> noreturn` routine or a naked
+  `() -> none` one, declaring no failures, as [firmware images and
+  reset](../spec-targets.md#firmware-images-and-reset) states in full.
 - **The library:** `core`, `numeric` and `strings`, and
   `platform/cortex_m` for the core's own registers. The `hosted` modules
   need an operating system and are refused.
@@ -39,10 +46,11 @@ every level.
   types, `extern(c)` imports and `public extern(c)` definitions, and C
   archives linked with `linker.library`. A variadic C call is refused.
 - **Debugging:** `--debug=lines` gives a debugger line tables, functions
-  and module bindings; `--debug=full` is refused.
-- **The link** needs Arm's GCC: with no `--toolchain`, `refine` tries
-  `arm-eabi-gcc`, then `arm-none-eabi-gcc`. Checking and `--emit=asm`
-  need no GCC.
+  and module bindings; `--debug=none` is the default and `--debug=full`
+  is refused.
+- **The link** needs Arm's GCC: unless `--toolchain` names one, `refine`
+  tries `arm-eabi-gcc`, then `arm-none-eabi-gcc`. Checking and
+  `--emit=asm` need no GCC.
 
 ## Running a firmware image under QEMU
 
@@ -59,18 +67,28 @@ fits QEMU's `microbit` machine, a BBC micro:bit with an nRF51 Cortex-M0.
 Ubuntu's `qemu-system-arm` package, Fedora's `qemu-system-arm`, Homebrew's
 and Nix's `qemu`.
 
+```sh
+refine compile --target=cortex-m0 --firmware-entry=start main.ldn -o firmware.elf
+qemu-system-arm -M microbit -display none -monitor none -serial stdio -kernel firmware.elf
+```
+
+The emulator prints the example's line and then keeps running:
+
 ```text
-$ refine compile --target=cortex-m0 --firmware-entry=start main.ldn -o firmware.elf
-$ qemu-system-arm -M microbit -display none -monitor none -serial stdio -kernel firmware.elf
 sum of squares: 385
 ```
 
 `-kernel` loads the ELF image where its headers say, and the core starts
 from the vector table at zero, as after a power-on. `-serial stdio` sends
-the machine's UART to the terminal, which is how the example prints. The
-emulator runs until you stop it, with Ctrl-C: firmware has nowhere to
-exit to, and an entry that returns reaches the compiler's
-`_landin_firmware_returned`, which traps and waits.
+the machine's UART to the terminal, which is how
+[the firmware example](../examples.md#firmware-for-a-microcontroller)
+prints. The emulator runs until you stop it, with Ctrl-C: firmware has
+nowhere to exit to, and an entry that returns stops in the compiler's
+`_landin_firmware_returned` loop. With no panic handler selected, as
+here, that loop is an undefined instruction with a branch back to it: the
+core takes a fault, and the default fault path masks interrupts and waits
+at `_landin_firmware_unhandled`. A program that selects a panic handler
+returns to that handler instead.
 
 A program that writes nothing is read with a debugger. Add `-S -gdb
 tcp::1234` to the QEMU command, which waits for one, and connect a GDB
@@ -82,16 +100,29 @@ gdb-multiarch firmware.elf -ex 'target remote :1234' -ex 'break _landin_firmware
 ```
 
 At the stop, `print NAME` reads a module binding by its name and as its
-type when the image was compiled with `--debug=lines`; an image
+type when the image was compiled with `--debug=lines` (D1291); an image
 without debugging information carries symbols and no types, and there the
 binding is read with a cast, `print (unsigned) NAME`.
 `break _landin_firmware_unhandled` instead catches a trap or an unhandled
 interrupt. The gate runs its own pinned QEMU the same way; its lanes are
 [the emulator evidence](../environments/cortex-m/README.md).
 
-## Loading it onto a board
+Only a binding with storage can be read this way. The example's `uart`
+is an immutable constant the compiler folds into its uses, and GDB prints
+a wrong number for it; a binding the program writes, such as a `mut
+total: u32` that `start` sets to the sum, prints `385`. [Cortex source
+debugging](#cortex-source-debugging) gives the whole debugging contract.
 
-A board needs its chip's map and boot stage, so the program imports the
+## Packaging it for a board
+
+The example writes to the micro:bit's UART at `0x4000_2000`, an address
+QEMU's machine has and a real board's chip generally does not. Before a
+board can print anything, change `uart` and the register offsets to that
+chip's UART and add the code that sets up its pins and clock; nothing
+here does that for you, and the project's own board runs check builds
+and recorded programs, not this example.
+
+A board needs its chip's map and boot format, so the program imports the
 board's description. The descriptions are in the source repository's
 `devices/` directory, not in a release archive; name that directory with
 `--root`. For a Raspberry Pi Pico, whose RP2040 boots through a second
@@ -108,15 +139,15 @@ debug probe, or with [picotool's
 `load`](https://github.com/raspberrypi/picotool#load) on a Pico.
 [Loading an image onto your own
 board](targets.md#loading-an-image-onto-your-own-board) gives the route
-for every chip. The example's UART is the micro:bit's: on a board, write
-to that chip's serial port instead.
+for every chip.
 
 ## How the compiler builds an image
 
 The sections from here on are the contracts the compiler keeps, for work
 on the compiler and for firmware that links C or its own linker script.
-`D542` names a decision recorded in `spec.md`, and `[1640]` a numbered
-paragraph of `tour.md` or `spec.md`; `refine explain D542` prints either.
+`D542` names a decision, recorded under `docs/decisions/`, and `[1640]` a
+numbered paragraph of `tour.md` or `spec.md`; `refine explain --full
+D542` and `refine explain --full '[1640]'` print them.
 
 ### Cortex-M environment boundary
 
@@ -152,7 +183,7 @@ or, with a float unit, the VFP variant, and `platform/c` gives its ILP32
 aliases (D921). Variadic C calls and standalone object output remain
 disabled; a variadic C signature's refusal names the fixed-arity C
 function to import instead (D922). The explicit `lines` source-debug
-contract is described above. The independent external startup/linker
+contract is [Cortex source debugging](#cortex-source-debugging). The independent external startup/linker
 harness remains distinct from the compiler-owned firmware path.
 
 D231's infallible `noreturn` is shared across target descriptions. Its signature
@@ -285,7 +316,7 @@ Code labels are assembler-local `.L` labels, outside the symbol table
 
 | Selection | Implemented choice and boundary |
 |---|---|
-| Instructions and constants | ARMv6-M low-register forms are the baseline at every level; high-register MOV/BX where admitted. Higher levels add only what the levels table lists, MOVW, MOVT, MOV.W's modified immediate and ITE for a kept comparison (D1564, D1568), and a float unit its VFP operations (below). At ARMv6-M small constants use MOVS and shifts and other constants aligned adjacent literal islands skipped in execution. No other Thumb-2 arithmetic, bitfield or exclusive-access instructions. |
+| Instructions and constants | ARMv6-M low-register forms are the baseline at every level; high-register MOV/BX where admitted. Higher levels add only what [the levels table](targets.md#cpu-feature-levels) lists, MOVW, MOVT, MOV.W's modified immediate and ITE for a kept comparison (D1564, D1568), and a float unit its VFP operations (below). At ARMv6-M small constants use MOVS and shifts and other constants aligned adjacent literal islands skipped in execution. No other Thumb-2 arithmetic, bitfield or exclusive-access instructions. |
 | Addresses and branches | A home sp's own offset form reaches is addressed from sp, Thumb-1's word form to 1020 bytes and Thumb-2's to 4095; any other frame offset materializes into a low register (D1563). A comparison only its branch reads sets that branch's flags, and an edge to the next block falls through (D1566). At ARMv6-M a conditional transfer B cannot reach inverts its condition over an absolute Thumb jump, or is a BL when it goes to a trap (D1571); at the Thumb-2 levels it is one B whose width the assembler chooses (D1564). Direct BL relocations permit GNU veneers; indirect calls use BLX. ELF function identity carries the Thumb bit, ordinary data identity does not. |
 | Frames and limits | Shared target-byte placement, no red zone. Preflight reserves selector and outgoing-call overhead inside the 32-bit address budget and reports L0504. The external test map's 32 KiB flash/16 KiB RAM/4 KiB stack limits are separate from that arithmetic bound. |
 | Integer operations | Enabled 8/16/32/64-bit values, explicit narrow extension and pair operations, width-bounded shifts, signed/unsigned comparisons, checked overflow, division-zero and signed minimum/-1 handling. D187 removes only its specified checks. |
@@ -392,7 +423,7 @@ the selected `.arch`.
 The [execution guide](../environments/cortex-m/README.md#compiler-generated-execution)
 separates generated code, independent controls, target refusals and physical
 limits. Compiler-owned startup is D229; the bounded Landin source-debugging
-contract is above.
+contract is [Cortex source debugging](#cortex-source-debugging).
 
 ### Cortex-M firmware images
 
@@ -622,8 +653,8 @@ and `lines`, including zero-fill extents, and checks that debug sections neither
 allocate storage nor overlap load payloads. No debugger helper dereferences a
 source device pointer or reads destructive registers to display a value.
 
-A debugger session meets the symbol spellings of D415 and D417, which the
-opening of this guide describes. A module binding of the entry module that
+A debugger session meets the symbol spellings of D415 and D417, which
+[the package boundaries](targets.md#the-package-boundaries) describe. A module binding of the entry module that
 shares its name with an imported routine, `mut geometry` beside
 `l1.geometry`, is neither's export, so the image holds
 `main.geometry` and `platform.cortex_m.l1.geometry` and no `geometry`.

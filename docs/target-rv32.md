@@ -3,25 +3,30 @@
 `--target=rv32` builds firmware for 32-bit RISC-V microcontrollers: an
 image with no operating system under it, which the core starts from
 reset. This page says what works, runs a first program under QEMU, reads
-a trap with a debugger, says how to load it onto a board, and then gives
-the contracts the compiler keeps, from [How the compiler builds an
+a trap with a debugger, says how to package it for a board, and then
+gives the contracts the compiler keeps, from [How the compiler builds an
 image](#how-the-compiler-builds-an-image) on.
 
 ## What works
 
-| `--level` | cores |
+| `--level` | cores built at this level |
 | --- | --- |
 | `rv32imc`, the default | the ESP32-C3's |
 | `rv32imac` | the RP2350's Hazard3, SiFive's E31, the ESP32-C5's |
 
-`rv32imac` adds the A extension's atomic read-modify-write, which
-`rv32imc` refuses. [CPU feature levels](targets.md#cpu-feature-levels)
-gives the tool arguments of each.
+Each core is listed at its own level; an `rv32imac` core also runs code
+built at `rv32imc`. `rv32imac` adds the A extension's atomic
+read-modify-write, which `rv32imc` refuses. [CPU feature
+levels](targets.md#cpu-feature-levels) gives the tool arguments of each.
 
-- **The program** has no `main` and no exit status. Its entry is an
-  ordinary routine that takes and returns nothing, named with
-  `--firmware-entry`; the compiler supplies the vector table, the trap
-  entry and the reset code that calls it.
+- **The program** has no hosted `main` convention and no exit status.
+  The examples here use an entry `start: () -> none`, named with
+  `--firmware-entry`, and the compiler supplies the vector table, the
+  trap entry and the reset code that calls it. The entry is a defined,
+  nongeneric routine of the entry module, not a C one, and need not be
+  public: an ordinary `() -> none` or `() -> noreturn` routine or a naked
+  `() -> none` one, declaring no failures, as [firmware images and
+  reset](../spec-targets.md#firmware-images-and-reset) states in full.
 - **The library:** `core`, `numeric` and `strings`, and `platform/riscv`
   for interrupts, waiting and barriers. The `hosted` modules need an
   operating system and are refused.
@@ -35,11 +40,12 @@ gives the tool arguments of each.
   extern(c)` definitions, and C archives linked with `linker.library`. A
   variadic C call is refused. f32 and f64 arithmetic is in software.
 - **Debugging:** `--debug=lines` gives a debugger line tables and
-  functions. A trap is recorded in five memory cells that any probe can
-  read, [below](#reading-a-trap).
-- **The link** needs a RISC-V GCC for bare metal: with no `--toolchain`,
-  `refine` tries `riscv64-elf-gcc`, then `riscv64-unknown-elf-gcc`.
-  Checking and `--emit=asm` need no GCC.
+  functions; `--debug=none` is the default. An exception, or an
+  interrupt no handler takes, is recorded in five memory cells that any
+  probe can read, [below](#reading-a-trap).
+- **The link** needs a RISC-V GCC for bare metal: unless `--toolchain`
+  names one, `refine` tries `riscv64-elf-gcc`, then
+  `riscv64-unknown-elf-gcc`. Checking and `--emit=asm` need no GCC.
 
 ## Running a firmware image under QEMU
 
@@ -102,38 +108,58 @@ end start
 `qemu-system-riscv32` comes with QEMU's RISC-V system emulators, which
 Homebrew's and Nix's `qemu` include, and with Espressif's QEMU:
 
+```sh
+refine compile --target=rv32 --firmware-entry=start main.ldn -o firmware.elf
+qemu-system-riscv32 -M sifive_e -display none -monitor none -serial stdio -kernel firmware.elf
+```
+
+The emulator prints the program's line and keeps running until you stop
+it, with Ctrl-C:
+
 ```text
-$ refine compile --target=rv32 --firmware-entry=start main.ldn -o firmware.elf
-$ qemu-system-riscv32 -M sifive_e -display none -monitor none -serial stdio -kernel firmware.elf
 sum of squares: 385
 ```
 
-The emulator runs until you stop it, with Ctrl-C. The image is built at
-`rv32imc`, which the E31, an `rv32imac` core, also runs.
+The image is built at `rv32imc`, which the E31, an `rv32imac` core, also
+runs.
 
 ### Reading a trap
 
-When the entry returns, the image reaches the compiler's
-`_landin_firmware_returned`, an illegal instruction, so it traps. Every
-trap and every interrupt no handler takes enters
-`_landin_firmware_unhandled`, which records the trap in five cells and
-waits. Start QEMU with `-gdb tcp::1234` added and read them from another
-terminal:
+When the entry returns with no panic handler selected, as here, the image
+reaches the compiler's `_landin_firmware_returned`, an illegal
+instruction, so it traps; a program that selects a panic handler goes
+there first. Every exception, and every interrupt no handler takes,
+enters `_landin_firmware_unhandled`, which records it in five cells and
+waits; an interrupt a handler takes does not. Start QEMU with `-gdb
+tcp::1234` added and read the cells from another terminal:
+
+```sh
+gdb-multiarch firmware.elf -ex 'target remote :1234' -ex 'x/5wx &_landin_firmware_trap_cause'
+```
+
+In one run of this image GDB printed:
 
 ```text
-$ gdb-multiarch firmware.elf -ex 'target remote :1234' -ex 'x/5wx &_landin_firmware_trap_cause'
 0x80000018 <_landin_firmware_trap_cause>:	0x00000002	0x20400122	0x00000000	0x80004000
 0x80000028 <_landin_firmware_trap_count>:	0x00000001
 ```
 
 The cause, 2, is an illegal instruction, at the address in the second
-cell, and the count says one trap has reached the entry. [The trap
+cell, and the count says one trap has reached the entry; the addresses
+are this image's and move with the program. [The trap
 entry](#the-trap-entry) below describes every cell, and how to stop at
 the entry with `hbreak *_landin_firmware_unhandled`.
 
-## Loading it onto a board
+## Packaging it for a board
 
-A board needs its chip's map and boot image, so the program imports the
+The example writes to the E31's UART at `0x1001_3000`, which QEMU's
+machine has and the boards' chips do not. Before a board can print
+anything, change `uart` and its register offsets to that chip's UART and
+add the code that sets up its pins and clock; nothing here does that for
+you, and the project's own board runs check builds and recorded
+programs, not this example.
+
+A board needs its chip's map and boot format, so the program imports the
 board's description. The descriptions are in the source repository's
 `devices/` directory, not in a release archive; name that directory with
 `--root`. For an ESP32-C3, with `board.ldn` holding only `import
@@ -150,15 +176,14 @@ on the ESP32-C3 and 0x2000 on the ESP32-C5, with
 OFFSET firmware.bin`. An RP2350's Hazard3 cores, `descriptions/rp2350_hazard3`
 at `rv32imac`, take the ELF through probe-rs or picotool. [Loading an
 image onto your own board](targets.md#loading-an-image-onto-your-own-board)
-gives the route for every chip. The example's UART is the E31's: on a
-board, write to that chip's serial port instead.
+gives the route for every chip.
 
 ## How the compiler builds an image
 
 The sections from here on are the contracts the compiler keeps, for work
 on the compiler and for firmware that links C or handles interrupts.
-`D660` names a decision recorded in `spec.md`; `refine explain D660`
-prints it.
+`D660` names a decision, recorded under `docs/decisions/`; `refine
+explain --full D660` prints it.
 
 ### The target
 
@@ -261,10 +286,13 @@ segments so that neither ELF header is loaded, and asserts the entry
 word, the table and a sixteen-byte stack top. `rp2350-image-block`
 places RISC-V's IMAGE_DEF, image type 0x1101, directly after the table
 (D682), and the driver reads it from the EM_RISCV object. `esp-app-image`
-is the ESP chips' and never an Arm core's (D681): its description's `compiler.esp_image(chip,
+is a boot kind of the RISC-V and Xtensa families and never an Arm core's:
+the ESP32-C3 and ESP32-C5 descriptions select it for RV32, as the ESP32
+and ESP32-S3 ones do for Xtensa (D681, which names only the RISC-V
+cores). On RV32 its description's `compiler.esp_image(chip,
 min_revision, max_revision, flash_offset)` gives the chip's facts (D683),
-an entry-word stage runs before reset (D684), and after the link the
-driver writes `OUT.bin`, the ROM's image of the executable's loaded
+an entry-word stage runs before reset (D684), and after the link of a
+boot layout, the default, the driver writes `OUT.bin`, the ROM's image of the executable's loaded
 segments, and reads it back, `Landin.Driver.ESP_Image` (D685).
 `platform/riscv` holds the critical section over mstatus.MIE, mie's lines,
 `wfi` and the barriers, and `platform/riscv/hazard3` Xh3irq's meiea and
