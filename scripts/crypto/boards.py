@@ -444,7 +444,10 @@ def judge(args):
     effect at p >= NOISE_P); the control, whose secret bit differs between
     its two sets at every trial position, must be found to depend on it."""
     rows, problems = [], []
-    for path in sorted(Path(args.results).glob('*/result.json')):
+    found_results = sorted(Path(args.results).glob('*/result.json'))
+    if not found_results:
+        problems.append('no PORT/result.json under %s' % args.results)
+    for path in found_results:
         result = json.loads(path.read_text())
         board = result['board']
         if result.get('status') != 'passed':

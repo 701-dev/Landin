@@ -378,7 +378,10 @@ sampler pinned to one CPU. The x86-64 host is an AMD EPYC 7302 on CPU
 15, read with RDTSC, and it is shared: its load average was 5 to 8 as
 each run started. The arm64 host is an Arm Cortex-X925 (CPU part `0xd87`) on CPU
 5, read with CNTVCT_EL0 at 1 GHz under the `performance` governor. All
-six runs passed, and no family needed a retry. The table gives each
+six runs passed. The arm64 runs needed no retry. The x86-64 runs retried
+six families nine times between them. Eight attempts had more than 5% of
+their samples past the outlier bound, and one missed its delayed control
+(3.4). No discarded attempt had a test above 2.85. The table gives each
 family's largest test statistic over the three runs and its weakest
 delayed control. The threshold is 4.5 and the detection bar 10.
 

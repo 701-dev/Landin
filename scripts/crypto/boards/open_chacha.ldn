@@ -1,5 +1,5 @@
 --  ChaCha20-Poly1305 opening refused: each trial's secret key, a ciphertext and a
---  tag that does not authenticate it, wrong in one byte.
+--  random tag, which does not authenticate it.
 import core/chacha
 
 mut key: [32]u8 = zeroed
