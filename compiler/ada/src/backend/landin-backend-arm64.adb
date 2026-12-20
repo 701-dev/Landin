@@ -291,6 +291,7 @@ package body Landin.Backend.Arm64 is
       Register : Natural := No_Register;
       From, Through : Landin.IR.Value_Id := Landin.IR.No_Value;
       Vector : Boolean := False;
+      Unused : Boolean := False;
       Omitted : Boolean := False;
    end record;
    package Slot_Vectors is new Ada.Containers.Vectors
@@ -637,7 +638,12 @@ package body Landin.Backend.Arm64 is
             end Place;
          begin
             for Index in 1 .. Slot_Count loop
-               if Eligible (Index) and then Uses (Index) >= 2
+               if Eligible (Index) and then Uses (Index) = 0
+                 and then Landin.IR.Liveness.Unused_Local
+                   (Of_Unit, Item, Landin.IR.Slot_Id (Index), Spans (Index))
+               then
+                  Result.Slots (Index).Unused := True;
+               elsif Eligible (Index) and then Uses (Index) >= 2
                  and then not Deferred (Index)
                  and then not Landin.IR.Liveness.Is_Empty (Spans (Index))
                then
@@ -1657,7 +1663,8 @@ package body Landin.Backend.Arm64 is
       begin
          for Index in 1 .. Natural (Plan.Slots.Length) loop
             Slots_Data.Data (Index) :=
-              Plan.Slots (Index).Register = No_Register;
+              Plan.Slots (Index).Register = No_Register
+              and then not Plan.Slots (Index).Unused;
          end loop;
          for Index in Values'Range loop
             declare

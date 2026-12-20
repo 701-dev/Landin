@@ -157,7 +157,7 @@ fourier-q31 instructions by 0.95% and 0.91%, all 22 big fixtures together
 by 2.33% and the 18 workloads' text by 0.55%. Fannkuch saved only two
 instructions because its swap already used register offsets. Text fell
 in aggregate on all eight measured targets. This settles `SR-3170`.
-SR-4102 records larger frames and a 0.14% RV64 speed instruction increase.
+`SR-4102` records larger frames and a 0.14% RV64 speed instruction increase.
 Board records and cycles passed in batch-50 (gate `50018152986`, boards
 `50018157632`).
 
@@ -452,7 +452,7 @@ original instructions on Linux, macOS and Windows arm64. Removed
 
 ### R16.99 — Hosted frames without a cell for a slot nothing reads
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -472,6 +472,15 @@ required; each of RV64's 17 workloads at or below its count before
 `R16.87`, or k-nucleotide's cause stated; no new spill in any measured
 workload; `R29.10`'s wipe and barrier controls passing on all eleven
 native targets; `SR-4102` deleted, or cut to what is left.
+
+Done: Hosted allocators omit unused private named scalar homes at size
+and speed, including RV64's stack fallback. Both wrapper frames fell to
+48 bytes with full debug unchanged. The earlier RV64 increase came from
+longer stack addresses in `rehash`. All 17 original counts beat the old
+baseline. Against this item's base, 12 of 19 fell and seven held steady.
+Spills stayed unchanged on all three Linux architectures. The eleven
+native wipe controls passed. This settles `SR-4102`. SR-4286 keeps the
+unnamed slots and SR-3050 the missing placement report.
 
 ### R16.100 — Named results and fields held in registers across a loop
 
