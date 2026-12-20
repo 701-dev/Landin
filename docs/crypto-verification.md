@@ -532,7 +532,9 @@ snapshot, so no check's frame overwrites what the entry left.
 `python3 scripts/crypto/erasure.py report` prints every contiguous match
 by entry, secret, length and depth below the region's top on the hosted
 Linux targets, and fails if it would record more matches than it holds.
-It also prints the 8-byte matches that a single spilled 64-bit word, or two
+This eight-byte hosted measurement covers Linux only. The Darwin,
+Windows and FreeBSD return paths have no such measurement.
+The report also prints the 8-byte matches that a single spilled 64-bit word, or two
 adjacent 32-bit ones, make. A match that short fails the report on
 Linux x86-64 and arm64. On Linux RV64 the report prints it and keeps
 the 16-byte failure threshold. `erasure.py control` removes, one at a time, each clear this scan
@@ -614,7 +616,14 @@ each generated program to a separate file, change only
 and the checkout as `--root`. These measurements leave the committed
 16-byte fixtures unchanged. Each program stops at its first match.
 
-On Cortex-M0 all 48 programs returned 42. On both RV32 lanes nine
+The twelve programs returned 42 at none/off, size/off, size/auto and
+speed/auto on both Cortex-M0 (`--level armv6-m`) and Thumb-2
+(`--level armv8-m.main`), 48 runs apiece. At speed/auto the Thumb-2
+assembly test checks that `gcm.open` restores r8 and r10 before
+clearing the frame and that its loop covers every word reserved by
+the prologue.
+
+On both RV32 lanes nine
 of the 47 programs that fit found a match. SHA-3 update did at every
 profile, SHA-512 update and HMAC-SHA-512 and HKDF-SHA-512 init at
 none/off, and SHA-512 finalize at size/off and size/auto. Ed25519

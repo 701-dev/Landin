@@ -234,6 +234,37 @@ class Compiled(unittest.TestCase):
                             for offset in range(0, 16, 4):
                                 self.assertIn(f"str r2, [sp, #{offset}]", body[restore:release])
 
+    def test_thumb2_restores_high_registers_before_clearing_the_whole_frame(self):
+        from scripts.crypto import machine_flow as flow
+
+        target = "cortex-m0"
+        isa = flow.isa_for(target)
+        with tempfile.TemporaryDirectory() as work:
+            dump, code = flow.compile_source(
+                os.environ["LANDIN_REFINE"], flow.FIXTURES / "library-shared-gcm/main.ldn",
+                target, "armv8-m.main", "speed/auto", work)
+        body = isa.function(code, isa.symbols(code, flow.routines(dump)[0]), "core.gcm.open")
+        lines = [line.strip() for line in body.splitlines() if line.strip()]
+        save = lines.index("strd r8, r10, [r6]")
+        restore = lines.index("ldrd r8, r10, [r6]")
+        self.assertLess(save, lines.index("bl gcm_wipe"))
+        self.assertLess(lines.index("bl gcm_wipe"), restore)
+        # Compare the word count with the actual prologue, including
+        # high-register saves and incoming argument homes.
+        frame = next(line for line in lines[:save] if line.startswith("sub sp, #"))
+        words, remainder = divmod(int(frame.split("#")[1]), 4)
+        self.assertEqual(remainder, 0)
+        loop = lines.index(".Llandin_clear_words:")
+        self.assertLess(restore, loop - 3)
+        self.assertEqual(lines[loop - 3:loop], [
+            f"movs r6, #{words}", "movs r2, #0", "mov r3, sp"])
+        self.assertEqual(lines[loop + 1:loop + 6], [
+            "str r2, [r3]", "adds r3, #4", "subs r6, #1",
+            "bne .Llandin_clear_words", "mov r3, r2"])
+        self.assertEqual(lines.count("bx lr"), 1)
+        self.assertLess(loop, lines.index("mov sp, r6"))
+        self.assertLess(lines.index("mov sp, r6"), lines.index("bx lr"))
+
     def test_narrow_result_and_outgoing_words(self):
         from scripts.crypto import machine_flow as flow
 
