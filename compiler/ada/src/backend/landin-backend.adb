@@ -1370,6 +1370,23 @@ package body Landin.Backend is
       return (if Path = "" then "main" else Path) & "." & Spelling;
    end Qualified_Symbol;
 
+   function Clears_Frame
+     (Of_Unit  : Landin.IR.Unit;
+      Meanings : Landin.Resolution.Table;
+      Item     : Landin.IR.Item_Id) return Boolean
+   is
+      use type IR.Signature_Id;
+      Id : constant IR.Declaration_Id := IR.Declares (Of_Unit, Item);
+      Sig : constant IR.Signature_Id := IR.Signature_Of (Of_Unit, Item);
+   begin
+      return Id /= IR.No_Declaration
+        and then Sig /= IR.No_Signature
+        and then not IR.Signature_Uses_C_ABI (Of_Unit, Sig)
+        and then Landin.Resolution.Module_Path_Of (Meanings, Id) in
+          "core/sha2" | "core/sha3" | "core/blake3" | "core/hmac"
+          | "core/hkdf" | "core/chacha" | "core/gcm" | "core/curve25519";
+   end Clears_Frame;
+
    function Symbol_Declaration
      (Of_Unit : Landin.IR.Unit;
       Item    : Landin.IR.Item_Id) return Landin.IR.Declaration_Id

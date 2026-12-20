@@ -569,6 +569,13 @@ package Landin.Backend is
    --  `core.arena.reset`.  An identifier holds no `.`, so only an explicit
    --  link name can hold this too; then, as for a second instance of one
    --  generic routine, the caller appends `.1`, `.2` and so on.
+   --  Library policy for native integer routines. Never infer the
+   --  module from a linker spelling, which may omit it or be overridden.
+   function Clears_Frame
+     (Of_Unit  : Landin.IR.Unit;
+      Meanings : Landin.Resolution.Table;
+      Item     : Landin.IR.Item_Id) return Boolean;
+
    function Qualified_Symbol
      (Meanings : Landin.Resolution.Table;
       Declared : Landin.IR.Declaration_Id;

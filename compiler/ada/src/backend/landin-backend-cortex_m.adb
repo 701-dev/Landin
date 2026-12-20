@@ -5252,6 +5252,38 @@ package body Landin.Backend.Cortex_M is
             Restore_Saves;
          end Epilogue;
 
+         procedure Clear_Frame;
+         procedure Clear_Frame is
+         begin
+            if not Clears_Frame (Of_Unit, Meanings, Item) then
+               return;
+            end if;
+            --  r12 is the error word. A framed routine has saved r6,
+            --  while a leaf may have only r2 and r3 to spare.
+            Emit ("movs r2, #0");
+            if Result not in Landin.Types.Scalar_Name then
+               Emit ("mov r0, r2");
+            end if;
+            if Result not in Landin.Types.Scalar_Name
+              or else Size_Of (Result, Facts) /= Landin.Targets.Byte_8
+            then
+               Emit ("mov r1, r2");
+            end if;
+            if Leaf then
+               for Index in 1 .. Homes / 4 loop
+                  Emit ("str r2, [sp, #" & Trimmed
+                    (Landin.Targets.Byte_Count'Image ((Index - 1) * 4)) & "]");
+               end loop;
+            elsif Homes > 0 then
+               Emit ("mov r3, sp");
+               Put (Return_Label & "_clear:");
+               Emit ("stmia r3!, {r2}");
+               Emit ("cmp r3, r11");
+               Emit ("bne " & Return_Label & "_clear");
+            end if;
+            Emit ("mov r3, r2");
+         end Clear_Frame;
+
          procedure Restore_And_Return is
          begin
             if Probe then
@@ -5279,6 +5311,7 @@ package body Landin.Backend.Cortex_M is
                      Emit (".cfi_restore d" & Trimmed (Reg'Image));
                   end if;
                end loop;
+               Clear_Frame;
                if Homes in 1 .. 508 then
                   Emit ("add sp, #" & Trimmed (Homes'Image));
                elsif Homes > 0 then
@@ -5325,6 +5358,7 @@ package body Landin.Backend.Cortex_M is
                   end loop;
                end if;
             end if;
+            Clear_Frame;
             Emit ("mov r6, r11");
             Emit ("mov sp, r6");
             if Debug /= null then

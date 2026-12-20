@@ -4311,6 +4311,28 @@ package body Landin.Backend.Arm64 is
                Emit (".cfi_remember_state");
             end if;
             Restore_Saves;
+            if Clears_Frame (Of_Unit, Meanings, Item) then
+               Emit ("mov x9, sp");
+               Put (Shared_Exit & "_clear:");
+               Emit ("cmp x9, x29");
+               Emit ("b.eq " & Shared_Exit & "_done");
+               Emit ("str xzr, [x9], #8");
+               Emit ("b " & Shared_Exit & "_clear");
+               Put (Shared_Exit & "_done:");
+               --  x8 carries failure, x18 belongs to the platform.
+               for Index in 0 .. 17 loop
+                  if Index /= 8 and then
+                    (Index /= 0 or else Result not in Landin.Types.Scalar_Name)
+                  then
+                     Emit ("mov x" & Trimmed (Index'Image) & ", xzr");
+                  end if;
+               end loop;
+               for Index in 0 .. 31 loop
+                  if Index not in 8 .. 15 then
+                     Emit ("movi v" & Trimmed (Index'Image) & ".16b, #0");
+                  end if;
+               end loop;
+            end if;
             --  D5701: on Windows the teardown of the frame record is an
             --  epilogue scope, the prologue's codes undone, so an unwinder
             --  stopped between `mov sp, x29` and `ret` reads the record
