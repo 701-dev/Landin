@@ -452,7 +452,7 @@ original instructions on Linux, macOS and Windows arm64. Removed
 
 ### R16.99 — Hosted frames without a cell for a slot nothing reads
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
