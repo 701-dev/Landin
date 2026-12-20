@@ -1,8 +1,8 @@
 {
   "status": "passed",
-  "image_sha256": "119ff780e906283a676003b82c6c286231372b978ca026163101c5b483432c9b",
+  "image_sha256": "716b909c3cc0dd8f8f6278e920f21e32c734066ac6c1bd636c0ca44f8dc188c0",
   "image_name": "board.elf.bin",
-  "elf_sha256": "daad609fb079796d7d2119f0ecec8cd796fd23a770979ee61144ff93112cac55",
+  "elf_sha256": "9840453ac65f586f1ab90bdb808a2973bf0ead2c868352f59f99f7b29256a449",
   "image": {
     "chip": 0,
     "revisions": [
@@ -12,12 +12,12 @@
     "entry": "0x40080400",
     "segments": [
       "0x40080000+0x404",
-      "0x40080404+0x4f08",
+      "0x40080404+0x4fa8",
       "0x3ffb0000+0x28",
       "0x3ffb0028+0x58"
     ],
-    "checksum": "0x2b",
-    "sha256": "16c6038b04b40f27e4355351f74979831650309c6b997a57f4856a39b5c53952"
+    "checksum": "0xc8",
+    "sha256": "3a188cc7ce2f5cce79a7fe3cc7a7e64d4b743e84dfd26c4fd226b9431cf500c4"
   },
   "instructions": [
     "call8",
@@ -34,8 +34,8 @@
     "boot_reason": 1,
     "app_state": 2,
     "timer_events": [
-      840,
-      1254
+      837,
+      1256
     ],
     "trap_count": 0,
     "startup_reset": "CHIP_PU",
@@ -48,7 +48,7 @@
     "boot": "SPI_FAST_FLASH_BOOT",
     "loads": [
       "0x40080000+0x404",
-      "0x40080404+0x4f08",
+      "0x40080404+0x4fa8",
       "0x3ffb0000+0x28",
       "0x3ffb0028+0x58"
     ],
@@ -72,7 +72,7 @@
     },
     "interrupts": {
       "receive_pending": "0x18042",
-      "timer_pending": "0x818042"
+      "timer_pending": "0x818040"
     },
     "atomics": {
       "x": 116,
@@ -94,7 +94,7 @@
       "timer_interrupts_meanwhile": 100
     },
     "stream": {
-      "timer_events": 4829,
+      "timer_events": 4825,
       "receive_interrupts": 6630,
       "echoed": 3014,
       "sent": 3614
@@ -156,7 +156,7 @@
     "recoveries": 2,
     "dropped": 44,
     "overflows": 1,
-    "entries": 6974,
+    "entries": 6973,
     "boot_reason": 1,
     "byte_cell": 116,
     "half_cell": 29789,
@@ -164,10 +164,10 @@
   },
   "readback": [
     "0x40080000+0x404",
-    "0x40080404+0x4f08",
+    "0x40080404+0x4fa8",
     "0x3ffb0000+0x28"
   ],
-  "uart_sha256": "718f0744cd500a5aed24ae09e44d634e28f0aff08b014b63063796c590ced006",
+  "uart_sha256": "a56c7f7614411c16cc5b2191add18dfe79d27ec6f712ede730ca34a1df0db8d8",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -187,33 +187,33 @@
       }
     }
   },
-  "seconds": 28.034,
+  "seconds": 1338.144,
   "kernel_usb": {
-    "since": 1797498631.1821024,
-    "until": 1797498659.1876347,
+    "since": 1797720452.1857202,
+    "until": 1797721790.2999728,
     "lines": [
       {
-        "time": 1797498636.602951,
-        "text": "rigpi kernel: usb 1-1.2.3.4.4: USB disconnect, device number 23"
+        "time": 1797721766.866993,
+        "text": "rigpi kernel: usb 1-1.2.3.4.4: USB disconnect, device number 113"
       },
       {
-        "time": 1797498639.208681,
-        "text": "rigpi kernel: usb 1-1.2.3.4.4: new full-speed USB device number 40 using xhci_hcd"
+        "time": 1797721769.468678,
+        "text": "rigpi kernel: usb 1-1.2.3.4.4: new full-speed USB device number 15 using xhci_hcd"
       },
       {
-        "time": 1797498639.310515,
+        "time": 1797721769.57269,
         "text": "rigpi kernel: usb 1-1.2.3.4.4: ch341-uart converter now attached to ttyUSB4"
       },
       {
-        "time": 1797498655.083027,
-        "text": "rigpi kernel: usb 1-1.2.3.4.4: USB disconnect, device number 40"
+        "time": 1797721786.155174,
+        "text": "rigpi kernel: usb 1-1.2.3.4.4: USB disconnect, device number 15"
       },
       {
-        "time": 1797498657.660677,
-        "text": "rigpi kernel: usb 1-1.2.3.4.4: new full-speed USB device number 41 using xhci_hcd"
+        "time": 1797721788.748684,
+        "text": "rigpi kernel: usb 1-1.2.3.4.4: new full-speed USB device number 16 using xhci_hcd"
       },
       {
-        "time": 1797498657.764478,
+        "time": 1797721788.85328,
         "text": "rigpi kernel: usb 1-1.2.3.4.4: ch341-uart converter now attached to ttyUSB4"
       }
     ],
@@ -239,8 +239,8 @@
       "tag": "t",
       "h": "00000c9a",
       "c": "00000002",
-      "i": "00001b3e",
-      "m": "00001a39",
+      "i": "00001b3d",
+      "m": "00001a18",
       "p": "00018042",
       "q": "00818040",
       "k": "00000064",

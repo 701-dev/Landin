@@ -1829,6 +1829,25 @@
     "runtime/crypto-chacha-seal-overlap": {
       "mode": "execute"
     },
+    "runtime/crypto-corpus": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The combined transcript exceeds 32 KiB by 12556 bytes at size/off. The emulator also runs it with a separate 128 KiB text map.",
+      "lanes": {
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: At size/off the combined transcript exceeds 32 KiB by 11060 bytes."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: At speed/auto the combined transcript exceeds 32 KiB by 21948 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: At speed/auto the combined transcript exceeds 32 KiB by 21692 bytes."
+        }
+      }
+    },
     "runtime/crypto-ed25519-public-overlap": {
       "mode": "execute"
     },
@@ -6644,6 +6663,9 @@
       "mode": "execute"
     },
     "runtime/type-parameter-converts-a-value": {
+      "mode": "execute"
+    },
+    "runtime/u64-register-pairs": {
       "mode": "execute"
     },
     "runtime/unary-and-bitwise-exit-with-their-results": {

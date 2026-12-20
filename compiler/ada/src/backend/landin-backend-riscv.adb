@@ -1409,9 +1409,13 @@ package body Landin.Backend.RiscV is
                --  RV32 has line information only. Placement counts entry
                --  and return and excludes storage reached by other means.
                --  Assembly routines never reach this allocator.
-               if Pairs and then Eligible (Index) and then Uses (Index) = 0
-                 and then not Landin.IR.Is_Address
-                   (Of_Unit, Item, Landin.IR.Slot_Id (Index))
+               if Eligible (Index) and then Uses (Index) = 0
+                 and then
+                   (if Pairs then not Landin.IR.Is_Address
+                      (Of_Unit, Item, Landin.IR.Slot_Id (Index))
+                    else Landin.IR.Liveness.Unused_Local
+                      (Of_Unit, Item, Landin.IR.Slot_Id (Index),
+                       Spans (Index)))
                then
                   Result.Slots (Index).Unused := True;
                elsif Eligible (Index) and then Uses (Index) >= 2
@@ -1644,8 +1648,11 @@ package body Landin.Backend.RiscV is
                      Reader : constant Landin.IR.Value_Id :=
                        Landin.IR.Value_Id (Sequence (Between));
                   begin
+                     --  D6937: another store into the slot writes the
+                     --  registers this value is made in, by moves Holds
+                     --  does not see, before this value's own store.
                      if (Landin.IR.Op_Of (Of_Unit, Item, Reader)
-                           in Landin.IR.Load
+                           in Landin.IR.Load | Landin.IR.Store
                          and then Landin.IR.Slot_Of (Of_Unit, Item, Reader)
                            = Landin.IR.Slot_Id (Slot))
                        or else Reached_Base (Of_Unit, Item, Reached, Reader)
@@ -1672,7 +1679,13 @@ package body Landin.Backend.RiscV is
                                   (Result.Slots (Slot).High /= 0
                                    and then Result.Values
                                      (Positive (Operand)).Register
-                                       = Result.Slots (Slot).High))
+                                       = Result.Slots (Slot).High)
+                                or else
+                                  (Result.Values (Positive (Operand)).High
+                                     /= 0
+                                   and then Result.Values
+                                     (Positive (Operand)).High
+                                       in Number | Result.Slots (Slot).High))
                            then
                               return 0;
                            end if;
@@ -8822,7 +8835,8 @@ package body Landin.Backend.RiscV is
                      Store_Value (Value);
                   end if;
                when Landin.IR.Rotate_Left =>
-                  --  Simplification forms one only for x86-64 and arm64.
+                  --  Simplification forms one only for x86-64, arm64 and
+                  --  Cortex-M.
                   raise Compiler_Defect with
                     "a rotate on a target that selects none";
                when Landin.IR.Add | Landin.IR.Subtract | Landin.IR.Multiply
@@ -11581,6 +11595,7 @@ package body Landin.Backend.RiscV is
                         Placed : constant Allocation_Plan :=
                           Allocate_Registers
                             (Of_Unit, Item, Facts, Options, Recording.all);
+                        Trimmed : Boolean := False;
                      begin
                         if Placed.Held /= 0 then
                            Restore;
@@ -11597,13 +11612,27 @@ package body Landin.Backend.RiscV is
                            else
                               Find_Refusal
                                 (Placed, Recording.all, Refused);
-                              Free_Masks (Recording);
-                              Restore;
-                              Emit_Routine
-                                (Item, Homes, Frame_For
-                                   (Of_Unit, Item, Facts, Options, Homes,
-                                    16#7fff_ffff#));
                            end if;
+                        end if;
+                        --  The first emission also serves when no register
+                        --  was placed or the writes ruled the plan out.
+                        --  Unused homes depend only on the IR. Carry just
+                        --  that fact back to the stack plan on RV64.
+                        if Chosen.Held = 0 and then not Pairs then
+                           for S in 1 .. Natural (Placed.Slots.Length) loop
+                              if Placed.Slots (S).Unused then
+                                 Chosen.Slots (S).Unused := True;
+                                 Trimmed := True;
+                              end if;
+                           end loop;
+                        end if;
+                        if Refused.Kept_Homes or else Trimmed then
+                           Free_Masks (Recording);
+                           Restore;
+                           Emit_Routine
+                             (Item, Chosen, Frame_For
+                                (Of_Unit, Item, Facts, Options, Chosen,
+                                 16#7fff_ffff#));
                         end if;
                      end;
                      Free_Masks (Recording);

@@ -1,0 +1,4 @@
+test_vectors.json is unchanged from BLAKE3-team/BLAKE3 tag 1.5.5,
+https://github.com/BLAKE3-team/BLAKE3/blob/1.5.5/test_vectors/test_vectors.json
+under the Apache License 2.0 (LICENSE_A2 from that tag, here as LICENSE).
+scripts/crypto/stream.py pins the file and uses the unkeyed hash cases.

@@ -1,14 +1,14 @@
 {
   "status": "passed",
-  "image_sha256": "dc9c34e916773760b0c21411f3e78d588ff3935773138b949bf0c39646de286b",
+  "image_sha256": "09ea1a005aeb1240c1d7d3667078c26d3522a2f3e3618070cc8929684586cbf6",
   "image_name": "board.elf",
   "amoadd": [
     {
-      "address": "10001330",
+      "address": "10001320",
       "function": "add_u32"
     }
   ],
-  "flashed_as": "RP235x",
+  "flashed_as": "RP235x_riscv",
   "flash_readback": "matches",
   "verdicts": {
     "boot": {
@@ -36,7 +36,7 @@
       "held_by_fifo": 32,
       "restarts": 3,
       "dma_completions": 2,
-      "timer_events": 1629,
+      "timer_events": 1620,
       "echoed": 11202,
       "sent": 11572
     },
@@ -64,7 +64,7 @@
     "reports": 7,
     "trans_count": 1094
   },
-  "uart_sha256": "f66e04a092281adaf322194e6f6e167bf1de66bb10780ccb30fbf46b83ab30af",
+  "uart_sha256": "d65a88918836b2de231b30549dd150c966089f58b165cde783f7110b53bb69b7",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -76,10 +76,10 @@
       "elf_sha256": "7128eb687d3fa6464f5e59d43da67248de4cc643376cc1c86b0ad40e2447af62"
     }
   },
-  "seconds": 38.7,
+  "seconds": 34.861,
   "kernel_usb": {
-    "since": 1797498314.6186674,
-    "until": 1797498353.298364,
+    "since": 1797720134.7577193,
+    "until": 1797720169.6009998,
     "lines": [],
     "status": "captured"
   },
@@ -97,7 +97,7 @@
       "h": "00002bc2",
       "c": "00000003",
       "d": "00000002",
-      "m": "0000065d",
+      "m": "00000654",
       "u": "00000001",
       "p": "8000000b",
       "n": "00000446",
@@ -114,14 +114,9 @@
     "probe-ping",
     "hub-before-attach",
     "attach-RP235x",
+    "attach-RP235x_riscv",
     "flash",
-    "hub-status",
-    "power-cycle",
     "hub-wait",
-    "probe-ping",
-    "hub-before-attach",
-    "reattach-RP235x",
-    "reattach-RP235x_riscv",
     "flash-readback",
     "hub-status",
     "power-cycle",

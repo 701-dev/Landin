@@ -641,6 +641,54 @@ moved as far between earlier CCX33s (`map-lookup-u64` 4.9 to 12.9 ms in
 the runs above, `bits-multiply-wide-u64` 4.3 to 6.4 ms), and neither
 moved on arm64 (0.94 and 0.93).
 
+## Four numeric costs and the BFGS update, 2026-12-19
+
+These ratios compare Landin with itself at `9d0bb1d74024`. The two
+versions ran in alternating order on one core with the same compiler at
+`--optimize=speed`. On the shared EPYC 7302 the figure is median user CPU
+time over seven pairs, on the Cortex-X925 median elapsed time over eight.
+The timed calls used a sixteenth and a sixth respectively of the repetition
+counts in the whole-library runs above, rounded to the nearest positive
+integer. At the full counts both versions gave the recorded Landin results
+for all 25 `methods` operations and both `numbers` complex exponentials,
+within each reference tolerance.
+
+| Operation | x86-64 after / before | arm64 after / before |
+|---|---:|---:|
+| `learn-kmeans-f64` | 0.755 | 0.627 |
+| `optimize-bfgs-f64` | 1.004 | 1.001 |
+| `distribution-normal-below-f64` | 0.947 | 0.892 |
+| `distribution-gamma-below-f64` | 0.535 | 0.550 |
+| `complex-exp-f64` | 0.884 | 0.777 |
+| `complex-exp-f32` | 0.800 | 0.821 |
+
+On x86-64, nearest-centre search took 83% of the k-means samples.
+On hosted targets with four contiguous features the search now loads
+a sample once for all centres, preserving the order of addition and the first centre on a
+tie. The BFGS update took 26% against matrix-vector multiplication's 52%.
+Its three rank-one updates already share a pass that both backends
+vectorize. Explicit groups of four cost 3.47 times as much for the whole
+minimization on arm64 and saved nothing on x86-64, so the loop stands.
+
+The standard normal needs no residual for subtracting zero and dividing
+by one. In a separate test of the earlier 1.09 slowdown, replacing the
+sign-mask XOR before `exp` with a sign-bit flip through a general register
+at four placements of `exp` (0, 16, 32 and 48 bytes past alignment) gave
+XOR over flip ratios of 1.030, 1.003, 1.013 and 1.014 on the EPYC 7302.
+We record the earlier result as placement sensitive. The instruction
+change alone did not reproduce it here.
+
+Gamma was evaluating both regularized functions for each tail. It now
+calls only the one requested, still applying the scale correction.
+Complex exponential can multiply directly where the product exceeds
+the smallest normal in magnitude. It keeps both scaling steps near
+underflow, where rounding twice can make a difference.
+
+The other `methods` operations showed no repeatable slowdown. Their
+arm64 ratios lay within 0.7% of one. The x86-64 instruction counts
+matched, and the two apparent increases above 5%, cascade filtering
+and natural splines, measured 1.014 and 0.999 over eleven longer pairs.
+
 ## Every operation
 
 Each part's operations from its largest multiple on x86-64 down, from

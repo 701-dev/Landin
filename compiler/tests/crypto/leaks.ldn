@@ -24,3 +24,29 @@ end equal_leak
 public extern(c) invert_leak: (x: bool) -> (result: bool) =
     result = not x
 end invert_leak
+
+--  The emitted-code check's own refusals (machine_flow.py controls).
+--  A call it has no contract for: a recursive helper no backend inlines.
+spin: (x: u32, n: u32) -> (word: u32) =
+    word = x
+    return when n == 0
+    word = spin(x ^ n, n - 1)
+end spin
+
+public extern(c) unknown_callee: (x: u32) -> (word: u32) =
+    word = spin(x, 3)
+end unknown_callee
+
+--  A checked conversion of a secret: its range check branches on it.
+public extern(c) narrow_leak: (x: u32) -> (word: u8) =
+    word = u8(x)
+end narrow_leak
+
+--  A status from part of the fold: it returns at the first difference.
+public extern(c) early_status: (tag: ptr [16]u8, expected: ptr [16]u8) -> (ok: bool) =
+    ok = false
+    for byte, i in tag.val do
+        return when byte <> expected.val[i]
+    end for
+    ok = true
+end early_status

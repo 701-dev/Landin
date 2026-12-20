@@ -16,7 +16,8 @@ package body Landin.IR.Vector_Slots is
    procedure Run_On_Verified
      (Into : in out Unit;
       Facts : Landin.Targets.Target_Facts;
-      Objective : Landin.Optimization.Objective)
+      Objective : Landin.Optimization.Objective;
+      Lanes_Only : Boolean := False)
    is
       Keep : Rewriting.Keep_Vectors.Vector;
       Additions : Rewriting.Addition_Vectors.Vector;
@@ -271,7 +272,7 @@ package body Landin.IR.Vector_Slots is
             function Literal_Of (V : Positive) return Natural
               is (if Literals.Contains (V) then Literals (V) else 0);
 
-            Marked_More : Boolean := True;
+            Marked_More : Boolean := not Lanes_Only;
          begin
             if Held.Kind = Routine then
                for V in 1 .. Held.Values.Count loop
@@ -286,14 +287,39 @@ package body Landin.IR.Vector_Slots is
                      end if;
                   end;
                end loop;
-               --  Marks spread across whole copies.
+               --  Marks spread across whole copies and lane broadcasts.
                while Marked_More loop
                   Marked_More := False;
                   for V in 1 .. Held.Values.Count loop
                      declare
                         Code : constant Instruction := Code_At (V);
                      begin
-                        if Vector_Copy (Code)
+                        --  A broadcast from a lane of another array
+                        --  of the same shape also connects two vectors.
+                        if Code.Op = Fill_Array and then Code.Part = 1
+                          and then Whole_Slot
+                            (Code.Destination, Code.Element_Field, Code.Nested)
+                          and then Is_Vector_Slot
+                            (Into, Item, Code.Destination.Slot)
+                        then
+                           declare
+                              Read : constant Instruction :=
+                                Code_At (Positive (Operand (Code, 1)));
+                           begin
+                              if Read.Op in Load_Field | Load_Element
+                                and then Read.Slot /= No_Slot
+                                and then Is_Array (Into, Item, Read.Slot)
+                                and then not Is_Address (Into, Item, Read.Slot)
+                                and then not Is_Vector_Slot
+                                  (Into, Item, Read.Slot)
+                                and then Same_Vector
+                                  (Read.Slot, Code.Destination.Slot)
+                              then
+                                 Mark_Vector_Slot (Into, Item, Read.Slot);
+                                 Marked_More := True;
+                              end if;
+                           end;
+                        elsif Vector_Copy (Code)
                           and then Is_Vector_Slot
                             (Into, Item, Code.Source.Slot)
                              /= Is_Vector_Slot
@@ -312,7 +338,9 @@ package body Landin.IR.Vector_Slots is
                   declare
                      Code : constant Instruction := Code_At (V);
                   begin
-                     if Vector_Copy (Code)
+                     if Lanes_Only and then Code.Op /= Load_Element then
+                        null;
+                     elsif Vector_Copy (Code)
                        and then Is_Vector_Slot (Into, Item, Code.Source.Slot)
                      then
                         Add (V, Whole_Load (Code.Source.Slot, Code));

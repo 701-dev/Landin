@@ -2452,6 +2452,7 @@ package body Landin.Backend.X86_64 is
          Previous_Data : Use_Buffers.Buffer
            (if Optimized then Landin.IR.Block_Count (Of_Unit, Item) else 0);
          Only_From_Previous : Use_Counts renames Previous_Data.Data.all;
+         Packed_Until : Natural := 0;
          Current_Position : Natural := 0;
          Current_Block : Landin.IR.Block_Id := Landin.IR.No_Block;
          Next_Instruction : Landin.IR.Value_Id := Landin.IR.No_Value;
@@ -4714,6 +4715,169 @@ package body Landin.Backend.X86_64 is
             procedure Extract;
             procedure Insert;
 
+            --  A broadcast followed immediately by the remaining lanes,
+            --  each intermediate used only by the next insertion. The
+            --  scalar inputs are all live at the broadcast. Keep the low
+            --  half in the chain's own register and build the high half
+            --  in the reserved scratch. Never widen a scalar memory read.
+            function Pack return Boolean;
+            function Pack return Boolean is
+               Place : Allocation.Location renames
+                 Allocation_Plan.Value (Positive (Value));
+               Parts : array (0 .. Lanes - 1) of Landin.IR.Value_Id;
+               Previous : Landin.IR.Value_Id := Value;
+               Half : constant Positive := 16 / Lane_Bytes;
+
+               procedure Build (First : Natural; Into : String);
+               procedure Build (First : Natural; Into : String) is
+                  Left : constant String := Value_Operand (Parts (First));
+                  Right : constant String :=
+                    Value_Operand (Parts (First + 1));
+               begin
+                  if Has_AVX2 then
+                     Emit ((if Single then "vunpcklps " else "vunpcklpd ")
+                           & Right & ", " & Left & ", " & Into);
+                  else
+                     Move (Left, Into);
+                     Emit ((if Single then "unpcklps " else "unpcklpd ")
+                           & Right & ", " & Into);
+                  end if;
+                  if Single and then not Has_AVX2 then
+                     Move (Value_Operand (Parts (2)), "%xmm0");
+                     Emit ("unpcklps " & Value_Operand (Parts (3))
+                           & ", %xmm0");
+                     Emit ("movlhps %xmm0, " & Into);
+                  elsif Single then
+                     for K in 2 .. 3 loop
+                        Emit ("vinsertps $" & Image (K * 16) & ", "
+                              & Value_Operand (Parts (First + K))
+                              & ", " & Into & ", " & Into);
+                     end loop;
+                  end if;
+               end Build;
+            begin
+               if not Optimized or else not Float
+                 or else Place.Kind /= Allocation.SSE
+                 or else Current_Position + Lanes - 1 >
+                   Landin.IR.Length (Of_Unit, Item, Current_Block)
+               then
+                  return False;
+               end if;
+               Parts (0) := Nth (1);
+               for K in 1 .. Lanes - 1 loop
+                  declare
+                     Next : constant Landin.IR.Value_Id := Landin.IR.Nth_Value
+                       (Of_Unit, Item, Current_Block, Current_Position + K);
+                  begin
+                     if Uses (Positive (Previous)) /= 1
+                       or else Landin.IR.Op_Of (Of_Unit, Item, Next)
+                         /= Landin.IR.Insert_Lane
+                       or else Landin.IR.Nth_Operand (Of_Unit, Item, Next, 1)
+                         /= Previous
+                       or else Landin.IR.Lane_Index_Of (Of_Unit, Item, Next)
+                         /= K
+                       or else Operand (Next) /= Target
+                     then
+                        return False;
+                     end if;
+                     Parts (K) := Landin.IR.Nth_Operand
+                       (Of_Unit, Item, Next, 2);
+                     Previous := Next;
+                  end;
+               end loop;
+               for Part of Parts loop
+                  if Allocation_Plan.Value (Positive (Part)).Kind
+                    /= Allocation.SSE
+                  then
+                     return False;
+                  end if;
+               end loop;
+               Build (0, Register_Name (Place, Narrow => True));
+               if Wide then
+                  Build (Half, "%xmm0");
+                  Emit ("vinsertf128 $1, %xmm0, " & Target & ", " & Target);
+               end if;
+               Packed_Until := Current_Position + Lanes - 1;
+               return True;
+            end Pack;
+
+            --  A scalar sum in lane order. Its additions still round one
+            --  at a time. Use the low lane directly and hold the upper
+            --  half in XMM0 across the register-only additions. Each
+            --  shuffle writes the allocated register of that extraction.
+            function Sum_Lanes return Boolean;
+            function Sum_Lanes return Boolean is
+               Vector : constant Landin.IR.Value_Id := Nth (1);
+               Half : constant Positive := 16 / Lane_Bytes;
+               function At_Step (K : Natural) return Landin.IR.Value_Id
+                 is (Landin.IR.Nth_Value
+                       (Of_Unit, Item, Current_Block, Current_Position + K));
+               function In_SSE (V : Landin.IR.Value_Id) return Boolean
+                 is (Allocation_Plan.Value (Positive (V)).Kind
+                       = Allocation.SSE);
+            begin
+               if not Optimized or else not Has_AVX2 or else not Float
+                 or else not In_SSE (Vector)
+                 or else Current_Position + 2 * Lanes - 1 >
+                   Landin.IR.Length (Of_Unit, Item, Current_Block)
+               then
+                  return False;
+               end if;
+               for K in 0 .. Lanes - 1 loop
+                  declare
+                     Part : constant Landin.IR.Value_Id := At_Step (2 * K);
+                     Sum : constant Landin.IR.Value_Id := At_Step (2 * K + 1);
+                  begin
+                     if Landin.IR.Op_Of (Of_Unit, Item, Part)
+                       /= Landin.IR.Extract_Lane
+                       or else Landin.IR.Nth_Operand (Of_Unit, Item, Part, 1)
+                         /= Vector
+                       or else Landin.IR.Lane_Index_Of (Of_Unit, Item, Part)
+                         /= K
+                       or else Uses (Positive (Part)) /= 1
+                       or else Landin.IR.Op_Of (Of_Unit, Item, Sum)
+                         /= Landin.IR.Add
+                       or else Landin.IR.Nth_Operand (Of_Unit, Item, Sum, 2)
+                         /= Part
+                       or else not In_SSE (Part) or else not In_SSE (Sum)
+                       or else not In_SSE
+                         (Landin.IR.Nth_Operand (Of_Unit, Item, Sum, 1))
+                     then
+                        return False;
+                     end if;
+                  end;
+               end loop;
+               for K in 0 .. Lanes - 1 loop
+                  declare
+                     Sum : constant Landin.IR.Value_Id := At_Step (2 * K + 1);
+                     Within : constant Natural := K mod Half;
+                     Source : constant String :=
+                       (if K >= Half then "%xmm0"
+                        else Register_Name
+                          (Allocation_Plan.Value (Positive (Vector)), True));
+                     Part : constant String :=
+                       (if Within = 0 then Source
+                        else Value_Operand (At_Step (2 * K)));
+                  begin
+                     if K = Half then
+                        Emit ("vextractf128 $1, " & Operand (Vector)
+                              & ", %xmm0");
+                     end if;
+                     if Within /= 0 then
+                        Emit ("vpshufd $"
+                              & (if Single then Image (Within) else "0xee")
+                              & ", " & Source & ", " & Part);
+                     end if;
+                     Emit ((if Single then "vaddss " else "vaddsd ")
+                           & Part & ", " & Value_Operand
+                             (Landin.IR.Nth_Operand (Of_Unit, Item, Sum, 1))
+                           & ", " & Value_Operand (Sum));
+                  end;
+               end loop;
+               Packed_Until := Current_Position + 2 * Lanes - 1;
+               return True;
+            end Sum_Lanes;
+
             procedure Broadcast is
                Scalar : constant Landin.IR.Value_Id := Nth (1);
                Into : constant String := Target;
@@ -5298,11 +5462,15 @@ package body Landin.Backend.X86_64 is
                         Slot_Operand
                           (Landin.IR.Slot_Of (Of_Unit, Item, Value)));
                when Landin.IR.Broadcast =>
-                  Broadcast;
+                  if not Pack then
+                     Broadcast;
+                  end if;
                when Landin.IR.Lanewise =>
                   Lanewise;
                when Landin.IR.Extract_Lane =>
-                  Extract;
+                  if not Sum_Lanes then
+                     Extract;
+                  end if;
                when Landin.IR.Insert_Lane =>
                   Insert;
                when others =>
@@ -6217,6 +6385,9 @@ package body Landin.Backend.X86_64 is
                Put (Done & ":");
             end Packed_Atom;
          begin
+            if Current_Position <= Packed_Until then
+               return;
+            end if;
             if Landin.IR.Is_Vector (Of_Unit, Item, Value)
               and then Op not in Landin.IR.Load_Indirect
                 | Landin.IR.Store_Indirect
@@ -10845,6 +11016,7 @@ package body Landin.Backend.X86_64 is
                  Landin.IR.Block_Id (Index);
                Keeps_Rax : Boolean := False;
             begin
+               Packed_Until := 0;
                Current_Block := Block;
                if Loop_Heads'Length > 0 and then Loop_Heads (Index) /= 0 then
                   if Transferred then
