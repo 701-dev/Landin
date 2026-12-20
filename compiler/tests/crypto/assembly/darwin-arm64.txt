@@ -302,3 +302,73 @@ bl llandin_trap_report
 L4_1_trap:
 brk #1
 .p2align 2
+
+[equal_constant_time]
+stp x29, x30, [sp, #-16]!
+mov x29, sp
+sub sp, sp, #128
+str xzr, [sp]
+stp x20, x19, [x29, #-112]
+stur x21, [x29, #-120]
+cbnz x0, Llandin_step_179
+sub x9, x29, #80
+stp xzr, xzr, [x9], #16
+sub x10, x29, #80
+mov x0, x10
+Llandin_step_179:
+cbnz x1, Llandin_step_182
+sub x9, x29, #96
+stp xzr, xzr, [x9], #16
+sub x10, x29, #96
+mov x1, x10
+Llandin_step_182:
+L16_1:
+ldr x2, [x0]
+ldr x4, [x0, #8]
+ldr x0, [x1]
+ldr x7, [x1, #8]
+mov x1, x7
+movz x19, #0
+cmp x4, x7
+b.eq L16_3
+L16_2:
+mov x0, x19
+mov w8, #0
+b L16_1_exit
+L16_3:
+movz x6, #0
+movz x7, #0
+mov x3, x4
+b L16_6
+.p2align 5
+L16_4:
+ldrb w20, [x2, x7]
+cmp x7, x1
+b.hs Llandin_step_186
+ldrb w21, [x0, x7]
+eor w5, w20, w21
+orr w6, w6, w5
+L16_5:
+add x7, x7, #1
+L16_6:
+cmp x7, x3
+b.lo L16_4
+L16_7:
+cmp x6, #0
+cset w19, eq
+mov x0, x19
+mov w8, #0
+b L16_1_exit
+L16_1_exit:
+ldp x20, x19, [x29, #-112]
+ldur x21, [x29, #-120]
+mov sp, x29
+ldp x29, x30, [sp], #16
+ret
+Llandin_step_186:
+bl llandin_trap_report
+.4byte 8*4096+34
+.4byte 6+0*8192
+L16_1_trap:
+brk #1
+.p2align 2

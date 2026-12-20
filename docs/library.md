@@ -511,6 +511,8 @@ Memory providers and typed storage: the foundation for allocation, initialized p
 | `mem.allocate_copy`, `mem.release_copy` | Copy lent bytes into a block from a provider, returning the copy as a `[]mut u8` that outlives its source, and give that copy back. |
 | `mem.resize` | Give a block a new extent, larger or smaller, in place or by moving it. |
 | `mem.storage_over` | Make typed storage over the caller's bytes. |
+| `mem.overlaps(a, b)` | Test whether two slices share at least one byte. An empty slice overlaps nothing. |
+| `mem.equal_constant_time(a, b)` | Compare every byte when the public lengths agree. Different lengths return false. |
 | `mem.copy`, `mem.fill`, `mem.find` | Copy, set and search byte blocks. |
 | `mem.load_each`, `mem.store_each` | Read `n` elements of a slice from an index as one `[n]item` array, and write one back. |
 | `mem.vector_bytes` | How many bytes of an array one vector register holds at the level the program is built for. |
@@ -3244,8 +3246,8 @@ These rules hold for all five hash and key derivation modules,
 `core/sha2`, `core/sha3`, `core/blake3`, `core/hmac` and `core/hkdf`.
 Each uses caller-owned memory.
 Keep inputs, state and output separate. A successful finalization
-consumes the state.
-Start a fresh computation before adding more bytes. Addresses, lengths
+consumes the state. Updating or finalizing a zeroed or consumed state
+traps. Start a fresh computation before adding more bytes. Addresses, lengths
 and the algorithm choice are public. Read the
 [verification limits](crypto-verification.md) before using secret data.
 
@@ -3294,9 +3296,10 @@ Start with a zeroed `hmac.state_256`. Call `hmac.init_256(s, key)`,
 append message bytes with
 `hmac.update_256` and write the full 32-byte tag with `hmac.finalize_256`.
 Use the suffix `_512` for HMAC-SHA-512 and a 64-byte tag. Keep the state
-as private as the key. The equality test in the example is for public
-test vectors only: `core/hmac` has no call that compares a received
-tag.
+as private as the key. To check a received tag, call `hmac.verify_256(s, tag)`
+or `hmac.verify_512(s, tag)` in place of finalization. Each consumes
+the state even on failure. A wrong length returns false. For a full
+tag the comparison reads every byte before reporting a match.
 
 The rules [core/sha2](../core/sha2) gives for caller-owned memory,
 finalization and secret data hold here too.
@@ -3312,7 +3315,9 @@ Start with a zeroed `hmac.state_256`. Pass it and the salt to `hkdf.init_256`
 and input key material in chunks to
 `hkdf.update_256`. An empty salt selects the RFC 5869 default.
 `hkdf.finalize_256` finishes extraction and expands with the supplied
-context bytes into a destination of up to 8,160 bytes. Use the suffix
+context bytes into a destination of up to 8,160 bytes. The state must be
+separate from each input, and the destination from the state and
+context. Overlap traps. Use the suffix
 `_512` for SHA-512 and up to 16,320 bytes. A longer request fails with
 `hkdf.too_long` and leaves the state and output intact for a retry.
 
@@ -3333,7 +3338,8 @@ with the same key.** For example, allocate a distinct counter value for
 each message and keep it across restarts. The associated data `aad` is
 authenticated and stays in the clear. It can be empty.
 
-Pass separate byte slices. Supply writable space for exactly as many
+Both sealing and opening trap if a writable slice overlaps any other
+argument. Supply writable space for exactly as many
 bytes as the input and another 16 bytes for the tag. The input may
 contain at most 274,877,906,880 bytes. Invalid lengths trap.
 
@@ -3351,7 +3357,7 @@ AES-GCM: authenticated encryption and decryption with a 16-, 24- or
 
 `gcm.seal(key, nonce, aad, input, output, tag)` encrypts and
 `gcm.open(key, nonce, aad, input, output, tag)` decrypts, with the same
-argument order as `core/chacha`'s. Pass separate buffers: as many bytes
+argument order and buffer rules as `core/chacha`'s: as many bytes
 of output as of input, and 16 bytes of tag. Use a fresh 12-byte nonce for every
 encryption under a key and the full 16-byte tag. Reusing a nonce can
 expose plaintext and allow forgery.
@@ -3376,13 +3382,14 @@ key, use a peer buffer whose first byte is 9 and whose remaining bytes
 are zero. To agree on a secret, supply the other party’s public key
 instead. **Abort if the call returns false.** The result was all zero.
 On success pass the result to your protocol’s key derivation step.
-X25519 alone does not authenticate either party. Wrong lengths trap.
+X25519 alone does not authenticate either party. Wrong lengths and
+any overlap between the output and either input trap.
 
 For pure Ed25519 signatures, choose an independent random 32-byte seed.
 `curve25519.ed_public(seed, key)` writes the 32-byte public key.
 `curve25519.ed_sign(seed, message, signature)` writes a deterministic
-64-byte signature. Both calls trap on wrong buffer lengths. Keep the
-inputs stable and separate from the output. Signing reads the message
+64-byte signature. Both calls trap on wrong buffer lengths or when
+the output overlaps an input. Keep the inputs stable. Signing reads the message
 twice. Erase secret buffers you own with `mem.zero_explicit` after use.
 
 `curve25519.ed_verify(key, message, signature)` returns false for a

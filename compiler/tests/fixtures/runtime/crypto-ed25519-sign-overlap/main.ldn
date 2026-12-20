@@ -1,0 +1,8 @@
+import core/curve25519
+
+public main: () -> (code: i32) =
+    seed: [32]u8 = zeroed
+    mut buffers: [65]u8 = zeroed
+    curve25519.ed_sign(seed, buffers[0..<2], buffers[1..<65])
+    code = 42
+end main

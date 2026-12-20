@@ -1,0 +1,9 @@
+# Reviewed records for scripts/crypto/machine_flow.py: a routine the
+# emitted-code check cannot clear passes only on a record of the body a
+# person reviewed, one a line:
+#
+#     TARGET LEVEL PROFILE ROUTINE DIGEST   # why the body is safe
+#
+# DIGEST is the first 16 hexadecimal digits of the body's SHA-256, as the
+# check prints it.  A changed body no longer matches and fails; a record
+# for a body the check clears is stale and fails.  None is needed today.

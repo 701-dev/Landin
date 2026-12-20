@@ -1644,8 +1644,11 @@ package body Landin.Backend.RiscV is
                      Reader : constant Landin.IR.Value_Id :=
                        Landin.IR.Value_Id (Sequence (Between));
                   begin
+                     --  D6937: another store into the slot writes the
+                     --  registers this value is made in, by moves Holds
+                     --  does not see, before this value's own store.
                      if (Landin.IR.Op_Of (Of_Unit, Item, Reader)
-                           in Landin.IR.Load
+                           in Landin.IR.Load | Landin.IR.Store
                          and then Landin.IR.Slot_Of (Of_Unit, Item, Reader)
                            = Landin.IR.Slot_Id (Slot))
                        or else Reached_Base (Of_Unit, Item, Reached, Reader)
@@ -1672,7 +1675,13 @@ package body Landin.Backend.RiscV is
                                   (Result.Slots (Slot).High /= 0
                                    and then Result.Values
                                      (Positive (Operand)).Register
-                                       = Result.Slots (Slot).High))
+                                       = Result.Slots (Slot).High)
+                                or else
+                                  (Result.Values (Positive (Operand)).High
+                                     /= 0
+                                   and then Result.Values
+                                     (Positive (Operand)).High
+                                       in Number | Result.Slots (Slot).High))
                            then
                               return 0;
                            end if;
@@ -8822,7 +8831,8 @@ package body Landin.Backend.RiscV is
                      Store_Value (Value);
                   end if;
                when Landin.IR.Rotate_Left =>
-                  --  Simplification forms one only for x86-64 and arm64.
+                  --  Simplification forms one only for x86-64, arm64 and
+                  --  Cortex-M.
                   raise Compiler_Defect with
                     "a rotate on a target that selects none";
                when Landin.IR.Add | Landin.IR.Subtract | Landin.IR.Multiply

@@ -1,0 +1,8 @@
+import core/hmac
+
+public main: () -> (code: i32) =
+    code = 1
+    mut output: [64]u8 = zeroed
+    mut s: hmac.state_512 = zeroed
+    hmac.finalize_512(s, output)
+end main

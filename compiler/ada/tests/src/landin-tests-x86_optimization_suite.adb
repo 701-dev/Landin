@@ -3728,6 +3728,12 @@ package body Landin.Tests.X86_Optimization_Suite is
         & "end for end scaled";
       Scaled : constant String :=
         Routine (Converted (Item, Source, Opt.Speed), "scaled");
+      Singles : constant String := Routine
+        (Converted
+           (Item, "public singles: (x: []f32, scale: f32) -> (s: f32) = "
+            & "s = 0.0 for j in usize(0)..<lenof x do "
+            & "s += x[j] / (f32(j) + scale) end for end singles",
+            Opt.Speed), "singles");
       Size : constant String :=
         Routine (Converted (Item, Source, Opt.Size), "scaled");
       Divide : constant Natural :=
@@ -3750,6 +3756,22 @@ package body Landin.Tests.X86_Optimization_Suite is
                    (Size (Size'First .. Size_Line - 1), "" & LF,
                     Going => Ada.Strings.Backward)));
    begin
+      Check_Assembly
+        (Item, Scaled,
+         Ada.Strings.Fixed.Count (Scaled, "vunpcklpd ") = 2
+         and then Ada.Strings.Fixed.Count (Scaled, "vinsertf128 ") = 1
+         and then Ada.Strings.Fixed.Count (Scaled, "vextractf128 ") = 1
+         and then not Contains (Scaled, "vblendpd "),
+         "four doubles packed as two pairs and the high pair read once");
+      Check_Assembly
+        (Item, Singles,
+         Contains (Singles, "vdivps %ymm")
+         and then Ada.Strings.Fixed.Count (Singles, "vunpcklps ") = 2
+         and then Ada.Strings.Fixed.Count (Singles, "vinsertps ") = 4
+         and then Ada.Strings.Fixed.Count (Singles, "vinsertf128 ") = 1
+         and then Ada.Strings.Fixed.Count (Singles, "vextractf128 ") = 1
+         and then not Contains (Singles, "vblendps "),
+         "eight singles packed in halves and the high half read once");
       Check_Assembly
         (Item, Scaled,
          Divide > 0 and then Times > Divide

@@ -1,0 +1,10 @@
+import core/chacha
+
+public main: () -> (code: i32) =
+    key: [32]u8 = zeroed
+    nonce: [12]u8 = zeroed
+    mut buffers: [5]u8 = zeroed
+    tag: [16]u8 = zeroed
+    _ = chacha.open(key, nonce, tag[0..<0], buffers[0..<4], buffers[1..<5], tag)
+    code = 42
+end main

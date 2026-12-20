@@ -1,0 +1,10 @@
+import core/hmac
+
+public main: () -> (code: i32) =
+    code = 1
+    mut output: [32]u8 = zeroed
+    mut s: hmac.state_256 = zeroed
+    hmac.init_256(s, output)
+    hmac.finalize_256(s, output)
+    hmac.update_256(s, output[0..<0])
+end main

@@ -1,0 +1,7 @@
+import core/curve25519
+
+public main: () -> (code: i32) =
+    mut seed: [32]u8 = zeroed
+    curve25519.ed_public(seed, seed)
+    code = 42
+end main
