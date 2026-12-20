@@ -475,7 +475,9 @@ passes only if its controls and outlier bound still hold.
 | HKDF-SHA-256 and -512 | fixed against random input key material; extreme-weight material against random |
 
 The exit evidence for the plan in this checkout, digest `a3a37a07`,
-comes from runs 1, 2 and 3 on two hosts. Both are Linux, with the
+comes from runs 1, 2 and 3 on two hosts. They timed the compiler as it
+stood before batch 58 was merged, which changed the x86-64 backend. The
+full gate's job times every later tree. Both are Linux, with the
 sampler pinned to one CPU. The x86-64 host is an AMD EPYC 7302 on CPU
 15, read with RDTSC, and it is shared: its load average was 5 to 8 as
 each run started. The arm64 host is an Arm Cortex-X925 (CPU part `0xd87`) on CPU
@@ -585,22 +587,23 @@ count that was positional, and (n) one that was noise.
 
 | port | level, clock, counter | X25519 | signing | ChaCha seal | GCM seal | ChaCha open | GCM open |
 |---|---|---:|---:|---:|---:|---:|---:|
-| `rp2040` | `cortex-m0`, 12 MHz, SysTick and TIMERAWL | 84,921,946 | 300,629,396 | 88,445 | 1,692,416 | 61,929 | 947,924 |
-| `rp2350` | `armv8-m.main`, 12 MHz, DWT_CYCCNT | 59,897,553 (n) | 211,810,219 (n) | 56,431 (n) | 1,244,664 (n) | 40,326 (n) | 691,489 (n) |
+| `rp2040` | `cortex-m0`, 12 MHz, SysTick and TIMERAWL | 84,921,946 | 300,314,558 | 87,881 | 1,692,416 | 61,607 | 947,924 |
+| `rp2350` | `armv8-m.main`, 12 MHz, DWT_CYCCNT | 59,897,598 (n) | 211,759,715 (n) | 54,503 (n) | 1,232,936 (n) | 39,358 (n) | 680,388 (n) |
 | `rp2350_hazard3` | `rv32imac`, 12 MHz, mcycle | 43,057,630 | 153,226,805 | 50,458 | 1,224,934 | 35,144 | 691,743 |
-| `stm32h753` | `armv7e-m`, 64 MHz, DWT_CYCCNT | 42,181,081 (n) | 148,444,802 (n) | 42,442 | 937,473 | 29,667 | 518,936 |
+| `stm32h753` | `armv7e-m`, 64 MHz, DWT_CYCCNT | 42,134,368 (n) | 148,529,661 (n) | 41,154 | 931,884 | 29,019 | 513,588 |
 | `esp32c3` | `rv32imc`, 20 MHz, mpccr | 46,572,458 | 167,053,320 | 53,129 | 1,266,224 | 37,440 | 715,114 |
 | `esp32c5` | `rv32imac`, 48 MHz, mcycle | 43,215,609 (p) | 153,868,653 (p) | 51,862 (p) | 1,171,493 (p) | 36,147 (p) | 664,731 (p) |
-| `esp32` | `xtensa-esp32`, 40 MHz, CCOUNT | 79,377,360 | 283,092,386 | 80,300 | 2,569,803 | 56,601 | 1,420,505 |
-| `esp32s3` | `xtensa-esp32s3`, 40 MHz, CCOUNT | 70,064,703 | 249,785,983 | 70,323 | 2,265,386 | 49,653 | 1,253,101 |
+| `esp32` | `xtensa-esp32`, 40 MHz, CCOUNT | 79,377,359 | 283,089,289 | 80,208 | 2,567,602 | 56,553 | 1,418,304 |
+| `esp32s3` | `xtensa-esp32s3`, 40 MHz, CCOUNT | 70,064,702 | 249,782,886 | 70,231 | 2,263,185 | 49,605 | 1,250,900 |
 
 On the ESP32-C5 the first trial, and sometimes the next two, cost up to
 309 cycles more. The same position costs the same for every secret and
-load. The RP2350's Arm port varies by up to 444 cycles in signing and 4
-in a ChaCha20-Poly1305 seal, with p between 0.18 and 0.96. On the
-STM32H753, signing varies by 41 cycles (p 0.78). In X25519, single events
-of exactly 580 cycles fall on every second trial, and they come and go
-from load to load for the same secret (p 0.015). The register records
+load. The RP2350's Arm port varies by up to 397 cycles in signing and 6
+in a ChaCha20-Poly1305 seal, with p between 0.09 and 0.98. On the
+STM32H753, signing varies by 6 cycles (p 0.04). In X25519 one trial in 48
+took exactly 540 cycles more (p 1.0). In earlier passes, events of 540 or
+580 cycles fell on every second trial and came and went from load to load
+for the same secret. The register records
 the open question of where this noise comes from. Every control was
 found at p = 0.0005, the smallest p that 2,000 permutations give. The
 ESP32 and the ESP32-S3 were counted exactly only after their selector
