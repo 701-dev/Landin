@@ -22,26 +22,22 @@ locales and regular expressions; its text stays in history at commit
 `9fff88d0a` (0.2.12). Its continuous optimization lanes, R16 and R22,
 continue here.
 
-This roadmap trims the CI gate to three tiers with cross-provider reviews,
-makes the specification readable on its own, closes the last target C ABI
-gaps, brings `refine test`, `refine build`, package management
-(`refine fetch`, `landin.lock`, `vendor/`), project commands (`refine init`,
-`add`, `tree`) and `refine doc` into mainline, adds the
-everyday library facilities programs reach for next (dates and time zones,
-wire and web primitives, structured logging, immediate and retained
-serialization with XML, and pure-Landin cryptography with constant-time
-verification and continuous validation against wolfSSL), and adds a native
-WebAssembly (`wasm32`) backend across freestanding, WASI and browser
-platforms. HTTP and threaded level-3 linear algebra sit at the end as a
-late phase. Measured compiler optimization (R16), library optimization (R22),
-crypto validation (R29) and repeatable multi-provider documentation/prose
-improvement (R32) run continuously beside all of it.
+The fourth roadmap completed its serial work on project tooling, language
+and ABI coverage, everyday libraries, cryptography and WebAssembly. Its
+phase records stay here to preserve dependencies and gate evidence. The
+fifth starts at R33. All four continuous lanes retain their identities.
 
-Outside this roadmap, and staying outside: separate compilation and
-incremental caching (revisited once build times show they pay), self-hosting,
-central package registries and publishing, running `refine` itself in WebAssembly
-(non-blocking), and every release or version decision, each of which needs an
-explicit decision of its own. Landin does not assume SemVer.
+The fifth roadmap expands the library and language, tests a Debian
+source bootstrap and makes self-hosting conditional on a measured trial.
+It then covers resource costs, deterministic replay, developer tools and
+adoption. Compiler and library optimization, cryptographic optimization,
+validation and hardening, and recurring documentation reviews continue
+alongside the serial phases.
+
+Start R35.10 alongside R33.10. Bring the decision on compiler ownership
+forward before substantial new tooling work in Ada. Standalone applications
+and experimental projects stay separate. No item authorizes a release,
+version change, public registry launch or production claim.
 
 The stated 32 TB hosted endpoint remains an unverified goal; what it measures
 and what would prove it are still open, and nothing here claims it.
@@ -74,14 +70,14 @@ lane is one item at a time: the first in execution order that is `active`, or
 `README.md` and `handoff.md` name it and no other. An item of a serial phase
 whose dependencies are complete may start beside it. The continuous lanes
 hold R16's compiler optimizations (`R16.87` onward), R22's library
-optimizations (`R22.110` onward), R29's continuous crypto validation and
-hardening (once `R29.40` completes), and R32's repeatable
+optimizations including cryptographic workload baselines (`R22.110` onward), R29's continuous cryptographic optimization,
+validation and hardening (once `R29.40` completes), and R32's repeatable
 multi-provider documentation and prose improvement passes (once `R32.10`
 completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33, R34, R35, R36, R37, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -1738,7 +1734,7 @@ bundles bit-identical to `49828143034` on `7a931971cdec`, plus
 `measure-time-*` and cross-host `determinism`, after recording the FreeBSD
 amd64 and arm64 size baselines on `c70c05087cdf` from run `49946528330`).
 
-## R29 — Pure-Landin Cryptography and Verification
+## R29 — Pure-Landin cryptography, optimization, validation and hardening
 
 Pure-Landin cryptography running identically on every target (32 KB firmware
 through hosted servers) with zero C-dependency or licensing friction, backed
@@ -2736,22 +2732,951 @@ Standing invariant: human-facing documentation stays aligned with current
 capabilities, passes `python3 check.py` and site link checks, and undergoes
 periodic multi-provider readability and accuracy passes.
 
+## R33 — Libraries for applications and devices
+
+Use today's language throughout. Capture awkward calls, copies and storage
+costs as runnable inputs to R34 as each consumer lands. Independent items
+can start as soon as their own dependencies clear.
+
+### R33.10 — Library boundaries and missing facilities
+
+Status: planned
+Depends on: none
+
+Compare the programs below and a compiler workload with the generated
+library reference. Assign each gap to a shared module, hosted or device
+provider, or optional package. Give each a caller, storage budget, target
+set and independent reference. Add general facilities the compiler
+needs to the library before using them in the compiler.
+
+Exit evidence: build representative hosted and firmware callers, record
+baseline sizes, and map each missing operation to an implementation item.
+
+### R33.20 — X.509 validation
+
+Status: planned
+Depends on: R33.10
+Review: required
+
+Read DER certificate chains with explicit roots, clock, purpose and peer name.
+Add hosted system trust store adapters and test against controlled roots.
+
+Exit evidence: run published path tests and reject expired, mismatched,
+untrusted and unsupported chains with distinct errors.
+
+### R33.30 — TLS streams
+
+Status: planned
+Depends on: R33.20
+Review: required
+
+Implement TLS 1.3 client and server streams over the existing cryptography,
+with supplied entropy, certificate validation and protocol negotiation.
+
+Exit evidence: exchange fragmented records with two independent peers in
+both roles, verify closure and failure handling, and pass applicable
+continuous crypto checks.
+
+### R33.40 — HTTPS
+
+Status: planned
+Depends on: R33.30
+
+Connect hosted HTTP/1.1 to TLS with verified origin names.
+
+Exit evidence: serve and fetch through both hosted providers against
+independent peers. Check name refusal, truncation and connection reuse.
+
+### R33.50 — HTTP/2
+
+Status: planned
+Depends on: R33.40
+
+Add negotiated HTTP/2 with HPACK, stream multiplexing and flow control.
+
+Exit evidence: interoperate in both roles, run protocol conformance cases
+and show a stalled stream leaves others progressing within memory limits.
+
+### R33.60 — Routing and multipart bodies
+
+Status: planned
+Depends on: R33.10
+
+Dispatch by method and path and stream multipart uploads to supplied sinks.
+
+Exit evidence: check ambiguous routes, escaped separators, every split
+of a boundary and cancellation midway through an oversized upload.
+
+### R33.70 — WebSockets and server-sent events
+
+Status: planned
+Depends on: R33.40
+
+Add WebSocket upgrades and SSE event streams over HTTP/1.1.
+
+Exit evidence: exchange fragmented messages and control frames with a browser.
+Reconnect an SSE reader by event ID and bound queues for slow readers.
+
+### R33.80 — Compression
+
+Status: planned
+Depends on: R33.10
+
+Stream DEFLATE, zlib and gzip with caller-selected output limits.
+
+Exit evidence: cross-read with zlib at short buffer sizes and reject
+truncation, checksum errors and output beyond the limit.
+
+### R33.90 — Durable key-value storage
+
+Status: planned
+Depends on: R33.10
+
+Define a block provider and implement a transactional KV store with recovery.
+
+Exit evidence: interrupt each write and flush in a fake device, reopen
+on disk, and observe only whole commits under the stated durability model.
+
+### R33.100 — SQL interface and SQLite
+
+Status: planned
+Depends on: R33.10
+
+Define statement, parameter, row lifetime and transaction contracts.
+Supply an optional SQLite driver through the C boundary.
+
+Exit evidence: exercise NULL, binary values, rollback, busy databases
+and cleanup after early exit against a pinned SQLite build.
+
+### R33.110 — PostgreSQL driver
+
+Status: planned
+Depends on: R33.30, R33.100
+
+Implement the SQL contract over verified TLS.
+
+Exit evidence: run shared driver cases against a local PostgreSQL instance
+and check cancellation, disconnect and transaction recovery.
+
+### R33.120 — Additional data formats
+
+Status: planned
+Depends on: R33.10
+
+Add a documented YAML subset over existing data events and a Protocol
+Buffers wire reader and writer with unknown-field preservation.
+
+Exit evidence: run upstream cases, check precise refusals outside the
+subset and exchange messages across schema revisions with a reference codec.
+
+### R33.130 — Images
+
+Status: planned
+Depends on: R33.80
+
+Read and write PNG over strided pixel buffers.
+
+Exit evidence: compare decoded pixels with libpng and check corrupt chunks,
+overflowing dimensions and row padding.
+
+### R33.140 — Audio
+
+Status: planned
+Depends on: R33.10
+
+Stream PCM WAV blocks through existing filters and add resampling.
+
+Exit evidence: compare tones and impulses against reference samples within
+published tolerances across block boundaries and reject truncated channels.
+
+### R33.150 — Graphics
+
+Status: planned
+Depends on: R33.130
+
+Rasterize clipped paths and composite layers into supplied image buffers.
+
+Exit evidence: compare golden PNGs and check untouched guard pixels at
+fractional coordinates and empty clips.
+
+### R33.160 — Unicode text and regex
+
+Status: planned
+Depends on: R33.10
+
+Generate script properties for Unicode text and expose script classes
+in the existing regular expression engines.
+
+Exit evidence: compare all scalars to pinned Unicode data, enable the
+corresponding upstream regex cases and measure lean builds without tables.
+
+### R33.170 — Sparse direct methods
+
+Status: planned
+Depends on: R33.10
+
+Extend sparse matrices with sparse products and Cholesky factorization.
+
+Exit evidence: compare residuals with SuiteSparse on pinned matrices,
+report fill and workspace, and diagnose nonpositive pivots.
+
+### R33.180 — Constrained optimization
+
+Status: planned
+Depends on: R33.10
+
+Extend numeric optimization to smooth nonlinear inequality constraints.
+
+Exit evidence: check objective, feasibility and stationarity on reference
+problems and distinguish iteration limits from convergence.
+
+### R33.190 — Statistics
+
+Status: planned
+Depends on: R33.10
+
+Add weighted moments and unsorted quantiles.
+
+Exit evidence: compare statistics with exact rational examples and check
+zero weights, empty samples and tied observations.
+
+### R33.200 — Big integers
+
+Status: planned
+Depends on: R33.10
+
+Extend bigint conversion with signed byte interchange for exact integer data.
+
+Exit evidence: compare byte round trips with Python at sign boundaries on
+both word widths, including short destinations and both byte orders.
+
+### R33.210 — Dataframes
+
+Status: planned
+Depends on: R33.190
+
+Build nullable typed columns, filters, joins and grouped summaries over
+existing CSV input and SQL-compatible null semantics.
+
+Exit evidence: compare duplicate keys, missing data and weighted summaries
+with reference tables and record peak storage.
+
+### R33.220 — Plots
+
+Status: planned
+Depends on: R33.150, R33.210
+
+Render dataframe series as labelled line plots and histograms.
+
+Exit evidence: pin tick positions, missing-value gaps, bin edges and
+rendered output for empty, constant and mixed-sign series.
+
+### R33.230 — Python interoperability
+
+Status: planned
+Depends on: R33.210
+
+Exchange column buffers with a Python process using an explicit schema,
+lengths and error reports. Reserve the CPython extension for R41.20.
+
+Exit evidence: round-trip nullable columns, preserve numeric widths and
+report truncated input without publishing partial results.
+
+### R33.240 — Flash storage
+
+Status: planned
+Depends on: R33.90
+
+Adapt the block contract to erase-before-write flash with wear accounting.
+
+Exit evidence: replay interrupted updates on a flash model and verify
+recovery and erase counts on a named board using reserved test storage.
+
+### R33.250 — Embedded networking
+
+Status: planned
+Depends on: R33.10
+
+Supply a bounded Ethernet, IPv4 and UDP provider for freestanding callers.
+
+Exit evidence: exchange datagrams with a hosted peer on hardware and
+replay loss, reordering and buffer exhaustion with a fake link.
+
+### R33.260 — USB device support
+
+Status: planned
+Depends on: R33.10
+
+Implement enumeration and a CDC serial device over a controller interface.
+
+Exit evidence: replay control transfers and verify enumeration, traffic
+and reconnect on a board and host.
+
+### R33.270 — CAN
+
+Status: planned
+Depends on: R33.10
+
+Expose CAN frames, filters and controller state through a device provider.
+
+Exit evidence: compare simulated and two-node bus traces for arbitration,
+filtering and recovery after bus-off.
+
+### R33.280 — Bluetooth
+
+Status: planned
+Depends on: R33.10
+
+Support Bluetooth Low Energy discovery and GATT notifications through
+a supplied controller.
+
+Exit evidence: replay controller events and interoperate with a second
+device through disconnect, rediscovery and resubscription.
+
+### R33.290 — Distributed RPC and discovery
+
+Status: planned
+Depends on: R33.50, R33.120
+
+Carry typed RPC over HTTP/2 with deadlines and cancellation. Supply
+static and DNS service discovery.
+
+Exit evidence: run two servers, change the discovered set, expire a call
+and verify a non-idempotent request is never replayed implicitly.
+
+### R33.300 — Tracing and metrics
+
+Status: planned
+Depends on: R33.290
+
+Propagate trace context across calls, correlate structured logs and
+export counters, histograms and spans to an OpenTelemetry collector.
+
+Exit evidence: reconstruct a multi-process call and check label limits,
+loss accounting and bounded storage during collector downtime.
+
+### R33.310 — Archive and compression formats
+
+Status: planned
+Depends on: R33.80
+
+Add bounded Zstandard and LZ4 streams and ZIP archive reading and writing.
+
+Exit evidence: cross-read archives with independent tools, check expansion
+limits and handle truncated entries, duplicate names and empty files.
+
+### R33.320 — More image formats and operations
+
+Status: planned
+Depends on: R33.130
+
+Add JPEG, BMP and QOI codecs and crop, resize and pixel conversion.
+
+Exit evidence: compare with independent decoders, use published tolerances
+for lossy pixels and check malformed dimensions and padded rows.
+
+### R33.330 — Mixing and MIDI
+
+Status: planned
+Depends on: R33.140
+
+Mix bounded streams and schedule MIDI events against the sample clock.
+
+Exit evidence: check clipping, event ordering and sample positions across
+block sizes with a reference track.
+
+### R33.340 — Windows, fonts and GPU access
+
+Status: planned
+Depends on: R33.150
+
+Provide optional window and input providers, font rendering and GPU
+bindings. Keep software drawing usable without a display or GPU.
+
+Exit evidence: compare text layout and render captures, replay input,
+and build the headless example without optional dependencies.
+
+### R33.350 — Line breaking and collation
+
+Status: planned
+Depends on: R33.160
+
+Extend the existing normalization and segmentation support with line
+breaking and locale-aware ordering.
+
+Exit evidence: pass pinned conformance cases, compare selected locale
+orderings with an independent implementation and measure table costs.
+
+### R33.360 — Address configuration and reliable streams
+
+Status: planned
+Depends on: R33.250
+
+Add ARP, DHCP and TCP to the embedded provider with explicit buffer limits.
+
+Exit evidence: acquire a lease and exchange a stream with a hosted peer,
+replay lost packets and lease expiry, and measure board RAM and image size.
+
+### R33 gate
+
+Pass the full matrix with independent interoperability reports, board
+traces, storage and image budgets, and runnable examples of remaining
+language friction. Verify optional dependencies stay out of unused builds.
+
+## R34 — Language evolution from library use
+
+### R34.10 — Compare language and library designs
+
+Status: planned
+Depends on: R33.10
+
+Start with available callers while R33 continues. Compare each proposal
+with existing forms and revisit retained decisions against concrete costs.
+
+Exit evidence: record candidate rules, alternatives, compatibility risks
+and runnable acceptance and refusal cases for each feature family.
+
+### R34.20 — Wide integers
+
+Status: planned
+Depends on: R34.10
+
+Add `u128` and `i128` with literal, conversion, arithmetic and layout rules.
+
+Exit evidence: compare boundary arithmetic with arbitrary precision,
+check overflow diagnostics and test ABI support or explicit refusal per target.
+
+### R34.30 — Reduced precision
+
+Status: planned
+Depends on: R34.10
+
+Define `f16` and `bf16` storage, rounding, promotion and arithmetic.
+
+Exit evidence: check every encoding against reference conversions and
+compare native and software paths at ties, subnormals and NaNs.
+
+### R34.40 — Fixed point and decimal
+
+Status: planned
+Depends on: R34.20
+
+Implement fixed-point and decimal arithmetic with explicit scales,
+rounding and overflow behavior.
+
+Exit evidence: compare sensor calibration and financial calculations with
+exact rational references and reject incompatible scales.
+
+### R34.50 — SIMD
+
+Status: planned
+Depends on: R34.10
+
+Define portable lanes, masks, loads and reductions with scalar fallback.
+
+Exit evidence: compare image and audio kernels across feature levels,
+test partial vectors and inspect generated instructions and code size.
+
+### R34.60 — Strided multidimensional views
+
+Status: planned
+Depends on: R34.10
+
+Generalize slices to checked shapes and strides while preserving origins
+and write permissions.
+
+Exit evidence: transpose and crop without copying, check negative strides
+and empty axes, and refuse escaping views and overflowing offsets.
+
+### R34.70 — Destructuring and matching
+
+Status: planned
+Depends on: R34.10
+
+Extend existing field bindings and variant matches to nested patterns.
+
+Exit evidence: check single evaluation, exhaustive coverage, redundant
+arms, payload mutation and consumption on each control-flow path.
+
+### R34.80 — Variants and optional values
+
+Status: planned
+Depends on: R34.70
+
+Express optional values with generic variants and matching. Decide
+where shorthand improves on explicit cases and existing optional pointers.
+
+Exit evidence: distinguish nested absence, null pointers and declared
+errors in SQL rows and iterators. Pin layout and missing-case diagnostics.
+
+### R34.90 — Recheck the library callers
+
+Status: planned
+Depends on: R33, R34.20, R34.30, R34.40, R34.50, R34.60, R34.80
+
+Compare the complete library corpus with the language designs. Measure
+changes in copying, allocation and image size on hosted and small targets.
+
+Exit evidence: retain before and after results and regression fixtures
+for each adopted change. Record rejected alternatives with their evidence.
+
+### R34 gate
+
+Replay the completed R33 caller corpus and document every adopted rule,
+alternative and migration in the specification, decision records and tour.
+Pass the full matrix including parser, editor, diagnostics, target ABI,
+runtime and firmware size checks.
+
+## R35 — A source bootstrap for Debian
+
+### R35.10 — Define the offline build and measure the starting point
+
+Status: planned
+Depends on: none
+
+Start alongside R33.10. Identify the Debian suites and architectures to
+support, beginning with Linux amd64 and arm64. Inventory the actual build
+inputs, including generated files, the assembler, linker and test tools.
+Distinguish a Debian package build from reproducing the project's release
+toolchain. Measure a clean Ada build where possible and record any missing
+distribution dependencies. Agree a practical time and memory budget for a
+one-off build on named hosts before comparing approaches.
+
+Exit evidence: a clean, network-disabled build log or precise dependency
+failures, a list of packages and licences, and a repeatable measurement
+recipe. A downloaded compiler in a Debian container does not qualify.
+
+### R35.20 — Translate only what the first native compiler needs
+
+Status: planned
+Depends on: R35.10
+
+Try a Python standard-library translator from current Landin source to
+temporary Python. Start with a scanner and parser that R36.10 can reuse.
+Run them over real compiler inputs. Include a small compiler that emits a
+native executable, so the trial exercises output and linking as well.
+Compare copies and aliases, slices, evaluation order, integer boundaries,
+failure propagation, arena reuse and byte layout with native execution.
+Trace the transitive source closure including target branches. Report
+unsupported constructs at their source location.
+
+Exit evidence: in a fresh Debian build without Ada, an older Landin,
+network access or a binary seed, the translated program emits a working
+native compiler for the trial language. That compiler rebuilds the trial
+and passes positive and negative fixtures. Record time, peak memory and
+the temporary files. If Python fails, retain a minimal reproducer and
+the failed criterion for R35.30. This is feasibility evidence only.
+
+### R35.30 — Choose the smallest sufficient bootstrap
+
+Status: planned
+Depends on: R35.20
+Review: required
+
+Stop at Python generating Python if it meets the agreed budget and
+semantics. If the trial fails, retain the reproducer as R35.20 evidence
+and test the failing operation first with Python generating temporary C,
+then if needed with a small portable bytecode interpreter. A translation
+to C here requires an explicit review against RP5. No product backend
+changes. Ask the maintainer before falling back to an Ada seed. Avoid a
+chain of historical releases. The translator serves one transient build,
+with no public language, performance or backwards compatibility commitment.
+
+Exit evidence: a working trial, cost and dependency report for the first
+adequate route, or a documented blocker for the migration decision. A
+failed trial closes R35.20 only with the reproducer and failed criterion.
+
+### R35 gate
+
+Repeat the selected trial offline from the same source tree or demonstrate
+why none qualifies. A negative result rules out migration on that route.
+
+## R36 — Decide whether to self-host
+
+### R36.10 — Replace one compiler stage experimentally
+
+Status: planned
+Depends on: R35.20
+
+Reuse the trial frontend at a tested Ada boundary. If translation failed,
+build the experiment with the existing compiler independently. If the
+stage cannot run, isolate the blocker for R36.20 and retain a reproducible
+case as the negative result. Compile real sources
+with the experimental and reference paths. Compare tokens, syntax,
+diagnostics and source locations on valid and malformed programs. Include
+large inputs and measure build time, memory, output size and edit latency.
+If the compiler needs a missing standard library facility, add and test it
+in the library and use it immediately. No temporary compiler-local substitute.
+This rule applies throughout the migration.
+
+Exit evidence: paired corpus results or the isolated blocker, a list of
+resolved library gaps and
+a measured estimate of which stage boundaries, build changes and host
+services the migration needs. Test shared table lifetimes at the boundary.
+Keep experiments independent of the shipping
+driver until the decision.
+
+### R36.20 — Choose the production compiler path
+
+Status: planned
+Depends on: R33, R34, R35, R36.10
+Promotion: maintainer
+Review: required
+
+Compare incremental replacement, a direct self-hosted build and continued
+Ada development. Account for all targets, the test harness, CI and release
+builds, bootstrap maintenance and the cost of duplicate tooling. Decide
+whether build latency justifies moving part of R40 forward. Prefer full
+self-hosting through incremental replacement if the evidence supports it.
+
+Exit evidence: record the maintainer's choice, the production compiler
+owner for each stage, rollback criteria and parity tests. If migration is
+declined, retire the unused R37 items in this change, amend the R37 gate
+and rewire downstream dependencies to the chosen path before tooling starts.
+
+### R36 gate
+
+The choice has evidence and an executable dependency order. A prototype
+alone cannot authorize replacing the compiler.
+
+## R37 — Self-host the production compiler
+
+Every port must exercise its actual transitive sources, including library
+imports and target branches, through the chosen bootstrap route. Record
+unsupported constructs, peak memory and time before extending the port.
+Resolve failures or return to the migration decision before proceeding.
+
+### R37.10 — Frontend and diagnostics
+
+Status: planned
+Depends on: R36.20
+
+Move source handling, scanning, parsing, syntax and diagnostics to Landin.
+Keep the reference path available for comparison. Add independently
+reviewable items at the measured stage boundaries before each large port.
+
+Exit evidence: byte and location comparisons for the positive, negative
+and diagnostic corpora, including malformed input and deterministic output.
+
+### R37.20 — Semantic analysis and verified IR
+
+Status: planned
+Depends on: R37.10
+
+Port resolution, typing, origins, evidence, lowering and verification.
+Keep target layout separate from host layout and preserve fake host tests.
+
+Exit evidence: compare accepted and rejected programs, diagnostics and
+verified IR behaviour across target widths. Rejected IR stays rejected.
+
+### R37.30 — Native backends, tools and test infrastructure
+
+Status: planned
+Depends on: R37.20
+
+Port optimization, all emitters, linking, the driver, project and editor
+commands. Preserve each supported host and target, including WebAssembly,
+debuggers and board tests. Make the independent fixture suite runnable
+against either compiler. Account for Ada-only internal tests, fake host
+cases and IR oracles before retiring any tests. Compare process cancellation,
+file publication and child environments. Carry the performance baselines.
+
+Exit evidence: full matrix, boards, ABI, determinism, debugger and tooling
+comparisons against the reference, with every difference explained and
+reviewed. Demonstrate rollback on a failing comparison.
+
+### R37.40 — Rebuild from source and switch the default
+
+Status: planned
+Depends on: R37.30
+Promotion: maintainer
+Review: required
+
+Build the actual compiler and split commands offline from a clean source
+archive by the selected route. Remove temporary translator outputs. Have the first
+native compiler rebuild the same sources twice in succession under the
+same settings. Compare the second and third native outputs byte for byte.
+Run the resulting compiler through the normal gates and rehearse a clean
+distribution build. Keep the existing default until parity is established.
+
+Exit evidence: clean Debian logs on both hosts, dependency and resource
+measurements, fixed-point comparison, independent fixture results and a
+tested fallback. Exercise the clean bootstrap continuously. Switching the
+default does not authorize publishing a release.
+
+### R37 gate
+
+A fresh host builds the production compiler from the current sources and
+the rebuilt compiler passes every supported lane within existing budgets.
+
+## R38 — Resource costs a programmer can trace to source
+
+### R38.10 — Compare the cost of two builds
+
+Status: planned
+Depends on: R37
+
+Build `refine cost` on the existing build and stack reports and linked-image
+measurements. Define stable source and instance identities, units and
+target/profile provenance. Show flash, static RAM, code and stack changes in
+`refine cost diff`, including unattributed bytes and non-comparable inputs.
+
+Exit evidence: Golden diffs for a hosted program and firmware reconcile
+linked totals, survive a checkout move and diagnose a mismatched comparison.
+
+### R38.20 — Explain a cost and its stack path
+
+Status: planned
+Depends on: R38.10
+
+Make `refine cost why` trace changes through reachability, generic
+instances, inlining, frame slots, spills and alignment using compiler
+provenance. Show the call path behind a closed stack estimate and the edges
+that leave one open. Distinguish fibre reservations, interrupt allowance and
+observed high-water marks.
+
+Exit evidence: Fixtures explain independently induced increases, indirect
+calls and an open recursive or foreign edge. A firmware report matches the
+map and board measurement where each applies.
+
+### R38.30 — Follow allocations through an arena's lifetime
+
+Status: planned
+Depends on: R38.10
+
+Add opt-in tracing through allocator capabilities. Attribute requests,
+growth, failures, releases and arena resets to source, tracking requested
+and reserved bytes and peaks. Provide bounded capture with explicit loss and
+a timeline that can answer which operation raised the peak and what still
+holds the backing blocks.
+
+Exit evidence: Reconstruct an oracle's peaks through nested arenas, reuse,
+resize and reset. Measure observer cost and verify ordinary builds carry no
+tracing cost.
+
+### R38 gate
+
+Run the full matrix and reconcile a hosted and a 32 KiB firmware workload
+with linked totals and runtime measurements. Retain the report,
+changed-source explanation and capture-overhead record.
+
+## R39 — Deterministic recording and replay
+
+### R39.10 — Record a hosted program at its capability boundary
+
+Status: planned
+Depends on: R38
+
+Record observable inputs and results through the existing I/O providers,
+including clocks and read completions. Refuse sensitive inputs by default
+and use synthetic entropy in tests. Replay with a versioned trace tied to
+build identity. Define payload controls, limits and failure diagnostics for
+incomplete recordings, divergence and unsupported external effects.
+
+Exit evidence: Replay reproduces output and a failure after the original
+inputs change. Wrong-build, truncated and divergent recordings fail at a
+named boundary.
+
+### R39.20 — Replay concurrent execution and show its ordering
+
+Status: planned
+Depends on: R39.10
+
+Record scheduler decisions and completion order for the stackful fibre
+provider. Show creation, wait, wake, switch and join on a source-linked
+timeline. Establish the replay boundary for threads and foreign code, and
+characterize what firmware capture can observe within its memory budget.
+
+Exit evidence: The two-request server replays its recorded interleaving
+under changed host timing. An alternate schedule and an unsupported effect
+have fixtures. The timeline agrees with the event oracle.
+
+### R39 gate
+
+Run the full matrix plus repeated hosted record/replay trials with perturbed
+schedules and a corrupted-trace control. Publish the tested boundary and
+capture costs in the manual.
+
+## R40 — Everyday development and learning tools
+
+### R40.10 — Playground and compiler explorer
+
+Status: planned
+Depends on: R39
+
+Build a browser workspace for checking and running examples with bounded
+execution. Show diagnostics, IR, assembly or Wasm and the relevant cost
+report for a selected target/profile, using the existing pipeline and
+browser target where each applies.
+
+Exit evidence: Headless tests edit, check, run, cancel and inspect known
+examples. Outputs agree with the corresponding CLI artifacts and a timeout
+leaves the next run usable.
+
+### R40.20 — REPL and notebook sessions
+
+Status: planned
+Depends on: R40.10
+
+Use one evaluation model for the terminal REPL and notebook cells. Specify
+binding lifetime, capability inputs, redefinition, failed cells and reset.
+Let users rerun a notebook from a fresh session with ordered inputs and
+expected results.
+
+Exit evidence: Terminal and notebook sessions share state and recovery
+fixtures. A clean notebook run reproduces saved results.
+
+### R40.30 — Measure and shorten edit-to-build time
+
+Status: planned
+Depends on: R40.10
+
+Measure clean and edited builds at several project sizes. Reuse verified
+work at the existing compiler boundaries where it pays, with invalidation
+for source, dependency, option, target and native tool changes. Evaluate
+separate compilation against remaining costs, cross-module optimization and
+interface compatibility. Proceed with interfaces only if measured benefit
+clears agreed thresholds.
+
+Exit evidence: Cold and warm measurements cover representative edit
+patterns. Clean and incremental builds agree, including after interrupted
+writes, and the separate-compilation decision records its evidence.
+
+### R40.40 — Debug a recorded failure from an editor
+
+Status: planned
+Depends on: R40.20
+
+Extend the existing DAP and debugger paths to navigate recorded stops and
+logical fibre stacks. Evaluate stepping back by replay to a prior stop using
+the replay contract.
+
+Exit evidence: A scripted editor session locates a failure, inspects the
+fibre and resumes or replays to an earlier stop. Unsupported sessions report
+their available operations.
+
+### R40.50 — Generative tests for projects
+
+Status: planned
+Depends on: R40.40
+
+Extend `refine test` with seeded generation and bounded shrinking. Report
+the seed and minimized input so a project can replay a failure and retain it
+as an ordinary test case.
+
+Exit evidence: A seeded run finds and shrinks a planted defect, reproduces
+it through the documented command and handles a generator that exhausts its
+budget.
+
+### R40.60 — Runnable documentation examples
+
+Status: planned
+Depends on: R40.50
+
+Connect marked examples in `refine doc` and project guides to the same test
+and playground paths. Declare the profile, inputs and expected result,
+including expected diagnostics, beside the snippet.
+
+Exit evidence: A clean build executes the examples, links them to the
+playground and rejects an example whose promised result has drifted.
+
+### R40 gate
+
+Run the full matrix with browser and native editor sessions and the
+clean-build equivalence checks. Walk a project from a doc example to a
+minimized failing test and reproduce the failure from its editor.
+
+## R41 — Use Landin in existing projects
+
+### R41.10 — Export a C-facing library
+
+Status: planned
+Depends on: R40
+
+Emit static and shared libraries on supported hosted targets with generated
+C headers for representable exports. Specify layout, ownership, errors,
+initialization and export visibility. Build bidirectional examples using
+existing `refine bindings` and Make or CMake dependency tracking.
+
+Exit evidence: Independent C and Landin builds call across the boundary in
+both directions. Fixtures cover callbacks, aggregate layout and rebuilds
+after a header edit.
+
+### R41.20 — Interoperate with Python, Rust and JavaScript
+
+Status: planned
+Depends on: R41.10
+
+Build the CPython extension for R33.230 over the shared library, test buffer
+lifetimes and error conversion, and provide recipes for a Cargo project and
+JavaScript and TypeScript consumers of a Wasm library. Reuse the C ABI for
+native integration and demonstrate ownership, error translation and artifact
+discovery.
+
+Exit evidence: Clean fixtures build with each ecosystem's ordinary tools and
+verify a successful call, a failed call and buffer lifetime.
+
+### R41.30 — Discover packages and decide publishing authority
+
+Status: planned
+Depends on: R41.20
+Promotion: maintainer
+
+Trial a read-only index over existing Git-backed packages. Keep selection
+tied to fetched revisions and the existing lock and offline build. Bring
+naming, ownership transfers, moderation, provenance and publication
+authorization to a maintainer decision before enabling writes.
+
+Exit evidence: Discovery reaches a pinned offline build, including after an
+index entry changes. Record the publishing decision and test the selected
+policy on a private fixture index.
+
+### R41.40 — Templates and newcomer trials
+
+Status: planned
+Depends on: R41.30
+
+Extend `refine init` with templates for a hosted tool, firmware and a
+library consumed by another language. Observe newcomers completing install,
+build, dependency discovery, test and integration from the public guides.
+
+Exit evidence: Clean templates run under the gate, and trial records give
+completed tasks, blocking findings and the corresponding fixes or register
+entries.
+
+### R41.50 — Debian packaging
+
+Status: planned
+Depends on: R41.40
+Promotion: maintainer
+
+Turn the bootstrap evidence into a Debian source and binary package recipe
+using the supported build chain. Record source and license inputs, build
+dependencies and policy findings. Stage installation evidence without
+requiring archive acceptance.
+
+Exit evidence: Clean amd64 and arm64 environments build, install, upgrade
+and remove the package. An installed compiler builds and tests a project,
+and the source package records the bootstrap route.
+
+### R41 gate
+
+Run the full matrix, independently built consumer fixtures, offline lock
+checks and clean Debian package trials. Record newcomer outcomes and the
+maintainer's distribution decision before any public publication.
+
 ## Successor families
 
-Kept as owners of register rows that wait for a trigger outside this roadmap:
+These families own register rows until a concrete item meets the trigger.
+Naming a topic in this roadmap does not settle a row.
 
-- **Scale and self-hosting:** separate compilation and interface files,
-  incremental caching (when build times show it pays), cross-language stage
-  transport and incremental replacement of tested Ada stages.
-- **Companion tool and ecosystem:** central package registries, publishing,
-  naming authority and generalized generator orchestration beyond R26's
-  built-in `refine` project workflow (`test`, `build`, `fetch`,
-  `init`/`add`/`tree`, `doc`).
-- **Broader standard library:** TLS 1.3 / X.509, HTTP/2+, compression
-  (`deflate`/`zstd`/`lz4`), SQL/storage drivers and further domain libraries.
-- **Competitive optimization:** optimization beyond current R16/R22 scope.
-- **Language evolution:** parked constructs (`u128`/`i128`/`f16`, etc.),
-  watches and proposals whose triggers have not fired.
+- **Scale and self-hosting:** larger workloads and stage boundaries beyond
+  the measured migration and build decisions.
+- **Companion tool and ecosystem:** registry operations, publishing and
+  generator orchestration beyond the approved project tools.
+- **Broader standard library:** further domains and target coverage.
+- **Competitive optimization:** optimization beyond the continuous lanes.
+- **Language evolution:** proposals waiting for evidence from programs.
 - **Release readiness:** distribution beyond R23's routes, production claims
   and every release or version decision.
 - **Usability:** what a person meets using Landin from its documentation

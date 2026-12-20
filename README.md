@@ -360,15 +360,14 @@ for one.
 
 [`ROADMAP.md`](ROADMAP.md) is the sole authority for open work: the
 current phases and their items, what each waits for, and the positions
-the project kept after outside review. The current roadmap trims the
-gate to three tiers with reviews from a second provider, makes
-`spec.md` standalone, closes the C ABI gaps of RV32 and Xtensa, and adds
-the project commands, the everyday libraries and the WebAssembly
-backend. Beside its phases, measured compiler and library optimization,
-cryptography validation and documentation passes by two providers run
-continuously.
+the project kept after outside review. The fifth roadmap expands the library and language, tests a Debian
+source bootstrap and makes self-hosting conditional on a measured trial.
+It then covers resource costs, deterministic replay, developer tools and
+adoption. Compiler and library optimization, cryptographic optimization,
+validation and hardening, and recurring documentation reviews continue
+alongside the serial phases.
 
-**Next roadmap item: R16.91 — A routine weighed on its body after simplification (held for R16.92) (planned).**
+**Next roadmap item: R33.10 — Library boundaries and missing facilities (planned).**
 
 ## Questions, bugs and ideas
 
