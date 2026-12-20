@@ -2826,9 +2826,6 @@ Depends on: R33.30
 
 Connect hosted HTTP/1.1 to TLS with verified origin names.
 
-Revisit SR-4184 when testing HTTP/1.1 connection reuse over TLS.
-Check how both peers distinguish idle EOF from a truncated message.
-
 Exit evidence: serve and fetch through both hosted providers against
 independent peers. Check name refusal, truncation and connection reuse.
 
@@ -3480,9 +3477,6 @@ provenance. Show the call path behind a closed stack estimate and the edges
 that leave one open. Distinguish fibre reservations, interrupt allowance and
 observed high-water marks.
 
-Take SR-3050 when explaining frame changes. Show where the allocator
-placed each slot and value on x86-64 and arm64 and which rule decided it.
-
 Exit evidence: Fixtures explain independently induced increases, indirect
 calls and an open recursive or foreign edge. A firmware report matches the
 map and board measurement where each applies.
@@ -3586,9 +3580,6 @@ separate compilation against remaining costs, cross-module optimization and
 interface compatibility. Proceed with interfaces only if measured benefit
 clears agreed thresholds.
 
-Include SR-3902 in the reuse measurements. Check which edits invalidate
-a module's last passing `refine test` result.
-
 Exit evidence: Cold and warm measurements cover representative edit
 patterns. Clean and incremental builds agree, including after interrupted
 writes, and the separate-compilation decision records its evidence.
@@ -3690,10 +3681,6 @@ Depends on: R41.30
 Extend `refine init` with templates for a hosted tool, firmware and a
 library consumed by another language. Observe newcomers completing install,
 build, dependency discovery, test and integration from the public guides.
-
-Take SR-4236 through the newcomer trials. Check the template's manual
-reference and the guidance given for missing imports, version selection,
-vendor checks and test runners.
 
 Exit evidence: Clean templates run under the gate, and trial records give
 completed tasks, blocking findings and the corresponding fixes or register
