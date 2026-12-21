@@ -3273,7 +3273,7 @@ runtime and firmware size checks.
 
 ### R35.10 — Define the offline build and measure the starting point
 
-Status: active
+Status: complete
 Depends on: none
 
 Start alongside R33.10. Identify the Debian suites and architectures to
@@ -3287,6 +3287,13 @@ one-off build on named hosts before comparing approaches.
 Exit evidence: a clean, network-disabled build log or precise dependency
 failures, a list of packages and licences, and a repeatable measurement
 recipe. A downloaded compiler in a Debian container does not qualify.
+
+Done: The [Debian baseline](roadmap/inputs/debian-bootstrap.md) records
+the packages, licences, generated inputs and offline recipe for amd64
+and arm64. Including the security archive resolved the libc header
+mismatch. On amd64 the distribution Ada compiler rejected five
+conversions before linking. The log measures that failure. Arm64 has
+package evidence only. Q-1437 sets the provisional trial budget.
 
 ### R35.20 — Translate only what the first native compiler needs
 

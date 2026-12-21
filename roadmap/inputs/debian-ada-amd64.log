@@ -1,0 +1,133 @@
++ cd /src
++ cat /proc/net/dev /etc/debian_version
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+13.8
++ dpkg --print-architecture
+amd64
++ dpkg-query -W build-essential gnat gnat-14 libgnat-14 gprbuild gprconfig-kb gcc binutils libc6-dev python3 time
+binutils	2.44-3
+build-essential	12.12
+gcc	4:14.2.0-1
+gnat	14.1
+gnat-14	14.2.0-19
+gprbuild	2025.0.0-4
+gprconfig-kb	25.0.0-2
+libc6-dev:amd64	2.41-12+deb13u6
+libgnat-14:amd64	14.2.0-19
+python3	3.13.5-1
+time	1.9-0.2
++ test '!' -e compiler/ada/build
++ export LANDIN_BUILD_TAG=debian LANDIN_BUILD_MODE=release LANDIN_LINK=dynamic
++ LANDIN_BUILD_TAG=debian
++ LANDIN_BUILD_MODE=release
++ LANDIN_LINK=dynamic
++ python3 scripts/build_identity.py --root . --mode release --output compiler/ada/build/debian/release/generated/landin-build_identity.ads
+++ python3 scripts/build_identity.py --root . --split-commands
++ splits='bindings refine_bindings.gpr refine_bindings.adb
+dap refine_dap.gpr refine_dap.adb
+site refine_site.gpr refine_site.adb
+svd refine_svd.gpr refine_svd.adb'
++ cd compiler/ada
++ gprbuild -p -P refine.gpr
+Setup
+   [mkdir]        object directory for project Landin_Lib
+   [mkdir]        library directory for project Landin_Lib
+   [mkdir]        object directory for project Refine
+   [mkdir]        exec directory for project Refine
+Compile
+   [Ada]          refine.adb
+   [C]            landin_file_identity.c
+   [C]            landin_resource_usage.c
+   [C]            landin_executable.c
+   [C]            landin_tool_process.c
+   [C]            landin_format_replace.c
+   [C]            landin_debugger.c
+   [C]            landin_publication.c
+   [C]            landin_channel.c
+   [Ada]          landin-build_identity.ads
+   [Ada]          landin-driver-esp_image.adb
+   [Ada]          landin-source_digests.adb
+   [Ada]          landin-driver-checking.adb
+   [Ada]          landin-commands.adb
+   [Ada]          landin-site_tables.adb
+   [Ada]          landin-commands-tracing.adb
+   [Ada]          landin-commands-projects.adb
+   [Ada]          landin-commands-catalogue.adb
+   [Ada]          landin-commands-external.adb
+   [Ada]          landin-build_reports-firmware.adb
+   [Ada]          landin-build_reports-stacks.adb
+   [Ada]          landin-commands-fetching.adb
+   [Ada]          landin-library.adb
+   [Ada]          landin-package_locks.adb
+   [Ada]          landin-commands-testing.adb
+   [Ada]          landin-driver-assembler_sites.adb
+   [Ada]          landin-driver-image_block.adb
+   [Ada]          landin-commands-fixing.adb
+   [Ada]          landin-driver-loading.adb
+   [Ada]          landin-commands-documenting.adb
+   [Ada]          landin-source_maps.adb
+   [Ada]          landin-driver.adb
+   [Ada]          landin-manifests.adb
+   [Ada]          landin-driver-boot_stage.adb
+   [Ada]          landin-build_reports-sources.adb
+   [Ada]          landin-commands-building.adb
+   [Ada]          landin-splits-bindings.adb
+   [Ada]          landin-splits-site.adb
+   [Ada]          landin-splits-native.adb
+   [Ada]          landin-splits.adb
+   [Ada]          landin-splits-svd.adb
+   [Ada]          landin-adapter.ads
+   [Ada]          landin-adapter-mi.adb
+   [Ada]          landin-adapter-sessions.adb
+   [Ada]          landin-bindings.adb
+   [Ada]          landin-bindings-generation.adb
+   [Ada]          landin-bindings-texts.adb
+   [Ada]          landin-bindings-policies.adb
+   [Ada]          landin-bindings-clang.adb
+   [Ada]          landin-devices-policies.adb
+landin-bindings-clang.adb:751:46: error: ambiguous operand in conversion
+landin-bindings-clang.adb:751:46: error: possible interpretation at a-ciorma.ads:110, instance at landin-bindings.ads:230
+landin-bindings-clang.adb:751:46: error: possible interpretation at a-ciorma.ads:109, instance at landin-bindings.ads:230
+landin-formatting.adb:457:42: error: ambiguous operand in conversion
+landin-formatting.adb:457:42: error: possible interpretation at a-convec.ads:294, instance at line 27
+landin-formatting.adb:457:42: error: possible interpretation at a-convec.ads:293, instance at line 27
+landin-formatting.adb:458:53: error: ambiguous operand in conversion
+landin-formatting.adb:458:53: error: possible interpretation at a-convec.ads:294, instance at line 27
+landin-formatting.adb:458:53: error: possible interpretation at a-convec.ads:293, instance at line 27
+landin-formatting.adb:460:36: error: ambiguous operand in conversion
+landin-formatting.adb:460:36: error: possible interpretation at a-convec.ads:294, instance at line 27
+landin-formatting.adb:460:36: error: possible interpretation at a-convec.ads:293, instance at line 27
+landin-formatting.adb:611:39: error: ambiguous operand in conversion
+landin-formatting.adb:611:39: error: possible interpretation at a-convec.ads:294, instance at line 27
+landin-formatting.adb:611:39: error: possible interpretation at a-convec.ads:293, instance at line 27
+
+   compilation of landin-bindings-clang.adb failed
+   compilation of landin-driver.adb failed
+
+gprbuild: *** compilation phase failed
+Command exited with non-zero status 4
+	Command being timed: "bash /build"
+	User time (seconds): 280.37
+	System time (seconds): 16.91
+	Percent of CPU this job got: 789%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:37.67
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 639416
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 11367
+	Minor (reclaiming a frame) page faults: 3385742
+	Voluntary context switches: 2423
+	Involuntary context switches: 313903
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 414432
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 4
