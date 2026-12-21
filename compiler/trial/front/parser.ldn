@@ -113,9 +113,11 @@ header: (source: []u8, after_open: usize) -> (bad: usize) =
     bad = lenof source + 1
 end header
 
+public too_deep: atom
+
 --  Parse nested argument, index and aggregate lists. Reject missing
 --  elements, unmatched delimiters and unterminated strings at their byte.
-public parse: (source: []u8, stack: []mut u8) -> (offset: usize) =
+public parse: (source: []u8, stack: []mut u8) -> (offset: usize) ! too_deep =
     mut depth: usize = 0
     mut previous: u8 = 0
     mut item: token = scan(source, 0)
@@ -131,7 +133,7 @@ public parse: (source: []u8, stack: []mut u8) -> (offset: usize) =
             end if
         end if
         if k == 40 or k == 91 then
-            return when depth == lenof stack
+            fail too_deep when depth == lenof stack
             stack[depth] = k
             inc depth
         elsif k == 41 or k == 93 then
@@ -151,12 +153,17 @@ public parse: (source: []u8, stack: []mut u8) -> (offset: usize) =
     end if
 end parse
 
---  Success points one past EOF. A syntax error points to the bad token.
-public diagnose: (source: []u8, starts: []mut usize, stack: []mut u8) -> (result: usize) ! locations.exhausted | locations.outside =
+--  Line zero means the structural pass succeeded.
+public diagnosis: type = struct
+    line: usize
+    column: usize
+end diagnosis
+
+public diagnose: (source: []u8, starts: []mut usize, stack: []mut u8) -> (result: diagnosis) ! locations.exhausted | locations.outside | too_deep =
     count: usize = try locations.index_lines(source, starts)
-    offset: usize = parse(source, stack)
-    result = 0
+    offset: usize = try parse(source, stack)
+    result = (line: 0, column: 0)
     return when offset > lenof source
     place: locations.location = try locations.locate(source, starts[0..<count], offset)
-    result = place.line * 100000 + place.column
+    result = (line: place.line, column: place.column)
 end diagnose

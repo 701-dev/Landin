@@ -71,7 +71,8 @@ for arch in ('x86_64', 'arm64'):
                            (b'foo(\r\n', b'2:1'), (b'\r\xff', b'2:1'),
                            (b'"unfinished', b'1:1'), (b'foo(1,,2)', b'1:7')]:
             run(front, bad, 1, where + b'\n')
-        run(front, b'\n' * 4096, 2, b'')
+        for oversized in (b'\n' * 4096, b'(' * 129, b'x' * 65537):
+            run(front, oversized, 2, b'')
     for probe in build('probe', arch):
         run(probe, status=42, expected=b'AB')
     if arch == 'arm64':
