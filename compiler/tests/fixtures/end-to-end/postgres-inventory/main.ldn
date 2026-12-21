@@ -128,6 +128,39 @@ recover: (provider: type is sql.driver, db: provider) -> none ! sql.failure =
     try read_first(db)
 end recover
 
+-- RETURNING can succeed before the implicit commit rejects the write.
+deferred_failure: (db: postgres.connection) -> none ! sql.failure =
+    mut s := try postgres.prepare(db, "INSERT INTO orders VALUES (0) RETURNING stock_id")
+    defer postgres.finish(db, s) else none
+    try postgres.send(db, s)
+    mut failed := false
+    postgres.finish(db, s) else (problem)
+        failed = problem == sql.database_error
+    end
+    fail sql.invalid when not failed or s.handle <> 0
+    expected: []u8 = "23503"
+    for i in usize(0)..<5 do
+        fail sql.invalid when db.store.val.state[i] <> expected[i]
+    end for
+    try read_first(db)
+end deferred_failure
+
+unsupported_columns: (provider: type is sql.driver, db: provider) -> none ! sql.failure =
+    mut s := try provider.prepare(db, "SELECT NULL::boolean, false")
+    defer provider.finish(db, s) else none
+    row := try provider.step(db, s)
+    fail sql.invalid when not row
+    mut room: [1]u8 = zeroed
+    for i in usize(0)..<2 do
+        mut refused := false
+        _ = provider.column(db, s, i, room) else (problem)
+            refused = problem == sql.invalid
+        end
+        fail sql.invalid when not refused
+    end for
+    try provider.finish(db, s)
+end unsupported_columns
+
 interrupt: (db: postgres.connection) -> none ! sql.failure =
     mut s := try postgres.prepare(db, "SELECT pg_sleep(10)")
     defer postgres.finish(db, s) else none
@@ -159,6 +192,10 @@ public main: () -> (code: i32) =
     signed_rows(db) else begin return end
     code = 4
     recover(db) else begin return end
+    code = 8
+    deferred_failure(db) else begin return end
+    code = 9
+    unsupported_columns(db) else begin return end
     code = 5
     interrupt(db) else begin return end
     code = 6

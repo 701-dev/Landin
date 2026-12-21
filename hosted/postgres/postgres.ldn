@@ -254,6 +254,9 @@ collect: (w: ptr mut workspace) -> none ! sql.failure =
     while w.val.db <> 0 do
         extra := pq_getresult(w.val.db)
         break when extra == 0
+        -- A deferred constraint can fail at Sync after RETURNING.
+        -- Copy its SQLSTATE while libpq still owns the diagnostic.
+        check_result(w, extra) else none
         pq_clear(extra)
         failed = true
     end while
@@ -282,12 +285,14 @@ column: (self: connection, s: sql.statement, index: usize, into: []mut u8)
     result := w.val.result
     fail sql.invalid when index >= usize(pq_nfields(result))
     col := i32(index)
+    oid := pq_ftype(result, col)
+    numeric := oid == 20 or oid == 21 or oid == 23 or oid == 701
+    fail sql.invalid when not numeric and oid <> 17 and not text_type(oid)
     item = (tag: sql.missing, number: 0, fraction: 0.0, size: 0)
     return when pq_getisnull(result, w.val.current, col) <> 0
-    oid := pq_ftype(result, col)
     size := usize(pq_getlength(result, w.val.current, col))
     base := pq_getvalue(result, w.val.current, col)
-    if oid == 20 or oid == 21 or oid == 23 or oid == 701 then
+    if numeric then
         width: usize = if oid == 21 then 2 elsif oid == 23 then 4 else 8 end if
         fail sql.database_error when size <> width
         mut target := usize(addr item.number)
@@ -305,7 +310,6 @@ column: (self: connection, s: sql.statement, index: usize, into: []mut u8)
             dest.val = p.val
         end for
     else
-        fail sql.invalid when oid <> 17 and not text_type(oid)
         item.tag = if oid == 17 then sql.binary else sql.string_value end if
         fail sql.short_buffer when size > lenof into
         item.size = size

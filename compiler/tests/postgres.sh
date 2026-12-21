@@ -36,9 +36,11 @@ for cert in server unrelated; do
         -out "db/$cert.crt" 2> "$cert-key.log"
 done
 chmod 600 db/server.key
-"$pg/bin/pg_ctl" -D db -l server.log -o "-k $work -h 127.0.0.1 -p $PGPORT -c ssl=on" -w start
+options="-k $work -h 127.0.0.1 -p $PGPORT -c ssl=on"
+"$pg/bin/pg_ctl" -D db -l server.log -o "$options" -w start
 "$pg/bin/psql" -X -v ON_ERROR_STOP=1 -c \
-    'CREATE TABLE stock(id BIGINT PRIMARY KEY, price DOUBLE PRECISION, note VARCHAR(32), data BYTEA, other BYTEA, name VARCHAR(32))'
+    'CREATE TABLE stock(id BIGINT PRIMARY KEY, price DOUBLE PRECISION, note VARCHAR(32), data BYTEA, other BYTEA, name VARCHAR(32))' \
+    -c 'CREATE TABLE orders(stock_id BIGINT REFERENCES stock(id) DEFERRABLE INITIALLY DEFERRED)'
 (
     PGPASSWORD=$(cat password)
     export PGPASSWORD
@@ -53,6 +55,15 @@ chmod 600 db/server.key
     export PGSSLROOTCERT="$work/db/server.crt"
     SERVER=wrong.test refused
     ./client
+
+    # Keep the trusted certificate and matching name. Prove the server
+    # accepts verified TLS 1.2 before checking the driver's higher floor.
+    "$pg/bin/pg_ctl" -D db -l server.log -m fast -w restart \
+        -o "$options -c ssl_min_protocol_version=TLSv1.2 -c ssl_max_protocol_version=TLSv1.2"
+    version=$(PGSSLMODE=verify-full "$pg/bin/psql" -XAt -h "$SERVER" \
+        -c 'SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid()')
+    [[ $version == TLSv1.2 ]]
+    refused
 )
 [[ $("$pg/bin/psql" -XAtc "SELECT id, name, encode(data,'hex') FROM stock") == '5000000000|é!|ff002a' ]]
-echo 'PostgreSQL verified TLS, inventory, rollback, cancellation and reconnect passed'
+echo 'PostgreSQL verified TLS and version floor, inventory, deferred errors, unsupported columns, rollback, cancellation and reconnect passed'
