@@ -16,10 +16,30 @@ bad: (input: []u8, offset: usize, line: usize, column: usize) -> (yes: bool) =
     mut out := json.write(buf)
     mut pos: data.position = zeroed
     yes = false
-    yaml.copy(input, addr out, pos) else begin
-        yes = pos.offset == offset and pos.line == line and pos.column == column
+    yaml.copy(input, addr out, pos) else (e)
+        yes = e == data.refused and pos.offset == offset and pos.line == line and pos.column == column
     end
 end bad
+
+refusal: type = struct
+    input: []u8
+    offset: usize
+    line: usize
+    column: usize
+end refusal
+
+refusals: [10]refusal = [
+    (input: "a: &anchor", offset: 3, line: 1, column: 4),
+    (input: "- *alias", offset: 2, line: 1, column: 3),
+    (input: "a: [x]", offset: 3, line: 1, column: 4),
+    (input: "- !tag", offset: 2, line: 1, column: 3),
+    (input: "a:\n - x", offset: 4, line: 2, column: 2),
+    (input: "a:\n", offset: 3, line: 2, column: 1),
+    (input: "a: x\n- y", offset: 5, line: 2, column: 1),
+    (input: "- x # no", offset: 4, line: 1, column: 5),
+    (input: "a: x\r\nb: |", offset: 9, line: 2, column: 4),
+    (input: "a:\tb", offset: 2, line: 1, column: 3)
+]
 
 public main: () -> (code: i32) =
     -- yaml/yaml-test-suite data 6ad3d2c6, FQ7F and 229Q. Compare
@@ -29,11 +49,10 @@ public main: () -> (code: i32) =
     return when not events("-\n  name: Mark McGwire\n  hr:   65\n  avg:  0.278\n-\n  name: Sammy Sosa\n  hr:   63\n  avg:  0.288\n", "[{\"name\":\"Mark McGwire\",\"hr\":\"65\",\"avg\":\"0.278\"},{\"name\":\"Sammy Sosa\",\"hr\":\"63\",\"avg\":\"0.288\"}]")
     return when not events("list:\r\n  - x\r\n\r\nb: false", "{\"list\":[\"x\"],\"b\":\"false\"}")
     code = 2
-    return when not bad("a: &anchor", 3, 1, 4) or not bad("- *alias", 2, 1, 3)
-    return when not bad("a: [x]", 3, 1, 4) or not bad("- !tag", 2, 1, 3)
-    return when not bad("a:\n - x", 4, 2, 2) or not bad("a:\n", 3, 2, 1)
-    return when not bad("a: x\n- y", 5, 2, 1) or not bad("- x # no", 4, 1, 5)
-    return when not bad("a: x\r\nb: |", 9, 2, 4) or not bad("a:\tb", 2, 1, 3)
+    for i in 0..<lenof refusals do
+        test := refusals[i]
+        return when not bad(test.input, test.offset, test.line, test.column)
+    end for
     code = bounded()
 end main
 
@@ -41,7 +60,8 @@ bounded: () -> (code: i32) =
     code = 3
     mut out := json.write(buf[0..<1])
     mut pos: data.position = zeroed
-    yaml.copy("- x", addr out, pos) else begin
+    yaml.copy("- x", addr out, pos) else (e)
+        return when e <> data.full
         code = 42
     end
 end bounded
