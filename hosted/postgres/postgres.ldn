@@ -1,0 +1,361 @@
+import hosted/sql
+
+linker.library("pq")
+
+extern(c) link(symbol: "PQconnectdb") pq_connectdb:
+    (db: usize) -> (rc: usize)
+extern(c) link(symbol: "PQstatus") pq_status:
+    (db: usize) -> (rc: i32)
+extern(c) link(symbol: "PQsslInUse") pq_sslinuse:
+    (db: usize) -> (rc: i32)
+extern(c) link(symbol: "PQfinish") pq_finish:
+    (db: usize) -> none
+extern(c) link(symbol: "PQtransactionStatus") pq_transactionstatus:
+    (db: usize) -> (rc: i32)
+extern(c) link(symbol: "PQprepare") pq_prepare:
+    (db: usize, a: usize, b: usize, c: i32, d: usize) -> (rc: usize)
+extern(c) link(symbol: "PQdescribePrepared") pq_describeprepared:
+    (db: usize, a: usize) -> (rc: usize)
+extern(c) link(symbol: "PQnparams") pq_nparams:
+    (db: usize) -> (rc: i32)
+extern(c) link(symbol: "PQparamtype") pq_paramtype:
+    (db: usize, a: i32) -> (rc: u32)
+extern(c) link(symbol: "PQsendQueryPrepared") pq_sendqueryprepared:
+    (db: usize, a: usize, b: i32, c: usize, d: usize, e: usize, f: i32) -> (rc: i32)
+extern(c) link(symbol: "PQcancelCreate") pq_cancelcreate:
+    (db: usize) -> (rc: usize)
+extern(c) link(symbol: "PQcancelBlocking") pq_cancelblocking:
+    (db: usize) -> (rc: i32)
+extern(c) link(symbol: "PQcancelFinish") pq_cancelfinish:
+    (db: usize) -> none
+extern(c) link(symbol: "PQgetResult") pq_getresult:
+    (db: usize) -> (rc: usize)
+extern(c) link(symbol: "PQresultStatus") pq_resultstatus:
+    (db: usize) -> (rc: i32)
+extern(c) link(symbol: "PQresultErrorField") pq_resulterrorfield:
+    (db: usize, a: i32) -> (rc: usize)
+extern(c) link(symbol: "PQclear") pq_clear:
+    (db: usize) -> none
+extern(c) link(symbol: "PQntuples") pq_ntuples:
+    (db: usize) -> (rc: i32)
+extern(c) link(symbol: "PQnfields") pq_nfields:
+    (db: usize) -> (rc: i32)
+extern(c) link(symbol: "PQftype") pq_ftype:
+    (db: usize, a: i32) -> (rc: u32)
+extern(c) link(symbol: "PQgetisnull") pq_getisnull:
+    (db: usize, a: i32, b: i32) -> (rc: i32)
+extern(c) link(symbol: "PQgetlength") pq_getlength:
+    (db: usize, a: i32, b: i32) -> (rc: i32)
+extern(c) link(symbol: "PQgetvalue") pq_getvalue:
+    (db: usize, a: i32, b: i32) -> (rc: usize)
+
+--- Keep zero-initialized storage stationary until close. Only state,
+--- the five bytes of the last server SQLSTATE, is for the caller.
+public workspace: type = struct
+    state: [5]u8
+    db: usize
+    empty: u8
+    description: usize
+    result: usize
+    pending: bool
+    current: i32
+    values: [16]usize
+    lengths: [16]i32
+    formats: [16]i32
+    data: [16][4096]u8
+end workspace
+
+--- One borrowed connection, with at most one live statement.
+public connection: type = struct
+    store: ptr mut workspace
+end connection
+
+--- Supply one DNS name or IP address. Standard libpq environment
+--- variables select port, database, user, credentials and trust roots.
+public open: (w: ptr mut workspace, host: []u8) -> (db: connection from w) ! sql.failure =
+    fail sql.invalid when w.val.db <> 0 or w.val.description <> 0
+    fail sql.invalid when lenof host == 0 or lenof host > 253
+    prefix: []u8 = "sslmode=verify-full ssl_min_protocol_version=TLSv1.3 gssencmode=disable client_encoding=UTF8 host="
+    mut options: [384]u8 = zeroed
+    for i in usize(0)..<lenof prefix do
+        options[i] = prefix[i]
+    end for
+    for i in usize(0)..<lenof host do
+        b := host[i]
+        fail sql.invalid when not ((b >= 65 and b <= 90) or (b >= 97 and b <= 122) or
+            (b >= 48 and b <= 57) or b == 45 or b == 46 or b == 58)
+        options[lenof prefix + i] = b
+    end for
+    h := pq_connectdb(usize(addr options[0]))
+    fail sql.database_error when h == 0
+    if pq_status(h) <> 0 or pq_sslinuse(h) <> 1 then
+        pq_finish(h)
+        fail sql.database_error
+    end if
+    w.val.db = h
+    db = (store: w)
+end open
+
+--- Disconnect, rolling back any outstanding transaction.
+public close: (db: connection) -> none ! sql.failure =
+    w := db.store
+    fail sql.busy when w.val.description <> 0
+    if w.val.db <> 0 then pq_finish(w.val.db) end if
+    w.val.db = 0
+end close
+
+-- PGRES_COMMAND_OK and PGRES_TUPLES_OK. No COPY subprotocol.
+check_result: (w: ptr mut workspace, result: usize) -> none ! sql.failure =
+    fail sql.database_error when result == 0
+    status := pq_resultstatus(result)
+    return when status == 1 or status == 2
+    state := pq_resulterrorfield(result, 67)
+    if state <> 0 then
+        for i in usize(0)..<5 do
+            p: ptr u8 = ptr(state + i)
+            w.val.state[i] = p.val
+        end for
+    end if
+    if status == 3 or status == 4 or status == 8 then
+        pq_finish(w.val.db)
+        w.val.db = 0
+    end if
+    fail sql.database_error
+end check_result
+
+--- Prepare the single statement used by send.
+public prepare: (self: connection, source: []u8) -> (s: sql.statement) ! sql.failure =
+    w := self.store
+    fail sql.invalid when w.val.db == 0 or lenof source == 0 or lenof source > 8191
+    fail sql.busy when w.val.description <> 0
+    mut query: [8192]u8 = zeroed
+    for i in usize(0)..<lenof source do
+        fail sql.invalid when source[i] == 0
+        query[i] = source[i]
+    end for
+    w.val.state = zeroed
+    name := usize(addr w.val.empty)
+    result := pq_prepare(w.val.db, name, usize(addr query[0]), 0, 0)
+    defer pq_clear(result)
+    try check_result(w, result)
+    desc := pq_describeprepared(w.val.db, name)
+    check_result(w, desc) else (problem)
+        pq_clear(desc)
+        fail problem
+    end
+    if pq_nparams(desc) > 16 then
+        pq_clear(desc)
+        fail sql.invalid
+    end if
+    w.val.description = desc
+    w.val.values = zeroed
+    w.val.lengths = zeroed
+    w.val.current = 0
+    s = (handle: desc, owner: usize(w), started: false, row: false)
+end prepare
+
+-- Binary integer and floating fields use network byte order.
+offset: (i: usize, width: usize) -> (at_byte: usize) =
+    one: u16 = 1
+    first: ptr u8 = ptr(usize(addr one))
+    at_byte = if first.val == 1 then width - 1 - i else i end if
+end offset
+
+text_type: (oid: u32) -> (yes: bool) =
+    yes = oid == 25 or oid == 1042 or oid == 1043
+end text_type
+
+bind: (self: connection, inout s: sql.statement, position: usize,
+       item: sql.value, bytes: []u8) -> none ! sql.failure =
+    w := self.store
+    fail sql.invalid when s.owner <> usize(w) or s.handle == 0 or s.started
+    fail sql.invalid when position == 0 or position > usize(pq_nparams(s.handle))
+    slot := position - 1
+    oid := pq_paramtype(s.handle, i32(slot))
+    if item.tag == sql.missing then
+        w.val.values[slot] = 0
+        return
+    end if
+    mut size := item.size
+    if item.tag == sql.integer or item.tag == sql.real then
+        size = 8
+        mut base := usize(addr item.number)
+        if item.tag == sql.real then
+            fail sql.invalid when oid <> 701
+            base = usize(addr item.fraction)
+        else
+            fail sql.invalid when oid <> 20 and oid <> 21 and oid <> 23
+            if oid == 21 then
+                fail sql.invalid when item.number < -32768 or item.number > 32767
+                size = 2
+            elsif oid == 23 then
+                fail sql.invalid when item.number < -2147483648 or item.number > 2147483647
+                size = 4
+            end if
+        end if
+        for i in usize(0)..<size do
+            p: ptr u8 = ptr(base + offset(8 - size + i, 8))
+            w.val.data[slot][i] = p.val
+        end for
+    else
+        fail sql.invalid when size > lenof bytes or size > 4096
+        if item.tag == sql.binary then
+            fail sql.invalid when oid <> 17
+        else
+            fail sql.invalid when not text_type(oid)
+            for i in usize(0)..<size do
+                fail sql.invalid when bytes[i] == 0
+            end for
+        end if
+        for i in usize(0)..<size do
+            w.val.data[slot][i] = bytes[i]
+        end for
+    end if
+    w.val.formats[slot] = 1
+    w.val.lengths[slot] = i32(size)
+    w.val.values[slot] = usize(addr w.val.data[slot][0])
+end bind
+
+--- Dispatch before step to allow cancellation. Finish also waits for completion.
+public send: (self: connection, inout s: sql.statement) -> none ! sql.failure =
+    w := self.store
+    fail sql.invalid when s.owner <> usize(w) or s.handle == 0 or s.started
+    s.started = true
+    rc := pq_sendqueryprepared(w.val.db, usize(addr w.val.empty), pq_nparams(s.handle),
+                               usize(addr w.val.values[0]), usize(addr w.val.lengths[0]),
+                               usize(addr w.val.formats[0]), 1)
+    fail sql.database_error when rc <> 1
+    w.val.pending = true
+end send
+
+--- Request cancellation over a separate verified connection. Check the
+--- actual outcome with step or finish, since completion can race cancel.
+public cancel: (self: connection, s: sql.statement) -> none ! sql.failure =
+    w := self.store
+    fail sql.invalid when s.owner <> usize(w) or s.handle == 0 or not w.val.pending
+    request := pq_cancelcreate(w.val.db)
+    fail sql.database_error when request == 0
+    defer pq_cancelfinish(request)
+    fail sql.database_error when pq_cancelblocking(request) <> 1
+end cancel
+
+collect: (w: ptr mut workspace) -> none ! sql.failure =
+    w.val.pending = false
+    w.val.result = pq_getresult(w.val.db)
+    -- Even an error must be followed through to the final null result.
+    mut failed := false
+    check_result(w, w.val.result) else (problem)
+        _ = problem
+        failed = true
+    end
+    while w.val.db <> 0 do
+        extra := pq_getresult(w.val.db)
+        break when extra == 0
+        pq_clear(extra)
+        failed = true
+    end while
+    fail sql.database_error when failed or w.val.db == 0 or pq_status(w.val.db) <> 0
+end collect
+
+--- Wait for execution and advance to the next row.
+public step: (self: connection, inout s: sql.statement) -> (row: bool) ! sql.failure =
+    w := self.store
+    fail sql.invalid when s.owner <> usize(w) or s.handle == 0
+    if not s.started then try send(self, s) end if
+    if w.val.pending then
+        try collect(w)
+    else
+        fail sql.invalid when not s.row
+        w.val.current = w.val.current + 1
+    end if
+    s.row = w.val.current < pq_ntuples(w.val.result)
+    row = s.row
+end step
+
+column: (self: connection, s: sql.statement, index: usize, into: []mut u8)
+        -> (item: sql.value) ! sql.failure =
+    w := self.store
+    fail sql.invalid when s.owner <> usize(w) or not s.row
+    result := w.val.result
+    fail sql.invalid when index >= usize(pq_nfields(result))
+    col := i32(index)
+    item = (tag: sql.missing, number: 0, fraction: 0.0, size: 0)
+    return when pq_getisnull(result, w.val.current, col) <> 0
+    oid := pq_ftype(result, col)
+    size := usize(pq_getlength(result, w.val.current, col))
+    base := pq_getvalue(result, w.val.current, col)
+    if oid == 20 or oid == 21 or oid == 23 or oid == 701 then
+        fail sql.database_error when size <> 2 and size <> 4 and size <> 8
+        mut target := usize(addr item.number)
+        if oid == 701 then
+            item.tag = sql.real
+            target = usize(addr item.fraction)
+        else
+            item.tag = sql.integer
+            first: ptr u8 = ptr(base)
+            if first.val >= 128 then item.number = -1 end if
+        end if
+        for i in usize(0)..<size do
+            p: ptr u8 = ptr(base + i)
+            dest: ptr mut u8 = ptr(target + offset(8 - size + i, 8))
+            dest.val = p.val
+        end for
+    else
+        fail sql.invalid when oid <> 17 and not text_type(oid)
+        item.tag = if oid == 17 then sql.binary else sql.string_value end if
+        fail sql.short_buffer when size > lenof into
+        item.size = size
+        for i in usize(0)..<size do
+            p: ptr u8 = ptr(base + i)
+            into[i] = p.val
+        end for
+    end if
+end column
+
+--- Release a statement and check outstanding results.
+public finish: (self: connection, inout s: sql.statement) -> none ! sql.failure =
+    w := self.store
+    return when s.handle == 0
+    fail sql.invalid when s.owner <> usize(w)
+    mut failed := false
+    if w.val.pending then
+        collect(w) else (problem)
+            _ = problem
+            failed = true
+        end
+    end if
+    pq_clear(w.val.result)
+    pq_clear(w.val.description)
+    w.val.result = 0
+    w.val.description = 0
+    s = zeroed
+    fail sql.database_error when failed
+end finish
+
+active: (self: connection) -> (yes: bool) =
+    w := self.store
+    yes = false
+    return when w.val.db == 0
+    status := pq_transactionstatus(w.val.db)
+    yes = status == 2 or status == 3
+end active
+
+transact: (self: connection, change: sql.action) -> none ! sql.failure =
+    w := self.store
+    fail sql.invalid when w.val.db == 0
+    fail sql.busy when w.val.description <> 0
+    fail sql.invalid when active(self) == (change == sql.start)
+    if change == sql.start then
+        try sql.execute(self, "BEGIN")
+    elsif change == sql.commit then
+        -- COMMIT in an aborted transaction silently performs ROLLBACK.
+        fail sql.database_error when pq_transactionstatus(w.val.db) == 3
+        try sql.execute(self, "COMMIT")
+    else
+        try sql.execute(self, "ROLLBACK")
+    end if
+end transact
+
+connection is sql.driver
+    (prepare: prepare, bind: bind, step: step, column: column,
+     finish: finish, transact: transact, active: active)
