@@ -2893,7 +2893,7 @@ selection cost of adding a module. Batch 64 gate 50853103772 passed.
 
 ### R33.90 — Durable key-value storage
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Define a block provider and implement a transactional KV store with recovery.
