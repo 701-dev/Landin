@@ -2765,6 +2765,7 @@ runtime/io-write-format | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-6
 runtime/io-write-format-memory | linux-x86-64, linux-arm64, linux-rv64, cortex-m0, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
 runtime/io-write-text | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/kqueue-events | darwin-arm64, freebsd-x86-64, freebsd-arm64
+runtime/kv-recovery | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/large-array-offset-is-addressed | linux-x86-64, linux-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 runtime/learn-bayes | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/learn-components | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
