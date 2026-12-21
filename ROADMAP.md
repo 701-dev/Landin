@@ -2782,7 +2782,7 @@ can start as soon as their own dependencies clear.
 
 ### R33.10 — Library boundaries and missing facilities
 
-Status: planned
+Status: active
 Depends on: none
 
 Compare the programs below and a compiler workload with the generated

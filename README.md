@@ -367,7 +367,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.10 — Library boundaries and missing facilities (planned).**
+**Current roadmap work: R33.10 — Library boundaries and missing facilities.**
 
 ## Questions, bugs and ideas
 
