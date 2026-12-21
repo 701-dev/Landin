@@ -118,7 +118,9 @@ hello_type: (s: []u8, inout at: usize, seen: []mut u16, inout count: usize)
     inc count
 end hello_type
 
-hello_protocol: (ext: []u8, protocol: []u8, selection: bool) -> none ! invalid =
+no_protocol: atom
+
+hello_protocol: (ext: []u8, protocol: []u8, selection: bool) -> none ! invalid | no_protocol =
     list := try hello_list(ext, true)
     mut at: usize = 0
     mut found := false
@@ -127,7 +129,7 @@ hello_protocol: (ext: []u8, protocol: []u8, selection: bool) -> none ! invalid =
         fail invalid when lenof item == 0 or (selection and at <> lenof list)
         found = found or text.equal_bytes(item, protocol)
     end while
-    fail invalid when not found
+    fail no_protocol when not found
 end hello_protocol
 
 hello_shares: (s: []u8, share: []mut u8, selection: bool) -> none ! invalid =
@@ -150,7 +152,7 @@ hello_shares: (s: []u8, share: []mut u8, selection: bool) -> none ! invalid =
 end hello_shares
 
 hello_extensions: (list: []u8, server_side: bool, share: []mut u8, protocol: []u8)
-                  -> none ! invalid =
+                  -> none ! invalid | no_protocol =
     mut at: usize = 0
     mut seen: [64]u16 = zeroed
     mut count: usize = 0
@@ -203,7 +205,7 @@ hello_extensions: (list: []u8, server_side: bool, share: []mut u8, protocol: []u
 end hello_extensions
 
 parse_hello: (body: []u8, server_side: bool, share: []mut u8, sid: []mut u8,
-              protocol: []u8) -> (n: usize) ! invalid =
+              protocol: []u8) -> (n: usize) ! invalid | no_protocol =
     fail invalid when lenof body < 35 or body[0] <> 3 or body[1] <> 3
     if not server_side then
         -- HelloRetryRequest has a reserved random and a different transcript.
@@ -242,7 +244,10 @@ check_extensions: (body: []u8, protocol: []u8) -> none ! invalid =
         kind := try hello_type(list, at, seen, count)
         ext := try hello_vector(list, at, true)
         if kind == 16 then
-            try hello_protocol(ext, protocol, true)
+            hello_protocol(ext, protocol, true) else (e)
+                _ = e
+                fail invalid
+            end
             alpn = true
         elsif kind == 0 then
             fail invalid when lenof ext <> 0

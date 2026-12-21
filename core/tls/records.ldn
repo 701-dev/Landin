@@ -79,6 +79,13 @@ send_record: (inout s: stream, link: transport, kind: u8, data: []u8, secure: bo
     try link.writer.write(link.output, s.wire[0..<5 + n])
 end send_record
 
+-- Alerts are best effort. Preserve the original failure even if sending
+-- fails. Never append bytes after this direction's close_notify.
+fatal: (inout s: stream, link: transport, description: u8, secure: bool) -> none =
+    return when s.sent
+    send_record(s, link, 21, [2, description], secure) else begin return end
+end fatal
+
 -- Ignore compatibility CCS only between ClientHello and peer Finished.
 receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
          -> (kind: u8) ! failure =
@@ -93,9 +100,21 @@ receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
         elsif secure then
             -- 16384 content bytes, one inner type and a 16-byte tag.
             -- The inner limit includes all padding (RFC 8446 section 5.4).
-            fail invalid when kind <> 23 or n < 17 or n > 16401
+            if n > 16401 then
+                fatal(s, link, 22, true)
+                fail invalid
+            end if
+            fail invalid when kind <> 23
+            if n < 17 then
+                fatal(s, link, 20, true)
+                fail invalid
+            end if
             try exact(link, s.wire[5..<5 + n])
-            try unprotect(s.rx, s.wire[0..<5], s.wire[5..<5 + n], s.plain[0..<n - 16])
+            unprotect(s.rx, s.wire[0..<5], s.wire[5..<5 + n], s.plain[0..<n - 16]) else (e)
+                _ = e
+                fatal(s, link, 20, true)
+                fail invalid
+            end
             s.past = n - 16
             while s.past > 0 and s.plain[s.past - 1] == 0 do
                 dec s.past
@@ -105,7 +124,11 @@ receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
             kind = s.plain[s.past]
             return
         else
-            fail invalid when kind <> 22 or n == 0 or n > 16384
+            if n > 16384 then
+                fatal(s, link, 22, false)
+                fail invalid
+            end if
+            fail invalid when kind <> 22 or n == 0
             try exact(link, s.plain[0..<n])
             s.past = n
             return

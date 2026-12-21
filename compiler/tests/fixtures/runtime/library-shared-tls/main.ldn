@@ -58,7 +58,7 @@ public main: () -> (code: i32) =
     run(true, client[0..<c], server, issued, "http/1.1", s) else (e)
         if e == tls.invalid then code = 3 end if
     end
-    return when code <> 3 or s <> 0
+    return when code <> 3 or not text.equal_bytes(server[0..<s], [21, 3, 3, 0, 2, 2, 120])
     -- Split the handshake header itself between two plaintext records.
     mut split: [1029]u8 = zeroed
     for i in usize(0)..<7 do split[i] = client[i] end for
@@ -82,11 +82,12 @@ public main: () -> (code: i32) =
         if e == tls.truncated then code = 7 end if
     end
     return when code <> 7
+    flight := s
     client[c - 1] = client[c - 1] ^ 1
     run(true, client[0..<c], server, issued, "h2", s) else (e)
         if e == tls.invalid then code = 9 end if
     end
-    return when code <> 9
+    return when code <> 9 or s <> flight + 24 or server[flight] <> 23
     -- Replace the final 24-byte close record with a header alone.
     -- The maximum length needs a body. One more byte fails at the header.
     client[c - 21] = 64

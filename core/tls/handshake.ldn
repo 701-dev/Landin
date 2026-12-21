@@ -112,12 +112,21 @@ check_flight: (inout s: stream, link: transport, buf: []mut u8, protocol: []u8,
     try check_extensions(buf[4..<ext], protocol)
     size := try message(s, link, buf, 11, transcript)
     mut key: [32]u8 = zeroed
-    try authenticate(buf[4..<size], root, now, name, key)
+    authenticate(buf[4..<size], root, now, name, key) else (e)
+        mut alert: u8 = 42
+        if e == x509.expired or e == x509.premature then alert = 45 end if
+        if e == x509.untrusted then alert = 48 end if
+        fatal(s, link, alert, true)
+        fail e
+    end
     mut input: [130]u8 = zeroed
     signed_input(transcript, input)
     n := try message(s, link, buf, 15, transcript)
     fail invalid when n <> 72 or get16(buf, 4) <> 2055 or get16(buf, 6) <> 64
-    fail invalid when not curve25519.ed_verify(key, input, buf[8..<72])
+    if not curve25519.ed_verify(key, input, buf[8..<72]) then
+        fatal(s, link, 51, true)
+        fail invalid
+    end if
 end check_flight
 
 finish_message: (inout s: stream, link: transport, buf: []mut u8,
@@ -129,7 +138,10 @@ finish_message: (inout s: stream, link: transport, buf: []mut u8,
         mut expected: [32]u8 = zeroed
         finished(s.rx, transcript, expected)
         n := try message(s, link, buf, 20, transcript)
-        fail invalid when n <> 36 or not mem.equal_constant_time(expected, buf[4..<36])
+        if n <> 36 or not mem.equal_constant_time(expected, buf[4..<36]) then
+            fatal(s, link, 51, true)
+            fail invalid
+        end if
     end if
 end finish_message
 
@@ -151,14 +163,24 @@ negotiate: (inout s: stream, link: transport, entropy: []u8, protocol: []u8,
     mut sid: [32]u8 = zeroed
     if server_side then
         n := try message(s, link, buf, 1, transcript)
-        size := try parse_hello(buf[4..<n], true, peer, sid, protocol)
+        size := parse_hello(buf[4..<n], true, peer, sid, protocol) else (e)
+            if e == no_protocol then
+                fatal(s, link, 120, false)
+            else
+                fatal(s, link, 40, false)
+            end if
+            fail invalid
+        end
         body := hello(buf[4..<lenof buf], true, entropy[32..<64], share, sid[0..<size], name, protocol)
         try emit(s, link, buf, 2, body, transcript)
     else
         body := hello(buf[4..<lenof buf], false, entropy[32..<64], share, "", name, protocol)
         try emit(s, link, buf, 1, body, transcript)
         n := try message(s, link, buf, 2, transcript)
-        size := try parse_hello(buf[4..<n], false, peer, sid, protocol)
+        size := parse_hello(buf[4..<n], false, peer, sid, protocol) else begin
+            fatal(s, link, 47, false)
+            fail invalid
+        end
         fail invalid when size <> 0
     end if
     mut shared: [32]u8 = zeroed
@@ -175,10 +197,17 @@ negotiate: (inout s: stream, link: transport, entropy: []u8, protocol: []u8,
     end if
     try finish_message(s, link, buf, server_side, transcript)
     through_server := transcript
-    try finish_message(s, link, buf, not server_side, transcript)
     if server_side then
-        application_keys(master, through_server, s.rx, s.tx)
+        -- Any alert after sending Finished uses application keys, even
+        -- while the client's Finished still needs its handshake key.
+        mut incoming: traffic = zeroed
+        application_keys(master, through_server, incoming, s.tx)
+        defer mem.zero_explicit(incoming.key)
+        defer mem.zero_explicit(incoming.secret)
+        try finish_message(s, link, buf, false, transcript)
+        s.rx = incoming
     else
+        try finish_message(s, link, buf, true, transcript)
         application_keys(master, through_server, s.tx, s.rx)
     end if
     s.live = true
