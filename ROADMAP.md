@@ -2989,9 +2989,20 @@ Status: planned
 Depends on: R33.130
 
 Rasterize clipped paths and composite layers into supplied image buffers.
+Let a caller record paths, fills, clips, layers and images as a command list
+in bounded storage it supplies, and replay the list through the rasterizer;
+whether direct calls sit on the list or beside it is the item's choice. A
+list that does not fit is refused, not grown. Composite a caller's 8-bit or
+one-bit coverage mask in a given colour, and an image, under the current
+clip at a fractional position. The rasterizer has no notion of text, and
+text items, a retained scene graph, animation and GUI concepts stay out.
 
 Exit evidence: compare golden PNGs and check untouched guard pixels at
-fractional coordinates and empty clips.
+fractional coordinates and empty clips. Record the reference scene once
+and replay it into a full image and into strips with identical pixels.
+Composite a mask and an image across a clip edge at a fractional position
+with guard pixels untouched. Refuse a list one command short of the scene,
+leaving the target unchanged or reporting how far it got.
 
 ### R33.160 — Unicode text and regex
 
@@ -3305,13 +3316,18 @@ Status: planned
 Depends on: R33.150
 
 Render dirty regions in caller-sized strips to monochrome, grayscale
-and RGB565 displays. Provide a software path on Cortex-M, RV32 and
+and RGB565 displays. The caller supplies the dirty regions as a bounded
+set of rectangles; the renderer computes no damage, and a caller whose
+changes exceed the bound redraws the full frame. Provide a software path on Cortex-M, RV32 and
 Xtensa. Let a device provider accelerate a transfer, fill or blend
 when hardware permits. Keep transfer completion and buffer reuse explicit.
 
 Exit evidence: reproduce a full image with a 320 by 8 RGB565 strip in
-5 KiB of pixel storage. Report total RAM, stack, flash and transferred
-bytes separately. Compare strip output on all three families with a
+5 KiB of pixel storage, and render a whole 128 by 64 one-bit frame without
+strips in 1,024 bytes. Report total RAM, stack, flash and transferred
+bytes separately for each. Given two separate dirty rectangles, transfer
+only the strips that intersect them and reassemble a panel equal to the
+full software image. Compare strip output on all three families with a
 reference and capture a physical board transfer with and without hardware
 assistance. Test reuse before completion and a partial final strip.
 
