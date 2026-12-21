@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Fragmented TLS streams, trust, negotiation, authentication and closure
+summary: Fragmented TLS handshake, authenticated data and clean closure
 root: ../../../../..
 constructs: 0150, 0570, 1030
 program: main.ldn

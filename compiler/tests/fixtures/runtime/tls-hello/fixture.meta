@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: TLS suite preference, unsolicited extensions, compatibility records and negotiation alerts
+summary: TLS suite preference, unsolicited extensions, compatibility records, alerts and certificate expiry
 root: ../../../../..
 constructs: 0150, 0570, 1030
 program: main.ldn

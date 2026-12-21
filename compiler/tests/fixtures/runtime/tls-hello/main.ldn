@@ -1,6 +1,7 @@
 import compiler/tests/tls/peer
 import core/tls
 import core/text
+import core/x509
 
 public main: () -> (code: i32) =
     mut client: [1024]u8 = zeroed
@@ -51,5 +52,16 @@ public main: () -> (code: i32) =
         if e == tls.invalid then code = 11 end if
     end
     return when code <> 11 or not text.equal_bytes(server[0..<s], [21, 3, 3, 0, 2, 2, 10])
+    -- Replay the original ClientHello so the certificate is checked
+    -- against the matching transcript, two days after issuance.
+    client[5] = 1
+    peer.run(true, client[0..<c], server, peer.issued, "h2", s) else (e)
+        if e == tls.truncated then code = 4 end if
+    end
+    return when code <> 4 or s == 0
+    peer.run(false, server[0..<s], client, peer.issued + 172800, "h2", c) else (e)
+        if e == x509.expired then code = 8 end if
+    end
+    return when code <> 8
     code = 42
 end main
