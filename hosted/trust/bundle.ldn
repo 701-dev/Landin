@@ -2,7 +2,7 @@ import core/io
 import core/text
 import strings/base64
 
---- Cannot read a complete system CA file in the supplied storage.
+--- system CA file unavailable or storage too small
 public unavailable: atom
 
 -- Compare the canonical base64 spelling, accepting LF or CRLF wrapping.

@@ -1365,6 +1365,10 @@ module, and no `core` module is in an import cycle or reaches half of
   copies of it (on RV32, Ed25519 signing at none/off is a recorded lane
   limit). See the [examples](library.md#coresha2)
   and [verification limits](crypto-verification.md).
+- **Certificates.** [core/x509](library.md#corex509) checks bounded
+  Ed25519 v3 chains against a supplied anchor, clock, TLS role and DNS
+  name. [hosted/trust](library.md#hostedtrust) checks anchor membership
+  in plain system PEM bundles. No revocation or path discovery.
 - **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
   implements X25519 and pure Ed25519, including public key derivation,
   signing and verification. See the [checks and limits](crypto-verification.md#curve25519).

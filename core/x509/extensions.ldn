@@ -6,9 +6,9 @@ public server: atom
 public client: atom
 --- Which TLS role the peer must be allowed to perform.
 public purpose: type = server | client
---- Key usage, extended usage or CA constraints forbid this path.
+--- key usage, extended usage or CA constraints forbid this path
 public forbidden: atom
---- The requested DNS identity is invalid or absent from subjectAltName.
+--- the requested DNS identity is invalid or absent from subjectAltName
 public mismatch: atom
 
 fold: (b: u8) -> (c: u8) =

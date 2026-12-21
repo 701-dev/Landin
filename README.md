@@ -188,7 +188,7 @@ it names.
 | projects and packages | [starting a project](docs/starting.md), then [the manual's project commands](docs/refine.md#projects-and-packages) |
 | data formats | readers and writers that the formats share within each one's limits, [`core/data`](docs/library.md#coredata), streaming values or keeping a tree in storage you supply, with [JSON](docs/library.md#corejson), [XML](docs/library.md#coredataxml), [TOML](docs/library.md#coretoml), [CSV](docs/library.md#corecsv), [CBOR](docs/library.md#corecbor) and [MessagePack](docs/library.md#coremsgpack); fixed-width and variable-length (LEB128) integers in [`core/bits`](docs/library.md#corebits) |
 | dates and time zones | [`core/date`](docs/library.md#coredate) and [`core/date/tz`](docs/library.md#coredatetz) |
-| cryptography | hashes in [`core/sha2`](docs/library.md#coresha2), [`core/sha3`](docs/library.md#coresha3) and [`core/blake3`](docs/library.md#coreblake3); [HMAC generation and verification](docs/library.md#corehmac) and [HKDF](docs/library.md#corehkdf); [ChaCha20-Poly1305](docs/library.md#corechacha) and [AES-GCM](docs/library.md#coregcm); [X25519 and Ed25519](docs/library.md#corecurve25519); and [how secret-dependent code is checked](docs/crypto-verification.md) |
+| cryptography | hashes in [`core/sha2`](docs/library.md#coresha2), [`core/sha3`](docs/library.md#coresha3) and [`core/blake3`](docs/library.md#coreblake3); [HMAC generation and verification](docs/library.md#corehmac) and [HKDF](docs/library.md#corehkdf); [ChaCha20-Poly1305](docs/library.md#corechacha) and [AES-GCM](docs/library.md#coregcm); [X25519 and Ed25519](docs/library.md#corecurve25519), [Ed25519 certificate paths](docs/library.md#corex509); and [how secret-dependent code is checked](docs/crypto-verification.md) |
 | HTTP | [`hosted/http`](docs/library.md#hostedhttp): HTTP/1.1 clients and servers over connections you open |
 | WebAssembly | [a first program on each of the three targets](docs/target-wasm.md), [choosing between them](docs/refine.md#webassembly) and [compiling for the browser](docs/refine.md#browser-webassembly) |
 | firmware | a first program under QEMU, and how to package it for a board, for [Cortex-M](docs/target-cortex-m.md), [RV32](docs/target-rv32.md) and [Xtensa](docs/target-xtensa.md) |
@@ -367,7 +367,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R33.20 — X.509 validation.**
+**Next roadmap item: R33.30 — TLS streams (planned).**
 
 ## Questions, bugs and ideas
 

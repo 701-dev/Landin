@@ -1,13 +1,13 @@
 import core/curve25519
 import core/text
 
---- The supplied clock precedes a validity interval.
+--- the supplied clock precedes a validity interval
 public premature: atom
---- The supplied clock follows a validity interval.
+--- the supplied clock follows a validity interval
 public expired: atom
---- No supplied trust anchor authenticated the path.
+--- no supplied trust anchor authenticated the path
 public untrusted: atom
---- A certificate signature did not verify.
+--- a certificate signature did not verify
 public bad_signature: atom
 --- Reasons for refusing a certificate path.
 public refusal: type = malformed | unsupported | forbidden | mismatch | premature | expired | untrusted | bad_signature
@@ -69,8 +69,8 @@ end link
 
 --- Verify one ordered leaf-first Ed25519 path against one separately
 --- trusted CA certificate. Supply at most three certificates plus the
---- anchor, each at most 8192 bytes. The clock counts UTC seconds since
---- 1970. Servers require an exact ASCII DNS SAN. Client names may be empty.
+--- anchor, each at most 8192 bytes. Use UTC seconds since 1970.
+--- Servers require an exact ASCII DNS SAN. Client names may be empty.
 --- On success use the returned public key to verify possession. No path
 --- discovery, revocation lookup or policy processing is performed.
 public verify: (chain: [][]u8, root: []u8, now: i64, role: purpose, peer: []u8) -> (key: []u8 from chain) ! refusal =

@@ -262,7 +262,7 @@ alongside the serial phases. The register is one file a row under `roadmap/regis
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Current roadmap work: R33.20 — X.509 validation.**
+**Next roadmap item: R33.30 — TLS streams (planned).**
 
 ## Versions
 

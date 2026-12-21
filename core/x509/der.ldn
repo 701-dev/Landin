@@ -1,9 +1,9 @@
 import core/date
 import core/text
 
---- Invalid certificate encoding or field value.
+--- invalid certificate encoding or field value
 public malformed: atom
---- Outside the bounded Ed25519 profile.
+--- outside the bounded Ed25519 profile
 public unsupported: atom
 
 -- Only low tags and lengths through 8192 are needed. Each nested

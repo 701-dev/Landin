@@ -32,6 +32,7 @@ module's own section follows them, grouped by namespace.
 | Open sockets and resolve names | [core/net](../core/net) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
+| Check an Ed25519 certificate chain | [core/x509](../core/x509), [hosted/trust](../hosted/trust) |
 | Encrypt, and agree on a key | [core/chacha](../core/chacha), [core/gcm](../core/gcm), [core/curve25519](../core/curve25519) |
 | Operate on bits, read integers in a byte order, or keep a set of flags | [core/bits](../core/bits) |
 | Compute an elementary or a special function | [core/math](../core/math), [numeric/special](../numeric/special) |
@@ -3411,6 +3412,43 @@ without a context or prehash. See the [verification limits](crypto-verification.
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-curve25519/main.ldn)
 · [Signing](../compiler/tests/fixtures/runtime/crypto-ed25519-sign/main.ldn)
 · [Verification](../compiler/tests/fixtures/runtime/crypto-ed25519-verify/main.ldn)
+
+## core/x509
+
+Call `x509.verify(chain, root, now, role, peer)` with a leaf and up to
+two intermediates, in issuer order, and a separately trusted CA. Each
+certificate is at most 8192 DER bytes. The verifier borrows the input.
+Keep the leaf alive and unchanged while using the returned Ed25519
+public key to verify the peer's proof of possession. For several roots,
+try each authorized root separately. Never trust a certificate simply
+because the peer sent it.
+
+Supply UTC seconds since 1970 from a trusted clock. Both endpoints
+of each validity interval count, including the anchor's. Use
+`x509.server` with an ASCII DNS name. Matching ignores ASCII case and
+uses only exact DNS subject alternative names. With `x509.client`,
+an empty name requests path validation alone. Decide separately which
+clients to authorize.
+
+This narrow v3 profile requires Ed25519 keys and signatures throughout.
+It checks each child signature against its issuer, compares names by
+DER bytes and requires critical CA constraints. It counts every
+intermediate against path length limits. Key usage and extended key
+usage restrict the role when present. Names require nonempty sequences
+of single-valued sets with PrintableString or UTF8String values.
+Wildcards, IP addresses, name constraints, policy processing and unknown
+extensions are outside this profile. It performs no revocation checks.
+The root is a trust input and its own signature is never evidence.
+
+Handle `expired`, `premature`, `mismatch`, `forbidden`, `untrusted`,
+`bad_signature`, `unsupported` and `malformed` as refusals. An error
+describes the first failed check. It says nothing about checks still
+to come.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-x509/main.ldn)
+uses the published rustls WebPKI Ed25519 client chain.
+[Server and refusal cases](../compiler/tests/fixtures/runtime/x509-trust/main.ldn)
+include NIST PKITS 4.1.1 and 4.1.3, both refused at the RSA algorithm.
 
 ## core/bits
 
@@ -7325,6 +7363,23 @@ On Cortex-M0 there is no lock: `platform/cortex_m`'s critical section is
 one.
 
 [Executable example](../compiler/tests/fixtures/runtime/thread-lock-one-thread/main.ldn)
+
+## hosted/trust
+
+Use `trust.system_root` with a file provider and the system's plain PEM
+CA bundle layout (`debian`, `fedora` or `freebsd_bundle`). For a different
+administrator-managed file, give its path to `trust.trusted`. Supply
+separate buffers for the complete file and the base64 encoding of the
+candidate root. A root of 8192 bytes needs 10924 bytes for its encoding.
+
+Only a true result establishes membership. A missing file, a failed read
+or a short buffer fails closed. The adapter checks complete certificate
+blocks and recognizes no auxiliary trust attributes. Use a bundle
+authorized for the intended purpose. These calls do not query Keychain
+or the Windows certificate store. Pass the same unchanged DER root to
+[core/x509](../core/x509) to validate the chain.
+
+[Executable example](../compiler/tests/fixtures/runtime/x509-trust/main.ldn)
 
 ## hosted/workers
 

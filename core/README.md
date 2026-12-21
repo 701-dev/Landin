@@ -80,7 +80,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/io/signal`, `core/iter`, `core/json`, `core/line`, `core/log`, `core/map`, `core/math`,
 `core/mem`, `core/msgpack`, `core/net`, `core/panic`, `core/pool`, `core/random`,
 `core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text`, `core/time`, `core/toml`,
-`core/tree`, `core/vec` and `core/zone`. The numerical methods, and the
+`core/tree`, `core/vec`, `core/x509` and `core/zone`. The numerical methods, and the
 complex and fixed-point numbers they use, are freestanding too and are
 available wherever `core` is, under `numeric` (D4340): `numeric/calculus`,
 `numeric/complex`, `numeric/dense`, `numeric/distribution`, `numeric/filter`,
@@ -110,7 +110,7 @@ read-modify-write, and refuses `core/atomic`'s where a program uses them
 cached provider, `platform/cortex_m/l1`, only a cached firmware profile
 (D970, D972). Their providers retain caller-supplied authority.
 
-`hosted/heap`, `hosted/system`, `hosted/blocking`, `hosted/events`, `hosted/http` and
+`hosted/heap`, `hosted/system`, `hosted/blocking`, `hosted/events`, `hosted/http`, `hosted/trust` and
 `hosted/thread/lock`, the lock threads share state behind, require a hosted
 system. Import the I/O provider, `blocking`, or `events`
 for one whose fibres take turns over the system's event mechanism,
