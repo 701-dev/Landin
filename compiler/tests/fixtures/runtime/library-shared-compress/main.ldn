@@ -1,0 +1,20 @@
+import core/io
+import core/compress
+
+public main: () -> (code: i32) =
+    code = 1
+    mut state: io.memory_space = zeroed
+    mut bytes: [5]u8 = zeroed
+    host := io.memory_over(state, [], [], "ABABABABABAB", bytes, [])
+    state.read_limit = 1
+    state.write_limit = 1
+    compress.encode(host, host, compress.raw, io.input(host), io.out(host), 5) else begin
+        return
+    end
+    return when state.output_used <> 5
+    expected: []u8 = "\x73\x74\x42\x40\x00"
+    for i in usize(0)..<5 do
+        return when bytes[i] <> expected[i]
+    end for
+    code = 42
+end main

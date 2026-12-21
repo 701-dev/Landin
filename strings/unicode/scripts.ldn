@@ -1,0 +1,59 @@
+--  Scripts and their aliases come from the same release as the other
+--  character properties. Code zero is reserved for a failed name lookup.
+
+import core/text
+
+--- The Script of a scalar. Compare with script_named. Codes are local
+--- to this Unicode release. Unassigned values have script Zzzz.
+public script: (scalar: u32) -> (code: u8) =
+    code = primary_script(if scalar > 0x10ffff then 0x10ffff else scalar end if)
+end script
+
+--- The four-letter Unicode alias of a script, or empty for an invalid code.
+public script_name: (code: u8) -> (name: utf8) =
+    name = ""
+    if code > 0 and usize(code) <= lenof script_names then
+        name = script_names[usize(code) - 1]
+    end if
+end script_name
+
+--- Resolve a short or long Script name, ignoring ASCII case, spaces,
+--- hyphens and underscores. An unknown spelling gives zero.
+public script_named: (name: []u8) -> (code: u8) =
+    code = 0
+    mut loose: [48]u8 = zeroed
+    mut count: usize = 0
+    for byte in name do
+        continue when byte == u8(' ') or byte == u8('_') or byte == u8('-')
+        return when count == lenof loose
+        loose[count] = if byte >= u8('A') and byte <= u8('Z') then byte | 0x20
+                       else byte end if
+        inc count
+    end for
+    for alias, index in script_aliases do
+        if text.equal_bytes(text.bytes(alias), loose[0..<count]) then
+            code = script_ids[index]
+            return
+        end if
+    end for
+end script_named
+
+--- The Script_Extensions set, by default just the scalar's Script.
+public script_extensions: (scalar: u32) -> (codes: []u8) =
+    mut group: usize = usize(extension_set(scalar))
+    if group == 0 then
+        group = usize(script(scalar))
+    else
+        group += lenof script_names
+    end if
+    first: usize = usize(script_offsets[group - 1])
+    limit: usize = usize(script_offsets[group])
+    codes = script_pool[first..<limit]
+end script_extensions
+
+--- Last scalar in a run sharing Script and Script_Extensions.
+public script_run_end: (scalar: u32) -> (last: u32) =
+    last = primary_script_run(scalar)
+    other: u32 = extension_set_run(scalar)
+    if other < last then last = other end if
+end script_run_end

@@ -1,0 +1,162 @@
+import core/text
+
+--- Authenticate a server with a DNS name.
+public server: atom
+--- Authenticate a client. An empty name checks only the certificate path.
+public client: atom
+--- Which TLS role the peer must be allowed to perform.
+public purpose: type = server | client
+--- key usage, extended usage or CA constraints forbid this path
+public forbidden: atom
+--- the requested DNS identity is invalid or absent from subjectAltName
+public mismatch: atom
+
+fold: (b: u8) -> (c: u8) =
+    c = if b >= 65 and b <= 90 then b + 32 else b end if
+end fold
+
+-- Exact ASCII DNS labels only. No wildcard, numeric TLD or IP fallback.
+dns: (s: []u8) -> (ok: bool) =
+    ok = false
+    return when lenof s == 0 or lenof s > 253
+    mut width: usize = 0
+    mut letter := false
+    for i in 0..<lenof s do
+        c := fold(s[i])
+        if c == 46 then
+            return when width == 0 or s[i - 1] == 45
+            width = 0
+            letter = false
+        else
+            if c >= 97 and c <= 122 then
+                letter = true
+            elsif c == 45 then
+                return when width == 0
+            else
+                return when c < 48 or c > 57
+            end if
+            inc width
+            return when width > 63
+        end if
+    end for
+    ok = letter and s[lenof s - 1] <> 45
+end dns
+
+names: (v: []u8, peer: []u8) -> (matched: bool) ! malformed | unsupported =
+    list := try only(v, 48)
+    fail malformed when lenof list == 0
+    matched = false
+    mut p: usize = 0
+    while p < lenof list do
+        fail unsupported when list[p] <> 130
+        item := try take(list, p, 130)
+        fail unsupported when not dns(item)
+        if lenof item == lenof peer then
+            mut same := true
+            for i in 0..<lenof item do
+                same = same and fold(item[i]) == fold(peer[i])
+            end for
+            matched = matched or same
+        end if
+    end while
+end names
+
+usage: (v: []u8, ca: bool) -> none ! malformed | forbidden =
+    bits := try only(v, 3)
+    fail malformed when lenof bits < 2 or lenof bits > 3 or bits[0] > 7
+    last := bits[lenof bits - 1]
+    mask := u8(1) << bits[0]
+    fail malformed when (last & (mask - 1)) <> 0 or (last & mask) == 0
+    fail malformed when lenof bits == 3 and last <> 128
+    fail forbidden when lenof bits == 3 or (bits[1] & 0x39) <> 0
+    fail forbidden when ((bits[1] & 4) <> 0) <> ca
+    fail forbidden when not ca and (bits[1] & 128) == 0
+end usage
+
+extended: (v: []u8, role: purpose) -> none ! malformed | forbidden =
+    list := try only(v, 48)
+    mut p: usize = 0
+    mut ok := false
+    while p < lenof list do
+        id := try oid(list, p)
+        if lenof id == 8 and text.equal_bytes(id[0..<7], [43, 6, 1, 5, 5, 7, 3]) then
+            ok = ok or (role == server and id[7] == 1) or (role == client and id[7] == 2)
+        end if
+    end while
+    fail forbidden when not ok
+end extended
+
+constraints: (v: []u8, critical: bool, depth: usize) -> none ! malformed | forbidden | unsupported =
+    seq := try only(v, 48)
+    if depth == 0 then
+        fail forbidden when lenof seq <> 0
+        return
+    end if
+    mut p: usize = 0
+    fail forbidden when not critical or lenof seq == 0
+    flag := try take(seq, p, 1)
+    fail malformed when not text.equal_bytes(flag, [255])
+    if p < lenof seq then
+        limit := try take(seq, p, 2)
+        fail unsupported when lenof limit <> 1 or limit[0] > 127
+        fail forbidden when depth - 1 > usize(limit[0])
+    end if
+    fail malformed when p <> lenof seq
+end constraints
+
+extensions: (s: []u8, depth: usize, role: purpose, peer: []u8) -> none ! malformed | forbidden | unsupported | mismatch =
+    list := try only(s, 48)
+    fail malformed when lenof list == 0
+    mut p: usize = 0
+    mut seen: [128]bool = zeroed
+    mut matched := false
+    while p < lenof list do
+        ext := try take(list, p, 48)
+        mut q: usize = 0
+        id := try oid(ext, q)
+        mut critical := false
+        if q < lenof ext and ext[q] == 1 then
+            flag := try take(ext, q, 1)
+            fail malformed when not text.equal_bytes(flag, [255])
+            critical = true
+        end if
+        v := try take(ext, q, 4)
+        fail malformed when q <> lenof ext
+        mut kind: usize = 0
+        if lenof id == 3 and id[0] == 85 and id[1] == 29 then
+            kind = usize(id[2])
+            fail unsupported when kind == 0
+        elsif not text.equal_bytes(id, [96, 134, 72, 1, 134, 248, 66, 1, 13]) then
+            fail unsupported
+        end if
+        fail malformed when seen[kind]
+        seen[kind] = true
+        if kind == 19 then
+            try constraints(v, critical, depth)
+        elsif kind == 15 then
+            try usage(v, depth > 0)
+        elsif kind == 37 then
+            try extended(v, role)
+        elsif kind == 17 then
+            matched = try names(v, peer)
+        elsif critical then
+            fail unsupported
+        elsif kind == 14 then
+            key_id := try only(v, 4)
+            fail malformed when lenof key_id == 0
+        elsif kind == 35 then
+            info := try only(v, 48)
+            key_id := try only(info, 128)
+            fail malformed when lenof key_id == 0
+        elsif kind == 0 then
+            comment := try only(v, 22)
+            for i in 0..<lenof comment do
+                fail malformed when comment[i] > 127
+            end for
+        else
+            fail unsupported
+        end if
+    end while
+    fail forbidden when depth > 0 and not seen[19]
+    fail mismatch when depth == 0 and lenof peer > 0 and not matched
+end extensions

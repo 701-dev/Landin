@@ -1,0 +1,94 @@
+import core/curve25519
+import core/text
+
+--- the supplied clock precedes a validity interval
+public premature: atom
+--- the supplied clock follows a validity interval
+public expired: atom
+--- no supplied trust anchor authenticated the path
+public untrusted: atom
+--- a certificate signature did not verify
+public bad_signature: atom
+--- Reasons for refusing a certificate path.
+public refusal: type = malformed | unsupported | forbidden | mismatch | premature | expired | untrusted | bad_signature
+
+certificate: type = struct
+    signed: []u8
+    signature: []u8
+    issuer: []u8
+    subject: []u8
+    key: []u8
+end certificate
+
+algorithm: (s: []u8, inout at: usize) -> none ! malformed | unsupported =
+    alg := try take(s, at, 48)
+    fail unsupported when not text.equal_bytes(alg, [6, 3, 43, 101, 112])
+end algorithm
+
+parse: (der: []u8, depth: usize, now: i64, role: purpose, peer: []u8) -> (cert: certificate from der) ! refusal =
+    fail unsupported when lenof der > 8192
+    outer := try only(der, 48)
+    mut p: usize = 0
+    body := try take(outer, p, 48)
+    signed := outer[0..<p]
+    try algorithm(outer, p)
+    sig := try take(outer, p, 3)
+    fail malformed when p <> lenof outer or lenof sig <> 65 or sig[0] <> 0
+    p = 0
+    version := try take(body, p, 160)
+    fail unsupported when not text.equal_bytes(version, [2, 1, 2])
+    serial := try take(body, p, 2)
+    fail malformed when lenof serial == 0 or lenof serial > 20 or serial[0] >= 128
+    fail malformed when serial[0] == 0 and (lenof serial == 1 or serial[1] < 128)
+    try algorithm(body, p)
+    issuer := try name(body, p)
+    validity := try take(body, p, 48)
+    mut q: usize = 0
+    first := try stamp(validity, q)
+    last := try stamp(validity, q)
+    fail malformed when q <> lenof validity or first > last
+    fail expired when now > last
+    fail premature when now < first
+    subject := try name(body, p)
+    spki := try take(body, p, 48)
+    q = 0
+    try algorithm(spki, q)
+    bits := try take(spki, q, 3)
+    fail malformed when q <> lenof spki or lenof bits <> 33 or bits[0] <> 0
+    fail unsupported when p == lenof body
+    ext := try take(body, p, 163)
+    fail malformed when p <> lenof body
+    try extensions(ext, depth, role, peer)
+    cert = (signed: signed, signature: sig[1..<65], issuer: issuer, subject: subject, key: bits[1..<33])
+end parse
+
+link: (child: certificate, parent: certificate) -> none ! untrusted | bad_signature =
+    fail untrusted when not text.equal_bytes(child.issuer, parent.subject)
+    fail bad_signature when not curve25519.ed_verify(parent.key, child.signed, child.signature)
+end link
+
+--- Verify one ordered leaf-first Ed25519 path against one separately
+--- trusted CA certificate. Supply at most three certificates plus the
+--- anchor, each at most 8192 bytes. Use UTC seconds since 1970.
+--- Servers require an exact ASCII DNS SAN. Client names may be empty.
+--- On success use the returned public key to verify possession. No path
+--- discovery, revocation lookup or policy processing is performed.
+public verify: (chain: [][]u8, root: []u8, now: i64, role: purpose, peer: []u8) -> (key: []u8 from chain) ! refusal =
+    fail untrusted when lenof chain == 0 or lenof root == 0
+    fail unsupported when lenof chain > 3
+    fail mismatch when (role == server or lenof peer > 0) and not dns(peer)
+    mut child := try parse(chain[0], 0, now, role, peer)
+    key = child.key
+    fail malformed when not curve25519.ed_valid_key(key)
+    for i in 1..<lenof chain do
+        parent := try parse(chain[i], i, now, role, peer)
+        fail untrusted when text.equal_bytes(chain[i], root)
+        for j in 0..<i do
+            fail untrusted when text.equal_bytes(chain[i], chain[j])
+        end for
+        try link(child, parent)
+        child = parent
+    end for
+    anchor := try parse(root, lenof chain, now, role, peer)
+    try link(child, anchor)
+end verify
