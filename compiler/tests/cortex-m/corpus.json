@@ -1711,6 +1711,9 @@
       "profile_limit": "selected-image",
       "reason": "Every part of a placeholder's specification over integers, floats, text and a program's own types, with both float writers, takes the image to 46,788 bytes of flash at size/off, over the 32 KiB profile by 14,020, and 85,196 at none/off. Each profile still attempts execution; the mps2-an500 lane and the Xtensa lanes execute it; this image limit is not runtime evidence."
     },
+    "runtime/core-text-locations": {
+      "mode": "execute"
+    },
     "runtime/core-text-parse-radix": {
       "mode": "execute"
     },
