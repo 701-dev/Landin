@@ -2868,7 +2868,7 @@ Reconnect an SSE reader by event ID and bound queues for slow readers.
 
 ### R33.80 — Compression
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Stream DEFLATE, zlib and gzip with caller-selected output limits.
