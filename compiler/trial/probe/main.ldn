@@ -1,0 +1,54 @@
+import core/arena
+import core/mem
+import core/text/locations
+
+extern(c) putchar: (value: i32) -> (written: i32)
+
+tag: (value: i32) -> (same: i32) =
+    _ = putchar(value)
+    same = value
+end tag
+
+pair: (left: i32, right: i32) -> (value: i32) =
+    value = left * 10 + right
+end pair
+
+fill: (room: []mut usize) -> (count: usize) ! locations.exhausted =
+    count = try locations.index_lines("X\n", room)
+end fill
+
+public main: () -> (code: i32) =
+    code = 1
+    mut data: [4]u8 = zeroed
+    data[1] = 7
+    copy: [4]u8 = data
+    alias: []mut u8 = data[1..<3]
+    alias[0] = 255
+    return when data[1] <> 255 or copy[1] <> 7 or lenof alias <> 2
+    low: i32 = -2147483648
+    high: i32 = 2147483647
+    return when low + high <> -1
+    max: usize = 18446744073709551615
+    return when max / 2 <> 9223372036854775807
+    return when pair(tag(65), tag(66)) <> 716
+    mut room: [2]usize = zeroed
+    short: usize = fill(room[0..<1]) else 99
+    full: usize = fill(room) else 99
+    return when short <> 99 or full <> 2 or room[1] <> 2
+    word: usize = 258
+    byte: ptr u8 = ptr(usize(addr word))
+    return when byte.val <> 2 or sizeof usize <> 8
+    mut state: arena.space = zeroed
+    memory := arena.over_unchecked(state, addr data[0], 4)
+    block := mem.allocate(memory, usize(4), usize(1)) else begin
+        return
+    end
+    return when arena.length(memory) <> 4
+    arena.release(memory)
+    return when arena.length(memory) <> 0
+    again := mem.allocate(memory, usize(4), usize(1)) else begin
+        return
+    end
+    return when again <> block
+    code = 42
+end main

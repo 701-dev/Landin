@@ -1,0 +1,104 @@
+--  Compile a stream transducer to Linux amd64 assembly on stdout.
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+fixed if compiler.arch == arm64 then
+    unsupported: bool = true
+else
+    unsupported: bool = false
+end if
+
+emit: (text: []u8) -> none =
+    mut cursor: usize = 0
+    while cursor < lenof text do
+        _ = putchar(i32(text[cursor]))
+        inc cursor
+    end while
+end emit
+
+decimal: (value: i32) -> none =
+    if value >= 10 then
+        decimal(value / 10)
+    end if
+    _ = putchar(48 + value - value / 10 * 10)
+end decimal
+
+public main: () -> (code: i32) =
+    code = 1
+    return when unsupported
+    emit(".data\nfmt: .byte 37,100,0\n.text\n.globl main\nmain: push %rbx\n")
+    mut op: i32 = getchar()
+    while op >= 0 do
+        if op == 114 then
+            emit("call getchar\nmov %eax,%ebx\n")
+        elsif op == 112 then
+            emit("mov %ebx,%edi\ncall putchar\n")
+        elsif op == 100 then
+            emit("lea fmt(%rip),%rdi\nmov %ebx,%esi\nxor %eax,%eax\ncall printf\n")
+        elsif op == 58 then
+            emit(".L")
+            label: i32 = getchar()
+            if label < 0 then
+                emit("syntax error\n")
+                return
+            end if
+            _ = putchar(label)
+            emit(":\n")
+        elsif op == 62 then
+            emit("jmp .L")
+            label: i32 = getchar()
+            if label < 0 then
+                emit("syntax error\n")
+                return
+            end if
+            _ = putchar(label)
+            emit("\n")
+        elsif op == 33 then
+            emit("cmp $-1,%ebx\nje .L")
+            label: i32 = getchar()
+            if label < 0 then
+                emit("syntax error\n")
+                return
+            end if
+            _ = putchar(label)
+            emit("\n")
+        elsif op == 63 then
+            emit("cmp $")
+            compared: i32 = getchar()
+            if compared < 0 then
+                emit("syntax error\n")
+                return
+            end if
+            decimal(compared)
+            emit(",%ebx\nje .L")
+            label: i32 = getchar()
+            if label < 0 then
+                emit("syntax error\n")
+                return
+            end if
+            _ = putchar(label)
+            emit("\n")
+        elsif op == 43 then
+            emit("xor %eax,%eax\npop %rbx\nret\n")
+        elsif op == 45 then
+            emit("mov $1,%eax\npop %rbx\nret\n")
+        elsif op == 34 then
+            mut value: i32 = getchar()
+            while value <> 34 do
+                if value < 0 then
+                    emit("syntax error\n")
+                    return
+                end if
+                emit("mov $")
+                decimal(value)
+                emit(",%edi\ncall putchar\n")
+                value = getchar()
+            end while
+        elsif op <> 10 and op <> 32 then
+            emit("syntax error\n")
+            return
+        end if
+        op = getchar()
+    end while
+    code = 0
+end main

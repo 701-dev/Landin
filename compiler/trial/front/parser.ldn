@@ -1,0 +1,162 @@
+--  Structural pass for the bootstrap sources. Tokens borrow byte spans.
+import core/text/locations
+
+public token: type = struct
+    first: usize
+    limit: usize
+    kind: u8
+end token
+
+letter: (value: u8) -> (yes: bool) =
+    yes = value == 95 or (value >= 65 and value <= 90) or (value >= 97 and value <= 122)
+end letter
+
+digit: (value: u8) -> (yes: bool) =
+    yes = value >= 48 and value <= 57
+end digit
+
+--  Kinds 0 through 4 are EOF, name, decimal, string and invalid.
+--  Punctuation takes its first byte.
+public scan: (source: []u8, offset: usize) -> (item: token) =
+    mut i: usize = offset
+    while i < lenof source do
+        if source[i] == 45 and i + 1 < lenof source and source[i + 1] == 45 then
+            while i < lenof source and source[i] <> 13 and source[i] <> 10 do
+                inc i
+            end while
+        elsif source[i] == 32 or source[i] == 10 or source[i] == 13 or source[i] == 9 then
+            inc i
+        else
+            first: usize = i
+            mut kind: u8 = source[i]
+            inc i
+            if letter(kind) then
+                kind = 1
+                while i < lenof source and (letter(source[i]) or digit(source[i])) do
+                    inc i
+                end while
+            elsif digit(kind) then
+                kind = 2
+                while i < lenof source and digit(source[i]) do
+                    inc i
+                end while
+            elsif kind == 34 then
+                kind = 4
+                while i < lenof source and source[i] <> 34 and source[i] >= 32 do
+                    if source[i] == 92 and i + 1 < lenof source then
+                        inc i
+                    end if
+                    inc i
+                end while
+                if i < lenof source and source[i] == 34 then
+                    inc i
+                    kind = 3
+                end if
+            elsif kind < 32 or kind >= 127 then
+                kind = 4
+            elsif i < lenof source then
+                next: u8 = source[i]
+                if (kind == 45 or kind == 60) and next == 62 then
+                    inc i
+                elsif (kind == 61 or kind == 60 or kind == 62 or kind == 58) and next == 61 then
+                    inc i
+                elsif kind == 46 and next == 46 and i + 1 < lenof source and source[i + 1] == 60 then
+                    i = i + 2
+                end if
+            end if
+            item = (first: first, limit: i, kind: kind)
+            return
+        end if
+    end while
+    item = (first: i, limit: i, kind: 0)
+end scan
+
+--  A routine header starts with a colon and an opening parenthesis.
+--  Read its name/type pairs (simple or slice types), arrow and result.
+--  Return the first unexpected token, or one past EOF on success.
+header: (source: []u8, after_open: usize) -> (bad: usize) =
+    mut part: token = scan(source, after_open)
+    while part.kind <> 41 do
+        bad = part.first
+        return when part.kind <> 1
+        part = scan(source, part.limit)
+        bad = part.first
+        return when part.kind <> 58
+        part = scan(source, part.limit)
+        if part.kind == 91 then
+            part = scan(source, part.limit)
+            bad = part.first
+            return when part.kind <> 93
+            part = scan(source, part.limit)
+        end if
+        bad = part.first
+        return when part.kind <> 1
+        part = scan(source, part.limit)
+        if part.kind == 1 then
+            part = scan(source, part.limit)
+        end if
+        if part.kind == 44 then
+            part = scan(source, part.limit)
+            bad = part.first
+            return when part.kind == 41
+        elsif part.kind <> 41 then
+            bad = part.first
+            return
+        end if
+    end while
+    part = scan(source, part.limit)
+    bad = part.first
+    return when part.kind <> 45 or part.limit - part.first <> 2
+    part = scan(source, part.limit)
+    bad = part.first
+    return when part.kind <> 40 and part.kind <> 1
+    bad = lenof source + 1
+end header
+
+--  Parse nested argument, index and aggregate lists. Reject missing
+--  elements, unmatched delimiters and unterminated strings at their byte.
+public parse: (source: []u8, stack: []mut u8) -> (offset: usize) =
+    mut depth: usize = 0
+    mut previous: u8 = 0
+    mut item: token = scan(source, 0)
+    while item.kind <> 0 do
+        offset = item.first
+        k: u8 = item.kind
+        return when k == 4
+        if depth == 0 and previous == 58 and k == 40 then
+            bad: usize = header(source, item.limit)
+            if bad <= lenof source then
+                offset = bad
+                return
+            end if
+        end if
+        if k == 40 or k == 91 then
+            return when depth == lenof stack
+            stack[depth] = k
+            inc depth
+        elsif k == 41 or k == 93 then
+            return when depth == 0 or previous == 44
+            dec depth
+            return when k == 41 and stack[depth] <> 40
+            return when k == 93 and stack[depth] <> 91
+        elsif k == 44 then
+            return when depth == 0 or previous == 40 or previous == 91 or previous == 44
+        end if
+        previous = k
+        item = scan(source, item.limit)
+    end while
+    offset = lenof source
+    if depth == 0 then
+        inc offset
+    end if
+end parse
+
+--  Success points one past EOF. A syntax error points to the bad token.
+public diagnose: (source: []u8, starts: []mut usize, stack: []mut u8) -> (result: usize) ! locations.exhausted | locations.outside =
+    count: usize = try locations.index_lines(source, starts)
+    offset: usize = parse(source, stack)
+    result = 0
+    return when offset > lenof source
+    place: locations.location = try locations.locate(source, starts[0..<count], offset)
+    result = place.line * 100000 + place.column
+end diagnose

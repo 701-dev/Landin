@@ -1,0 +1,35 @@
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+number: (value: usize) -> none =
+    if value >= 10 then
+        number(value / 10)
+    end if
+    _ = putchar(i32(48 + value - value / 10 * 10))
+end number
+
+public main: () -> (code: i32) =
+    code = 2
+    mut source: [65536]u8 = zeroed
+    mut starts: [4096]usize = zeroed
+    mut stack: [128]u8 = zeroed
+    mut used: usize = 0
+    mut value: i32 = getchar()
+    while value >= 0 do
+        return when used == lenof source
+        source[used] = u8(value)
+        inc used
+        value = getchar()
+    end while
+    problem: usize = diagnose(source[0..<used], starts, stack) else 1
+    return when problem == 1
+    code = 1
+    if problem > 0 then
+        number(problem / 100000)
+        _ = putchar(58)
+        number(problem - problem / 100000 * 100000)
+        _ = putchar(10)
+        return
+    end if
+    code = 0
+end main
