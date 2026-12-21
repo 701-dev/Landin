@@ -1,0 +1,350 @@
+import hosted/sql
+
+linker.library("odbc")
+
+extern(c) link(symbol: "SQLAllocHandle") native_alloc_handle:
+    (kind: i16, parent: usize, result: ptr mut usize) -> (rc: i16)
+extern(c) link(symbol: "SQLFreeHandle") native_free_handle:
+    (kind: i16, handle: usize) -> (rc: i16)
+extern(c) link(symbol: "SQLSetEnvAttr") native_set_env_attr:
+    (env: usize, attribute: i32, setting: usize, size: i32) -> (rc: i16)
+extern(c) link(symbol: "SQLDriverConnect") native_driver_connect:
+    (db: usize, window: usize, source: usize, length: i16, output: usize, capacity: i16, actual: usize, mode: u16) -> (rc: i16)
+extern(c) link(symbol: "SQLDisconnect") native_disconnect:
+    (db: usize) -> (rc: i16)
+extern(c) link(symbol: "SQLGetDiagRec") native_get_diag_rec:
+    (kind: i16, handle: usize, record: i16, state: ptr mut u8, native: ptr mut i32, message: ptr mut u8, capacity: i16, actual: ptr mut i16) -> (rc: i16)
+extern(c) link(symbol: "SQLGetInfo") native_get_info:
+    (db: usize, info: u16, output: ptr mut u16, capacity: i16, actual: usize) -> (rc: i16)
+extern(c) link(symbol: "SQLSetConnectAttr") native_set_connect_attr:
+    (db: usize, attribute: i32, setting: usize, size: i32) -> (rc: i16)
+extern(c) link(symbol: "SQLEndTran") native_end_tran:
+    (kind: i16, handle: usize, action: i16) -> (rc: i16)
+extern(c) link(symbol: "SQLPrepare") native_prepare:
+    (stmt: usize, source: usize, length: i32) -> (rc: i16)
+extern(c) link(symbol: "SQLNumParams") native_num_params:
+    (stmt: usize, count: ptr mut i16) -> (rc: i16)
+extern(c) link(symbol: "SQLBindParameter") native_bind_parameter:
+    (stmt: usize, slot: u16, direction: i16, representation: i16, target: i16, width: usize, scale: i16, data: usize, capacity: isize, indicator: ptr mut isize) -> (rc: i16)
+extern(c) link(symbol: "SQLExecute") native_execute:
+    (stmt: usize) -> (rc: i16)
+extern(c) link(symbol: "SQLNumResultCols") native_num_result_cols:
+    (stmt: usize, count: ptr mut i16) -> (rc: i16)
+extern(c) link(symbol: "SQLDescribeCol") native_describe_col:
+    (stmt: usize, slot: u16, name: usize, capacity: i16, length: usize, kind: ptr mut i16, width: usize, scale: usize, nullable: usize) -> (rc: i16)
+extern(c) link(symbol: "SQLBindCol") native_bind_col:
+    (stmt: usize, slot: u16, representation: i16, data: usize, capacity: isize, indicator: ptr mut isize) -> (rc: i16)
+extern(c) link(symbol: "SQLFetch") native_fetch:
+    (stmt: usize) -> (rc: i16)
+
+--- A copied first ODBC diagnostic record. Read message up to its zero byte.
+public diagnostic: type = struct
+    state: [6]u8
+    native: i32
+    message: [512]u8
+end diagnostic
+
+--- SQL_TXN_CAPABLE and SQL_MAX_CONCURRENT_ACTIVITIES from SQLGetInfo.
+public capabilities: type = struct
+    transactions: u16
+    activities: u16
+end capabilities
+
+--- Storage retained by ODBC through execution and fetch.
+public cell: type = struct
+    code: i16
+    number: i64
+    fraction: f64
+    size: usize
+    indicator: isize
+    bytes: [4097]u8
+end cell
+
+--- Zero before opening. Keep this storage stationary until close.
+--- Leave all fields except last and support to the driver.
+public workspace: type = struct
+    last: diagnostic
+    support: capabilities
+    environment: usize
+    handle: usize
+    connected: bool
+    manual: bool
+    released: bool
+    statement: usize
+    parameters: i16
+    columns: i16
+    inputs: [16]cell
+    outputs: [16]cell
+end workspace
+
+--- A borrowed connection to caller storage.
+public connection: type = struct
+    store: ptr mut workspace
+end connection
+
+check_result: (w: ptr mut workspace, kind: i16, handle: usize, rc: i16)
+              -> none ! sql.failure =
+    return when rc == 0
+    w.val.last = zeroed
+    mut length: i16 = 0
+    _ = native_get_diag_rec(kind, handle, 1, addr w.val.last.state[0],
+                            addr w.val.last.native, addr w.val.last.message[0], 512, addr length)
+    fail sql.database_error when rc <> 1
+end check_result
+
+check_statement: (w: ptr mut workspace, rc: i16) -> none ! sql.failure =
+    try check_result(w, 3, w.val.statement, rc)
+end check_statement
+
+check_connection: (w: ptr mut workspace, rc: i16) -> none ! sql.failure =
+    try check_result(w, 2, w.val.handle, rc)
+end check_connection
+
+active: (self: connection) -> (yes: bool) =
+    yes = self.store.val.manual
+end active
+
+transact: (self: connection, change: sql.action) -> none ! sql.failure =
+    w := self.store
+    fail sql.invalid when not w.val.connected or active(self) == (change == sql.start)
+    fail sql.busy when w.val.statement <> 0
+    fail sql.invalid when w.val.support.transactions == 0
+    if change == sql.start then
+        try check_connection(w, native_set_connect_attr(w.val.handle, 102, 0, 0))
+        w.val.manual = true
+    else
+        mode: i16 = if change == sql.commit then 0 else 1 end if
+        try check_connection(w, native_end_tran(2, w.val.handle, mode))
+        try check_connection(w, native_set_connect_attr(w.val.handle, 102, 1, 0))
+        w.val.manual = false
+    end if
+end transact
+
+--- Roll back outstanding work and release handles. Retry after failure.
+public close: (db: connection) -> none ! sql.failure =
+    w := db.store
+    -- If freeing a consumed statement failed, the connection owns the retry.
+    if w.val.released then try release(w) end if
+    fail sql.busy when w.val.statement <> 0
+    if active(db) then try transact(db, sql.rollback) end if
+    if w.val.connected then
+        try check_connection(w, native_disconnect(w.val.handle))
+        w.val.connected = false
+    end if
+    if w.val.handle <> 0 then
+        try check_connection(w, native_free_handle(2, w.val.handle))
+        w.val.handle = 0
+    end if
+    if w.val.environment <> 0 then
+        try check_result(w, 1, w.val.environment, native_free_handle(1, w.val.environment))
+        w.val.environment = 0
+    end if
+end close
+
+connect: (w: ptr mut workspace, settings: []u8) -> none ! sql.failure =
+    fail sql.invalid when lenof settings == 0 or lenof settings > 32767
+    for b in settings do
+        fail sql.invalid when b == 0
+    end for
+    fail sql.database_error when native_alloc_handle(1, 0, addr w.val.environment) <> 0
+    env := w.val.environment
+    try check_result(w, 1, env, native_set_env_attr(env, 200, 3, 0))
+    try check_result(w, 1, env, native_alloc_handle(2, env, addr w.val.handle))
+    try check_connection(w, native_driver_connect(w.val.handle, 0, usize(addr settings[0]),
+                                                  i16(lenof settings), 0, 0, 0, 0))
+    w.val.connected = true
+    try check_connection(w, native_get_info(w.val.handle, 46, addr w.val.support.transactions, 2, 0))
+    try check_connection(w, native_get_info(w.val.handle, 1, addr w.val.support.activities, 2, 0))
+end connect
+
+--- Connect without prompting using a driver-manager connection string.
+public open: (w: ptr mut workspace, settings: []u8) -> (db: connection from w) ! sql.failure =
+    fail sql.busy when w.val.environment <> 0
+    db.store = w
+    w.val.last = zeroed
+    connect(w, settings) else (problem)
+        close(db) else none
+        fail problem
+    end
+end open
+
+finish: (self: connection, inout s: sql.statement) -> none ! sql.failure =
+    return when s.handle == 0
+    w := self.store
+    fail sql.invalid when s.owner <> w.val.handle or s.handle <> w.val.statement
+    s = zeroed
+    w.val.released = true
+    try release(w)
+end finish
+
+release: (w: ptr mut workspace) -> none ! sql.failure =
+    try check_statement(w, native_free_handle(3, w.val.statement))
+    w.val.statement = 0
+    w.val.released = false
+end release
+
+prepare: (self: connection, source: []u8) -> (s: sql.statement) ! sql.failure =
+    w := self.store
+    fail sql.invalid when not w.val.connected or lenof source == 0 or lenof source > 2147483647
+    fail sql.busy when w.val.statement <> 0
+    for b in source do
+        fail sql.invalid when b == 0
+    end for
+    try check_connection(w, native_alloc_handle(3, w.val.handle, addr w.val.statement))
+    s = (handle: w.val.statement, owner: w.val.handle, started: false, row: false)
+    configure(w, source) else (problem)
+        finish(self, s) else none
+        fail problem
+    end
+end prepare
+
+configure: (w: ptr mut workspace, source: []u8) -> none ! sql.failure =
+    try check_statement(w, native_prepare(w.val.statement, usize(addr source[0]), i32(lenof source)))
+    try check_statement(w, native_num_params(w.val.statement, addr w.val.parameters))
+    fail sql.invalid when w.val.parameters < 0 or w.val.parameters > 16
+    for i in usize(0)..<usize(w.val.parameters) do
+        w.val.inputs[i].code = 0
+    end for
+end configure
+
+bind: (self: connection, inout s: sql.statement, position: usize,
+       item: sql.value, bytes: []u8) -> none ! sql.failure =
+    w := self.store
+    fail sql.invalid when s.owner <> w.val.handle or s.handle == 0 or s.started
+    fail sql.invalid when position == 0 or position > usize(w.val.parameters)
+    c := addr w.val.inputs[position - 1]
+    if item.tag == sql.string_value or item.tag == sql.binary then
+        fail sql.invalid when item.size > lenof bytes or item.size > 4096
+        for i in usize(0)..<item.size do
+            c.val.bytes[i] = bytes[i]
+        end for
+        c.val.bytes[item.size] = 0
+    end if
+    c.val.code = representation(item.tag)
+    c.val.number = item.number
+    c.val.fraction = item.fraction
+    c.val.size = item.size
+end bind
+
+-- ODBC C types SQL_C_SBIGINT, SQL_C_DOUBLE, SQL_C_BINARY and SQL_C_CHAR.
+representation: (tag: sql.kind) -> (code: i16) =
+    if tag == sql.integer then code = -25
+    elsif tag == sql.real then code = 8
+    elsif tag == sql.binary then code = -2
+    elsif tag == sql.missing then code = 0
+    else code = 1
+    end if
+end representation
+
+payload: (c: ptr mut cell) -> (location: usize) =
+    if c.val.code == -25 then location = usize(addr c.val.number)
+    elsif c.val.code == 8 then location = usize(addr c.val.fraction)
+    else location = usize(addr c.val.bytes[0])
+    end if
+end payload
+
+send_input: (w: ptr mut workspace, i: usize) -> none ! sql.failure =
+    c := addr w.val.inputs[i]
+    tag := c.val.code
+    mut target: i16 = 12
+    mut width: usize = 1
+    c.val.indicator = 8
+    if tag == -25 then
+        target = -5
+        width = 19
+    elsif tag == 8 then
+        target = 8
+        width = 15
+    elsif tag == 0 then
+        c.val.indicator = -1
+    else
+        if tag == -2 then target = -3 end if
+        if c.val.size > 0 then width = c.val.size end if
+        c.val.indicator = isize(c.val.size)
+    end if
+    input_code: i16 = if tag == 0 then 1 else tag end if
+    capacity: isize = if tag == -25 or tag == 8 then 8 else 4097 end if
+    try check_statement(w, native_bind_parameter(w.val.statement, u16(i + 1), 1,
+                                                 input_code, target, width, 0, payload(c),
+                                                 capacity, addr c.val.indicator))
+end send_input
+
+receive: (w: ptr mut workspace, i: usize) -> none ! sql.failure =
+    c := addr w.val.outputs[i]
+    mut kind: i16 = 0
+    slot := u16(i + 1)
+    try check_statement(w, native_describe_col(w.val.statement, slot, 0, 0, 0, addr kind, 0, 0, 0))
+    mut capacity: isize = 8
+    if kind == -6 or kind == -5 or kind == 4 or kind == 5 then
+        c.val.code = -25
+    elsif kind == 6 or kind == 7 or kind == 8 then
+        c.val.code = 8
+    elsif kind == -2 or kind == -3 or kind == -4 then
+        c.val.code = -2
+        capacity = 4096
+    elsif kind == 1 or kind == 12 or kind == -1 or kind == -8 or kind == -9 or kind == -10 then
+        c.val.code = 1
+        capacity = 4097
+    else
+        fail sql.invalid
+    end if
+    try check_statement(w, native_bind_col(w.val.statement, slot, c.val.code,
+                                           payload(c), capacity, addr c.val.indicator))
+end receive
+
+step: (self: connection, inout s: sql.statement) -> (row: bool) ! sql.failure =
+    w := self.store
+    fail sql.invalid when s.owner <> w.val.handle or s.handle == 0 or (s.started and not s.row)
+    row = false
+    s.row = false
+    if not s.started then
+        s.started = true
+        for i in usize(0)..<usize(w.val.parameters) do
+            try send_input(w, i)
+        end for
+        result := native_execute(s.handle)
+        return when result == 100
+        try check_statement(w, result)
+        try check_statement(w, native_num_result_cols(s.handle, addr w.val.columns))
+        fail sql.invalid when w.val.columns < 0 or w.val.columns > 16
+        return when w.val.columns == 0
+        for i in usize(0)..<usize(w.val.columns) do
+            try receive(w, i)
+        end for
+    end if
+    rc := native_fetch(s.handle)
+    return when rc == 100
+    try check_statement(w, rc)
+    -- Refuse lossy conversions and truncation even on success with info.
+    fail sql.database_error when rc == 1
+    s.row = true
+    row = true
+end step
+
+column: (self: connection, s: sql.statement, index: usize, into: []mut u8)
+        -> (item: sql.value) ! sql.failure =
+    w := self.store
+    fail sql.invalid when s.owner <> w.val.handle or not s.row or index >= usize(w.val.columns)
+    c := addr w.val.outputs[index]
+    item = (tag: sql.missing, number: 0, fraction: 0.0, size: 0)
+    return when c.val.indicator == -1
+    if c.val.code == -25 then
+        item.tag = sql.integer
+        item.number = c.val.number
+    elsif c.val.code == 8 then
+        item.tag = sql.real
+        item.fraction = c.val.fraction
+    else
+        item.tag = if c.val.code == -2 then sql.binary else sql.string_value end if
+        fail sql.database_error when c.val.indicator < 0 or c.val.indicator > 4096
+        item.size = usize(c.val.indicator)
+        fail sql.short_buffer when item.size > lenof into
+        for i in usize(0)..<item.size do
+            into[i] = c.val.bytes[i]
+        end for
+    end if
+end column
+
+connection is sql.driver
+    (prepare: prepare, bind: bind, step: step, column: column,
+     finish: finish, transact: transact, active: active)
