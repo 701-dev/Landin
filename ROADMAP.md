@@ -3085,7 +3085,7 @@ under their size limit. Batch 64 gate 50853103772 passed.
 
 ### R33.165 — Interactive terminal line editing
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Provide a reusable hosted line editor with prompts, cursor and word
