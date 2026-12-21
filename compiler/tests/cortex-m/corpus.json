@@ -4149,6 +4149,11 @@
     "runtime/library-shared-time": {
       "mode": "execute"
     },
+    "runtime/library-shared-tls": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The stream's two record buffers and send scratch alone exceed the reference stack reservation."
+    },
     "runtime/library-shared-toml": {
       "mode": "execute"
     },
