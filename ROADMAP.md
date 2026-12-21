@@ -3537,7 +3537,7 @@ the packages, licences, generated inputs and offline recipe for amd64
 and arm64. Including the security archive resolved the libc header
 mismatch. On amd64 the distribution Ada compiler rejected five
 conversions before linking. The log measures that failure. Arm64 has
-package evidence only. Q-1437 sets the provisional trial budget. Gate
+package evidence only. Q-1437 sets the trial budget. Gate
 run 50814481206 passed (60 jobs).
 
 ### R35.20 — Translate only what the first native compiler needs
@@ -3572,7 +3572,7 @@ Native arm64 bootstrap and the reference budgets remain unmeasured. Batch 64 gat
 
 ### R35.30 — Choose the smallest sufficient bootstrap
 
-Status: active
+Status: complete
 Depends on: R35.20
 Review: required
 
@@ -3588,6 +3588,12 @@ with no public language, performance or backwards compatibility commitment.
 Exit evidence: a working trial, cost and dependency report for the first
 adequate route, or a documented blocker for the migration decision. A
 failed trial closes R35.20 only with the reproducer and failed criterion.
+
+Done: Keep Python generating Python for the trial. The seed used to
+refuse arm64. Both stream compilers now rebuild byte for byte, on
+native amd64 and emulated arm64. The [route comparison](roadmap/inputs/debian-bootstrap.md#bootstrap-choice)
+records two clean offline Debian runs and the migration blocker.
+Neither reference machine has a native measurement against Q-1437.
 
 ### R35 gate
 
