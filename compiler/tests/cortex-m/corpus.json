@@ -4107,6 +4107,9 @@
         }
       }
     },
+    "runtime/library-shared-png": {
+      "mode": "execute"
+    },
     "runtime/library-shared-polynomial": {
       "mode": "execute"
     },
