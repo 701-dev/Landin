@@ -1,0 +1,74 @@
+--  The editor admits only complete UTF-8 input and stores its cursor at
+--  a grapheme boundary. Reuse that invariant instead of rescanning the
+--  entire line each time the cursor advances.
+import core/text
+import strings/unicode
+
+line_text: (s: []u8) -> (source: utf8 from s) =
+    unchecked begin
+        source = compiler.utf8_unvalidated(s)
+    end unchecked
+end line_text
+
+cluster_end: (s: []u8, start: usize) -> (after: usize) =
+    position := unicode.grapheme_end(line_text(s), text.from_offset(s, start))
+    after = text.offset(position)
+end cluster_end
+
+--  Each consecutive pair is a half-open range. The number of endpoints
+--  through the scalar is odd exactly when the scalar is in a range.
+in_width_ranges: (scalar: u32, ends: []u32) -> (yes: bool) =
+    mut low: usize = 0
+    mut high: usize = lenof ends
+    while low < high do
+        middle: usize = low + (high - low) / 2
+        if ends[middle] <= scalar then
+            low = middle + 1
+        else
+            high = middle
+        end if
+    end while
+    yes = low & 1 <> 0
+end in_width_ranges
+
+invisible: (scalar: u32) -> (yes: bool) =
+    --  Hangul medial and final jamo attach to a leading jamo.
+    yes = true
+    return when scalar >= 0x1160 and scalar <= 0x11ff
+      or scalar >= 0xd7b0 and scalar <= 0xd7ff
+    yes = match unicode.category(scalar)
+        unicode.nonspacing_mark: true
+        unicode.enclosing_mark: true
+        unicode.spacing_mark: true
+        unicode.format: true
+        unicode.control: true
+        _: false
+    end match
+end invisible
+
+--  One cluster occupies the width of its widest visible constituent.
+--  Ambiguous characters are narrow. A flag, keycap, emoji presentation
+--  sequence or joined family occupies two columns in this terminal model.
+cells: (cluster: []u8) -> (width: usize) =
+    width = 0
+    mut previous: u32 = 0
+    for scalar in line_text(cluster) do
+        if scalar == 0xfe0f and in_width_ranges(previous, emoji_variants)
+          or scalar == 0x20e3 and (previous == 0x23 or previous == 0x2a
+                                   or previous >= 0x30 and previous <= 0x39)
+        then
+            width = 2
+            return
+        end if
+        previous = scalar
+        if scalar >= 0x20 and scalar <= 0x7e then
+            width = 1
+        elsif not invisible(scalar) then
+            if in_width_ranges(scalar, double_cells) then
+                width = 2
+                return
+            end if
+            width = 1
+        end if
+    end for
+end cells

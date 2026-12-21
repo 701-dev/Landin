@@ -1,0 +1,153 @@
+import core/mem
+import core/text
+import hosted/lineedit
+import hosted/system
+import hosted/thread
+import platform/posix
+
+mut past: lineedit.history = zeroed
+mut backing: [131072]u8 = zeroed
+mut terminal: posix.descriptor = posix.descriptor(0)
+
+finish: (prefix: []u8, room: []mut u8) -> (count: usize) =
+    count = 0
+    return when not text.equal_bytes(prefix, "ab") or lenof room < 2
+    posix.set_window_size(terminal, (rows: 12, columns: 6, width: 0, height: 0))
+        else (why) _ = why return end
+    room[0] = 99
+    room[1] = 100
+    count = 2
+end finish
+
+session: type = struct
+    controller: posix.descriptor
+    keys: []u8
+end session
+
+failed: atom
+problem: type = failed | mem.out_of_memory
+
+--  Wait for the prompt before typing, so the line discipline cannot
+--  interpret the test's Ctrl-C, Backspace or carriage return.
+type_keys: (inout state: session) -> none ! problem =
+    mut prompt: [6]u8 = zeroed
+    mut used: usize = 0
+    while used < lenof prompt do
+        mut watched: [1]posix.poll_entry =
+            [posix.watch(state.controller, posix.poll_input)]
+        ready := posix.poll(watched, 5000) else (why) _ = why fail failed end
+        fail failed when ready == 0
+        n := posix.read(state.controller, prompt[used..<6])
+            else (why) _ = why fail failed end
+        fail failed when n == 0
+        used += n
+    end while
+    sent := posix.write(state.controller, state.keys) else (why) _ = why fail failed end
+    fail failed when sent <> lenof state.keys or not text.equal_bytes(prompt, "\r\x1b[2K>")
+end type_keys
+
+replay: (keys: []u8, remember: bool, expected: []u8, screen: []u8,
+         outcome: i32) -> none ! problem =
+    pair := posix.open_pseudo_terminal() else (why) _ = why fail failed end
+    defer posix.close(pair.controller) else none
+    defer posix.close(pair.terminal) else none
+    terminal = pair.terminal
+    posix.set_window_size(terminal, (rows: 24, columns: 80, width: 0, height: 0))
+        else (why) _ = why fail failed end
+    original := posix.terminal_mode_of(terminal) else (why) _ = why fail failed end
+    mut group := try thread.group_over(failure_type: problem, host: system.new(),
+                                       backing: backing, count: 1)
+    defer thread.join(group) else none
+    state: session = (controller: pair.controller, keys: keys)
+    try thread.admit(group, type_keys, state)
+    mut result: i32 = 0
+    row := lineedit.read(terminal, terminal, ">", past, remember, finish) else (why)
+        if why == lineedit.interrupted then result = 1
+        elsif why == lineedit.invalid_text then result = 2
+        else fail failed
+        end if
+        zeroed
+    end
+    try thread.join(group)
+    restored := posix.terminal_mode_of(terminal) else (why) _ = why fail failed end
+    fail failed when not posix.same_terminal_mode(original, restored)
+    if row.eof then result = 3 end if
+    fail failed when result <> outcome or not text.equal_bytes(row.bytes[0..<row.length], expected)
+    if lenof screen > 0 then
+        mut transcript: [2048]u8 = zeroed
+        posix.set_non_blocking(pair.controller, true) else (why) _ = why fail failed end
+        mut used: usize = 0
+        while used < lenof transcript do
+            n := posix.read(pair.controller, transcript[used..<2048])
+                else (why) _ = why break end
+            break when n == 0
+            used += n
+        end while
+        _ = text.find_bytes(transcript[0..<used], screen) else (why) _ = why fail failed end
+    end if
+end replay
+
+--  Force a real read failure with no keystrokes available.
+read_error: () -> none ! problem =
+    pair := posix.open_pseudo_terminal() else (why) _ = why fail failed end
+    defer posix.close(pair.controller) else none
+    defer posix.close(pair.terminal) else none
+    original := posix.terminal_mode_of(pair.terminal) else (why) _ = why fail failed end
+    posix.set_non_blocking(pair.terminal, true) else (why) _ = why fail failed end
+    _ = lineedit.read(pair.terminal, pair.terminal, ">", past, true,
+                      lineedit.no_completion) else (why)
+        fail failed when why <> lineedit.io_error
+        restored := posix.terminal_mode_of(pair.terminal) else (err) _ = err fail failed end
+        fail failed when not posix.same_terminal_mode(original, restored)
+        return
+    end
+    fail failed
+end read_error
+
+plain: () -> none ! problem =
+    pipe := posix.pipe() else (why) _ = why fail failed end
+    defer posix.close(pipe.reading) else none
+    _ = posix.write(pipe.writing, "a\tb\r\nlast") else (why) _ = why fail failed end
+    posix.close(pipe.writing) else (why) _ = why fail failed end
+    first := lineedit.read(pipe.reading, posix.descriptor(-1), ">", past, true, finish)
+        else (why) _ = why fail failed end
+    last := lineedit.read(pipe.reading, posix.descriptor(-1), ">", past, true, lineedit.no_completion)
+        else (why) _ = why fail failed end
+    done := lineedit.read(pipe.reading, posix.descriptor(-1), ">", past, true, finish)
+        else (why) _ = why fail failed end
+    fail failed when not text.equal_bytes(first.bytes[0..<first.length], "a\tb")
+      or not text.equal_bytes(last.bytes[0..<last.length], "last") or not done.eof
+end plain
+
+mut stage: i32 = 1
+run: () -> none ! problem =
+    try replay("é界\x1b[D\x7fZ\r", true, "Z界", ">é界\x1b[2D", 0)
+    stage = 2
+    try replay("a👩‍💻b\x01\x06\x1b[3~\t\r", true, "ab", "", 0)
+    stage = 3
+    try replay("one two\x1bbX\x1bf!\r", true, "one Xtwo!", "", 0)
+    stage = 4
+    try replay("secret\x1b[A\r", false, "secret", "", 0)
+    stage = 5
+    try replay("\x1b[A\r", true, "one Xtwo!", "", 0)
+    stage = 6
+    try replay("界\x12\r", true, "Z界", "", 0)
+    stage = 7
+    try replay("ab\tX\r", true, "abcdX", ">bcdX\r\n", 0)
+    stage = 8
+    try replay("cancel\x03", true, "", "", 1)
+    stage = 9
+    try replay("\xff\r", true, "", "", 2)
+    stage = 10
+    try replay("\x04", true, "", "", 3)
+    stage = 11
+    try read_error()
+    stage = 12
+    try plain()
+    fail failed when past.count <> 6
+end run
+
+public main: () -> (code: i32) =
+    run() else (why) _ = why code = stage return end
+    code = 42
+end main

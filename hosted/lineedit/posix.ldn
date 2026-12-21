@@ -1,0 +1,56 @@
+import platform/posix
+
+fixed if compiler.os <> windows then
+    --- A POSIX file descriptor, such as posix.standard_input.
+    public descriptor: type = posix.descriptor
+    mode: type = posix.terminal_mode
+
+    interactive: (input: descriptor) -> (yes: bool) =
+        yes = posix.is_terminal(input)
+    end interactive
+
+    enter: (input: descriptor, output: descriptor) -> (saved: mode) ! failure =
+        _ = output
+        saved = posix.terminal_mode_of(input) else (why) _ = why fail io_error end
+        posix.set_terminal_mode(input, posix.raw_mode(saved), posix.immediately)
+            else (why) _ = why fail io_error end
+    end enter
+
+    restore: (input: descriptor, output: descriptor, saved: mode) -> none ! failure =
+        _ = output
+        while true do
+            posix.set_terminal_mode(input, saved, posix.immediately) else (why)
+                fail io_error when why <> posix.eintr
+                continue
+            end
+            return
+        end while
+    end restore
+
+    columns: (input: descriptor, output: descriptor) -> (n: usize) ! failure =
+        _ = output
+        size := posix.window_size_of(input) else (why) _ = why fail io_error end
+        n = usize(size.columns)
+        if n == 0 then n = 80 end if
+    end columns
+
+    get: (input: descriptor, inout saved: mode) -> (key: i32) ! failure =
+        _ = saved
+        mut byte: [1]u8 = zeroed
+        got := posix.read(input, byte) else (why)
+            fail interrupted when why == posix.eintr
+            fail io_error
+        end
+        key = -1
+        if got > 0 then key = i32(byte[0]) end if
+    end get
+
+    send: (output: descriptor, bytes: []u8) -> none ! failure =
+        mut at: usize = 0
+        while at < lenof bytes do
+            sent := posix.write(output, bytes[at..<lenof bytes]) else (why) _ = why fail io_error end
+            fail io_error when sent == 0
+            at += sent
+        end while
+    end send
+end if

@@ -1,0 +1,337 @@
+import core/mem
+import core/text
+
+--- A descriptor, console or terminal operation failed.
+public io_error: atom
+--- Ctrl-C or a read interrupted by the operating system.
+public interrupted: atom
+--- An interactive prompt, keystroke or completion was invalid UTF-8 or contained controls.
+public invalid_text: atom
+--- The input or completion exceeded the remaining line capacity.
+public full: atom
+--- Failures of a line read.
+public failure: type = io_error | interrupted | invalid_text | full
+
+--- Maximum line length in bytes, excluding the terminator.
+public capacity: usize = 4096
+--- The first length bytes hold the result. eof distinguishes end of input from an empty line.
+public line: type = struct
+    bytes: [capacity]u8
+    length: usize
+    eof: bool
+end line
+
+--- Keep one zero-initialized history across prompts. Only the newest
+--- sixteen accepted, nonempty lines are retained.
+public history: type = struct
+    entries: [16]line
+    count: usize
+    next_slot: usize
+end history
+
+--- Write the suffix to insert after prefix into room and return its byte
+--- count. Zero leaves the line unchanged.
+public completion: type = (prefix: []u8, room: []mut u8) -> (count: usize)
+
+--- Pass this callback to ignore Tab.
+public no_completion: (prefix: []u8, room: []mut u8) -> (count: usize) =
+    _ = prefix
+    _ = room
+    count = 0
+end no_completion
+
+printable: (s: []u8) -> (yes: bool) =
+    yes = false
+    return when not text.valid(s)
+    for scalar in line_text(s) do
+        return when scalar < 32 or scalar >= 127 and scalar <= 159
+    end for
+    yes = true
+end printable
+
+previous_cluster: (s: []u8, cursor: usize) -> (before: usize) =
+    before = 0
+    mut at: usize = 0
+    while at < cursor do
+        before = at
+        at = cluster_end(s, at)
+    end while
+end previous_cluster
+
+--  Track the beginning of the last run of non-space clusters in one
+--  forward pass. Repeated backward grapheme scans would be quadratic.
+previous_word: (s: []u8, cursor: usize) -> (before: usize) =
+    before = 0
+    mut gap := true
+    mut at: usize = 0
+    while at < cursor do
+        if gap and s[at] <> 32 then before = at end if
+        gap = s[at] == 32
+        at = cluster_end(s, at)
+    end while
+end previous_word
+
+--  Inserting a joiner or removing a separator can unite clusters on
+--  opposite sides of the edit. Advance to the next surviving boundary.
+splice: (inout row: line, inout cursor: usize, limit: usize, add: []u8)
+        -> none ! failure =
+    tail := row.length - limit
+    fail full when lenof add > capacity - cursor - tail
+    fail invalid_text when not printable(add)
+    end_at := cursor + lenof add
+    mem.copy(row.bytes[end_at..<end_at + tail], row.bytes[limit..<row.length]) else none
+    mem.copy(row.bytes[cursor..<end_at], add) else none
+    row.length = end_at + tail
+    cursor = 0
+    while cursor < end_at do
+        cursor = cluster_end(row.bytes[0..<row.length], cursor)
+    end while
+end splice
+
+--  Return the largest prefix fitting a single row, measuring complete
+--  clusters. Leave the last column unused to avoid automatic wrapping.
+fitting: (s: []u8, budget: usize, inout used: usize) -> (end_at: usize) =
+    end_at = 0
+    used = 0
+    while end_at < lenof s do
+        after := cluster_end(s, end_at)
+        wide := cells(s[end_at..<after])
+        break when used + wide > budget
+        used += wide
+        end_at = after
+    end while
+end fitting
+
+draw: (input: descriptor, output: descriptor, prompt: []u8,
+       s: []u8, cursor: usize) -> none ! failure =
+    width := try columns(input, output)
+    mut budget: usize = 0
+    if width > 0 then budget = width - 1 end if
+    mut prompt_width: usize = 0
+    mut shown := fitting(prompt, budget, prompt_width)
+    if prompt_width + 2 > budget then
+        shown = 0
+        prompt_width = 0
+    end if
+    budget -= prompt_width
+    mut left: usize = 0
+    mut at: usize = 0
+    mut before: usize = 0
+    while at < cursor do
+        after := cluster_end(s, at)
+        before += cells(s[at..<after])
+        at = after
+        while before > budget do
+            next := cluster_end(s, left)
+            before -= cells(s[left..<next])
+            left = next
+        end while
+    end while
+    mut right_width: usize = 0
+    right := cursor + fitting(s[cursor..<lenof s], budget - before, right_width)
+    try send(output, "\r\x1b[2K")
+    try send(output, prompt[0..<shown])
+    try send(output, s[left..<right])
+    if right_width > 0 then
+        mut buffer: [32]u8 = zeroed
+        mut command := text.over(buffer)
+        text.append(command, "\x1b[") else none
+        text.append_usize(command, right_width) else none
+        text.append(command, "D") else none
+        try send(output, text.used(command))
+    end if
+end draw
+
+--  Fold terminal escape sequences onto the corresponding control keys.
+word_left: i32 = 256
+word_right: i32 = 257
+delete_key: i32 = 258
+
+escape_key: (input: descriptor, inout saved: mode) -> (key: i32) ! failure =
+    lead := try get(input, saved)
+    key = 0
+    if lead == 98 then key = word_left
+    elsif lead == 102 then key = word_right
+    elsif lead == 91 or lead == 79 then
+        mut parameter: i32 = 0
+        while true do
+            final := try get(input, saved)
+            if final >= 48 and final <= 57 then
+                parameter = final - 48
+            elsif final == 59 then
+                parameter = 0
+            else
+                if final == 65 then key = 16
+                elsif final == 66 then key = 14
+                elsif final == 67 and parameter == 5 then key = word_right
+                elsif final == 68 and parameter == 5 then key = word_left
+                elsif final == 67 then key = 6
+                elsif final == 68 then key = 2
+                elsif final == 72 then key = 1
+                elsif final == 70 then key = 5
+                elsif final == 126 and parameter == 3 then key = delete_key
+                elsif final < 0 or final == 3 then key = final
+                end if
+                return
+            end if
+        end while
+    elsif lead < 0 or lead == 3 then key = lead
+    end if
+end escape_key
+
+typed: (input: descriptor, inout saved: mode, first: i32,
+        inout row: line, inout cursor: usize) -> none ! failure =
+    mut bytes: [4]u8 = zeroed
+    fail invalid_text when first > 244 or first >= 128 and first < 194
+    bytes[0] = u8(first)
+    mut need: usize = 1
+    if first >= 240 then need = 4
+    elsif first >= 224 then need = 3
+    elsif first >= 194 then need = 2
+    end if
+    for at in usize(1)..<need do
+        key := try get(input, saved)
+        fail interrupted when key == 3
+        fail invalid_text when key < 128 or key > 191
+        bytes[at] = u8(key)
+    end for
+    try splice(row, cursor, cursor, bytes[0..<need])
+end typed
+
+--  Age zero is the draft. Ctrl-R searches for the draft as a substring,
+--  continuing before the previous match on each repetition.
+recall: (inout past: history, inout draft: line, inout row: line,
+         inout age: usize, key: i32) -> none =
+    if age == 0 then draft = row end if
+    mut wanted := age
+    if key == 14 then
+        return when age == 0
+        dec wanted
+        if wanted == 0 then
+            row = draft
+            age = 0
+            return
+        end if
+    else
+        inc wanted
+    end if
+    while wanted <= past.count do
+        index := (past.next_slot + 16 - wanted) % 16
+        candidate := past.entries[index]
+        if key == 18 and draft.length > 0 then
+            _ = text.find_bytes(candidate.bytes[0..<candidate.length],
+                                draft.bytes[0..<draft.length]) else (problem)
+                _ = problem
+                inc wanted
+                continue
+            end
+        end if
+        row = candidate
+        age = wanted
+        return
+    end while
+end recall
+
+edit: (input: descriptor, output: descriptor, inout saved: mode,
+       prompt: []u8, inout past: history, remember: bool, complete: completion)
+      -> (row: line) ! failure =
+    row = zeroed
+    mut draft: line = zeroed
+    mut age: usize = 0
+    mut cursor: usize = 0
+    while true do
+        s := row.bytes[0..<row.length]
+        try draw(input, output, prompt, s, cursor)
+        mut key := try get(input, saved)
+        if key == 27 then key = try escape_key(input, saved) end if
+        fail interrupted when key == 3
+        if key == 13 or key == 10 or key < 0 or key == 4 and row.length == 0 then
+            row.eof = key < 0 or key == 4
+            try send(output, "\r\n")
+            return
+        elsif key == 1 then cursor = 0
+        elsif key == 5 then cursor = row.length
+        elsif key == 2 then cursor = previous_cluster(s, cursor)
+        elsif key == 6 and cursor < row.length then cursor = cluster_end(s, cursor)
+        elsif key == word_left then
+            cursor = previous_word(s, cursor)
+        elsif key == word_right then
+            while cursor < row.length and s[cursor] == 32 do
+                cursor = cluster_end(s, cursor)
+            end while
+            while cursor < row.length and s[cursor] <> 32 do
+                cursor = cluster_end(s, cursor)
+            end while
+        elsif key == 16 or key == 14 or key == 18 then
+            if remember then
+                recall(past, draft, row, age, key)
+                cursor = row.length
+            end if
+        else
+            age = 0
+            if key == 8 or key == 127 then
+                limit := cursor
+                cursor = previous_cluster(s, cursor)
+                try splice(row, cursor, limit, "")
+            elsif key == 4 or key == delete_key then
+                if cursor < row.length then
+                    limit := cluster_end(row.bytes[0..<row.length], cursor)
+                    try splice(row, cursor, limit, "")
+                end if
+            elsif key == 9 then
+                mut room: [capacity]u8 = zeroed
+                count := complete(row.bytes[0..<cursor], room[0..<capacity - row.length])
+                fail full when count > capacity - row.length
+                try splice(row, cursor, cursor, room[0..<count])
+            elsif key >= 32 and key <= 255 then
+                try typed(input, saved, key, row, cursor)
+            end if
+        end if
+    end while
+end edit
+
+plain: (input: descriptor) -> (row: line) ! failure =
+    row = zeroed
+    mut saved: mode = zeroed
+    while true do
+        key := try get(input, saved)
+        if key < 0 then
+            row.eof = row.length == 0
+            return
+        end if
+        if key == 10 then
+            if row.length > 0 and row.bytes[row.length - 1] == 13 then
+                dec row.length
+            end if
+            return
+        end if
+        fail full when row.length == capacity
+        row.bytes[row.length] = u8(key)
+        inc row.length
+    end while
+end plain
+
+--- Read one line without its terminator. A redirected input bypasses
+--- output, history and completion. On a terminal, remember controls
+--- both recall and recording. Ctrl-C fails interrupted, Ctrl-D on an
+--- empty line sets eof. All normal and failing returns restore the mode.
+public read: (input: descriptor, output: descriptor, prompt: []u8,
+              inout past: history, remember: bool, complete: completion)
+             -> (row: line) ! failure =
+    if not interactive(input) then
+        row = try plain(input)
+        return
+    end if
+    fail invalid_text when not printable(prompt)
+    mut saved := try enter(input, output)
+    row = edit(input, output, saved, prompt, past, remember, complete) else (why)
+        try restore(input, output, saved)
+        fail why
+    end
+    try restore(input, output, saved)
+    if remember and not row.eof and row.length > 0 then
+        past.entries[past.next_slot] = row
+        past.next_slot = (past.next_slot + 1) % 16
+        if past.count < 16 then inc past.count end if
+    end if
+end read

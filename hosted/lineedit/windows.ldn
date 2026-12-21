@@ -1,0 +1,141 @@
+--  Use the console's wide entry points for interactive UTF-8. Both code
+--  pages belong to the entire console, including other attached processes.
+import core/text
+import platform/windows
+
+fixed if compiler.os == windows then
+    --- A Windows console or redirected file handle, as from GetStdHandle.
+    public descriptor: type = windows.handle
+
+    extern(c) link(symbol: "SetConsoleMode") set_console_mode:
+        (console: descriptor, flags: u32) -> (done: i32)
+    extern(c) link(symbol: "SetLastError") set_last_error: (code: u32) -> none
+    extern(c) link(symbol: "ReadConsoleW") read_console:
+        (console: descriptor, into: ptr mut u16, count: u32, got: ptr mut u32,
+         control: usize) -> (done: i32)
+    extern(c) link(symbol: "WriteConsoleW") write_console:
+        (console: descriptor, units: ptr u16, count: u32, put: ptr mut u32,
+         reserved: usize) -> (done: i32)
+
+    mode: type = struct
+        input_flags: u32
+        output_flags: u32
+        console: bool
+        pending: [4]u8
+        next_byte: usize
+        byte_count: usize
+    end mode
+
+    interactive: (input: descriptor) -> (yes: bool) =
+        mut flags: u32 = 0
+        yes = windows.get_console_mode(input, addr flags) <> 0
+    end interactive
+
+    enter: (input: descriptor, output: descriptor) -> (saved: mode) ! failure =
+        saved = zeroed
+        fail io_error when windows.get_console_mode(input, addr saved.input_flags) == 0
+        fail io_error when windows.get_console_mode(output, addr saved.output_flags) == 0
+        --  VT input and extended flags on, processed/line/echo input,
+        --  window events, mouse events and Quick Edit off.
+        raw: u32 = (saved.input_flags & ~u32(0x5F)) | 0x280
+        fail io_error when set_console_mode(input, raw) == 0
+        --  Processed output, automatic wrapping and VT interpretation.
+        if set_console_mode(output, saved.output_flags | 7) == 0 then
+            _ = set_console_mode(input, saved.input_flags)
+            fail io_error
+        end if
+        saved.console = true
+    end enter
+
+    restore: (input: descriptor, output: descriptor, saved: mode) -> none ! failure =
+        out_done: i32 = set_console_mode(output, saved.output_flags)
+        in_done: i32 = set_console_mode(input, saved.input_flags)
+        fail io_error when out_done == 0 or in_done == 0
+    end restore
+
+    columns: (input: descriptor, output: descriptor) -> (n: usize) ! failure =
+        _ = input
+        mut found: windows.console_screen = zeroed
+        fail io_error when windows.console_screen_info(output, addr found) == 0
+        fail io_error when found.right < found.left
+        n = usize(i32(found.right) - i32(found.left) + 1)
+    end columns
+
+    --  Zero units on a successful read marks EOF. An aborted synchronous
+    --  console read can also succeed with zero units and ERROR_OPERATION_ABORTED.
+    console_unit: (input: descriptor) -> (value: i32) ! failure =
+        mut unit: u16 = 0
+        mut got: u32 = 0
+        set_last_error(0)
+        done: i32 = read_console(input, addr unit, 1, addr got, 0)
+        if done == 0 or got == 0 then
+            code: u32 = windows.last_error()
+            fail interrupted when code == windows.error_operation_aborted
+            fail io_error when done == 0
+            value = -1
+            return
+        end if
+        value = i32(unit)
+    end console_unit
+
+    get: (input: descriptor, inout saved: mode) -> (key: i32) ! failure =
+        if not saved.console then
+            mut byte: u8 = 0
+            mut got: u32 = 0
+            if windows.read_file(input, addr byte, 1, addr got, 0) == 0 then
+                code: u32 = windows.last_error()
+                fail interrupted when code == windows.error_operation_aborted
+                fail io_error when code <> windows.error_handle_eof
+                  and code <> windows.error_broken_pipe
+            end if
+            key = if got == 0 then -1 else i32(byte) end if
+            return
+        end if
+        if saved.next_byte == saved.byte_count then
+            key = try console_unit(input)
+            return when key < 128
+            mut scalar: u32 = u32(key)
+            if scalar >= 0xD800 and scalar <= 0xDBFF then
+                trail: i32 = try console_unit(input)
+                fail invalid_text when trail < 0xDC00 or trail > 0xDFFF
+                scalar = 0x10000 + ((scalar - 0xD800) << 10) + u32(trail - 0xDC00)
+            end if
+            saved.byte_count = text.encode(scalar, saved.pending) else (problem) _ = problem
+                fail invalid_text
+            end
+            saved.next_byte = 0
+        end if
+        key = i32(saved.pending[saved.next_byte])
+        inc saved.next_byte
+    end get
+
+    send: (output: descriptor, bytes: []u8) -> none ! failure =
+        value: utf8 = text.from_bytes(bytes) else (problem) _ = problem fail invalid_text end
+        mut at: text.position = text.start(value)
+        mut units: [256]u16 = zeroed
+        while not text.utf8_at_end(value, at) do
+            mut count: usize = 0
+            while count + 2 <= lenof units and not text.utf8_at_end(value, at) do
+                scalar: u32 = value[at]
+                if scalar < 0x10000 then
+                    units[count] = u16(scalar)
+                else
+                    rest: u32 = scalar - 0x10000
+                    units[count] = u16(0xD800 + (rest >> 10))
+                    inc count
+                    units[count] = u16(0xDC00 + (rest & 0x3FF))
+                end if
+                inc count
+                at = text.step(value, at)
+            end while
+            mut written: usize = 0
+            while written < count do
+                mut put: u32 = 0
+                fail io_error when write_console(output, addr units[written],
+                                                 u32(count - written), addr put, 0) == 0
+                fail io_error when put == 0
+                written += usize(put)
+            end while
+        end while
+    end send
+end if
