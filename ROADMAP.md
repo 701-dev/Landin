@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33, R34, R35, R36, R37, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -3074,7 +3074,7 @@ with reference tables and record peak storage.
 ### R33.220 — Plots
 
 Status: planned
-Depends on: R33.150, R33.210
+Depends on: R33.150, R33.210, R33.341
 
 Render dataframe series as labelled line plots and histograms.
 
@@ -3203,24 +3203,49 @@ Depends on: R33.150
 Present caller-owned software images through optional window and input
 providers. Separate drawing, presentation and event delivery. Start with
 a resizable window showing a clipped image and responding to a pointer,
-keyboard and text input. Keep the same scene runnable without a display.
+keyboard and committed text input, focus changes, scroll with precise
+deltas, pixel density changes and redraw requests. Keep the same scene
+runnable without a display.
+
+Leave two seams open so an out-of-tree GUI library builds on these
+windows rather than around them. First, each window provider's own module
+lets a caller reach the native window, surface or connection and observe
+the platform messages the provider does not handle, for accessibility,
+input composition, system text, menus and dialogs outside Landin. The item
+chooses between handing out handles with a hook for unhandled messages and
+adopting a caller-created window or view for presentation and input; as in
+R33.348, portable callers name no native type. Second, one step delivers
+pending events, lets the caller draw and presents, driven either by a
+caller's loop or by a platform callback, as on AppKit and in the browser
+with R33.344. A caller can request a redraw and wake the loop from another
+thread or fibre. Accessibility, input composition, clipboard, menus,
+dialogs, cursors and several windows stay out of this item.
 
 Exit evidence: replay input and resize events at two pixel densities.
-Compare the captured contents with headless rendering. Build and run the
-headless program without any window system or GPU library.
+Compare the captured contents with headless rendering. On each window
+provider, a test caller outside the provider's module obtains the native
+window and observes one platform message the provider does not handle.
+Run the reference scene once from a caller's loop and once from the
+platform's loop on macOS and in the browser, with identical captures.
+Build and run the headless program without any window system or GPU
+library, and show that a portable caller that does not use the native
+seam names no native type.
 
-### R33.341 — Fonts and text shaping
+### R33.341 — Precomputed glyph sets
 
 Status: planned
-Depends on: R33.160, R33.220
+Depends on: R33.150
 
-Shape text, select fallback fonts and draw glyphs into caller-supplied
-images. Keep layout independent of the window and GPU. Bound the glyph
-cache and let small displays use a precomputed glyph set.
+Define a precomputed glyph set format, look up a scalar's glyph and draw
+its coverage mask into a caller-supplied image or strip. Serve plot labels
+in R33.220, small displays in R33.345 and deterministic headless captures.
+Leave shaping, font fallback, font-file parsing and an evicting cache to the
+GUI library, which uses each platform's text rendering; the host tool that
+bakes a glyph set from a font file lives in the GUI repository.
 
-Exit evidence: compare clusters, positions and captures using pinned fonts
-for combining marks, right-to-left text and missing glyphs. Exercise cache
-eviction and reproduce the labels from R33.220.
+Exit evidence: draw a fixed glyph set at integer scales into RGBA8, RGB565
+and one-bit targets and compare each with a reference image. Check that a
+missing scalar is reported or drawn as the set's declared replacement glyph.
 
 ### R33.342 — Portable GPU interface and provider trial
 

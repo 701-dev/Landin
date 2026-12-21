@@ -157,8 +157,8 @@ free of GPU imports. Leave compilation of Landin kernels outside this trial.
 
 | Item | Missing operation and owner | Caller and targets | Budget | Independent check |
 |---|---|---|---|---|
-| R33.340 | Optional window surface and input providers | Resizable image viewer, Host | Two 640 by 480 RGBA8 images and 64 events | Headless capture and recorded input at two densities |
-| R33.341 | Shared font selection, shaping and glyph drawing with precomputed device subset | Plot labels, All | 256 KiB evicting glyph cache or 96 fixed 8 by 16 one-bit glyphs | HarfBuzz clusters and FreeType captures with pinned fonts |
+| R33.340 | Optional window surface and input providers, with a provider-specific native seam and a step a platform loop can drive | Resizable image viewer, Host | Two 640 by 480 RGBA8 images and 64 events | Headless capture and recorded input at two densities |
+| R33.341 | Shared precomputed glyph sets: scalar lookup and coverage drawing, no shaping, font selection or evicting cache | Plot labels, small displays and headless captures, All | 96 fixed 8 by 16 one-bit glyphs | Reference images at integer scales in RGBA8, RGB565 and one-bit, declared replacement glyph |
 | R33.342 | Optional device contract and wgpu-native C trial with external WGSL | Offscreen textured quad, Linux x86-64 first | 256 by 256 RGBA8 texture, target and readback, 2 submissions | Software pixels and scripted fake device loss during release |
 | R33.343 | Optional native surfaces and offscreen rendering | Scene viewer, Host with Vulkan on Linux, Metal on macOS and D3D12 on Windows | Two 640 by 480 RGBA8 targets and 1 MiB uploads | CPU scene captures across resize and texture update |
 | R33.344 | Optional asynchronous `platform/browser` worker adapter for WebGPU, WebGL 2 and software | Browser viewer, wasm32-browser | Two 640 by 480 RGBA8 images and 2 pending frames | Forced browser paths, context loss and CPU capture |
