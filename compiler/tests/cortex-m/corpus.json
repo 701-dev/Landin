@@ -1297,6 +1297,11 @@
       "profile_limit": "selected-image",
       "reason": "The immediate and retained MessagePack round trips need 53,784 bytes of flash at none/off. All three optimized profiles fit and execute."
     },
+    "runtime/codec-png": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The decoder takes a caller-owned 32 KiB history, beyond the constrained reference stack of 4 KiB."
+    },
     "runtime/codec-toml": {
       "mode": "execute",
       "profile_limit": "selected-image",

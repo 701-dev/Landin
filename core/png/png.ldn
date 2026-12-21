@@ -1,0 +1,233 @@
+import core/compress
+import core/io
+
+--- Bad signature, chunk, compressed data or scanline.
+public invalid: atom
+--- Unsupported image format or critical chunk.
+public unsupported: atom
+--- Insufficient storage, invalid stride or size outside the target range.
+public limit: atom
+
+--- Channels in byte order are gray, gray-alpha, RGB or RGBA (1 through 4).
+public image: type = struct
+    width: usize
+    height: usize
+    channels: usize
+end image
+
+maximum: usize = 0 -% 1
+signature: []u8 = "\x89PNG\x0d\x0a\x1a\x0a"
+ihdr: u32 = 0x49484452
+idat: u32 = 0x49444154
+iend: u32 = 0x49454e44
+plte: u32 = 0x504c5445
+trns: u32 = 0x74524e53
+
+word: (data: []u8, at: usize) -> (v: u32) =
+    v = 0
+    for i in usize(0)..<4 do
+        v = (v << 8) | u32(data[at + i])
+    end for
+end word
+
+store: (data: []mut u8, at: usize, v: u32) -> none =
+    for i in usize(0)..<4 do
+        data[at + i] = u8((v >> u32((3 - i) * 8)) & 255)
+    end for
+end store
+
+crc: (bytes: []u8) -> (v: u32) =
+    v = 0xffffffff
+    for i in usize(0)..<lenof bytes do
+        v = v ^ u32(bytes[i])
+        for bit in 0..<8 do
+            _ = bit
+            if (v & 1) == 1 then
+                v = (v >> 1) ^ 0xedb88320
+            else
+                v = v >> 1
+            end if
+        end for
+    end for
+    v = ~v
+end crc
+
+-- Length, type, body, CRC. Check the remaining span before adding offsets.
+chunk: (data: []u8, at: usize) -> (n: usize) ! invalid =
+    fail invalid when lenof data - at < 12
+    size := word(data, at)
+    fail invalid when size > 0x7fffffff
+    n = usize(size)
+    fail invalid when n > lenof data - at - 12
+    for i in at + 4..<at + 8 do
+        letter := data[i] & 223
+        fail invalid when letter < 65 or letter > 90
+    end for
+    fail invalid when (data[at + 6] & 32) <> 0
+    stop := at + 8 + n
+    fail invalid when crc(data[at + 4..<stop]) <> word(data, stop)
+end chunk
+
+--- Number of bytes for filtered rows, including one filter byte per row.
+public filtered_size: (info: image) -> (size: usize) ! invalid | limit =
+    fail invalid when info.width == 0 or info.height == 0 or info.channels == 0 or info.channels > 4
+    fail limit when info.width > 0x7fffffff or info.height > 0x7fffffff
+    fail limit when info.width > (maximum - 1) / info.channels
+    row := info.width * info.channels + 1
+    fail limit when info.height > maximum / row
+    size = info.height * row
+end filtered_size
+
+--- Check just the signature and IHDR, including the filtered size.
+public header: (data: []u8) -> (info: image) ! invalid | unsupported | limit =
+    fail invalid when lenof data < 33
+    for i in usize(0)..<8 do
+        fail invalid when data[i] <> signature[i]
+    end for
+    fail invalid when try chunk(data, 8) <> 13 or word(data, 12) <> ihdr
+    fail unsupported when data[24] <> 8 or data[26] <> 0 or data[27] <> 0 or data[28] <> 0
+    info.width = usize(word(data, 16))
+    info.height = usize(word(data, 20))
+    if data[25] == 0 then info.channels = 1
+    elsif data[25] == 4 then info.channels = 2
+    elsif data[25] == 2 then info.channels = 3
+    elsif data[25] == 6 then info.channels = 4
+    else fail unsupported
+    end if
+    _ = try filtered_size(info)
+end header
+
+layout: (info: image, stride: usize, capacity: usize) -> (size: usize) ! invalid | limit =
+    size = try filtered_size(info)
+    row := info.width * info.channels
+    fail limit when stride < row or capacity < row
+    fail limit when info.height - 1 > (capacity - row) / stride
+end layout
+
+collect: (data: []u8, bytes: []mut u8, channels: usize)
+        -> (used: usize) ! invalid | unsupported | limit =
+    mut at: usize = 33
+    mut palette := false
+    mut started := false
+    mut finished := false
+    used = 0
+    loop do
+        n := try chunk(data, at)
+        kind := word(data, at + 4)
+        if kind == idat then
+            fail invalid when finished
+            started = true
+            fail limit when n > lenof bytes - used
+            for i in usize(0)..<n do bytes[used + i] = data[at + 8 + i] end for
+            used += n
+        elsif kind == iend then
+            fail invalid when n <> 0 or at + 12 <> lenof data or used == 0
+            return
+        elsif kind == plte then
+            fail invalid when palette or started or channels < 3 or n == 0 or n > 768 or n % 3 <> 0
+            palette = true
+        else
+            fail invalid when kind == ihdr
+            fail unsupported when kind == trns or (data[at + 4] & 32) == 0
+            finished = started
+        end if
+        at += n + 12
+    end loop
+end collect
+
+distance: (a: i32, b: i32) -> (d: i32) =
+    if a > b then d = a - b else d = b - a end if
+end distance
+
+predict: (filter: u8, a: u8, b: u8, c: u8) -> (v: u8) =
+    if filter == 0 then v = 0
+    elsif filter == 1 then v = a
+    elsif filter == 2 then v = b
+    elsif filter == 3 then v = u8((usize(a) + usize(b)) / 2)
+    else
+        p := i32(a) + i32(b) - i32(c)
+        da := distance(p, i32(a))
+        db := distance(p, i32(b))
+        dc := distance(p, i32(c))
+        if da <= db and da <= dc then v = a
+        elsif db <= dc then v = b
+        else v = c
+        end if
+    end if
+end predict
+
+--- Decode into separate strided storage. Supply separate buffers for
+--- concatenated IDAT bytes, filtered rows and 32768 bytes of history.
+public decode: (data: []u8, pixels: []mut u8, stride: usize, compressed: []mut u8,
+                rows: []mut u8, history: []mut u8) -> none ! invalid | unsupported | limit =
+    info := try header(data)
+    size := try layout(info, stride, lenof pixels)
+    fail limit when lenof rows < size or lenof history < 32768
+    used := try collect(data, compressed, info.channels)
+    mut state: io.memory_space = zeroed
+    host := io.memory_over(state, [], [], compressed[0..<used], rows[0..<size], [])
+    compress.decode(host, host, compress.zlib, io.input(host), io.out(host), history, size) else begin
+        fail invalid
+    end
+    fail invalid when state.output_used <> size
+    row := info.width * info.channels
+    for y in usize(0)..<info.height do
+        start := y * (row + 1)
+        filter := rows[start]
+        fail invalid when filter > 4
+        for x in usize(0)..<row do
+            at := y * stride + x
+            mut a: u8 = 0
+            mut b: u8 = 0
+            mut c: u8 = 0
+            if x >= info.channels then a = pixels[at - info.channels] end if
+            if y > 0 then
+                b = pixels[at - stride]
+                if x >= info.channels then c = pixels[at - stride - info.channels] end if
+            end if
+            pixels[at] = rows[start + 1 + x] +% predict(filter, a, b, c)
+        end for
+    end for
+end decode
+
+seal: (data: []mut u8, at: usize, kind: u32, n: usize) -> none =
+    store(data, at, u32(n))
+    store(data, at + 4, kind)
+    stop := at + 8 + n
+    store(data, stop, crc(data[at + 4..<stop]))
+end seal
+
+colors: [4]u8 = [0, 4, 2, 6]
+
+--- Write a single IDAT with filter zero. Return the length in data.
+--- Supply disjoint buffers and discard partial output on failure.
+public encode: (info: image, pixels: []u8, stride: usize, rows: []mut u8,
+                data: []mut u8) -> (used: usize) ! invalid | limit =
+    size := try layout(info, stride, lenof pixels)
+    fail limit when lenof rows < size or lenof data < 57
+    row := info.width * info.channels
+    for y in usize(0)..<info.height do
+        start := y * (row + 1)
+        rows[start] = 0
+        for x in usize(0)..<row do rows[start + 1 + x] = pixels[y * stride + x] end for
+    end for
+    mut state: io.memory_space = zeroed
+    mut room := lenof data - 57
+    if room > 0x7fffffff then room = 0x7fffffff end if
+    host := io.memory_over(state, [], [], rows[0..<size], data[41..<41 + room], [])
+    compress.encode(host, host, compress.zlib, io.input(host), io.out(host), room) else begin
+        fail limit
+    end
+    for i in usize(0)..<8 do data[i] = signature[i] end for
+    store(data, 16, u32(info.width))
+    store(data, 20, u32(info.height))
+    data[24] = 8
+    data[25] = colors[info.channels - 1]
+    data[26] = 0
+    data[27] = 0
+    data[28] = 0
+    seal(data, 8, ihdr, 13)
+    seal(data, 33, idat, state.output_used)
+    seal(data, 45 + state.output_used, iend, 0)
+    used = 57 + state.output_used
+end encode
