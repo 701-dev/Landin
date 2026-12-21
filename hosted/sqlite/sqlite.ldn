@@ -1,0 +1,173 @@
+import hosted/sql
+
+linker.library("sqlite3")
+
+extern(c) sqlite3_open: (name: ptr u8, db: ptr mut usize) -> (rc: i32)
+extern(c) sqlite3_close: (db: usize) -> (rc: i32)
+extern(c) sqlite3_get_autocommit: (db: usize) -> (flag: i32)
+extern(c) sqlite3_prepare_v2: (db: usize, source: ptr u8, size: i32,
+                              stmt: ptr mut usize, tail: ptr mut usize) -> (rc: i32)
+extern(c) sqlite3_finalize: (stmt: usize) -> (rc: i32)
+extern(c) sqlite3_step: (stmt: usize) -> (rc: i32)
+extern(c) sqlite3_bind_parameter_count: (stmt: usize) -> (n: i32)
+extern(c) sqlite3_bind_null: (stmt: usize, slot: i32) -> (rc: i32)
+extern(c) sqlite3_bind_int64: (stmt: usize, slot: i32, n: i64) -> (rc: i32)
+extern(c) sqlite3_bind_double: (stmt: usize, slot: i32, n: f64) -> (rc: i32)
+extern(c) sqlite3_bind_blob: (stmt: usize, slot: i32, data: ptr u8,
+                             size: i32, lifetime: usize) -> (rc: i32)
+extern(c) sqlite3_bind_text: (stmt: usize, slot: i32, data: ptr u8,
+                             size: i32, lifetime: usize) -> (rc: i32)
+extern(c) sqlite3_column_count: (stmt: usize) -> (n: i32)
+extern(c) sqlite3_column_type: (stmt: usize, col: i32) -> (tag: i32)
+extern(c) sqlite3_column_int64: (stmt: usize, col: i32) -> (n: i64)
+extern(c) sqlite3_column_double: (stmt: usize, col: i32) -> (n: f64)
+extern(c) sqlite3_column_blob: (stmt: usize, col: i32) -> (data: usize)
+extern(c) sqlite3_column_text: (stmt: usize, col: i32) -> (data: usize)
+extern(c) sqlite3_column_bytes: (stmt: usize, col: i32) -> (n: i32)
+extern(c) sqlite3_errcode: (db: usize) -> (rc: i32)
+
+--- One SQLite connection. Never copy for independent ownership.
+public connection: type = struct
+    handle: usize
+end connection
+
+check_result: (rc: i32) -> none ! sql.failure =
+    fail sql.busy when rc == 5 or rc == 6
+    fail sql.database_error when rc <> 0
+end check_result
+
+--- Open or create a UTF-8 filename up to 4095 bytes, or use :memory:.
+public open: (name: []u8) -> (db: connection) ! sql.failure =
+    mut room: [4096]u8 = zeroed
+    fail sql.invalid when lenof name >= lenof room
+    for i in usize(0)..<lenof name do
+        fail sql.invalid when name[i] == 0
+        room[i] = name[i]
+    end for
+    db = zeroed
+    rc := sqlite3_open(addr room[0], addr db.handle)
+    if rc <> 0 then
+        _ = sqlite3_close(db.handle)
+        try check_result(rc)
+    end if
+end open
+
+--- Outstanding statements give busy and leave the connection open.
+--- A successful close rolls back any remaining transaction.
+public close: (inout db: connection) -> none ! sql.failure =
+    try check_result(sqlite3_close(db.handle))
+    db.handle = 0
+end close
+
+prepare: (self: connection, source: []u8) -> (s: sql.statement) ! sql.failure =
+    fail sql.invalid when self.handle == 0 or lenof source == 0 or lenof source > 2147483647
+    for b in source do
+        fail sql.invalid when b == 0
+    end for
+    mut tail: usize = 0
+    s = zeroed
+    try check_result(sqlite3_prepare_v2(self.handle, addr source[0], i32(lenof source),
+                                        addr s.handle, addr tail))
+    fail sql.invalid when s.handle == 0
+    if tail <> usize(addr source[0]) + lenof source then
+        _ = sqlite3_finalize(s.handle)
+        fail sql.invalid
+    end if
+    s.owner = self.handle
+end prepare
+
+bind: (self: connection, inout s: sql.statement, position: usize,
+       item: sql.value, bytes: []u8) -> none ! sql.failure =
+    fail sql.invalid when s.owner <> self.handle or s.handle == 0 or s.started
+    fail sql.invalid when position == 0 or position > usize(sqlite3_bind_parameter_count(s.handle))
+    slot := i32(position)
+    if item.tag == sql.missing then
+        try check_result(sqlite3_bind_null(s.handle, slot))
+    elsif item.tag == sql.integer then
+        try check_result(sqlite3_bind_int64(s.handle, slot, item.number))
+    elsif item.tag == sql.real then
+        try check_result(sqlite3_bind_double(s.handle, slot, item.fraction))
+    else
+        fail sql.invalid when item.size > lenof bytes or item.size > 2147483647
+        -- SQLITE_TRANSIENT copies before return. Even zero bytes need
+        -- a non-null address, since a null pointer binds SQL NULL.
+        transient: usize = 0 -% 1
+        empty: u8 = 0
+        data: ptr u8 = if item.size == 0 then addr empty else addr bytes[0] end if
+        if item.tag == sql.binary then
+            try check_result(sqlite3_bind_blob(s.handle, slot, data, i32(item.size), transient))
+        else
+            try check_result(sqlite3_bind_text(s.handle, slot, data, i32(item.size), transient))
+        end if
+    end if
+end bind
+
+step: (self: connection, inout s: sql.statement) -> (row: bool) ! sql.failure =
+    fail sql.invalid when s.owner <> self.handle or s.handle == 0 or (s.started and not s.row)
+    s.started = true
+    s.row = false
+    rc := sqlite3_step(s.handle)
+    if rc <> 100 and rc <> 101 then try check_result(rc) end if
+    s.row = rc == 100
+    row = s.row
+end step
+
+column: (self: connection, s: sql.statement, index: usize, into: []mut u8)
+        -> (item: sql.value) ! sql.failure =
+    fail sql.invalid when s.owner <> self.handle or not s.row
+    fail sql.invalid when index >= usize(sqlite3_column_count(s.handle))
+    col := i32(index)
+    tag := sqlite3_column_type(s.handle, col)
+    item = (tag: sql.missing, number: 0, fraction: 0.0, size: 0)
+    if tag == 5 then
+        item.tag = sql.missing
+    elsif tag == 1 then
+        item.tag = sql.integer
+        item.number = sqlite3_column_int64(s.handle, col)
+    elsif tag == 2 then
+        item.tag = sql.real
+        item.fraction = sqlite3_column_double(s.handle, col)
+    else
+        mut base: usize = 0
+        if tag == 3 then
+            item.tag = sql.string_value
+            base = sqlite3_column_text(s.handle, col)
+        else
+            item.tag = sql.binary
+            base = sqlite3_column_blob(s.handle, col)
+        end if
+        fail sql.database_error when base == 0 and sqlite3_errcode(self.handle) == 7
+        item.size = usize(sqlite3_column_bytes(s.handle, col))
+        fail sql.short_buffer when item.size > lenof into
+        for i in usize(0)..<item.size do
+            p: ptr u8 = ptr(base + i)
+            into[i] = p.val
+        end for
+    end if
+end column
+
+finish: (self: connection, inout s: sql.statement) -> none =
+    if self.handle == s.owner then
+        _ = sqlite3_finalize(s.handle)
+        s = zeroed
+    end if
+end finish
+
+active: (self: connection) -> (yes: bool) =
+    yes = self.handle <> 0 and sqlite3_get_autocommit(self.handle) == 0
+end active
+
+transact: (self: connection, change: sql.action) -> none ! sql.failure =
+    fail sql.invalid when active(self) == (change == sql.start)
+    if change == sql.start then
+        try sql.execute(self, "BEGIN")
+    elsif change == sql.commit then
+        try sql.execute(self, "COMMIT")
+    else
+        try sql.execute(self, "ROLLBACK")
+    end if
+end transact
+
+connection is sql.driver
+    (prepare: prepare, bind: bind, step: step, column: column,
+     finish: finish, transact: transact, active: active)

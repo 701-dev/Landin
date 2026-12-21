@@ -1,0 +1,124 @@
+-- Run in a fresh directory. The two connections share inventory.db.
+import hosted/sql
+import hosted/sqlite
+
+insert: (provider: type is sql.driver, db: provider) -> none ! sql.failure =
+    mut s := try provider.prepare(db, "INSERT INTO stock VALUES (?, ?, ?, ?, ?, ?)")
+    defer provider.finish(db, s)
+    mut item: sql.value = (tag: sql.integer, number: 5000000000, fraction: 2.5, size: 0)
+    try provider.bind(db, s, 1, item, [])
+    item.tag = sql.real
+    try provider.bind(db, s, 2, item, [])
+    item.tag = sql.missing
+    try provider.bind(db, s, 3, item, [])
+    item.tag = sql.binary
+    mut data: [3]u8 = zeroed
+    data[0] = 255
+    data[2] = 42
+    item.size = 3
+    try provider.bind(db, s, 4, item, data)
+    data[0] = 0
+    item.size = 0
+    try provider.bind(db, s, 5, item, [])
+    item.tag = sql.string_value
+    item.size = 3
+    try provider.bind(db, s, 6, item, "nut")
+    row := try provider.step(db, s)
+    fail sql.invalid when row
+end insert
+
+read_first: (provider: type is sql.driver, db: provider) -> none ! sql.failure =
+    mut s := try provider.prepare(db, "SELECT * FROM stock")
+    defer provider.finish(db, s)
+    row := try provider.step(db, s)
+    fail sql.invalid when not row
+    mut room: [8192]u8 = zeroed
+    n := try provider.column(db, s, 0, room)
+    fail sql.invalid when n.tag <> sql.integer or n.number <> 5000000000
+    price := try provider.column(db, s, 1, room)
+    fail sql.invalid when price.tag <> sql.real or price.fraction <> 2.5
+    note := try provider.column(db, s, 2, room)
+    fail sql.invalid when note.tag <> sql.missing
+    mut short := false
+    _ = provider.column(db, s, 3, room[0..<2]) else (problem)
+        short = problem == sql.short_buffer
+    end
+    fail sql.invalid when not short
+    blob := try provider.column(db, s, 3, room)
+    fail sql.invalid when blob.tag <> sql.binary or blob.size <> 3
+    fail sql.invalid when room[0] <> 255 or room[1] <> 0 or room[2] <> 42
+    empty := try provider.column(db, s, 4, room)
+    fail sql.invalid when empty.tag <> sql.binary or empty.size <> 0
+    name := try provider.column(db, s, 5, room)
+    fail sql.invalid when name.tag <> sql.string_value or name.size <> 3
+    fail sql.invalid when room[0] <> 110 or room[1] <> 117 or room[2] <> 116
+    -- Return with a live row. The next writer needs its lock released.
+end read_first
+
+lifetime: (provider: type is sql.driver, db: provider, other: provider)
+          -> none ! sql.failure =
+    mut s := try provider.prepare(db, "SELECT ?")
+    defer provider.finish(db, s)
+    mut refused := false
+    _ = provider.step(other, s) else (problem)
+        refused = problem == sql.invalid
+    end
+    fail sql.invalid when not refused
+    first := try provider.step(db, s)
+    fail sql.invalid when not first
+    mut room: [1]u8 = zeroed
+    v := try provider.column(db, s, 0, room)
+    fail sql.invalid when v.tag <> sql.missing
+    refused = false
+    provider.bind(db, s, 1, v, []) else (problem)
+        refused = problem == sql.invalid
+    end
+    fail sql.invalid when not refused
+    more := try provider.step(db, s)
+    fail sql.invalid when more
+    refused = false
+    _ = provider.column(db, s, 0, room) else (problem)
+        refused = problem == sql.invalid
+    end
+    fail sql.invalid when not refused
+    refused = false
+    _ = provider.step(db, s) else (problem)
+        refused = problem == sql.invalid
+    end
+    fail sql.invalid when not refused
+end lifetime
+
+inventory: (provider: type is sql.driver, db: provider, other: provider)
+           -> none ! sql.failure =
+    try lifetime(db, other)
+    try sql.execute(db, "CREATE TABLE stock(quantity, price, note, code, extra, name)")
+    try provider.transact(db, sql.start)
+    try insert(db)
+    try provider.transact(db, sql.commit)
+    try provider.transact(db, sql.start)
+    try sql.execute(db, "DELETE FROM stock")
+    mut blocked := false
+    sql.execute(other, "DELETE FROM stock") else (problem)
+        blocked = problem == sql.busy
+    end
+    fail sql.invalid when not blocked or not provider.active(db)
+    try provider.transact(db, sql.rollback)
+    fail sql.invalid when provider.active(db)
+    try read_first(other)
+    try sql.execute(db, "UPDATE stock SET quantity = quantity - 1")
+end inventory
+
+public main: () -> (code: i32) =
+    code = 1
+    mut db := sqlite.open("inventory.db") else begin return end
+    defer sqlite.close(db) else none
+    code = 2
+    mut other := sqlite.open("inventory.db") else begin return end
+    defer sqlite.close(other) else none
+    code = 3
+    inventory(db, other) else begin return end
+    code = 4
+    sqlite.close(other) else begin return end
+    sqlite.close(db) else begin return end
+    code = 0
+end main
