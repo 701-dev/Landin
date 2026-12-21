@@ -2875,13 +2875,21 @@ Reconnect an SSE reader by event ID and bound queues for slow readers.
 
 ### R33.80 — Compression
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Stream DEFLATE, zlib and gzip with caller-selected output limits.
 
 Exit evidence: cross-read with zlib at short buffer sizes and reject
 truncation, checksum errors and output beyond the limit.
+
+Done: `core/compress` streams all three formats over readers and
+writers. The encoder uses fixed Huffman codes and the decoder checks
+stored, fixed and dynamic blocks with 32 KiB of caller history. Short
+transfers cross-read with zlib. Tests reject truncated prefixes, corrupt
+checksums, malformed trees and matches beyond history or the output
+limit, shared across gzip members. SR-2746 records the firmware image
+selection cost of adding a module.
 
 ### R33.90 — Durable key-value storage
 

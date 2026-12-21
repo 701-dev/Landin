@@ -1261,6 +1261,11 @@
       "profile_limit": "selected-image",
       "reason": "The Appendix A vectors and retained tree need 53,520 bytes of flash at none/off. All three optimized profiles fit and execute."
     },
+    "runtime/codec-compress": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The wraparound test keeps a 32 KiB history plus separate input and output buffers on the stack, beyond the constrained reference's 4 KiB reservation."
+    },
     "runtime/codec-cross": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -3918,6 +3923,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-complex": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-compress": {
       "mode": "execute"
     },
     "runtime/library-shared-csv": {
