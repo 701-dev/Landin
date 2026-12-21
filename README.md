@@ -369,7 +369,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.30 — TLS streams (planned).**
+**Current roadmap work: R33.30 — TLS streams.**
 
 ## Questions, bugs and ideas
 

@@ -2822,7 +2822,7 @@ the profiles that exceed flash. Batch 64 gate 50853103772 passed.
 
 ### R33.30 — TLS streams
 
-Status: planned
+Status: active
 Depends on: R33.20
 Review: required
 
