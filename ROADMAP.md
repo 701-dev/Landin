@@ -2995,7 +2995,7 @@ fractional coordinates and empty clips.
 
 ### R33.160 — Unicode text and regex
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Generate script properties for Unicode text and expose script classes
