@@ -126,6 +126,7 @@
       "inline-copies-fail-and-clean-up",
       "io-write-format",
       "kqueue-events",
+      "kv-recovery",
       "library-common-tasks",
       "library-common-tasks-missing",
       "library-read-whole-file",

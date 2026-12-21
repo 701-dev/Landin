@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+import platform
 import subprocess
 import sys
 import tempfile
@@ -9,11 +10,17 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 import lane_refine  # noqa: E402
 
+host = {'x86_64': 'x86_64', 'aarch64': 'arm64'}.get(platform.machine())
+if not host:
+    raise SystemExit('the trial needs Linux amd64 or arm64')
+
 trial = Path('compiler/trial')
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('output', type=Path)
 lane_refine.argument(parser, required=False, help='compare with a native compiler')
 args = parser.parse_args()
+if args.refine and host != 'x86_64':
+    raise SystemExit('--refine compares both targets from Linux amd64')
 out = args.output.resolve()
 out.mkdir()
 python = [sys.executable, '-I', '-B']
@@ -42,12 +49,14 @@ def build(name, arch):
     return commands
 
 
-def link(name, assembly):
+def link(name, assembly, arch):
+    cross = arch != host
+    gcc = ['aarch64-linux-gnu-gcc'] if cross else ['gcc']
     source = out / (name + '.s')
     source.write_bytes(assembly)
     binary = out / name
-    run(['gcc', '-s', '-Wl,-z,noexecstack', source, '-o', binary])
-    return [binary]
+    run(gcc + ['-s', '-Wl,-z,noexecstack', source, '-o', binary])
+    return ['qemu-aarch64', binary] if cross else [binary]
 
 
 # The translator should identify an unsupported Landin statement before
@@ -78,31 +87,34 @@ for arch in ('x86_64', 'arm64'):
             run(front, oversized, 2, b'')
     for probe in build('probe', arch):
         run(probe, status=42, expected=b'AB')
-    if arch == 'arm64':
-        for seed in build('seed', arch):
-            run(seed, status=1, expected=b'')
 
-# No native comparison output enters the bootstrap.
-stream = (trial / 'compiler.stream').read_bytes()
-seeds = build('seed', 'x86_64')
-assembly = run(seeds[0], stream)
-for reference in seeds[1:]:
-    run(reference, stream, expected=assembly)
-first = link('first', assembly)
-rebuilt = link('rebuilt', run(first, stream, expected=assembly))
-if first[0].read_bytes() != rebuilt[0].read_bytes():
-    raise SystemExit('native rebuild changed bytes')
-for compiler in [*seeds, first, rebuilt]:
-    for invalid in (b'@', b'"unterminated', b'?', b'?a', b':', b'>', b'!'):
-        if not run(compiler, invalid, 1).endswith(b'syntax error\n'):
-            raise SystemExit('missing syntax diagnostic')
-    program = run(compiler, b'r?yY-:Y"yes"+')
-    if compiler == seeds[0]:
-        golden = program
-    elif program != golden:
-        raise SystemExit('program assembly changed')
-program = link('answer', program)
-run(program, b'y', 0, b'yes')
-run(program, b'n', 1, b'')
+    seeds = build('seed', arch)
+    if arch != host and not args.refine:
+        continue
+
+    # No native comparison output enters the bootstrap.
+    source = 'compiler.stream' if arch == 'x86_64' else 'arm64.stream'
+    stream = (trial / source).read_bytes()
+    prefix = arch + '-'
+    assembly = run(seeds[0], stream)
+    for reference in seeds[1:]:
+        run(reference, stream, expected=assembly)
+    first = link(prefix + 'first', assembly, arch)
+    rebuilt = link(prefix + 'rebuilt', run(first, stream, expected=assembly), arch)
+    if Path(first[-1]).read_bytes() != Path(rebuilt[-1]).read_bytes():
+        raise SystemExit('native rebuild changed bytes')
+    for compiler in [*seeds, first, rebuilt]:
+        for invalid in (b'@', b'"unterminated', b'?', b'?a', b':', b'>', b'!'):
+            if not run(compiler, invalid, 1).endswith(b'syntax error\n'):
+                raise SystemExit('missing syntax diagnostic')
+        program = run(compiler, b'r?yY-:Y"yes"+')
+        if compiler == seeds[0]:
+            golden = program
+        elif program != golden:
+            raise SystemExit('program assembly changed')
+    program = link(prefix + 'answer', golden, arch)
+    run(program, b'y', 0, b'yes')
+    run(program, b'n', 1, b'')
+
 for artifact in sorted(out.iterdir()):
     print(artifact.name, artifact.stat().st_size, hashlib.sha256(artifact.read_bytes()).hexdigest())

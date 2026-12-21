@@ -5,7 +5,9 @@ on native Linux amd64 and arm64. Keep the suite fixed across trials.
 The amd64 Ada build failed during compilation. On arm64 the signed
 package index offers the same [GNAT](https://packages.debian.org/trixie/gnat)
 and [GPRbuild](https://packages.debian.org/trixie/gprbuild) versions.
-Only amd64 was run. The separate [Python trial](#python-trial) rebuilt a small compiler on amd64.
+Only amd64 was run. The separate [Python trial](#python-trial) rebuilt
+a small compiler on amd64. The [bootstrap choice](#bootstrap-choice)
+includes a subsequent arm64 experiment.
 
 ## What counts
 
@@ -155,7 +157,7 @@ time and space to failure. No split executable or test ran.
 For R35.20 and R35.30 use a Ryzen 5 5600 amd64 and a Raspberry Pi 5
 arm64, each with 16 GiB RAM, local SSD and no competing build. These
 are proposed reference machines. [Q-1437](../questions/Q-1437.md) sets
-the provisional ceiling of one hour and 8 GiB on **each** machine for
+the agreed ceiling of one hour and 8 GiB on **each** machine for
 one clean run from generation through rebuild and fixture checks.
 Exclude provisioning and unpacking. Use a fresh scope with that memory
 limit, no swap and a one-hour timeout. Count timeout or OOM as failure.
@@ -225,10 +227,10 @@ comparison. Both links now use `-s` and compare the assembly before
 stripping. The compiler executable SHA-256 was
 `edff6e61e46680ed2ec4718db9332df329f683943a8b0a5ad398d613bb044a75`.
 
-### What ran
+### What ran at 3f26d7361eef
 
 - The compiler reads stdin and writes assembly through `getchar` and
-  `putchar`. Its only Landin file selects the amd64 emitter and refuses
+  `putchar`. The original seed selects the amd64 emitter and refuses
   arm64. The stream language has one input register. `r` reads, `p`
   prints a byte and `d` prints its decimal value. `:L` defines a label,
   `>L` jumps, `!L` jumps on EOF and `?xL` jumps on byte x. Double quotes
@@ -256,7 +258,69 @@ stripping. The compiler executable SHA-256 was
   untested. The trace lists all files visited, including those modelled.
 - Separately, in the pinned development shell, run
   `python3 compiler/trial/run.py NEW_DIRECTORY --refine PATH_TO_REFINE`.
-  This compares the same sources with native Linux amd64 and QEMU
+  At that revision this compares the same sources with native Linux amd64 and QEMU
   Linux arm64, including the seed's arm64 refusal. The native amd64
   seed emitted the same assembly as the translated one. No comparison
   binary enters the offline run.
+
+## Bootstrap choice
+
+Keep Python generating temporary Python for the one-off trial. The
+translated seed and both generations of the stream compiler agree on
+the tested programs. No failed operation points to temporary C or an
+interpreter, and neither would resolve the missing measurements.
+The trial needs no Ada seed or earlier Landin release. Discard its
+Python output after the build. The subset has no compatibility or
+performance commitment.
+
+**Migration remains blocked on evidence.** Neither the Ryzen 5 5600
+nor the Raspberry Pi 5 has a native Debian result against the agreed
+60 minutes and 8 GiB each. Run the recipe below on both before counting
+the route as within budget. A timeout, an out-of-memory kill or a
+semantic mismatch fails the trial. Keep the failing input and log for
+the next comparison. Even two passes would establish only the stream
+trial. The translator has yet to cover the source closure of a Landin
+compiler, including its library and target branches.
+
+### Same-source repeat
+
+The starting tree at `8cf2900b5c4f` passed the offline amd64 recipe in
+1.29 s with a scope peak of 46,669,824 bytes. Its seed refused arm64.
+The [new seed](../../compiler/trial/seed/main.ldn) selects instructions
+for either host. The [arm64 stream source](../../compiler/trial/arm64.stream)
+keeps the input in the preserved register w19 and saves the return
+address across libc calls. Both targets use the same stream operations.
+
+Repeat [the Python recipe](#repeat-from-source) with
+`git archive b242c56ede27` (tar SHA-256
+`5c4ab5956bfe9f729afac3aeb3a9d9b9aa1a9f1659cbbdfd822995a70a2cea0e`).
+On arm64 use a native trixie root with the same package names and
+record its own resolved versions. The driver translates both branches
+and builds and executes the stream compiler for the host. It runs
+serially. Python's standard library, GCC, binutils and libc suffice
+for the build. Bash and the Debian utilities run the recipe and GNU
+time records process costs. Both amd64 package inventories matched
+the [original list](debian-python-packages.log) byte for byte.
+
+| Offline Debian 13.8 amd64 on EPYC 7302, 62 GiB | Wall time | Cgroup peak | OOM kills |
+|---|---:|---:|---:|
+| First clean build | 1.19 s | 32,456,704 bytes | 0 |
+| Fresh unpack and rebuild | 1.17 s | 32,010,240 bytes | 0 |
+
+Each run used a fresh 8 GiB scope with swap disabled and a 3,600 s
+timeout. The [repeat log](debian-python-repeat.log) records the
+commands and output hashes. All output files matched across runs.
+The new amd64 and arm64 seed scripts occupy 3,803 and 3,802 bytes.
+The amd64 compiler executable still matches the earlier 14,488-byte
+binary.
+
+For a separate comparison on Linux amd64 run
+`python3 -IB compiler/trial/run.py NEW_DIRECTORY --refine PATH_TO_REFINE`
+in the pinned shell with its cross GCC and QEMU. With refine built
+from `b830242c`, the native amd64 and emulated arm64 seeds emitted
+the same assembly as their respective translations. On arm64 the
+compiler and its rebuild each produced 8,193 bytes of assembly and
+identical 67,704-byte executables. Both architectures passed the
+frontend and probe checks, seven stream refusals and both linked
+program cases. This comparison uses the development toolchains and
+supplies no Debian arm64 timing or memory evidence.

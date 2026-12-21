@@ -227,7 +227,8 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
     --- its status as reading the data back needs, its size among it,
     --- `fdatasync`. Darwin's `fsync` leaves what the device caches in the
     --- device, so there both also ask the device to write that, `F_FULLFSYNC`,
-    --- and fall back to `fsync` on a file system that refuses it.
+    --- and fall back to `fsync` only for `enotsup`, `einval` or `enotty`.
+    --- Other failures, including `eio`, reach the caller.
     public synchronize:
         (opened: descriptor, data_only: bool) -> none ! errno =
         try system_synchronize(opened, data_only)
@@ -846,13 +847,15 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
         end system_truncate
 
         fixed if compiler.os == darwin then
-            --  Darwin's fsync leaves what the device caches in the device;
-            --  F_FULLFSYNC has the device write it, and a file system that
-            --  refuses it gets the fsync it has.
+            --  A weaker flush cannot repair a failed device write. Capture
+            --  errno before any other call and retry only an unsupported request.
             system_synchronize: (opened: descriptor, data_only: bool)
                                 -> none ! errno =
                 _ = data_only
                 return when libc.fcntl(i32(opened), libc.f_fullfsync) == 0
+                problem := failure()
+                fail problem when problem <> enotsup and problem <> einval
+                  and problem <> enotty
                 fail failure() when libc.fsync(i32(opened)) <> 0
             end system_synchronize
         else
