@@ -3509,7 +3509,7 @@ run 50814481206 passed (60 jobs).
 
 ### R35.20 — Translate only what the first native compiler needs
 
-Status: planned
+Status: active
 Depends on: R35.10
 
 Try a Python standard-library translator from current Landin source to
