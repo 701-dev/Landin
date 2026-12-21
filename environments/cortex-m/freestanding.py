@@ -42,7 +42,7 @@ MODULES = tuple('core/'+name for name in
 #  product is core/math's software fma there, which links libgcc's soft
 #  double (D5177).
 OUTSIZED = {'core/args', 'strings/locale', 'numeric/pde', 'strings/regex',
-            'numeric/dense'}
+            'numeric/dense', 'core/x509'}
 
 
 def browser_only(program):

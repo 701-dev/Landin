@@ -366,10 +366,18 @@ refuses: (path: [][]u8, ca: []u8, clock: i64, role: x509.purpose, peer: []u8, wa
     end
 end refuses
 
+-- Check the parser's refusal before the modified TBS reaches verification.
+mutation: (offset: usize, byte: u8, reason: x509.refusal) -> (ok: bool) =
+    mut copy := leaf
+    copy[offset] = byte
+    ok = refuses([copy[0..<lenof copy], intermediate[0..<lenof intermediate]],
+                 root, 1893456000, x509.server, "api.example.org", reason)
+end mutation
+
 public main: () -> (code: i32) =
     code = 1
     mut contents := bundle
-    mut files: [1]io.memory_file = [(name: "ca.pem", contents: contents[0..<lenof contents], length: lenof contents, cursor: 0, readable: true, writable: false, state: io.closed_slot)]
+    mut files: [1]io.memory_file = [(name: "/etc/ssl/certs/ca-certificates.crt", contents: contents[0..<lenof contents], length: lenof contents, cursor: 0, readable: true, writable: false, state: io.closed_slot)]
     mut state: io.memory_space = zeroed
     mut out: [1]u8 = zeroed
     mut errors: [1]u8 = zeroed
@@ -377,8 +385,8 @@ public main: () -> (code: i32) =
     state.read_limit = 7
     mut storage: [2048]u8 = zeroed
     mut scratch: [512]u8 = zeroed
-    file := text.os_string_over("ca.pem")
-    found := trust.trusted(host, file, root, storage, scratch) else begin return end
+    file := text.os_string_over("/etc/ssl/certs/ca-certificates.crt")
+    found := trust.system_root(host, trust.debian, root, storage, scratch) else begin return end
     return when not found
     other := trust.trusted(host, file, leaf, storage, scratch) else begin return end
     return when other
@@ -409,5 +417,35 @@ public main: () -> (code: i32) =
     broken = leaf
     broken[6] = 255
     return when not refuses([broken[0..<lenof broken]], root, now, x509.server, peer, x509.malformed)
-    code = 42
+    code = 6
+    -- Long form leading zero, negative serial, invalid month, unused key bits.
+    return when not mutation(2, 0, x509.malformed)
+    return when not mutation(15, 128, x509.malformed)
+    return when not mutation(54, 57, x509.malformed)
+    return when not mutation(108, 1, x509.malformed)
+    -- Noncanonical critical, duplicate extension, unknown critical, OID truncation.
+    return when not mutation(156, 1, x509.malformed)
+    return when not mutation(167, 19, x509.malformed)
+    return when not mutation(167, 99, x509.unsupported)
+    return when not mutation(167, 128, x509.malformed)
+    return when not mutation(175, 8, x509.malformed)
+    return when not mutation(211, 0, x509.unsupported)
+    return when not mutation(309, 111, x509.unsupported)
+    return when not mutation(312, 1, x509.malformed)
+    return when not mutation(15, 124, x509.bad_signature)
+    code = 7
+    mut limited := root
+    limited[155] = 0
+    return when not refuses(path, limited, now, x509.server, peer, x509.forbidden)
+    return when not refuses(path, root, now, x509.server, "example.org.", x509.mismatch)
+    return when not refuses(path, root, now, x509.server, "127.0.0.1", x509.mismatch)
+    return when not refuses(path, root, now, x509.server, "*.example.org", x509.mismatch)
+    return when not refuses(path, root, now, x509.server, "leaf", x509.mismatch)
+    return when not refuses([], root, now, x509.server, peer, x509.untrusted)
+    return when not refuses(["", "", "", ""], root, now, x509.server, peer, x509.unsupported)
+    code = 8
+    _ = trust.trusted(host, file, root, storage[0..<16], scratch) else begin
+        code = 42
+        return
+    end
 end main

@@ -66,3 +66,24 @@ public trusted: (provider: type is io.world, host: provider, path: text.os_strin
     io.close(host, opened) else begin fail unavailable end
     found = try contains(text.used(data), scratch[0..<n])
 end trusted
+
+--- Plain system CA file locations. Choose the installation's store
+--- explicitly. Missing files never trigger a fallback to another store.
+public debian: atom
+--- The Fedora family system CA bundle.
+public fedora: atom
+--- The FreeBSD system CA bundle.
+public freebsd_bundle: atom
+--- Supported system CA file layouts.
+public layout: type = debian | fedora | freebsd_bundle
+
+--- Check a root against the selected system file via the supplied world.
+--- Storage and scratch have the same requirements as trusted.
+public system_root: (provider: type is io.world, host: provider,
+                     store: layout, root: []u8, storage: []mut u8,
+                     scratch: []mut u8) -> (found: bool) ! unavailable =
+    path: []u8 = if store == debian then "/etc/ssl/certs/ca-certificates.crt"
+                 elsif store == fedora then "/etc/pki/tls/certs/ca-bundle.crt"
+                 else "/etc/ssl/cert.pem" end if
+    found = try trusted(host, text.os_string_over(path), root, storage, scratch)
+end system_root

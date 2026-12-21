@@ -4151,7 +4151,23 @@
       "mode": "execute"
     },
     "runtime/library-shared-x509": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The DER parser and Ed25519 verifier at none/off exceed the reference flash by 27,212 bytes. The other three profiles fit. The freestanding probe uses the M7 map.",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: Flash overflow in bytes is 34108 at none/off, 4148 at size/off and size/auto and 2468 at speed/auto."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: The none/off image exceeds flash by 25268 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: Flash overflow in bytes is 33340 at none/off, 3380 at size/off and size/auto and 1700 at speed/auto."
+        }
+      }
     },
     "runtime/library-shared-xml": {
       "mode": "execute",
