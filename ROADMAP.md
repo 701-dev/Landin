@@ -2950,7 +2950,9 @@ SQLSTATE. One client ran through unixODBC against SQLite and PostgreSQL.
 It checked copied bindings, NULL, Unicode, binary data, rollback, unsupported
 parameter counts and reuse after errors. Reading signed column types with
 `SQLDescribeCol` fixed a mismatch between drivers. The SQLite-only client
-built and ran with the ODBC libraries hidden.
+built and ran with the ODBC libraries hidden. Review added checks for
+embedded zeros in text, cleanup after SQLite rolls back automatically
+and a failed autocommit reset after a successful commit.
 
 ### R33.116 — CouchDB document client
 

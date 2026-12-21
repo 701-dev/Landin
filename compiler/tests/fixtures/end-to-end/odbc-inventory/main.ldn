@@ -23,6 +23,14 @@ insert: (provider: type is sql.driver, db: provider) -> none ! sql.failure =
     item.tag = sql.string_value
     item.size = 3
     try provider.bind(db, s, 6, item, "é!")
+    -- A rejected rebind must leave the complete original value in place.
+    data[0] = 65
+    data[2] = 66
+    mut refused := false
+    provider.bind(db, s, 6, item, data) else (problem)
+        refused = problem == sql.invalid
+    end
+    fail sql.invalid when not refused
     row := try provider.step(db, s)
     fail sql.invalid when row
     try provider.finish(db, s)
@@ -83,6 +91,36 @@ exercise: (provider: type is sql.driver, db: provider) -> none ! sql.failure =
     try provider.finish(db, s)
 end exercise
 
+-- SQLite can end the transaction itself on a constraint violation.
+automatic_rollback: (provider: type is sql.driver, db: provider) -> none ! sql.failure =
+    try provider.transact(db, sql.start)
+    mut failed := false
+    sql.execute(db, "INSERT OR ROLLBACK INTO stock SELECT * FROM stock") else (problem)
+        failed = problem == sql.database_error
+    end
+    fail sql.invalid when not failed
+    failed = false
+    provider.transact(db, sql.rollback) else (problem)
+        failed = problem == sql.database_error
+    end
+    fail sql.invalid when not failed
+end automatic_rollback
+
+-- The test library fails the first attempt to restore autocommit.
+restore_failure: (provider: type is sql.driver, db: provider) -> none ! sql.failure =
+    try provider.transact(db, sql.start)
+    try sql.execute(db, "UPDATE stock SET price = 3.5")
+    try provider.transact(db, sql.commit)
+    fail sql.invalid when provider.active(db)
+    mut failed := false
+    sql.execute(db, "DELETE FROM stock") else (problem)
+        failed = problem == sql.database_error
+    end
+    fail sql.invalid when not failed or provider.active(db)
+    -- Retry only the new operation after the mode change failed.
+    try sql.execute(db, "UPDATE stock SET name = 'restored'")
+end restore_failure
+
 public main: () -> (code: i32) =
     code = 1
     host := blocking.new()
@@ -93,6 +131,25 @@ public main: () -> (code: i32) =
     defer odbc.close(db) else none
     code = 3
     return when room.support.transactions == 0
+    scenario := io.variable_named(host, text.os_string_over("ODBC_TEST")) else text.os_string_over("")
+    if text.os_string_equal(scenario, "rollback") then
+        code = 8
+        automatic_rollback(db) else (problem) _ = problem return end
+        code = 9
+        mut reported := false
+        odbc.close(db) else (problem)
+            reported = problem == sql.database_error
+        end
+        return when not reported or room.handle <> 0 or room.environment <> 0
+        code = 0
+        return
+    elsif text.os_string_equal(scenario, "restore") then
+        code = 10
+        restore_failure(db) else (problem) _ = problem return end
+        odbc.close(db) else (problem) _ = problem return end
+        code = 0
+        return
+    end if
     code = 4
     exercise(db) else begin return end
     code = 5

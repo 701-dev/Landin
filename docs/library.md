@@ -7355,7 +7355,13 @@ Read `room.support.transactions` and `room.support.activities` for the
 driver's transaction capability and concurrent statement limit. Zero means
 no transactions for the first and no stated limit for the second. This
 adapter allows one live statement per connection. Finish it before preparing
-another or ending a transaction. Closing rolls back an open transaction.
+another or ending a transaction. A successful commit or rollback ends the
+transaction immediately. The next standalone prepare restores autocommit
+before submitting SQL. If that fails, retry the prepare, never the commit.
+
+Close attempts rollback and releases the handles even when SQLite already
+rolled back on a statement error. It reports the rollback error after
+cleanup. Retry close if the driver refused to disconnect or free a handle.
 On a driver error, read the first five bytes of `room.last.state` for
 SQLSTATE, along with `native` and the zero-terminated `message`. The next
 ODBC warning or error replaces that record.
@@ -7363,7 +7369,10 @@ ODBC warning or error replaces that record.
 Use one command with positional `?` markers. The workspace holds up to
 16 parameters and 16 columns of signed integers, floating point numbers,
 character strings or binary data. Text and binary values each have a
-4096-byte limit. Unsupported result types and excess counts give
+4096-byte limit. Text parameters containing a zero byte give `sql.invalid`.
+Some drivers silently stop narrow text at the first zero on retrieval,
+even for data stored by another client. Use binary columns and bindings
+when a value can contain zero bytes. Unsupported result types and excess counts give
 `sql.invalid`. A fetch warning, including truncation, gives
 `sql.database_error`. For a smaller destination, retry `sql.short_buffer`
 on the same row.

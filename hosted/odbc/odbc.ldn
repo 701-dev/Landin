@@ -15,7 +15,7 @@ extern(c) link(symbol: "SQLDisconnect") native_disconnect:
 extern(c) link(symbol: "SQLGetDiagRec") native_get_diag_rec:
     (kind: i16, handle: usize, record: i16, state: ptr mut u8, native: ptr mut i32, message: ptr mut u8, capacity: i16, actual: ptr mut i16) -> (rc: i16)
 extern(c) link(symbol: "SQLGetInfo") native_get_info:
-    (db: usize, info: u16, output: ptr mut u16, capacity: i16, actual: usize) -> (rc: i16)
+    (db: usize, info: u16, output: usize, capacity: i16, actual: usize) -> (rc: i16)
 extern(c) link(symbol: "SQLSetConnectAttr") native_set_connect_attr:
     (db: usize, attribute: i32, setting: usize, size: i32) -> (rc: i16)
 extern(c) link(symbol: "SQLEndTran") native_end_tran:
@@ -68,6 +68,7 @@ public workspace: type = struct
     environment: usize
     handle: usize
     connected: bool
+    in_transaction: bool
     manual: bool
     released: bool
     statement: usize
@@ -101,7 +102,7 @@ check_connection: (w: ptr mut workspace, rc: i16) -> none ! sql.failure =
 end check_connection
 
 active: (self: connection) -> (yes: bool) =
-    yes = self.store.val.manual
+    yes = self.store.val.in_transaction
 end active
 
 transact: (self: connection, change: sql.action) -> none ! sql.failure =
@@ -110,15 +111,37 @@ transact: (self: connection, change: sql.action) -> none ! sql.failure =
     fail sql.busy when w.val.statement <> 0
     fail sql.invalid when w.val.support.transactions == 0
     if change == sql.start then
-        try check_connection(w, native_set_connect_attr(w.val.handle, 102, 0, 0))
-        w.val.manual = true
+        if not w.val.manual then
+            try check_connection(w, native_set_connect_attr(w.val.handle, 102, 0, 0))
+            w.val.manual = true
+        end if
+        w.val.in_transaction = true
     else
         mode: i16 = if change == sql.commit then 0 else 1 end if
         try check_connection(w, native_end_tran(2, w.val.handle, mode))
-        try check_connection(w, native_set_connect_attr(w.val.handle, 102, 1, 0))
-        w.val.manual = false
+        -- SQLEndTran is final. A later mode change belongs to the next command.
+        w.val.in_transaction = false
     end if
 end transact
+
+-- SQLite can roll back a whole transaction on a statement error. Its
+-- ODBC driver still expects an open transaction and refuses disconnect.
+-- SQL_DBMS_NAME confines this recovery to SQLite, where BEGIN cannot nest
+-- or commit existing work. Supply an empty transaction for the driver's
+-- rollback only when the engine has already discarded the original.
+recover_sqlite: (db: connection) -> none ! sql.failure =
+    w := db.store
+    mut name: [32]u8 = zeroed
+    mut length: i16 = 0
+    rc := native_get_info(w.val.handle, 17, usize(addr name[0]), 32, usize(addr length))
+    return when rc <> 0 or length <> 6
+    expected: []u8 = "SQLite"
+    for i in usize(0)..<lenof expected do
+        return when name[i] <> expected[i]
+    end for
+    try sql.execute(db, "BEGIN")
+    try transact(db, sql.rollback)
+end recover_sqlite
 
 --- Roll back outstanding work and release handles. Retry after failure.
 public close: (db: connection) -> none ! sql.failure =
@@ -126,10 +149,26 @@ public close: (db: connection) -> none ! sql.failure =
     -- If freeing a consumed statement failed, the connection owns the retry.
     if w.val.released then try release(w) end if
     fail sql.busy when w.val.statement <> 0
-    if active(db) then try transact(db, sql.rollback) end if
+    -- A driver may have rolled back on its own. Still attempt disconnect,
+    -- without switching to autocommit (which could commit outstanding work).
+    mut rollback_failed := false
+    if active(db) then
+        transact(db, sql.rollback) else (problem)
+            _ = problem
+            rollback_failed = true
+            original := w.val.last
+            recover_sqlite(db) else (ignored)
+                _ = ignored
+                if w.val.released then try release(w) end if
+            end
+            w.val.last = original
+        end
+    end if
     if w.val.connected then
         try check_connection(w, native_disconnect(w.val.handle))
         w.val.connected = false
+        w.val.in_transaction = false
+        w.val.manual = false
     end if
     if w.val.handle <> 0 then
         try check_connection(w, native_free_handle(2, w.val.handle))
@@ -139,6 +178,7 @@ public close: (db: connection) -> none ! sql.failure =
         try check_result(w, 1, w.val.environment, native_free_handle(1, w.val.environment))
         w.val.environment = 0
     end if
+    fail sql.database_error when rollback_failed
 end close
 
 connect: (w: ptr mut workspace, settings: []u8) -> none ! sql.failure =
@@ -153,8 +193,8 @@ connect: (w: ptr mut workspace, settings: []u8) -> none ! sql.failure =
     try check_connection(w, native_driver_connect(w.val.handle, 0, usize(addr settings[0]),
                                                   i16(lenof settings), 0, 0, 0, 0))
     w.val.connected = true
-    try check_connection(w, native_get_info(w.val.handle, 46, addr w.val.support.transactions, 2, 0))
-    try check_connection(w, native_get_info(w.val.handle, 1, addr w.val.support.activities, 2, 0))
+    try check_connection(w, native_get_info(w.val.handle, 46, usize(addr w.val.support.transactions), 2, 0))
+    try check_connection(w, native_get_info(w.val.handle, 1, usize(addr w.val.support.activities), 2, 0))
 end connect
 
 --- Connect without prompting using a driver-manager connection string.
@@ -190,6 +230,10 @@ prepare: (self: connection, source: []u8) -> (s: sql.statement) ! sql.failure =
     for b in source do
         fail sql.invalid when b == 0
     end for
+    if w.val.manual and not active(self) then
+        try check_connection(w, native_set_connect_attr(w.val.handle, 102, 1, 0))
+        w.val.manual = false
+    end if
     try check_connection(w, native_alloc_handle(3, w.val.handle, addr w.val.statement))
     s = (handle: w.val.statement, owner: w.val.handle, started: false, row: false)
     configure(w, source) else (problem)
@@ -215,6 +259,12 @@ bind: (self: connection, inout s: sql.statement, position: usize,
     c := addr w.val.inputs[position - 1]
     if item.tag == sql.string_value or item.tag == sql.binary then
         fail sql.invalid when item.size > lenof bytes or item.size > 4096
+        -- Validate before overwriting a previous binding.
+        if item.tag == sql.string_value then
+            for i in usize(0)..<item.size do
+                fail sql.invalid when bytes[i] == 0
+            end for
+        end if
         for i in usize(0)..<item.size do
             c.val.bytes[i] = bytes[i]
         end for
