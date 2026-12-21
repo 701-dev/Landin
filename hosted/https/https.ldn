@@ -1,0 +1,153 @@
+-- Sequential HTTP/1.1 exchanges over an authenticated TLS stream.
+import core/io
+import core/mem
+import core/text
+import core/tls
+import hosted/http
+
+--- Any failure ends the connection. Wipe it and close the transport.
+public failure: type = tls.failure | http.invalid | http.too_large
+
+state: type = struct
+    keys: tls.stream
+    rx: http.stream
+    tx: http.stream
+    authority: [1024]u8
+    used: usize
+    server: bool
+    pending: bool
+    for_head: bool
+    started: bool
+    live: bool
+end state
+
+--- Start zeroed. Never copy a live connection. Use one transport throughout.
+public connection: type = state
+
+--- Wipe TLS keys on every exit, including handshake failure.
+public wipe: (inout c: connection) -> none =
+    c.live = false
+    tls.wipe(c.keys)
+end wipe
+
+start: (inout c: connection) -> none ! http.invalid =
+    c.live = false
+    fail http.invalid when c.started
+    c.started = true
+end start
+
+--- True between exchanges while neither message has ended the connection.
+public reusable: (inout c: connection) -> (yes: bool) =
+    yes = c.live and not c.pending and not c.rx.retired and not c.tx.retired
+end reusable
+
+--- Authenticate the DNS name in origin (name or name:port). Supply the
+--- DER trust anchor, Unix time in seconds and 64 fresh random bytes.
+public connect: (inout c: connection, link: tls.transport, entropy: []u8,
+                 root: []u8, now: i64, origin: []u8) -> none ! failure =
+    try start(c)
+    fail http.invalid when lenof origin == 0 or lenof origin > lenof c.authority
+    n := mem.find(origin, 58)
+    if n < lenof origin then
+        fail http.invalid when n + 1 == lenof origin
+        mut port: usize = 0
+        for i in n + 1..<lenof origin do
+            fail http.invalid when origin[i] < 48 or origin[i] > 57
+            port = port * 10 + usize(origin[i]) - 48
+            fail http.invalid when port > 65535
+        end for
+    end if
+    c.used = lenof origin
+    for i in usize(0)..<c.used do c.authority[i] = origin[i] end for
+    try tls.connect(c.keys, link, entropy, "http/1.1", root, now, c.authority[0..<n])
+    c.live = true
+end connect
+
+--- Supply a leaf-first DER chain, Ed25519 seed and 64 fresh random bytes.
+public accept: (inout c: connection, link: tls.transport, entropy: []u8,
+                chain: [][]u8, seed: []u8) -> none ! failure =
+    try start(c)
+    try tls.accept(c.keys, link, entropy, "http/1.1", chain, seed)
+    c.server = true
+    c.live = true
+end accept
+
+-- Preserve the TLS failure across HTTP's narrower I/O interface.
+adapter: type = struct
+    keys: ptr mut tls.stream
+    link: tls.transport
+    error: ptr mut tls.failure
+end adapter
+
+read: (self: adapter, fd: io.file, dst: []mut u8) -> (n: usize) ! io.io_failed =
+    _ = fd
+    n = tls.read(self.keys.val, self.link, dst) else (problem)
+        self.error.val = problem
+        fail io.io_failed
+    end
+end read
+
+write: (self: adapter, fd: io.file, bytes: []u8) -> none ! io.io_failed =
+    _ = fd
+    tls.write(self.keys.val, self.link, bytes) else (problem)
+        self.error.val = problem
+        fail io.io_failed
+    end
+end write
+
+write_some: (self: adapter, fd: io.file, bytes: []u8) -> (n: usize) ! io.io_failed =
+    n = lenof bytes
+    if n > 16384 then n = 16384 end if
+    try write(self, fd, bytes[0..<n])
+end write_some
+
+adapter is io.reader (read: read)
+adapter is io.writer (write: write, write_some: write_some)
+
+advance: (inout c: connection, m: http.message, head: []u8) -> none =
+    if not c.pending then
+        c.for_head = text.equal_bytes(head[0..<m.method_end], "HEAD")
+        c.pending = true
+    elsif m.status >= 200 then
+        c.pending = false
+    end if
+    c.live = true
+end advance
+
+--- Send one request or response. Client Host must match origin byte for byte.
+public send: (inout c: connection, link: tls.transport, head: []u8, body: []u8) -> none ! failure =
+    fail http.invalid when not c.live
+    c.live = false
+    fail http.invalid when c.server <> c.pending or (not c.pending and c.rx.retired)
+    mut error: tls.failure = io.io_failed
+    host: adapter = (keys: addr c.keys, link: link, error: addr error)
+    m := http.send_bound(c.tx, host, link.output, c.server, c.server and c.for_head,
+                         head, body, c.authority[0..<c.used]) else (problem)
+        fail error when problem == io.io_failed
+        fail problem
+    end
+    advance(c, m, head)
+end send
+
+--- Receive one message. After an informational response receive again.
+public receive: (inout c: connection, link: tls.transport, head: []mut u8, body: []mut u8)
+                -> (m: http.message) ! failure =
+    fail http.invalid when not c.live
+    c.live = false
+    fail http.invalid when c.server == c.pending or (not c.pending and c.tx.retired)
+    mut error: tls.failure = io.io_failed
+    host: adapter = (keys: addr c.keys, link: link, error: addr error)
+    m = http.receive(c.rx, host, link.input, not c.server, not c.server and c.for_head,
+                     head, body) else (problem)
+        fail error when problem == io.io_failed
+        fail problem
+    end
+    advance(c, m, head)
+end receive
+
+--- Send close_notify. The caller still owns the transport and must wipe c.
+public close: (inout c: connection, link: tls.transport) -> none ! failure =
+    fail http.invalid when not c.live
+    c.live = false
+    try tls.close(c.keys, link)
+end close
