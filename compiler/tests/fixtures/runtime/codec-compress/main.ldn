@@ -109,14 +109,43 @@ public main: () -> (code: i32) =
     return when read_stream(compress.zlib, "\x78\x9d", 0, 1) <> 1
     return when read_stream(compress.zlib, "\x78\x01\x03\x00\x00\x00\x00\x00", 0, 1) <> 3
     code = 6
-    return when read_stream(compress.gzip, "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00\x78\x78\x6e\x61\x6d\x65\x00\x63\x6f\x6d\x6d\x65\x6e\x74\x00\x50\xfb\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00", 12, 1) <> 0
-    return when read_stream(compress.gzip, "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00\x78\x78\x6e\x61\x6d\x65\x00\x63\x6f\x6d\x6d\x65\x6e\x74\x00\x50\xfb\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00", 24, 1) <> 0
-    return when read_stream(compress.gzip, "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00\x78\x78\x6e\x61\x6d\x65\x00\x63\x6f\x6d\x6d\x65\x6e\x74\x00\x50\xfb\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00", 23, 1) <> 4
-    return when read_stream(compress.gzip, "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00\x78\x78\x6e\x61\x6d\x65\x00\x63\x6f\x6d\x6d\x65\x6e\x74\x00\x50\xfb\x73\x74\x72\x84\x43", 12, 1) <> 2
-    return when read_stream(compress.gzip, "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00\x78\x78\x6e\x61\x6d\x65\x00\x63\x6f\x6d\x6d\x65\x6e\x74\x00\x50\xfa", 12, 1) <> 3
+    -- Reserved length and distance, then invalid HLIT and HDIST.
+    return when read_stream(compress.raw, "\x1b\x03", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x03\x3e", 0, 1) <> 1
+    return when read_stream(compress.raw, "\xf5\x00", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x05\x1f", 0, 1) <> 1
+    -- Empty, oversubscribed and incomplete code-length alphabets.
+    return when read_stream(compress.raw, "\x05\x00\x00\x00", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x05\x00\x92\x00", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x05\x00\x04\x00", 0, 1) <> 1
+    -- Repeat without a predecessor, then repeat past the combined table.
+    return when read_stream(compress.raw, "\x05\x00\x02\x24", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x05\x00\x80\xe4\xff\x1f", 0, 1) <> 1
+    code = 7
+    -- FTEXT, FEXTRA, FNAME, FCOMMENT and FHCRC. The second member
+    -- starts with fresh history but shares the same output budget.
+    header: []u8 = "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00xxname\x00comment\x00\x50\xfb"
+    mut joined: [80]u8 = zeroed
+    for i in usize(0)..<lenof header do joined[i] = header[i] end for
+    for i in usize(10)..<lenof member do joined[lenof header + i - 10] = member[i] end for
+    first := lenof header + lenof member - 10
+    for i in usize(0)..<lenof member do joined[first + i] = member[i] end for
+    both := first + lenof member
+    return when read_stream(compress.gzip, joined[0..<both], 24, 1) <> 0
+    return when read_stream(compress.gzip, joined[0..<both], 23, 1) <> 4
+    for n in usize(0)..<first do
+        return when read_stream(compress.gzip, joined[0..<n], 12, 1) <> 2
+    end for
+    for i in usize(0)..<both do
+        joined[i] = joined[i] ^ 1
+        if i == lenof header - 1 or i == first - 8 or i == first - 4 then
+            return when read_stream(compress.gzip, joined[0..<both], 24, 1) <> 3
+        end if
+        joined[i] = joined[i] ^ 1
+    end for
+    joined[first + 10] = 3
+    joined[first + 11] = 2
+    return when read_stream(compress.gzip, joined[0..<both], 24, 1) <> 1
     return when read_stream(compress.gzip, "\x1f\x8b\x08\x20", 12, 1) <> 1
-    return when read_stream(compress.gzip, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x00\x00\x00\x00\x00\x00\x00\x00", 12, 1) <> 3
-    return when read_stream(compress.gzip, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x00\x00\x00\x00", 12, 1) <> 3
-    return when read_stream(compress.gzip, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x03\x02\x00", 24, 1) <> 1
     code = 42
 end main

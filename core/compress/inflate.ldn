@@ -18,6 +18,7 @@ align: (inout s: source) -> none =
 end align
 
 tree: type = struct
+    empty: bool
     counts: [16]usize
     symbols: [288]u16
 end tree
@@ -41,6 +42,7 @@ build: (inout t: tree, lengths: []u8, strict: bool, empty_ok: bool)
         next[n] = at
         at += t.counts[n]
     end for
+    t.empty = at == 0
     if room <> 0 then
         return when empty_ok and at == 0
         fail invalid when strict or at <> 1 or t.counts[1] <> 1
@@ -55,6 +57,7 @@ build: (inout t: tree, lengths: []u8, strict: bool, empty_ok: bool)
 end build
 
 symbol: (inout s: source, t: ptr tree) -> (value: usize) ! io.io_failed | truncated | invalid =
+    fail invalid when t.val.empty
     mut offset: usize = 0
     mut index: usize = 0
     for n in usize(1)..<16 do
