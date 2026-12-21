@@ -67,8 +67,8 @@ certificate_body: (buf: []mut u8, chain: [][]u8) -> (n: usize) ! invalid =
     put16(buf, 2, n - 4)
 end certificate_body
 
-authenticate: (body: []u8, root: []u8, now: i64, name: []u8, key: []mut u8)
-              -> none ! failure =
+authenticate: (body: []u8, root: []u8, now: i64, name: []u8, key: []mut u8,
+               inout alert: u8) -> none ! failure =
     fail invalid when lenof body < 4 or get16(body, 0) <> 0 or get16(body, 2) <> lenof body - 4
     mut chain: [3][]u8 = [body, body, body]
     mut count: usize = 0
@@ -81,9 +81,21 @@ authenticate: (body: []u8, root: []u8, now: i64, name: []u8, key: []mut u8)
         chain[count] = body[at..<at + n]
         inc count
         at += n
-        fail invalid when get16(body, at) <> 0
-        at += 2
+        extensions := try hello_vector(body, at, true)
+        if lenof extensions > 0 then
+            -- No CertificateEntry extension was requested. Check the
+            -- first entry's framing before reporting its type.
+            mut pos: usize = 0
+            kind := try hello_read(extensions, pos)
+            _ = try hello_vector(extensions, pos, true)
+            reject_extension(kind) else (e)
+                alert = 47
+                if e == unsolicited then alert = 110 end if
+                fail invalid
+            end
+        end if
     end while
+    alert = 42
     peer := try x509.verify(chain[0..<count], root, now, x509.server, name)
     place(key, 0, peer)
 end authenticate
@@ -113,11 +125,18 @@ end server_flight
 check_flight: (inout s: stream, link: transport, buf: []mut u8, protocol: []u8,
                root: []u8, now: i64, name: []u8, inout transcript: sha2.state_256) -> none ! failure =
     ext := try message(s, link, buf, 8, transcript)
-    try check_extensions(buf[4..<ext], protocol)
+    check_extensions(buf[4..<ext], protocol) else (e)
+        mut alert: u8 = 50
+        if e == unsolicited then alert = 110 end if
+        if e == misplaced then alert = 47 end if
+        if e == no_protocol then alert = 120 end if
+        fatal(s, link, alert, true)
+        fail invalid
+    end
     size := try message(s, link, buf, 11, transcript)
     mut key: [32]u8 = zeroed
-    authenticate(buf[4..<size], root, now, name, key) else (e)
-        mut alert: u8 = 42
+    mut alert: u8 = 50
+    authenticate(buf[4..<size], root, now, name, key, alert) else (e)
         if e == x509.expired or e == x509.premature then alert = 45 end if
         if e == x509.untrusted then alert = 48 end if
         fatal(s, link, alert, true)
@@ -182,8 +201,10 @@ negotiate: (inout s: stream, link: transport, entropy: []u8, protocol: []u8,
         body := hello(buf[4..<lenof buf], false, entropy[32..<64], share, "", name, protocol, false)
         try emit(s, link, buf, 1, body, transcript)
         n := try message(s, link, buf, 2, transcript)
-        size := parse_hello(buf[4..<n], false, peer, sid, protocol, aes) else begin
-            fatal(s, link, 47, false)
+        size := parse_hello(buf[4..<n], false, peer, sid, protocol, aes) else (e)
+            mut alert: u8 = 47
+            if e == unsolicited then alert = 110 end if
+            fatal(s, link, alert, false)
             fail invalid
         end
         fail invalid when size <> 0

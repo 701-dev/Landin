@@ -63,7 +63,26 @@ public main: () -> (code: i32) =
     run(true, client[0..<c], server, issued, "h2", s) else (e)
         if e == tls.truncated then code = 12 end if
     end
-    return when code <> 12 or s < 46 or not text.equal_bytes(server[44..<46], [19, 3])
+    return when code <> 12 or s < 51 or not text.equal_bytes(server[44..<46], [19, 3])
+    -- Replace the first ServerHello extension with an unsolicited type.
+    mut reply: [1024]u8 = zeroed
+    mut used: usize = 0
+    server[49] = 255
+    run(false, server[0..<s], reply, issued, "h2", used) else (e)
+        if e == tls.invalid then code = 13 end if
+    end
+    return when code <> 13 or used <> c + 7 or not text.equal_bytes(reply[c..<used], [21, 3, 3, 0, 2, 2, 110])
+    -- At most eight consecutive compatibility records may be ignored.
+    ccs: [6]u8 = [20, 3, 3, 0, 1, 1]
+    for i in usize(0)..<54 do server[i] = ccs[i % 6] end for
+    run(false, server[0..<48], reply, issued, "h2", used) else (e)
+        if e == tls.truncated then code = 14 end if
+    end
+    return when code <> 14 or used <> c
+    run(false, server[0..<54], reply, issued, "h2", used) else (e)
+        if e == tls.invalid then code = 15 end if
+    end
+    return when code <> 15 or used <> c + 7 or not text.equal_bytes(reply[c..<used], [21, 3, 3, 0, 2, 2, 10])
     client[47] = 3
     client[49] = 1
     run(true, client[0..<c], server, issued, "http/1.1", s) else (e)

@@ -3507,14 +3507,17 @@ This bounded [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446) profile
 requires X25519 in the initial hello and Ed25519 signatures. The client
 offers `TLS_CHACHA20_POLY1305_SHA256` before `TLS_AES_128_GCM_SHA256`.
 The server selects ChaCha20-Poly1305 whenever offered, even when the
-peer lists AES first. For AES-GCM each direction stops after 2^24
-records under one key. Reconnect before that limit unless a peer key
-update has refreshed the relevant key.
+peer lists AES first. The stream responds to peer `KeyUpdate` requests
+but never initiates one. AES-128-GCM stops after 2^24 sent records under
+one key. The same limit applies independently to received records.
+Reconnect before either limit unless a peer update has refreshed that key.
 
-The profile accepts at most 64 hello extensions
-and 64 key shares. There is no retry, PSK offer, early data, resumption or client
-certificate exchange. Clients discard session tickets. Both roles
-handle incoming key updates. The stream occupies about 49 KiB including
+The profile accepts at most 64 hello extensions, 64 key shares and eight
+consecutive compatibility ChangeCipherSpec records during negotiation.
+There is no retry, PSK offer, early data, resumption or client certificate
+exchange. Clients validate session tickets before discarding them. This
+profile requires a nonempty ticket nonce even though RFC 8446 allows an
+empty one. The stream occupies about 49 KiB including
 two record buffers and send scratch. Negotiation uses a further 32 KiB
 message buffer on the stack plus cryptographic working storage. Check
 the target's stack budget before use. The primitive checks do not

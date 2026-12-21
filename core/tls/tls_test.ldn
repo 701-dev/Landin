@@ -1,0 +1,112 @@
+import core/io
+import core/sha2
+import core/test
+
+-- Exercise the client with protected handshake records. Only the test
+-- peers use fixed keys, distinct in each direction. An expected alert of
+-- zero means a ticket followed by KeyUpdate and application data.
+client_records: (inout each: test.case, data: []u8, split: usize, flight: bool, alert: u8,
+                 label: []u8) -> none ! failure =
+    mut peer: stream = zeroed
+    mut client: stream = zeroed
+    peer.tx.key[0] = 1
+    client.rx.key[0] = 1
+    client.tx.key[0] = 2
+    peer.rx.key[0] = 2
+    mut wire: [256]u8 = zeroed
+    mut errors: [1]u8 = zeroed
+    mut sent: io.memory_space = zeroed
+    source := io.memory_over(sent, [], [], "", wire, errors)
+    sender: any io.world = any(addr source)
+    out_link: transport = (reader: sender, input: sender.input(), writer: sender, output: sender.out())
+    if split > 0 then
+        try send_record(peer, out_link, 22, data[0..<split], true)
+    end if
+    try send_record(peer, out_link, 22, data[split..<lenof data], true)
+    if alert == 0 then
+        advance(peer.tx)
+        try send_record(peer, out_link, 23, "x", true)
+    end if
+
+    mut reply: [64]u8 = zeroed
+    mut state: io.memory_space = zeroed
+    host := io.memory_over(state, [], [], wire[0..<sent.output_used], reply, errors)
+    world: any io.world = any(addr host)
+    link: transport = (reader: world, input: world.input(), writer: world, output: world.out())
+    mut refused := false
+    if flight then
+        mut transcript := sha2.new_256()
+        mut buf: [128]u8 = zeroed
+        check_flight(client, link, buf, "h2", "", 0, "localhost", transcript) else (e)
+            refused = e == invalid
+        end
+    else
+        client.live = true
+        mut byte: [1]u8 = zeroed
+        n := read(client, link, byte) else (e)
+            refused = e == invalid
+            usize(0)
+        end
+        if alert == 0 then
+            test.check(each, n == 1 and byte[0] == u8('x') and client.live and state.output_used == 0, label)
+            return
+        end if
+    end if
+    test.check(each, refused and not client.live and state.output_used == 24, label)
+    return when state.output_used <> 24
+    test.equal_bytes(each, reply[0..<5], [23, 3, 3, 0, 19])
+    mut plain: [3]u8 = zeroed
+    try unprotect(peer.rx, reply[0..<5], reply[5..<24], plain)
+    test.equal_bytes(each, plain, [2, alert, 21])
+end client_records
+
+test_ticket_alerts: (inout each: test.case) -> none ! failure =
+    try client_records(each, [4, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                       0, false, 50, "all-zero ticket body")
+    try client_records(each, [4, 0, 0, 15, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 2, 7, 8, 0, 0],
+                       0, false, 50, "empty nonce")
+    try client_records(each, [4, 0, 0, 15, 0, 0, 0, 1, 0, 0, 0, 0, 7, 1, 0, 1, 7, 0, 0],
+                       0, false, 50, "truncated nonce")
+    try client_records(each, [4, 0, 0, 15, 0, 0, 0, 1, 0, 0, 0, 0, 2, 1, 2, 0, 0, 0, 0],
+                       0, false, 50, "empty ticket")
+    try client_records(each, [4, 0, 0, 15, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 4, 7, 0, 0],
+                       0, false, 50, "truncated ticket")
+    try client_records(each, [4, 0, 0, 16, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 7, 0, 0, 1],
+                       0, false, 50, "trailing ticket byte")
+    try client_records(each, [4, 0, 0, 19, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 7, 0, 4,
+                              250, 250, 0, 1], 0, false, 50, "truncated extension data")
+    try client_records(each, [4, 0, 0, 23, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 7, 0, 8,
+                              250, 250, 0, 0, 250, 250, 0, 0], 24, false, 47, "duplicate extension")
+    try client_records(each, [4, 0, 0, 15, 0, 9, 58, 129, 0, 0, 0, 0, 1, 1, 0, 1, 7, 0, 0],
+                       0, false, 47, "ticket lifetime exceeds seven days")
+    try client_records(each, [4, 0, 0, 19, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 7, 0, 4,
+                              0, 42, 0, 0], 0, false, 50, "missing early data size")
+    try client_records(each, [4, 0, 0, 19, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 7, 0, 4,
+                              0, 16, 0, 0], 0, false, 47, "ALPN in a ticket")
+end test_ticket_alerts
+
+test_ticket_fragments: (inout each: test.case) -> none ! failure =
+    -- Split at each header, vector and extension boundary. The last
+    -- fragment shares its record with a complete KeyUpdate.
+    data: [29]u8 = [4, 0, 0, 20, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 7, 0, 5,
+                    250, 250, 0, 1, 9, 24, 0, 0, 1, 0]
+    for split in usize(1)..<24 do
+        try client_records(each, data, split, false, 0, "fragmented ticket followed by KeyUpdate")
+    end for
+end test_ticket_fragments
+
+test_key_update_alerts: (inout each: test.case) -> none ! failure =
+    try client_records(each, [24, 0, 0, 1, 2], 0, false, 47, "invalid update request")
+    try client_records(each, [24, 0, 0, 1, 0, 4], 0, false, 10, "bytes after KeyUpdate")
+    try client_records(each, [24, 0, 0, 0], 0, false, 50, "empty KeyUpdate")
+    try client_records(each, [24, 0, 0, 2, 0, 0], 0, false, 50, "overlong KeyUpdate")
+end test_key_update_alerts
+
+test_server_flight_alerts: (inout each: test.case) -> none ! failure =
+    try client_records(each, [8, 0, 0, 6, 0, 4, 250, 250, 0, 0], 0, true, 110, "unsolicited EncryptedExtensions")
+    try client_records(each, [8, 0, 0, 6, 0, 4, 0, 16, 0, 1], 0, true, 50, "malformed EncryptedExtensions")
+    -- ALPN h2, then one CertificateEntry with an unsolicited extension.
+    try client_records(each, [8, 0, 0, 11, 0, 9, 0, 16, 0, 5, 0, 3, 2, 104, 50,
+                              11, 0, 0, 14, 0, 0, 0, 10, 0, 0, 1, 1, 0, 4, 250, 250, 0, 0],
+                       0, true, 110, "unsolicited CertificateEntry extension")
+end test_server_flight_alerts

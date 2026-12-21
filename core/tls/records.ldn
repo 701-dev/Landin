@@ -97,13 +97,15 @@ end expect_message
 receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
          -> (kind: u8) ! failure =
     s.at = 0
+    mut ignored: usize = 0
     loop do
         try exact(link, s.wire[0..<5])
         n := get16(s.wire, 3)
         kind = s.wire[0]
         if allow_ccs and kind == 20 and n == 1 then
             try exact(link, s.wire[5..<6])
-            try expect_message(s, link, secure, s.wire[5] == 1)
+            try expect_message(s, link, secure, s.wire[5] == 1 and ignored < 8)
+            inc ignored
         elsif secure then
             -- 16384 content bytes, one inner type and a 16-byte tag.
             -- The inner limit includes all padding (RFC 8446 section 5.4).
@@ -167,6 +169,80 @@ public close: (inout s: stream, link: transport) -> none ! failure =
     s.live = true
 end close
 
+-- Check lengths against the remaining handshake body before fetching
+-- another record. A malformed field must never consume the next message.
+check_field: (inout s: stream, link: transport, valid: bool, alert: u8) -> none ! invalid =
+    if not valid then
+        fatal(s, link, alert, true)
+        fail invalid
+    end if
+end check_field
+
+ticket_number: (inout s: stream, link: transport, inout left: usize, width: usize)
+               -> (value: usize) ! failure =
+    try check_field(s, link, width <= left, 50)
+    value = 0
+    for i in 0..<width do
+        try continue_handshake(s, link)
+        value = value * 256 + usize(s.plain[s.at])
+        inc s.at
+    end for
+    left -= width
+end ticket_number
+
+ticket_skip: (inout s: stream, link: transport, inout left: usize, count: usize) -> none ! failure =
+    try check_field(s, link, count <= left, 50)
+    left -= count
+    mut remaining := count
+    while remaining > 0 do
+        try continue_handshake(s, link)
+        mut n := s.past - s.at
+        if n > remaining then n = remaining end if
+        s.at += n
+        remaining -= n
+    end while
+end ticket_skip
+
+-- RFC 8446 section 4.6.1. Consume opaque fields without buffering a
+-- potentially 64 KiB ticket. The profile requires a nonempty nonce.
+discard_ticket: (inout s: stream, link: transport, size: usize) -> none ! failure =
+    mut left := size
+    try check_field(s, link, size >= 15 and size <= 131338, 50)
+    lifetime := try ticket_number(s, link, left, 4)
+    try check_field(s, link, lifetime <= 604800, 47)
+    try ticket_skip(s, link, left, 4) -- ticket_age_add
+    nonce := try ticket_number(s, link, left, 1)
+    try check_field(s, link, nonce > 0, 50)
+    try ticket_skip(s, link, left, nonce)
+    ticket := try ticket_number(s, link, left, 2)
+    try check_field(s, link, ticket > 0, 50)
+    try ticket_skip(s, link, left, ticket)
+    extensions := try ticket_number(s, link, left, 2)
+    try check_field(s, link, extensions == left, 50)
+    -- One bit per extension type bounds duplicate detection even when
+    -- the ticket contains many unknown, zero-length extensions.
+    mut seen: [8192]u8 = zeroed
+    while left > 0 do
+        kind := try ticket_number(s, link, left, 2)
+        n := try ticket_number(s, link, left, 2)
+        try check_field(s, link, n <= left, 50)
+        slot := kind / 8
+        mask := u8(1) << u8(kind % 8)
+        try check_field(s, link, (seen[slot] & mask) == 0, 47)
+        seen[slot] = seen[slot] | mask
+        -- Of the extensions defined for TLS 1.3 in RFC 8446 section
+        -- 4.2, only early_data belongs here. Skip unknown extensions.
+        misplaced_kind := kind == 0 or kind == 1 or kind == 5 or kind == 10 or kind == 13 or
+                          kind == 14 or kind == 15 or kind == 16 or kind == 18 or kind == 19 or
+                          kind == 20 or kind == 21 or kind == 41 or (kind >= 43 and kind <= 45) or
+            (kind >= 47 and kind <= 51)
+        try check_field(s, link, not misplaced_kind, 47)
+        -- early_data carries exactly one uint32 in a ticket.
+        try check_field(s, link, kind <> 42 or n == 4, 50)
+        try ticket_skip(s, link, left, n)
+    end while
+end discard_ticket
+
 -- Only clients receive tickets. Discard them without retaining PSKs.
 -- KeyUpdate ends a record, and the reply still uses the old sending key.
 post_handshake: (inout s: stream, link: transport) -> none ! failure =
@@ -178,13 +254,14 @@ post_handshake: (inout s: stream, link: transport) -> none ! failure =
             header[i] = s.plain[s.at]
             inc s.at
         end for
-        mut size := usize(header[1]) * 65536 + get16(header, 2)
+        size := usize(header[1]) * 65536 + get16(header, 2)
         if header[0] == 24 then
-            fail invalid when size <> 1
+            try check_field(s, link, size == 1, 50)
             try continue_handshake(s, link)
             request := s.plain[s.at]
             inc s.at
-            fail invalid when s.at <> s.past or request > 1
+            try expect_message(s, link, true, s.at == s.past)
+            try check_field(s, link, request <= 1, 47)
             advance(s.rx)
             if request == 1 and not s.sent then
                 try send_record(s, link, 22, [24, 0, 0, 1, 0], true)
@@ -192,14 +269,7 @@ post_handshake: (inout s: stream, link: transport) -> none ! failure =
             end if
         else
             try expect_message(s, link, true, not s.server_side and header[0] == 4)
-            fail invalid when size < 14
-            while size > 0 do
-                try continue_handshake(s, link)
-                mut n := s.past - s.at
-                if n > size then n = size end if
-                s.at += n
-                size -= n
-            end while
+            try discard_ticket(s, link, size)
         end if
     end while
 end post_handshake
