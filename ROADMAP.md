@@ -2846,7 +2846,7 @@ passed.
 
 ### R33.40 — HTTPS
 
-Status: planned
+Status: active
 Depends on: R33.30
 
 Connect hosted HTTP/1.1 to TLS with verified origin names.

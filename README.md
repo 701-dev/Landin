@@ -370,7 +370,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.40 — HTTPS (planned).**
+**Current roadmap work: R33.40 — HTTPS.**
 
 ## Questions, bugs and ideas
 
