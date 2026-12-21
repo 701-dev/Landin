@@ -1,15 +1,15 @@
 import core/cmp
 import core/mem
 
---- A device operation failed. Reopen before using a failed commit's store.
+--- a block transfer or flush failed
 public device_error: atom
---- No successful open, or an invalid selector or record length.
+--- no successful open, or an invalid selector or record length
 public invalid: atom
---- The updated records would exceed the snapshot.
+--- the updated records would exceed the snapshot
 public full: atom
---- No record for this key.
+--- no record for this key
 public missing: atom
---- The destination cannot hold the value.
+--- the destination cannot hold the value
 public short_buffer: atom
 
 --- Seven blocks of 4096 bytes numbered from zero. Read and write transfer
