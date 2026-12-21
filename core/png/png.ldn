@@ -105,7 +105,7 @@ layout: (info: image, stride: usize, capacity: usize) -> (size: usize) ! invalid
 end layout
 
 collect: (data: []u8, bytes: []mut u8, channels: usize)
-        -> (used: usize) ! invalid | unsupported | limit =
+         -> (used: usize) ! invalid | unsupported | limit =
     mut at: usize = 33
     mut palette := false
     mut started := false
