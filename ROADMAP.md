@@ -2822,7 +2822,7 @@ the profiles that exceed flash. Batch 64 gate 50853103772 passed.
 
 ### R33.30 — TLS streams
 
-Status: active
+Status: complete
 Depends on: R33.20
 Review: required
 
@@ -2832,6 +2832,14 @@ with supplied entropy, certificate validation and protocol negotiation.
 Exit evidence: exchange fragmented records with two independent peers in
 both roles, verify closure and failure handling, and pass applicable
 continuous crypto checks.
+
+Done: Client and server streams authenticate the server with Ed25519,
+require ALPN and use caller entropy for X25519 and hello randoms.
+OpenSSL and GnuTLS exchanged fragmented data in both roles and
+distinguished close alerts from truncation. GnuTLS requested key
+updates. The memory fixture checks alerts, expiry, negotiation, record limits
+including padding, and tag failure. The crypto batch passed. The
+stream exceeds the constrained firmware stack.
 
 ### R33.40 — HTTPS
 
