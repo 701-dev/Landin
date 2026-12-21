@@ -41,6 +41,27 @@ oid: (s: []u8, inout at: usize) -> (v: []u8 from s) ! malformed =
     end for
 end oid
 
+-- RFC 5280 Appendix A.1. Support only attributes whose syntax we
+-- check. PrintableString is mandatory for country and serial number.
+attribute_limit: (id: []u8, tag: u8, size: usize)
+                 -> (limit: usize) ! malformed | unsupported =
+    fail unsupported when lenof id <> 3 or id[0] <> 85 or id[1] <> 4
+    kind := id[2]
+    if kind == 6 then
+        fail malformed when tag <> 19 or size <> 2
+        limit = 2
+    elsif kind == 5 then
+        fail malformed when tag <> 19
+        limit = 64
+    elsif kind == 3 or kind == 10 or kind == 11 or kind == 12 then
+        limit = 64
+    elsif kind == 7 or kind == 8 or kind == 65 then
+        limit = 128
+    else
+        fail unsupported
+    end if
+end attribute_limit
+
 -- Single-valued RDNs. Exact DER chaining avoids string normalization.
 name: (s: []u8, inout at: usize) -> (v: []u8 from s) ! malformed | unsupported =
     v = try take(s, at, 48)
@@ -50,14 +71,21 @@ name: (s: []u8, inout at: usize) -> (v: []u8 from s) ! malformed | unsupported =
         group := try take(v, p, 49)
         pair := try only(group, 48)
         mut q: usize = 0
-        _ = try oid(pair, q)
+        id := try oid(pair, q)
         fail malformed when q == lenof pair
         tag := pair[q]
         fail unsupported when tag <> 12 and tag <> 19
         value := try take(pair, q, tag)
         fail malformed when lenof value == 0 or q <> lenof pair or not text.valid(value)
+        limit := try attribute_limit(id, tag, lenof value)
+        mut characters: usize = 0
         for i in 0..<lenof value do
             b := value[i]
+            -- Valid UTF-8 has one non-continuation byte per scalar.
+            if b < 128 or b >= 192 then
+                inc characters
+                fail malformed when characters > limit
+            end if
             fail malformed when b < 32 or b == 127
             if tag == 19 then
                 fail malformed when not ((b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 39 and b <= 58 and b <> 42) or b == 32 or b == 61 or b == 63)

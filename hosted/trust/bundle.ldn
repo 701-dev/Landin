@@ -54,6 +54,10 @@ end contains
 --- or /etc/ssl/cert.pem on FreeBSD. Supply separate file storage and
 --- base64 scratch (10924 bytes for an 8192-byte root). Only pass a root
 --- to core/x509 after a true result. Never take the file path from a peer.
+--- This checks membership only. The entire file must have balanced,
+--- unnested certificate blocks with only blank lines or # comments
+--- between them. Only an exact canonical base64 match counts. Other
+--- blocks are never decoded, even if their padding is invalid.
 public trusted: (provider: type is io.world, host: provider, path: text.os_string, root: []u8, storage: []mut u8, scratch: []mut u8) -> (found: bool) ! unavailable =
     fail unavailable when lenof root == 0 or lenof root > 8192
     n := base64.encode(root, scratch, base64.standard, base64.padded) else begin fail unavailable end

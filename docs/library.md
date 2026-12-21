@@ -3435,7 +3435,12 @@ It checks each child signature against its issuer, compares names by
 DER bytes and requires critical CA constraints. It counts every
 intermediate against path length limits. Key usage and extended key
 usage restrict the role when present. Names require nonempty sequences
-of single-valued sets with PrintableString or UTF8String values.
+of single-valued sets. Country requires two PrintableString characters
+and serial number requires one to 64. Common name, organization,
+organizational unit and title allow up to 64 characters. Locality,
+state or province and pseudonym allow up to 128. These directory strings
+may be PrintableString or UTF8String. Empty values and other attribute
+types are refused.
 Wildcards, IP addresses, name constraints, policy processing and unknown
 extensions are outside this profile. It performs no revocation checks.
 The root is a trust input and its own signature is never evidence.
@@ -7373,8 +7378,13 @@ separate buffers for the complete file and the base64 encoding of the
 candidate root. A root of 8192 bytes needs 10924 bytes for its encoding.
 
 Only a true result establishes membership. A missing file, a failed read
-or a short buffer fails closed. The adapter checks complete certificate
-blocks and recognizes no auxiliary trust attributes. Use a bundle
+or a short buffer fails closed. The adapter scans the entire file for
+balanced, unnested certificate blocks. Outside a block it accepts only
+blank lines and lines starting with `#`. Inside a block it compares the
+joined lines with the candidate's canonical base64 encoding. Invalid
+padding prevents that block from matching. Other blocks are never
+decoded and do not invalidate a match. The adapter recognizes no
+auxiliary trust attributes. Use a bundle
 authorized for the intended purpose. These calls do not query Keychain
 or the Windows certificate store. Pass the same unchanged DER root to
 [core/x509](../core/x509) to validate the chain.

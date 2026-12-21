@@ -374,6 +374,113 @@ mutation: (offset: usize, byte: u8, reason: x509.refusal) -> (ok: bool) =
                  root, 1893456000, x509.server, "api.example.org", reason)
 end mutation
 
+-- Replace the issuer with one complete Name, retaining the rest of the
+-- certificate and adjusting both enclosing long-form lengths. A valid
+-- but different issuer reaches chaining and fails as untrusted.
+issuer_case: (rdns: []u8, expected: x509.refusal) -> (ok: bool) =
+    ok = false
+    return when lenof rdns > 120
+    mut der: [480]u8 = zeroed
+    for i in usize(0)..<23 do
+        der[i] = leaf[i]
+    end for
+    der[3] = 94 + u8(lenof rdns)
+    der[7] = 16 + u8(lenof rdns)
+    der[23] = 48
+    der[24] = u8(lenof rdns)
+    for i in 0..<lenof rdns do
+        der[25 + i] = rdns[i]
+    end for
+    for i in 48..<lenof leaf do
+        der[i - 23 + lenof rdns] = leaf[i]
+    end for
+    n := lenof leaf - 23 + lenof rdns
+    ok = refuses([der[0..<n], intermediate[0..<lenof intermediate]],
+                 root, 1893456000, x509.server, "api.example.org", expected)
+end issuer_case
+
+name_cases: () -> (ok: bool) =
+    ok = false
+    -- countryName is exactly two PrintableString characters.
+    return when not issuer_case([49, 11, 48, 9, 6, 3, 85, 4, 6, 19, 2, 65, 85], x509.untrusted)
+    return when not issuer_case([49, 11, 48, 9, 6, 3, 85, 4, 6, 12, 2, 65, 85], x509.malformed)
+    return when not issuer_case([49, 12, 48, 10, 6, 3, 85, 4, 6, 19, 3, 65, 85, 83], x509.malformed)
+    -- serialNumber cannot be UTF8String. Unknown attributes fail closed.
+    return when not issuer_case([49, 10, 48, 8, 6, 3, 85, 4, 5, 12, 1, 49], x509.malformed)
+    return when not issuer_case([49, 10, 48, 8, 6, 3, 85, 4, 99, 19, 1, 49], x509.unsupported)
+    -- Two attributes in one RDN.
+    return when not issuer_case([49, 20, 48, 8, 6, 3, 85, 4, 3, 12, 1, 65,
+                                 48, 8, 6, 3, 85, 4, 3, 12, 1, 66], x509.malformed)
+    -- Common name with 65 ASCII characters, then 64 Unicode scalars
+    -- in the same 65 bytes after replacing two characters with one.
+    mut rdn: [76]u8 = zeroed
+    prefix: [11]u8 = [49, 74, 48, 72, 6, 3, 85, 4, 3, 12, 65]
+    for i in 0..<lenof prefix do
+        rdn[i] = prefix[i]
+    end for
+    for i in 11..<lenof rdn do
+        rdn[i] = 65
+    end for
+    return when not issuer_case(rdn, x509.malformed)
+    rdn[11] = 195
+    rdn[12] = 169
+    ok = issuer_case(rdn, x509.untrusted)
+end name_cases
+
+-- Encode the same 2026 notBefore as GeneralizedTime instead of UTCTime.
+early_generalized: () -> (ok: bool) =
+    mut der: [379]u8 = zeroed
+    for i in usize(0)..<50 do
+        der[i] = leaf[i]
+    end for
+    der[3] += 2
+    der[7] += 2
+    der[49] += 2
+    der[50] = 24
+    der[51] = 15
+    der[52] = 50
+    der[53] = 48
+    for i in 52..<lenof leaf do
+        der[i + 2] = leaf[i]
+    end for
+    ok = refuses([der[0..<lenof der]], root, 1893456000, x509.server,
+                 "api.example.org", x509.malformed)
+end early_generalized
+
+-- Distinguish invalid framing from a well-framed nonmember. The
+-- candidate byte 65 has canonical base64 spelling QQ==.
+pem_case: (source: []u8, unavailable: bool, member: bool) -> (ok: bool) =
+    ok = false
+    mut contents: [256]u8 = zeroed
+    for i in 0..<lenof source do
+        contents[i] = source[i]
+    end for
+    mut files: [1]io.memory_file = [
+        (name: "ca", contents: contents[0..<256], length: lenof source,
+         cursor: 0, readable: true, writable: false, state: io.closed_slot)]
+    mut state: io.memory_space = zeroed
+    mut out: [1]u8 = zeroed
+    mut errors: [1]u8 = zeroed
+    host := io.memory_over(state, files, [], "", out, errors)
+    mut storage: [256]u8 = zeroed
+    mut scratch: [4]u8 = zeroed
+    found := trust.trusted(host, text.os_string_over("ca"), "A", storage, scratch) else begin
+        ok = unavailable
+        return
+    end
+    ok = not unavailable and found == member
+end pem_case
+
+pem_cases: () -> (ok: bool) =
+    ok = false
+    return when not pem_case("-----BEGIN CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nQQ==\n-----END CERTIFICATE-----\n", true, false)
+    return when not pem_case("-----END CERTIFICATE-----\n", true, false)
+    return when not pem_case("-----BEGIN CERTIFICATE-----\nQQ==\n", true, false)
+    return when not pem_case("-----BEGIN CERTIFICATE-----\nQQ==\n-----END CERTIFICATE-----\nstray\n", true, false)
+    return when not pem_case("-----BEGIN CERTIFICATE-----\nQQ=\n-----END CERTIFICATE-----\n", false, false)
+    ok = pem_case("# roots\n-----BEGIN CERTIFICATE-----\nQQ=\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\r\nQQ==\r\n-----END CERTIFICATE-----", false, true)
+end pem_cases
+
 public main: () -> (code: i32) =
     code = 1
     mut contents := bundle
@@ -423,9 +530,13 @@ public main: () -> (code: i32) =
     return when not mutation(15, 128, x509.malformed)
     return when not mutation(54, 57, x509.malformed)
     return when not mutation(108, 1, x509.malformed)
-    -- Noncanonical critical, duplicate extension, unknown critical, OID truncation.
+    -- Explicit critical FALSE is forbidden by DER default omission.
+    return when not mutation(156, 0, x509.malformed)
+    -- Noncanonical TRUE.
     return when not mutation(156, 1, x509.malformed)
+    -- Duplicate basic constraints.
     return when not mutation(167, 19, x509.malformed)
+    -- Unknown critical extension.
     return when not mutation(167, 99, x509.unsupported)
     return when not mutation(167, 128, x509.malformed)
     return when not mutation(175, 8, x509.malformed)
@@ -443,7 +554,17 @@ public main: () -> (code: i32) =
     return when not refuses(path, root, now, x509.server, "leaf", x509.mismatch)
     return when not refuses([], root, now, x509.server, peer, x509.untrusted)
     return when not refuses(["", "", "", ""], root, now, x509.server, peer, x509.unsupported)
-    code = 8
+    code = 9
+    return when not name_cases()
+    code = 10
+    return when not early_generalized()
+    code = 11
+    return when not pem_cases()
+    code = 12
+    _ = trust.trusted(host, text.os_string_over("missing"), root, storage, scratch) else begin
+        code = 8
+    end
+    return when code <> 8
     _ = trust.trusted(host, file, root, storage[0..<16], scratch) else begin
         code = 42
         return
