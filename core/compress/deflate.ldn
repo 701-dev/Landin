@@ -1,0 +1,121 @@
+import core/io
+
+-- Numeric fields travel low bit first. Reverse only Huffman codes.
+send: (inout d: sink_state, value: usize, width: usize) -> none ! io.io_failed | limit =
+    d.bits = d.bits | (value << d.pending)
+    d.pending += width
+    while d.pending >= 8 do
+        try put(d, u8(d.bits & 255))
+        d.bits = d.bits >> 8
+        d.pending -= 8
+    end while
+end send
+
+huffman: (inout d: sink_state, value: usize, width: usize) -> none ! io.io_failed | limit =
+    mut reversed: usize = 0
+    for i in usize(0)..<width do
+        reversed = reversed * 2 + ((value >> i) & 1)
+    end for
+    try send(d, reversed, width)
+end huffman
+
+literal: (inout d: sink_state, code: usize) -> none ! io.io_failed | limit =
+    if code < 144 then
+        try huffman(d, code + 48, 8)
+    elsif code < 256 then
+        try huffman(d, code + 256, 9)
+    elsif code < 280 then
+        try huffman(d, code - 256, 7)
+    else
+        try huffman(d, code - 88, 8)
+    end if
+end literal
+
+pair: (inout d: sink_state, count: usize, back: usize) -> none ! io.io_failed | limit =
+    mut index: usize = 28
+    while length_base[index] > count do dec index end while
+    try literal(d, index + 257)
+    try send(d, count - length_base[index], length_bits[index])
+    index = 29
+    while distance_base[index] > back do dec index end while
+    try huffman(d, index, 5)
+    try send(d, back - distance_base[index], distance_bits(index))
+end pair
+
+-- One candidate per hash bounds the work even on colliding input.
+-- A chunk boundary loses match opportunities but adds no wire framing.
+chunk: (inout d: sink_state, bytes: []u8) -> none ! io.io_failed | limit =
+    mut recent: [256]u16 = zeroed
+    mut at: usize = 0
+    while at < lenof bytes do
+        mut count: usize = 0
+        mut previous: usize = 0
+        if lenof bytes - at >= 3 then
+            key := (usize(bytes[at]) * 31 + usize(bytes[at + 1]) * 7 + usize(bytes[at + 2])) & 255
+            previous = usize(recent[key])
+            recent[key] = u16(at)
+            if previous < at then
+                while count < 258 and count < lenof bytes - at do
+                    break when bytes[previous + count] <> bytes[at + count]
+                    inc count
+                end while
+            end if
+        end if
+        if count >= 3 then
+            try pair(d, count, at - previous)
+            at += count
+        else
+            try literal(d, usize(bytes[at]))
+            inc at
+        end if
+    end while
+end chunk
+
+word: (inout d: sink_state, value: u32, little: bool) -> none ! io.io_failed | limit =
+    for i in u32(0)..<4 do
+        mut shift := i * 8
+        if not little then shift = 24 - shift end if
+        try put(d, u8((value >> shift) & 255))
+    end for
+end word
+
+gzip_prefix: [10]u8 = [31, 139, 8, 0, 0, 0, 0, 0, 0, 255]
+
+--- Encode through EOF with fixed Huffman codes and matches within
+--- each 1024-byte chunk. The maximum counts every encoded byte,
+--- including framing. A failure may leave partial output.
+public encode: (form: format, reader: any io.reader, input: io.file,
+                writer: any io.writer, output: io.file, maximum: usize)
+               -> none ! io.io_failed | limit =
+    mut d: sink_state = (host: writer, file: output, bytes: zeroed, used: 0, room: maximum, bits: 0, pending: 0)
+    if form == gzip then
+        for i in usize(0)..<10 do try put(d, gzip_prefix[i]) end for
+    elsif form == zlib then
+        try put(d, 120)
+        try put(d, 1)
+    end if
+    mut c := start()
+    try send(d, 3, 3)
+    mut bytes: [1024]u8 = zeroed
+    loop do
+        mut used: usize = 0
+        while used < 1024 do
+            n := try reader.read(input, bytes[used..<1024])
+            fail io.io_failed when n > 1024 - used
+            break when n == 0
+            used += n
+        end while
+        for i in usize(0)..<used do update(c, form, bytes[i]) end for
+        try chunk(d, bytes[0..<used])
+        break when used < 1024
+    end loop
+    try literal(d, 256)
+    if d.pending > 0 then try put(d, u8(d.bits)) end if
+    if form == gzip then
+        try word(d, ~c.crc, true)
+        try word(d, c.size, true)
+    elsif form == zlib then
+        try word(d, (c.b << 16) | c.a, false)
+    end if
+    try flush(d)
+end encode

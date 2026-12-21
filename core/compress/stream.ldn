@@ -1,0 +1,118 @@
+import core/io
+
+--- Raw DEFLATE (RFC 1951).
+public raw: atom
+--- A zlib stream (RFC 1950) without a preset dictionary.
+public zlib: atom
+--- A gzip file (RFC 1952).
+public gzip: atom
+--- Select the framing explicitly.
+public format: type = raw | zlib | gzip
+
+--- Invalid framing, dictionary request, malformed block or trailing data.
+public invalid: atom
+--- End of input before the stream finished.
+public truncated: atom
+--- A header or data checksum or gzip length disagreed.
+public mismatch: atom
+--- The next output byte would exceed the supplied limit.
+public limit: atom
+--- The decoder needs at least 32768 bytes of history.
+public short_history: atom
+
+source: type = struct
+    host: any io.reader
+    file: io.file
+    bytes: [256]u8
+    pos: usize
+    size: usize
+    bits: usize
+    left: usize
+end source
+
+sink_state: type = struct
+    host: any io.writer
+    file: io.file
+    bytes: [256]u8
+    used: usize
+    room: usize
+    bits: usize
+    pending: usize
+end sink_state
+
+available: (inout s: source) -> (yes: bool) ! io.io_failed =
+    if s.pos == s.size then
+        s.size = try s.host.read(s.file, s.bytes[0..<256])
+        s.pos = 0
+        fail io.io_failed when s.size > 256
+    end if
+    yes = s.pos < s.size
+end available
+
+take: (inout s: source) -> (value: usize) ! io.io_failed | truncated =
+    fail truncated when not try available(s)
+    value = usize(s.bytes[s.pos])
+    inc s.pos
+end take
+
+flush: (inout d: sink_state) -> none ! io.io_failed =
+    mut at: usize = 0
+    while at < d.used do
+        n := try d.host.write_some(d.file, d.bytes[at..<d.used])
+        fail io.io_failed when n == 0 or n > d.used - at
+        at += n
+    end while
+    d.used = 0
+end flush
+
+put: (inout d: sink_state, byte: u8) -> none ! io.io_failed | limit =
+    fail limit when d.room == 0
+    dec d.room
+    d.bytes[d.used] = byte
+    inc d.used
+    if d.used == 256 then try flush(d) end if
+end put
+
+digest: type = struct
+    crc: u32
+    a: u32
+    b: u32
+    size: u32
+end digest
+
+start: () -> (c: digest) =
+    c = (crc: 0xffffffff, a: 1, b: 0, size: 0)
+end start
+
+update: (inout c: digest, form: format, byte: u8) -> none =
+    if form == gzip then
+        c.size = c.size +% 1
+        c.crc = c.crc ^ u32(byte)
+        for i in 0..<8 do
+            _ = i
+            if (c.crc & 1) == 1 then
+                c.crc = (c.crc >> 1) ^ 0xedb88320
+            else
+                c.crc = c.crc >> 1
+            end if
+        end for
+    elsif form == zlib then
+        c.a = (c.a + u32(byte)) % 65521
+        c.b = (c.b + c.a) % 65521
+    end if
+end update
+
+-- RFC 1951 section 3.2.5. Each group after the first eight lengths
+-- has four codes, each covering twice as many lengths as before.
+length_base: [29]usize = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
+                          35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+length_bits: [29]usize = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
+                          3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+distance_base: [30]usize = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129,
+                            193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+
+distance_bits: (index: usize) -> (width: usize) =
+    width = 0
+    if index >= 4 then width = index / 2 - 1 end if
+end distance_bits
+magic: [3]usize = [31, 139, 8]

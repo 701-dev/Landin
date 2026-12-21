@@ -1,0 +1,122 @@
+import core/compress
+import core/io
+
+-- Python zlib.compress(b"AB" * 6, wbits=-15, 15 or 31), with the
+-- corresponding encoder outputs verified by zlib.decompress.
+plain: []u8 = "ABABABABABAB"
+deflated: []u8 = "\x73\x74\x72\x84\x43\x00"
+wrapped: []u8 = "\x78\x9c\x73\x74\x72\x84\x43\x00\x13\xfe\x03\x13"
+member: []u8 = "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00"
+-- zlib.compress(b"AB" * 2000, wbits=-15), dynamic Huffman trees.
+dynamic: []u8 = "\xed\xc2\x31\x0d\x00\x00\x00\x02\xa0\x6c\xda\x3f\x94\x31\x7c\x18\xa4\x01\x00\x00\x00\xce\x06"
+
+matches: (actual: []u8, expected: []u8) -> (ok: bool) =
+    ok = false
+    return when lenof actual <> lenof expected
+    for i in usize(0)..<lenof actual do
+        return when actual[i] <> expected[i]
+    end for
+    ok = true
+end matches
+
+-- A zero result means successful decoding to exactly the requested
+-- number of alternating bytes. Keep failures distinct from wrong output.
+read_stream: (form: compress.format, bytes: []u8, maximum: usize, step: usize) -> (status: i32) =
+    mut state: io.memory_space = zeroed
+    mut output: [4001]u8 = zeroed
+    mut history: [32768]u8 = zeroed
+    host := io.memory_over(state, [], [], bytes, output, [])
+    state.read_limit = step
+    state.write_limit = step
+    reader: any io.reader = any(addr host)
+    writer: any io.writer = any(addr host)
+    status = 9
+    compress.decode(form, reader, io.input(host), writer, io.out(host), history, maximum) else (e)
+        return when state.output_used > maximum
+        if e == compress.invalid then status = 1 end if
+        if e == compress.truncated then status = 2 end if
+        if e == compress.mismatch then status = 3 end if
+        if e == compress.limit then status = 4 end if
+        if e == io.io_failed then status = 5 end if
+        return
+    end
+    return when state.output_used <> maximum
+    for i in usize(0)..<maximum do
+        return when output[i] <> plain[i % 2]
+    end for
+    status = 0
+end read_stream
+
+round_trip: (form: compress.format, input: []u8, expected: []u8) -> (ok: bool) =
+    ok = false
+    for n in usize(0)..<lenof input do
+        return when read_stream(form, input[0..<n], 12, 1) <> 2
+    end for
+    for step in usize(1)..<9 do
+        return when read_stream(form, input, 12, step) <> 0
+        return when read_stream(form, input, 11, step) <> 4
+        mut state: io.memory_space = zeroed
+        mut output: [32]u8 = zeroed
+        host := io.memory_over(state, [], [], plain, output, [])
+        state.read_limit = step
+        state.write_limit = step
+        reader: any io.reader = any(addr host)
+        writer: any io.writer = any(addr host)
+        compress.encode(form, reader, io.input(host), writer, io.out(host), lenof expected) else begin return end
+        return when not matches(io.written(host), expected)
+        return when read_stream(form, io.written(host), 12, step) <> 0
+    end for
+    ok = true
+end round_trip
+
+bounds: () -> (ok: bool) =
+    ok = false
+    mut state: io.memory_space = zeroed
+    mut output: [32]u8 = zeroed
+    host := io.memory_over(state, [], [], plain, output, [])
+    reader: any io.reader = any(addr host)
+    writer: any io.writer = any(addr host)
+    compress.decode(compress.raw, reader, io.input(host), writer, io.out(host), [], 1) else (e)
+        return when e <> compress.short_history or state.reads <> 0
+        compress.encode(compress.raw, reader, io.input(host), writer, io.out(host), 4) else (problem)
+            ok = problem == compress.limit and state.output_used <= 4
+        end
+    end
+end bounds
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not round_trip(compress.raw, deflated, "\x73\x74\x42\x40\x00")
+    code = 2
+    return when not round_trip(compress.zlib, wrapped, "\x78\x01\x73\x74\x42\x40\x00\x13\xfe\x03\x13")
+    code = 3
+    return when not round_trip(compress.gzip, member, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff\x73\x74\x42\x40\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00")
+    code = 4
+    return when not bounds()
+    return when read_stream(compress.raw, dynamic, 4000, 1) <> 0
+    return when read_stream(compress.raw, dynamic, 3999, 3) <> 4
+    for n in usize(0)..<lenof dynamic do
+        return when read_stream(compress.raw, dynamic[0..<n], 4000, 7) <> 2
+    end for
+    code = 5
+    return when read_stream(compress.raw, "\x03\x00", 0, 1) <> 0
+    return when read_stream(compress.raw, "\x01\x02\x00\xfd\xffAB", 2, 1) <> 0
+    return when read_stream(compress.raw, "\x01\x02\x00\xfc\xffAB", 2, 1) <> 1
+    return when read_stream(compress.raw, "\x03\x00X", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x07", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x03\x02\x00", 3, 1) <> 1
+    return when read_stream(compress.zlib, "\x78\x20", 0, 1) <> 1
+    return when read_stream(compress.zlib, "\x78\x9d", 0, 1) <> 1
+    return when read_stream(compress.zlib, "\x78\x01\x03\x00\x00\x00\x00\x00", 0, 1) <> 3
+    code = 6
+    return when read_stream(compress.gzip, "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00\x78\x78\x6e\x61\x6d\x65\x00\x63\x6f\x6d\x6d\x65\x6e\x74\x00\x50\xfb\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00", 12, 1) <> 0
+    return when read_stream(compress.gzip, "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00\x78\x78\x6e\x61\x6d\x65\x00\x63\x6f\x6d\x6d\x65\x6e\x74\x00\x50\xfb\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00", 24, 1) <> 0
+    return when read_stream(compress.gzip, "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00\x78\x78\x6e\x61\x6d\x65\x00\x63\x6f\x6d\x6d\x65\x6e\x74\x00\x50\xfb\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00", 23, 1) <> 4
+    return when read_stream(compress.gzip, "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00\x78\x78\x6e\x61\x6d\x65\x00\x63\x6f\x6d\x6d\x65\x6e\x74\x00\x50\xfb\x73\x74\x72\x84\x43", 12, 1) <> 2
+    return when read_stream(compress.gzip, "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00\x78\x78\x6e\x61\x6d\x65\x00\x63\x6f\x6d\x6d\x65\x6e\x74\x00\x50\xfa", 12, 1) <> 3
+    return when read_stream(compress.gzip, "\x1f\x8b\x08\x20", 12, 1) <> 1
+    return when read_stream(compress.gzip, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x00\x00\x00\x00\x00\x00\x00\x00", 12, 1) <> 3
+    return when read_stream(compress.gzip, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x00\x00\x00\x00", 12, 1) <> 3
+    return when read_stream(compress.gzip, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x03\x02\x00", 24, 1) <> 1
+    code = 42
+end main
