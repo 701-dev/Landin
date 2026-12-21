@@ -1,0 +1,43 @@
+import core/io
+import core/io/kv
+import hosted/blocking
+
+--- Block device over the first 28672 bytes of an exclusively held regular
+--- file opened for reading and writing without append. The caller owns it.
+public device: type = struct
+    host: blocking.host
+    opened: io.file
+end device
+
+load: (self: device, index: usize, into: []mut u8) -> none ! kv.device_error =
+    fail kv.device_error when index >= 7 or lenof into <> 4096
+    mut done: usize = 0
+    while done < 4096 do
+        n: usize = io.read_at(self.host, self.opened, u64(index * 4096 + done),
+                              into[done..<4096]) else (problem)
+            _ = problem
+            fail kv.device_error
+        end
+        fail kv.device_error when n == 0
+        done = done + n
+    end while
+end load
+
+save: (self: device, index: usize, data: []u8) -> none ! kv.device_error =
+    fail kv.device_error when index >= 7 or lenof data <> 4096
+    io.write_at(self.host, self.opened, u64(index * 4096), data)
+        else (problem)
+        _ = problem
+        fail kv.device_error
+    end
+end save
+
+sync: (self: device) -> none ! kv.device_error =
+    io.synchronize(self.host, self.opened, io.data_and_status)
+        else (problem)
+        _ = problem
+        fail kv.device_error
+    end
+end sync
+
+device is kv.blocks (read: load, write: save, flush: sync)
