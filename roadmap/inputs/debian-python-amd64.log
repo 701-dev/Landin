@@ -1,0 +1,245 @@
++ cd /src
++ cat /etc/debian_version /proc/net/dev
+13.8
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
++ dpkg --print-architecture
+amd64
++ dpkg-query -W
++ grep -E '^(gnat|libgnat|gprbuild|refine|landin)' /packages
++ test '!' -e compiler/ada/build
++ test '!' -e .git
++ test '!' -e /out
++ python3 -IB compiler/trial/run.py /out
+x86_64 /tmp/tmppbvfhmj5/main.ldn 105
+/tmp/tmppbvfhmj5/main.ldn:2:5: unsupported for n in usize(0)..<1 do (statement)
++ /usr/bin/python3 -I -B compiler/trial/translate.py compiler/trial/front x86_64 input 0 bytes
+x86_64 compiler/trial/front/main.ldn 896
+x86_64 compiler/trial/front/parser.ldn 5976
+x86_64 core/text/locations/index.ldn 2020
+status 0 output 7459
+parse compiler/trial/front/main.ldn
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 896 bytes
+status 0 output 0
+parse compiler/trial/front/parser.ldn
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 5976 bytes
+status 0 output 0
+parse compiler/trial/probe/main.ldn
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 1586 bytes
+status 0 output 0
+parse compiler/trial/seed/main.ldn
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 3017 bytes
+status 0 output 0
+parse core/text/locations/index.ldn
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 2020 bytes
+status 0 output 0
+parse compiler/tests/fixtures/runtime/core-text-byte-positions/main.ldn
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 795 bytes
+status 0 output 0
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 8 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 15 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 6 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 2 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 11 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 9 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 4096 bytes
+status 2 output 0
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 129 bytes
+status 2 output 0
++ /usr/bin/python3 -I -B /out/front-x86_64.py input 65537 bytes
+status 2 output 0
++ /usr/bin/python3 -I -B compiler/trial/translate.py compiler/trial/probe x86_64 input 0 bytes
+x86_64 compiler/trial/probe/main.ldn 1586
+x86_64 core/arena/arena.ldn 5635
+x86_64 core/mem/allocation.ldn 1187
+probe model core/mem
+x86_64 core/mem/blocks.ldn 15691
+probe model core/mem
+x86_64 core/mem/bytes.ldn 2993
+probe model core/mem
+x86_64 core/mem/equal.ldn 407
+probe model core/mem
+x86_64 core/mem/mem.ldn 28688
+probe model core/mem
+x86_64 core/mem/vectors.ldn 4418
+probe model core/mem
+probe model core/arena
+x86_64 core/text/locations/index.ldn 2020
+status 0 output 3858
++ /usr/bin/python3 -I -B /out/probe-x86_64.py input 0 bytes
+status 42 output 2
++ /usr/bin/python3 -I -B compiler/trial/translate.py compiler/trial/front arm64 input 0 bytes
+arm64 compiler/trial/front/main.ldn 896
+arm64 compiler/trial/front/parser.ldn 5976
+arm64 core/text/locations/index.ldn 2020
+status 0 output 7459
+parse compiler/trial/front/main.ldn
++ /usr/bin/python3 -I -B /out/front-arm64.py input 896 bytes
+status 0 output 0
+parse compiler/trial/front/parser.ldn
++ /usr/bin/python3 -I -B /out/front-arm64.py input 5976 bytes
+status 0 output 0
+parse compiler/trial/probe/main.ldn
++ /usr/bin/python3 -I -B /out/front-arm64.py input 1586 bytes
+status 0 output 0
+parse compiler/trial/seed/main.ldn
++ /usr/bin/python3 -I -B /out/front-arm64.py input 3017 bytes
+status 0 output 0
+parse core/text/locations/index.ldn
++ /usr/bin/python3 -I -B /out/front-arm64.py input 2020 bytes
+status 0 output 0
+parse compiler/tests/fixtures/runtime/core-text-byte-positions/main.ldn
++ /usr/bin/python3 -I -B /out/front-arm64.py input 795 bytes
+status 0 output 0
++ /usr/bin/python3 -I -B /out/front-arm64.py input 8 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-arm64.py input 15 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-arm64.py input 6 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-arm64.py input 2 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-arm64.py input 11 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-arm64.py input 9 bytes
+status 1 output 4
++ /usr/bin/python3 -I -B /out/front-arm64.py input 4096 bytes
+status 2 output 0
++ /usr/bin/python3 -I -B /out/front-arm64.py input 129 bytes
+status 2 output 0
++ /usr/bin/python3 -I -B /out/front-arm64.py input 65537 bytes
+status 2 output 0
++ /usr/bin/python3 -I -B compiler/trial/translate.py compiler/trial/probe arm64 input 0 bytes
+arm64 compiler/trial/probe/main.ldn 1586
+arm64 core/arena/arena.ldn 5635
+arm64 core/mem/allocation.ldn 1187
+probe model core/mem
+arm64 core/mem/blocks.ldn 15691
+probe model core/mem
+arm64 core/mem/bytes.ldn 2993
+probe model core/mem
+arm64 core/mem/equal.ldn 407
+probe model core/mem
+arm64 core/mem/mem.ldn 28688
+probe model core/mem
+arm64 core/mem/vectors.ldn 4418
+probe model core/mem
+probe model core/arena
+arm64 core/text/locations/index.ldn 2020
+status 0 output 3858
++ /usr/bin/python3 -I -B /out/probe-arm64.py input 0 bytes
+status 42 output 2
++ /usr/bin/python3 -I -B compiler/trial/translate.py compiler/trial/seed arm64 input 0 bytes
+arm64 compiler/trial/seed/main.ldn 3017
+compiler/trial/seed/main.ldn 5 fixed if compiler.arch == arm64 then True
+status 0 output 3287
++ /usr/bin/python3 -I -B /out/seed-arm64.py input 0 bytes
+status 1 output 0
++ /usr/bin/python3 -I -B compiler/trial/translate.py compiler/trial/seed x86_64 input 0 bytes
+x86_64 compiler/trial/seed/main.ldn 3017
+compiler/trial/seed/main.ldn 5 fixed if compiler.arch == arm64 then False
+status 0 output 3288
++ /usr/bin/python3 -I -B /out/seed-x86_64.py input 538 bytes
+status 0 output 9274
++ gcc -s -Wl,-z,noexecstack /out/first.s -o /out/first input 0 bytes
+status 0 output 0
++ /out/first input 538 bytes
+status 0 output 9274
++ gcc -s -Wl,-z,noexecstack /out/rebuilt.s -o /out/rebuilt input 0 bytes
+status 0 output 0
++ /usr/bin/python3 -I -B /out/seed-x86_64.py input 1 bytes
+status 1 output 73
++ /usr/bin/python3 -I -B /out/seed-x86_64.py input 13 bytes
+status 1 output 396
++ /usr/bin/python3 -I -B /out/seed-x86_64.py input 1 bytes
+status 1 output 78
++ /usr/bin/python3 -I -B /out/seed-x86_64.py input 2 bytes
+status 1 output 91
++ /usr/bin/python3 -I -B /out/seed-x86_64.py input 1 bytes
+status 1 output 75
++ /usr/bin/python3 -I -B /out/seed-x86_64.py input 1 bytes
+status 1 output 79
++ /usr/bin/python3 -I -B /out/seed-x86_64.py input 1 bytes
+status 1 output 91
++ /usr/bin/python3 -I -B /out/seed-x86_64.py input 13 bytes
+status 0 output 246
++ /out/first input 1 bytes
+status 1 output 73
++ /out/first input 13 bytes
+status 1 output 396
++ /out/first input 1 bytes
+status 1 output 78
++ /out/first input 2 bytes
+status 1 output 91
++ /out/first input 1 bytes
+status 1 output 75
++ /out/first input 1 bytes
+status 1 output 79
++ /out/first input 1 bytes
+status 1 output 91
++ /out/first input 13 bytes
+status 0 output 246
++ /out/rebuilt input 1 bytes
+status 1 output 73
++ /out/rebuilt input 13 bytes
+status 1 output 396
++ /out/rebuilt input 1 bytes
+status 1 output 78
++ /out/rebuilt input 2 bytes
+status 1 output 91
++ /out/rebuilt input 1 bytes
+status 1 output 75
++ /out/rebuilt input 1 bytes
+status 1 output 79
++ /out/rebuilt input 1 bytes
+status 1 output 91
++ /out/rebuilt input 13 bytes
+status 0 output 246
++ gcc -s -Wl,-z,noexecstack /out/answer.s -o /out/answer input 0 bytes
+status 0 output 0
++ /out/answer input 1 bytes
+status 0 output 3
++ /out/answer input 1 bytes
+status 1 output 0
+answer 14480 ad406194602a24f13bce079a7402b39f2f314027f26c8803b7fee23f2b4e4407
+answer.s 246 e231a4b0680eb42a6b27ff3796c696e56c9328c415eb51dc45f4700d2dd7a090
+first 14488 edff6e61e46680ed2ec4718db9332df329f683943a8b0a5ad398d613bb044a75
+first.s 9274 de3e3ac897c55ded39101c4a5de60ffbf446c249790f9aeb15d7f8384143b7c8
+front-arm64.py 7459 420554c2fd2a5939cda6481452c6d29bdf719ca542a79993f96b4b5eb4a9e003
+front-x86_64.py 7459 420554c2fd2a5939cda6481452c6d29bdf719ca542a79993f96b4b5eb4a9e003
+probe-arm64.py 3858 187d37fa4cc495fe0f6517a8ad414325ed702d3c7f940b09553996ee08a5fefa
+probe-x86_64.py 3858 187d37fa4cc495fe0f6517a8ad414325ed702d3c7f940b09553996ee08a5fefa
+rebuilt 14488 edff6e61e46680ed2ec4718db9332df329f683943a8b0a5ad398d613bb044a75
+rebuilt.s 9274 de3e3ac897c55ded39101c4a5de60ffbf446c249790f9aeb15d7f8384143b7c8
+seed-arm64.py 3287 39e00acb1d055877474b69c573403333f6975707ef47414e087152091cfc3bba
+seed-x86_64.py 3288 63c24bfe850131d7154166d85a6e55018a04f82a319e7978f201670cf3f845a3
+	Command being timed: "bash /build"
+	User time (seconds): 0.81
+	System time (seconds): 0.31
+	Percent of CPU this job got: 94%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:01.18
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 14116
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 432
+	Minor (reclaiming a frame) page faults: 68038
+	Voluntary context switches: 309
+	Involuntary context switches: 11958
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 201
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

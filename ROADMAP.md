@@ -3542,7 +3542,7 @@ run 50814481206 passed (60 jobs).
 
 ### R35.20 — Translate only what the first native compiler needs
 
-Status: planned
+Status: complete
 Depends on: R35.10
 
 Try a Python standard-library translator from current Landin source to
@@ -3562,6 +3562,13 @@ native compiler for the trial language. That compiler rebuilds the trial
 and passes positive and negative fixtures. Record time, peak memory and
 the temporary files. If Python fails, retain a minimal reproducer and
 the failed criterion for R35.30. This is feasibility evidence only.
+
+Done: The [offline Python trial](roadmap/inputs/debian-bootstrap.md#python-trial)
+rebuilt a stream compiler byte for byte on Debian amd64. Stripping the
+linker's temporary object names made executable comparison repeatable.
+The Landin frontend uses the new shared byte index. Native amd64 and
+emulated arm64 agreed with translation on the frontend and probes.
+Native arm64 bootstrap and the reference budgets remain unmeasured.
 
 ### R35.30 — Choose the smallest sufficient bootstrap
 

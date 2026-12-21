@@ -1,0 +1,245 @@
+"""One-shot source translation of the trusted trial, not a sandbox."""
+import ast
+import re
+import sys
+from pathlib import Path
+
+RUNTIME = '''
+from collections import namedtuple
+from array import array
+import sys
+
+class Failure(Exception):
+    pass
+
+def getchar():
+    byte = sys.stdin.buffer.read(1)
+    return byte[0] if byte else -1
+
+def putchar(value):
+    sys.stdout.buffer.write(bytes([value]))
+    return value
+
+def bounded(value, low, high):
+    if not low <= value <= high:
+        raise OverflowError(value)
+    return value
+
+def u8(value):
+    return bounded(value, 0, 255)
+
+def i32(value):
+    return bounded(value, -2147483648, 2147483647)
+
+def usize(value):
+    return bounded(value, 0, 18446744073709551615)
+
+def view(data, first, limit):
+    if not 0 <= first <= limit <= len(data):
+        raise IndexError()
+    return memoryview(data)[first:limit]
+'''
+
+
+# Only the comparison probe crosses these library boundaries. Model the
+# unit-aligned calls it makes, never link these into either compiler.
+PROBE = """
+word_size = array('Q').itemsize
+
+class Arena:
+    def __init__(self, data, size):
+        self.data = data
+        self.size = size
+        self.used = 0
+
+    def allocate(self, size, alignment):
+        if alignment != 1 or size > self.size - self.used:
+            raise Failure('out_of_memory')
+        start = self.used
+        self.used += size
+        return start
+
+    def release(self):
+        self.used = 0
+"""
+
+
+def expression(text):
+    # All divisions here have nonnegative operands. Slice endpoints are
+    # checked explicitly because Python would silently truncate a slice.
+    if '"' in text:
+        # Only direct string arguments in this slice. Keep their contents
+        # out of the operator and identifier rewrites below.
+        text = text.removeprefix('try ').removeprefix('locations.')
+        node = ast.parse(text, mode='eval')
+        if not isinstance(node.body, ast.Call):
+            raise ValueError('string outside call')
+        for part in node.body.args:
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                part.value = part.value.encode()
+        return ast.unparse(node)
+    text = re.sub(r'(\w+)\.val\b', r'\1[0]', text.replace('sizeof usize', 'word_size'))
+    text = re.sub(r'arena\.length\((\w+)\)', r'\1.used', text)
+    text = re.sub(r'arena\.release\((\w+)\)', r'\1.release()', text)
+    text = re.sub(r'mem\.allocate\((\w+), ', r'\1.allocate(', text)
+    text = re.sub(r'\btry ', '', text)
+    text = re.sub(r'\blenof (\w+)', r'len(\1)', text)
+    text = re.sub(r'(\w+)\[(\w+)\.\.<(\w+)\]', r'view(\1, \2, \3)', text)
+    text = text.replace('<>', '!=').replace(' / ', ' // ')
+    text = text.replace('locations.', '')
+    text = {"true": "True", "false": "False"}.get(text, text)
+    node = ast.parse(text, mode='eval')
+    for part in ast.walk(node):
+        if not isinstance(part, (ast.Expression, ast.Load, ast.Name, ast.Constant,
+                                 ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.FloorDiv,
+                                 ast.BoolOp, ast.Or, ast.And, ast.Compare, ast.Eq,
+                                 ast.NotEq, ast.Lt, ast.Gt, ast.LtE, ast.GtE,
+                                 ast.UnaryOp, ast.USub, ast.Subscript, ast.Call, ast.Attribute, ast.List)):
+            raise ValueError('expression')
+    return ast.unparse(node)
+
+
+def translate(root, arch):
+    if arch not in ('x86_64', 'arm64'):
+        raise SystemExit(f'unsupported architecture {arch}')
+    seen = set()
+    output = [RUNTIME]
+
+    def module(path):
+        if path in seen:
+            return
+        seen.add(path)
+        files = sorted(path.glob('*.ldn'))
+        if not files:
+            raise ValueError(f'no source in {path}')
+        for file in files:
+            print(arch, file, file.stat().st_size, file=sys.stderr)
+            for number, line in enumerate(file.read_text().splitlines(), 1):
+                s = line.strip().removeprefix('public ')
+                if s.startswith('import '):
+                    dependency = Path(s[7:])
+                    if not dependency.is_dir():
+                        raise SystemExit(f'{file}:{number}:1: missing {dependency}')
+                    module(dependency)
+            if root.name == 'probe' and path in (Path('core/arena'), Path('core/mem')):
+                print('probe model', path, file=sys.stderr)
+                if PROBE not in output:
+                    output.append(PROBE)
+            else:
+                lower(file)
+
+    def lower(file):
+        blocks = []
+        structs = {}
+        result = None
+        types = {}
+        def emit(s):
+            output.append('    ' * len(blocks) + s)
+
+        for number, line in enumerate(file.read_text().splitlines(), 1):
+            s = line.strip().removeprefix('public ')
+            if not s or s.startswith(('--', 'import ')):
+                continue
+            try:
+                if s == 'fixed if compiler.arch == arm64 then':
+                    print(file, number, s, arch == 'arm64', file=sys.stderr)
+                    emit(f"if {arch == 'arm64'}:")
+                    blocks.append('if')
+                elif s == 'end' and blocks[-1] == 'handler':
+                    blocks.pop()
+                elif s.startswith('end '):
+                    if blocks.pop() != s[4:]:
+                        raise ValueError('mismatched end')
+                    if s[4:] in structs:
+                        name = s[4:]
+                        emit(f'{name} = namedtuple({name!r}, {structs[name]!r})')
+                    if not blocks and result:
+                        emit('    return ' + result)
+                        result = None
+                elif s.endswith(': type = struct'):
+                    name = s.split(':')[0]
+                    structs[name] = []
+                    blocks.append(name)
+                elif blocks and blocks[-1] in structs:
+                    structs[blocks[-1]].append(s.split(':')[0])
+                elif s.endswith(': atom'):
+                    continue
+                elif s.startswith(('extern(c) getchar:', 'extern(c) putchar:')):
+                    continue
+                elif m := re.fullmatch(r'(\w+): \((.*?)\) -> (?:none|\((\w+): (\w+)\))(?: ! [\w. |]+)? =', s):
+                    name, args, result, kind = m.groups()
+                    types = {result: kind}
+                    params = [x.split(':')[0] for x in args.split(', ') if x]
+                    emit(f"def {name}({', '.join(params)}):")
+                    blocks.append(name)
+                elif s.startswith(('if ', 'elsif ', 'while ')):
+                    key, rest = s.split(' ', 1)
+                    if key == 'elsif':
+                        blocks.pop()
+                    condition, _ = rest.rsplit(' ', 1)
+                    emit(('elif' if key == 'elsif' else key) + ' ' + expression(condition) + ':')
+                    blocks.append('while' if key == 'while' else 'if')
+                elif s == 'else':
+                    blocks.pop()
+                    emit('else:')
+                    blocks.append('if')
+                elif s.startswith(('return', 'fail ')):
+                    what, _, condition = s.partition(' when ')
+                    prefix = 'if ' + expression(condition) + ': ' if condition else ''
+                    emit(prefix + ('return ' + (result or 'None') if what == 'return'
+                                   else f'raise Failure({what[5:]!r})'))
+                elif s.startswith(('inc ', 'dec ')):
+                    emit(s[4:] + (' += 1' if s.startswith('inc') else ' -= 1'))
+                elif s.endswith(' else begin'):
+                    lhs, rhs = s[:-11].split(' := ')
+                    emit(f'try: {lhs} = {expression(rhs)}')
+                    emit('except Failure:')
+                    blocks.append('handler')
+                elif m := re.fullmatch(r'(\w+) := arena\.over_unchecked\(\w+, addr (\w+)\[0\], (\d+)\)', s):
+                    lhs, data, size = m.groups()
+                    emit(f'{lhs} = Arena({data}, {size})')
+                elif ' = ' in s:
+                    lhs, rhs = s.removeprefix('mut ').split(' = ', 1)
+                    lhs, _, kind = lhs.partition(': ')
+                    if kind:
+                        types[lhs] = kind
+                    kind = types.get(lhs)
+                    if kind == 'arena.space' and rhs == 'zeroed':
+                        emit(f'{lhs} = None')
+                    elif kind == 'ptr u8' and (pointer := re.fullmatch(r'ptr\(usize\(addr (\w+)\)\)', rhs)):
+                        emit(f"{lhs} = memoryview(array('Q', [{pointer[1]}])).cast('B')")
+                    elif rhs == 'zeroed':
+                        count, element = re.fullmatch(r'\[(\d+)\](u8|usize)', kind).groups()
+                        tag = 'B' if element == 'u8' else 'Q'
+                        emit(f"{lhs} = memoryview(array('{tag}', [0]) * {count})")
+                    elif kind and re.fullmatch(r'\[\d+\]u8', kind):
+                        emit(f'{lhs} = bytes({expression(rhs)})')
+                    elif rhs.startswith('(') and ': ' in rhs:
+                        fields = [expression(x.split(': ')[1]) for x in rhs[1:-1].split(', ')]
+                        emit(f"{lhs} = {kind}({', '.join(fields)})")
+                    else:
+                        value, _, fallback = rhs.partition(' else ')
+                        value = expression(value)
+                        if kind in ('u8', 'i32', 'usize'):
+                            value = f'{kind}({value})'
+                        if fallback:
+                            emit(f'try: {lhs} = {value}')
+                            emit(f'except Failure: {lhs} = {expression(fallback)}')
+                        else:
+                            emit(f'{lhs} = {value}')
+                elif re.fullmatch(r'[\w.]+\(.*\)', s):
+                    emit(expression(s))
+                else:
+                    raise ValueError('statement')
+            except (ValueError, SyntaxError, IndexError, AttributeError) as error:
+                column = len(line) - len(line.lstrip()) + 1
+                raise SystemExit(f'{file}:{number}:{column}: unsupported {s} ({error})')
+        if blocks:
+            raise SystemExit(f'{file}:{number}:1: missing end {blocks[-1]}')
+
+    module(root)
+    return '\n'.join(output) + '\nsys.exit(main())\n'
+
+
+if __name__ == '__main__':
+    print(translate(Path(sys.argv[1]), sys.argv[2]))

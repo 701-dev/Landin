@@ -1,0 +1,43 @@
+".data
+fmt: .byte 37,100,0
+.text
+.globl main
+main: push %rbx
+"
+:A r !Z ? A ?
+A ?rR ?pP ?dD ?:L ?>J ?!E ??B ?+S ?-F ?"Q >Y
+:R "call getchar
+mov %eax,%ebx
+" >A
+:P "mov %ebx,%edi
+call putchar
+" >A
+:D "lea fmt(%rip),%rdi
+mov %ebx,%esi
+xor %eax,%eax
+call printf
+" >A
+:L ".L" r !Y p ":
+" >A
+:J "jmp .L" r !Y p "
+" >A
+:E "cmp $-1,%ebx
+je .L" r !Y p "
+" >A
+:B "cmp $" r !Y d ",%ebx
+je .L" r !Y p "
+" >A
+:S "xor %eax,%eax
+pop %rbx
+ret
+" >A
+:F "mov $1,%eax
+pop %rbx
+ret
+" >A
+:Q r !Y ?"A "mov $" d ",%edi
+call putchar
+" >Q
+:Y "syntax error
+" -
+:Z +

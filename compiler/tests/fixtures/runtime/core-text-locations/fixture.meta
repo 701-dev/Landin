@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Byte line index agrees with the Ada snapshot at every offset, including malformed input, mixed endings and EOF.
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0250, 0570, 0600, 0940, 1030
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64

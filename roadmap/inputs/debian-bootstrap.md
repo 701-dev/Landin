@@ -5,7 +5,7 @@ on native Linux amd64 and arm64. Keep the suite fixed across trials.
 The amd64 Ada build failed during compilation. On arm64 the signed
 package index offers the same [GNAT](https://packages.debian.org/trixie/gnat)
 and [GPRbuild](https://packages.debian.org/trixie/gprbuild) versions.
-Only amd64 was run. Neither architecture has a successful bootstrap here.
+Only amd64 was run. The separate [Python trial](#python-trial) rebuilt a small compiler on amd64.
 
 ## What counts
 
@@ -162,3 +162,101 @@ limit, no swap and a one-hour timeout. Count timeout or OOM as failure.
 Record CPU, RAM, suite, package versions, source digest, command lines,
 worker settings and scope counters with each result. Keep emulated runs
 separate from native timings.
+
+## Python trial
+
+On Debian amd64 the [Landin seed](../../compiler/trial/seed/main.ldn)
+translated to Python compiled a [stream compiler](../../compiler/trial/compiler.stream)
+to assembly. GCC assembled and linked it with libc. That executable read
+the same stream source and produced identical assembly. The second link
+produced an identical executable. Both compilers accepted the test program
+and rejected seven malformed programs with status 1 and a syntax diagnostic.
+The linked program wrote `yes` for input `y` and exited 0. For `n` it
+wrote nothing and exited 1.
+
+This establishes the source-to-native path for a small language. The
+stream compiler cannot compile Landin or replace the Ada compiler.
+The [translator](../../compiler/trial/translate.py) consumes trusted
+source with the trial's line breaks, declaration forms, distinct names
+and simple expressions. It uses Python's expression parser, named
+tuples, checked scalar conversions, memory views and exceptions. It has
+no general type checker. For example, an unsupported `for` reports its
+file and byte position at line 2, column 5 in the test. The tests do
+not establish that every program outside the subset is diagnosed.
+
+### Repeat from source
+
+Use the amd64 base layer and both archives above. Install only
+`python3 gcc libc6-dev binutils time` with `--no-install-recommends`
+and their dependencies. The [package list](debian-python-packages.log)
+includes Python 3.13.5-1, GCC 4:14.2.0-1, libc6-dev 2.41-12+deb13u6,
+binutils 2.44-3 and GNU time 1.9-0.2. The licence table above applies.
+Unpack `git archive 3f26d7361eef` into a fresh `/src` (tar SHA-256
+`23fa01c59d77cae3c2fc88ddddf74a8030e9679d26206b9983b331011a34f3fc`).
+Use the same isolated `enter` recipe above with this `/build`.
+
+```bash
+set -ex
+cd /src
+cat /etc/debian_version /proc/net/dev
+dpkg --print-architecture
+dpkg-query -W >/packages
+! grep -E '^(gnat|libgnat|gprbuild|refine|landin)' /packages || exit 1
+test ! -e compiler/ada/build
+test ! -e .git
+test ! -e /out
+python3 -IB compiler/trial/run.py /out
+```
+
+The [offline run](debian-python-amd64.log) saw only loopback. On an AMD
+EPYC 7302 with 62 GiB RAM the fresh scope took 1.21 s and peaked at
+31,514,624 bytes with an 8 GiB limit, swap disabled, no OOM kills and a
+3,600 s timeout. The driver runs commands serially. Provisioning and
+unpacking preceded the measurement. The run is evidence of feasibility.
+Neither proposed reference machine has a measured verdict.
+
+The log records commands, input paths, statuses, output sizes and hashes.
+In `/out`, the two frontends occupy 7,459 bytes each, the probes 3,858
+each and the amd64 and arm64 seed scripts 3,288 and 3,287 bytes. Each
+compiler assembly file takes 9,274 bytes and each executable 14,488.
+The test program takes 246 and 14,480 bytes respectively. GCC's random
+temporary object name survived in the symbol table in the first local
+comparison. Both links now use `-s` and compare the assembly before
+stripping. The compiler executable SHA-256 was
+`edff6e61e46680ed2ec4718db9332df329f683943a8b0a5ad398d613bb044a75`.
+
+### What ran
+
+- The compiler reads stdin and writes assembly through `getchar` and
+  `putchar`. Its only Landin file selects the amd64 emitter and refuses
+  arm64. The stream language has one input register. `r` reads, `p`
+  prints a byte and `d` prints its decimal value. `:L` defines a label,
+  `>L` jumps, `!L` jumps on EOF and `?xL` jumps on byte x. Double quotes
+  enclose literal output. Space and LF between instructions are ignored.
+  `+` and `-` return success and failure. Labels are single letters.
+  This experiment trusts label operands and leaves symbol resolution to
+  the assembler and linker.
+- The [Landin scanner and parser](../../compiler/trial/front/parser.ldn)
+  run separately over the frontend, seed, probe, shared index and a
+  repository runtime fixture. They check routine headers and nested
+  groups, leaving expression and statement semantics to later work.
+  Tokens carry byte spans. The only import is
+  [core/text/locations](../../core/text/locations/index.ldn).
+  Its fixture compares every offset in three inputs with the positions
+  and text spans from Ada's `Landin.Source`. The stdin driver checks
+  six malformed inputs and distinguishes exhaustion of its 65,536 bytes,
+  4,096 line slots or 128 nesting slots from syntax errors.
+- The [probe](../../compiler/trial/probe/main.ldn) checks array copy
+  versus mutable slice alias, argument order (`AB`), signed extrema,
+  the maximum 64-bit `usize`, byte order, propagation of an exhausted
+  index through `try`, reuse of its buffer and allocation after arena
+  release. Beyond the index it imports `core/arena` and `core/mem`.
+  Only this probe models the unit-aligned arena calls in Python. Native
+  execution uses the real library. Generic allocator translation remains
+  untested. The trace lists all files visited, including those modelled.
+- Separately, in the pinned development shell, run
+  `python3 compiler/trial/run.py NEW_DIRECTORY --refine PATH_TO_REFINE`.
+  This compares the same sources with native Linux amd64 and QEMU
+  Linux arm64, including the seed's arm64 refusal. The native amd64
+  seed emitted the same assembly as the translated one. No comparison
+  binary enters the offline run.

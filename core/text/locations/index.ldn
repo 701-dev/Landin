@@ -1,0 +1,60 @@
+--  Byte coordinates even for ill-formed input. Keep the source and
+--  the populated prefix of the caller's workspace unchanged together.
+
+--- line index workspace exhausted
+public exhausted: atom
+--- offset outside the indexed source
+public outside: atom
+
+--- Fill one slot per line including an empty final line. On exhaustion
+--- discard the partial index. CR LF counts as one terminator.
+public index_lines: (source: []u8, starts: []mut usize) -> (count: usize) ! exhausted =
+    fail exhausted when lenof starts == 0
+    starts[0] = 0
+    count = 1
+    mut cursor: usize = 0
+    while cursor < lenof source do
+        value: u8 = source[cursor]
+        inc cursor
+        if value == 13 or value == 10 then
+            if value == 13 and cursor < lenof source and source[cursor] == 10 then
+                inc cursor
+            end if
+            fail exhausted when count == lenof starts
+            starts[count] = cursor
+            inc count
+        end if
+    end while
+end index_lines
+
+--- One-based coordinates and the half-open byte extent without a terminator.
+public location: type = struct
+    line: usize
+    column: usize
+    first: usize
+    limit: usize
+end location
+
+--- Pass exactly the prefix filled by index_lines for this source.
+--- EOF is valid. Both bytes of CR LF belong to the preceding line.
+public locate: (source: []u8, starts: []usize, offset: usize) -> (place: location) ! outside =
+    fail outside when offset > lenof source or lenof starts == 0
+    mut low: usize = 0
+    mut high: usize = lenof starts
+    while high - low > 1 do
+        middle: usize = low + (high - low) / 2
+        if starts[middle] <= offset then
+            low = middle
+        else
+            high = middle
+        end if
+    end while
+    mut limit: usize = lenof source
+    if high < lenof starts then
+        limit = starts[high] - 1
+        if limit > starts[low] and source[limit] == 10 and source[limit - 1] == 13 then
+            dec limit
+        end if
+    end if
+    place = (line: high, column: offset - starts[low] + 1, first: starts[low], limit: limit)
+end locate
