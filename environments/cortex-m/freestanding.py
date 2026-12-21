@@ -23,10 +23,10 @@ import lane_refine  # noqa: E402
 #  `strings` (D4800).
 EVERYWHERE = ('core/', 'numeric/', 'strings/')
 MODULES = tuple('core/'+name for name in
-                ('args', 'arena', 'atomic', 'big', 'bits', 'blake3', 'cache', 'cbor', 'chacha', 'cmp', 'csv', 'curve25519', 'data', 'date', 'diag', 'fault',
+                ('args', 'arena', 'atomic', 'big', 'bits', 'blake3', 'cache', 'cbor', 'chacha', 'cmp', 'compress', 'csv', 'curve25519', 'data', 'date', 'diag', 'fault',
                  'fibre', 'gcm', 'hkdf', 'hmac', 'io', 'iter', 'json', 'line', 'log', 'map', 'math', 'mem', 'msgpack', 'net', 'panic',
                  'pool', 'random', 'region', 'sha2', 'sha3', 'sort', 'spill', 'test', 'text', 'time', 'toml', 'tree',
-                 'vec', 'zone')) + tuple('numeric/'+name for name in
+                 'vec', 'x509', 'zone')) + tuple('numeric/'+name for name in
                 ('calculus', 'complex', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'learn', 'ode', 'optimize', 'pde', 'polynomial', 'sparse', 'special',
                  'statistics')) + tuple('strings/'+name for name in
@@ -42,7 +42,7 @@ MODULES = tuple('core/'+name for name in
 #  product is core/math's software fma there, which links libgcc's soft
 #  double (D5177).
 OUTSIZED = {'core/args', 'strings/locale', 'numeric/pde', 'strings/regex',
-            'numeric/dense'}
+            'numeric/dense', 'core/x509'}
 
 
 def browser_only(program):

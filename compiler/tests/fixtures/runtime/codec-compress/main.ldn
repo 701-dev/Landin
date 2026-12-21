@@ -1,0 +1,196 @@
+import core/compress
+import core/io
+
+-- Python zlib.compress(b"AB" * 6, wbits=-15, 15 or 31), with the
+-- corresponding encoder outputs verified by zlib.decompress.
+plain: []u8 = "ABABABABABAB"
+deflated: []u8 = "\x73\x74\x72\x84\x43\x00"
+wrapped: []u8 = "\x78\x9c\x73\x74\x72\x84\x43\x00\x13\xfe\x03\x13"
+member: []u8 = "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x73\x74\x72\x84\x43\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00"
+-- zlib.compress(b"AB" * 2000, wbits=-15), dynamic Huffman trees.
+dynamic: []u8 = "\xed\xc2\x31\x0d\x00\x00\x00\x02\xa0\x6c\xda\x3f\x94\x31\x7c\x18\xa4\x01\x00\x00\x00\xce\x06"
+
+matches: (actual: []u8, expected: []u8) -> (ok: bool) =
+    ok = false
+    return when lenof actual <> lenof expected
+    for i in usize(0)..<lenof actual do
+        return when actual[i] <> expected[i]
+    end for
+    ok = true
+end matches
+
+-- A zero result means successful decoding to exactly the requested
+-- number of alternating bytes. Keep failures distinct from wrong output.
+read_stream: (form: compress.format, bytes: []u8, maximum: usize, step: usize) -> (status: i32) =
+    mut state: io.memory_space = zeroed
+    mut output: [4001]u8 = zeroed
+    mut history: [32768]u8 = zeroed
+    host := io.memory_over(state, [], [], bytes, output, [])
+    state.read_limit = step
+    state.write_limit = step
+    status = 9
+    compress.decode(host, host, form, io.input(host), io.out(host), history, maximum) else (e)
+        return when state.output_used > maximum
+        if e == compress.invalid then status = 1 end if
+        if e == compress.truncated then status = 2 end if
+        if e == compress.mismatch then status = 3 end if
+        if e == compress.limit then status = 4 end if
+        if e == io.io_failed then status = 5 end if
+        return
+    end
+    return when state.output_used <> maximum
+    for i in usize(0)..<maximum do
+        return when output[i] <> plain[i % 2]
+    end for
+    status = 0
+end read_stream
+
+round_trip: (form: compress.format, input: []u8, expected: []u8) -> (ok: bool) =
+    ok = false
+    for n in usize(0)..<lenof input do
+        return when read_stream(form, input[0..<n], 12, 1) <> 2
+    end for
+    for step in usize(1)..<9 do
+        return when read_stream(form, input, 12, step) <> 0
+        return when read_stream(form, input, 11, step) <> 4
+        mut state: io.memory_space = zeroed
+        mut output: [32]u8 = zeroed
+        host := io.memory_over(state, [], [], plain, output, [])
+        state.read_limit = step
+        state.write_limit = step
+        compress.encode(host, host, form, io.input(host), io.out(host), lenof expected) else begin return end
+        return when not matches(io.written(host), expected)
+        return when read_stream(form, io.written(host), 12, step) <> 0
+    end for
+    ok = true
+end round_trip
+
+bounds: () -> (ok: bool) =
+    ok = false
+    mut state: io.memory_space = zeroed
+    mut output: [32]u8 = zeroed
+    host := io.memory_over(state, [], [], plain, output, [])
+    compress.decode(host, host, compress.raw, io.input(host), io.out(host), [], 1) else (e)
+        return when e <> compress.short_history or state.reads <> 0
+        compress.encode(host, host, compress.raw, io.input(host), io.out(host), 4) else (problem)
+            ok = problem == compress.limit and state.output_used <= 4
+        end
+    end
+end bounds
+
+-- Both dynamic alphabets give one bit each to distance symbol 1
+-- and the last symbol. The first pair emits AB and copies three
+-- bytes at distance two. The second pair selects the reserved symbol.
+distance_tables: () -> (ok: bool) =
+    ok = false
+    return when read_stream(compress.raw, "\x0d\xde\x01\x09\x00\x00\x00\x80\xa0\x6d\xf5\x7f\x54\xe1\x11\x71\x01", 5, 1) <> 0
+    return when read_stream(compress.raw, "\x0d\xdf\x01\x09\x00\x00\x00\x80\xa0\x6d\xf5\x7f\x54\xe1\x12\x71\x01", 5, 1) <> 0
+    return when read_stream(compress.raw, "\x0d\xde\x01\x09\x00\x00\x00\x80\xa0\x6d\xf5\x7f\x54\xe1\x11\xf1\x01", 5, 1) <> 1
+    return when read_stream(compress.raw, "\x0d\xdf\x01\x09\x00\x00\x00\x80\xa0\x6d\xf5\x7f\x54\xe1\x12\xf1\x01", 5, 1) <> 1
+    -- Same literals and match with a single zero distance length.
+    return when read_stream(compress.raw, "\x0d\xc0\x01\x09\x00\x00\x00\x80\xa0\x6d\xf5\x7f\x54\x81\x0b", 5, 1) <> 1
+    -- Code 284 ends at extra value 30. Only 285 encodes length 258.
+    return when read_stream(compress.raw, "\x73\x74\x1a\xf1\x10\x00", 259, 1) <> 0
+    return when read_stream(compress.raw, "\x73\x74\x1a\xf9\x10\x00", 260, 1) <> 1
+    return when read_stream(compress.raw, "\x73\x74\x1a\x85\x00", 260, 1) <> 0
+    -- Distance 258 is available, but CINFO zero permits only 256.
+    narrow: []u8 = "\x08\x1d\x73\x74\x1a\xe9\x10\x18\x02\x00\x2e\xd8\x42\xc8"
+    return when read_stream(compress.raw, narrow[2..<10], 261, 2) <> 0
+    return when read_stream(compress.zlib, narrow, 261, 2) <> 1
+    ok = true
+end distance_tables
+
+-- Fill the ring with a stored block. The final fixed block overwrites
+-- slot zero with Z, copies three bytes from distance 32768, then three
+-- from distance four. Check both the oldest and the newest history.
+wraparound: () -> (ok: bool) =
+    ok = false
+    prefix: []u8 = "\x00\x00\x80\xff\x7f"
+    suffix: []u8 = "\x8b\x02\xde\xff\x0f\xc4\x00"
+    mut input: [32780]u8 = zeroed
+    for i in usize(0)..<5 do input[i] = prefix[i] end for
+    for i in usize(0)..<32768 do input[5 + i] = u8(i % 251) end for
+    for i in usize(0)..<7 do input[32773 + i] = suffix[i] end for
+    mut state: io.memory_space = zeroed
+    mut output: [32775]u8 = zeroed
+    mut history: [32768]u8 = zeroed
+    host := io.memory_over(state, [], [], input, output, [])
+    state.read_limit = 17
+    state.write_limit = 31
+    compress.decode(host, host, compress.raw, io.input(host), io.out(host), history, 32775) else begin return end
+    return when state.output_used <> 32775
+    return when not matches(output[0..<32768], input[5..<32773])
+    ok = matches(output[32768..<32775], "Z\x01\x02\x03Z\x01\x02")
+end wraparound
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not round_trip(compress.raw, deflated, "\x73\x74\x42\x40\x00")
+    code = 2
+    return when not round_trip(compress.zlib, wrapped, "\x78\x01\x73\x74\x42\x40\x00\x13\xfe\x03\x13")
+    code = 3
+    return when not round_trip(compress.gzip, member, "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff\x73\x74\x42\x40\x00\x0c\x96\xb9\x2e\x0c\x00\x00\x00")
+    code = 4
+    return when not bounds()
+    return when read_stream(compress.raw, dynamic, 4000, 1) <> 0
+    return when read_stream(compress.raw, dynamic, 3999, 3) <> 4
+    for n in usize(0)..<lenof dynamic do
+        return when read_stream(compress.raw, dynamic[0..<n], 4000, 7) <> 2
+    end for
+    code = 5
+    return when read_stream(compress.raw, "\x03\x00", 0, 1) <> 0
+    return when read_stream(compress.raw, "\x01\x02\x00\xfd\xffAB", 2, 1) <> 0
+    return when read_stream(compress.raw, "\x01\x02\x00\xfc\xffAB", 2, 1) <> 1
+    return when read_stream(compress.raw, "\x03\x00X", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x07", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x03\x02\x00", 3, 1) <> 1
+    return when read_stream(compress.zlib, "\x78\x20", 0, 1) <> 1
+    return when read_stream(compress.zlib, "\x78\x9d", 0, 1) <> 1
+    return when read_stream(compress.zlib, "\x78\x01\x03\x00\x00\x00\x00\x00", 0, 1) <> 3
+    code = 6
+    -- Reserved length and distance, then invalid HLIT and truncated HDIST header.
+    return when read_stream(compress.raw, "\x1b\x03", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x03\x3e", 0, 1) <> 1
+    return when read_stream(compress.raw, "\xf5\x00", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x05\x1f", 0, 1) <> 2
+    -- Empty, oversubscribed and incomplete code-length alphabets.
+    return when read_stream(compress.raw, "\x05\x00\x00\x00", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x05\x00\x92\x00", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x05\x00\x04\x00", 0, 1) <> 1
+    -- Repeat without a predecessor, then repeat past the combined table.
+    return when read_stream(compress.raw, "\x05\x00\x02\x24", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x05\x00\x80\xe4\xff\x1f", 0, 1) <> 1
+    code = 7
+    -- FTEXT, FEXTRA, FNAME, FCOMMENT and FHCRC. The second member
+    -- starts with fresh history but shares the same output budget.
+    header: []u8 = "\x1f\x8b\x08\x1f\x00\x00\x00\x00\x00\x03\x02\x00xxname\x00comment\x00\x50\xfb"
+    mut joined: [80]u8 = zeroed
+    for i in usize(0)..<lenof header do joined[i] = header[i] end for
+    for i in usize(10)..<lenof member do joined[lenof header + i - 10] = member[i] end for
+    first := lenof header + lenof member - 10
+    for i in usize(0)..<lenof member do joined[first + i] = member[i] end for
+    both := first + lenof member
+    return when read_stream(compress.gzip, joined[0..<both], 24, 1) <> 0
+    return when read_stream(compress.gzip, joined[0..<both], 23, 1) <> 4
+    for n in usize(0)..<first do
+        return when read_stream(compress.gzip, joined[0..<n], 12, 1) <> 2
+    end for
+    for i in usize(0)..<both do
+        joined[i] = joined[i] ^ 1
+        if i == lenof header - 1 or i == first - 8 or i == first - 4 then
+            return when read_stream(compress.gzip, joined[0..<both], 24, 1) <> 3
+        end if
+        joined[i] = joined[i] ^ 1
+    end for
+    joined[both] = 88
+    return when read_stream(compress.gzip, joined[0..<both + 1], 24, 1) <> 1
+    joined[first + 10] = 3
+    joined[first + 11] = 2
+    return when read_stream(compress.gzip, joined[0..<both], 24, 1) <> 1
+    return when read_stream(compress.gzip, "\x1f\x8b\x08\x20", 12, 1) <> 1
+    code = 8
+    return when not distance_tables()
+    code = 9
+    return when not wraparound()
+    code = 42
+end main

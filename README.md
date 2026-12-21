@@ -186,9 +186,10 @@ it names.
 | subject | where |
 | --- | --- |
 | projects and packages | [starting a project](docs/starting.md), then [the manual's project commands](docs/refine.md#projects-and-packages) |
+| compression | [Raw DEFLATE, zlib and gzip](docs/library.md#corecompress) with an output limit you choose |
 | data formats | readers and writers that the formats share within each one's limits, [`core/data`](docs/library.md#coredata), streaming values or keeping a tree in storage you supply, with [JSON](docs/library.md#corejson), [XML](docs/library.md#coredataxml), [TOML](docs/library.md#coretoml), [CSV](docs/library.md#corecsv), [CBOR](docs/library.md#corecbor) and [MessagePack](docs/library.md#coremsgpack); fixed-width and variable-length (LEB128) integers in [`core/bits`](docs/library.md#corebits) |
 | dates and time zones | [`core/date`](docs/library.md#coredate) and [`core/date/tz`](docs/library.md#coredatetz) |
-| cryptography | hashes in [`core/sha2`](docs/library.md#coresha2), [`core/sha3`](docs/library.md#coresha3) and [`core/blake3`](docs/library.md#coreblake3); [HMAC generation and verification](docs/library.md#corehmac) and [HKDF](docs/library.md#corehkdf); [ChaCha20-Poly1305](docs/library.md#corechacha) and [AES-GCM](docs/library.md#coregcm); [X25519 and Ed25519](docs/library.md#corecurve25519); and [how secret-dependent code is checked](docs/crypto-verification.md) |
+| cryptography | hashes in [`core/sha2`](docs/library.md#coresha2), [`core/sha3`](docs/library.md#coresha3) and [`core/blake3`](docs/library.md#coreblake3); [HMAC generation and verification](docs/library.md#corehmac) and [HKDF](docs/library.md#corehkdf); [ChaCha20-Poly1305](docs/library.md#corechacha) and [AES-GCM](docs/library.md#coregcm); [X25519 and Ed25519](docs/library.md#corecurve25519), [Ed25519 certificate paths](docs/library.md#corex509); and [how secret-dependent code is checked](docs/crypto-verification.md) |
 | SQL | [Statements and transactions](docs/library.md#hostedsql) with an optional [SQLite driver](docs/library.md#hostedsqlite) |
 | HTTP | [`hosted/http`](docs/library.md#hostedhttp): HTTP/1.1 clients and servers over connections you open |
 | WebAssembly | [a first program on each of the three targets](docs/target-wasm.md), [choosing between them](docs/refine.md#webassembly) and [compiling for the browser](docs/refine.md#browser-webassembly) |
@@ -343,7 +344,7 @@ What the library's namespaces hold:
 | namespace | what it holds |
 | --- | --- |
 | `core`: memory and text | allocators, containers, text, I/O, command-line arguments parsed against a table with their help, and floats written and read as text, with a template's placeholders taking a subset of Rust's format specification |
-| `core`: data and time | readers and writers the formats share, streaming values or keeping a tree in storage you supply, with JSON, XML, CBOR, MessagePack, TOML and CSV, whose rows are lists of text; structured logging; time, and dates with their ISO 8601 and RFC 3339 text and time zones from IANA database files you supply or POSIX rules |
+| `core`: data and time | readers and writers the formats share, streaming values or keeping a tree in storage you supply, with JSON, XML, CBOR, MessagePack, TOML and CSV, whose rows are lists of text; streaming DEFLATE, zlib and gzip; structured logging; time, and dates with their ISO 8601 and RFC 3339 text and time zones from IANA database files you supply or POSIX rules |
 | `core`: systems and security | networking, serial line settings, random numbers, atomic cells, bit operations and byte order; SHA-2, SHA-3, SHAKE, BLAKE3, HMAC, HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519, written in Landin. Each `core` provider, the value through which a program reaches the host's I/O, time or other services, has a fake for testing. |
 | `core`: numbers | the elementary mathematical functions, and integers and rationals of any size |
 | `strings` | as available as `core`: Base64, hex, UUIDs, URLs, Unicode text, character encodings, numbers written for CLDR's locales and regular expressions |
@@ -368,7 +369,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.20 — X.509 validation (planned).**
+**Next roadmap item: R33.30 — TLS streams (planned).**
 
 ## Questions, bugs and ideas
 

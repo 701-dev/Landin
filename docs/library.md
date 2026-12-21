@@ -24,6 +24,7 @@ module's own section follows them, grouped by namespace.
 | Find a pattern in text | [strings/regex](../strings/regex) |
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
+| Compress or expand a byte stream | [core/compress](../core/compress) |
 | Read or write JSON, CSV, TOML, XML, CBOR or MessagePack | [core/data](../core/data), [core/json](../core/json), [core/csv](../core/csv), [core/toml](../core/toml), [core/data/xml](../core/data/xml), [core/cbor](../core/cbor), [core/msgpack](../core/msgpack) |
 | Read a clock, measure a span of time, or sleep | [core/time](../core/time) |
 | Work with dates, times of day and time zones | [core/date](../core/date), [core/date/tz](../core/date/tz) |
@@ -33,6 +34,7 @@ module's own section follows them, grouped by namespace.
 | Query a SQLite database | [hosted/sql](../hosted/sql) and [hosted/sqlite](../hosted/sqlite) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
+| Check an Ed25519 certificate chain | [core/x509](../core/x509), [hosted/trust](../hosted/trust) |
 | Encrypt, and agree on a key | [core/chacha](../core/chacha), [core/gcm](../core/gcm), [core/curve25519](../core/curve25519) |
 | Operate on bits, read integers in a byte order, or keep a set of flags | [core/bits](../core/bits) |
 | Compute an elementary or a special function | [core/math](../core/math), [numeric/special](../numeric/special) |
@@ -3138,6 +3140,36 @@ continues to read the keyword syntax of `landin.package`.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-toml/main.ldn)
 
+## core/compress
+
+Pass the reader and writer, the format, the input and output files,
+and the most bytes the writer may receive. Choose `compress.raw` for
+DEFLATE, `compress.zlib` for the zlib wrapper with Adler-32, or
+`compress.gzip` for gzip with CRC-32 and an uncompressed size modulo
+2³². Both calls run through EOF and leave the files open. Give the
+reader just the compressed input when it sits inside a larger message.
+
+`compress.encode` finds repeated strings within each 1 KiB chunk and
+writes one fixed Huffman block. Its limit includes the header and trailer.
+Incompressible input can grow. `compress.decode` also accepts stored
+blocks and dynamic Huffman trees. Supply a separate mutable slice of at
+least 32768 bytes before the limit argument. Each gzip member starts
+with empty history and uses what remains of the same limit. The decoder
+rejects trailing data and zlib preset dictionaries.
+
+For a log capped at 1 MiB, pass 1048576 to the decoder. A limit of zero
+still allows an empty result. The limit bounds output only. Bound the
+reader separately to cap work on long headers and empty blocks. Treat
+output as provisional until success. A corrupt trailer can be detected
+after earlier bytes have reached the writer, and raw DEFLATE carries
+no checksum.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-compress/main.ldn)
+
+The example sends twelve bytes through one-byte transfers and checks
+the five encoded bytes. The [decoder tests](../compiler/tests/fixtures/runtime/codec-compress/main.ldn)
+also exercise truncation, checksums and cumulative limits.
+
 ## core/cbor
 
 CBOR as RFC 8949 defines it: a reader of a sequence of items, a skipper
@@ -3412,6 +3444,48 @@ without a context or prehash. See the [verification limits](crypto-verification.
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-curve25519/main.ldn)
 · [Signing](../compiler/tests/fixtures/runtime/crypto-ed25519-sign/main.ldn)
 · [Verification](../compiler/tests/fixtures/runtime/crypto-ed25519-verify/main.ldn)
+
+## core/x509
+
+Call `x509.verify(chain, root, now, role, peer)` with a leaf and up to
+two intermediates, in issuer order, and a separately trusted CA. Each
+certificate is at most 8192 DER bytes. The verifier borrows the input.
+Keep the leaf alive and unchanged while using the returned Ed25519
+public key to verify the peer's proof of possession. For several roots,
+try each authorized root separately. Never trust a certificate simply
+because the peer sent it.
+
+Supply UTC seconds since 1970 from a trusted clock. Both endpoints
+of each validity interval count, including the anchor's. Use
+`x509.server` with an ASCII DNS name. Matching ignores ASCII case and
+uses only exact DNS subject alternative names. With `x509.client`,
+an empty name requests path validation alone. Decide separately which
+clients to authorize.
+
+This narrow v3 profile requires Ed25519 keys and signatures throughout.
+It checks each child signature against its issuer, compares names by
+DER bytes and requires critical CA constraints. It counts every
+intermediate against path length limits. Key usage and extended key
+usage restrict the role when present. Names require nonempty sequences
+of single-valued sets. Country requires two PrintableString characters
+and serial number requires one to 64. Common name, organization,
+organizational unit and title allow up to 64 characters. Locality,
+state or province and pseudonym allow up to 128. These directory strings
+may be PrintableString or UTF8String. Empty values and other attribute
+types are refused.
+Wildcards, IP addresses, name constraints, policy processing and unknown
+extensions are outside this profile. It performs no revocation checks.
+The root is a trust input and its own signature is never evidence.
+
+Handle `expired`, `premature`, `mismatch`, `forbidden`, `untrusted`,
+`bad_signature`, `unsupported` and `malformed` as refusals. An error
+describes the first failed check. It says nothing about checks still
+to come.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-x509/main.ldn)
+uses the published rustls WebPKI Ed25519 client chain.
+[Server and refusal cases](../compiler/tests/fixtures/runtime/x509-trust/main.ldn)
+include NIST PKITS 4.1.1 and 4.1.3, both refused at the RSA algorithm.
 
 ## core/bits
 
@@ -5744,6 +5818,10 @@ Database.
 | Call | What it does |
 |---|---|
 | `category(scalar)` | The general category, a `general_category`: one of thirty atoms named as the database's long names are, in lower case, so Lu is `unicode.uppercase_letter` and Nd is `unicode.decimal_number`. A value above U+10FFFF is `unassigned`. |
+| `script(scalar)` | The Unicode Script code, a `u8` local to this release. Unassigned scalars give Unknown (`Zzzz`). |
+| `script_named(name)`, `script_name(code)` | Look up a short or long name in ASCII bytes, ignoring case, spaces, underscores and hyphens, or get the four-letter alias as `utf8`. An unknown name gives zero and an invalid code gives empty text. |
+| `script_extensions(scalar)` | The Script_Extensions codes as a read-only slice. Where Unicode gives no separate set, the slice holds just the scalar's Script. |
+| `script_run_end(scalar)` | The last scalar of a run sharing both script properties, starting at `scalar`. |
 | `combining_class(scalar)` | The canonical combining class, a `u8`, which orders the marks after a base. It is zero for a base and for any scalar that is no mark. |
 | `is_alphabetic(scalar)` | Whether the scalar is Alphabetic: a letter, or a mark or number that writes part of a word. |
 | `is_white_space(scalar)` | Whether it is White_Space: a space, a tab, or a line or paragraph end. |
@@ -5859,7 +5937,7 @@ end counts
 
 ### What it leaves out
 
-- Scripts and the properties not listed above.
+- Properties outside the list above.
 - Line breaking, Unicode's UAX #14.
 - Collation, which is ordering text as a language's readers expect.
 
@@ -6177,7 +6255,7 @@ the program holds in a `mut` binding, and fail with a
 | Failure | When |
 |---|---|
 | `regex.invalid_pattern` | The pattern is not one the syntax reads: an unclosed group or bracket, a repetition of nothing, a range out of order such as `[z-a]`, an unknown escape or flag, or a class that could match bytes that are not UTF-8, such as `(?-u:\W)`. |
-| `regex.unsupported_pattern` | The pattern writes a backreference such as `(a)\1` or a look-around such as `a(?=b)`, or names a Unicode property that `strings/unicode` holds no table for, such as the script in `\p{Greek}`. |
+| `regex.unsupported_pattern` | The pattern writes a backreference such as `(a)\1` or a look-around such as `a(?=b)`, or names a Unicode property that `strings/unicode` holds no table for, such as `\p{Math}`. |
 | `regex.pattern_too_large` | The pattern compiles to more than the options' size limit, or nests groups or brackets more than 64 deep, or counts a repetition past 100,000, as `a{100001}` does. |
 | `regex.unicode_unavailable` | The pattern needs Unicode's tables and was compiled with `lean` options. |
 | `mem.out_of_memory` | The allocator could not give the storage. |
@@ -6224,6 +6302,10 @@ A pattern means what it means to Rust's `regex` crate:
   Alphabetic, White_Space, Uppercase, Lowercase, Cased and
   Case_Ignorable. Case, spaces, underscores and hyphens in the name are
   ignored, so `\p{L}`, `\p{Letter}` and `\p{letter}` are one.
+- `\p{Greek}`, `\p{sc:Grek}` and `\p{Script=Greek}` select the Greek
+  script. Use `scx` or `Script_Extensions` for membership in a script
+  set. For example, `\p{scx:Hira}` matches ー (U+30FC), whose Script
+  is Common and whose Script_Extensions are Hiragana and Katakana.
 - The word looks are `\b`, `\B`, `\b{start}` or `\<`, `\b{end}` or
   `\>`, `\b{start-half}` and `\b{end-half}`.
 
@@ -6291,8 +6373,7 @@ for itself.
 
 - Backreferences and look-around, which no engine matches in linear
   time. They fail with `unsupported_pattern`.
-- Scripts, such as `\p{Greek}`, and every other property `strings/unicode`
-  holds no table for: the Emoji properties, Math, and the grapheme, word
+- The Emoji properties, Math, and the grapheme, word
   and sentence break properties as classes. They fail with
   `unsupported_pattern` too.
 - Texts that are not UTF-8, and classes that could match part of a
@@ -6359,6 +6440,8 @@ The fixtures are the `regex-*` ones under
   left out are sets of patterns, other match and search kinds, bounds,
   line terminators, texts that are not UTF-8, the cases of `regex-lite`,
   and the properties listed above as left out.
+- `regex-api` also runs the three Greek script examples from the same
+  crate's `src/lib.rs`, including intersection with the Letter category.
 - `regex-engines-agree` checks the lazy DFA, the one-pass DFA and the
   literal prefilter against the Pike VM, every match and group, over
   patterns and texts from a seeded generator.
@@ -7389,6 +7472,28 @@ On Cortex-M0 there is no lock: `platform/cortex_m`'s critical section is
 one.
 
 [Executable example](../compiler/tests/fixtures/runtime/thread-lock-one-thread/main.ldn)
+
+## hosted/trust
+
+Use `trust.system_root` with a file provider and the system's plain PEM
+CA bundle layout (`debian`, `fedora` or `freebsd_bundle`). For a different
+administrator-managed file, give its path to `trust.trusted`. Supply
+separate buffers for the complete file and the base64 encoding of the
+candidate root. A root of 8192 bytes needs 10924 bytes for its encoding.
+
+Only a true result establishes membership. A missing file, a failed read
+or a short buffer fails closed. The adapter scans the entire file for
+balanced, unnested certificate blocks. Outside a block it accepts only
+blank lines and lines starting with `#`. Inside a block it compares the
+joined lines with the candidate's canonical base64 encoding. Invalid
+padding prevents that block from matching. Other blocks are never
+decoded and do not invalidate a match. The adapter recognizes no
+auxiliary trust attributes. Use a bundle
+authorized for the intended purpose. These calls do not query Keychain
+or the Windows certificate store. Pass the same unchanged DER root to
+[core/x509](../core/x509) to validate the chain.
+
+[Executable example](../compiler/tests/fixtures/runtime/x509-trust/main.ldn)
 
 ## hosted/workers
 

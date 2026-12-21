@@ -1284,6 +1284,13 @@ module, and no `core` module is in an import cycle or reaches half of
   fail-fast `tee` and `erased` adapters. `runtime/library-shared-log`
   exercises zero-allocation firmware logging on Cortex-M0 and
   `runtime/log-structured` exercises hosted sinks, formats and adapters.
+- **Compression.** [`core/compress`](library.md#corecompress) streams raw
+  DEFLATE, zlib and gzip through `core/io`. The encoder emits fixed
+  Huffman blocks. The decoder accepts stored, fixed and dynamic blocks,
+  checks wrapper checksums and shares one output limit across gzip
+  members. `runtime/codec-compress` exercises short transfers and malformed
+  streams. `runtime/library-shared-compress` exercises the encoder without
+  the decoder's 32 KiB history.
 - **Serialization.** `core/data` has the `data.reader` and
   `data.writer` concepts a format satisfies with its own functions, so
   one function written over them reads or writes any format with no
@@ -1365,6 +1372,10 @@ module, and no `core` module is in an import cycle or reaches half of
   copies of it (on RV32, Ed25519 signing at none/off is a recorded lane
   limit). See the [examples](library.md#coresha2)
   and [verification limits](crypto-verification.md).
+- **Certificates.** [core/x509](library.md#corex509) checks bounded
+  Ed25519 v3 chains against a supplied anchor, clock, TLS role and DNS
+  name. [hosted/trust](library.md#hostedtrust) checks anchor membership
+  in plain system PEM bundles. No revocation or path discovery.
 - **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
   implements X25519 and pure Ed25519, including public key derivation,
   signing and verification. See the [checks and limits](crypto-verification.md#curve25519).
@@ -1799,7 +1810,8 @@ over `core/text`, whose `utf8` they read and write.
 
 - **Unicode text.** `strings/unicode` follows Unicode 18.0.0, its tables
   generated from a pinned copy of the Unicode Character Database: a
-  scalar's general category, combining class and six binary properties;
+  scalar's general category, Script, Script_Extensions, combining class
+  and six binary properties;
   simple case mappings and the default full upper, lower, title and
   folded case of a text, with final sigma, and Turkish, Azerbaijani and
   Lithuanian's tailorings for a `strings/locale` locale (D3258); equality, a
@@ -1873,8 +1885,9 @@ over `core/text`, whose `utf8` they read and write.
   code at `size/auto` with `smallest`, past the 32 KiB Cortex-M0
   profile, a third of it the container routines instantiated once per
   item type, so firmware runs it on the Cortex-M7 corpus lane. It passes the 897
-  cases of the `regex` crate's test suite that it can state; scripts and
-  the other properties `strings/unicode` lacks are not covered.
+  cases of the `regex` crate's test suite that it can state and the
+  crate's three Greek script examples. Both Script (`\p{Greek}`) and
+  Script_Extensions (`\p{scx:Hira}`) work in character classes.
 
 ### `hosted` and `platform`
 

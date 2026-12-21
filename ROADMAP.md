@@ -2803,7 +2803,7 @@ Gate run 50814481206 passed (60 jobs).
 
 ### R33.20 — X.509 validation
 
-Status: planned
+Status: complete
 Depends on: R33.10
 Review: required
 
@@ -2812,6 +2812,13 @@ Add hosted system trust store adapters and test against controlled roots.
 
 Exit evidence: run published path tests and reject expired, mismatched,
 untrusted and unsupported chains with distinct errors.
+
+Done: Bounded Ed25519 v3 paths use explicit roots, UTC seconds, TLS
+purpose and DNS identities. Hosted adapters check plain system CA files.
+The WebPKI client path and controlled OpenSSL server path pass. PKITS
+4.1.1 and 4.1.3 refuse unsupported RSA. Tests distinguish time, name,
+trust, usage, signature and encoding failures. Firmware limits record
+the profiles that exceed flash.
 
 ### R33.30 — TLS streams
 
@@ -2868,13 +2875,21 @@ Reconnect an SSE reader by event ID and bound queues for slow readers.
 
 ### R33.80 — Compression
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Stream DEFLATE, zlib and gzip with caller-selected output limits.
 
 Exit evidence: cross-read with zlib at short buffer sizes and reject
 truncation, checksum errors and output beyond the limit.
+
+Done: `core/compress` streams all three formats over readers and
+writers. The encoder uses fixed Huffman codes and the decoder checks
+stored, fixed and dynamic blocks with 32 KiB of caller history. Short
+transfers cross-read with zlib. Tests reject truncated prefixes, corrupt
+checksums, malformed trees and matches beyond history or the output
+limit, shared across gzip members. SR-2746 records the firmware image
+selection cost of adding a module.
 
 ### R33.90 — Durable key-value storage
 
@@ -3003,7 +3018,7 @@ fractional coordinates and empty clips.
 
 ### R33.160 — Unicode text and regex
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Generate script properties for Unicode text and expose script classes
@@ -3011,6 +3026,16 @@ in the existing regular expression engines.
 
 Exit evidence: compare all scalars to pinned Unicode data, enable the
 corresponding upstream regex cases and measure lean builds without tables.
+
+Done: Script and Script_Extensions agree with the pinned database over
+all 1,112,064 scalars. The regex crate's three Greek examples live in
+its source, outside the 897 suite cases, and now run in `regex-api`.
+Folding before negation keeps Greek iota out of a caseless complement.
+The Unicode size report works again. On Linux x86-64 the linear-time
+fixture has 196,010 text bytes with `lean`, 151,794 with `smallest`
+and 256,357 with defaults. Only the default build references the
+Unicode tables. Separate generated files keep the library source pages
+under their size limit.
 
 ### R33.165 — Interactive terminal line editing
 

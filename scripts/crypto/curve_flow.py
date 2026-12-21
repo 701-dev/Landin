@@ -63,6 +63,7 @@ KERNELS = {
     "ed_decode_negative": ((POINT, SLICE), ()),
     "ed_small_mask": ((POINT,), ()),
     "ed_equation": ((SLICE,) * 3, ()),
+    "ed_valid_key": ((SLICE,), ()),
     "ed_verify": ((SLICE,) * 3, ()),
 }
 SIGNATURES = {MODULE + name: contract for name, contract in KERNELS.items()}
@@ -95,7 +96,7 @@ COMPACT_FORWARDERS = {
 # Verification can branch on public encodings. Keep its entry and the
 # helpers which do so unreachable from secret-bearing kernels.
 PUBLIC = {MODULE + name for name in (
-    "ed_decode_negative", "ed_equation", "ed_verify")}
+    "ed_decode_negative", "ed_equation", "ed_valid_key", "ed_verify")}
 
 
 def check_kernel(body, forwarders=FORWARDERS):

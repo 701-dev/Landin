@@ -54,6 +54,7 @@ class Candidate:
         lib.candidate_ed_public.restype = None
         lib.candidate_ed_sign.argtypes = [P, P, U, P]
         lib.candidate_ed_sign.restype = None
+        lib.candidate_ed_valid_key.argtypes = [P, U]
         lib.candidate_ed_verify.argtypes = [P, P, U, P, U]
 
     def exchange(self, scalar, peer):
@@ -75,6 +76,15 @@ class Candidate:
         with buffers(seed, message, size=64) as (s, m, out):
             self.lib.candidate_ed_sign(s, m, len(message), out)
             return out.raw[:-1]
+
+    def valid_key(self, key):
+        if len(key) > 32:
+            raise ValueError("key too large for the test buffer")
+        with buffers(key.ljust(32, b"\0")) as (k,):
+            status = self.lib.candidate_ed_valid_key(k, len(key))
+            if status not in (0, 1):
+                raise ValueError(f"wrong Ed25519 key status {status}")
+            return status == 0
 
     def verify(self, key, message, signature):
         with buffers(key, message, signature) as (k, m, sig):

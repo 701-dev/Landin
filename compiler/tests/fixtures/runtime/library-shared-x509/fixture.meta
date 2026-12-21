@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Published WebPKI Ed25519 client certificate chain and signature rejection
+root: ../../../../..
+constructs: 0150, 0570, 1030
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

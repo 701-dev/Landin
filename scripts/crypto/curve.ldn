@@ -23,6 +23,14 @@ public extern(c) candidate_ed_sign: (
     curve25519.ed_sign(seed.val[0..<32], data, signature.val[0..<64])
 end candidate_ed_sign
 
+public extern(c) candidate_ed_valid_key: (key: ptr [32]u8, count: u32) -> (status: i32) =
+    status = 1
+    return when count > 32
+    if curve25519.ed_valid_key(key.val[0..<usize(count)]) then
+        status = 0
+    end if
+end candidate_ed_valid_key
+
 public extern(c) candidate_ed_verify: (
     key: ptr [32]u8, message: ptr [1]u8, count: u32,
     signature: ptr [1]u8, size: u32) -> (status: i32) =

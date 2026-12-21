@@ -1,0 +1,93 @@
+import core/io
+import core/text
+import strings/base64
+
+--- system CA file unavailable or storage too small
+public unavailable: atom
+
+-- Compare the canonical base64 spelling, accepting LF or CRLF wrapping.
+-- Only whole certificate blocks in a plain CA bundle confer trust.
+contains: (bundle: []u8, encoded: []u8) -> (found: bool) ! unavailable =
+    found = false
+    mut p: usize = 0
+    mut inside := false
+    mut matched := false
+    mut count: usize = 0
+    while p < lenof bundle do
+        start := p
+        while p < lenof bundle and bundle[p] <> 10 do
+            inc p
+        end while
+        mut stop := p
+        if stop > start and bundle[stop - 1] == 13 then
+            dec stop
+        end if
+        if p < lenof bundle then
+            inc p
+        end if
+        line := bundle[start..<stop]
+        if text.equal_bytes(line, "-----BEGIN CERTIFICATE-----") then
+            fail unavailable when inside
+            inside = true
+            matched = true
+            count = 0
+        elsif text.equal_bytes(line, "-----END CERTIFICATE-----") then
+            fail unavailable when not inside
+            found = found or (matched and count == lenof encoded)
+            inside = false
+        elsif inside then
+            if matched then
+                matched = lenof line <= lenof encoded - count and text.equal_bytes(line, encoded[count..<count + lenof line])
+                if matched then
+                    count += lenof line
+                end if
+            end if
+        else
+            fail unavailable when lenof line > 0 and line[0] <> 35
+        end if
+    end while
+    fail unavailable when inside
+end contains
+
+--- Check a candidate DER anchor against an administrator-selected plain
+--- PEM trust file such as /etc/ssl/certs/ca-certificates.crt on Debian
+--- or /etc/ssl/cert.pem on FreeBSD. Supply separate file storage and
+--- base64 scratch (10924 bytes for an 8192-byte root). Only pass a root
+--- to core/x509 after a true result. Never take the file path from a peer.
+--- This checks membership only. The entire file must have balanced,
+--- unnested certificate blocks with only blank lines or # comments
+--- between them. Only an exact canonical base64 match counts. Other
+--- blocks are never decoded, even if their padding is invalid.
+public trusted: (provider: type is io.world, host: provider, path: text.os_string, root: []u8, storage: []mut u8, scratch: []mut u8) -> (found: bool) ! unavailable =
+    fail unavailable when lenof root == 0 or lenof root > 8192
+    n := base64.encode(root, scratch, base64.standard, base64.padded) else begin fail unavailable end
+    opened := io.open_read(host, path) else begin fail unavailable end
+    mut data := text.over(storage)
+    io.read_all(host, opened, data) else begin
+        io.close(host, opened) else none
+        fail unavailable
+    end
+    io.close(host, opened) else begin fail unavailable end
+    found = try contains(text.used(data), scratch[0..<n])
+end trusted
+
+--- Plain system CA file locations. Choose the installation's store
+--- explicitly. Missing files never trigger a fallback to another store.
+public debian: atom
+--- The Fedora family system CA bundle.
+public fedora: atom
+--- The FreeBSD system CA bundle.
+public freebsd_bundle: atom
+--- Supported system CA file layouts.
+public layout: type = debian | fedora | freebsd_bundle
+
+--- Check a root against the selected system file via the supplied world.
+--- Storage and scratch have the same requirements as trusted.
+public system_root: (provider: type is io.world, host: provider,
+                     store: layout, root: []u8, storage: []mut u8,
+                     scratch: []mut u8) -> (found: bool) ! unavailable =
+    path: []u8 = if store == debian then "/etc/ssl/certs/ca-certificates.crt"
+                 elsif store == fedora then "/etc/pki/tls/certs/ca-bundle.crt"
+                 else "/etc/ssl/cert.pem" end if
+    found = try trusted(host, text.os_string_over(path), root, storage, scratch)
+end system_root
