@@ -525,8 +525,6 @@ parse_escape: (provider: type is mem.allocator, inout p: parser,
         mut set: vec.list(scalar_range) = vec.new(item: scalar_range)
         defer vec.release(set, memory)
         try parse_class_escape(p, memory, set)
-        if p.flags & flag_insensitive <> 0 then try fold_set(p, memory, set)
-        end if
         node = try class_node(tree, memory, set)
     else
         scalar: u32 = try parse_literal_escape(p)
@@ -592,6 +590,9 @@ parse_class_escape: (provider: type is mem.allocator, inout p: parser,
         end if
     end if
     canonical(set)
+    if lower <> u8('p') and p.flags & flag_insensitive <> 0 then
+        try fold_set(p, memory, set)
+    end if
     if negated then try negate(set, memory) end if
 end parse_class_escape
 
@@ -634,6 +635,9 @@ parse_property: (provider: type is mem.allocator, inout p: parser,
     else
         try add_property(set, memory, p.source, categories, flags)
     end if
+    --  Fold before either complement. A case orbit can cross scripts,
+    --  as Greek iota and the inherited combining ypogegrammeni do.
+    if p.flags & flag_insensitive <> 0 then try fold_set(p, memory, set) end if
     if negated then try negate(set, memory) end if
 end parse_property
 

@@ -4,8 +4,15 @@
 
 import strings/unicode
 
-stride: u32 = 1
-expected: u32 = 0xb65f6150
+--  Firmware walks every 11th scalar, within the emulator's
+--  session; a hosted target walks them all.
+fixed if compiler.os == freestanding then
+    stride: u32 = 11
+    expected: u32 = 0x479e3ce2
+else
+    stride: u32 = 1
+    expected: u32 = 0xb65f6150
+end if
 
 --  FNV-1a, 32 bits: fold one byte into the digest.
 feed: (inout state: u32, value: u8) -> none =

@@ -5743,6 +5743,10 @@ Database.
 | Call | What it does |
 |---|---|
 | `category(scalar)` | The general category, a `general_category`: one of thirty atoms named as the database's long names are, in lower case, so Lu is `unicode.uppercase_letter` and Nd is `unicode.decimal_number`. A value above U+10FFFF is `unassigned`. |
+| `script(scalar)` | The Unicode Script code, a `u8` local to this release. Unassigned scalars give Unknown (`Zzzz`). |
+| `script_named(name)`, `script_name(code)` | Look up a short or long name in ASCII bytes, ignoring case, spaces, underscores and hyphens, or get the four-letter alias as `utf8`. An unknown name gives zero and an invalid code gives empty text. |
+| `script_extensions(scalar)` | The Script_Extensions codes as a read-only slice. Where Unicode gives no separate set, the slice holds just the scalar's Script. |
+| `script_run_end(scalar)` | The last scalar of a run sharing both script properties, starting at `scalar`. |
 | `combining_class(scalar)` | The canonical combining class, a `u8`, which orders the marks after a base. It is zero for a base and for any scalar that is no mark. |
 | `is_alphabetic(scalar)` | Whether the scalar is Alphabetic: a letter, or a mark or number that writes part of a word. |
 | `is_white_space(scalar)` | Whether it is White_Space: a space, a tab, or a line or paragraph end. |
@@ -5858,7 +5862,7 @@ end counts
 
 ### What it leaves out
 
-- Scripts and the properties not listed above.
+- Properties outside the list above.
 - Line breaking, Unicode's UAX #14.
 - Collation, which is ordering text as a language's readers expect.
 
@@ -6176,7 +6180,7 @@ the program holds in a `mut` binding, and fail with a
 | Failure | When |
 |---|---|
 | `regex.invalid_pattern` | The pattern is not one the syntax reads: an unclosed group or bracket, a repetition of nothing, a range out of order such as `[z-a]`, an unknown escape or flag, or a class that could match bytes that are not UTF-8, such as `(?-u:\W)`. |
-| `regex.unsupported_pattern` | The pattern writes a backreference such as `(a)\1` or a look-around such as `a(?=b)`, or names a Unicode property that `strings/unicode` holds no table for, such as the script in `\p{Greek}`. |
+| `regex.unsupported_pattern` | The pattern writes a backreference such as `(a)\1` or a look-around such as `a(?=b)`, or names a Unicode property that `strings/unicode` holds no table for, such as `\p{Math}`. |
 | `regex.pattern_too_large` | The pattern compiles to more than the options' size limit, or nests groups or brackets more than 64 deep, or counts a repetition past 100,000, as `a{100001}` does. |
 | `regex.unicode_unavailable` | The pattern needs Unicode's tables and was compiled with `lean` options. |
 | `mem.out_of_memory` | The allocator could not give the storage. |
@@ -6223,6 +6227,10 @@ A pattern means what it means to Rust's `regex` crate:
   Alphabetic, White_Space, Uppercase, Lowercase, Cased and
   Case_Ignorable. Case, spaces, underscores and hyphens in the name are
   ignored, so `\p{L}`, `\p{Letter}` and `\p{letter}` are one.
+- `\p{Greek}`, `\p{sc:Grek}` and `\p{Script=Greek}` select the Greek
+  script. Use `scx` or `Script_Extensions` for membership in a script
+  set. For example, `\p{scx:Hira}` matches ー (U+30FC), whose Script
+  is Common and whose Script_Extensions are Hiragana and Katakana.
 - The word looks are `\b`, `\B`, `\b{start}` or `\<`, `\b{end}` or
   `\>`, `\b{start-half}` and `\b{end-half}`.
 
@@ -6290,8 +6298,7 @@ for itself.
 
 - Backreferences and look-around, which no engine matches in linear
   time. They fail with `unsupported_pattern`.
-- Scripts, such as `\p{Greek}`, and every other property `strings/unicode`
-  holds no table for: the Emoji properties, Math, and the grapheme, word
+- The Emoji properties, Math, and the grapheme, word
   and sentence break properties as classes. They fail with
   `unsupported_pattern` too.
 - Texts that are not UTF-8, and classes that could match part of a
@@ -6358,6 +6365,8 @@ The fixtures are the `regex-*` ones under
   left out are sets of patterns, other match and search kinds, bounds,
   line terminators, texts that are not UTF-8, the cases of `regex-lite`,
   and the properties listed above as left out.
+- `regex-api` also runs the three Greek script examples from the same
+  crate's `src/lib.rs`, including intersection with the Letter category.
 - `regex-engines-agree` checks the lazy DFA, the one-pass DFA and the
   literal prefilter against the Pike VM, every match and group, over
   patterns and texts from a seeded generator.

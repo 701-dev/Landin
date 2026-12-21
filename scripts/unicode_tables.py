@@ -1097,33 +1097,15 @@ def sizes(database):
             and database.fold_turkic):
         raise GeneratorError("the database has no Soft_Dotted scalar, no"
                              " language's tailoring or no Turkic folding")
-    lines += ["", "--  The scalars that are Soft_Dotted, whose dot a mark above"
-              " replaces,", "--  in order: Lithuanian's case mapping"
-              " reads them."]
-    lines += array("soft_dotted", "u32", database.soft_dotted,
-                   hexadecimal=True)
-    lines += ["", "--  SpecialCasing's language-specific mappings, %d words"
-              " each: the" % TAILORED_WORDS,
-              "--  scalar, its rules, one for Turkish and Azerbaijani's"
-              " and two for", "--  Lithuanian's, the code of its"
-              " condition, none, After_Soft_Dotted,", "--  More_Above,"
-              " After_I or Not_Before_Dot, and its lower, title and upper",
-              "--  mappings, each a count and three scalars."]
-    words = []
-    for scalar, rules, condition, lower, title, upper in database.tailored:
-        words += [scalar, rules, condition]
-        for mapping in (lower, title, upper):
-            if len(mapping) > 3:
-                raise GeneratorError("a tailored mapping of %04X is longer"
-                                     " than three scalars" % scalar)
-            words += [len(mapping)] + mapping + [0] * (3 - len(mapping))
-    lines += array("tailored_case", "u32", words, hexadecimal=True)
-    lines += ["", "--  CaseFolding's Turkic foldings, T: each scalar, then"
-              " its folding."]
-    lines += array("turkic_folds", "u32",
-                   [value for scalar in sorted(database.fold_turkic)
-                    for value in (scalar, database.fold_turkic[scalar])],
-                   hexadecimal=True)
+    report["soft_dotted"] = 4 * len(database.soft_dotted)
+    report["tailored"] = 4 * TAILORED_WORDS * len(database.tailored)
+    report["turkic"] = 8 * len(database.fold_turkic)
+    report["script"] = Trie(database.script, 8).size
+    report["extensions"] = Trie(database.extensions, 8).size
+    report["script_pool"] = (len(database.script_names)
+                             + sum(map(len, database.script_sets))
+                             + 2 * (len(database.script_names)
+                                    + len(database.script_sets) + 1))
 
     canonical, compatibility = decompositions(database)
     full = {scalar: b"".join(bytes([len(encoded(mapping))])

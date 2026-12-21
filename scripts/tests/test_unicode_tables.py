@@ -212,6 +212,14 @@ class Small(unittest.TestCase):
         self.assertIn("no white_space routine",
                       unicode_tables.white_space_problems(database, ""))
 
+    def test_script_defaults_and_extension_overrides(self):
+        db = self.database()
+        self.assertEqual(db.script[0x41:0x5b], [1] * 26)
+        self.assertEqual(db.script[0x300], db.script_aliases["unknown"])
+        self.assertEqual(db.extensions[0x41], 0)
+        self.assertEqual(db.script_sets[db.extensions[0x300] - 1], (2, 1))
+        self.assertGreater(unicode_tables.sizes(db)["script"], 0)
+
     def test_the_fixtures_take_their_oracle_from_the_files(self):
         import unicode_fixtures
         written = unicode_fixtures.render_all(self.database())

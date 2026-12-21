@@ -204,7 +204,7 @@ def scripts_fixture(database):
          "        group := unicode.script_extensions(scalar)",
          "        feed(state, u8(lenof group))",
          "        for member in group do feed(state, member) end for"],
-        digest, None, True)
+        digest, 11, True)
 
 
 def properties_fixture(database):

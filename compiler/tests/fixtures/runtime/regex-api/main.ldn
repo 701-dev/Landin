@@ -5,6 +5,7 @@
 
 import core/mem
 import strings/regex
+import strings/unicode
 import core/text
 import hosted/heap
 
@@ -80,6 +81,11 @@ replacements_hold: () -> (yes: bool) =
                              "STRASSE S", 1)
     return when not replaces("\\p{Lu}\\p{Ll}+", "Ελλάδα and Ωμέγα",
                              "X", "X and X", 2)
+    return when not text.equal(unicode.script_name(unicode.script(0x3b9)),
+                               "Grek")
+    return when unicode.script_named("Qaai") <> unicode.script(0x345)
+    return when not replaces("(?i)\\P{Greek}+", "ιa", "X", "ιX", 1)
+    return when not replaces("(?i)[\\p{^Greek}]+", "ιa", "X", "ιX", 1)
     --  Rust regex 1.12.2, src/lib.rs Unicode examples.
     return when not replaces("[\\pN\\p{Greek}\\p{Cherokee}]+",
                              "abcΔᎠβⅠᏴγδⅡxyz", "X", "abcXxyz", 1)
