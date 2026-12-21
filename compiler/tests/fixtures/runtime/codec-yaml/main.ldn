@@ -2,8 +2,9 @@ import core/yaml
 import core/json
 import core/data
 
+mut buf: [160]u8 = zeroed
+
 events: (input: []u8, expected: []u8) -> (yes: bool) =
-    mut buf: [160]u8 = zeroed
     mut out := json.write(buf)
     mut pos: data.position = zeroed
     yes = false
@@ -12,7 +13,6 @@ events: (input: []u8, expected: []u8) -> (yes: bool) =
 end events
 
 bad: (input: []u8, offset: usize, line: usize, column: usize) -> (yes: bool) =
-    mut buf: [160]u8 = zeroed
     mut out := json.write(buf)
     mut pos: data.position = zeroed
     yes = false
@@ -34,10 +34,14 @@ public main: () -> (code: i32) =
     return when not bad("a:\n - x", 4, 2, 2) or not bad("a:\n", 3, 2, 1)
     return when not bad("a: x\n- y", 5, 2, 1) or not bad("- x # no", 4, 1, 5)
     return when not bad("a: x\r\nb: |", 9, 2, 4) or not bad("a:\tb", 2, 1, 3)
-    mut buf: [1]u8 = zeroed
-    mut out := json.write(buf)
+    code = bounded()
+end main
+
+bounded: () -> (code: i32) =
+    code = 3
+    mut out := json.write(buf[0..<1])
     mut pos: data.position = zeroed
     yaml.copy("- x", addr out, pos) else begin
         code = 42
     end
-end main
+end bounded

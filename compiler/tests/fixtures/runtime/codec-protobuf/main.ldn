@@ -17,6 +17,14 @@ bad: (s: []u8) -> (yes: bool) =
 end bad
 
 public main: () -> (code: i32) =
+    code = relay()
+    return when code <> 42
+    code = inspect()
+    return when code <> 42
+    code = boundaries()
+end main
+
+relay: () -> (code: i32) =
     code = 1
     mut buf: [27]u8 = zeroed
     mut used: usize = 0
@@ -31,9 +39,14 @@ public main: () -> (code: i32) =
         end if
     end while
     return when used <> lenof reply or not data.named(buf, reply)
+    code = 42
+end relay
+
+inspect: () -> (code: i32) =
     code = 2
-    at = 0
-    used = 0
+    mut buf: [27]u8 = zeroed
+    mut at: usize = 0
+    mut used: usize = 0
     for i in 1..5 do
         item := protobuf.next(reply, at) else begin return end
         return when item.number <> u32(i)
@@ -45,16 +58,21 @@ public main: () -> (code: i32) =
         protobuf.put(buf, used, item) else begin return end
     end for
     return when used <> lenof reply or not data.named(buf, reply)
+    code = 42
+end inspect
+
+boundaries: () -> (code: i32) =
+    mut buf: [27]u8 = zeroed
+    mut at: usize = 0
+    mut used: usize = 0
     code = 3
     return when not bad("\x00") or not bad("\x0e") or not bad("\x08\x80")
     return when not bad("\x09abc") or not bad("\x0dabc") or not bad("\x12\x02a")
     return when not bad("\x0b\x14") or not bad("\x0c") or not bad("\x0b")
     return when not bad("\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\x02")
     return when not bad("\x80\x80\x80\x80\x10")
-    at = 0
     group := protobuf.next("\x0b\x13\x14\x0c", at) else begin return end
     return when not data.named(group.payload, "\x13\x14")
-    used = 0
     protobuf.put(buf, used, group) else begin return end
     return when not data.named(buf[0..<used], group.raw)
     at = 0
@@ -68,4 +86,4 @@ public main: () -> (code: i32) =
             code = 42
         end
     end
-end main
+end boundaries
