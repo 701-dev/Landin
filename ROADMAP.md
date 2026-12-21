@@ -560,6 +560,27 @@ specialization fixtures on arm64, given each fixture's roots, link and sources:
 3,163 comparisons. `SR-4021` is deleted; SR-4286 records the frame space the
 unread slots keep. Batch 56 gate: run `50497291916`.
 
+### R16.102 — X.509 within the 32 KiB reference, and TLS on firmware measured
+
+Status: planned
+Depends on: none
+Review: required
+
+`core/x509`'s DER parser and Ed25519 verifier overflow the 32 KiB
+reference by 2.1 to 4.6 KiB at `size` and `speed` and by 26 to 35 KiB at
+`none`, the overflow `compiler/tests/cortex-m/corpus.json` records. The
+cut is taken where the measurement puts it, in the code the compiler
+emits or, with the library lane, in the parser and the compact curve
+path. TLS streams exceed the constrained firmware stack, so their flash
+is only measured, on the 64 KiB-and-up class rather than the reference.
+
+Exit evidence: the parser and verifier within the 32 KiB reference at
+`size/auto` and `speed/auto` on all four Cortex-M maps, their corpus
+entries turned into a gated size baseline; the peak stack of `verify` on
+Cortex-M0 stated; a TLS client with a minimal profile built for a
+Cortex-M4 or M33 map and its flash recorded; no other firmware image
+over its limit.
+
 ### R16 gate
 
 Standing invariant: every supported target, CPU feature level and
@@ -963,6 +984,114 @@ The reference checks, convergence fixtures and 100,000 complex oracle
 inputs per width passed. The Cortex-M0 float fixture used at most
 16,272 of 32,768 flash bytes. Batch 58 gate `50568182271` (72 jobs) and
 boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
+
+### R22.120 — The library measured again, with the application parts
+
+Status: planned
+Depends on: none
+
+The library's comparison has no operation for `core/compress`,
+`hosted/sqlite`, script properties, `core/x509` or TLS streams, and its
+last whole-library run predates `R22.117` and `R29.130`. Operations are
+added as `R22.115` added its parts, inputs generated in the program and
+the outputs agreeing on both sides. `wire` gains DEFLATE encoding and
+decoding of the regex operations' server log, a stored stream and a
+small gzip body, against zlib with fixed Huffman codes at level 1, its
+default level beside it for the compressed size and miniz beside it for
+the code size. `text` gains script matching against RE2 and PCRE2 and
+script lookup and runs against ICU, and the size workloads gain a lean
+and a default script-table pair. `crypto` gains chain verification,
+parsing alone, refusal of malformed certificates and a trust-bundle
+lookup, and the TLS handshake, bulk transfer over each suite and small
+records with memory a connection, against a portable wolfSSL built
+without assembly that the project's package cache supplies as the
+primary X.509 and TLS reference, with the dispatched wolfSSL and
+OpenSSL beside it. A new part `sql` times prepared inserts, point
+selects and a scan against raw C over the same SQLite, in memory. Then
+one whole-library run on each machine. The item changes no library code;
+its reference build gates alone when it bumps the pins.
+
+Exit evidence: both whole-library runs kept, every new operation's result
+agreeing with its reference; the new workloads' size and count baselines
+recorded on every target their set runs on, with the seconds they add to
+each lane stated; `library-costs.md`'s table and part means regenerated
+and the application libraries' leaders attributed; the performance page
+showing them beside the earlier parts' means, unmixed.
+
+### R22.121 — `core/compress`'s decoding and checksums
+
+Status: planned
+Depends on: R22.120
+
+The decoder reads Huffman codes a bit at a time and writes each byte
+through its window, the encoder bit-reverses every code it emits, and
+gzip's CRC-32 runs a bit at a time. Decoding takes a primary table and
+copies matches in bulk; CRC-32 reads a table, at most four bytes a step
+at `size`, and Adler-32 sums whole blocks; the encoder keeps its codes
+reversed in advance. The
+decoder accepts the history the stream's header declares, so a stream
+with a small window decodes in that much memory.
+
+Exit evidence: against `R22.120`'s run on x86-64 and arm64, decoding
+within 3 times zlib, both checksums at least 10 times faster and fixed
+level-1 encoding within twice zlib, its output on the log within 15% of
+zlib's size at the same strategy; a stream with a 1 KiB window decoded
+on Cortex-M0 in about that much history; decoder and encoder bytes at
+`size/auto` recorded on Cortex-M0 and RV32; every cross-read and refusal
+fixture unchanged.
+
+### R22.122 — `hosted/sqlite` without a copy or allocation a row
+
+Status: planned
+Depends on: R22.120
+
+The driver copies each column through `sql.value` and its row buffer,
+and its cost over the C it wraps is unmeasured until `R22.120`. The
+copies and conversions the measurement shows go, and a prepared
+statement steps without the allocator. A cost in the `extern(c)` call
+sequence itself is taken to the compiler lane.
+
+Exit evidence: inserts and the scan within 1.10 times raw C and point
+selects within 1.20, on x86-64 and arm64; zero allocator calls a row or
+step once a statement is prepared, from the heap counters; the linked
+size of the Landin side without SQLite recorded; every driver fixture
+unchanged.
+
+### R22.123 — Regex compile within twice RE2, and Unicode within twice ICU
+
+Status: planned
+Depends on: R22.120
+
+Of the regex operations only compile stood above twice RE2 at the last
+run, and normalization and case mapping stood above twice ICU. Script
+matching and lookup are timed for the first time by `R22.120`. The
+compiler's construction and the normalization and mapping loops are
+profiled and taken apart, each change kept only if it pays, with the
+script tables held to their size baseline.
+
+Exit evidence: on x86-64 and arm64, every regex operation within twice
+RE2 and the script operations within 1.5 times; NFC, NFD, lowercasing
+and folding within twice ICU and script lookup within 1.5 times; the
+script tables' bytes stated in `library-costs.md`; a script-filtering
+caller with lean tables within the 32 KiB reference at `size/auto`;
+every Unicode and regex conformance fixture unchanged.
+
+### R22.124 — `core/x509`'s parser and refusals
+
+Status: planned
+Depends on: R22.120
+Review: required
+
+Chain verification is dominated by the curve, which `R29.160` owns;
+`R22.120`'s parse-only operation separates the parser's share. A
+malformed certificate is the attacker's input, so refusing it is
+measured and held, and a refused certificate never reaches the verifier.
+The trust-bundle scan keeps its lead over OpenSSL's store.
+
+Exit evidence: on x86-64 and arm64, the parser alone within twice
+portable wolfSSL's parse; a malformed certificate refused within 1 µs,
+with the verify count asserted zero; the trust-bundle lookup no slower
+than OpenSSL's; every path and refusal fixture unchanged.
 
 ### R22 gate
 
@@ -2290,6 +2419,47 @@ peripheral and operation with each result, including refused inputs.
 Check that unsupported operations use the portable path, that RP2040
 requires no peripheral and that the providers clear key material on
 completion and failure.
+
+### R29.160 — Curve25519 in wider limbs
+
+Status: planned
+Depends on: R22.120
+Review: required
+
+Ed25519 verification runs at about a hundred a second a core, one call
+for each certificate of a chain, which makes a server checking client
+certificates a target for denial of service and dominates the TLS
+handshake with X25519 and signing. The field moves to 2^51 limbs on
+64-bit targets and 2^25.5 on 32-bit ones, with extended coordinates on
+the curve, behind every check `R29.130` kept.
+
+Exit evidence: Ed25519 verification within 4 times Monocypher on x86-64
+and arm64, and at least 1,500 three-certificate chains a second a core on
+the arm64 host; TLS handshakes within 10 times portable wolfSSL's rate;
+every vector, proof, secret-flow, erasure and timing check of `R29.50` to
+`R29.120` passing on the new code, the field proof covering both limb
+forms; every firmware example within 32 KiB and its stack limit.
+
+### R29.170 — Portable ChaCha20-Poly1305 and AES-GCM at BearSSL's class
+
+Status: planned
+Depends on: R22.120
+Review: required
+
+TLS streams prefer ChaCha20-Poly1305 because portable AES-GCM runs at
+about a thousandth of wolfSSL's speed on x86-64, which would make bulk
+transfer unusable; ChaCha20-Poly1305 itself runs at about a fiftieth.
+Both are brought to the class of BearSSL's portable code, constant time
+kept, before HTTPS relies on them, and the record layer adds little to
+the cipher beneath it.
+
+Exit evidence: on x86-64 and arm64, ChaCha20-Poly1305 within twice
+BearSSL's portable code and AES-128-GCM within 3 times its `ct64`;
+TLS bulk transfer at 16 KiB records at least 90% of the raw AEAD's
+throughput, with zero allocations a record and memory a connection
+within the stated budget; every check of `R29.50` to `R29.120` passing
+on the changed code; the streams' suite preference reconsidered and
+recorded as a decision once AES-128-GCM meets its target.
 
 ### R29 gate
 
