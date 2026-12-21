@@ -141,13 +141,13 @@
   },
   "armv8-a/none-all/library-text": {
    "sections": {
-    "__TEXT,__text": 2259168,
+    "__TEXT,__text": 2286828,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 123385,
+    "__TEXT,__const": 145619,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -210,12 +210,12 @@
   },
   "armv8-a/none-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1283476,
+    "__TEXT,__text": 1312296,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33673,
+    "__TEXT,__const": 55911,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -402,13 +402,13 @@
   },
   "armv8-a/none-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 2260528,
+    "__TEXT,__text": 2288188,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 123385,
+    "__TEXT,__const": 145619,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -471,12 +471,12 @@
   },
   "armv8-a/none-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1283476,
+    "__TEXT,__text": 1312296,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33673,
+    "__TEXT,__const": 55911,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -664,13 +664,13 @@
   },
   "armv8-a/none-off/library-text": {
    "sections": {
-    "__TEXT,__text": 2262440,
+    "__TEXT,__text": 2290100,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 123385,
+    "__TEXT,__const": 145619,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -733,12 +733,12 @@
   },
   "armv8-a/none-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1284692,
+    "__TEXT,__text": 1313512,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33673,
+    "__TEXT,__const": 55911,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -925,13 +925,13 @@
   },
   "armv8-a/size-all/library-text": {
    "sections": {
-    "__TEXT,__text": 446696,
+    "__TEXT,__text": 451564,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -994,12 +994,12 @@
   },
   "armv8-a/size-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 262400,
+    "__TEXT,__text": 267456,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33186,
+    "__TEXT,__const": 55424,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -1186,13 +1186,13 @@
   },
   "armv8-a/size-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 447496,
+    "__TEXT,__text": 452364,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -1255,12 +1255,12 @@
   },
   "armv8-a/size-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 262400,
+    "__TEXT,__text": 267456,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33186,
+    "__TEXT,__const": 55424,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -1448,13 +1448,13 @@
   },
   "armv8-a/size-off/library-text": {
    "sections": {
-    "__TEXT,__text": 448516,
+    "__TEXT,__text": 453384,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -1517,12 +1517,12 @@
   },
   "armv8-a/size-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 262996,
+    "__TEXT,__text": 268052,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33186,
+    "__TEXT,__const": 55424,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -1709,13 +1709,13 @@
   },
   "armv8-a/speed-all/library-text": {
    "sections": {
-    "__TEXT,__text": 493440,
+    "__TEXT,__text": 500224,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -1778,12 +1778,12 @@
   },
   "armv8-a/speed-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 280604,
+    "__TEXT,__text": 287356,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33215,
+    "__TEXT,__const": 55453,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -1970,13 +1970,13 @@
   },
   "armv8-a/speed-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 493440,
+    "__TEXT,__text": 500224,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -2039,12 +2039,12 @@
   },
   "armv8-a/speed-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 280604,
+    "__TEXT,__text": 287356,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33215,
+    "__TEXT,__const": 55453,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -2232,13 +2232,13 @@
   },
   "armv8-a/speed-off/library-text": {
    "sections": {
-    "__TEXT,__text": 494156,
+    "__TEXT,__text": 500972,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -2301,12 +2301,12 @@
   },
   "armv8-a/speed-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 281132,
+    "__TEXT,__text": 287884,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33215,
+    "__TEXT,__const": 55453,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -2493,13 +2493,13 @@
   },
   "armv8.1-a/none-all/library-text": {
    "sections": {
-    "__TEXT,__text": 2259136,
+    "__TEXT,__text": 2286796,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 123385,
+    "__TEXT,__const": 145619,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -2562,12 +2562,12 @@
   },
   "armv8.1-a/none-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1283444,
+    "__TEXT,__text": 1312264,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33673,
+    "__TEXT,__const": 55911,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -2754,13 +2754,13 @@
   },
   "armv8.1-a/none-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 2260496,
+    "__TEXT,__text": 2288156,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 123385,
+    "__TEXT,__const": 145619,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -2823,12 +2823,12 @@
   },
   "armv8.1-a/none-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1283444,
+    "__TEXT,__text": 1312264,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33673,
+    "__TEXT,__const": 55911,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -3016,13 +3016,13 @@
   },
   "armv8.1-a/none-off/library-text": {
    "sections": {
-    "__TEXT,__text": 2262408,
+    "__TEXT,__text": 2290068,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 123385,
+    "__TEXT,__const": 145619,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -3085,12 +3085,12 @@
   },
   "armv8.1-a/none-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 1284660,
+    "__TEXT,__text": 1313480,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33673,
+    "__TEXT,__const": 55911,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -3277,13 +3277,13 @@
   },
   "armv8.1-a/size-all/library-text": {
    "sections": {
-    "__TEXT,__text": 446664,
+    "__TEXT,__text": 451532,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -3346,12 +3346,12 @@
   },
   "armv8.1-a/size-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 262368,
+    "__TEXT,__text": 267424,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33186,
+    "__TEXT,__const": 55424,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -3538,13 +3538,13 @@
   },
   "armv8.1-a/size-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 447464,
+    "__TEXT,__text": 452332,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -3607,12 +3607,12 @@
   },
   "armv8.1-a/size-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 262368,
+    "__TEXT,__text": 267424,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33186,
+    "__TEXT,__const": 55424,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -3800,13 +3800,13 @@
   },
   "armv8.1-a/size-off/library-text": {
    "sections": {
-    "__TEXT,__text": 448484,
+    "__TEXT,__text": 453352,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -3869,12 +3869,12 @@
   },
   "armv8.1-a/size-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 262964,
+    "__TEXT,__text": 268020,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33186,
+    "__TEXT,__const": 55424,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -4061,13 +4061,13 @@
   },
   "armv8.1-a/speed-all/library-text": {
    "sections": {
-    "__TEXT,__text": 493248,
+    "__TEXT,__text": 500064,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -4130,12 +4130,12 @@
   },
   "armv8.1-a/speed-all/regex-redux": {
    "sections": {
-    "__TEXT,__text": 280380,
+    "__TEXT,__text": 287164,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33215,
+    "__TEXT,__const": 55453,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -4322,13 +4322,13 @@
   },
   "armv8.1-a/speed-auto/library-text": {
    "sections": {
-    "__TEXT,__text": 493248,
+    "__TEXT,__text": 500064,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -4391,12 +4391,12 @@
   },
   "armv8.1-a/speed-auto/regex-redux": {
    "sections": {
-    "__TEXT,__text": 280380,
+    "__TEXT,__text": 287164,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33215,
+    "__TEXT,__const": 55453,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -4584,13 +4584,13 @@
   },
   "armv8.1-a/speed-off/library-text": {
    "sections": {
-    "__TEXT,__text": 494124,
+    "__TEXT,__text": 500940,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 122671,
+    "__TEXT,__const": 144905,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 584,
-    "__DATA,__data": 4240,
+    "__DATA,__data": 9856,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
@@ -4653,12 +4653,12 @@
   },
   "armv8.1-a/speed-off/regex-redux": {
    "sections": {
-    "__TEXT,__text": 281100,
+    "__TEXT,__text": 287852,
     "__TEXT,__stubs": 132,
-    "__TEXT,__const": 33215,
+    "__TEXT,__const": 55453,
     "__DATA_CONST,__got": 88,
     "__DATA_CONST,__const": 480,
-    "__DATA,__data": 2728,
+    "__DATA,__data": 8344,
     "__DATA,__thread_vars": 24,
     "__DATA,__thread_bss": 4,
     "__DATA,__bss": 284
