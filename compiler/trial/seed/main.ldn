@@ -1,11 +1,11 @@
---  Compile a stream transducer to Linux amd64 assembly on stdout.
+--  Compile a stream transducer to Linux amd64 or arm64 assembly on stdout.
 extern(c) getchar: () -> (value: i32)
 extern(c) putchar: (value: i32) -> (written: i32)
 
 fixed if compiler.arch == arm64 then
-    unsupported: bool = true
+    use_arm: bool = true
 else
-    unsupported: bool = false
+    use_arm: bool = false
 end if
 
 emit: (text: []u8) -> none =
@@ -16,6 +16,14 @@ emit: (text: []u8) -> none =
     end while
 end emit
 
+instruction: (amd: []u8, arm: []u8) -> none =
+    if use_arm then
+        emit(arm)
+    else
+        emit(amd)
+    end if
+end instruction
+
 decimal: (value: i32) -> none =
     if value >= 10 then
         decimal(value / 10)
@@ -25,16 +33,15 @@ end decimal
 
 public main: () -> (code: i32) =
     code = 1
-    return when unsupported
-    emit(".data\nfmt: .byte 37,100,0\n.text\n.globl main\nmain: push %rbx\n")
+    instruction(".data\nfmt: .byte 37,100,0\n.text\n.globl main\nmain: push %rbx\n", ".data\nfmt: .byte 37,100,0\n.text\n.globl main\nmain: stp x19,x30,[sp,#-16]!\n")
     mut op: i32 = getchar()
     while op >= 0 do
         if op == 114 then
-            emit("call getchar\nmov %eax,%ebx\n")
+            instruction("call getchar\nmov %eax,%ebx\n", "bl getchar\nmov w19,w0\n")
         elsif op == 112 then
-            emit("mov %ebx,%edi\ncall putchar\n")
+            instruction("mov %ebx,%edi\ncall putchar\n", "mov w0,w19\nbl putchar\n")
         elsif op == 100 then
-            emit("lea fmt(%rip),%rdi\nmov %ebx,%esi\nxor %eax,%eax\ncall printf\n")
+            instruction("lea fmt(%rip),%rdi\nmov %ebx,%esi\nxor %eax,%eax\ncall printf\n", "adrp x0,fmt\nadd x0,x0,:lo12:fmt\nmov w1,w19\nbl printf\n")
         elsif op == 58 then
             emit(".L")
             label: i32 = getchar()
@@ -45,7 +52,7 @@ public main: () -> (code: i32) =
             _ = putchar(label)
             emit(":\n")
         elsif op == 62 then
-            emit("jmp .L")
+            instruction("jmp .L", "b .L")
             label: i32 = getchar()
             if label < 0 then
                 emit("syntax error\n")
@@ -54,7 +61,7 @@ public main: () -> (code: i32) =
             _ = putchar(label)
             emit("\n")
         elsif op == 33 then
-            emit("cmp $-1,%ebx\nje .L")
+            instruction("cmp $-1,%ebx\nje .L", "cmn w19,#1\nb.eq .L")
             label: i32 = getchar()
             if label < 0 then
                 emit("syntax error\n")
@@ -63,14 +70,14 @@ public main: () -> (code: i32) =
             _ = putchar(label)
             emit("\n")
         elsif op == 63 then
-            emit("cmp $")
+            instruction("cmp $", "cmp w19,#")
             compared: i32 = getchar()
             if compared < 0 then
                 emit("syntax error\n")
                 return
             end if
             decimal(compared)
-            emit(",%ebx\nje .L")
+            instruction(",%ebx\nje .L", "\nb.eq .L")
             label: i32 = getchar()
             if label < 0 then
                 emit("syntax error\n")
@@ -79,9 +86,9 @@ public main: () -> (code: i32) =
             _ = putchar(label)
             emit("\n")
         elsif op == 43 then
-            emit("xor %eax,%eax\npop %rbx\nret\n")
+            instruction("xor %eax,%eax\npop %rbx\nret\n", "mov w0,#0\nldp x19,x30,[sp],#16\nret\n")
         elsif op == 45 then
-            emit("mov $1,%eax\npop %rbx\nret\n")
+            instruction("mov $1,%eax\npop %rbx\nret\n", "mov w0,#1\nldp x19,x30,[sp],#16\nret\n")
         elsif op == 34 then
             mut value: i32 = getchar()
             while value <> 34 do
@@ -89,9 +96,9 @@ public main: () -> (code: i32) =
                     emit("syntax error\n")
                     return
                 end if
-                emit("mov $")
+                instruction("mov $", "mov w0,#")
                 decimal(value)
-                emit(",%edi\ncall putchar\n")
+                instruction(",%edi\ncall putchar\n", "\nbl putchar\n")
                 value = getchar()
             end while
         elsif op <> 10 and op <> 32 then
