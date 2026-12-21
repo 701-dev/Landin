@@ -1284,6 +1284,13 @@ module, and no `core` module is in an import cycle or reaches half of
   fail-fast `tee` and `erased` adapters. `runtime/library-shared-log`
   exercises zero-allocation firmware logging on Cortex-M0 and
   `runtime/log-structured` exercises hosted sinks, formats and adapters.
+- **Compression.** [`core/compress`](library.md#corecompress) streams raw
+  DEFLATE, zlib and gzip through `core/io`. The encoder emits fixed
+  Huffman blocks. The decoder accepts stored, fixed and dynamic blocks,
+  checks wrapper checksums and shares one output limit across gzip
+  members. `runtime/codec-compress` exercises short transfers and malformed
+  streams. `runtime/library-shared-compress` exercises the encoder without
+  the decoder's 32 KiB history.
 - **Serialization.** `core/data` has the `data.reader` and
   `data.writer` concepts a format satisfies with its own functions, so
   one function written over them reads or writes any format with no

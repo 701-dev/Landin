@@ -24,6 +24,7 @@ module's own section follows them, grouped by namespace.
 | Find a pattern in text | [strings/regex](../strings/regex) |
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
+| Compress or expand a byte stream | [core/compress](../core/compress) |
 | Read or write JSON, CSV, TOML, XML, CBOR or MessagePack | [core/data](../core/data), [core/json](../core/json), [core/csv](../core/csv), [core/toml](../core/toml), [core/data/xml](../core/data/xml), [core/cbor](../core/cbor), [core/msgpack](../core/msgpack) |
 | Read a clock, measure a span of time, or sleep | [core/time](../core/time) |
 | Work with dates, times of day and time zones | [core/date](../core/date), [core/date/tz](../core/date/tz) |
@@ -3136,6 +3137,36 @@ It writes a [native manifest](refine.md) for `refine build`. The driver
 continues to read the keyword syntax of `landin.package`.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-toml/main.ldn)
+
+## core/compress
+
+Pass the reader and writer, the format, the input and output files,
+and the most bytes the writer may receive. Choose `compress.raw` for
+DEFLATE, `compress.zlib` for the zlib wrapper with Adler-32, or
+`compress.gzip` for gzip with CRC-32 and an uncompressed size modulo
+2³². Both calls run through EOF and leave the files open. Give the
+reader just the compressed input when it sits inside a larger message.
+
+`compress.encode` finds repeated strings within each 1 KiB chunk and
+writes one fixed Huffman block. Its limit includes the header and trailer.
+Incompressible input can grow. `compress.decode` also accepts stored
+blocks and dynamic Huffman trees. Supply a separate mutable slice of at
+least 32768 bytes before the limit argument. Each gzip member starts
+with empty history and uses what remains of the same limit. The decoder
+rejects trailing data and zlib preset dictionaries.
+
+For a log capped at 1 MiB, pass 1048576 to the decoder. A limit of zero
+still allows an empty result. The limit bounds output only. Bound the
+reader separately to cap work on long headers and empty blocks. Treat
+output as provisional until success. A corrupt trailer can be detected
+after earlier bytes have reached the writer, and raw DEFLATE carries
+no checksum.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-compress/main.ldn)
+
+The example sends twelve bytes through one-byte transfers and checks
+the five encoded bytes. The [decoder tests](../compiler/tests/fixtures/runtime/codec-compress/main.ldn)
+also exercise truncation, checksums and cumulative limits.
 
 ## core/cbor
 
