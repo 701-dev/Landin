@@ -1809,7 +1809,8 @@ over `core/text`, whose `utf8` they read and write.
 
 - **Unicode text.** `strings/unicode` follows Unicode 18.0.0, its tables
   generated from a pinned copy of the Unicode Character Database: a
-  scalar's general category, combining class and six binary properties;
+  scalar's general category, Script, Script_Extensions, combining class
+  and six binary properties;
   simple case mappings and the default full upper, lower, title and
   folded case of a text, with final sigma, and Turkish, Azerbaijani and
   Lithuanian's tailorings for a `strings/locale` locale (D3258); equality, a
@@ -1883,8 +1884,9 @@ over `core/text`, whose `utf8` they read and write.
   code at `size/auto` with `smallest`, past the 32 KiB Cortex-M0
   profile, a third of it the container routines instantiated once per
   item type, so firmware runs it on the Cortex-M7 corpus lane. It passes the 897
-  cases of the `regex` crate's test suite that it can state; scripts and
-  the other properties `strings/unicode` lacks are not covered.
+  cases of the `regex` crate's test suite that it can state and the
+  crate's three Greek script examples. Both Script (`\p{Greek}`) and
+  Script_Extensions (`\p{scx:Hira}`) work in character classes.
 
 ### `hosted` and `platform`
 

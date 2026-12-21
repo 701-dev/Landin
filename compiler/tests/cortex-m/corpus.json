@@ -6825,6 +6825,9 @@
     "runtime/unicode-property-runs": {
       "mode": "execute"
     },
+    "runtime/unicode-scripts": {
+      "mode": "execute"
+    },
     "runtime/unicode-sentences": {
       "mode": "execute"
     },

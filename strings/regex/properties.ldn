@@ -3,7 +3,7 @@
 --  is matched loosely, as Unicode's UAX44-LM3 says: case, spaces,
 --  underscores and hyphens are ignored, so `\p{Letter}`, `\p{letter}` and
 --  `\p{L}` are one.  `gc=` or `General_Category=` may come before a
---  category.
+--  category. Scripts take sc or Script, extensions scx or Script_Extensions.
 
 import core/text
 
@@ -116,11 +116,13 @@ more_properties: [21]property_entry = [
     (name: "ascii", categories: 0, flags: 0)
 ]
 
---  The categories and flags a property name names, or whether it is
---  `ASCII`.  A name strings/unicode holds no table for, a script's among
---  them, is `unsupported_pattern`.
-property_named: (name: []u8) -> (categories: u32, flags: u8, ascii: bool)
+--  Resolve bare names as categories or binary properties first, then scripts.
+property_named: (source: unicode_source, name: []u8)
+                -> (categories: u32, flags: u8, ascii: bool,
+                    script: u8, extended: bool)
                 ! invalid_pattern | unsupported_pattern =
+    script = 0
+    extended = false
     categories = 0
     flags = 0
     ascii = false
@@ -129,7 +131,7 @@ property_named: (name: []u8) -> (categories: u32, flags: u8, ascii: bool)
     mut value_at: usize = 0
     for byte in name do
         if byte == u8('=') or byte == u8(':') then
-            fail invalid_pattern when value_at <> 0
+            fail invalid_pattern when value_at <> 0 or count == 0
             value_at = count
             continue
         end if
@@ -139,13 +141,19 @@ property_named: (name: []u8) -> (categories: u32, flags: u8, ascii: bool)
                        else byte end if
         inc count
     end for
-    fail invalid_pattern when count == 0
+    fail invalid_pattern when count == value_at
     mut value: []u8 = loose[0..<count]
     if value_at > 0 then
         key: []u8 = loose[0..<value_at]
+        value = loose[value_at..<count]
+        extended = same_bytes(key, "scx") or same_bytes(key, "scriptextensions")
+        if extended or same_bytes(key, "sc") or same_bytes(key, "script") then
+            script = source.script_named(value)
+            fail unsupported_pattern when script == 0
+            return
+        end if
         fail unsupported_pattern when not same_bytes(key, "gc")
           and not same_bytes(key, "generalcategory")
-        value = loose[value_at..<count]
     end if
     for entry in properties do
         if same_bytes(text.bytes(entry.name), value) then
@@ -163,5 +171,7 @@ property_named: (name: []u8) -> (categories: u32, flags: u8, ascii: bool)
             return
         end if
     end for
-    fail unsupported_pattern
+    fail unsupported_pattern when value_at > 0
+    script = source.script_named(value)
+    fail unsupported_pattern when script == 0
 end property_named

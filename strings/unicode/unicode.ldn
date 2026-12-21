@@ -1,6 +1,6 @@
 --  Unicode's character properties, case mapping, normalization and text
 --  segmentation, over `utf8` and its scalars, from the tables of the
---  Unicode Character Database that tables.ldn holds, which
+--  Unicode Character Database in tables.ldn and script_tables.ldn, which
 --  scripts/unicode_tables.py generates from a pinned release.  It is a
 --  module of its own, beside core/text rather than in it, so that a
 --  program that only builds and searches text checks none of its tables.

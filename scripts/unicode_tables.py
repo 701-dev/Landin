@@ -16,13 +16,13 @@ DIR downloads it into the inputs cache, $LANDIN_INPUTS or
 finds it and then holds every generated file to it.  The members are read
 straight out of the archive and nothing is extracted.
 
-It writes strings/unicode/tables.ldn, every table strings/unicode reads, private
+It writes tables.ldn and script_tables.ldn under strings/unicode, private
 to the module, and the `unicode-*` runtime fixtures under
 compiler/tests/fixtures/runtime/ whose programs the conformance files and
 the database give: each fixture's `main.ldn`, whose header names the
 release.  `--check` compares every one of those files with what the archive
 gives instead of writing them.  With no archive named, `--check` holds each
-file to having been written under the pin named below, and tables.ldn to
+file to having been written under the pin named below, and each table file to
 being its own rendering: its arrays read back and written again give the
 same bytes.  scripts/tests/test_unicode_tables.py runs that check, and the
 generator on a small database of its own.
@@ -47,6 +47,7 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MODULE = ROOT / "strings/unicode"
 OUTPUT = MODULE / "tables.ldn"
+SCRIPT_TABLES = MODULE / "script_tables.ldn"
 FIXTURES = ROOT / "compiler/tests/fixtures/runtime"
 
 VERSION = "18.0.0"
@@ -128,6 +129,7 @@ TAILORED_CONDITIONS = ("", "After_Soft_Dotted", "More_Above", "After_I",
 TAILORED_WORDS = 15
 
 MEMBERS = (
+    "Scripts.txt", "ScriptExtensions.txt", "PropertyValueAliases.txt",
     "UnicodeData.txt", "PropList.txt", "DerivedCoreProperties.txt",
     "DerivedNormalizationProps.txt", "SpecialCasing.txt", "CaseFolding.txt",
     "emoji/emoji-data.txt", "auxiliary/GraphemeBreakProperty.txt",
@@ -237,6 +239,35 @@ class Database:
         self.read_casing(members["SpecialCasing.txt"],
                          members["CaseFolding.txt"])
         self.read_segmentation()
+        self.read_scripts()
+
+    def read_scripts(self):
+        # Codes are local to this release. Zero means no alias or, in
+        # the extensions trie, the singleton containing Script.
+        self.script_names = []
+        self.script_aliases = {}
+        for line in self.members["PropertyValueAliases.txt"].splitlines():
+            fields = [part.strip() for part in line.split("#")[0].split(";")]
+            if fields[0] == "sc":
+                self.script_names.append(fields[1])
+                for name in fields[1:]:
+                    self.script_aliases[name.lower().replace("_", "")] = len(
+                        self.script_names)
+        self.script = [self.script_aliases["zzzz"]] * LIMIT
+        for first, last, (name,) in records(self.members["Scripts.txt"]):
+            code = self.script_aliases[name.lower().replace("_", "")]
+            self.script[first:last+1] = [code] * (last - first + 1)
+        self.extensions = [0] * LIMIT
+        self.script_sets = []
+        for first, last, (names,) in records(self.members["ScriptExtensions.txt"]):
+            codes = tuple(self.script_aliases[name.lower()]
+                          for name in names.split())
+            if codes not in self.script_sets:
+                self.script_sets.append(codes)
+            index = self.script_sets.index(codes) + 1
+            self.extensions[first:last+1] = [index] * (last - first + 1)
+        if max(len(self.script_names), len(self.script_sets)) >= UNIFORM:
+            raise GeneratorError("script codes no longer fit the run tables")
 
     def read_unicode_data(self, text):
         opened = None
@@ -816,6 +847,30 @@ def constants(prefix, values, comment):
     return lines
 
 
+def render_scripts(database):
+    """Keep the generated source pages within the library browser's limit."""
+    lines = HEADER.format(version=VERSION, url=URL,
+                          sha256=SHA256).rstrip("\n").split("\n")
+    lines += render_trie("primary_script", "Script by scalar.",
+                         Trie(database.script, 8), "u8", runs=True)
+    lines += render_trie("extension_set", "Script_Extensions overrides.",
+                         Trie(database.extensions, 8), "u8", runs=True)
+    # The first N singleton sets give the default Script_Extensions.
+    offsets, pool = [0], []
+    for group in ([(i + 1,) for i in range(len(database.script_names))]
+                  + database.script_sets):
+        pool.extend(group)
+        offsets.append(len(pool))
+    lines += array("script_offsets", "u16", offsets)
+    lines += array("script_pool", "u8", pool)
+    lines += array("script_names", "utf8",
+                   ['"%s"' % name for name in database.script_names])
+    lines += array("script_aliases", "utf8",
+                   ['"%s"' % name for name in database.script_aliases])
+    lines += array("script_ids", "u8", database.script_aliases.values())
+    return "\n".join(fix_comments(lines)) + "\n"
+
+
 def render(database, version=VERSION, url=URL, sha256=SHA256):
     """tables.ldn's text."""
     lines = HEADER.format(version=version, url=url,
@@ -1050,33 +1105,15 @@ def sizes(database):
             and database.fold_turkic):
         raise GeneratorError("the database has no Soft_Dotted scalar, no"
                              " language's tailoring or no Turkic folding")
-    lines += ["", "--  The scalars that are Soft_Dotted, whose dot a mark above"
-              " replaces,", "--  in order: Lithuanian's case mapping"
-              " reads them."]
-    lines += array("soft_dotted", "u32", database.soft_dotted,
-                   hexadecimal=True)
-    lines += ["", "--  SpecialCasing's language-specific mappings, %d words"
-              " each: the" % TAILORED_WORDS,
-              "--  scalar, its rules, one for Turkish and Azerbaijani's"
-              " and two for", "--  Lithuanian's, the code of its"
-              " condition, none, After_Soft_Dotted,", "--  More_Above,"
-              " After_I or Not_Before_Dot, and its lower, title and upper",
-              "--  mappings, each a count and three scalars."]
-    words = []
-    for scalar, rules, condition, lower, title, upper in database.tailored:
-        words += [scalar, rules, condition]
-        for mapping in (lower, title, upper):
-            if len(mapping) > 3:
-                raise GeneratorError("a tailored mapping of %04X is longer"
-                                     " than three scalars" % scalar)
-            words += [len(mapping)] + mapping + [0] * (3 - len(mapping))
-    lines += array("tailored_case", "u32", words, hexadecimal=True)
-    lines += ["", "--  CaseFolding's Turkic foldings, T: each scalar, then"
-              " its folding."]
-    lines += array("turkic_folds", "u32",
-                   [value for scalar in sorted(database.fold_turkic)
-                    for value in (scalar, database.fold_turkic[scalar])],
-                   hexadecimal=True)
+    report["soft_dotted"] = 4 * len(database.soft_dotted)
+    report["tailored"] = 4 * TAILORED_WORDS * len(database.tailored)
+    report["turkic"] = 8 * len(database.fold_turkic)
+    report["script"] = Trie(database.script, 8).size
+    report["extensions"] = Trie(database.extensions, 8).size
+    report["script_pool"] = (len(database.script_names)
+                             + sum(map(len, database.script_sets))
+                             + 2 * (len(database.script_names)
+                                    + len(database.script_sets) + 1))
 
     canonical, compatibility = decompositions(database)
     full = {scalar: b"".join(bytes([len(encoded(mapping))])
@@ -1116,6 +1153,7 @@ def main(arguments=None):
         if problems:
             raise GeneratorError(problems)
         written = {OUTPUT: render(database),
+                   SCRIPT_TABLES: render_scripts(database),
                    REGEX_FOLDS: render_folds(database)}
         import unicode_fixtures
         written.update(unicode_fixtures.render_all(database))
@@ -1203,24 +1241,26 @@ ARRAY = re.compile(r"^(\w+): \[(\d+)\](\w+) = \[$")
 
 
 def check_form(text=None):
-    """Hold tables.ldn to the pin and to being its own rendering."""
+    """Hold both tables to the pin and to their own rendering."""
+    problems = []
     if text is None:
-        if not OUTPUT.exists():
-            print("unicode_tables.py: %s is missing"
-                  % OUTPUT.relative_to(ROOT), file=sys.stderr)
-            return 1
-        text = OUTPUT.read_text()
-    problems = form_problems(text)
+        for path in (OUTPUT, SCRIPT_TABLES):
+            if not path.exists():
+                problems.append("%s is missing" % path.relative_to(ROOT))
+            else:
+                problems.extend(form_problems(path.read_text(), path.name))
+    else:
+        problems = form_problems(text)
     for problem in problems:
         print("unicode_tables.py: %s" % problem, file=sys.stderr)
     return 1 if problems else 0
 
 
-def form_problems(text):
+def form_problems(text, filename="tables.ldn"):
     problems = []
     header = HEADER.format(version=VERSION, url=URL, sha256=SHA256)
     if not text.startswith(header):
-        problems.append("tables.ldn's header does not name the pinned"
+        problems.append(f"{filename}'s header does not name the pinned"
                         " release %s" % VERSION)
     lines = text.split("\n")
     index = 0

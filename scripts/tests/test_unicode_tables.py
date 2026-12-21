@@ -52,6 +52,10 @@ FOLDING = """\
 0049; T; 0131; # LATIN CAPITAL LETTER I
 """
 MEMBERS = {
+    "Scripts.txt": "0041..005A ; Latin\n",
+    "ScriptExtensions.txt": "0300 ; Grek Latn\n",
+    "PropertyValueAliases.txt": ("sc ; Latn ; Latin\nsc ; Grek ; Greek\n"
+                                 "sc ; Zzzz ; Unknown\n"),
     "UnicodeData.txt": UNICODE_DATA,
     "PropList.txt": ("0020 ; White_Space # Zs SPACE\n"
                      "0069 ; Soft_Dotted # i\n"),
@@ -208,6 +212,14 @@ class Small(unittest.TestCase):
         self.assertIn("no white_space routine",
                       unicode_tables.white_space_problems(database, ""))
 
+    def test_script_defaults_and_extension_overrides(self):
+        db = self.database()
+        self.assertEqual(db.script[0x41:0x5b], [1] * 26)
+        self.assertEqual(db.script[0x300], db.script_aliases["unknown"])
+        self.assertEqual(db.extensions[0x41], 0)
+        self.assertEqual(db.script_sets[db.extensions[0x300] - 1], (2, 1))
+        self.assertGreater(unicode_tables.sizes(db)["script"], 0)
+
     def test_the_fixtures_take_their_oracle_from_the_files(self):
         import unicode_fixtures
         written = unicode_fixtures.render_all(self.database())
@@ -224,7 +236,7 @@ class CheckedIn(unittest.TestCase):
         self.assertEqual(unicode_tables.form_problems(text), [])
 
     def test_the_fixtures_name_the_pinned_release(self):
-        for name in ("category", "properties", "case-scalars", "case-title",
+        for name in ("category", "scripts", "properties", "case-scalars", "case-title",
                      "normalization-canonical", "normalization-compatible",
                      "normalization-sequences", "graphemes", "words-1",
                      "words-2", "sentences", "caseless-scalars-1",

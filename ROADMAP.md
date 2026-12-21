@@ -3010,7 +3010,7 @@ fractional coordinates and empty clips.
 
 ### R33.160 — Unicode text and regex
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Generate script properties for Unicode text and expose script classes
@@ -3018,6 +3018,16 @@ in the existing regular expression engines.
 
 Exit evidence: compare all scalars to pinned Unicode data, enable the
 corresponding upstream regex cases and measure lean builds without tables.
+
+Done: Script and Script_Extensions agree with the pinned database over
+all 1,112,064 scalars. The regex crate's three Greek examples live in
+its source, outside the 897 suite cases, and now run in `regex-api`.
+Folding before negation keeps Greek iota out of a caseless complement.
+The Unicode size report works again. On Linux x86-64 the linear-time
+fixture has 196,010 text bytes with `lean`, 151,794 with `smallest`
+and 256,357 with defaults. Only the default build references the
+Unicode tables. Separate generated files keep the library source pages
+under their size limit.
 
 ### R33.165 — Interactive terminal line editing
 
