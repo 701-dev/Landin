@@ -1300,7 +1300,7 @@
     "runtime/codec-png": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "The decoder takes a caller-owned 32 KiB history, beyond the constrained reference stack of 4 KiB."
+      "reason": "The decoder uses a static 32 KiB history, beyond the constrained reference RAM. The header parser runs in runtime/library-shared-png."
     },
     "runtime/codec-toml": {
       "mode": "execute",
