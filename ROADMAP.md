@@ -2799,6 +2799,7 @@ maps application and device gaps to their owners, callers, targets,
 storage budgets and independent checks. It records linked sizes for
 HTTP framing and a recovering parser on Linux and a serial server on
 Cortex-M0. R35.20 takes the shared byte line index before frontend use.
+Gate run 50814481206 passed (60 jobs).
 
 ### R33.20 — X.509 validation
 
@@ -3503,7 +3504,8 @@ the packages, licences, generated inputs and offline recipe for amd64
 and arm64. Including the security archive resolved the libc header
 mismatch. On amd64 the distribution Ada compiler rejected five
 conversions before linking. The log measures that failure. Arm64 has
-package evidence only. Q-1437 sets the provisional trial budget.
+package evidence only. Q-1437 sets the provisional trial budget. Gate
+run 50814481206 passed (60 jobs).
 
 ### R35.20 — Translate only what the first native compiler needs
 
