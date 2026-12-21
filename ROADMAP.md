@@ -2932,7 +2932,7 @@ and check cancellation, disconnect and transaction recovery.
 
 ### R33.115 — Database-independent SQL access through ODBC
 
-Status: planned
+Status: active
 Depends on: R33.100
 
 Add an optional hosted driver for the shared SQL interface through an
