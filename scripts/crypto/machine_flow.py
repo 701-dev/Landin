@@ -86,7 +86,7 @@ def source_for(source, target):
 
 # Routines whose inputs are all public: verification and its helpers.
 PUBLIC_INPUTS = {"core.curve25519." + n for n in (
-    "ed_decode_negative", "ed_equation", "ed_verify")}
+    "ed_decode_negative", "ed_equation", "ed_valid_key", "ed_verify")}
 
 # Secret scalar arguments by 1-based lowered position.
 SECRET_SCALARS = {}
