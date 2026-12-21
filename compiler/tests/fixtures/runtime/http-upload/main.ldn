@@ -32,12 +32,12 @@ split: (wire: []u8, width: usize) -> none ! http.failure =
     table: [1]http.route = [(method: "POST", path: "/a/*")]
     index := try http.dispatch(table, head[0..<m.method_end], head[m.method_end + 1..<m.target_end])
     fail http.invalid when index <> 0
-    n := try http.part_head(u, s, host, fd, "abc", head)
+    n := try http.part_head(u, host, s, fd, "abc", head)
     fail http.invalid when not text.equal_bytes(head[0..<n], "X: one\r\n\r\n")
-    first := try http.copy_part(u, s, host, fd, host, io.out(host), 32)
+    first := try http.copy_part(u, host, host, s, fd, io.out(host), 32)
     fail http.invalid when first or not text.equal_bytes(io.written(host), "a\r\n--abX\r\n--abcZ")
-    _ = try http.part_head(u, s, host, fd, "abc", head)
-    last := try http.copy_part(u, s, host, fd, host, io.err(host), 3)
+    _ = try http.part_head(u, host, s, fd, "abc", head)
+    last := try http.copy_part(u, host, host, s, fd, io.err(host), 3)
     fail http.invalid when not last or s.retired or not text.equal_bytes(io.written_errors(host), "two")
     _ = try http.receive(s, host, fd, false, false, head, [])
 end split
@@ -64,17 +64,17 @@ cancel: (blocked: bool) -> (yes: bool) =
         _ = e
         return
     end
-    _ = http.part_head(u, s, host, fd, "abc", head) else (e)
+    _ = http.part_head(u, host, s, fd, "abc", head) else (e)
         _ = e
         return
     end
-    _ = http.copy_part(u, s, host, fd, host, io.out(host), 2048) else (e)
+    _ = http.copy_part(u, host, host, s, fd, io.out(host), 2048) else (e)
         return when not s.retired or state.input_used > lenof prefix + 2048 + 23
         if blocked then return when e <> io.io_failed
         else return when e <> http.too_large or not text.equal_bytes(io.written(host), wire[lenof prefix..<lenof prefix + 2048])
         end if
         calls := state.reads
-        _ = http.copy_part(u, s, host, fd, host, io.out(host), 2048) else (again)
+        _ = http.copy_part(u, host, host, s, fd, io.out(host), 2048) else (again)
             yes = again == http.invalid and state.reads == calls
             return
         end

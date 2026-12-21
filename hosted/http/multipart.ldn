@@ -67,8 +67,8 @@ end expect
 --- Supply the unquoted boundary from Content-Type, unchanged on each
 --- call. Read one part's raw headers through the empty line. Choose a
 --- sink from those headers and call copy_part before reading another.
-public part_head: (provider: type is io.reader, inout u: upload, inout s: stream,
-                   host: provider, fd: io.file, boundary: []u8, head: []mut u8)
+public part_head: (provider: type is io.reader, inout u: upload,
+                   host: provider, inout s: stream, fd: io.file, boundary: []u8, head: []mut u8)
                   -> (n: usize) ! failure =
     reader: any io.reader = any(addr host)
     fail invalid when not u.ready
@@ -124,8 +124,8 @@ end part_head
 --- A limit or write failure cancels immediately without draining the
 --- upload. Discard partial output on failure.
 public copy_part: (source: type is io.reader, outgoing: type is io.writer,
-                   inout u: upload, inout s: stream, host: source, fd: io.file,
-                   dest: outgoing, out: io.file, limit: usize) -> (last: bool) ! failure =
+                   inout u: upload, host: source, dest: outgoing, inout s: stream,
+                   fd: io.file, out: io.file, limit: usize) -> (last: bool) ! failure =
     reader: any io.reader = any(addr host)
     writer: any io.writer = any(addr dest)
     fail invalid when not u.copying
