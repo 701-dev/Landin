@@ -7329,6 +7329,45 @@ thread over a loopback connection:
 | `closing` | Whether the message ends the connection. |
 | `head_only` | Whether the message is a response that cannot carry a body: to a HEAD request, or with status 1xx, 204 or 304. Its `size` is zero whatever its head advertised. A request without a body has `head_only` false and `size` zero. |
 
+### Dispatch and multipart uploads
+
+Pass the method and request target from the head to
+`http.dispatch(routes, method, target)`. It returns the index of the
+matching `http.route`, or `lenof routes` if none matches. Two matches
+for this request give `http.invalid`, in either order. Methods and path
+segments compare byte for byte. The query takes no part in dispatch.
+A whole `*` segment matches one nonempty segment. For example, `/a/*`
+matches `/a/b%2Fc` and misses `/a/b/c`. Split before decoding parameters
+and keep decoded bytes separate from path syntax. A wildcard also
+matches `.`, `..` and `%2e%2e`. Before using a captured segment as a
+file name, reject dot segments and path separators after decoding.
+
+For an upload, read just the request head with
+`m := try http.begin_upload(s, host, fd, head, u)`, with a fresh
+`http.upload` for `u`. Dispatch using `head[0..<m.method_end]` and
+`head[m.method_end + 1..<m.target_end]`. Check Content-Type and extract
+its unquoted boundary before reusing the head buffer. The caller owns
+that parsing and the policy for part headers and file names.
+
+1. Call `n := try http.part_head(u, host, s, fd, boundary, fields)`.
+   Inspect `fields[0..<n]`, including the final blank line. Choose a
+   writer and file for this part.
+2. Call `last := try http.copy_part(u, host, writer, s, fd, file, limit)`.
+   The limit counts payload bytes for this part. Repeat from step one
+   with the same boundary until `last` is true.
+
+The reader accepts Content-Length and chunked framing. Each part uses
+CRLF lines and the final delimiter ends in `--` and CRLF. Omit preamble,
+epilogue and delimiter padding. The boundary has 1 to 70 bytes.
+The caller's buffer bounds part headers. Bound the number of parts and
+the total bytes in the application. The stream stays retired until the
+last part and the end of the HTTP body agree. A writer failure, malformed
+body or limit breach can leave partial output. Discard it and close the
+connection without draining the rest. On success check `s.retired`
+before reading another request.
+
+[Executable upload example](../compiler/tests/fixtures/runtime/http-upload/main.ldn)
+
 ### Who owns what
 
 | What | Who owns it | What to do with it |

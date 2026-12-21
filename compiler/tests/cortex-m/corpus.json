@@ -3617,6 +3617,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/http-upload": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/if-numeric-branch-context": {
       "mode": "execute"
     },

@@ -1,0 +1,106 @@
+import hosted/http
+import core/io
+import core/text
+
+routing: () -> none ! http.failure =
+    table: [3]http.route = [(method: "GET", path: "/a/*"), (method: "POST", path: "/a/*"),
+                            (method: "GET", path: "/a/b")]
+    a := try http.dispatch(table, "GET", "/a/b%2Fc?next=/a/b")
+    b := try http.dispatch(table, "POST", "/a/b")
+    c := try http.dispatch(table, "GET", "/a/b/c")
+    d := try http.dispatch(table, "get", "/a/b")
+    fail http.invalid when a <> 0 or b <> 1 or c <> 3 or d <> 3
+    _ = http.dispatch(table, "GET", "/a/b") else (problem)
+        _ = problem
+        return
+    end
+    fail http.invalid
+end routing
+
+split: (wire: []u8, width: usize) -> none ! http.failure =
+    mut state: io.memory_space = zeroed
+    mut one: [80]u8 = zeroed
+    mut two: [32]u8 = zeroed
+    host := io.memory_over(state, [], [], wire, one, two)
+    state.read_limit = width
+    state.write_limit = 2
+    mut s: http.stream = zeroed
+    mut u: http.upload = zeroed
+    mut head: [256]u8 = zeroed
+    fd := io.input(host)
+    m := try http.begin_upload(s, host, fd, head, u)
+    table: [1]http.route = [(method: "POST", path: "/a/*")]
+    index := try http.dispatch(table, head[0..<m.method_end], head[m.method_end + 1..<m.target_end])
+    fail http.invalid when index <> 0
+    n := try http.part_head(u, host, s, fd, "abc", head)
+    fail http.invalid when not text.equal_bytes(head[0..<n], "X: one\r\n\r\n")
+    expected: []u8 = "a\r\n--abX\r\n--abcZ\r\n--abc-X\r\n--abc\rX\r\n--abc--\rX\r\n--abc--X\r\n--abc-"
+    first := try http.copy_part(u, host, host, s, fd, io.out(host), lenof expected)
+    fail http.invalid when first or not text.equal_bytes(io.written(host), expected)
+    _ = try http.part_head(u, host, s, fd, "abc", head)
+    last := try http.copy_part(u, host, host, s, fd, io.err(host), 3)
+    fail http.invalid when not last or s.retired or not text.equal_bytes(io.written_errors(host), "two")
+    _ = try http.receive(s, host, fd, false, false, head, [])
+end split
+
+cancel: (blocked: bool) -> (yes: bool) =
+    yes = false
+    mut state: io.memory_space = zeroed
+    mut output: [2048]u8 = zeroed
+    prefix: []u8 = "POST /a/b HTTP/1.1\r\nHost: h\r\nContent-Length: 4116\r\n\r\n--abc\r\n\r\n"
+    suffix: []u8 = "\r\n--abc--\r\n"
+    mut storage: [4300]u8 = zeroed
+    for i in usize(0)..<lenof prefix do storage[i] = prefix[i] end for
+    for i in usize(0)..<4096 do storage[lenof prefix + i] = u8(i % 251) end for
+    for i in usize(0)..<lenof suffix do storage[lenof prefix + 4096 + i] = suffix[i] end for
+    wire := storage[0..<lenof prefix + 4096 + lenof suffix]
+    host := io.memory_over(state, [], [], wire, output, [])
+    state.read_limit = 23
+    if blocked then state.write_limit = 0 end if
+    mut s: http.stream = zeroed
+    mut u: http.upload = zeroed
+    mut head: [128]u8 = zeroed
+    fd := io.input(host)
+    _ = http.begin_upload(s, host, fd, head, u) else (e)
+        _ = e
+        return
+    end
+    _ = http.part_head(u, host, s, fd, "abc", head) else (e)
+        _ = e
+        return
+    end
+    _ = http.copy_part(u, host, host, s, fd, io.out(host), 2048) else (e)
+        return when not s.retired or state.input_used > lenof prefix + 2048 + 23
+        if blocked then return when e <> io.io_failed
+        else return when e <> http.too_large or not text.equal_bytes(io.written(host), wire[lenof prefix..<lenof prefix + 2048])
+        end if
+        calls := state.reads
+        _ = http.copy_part(u, host, host, s, fd, io.out(host), 2048) else (again)
+            yes = again == http.invalid and state.reads == calls
+            return
+        end
+    end
+end cancel
+
+public main: () -> (code: i32) =
+    code = 1
+    routing() else (problem)
+        _ = problem
+        return
+    end
+    -- HTTP chunks split the false suffixes after '-' and CR. The final
+    -- false candidate shares its trailing CRLF with the real delimiter.
+    wire: []u8 = "POST /a/b HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n--a\r\n26\r\nbc\r\nX: one\r\n\r\na\r\n--abX\r\n--abcZ\r\n--abc-\r\n9\r\nX\r\n--abc\r\r\nb\r\nX\r\n--abc--\r\r\n13\r\nX\r\n--abc--X\r\n--abc-\r\n14\r\n\r\n--abc\r\n\r\ntwo\r\n--ab\r\n5\r\nc--\r\n\r\n0\r\n\r\nGET / HTTP/1.1\r\nHost: h\r\n\r\n"
+    for i in usize(1)..<lenof wire do
+        code = i32(i + 1)
+        split(wire, i) else (problem)
+            _ = problem
+            return
+        end
+    end for
+    code = 251
+    return when not cancel(false)
+    code = 252
+    return when not cancel(true)
+    code = 0
+end main

@@ -1,0 +1,58 @@
+import core/mem
+import core/text
+import strings/url
+
+--- A case-sensitive method and absolute path. A whole * segment matches
+--- one nonempty segment. Literal segments match their wire spelling.
+public route: type = struct
+    method: []u8
+    path: []u8
+end route
+
+matches: (pattern: []u8, path: []u8) -> (yes: bool) =
+    yes = false
+    mut i: usize = 1
+    mut j: usize = 1
+    loop do
+        a := i + mem.find(pattern[i..<lenof pattern], 47)
+        b := j + mem.find(path[j..<lenof path], 47)
+        if a - i == 1 and pattern[i] == 42 then
+            return when j == b
+        else
+            return when not text.equal_bytes(pattern[i..<a], path[j..<b])
+        end if
+        if a == lenof pattern or b == lenof path then
+            yes = a == lenof pattern and b == lenof path
+            return
+        end if
+        i = a + 1
+        j = b + 1
+    end loop
+end matches
+
+path_end: (target: []u8) -> (past: usize) ! invalid =
+    r := url.parse(target) else (problem)
+        _ = problem
+        fail invalid
+    end
+    fail invalid when lenof target == 0 or target[0] <> 47 or r.fragment.present or r.authority.present
+    past = r.path.past
+end path_end
+
+--- Return the matching index, or the table length for no match. Reject
+--- ambiguous dispatch. Split before any decoding so %2F stays in a segment.
+public dispatch: (routes: []route, method: []u8, target: []u8) -> (index: usize) ! invalid =
+    try token(method)
+    past := try path_end(target)
+    index = lenof routes
+    for i in usize(0)..<lenof routes do
+        entry := routes[i]
+        try token(entry.method)
+        end_at := try path_end(entry.path)
+        fail invalid when end_at <> lenof entry.path
+        if text.equal_bytes(entry.method, method) and matches(entry.path, target[0..<past]) then
+            fail invalid when index <> lenof routes
+            index = i
+        end if
+    end for
+end dispatch

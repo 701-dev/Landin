@@ -2865,13 +2865,19 @@ and show a stalled stream leaves others progressing within memory limits.
 
 ### R33.60 — Routing and multipart bodies
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Dispatch by method and path and stream multipart uploads to supplied sinks.
 
 Exit evidence: check ambiguous routes, escaped separators, every split
 of a boundary and cancellation midway through an oversized upload.
+
+Done: `hosted/http` dispatches by method and raw path segment and streams
+multipart requests to a writer per part. `runtime/http-upload` checks
+ambiguous routes, escaped slashes, every boundary split, pipelined reuse
+and cancellation on a byte limit or writer failure. SR-4184 retains the
+remaining HTTP limits.
 
 ### R33.70 — WebSockets and server-sent events
 
