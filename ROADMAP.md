@@ -2818,7 +2818,7 @@ purpose and DNS identities. Hosted adapters check plain system CA files.
 The WebPKI client path and controlled OpenSSL server path pass. PKITS
 4.1.1 and 4.1.3 refuse unsupported RSA. Tests distinguish time, name,
 trust, usage, signature and encoding failures. Firmware limits record
-the profiles that exceed flash.
+the profiles that exceed flash. Batch 64 gate 50853103772 passed.
 
 ### R33.30 — TLS streams
 
@@ -2889,7 +2889,7 @@ stored, fixed and dynamic blocks with 32 KiB of caller history. Short
 transfers cross-read with zlib. Tests reject truncated prefixes, corrupt
 checksums, malformed trees and matches beyond history or the output
 limit, shared across gzip members. SR-2746 records the firmware image
-selection cost of adding a module.
+selection cost of adding a module. Batch 64 gate 50853103772 passed.
 
 ### R33.90 — Durable key-value storage
 
@@ -2918,7 +2918,7 @@ against pinned SQLite with NULL, empty and embedded-zero blobs, rollback,
 a contending writer and early reader cleanup. A second client checked
 the committed values. Review caught a lost implicit commit error after
 `RETURNING` and silent cleanup on the wrong connection. Checked finish
-now reports both. SR-4471 tracks live execution in CI.
+now reports both. SR-4471 tracks live execution in CI. Batch 64 gate 50853103772 passed.
 
 ### R33.110 — PostgreSQL driver
 
@@ -3035,7 +3035,7 @@ The Unicode size report works again. On Linux x86-64 the linear-time
 fixture has 196,010 text bytes with `lean`, 151,794 with `smallest`
 and 256,357 with defaults. Only the default build references the
 Unicode tables. Separate generated files keep the library source pages
-under their size limit.
+under their size limit. Batch 64 gate 50853103772 passed.
 
 ### R33.165 — Interactive terminal line editing
 
@@ -3568,7 +3568,7 @@ rebuilt a stream compiler byte for byte on Debian amd64. Stripping the
 linker's temporary object names made executable comparison repeatable.
 The Landin frontend uses the new shared byte index. Native amd64 and
 emulated arm64 agreed with translation on the frontend and probes.
-Native arm64 bootstrap and the reference budgets remain unmeasured.
+Native arm64 bootstrap and the reference budgets remain unmeasured. Batch 64 gate 50853103772 passed.
 
 ### R35.30 — Choose the smallest sufficient bootstrap
 
