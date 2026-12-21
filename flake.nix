@@ -550,6 +550,10 @@
               #  The scheduled crypto comparison's reference; its dev output
               #  holds wolfssl-config, which names the library.
               wolfssl = wolfssl.dev;
+              #  The Python that loads it: the runner's own links an older
+              #  glibc than the one wolfssl was built against, and ctypes
+              #  then refuses the library (GLIBC_ABI_GNU2_TLS).
+              inherit (pkgs) python3;
               qemu-system = qemuSystem;
               gdb-multiarch = gdbMultiarch;
               cross-riscv64 = crossLane {
