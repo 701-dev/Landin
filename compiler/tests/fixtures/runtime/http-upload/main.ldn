@@ -19,7 +19,7 @@ end routing
 
 split: (wire: []u8, width: usize) -> none ! http.failure =
     mut state: io.memory_space = zeroed
-    mut one: [32]u8 = zeroed
+    mut one: [80]u8 = zeroed
     mut two: [32]u8 = zeroed
     host := io.memory_over(state, [], [], wire, one, two)
     state.read_limit = width
@@ -34,8 +34,9 @@ split: (wire: []u8, width: usize) -> none ! http.failure =
     fail http.invalid when index <> 0
     n := try http.part_head(u, host, s, fd, "abc", head)
     fail http.invalid when not text.equal_bytes(head[0..<n], "X: one\r\n\r\n")
-    first := try http.copy_part(u, host, host, s, fd, io.out(host), 32)
-    fail http.invalid when first or not text.equal_bytes(io.written(host), "a\r\n--abX\r\n--abcZ")
+    expected: []u8 = "a\r\n--abX\r\n--abcZ\r\n--abc-X\r\n--abc\rX\r\n--abc--\rX\r\n--abc--X\r\n--abc-"
+    first := try http.copy_part(u, host, host, s, fd, io.out(host), lenof expected)
+    fail http.invalid when first or not text.equal_bytes(io.written(host), expected)
     _ = try http.part_head(u, host, s, fd, "abc", head)
     last := try http.copy_part(u, host, host, s, fd, io.err(host), 3)
     fail http.invalid when not last or s.retired or not text.equal_bytes(io.written_errors(host), "two")
@@ -87,7 +88,9 @@ public main: () -> (code: i32) =
         _ = problem
         return
     end
-    wire: []u8 = "POST /a/b HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n--a\r\n32\r\nbc\r\nX: one\r\n\r\na\r\n--abX\r\n--abcZ\r\n--abc\r\n\r\ntwo\r\n--ab\r\n5\r\nc--\r\n\r\n0\r\n\r\nGET / HTTP/1.1\r\nHost: h\r\n\r\n"
+    -- HTTP chunks split the false suffixes after '-' and CR. The final
+    -- false candidate shares its trailing CRLF with the real delimiter.
+    wire: []u8 = "POST /a/b HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n--a\r\n26\r\nbc\r\nX: one\r\n\r\na\r\n--abX\r\n--abcZ\r\n--abc-\r\n9\r\nX\r\n--abc\r\r\nb\r\nX\r\n--abc--\r\r\n13\r\nX\r\n--abc--X\r\n--abc-\r\n14\r\n\r\n--abc\r\n\r\ntwo\r\n--ab\r\n5\r\nc--\r\n\r\n0\r\n\r\nGET / HTTP/1.1\r\nHost: h\r\n\r\n"
     for i in usize(1)..<lenof wire do
         code = i32(i + 1)
         split(wire, i) else (problem)
@@ -95,9 +98,9 @@ public main: () -> (code: i32) =
             return
         end
     end for
-    code = 201
+    code = 251
     return when not cancel(false)
-    code = 202
+    code = 252
     return when not cancel(true)
     code = 0
 end main

@@ -7243,7 +7243,9 @@ for this request give `http.invalid`, in either order. Methods and path
 segments compare byte for byte. The query takes no part in dispatch.
 A whole `*` segment matches one nonempty segment. For example, `/a/*`
 matches `/a/b%2Fc` and misses `/a/b/c`. Split before decoding parameters
-and keep decoded bytes separate from path syntax.
+and keep decoded bytes separate from path syntax. A wildcard also
+matches `.`, `..` and `%2e%2e`. Before using a captured segment as a
+file name, reject dot segments and path separators after decoding.
 
 For an upload, read just the request head with
 `m := try http.begin_upload(s, host, fd, head, u)`, with a fresh

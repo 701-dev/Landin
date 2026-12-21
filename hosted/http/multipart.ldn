@@ -133,14 +133,20 @@ public copy_part: (source: type is io.reader, outgoing: type is io.writer,
     mut buf: [1024]u8 = zeroed
     mut used: usize = 0
     mut left := limit
+    -- Hold the marker and a possible closing suffix until the whole
+    -- delimiter line matches (74 marker bytes and up to 4 more).
+    mut candidate: [78]u8 = zeroed
     mut matched: usize = 0
     loop do
         c := try octet(u, s, reader, fd)
-        if matched == u.width and (c == 13 or c == 45) then
-            last = c == 45
-            if last then try expect(u, s, reader, fd, "-\r\n")
-            else try expect(u, s, reader, fd, "\n")
-            end if
+        candidate[matched] = c
+        mut suffix: []u8 = "\r\n"
+        if matched >= u.width and candidate[u.width] == 45 then suffix = "--\r\n" end if
+        if (matched < u.width and c == u.marker[matched])
+          or (matched >= u.width and c == suffix[matched - u.width]) then
+            inc matched
+            if matched < u.width + lenof suffix then continue end if
+            last = lenof suffix == 4
             if last then
                 more_data := try available(u, s, reader, fd)
                 fail invalid when more_data
@@ -149,18 +155,14 @@ public copy_part: (source: type is io.reader, outgoing: type is io.writer,
             u.ready = not last
             if last then s.retired = u.closing end if
             return
-        elsif matched < u.width and c == u.marker[matched] then
-            inc matched
         else
-            -- CR occurs only at the start of the marker. On mismatch
-            -- only this new byte can begin another candidate.
+            -- A CR inside a suffix is followed only by LF on success.
+            -- On mismatch only the new byte can start another marker.
             mut count := matched + 1
             if c == 13 then count = matched end if
             for i in usize(0)..<count do
                 fail too_large when left == 0
-                if i < matched then buf[used] = u.marker[i]
-                else buf[used] = c
-                end if
+                buf[used] = candidate[i]
                 inc used
                 dec left
                 if used == lenof buf or left == 0 then
