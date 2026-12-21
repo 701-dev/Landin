@@ -1453,6 +1453,28 @@ The program prints a price list: each item's name aligned left, its
 count right-aligned under its heading, and its price, an `f64`, with two
 decimals.
 
+## core/text/locations
+
+To look up many offsets in the same file, import `core/text/locations`.
+Call `count := try locations.index_lines(source, starts)` once. The bytes
+can include malformed UTF-8. Supply one mutable `usize` slot for the start
+of the file and one after each LF, CR LF or lone CR. A short buffer gives
+`locations.exhausted`. Discard its partial contents.
+
+Keep the bytes and the filled slots unchanged. Call
+`place := try locations.locate(source, starts[0..<count], offset)` for
+each zero-based offset. Both bytes of CR LF belong to the preceding
+line. For example, in `"a\r\n"`, offset 2 is line 1, column 3, and
+offset 3 is line 2, column 1. Both coordinates count from one and the
+column counts bytes. The view `source[place.first..<place.limit]` leaves
+out the line ending. An offset beyond EOF gives `locations.outside`.
+
+[Executable example](../compiler/tests/fixtures/runtime/core-text-locations/main.ldn)
+
+The example checks every byte offset through EOF in three inputs,
+including invalid UTF-8 and consecutive line endings. It also tests
+what happens when the workspace is too small.
+
 ## core/args
 
 A program's command line read against a table the program declares, as

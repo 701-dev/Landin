@@ -1147,7 +1147,10 @@ module, and no `core` module is in an import cycle or reaches half of
   White_Space, which `core/text` holds as 25 scalars the Unicode generator
   checks, or a named scalar (D3115); and `for` walks over the parts
   between a separator, the fields between spaces and the lines, each part
-  a span of the source (D3116). A scalar encodes into
+  a span of the source (D3116). For arbitrary bytes, including malformed
+  text, `core/text/locations` indexes line starts in caller storage and
+  resolves offsets through EOF to byte columns and line extents.
+  A scalar encodes into
   a caller's buffer whole or not at all (D947). A builder over a caller's
   buffer, or one an allocator grows, takes bytes, scalars, text, host
   strings, decimals of every integer width and hexadecimal, aligned in a

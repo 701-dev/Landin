@@ -79,7 +79,8 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/fibre/stacks`, `core/gcm`, `core/hkdf`, `core/hmac`, `core/io` with its submodules `core/io/fake` and
 `core/io/signal`, `core/iter`, `core/json`, `core/line`, `core/log`, `core/map`, `core/math`,
 `core/mem`, `core/msgpack`, `core/net`, `core/panic`, `core/pool`, `core/random`,
-`core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text`, `core/time`, `core/toml`,
+`core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text` with its submodule
+`core/text/locations`, `core/time`, `core/toml`,
 `core/tree`, `core/vec` and `core/zone`. The numerical methods, and the
 complex and fixed-point numbers they use, are freestanding too and are
 available wherever `core` is, under `numeric` (D4340): `numeric/calculus`,
@@ -411,6 +412,16 @@ The fakes are a `fake.volume`, a file system in memory over the
 caller's nodes, with their paths, kinds and the room each file may grow
 into, that conforms to `reader`, `writer`, `files`, `directories` and
 `file_system` alike, and `fake.terminals` over the caller's screens.
+
+For repeated byte offsets, import `core/text/locations`. Pass the bytes
+and a mutable slice of `usize` to `locations.index_lines`. Keep the bytes
+and the filled prefix unchanged. Pass both and a zero-based offset to
+`locations.locate` for the one-based line and byte column and the
+half-open text range `first..<limit`. The range excludes CR, LF or CR LF.
+Even empty input needs one slot. A trailing terminator starts a final
+empty line. An undersized workspace gives `locations.exhausted`, and an
+offset beyond EOF gives `locations.outside`.
+
 `core/text` builds text: a `builder` over the caller's buffer, or one
 growing through an allocator the caller erases, takes typed pieces, bytes,
 text, OS strings, decimals of every width and hexadecimal, each whole or

@@ -1,7 +1,9 @@
 --  Byte coordinates even for ill-formed input. Keep the source and
 --  the populated prefix of the caller's workspace unchanged together.
 
+--- line index workspace exhausted
 public exhausted: atom
+--- offset outside the indexed source
 public outside: atom
 
 --- Fill one slot per line including an empty final line. On exhaustion
