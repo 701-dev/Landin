@@ -551,7 +551,7 @@ naming the format on x86-64, though x86-64 elapsed time was not
 measured under control; arm64 timings are within 1%. The `size`
 criterion is not met: there the table is not the cause, since D211's cost
 weighing declines the generic's three instances, which stay indirect and
-up to 3% slower on arm64; SR-4287 records it. `core/map` and `core/sort`
+up to 3% slower on arm64; `SR-4287` records it. `core/map` and `core/sort`
 retire up to 0.5% fewer instructions at `speed` (`sort-f64` 21%, a copy
 D339's budget now admits), with smaller `.text`. With `--specialize=off`
 the base and the change emit byte-identical assembly for every runtime
@@ -819,8 +819,8 @@ disagreements; part geometric means x86-64/arm64 are `methods` 1.08/0.99,
 CCX33 and 1.15x C on Cortex-X925. Regenerated `library-costs.md` with all
 new leaders attributed, updated `docs/benchmarks.md`, `docs/measurement.md`
 and the performance dashboard. The 144 `darwin-arm64` (36), `freebsd-x86-64`
-(72) and `freebsd-arm64` (36) size keys wait for the batch gate's
-`measure-size` artifacts. No library code changed. Batch 56 gate: run `50497291916`.
+(72) and `freebsd-arm64` (36) size keys for `library-wire` and `library-crypto`
+were recorded in `c8be8fe55` from gate 50591852344. No library code changed. Batch 56 gate: run `50497291916`.
 
 ### R22.116 — An exact high product in `trig_f32`
 
@@ -2046,7 +2046,7 @@ bytes and HKDF-SHA-512 keeps 3,880 of 4,096 stack bytes (216 spare,
 since R29.50), and the existing crypto fixtures moved by at most 524
 flash and 48 stack bytes. Ed25519 signing at none/off on RV32 is a D698
 lane limit (Q-1382), and firmware reports entries without depths
-(Q-1381); SR-2145 and SR-4386 hold what this met. Gate run 50627473025
+(Q-1381); SR-2145 and `SR-4386` hold what this met. Gate run 50627473025
 passed (73 jobs).
 
 ### R29.90 — A function's frame and scratch registers cleared on return
