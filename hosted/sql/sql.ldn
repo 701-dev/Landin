@@ -63,8 +63,12 @@ public driver: type = concept (provider: type)
     --- on the same row. The copy survives step and finish.
     column: (self: provider, s: statement, index: usize, into: []mut u8)
             -> (item: value) ! failure
-    --- Release a statement, including any current row.
-    finish: (self: provider, inout s: statement) -> none
+    --- Release the statement and report any completion error. The owner
+    --- consumes it even on failure. A different connection fails invalid
+    --- and leaves it live. Finishing a released statement does nothing.
+    --- Check completion before reporting a write successful, since even
+    --- after returning a row an implicit commit can still fail.
+    finish: (self: provider, inout s: statement) -> none ! failure
     --- Apply a transaction boundary.
     transact: (self: provider, change: action) -> none ! failure
     --- True while the connection has an open transaction.
@@ -75,7 +79,8 @@ end driver
 public execute: (provider: type is driver, db: provider, source: []u8)
                 -> none ! failure =
     mut s := try provider.prepare(db, source)
-    defer provider.finish(db, s)
+    defer provider.finish(db, s) else none
     row := try provider.step(db, s)
     fail invalid when row
+    try provider.finish(db, s)
 end execute

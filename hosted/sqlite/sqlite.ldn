@@ -146,11 +146,13 @@ column: (self: connection, s: sql.statement, index: usize, into: []mut u8)
     end if
 end column
 
-finish: (self: connection, inout s: sql.statement) -> none =
-    if self.handle == s.owner then
-        _ = sqlite3_finalize(s.handle)
-        s = zeroed
-    end if
+finish: (self: connection, inout s: sql.statement) -> none ! sql.failure =
+    return when s.handle == 0
+    fail sql.invalid when self.handle <> s.owner
+    -- Finalize destroys the statement even if the implicit commit fails.
+    rc := sqlite3_finalize(s.handle)
+    s = zeroed
+    try check_result(rc)
 end finish
 
 active: (self: connection) -> (yes: bool) =

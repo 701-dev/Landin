@@ -7210,7 +7210,7 @@ for a command without parameters or rows. A command that returns a row
 can already have changed the database when `execute` reports `invalid`.
 
 For a query, call `provider.prepare(db, source)` and immediately arrange
-`defer provider.finish(db, s)`. Keep one mutable statement and use it
+`defer provider.finish(db, s) else none`. Keep one mutable statement and use it
 only with that connection. Bind positions starting at one before the first
 step. Rebinding replaces the old value. The driver copies the bytes, so
 the input may change as soon as the call returns. Unbound positions and
@@ -7220,6 +7220,14 @@ While `provider.step(db, s)` returns true, read columns starting at zero.
 Only the current row is available. If a column needs more space, retry
 with a larger buffer before stepping again. The copy belongs to the caller.
 After false or a step error, finish the statement. Prepare again to repeat.
+
+For writes, step until false and check `try provider.finish(db, s)` before
+reporting success. The deferred call only protects early exits. A write
+with `RETURNING` can yield a row and still fail to commit. If you stop
+at that row, check `finish` explicitly to catch the error. Finishing on
+the owning connection releases the statement even on failure. Repeating
+the call is harmless. Another connection reports `sql.invalid` and leaves
+the statement for its owner to finish.
 
 Serialize calls on a connection. Use `provider.transact(db, sql.start)`,
 then commit or roll back after finishing the statements. A failed commit
@@ -7234,7 +7242,7 @@ The inventory client binds six values and reads them back after rollback.
 
 `sqlite.open` opens or creates a database. Use `:memory:` for a private
 database in memory. Arrange `defer sqlite.close(db) else none` after opening.
-Close explicitly to check the result. A live statement prevents closing,
+Close explicitly to check the result. A live statement makes close return `sql.busy` with the connection still open,
 and a successful close rolls back uncommitted changes. A second close on
 the cleared handle does nothing. Keep one owner of each handle.
 
@@ -7249,6 +7257,8 @@ with `--link=libc` and use `-L DIR` for the directory containing
 x86-64 shell, run `./scripts/dev-build.sh` and then
 `./compiler/tests/sqlite.sh`. The latter gets SQLite from the locked
 Nix packages, checks the linked library and runs in a temporary directory.
+Use `VALGRIND=1 ./compiler/tests/sqlite.sh` to check the client for memory
+errors and leaks.
 
 [Executable example](../compiler/tests/fixtures/end-to-end/sqlite-inventory/main.ldn)
 

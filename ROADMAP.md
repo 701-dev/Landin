@@ -2901,7 +2901,9 @@ Done: `hosted/sql` defines statement, binding, row and transaction
 lifetimes. The optional `hosted/sqlite` driver ran the inventory client
 against pinned SQLite with NULL, empty and embedded-zero blobs, rollback,
 a contending writer and early reader cleanup. A second client checked
-the committed values.
+the committed values. Review caught a lost implicit commit error after
+`RETURNING` and silent cleanup on the wrong connection. Checked finish
+now reports both. SR-4471 tracks live execution in CI.
 
 ### R33.110 — PostgreSQL driver
 

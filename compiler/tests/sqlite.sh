@@ -11,7 +11,11 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 ldd ./client > libraries
 grep -F "=> $sqlite/lib/libsqlite3.so " libraries
-./client
+if [[ ${VALGRIND:-0} == 1 ]]; then
+    valgrind --error-exitcode=77 --leak-check=full ./client
+else
+    ./client
+fi
 python3 - <<'PY'
 import sqlite3
 
