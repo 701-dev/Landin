@@ -1,0 +1,55 @@
+import compiler/tests/tls/peer
+import core/tls
+import core/text
+
+public main: () -> (code: i32) =
+    mut client: [1024]u8 = zeroed
+    mut server: [2048]u8 = zeroed
+    mut c: usize = 0
+    mut s: usize = 0
+    code = 1
+    peer.run(false, "", client, peer.issued, "h2", c) else (e)
+        if e == tls.truncated then code = 2 end if
+    end
+    return when code <> 2 or c < 50
+    -- Empty session ID, four suite bytes. Even when offered AES first,
+    -- the server must select ChaCha20-Poly1305.
+    return when not text.equal_bytes(client[43..<50], [0, 0, 4, 19, 3, 19, 1])
+    client[47] = 1
+    client[49] = 3
+    peer.run(true, client[0..<c], server, peer.issued, "h2", s) else (e)
+        if e == tls.truncated then code = 12 end if
+    end
+    return when code <> 12 or s < 51 or not text.equal_bytes(server[44..<46], [19, 3])
+    -- Replace the first ServerHello extension with an unsolicited type.
+    mut reply: [1024]u8 = zeroed
+    mut used: usize = 0
+    server[49] = 255
+    peer.run(false, server[0..<s], reply, peer.issued, "h2", used) else (e)
+        if e == tls.invalid then code = 13 end if
+    end
+    return when code <> 13 or used <> c + 7 or not text.equal_bytes(reply[c..<used], [21, 3, 3, 0, 2, 2, 110])
+    -- At most eight consecutive compatibility records may be ignored.
+    ccs: [6]u8 = [20, 3, 3, 0, 1, 1]
+    for i in usize(0)..<54 do server[i] = ccs[i % 6] end for
+    peer.run(false, server[0..<48], reply, peer.issued, "h2", used) else (e)
+        if e == tls.truncated then code = 14 end if
+    end
+    return when code <> 14 or used <> c
+    peer.run(false, server[0..<54], reply, peer.issued, "h2", used) else (e)
+        if e == tls.invalid then code = 15 end if
+    end
+    return when code <> 15 or used <> c + 7 or not text.equal_bytes(reply[c..<used], [21, 3, 3, 0, 2, 2, 10])
+    client[47] = 3
+    client[49] = 1
+    peer.run(true, client[0..<c], server, peer.issued, "http/1.1", s) else (e)
+        if e == tls.invalid then code = 3 end if
+    end
+    return when code <> 3 or not text.equal_bytes(server[0..<s], [21, 3, 3, 0, 2, 2, 120])
+    client[5] = 2
+    peer.run(true, client[0..<c], server, peer.issued, "h2", s) else (e)
+        if e == tls.invalid then code = 11 end if
+    end
+    return when code <> 11 or not text.equal_bytes(server[0..<s], [21, 3, 3, 0, 2, 2, 10])
+    code = 42
+end main

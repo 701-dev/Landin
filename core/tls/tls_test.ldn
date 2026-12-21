@@ -110,3 +110,63 @@ test_server_flight_alerts: (inout each: test.case) -> none ! failure =
                               11, 0, 0, 14, 0, 0, 0, 10, 0, 0, 1, 1, 0, 4, 250, 250, 0, 0],
                        0, true, 110, "unsolicited CertificateEntry extension")
 end test_server_flight_alerts
+
+-- Exercise the server's second read after valid application data. Start
+-- with paired test traffic keys so each malformed close needs no handshake.
+close_record: (inout each: test.case, length: usize, cut: usize, alert: u8,
+               label: []u8) -> none ! failure =
+    mut client: stream = zeroed
+    mut server: stream = zeroed
+    client.tx.key[0] = 1
+    server.rx.key[0] = 1
+    server.tx.key[0] = 2
+    client.rx.key[0] = 2
+    client.live = true
+    server.live = true
+    server.server_side = true
+    mut wire: [64]u8 = zeroed
+    mut errors: [1]u8 = zeroed
+    mut sent: io.memory_space = zeroed
+    source := io.memory_over(sent, [], [], "", wire, errors)
+    sender: any io.world = any(addr source)
+    out_link: transport = (reader: sender, input: sender.input(), writer: sender, output: sender.out())
+    try write(client, out_link, "hello")
+    start := sent.output_used
+    try close(client, out_link)
+    put16(wire, start + 3, length)
+    if alert == 20 then wire[sent.output_used - 1] = wire[sent.output_used - 1] ^ 1 end if
+
+    mut reply: [64]u8 = zeroed
+    mut state: io.memory_space = zeroed
+    host := io.memory_over(state, [], [], wire[0..<sent.output_used - cut], reply, errors)
+    state.read_limit = 1
+    world: any io.world = any(addr host)
+    link: transport = (reader: world, input: world.input(), writer: world, output: world.out())
+    mut data: [5]u8 = zeroed
+    n := try read(server, link, data)
+    test.equal_bytes(each, data[0..<n], "hello")
+    mut refused := false
+    _ = read(server, link, data) else (e)
+        refused = (alert == 0 and e == truncated) or (alert <> 0 and e == invalid)
+        usize(0)
+    end
+    test.check(each, refused and not server.live, label)
+    if alert == 0 then
+        test.check(each, state.output_used == 0, label)
+        return
+    end if
+    test.check(each, state.output_used == 24, label)
+    return when state.output_used <> 24
+    mut plain: [3]u8 = zeroed
+    try unprotect(client.rx, reply[0..<5], reply[5..<24], plain)
+    test.equal_bytes(each, plain, [2, alert, 21])
+end close_record
+
+test_close_record: (inout each: test.case) -> none ! failure =
+    try close_record(each, 19, 1, 0, "truncated close")
+    try close_record(each, 19, 0, 20, "bad close tag")
+    -- A header alone at the inner plaintext limit needs a body.
+    -- One more byte fails at the header with record_overflow.
+    try close_record(each, 16401, 19, 0, "maximum record length")
+    try close_record(each, 16402, 19, 22, "oversized record")
+end test_close_record

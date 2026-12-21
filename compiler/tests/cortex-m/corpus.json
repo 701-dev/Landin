@@ -6669,6 +6669,11 @@
       "mode": "refuse",
       "reason": "The program asserts compiler.c_runtime, which firmware never has: it is the --link=libc counterpart of runtime/thread-storage-holds-its-instance, which runs on Cortex-M0, where thread storage is ordinary module storage."
     },
+    "runtime/tls-hello": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The stream uses about 49 KiB of static RAM, beyond the constrained reference map. Negotiation uses a further 32 KiB message buffer on the stack."
+    },
     "runtime/tour-line-count": {
       "codes": [
         "L0015"
