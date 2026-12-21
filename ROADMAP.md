@@ -2915,6 +2915,36 @@ engines through their ODBC drivers. Check bound parameters, NULL, Unicode,
 binary data, rollback, unsupported operations and cleanup after errors.
 Build and run a client using only the SQLite driver without ODBC installed.
 
+### R33.116 — CouchDB document client
+
+Status: planned
+Depends on: R33.40
+
+Use the existing JSON and HTTP facilities for an optional hosted CouchDB
+client. Support document creation, lookup, revision-aware updates and
+deletion, plus paginated Mango queries. Return revision conflicts to the
+caller without silently overwriting changes.
+
+Exit evidence: against a pinned CouchDB instance, round-trip documents,
+page through a query and show that a stale update leaves the newer
+revision intact. Distinguish missing documents from connection failures.
+
+### R33.117 — MongoDB document client
+
+Status: planned
+Depends on: R33.10
+
+Wrap the MongoDB C driver in an optional hosted package. Leave the wire
+protocol, TLS and server selection to the driver. Expose BSON documents,
+CRUD operations and batched find cursors. Support direct connections and
+access through a `mongos` router. Preserve BSON types and document buffer
+lifetimes. Keep both document clients independent of the SQL interface.
+
+Exit evidence: run the same client against a standalone MongoDB server
+and a sharded collection through `mongos`. Round-trip ObjectIds, dates
+and binary fields, verify duplicate-key errors and release cursors on
+early exit. Check that unused clients add no driver dependencies.
+
 ### R33.120 — Additional data formats
 
 Status: planned
