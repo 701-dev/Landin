@@ -2900,6 +2900,51 @@ Implement the SQL contract over verified TLS.
 Exit evidence: run shared driver cases against a local PostgreSQL instance
 and check cancellation, disconnect and transaction recovery.
 
+### R33.115 — Database-independent SQL access through ODBC
+
+Status: planned
+Depends on: R33.100
+
+Add an optional hosted driver for the shared SQL interface through an
+ODBC driver manager. Let callers select the data source at runtime.
+Expose driver capabilities and SQLSTATE diagnostics. Keep driver-specific
+SQL and connection settings outside the shared interface.
+
+Exit evidence: run the same client unchanged against two different database
+engines through their ODBC drivers. Check bound parameters, NULL, Unicode,
+binary data, rollback, unsupported operations and cleanup after errors.
+Build and run a client using only the SQLite driver without ODBC installed.
+
+### R33.116 — CouchDB document client
+
+Status: planned
+Depends on: R33.40
+
+Use the existing JSON and HTTP facilities for an optional hosted CouchDB
+client. Support document creation, lookup, revision-aware updates and
+deletion, plus paginated Mango queries. Return revision conflicts to the
+caller without silently overwriting changes.
+
+Exit evidence: against a pinned CouchDB instance, round-trip documents,
+page through a query and show that a stale update leaves the newer
+revision intact. Distinguish missing documents from connection failures.
+
+### R33.117 — MongoDB document client
+
+Status: planned
+Depends on: R33.10
+
+Wrap the MongoDB C driver in an optional hosted package. Leave the wire
+protocol, TLS and server selection to the driver. Expose BSON documents,
+CRUD operations and batched find cursors. Support direct connections and
+access through a `mongos` router. Preserve BSON types and document buffer
+lifetimes. Keep both document clients independent of the SQL interface.
+
+Exit evidence: run the same client against a standalone MongoDB server
+and a sharded collection through `mongos`. Round-trip ObjectIds, dates
+and binary fields, verify duplicate-key errors and release cursors on
+early exit. Check that unused clients add no driver dependencies.
+
 ### R33.120 — Additional data formats
 
 Status: planned
@@ -2951,6 +2996,22 @@ in the existing regular expression engines.
 
 Exit evidence: compare all scalars to pinned Unicode data, enable the
 corresponding upstream regex cases and measure lean builds without tables.
+
+### R33.165 — Interactive terminal line editing
+
+Status: planned
+Depends on: R33.10
+
+Provide a reusable hosted line editor with prompts, cursor and word
+movement, insertion and deletion, searchable history and caller-supplied
+tab completion. Edit UTF-8 by grapheme cluster. Let callers disable history
+per prompt. Read plain lines without prompts or escape sequences when
+input is redirected.
+
+Exit evidence: replay editing, search, completion and resize sessions
+through a pseudo-terminal, including combining marks and wide characters.
+Check that interrupted reads, EOF and errors restore terminal settings,
+that excluded input stays out of history and that piped input works.
 
 ### R33.170 — Sparse direct methods
 
@@ -3560,7 +3621,8 @@ leaves the next run usable.
 Status: planned
 Depends on: R40.10
 
-Use one evaluation model for the terminal REPL and notebook cells. Specify
+Use the R33.165 line editor for interactive terminal input. Share one
+evaluation model between the terminal REPL and notebook cells. Specify
 binding lifetime, capability inputs, redefinition, failed cells and reset.
 Let users rerun a notebook from a fresh session with ordered inputs and
 expected results.
