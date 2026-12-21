@@ -71,9 +71,9 @@
   },
   "armv8-a/none-all/library-crypto": {
    "sections": {
-    "__TEXT,__text": 624288,
+    "__TEXT,__text": 676356,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 5259,
+    "__TEXT,__const": 5739,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -332,9 +332,9 @@
   },
   "armv8-a/none-auto/library-crypto": {
    "sections": {
-    "__TEXT,__text": 624288,
+    "__TEXT,__text": 676356,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 5259,
+    "__TEXT,__const": 5739,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -594,9 +594,9 @@
   },
   "armv8-a/none-off/library-crypto": {
    "sections": {
-    "__TEXT,__text": 625160,
+    "__TEXT,__text": 677228,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 5259,
+    "__TEXT,__const": 5739,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -855,9 +855,9 @@
   },
   "armv8-a/size-all/library-crypto": {
    "sections": {
-    "__TEXT,__text": 131672,
+    "__TEXT,__text": 139512,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -1116,9 +1116,9 @@
   },
   "armv8-a/size-auto/library-crypto": {
    "sections": {
-    "__TEXT,__text": 131672,
+    "__TEXT,__text": 139512,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -1378,9 +1378,9 @@
   },
   "armv8-a/size-off/library-crypto": {
    "sections": {
-    "__TEXT,__text": 132168,
+    "__TEXT,__text": 140008,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -1639,9 +1639,9 @@
   },
   "armv8-a/speed-all/library-crypto": {
    "sections": {
-    "__TEXT,__text": 135696,
+    "__TEXT,__text": 142800,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -1900,9 +1900,9 @@
   },
   "armv8-a/speed-auto/library-crypto": {
    "sections": {
-    "__TEXT,__text": 135696,
+    "__TEXT,__text": 142800,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -2162,9 +2162,9 @@
   },
   "armv8-a/speed-off/library-crypto": {
    "sections": {
-    "__TEXT,__text": 137400,
+    "__TEXT,__text": 144472,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -2423,9 +2423,9 @@
   },
   "armv8.1-a/none-all/library-crypto": {
    "sections": {
-    "__TEXT,__text": 624256,
+    "__TEXT,__text": 676324,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 5259,
+    "__TEXT,__const": 5739,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -2684,9 +2684,9 @@
   },
   "armv8.1-a/none-auto/library-crypto": {
    "sections": {
-    "__TEXT,__text": 624256,
+    "__TEXT,__text": 676324,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 5259,
+    "__TEXT,__const": 5739,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -2946,9 +2946,9 @@
   },
   "armv8.1-a/none-off/library-crypto": {
    "sections": {
-    "__TEXT,__text": 625128,
+    "__TEXT,__text": 677196,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 5259,
+    "__TEXT,__const": 5739,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -3207,9 +3207,9 @@
   },
   "armv8.1-a/size-all/library-crypto": {
    "sections": {
-    "__TEXT,__text": 131640,
+    "__TEXT,__text": 139480,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -3468,9 +3468,9 @@
   },
   "armv8.1-a/size-auto/library-crypto": {
    "sections": {
-    "__TEXT,__text": 131640,
+    "__TEXT,__text": 139480,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -3730,9 +3730,9 @@
   },
   "armv8.1-a/size-off/library-crypto": {
    "sections": {
-    "__TEXT,__text": 132136,
+    "__TEXT,__text": 139976,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -3991,9 +3991,9 @@
   },
   "armv8.1-a/speed-all/library-crypto": {
    "sections": {
-    "__TEXT,__text": 135480,
+    "__TEXT,__text": 142552,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -4252,9 +4252,9 @@
   },
   "armv8.1-a/speed-auto/library-crypto": {
    "sections": {
-    "__TEXT,__text": 135480,
+    "__TEXT,__text": 142552,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
@@ -4514,9 +4514,9 @@
   },
   "armv8.1-a/speed-off/library-crypto": {
    "sections": {
-    "__TEXT,__text": 137368,
+    "__TEXT,__text": 144440,
     "__TEXT,__stubs": 120,
-    "__TEXT,__const": 4908,
+    "__TEXT,__const": 5388,
     "__TEXT,__landin_id": 64,
     "__DATA_CONST,__got": 80,
     "__DATA_CONST,__const": 384,
