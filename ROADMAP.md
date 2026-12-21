@@ -2855,7 +2855,7 @@ and show a stalled stream leaves others progressing within memory limits.
 
 ### R33.60 — Routing and multipart bodies
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Dispatch by method and path and stream multipart uploads to supplied sinks.
