@@ -1,0 +1,150 @@
+import core/sha2
+import core/hmac
+import core/chacha
+import core/gcm
+import core/mem
+
+traffic: type = struct
+    aes: bool
+    key: [32]u8
+    iv: [12]u8
+    seq: u64
+    secret: [32]u8
+end traffic
+
+-- RFC 8446 section 7.1. HKDF-Extract and Finished both use HMAC directly.
+key_mac: (key: []u8, input: []u8, dst: []mut u8) -> none =
+    mut s: hmac.state_256 = zeroed
+    hmac.init_256(s, key)
+    hmac.update_256(s, input)
+    hmac.finalize_256(s, dst)
+end key_mac
+
+-- Every requested expansion fits one SHA-256 block. Stream HkdfLabel
+-- followed by the single HKDF block counter into the keyed hash.
+key_expand: (secret: []u8, label: []u8, context: []u8, dst: []mut u8) -> none =
+    header: [3]u8 = [0, u8(lenof dst), u8(6 + lenof label)]
+    size: [1]u8 = [u8(lenof context)]
+    counter: [1]u8 = [1]
+    mut s: hmac.state_256 = zeroed
+    hmac.init_256(s, secret)
+    hmac.update_256(s, header)
+    hmac.update_256(s, "tls13 ")
+    hmac.update_256(s, label)
+    hmac.update_256(s, size)
+    hmac.update_256(s, context)
+    hmac.update_256(s, counter)
+    mut block: [32]u8 = zeroed
+    hmac.finalize_256(s, block)
+    for i in 0..<lenof dst do dst[i] = block[i] end for
+    mem.zero_explicit(block)
+end key_expand
+
+-- Both suites use SHA-256. HKDF includes the output length in the
+-- label, so deriving a longer key and taking its prefix would be wrong.
+record_keys: (secret: []u8, inout keys: traffic) -> none =
+    if keys.aes then
+        key_expand(secret, "key", "", keys.key[0..<16])
+    else
+        key_expand(secret, "key", "", keys.key)
+    end if
+    key_expand(secret, "iv", "", keys.iv)
+    keys.seq = 0
+end record_keys
+
+key_install: (base: []u8, label: []u8, digest: []u8, handshake: bool,
+              inout keys: traffic) -> none =
+    mut secret: [32]u8 = zeroed
+    key_expand(base, label, digest, secret)
+    record_keys(secret, keys)
+    if handshake then
+        key_expand(secret, "finished", "", keys.secret)
+    else
+        place(keys.secret, 0, secret)
+    end if
+    mem.zero_explicit(secret)
+end key_install
+
+-- Keep the application traffic secret for peer-initiated KeyUpdate.
+advance: (inout keys: traffic) -> none =
+    mut next_secret: [32]u8 = zeroed
+    key_expand(keys.secret, "traffic upd", "", next_secret)
+    record_keys(next_secret, keys)
+    keys.secret = next_secret
+    mem.zero_explicit(next_secret)
+end advance
+
+-- Without a PSK, initial salt and input are zero. "derived" uses Hash(empty).
+handshake_keys: (shared: []u8, transcript: sha2.state_256, master: []mut u8,
+                 inout client_keys: traffic, inout server_keys: traffic) -> none =
+    zeros: [32]u8 = zeroed
+    mut empty: [32]u8 = zeroed
+    mut initial := sha2.new_256()
+    sha2.finalize_256(initial, empty)
+    mut secret: [32]u8 = zeroed
+    mut salt: [32]u8 = zeroed
+    key_mac(zeros, zeros, secret)
+    key_expand(secret, "derived", empty, salt)
+    key_mac(salt, shared, secret)
+    mut snapshot := transcript
+    mut digest: [32]u8 = zeroed
+    sha2.finalize_256(snapshot, digest)
+    key_install(secret, "c hs traffic", digest, true, client_keys)
+    key_install(secret, "s hs traffic", digest, true, server_keys)
+    key_expand(secret, "derived", empty, salt)
+    mem.zero_explicit(secret)
+    key_mac(salt, zeros, master)
+    mem.zero_explicit(salt)
+end handshake_keys
+
+application_keys: (master: []u8, transcript: sha2.state_256,
+                   inout client_keys: traffic, inout server_keys: traffic) -> none =
+    mut snapshot := transcript
+    mut digest: [32]u8 = zeroed
+    sha2.finalize_256(snapshot, digest)
+    key_install(master, "c ap traffic", digest, false, client_keys)
+    key_install(master, "s ap traffic", digest, false, server_keys)
+end application_keys
+
+finished: (keys: traffic, transcript: sha2.state_256, dst: []mut u8) -> none =
+    mut snapshot := transcript
+    mut digest: [32]u8 = zeroed
+    sha2.finalize_256(snapshot, digest)
+    key_mac(keys.secret, digest, dst)
+end finished
+
+-- RFC 8446 section 5.3. Pad the big-endian sequence on the left,
+-- reserving the last value so the next increment can never wrap.
+key_nonce: (keys: traffic, nonce: []mut u8) -> none ! invalid =
+    -- Stop below the AES-GCM usage limit in RFC 8446 section 5.5.
+    fail invalid when keys.aes and keys.seq >= 16777216
+    fail invalid when keys.seq == 18446744073709551615
+    for byte, i in keys.iv do nonce[i] = byte end for
+    for i in usize(0)..<8 do
+        nonce[11 - i] = nonce[11 - i] ^ u8((keys.seq >> (u64(i) << 3)) & 255)
+    end for
+end key_nonce
+
+protect: (inout keys: traffic, header: []u8, plain: []u8, dst: []mut u8) -> none ! invalid =
+    mut nonce: [12]u8 = zeroed
+    try key_nonce(keys, nonce)
+    n := lenof plain
+    if keys.aes then
+        gcm.seal(keys.key[0..<16], nonce, header, plain, dst[0..<n], dst[n..<lenof dst])
+    else
+        chacha.seal(keys.key, nonce, header, plain, dst[0..<n], dst[n..<lenof dst])
+    end if
+    inc keys.seq
+end protect
+
+unprotect: (inout keys: traffic, header: []u8, cipher: []u8, dst: []mut u8) -> none ! invalid =
+    mut nonce: [12]u8 = zeroed
+    try key_nonce(keys, nonce)
+    n := lenof dst
+    if keys.aes then
+        fail invalid when not gcm.open(keys.key[0..<16], nonce, header, cipher[0..<n], dst, cipher[n..<lenof cipher])
+    else
+        fail invalid when not chacha.open(keys.key, nonce, header, cipher[0..<n], dst, cipher[n..<lenof cipher])
+    end if
+    inc keys.seq
+end unprotect

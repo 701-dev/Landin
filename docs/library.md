@@ -35,6 +35,7 @@ module's own section follows them, grouped by namespace.
 | Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite) or [hosted/odbc](../hosted/odbc) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
+| Connect or accept a TLS 1.3 stream | [core/tls](../core/tls) |
 | Check an Ed25519 certificate chain | [core/x509](../core/x509), [hosted/trust](../hosted/trust) |
 | Encrypt, and agree on a key | [core/chacha](../core/chacha), [core/gcm](../core/gcm), [core/curve25519](../core/curve25519) |
 | Operate on bits, read integers in a byte order, or keep a set of flags | [core/bits](../core/bits) |
@@ -3502,6 +3503,64 @@ without a context or prehash. See the [verification limits](crypto-verification.
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-curve25519/main.ldn)
 · [Signing](../compiler/tests/fixtures/runtime/crypto-ed25519-sign/main.ldn)
 · [Verification](../compiler/tests/fixtures/runtime/crypto-ed25519-verify/main.ldn)
+
+## core/tls
+
+Use one zeroed `tls.stream` and one `tls.transport` per connection.
+The transport pairs an `any io.reader` and its input handle with an
+`any io.writer` and its output handle. Keep both alive, use the same
+transport throughout and serialize calls. The provider handles waiting
+and timeouts. Never copy a live stream. Register `defer tls.wipe(s)`
+before negotiating to clear keys and buffered plaintext on every exit.
+
+Supply **64 fresh cryptographically random bytes** for each handshake.
+The first half supplies the X25519 scalar and the rest the hello random.
+Keep the input private, clear it after use and never reuse it. Supply the
+same application protocol at both ends, for example `"http/1.1"`. The
+peer must agree by ALPN. The server can select its configured protocol
+from a longer list.
+
+- Call `tls.connect(s, link, entropy, protocol, root, now, name)` with a
+  trusted DER anchor, UTC seconds since 1970 and the intended server DNS
+  name. The client sends that name in SNI and applies the
+  [certificate rules](../core/x509) before accepting the server's proof.
+- Call `tls.accept(s, link, entropy, protocol, chain, seed)` with one
+  server identity. Pass the leaf and up to two intermediates in issuer
+  order, omitting the root, and the leaf's private 32-byte Ed25519 seed.
+  Protect that seed separately. The server authenticates no clients.
+
+`tls.write(s, link, bytes)` sends all bytes in records of up to 16 KiB.
+`tls.read(s, link, dst)` returns a count. With a nonempty destination,
+zero means the peer sent an authenticated close alert. `tls.close(s, link)`
+closes the sending direction. Continue reading until peer closure when
+the application requires complete input. Close the underlying handles
+yourself. Discard the connection on any failure, including
+`tls.truncated` for unexpected EOF, `io.io_failed`, a certificate refusal
+or `tls.invalid` for other profile, framing and authentication failures.
+A failed write may have sent a prefix.
+
+This bounded [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446) profile
+requires X25519 in the initial hello and Ed25519 signatures. The client
+offers `TLS_CHACHA20_POLY1305_SHA256` before `TLS_AES_128_GCM_SHA256`.
+The server selects ChaCha20-Poly1305 whenever offered, even when the
+peer lists AES first. The stream responds to peer `KeyUpdate` requests
+but never initiates one. AES-128-GCM stops after 2^24 sent records under
+one key. The same limit applies independently to received records.
+Reconnect before either limit unless a peer update has refreshed that key.
+
+The profile accepts at most 64 hello extensions, 64 key shares and eight
+consecutive compatibility ChangeCipherSpec records during negotiation.
+There is no retry, PSK offer, early data, resumption or client certificate
+exchange. Clients validate session tickets before discarding them. This
+profile requires a nonempty ticket nonce even though RFC 8446 allows an
+empty one. The stream occupies about 49 KiB including
+two record buffers and send scratch. Negotiation uses a further 32 KiB
+message buffer on the stack plus cryptographic working storage. Check
+the target's stack budget before use. The primitive checks do not
+establish constant-time execution or stack erasure for the whole stream.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-tls/main.ldn)
+· [Duplex peer](../scripts/crypto/tls.ldn)
 
 ## core/x509
 
@@ -7269,6 +7328,45 @@ thread over a loopback connection:
 | `chunked`, `has_length` | Whether the head carried `Transfer-Encoding: chunked`, or a Content-Length. A response to HEAD keeps them though no body is read. |
 | `closing` | Whether the message ends the connection. |
 | `head_only` | Whether the message is a response that cannot carry a body: to a HEAD request, or with status 1xx, 204 or 304. Its `size` is zero whatever its head advertised. A request without a body has `head_only` false and `size` zero. |
+
+### Dispatch and multipart uploads
+
+Pass the method and request target from the head to
+`http.dispatch(routes, method, target)`. It returns the index of the
+matching `http.route`, or `lenof routes` if none matches. Two matches
+for this request give `http.invalid`, in either order. Methods and path
+segments compare byte for byte. The query takes no part in dispatch.
+A whole `*` segment matches one nonempty segment. For example, `/a/*`
+matches `/a/b%2Fc` and misses `/a/b/c`. Split before decoding parameters
+and keep decoded bytes separate from path syntax. A wildcard also
+matches `.`, `..` and `%2e%2e`. Before using a captured segment as a
+file name, reject dot segments and path separators after decoding.
+
+For an upload, read just the request head with
+`m := try http.begin_upload(s, host, fd, head, u)`, with a fresh
+`http.upload` for `u`. Dispatch using `head[0..<m.method_end]` and
+`head[m.method_end + 1..<m.target_end]`. Check Content-Type and extract
+its unquoted boundary before reusing the head buffer. The caller owns
+that parsing and the policy for part headers and file names.
+
+1. Call `n := try http.part_head(u, host, s, fd, boundary, fields)`.
+   Inspect `fields[0..<n]`, including the final blank line. Choose a
+   writer and file for this part.
+2. Call `last := try http.copy_part(u, host, writer, s, fd, file, limit)`.
+   The limit counts payload bytes for this part. Repeat from step one
+   with the same boundary until `last` is true.
+
+The reader accepts Content-Length and chunked framing. Each part uses
+CRLF lines and the final delimiter ends in `--` and CRLF. Omit preamble,
+epilogue and delimiter padding. The boundary has 1 to 70 bytes.
+The caller's buffer bounds part headers. Bound the number of parts and
+the total bytes in the application. The stream stays retired until the
+last part and the end of the HTTP body agree. A writer failure, malformed
+body or limit breach can leave partial output. Discard it and close the
+connection without draining the rest. On success check `s.retired`
+before reading another request.
+
+[Executable upload example](../compiler/tests/fixtures/runtime/http-upload/main.ldn)
 
 ### Who owns what
 

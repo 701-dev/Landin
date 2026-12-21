@@ -299,13 +299,8 @@ chunks: (inout s: stream, reader: any io.reader, fd: io.file, out: []mut u8)
     end loop
 end chunks
 
---- Read one request (response false) or one response. For responses set
---- for_head from the corresponding request. Consume informational replies
---- separately. Supply disjoint head and body buffers. Close on failure.
-public receive: (provider: type is io.reader, inout s: stream, host: provider, fd: io.file,
-                 response: bool, for_head: bool, head: []mut u8, body: []mut u8)
-                -> (m: message) ! failure =
-    reader: any io.reader = any(addr host)
+read_head: (inout s: stream, reader: any io.reader, fd: io.file, response: bool,
+            for_head: bool, head: []mut u8) -> (m: message) ! failure =
     fail invalid when s.retired
     s.retired = true
     mut n: usize = 0
@@ -317,6 +312,16 @@ public receive: (provider: type is io.reader, inout s: stream, host: provider, f
         if got == 2 then break end if
     end loop
     m = try parse(head[0..<n], response, for_head)
+end read_head
+
+--- Read one request (response false) or one response. For responses set
+--- for_head from the corresponding request. Consume informational replies
+--- separately. Supply disjoint head and body buffers. Close on failure.
+public receive: (provider: type is io.reader, inout s: stream, host: provider, fd: io.file,
+                 response: bool, for_head: bool, head: []mut u8, body: []mut u8)
+                -> (m: message) ! failure =
+    reader: any io.reader = any(addr host)
+    m = try read_head(s, reader, fd, response, for_head, head)
     if not m.head_only then
         if m.chunked then
             m.size = try chunks(s, reader, fd, body)
