@@ -1,11 +1,11 @@
 import core/compress
 import core/io
 
---- Bad signature, chunk, compressed data or scanline.
+--- bad signature, chunk, compressed data or scanline
 public invalid: atom
---- Unsupported image format or critical chunk
+--- unsupported image format or critical chunk
 public unsupported: atom
---- Insufficient storage, invalid stride or size outside the target range
+--- insufficient storage, invalid stride or size outside the target range
 public limit: atom
 
 --- Channels in byte order are gray, gray-alpha, RGB or RGBA (1 through 4).

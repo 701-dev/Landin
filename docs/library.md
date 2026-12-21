@@ -3229,7 +3229,11 @@ in `rows`. This includes the filter byte on every row. Discard partial
 output on failure. `png.limit` covers size overflow, short buffers and
 short strides. `png.invalid` covers malformed image data and
 `png.unsupported` covers unsupported formats and unknown critical chunks.
-See the [round trip with padding](../compiler/tests/fixtures/runtime/codec-png/main.ldn).
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-png/main.ldn)
+
+The example sizes a grayscale image from its header. See also the
+[round trip with padding](../compiler/tests/fixtures/runtime/codec-png/main.ldn).
 
 ## core/compress
 
