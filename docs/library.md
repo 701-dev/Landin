@@ -7086,7 +7086,7 @@ On Windows `start` calls `CreateProcessW`:
 | `rename` | `renameat`: ENOENT is `mem.not_found` and the rest `io_failed` with the errno kept. Not retried when interrupted. |
 | `read_only` status | A file is read-only when no permission bit lets anyone write it. |
 | `set_read_only` | Clears every write bit, or sets the owner's again, reading the bits and setting them in two calls. |
-| `synchronize` | `fsync`, or `fdatasync` for the data alone; on Darwin `F_FULLFSYNC` either way. |
+| `synchronize` | `fsync`, or `fdatasync` for the data alone; on Darwin both request `F_FULLFSYNC`, with `fsync` only for unsupported requests. |
 | `make_temporary` | Created exclusively with 0600; when every try finds its name taken, the last errno is EEXIST. |
 | `window_size` | Of anything but a terminal is `not_a_terminal`, keeping ENOTTY. |
 
@@ -7354,6 +7354,10 @@ Keep the file exclusively open without append. The adapter uses positional
 I/O and `io.synchronize` with `io.data_and_status`. Recovery assumes a
 durable file name and a system that honours the block and flush contract.
 Provision the file and its directory entry before relying on commits.
+On macOS, use a volume that supports `F_FULLFSYNC` for power-loss
+durability. The system adapter can fall back to `fsync` on unsupported
+volumes, which may leave writes in the device cache. An I/O error from
+either call reaches the store as `kv.device_error`.
 
 [Executable example](../compiler/tests/fixtures/runtime/kv-recovery/main.ldn)
 
@@ -8019,7 +8023,7 @@ another language's code reached through its C entry points.
 | `clock_time` | the vDSO's `clock_gettime` when the auxiliary vector names a vDSO that has one, found once and kept, under `--link=libc` as under a static link; the system call otherwise | the C library | the C library |
 | `sleep` | `clock_nanosleep` on the monotonic clock | `nanosleep` | `nanosleep` |
 | `random_bytes` | `getrandom` without `GRND_NONBLOCK`, which may fill a request over 256 bytes short and fail `eintr` | `arc4random_buf`, which fills it all and never fails | `arc4random_buf`, likewise |
-| `synchronize` | `fsync`, or `fdatasync` | `F_FULLFSYNC`, falling back to `fsync` | `fsync`, or `fdatasync` |
+| `synchronize` | `fsync`, or `fdatasync` | `F_FULLFSYNC`, falling back to `fsync` only for `ENOTSUP`, `EINVAL` or `ENOTTY` | `fsync`, or `fdatasync` |
 | `extend` | `mremap` without `MREMAP_MAYMOVE` | asks for the pages after the mapping, kept only when the system puts them there | as Darwin |
 | `remap` | `mremap` with `MREMAP_MAYMOVE`, moving pages rather than copying bytes | cannot move a mapping: `extend` | as Darwin |
 | a socket closed on exec | SOCK_CLOEXEC | `fcntl` just after | SOCK_CLOEXEC |

@@ -98,7 +98,10 @@ recover_file: (image: []u8, revision: u8) -> none ! ... =
     path := text.os_string_over("kv-cut.tmp")
     first := try io.open_file(host, path, io.creating)
     defer io.remove_file(host, path) else none
-    try io.write_at(host, first, 0, image)
+    io.write_at(host, first, 0, image) else (problem)
+        io.close(host, first) else none
+        fail problem
+    end
     try io.close(host, first)
     second := try io.open_file(host, path, io.updating)
     defer io.close(host, second) else none
@@ -134,6 +137,17 @@ trial: (cut: usize, mode: usize) -> none ! ... =
         usize(0)
     end
     fail wrong when not refused
+    --  Without a crash the failed final flush can leave the new selector
+    --  visible but volatile. Open must stabilize it before reusing a slot.
+    if cut == 6 and mode == 0 then
+        mut live := state
+        other: fake = (state: addr live)
+        try kv.open(other, db)
+        try verify(db, 3)
+        try mem.copy(live.pending[0..<28672], live.stable[0..<28672])
+        try kv.open(other, db)
+        try verify(db, 3)
+    end if
     try mem.copy(state.pending[0..<28672], state.stable[0..<28672])
     state.cut = 0
     try kv.open(dev, db)
@@ -145,11 +159,8 @@ trial: (cut: usize, mode: usize) -> none ! ... =
     try verify(db, revision)
 end trial
 
-on_disk: () -> none ! ... =
-    host := blocking.new()
-    path := text.os_string_over("kv-recovery.tmp")
-    first := try io.open_file(host, path, io.creating)
-    defer io.remove_file(host, path) else none
+--  Borrow the descriptor. The caller closes it even when staging fails.
+prepare: (host: blocking.host, first: io.file) -> none ! ... =
     try io.truncate(host, first, 28672)
     dev: disk.device = (host: host, opened: first)
     mut db: kv.store = zeroed
@@ -166,12 +177,24 @@ on_disk: () -> none ! ... =
     fail wrong when not refused
     try verify(db, 2)
     try stage(db, 3)
+end prepare
+
+on_disk: () -> none ! ... =
+    host := blocking.new()
+    path := text.os_string_over("kv-recovery.tmp")
+    first := try io.open_file(host, path, io.creating)
+    defer io.remove_file(host, path) else none
+    prepare(host, first) else (problem)
+        io.close(host, first) else none
+        fail problem
+    end
     try io.close(host, first)
     second := try io.open_file(host, path, io.updating)
+    defer io.close(host, second) else none
+    mut db: kv.store = zeroed
     reopened: disk.device = (host: host, opened: second)
     try kv.open(reopened, db)
     try verify(db, 2)
-    try io.close(host, second)
 end on_disk
 
 public main: () -> (code: i32) =
