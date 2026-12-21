@@ -8,9 +8,7 @@ public main: () -> (code: i32) =
     host := io.memory_over(state, [], [], "ABABABABABAB", bytes, [])
     state.read_limit = 1
     state.write_limit = 1
-    reader: any io.reader = any(addr host)
-    writer: any io.writer = any(addr host)
-    compress.encode(compress.raw, reader, io.input(host), writer, io.out(host), 5) else begin
+    compress.encode(host, host, compress.raw, io.input(host), io.out(host), 5) else begin
         return
     end
     return when state.output_used <> 5

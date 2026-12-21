@@ -9,15 +9,15 @@ public gzip: atom
 --- Select the framing explicitly.
 public format: type = raw | zlib | gzip
 
---- Invalid framing, dictionary request, malformed block or trailing data.
+--- invalid framing, dictionary request, malformed block or trailing data
 public invalid: atom
---- End of input before the stream finished.
+--- end of input before the stream finished
 public truncated: atom
---- A header or data checksum or gzip length disagreed.
+--- a header or data checksum or gzip length disagreed
 public mismatch: atom
---- The next output byte would exceed the supplied limit.
+--- the next output byte would exceed the supplied limit
 public limit: atom
---- The decoder needs at least 32768 bytes of history.
+--- the decoder needs at least 32768 bytes of history
 public short_history: atom
 
 source: type = struct

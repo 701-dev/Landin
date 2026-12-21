@@ -84,10 +84,11 @@ gzip_prefix: [10]u8 = [31, 139, 8, 0, 0, 0, 0, 0, 0, 255]
 --- Encode through EOF with fixed Huffman codes and matches within
 --- each 1024-byte chunk. The maximum counts every encoded byte,
 --- including framing. A failure may leave partial output.
-public encode: (form: format, reader: any io.reader, input: io.file,
-                writer: any io.writer, output: io.file, maximum: usize)
+public encode: (incoming: type is io.reader, outgoing: type is io.writer,
+                reader: incoming, writer: outgoing, form: format,
+                input: io.file, output: io.file, maximum: usize)
                -> none ! io.io_failed | limit =
-    mut d: sink_state = (host: writer, file: output, bytes: zeroed, used: 0, room: maximum, bits: 0, pending: 0)
+    mut d: sink_state = (host: any(addr writer), file: output, bytes: zeroed, used: 0, room: maximum, bits: 0, pending: 0)
     if form == gzip then
         for i in usize(0)..<10 do try put(d, gzip_prefix[i]) end for
     elsif form == zlib then
@@ -100,7 +101,7 @@ public encode: (form: format, reader: any io.reader, input: io.file,
     loop do
         mut used: usize = 0
         while used < 1024 do
-            n := try reader.read(input, bytes[used..<1024])
+            n := try incoming.read(reader, input, bytes[used..<1024])
             fail io.io_failed when n > 1024 - used
             break when n == 0
             used += n

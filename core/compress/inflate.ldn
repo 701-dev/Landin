@@ -253,13 +253,14 @@ end verify
 --- covers all members together. Discard partial output on any failure,
 --- including a late checksum or I/O error. Bound the input separately
 --- if empty blocks or header bytes must also be limited.
-public decode: (form: format, reader: any io.reader, input: io.file,
-                writer: any io.writer, output: io.file, history: []mut u8,
+public decode: (incoming: type is io.reader, outgoing: type is io.writer,
+                reader: incoming, writer: outgoing, form: format,
+                input: io.file, output: io.file, history: []mut u8,
                 maximum: usize)
                -> none ! io.io_failed | invalid | truncated | mismatch | limit | short_history =
     fail short_history when lenof history < 32768
-    mut s: source = (host: reader, file: input, bytes: zeroed, pos: 0, size: 0, bits: 0, left: 0)
-    mut d: sink_state = (host: writer, file: output, bytes: zeroed, used: 0, room: maximum, bits: 0, pending: 0)
+    mut s: source = (host: any(addr reader), file: input, bytes: zeroed, pos: 0, size: 0, bits: 0, left: 0)
+    mut d: sink_state = (host: any(addr writer), file: output, bytes: zeroed, used: 0, room: maximum, bits: 0, pending: 0)
     loop do
         mut w: window = (bytes: history, pos: 0, filled: 0, maximum: 32768, form: form, check: start())
         if form == zlib then

@@ -28,10 +28,8 @@ read_stream: (form: compress.format, bytes: []u8, maximum: usize, step: usize) -
     host := io.memory_over(state, [], [], bytes, output, [])
     state.read_limit = step
     state.write_limit = step
-    reader: any io.reader = any(addr host)
-    writer: any io.writer = any(addr host)
     status = 9
-    compress.decode(form, reader, io.input(host), writer, io.out(host), history, maximum) else (e)
+    compress.decode(host, host, form, io.input(host), io.out(host), history, maximum) else (e)
         return when state.output_used > maximum
         if e == compress.invalid then status = 1 end if
         if e == compress.truncated then status = 2 end if
@@ -60,9 +58,7 @@ round_trip: (form: compress.format, input: []u8, expected: []u8) -> (ok: bool) =
         host := io.memory_over(state, [], [], plain, output, [])
         state.read_limit = step
         state.write_limit = step
-        reader: any io.reader = any(addr host)
-        writer: any io.writer = any(addr host)
-        compress.encode(form, reader, io.input(host), writer, io.out(host), lenof expected) else begin return end
+        compress.encode(host, host, form, io.input(host), io.out(host), lenof expected) else begin return end
         return when not matches(io.written(host), expected)
         return when read_stream(form, io.written(host), 12, step) <> 0
     end for
@@ -74,11 +70,9 @@ bounds: () -> (ok: bool) =
     mut state: io.memory_space = zeroed
     mut output: [32]u8 = zeroed
     host := io.memory_over(state, [], [], plain, output, [])
-    reader: any io.reader = any(addr host)
-    writer: any io.writer = any(addr host)
-    compress.decode(compress.raw, reader, io.input(host), writer, io.out(host), [], 1) else (e)
+    compress.decode(host, host, compress.raw, io.input(host), io.out(host), [], 1) else (e)
         return when e <> compress.short_history or state.reads <> 0
-        compress.encode(compress.raw, reader, io.input(host), writer, io.out(host), 4) else (problem)
+        compress.encode(host, host, compress.raw, io.input(host), io.out(host), 4) else (problem)
             ok = problem == compress.limit and state.output_used <= 4
         end
     end
