@@ -2841,7 +2841,8 @@ OpenSSL and GnuTLS exchanged fragmented data in both roles and
 distinguished close alerts from truncation. GnuTLS requested key
 updates. The memory fixture checks alerts, expiry, negotiation, record limits
 including padding, and tag failure. The crypto batch passed. The
-stream exceeds the constrained firmware stack.
+stream exceeds the constrained firmware stack. Batch gate run 50914137991
+passed.
 
 ### R33.40 — HTTPS
 
@@ -2877,7 +2878,7 @@ Done: `hosted/http` dispatches by method and raw path segment and streams
 multipart requests to a writer per part. `runtime/http-upload` checks
 ambiguous routes, escaped slashes, every boundary split, pipelined reuse
 and cancellation on a byte limit or writer failure. SR-4184 retains the
-remaining HTTP limits.
+remaining HTTP limits. Batch gate run 50914137991 passed.
 
 ### R33.70 — WebSockets and server-sent events
 
@@ -2922,7 +2923,8 @@ snapshot before switching one selector byte. `hosted/disk` supplies file
 blocks. The recovery fixture cut each of four writes and two flushes with
 none, all or alternating pending bytes retained. Each of the 18 images
 reopened in memory and on disk as one whole revision. Closing a file
-with uncommitted edits preserved the last commit.
+with uncommitted edits preserved the last commit. Batch gate run
+50914137991 passed.
 
 ### R33.100 — SQL interface and SQLite
 
@@ -2975,7 +2977,8 @@ parameter counts and reuse after errors. Reading signed column types with
 `SQLDescribeCol` fixed a mismatch between drivers. The SQLite-only client
 built and ran with the ODBC libraries hidden. Review added checks for
 embedded zeros in text, cleanup after SQLite rolls back automatically
-and a failed autocommit reset after a successful commit.
+and a failed autocommit reset after a successful commit. Batch gate run
+50914137991 passed.
 
 ### R33.116 — CouchDB document client
 
@@ -3667,6 +3670,7 @@ refuse arm64. Both stream compilers now rebuild byte for byte, on
 native amd64 and emulated arm64. The [route comparison](roadmap/inputs/debian-bootstrap.md#bootstrap-choice)
 records two clean offline Debian runs and the migration blocker.
 Neither reference machine has a native measurement against Q-1437.
+Batch gate run 50914137991 passed.
 
 ### R35 gate
 
