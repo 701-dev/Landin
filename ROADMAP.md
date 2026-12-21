@@ -2803,7 +2803,7 @@ Gate run 50814481206 passed (60 jobs).
 
 ### R33.20 — X.509 validation
 
-Status: planned
+Status: active
 Depends on: R33.10
 Review: required
 
