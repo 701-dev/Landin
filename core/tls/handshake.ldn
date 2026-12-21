@@ -12,7 +12,8 @@ message: (inout s: stream, link: transport, buf: []mut u8, kind: u8,
     while used < need do
         if s.at == s.past then
             content := try receive(s, link, kind > 2, kind <> 1)
-            fail invalid when content <> 22 or s.past == 0
+            fail invalid when content == 21
+            try expect_message(s, link, kind > 2, content == 22 and s.past > 0)
         end if
         mut take := need - used
         if take > s.past - s.at then take = s.past - s.at end if
@@ -20,12 +21,15 @@ message: (inout s: stream, link: transport, buf: []mut u8, kind: u8,
         used += take
         s.at += take
         if used == 4 then
-            fail invalid when buf[0] <> kind or buf[1] <> 0
+            try expect_message(s, link, kind > 2, buf[0] == kind)
+            fail invalid when buf[1] <> 0
             need = 4 + get16(buf, 2)
             fail invalid when need > lenof buf
         end if
     end while
-    fail invalid when (kind <= 2 or kind == 20) and s.at <> s.past
+    if kind <= 2 or kind == 20 then
+        try expect_message(s, link, kind > 2, s.at == s.past)
+    end if
     sha2.update_256(transcript, buf[0..<used])
     n = used
 end message

@@ -86,6 +86,13 @@ fatal: (inout s: stream, link: transport, description: u8, secure: bool) -> none
     send_record(s, link, 21, [2, description], secure) else begin return end
 end fatal
 
+expect_message: (inout s: stream, link: transport, secure: bool, matches: bool) -> none ! invalid =
+    if not matches then
+        fatal(s, link, 10, secure)
+        fail invalid
+    end if
+end expect_message
+
 -- Ignore compatibility CCS only between ClientHello and peer Finished.
 receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
          -> (kind: u8) ! failure =
@@ -96,7 +103,7 @@ receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
         kind = s.wire[0]
         if allow_ccs and kind == 20 and n == 1 then
             try exact(link, s.wire[5..<6])
-            fail invalid when s.wire[5] <> 1
+            try expect_message(s, link, secure, s.wire[5] == 1)
         elsif secure then
             -- 16384 content bytes, one inner type and a 16-byte tag.
             -- The inner limit includes all padding (RFC 8446 section 5.4).
@@ -104,7 +111,7 @@ receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
                 fatal(s, link, 22, true)
                 fail invalid
             end if
-            fail invalid when kind <> 23
+            try expect_message(s, link, true, kind == 23)
             if n < 17 then
                 fatal(s, link, 20, true)
                 fail invalid
@@ -119,7 +126,7 @@ receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
             while s.past > 0 and s.plain[s.past - 1] == 0 do
                 dec s.past
             end while
-            fail invalid when s.past == 0
+            try expect_message(s, link, true, s.past > 0)
             dec s.past
             kind = s.plain[s.past]
             return
@@ -128,7 +135,8 @@ receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
                 fatal(s, link, 22, false)
                 fail invalid
             end if
-            fail invalid when kind <> 22 or n == 0
+            fail invalid when kind == 21
+            try expect_message(s, link, false, kind == 22 and n > 0)
             try exact(link, s.plain[0..<n])
             s.past = n
             return
@@ -162,7 +170,7 @@ end close
 -- Only clients receive tickets. Discard them without retaining PSKs.
 -- KeyUpdate ends a record, and the reply still uses the old sending key.
 post_handshake: (inout s: stream, link: transport) -> none ! failure =
-    fail invalid when s.past == 0
+    try expect_message(s, link, true, s.past > 0)
     while s.at < s.past do
         mut header: [4]u8 = zeroed
         for i in usize(0)..<4 do
@@ -183,7 +191,8 @@ post_handshake: (inout s: stream, link: transport) -> none ! failure =
                 advance(s.tx)
             end if
         else
-            fail invalid when s.server_side or header[0] <> 4 or size < 14
+            try expect_message(s, link, true, not s.server_side and header[0] == 4)
+            fail invalid when size < 14
             while size > 0 do
                 try continue_handshake(s, link)
                 mut n := s.past - s.at
@@ -198,7 +207,8 @@ end post_handshake
 continue_handshake: (inout s: stream, link: transport) -> none ! failure =
     if s.at == s.past then
         kind := try receive(s, link, true, false)
-        fail invalid when kind <> 22 or s.past == 0
+        fail invalid when kind == 21
+        try expect_message(s, link, true, kind == 22 and s.past > 0)
     end if
 end continue_handshake
 
@@ -219,7 +229,7 @@ public read: (inout s: stream, link: transport, dst: []mut u8) -> (n: usize) ! f
         if kind == 22 then
             try post_handshake(s, link)
         else
-            fail invalid when kind <> 23
+            try expect_message(s, link, true, kind == 23)
         end if
     end while
     n = s.past - s.at

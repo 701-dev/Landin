@@ -59,6 +59,12 @@ public main: () -> (code: i32) =
         if e == tls.invalid then code = 3 end if
     end
     return when code <> 3 or not text.equal_bytes(server[0..<s], [21, 3, 3, 0, 2, 2, 120])
+    client[5] = 2
+    run(true, client[0..<c], server, issued, "h2", s) else (e)
+        if e == tls.invalid then code = 11 end if
+    end
+    return when code <> 11 or not text.equal_bytes(server[0..<s], [21, 3, 3, 0, 2, 2, 10])
+    client[5] = 1
     -- Split the handshake header itself between two plaintext records.
     mut split: [1029]u8 = zeroed
     for i in usize(0)..<7 do split[i] = client[i] end for
