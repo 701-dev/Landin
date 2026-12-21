@@ -3273,7 +3273,7 @@ runtime and firmware size checks.
 
 ### R35.10 — Define the offline build and measure the starting point
 
-Status: planned
+Status: active
 Depends on: none
 
 Start alongside R33.10. Identify the Debian suites and architectures to
