@@ -1264,7 +1264,7 @@
     "runtime/codec-compress": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "The decoder test keeps its 32 KiB history and 4001 bytes of output on the stack, beyond the constrained reference's 4 KiB reservation."
+      "reason": "The wraparound test keeps a 32 KiB history plus separate input and output buffers on the stack, beyond the constrained reference's 4 KiB reservation."
     },
     "runtime/codec-cross": {
       "mode": "execute",

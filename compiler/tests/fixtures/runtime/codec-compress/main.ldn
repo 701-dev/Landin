@@ -78,6 +78,51 @@ bounds: () -> (ok: bool) =
     end
 end bounds
 
+-- Both dynamic alphabets give one bit each to distance symbol 1
+-- and the last symbol. The first pair emits AB and copies three
+-- bytes at distance two. The second pair selects the reserved symbol.
+distance_tables: () -> (ok: bool) =
+    ok = false
+    return when read_stream(compress.raw, "\x0d\xde\x01\x09\x00\x00\x00\x80\xa0\x6d\xf5\x7f\x54\xe1\x11\x71\x01", 5, 1) <> 0
+    return when read_stream(compress.raw, "\x0d\xdf\x01\x09\x00\x00\x00\x80\xa0\x6d\xf5\x7f\x54\xe1\x12\x71\x01", 5, 1) <> 0
+    return when read_stream(compress.raw, "\x0d\xde\x01\x09\x00\x00\x00\x80\xa0\x6d\xf5\x7f\x54\xe1\x11\xf1\x01", 5, 1) <> 1
+    return when read_stream(compress.raw, "\x0d\xdf\x01\x09\x00\x00\x00\x80\xa0\x6d\xf5\x7f\x54\xe1\x12\xf1\x01", 5, 1) <> 1
+    -- Same literals and match with a single zero distance length.
+    return when read_stream(compress.raw, "\x0d\xc0\x01\x09\x00\x00\x00\x80\xa0\x6d\xf5\x7f\x54\x81\x0b", 5, 1) <> 1
+    -- Code 284 ends at extra value 30. Only 285 encodes length 258.
+    return when read_stream(compress.raw, "\x73\x74\x1a\xf1\x10\x00", 259, 1) <> 0
+    return when read_stream(compress.raw, "\x73\x74\x1a\xf9\x10\x00", 260, 1) <> 1
+    return when read_stream(compress.raw, "\x73\x74\x1a\x85\x00", 260, 1) <> 0
+    -- Distance 258 is available, but CINFO zero permits only 256.
+    narrow: []u8 = "\x08\x1d\x73\x74\x1a\xe9\x10\x18\x02\x00\x2e\xd8\x42\xc8"
+    return when read_stream(compress.raw, narrow[2..<10], 261, 2) <> 0
+    return when read_stream(compress.zlib, narrow, 261, 2) <> 1
+    ok = true
+end distance_tables
+
+-- Fill the ring with a stored block. The final fixed block overwrites
+-- slot zero with Z, copies three bytes from distance 32768, then three
+-- from distance four. Check both the oldest and the newest history.
+wraparound: () -> (ok: bool) =
+    ok = false
+    prefix: []u8 = "\x00\x00\x80\xff\x7f"
+    suffix: []u8 = "\x8b\x02\xde\xff\x0f\xc4\x00"
+    mut input: [32780]u8 = zeroed
+    for i in usize(0)..<5 do input[i] = prefix[i] end for
+    for i in usize(0)..<32768 do input[5 + i] = u8(i % 251) end for
+    for i in usize(0)..<7 do input[32773 + i] = suffix[i] end for
+    mut state: io.memory_space = zeroed
+    mut output: [32775]u8 = zeroed
+    mut history: [32768]u8 = zeroed
+    host := io.memory_over(state, [], [], input, output, [])
+    state.read_limit = 17
+    state.write_limit = 31
+    compress.decode(host, host, compress.raw, io.input(host), io.out(host), history, 32775) else begin return end
+    return when state.output_used <> 32775
+    return when not matches(output[0..<32768], input[5..<32773])
+    ok = matches(output[32768..<32775], "Z\x01\x02\x03Z\x01\x02")
+end wraparound
+
 public main: () -> (code: i32) =
     code = 1
     return when not round_trip(compress.raw, deflated, "\x73\x74\x42\x40\x00")
@@ -103,11 +148,11 @@ public main: () -> (code: i32) =
     return when read_stream(compress.zlib, "\x78\x9d", 0, 1) <> 1
     return when read_stream(compress.zlib, "\x78\x01\x03\x00\x00\x00\x00\x00", 0, 1) <> 3
     code = 6
-    -- Reserved length and distance, then invalid HLIT and HDIST.
+    -- Reserved length and distance, then invalid HLIT and truncated HDIST header.
     return when read_stream(compress.raw, "\x1b\x03", 0, 1) <> 1
     return when read_stream(compress.raw, "\x03\x3e", 0, 1) <> 1
     return when read_stream(compress.raw, "\xf5\x00", 0, 1) <> 1
-    return when read_stream(compress.raw, "\x05\x1f", 0, 1) <> 1
+    return when read_stream(compress.raw, "\x05\x1f", 0, 1) <> 2
     -- Empty, oversubscribed and incomplete code-length alphabets.
     return when read_stream(compress.raw, "\x05\x00\x00\x00", 0, 1) <> 1
     return when read_stream(compress.raw, "\x05\x00\x92\x00", 0, 1) <> 1
@@ -137,9 +182,15 @@ public main: () -> (code: i32) =
         end if
         joined[i] = joined[i] ^ 1
     end for
+    joined[both] = 88
+    return when read_stream(compress.gzip, joined[0..<both + 1], 24, 1) <> 1
     joined[first + 10] = 3
     joined[first + 11] = 2
     return when read_stream(compress.gzip, joined[0..<both], 24, 1) <> 1
     return when read_stream(compress.gzip, "\x1f\x8b\x08\x20", 12, 1) <> 1
+    code = 8
+    return when not distance_tables()
+    code = 9
+    return when not wraparound()
     code = 42
 end main

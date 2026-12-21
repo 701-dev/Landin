@@ -92,7 +92,9 @@ tables: (inout s: source, inout lit: tree, inout dist: tree, is_fixed: bool)
         nd = try field(s, 5)
         nl += 257
         inc nd
-        fail invalid when nl > 286 or nd > 30
+        -- HDIST may describe all 32 symbols. Reject 30 and 31 only
+        -- if a match actually uses them (RFC 1951 section 3.2.7).
+        fail invalid when nl > 286
         nc := try field(s, 4)
         mut widths: [19]u8 = zeroed
         for n in usize(0)..<nc + 4 do
@@ -178,6 +180,8 @@ inflate: (inout s: source, inout d: sink_state, inout w: window)
                 else
                     fail invalid when code > 285
                     extra := try field(s, length_bits[code - 257])
+                    -- RFC 1951 section 3.2.5 reserves length 258 for code 285.
+                    fail invalid when code == 284 and extra == 31
                     count := length_base[code - 257] + extra
                     index := try symbol(s, addr dist)
                     fail invalid when index >= 30
