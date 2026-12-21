@@ -622,7 +622,7 @@ parse_property: (provider: type is mem.allocator, inout p: parser,
         mut scalar: u32 = 0
         while scalar <= scalar_limit do
             if scalar == 0xd800 then scalar = 0xe000 end if
-            (stop, held) := p.source.script_run(scalar, script, extended)
+            (last: stop, held) := p.source.script_run(scalar, script, extended)
             last: u32 = if scalar < 0xd800 and stop >= 0xd800 then 0xd7ff
                         else stop end if
             if held then try add_range(set, memory, scalar, last) end if
