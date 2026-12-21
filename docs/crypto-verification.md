@@ -39,10 +39,10 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 |---|---|---|
 | `hash-flow` | `hash_flow.py`: ten hash and KDF kernels at `speed` on the eleven native targets | every batch |
 | `aead-flow` | `aead_flow.py`: 24 AEAD and comparison audits and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
-| `curve-flow` | `curve_flow.py`: 35 curve and helper routines on eleven targets by four profiles | every batch |
+| `curve-flow` | `curve_flow.py`: 36 curve and helper routines on eleven targets by four profiles | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
-| `machine-flow` | `machine_flow.py`: the 70 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
+| `machine-flow` | `machine_flow.py`: the 71 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
 | `field-proof` | `field.py`'s ten groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
@@ -50,7 +50,7 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | `wycheproof` | the eight Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
 | `erasure-fixtures` | `erasure.py check`: the twelve stack-scan fixtures are what the generator writes | every batch |
 | `erasure-control` | `erasure.py control`: with the Keccak row's or any of the four BLAKE3 output blocks' clear removed, the scan finds the copy | every batch |
-| `machine-matrix` | `machine_flow.py`: the 70 routines at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
+| `machine-matrix` | `machine_flow.py`: the 71 routines at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
 | `seeded` | Split updates, AEADs and curves against wolfSSL, unkeyed BLAKE3 against its vectors and a SHA-256 padding control | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
@@ -230,7 +230,7 @@ a branch the backend makes on its own, such as Cortex-M0 and Xtensa
 turning a comparison into a truth value. `scripts/crypto/machine_flow.py`
 reads what the backend emits: the assembly file on the eleven native
 targets and the module on the three WebAssembly targets. It checks the
-70 routines of the hash, AEAD and curve inventories at every CPU level
+71 routines of the hash, AEAD and curve inventories at every CPU level
 `refine targets` lists, by the four profiles none/off, size/off,
 size/auto and speed/auto, and prints the matrix.
 
@@ -510,9 +510,10 @@ also stops after `init` or `update`, and HKDF after a refused
 finalization, with its state still live, so its own frames are scanned
 before a later call reuses them; only the stack is searched then. HKDF's
 expansion patterns are each output block's own HMAC, over the previous
-block, the info and the counter. Three kinds of public entry are not scanned,
-since they read no secret: `ed_verify`, which reads a public key, a
-message and a signature, and the constructors `sha2.new_256`,
+block, the info and the counter. The scan excludes public entries that
+read no secret. These include `ed_valid_key`, which reads only a public
+key, `ed_verify`, which also reads the message and signature, and the
+constructors `sha2.new_256`,
 `sha2.new_512`, `sha3.new_224` to `new_512`, `sha3.shake_128`,
 `sha3.shake_256` and `blake3.init`, which take no input. Of these,
 `sha2.new_256`, `sha2.new_512`, `sha3.new_256`, `sha3.shake_256` and
@@ -974,8 +975,9 @@ The IR audit checks the curve routines, the overlap check, the shared byte
 comparison and the equality mask used in verification at four profiles
 on eleven targets. Lowered parameter positions identify secret scalar arguments. Slice addresses and lengths
 are public, and the audit follows secret data through field loads and
-stores. It rejects unresolved secret writes. Verification inputs are
-public. The checker separates the routines that branch on them from
+stores. It rejects unresolved secret writes. The inputs to `ed_valid_key` and `ed_verify` are
+public. The batch also checks `ed_valid_key` on five RFC 8032 keys,
+a short key, two small-order points and a noncanonical encoding. The checker separates the routines that branch on them from
 the signing and exchange paths. X25519 releases a single status bit
 after combining every byte. The module explicitly erases the clamped
 scalar, expanded seed, private scalar buffers, working points and

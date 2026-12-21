@@ -15,6 +15,7 @@ public main: () -> (code: i32) =
     curve25519.ed_public(seed, key)
     curve25519.ed_sign(seed, message, signature)
     code = 2
+    return when not curve25519.ed_valid_key(key)
     return when not curve25519.ed_verify(key, message, signature)
     code = 0
 end main

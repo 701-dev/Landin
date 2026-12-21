@@ -82,12 +82,12 @@ EXPECTED_TARGETS = (
     "cortex-m0", "rv32", "xtensa",
 )
 EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
-HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 24 + 4, 35
+HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 24 + 4, 36
 #  The emitted-code check: the native targets and the three WebAssembly
 #  ones, the routines of the three inventories in each configuration,
 #  and the 13 controls on each target.
 MACHINE_TARGETS = EXPECTED_TARGETS + ("wasm32", "wasm32-wasi", "wasm32-browser")
-MACHINE_ROUTINES, MACHINE_CONTROLS = 70, 13
+MACHINE_ROUTINES, MACHINE_CONTROLS = 71, 13
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
          "machine-controls", "machine-flow", "field-proof", "limb-proof",
@@ -347,6 +347,10 @@ def wycheproof(args):
     sealed = aead.vectors(args.vectors, seal, unseal)
     curves = curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn"))
     x_rfc, ed_rfc = curve.rfc(curves)
+    keys = [bytes.fromhex(vector[1]) for vector in curve.ED25519]
+    invalid = [keys[0][:-1], bytes(32), b"\x01" + bytes(31), b"\xff" * 32]
+    if not all(map(curves.valid_key, keys)) or any(map(curves.valid_key, invalid)):
+        raise ValueError("Ed25519 public key validation mismatch")
     (x_cases, zero), ed, accepted = curve.wycheproof(curves, args.vectors)
     hmac_library = candidate(args, ROOT / "scripts/crypto/hmac.ldn")
     hmac_native = ctypes.CDLL(str(hmac_library.resolve()))
@@ -360,6 +364,7 @@ def wycheproof(args):
     aead_text = ", ".join(f"{name} {valid} valid {invalid} invalid"
                           for name, (valid, invalid) in sealed.items())
     return (f"{aead_text}; X25519 {x_cases} cases ({zero} zero results refused); "
+            f"Ed25519 keys {len(keys)} accepted, {len(invalid)} refused; "
             f"Ed25519 {ed.get('valid', 0)} valid, {ed.get('invalid', 0)} invalid, "
             f"{ed.get('acceptable', 0)} acceptable ({accepted} accepted, {ed.get('acceptable', 0) - accepted} refused); "
             f"RFC 7748 {x_rfc} and RFC 8032 {ed_rfc} vectors; {hmac_text}; {hkdf_text}")

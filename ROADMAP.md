@@ -2803,7 +2803,7 @@ Gate run 50814481206 passed (60 jobs).
 
 ### R33.20 — X.509 validation
 
-Status: planned
+Status: complete
 Depends on: R33.10
 Review: required
 
@@ -2812,6 +2812,13 @@ Add hosted system trust store adapters and test against controlled roots.
 
 Exit evidence: run published path tests and reject expired, mismatched,
 untrusted and unsupported chains with distinct errors.
+
+Done: Bounded Ed25519 v3 paths use explicit roots, UTC seconds, TLS
+purpose and DNS identities. Hosted adapters check plain system CA files.
+The WebPKI client path and controlled OpenSSL server path pass. PKITS
+4.1.1 and 4.1.3 refuse unsupported RSA. Tests distinguish time, name,
+trust, usage, signature and encoding failures. Firmware limits record
+the profiles that exceed flash.
 
 ### R33.30 — TLS streams
 
