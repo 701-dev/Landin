@@ -32,7 +32,7 @@ module's own section follows them, grouped by namespace.
 | Test a program: its test routines, fakes of the system, and allocation failures | [core/test](../core/test), [core/io/fake](../core/io/fake), [core/fault](../core/fault) |
 | Open sockets and resolve names | [core/net](../core/net) |
 | Save settings in one transaction | [core/io/kv](../core/io/kv) and [hosted/disk](../hosted/disk) |
-| Query a SQLite database | [hosted/sql](../hosted/sql) and [hosted/sqlite](../hosted/sqlite) |
+| Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite) or [hosted/odbc](../hosted/odbc) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
 | Connect or accept a TLS 1.3 stream | [core/tls](../core/tls) |
@@ -7494,6 +7494,48 @@ or rolling back.
 [Executable example](../compiler/tests/fixtures/end-to-end/sqlite-inventory/main.ldn)
 
 The inventory client binds six values and reads them back after rollback.
+
+## hosted/odbc
+
+Use `odbc.open(addr room, settings)` with a zeroed `odbc.workspace` and a
+connection string such as `DSN=inventory`. The driver manager selects the
+data source at runtime without prompting. Keep the workspace at the same
+address through `odbc.close(db)`. Provide a driver configured for UTF-8 on
+its narrow character interface. Keep credentials out of logs.
+
+Read `room.support.transactions` and `room.support.activities` for the
+driver's transaction capability and concurrent statement limit. Zero means
+no transactions for the first and no stated limit for the second. This
+adapter allows one live statement per connection. Finish it before preparing
+another or ending a transaction. A successful commit or rollback ends the
+transaction immediately. The next standalone prepare restores autocommit
+before submitting SQL. If that fails, retry the prepare, never the commit.
+
+Close attempts rollback and releases the handles even when SQLite already
+rolled back on a statement error. It reports the rollback error after
+cleanup. Retry close if the driver refused to disconnect or free a handle.
+On a driver error, read the first five bytes of `room.last.state` for
+SQLSTATE, along with `native` and the zero-terminated `message`. The next
+ODBC warning or error replaces that record.
+
+Use one command with positional `?` markers. The workspace holds up to
+16 parameters and 16 columns of signed integers, floating point numbers,
+character strings or binary data. Text and binary values each have a
+4096-byte limit. Text parameters containing a zero byte give `sql.invalid`.
+Some drivers silently stop narrow text at the first zero on retrieval,
+even for data stored by another client. Use binary columns and bindings
+when a value can contain zero bytes. Unsupported result types and excess counts give
+`sql.invalid`. A fetch warning, including truncation, gives
+`sql.database_error`. For a smaller destination, retry `sql.short_buffer`
+on the same row.
+
+Only importing this driver requests unixODBC. Link with `--link=libc` and
+`-L DIR` for the directory containing `libodbc.so`. In the pinned Linux
+x86-64 shell, run `./scripts/dev-build.sh` then `./compiler/tests/odbc.sh`.
+It builds this client once and runs it against temporary SQLite and
+PostgreSQL databases using the locked driver packages.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/odbc-inventory/main.ldn)
 
 ## hosted/sqlite
 

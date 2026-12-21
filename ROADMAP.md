@@ -2955,7 +2955,7 @@ and check cancellation, disconnect and transaction recovery.
 
 ### R33.115 — Database-independent SQL access through ODBC
 
-Status: planned
+Status: complete
 Depends on: R33.100
 
 Add an optional hosted driver for the shared SQL interface through an
@@ -2967,6 +2967,15 @@ Exit evidence: run the same client unchanged against two different database
 engines through their ODBC drivers. Check bound parameters, NULL, Unicode,
 binary data, rollback, unsupported operations and cleanup after errors.
 Build and run a client using only the SQLite driver without ODBC installed.
+
+Done: `hosted/odbc` exposes runtime connection strings, driver limits and
+SQLSTATE. One client ran through unixODBC against SQLite and PostgreSQL.
+It checked copied bindings, NULL, Unicode, binary data, rollback, unsupported
+parameter counts and reuse after errors. Reading signed column types with
+`SQLDescribeCol` fixed a mismatch between drivers. The SQLite-only client
+built and ran with the ODBC libraries hidden. Review added checks for
+embedded zeros in text, cleanup after SQLite rolls back automatically
+and a failed autocommit reset after a successful commit.
 
 ### R33.116 — CouchDB document client
 
