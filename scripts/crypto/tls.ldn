@@ -1,0 +1,74 @@
+-- Test driver for tls_peers.py. The prefix supplies test credentials,
+-- validation time and entropy before the duplex TLS byte stream.
+import core/io
+import core/text
+import core/tls
+import hosted/blocking
+
+fill: (link: tls.transport, dst: []mut u8) -> none ! tls.failure =
+    mut at: usize = 0
+    while at < lenof dst do
+        n := try link.reader.read(link.input, dst[at..<lenof dst])
+        fail tls.invalid when n == 0
+        at += n
+    end while
+end fill
+
+certificate: (link: tls.transport, dst: []mut u8) -> (n: usize) ! tls.failure =
+    mut size: [2]u8 = zeroed
+    try fill(link, size)
+    n = usize(size[0]) * 256 + usize(size[1])
+    fail tls.invalid when n > lenof dst
+    try fill(link, dst[0..<n])
+end certificate
+
+exchange: (link: tls.transport) -> none ! tls.failure =
+    mut header: [9]u8 = zeroed
+    try fill(link, header)
+    server := header[0] == 1
+    mut now: i64 = 0
+    for i in usize(1)..<9 do now = now * 256 + i64(header[i]) end for
+    mut root: [8192]u8 = zeroed
+    mut leaf: [8192]u8 = zeroed
+    r := try certificate(link, root)
+    l := try certificate(link, leaf)
+    mut seed: [32]u8 = zeroed
+    mut entropy: [64]u8 = zeroed
+    try fill(link, seed)
+    try fill(link, entropy)
+    mut s: tls.stream = zeroed
+    defer tls.wipe(s)
+    if server then
+        chain: [1][]u8 = [leaf[0..<l]]
+        try tls.accept(s, link, entropy, "http/1.1", chain, seed)
+    else
+        try tls.connect(s, link, entropy, "http/1.1", root[0..<r], now, "localhost")
+        try tls.write(s, link, "ping")
+    end if
+    mut data: [4]u8 = zeroed
+    for i in usize(0)..<4 do
+        n := try tls.read(s, link, data[i..<i + 1])
+        fail tls.invalid when n <> 1
+    end for
+    if server then
+        fail tls.invalid when not text.equal_bytes(data, "ping")
+        try tls.write(s, link, "pong")
+    else
+        fail tls.invalid when not text.equal_bytes(data, "pong")
+        try tls.close(s, link)
+    end if
+    final := try tls.read(s, link, data)
+    fail tls.invalid when final <> 0
+    if server then try tls.close(s, link) end if
+end exchange
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    world: any io.world = any(addr host)
+    link: tls.transport = (reader: world, input: world.input(), writer: world, output: world.out())
+    code = 0
+    exchange(link) else (problem)
+        code = 1
+        if problem == tls.truncated then code = 2 end if
+    end
+end main

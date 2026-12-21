@@ -1,0 +1,218 @@
+import core/io
+import core/mem
+import core/x509
+
+--- Unsupported parameters, bad framing or failed authentication.
+public invalid: atom
+--- Transport EOF before authenticated closure.
+public truncated: atom
+--- A stream failure is terminal. Discard the connection.
+public failure: type = invalid | truncated | io.io_failed | x509.refusal
+
+--- The two directions may use different handles. Serialize all operations.
+public transport: type = struct
+    reader: any io.reader
+    input: io.file
+    writer: any io.writer
+    output: io.file
+end transport
+
+connection: type = struct
+    rx: traffic
+    tx: traffic
+    wire: [16645]u8
+    plain: [16640]u8
+    outgoing: [16385]u8
+    at: usize
+    past: usize
+    server_side: bool
+    live: bool
+    sent: bool
+    received: bool
+end connection
+
+--- Start zeroed. Never copy or fork live traffic keys and counters.
+public stream: type = connection
+
+exact: (link: transport, dst: []mut u8) -> none ! failure =
+    mut at: usize = 0
+    while at < lenof dst do
+        n := try link.reader.read(link.input, dst[at..<lenof dst])
+        fail truncated when n == 0
+        fail invalid when n > lenof dst - at
+        at += n
+    end while
+end exact
+
+place: (dst: []mut u8, at: usize, src: []u8) -> none =
+    for i in 0..<lenof src do
+        dst[at + i] = src[i]
+    end for
+end place
+
+put16: (dst: []mut u8, at: usize, n: usize) -> none =
+    dst[at] = u8(n / 256)
+    dst[at + 1] = u8(n % 256)
+end put16
+
+get16: (src: []u8, at: usize) -> (n: usize) =
+    n = usize(src[at]) * 256 + usize(src[at + 1])
+end get16
+
+send_record: (inout s: stream, link: transport, kind: u8, data: []u8, secure: bool) -> none ! failure =
+    mut n := lenof data
+    fail invalid when n > 16384
+    s.wire[0] = kind
+    s.wire[1] = 3
+    s.wire[2] = 3
+    if secure then
+        s.wire[0] = 23
+        place(s.outgoing, 0, data)
+        s.outgoing[n] = kind
+        n += 17
+        put16(s.wire, 3, n)
+        try protect(s.tx, s.wire[0..<5], s.outgoing[0..<n - 16], s.wire[5..<5 + n])
+    else
+        put16(s.wire, 3, n)
+        place(s.wire, 5, data)
+    end if
+    try link.writer.write(link.output, s.wire[0..<5 + n])
+end send_record
+
+-- Ignore compatibility CCS only between ClientHello and peer Finished.
+receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
+         -> (kind: u8) ! failure =
+    s.at = 0
+    loop do
+        try exact(link, s.wire[0..<5])
+        n := get16(s.wire, 3)
+        kind = s.wire[0]
+        if allow_ccs and kind == 20 and n == 1 then
+            try exact(link, s.wire[5..<6])
+            fail invalid when s.wire[5] <> 1
+        elsif secure then
+            fail invalid when kind <> 23 or n < 17 or n > 16640
+            try exact(link, s.wire[5..<5 + n])
+            try unprotect(s.rx, s.wire[0..<5], s.wire[5..<5 + n], s.plain[0..<n - 16])
+            s.past = n - 16
+            while s.past > 0 and s.plain[s.past - 1] == 0 do
+                dec s.past
+            end while
+            fail invalid when s.past == 0 or s.past > 16385
+            dec s.past
+            kind = s.plain[s.past]
+            return
+        else
+            fail invalid when kind <> 22 or n == 0 or n > 16384
+            try exact(link, s.plain[0..<n])
+            s.past = n
+            return
+        end if
+    end loop
+end receive
+
+--- Write all bytes, splitting large writes across records.
+public write: (inout s: stream, link: transport, data: []u8) -> none ! failure =
+    fail invalid when not s.live or s.sent
+    s.live = false
+    mut at: usize = 0
+    while at < lenof data do
+        mut n := lenof data - at
+        if n > 16384 then n = 16384 end if
+        try send_record(s, link, 23, data[at..<at + n], true)
+        at += n
+    end while
+    s.live = true
+end write
+
+--- Send close_notify. Reads remain available until peer closure.
+public close: (inout s: stream, link: transport) -> none ! failure =
+    fail invalid when not s.live or s.sent
+    s.live = false
+    try send_record(s, link, 21, [1, 0], true)
+    s.sent = true
+    s.live = true
+end close
+
+-- Only clients receive tickets. Discard them without retaining PSKs.
+-- KeyUpdate ends a record, and the reply still uses the old sending key.
+post_handshake: (inout s: stream, link: transport) -> none ! failure =
+    fail invalid when s.past == 0
+    while s.at < s.past do
+        mut header: [4]u8 = zeroed
+        for i in usize(0)..<4 do
+            try continue_handshake(s, link)
+            header[i] = s.plain[s.at]
+            inc s.at
+        end for
+        fail invalid when header[1] <> 0
+        mut size := get16(header, 2)
+        if header[0] == 24 then
+            fail invalid when size <> 1
+            try continue_handshake(s, link)
+            request := s.plain[s.at]
+            inc s.at
+            fail invalid when s.at <> s.past or request > 1
+            advance(s.rx)
+            if request == 1 and not s.sent then
+                try send_record(s, link, 22, [24, 0, 0, 1, 0], true)
+                advance(s.tx)
+            end if
+        else
+            fail invalid when s.server_side or header[0] <> 4 or size < 14
+            while size > 0 do
+                try continue_handshake(s, link)
+                mut n := s.past - s.at
+                if n > size then n = size end if
+                s.at += n
+                size -= n
+            end while
+        end if
+    end while
+end post_handshake
+
+continue_handshake: (inout s: stream, link: transport) -> none ! failure =
+    if s.at == s.past then
+        kind := try receive(s, link, true, false)
+        fail invalid when kind <> 22 or s.past == 0
+    end if
+end continue_handshake
+
+--- Read some bytes. Zero for a nonempty destination means close_notify.
+public read: (inout s: stream, link: transport, dst: []mut u8) -> (n: usize) ! failure =
+    fail invalid when not s.live
+    n = 0
+    return when s.received or lenof dst == 0
+    s.live = false
+    while s.at == s.past do
+        kind := try receive(s, link, true, false)
+        if kind == 21 then
+            fail invalid when s.past <> 2 or s.plain[1] <> 0
+            s.received = true
+            s.live = true
+            return
+        end if
+        if kind == 22 then
+            try post_handshake(s, link)
+        else
+            fail invalid when kind <> 23
+        end if
+    end while
+    n = s.past - s.at
+    if n > lenof dst then n = lenof dst end if
+    place(dst, 0, s.plain[s.at..<s.at + n])
+    s.at += n
+    s.live = true
+end read
+
+--- Erase the stream's keys and buffered plaintext, including after failure.
+--- The caller owns and clears the entropy, seed and application buffers.
+public wipe: (inout s: stream) -> none =
+    first: ptr mut [1]u8 = ptr(usize(addr s))
+    mut bytes := first.val[0..<1]
+    unchecked begin
+        -- The view starts at s and spans its whole representation.
+        bytes = bytes[0..<sizeof stream]
+    end unchecked
+    mem.zero_explicit(bytes)
+end wipe

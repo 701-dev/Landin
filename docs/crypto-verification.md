@@ -23,6 +23,24 @@ the loop, including for an empty slice. This gives no device fence and
 clears no other copy, register spill or saved context. A trap can prevent
 cleanup.
 
+## Exercise TLS streams
+
+With OpenSSL 3 on PATH, Python linked to OpenSSL 3 and a GnuTLS 3
+shared library, run the independent peer checks from the repository root.
+
+```sh
+refine compile --library=. scripts/crypto/tls.ldn -o /tmp/landin-tls
+python3 scripts/crypto/tls_peers.py /tmp/landin-tls
+```
+
+Use `--openssl` and `--gnutls-library` to name tools outside the search
+paths. The test issues a disposable Ed25519 chain and relays fragmented
+traffic over local socket pairs in both roles. Each peer checks the
+negotiated profile, splits the application message and tests clean closure
+and premature EOF. GnuTLS also requests a key update. The regular runtime
+fixture uses an in-memory transport with repeatable test inputs. Neither
+exercise extends the primitive audits to the TLS implementation.
+
 ## What the gate runs
 
 `scripts/crypto/evidence.py` runs the checks below by name. It prints

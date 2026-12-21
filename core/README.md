@@ -80,7 +80,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/io/signal`, `core/iter`, `core/json`, `core/line`, `core/log`, `core/map`, `core/math`,
 `core/mem`, `core/msgpack`, `core/net`, `core/panic`, `core/pool`, `core/random`,
 `core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text` with its submodule
-`core/text/locations`, `core/time`, `core/toml`,
+`core/text/locations`, `core/time`, `core/tls`, `core/toml`,
 `core/tree`, `core/vec`, `core/x509` and `core/zone`. The numerical methods, and the
 complex and fixed-point numbers they use, are freestanding too and are
 available wherever `core` is, under `numeric` (D4340): `numeric/calculus`,

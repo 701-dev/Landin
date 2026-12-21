@@ -1,0 +1,259 @@
+import core/bits
+import core/text
+
+-- RFC 8446 sections 4.1-4.3. The caller supplies one record of space,
+-- 32-byte random and key share, a DNS name and one 1-255 byte protocol.
+hello_put: (dst: []mut u8, inout at: usize, src: []u8) -> none =
+    for i in 0..<lenof src do
+        dst[at + i] = src[i]
+    end for
+    at += lenof src
+end hello_put
+
+hello_word: (dst: []mut u8, inout at: usize, value: usize) -> none =
+    dst[at] = u8(value >> 8)
+    dst[at + 1] = u8(value & 255)
+    at += 2
+end hello_word
+
+hello_alpn: (dst: []mut u8, inout at: usize, protocol: []u8) -> none =
+    hello_word(dst, at, 16)
+    hello_word(dst, at, 3 + lenof protocol)
+    hello_word(dst, at, 1 + lenof protocol)
+    dst[at] = u8(lenof protocol)
+    inc at
+    hello_put(dst, at, protocol)
+end hello_alpn
+
+extensions_message: (dst: []mut u8, protocol: []u8) -> (n: usize) =
+    n = 0
+    hello_word(dst, n, 7 + lenof protocol)
+    hello_alpn(dst, n, protocol)
+end extensions_message
+
+hello: (dst: []mut u8, server_side: bool, random: []u8, share: []u8,
+        sid: []u8, name: []u8, protocol: []u8) -> (n: usize) =
+    n = 0
+    hello_word(dst, n, 0x0303)
+    hello_put(dst, n, random)
+    if server_side then
+        dst[n] = u8(lenof sid)
+        inc n
+        hello_put(dst, n, sid)
+        hello_put(dst, n, [0x13, 3, 0])
+    else
+        -- Empty session ID, TLS_CHACHA20_POLY1305_SHA256, null compression.
+        hello_put(dst, n, [0, 0, 2, 0x13, 3, 1, 0])
+    end if
+    mut size := n
+    n += 2
+    if server_side then
+        hello_put(dst, n, [0, 43, 0, 2, 3, 4])
+        hello_put(dst, n, [0, 51, 0, 36])
+    else
+        hello_word(dst, n, 0)
+        hello_word(dst, n, 5 + lenof name)
+        hello_word(dst, n, 3 + lenof name)
+        dst[n] = 0
+        inc n
+        hello_word(dst, n, lenof name)
+        hello_put(dst, n, name)
+        hello_alpn(dst, n, protocol)
+        -- TLS 1.3, X25519, Ed25519 and a single KeyShareEntry.
+        hello_put(dst, n, [0, 43, 0, 3, 2, 3, 4])
+        hello_put(dst, n, [0, 10, 0, 4, 0, 2, 0, 29])
+        hello_put(dst, n, [0, 13, 0, 4, 0, 2, 8, 7])
+        hello_put(dst, n, [0, 51, 0, 38, 0, 36])
+    end if
+    hello_put(dst, n, [0, 29, 0, 32])
+    hello_put(dst, n, share)
+    length := n - size - 2
+    hello_word(dst, size, length)
+end hello
+
+-- Read each vector inside its parent's slice. Session IDs, compression methods,
+-- supported_versions and the individual protocol names use a length
+-- encoded in one byte instead of two.
+hello_read: (s: []u8, inout at: usize) -> (value: u16) ! invalid =
+    value = bits.read_u16(s, at, bits.big) else begin fail invalid end
+end hello_read
+
+hello_vector: (s: []u8, inout at: usize, wide: bool) -> (v: []u8 from s) ! invalid =
+    mut size: usize = 0
+    if wide then
+        size = usize(try hello_read(s, at))
+    else
+        fail invalid when at == lenof s
+        size = usize(s[at])
+        inc at
+    end if
+    v = bits.take(s, at, size) else begin fail invalid end
+end hello_vector
+
+hello_list: (s: []u8, wide: bool) -> (v: []u8 from s) ! invalid =
+    mut at: usize = 0
+    v = try hello_vector(s, at, wide)
+    fail invalid when at <> lenof s
+end hello_list
+
+hello_require: (s: []u8, wanted: u16) -> none ! invalid =
+    mut at: usize = 0
+    mut found := false
+    while at < lenof s do
+        code := try hello_read(s, at)
+        found = found or code == wanted
+    end while
+    fail invalid when not found
+end hello_require
+
+-- Bound duplicate detection even for unrecognized client extensions.
+hello_type: (s: []u8, inout at: usize, seen: []mut u16, inout count: usize)
+            -> (kind: u16) ! invalid =
+    kind = try hello_read(s, at)
+    fail invalid when count == lenof seen
+    for i in 0..<count do
+        fail invalid when kind == seen[i]
+    end for
+    seen[count] = kind
+    inc count
+end hello_type
+
+hello_protocol: (ext: []u8, protocol: []u8, selection: bool) -> none ! invalid =
+    list := try hello_list(ext, true)
+    mut at: usize = 0
+    mut found := false
+    while at < lenof list do
+        item := try hello_vector(list, at, false)
+        fail invalid when lenof item == 0 or (selection and at <> lenof list)
+        found = found or text.equal_bytes(item, protocol)
+    end while
+    fail invalid when not found
+end hello_protocol
+
+hello_shares: (s: []u8, share: []mut u8, selection: bool) -> none ! invalid =
+    mut at: usize = 0
+    mut found := false
+    mut seen: [64]u16 = zeroed
+    mut count: usize = 0
+    while at < lenof s do
+        group := try hello_type(s, at, seen, count)
+        key := try hello_vector(s, at, true)
+        fail invalid when lenof key == 0 or (selection and at <> lenof s)
+        if group == 29 then
+            fail invalid when lenof key <> 32
+            mut out_at: usize = 0
+            hello_put(share, out_at, key)
+            found = true
+        end if
+    end while
+    fail invalid when not found
+end hello_shares
+
+hello_extensions: (list: []u8, server_side: bool, share: []mut u8, protocol: []u8)
+                  -> none ! invalid =
+    mut at: usize = 0
+    mut seen: [64]u16 = zeroed
+    mut count: usize = 0
+    mut version := false
+    mut key := false
+    mut group := false
+    mut signature := false
+    mut alpn := false
+    while at < lenof list do
+        kind := try hello_type(list, at, seen, count)
+        ext := try hello_vector(list, at, true)
+        if kind == 43 then
+            if server_side then
+                try hello_require(try hello_list(ext, false), 0x0304)
+            else
+                fail invalid when not text.equal_bytes(ext, [3, 4])
+            end if
+            version = true
+        elsif kind == 51 then
+            if server_side then
+                try hello_shares(try hello_list(ext, true), share, false)
+            else
+                try hello_shares(ext, share, true)
+            end if
+            key = true
+        elsif not server_side then
+            fail invalid
+        elsif kind == 10 then
+            try hello_require(try hello_list(ext, true), 29)
+            group = true
+        elsif kind == 13 or kind == 50 then
+            try hello_require(try hello_list(ext, true), 0x0807)
+            signature = signature or kind == 13
+        elsif kind == 16 then
+            try hello_protocol(ext, protocol, false)
+            alpn = true
+        elsif kind == 0 then
+            -- One server identity. Validate the framing without routing on SNI.
+            names := try hello_list(ext, true)
+            fail invalid when lenof names == 0 or names[0] <> 0
+            host := try hello_list(names[1..<lenof names], true)
+            fail invalid when lenof host == 0
+        elsif kind == 42 or kind == 44 or kind == 48 then
+            -- No early data, retry cookies or CertificateRequest filters.
+            fail invalid
+        elsif kind == 41 then
+            fail invalid when at <> lenof list
+        end if
+    end while
+    fail invalid when not version or not key
+    fail invalid when server_side and (not group or not signature or not alpn)
+end hello_extensions
+
+parse_hello: (body: []u8, server_side: bool, share: []mut u8, sid: []mut u8,
+              protocol: []u8) -> (n: usize) ! invalid =
+    fail invalid when lenof body < 35 or body[0] <> 3 or body[1] <> 3
+    if not server_side then
+        -- HelloRetryRequest has a reserved random and a different transcript.
+        fail invalid when text.equal_bytes(body[2..<34],
+                                           [0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11,
+                                            0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91,
+                                            0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e,
+                                            0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c])
+    end if
+    mut at: usize = 34
+    session := try hello_vector(body, at, false)
+    fail invalid when lenof session > 32 or (not server_side and lenof session <> 0)
+    n = 0
+    hello_put(sid, n, session)
+    if server_side then
+        suites := try hello_vector(body, at, true)
+        try hello_require(suites, 0x1303)
+        methods := try hello_vector(body, at, false)
+        fail invalid when not text.equal_bytes(methods, [0])
+    else
+        suite := try hello_read(body, at)
+        fail invalid when suite <> 0x1303 or at == lenof body or body[at] <> 0
+        inc at
+    end if
+    list := try hello_list(body[at..<lenof body], true)
+    try hello_extensions(list, server_side, share, protocol)
+end parse_hello
+
+check_extensions: (body: []u8, protocol: []u8) -> none ! invalid =
+    list := try hello_list(body, true)
+    mut at: usize = 0
+    mut seen: [3]u16 = zeroed
+    mut count: usize = 0
+    mut alpn := false
+    while at < lenof list do
+        kind := try hello_type(list, at, seen, count)
+        ext := try hello_vector(list, at, true)
+        if kind == 16 then
+            try hello_protocol(ext, protocol, true)
+            alpn = true
+        elsif kind == 0 then
+            fail invalid when lenof ext <> 0
+        elsif kind == 10 then
+            groups := try hello_list(ext, true)
+            fail invalid when lenof groups == 0 or lenof groups % 2 <> 0
+        else
+            fail invalid
+        end if
+    end while
+    fail invalid when not alpn
+end check_extensions

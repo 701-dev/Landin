@@ -34,6 +34,7 @@ module's own section follows them, grouped by namespace.
 | Query a SQLite database | [hosted/sql](../hosted/sql) and [hosted/sqlite](../hosted/sqlite) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
+| Connect or accept a TLS 1.3 stream | [core/tls](#coretls) |
 | Check an Ed25519 certificate chain | [core/x509](../core/x509), [hosted/trust](../hosted/trust) |
 | Encrypt, and agree on a key | [core/chacha](../core/chacha), [core/gcm](../core/gcm), [core/curve25519](../core/curve25519) |
 | Operate on bits, read integers in a byte order, or keep a set of flags | [core/bits](../core/bits) |
@@ -3466,6 +3467,55 @@ without a context or prehash. See the [verification limits](crypto-verification.
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-curve25519/main.ldn)
 · [Signing](../compiler/tests/fixtures/runtime/crypto-ed25519-sign/main.ldn)
 · [Verification](../compiler/tests/fixtures/runtime/crypto-ed25519-verify/main.ldn)
+
+## core/tls
+
+Use one zeroed `tls.stream` and one `tls.transport` per connection.
+The transport pairs an `any io.reader` and its input handle with an
+`any io.writer` and its output handle. Keep both alive, use the same
+transport throughout and serialize calls. The provider handles waiting
+and timeouts. Never copy a live stream. Register `defer tls.wipe(s)`
+before negotiating to clear keys and buffered plaintext on every exit.
+
+Supply **64 fresh cryptographically random bytes** for each handshake.
+The first half supplies the X25519 scalar and the rest the hello random.
+Keep the input private, clear it after use and never reuse it. Supply the
+same application protocol at both ends, for example `"http/1.1"`. The
+peer must agree by ALPN. The server can select its configured protocol
+from a longer list.
+
+- Call `tls.connect(s, link, entropy, protocol, root, now, name)` with a
+  trusted DER anchor, UTC seconds since 1970 and the intended server DNS
+  name. The client sends that name in SNI and applies the
+  [certificate rules](#corex509) before accepting the server's proof.
+- Call `tls.accept(s, link, entropy, protocol, chain, seed)` with one
+  server identity. Pass the leaf and up to two intermediates in issuer
+  order, omitting the root, and the leaf's private 32-byte Ed25519 seed.
+  Protect that seed separately. The server authenticates no clients.
+
+`tls.write(s, link, bytes)` sends all bytes in records of up to 16 KiB.
+`tls.read(s, link, dst)` returns a count. With a nonempty destination,
+zero means the peer sent an authenticated close alert. `tls.close(s, link)`
+closes the sending direction. Continue reading until peer closure when
+the application requires complete input. Close the underlying handles
+yourself. Discard the connection on any failure, including
+`tls.truncated` for unexpected EOF, `io.io_failed`, a certificate refusal
+or `tls.invalid` for other profile, framing and authentication failures.
+A failed write may have sent a prefix.
+
+This bounded [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446) profile
+requires X25519 in the initial hello, Ed25519 and
+`TLS_CHACHA20_POLY1305_SHA256`. It accepts at most 64 hello extensions
+and 64 key shares. There is no retry, early data, resumption or client
+certificate exchange. Clients discard session tickets. Both roles
+handle incoming key updates. The stream occupies about 49 KiB including
+two record buffers and send scratch. Negotiation uses a further 32 KiB
+message buffer on the stack plus cryptographic working storage. Check
+the target's stack budget before use. The primitive checks do not
+establish constant-time execution or stack erasure for the whole stream.
+
+[In-memory example](../compiler/tests/fixtures/runtime/library-shared-tls/main.ldn)
+· [Duplex peer](../scripts/crypto/tls.ldn)
 
 ## core/x509
 

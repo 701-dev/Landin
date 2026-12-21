@@ -1,0 +1,199 @@
+import core/curve25519
+import core/mem
+import core/sha2
+import core/x509
+
+-- Reassemble one handshake message independently of record boundaries.
+-- Only the message header and body enter the transcript (RFC 8446 §4.4.1).
+message: (inout s: stream, link: transport, buf: []mut u8, kind: u8,
+          inout transcript: sha2.state_256) -> (n: usize) ! failure =
+    mut used: usize = 0
+    mut need: usize = 4
+    while used < need do
+        if s.at == s.past then
+            content := try receive(s, link, kind > 2, kind <> 1)
+            fail invalid when content <> 22 or s.past == 0
+        end if
+        mut take := need - used
+        if take > s.past - s.at then take = s.past - s.at end if
+        place(buf, used, s.plain[s.at..<s.at + take])
+        used += take
+        s.at += take
+        if used == 4 then
+            fail invalid when buf[0] <> kind or buf[1] <> 0
+            need = 4 + get16(buf, 2)
+            fail invalid when need > lenof buf
+        end if
+    end while
+    fail invalid when (kind <= 2 or kind == 20) and s.at <> s.past
+    sha2.update_256(transcript, buf[0..<used])
+    n = used
+end message
+
+emit: (inout s: stream, link: transport, buf: []mut u8, kind: u8,
+       n: usize, inout transcript: sha2.state_256) -> none ! failure =
+    buf[0] = kind
+    buf[1] = 0
+    put16(buf, 2, n)
+    sha2.update_256(transcript, buf[0..<4 + n])
+    mut at: usize = 0
+    while at < 4 + n do
+        mut size := 4 + n - at
+        if size > 16384 then size = 16384 end if
+        try send_record(s, link, 22, buf[at..<at + size], kind > 2)
+        at += size
+    end while
+end emit
+
+-- CertificateRequestContext and per-certificate extensions are empty.
+certificate_body: (buf: []mut u8, chain: [][]u8) -> (n: usize) ! invalid =
+    fail invalid when lenof chain == 0 or lenof chain > 3
+    n = 4
+    buf[0] = 0
+    buf[1] = 0
+    for cert in chain do
+        fail invalid when lenof cert == 0 or lenof cert > 8192
+        buf[n] = 0
+        put16(buf, n + 1, lenof cert)
+        place(buf, n + 3, cert)
+        n += 3 + lenof cert
+        put16(buf, n, 0)
+        n += 2
+    end for
+    put16(buf, 2, n - 4)
+end certificate_body
+
+authenticate: (body: []u8, root: []u8, now: i64, name: []u8, key: []mut u8)
+              -> none ! failure =
+    fail invalid when lenof body < 4 or get16(body, 0) <> 0 or get16(body, 2) <> lenof body - 4
+    mut chain: [3][]u8 = [body, body, body]
+    mut count: usize = 0
+    mut at: usize = 4
+    while at < lenof body do
+        fail invalid when count == 3 or lenof body - at < 5 or body[at] <> 0
+        n := get16(body, at + 1)
+        fail invalid when n > lenof body - at - 5
+        at += 3
+        chain[count] = body[at..<at + n]
+        inc count
+        at += n
+        fail invalid when get16(body, at) <> 0
+        at += 2
+    end while
+    peer := try x509.verify(chain[0..<count], root, now, x509.server, name)
+    place(key, 0, peer)
+end authenticate
+
+signed_input: (transcript: sha2.state_256, dst: []mut u8) -> none =
+    mem.fill(dst[0..<64], 32)
+    place(dst, 64, "TLS 1.3, server CertificateVerify")
+    dst[97] = 0
+    mut snapshot := transcript
+    sha2.finalize_256(snapshot, dst[98..<130])
+end signed_input
+
+server_flight: (inout s: stream, link: transport, buf: []mut u8, protocol: []u8,
+                chain: [][]u8, seed: []u8, inout transcript: sha2.state_256) -> none ! failure =
+    ext := extensions_message(buf[4..<lenof buf], protocol)
+    try emit(s, link, buf, 8, ext, transcript)
+    size := try certificate_body(buf[4..<lenof buf], chain)
+    try emit(s, link, buf, 11, size, transcript)
+    mut input: [130]u8 = zeroed
+    signed_input(transcript, input)
+    put16(buf, 4, 2055)
+    put16(buf, 6, 64)
+    curve25519.ed_sign(seed, input, buf[8..<72])
+    try emit(s, link, buf, 15, 68, transcript)
+end server_flight
+
+check_flight: (inout s: stream, link: transport, buf: []mut u8, protocol: []u8,
+               root: []u8, now: i64, name: []u8, inout transcript: sha2.state_256) -> none ! failure =
+    ext := try message(s, link, buf, 8, transcript)
+    try check_extensions(buf[4..<ext], protocol)
+    size := try message(s, link, buf, 11, transcript)
+    mut key: [32]u8 = zeroed
+    try authenticate(buf[4..<size], root, now, name, key)
+    mut input: [130]u8 = zeroed
+    signed_input(transcript, input)
+    n := try message(s, link, buf, 15, transcript)
+    fail invalid when n <> 72 or get16(buf, 4) <> 2055 or get16(buf, 6) <> 64
+    fail invalid when not curve25519.ed_verify(key, input, buf[8..<72])
+end check_flight
+
+finish_message: (inout s: stream, link: transport, buf: []mut u8,
+                 sending: bool, inout transcript: sha2.state_256) -> none ! failure =
+    if sending then
+        finished(s.tx, transcript, buf[4..<36])
+        try emit(s, link, buf, 20, 32, transcript)
+    else
+        mut expected: [32]u8 = zeroed
+        finished(s.rx, transcript, expected)
+        n := try message(s, link, buf, 20, transcript)
+        fail invalid when n <> 36 or not mem.equal_constant_time(expected, buf[4..<36])
+    end if
+end finish_message
+
+negotiate: (inout s: stream, link: transport, entropy: []u8, protocol: []u8,
+            server_side: bool, chain: [][]u8, seed: []u8, root: []u8,
+            now: i64, name: []u8) -> none ! failure =
+    wipe(s)
+    s.server_side = server_side
+    fail invalid when lenof entropy <> 64 or lenof protocol == 0 or lenof protocol > 255
+    fail invalid when server_side and lenof seed <> 32
+    fail invalid when not server_side and (lenof name == 0 or lenof name > 253)
+    mut buf: [32768]u8 = zeroed
+    mut transcript := sha2.new_256()
+    mut share: [32]u8 = zeroed
+    mut base: [32]u8 = zeroed
+    base[0] = 9
+    fail invalid when not curve25519.x25519(entropy[0..<32], base, share)
+    mut peer: [32]u8 = zeroed
+    mut sid: [32]u8 = zeroed
+    if server_side then
+        n := try message(s, link, buf, 1, transcript)
+        size := try parse_hello(buf[4..<n], true, peer, sid, protocol)
+        body := hello(buf[4..<lenof buf], true, entropy[32..<64], share, sid[0..<size], name, protocol)
+        try emit(s, link, buf, 2, body, transcript)
+    else
+        body := hello(buf[4..<lenof buf], false, entropy[32..<64], share, "", name, protocol)
+        try emit(s, link, buf, 1, body, transcript)
+        n := try message(s, link, buf, 2, transcript)
+        size := try parse_hello(buf[4..<n], false, peer, sid, protocol)
+        fail invalid when size <> 0
+    end if
+    mut shared: [32]u8 = zeroed
+    defer mem.zero_explicit(shared)
+    fail invalid when not curve25519.x25519(entropy[0..<32], peer, shared)
+    mut master: [32]u8 = zeroed
+    defer mem.zero_explicit(master)
+    if server_side then
+        handshake_keys(shared, transcript, master, s.rx, s.tx)
+        try server_flight(s, link, buf, protocol, chain, seed, transcript)
+    else
+        handshake_keys(shared, transcript, master, s.tx, s.rx)
+        try check_flight(s, link, buf, protocol, root, now, name, transcript)
+    end if
+    try finish_message(s, link, buf, server_side, transcript)
+    through_server := transcript
+    try finish_message(s, link, buf, not server_side, transcript)
+    if server_side then
+        application_keys(master, through_server, s.rx, s.tx)
+    else
+        application_keys(master, through_server, s.tx, s.rx)
+    end if
+    s.live = true
+end negotiate
+
+--- Authenticate the server against one DER anchor, UTC seconds and DNS name.
+--- Supply 64 fresh cryptographically random bytes and one required ALPN name.
+public connect: (inout s: stream, link: transport, entropy: []u8, protocol: []u8,
+                 root: []u8, now: i64, name: []u8) -> none ! failure =
+    try negotiate(s, link, entropy, protocol, false, [], "", root, now, name)
+end connect
+
+--- Serve one leaf-first DER chain using its 32-byte Ed25519 seed.
+--- Supply 64 fresh cryptographically random bytes and one required ALPN name.
+public accept: (inout s: stream, link: transport, entropy: []u8, protocol: []u8,
+                chain: [][]u8, seed: []u8) -> none ! failure =
+    try negotiate(s, link, entropy, protocol, true, chain, seed, "", 0, "")
+end accept
