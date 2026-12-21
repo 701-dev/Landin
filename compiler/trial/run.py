@@ -6,10 +6,13 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+import lane_refine  # noqa: E402
+
 trial = Path('compiler/trial')
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('output', type=Path)
-parser.add_argument('--refine', type=Path)
+lane_refine.argument(parser, required=False, help='compare with a native compiler')
 args = parser.parse_args()
 out = args.output.resolve()
 out.mkdir()
