@@ -23,6 +23,7 @@ with Landin.Splits.Svd;
 with Landin.Platform.Native;
 with Landin.Modules.Availability;
 with Landin.Targets;
+with Landin.Targets.Capabilities;
 with Landin.Targets.Selection;
 with Landin.Testing.Fakes;
 with Landin.Testing.Lanes;
@@ -2654,6 +2655,8 @@ package body Landin.Tests.Commands_Suite is
 
       procedure Check_Target
         (Name : String; Level : String := ""; Without : String := "") is
+         package Cap renames Landin.Targets.Capabilities;
+         use type Cap.Hosted_System;
          Facts : constant Landin.Targets.Target_Facts :=
            Landin.Targets.Selection.Described (Name);
          Source : US.Unbounded_String;
@@ -2680,7 +2683,13 @@ package body Landin.Tests.Commands_Suite is
          declare
             Result : constant Landin.Driver.Outcome :=
               Landin.Commands.Execute
-                ((if Level = ""
+                --  The complete import set includes hosted/sqlite, which
+                --  requests a C library. Linux defaults to a static link
+                --  and checks that restriction even without a main.
+                ((if Cap.Hosted_System_Of (Facts) = Cap.Linux
+                  then ["check", "--target=" & Name, "--link=libc",
+                        "--library=" & Library, "--diagnostics=short", Path]
+                  elsif Level = ""
                   then ["check", "--target=" & Name, "--library=" & Library,
                         "--diagnostics=short", Path]
                   else ["check", "--target=" & Name, "--level=" & Level,
