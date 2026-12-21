@@ -31,6 +31,7 @@ module's own section follows them, grouped by namespace.
 | Write a log, collect diagnostics, or name a panic | [core/log](../core/log), [core/diag](../core/diag), [core/panic](../core/panic) |
 | Test a program: its test routines, fakes of the system, and allocation failures | [core/test](../core/test), [core/io/fake](../core/io/fake), [core/fault](../core/fault) |
 | Open sockets and resolve names | [core/net](../core/net) |
+| Query a SQLite database | [hosted/sql](../hosted/sql) and [hosted/sqlite](../hosted/sqlite) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
 | Check an Ed25519 certificate chain | [core/x509](../core/x509), [hosted/trust](../hosted/trust) |
@@ -6605,7 +6606,7 @@ count on success and discard any partial output on failure.
 
 ## The hosted modules
 
-The two providers a hosted program starts from, the system's own provider, the process heap, HTTP, and threads.
+The two providers a hosted program starts from, the system's own provider, the process heap, HTTP, SQL and threads.
 
 ## hosted/blocking
 
@@ -7283,6 +7284,69 @@ the one request and response shown first, and a separate blocking exchange
 checks that the server refuses a request with both Content-Length and
 chunked Transfer-Encoding, and that its stream, retired by that refusal,
 refuses the request queued behind it.
+
+## hosted/sql
+
+Write a routine with a parameter `provider: type is sql.driver` and
+pass it a live connection `db: provider`. Use `sql.execute(db, source)`
+for a command without parameters or rows. A command that returns a row
+can already have changed the database when `execute` reports `invalid`.
+
+For a query, call `provider.prepare(db, source)` and immediately arrange
+`defer provider.finish(db, s) else none`. Keep one mutable statement and use it
+only with that connection. Bind positions starting at one before the first
+step. Rebinding replaces the old value. The driver copies the bytes, so
+the input may change as soon as the call returns. Unbound positions and
+`sql.missing` both mean NULL.
+
+While `provider.step(db, s)` returns true, read columns starting at zero.
+Only the current row is available. If a column needs more space, retry
+with a larger buffer before stepping again. The copy belongs to the caller.
+After false or a step error, finish the statement. Prepare again to repeat.
+
+For writes, step until false and check `try provider.finish(db, s)` before
+reporting success. The deferred call only protects early exits. A write
+with `RETURNING` can yield a row and still fail to commit. If you stop
+at that row, check `finish` explicitly to catch the error. Finishing on
+the owning connection releases the statement even on failure. Repeating
+the call is harmless. Another connection reports `sql.invalid` and leaves
+the statement for its owner to finish.
+
+Serialize calls on a connection. Use `provider.transact(db, sql.start)`,
+then commit or roll back after finishing the statements. A failed commit
+may leave the transaction open. Check `provider.active(db)` before retrying
+or rolling back.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/sqlite-inventory/main.ldn)
+
+The inventory client binds six values and reads them back after rollback.
+
+## hosted/sqlite
+
+`sqlite.open` opens or creates a database. Use `:memory:` for a private
+database in memory. Arrange `defer sqlite.close(db) else none` after opening.
+Close explicitly to check the result. A live statement makes close return `sql.busy` with the connection still open,
+and a successful close rolls back uncommitted changes. A second close on
+the cleared handle does nothing. Keep one owner of each handle.
+
+Use SQLite placeholders such as `?`. Supply a single statement with no
+bytes after its terminating semicolon. SQLite copies bound text and blobs,
+including empty values. It maps lock contention to `sql.busy` without
+installing a retry handler. SQLite owns its internal allocations.
+
+Only importing this driver requests the SQLite C library. On Linux compile
+with `--link=libc` and use `-L DIR` for the directory containing
+`libsqlite3.so` if needed. From the repository root in the pinned Linux
+x86-64 shell, run `./scripts/dev-build.sh` and then
+`./compiler/tests/sqlite.sh`. The latter gets SQLite from the locked
+Nix packages, checks the linked library and runs in a temporary directory.
+Use `VALGRIND=1 ./compiler/tests/sqlite.sh` to check the client for memory
+errors and leaks.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/sqlite-inventory/main.ldn)
+
+Two connections contend for the same file. The reader returns early and
+releases its statement so the other connection can update the stock.
 
 ## hosted/thread
 

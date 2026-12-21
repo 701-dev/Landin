@@ -1,0 +1,86 @@
+--- invalid statement state, position, SQL input or unexpected row
+public invalid: atom
+--- operation blocked by another user of the database
+public busy: atom
+--- variable column exceeds the supplied buffer
+public short_buffer: atom
+--- other database error
+public database_error: atom
+--- Failure of a database operation.
+public failure: type = invalid | busy | short_buffer | database_error
+
+--- SQL NULL, distinct from an empty string or blob.
+public missing: atom
+--- Signed 64-bit integer.
+public integer: atom
+--- Double precision number.
+public real: atom
+--- UTF-8 bytes.
+public string_value: atom
+--- Arbitrary bytes.
+public binary: atom
+--- Storage class of a parameter or column.
+public kind: type = missing | integer | real | string_value | binary
+
+--- Use number for integers, fraction for reals and the first size bytes
+--- of the accompanying buffer for text and blobs. NULL needs no payload.
+public value: type = struct
+    tag: kind
+    number: i64
+    fraction: f64
+    size: usize
+end value
+
+--- One execution on its creating connection. Keep a single owner and
+--- leave the fields to the driver. Finish even on error or early return.
+public statement: type = struct
+    handle: usize
+    owner: usize
+    started: bool
+    row: bool
+end statement
+
+--- Start a transaction on this connection.
+public start: atom
+--- Make changes permanent.
+public commit: atom
+--- Discard changes.
+public rollback: atom
+--- Transaction boundaries, with no nesting.
+public action: type = start | commit | rollback
+
+--- A live connection. Serialize access and finish statements before
+--- ending a transaction or closing. On failed commit check active.
+public driver: type = concept (provider: type)
+    --- Prepare a single statement. Unbound parameters are NULL.
+    prepare: (self: provider, source: []u8) -> (s: statement) ! failure
+    --- Bind by one-based position before stepping. Copy input before return.
+    bind: (self: provider, inout s: statement, position: usize,
+           item: value, bytes: []u8) -> none ! failure
+    --- Invalidate the previous row. False or failure ends execution.
+    step: (self: provider, inout s: statement) -> (row: bool) ! failure
+    --- Copy one zero-based column of the current row. Retry short_buffer
+    --- on the same row. The copy survives step and finish.
+    column: (self: provider, s: statement, index: usize, into: []mut u8)
+            -> (item: value) ! failure
+    --- Release the statement and report any completion error. The owner
+    --- consumes it even on failure. A different connection fails invalid
+    --- and leaves it live. Finishing a released statement does nothing.
+    --- Check completion before reporting a write successful, since even
+    --- after returning a row an implicit commit can still fail.
+    finish: (self: provider, inout s: statement) -> none ! failure
+    --- Apply a transaction boundary.
+    transact: (self: provider, change: action) -> none ! failure
+    --- True while the connection has an open transaction.
+    active: (self: provider) -> (yes: bool)
+end driver
+
+--- Execute one command without parameters or result rows.
+public execute: (provider: type is driver, db: provider, source: []u8)
+                -> none ! failure =
+    mut s := try provider.prepare(db, source)
+    defer provider.finish(db, s) else none
+    row := try provider.step(db, s)
+    fail invalid when row
+    try provider.finish(db, s)
+end execute

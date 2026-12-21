@@ -2903,7 +2903,7 @@ on disk, and observe only whole commits under the stated durability model.
 
 ### R33.100 — SQL interface and SQLite
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Define statement, parameter, row lifetime and transaction contracts.
@@ -2911,6 +2911,14 @@ Supply an optional SQLite driver through the C boundary.
 
 Exit evidence: exercise NULL, binary values, rollback, busy databases
 and cleanup after early exit against a pinned SQLite build.
+
+Done: `hosted/sql` defines statement, binding, row and transaction
+lifetimes. The optional `hosted/sqlite` driver ran the inventory client
+against pinned SQLite with NULL, empty and embedded-zero blobs, rollback,
+a contending writer and early reader cleanup. A second client checked
+the committed values. Review caught a lost implicit commit error after
+`RETURNING` and silent cleanup on the wrong connection. Checked finish
+now reports both. SR-4471 tracks live execution in CI.
 
 ### R33.110 — PostgreSQL driver
 
