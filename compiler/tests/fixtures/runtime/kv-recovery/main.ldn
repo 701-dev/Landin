@@ -1,0 +1,216 @@
+import core/io
+import core/io/kv
+import core/mem
+import core/text
+import hosted/blocking
+import hosted/disk
+
+wrong: atom
+
+--  Pending writes vanish at a cut except for the bytes chosen to survive.
+medium: type = struct
+    stable: [28672]u8
+    pending: [28672]u8
+    calls: usize
+    cut: usize
+    mode: usize
+end medium
+
+fake: type = struct
+    state: ptr mut medium
+end fake
+
+load: (self: fake, index: usize, into: []mut u8) -> none ! kv.device_error =
+    start := index * 4096
+    mem.copy(into, self.state.val.pending[start..<start + 4096]) else none
+end load
+
+interrupt: (self: fake, flushing: bool) -> none ! kv.device_error =
+    p := self.state
+    inc p.val.calls
+    if p.val.calls == p.val.cut then
+        for i in usize(0)..<28672 do
+            if p.val.mode == 1 or (p.val.mode == 2 and i % 2 == 0) then
+                p.val.stable[i] = p.val.pending[i]
+            end if
+        end for
+        fail kv.device_error
+    end if
+    if flushing then
+        mem.copy(p.val.stable[0..<28672], p.val.pending[0..<28672]) else none
+    end if
+end interrupt
+
+save: (self: fake, index: usize, data: []u8) -> none ! kv.device_error =
+    start := index * 4096
+    mem.copy(self.state.val.pending[start..<start + 4096], data) else none
+    try interrupt(self, false)
+end save
+
+sync: (self: fake) -> none ! kv.device_error =
+    try interrupt(self, true)
+end sync
+
+fake is kv.blocks (read: load, write: save, flush: sync)
+
+--  An independent dictionary of the values expected after each revision.
+verify: (inout db: kv.store, revision: u8) -> none ! ... =
+    mut bytes: [9000]u8 = zeroed
+    n := try kv.get(db, "body", bytes[0..<9000])
+    fail wrong when n <> 9000
+    for byte in bytes do
+        fail wrong when byte <> revision
+    end for
+    m := try kv.get(db, "", bytes[0..<9000])
+    fail wrong when m <> 1 or bytes[0] <> revision
+    if revision == 3 then
+        fail wrong when (try kv.get(db, "added", bytes[0..<1])) <> 0
+        _ = kv.get(db, "gone", bytes[0..<1]) else (problem)
+            fail wrong when problem <> kv.missing
+            return
+        end
+    else
+        fail wrong when (try kv.get(db, "gone", bytes[0..<1])) <> 0
+        _ = kv.get(db, "added", bytes[0..<1]) else (problem)
+            fail wrong when problem <> kv.missing
+            return
+        end
+    end if
+    fail wrong
+end verify
+
+stage: (inout db: kv.store, revision: u8) -> none ! ... =
+    mut bytes: [9000]u8 = zeroed
+    mem.fill(bytes[0..<9000], revision)
+    try kv.put(db, "", bytes[0..<1])
+    try kv.put(db, "body", bytes[0..<9000])
+    if revision == 3 then
+        try kv.remove(db, "gone")
+        try kv.put(db, "added", "")
+    else
+        try kv.put(db, "gone", "")
+    end if
+end stage
+
+--  Reopen a byte-for-byte copy of the surviving medium through the file adapter.
+recover_file: (image: []u8, revision: u8) -> none ! ... =
+    host := blocking.new()
+    path := text.os_string_over("kv-cut.tmp")
+    first := try io.open_file(host, path, io.creating)
+    defer io.remove_file(host, path) else none
+    io.write_at(host, first, 0, image) else (problem)
+        io.close(host, first) else none
+        fail problem
+    end
+    try io.close(host, first)
+    second := try io.open_file(host, path, io.updating)
+    defer io.close(host, second) else none
+    dev: disk.device = (host: host, opened: second)
+    mut db: kv.store = zeroed
+    try kv.open(dev, db)
+    try verify(db, revision)
+end recover_file
+
+trial: (cut: usize, mode: usize) -> none ! ... =
+    mut state: medium = zeroed
+    dev: fake = (state: addr state)
+    mut db: kv.store = zeroed
+    try kv.open(dev, db)
+    try stage(db, 1)
+    try kv.commit(dev, db)
+    try stage(db, 2)
+    try kv.commit(dev, db)
+    try stage(db, 3)
+    state.calls = 0
+    state.cut = cut
+    state.mode = mode
+    mut interrupted := false
+    kv.commit(dev, db) else (problem)
+        fail wrong when problem <> kv.device_error
+        interrupted = true
+    end
+    fail wrong when not interrupted or state.calls <> cut
+    mut tiny: [1]u8 = zeroed
+    mut refused := false
+    _ = kv.get(db, "", tiny[0..<1]) else (problem)
+        refused = problem == kv.invalid
+        usize(0)
+    end
+    fail wrong when not refused
+    --  Without a crash the failed final flush can leave the new selector
+    --  visible but volatile. Open must stabilize it before reusing a slot.
+    if cut == 6 and mode == 0 then
+        mut live := state
+        other: fake = (state: addr live)
+        try kv.open(other, db)
+        try verify(db, 3)
+        try mem.copy(live.pending[0..<28672], live.stable[0..<28672])
+        try kv.open(other, db)
+        try verify(db, 3)
+    end if
+    try mem.copy(state.pending[0..<28672], state.stable[0..<28672])
+    state.cut = 0
+    try kv.open(dev, db)
+    revision: u8 = if cut >= 5 and mode <> 0 then 3 else 2 end if
+    try verify(db, revision)
+    try recover_file(state.stable[0..<28672], revision)
+    try kv.commit(dev, db)
+    try kv.open(dev, db)
+    try verify(db, revision)
+end trial
+
+--  Borrow the descriptor. The caller closes it even when staging fails.
+prepare: (host: blocking.host, first: io.file) -> none ! ... =
+    try io.truncate(host, first, 28672)
+    dev: disk.device = (host: host, opened: first)
+    mut db: kv.store = zeroed
+    try kv.open(dev, db)
+    try stage(db, 1)
+    try kv.commit(dev, db)
+    try stage(db, 2)
+    try kv.commit(dev, db)
+    mut large: [12288]u8 = zeroed
+    mut refused := false
+    kv.put(db, "body", large[0..<12288]) else (problem)
+        refused = problem == kv.full
+    end
+    fail wrong when not refused
+    try verify(db, 2)
+    try stage(db, 3)
+end prepare
+
+on_disk: () -> none ! ... =
+    host := blocking.new()
+    path := text.os_string_over("kv-recovery.tmp")
+    first := try io.open_file(host, path, io.creating)
+    defer io.remove_file(host, path) else none
+    prepare(host, first) else (problem)
+        io.close(host, first) else none
+        fail problem
+    end
+    try io.close(host, first)
+    second := try io.open_file(host, path, io.updating)
+    defer io.close(host, second) else none
+    mut db: kv.store = zeroed
+    reopened: disk.device = (host: host, opened: second)
+    try kv.open(reopened, db)
+    try verify(db, 2)
+end on_disk
+
+public main: () -> (code: i32) =
+    code = 1
+    for cut in usize(1)..<7 do
+        for mode in usize(0)..<3 do
+            trial(cut, mode) else (problem)
+                _ = problem
+                return
+            end
+        end for
+    end for
+    code = 2
+    on_disk() else (problem)
+        _ = problem
+        return
+    end
+    code = 42
+end main

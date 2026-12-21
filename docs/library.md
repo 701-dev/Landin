@@ -31,6 +31,7 @@ module's own section follows them, grouped by namespace.
 | Write a log, collect diagnostics, or name a panic | [core/log](../core/log), [core/diag](../core/diag), [core/panic](../core/panic) |
 | Test a program: its test routines, fakes of the system, and allocation failures | [core/test](../core/test), [core/io/fake](../core/io/fake), [core/fault](../core/fault) |
 | Open sockets and resolve names | [core/net](../core/net) |
+| Save settings in one transaction | [core/io/kv](../core/io/kv) and [hosted/disk](../hosted/disk) |
 | Query a SQLite database | [hosted/sql](../hosted/sql) and [hosted/sqlite](../hosted/sqlite) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
@@ -2064,6 +2065,41 @@ there.
 records, each a file of a size. Every other file is no terminal.
 
 [Executable example](../compiler/tests/fixtures/runtime/volume-memory/main.ldn)
+
+## core/io/kv
+
+Keep a small dictionary of binary keys and values across restarts.
+Start with seven zero-filled 4096-byte blocks and a zeroed `kv.store`.
+Give one caller exclusive access to both. Call `kv.open(dev, db)`,
+then `kv.put(db, key, value)` or `kv.remove(db, key)` for each change.
+`kv.get(db, key, into)` copies the current value, including staged edits.
+Empty keys and values work. A missing key reports `kv.missing`.
+
+Call `kv.commit(dev, db)` to save the group and begin the next one.
+Open again to discard edits. After a device error during commit, reopen
+before doing anything else. The whole group may have reached disk even
+when the call failed. Check the recovered values before retrying.
+
+The store holds four blocks and a readiness flag. Lookup scans the records.
+The snapshot starts with its two-byte length, including that field. Each
+record stores two two-byte lengths followed by the key and value. Counts
+are little-endian. Records together can occupy 12286 bytes. If a replacement
+would exceed that, `kv.full` leaves the previous value intact.
+
+### What survives a crash
+
+A successful flush must make all earlier writes durable. An interrupted
+write or flush may leave any mix of old and new bytes, each byte intact.
+A write must leave other blocks alone. This model excludes media corruption.
+
+Block zero starts with a selector. Zero means empty, one selects blocks
+1 through 3 and two selects blocks 4 through 6. Commit writes the inactive
+snapshot and flushes before changing the selector. A torn selector block
+therefore picks either the previous snapshot or a complete new one.
+The second flush makes the choice durable before commit returns. Open
+flushes first so even an uncertain choice is stable before the next reuse.
+
+[Executable example](../compiler/tests/fixtures/runtime/kv-recovery/main.ldn)
 
 ## core/io/signal
 
@@ -7050,7 +7086,7 @@ On Windows `start` calls `CreateProcessW`:
 | `rename` | `renameat`: ENOENT is `mem.not_found` and the rest `io_failed` with the errno kept. Not retried when interrupted. |
 | `read_only` status | A file is read-only when no permission bit lets anyone write it. |
 | `set_read_only` | Clears every write bit, or sets the owner's again, reading the bits and setting them in two calls. |
-| `synchronize` | `fsync`, or `fdatasync` for the data alone; on Darwin `F_FULLFSYNC` either way. |
+| `synchronize` | `fsync`, or `fdatasync` for the data alone; on Darwin both request `F_FULLFSYNC`, with `fsync` only for unsupported requests. |
 | `make_temporary` | Created exclusively with 0600; when every try finds its name taken, the last errno is EEXIST. |
 | `window_size` | Of anything but a terminal is `not_a_terminal`, keeping ENOTTY. |
 
@@ -7306,6 +7342,24 @@ the one request and response shown first, and a separate blocking exchange
 checks that the server refuses a request with both Content-Length and
 chunked Transfer-Encoding, and that its stream, retired by that refusal,
 refuses the request queued behind it.
+
+## hosted/disk
+
+Use a regular file for `core/io/kv`. Create it with
+`io.creating`, extend it with `io.truncate(host, opened, 28672)` and
+pass `(host: host, opened: opened)` as a `disk.device`. For an existing
+store use `io.updating` and keep its contents. Close the file yourself.
+
+Keep the file exclusively open without append. The adapter uses positional
+I/O and `io.synchronize` with `io.data_and_status`. Recovery assumes a
+durable file name and a system that honours the block and flush contract.
+Provision the file and its directory entry before relying on commits.
+On macOS, use a volume that supports `F_FULLFSYNC` for power-loss
+durability. The system adapter can fall back to `fsync` on unsupported
+volumes, which may leave writes in the device cache. An I/O error from
+either call reaches the store as `kv.device_error`.
+
+[Executable example](../compiler/tests/fixtures/runtime/kv-recovery/main.ldn)
 
 ## hosted/sql
 
@@ -7969,7 +8023,7 @@ another language's code reached through its C entry points.
 | `clock_time` | the vDSO's `clock_gettime` when the auxiliary vector names a vDSO that has one, found once and kept, under `--link=libc` as under a static link; the system call otherwise | the C library | the C library |
 | `sleep` | `clock_nanosleep` on the monotonic clock | `nanosleep` | `nanosleep` |
 | `random_bytes` | `getrandom` without `GRND_NONBLOCK`, which may fill a request over 256 bytes short and fail `eintr` | `arc4random_buf`, which fills it all and never fails | `arc4random_buf`, likewise |
-| `synchronize` | `fsync`, or `fdatasync` | `F_FULLFSYNC`, falling back to `fsync` | `fsync`, or `fdatasync` |
+| `synchronize` | `fsync`, or `fdatasync` | `F_FULLFSYNC`, falling back to `fsync` only for `ENOTSUP`, `EINVAL` or `ENOTTY` | `fsync`, or `fdatasync` |
 | `extend` | `mremap` without `MREMAP_MAYMOVE` | asks for the pages after the mapping, kept only when the system puts them there | as Darwin |
 | `remap` | `mremap` with `MREMAP_MAYMOVE`, moving pages rather than copying bytes | cannot move a mapping: `extend` | as Darwin |
 | a socket closed on exec | SOCK_CLOEXEC | `fcntl` just after | SOCK_CLOEXEC |

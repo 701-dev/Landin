@@ -2893,13 +2893,20 @@ selection cost of adding a module. Batch 64 gate 50853103772 passed.
 
 ### R33.90 — Durable key-value storage
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Define a block provider and implement a transactional KV store with recovery.
 
 Exit evidence: interrupt each write and flush in a fake device, reopen
 on disk, and observe only whole commits under the stated durability model.
+
+Done: `core/io/kv` commits binary settings by flushing an alternate
+snapshot before switching one selector byte. `hosted/disk` supplies file
+blocks. The recovery fixture cut each of four writes and two flushes with
+none, all or alternating pending bytes retained. Each of the 18 images
+reopened in memory and on disk as one whole revision. Closing a file
+with uncommitted edits preserved the last commit.
 
 ### R33.100 — SQL interface and SQLite
 
