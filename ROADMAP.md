@@ -2782,7 +2782,7 @@ can start as soon as their own dependencies clear.
 
 ### R33.10 — Library boundaries and missing facilities
 
-Status: active
+Status: complete
 Depends on: none
 
 Compare the programs below and a compiler workload with the generated
@@ -2793,6 +2793,12 @@ needs to the library before using them in the compiler.
 
 Exit evidence: build representative hosted and firmware callers, record
 baseline sizes, and map each missing operation to an implementation item.
+
+Done: The [library comparison](roadmap/inputs/library-boundaries.md)
+maps application and device gaps to their owners, callers, targets,
+storage budgets and independent checks. It records linked sizes for
+HTTP framing and a recovering parser on Linux and a serial server on
+Cortex-M0. R35.20 takes the shared byte line index before frontend use.
 
 ### R33.20 — X.509 validation
 
@@ -3295,7 +3301,9 @@ Depends on: R35.10
 
 Try a Python standard-library translator from current Landin source to
 temporary Python. Start with a scanner and parser that R36.10 can reuse.
-Run them over real compiler inputs. Include a small compiler that emits a
+Add and test a shared byte line index in the library before using it
+for source locations, as [the compiler caller](roadmap/inputs/library-boundaries.md#compiler-caller)
+describes. Run them over real compiler inputs. Include a small compiler that emits a
 native executable, so the trial exercises output and linking as well.
 Compare copies and aliases, slices, evaluation order, integer boundaries,
 failure propagation, arena reuse and byte layout with native execution.

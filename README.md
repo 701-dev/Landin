@@ -367,7 +367,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R33.10 — Library boundaries and missing facilities.**
+**Next roadmap item: R33.20 — X.509 validation (planned).**
 
 ## Questions, bugs and ideas
 
