@@ -2835,6 +2835,8 @@ continuous crypto checks.
 
 Done: Client and server streams authenticate the server with Ed25519,
 require ALPN and use caller entropy for X25519 and hello randoms.
+Both prefer ChaCha20-Poly1305 over AES-128-GCM until portable AES-GCM
+meets its R29 optimization target. Both suites passed with both peers.
 OpenSSL and GnuTLS exchanged fragmented data in both roles and
 distinguished close alerts from truncation. GnuTLS requested key
 updates. The memory fixture checks alerts, expiry, negotiation, record limits

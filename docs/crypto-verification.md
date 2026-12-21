@@ -37,7 +37,9 @@ Use `--openssl` and `--gnutls-library` to name tools outside the search
 paths. The test issues a disposable Ed25519 chain and relays fragmented
 traffic over local socket pairs in both roles. Each peer checks the
 negotiated profile, splits the application message and tests clean closure
-and premature EOF. GnuTLS also requests a key update. The regular runtime
+and premature EOF with ChaCha20-Poly1305 and AES-128-GCM. GnuTLS
+requests a key update and its client also checks that the Landin server
+chooses ChaCha20-Poly1305 when AES appears first. The regular runtime
 fixture uses an in-memory transport with repeatable test inputs. Neither
 exercise extends the primitive audits to the TLS implementation.
 

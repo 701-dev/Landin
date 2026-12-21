@@ -54,7 +54,18 @@ public main: () -> (code: i32) =
     run(false, "", client, issued, "h2", c) else (e)
         if e == tls.truncated then code = 2 end if
     end
-    return when code <> 2 or c == 0
+    return when code <> 2 or c < 50
+    -- Empty session ID, four suite bytes. Even when offered AES first,
+    -- the server must select ChaCha20-Poly1305.
+    return when not text.equal_bytes(client[43..<50], [0, 0, 4, 19, 3, 19, 1])
+    client[47] = 1
+    client[49] = 3
+    run(true, client[0..<c], server, issued, "h2", s) else (e)
+        if e == tls.truncated then code = 12 end if
+    end
+    return when code <> 12 or s < 46 or not text.equal_bytes(server[44..<46], [19, 3])
+    client[47] = 3
+    client[49] = 1
     run(true, client[0..<c], server, issued, "http/1.1", s) else (e)
         if e == tls.invalid then code = 3 end if
     end

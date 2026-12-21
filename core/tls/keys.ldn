@@ -1,9 +1,11 @@
 import core/sha2
 import core/hmac
 import core/chacha
+import core/gcm
 import core/mem
 
 traffic: type = struct
+    aes: bool
     key: [32]u8
     iv: [12]u8
     seq: u64
@@ -38,13 +40,23 @@ key_expand: (secret: []u8, label: []u8, context: []u8, dst: []mut u8) -> none =
     mem.zero_explicit(block)
 end key_expand
 
+-- Both suites use SHA-256. HKDF includes the output length in the
+-- label, so deriving a longer key and taking its prefix would be wrong.
+record_keys: (secret: []u8, inout keys: traffic) -> none =
+    if keys.aes then
+        key_expand(secret, "key", "", keys.key[0..<16])
+    else
+        key_expand(secret, "key", "", keys.key)
+    end if
+    key_expand(secret, "iv", "", keys.iv)
+    keys.seq = 0
+end record_keys
+
 key_install: (base: []u8, label: []u8, digest: []u8, handshake: bool,
               inout keys: traffic) -> none =
     mut secret: [32]u8 = zeroed
     key_expand(base, label, digest, secret)
-    key_expand(secret, "key", "", keys.key)
-    key_expand(secret, "iv", "", keys.iv)
-    keys.seq = 0
+    record_keys(secret, keys)
     if handshake then
         key_expand(secret, "finished", "", keys.secret)
     else
@@ -57,10 +69,8 @@ end key_install
 advance: (inout keys: traffic) -> none =
     mut next_secret: [32]u8 = zeroed
     key_expand(keys.secret, "traffic upd", "", next_secret)
-    key_expand(next_secret, "key", "", keys.key)
-    key_expand(next_secret, "iv", "", keys.iv)
+    record_keys(next_secret, keys)
     keys.secret = next_secret
-    keys.seq = 0
     mem.zero_explicit(next_secret)
 end advance
 
@@ -106,6 +116,8 @@ end finished
 -- RFC 8446 section 5.3. Pad the big-endian sequence on the left,
 -- reserving the last value so the next increment can never wrap.
 key_nonce: (keys: traffic, nonce: []mut u8) -> none ! invalid =
+    -- Stop below the AES-GCM usage limit in RFC 8446 section 5.5.
+    fail invalid when keys.aes and keys.seq >= 16777216
     fail invalid when keys.seq == 18446744073709551615
     for byte, i in keys.iv do nonce[i] = byte end for
     for i in usize(0)..<8 do
@@ -117,7 +129,11 @@ protect: (inout keys: traffic, header: []u8, plain: []u8, dst: []mut u8) -> none
     mut nonce: [12]u8 = zeroed
     try key_nonce(keys, nonce)
     n := lenof plain
-    chacha.seal(keys.key, nonce, header, plain, dst[0..<n], dst[n..<lenof dst])
+    if keys.aes then
+        gcm.seal(keys.key[0..<16], nonce, header, plain, dst[0..<n], dst[n..<lenof dst])
+    else
+        chacha.seal(keys.key, nonce, header, plain, dst[0..<n], dst[n..<lenof dst])
+    end if
     inc keys.seq
 end protect
 
@@ -125,6 +141,10 @@ unprotect: (inout keys: traffic, header: []u8, cipher: []u8, dst: []mut u8) -> n
     mut nonce: [12]u8 = zeroed
     try key_nonce(keys, nonce)
     n := lenof dst
-    fail invalid when not chacha.open(keys.key, nonce, header, cipher[0..<n], dst, cipher[n..<lenof cipher])
+    if keys.aes then
+        fail invalid when not gcm.open(keys.key[0..<16], nonce, header, cipher[0..<n], dst, cipher[n..<lenof cipher])
+    else
+        fail invalid when not chacha.open(keys.key, nonce, header, cipher[0..<n], dst, cipher[n..<lenof cipher])
+    end if
     inc keys.seq
 end unprotect

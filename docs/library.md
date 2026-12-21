@@ -3504,8 +3504,14 @@ or `tls.invalid` for other profile, framing and authentication failures.
 A failed write may have sent a prefix.
 
 This bounded [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446) profile
-requires X25519 in the initial hello, Ed25519 and
-`TLS_CHACHA20_POLY1305_SHA256`. It accepts at most 64 hello extensions
+requires X25519 in the initial hello and Ed25519 signatures. The client
+offers `TLS_CHACHA20_POLY1305_SHA256` before `TLS_AES_128_GCM_SHA256`.
+The server selects ChaCha20-Poly1305 whenever offered, even when the
+peer lists AES first. For AES-GCM each direction stops after 2^24
+records under one key. Reconnect before that limit unless a peer key
+update has refreshed the relevant key.
+
+The profile accepts at most 64 hello extensions
 and 64 key shares. There is no retry, PSK offer, early data, resumption or client
 certificate exchange. Clients discard session tickets. Both roles
 handle incoming key updates. The stream occupies about 49 KiB including

@@ -32,7 +32,7 @@ extensions_message: (dst: []mut u8, protocol: []u8) -> (n: usize) =
 end extensions_message
 
 hello: (dst: []mut u8, server_side: bool, random: []u8, share: []u8,
-        sid: []u8, name: []u8, protocol: []u8) -> (n: usize) =
+        sid: []u8, name: []u8, protocol: []u8, aes: bool) -> (n: usize) =
     n = 0
     hello_word(dst, n, 0x0303)
     hello_put(dst, n, random)
@@ -40,10 +40,14 @@ hello: (dst: []mut u8, server_side: bool, random: []u8, share: []u8,
         dst[n] = u8(lenof sid)
         inc n
         hello_put(dst, n, sid)
-        hello_put(dst, n, [0x13, 3, 0])
+        if aes then
+            hello_put(dst, n, [0x13, 1, 0])
+        else
+            hello_put(dst, n, [0x13, 3, 0])
+        end if
     else
-        -- Empty session ID, TLS_CHACHA20_POLY1305_SHA256, null compression.
-        hello_put(dst, n, [0, 0, 2, 0x13, 3, 1, 0])
+        -- Empty session ID, ChaCha20-Poly1305 before AES-128-GCM, null compression.
+        hello_put(dst, n, [0, 0, 4, 0x13, 3, 0x13, 1, 1, 0])
     end if
     mut size := n
     n += 2
@@ -205,7 +209,7 @@ hello_extensions: (list: []u8, server_side: bool, share: []mut u8, protocol: []u
 end hello_extensions
 
 parse_hello: (body: []u8, server_side: bool, share: []mut u8, sid: []mut u8,
-              protocol: []u8) -> (n: usize) ! invalid | no_protocol =
+              protocol: []u8, inout aes: bool) -> (n: usize) ! invalid | no_protocol =
     fail invalid when lenof body < 35 or body[0] <> 3 or body[1] <> 3
     if not server_side then
         -- HelloRetryRequest has a reserved random and a different transcript.
@@ -222,12 +226,23 @@ parse_hello: (body: []u8, server_side: bool, share: []mut u8, sid: []mut u8,
     hello_put(sid, n, session)
     if server_side then
         suites := try hello_vector(body, at, true)
-        try hello_require(suites, 0x1303)
+        -- Server preference is independent of the client's ordering.
+        mut chacha_offered := false
+        mut aes_offered := false
+        mut pos: usize = 0
+        while pos < lenof suites do
+            offered := try hello_read(suites, pos)
+            chacha_offered = chacha_offered or offered == 0x1303
+            aes_offered = aes_offered or offered == 0x1301
+        end while
+        fail invalid when not chacha_offered and not aes_offered
+        aes = not chacha_offered
         methods := try hello_vector(body, at, false)
         fail invalid when not text.equal_bytes(methods, [0])
     else
         suite := try hello_read(body, at)
-        fail invalid when suite <> 0x1303 or at == lenof body or body[at] <> 0
+        fail invalid when (suite <> 0x1303 and suite <> 0x1301) or at == lenof body or body[at] <> 0
+        aes = suite == 0x1301
         inc at
     end if
     list := try hello_list(body[at..<lenof body], true)

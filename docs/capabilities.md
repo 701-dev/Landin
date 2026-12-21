@@ -1378,7 +1378,8 @@ module, and no `core` module is in an import cycle or reaches half of
 - **TLS streams.** [core/tls](library.md#coretls) connects and accepts
   server-authenticated TLS 1.3 over caller-supplied readers and writers.
   Both roles require fresh entropy and one agreed ALPN protocol. The
-  profile uses X25519, Ed25519 and ChaCha20-Poly1305 with SHA-256.
+  profile uses X25519, Ed25519 and SHA-256. Both roles prefer
+  ChaCha20-Poly1305 and support AES-128-GCM.
   The stream distinguishes authenticated closure from transport EOF.
 - **Certificates.** [core/x509](library.md#corex509) checks bounded
   Ed25519 v3 chains against a supplied anchor, clock, TLS role and DNS

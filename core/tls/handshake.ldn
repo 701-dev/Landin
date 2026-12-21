@@ -165,9 +165,10 @@ negotiate: (inout s: stream, link: transport, entropy: []u8, protocol: []u8,
     fail invalid when not curve25519.x25519(entropy[0..<32], base, share)
     mut peer: [32]u8 = zeroed
     mut sid: [32]u8 = zeroed
+    mut aes := false
     if server_side then
         n := try message(s, link, buf, 1, transcript)
-        size := parse_hello(buf[4..<n], true, peer, sid, protocol) else (e)
+        size := parse_hello(buf[4..<n], true, peer, sid, protocol, aes) else (e)
             if e == no_protocol then
                 fatal(s, link, 120, false)
             else
@@ -175,18 +176,20 @@ negotiate: (inout s: stream, link: transport, entropy: []u8, protocol: []u8,
             end if
             fail invalid
         end
-        body := hello(buf[4..<lenof buf], true, entropy[32..<64], share, sid[0..<size], name, protocol)
+        body := hello(buf[4..<lenof buf], true, entropy[32..<64], share, sid[0..<size], name, protocol, aes)
         try emit(s, link, buf, 2, body, transcript)
     else
-        body := hello(buf[4..<lenof buf], false, entropy[32..<64], share, "", name, protocol)
+        body := hello(buf[4..<lenof buf], false, entropy[32..<64], share, "", name, protocol, false)
         try emit(s, link, buf, 1, body, transcript)
         n := try message(s, link, buf, 2, transcript)
-        size := parse_hello(buf[4..<n], false, peer, sid, protocol) else begin
+        size := parse_hello(buf[4..<n], false, peer, sid, protocol, aes) else begin
             fatal(s, link, 47, false)
             fail invalid
         end
         fail invalid when size <> 0
     end if
+    s.rx.aes = aes
+    s.tx.aes = aes
     mut shared: [32]u8 = zeroed
     defer mem.zero_explicit(shared)
     fail invalid when not curve25519.x25519(entropy[0..<32], peer, shared)
@@ -205,6 +208,7 @@ negotiate: (inout s: stream, link: transport, entropy: []u8, protocol: []u8,
         -- Any alert after sending Finished uses application keys, even
         -- while the client's Finished still needs its handshake key.
         mut incoming: traffic = zeroed
+        incoming.aes = aes
         application_keys(master, through_server, incoming, s.tx)
         defer mem.zero_explicit(incoming.key)
         defer mem.zero_explicit(incoming.secret)

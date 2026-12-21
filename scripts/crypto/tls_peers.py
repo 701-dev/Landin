@@ -13,6 +13,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -27,12 +28,12 @@ ssl_conf = tls
 [tls]
 system_default = profile
 [profile]
-Ciphersuites = TLS_CHACHA20_POLY1305_SHA256
+Ciphersuites = {suite}
 Groups = X25519
 SignatureAlgorithms = ed25519
 """
 GNUTLS_PROFILE = (
-    b"NONE:+VERS-TLS1.3:+CHACHA20-POLY1305:+AEAD:+GROUP-X25519"
+    b"NONE:+VERS-TLS1.3:+%s:+AEAD:+GROUP-X25519"
     b":+SIGN-EDDSA-ED25519:+CTYPE-X509"
 )
 
@@ -84,9 +85,9 @@ def landin_prefix(server, credentials):
             + struct.pack(">H", len(leaf)) + leaf + seed + os.urandom(64))
 
 
-def openssl_peer(directory):
+def openssl_peer(directory, suite):
     config = directory / "openssl.cnf"
-    config.write_text(OPENSSL_PROFILE, encoding="ascii")
+    config.write_text(OPENSSL_PROFILE.format(suite=suite), encoding="ascii")
     # OpenSSL loads its default context profile when Python first imports ssl.
     os.environ["OPENSSL_CONF"] = str(config)
     import ssl
@@ -99,7 +100,7 @@ def openssl_peer(directory):
         context.set_alpn_protocols([ALPN.decode("ascii")])
         suites = [suite["name"] for suite in context.get_ciphers()
                   if suite["protocol"] == "TLSv1.3"]
-        if suites != ["TLS_CHACHA20_POLY1305_SHA256"]:
+        if suites != [suite]:
             raise RuntimeError(f"OpenSSL did not apply the TLS test profile ({suites})")
         if server:
             context.load_cert_chain(directory / "leaf.pem", directory / "leaf.key")
@@ -111,7 +112,7 @@ def openssl_peer(directory):
             server_hostname=None if server else NAME.decode("ascii"),
         ) as tls:
             if (tls.version(), tls.cipher()[0], tls.selected_alpn_protocol()) != (
-                "TLSv1.3", "TLS_CHACHA20_POLY1305_SHA256", ALPN.decode("ascii"),
+                "TLSv1.3", suite, ALPN.decode("ascii"),
             ):
                 raise ValueError("OpenSSL negotiated unexpected TLS parameters")
             yield tls.recv, tls.sendall, tls.unwrap
@@ -124,7 +125,8 @@ class Datum(c.Structure):
 
 
 class GnuTLS:
-    def __init__(self, library, directory):
+    def __init__(self, library, directory, cipher):
+        self.cipher = cipher
         self.lib = c.CDLL(library)
         self.directory = directory
         ptr, integer, string = c.c_void_p, c.c_int, c.c_char_p
@@ -182,7 +184,11 @@ class GnuTLS:
             cleanup.callback(self.lib.gnutls_certificate_free_credentials, credentials)
             self.checked("init", c.byref(session), server_flag if server else client_flag)
             cleanup.callback(self.lib.gnutls_deinit, session)
-            self.checked("priority_set_direct", session, GNUTLS_PROFILE, None)
+            offered = self.cipher
+            if not server and self.cipher == b"CHACHA20-POLY1305":
+                # Require the Landin server to honor its own preference.
+                offered = b"AES-128-GCM:+CHACHA20-POLY1305"
+            self.checked("priority_set_direct", session, GNUTLS_PROFILE % offered, None)
             self.checked("credentials_set", session, certificate_credentials, credentials)
             if server:
                 self.checked("certificate_set_x509_key_file", credentials,
@@ -214,7 +220,7 @@ class GnuTLS:
                     self.lib.gnutls_cipher_get_name(cipher),
                     self.lib.gnutls_group_get_name(group),
                     c.string_at(selected.data, selected.size)) != (
-                        b"TLS1.3", b"CHACHA20-POLY1305", b"X25519", ALPN,
+                        b"TLS1.3", self.cipher, b"X25519", ALPN,
                     ):
                 raise ValueError("GnuTLS negotiated unexpected TLS parameters")
 
@@ -332,19 +338,32 @@ def main():
                         help="OpenSSL executable for generating test certificates")
     parser.add_argument("--gnutls-library", default=find_library("gnutls") or "libgnutls.so.30",
                         help="GnuTLS shared library")
+    profiles = {
+        "chacha": ("TLS_CHACHA20_POLY1305_SHA256", b"CHACHA20-POLY1305"),
+        "aes": ("TLS_AES_128_GCM_SHA256", b"AES-128-GCM"),
+    }
+    parser.add_argument("--suite", choices=profiles, help="exercise just this suite")
     args = parser.parse_args()
+    if not args.suite:
+        # OpenSSL reads its process-wide configuration once at ssl import.
+        for profile in profiles:
+            result = subprocess.run([sys.executable, __file__, *sys.argv[1:], "--suite", profile])
+            if result.returncode:
+                parser.exit(1)
+        return
+    suite, cipher = profiles[args.suite]
     if not args.openssl:
         parser.error("put openssl on PATH or specify --openssl")
     try:
         with tempfile.TemporaryDirectory(prefix="landin-tls-") as work:
             directory = Path(work)
             credentials = certificates(directory, args.openssl)
-            providers = (("OpenSSL", openssl_peer(directory)),
-                         ("GnuTLS", GnuTLS(args.gnutls_library, directory).connect))
+            providers = (("OpenSSL", openssl_peer(directory, suite)),
+                         ("GnuTLS", GnuTLS(args.gnutls_library, directory, cipher).connect))
             for name, connect in providers:
                 for server, role in ((False, "client"), (True, "server")):
                     for truncate, closure in ((False, "close_notify"), (True, "truncation")):
-                        label = f"{name} with Landin {role}, {closure}"
+                        label = f"{suite} {name} with Landin {role}, {closure}"
                         try:
                             check_exchange(args.executable.resolve(), credentials, connect,
                                            server, truncate)
