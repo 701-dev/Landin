@@ -2947,7 +2947,7 @@ now reports both. SR-4471 tracks live execution in CI. Batch 64 gate 50853103772
 
 ### R33.110 — PostgreSQL driver
 
-Status: planned
+Status: active
 Depends on: R33.30, R33.100
 
 Implement the SQL contract over verified TLS.
