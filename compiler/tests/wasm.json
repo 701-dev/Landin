@@ -123,6 +123,7 @@
       "hosted-system-alone",
       "http-events",
       "http-stream",
+      "http-upload",
       "inline-copies-fail-and-clean-up",
       "io-write-format",
       "kqueue-events",

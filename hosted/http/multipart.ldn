@@ -1,0 +1,175 @@
+import core/io
+import core/mem
+
+--- One upload. Keep this with its stream until the final part. Treat the
+--- fields as private. On any failure discard both and close the connection.
+public upload: type = struct
+    marker: [74]u8
+    width: usize
+    remaining: usize
+    chunked: bool
+    closing: bool
+    started: bool
+    ready: bool
+    copying: bool
+end upload
+
+--- Read a request head for streaming. The stream stays retired until
+--- copy_part consumes the closing delimiter and the HTTP body ends.
+public begin_upload: (provider: type is io.reader, inout s: stream, host: provider,
+                      fd: io.file, head: []mut u8, inout u: upload) -> (m: message) ! failure =
+    reader: any io.reader = any(addr host)
+    u = zeroed
+    m = try read_head(s, reader, fd, false, false, head)
+    u.remaining = m.size
+    u.chunked = m.chunked
+    u.closing = m.closing
+    u.ready = true
+end begin_upload
+
+-- Only this layer sees transfer framing. Never take a byte of the next
+-- request, even when it arrived in the same read as the last chunk.
+available: (inout u: upload, inout s: stream, reader: any io.reader, fd: io.file)
+           -> (yes: bool) ! failure =
+    if u.remaining == 0 and u.chunked then
+        mut buf: [128]u8 = zeroed
+        if u.started then
+            ending := try line(s, reader, fd, buf)
+            fail invalid when ending <> 2
+        end if
+        u.started = true
+        used := try line(s, reader, fd, buf)
+        u.remaining = try chunk_size(buf[0..<used - 2])
+        if u.remaining == 0 then
+            last := try line(s, reader, fd, buf)
+            fail invalid when last <> 2
+        end if
+    end if
+    yes = u.remaining > 0
+end available
+
+octet: (inout u: upload, inout s: stream, reader: any io.reader, fd: io.file)
+       -> (c: u8) ! failure =
+    ok := try available(u, s, reader, fd)
+    fail invalid when not ok
+    dec u.remaining
+    c = try take(s, reader, fd)
+end octet
+
+expect: (inout u: upload, inout s: stream, reader: any io.reader, fd: io.file,
+         bytes: []u8) -> none ! failure =
+    for b in bytes do
+        c := try octet(u, s, reader, fd)
+        fail invalid when c <> b
+    end for
+end expect
+
+--- Supply the unquoted boundary from Content-Type, unchanged on each
+--- call. Read one part's raw headers through the empty line. Choose a
+--- sink from those headers and call copy_part before reading another.
+public part_head: (provider: type is io.reader, inout u: upload, inout s: stream,
+                   host: provider, fd: io.file, boundary: []u8, head: []mut u8)
+                  -> (n: usize) ! failure =
+    reader: any io.reader = any(addr host)
+    fail invalid when not u.ready
+    u.ready = false
+    fail invalid when lenof boundary == 0 or lenof boundary > 70
+    if u.width == 0 then
+        extra: []u8 = "'()+_,-./:=? "
+        fail invalid when boundary[lenof boundary - 1] == 32
+        u.marker[0] = 13
+        u.marker[1] = 10
+        u.marker[2] = 45
+        u.marker[3] = 45
+        for i in usize(0)..<lenof boundary do
+            b := boundary[i]
+            fail invalid when not ((fold(b) >= 97 and fold(b) <= 122) or (b >= 48 and b <= 57)
+                                   or mem.find(extra, b) < lenof extra)
+            u.marker[i + 4] = b
+        end for
+        u.width = lenof boundary + 4
+        try expect(u, s, reader, fd, "--")
+        try expect(u, s, reader, fd, boundary)
+        try expect(u, s, reader, fd, "\r\n")
+    else
+        fail invalid when u.width <> lenof boundary + 4
+        for i in usize(0)..<lenof boundary do
+            fail invalid when boundary[i] <> u.marker[i + 4]
+        end for
+    end if
+    n = 0
+    loop do
+        start := n
+        loop do
+            fail too_large when n == lenof head
+            c := try octet(u, s, reader, fd)
+            head[n] = c
+            inc n
+            if c == 13 then break end if
+            fail invalid when (c < 32 and c <> 9) or c == 127
+        end loop
+        fail too_large when n == lenof head
+        try expect(u, s, reader, fd, "\n")
+        head[n] = 10
+        inc n
+        if n - start == 2 then break end if
+        colon := mem.find(head[start..<n - 2], 58)
+        fail invalid when colon == n - start - 2
+        try token(head[start..<start + colon])
+    end loop
+    u.copying = true
+end part_head
+
+--- Stream one part to a writer, returning true after the last part.
+--- A limit or write failure cancels immediately without draining the
+--- upload. Discard partial output on failure.
+public copy_part: (source: type is io.reader, outgoing: type is io.writer,
+                   inout u: upload, inout s: stream, host: source, fd: io.file,
+                   dest: outgoing, out: io.file, limit: usize) -> (last: bool) ! failure =
+    reader: any io.reader = any(addr host)
+    writer: any io.writer = any(addr dest)
+    fail invalid when not u.copying
+    u.copying = false
+    mut buf: [1024]u8 = zeroed
+    mut used: usize = 0
+    mut left := limit
+    mut matched: usize = 0
+    loop do
+        c := try octet(u, s, reader, fd)
+        if matched == u.width and (c == 13 or c == 45) then
+            last = c == 45
+            if last then try expect(u, s, reader, fd, "-\r\n")
+            else try expect(u, s, reader, fd, "\n")
+            end if
+            if last then
+                more_data := try available(u, s, reader, fd)
+                fail invalid when more_data
+            end if
+            try put(writer, out, buf[0..<used])
+            u.ready = not last
+            if last then s.retired = u.closing end if
+            return
+        elsif matched < u.width and c == u.marker[matched] then
+            inc matched
+        else
+            -- CR occurs only at the start of the marker. On mismatch
+            -- only this new byte can begin another candidate.
+            mut count := matched + 1
+            if c == 13 then count = matched end if
+            for i in usize(0)..<count do
+                fail too_large when left == 0
+                if i < matched then buf[used] = u.marker[i]
+                else buf[used] = c
+                end if
+                inc used
+                dec left
+                if used == lenof buf or left == 0 then
+                    try put(writer, out, buf[0..<used])
+                    used = 0
+                end if
+            end for
+            matched = 0
+            if c == 13 then matched = 1 end if
+        end if
+    end loop
+end copy_part
