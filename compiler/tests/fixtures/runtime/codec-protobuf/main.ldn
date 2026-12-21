@@ -1,0 +1,71 @@
+import core/data
+import core/protobuf
+
+-- protoc --encode=New: proto3 Old has only uint64 id=1. New adds
+-- string name=2, fixed32 n=3, fixed64 m=4 and repeated uint32 extra=5.
+-- id:300 name:"Ada" n:305419896 m:72623859790382856 extra:1 extra:150
+-- Re-encode with id:301 for the expected older relay's reply.
+message: []u8 = "\x08\xac\x02\x12\x03Ada\x1d\x78\x56\x34\x12\x21\x08\x07\x06\x05\x04\x03\x02\x01\x2a\x03\x01\x96\x01"
+reply: []u8 = "\x08\xad\x02\x12\x03Ada\x1d\x78\x56\x34\x12\x21\x08\x07\x06\x05\x04\x03\x02\x01\x2a\x03\x01\x96\x01"
+
+bad: (s: []u8) -> (yes: bool) =
+    mut at: usize = 0
+    yes = false
+    _ = protobuf.next(s, at) else begin
+        yes = at == 0
+    end
+end bad
+
+public main: () -> (code: i32) =
+    code = 1
+    mut buf: [27]u8 = zeroed
+    mut used: usize = 0
+    mut at: usize = 0
+    while at < lenof message do
+        mut item := protobuf.next(message, at) else begin return end
+        if item.number == 1 and item.wire == 0 then
+            inc item.value
+            protobuf.put(buf, used, item) else (e) return end
+        else
+            protobuf.append(buf, used, item.raw) else begin return end
+        end if
+    end while
+    return when used <> lenof reply or not data.named(buf, reply)
+    code = 2
+    at = 0
+    used = 0
+    for i in 1..5 do
+        item := protobuf.next(reply, at) else begin return end
+        return when item.number <> u32(i)
+        return when i == 1 and item.value <> 301
+        return when i == 2 and not data.named(item.payload, "Ada")
+        return when i == 3 and item.value <> 0x12345678
+        return when i == 4 and item.value <> 0x0102030405060708
+        return when i == 5 and not data.named(item.payload, "\x01\x96\x01")
+        protobuf.put(buf, used, item) else begin return end
+    end for
+    return when used <> lenof reply or not data.named(buf, reply)
+    code = 3
+    return when not bad("\x00") or not bad("\x0e") or not bad("\x08\x80")
+    return when not bad("\x09abc") or not bad("\x0dabc") or not bad("\x12\x02a")
+    return when not bad("\x0b\x14") or not bad("\x0c") or not bad("\x0b")
+    return when not bad("\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\x02")
+    return when not bad("\x80\x80\x80\x80\x10")
+    at = 0
+    group := protobuf.next("\x0b\x13\x14\x0c", at) else begin return end
+    return when not data.named(group.payload, "\x13\x14")
+    used = 0
+    protobuf.put(buf, used, group) else begin return end
+    return when not data.named(buf[0..<used], group.raw)
+    at = 0
+    odd := protobuf.next("\x10\x81\x00", at) else begin return end
+    return when odd.value <> 1 or not data.named(odd.raw, "\x10\x81\x00")
+    used = 26
+    protobuf.put(buf, used, odd) else begin
+        return when used <> 26
+        protobuf.append(buf, used, odd.raw) else begin
+            return when used <> 26
+            code = 42
+        end
+    end
+end main

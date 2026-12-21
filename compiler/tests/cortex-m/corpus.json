@@ -1297,6 +1297,9 @@
       "profile_limit": "selected-image",
       "reason": "The immediate and retained MessagePack round trips need 53,784 bytes of flash at none/off. All three optimized profiles fit and execute."
     },
+    "runtime/codec-protobuf": {
+      "mode": "execute"
+    },
     "runtime/codec-toml": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -1306,6 +1309,9 @@
       "mode": "execute",
       "profile_limit": "selected-image",
       "reason": "The two-way JSON and TOML conversion links both codecs and exceeds 32 KiB of flash at every reference profile. It executes on the M7."
+    },
+    "runtime/codec-yaml": {
+      "mode": "execute"
     },
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
@@ -4108,6 +4114,9 @@
     "runtime/library-shared-pool": {
       "mode": "execute"
     },
+    "runtime/library-shared-protobuf": {
+      "mode": "execute"
+    },
     "runtime/library-shared-random": {
       "mode": "execute"
     },
@@ -4215,6 +4224,9 @@
           "reason": "D698: at none/off the XML 1.0 + Namespaces pull-parser exceeds this lane's 32 KiB FLASH by 61,293 bytes; size/off, size/auto and speed/auto fit and execute."
         }
       }
+    },
+    "runtime/library-shared-yaml": {
+      "mode": "execute"
     },
     "runtime/library-shared-zone": {
       "mode": "execute"

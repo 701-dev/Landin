@@ -1,0 +1,108 @@
+import core/data
+
+word: (b: u8) -> (ok: bool) =
+    ok = (b >= u8('A') and b <= u8('Z')) or (b >= u8('a') and b <= u8('z')) or (b >= u8('0') and b <= u8('9')) or b == u8('_')
+end word
+
+-- A token begins with a word byte. Values also allow internal spaces.
+token: (input: []u8, inout pos: data.position, finish: usize, key: bool) -> none ! data.refused =
+    fail data.refused when not word(input[pos.offset])
+    loop do
+        break when pos.offset == finish
+        b := input[pos.offset]
+        break when key and b == u8(':')
+        fail data.refused when not word(b) and b <> u8('-') and b <> u8('.') and (key or b <> 32)
+        inc pos.offset
+        inc pos.column
+    end loop
+end token
+
+--- Emit one YAML block collection to a core/data writer. Each level uses
+--- two spaces. A dash or a key and colon precedes a plain text value on
+--- that line or a nested collection below. See the library reference for
+--- the exact alphabet. On error discard the output and inspect pos.
+public copy: (w: type is data.writer, input: []u8, target: ptr mut w, inout pos: data.position) -> none ! data.refused | data.full =
+    mut lists: [32]bool = zeroed
+    mut depth: usize = 0
+    mut pending := true
+    pos = (offset: 0, line: 1, column: 1)
+    loop do
+        start := pos.offset
+        break when start == lenof input
+        mut stop := start
+        while stop < lenof input and input[stop] <> 10 do
+            inc stop
+        end while
+        mut finish := stop
+        if stop < lenof input and stop > start and input[stop - 1] == 13 then
+            dec finish
+        end if
+        while finish > start and input[finish - 1] == 32 do
+            dec finish
+        end while
+        while pos.offset < finish and input[pos.offset] == 32 do
+            inc pos.offset
+            inc pos.column
+        end while
+        if pos.offset < finish then
+            indent := pos.offset - start
+            sequence := input[pos.offset] == u8('-')
+            if pending then
+                fail data.refused when indent <> depth * 2 or depth == lenof lists
+                lists[depth] = sequence
+                inc depth
+                if sequence then
+                    try w.begin_list(target, data.unknown)
+                else
+                    try w.begin_record(target, data.unknown)
+                end if
+            else
+                fail data.refused when indent % 2 <> 0 or indent >= depth * 2
+                while depth > indent / 2 + 1 do
+                    dec depth
+                    if lists[depth] then
+                        try w.end_list(target)
+                    else
+                        try w.end_record(target)
+                    end if
+                end while
+                fail data.refused when lists[depth - 1] <> sequence
+            end if
+            if not sequence then
+                first := pos.offset
+                try token(input, pos, finish, true)
+                fail data.refused when pos.offset == finish or pos.offset - first > 1024
+                try w.key(target, input[first..<pos.offset])
+            end if
+            inc pos.offset
+            inc pos.column
+            pending = pos.offset == finish
+            if not pending then
+                fail data.refused when input[pos.offset] <> 32
+                while pos.offset < finish and input[pos.offset] == 32 do
+                    inc pos.offset
+                    inc pos.column
+                end while
+                first := pos.offset
+                try token(input, pos, finish, false)
+                try w.text(target, input[first..<finish])
+            end if
+        end if
+        pos.offset = stop
+        pos.column = stop - start + 1
+        if stop < lenof input then
+            inc pos.offset
+            inc pos.line
+            pos.column = 1
+        end if
+    end loop
+    fail data.refused when pending
+    while depth > 0 do
+        dec depth
+        if lists[depth] then
+            try w.end_list(target)
+        else
+            try w.end_record(target)
+        end if
+    end while
+end copy
