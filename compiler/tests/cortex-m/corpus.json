@@ -4150,6 +4150,9 @@
     "runtime/library-shared-vec": {
       "mode": "execute"
     },
+    "runtime/library-shared-x509": {
+      "mode": "execute"
+    },
     "runtime/library-shared-xml": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -7139,6 +7142,12 @@
     },
     "runtime/written-type-unchecked-text-traps": {
       "mode": "execute"
+    },
+    "runtime/x509-trust": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
     },
     "runtime/zeroed-aggregate-carrier-order": {
       "mode": "execute"

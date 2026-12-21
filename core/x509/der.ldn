@@ -1,0 +1,93 @@
+import core/date
+import core/text
+
+--- Invalid certificate encoding or field value.
+public malformed: atom
+--- Outside the bounded Ed25519 profile.
+public unsupported: atom
+
+-- Only low tags and lengths through 8192 are needed. Each nested
+-- reader gets exactly the enclosing value, never the rest of the input.
+take: (s: []u8, inout at: usize, tag: u8) -> (v: []u8 from s) ! malformed =
+    fail malformed when lenof s - at < 2 or s[at] <> tag
+    mut n := usize(s[at + 1])
+    at += 2
+    if n >= 128 then
+        width := n - 128
+        fail malformed when width == 0 or width > 2 or width > lenof s - at or s[at] == 0
+        n = 0
+        for i in 0..<width do
+            n = n * 256 + usize(s[at])
+            inc at
+        end for
+        fail malformed when n < 128
+    end if
+    fail malformed when n > lenof s - at
+    v = s[at..<at + n]
+    at += n
+end take
+
+only: (s: []u8, tag: u8) -> (v: []u8 from s) ! malformed =
+    mut at: usize = 0
+    v = try take(s, at, tag)
+    fail malformed when at <> lenof s
+end only
+
+oid: (s: []u8, inout at: usize) -> (v: []u8 from s) ! malformed =
+    v = try take(s, at, 6)
+    fail malformed when lenof v == 0 or v[lenof v - 1] >= 128
+    for i in 0..<lenof v do
+        fail malformed when v[i] == 128 and (i == 0 or v[i - 1] < 128)
+    end for
+end oid
+
+-- Single-valued RDNs. Exact DER chaining avoids string normalization.
+name: (s: []u8, inout at: usize) -> (v: []u8 from s) ! malformed | unsupported =
+    v = try take(s, at, 48)
+    fail unsupported when lenof v == 0
+    mut p: usize = 0
+    while p < lenof v do
+        group := try take(v, p, 49)
+        pair := try only(group, 48)
+        mut q: usize = 0
+        _ = try oid(pair, q)
+        fail malformed when q == lenof pair
+        tag := pair[q]
+        fail unsupported when tag <> 12 and tag <> 19
+        value := try take(pair, q, tag)
+        fail malformed when lenof value == 0 or q <> lenof pair or not text.valid(value)
+        for i in 0..<lenof value do
+            b := value[i]
+            fail malformed when b < 32 or b == 127
+            if tag == 19 then
+                fail malformed when not ((b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 39 and b <= 58 and b <> 42) or b == 32 or b == 61 or b == 63)
+            end if
+        end for
+    end while
+end name
+
+stamp: (s: []u8, inout at: usize) -> (seconds: i64) ! malformed =
+    fail malformed when at == lenof s
+    tag := s[at]
+    fail malformed when tag <> 23 and tag <> 24
+    v := try take(s, at, tag)
+    n: usize = if tag == 23 then 13 else 15 end if
+    fail malformed when lenof v <> n or v[n - 1] <> 90
+    mut fields: [7]u8 = zeroed
+    for i in 0..<n / 2 do
+        a := v[i * 2]
+        b := v[i * 2 + 1]
+        fail malformed when a < 48 or a > 57 or b < 48 or b > 57
+        fields[7 - n / 2 + i] = (a - 48) * 10 + (b - 48)
+    end for
+    mut year := i32(fields[1])
+    if tag == 23 then
+        year += if year >= 50 then 1900 else 2000 end if
+    else
+        year += 100 * i32(fields[0])
+        fail malformed when year < 2050
+    end if
+    day := date.of(year, fields[2], fields[3]) else begin fail malformed end
+    fail malformed when fields[4] > 23 or fields[5] > 59 or fields[6] > 59
+    seconds = date.day_number(day) * 86400 + i64(fields[4]) * 3600 + i64(fields[5]) * 60 + i64(fields[6])
+end stamp

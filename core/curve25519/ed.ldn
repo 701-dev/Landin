@@ -422,3 +422,13 @@ public ed_verify: (key: []u8, message: []u8, signature: []u8) -> (ok: bool) =
     ok = ed_equation(key, signature, k)
     mem.zero_explicit(k)
 end ed_verify
+
+--- Check an Ed25519 public key for canonical point encoding and reject
+--- small-order points, as in ed_verify. This does not prove possession.
+public ed_valid_key: (key: []u8) -> (ok: bool) =
+    ok = false
+    return when lenof key <> 32
+    mut point: ed_point = zeroed
+    return when not ed_decode_negative(point, key)
+    ok = ed_small_mask(point) == 0
+end ed_valid_key
