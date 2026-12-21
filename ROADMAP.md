@@ -2888,7 +2888,7 @@ on disk, and observe only whole commits under the stated durability model.
 
 ### R33.100 — SQL interface and SQLite
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Define statement, parameter, row lifetime and transaction contracts.
