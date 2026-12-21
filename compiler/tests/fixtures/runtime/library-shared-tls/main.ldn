@@ -14,6 +14,10 @@ capture: (inout used: usize, inout state: io.memory_space) -> none =
     used = state.output_used
 end capture
 
+-- The peers run one at a time and wipe the stream on every exit. Keep
+-- its record buffers in static RAM off the handshake stack.
+mut session: tls.stream = zeroed
+
 run: (server: bool, input: []u8, output: []mut u8, now: i64, protocol: []u8,
       inout used: usize) -> none ! tls.failure =
     mut state: io.memory_space = zeroed
@@ -23,26 +27,25 @@ run: (server: bool, input: []u8, output: []mut u8, now: i64, protocol: []u8,
     defer capture(used, state)
     world: any io.world = any(addr host)
     link: tls.transport = (reader: world, input: world.input(), writer: world, output: world.out())
-    mut s: tls.stream = zeroed
-    defer tls.wipe(s)
+    defer tls.wipe(session)
     mut entropy: [64]u8 = zeroed
     if server then
         entropy[1] = 1
         entropy[32] = 1
         chain: [1][]u8 = [leaf[0..<lenof leaf]]
-        try tls.accept(s, link, entropy, protocol, chain, seed)
+        try tls.accept(session, link, entropy, protocol, chain, seed)
     else
-        try tls.connect(s, link, entropy, protocol, root, now, "localhost")
-        try tls.write(s, link, "hello")
-        try tls.close(s, link)
+        try tls.connect(session, link, entropy, protocol, root, now, "localhost")
+        try tls.write(session, link, "hello")
+        try tls.close(session, link)
         return
     end if
     mut data: [5]u8 = zeroed
-    n := try tls.read(s, link, data)
+    n := try tls.read(session, link, data)
     fail tls.invalid when n <> 5 or not text.equal_bytes(data, "hello")
-    end_count := try tls.read(s, link, data)
+    end_count := try tls.read(session, link, data)
     fail tls.invalid when end_count <> 0
-    try tls.close(s, link)
+    try tls.close(session, link)
 end run
 
 public main: () -> (code: i32) =

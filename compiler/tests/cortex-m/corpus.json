@@ -4158,7 +4158,7 @@
     "runtime/library-shared-tls": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "The stream's two record buffers and send scratch alone exceed the reference stack reservation."
+      "reason": "The stream uses about 49 KiB of static RAM, beyond the constrained reference map. Negotiation uses a further 32 KiB message buffer on the stack."
     },
     "runtime/library-shared-toml": {
       "mode": "execute"
