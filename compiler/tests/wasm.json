@@ -254,7 +254,8 @@
       "word-count",
       "word-count-closed-input",
       "word-count-empty",
-      "word-count-no-input"
+      "word-count-no-input",
+      "x509-trust"
     ],
     "L0201": [
       "fixed-conditional-generic-runtime"
