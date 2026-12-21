@@ -3023,7 +3023,7 @@ subset and exchange messages across schema revisions with a reference codec.
 
 ### R33.130 — Images
 
-Status: planned
+Status: active
 Depends on: R33.80
 
 Read and write PNG over strided pixel buffers.
