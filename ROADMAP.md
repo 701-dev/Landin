@@ -566,20 +566,27 @@ Status: planned
 Depends on: none
 Review: required
 
-`core/x509`'s DER parser and Ed25519 verifier overflow the 32 KiB
-reference by 2.1 to 4.6 KiB at `size` and `speed` and by 26 to 35 KiB at
-`none`, the overflow `compiler/tests/cortex-m/corpus.json` records. The
-cut is taken where the measurement puts it, in the code the compiler
-emits or, with the library lane, in the parser and the compact curve
-path. TLS streams exceed the constrained firmware stack, so their flash
-is only measured, on the 64 KiB-and-up class rather than the reference.
+`core/x509`'s DER parser and Ed25519 verifier, in
+`runtime/library-shared-x509`, overflow the 32 KiB reference flash at
+`size` and `speed` on the two RV32 lanes that
+`compiler/tests/cortex-m/corpus.json` records: by 4,556 bytes at `size`
+and 2,860 at `speed/auto` on `esp32c3`, and by 3,788 and 2,092 on
+`sifive-e`. On the Cortex-M lanes the optimized profiles fit and only
+`none/off` overflows, by 28,404 bytes on the default map and 26,340 on
+`mps2-an505`. The RV32 cut is taken where the measurement puts it, in the
+code the compiler emits or, with the library lane, in the parser and the
+compact curve path, and the Cortex-M fit is held rather than recovered.
+The item needs no host timing, so it waits for no library measurement.
+TLS streams exceed the constrained firmware stack, so their flash is
+only measured, on the 64 KiB-and-up class rather than the reference.
 
 Exit evidence: the parser and verifier within the 32 KiB reference at
-`size/auto` and `speed/auto` on all four Cortex-M maps, their corpus
-entries turned into a gated size baseline; the peak stack of `verify` on
-Cortex-M0 stated; a TLS client with a minimal profile built for a
-Cortex-M4 or M33 map and its flash recorded; no other firmware image
-over its limit.
+`size/auto` and `speed/auto` on `esp32c3` and `sifive-e`, their
+optimized-profile limit entries removed; the same profiles still within
+the reference on every Cortex-M map, held by a gated size baseline; the
+peak stack of `verify` on Cortex-M0 stated; a TLS client with a minimal
+profile built for a Cortex-M4 or M33 map and its flash recorded; no
+other firmware image over its limit.
 
 ### R16 gate
 
@@ -995,8 +1002,8 @@ The library's comparison has no operation for `core/compress`,
 last whole-library run predates `R22.117` and `R29.130`. Operations are
 added as `R22.115` added its parts, inputs generated in the program and
 the outputs agreeing on both sides. `wire` gains DEFLATE encoding and
-decoding of the regex operations' server log, a stored stream and a
-small gzip body, against zlib with fixed Huffman codes at level 1, its
+decoding of the regex operations' server log, a stored stream, a small
+gzip body, and CRC-32 and Adler-32 timed alone over the same log, against zlib with fixed Huffman codes at level 1, its
 default level beside it for the compressed size and miniz beside it for
 the code size. `text` gains script matching against RE2 and PCRE2 and
 script lookup and runs against ICU, and the size workloads gain a lean
@@ -1004,12 +1011,11 @@ and a default script-table pair. `crypto` gains chain verification,
 parsing alone, refusal of malformed certificates and a trust-bundle
 lookup, and the TLS handshake, bulk transfer over each suite and small
 records with memory a connection, against a portable wolfSSL built
-without assembly that the project's package cache supplies as the
-primary X.509 and TLS reference, with the dispatched wolfSSL and
+without assembly, added to `nix-packages` as the primary X.509 and TLS
+reference, with the dispatched wolfSSL and
 OpenSSL beside it. A new part `sql` times prepared inserts, point
 selects and a scan against raw C over the same SQLite, in memory. Then
-one whole-library run on each machine. The item changes no library code;
-its reference build gates alone when it bumps the pins.
+one whole-library run on each machine. The item changes no library code.
 
 Exit evidence: both whole-library runs kept, every new operation's result
 agreeing with its reference; the new workloads' size and count baselines
@@ -1062,9 +1068,12 @@ unchanged.
 Status: planned
 Depends on: R22.120
 
-Of the regex operations only compile stood above twice RE2 at the last
-run, and normalization and case mapping stood above twice ICU. Script
-matching and lookup are timed for the first time by `R22.120`. The
+At the last whole-library run compile, captures and the address search
+stood above twice RE2 on x86-64, and compile and replacement on arm64;
+normalization and case mapping stood above twice ICU. `R22.117` has
+changed the regex engine since, so `R22.120`'s run sets which operations
+remain above their targets, and it times script matching and lookup for
+the first time. The
 compiler's construction and the normalization and mapping loops are
 profiled and taken apart, each change kept only if it pays, with the
 script tables held to their size baseline.
@@ -1086,12 +1095,14 @@ Chain verification is dominated by the curve, which `R29.160` owns;
 `R22.120`'s parse-only operation separates the parser's share. A
 malformed certificate is the attacker's input, so refusing it is
 measured and held, and a refused certificate never reaches the verifier.
-The trust-bundle scan keeps its lead over OpenSSL's store.
+The trust-bundle lookup is compared with OpenSSL's store for the
+first time by `R22.120`; a scan of a pinned bundle is expected to beat
+it, and the item records the comparison without setting a target.
 
 Exit evidence: on x86-64 and arm64, the parser alone within twice
 portable wolfSSL's parse; a malformed certificate refused within 1 µs,
-with the verify count asserted zero; the trust-bundle lookup no slower
-than OpenSSL's; every path and refusal fixture unchanged.
+with the verify count asserted zero; the trust-bundle lookup's multiple
+against OpenSSL's stated; every path and refusal fixture unchanged.
 
 ### R22 gate
 

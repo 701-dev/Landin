@@ -697,10 +697,10 @@ and TLS carry only their first targets. The maintainer decided on
 the direction after those items, and are no item's exit criterion. Each
 multiple is Landin's time over the named reference's, on both
 measurement hosts, as in the table of every operation. A portable
-wolfSSL built without assembly is the primary X.509 and TLS reference,
-since no portable C library a programmer reaches for verifies Ed25519
-certificates; mbedTLS's and BearSSL's X.509 become comparable once
-ECDSA P-256 is supported.
+wolfSSL built without assembly is the primary X.509 and TLS reference.
+mbedTLS and BearSSL, the other C libraries a programmer reaches for,
+verify no Ed25519 certificate, so their X.509 becomes comparable only
+once ECDSA P-256 is supported.
 
 | library | stretch target |
 |---|---|
