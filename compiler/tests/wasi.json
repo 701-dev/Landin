@@ -48,6 +48,7 @@
     "clock-system-libc",
     "core-io-erased-system",
     "core-io-file-system",
+    "lineedit",
     "plugin-loading",
     "posix-accounts",
     "posix-accounts-libc",

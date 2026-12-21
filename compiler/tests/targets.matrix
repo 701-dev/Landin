@@ -2879,6 +2879,7 @@ runtime/library-text-columns | linux-x86-64, linux-arm64, darwin-arm64, freebsd-
 runtime/line-count | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/line-end-continues-expression | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/line-numbers | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+runtime/lineedit | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 runtime/linux-epoll-signalfd | linux-x86-64, linux-arm64, linux-rv64
 runtime/linux-heap-size-classes | linux-x86-64, linux-arm64, linux-rv64
 runtime/linux-level-check | linux-x86-64, linux-arm64, linux-rv64

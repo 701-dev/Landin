@@ -137,6 +137,7 @@
       "library-text-columns",
       "line-count",
       "line-numbers",
+      "lineedit",
       "linux-epoll-signalfd",
       "linux-heap-size-classes",
       "linux-level-check",

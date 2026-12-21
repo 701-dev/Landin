@@ -4248,6 +4248,12 @@
       "mode": "refuse",
       "reason": "Firmware has no standard input. runtime/core-io-line-reader reads lines of core/io.memory's standard input here."
     },
+    "runtime/lineedit": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/linux-epoll-signalfd": {
       "codes": [
         "L0015"
