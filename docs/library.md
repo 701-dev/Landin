@@ -34,7 +34,7 @@ module's own section follows them, grouped by namespace.
 | Query a SQLite database | [hosted/sql](../hosted/sql) and [hosted/sqlite](../hosted/sqlite) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
-| Connect or accept a TLS 1.3 stream | [core/tls](#coretls) |
+| Connect or accept a TLS 1.3 stream | [core/tls](../core/tls) |
 | Check an Ed25519 certificate chain | [core/x509](../core/x509), [hosted/trust](../hosted/trust) |
 | Encrypt, and agree on a key | [core/chacha](../core/chacha), [core/gcm](../core/gcm), [core/curve25519](../core/curve25519) |
 | Operate on bits, read integers in a byte order, or keep a set of flags | [core/bits](../core/bits) |
@@ -3487,7 +3487,7 @@ from a longer list.
 - Call `tls.connect(s, link, entropy, protocol, root, now, name)` with a
   trusted DER anchor, UTC seconds since 1970 and the intended server DNS
   name. The client sends that name in SNI and applies the
-  [certificate rules](#corex509) before accepting the server's proof.
+  [certificate rules](../core/x509) before accepting the server's proof.
 - Call `tls.accept(s, link, entropy, protocol, chain, seed)` with one
   server identity. Pass the leaf and up to two intermediates in issuer
   order, omitting the root, and the leaf's private 32-byte Ed25519 seed.
@@ -3506,7 +3506,7 @@ A failed write may have sent a prefix.
 This bounded [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446) profile
 requires X25519 in the initial hello, Ed25519 and
 `TLS_CHACHA20_POLY1305_SHA256`. It accepts at most 64 hello extensions
-and 64 key shares. There is no retry, early data, resumption or client
+and 64 key shares. There is no retry, PSK offer, early data, resumption or client
 certificate exchange. Clients discard session tickets. Both roles
 handle incoming key updates. The stream occupies about 49 KiB including
 two record buffers and send scratch. Negotiation uses a further 32 KiB
@@ -3514,7 +3514,7 @@ message buffer on the stack plus cryptographic working storage. Check
 the target's stack budget before use. The primitive checks do not
 establish constant-time execution or stack erasure for the whole stream.
 
-[In-memory example](../compiler/tests/fixtures/runtime/library-shared-tls/main.ldn)
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-tls/main.ldn)
 · [Duplex peer](../scripts/crypto/tls.ldn)
 
 ## core/x509

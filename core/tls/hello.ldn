@@ -193,11 +193,9 @@ hello_extensions: (list: []u8, server_side: bool, share: []mut u8, protocol: []u
             fail invalid when lenof names == 0 or names[0] <> 0
             host := try hello_list(names[1..<lenof names], true)
             fail invalid when lenof host == 0
-        elsif kind == 42 or kind == 44 or kind == 48 then
-            -- No early data, retry cookies or CertificateRequest filters.
+        elsif kind == 41 or kind == 42 or kind == 44 or kind == 48 then
+            -- No PSKs, early data, retry cookies or CertificateRequest filters.
             fail invalid
-        elsif kind == 41 then
-            fail invalid when at <> lenof list
         end if
     end while
     fail invalid when not version or not key

@@ -2,9 +2,9 @@ import core/io
 import core/mem
 import core/x509
 
---- Unsupported parameters, bad framing or failed authentication.
+--- unsupported parameters, bad framing or failed authentication
 public invalid: atom
---- Transport EOF before authenticated closure.
+--- transport EOF before authenticated closure
 public truncated: atom
 --- A stream failure is terminal. Discard the connection.
 public failure: type = invalid | truncated | io.io_failed | x509.refusal
@@ -91,14 +91,16 @@ receive: (inout s: stream, link: transport, secure: bool, allow_ccs: bool)
             try exact(link, s.wire[5..<6])
             fail invalid when s.wire[5] <> 1
         elsif secure then
-            fail invalid when kind <> 23 or n < 17 or n > 16640
+            -- 16384 content bytes, one inner type and a 16-byte tag.
+            -- The inner limit includes all padding (RFC 8446 section 5.4).
+            fail invalid when kind <> 23 or n < 17 or n > 16401
             try exact(link, s.wire[5..<5 + n])
             try unprotect(s.rx, s.wire[0..<5], s.wire[5..<5 + n], s.plain[0..<n - 16])
             s.past = n - 16
             while s.past > 0 and s.plain[s.past - 1] == 0 do
                 dec s.past
             end while
-            fail invalid when s.past == 0 or s.past > 16385
+            fail invalid when s.past == 0
             dec s.past
             kind = s.plain[s.past]
             return
@@ -145,8 +147,7 @@ post_handshake: (inout s: stream, link: transport) -> none ! failure =
             header[i] = s.plain[s.at]
             inc s.at
         end for
-        fail invalid when header[1] <> 0
-        mut size := get16(header, 2)
+        mut size := usize(header[1]) * 65536 + get16(header, 2)
         if header[0] == 24 then
             fail invalid when size <> 1
             try continue_handshake(s, link)

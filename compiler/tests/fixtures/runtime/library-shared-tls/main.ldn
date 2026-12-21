@@ -84,6 +84,19 @@ public main: () -> (code: i32) =
     return when code <> 7
     client[c - 1] = client[c - 1] ^ 1
     run(true, client[0..<c], server, issued, "h2", s) else (e)
+        if e == tls.invalid then code = 9 end if
+    end
+    return when code <> 9
+    -- Replace the final 24-byte close record with a header alone.
+    -- The maximum length needs a body. One more byte fails at the header.
+    client[c - 21] = 64
+    client[c - 20] = 17
+    run(true, client[0..<c - 19], server, issued, "h2", s) else (e)
+        if e == tls.truncated then code = 10 end if
+    end
+    return when code <> 10
+    client[c - 20] = 18
+    run(true, client[0..<c - 19], server, issued, "h2", s) else (e)
         if e == tls.invalid then code = 42 end if
     end
 end main
