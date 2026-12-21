@@ -58,6 +58,7 @@ public workspace: type = struct
     description: usize
     result: usize
     pending: bool
+    transaction_before_send: bool
     current: i32
     values: [16]usize
     lengths: [16]i32
@@ -92,6 +93,7 @@ public open: (w: ptr mut workspace, host: []u8) -> (db: connection from w) ! sql
         pq_finish(h)
         fail sql.database_error
     end if
+    w.val.state = zeroed
     w.val.db = h
     db = (store: w)
 end open
@@ -221,6 +223,7 @@ public send: (self: connection, inout s: sql.statement) -> none ! sql.failure =
     w := self.store
     fail sql.invalid when s.owner <> usize(w) or s.handle == 0 or s.started
     s.started = true
+    w.val.transaction_before_send = active(self)
     rc := pq_sendqueryprepared(w.val.db, usize(addr w.val.empty), pq_nparams(s.handle),
                                usize(addr w.val.values[0]), usize(addr w.val.lengths[0]),
                                usize(addr w.val.formats[0]), 1)
@@ -285,7 +288,8 @@ column: (self: connection, s: sql.statement, index: usize, into: []mut u8)
     size := usize(pq_getlength(result, w.val.current, col))
     base := pq_getvalue(result, w.val.current, col)
     if oid == 20 or oid == 21 or oid == 23 or oid == 701 then
-        fail sql.database_error when size <> 2 and size <> 4 and size <> 8
+        width: usize = if oid == 21 then 2 elsif oid == 23 then 4 else 8 end if
+        fail sql.database_error when size <> width
         mut target := usize(addr item.number)
         if oid == 701 then
             item.tag = sql.real
@@ -336,6 +340,10 @@ active: (self: connection) -> (yes: bool) =
     w := self.store
     yes = false
     return when w.val.db == 0
+    if w.val.pending then
+        yes = w.val.transaction_before_send
+        return
+    end if
     status := pq_transactionstatus(w.val.db)
     yes = status == 2 or status == 3
 end active
