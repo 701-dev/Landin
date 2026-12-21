@@ -218,7 +218,7 @@ bind: (self: connection, inout s: sql.statement, position: usize,
     w.val.values[slot] = usize(addr w.val.data[slot][0])
 end bind
 
---- Dispatch before step to allow cancellation. Finish also waits for completion.
+--- Dispatch before step to allow cancellation. Finish waits for completion.
 public send: (self: connection, inout s: sql.statement) -> none ! sql.failure =
     w := self.store
     fail sql.invalid when s.owner <> usize(w) or s.handle == 0 or s.started
