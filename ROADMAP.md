@@ -3572,7 +3572,7 @@ Native arm64 bootstrap and the reference budgets remain unmeasured. Batch 64 gat
 
 ### R35.30 — Choose the smallest sufficient bootstrap
 
-Status: planned
+Status: active
 Depends on: R35.20
 Review: required
 
