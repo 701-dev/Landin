@@ -31,7 +31,9 @@ failures_hold: () -> (yes: bool) =
     return when not refused("(?-u:\\W)", full, regex.invalid_pattern)
     return when not refused("(a)\\1", full, regex.unsupported_pattern)
     return when not refused("a(?=b)", full, regex.unsupported_pattern)
-    return when not refused("\\p{Greek}", full, regex.unsupported_pattern)
+    return when not refused("\\p{Greek}", lean, regex.unicode_unavailable)
+    return when not refused("\\p{gc=Greek}", full, regex.unsupported_pattern)
+    return when not refused("\\p{sc=L}", full, regex.unsupported_pattern)
     return when not refused("\\w", lean, regex.unicode_unavailable)
     return when not refused("(?i)k", lean, regex.unicode_unavailable)
     --  A Unicode word boundary of the braced kinds needs them too (V5-10).
@@ -78,6 +80,16 @@ replacements_hold: () -> (yes: bool) =
                              "STRASSE S", 1)
     return when not replaces("\\p{Lu}\\p{Ll}+", "Ελλάδα and Ωμέγα",
                              "X", "X and X", 2)
+    --  Rust regex 1.12.2, src/lib.rs Unicode examples.
+    return when not replaces("[\\pN\\p{Greek}\\p{Cherokee}]+",
+                             "abcΔᎠβⅠᏴγδⅡxyz", "X", "abcXxyz", 1)
+    return when not replaces("[\\p{Greek}&&\\pL]+", "ΔδΔ𐅌ΔδΔ", "X", "X𐅌X", 2)
+    return when not replaces("\\p{Greek}+", "ΔδΔ𐅌ΔδΔ", "X", "X", 1)
+    return when not replaces("\\P{Sc=gr_E-k}+", "abcΔ", "X", "XΔ", 1)
+    return when not replaces("\\p{Script:Hira}+", "あーア", "X", "Xーア", 1)
+    return when not replaces("\\p{scx:Hira}+", "あーア", "X", "Xア", 1)
+    return when not replaces("\\p{Script_Extensions=Katakana}+",
+                             "あーア", "X", "あX", 1)
     yes = true
 end replacements_hold
 

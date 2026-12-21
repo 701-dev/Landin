@@ -187,6 +187,26 @@ def category_fixture(database):
         digest, 7, False)
 
 
+def scripts_fixture(database):
+    def digest(values):
+        state = 0x811c9dc5
+        for scalar in values:
+            primary = database.script[scalar]
+            index = database.extensions[scalar]
+            group = database.script_sets[index-1] if index else (primary,)
+            state = fnv(state, (primary, len(group), *group))
+        return state
+
+    return walk_fixture(
+        ["Script and Script_Extensions", "of every scalar in database order."],
+        ["strings/unicode"], [],
+        ["        feed(state, unicode.script(scalar))",
+         "        group := unicode.script_extensions(scalar)",
+         "        feed(state, u8(lenof group))",
+         "        for member in group do feed(state, member) end for"],
+        digest, None, True)
+
+
 def properties_fixture(database):
     def digest(scalars):
         state = OFFSET
@@ -1186,6 +1206,7 @@ def render_all(database):
     """Each fixture's main.ldn, by path."""
     made = {
         "unicode-category": category_fixture(database),
+        "unicode-scripts": scripts_fixture(database),
         "unicode-properties": properties_fixture(database),
         "unicode-case-scalars": case_fixture(database),
         "unicode-case-title": title_fixture(database),

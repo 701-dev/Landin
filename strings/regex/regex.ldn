@@ -34,7 +34,7 @@ public invalid_pattern: atom
 ---
 --- The pattern writes what the library leaves out because it would lose
 --- linear time, a backreference or a look-around such as `(?=x)`, or
---- names a Unicode property strings/unicode holds no table for, a script.
+--- names a Unicode property strings/unicode holds no table for.
 public unsupported_pattern: atom
 --- regular expression too large
 ---
@@ -871,7 +871,8 @@ end no_literal
 
 --  `strings/unicode`'s tables, as a pattern reads them.
 unicode_tables: () -> (source: unicode_source) =
-    source = (present: true, category_of: unicode_category,
+    source = (present: true, script_named: unicode.script_named,
+              script_run: unicode_script_run, category_of: unicode_category,
               flags_of: unicode_flags, fold: unicode.simple_fold,
               upper: unicode.simple_upper, lower: unicode.simple_lower,
               title: unicode.simple_title,
@@ -880,7 +881,8 @@ unicode_tables: () -> (source: unicode_source) =
 end unicode_tables
 
 no_tables: () -> (source: unicode_source) =
-    source = (present: false, category_of: no_category, flags_of: no_flags,
+    source = (present: false, script_named: no_script,
+              script_run: no_script_run, category_of: no_category, flags_of: no_flags,
               fold: same_scalar, upper: same_scalar, lower: same_scalar,
               title: same_scalar, category_run: same_scalar,
               property_run: same_scalar)
@@ -948,3 +950,32 @@ unicode_category: (scalar: u32) -> (index: u8) =
         unicode.unassigned: 29
     end match
 end unicode_category
+
+no_script: (name: []u8) -> (code: u8) =
+    _ = name
+    code = 0
+end no_script
+
+no_script_run: (scalar: u32, code: u8, extended: bool)
+               -> (last: u32, held: bool) =
+    _ = code
+    _ = extended
+    last = scalar
+    held = false
+end no_script_run
+
+unicode_script_run: (scalar: u32, code: u8, extended: bool)
+                    -> (last: u32, held: bool) =
+    last = unicode.script_run_end(scalar)
+    held = false
+    if extended then
+        for member in unicode.script_extensions(scalar) do
+            if member == code then
+                held = true
+                return
+            end if
+        end for
+    else
+        held = unicode.script(scalar) == code
+    end if
+end unicode_script_run

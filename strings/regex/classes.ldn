@@ -37,6 +37,9 @@ case_ignorable_flag: u8 = 32
 --  needing them links none of them (D2617).  `present` says which.
 unicode_source: type = struct
     present: bool
+    script_named: (name: []u8) -> (code: u8)
+    script_run: (scalar: u32, code: u8, extended: bool)
+                -> (last: u32, held: bool)
     category_of: (scalar: u32) -> (index: u8)
     flags_of: (scalar: u32) -> (bits: u8)
     fold: (scalar: u32) -> (result: u32)

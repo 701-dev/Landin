@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Script and Script_Extensions of every scalar agree with the pinned Unicode Character Database
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0640, 1140, 1210

@@ -128,6 +128,7 @@ TAILORED_CONDITIONS = ("", "After_Soft_Dotted", "More_Above", "After_I",
 TAILORED_WORDS = 15
 
 MEMBERS = (
+    "Scripts.txt", "ScriptExtensions.txt", "PropertyValueAliases.txt",
     "UnicodeData.txt", "PropList.txt", "DerivedCoreProperties.txt",
     "DerivedNormalizationProps.txt", "SpecialCasing.txt", "CaseFolding.txt",
     "emoji/emoji-data.txt", "auxiliary/GraphemeBreakProperty.txt",
@@ -237,6 +238,35 @@ class Database:
         self.read_casing(members["SpecialCasing.txt"],
                          members["CaseFolding.txt"])
         self.read_segmentation()
+        self.read_scripts()
+
+    def read_scripts(self):
+        # Codes are local to this release. Zero means no alias or, in
+        # the extensions trie, the singleton containing Script.
+        self.script_names = []
+        self.script_aliases = {}
+        for line in self.members["PropertyValueAliases.txt"].splitlines():
+            fields = [part.strip() for part in line.split("#")[0].split(";")]
+            if fields[0] == "sc":
+                self.script_names.append(fields[1])
+                for name in fields[1:]:
+                    self.script_aliases[name.lower().replace("_", "")] = len(
+                        self.script_names)
+        self.script = [self.script_aliases["zzzz"]] * LIMIT
+        for first, last, (name,) in records(self.members["Scripts.txt"]):
+            code = self.script_aliases[name.lower().replace("_", "")]
+            self.script[first:last+1] = [code] * (last - first + 1)
+        self.extensions = [0] * LIMIT
+        self.script_sets = []
+        for first, last, (names,) in records(self.members["ScriptExtensions.txt"]):
+            codes = tuple(self.script_aliases[name.lower()]
+                          for name in names.split())
+            if codes not in self.script_sets:
+                self.script_sets.append(codes)
+            index = self.script_sets.index(codes) + 1
+            self.extensions[first:last+1] = [index] * (last - first + 1)
+        if max(len(self.script_names), len(self.script_sets)) >= UNIFORM:
+            raise GeneratorError("script codes no longer fit the run tables")
 
     def read_unicode_data(self, text):
         opened = None
@@ -832,6 +862,23 @@ def render(database, version=VERSION, url=URL, sha256=SHA256):
                          "Each scalar's general category, a code of"
                          " `categories`.",
                          Trie(database.category, 8), "u8", runs=True)
+    lines += render_trie("primary_script", "Script by scalar.",
+                         Trie(database.script, 8), "u8", runs=True)
+    lines += render_trie("extension_set", "Script_Extensions overrides.",
+                         Trie(database.extensions, 8), "u8", runs=True)
+    # The first N singleton sets give the default Script_Extensions.
+    offsets, pool = [0], []
+    for group in ([(i + 1,) for i in range(len(database.script_names))]
+                  + database.script_sets):
+        pool.extend(group)
+        offsets.append(len(pool))
+    lines += array("script_offsets", "u16", offsets)
+    lines += array("script_pool", "u8", pool)
+    lines += array("script_names", "utf8",
+                   ['"%s"' % name for name in database.script_names])
+    lines += array("script_aliases", "utf8",
+                   ['"%s"' % name for name in database.script_aliases])
+    lines += array("script_ids", "u8", database.script_aliases.values())
     lines += render_trie("combining_code",
                          "Each scalar's canonical combining class.",
                          Trie(database.combining, 8), "u8")

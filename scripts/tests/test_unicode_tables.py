@@ -52,6 +52,10 @@ FOLDING = """\
 0049; T; 0131; # LATIN CAPITAL LETTER I
 """
 MEMBERS = {
+    "Scripts.txt": "0041..005A ; Latin\n",
+    "ScriptExtensions.txt": "0300 ; Grek Latn\n",
+    "PropertyValueAliases.txt": ("sc ; Latn ; Latin\nsc ; Grek ; Greek\n"
+                                 "sc ; Zzzz ; Unknown\n"),
     "UnicodeData.txt": UNICODE_DATA,
     "PropList.txt": ("0020 ; White_Space # Zs SPACE\n"
                      "0069 ; Soft_Dotted # i\n"),
@@ -224,7 +228,7 @@ class CheckedIn(unittest.TestCase):
         self.assertEqual(unicode_tables.form_problems(text), [])
 
     def test_the_fixtures_name_the_pinned_release(self):
-        for name in ("category", "properties", "case-scalars", "case-title",
+        for name in ("category", "scripts", "properties", "case-scalars", "case-title",
                      "normalization-canonical", "normalization-compatible",
                      "normalization-sequences", "graphemes", "words-1",
                      "words-2", "sentences", "caseless-scalars-1",
