@@ -3740,6 +3740,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/kv-recovery": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/large-array-offset-is-addressed": {
       "mode": "execute",
       "profile_limit": "selected-image",

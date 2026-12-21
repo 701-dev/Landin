@@ -1,0 +1,164 @@
+import core/cmp
+import core/mem
+
+--- a block transfer or flush failed
+public device_error: atom
+--- no successful open, or an invalid selector or record length
+public invalid: atom
+--- the updated records would exceed the snapshot
+public full: atom
+--- no record for this key
+public missing: atom
+--- the destination cannot hold the value
+public short_buffer: atom
+
+--- Seven blocks of 4096 bytes numbered from zero. Read and write transfer
+--- exactly one block. A crash may keep any subset of bytes written since
+--- the last successful flush. Each byte retains its old or new value.
+--- Flush makes all earlier writes durable. No operation retains a buffer.
+public blocks: type = concept (provider: type)
+    --- Read the latest contents including any pending writes.
+    read: (self: provider, index: usize, into: []mut u8) -> none ! device_error
+    --- Replace one block without disturbing other blocks.
+    write: (self: provider, index: usize, data: []u8) -> none ! device_error
+    --- Wait for all writes to reach stable storage.
+    flush: (self: provider) -> none ! device_error
+end blocks
+
+capacity: usize = 12288
+
+--- One exclusive transaction. Declare zeroed and leave fields to this
+--- module. Keep inputs and output buffers separate from this storage.
+public store: type = struct
+    image: [12288]u8
+    selector: [4096]u8
+    ready: bool
+end store
+
+--  Little-endian byte counts. All callers bound them by capacity.
+size_at: (data: []u8, at: usize) -> (n: usize) =
+    n = usize(data[at]) + 256 * usize(data[at + 1])
+end size_at
+
+set_size: (data: []mut u8, at: usize, n: usize) -> none =
+    data[at] = u8(n % 256)
+    data[at + 1] = u8(n / 256)
+end set_size
+
+--- Load the last committed snapshot, discarding staged edits. Start with
+--- a zero-filled device and use the same device for every commit.
+public open: (provider: type is blocks, dev: provider, inout db: store)
+             -> none ! device_error | invalid =
+    db.ready = false
+    --  Stabilize even a selector left pending by an earlier failed flush
+    --  before allowing the other snapshot to be reused.
+    try provider.flush(dev)
+    try provider.read(dev, 0, db.selector[0..<4096])
+    slot := db.selector[0]
+    fail invalid when slot > 2
+    data := db.image[0..<capacity]
+    if slot == 0 then
+        set_size(data, 0, 2)
+    else
+        for i in usize(0)..<3 do
+            try provider.read(dev, usize(slot) * 3 - 2 + i,
+                              data[i * 4096..<(i + 1) * 4096])
+        end for
+        limit := size_at(data, 0)
+        fail invalid when limit < 2 or limit > capacity
+        mut at: usize = 2
+        while at < limit do
+            fail invalid when limit - at < 4
+            at = at + 4 + size_at(data, at) + size_at(data, at + 2)
+            fail invalid when at > limit
+        end while
+    end if
+    db.ready = true
+end open
+
+--  Return the record header or the first free byte.
+find: (data: []u8, key: []u8) -> (at: usize) =
+    at = 2
+    while at < size_at(data, 0) do
+        past := at + 4 + size_at(data, at)
+        return when cmp.compare(data[at + 4..<past], key) == cmp.equal
+        at = past + size_at(data, at + 2)
+    end while
+end find
+
+--- Copy the current value, including any uncommitted changes.
+public get: (inout db: store, key: []u8, into: []mut u8) -> (count: usize)
+            ! invalid | missing | short_buffer =
+    fail invalid when not db.ready
+    data := db.image[0..<capacity]
+    at := find(data, key)
+    fail missing when at == size_at(data, 0)
+    start := at + 4 + lenof key
+    count = size_at(data, at + 2)
+    mem.copy(into, data[start..<start + count]) else (problem)
+        _ = problem
+        fail short_buffer
+    end
+end get
+
+--  Remove one record, leaving the rest packed.
+discard: (data: []mut u8, at: usize) -> none =
+    limit := size_at(data, 0)
+    past := at + 4 + size_at(data, at) + size_at(data, at + 2)
+    mem.copy(data[at..<limit], data[past..<limit]) else none
+    set_size(data, 0, limit - (past - at))
+end discard
+
+--- Stage a deletion. A missing key leaves the transaction unchanged.
+public remove: (inout db: store, key: []u8) -> none ! invalid | missing =
+    fail invalid when not db.ready
+    data := db.image[0..<capacity]
+    at := find(data, key)
+    fail missing when at == size_at(data, 0)
+    discard(data, at)
+end remove
+
+--- Stage a copied binary key and value. Replacement checks space before
+--- removing the old value. Empty keys and values are valid.
+public put: (inout db: store, key: []u8, value: []u8) -> none ! invalid | full =
+    fail invalid when not db.ready
+    fail full when lenof key > capacity or lenof value > capacity
+    data := db.image[0..<capacity]
+    at := find(data, key)
+    limit := size_at(data, 0)
+    mut start := limit
+    if at < limit then
+        start = limit - 4 - lenof key - size_at(data, at + 2)
+    end if
+    middle := start + 4 + lenof key
+    past := middle + lenof value
+    fail full when past > capacity
+    if at < limit then
+        discard(data, at)
+    end if
+    set_size(data, start, lenof key)
+    set_size(data, start + 2, lenof value)
+    mem.copy(data[start + 4..<middle], key) else none
+    mem.copy(data[middle..<past], value) else none
+    set_size(data, 0, past)
+end put
+
+--- Publish all staged changes and start the next transaction. Failure
+--- leaves the result uncertain. Reopen on the same device to recover.
+public commit: (provider: type is blocks, dev: provider, inout db: store)
+               -> none ! invalid | device_error =
+    fail invalid when not db.ready
+    db.ready = false
+    slot: u8 = if db.selector[0] == 1 then 2 else 1 end if
+    data := db.image[0..<capacity]
+    mem.fill(data[size_at(data, 0)..<capacity], 0)
+    for i in usize(0)..<3 do
+        try provider.write(dev, usize(slot) * 3 - 2 + i,
+                           data[i * 4096..<(i + 1) * 4096])
+    end for
+    try provider.flush(dev)
+    db.selector[0] = slot
+    try provider.write(dev, 0, db.selector[0..<4096])
+    try provider.flush(dev)
+    db.ready = true
+end commit

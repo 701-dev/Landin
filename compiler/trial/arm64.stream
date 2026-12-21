@@ -1,0 +1,43 @@
+".data
+fmt: .byte 37,100,0
+.text
+.globl main
+main: stp x19,x30,[sp,#-16]!
+"
+:A r !Z ? A ?
+A ?rR ?pP ?dD ?:L ?>J ?!E ??B ?+S ?-F ?"Q >Y
+:R "bl getchar
+mov w19,w0
+" >A
+:P "mov w0,w19
+bl putchar
+" >A
+:D "adrp x0,fmt
+add x0,x0,:lo12:fmt
+mov w1,w19
+bl printf
+" >A
+:L ".L" r !Y p ":
+" >A
+:J "b .L" r !Y p "
+" >A
+:E "cmn w19,#1
+b.eq .L" r !Y p "
+" >A
+:B "cmp w19,#" r !Y d "
+b.eq .L" r !Y p "
+" >A
+:S "mov w0,#0
+ldp x19,x30,[sp],#16
+ret
+" >A
+:F "mov w0,#1
+ldp x19,x30,[sp],#16
+ret
+" >A
+:Q r !Y ?"A "mov w0,#" d "
+bl putchar
+" >Q
+:Y "syntax error
+" -
+:Z +
