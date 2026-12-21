@@ -3012,7 +3012,7 @@ early exit. Check that unused clients add no driver dependencies.
 
 ### R33.120 — Additional data formats
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Add a documented YAML subset over existing data events and a Protocol
