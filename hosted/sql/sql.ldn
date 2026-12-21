@@ -1,10 +1,10 @@
---- Invalid statement state, position, SQL input or unexpected row.
+--- invalid statement state, position, SQL input or unexpected row
 public invalid: atom
---- Operation blocked by another user of the database.
+--- operation blocked by another user of the database
 public busy: atom
---- Variable column exceeds the supplied buffer.
+--- variable column exceeds the supplied buffer
 public short_buffer: atom
---- Other database error.
+--- other database error
 public database_error: atom
 --- Failure of a database operation.
 public failure: type = invalid | busy | short_buffer | database_error
