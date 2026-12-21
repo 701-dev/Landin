@@ -3188,16 +3188,159 @@ Mix bounded streams and schedule MIDI events against the sample clock.
 Exit evidence: check clipping, event ordering and sample positions across
 block sizes with a reference track.
 
-### R33.340 — Windows, fonts and GPU access
+### R33.340 — Windows, surfaces and input
 
 Status: planned
 Depends on: R33.150
 
-Provide optional window and input providers, font rendering and GPU
-bindings. Keep software drawing usable without a display or GPU.
+Present caller-owned software images through optional window and input
+providers. Separate drawing, presentation and event delivery. Start with
+a resizable window showing a clipped image and responding to a pointer,
+keyboard and text input. Keep the same scene runnable without a display.
 
-Exit evidence: compare text layout and render captures, replay input,
-and build the headless example without optional dependencies.
+Exit evidence: replay input and resize events at two pixel densities.
+Compare the captured contents with headless rendering. Build and run the
+headless program without any window system or GPU library.
+
+### R33.341 — Fonts and text shaping
+
+Status: planned
+Depends on: R33.160, R33.220
+
+Shape text, select fallback fonts and draw glyphs into caller-supplied
+images. Keep layout independent of the window and GPU. Bound the glyph
+cache and let small displays use a precomputed glyph set.
+
+Exit evidence: compare clusters, positions and captures using pinned fonts
+for combining marks, right-to-left text and missing glyphs. Exercise cache
+eviction and reproduce the labels from R33.220.
+
+### R33.342 — Portable GPU interface and provider trial
+
+Status: planned
+Depends on: R33.150
+Review: required
+
+Design an optional Landin interface that accepts a device from its caller.
+Query features and limits separately for drawing, presentation and compute.
+Make buffer and texture ownership, uploads, command submission, completion,
+readback and release explicit. A device can render offscreen. Return an
+unsupported operation or let the caller choose a software path.
+
+Try wgpu-native through the C boundary first. Compare a small direct API
+binding on the same host if packaging, memory use or missing features
+warrant it. Use external shaders, starting with WGSL for WebGPU-compatible
+providers. Leave compiling Landin kernels to a later compiler decision.
+
+Exit evidence: render a textured quad offscreen and read it back. Report
+dependencies, shader tools, cold start, memory and supported targets.
+Record the provider choice and exercise limits, device loss and release
+while commands are in flight with a fake provider.
+
+### R33.343 — Native accelerated rendering
+
+Status: planned
+Depends on: R33.340, R33.342
+
+Implement the selected provider for surfaces and offscreen images.
+Target Vulkan on Linux, Metal on macOS and Direct3D 12 on Windows.
+Try Vulkan on Windows and FreeBSD and OpenGL or OpenGL ES where useful
+for older or smaller devices. Use the same Landin drawing calls across
+providers and report the actual adapter, API and shader path.
+
+Exit evidence: render the reference scene on Vulkan, Metal and Direct3D 12,
+including a resized surface and an offscreen capture. Check clipping,
+blending and texture updates against software with stated tolerances.
+Exercise missing drivers and report software adapters separately.
+
+### R33.344 — Browser graphics from WebAssembly
+
+Status: planned
+Depends on: R33.340, R33.342
+
+Connect the browser worker to WebGPU through the host adapter. Provide
+a WebGL 2 drawing path for the common scene and a software presentation
+path when neither API is available. Handle asynchronous setup, surface
+resize and context loss without blocking the browser event loop.
+
+Exit evidence: force each path in browser tests and compare captures,
+input and recovery. Reject unavailable compute on the WebGL 2 path.
+Keep freestanding Wasm and WASI independent of browser imports.
+
+### R33.345 — Small displays and hardware-assisted transfers
+
+Status: planned
+Depends on: R33.150
+
+Render dirty regions in caller-sized strips to monochrome, grayscale
+and RGB565 displays. Provide a software path on Cortex-M, RV32 and
+Xtensa. Let a device provider accelerate a transfer, fill or blend
+when hardware permits. Keep transfer completion and buffer reuse explicit.
+
+Exit evidence: reproduce a full image with a 320 by 8 RGB565 strip in
+5 KiB of pixel storage. Report total RAM, stack, flash and transferred
+bytes separately. Compare strip output on all three families with a
+reference and capture a physical board transfer with and without hardware
+assistance. Test reuse before completion and a partial final strip.
+
+### R33.346 — Portable compute dispatch
+
+Status: planned
+Depends on: R33.343, R33.344
+
+Expose compute pipelines, storage buffers, workgroup limits and dispatch
+independently of windows. Use external kernels and explicit synchronization.
+Let the caller retain data on the device across calls or select a CPU
+implementation. Never silently move a workload between devices.
+
+Exit evidence: run a vector transform and reduction on a native GPU and
+browser WebGPU. Compare with CPU results for empty and partial groups,
+reject excessive dispatches and distinguish transfer from execution time.
+
+### R33.347 — Accelerated numerical and image operations
+
+Status: planned
+Depends on: R33.320, R33.346
+
+Offer opt-in GPU paths for a dense matrix product and image resizing.
+Retain existing CPU defaults and document precision and layout constraints.
+
+Exit evidence: compare numerical error and pixels with independent references
+for odd dimensions, padded rows and edge cases. Measure end-to-end costs
+including setup, upload and readback alongside repeated device-resident
+calls. Report where the CPU wins as well as any speedups.
+
+### R33.348 — Direct bindings and interoperability
+
+Status: planned
+Depends on: R33.343, R33.346
+
+Expose optional platform bindings for a concrete operation outside the
+portable interface. Specify who owns imported and exported resources,
+which device can use them and how completion is communicated. Keep native
+handles out of portable callers.
+
+Exit evidence: exchange a texture or buffer with a native peer, verify
+its contents and release it exactly once. Refuse incompatible devices
+and unsupported sharing. Show the portable example still builds alone.
+
+### R33.349 — Graphics and compute coverage across targets
+
+Status: planned
+Depends on: R33.341, R33.344, R33.345, R33.347, R33.348
+
+Publish a matrix per target and provider. Include Linux x86-64, arm64
+and RV64, both Windows and FreeBSD architectures, macOS arm64, all three
+Wasm environments and the three firmware families. Separate compilation,
+software execution and physical acceleration. Record untested combinations
+and explicit refusals. WASI and freestanding Wasm require a supplied host
+interface for any GPU access.
+
+Exit evidence: retain driver and device identities, captures, error bounds,
+memory and timing reports. Run deterministic software and fake-provider
+checks in CI. Require hardware results for each claimed accelerated path.
+Verify that ordinary compiler, library and firmware builds acquire no GPU
+dependencies and that disabling acceleration preserves the software scene.
 
 ### R33.350 — Line breaking and collation
 
