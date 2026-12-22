@@ -1,0 +1,224 @@
+--- A malformed QOI header or pixel stream.
+public invalid: atom
+--- Dimensions outside the target range or insufficient buffer space or stride.
+public limit: atom
+
+--- Channels are RGB (3) or RGBA (4). Colorspace 0 is sRGB with linear
+--- alpha, and 1 is linear for all channels.
+public image: type = struct
+    width: usize
+    height: usize
+    channels: usize
+    colorspace: u8
+end image
+
+pixel: type = struct
+    red: u8
+    green: u8
+    blue: u8
+    alpha: u8
+end pixel
+
+initial: pixel = (red: 0, green: 0, blue: 0, alpha: 255)
+magic: []u8 = "qoif"
+marker: []u8 = "\x00\x00\x00\x00\x00\x00\x00\x01"
+maximum: usize = 0 -% 1
+
+word: (data: []u8, at: usize) -> (value: u32) =
+    value = 0
+    for i in usize(0)..<4 do
+        value = (value << 8) | u32(data[at + i])
+    end for
+end word
+
+store: (data: []mut u8, at: usize, value: u32) -> none =
+    for i in usize(0)..<4 do
+        data[at + i] = u8((value >> u32((3 - i) * 8)) & 255)
+    end for
+end store
+
+row_size: (info: image) -> (row: usize) ! invalid | limit =
+    fail invalid when info.width == 0 or info.height == 0
+    fail invalid when (info.channels <> 3 and info.channels <> 4) or info.colorspace > 1
+    fail limit when info.width > 0xffffffff or info.height > 0xffffffff
+    fail limit when info.width > maximum / info.channels
+    row = info.width * info.channels
+    fail limit when info.height > maximum / row
+end row_size
+
+layout: (info: image, stride: usize, capacity: usize) -> none ! invalid | limit =
+    row := try row_size(info)
+    fail limit when stride < row or capacity < row
+    fail limit when info.height - 1 > (capacity - row) / stride
+end layout
+
+--- Read the 14-byte header and check the packed image dimensions.
+public header: (data: []u8) -> (info: image) ! invalid | limit =
+    fail invalid when lenof data < 14
+    for i in usize(0)..<4 do
+        fail invalid when data[i] <> magic[i]
+    end for
+    info.width = usize(word(data, 4))
+    info.height = usize(word(data, 8))
+    info.channels = usize(data[12])
+    info.colorspace = data[13]
+    _ = try row_size(info)
+end header
+
+hash: (p: pixel) -> (slot: usize) =
+    slot = usize((u32(p.red) * 3 + u32(p.green) * 5 + u32(p.blue) * 7 + u32(p.alpha) * 11) % 64)
+end hash
+
+equal: (a: pixel, b: pixel) -> (same: bool) =
+    same = a.red == b.red and a.green == b.green and a.blue == b.blue and a.alpha == b.alpha
+end equal
+
+advance: (channel: u8, difference: i32) -> (next: u8) =
+    next = u8((i32(channel) + difference) & 255)
+end advance
+
+--- Read one complete QOI image into disjoint strided storage.
+--- Row padding is untouched. Discard partial pixels on failure.
+public decode: (data: []u8, pixels: []mut u8, stride: usize) -> (info: image) ! invalid | limit =
+    info = try header(data)
+    fail invalid when lenof data < 23
+    stop := lenof data - 8
+    for i in usize(0)..<8 do
+        fail invalid when data[stop + i] <> marker[i]
+    end for
+    try layout(info, stride, lenof pixels)
+    mut seen: [64]pixel = zeroed
+    mut previous := initial
+    mut at: usize = 14
+    mut repeats: usize = 0
+    for y in usize(0)..<info.height do
+        for x in usize(0)..<info.width do
+            if repeats > 0 then
+                repeats -= 1
+            else
+                fail invalid when at == stop
+                tag := data[at]
+                at += 1
+                if tag == 0xfe or tag == 0xff then
+                    count := usize(tag & 1) + 3
+                    fail invalid when stop - at < count
+                    previous.red = data[at]
+                    previous.green = data[at + 1]
+                    previous.blue = data[at + 2]
+                    if count == 4 then previous.alpha = data[at + 3] end if
+                    at += count
+                elsif tag < 64 then
+                    previous = seen[usize(tag)]
+                elsif tag < 128 then
+                    previous.red = advance(previous.red, i32((tag >> 4) & 3) - 2)
+                    previous.green = advance(previous.green, i32((tag >> 2) & 3) - 2)
+                    previous.blue = advance(previous.blue, i32(tag & 3) - 2)
+                elsif tag < 192 then
+                    fail invalid when at == stop
+                    offsets := data[at]
+                    at += 1
+                    green := i32(tag & 63) - 32
+                    previous.red = advance(previous.red, green + i32(offsets >> 4) - 8)
+                    previous.green = advance(previous.green, green)
+                    previous.blue = advance(previous.blue, green + i32(offsets & 15) - 8)
+                else
+                    repeats = usize(tag & 63)
+                end if
+                seen[hash(previous)] = previous
+            end if
+            dest := y * stride + x * info.channels
+            pixels[dest] = previous.red
+            pixels[dest + 1] = previous.green
+            pixels[dest + 2] = previous.blue
+            if info.channels == 4 then pixels[dest + 3] = previous.alpha end if
+        end for
+    end for
+    fail invalid when repeats <> 0 or at <> stop
+end decode
+
+delta: (current: u8, previous: u8) -> (difference: i32) =
+    difference = i32((current -% previous) +% 128) - 128
+end delta
+
+emit: (data: []mut u8, current: pixel, previous: pixel) -> (count: usize) ! limit =
+    if current.alpha == previous.alpha then
+        red := delta(current.red, previous.red)
+        green := delta(current.green, previous.green)
+        blue := delta(current.blue, previous.blue)
+        if red >= -2 and red <= 1 and green >= -2 and green <= 1 and blue >= -2 and blue <= 1 then
+            fail limit when lenof data < 1
+            data[0] = 64 | (u8(red + 2) << 4) | (u8(green + 2) << 2) | u8(blue + 2)
+            count = 1
+            return
+        end if
+        rg := red - green
+        bg := blue - green
+        if green >= -32 and green <= 31 and rg >= -8 and rg <= 7 and bg >= -8 and bg <= 7 then
+            fail limit when lenof data < 2
+            data[0] = 128 | u8(green + 32)
+            data[1] = (u8(rg + 8) << 4) | u8(bg + 8)
+            count = 2
+            return
+        end if
+        count = 4
+    else
+        count = 5
+    end if
+    fail limit when lenof data < count
+    data[0] = 0xfe
+    data[1] = current.red
+    data[2] = current.green
+    data[3] = current.blue
+    if count == 5 then
+        data[0] = 0xff
+        data[4] = current.alpha
+    end if
+end emit
+
+--- Write a complete QOI image to a disjoint buffer and return its byte length.
+--- Input row padding is ignored. Discard partial output on failure.
+public encode: (info: image, pixels: []u8, stride: usize, output: []mut u8) -> (used: usize) ! invalid | limit =
+    try layout(info, stride, lenof pixels)
+    fail limit when lenof output < 23
+    for i in usize(0)..<4 do output[i] = magic[i] end for
+    store(output, 4, u32(info.width))
+    store(output, 8, u32(info.height))
+    output[12] = u8(info.channels)
+    output[13] = info.colorspace
+    stop := lenof output - 8
+    used = 14
+    mut seen: [64]pixel = zeroed
+    mut previous := initial
+    mut run: u8 = 0
+    for y in usize(0)..<info.height do
+        for x in usize(0)..<info.width do
+            source := y * stride + x * info.channels
+            mut current: pixel = (red: pixels[source], green: pixels[source + 1],
+                                  blue: pixels[source + 2], alpha: 255)
+            if info.channels == 4 then current.alpha = pixels[source + 3] end if
+            same := equal(previous, current)
+            if same then run += 1 end if
+            if run <> 0 and (not same or run == 62 or (x == info.width - 1 and y == info.height - 1)) then
+                fail limit when used == stop
+                output[used] = 192 | (run - 1)
+                used += 1
+                run = 0
+            end if
+            if not same then
+                slot := hash(current)
+                if equal(seen[slot], current) then
+                    fail limit when used == stop
+                    output[used] = u8(slot)
+                    used += 1
+                else
+                    seen[slot] = current
+                    count := try emit(output[used..<stop], current, previous)
+                    used += count
+                end if
+                previous = current
+            end if
+        end for
+    end for
+    for i in usize(0)..<8 do output[used + i] = marker[i] end for
+    used += 8
+end encode

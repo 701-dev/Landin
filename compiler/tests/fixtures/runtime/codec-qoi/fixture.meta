@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: QOI opcodes against the C reference codec, padded RGB and RGBA rows, malformed streams and size limits
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
+constructs: 1230, 1240, 1290, 1300, 1310
