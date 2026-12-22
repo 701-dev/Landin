@@ -261,27 +261,16 @@ public moments_of: (item: type is math.floating, values: []item) -> (m: moments(
         m.m4 = m.m2
         return
     end if
-    (centre: centre, m2: second, m3: third, m4: fourth) := descriptive_central(mean, n, s1, s2, s3, s4)
-    m.mean = centre
-    m.m2 = second
-    m.m3 = third
-    m.m4 = fourth
-end moments_of
-
---  The same correction works for weights when n is their sum.
-descriptive_central: (item: type is math.floating, mean: item, n: item,
-                      s1: item, s2: item, s3: item, s4: item)
-                     -> (centre: item, m2: item, m3: item, m4: item) =
     --  Recentre the sums on mean + shift, by the binomial expansion of
     --  Σ(d - shift)^k with Σd = n shift.
     shift := s1 / n
     shift_squared := shift * shift
-    centre = mean + shift
-    m2 = s2 - s1 * shift
-    m3 = s3 - item(3) * shift * s2 + item(2) * n * shift_squared * shift
-    m4 = s4 - item(4) * shift * s3 + item(6) * shift_squared * s2
-         - item(3) * n * shift_squared * shift_squared
-end descriptive_central
+    m.mean = mean + shift
+    m.m2 = s2 - s1 * shift
+    m.m3 = s3 - item(3) * shift * s2 + item(2) * n * shift_squared * shift
+    m.m4 = s4 - item(4) * shift * s3 + item(6) * shift_squared * s2
+           - item(3) * n * shift_squared * shift_squared
+end moments_of
 
 --- Total weight, weighted mean and central sums Σw(x - mean)^k for
 --- k = 2, 3 and 4. Divide each sum by `weight` for the corresponding
@@ -348,11 +337,16 @@ public weighted_moments_of: (item: type is math.floating, values: []item, weight
     end for
     m.mean = average
     return when not math.is_finite(s1)
-    (centre: centre, m2: square, m3: cube, m4: fourth) := descriptive_central(average, m.weight, s1, s2, s3, s4)
-    m.mean = centre
-    m.m2 = square
-    m.m3 = cube
-    m.m4 = fourth
+    --  As in moments_of, translate each sum to the corrected mean.
+    --  Keeping the correction local avoids a four-result call on small
+    --  targets when the compiler does not inline it.
+    shift := s1 / m.weight
+    shift_squared := shift * shift
+    m.mean = average + shift
+    m.m2 = s2 - s1 * shift
+    m.m3 = s3 - item(3) * shift * s2 + item(2) * m.weight * shift_squared * shift
+    m.m4 = s4 - item(4) * shift * s3 + item(6) * shift_squared * s2
+           - item(3) * m.weight * shift_squared * shift_squared
 end weighted_moments_of
 
 --- The mean of the values `m` holds; NaN when it holds none.
