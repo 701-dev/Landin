@@ -1,0 +1,81 @@
+--  Signed two's complement in a caller-chosen order, independent of limb width.
+import core/big/limbs
+import core/bits
+import core/mem
+
+--- The shortest signed encoding of `value` in bytes, one for zero.
+public signed_byte_length: (value: integer) -> (count: usize) =
+    count = 1
+    return when value.length == 0
+    last: usize = value.length - 1
+    top: limbs.limb = value.limbs[last]
+    mut high: limbs.limb = top
+    count = last * sizeof limbs.limb + 1
+    while high > 255 do
+        high = high >> 8
+        inc count
+    end while
+    return when high < 128
+    --  Only the exact negative power of two fits with the high bit set.
+    if value.negative and high == 128 and top & (top - 1) == 0
+      and limbs.significant(value.limbs[0..<last]) == 0 then
+        return
+    end if
+    inc count
+end signed_byte_length
+
+byte_index: (size: usize, order: bits.byte_order, low: usize) -> (at: usize) =
+    at = if order == bits.little then low else size - 1 - low end if
+end byte_index
+
+--  Negation in either direction copies low zero bytes, negates the
+--  first nonzero byte and complements all higher bytes.
+signed_digit: (digit: u8, negative: bool, inout carry: bool) -> (result: u8) =
+    result = digit
+    return when not negative
+    if carry then
+        return when digit == 0
+        result = 255 - digit + 1
+        carry = false
+    else
+        result = 255 - digit
+    end if
+end signed_digit
+
+--- Write `value` in two's complement, sign extending to fill `buffer`.
+--- Less than `signed_byte_length(value)` bytes fails `mem.out_of_memory`
+--- and leaves every byte unchanged.
+public write_signed_bytes: (buffer: []mut u8, value: integer, order: bits.byte_order)
+                           -> none ! mem.out_of_memory =
+    fail mem.out_of_memory when lenof buffer < signed_byte_length(value)
+    mut carry: bool = true
+    for low in usize(0)..<lenof buffer do
+        index: usize = low / sizeof limbs.limb
+        mut digit: u8 = 0
+        if index < value.length then
+            shift: limbs.limb = limbs.limb((low % sizeof limbs.limb) * 8)
+            digit = u8((value.limbs[index] >> shift) & 255)
+        end if
+        buffer[byte_index(lenof buffer, order, low)] = signed_digit(digit, value.negative, carry)
+    end for
+end write_signed_bytes
+
+--- Read all of `bytes` as a signed two's complement integer. Redundant
+--- sign bytes are allowed and an empty slice gives zero.
+public set_signed_bytes: (provider: type is mem.allocator, inout into: integer,
+                          memory: provider, bytes: []u8, order: bits.byte_order)
+                         -> none ! mem.out_of_memory =
+    size: usize = lenof bytes
+    negative: bool = size > 0 and bytes[byte_index(size, order, size - 1)] >= 128
+    count: usize = if size == 0 then 0 else (size - 1) / sizeof limbs.limb + 1 end if
+    try reserve(into, memory, count)
+    limbs.clear(into.limbs[0..<count])
+    mut carry: bool = true
+    for low in usize(0)..<size do
+        digit := signed_digit(bytes[byte_index(size, order, low)], negative, carry)
+        index: usize = low / sizeof limbs.limb
+        shift: limbs.limb = limbs.limb((low % sizeof limbs.limb) * 8)
+        into.limbs[index] = into.limbs[index] | (limbs.limb(digit) << shift)
+    end for
+    settle(into, count, negative)
+end set_signed_bytes

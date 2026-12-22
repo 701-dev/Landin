@@ -375,7 +375,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.180 — Constrained optimization (planned).**
+**Next roadmap item: R33.220 — Plots (planned).**
 
 ## Questions, bugs and ideas
 

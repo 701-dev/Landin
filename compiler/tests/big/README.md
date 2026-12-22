@@ -25,9 +25,8 @@ of evidence come from here:
 
 A limb is as wide as the target's word (D5337): 64 bits on x86-64, arm64
 and RV64, every hosted target, and 32 bits on every firmware target. So
-each fixture holds a set of tables for each width, each drawn and
-computed for its own limbs, and for each the routines that draw limbs or
-take a limb's count of bits.
+the limb tables and the routines that draw limbs or count their bits
+come in two versions. The signed byte vectors below work at either width.
 
 - The 32-bit tables and routines stay where they always were, in a
   `fixed if compiler.word_size <> 64`, and their values are the ones
@@ -53,6 +52,28 @@ take a limb's count of bits.
   search over limbs near 0, half the base and the base, for each width;
   the generator checks that each still does before it writes them.
 
+## Signed byte vectors
+
+`big-integer-bytes` uses one byte table on both word widths. Run this
+Python code to reproduce its `cases` declaration. The fixture constructs
+the integers with shifts and addition, checks each encoding in both
+orders at its shortest width and with one and two extra sign bytes,
+then reads each result back. It also checks that a short write leaves
+the buffer unchanged and that empty input clears a previous value.
+
+```python
+data = []
+for k in (0, 7, 15, 31, 32, 63, 64, 127, 128):
+    for sign in (1, -1):
+        for delta in (-1, 0, 1):
+            x = sign * (1 << k) + delta
+            n = (x if x >= 0 else ~x).bit_length() // 8 + 1
+            b = x.to_bytes(n, 'big', signed=True)
+            assert int.from_bytes(b, 'big', signed=True) == x
+            data.extend([n, *b])
+print(f'cases: [{len(data)}]u8 = [' + ', '.join(map(str, data)) + ']')
+```
+
 ## Files
 
 | file | what it is |
@@ -69,8 +90,9 @@ python3 scripts/big_oracle.py fixtures [NAME...]
 python3 scripts/big_oracle.py time [--most LIMBS] [--spend SECONDS]
 ```
 
-`fixtures` writes each `compiler/tests/fixtures/runtime/big-*` fixture,
-or the ones named; a new one is then made known with
+`fixtures` writes each generated `compiler/tests/fixtures/runtime/big-*` fixture,
+or the ones named. The signed byte vectors have their own generator above.
+Register a new fixture with
 `scripts/add_fixture.py`. `time` compiles `timing.ldn` at `--optimize
 speed` and prints a line for each length: its bits, and the nanoseconds a
 multiplication, a division and a decimal text took. Its `--most` counts
@@ -98,6 +120,7 @@ there, and the `mps2-an500` lane, with 4 MiB, runs every profile.
 | `big-integer-modular` | the inverse modulo a modulus, the power modulo one | 28,336 bytes; none/off over |
 | `big-integer-power-modulo` | powers modulo a modulus, in Montgomery's form on hosted targets: exponents at each window width's edges, even moduli and one of a single limb, and moduli of 17 to 64 limbs drawn in the program, or of 9 to 48 limbs of 64 bits | 30,084 bytes; none/off over |
 | `big-integer-bits` | and, or, exclusive or, complement, shifts, single bits, bit lengths, of negative values among them | 24,528 bytes; none/off over |
+| `big-integer-bytes` | signed two's complement bytes in both orders, sign extension and short buffers | 12,387 bytes, every profile |
 | `big-integer-conversion` | to and from `i64`, `u64`, `f64` and `f32`: the limits of each, ties to even, overflow to infinity | 21,240 bytes; none/off over |
 | `big-integer-text` | decimal and hexadecimal text written and read back, and refusals | 19,324 bytes; none/off over |
 | `big-rational` | lowest terms, sums, differences, comparison, sign, negation | 29,692 bytes; none/off over |
