@@ -250,6 +250,25 @@ memory_read: (self: memory, opened: file, into: []mut u8)
     current.val.cursor += count
 end memory_read
 
+-- Keep one copy loop for all three destinations. At none/off the
+-- writer otherwise reserves space for every arm's temporaries, even
+-- for the slices used only on hosts with wide loads.
+memory_append: (into: []mut u8, inout used: usize, bytes: []u8, inout count: usize)
+               -> none ! io_failed =
+    fail io_failed when used >= lenof into
+    available := lenof into - used
+    if count > available then count = available end if
+    mut n: usize = 0
+    if mem.vector_bytes <> 0 and count >= 64 then
+        n = memory_bulk(into[used..<lenof into], bytes[0..<count])
+    end if
+    while n < count do
+        into[used + n] = bytes[n]
+        inc n
+    end while
+    used += count
+end memory_append
+
 memory_write_some: (self: memory, opened: file, bytes: []u8)
                    -> (count: usize) ! io_failed =
     state: ptr mut memory_space = self.state
@@ -264,47 +283,17 @@ memory_write_some: (self: memory, opened: file, bytes: []u8)
     if count > state.val.write_limit then count = state.val.write_limit end if
     if usize(opened) == 1 then
         fail io_failed when not state.val.output_open
-          or state.val.output_used > lenof self.output
-        available: usize = lenof self.output - state.val.output_used
-        fail io_failed when available == 0
-        if count > available then count = available end if
-        mut n: usize = 0
-        if mem.vector_bytes <> 0 and count >= 64 then
-            n = memory_bulk(self.output[state.val.output_used..<lenof self.output], bytes[0..<count])
-        end if
-        while n < count do
-            self.output[state.val.output_used + n] = bytes[n]
-            inc n
-        end while
-        state.val.output_used += count
+        try memory_append(self.output, state.val.output_used, bytes, count)
     elsif usize(opened) == 2 then
         fail io_failed when not state.val.errors_open
-          or state.val.errors_used > lenof self.errors
-        available: usize = lenof self.errors - state.val.errors_used
-        fail io_failed when available == 0
-        if count > available then count = available end if
-        mut n: usize = 0
-        while n < count do
-            self.errors[state.val.errors_used + n] = bytes[n]
-            inc n
-        end while
-        state.val.errors_used += count
+        try memory_append(self.errors, state.val.errors_used, bytes, count)
     else
         fail io_failed when usize(opened) < 3
         index: usize = usize(opened) - 3
         fail io_failed when index >= lenof self.files
         current: ptr mut memory_file = addr self.files[index]
         fail io_failed when current.val.state <> writing_slot
-          or current.val.length > lenof current.val.contents
-        available: usize = lenof current.val.contents - current.val.length
-        fail io_failed when available == 0
-        if count > available then count = available end if
-        mut n: usize = 0
-        while n < count do
-            current.val.contents[current.val.length + n] = bytes[n]
-            inc n
-        end while
-        current.val.length += count
+        try memory_append(current.val.contents, current.val.length, bytes, count)
         current.val.cursor = current.val.length
     end if
 end memory_write_some
