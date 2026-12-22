@@ -110,9 +110,9 @@ end word
 
 gzip_prefix: [10]u8 = [31, 139, 8, 0, 0, 0, 0, 0, 0, 255]
 
---- Encode through EOF with fixed Huffman codes and matches within
---- each chunk (1 KiB on firmware, 32 KiB elsewhere). The maximum counts every encoded byte,
---- including framing. A failure may leave partial output.
+--- Encode through EOF with fixed Huffman codes. Matches stay within
+--- chunks of 1 KiB on firmware or 32 KiB elsewhere. The maximum includes
+--- framing. A failure may leave partial output.
 public encode: (incoming: type is io.reader, outgoing: type is io.writer,
                 reader: incoming, writer: outgoing, form: format,
                 input: io.file, output: io.file, maximum: usize)

@@ -181,20 +181,28 @@ end memory_close
 
 -- Large memory transfers (for example stored DEFLATE blocks) can
 -- move cache lines at a time. Keep forward byte order for aliases.
-memory_bulk: (into: []mut u8, source: []u8) -> (at: usize) =
-    at = 0
-    return when lenof source < 64 or lenof into < lenof source or mem.overlaps(into, source)
-    unchecked begin
-        -- Each complete group fits both slices. Arrays of bytes have
-        -- byte alignment and the two targets allow unaligned loads.
-        while lenof source - at >= 64 do
-            src: ptr [64]u8 = ptr(usize(addr source[at]))
-            dst: ptr mut [64]u8 = ptr(usize(addr into[at]))
-            dst.val = src.val
-            at += 64
-        end while
-    end unchecked
-end memory_bulk
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+    memory_bulk: (into: []mut u8, source: []u8) -> (at: usize) =
+        at = 0
+        return when lenof source < 64 or lenof into < lenof source or mem.overlaps(into, source)
+        unchecked begin
+            -- Each complete group fits both slices. Arrays of bytes have
+            -- byte alignment and the two targets allow unaligned loads.
+            while lenof source - at >= 64 do
+                src: ptr [64]u8 = ptr(usize(addr source[at]))
+                dst: ptr mut [64]u8 = ptr(usize(addr into[at]))
+                dst.val = src.val
+                at += 64
+            end while
+        end unchecked
+    end memory_bulk
+else
+    memory_bulk: (into: []mut u8, source: []u8) -> (at: usize) =
+        _ = into
+        _ = source
+        at = 0
+    end memory_bulk
+end if
 
 --  Copy what remains of SOURCE after START into INTO, at most LIMIT bytes:
 --  standard input and a file are read alike.
