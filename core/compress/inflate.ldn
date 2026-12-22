@@ -18,8 +18,16 @@ align: (inout s: source) -> none =
     s.left = 0
 end align
 
+fixed if compiler.os == freestanding then
+    prefix_bits: usize = 6
+    prefixes: usize = 64
+else
+    prefix_bits: usize = 8
+    prefixes: usize = 256
+end if
+
 tree: type = struct
-    lookup: [256]u16
+    lookup: [prefixes]u16
     empty: bool
     counts: [16]usize
     symbols: [288]u16
@@ -57,16 +65,16 @@ build: (inout t: tree, lengths: []u8, strict: bool, empty_ok: bool)
             inc next[width]
         end if
     end for
-    -- Expand short canonical codes into all their eight-bit prefixes.
+    -- Expand short canonical codes into all their primary prefixes.
     mut code: usize = 0
     at = 0
-    for width in usize(1)..<9 do
+    for width in usize(1)..<prefix_bits + 1 do
         code *= 2
         for i in usize(0)..<t.counts[width] do
             _ = i
             mut key: usize = 0
             for j in usize(0)..<width do key = key * 2 + ((code >> j) & 1) end for
-            while key < 256 do
+            while key < prefixes do
                 t.lookup[key] = u16(usize(t.symbols[at]) * 16 + width)
                 key += usize(1) << width
             end while
@@ -81,7 +89,7 @@ symbol: (inout s: source, t: ptr tree) -> (value: usize) ! io.io_failed | trunca
     -- Peek only at buffered bytes. A short last symbol needs no read
     -- past the end, and long codes restart at the same bit.
     if s.pos < s.size then
-        entry := usize(t.val.lookup[(s.bits | (usize(s.bytes[s.pos]) << s.left)) & 255])
+        entry := usize(t.val.lookup[(s.bits | (usize(s.bytes[s.pos]) << s.left)) & (prefixes - 1)])
         if entry <> 0 then
             _ = try field(s, entry & 15)
             value = entry >> 4
@@ -253,7 +261,7 @@ fast_fixed: (inout s: source, inout d: sink_state, inout w: window) -> none =
     unchecked begin
         -- The input guard covers the word. Each match is at most 258
         -- bytes and starts in this contiguous prefix of the window.
-        while s.size - cursor >= 8 and w.maximum - pos > 258 and room >= 258 do
+        while s.size - cursor >= 8 and w.maximum - pos > 258 and room > 0 do
             view: ptr u64 = ptr(usize(addr s.bytes[cursor]))
             look := u64(bits) | (view.val << u64(held))
             entry := usize(primary[usize(look & 511)])
@@ -275,7 +283,7 @@ fast_fixed: (inout s: source, inout d: sink_state, inout w: window) -> none =
                 width += 5
                 k := distance_bits(index)
                 back := distance_base[index] + usize((look >> u64(width)) & ((u64(1) << u64(k)) - 1))
-                break when back > pos
+                break when back > pos or count > room
                 width += k
                 for i in usize(0)..<count do
                     w.bytes[pos + i] = w.bytes[pos + i - back]

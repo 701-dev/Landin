@@ -4,11 +4,12 @@ import core/compress
 -- zlib.compress(b"ABCD" * 600, wbits=10). Matches span two wraps.
 stream: []u8 = "\x28\x91\x73\x74\x72\x76\x71\x1c\xc5\xa3\x78\x14\x8f\xe2\x51\x3c\x8a\x47\xf1\x28\x1e\xc5\x54\xc3\x00\x3d\xb4\x6f\x8f"
 
+mut history: [1024]u8 = zeroed
+mut output: [2400]u8 = zeroed
+
 public main: () -> (code: i32) =
     code = 1
     mut state: io.memory_space = zeroed
-    mut history: [1024]u8 = zeroed
-    mut output: [2400]u8 = zeroed
     host := io.memory_over(state, [], [], stream, output, [])
     compress.decode(host, host, compress.zlib, io.input(host), io.out(host), history, lenof output) else begin return end
     return when state.output_used <> lenof output
