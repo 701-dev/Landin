@@ -211,7 +211,6 @@ else
         --  Normalize the upper half before multiplying by 19.
         mut carry: u32 = 0
         for i in usize(0)..<10 do
-            --  The probe propagates only through four all-ones digits.
             top := t[i + 10] +% carry
             dst[i] = t[i] +% ((top & fe_mask[i]) *% 19)
             carry = top >> (fe_bits - (fe_word(i) & fe_alternate))
