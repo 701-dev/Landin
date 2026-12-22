@@ -58,7 +58,7 @@ test_slow_reader: (inout each: test.case) -> none ! ... =
         mut space: io.memory_space = zeroed
         host := io.memory_over(space, [], [], "", data, [])
         space.write_limit = 1
-        try flush_events(q, host, io.out(host))
+        try flush_events(addr q, host, io.out(host))
         test.equal_bytes(each, io.written(host), "id: 7\ndata: a\ndata: b\n\n")
         test.check(each, q.used == 0, "drained")
         return

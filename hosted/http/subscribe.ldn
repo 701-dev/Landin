@@ -3,12 +3,18 @@ import core/mem
 import core/text
 import strings/base64
 
+--- Reply with HTTP 426 and Sec-WebSocket-Version 13, then close.
+public unsupported_version: atom
+
 --- Offsets into the supplied request head. A missing field has zero offsets.
 public subscription: type = struct
     streaming: bool
     websocket: bool
     connection_upgrade: bool
+    connection_close: bool
+    empty_elements: usize
     version_seen: bool
+    version_supported: bool
     key: usize
     host_first: usize
     host_past: usize
@@ -35,7 +41,11 @@ stream_field: (inout r: subscription, name: []u8, head: []u8, lo: usize, hi: usi
             mut last := comma
             while i < last and ows(value[i]) do inc i end while
             while last > i and ows(value[last - 1]) do dec last end while
-            if same(value[i..<last], "upgrade") then r.connection_upgrade = true
+            if i == last then
+                inc r.empty_elements
+                fail invalid when r.empty_elements > 16
+            elsif same(value[i..<last], "upgrade") then r.connection_upgrade = true
+            elsif same(value[i..<last], "close") then r.connection_close = true
             else fail invalid when not same(value[i..<last], "keep-alive")
             end if
             if comma == lenof value then break end if
@@ -45,7 +55,8 @@ stream_field: (inout r: subscription, name: []u8, head: []u8, lo: usize, hi: usi
         fail invalid when r.websocket or not same(value, "websocket")
         r.websocket = true
     elsif same(name, "sec-websocket-version") then
-        fail invalid when r.version_seen or not text.equal_bytes(value, "13")
+        fail invalid when r.version_seen
+        r.version_supported = text.equal_bytes(value, "13")
         r.version_seen = true
     elsif same(name, "sec-websocket-key") then
         fail invalid when r.key <> 0 or lenof value <> 24
@@ -72,7 +83,7 @@ end stream_field
 --- Take over one HTTP input stream for a bodyless GET. Check the target,
 --- Host and Origin before answering. Close on failure or after streaming.
 public subscribe: (provider: type is io.reader, inout s: stream, host: provider,
-                   fd: io.file, head: []mut u8) -> (r: subscription) ! failure =
+                   fd: io.file, head: []mut u8) -> (r: subscription) ! failure | unsupported_version =
     r = zeroed
     r.streaming = true
     reader: any io.reader = any(addr host)
@@ -80,6 +91,8 @@ public subscribe: (provider: type is io.reader, inout s: stream, host: provider,
     fail invalid when not text.equal_bytes(head[0..<m.method_end], "GET") or m.chunked or m.size <> 0
     fail invalid when r.websocket <> r.connection_upgrade or r.websocket <> r.version_seen
       or r.websocket <> (r.key <> 0)
+    fail invalid when r.websocket and r.connection_close
+    fail unsupported_version when r.websocket and not r.version_supported
     r.target_end = m.target_end
     r.head_size = m.head_size
 end subscribe

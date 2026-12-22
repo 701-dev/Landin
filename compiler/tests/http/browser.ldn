@@ -3,7 +3,7 @@ import hosted/http
 import core/io
 import core/text
 
-serve: () -> none ! http.failure =
+serve: () -> none ! http.failure | http.unsupported_version =
     host := blocking.new()
     input := io.input(host)
     output := io.out(host)
@@ -36,7 +36,7 @@ serve: () -> none ! http.failure =
             try http.enqueue(q, "42", "next\nline")
         end if
         try http.start_events(host, output)
-        try http.flush_events(q, host, output)
+        try http.flush_events(addr q, host, output)
     end if
 end serve
 

@@ -48,10 +48,14 @@ public enqueue: (inout q: event_queue, id: []u8, data: []u8) -> none ! failure =
     q.used = at
 end enqueue
 
---- Write the pending events. Discard the connection and queue on failure.
-public flush_events: (provider: type is io.writer, inout q: event_queue,
+--- One writer takes the pending bytes before its first I/O. Other fibres
+--- may enqueue while it waits. Discard connection and queue on failure.
+public flush_events: (provider: type is io.writer, q: ptr mut event_queue,
                       host: provider, fd: io.file) -> none ! failure =
     writer: any io.writer = any(addr host)
-    try put(writer, fd, q.bytes[0..<q.used])
-    q.used = 0
+    return when q.val.used == 0
+    count := q.val.used
+    pending := q.val.bytes
+    q.val.used = 0
+    try put(writer, fd, pending[0..<count])
 end flush_events

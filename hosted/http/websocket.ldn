@@ -10,13 +10,14 @@ public websocket_input: type = struct
     finished: bool
 end websocket_input
 
-valid_control: (op: u8, data: []u8) -> none ! invalid =
+valid_control: (op: u8, data: []u8, sending: bool) -> none ! invalid =
     fail invalid when (op <> 8 and op <> 9 and op <> 10) or lenof data > 125
     if op == 8 then
         fail invalid when lenof data == 1
         if lenof data >= 2 then
             code := usize(data[0]) * 256 + usize(data[1])
-            fail invalid when code < 1000 or code == 1004 or code == 1005 or code == 1006
+            fail invalid when (sending and code == 1010) or code < 1000 or code == 1004 or code == 1005
+              or code == 1006
               or (code > 1014 and code < 3000) or code >= 5000
               or not text.valid(data[2..<lenof data])
         end if
@@ -31,8 +32,9 @@ unmask: (inout s: stream, reader: any io.reader, fd: io.file, out: []mut u8) -> 
 end unmask
 
 --- Read one complete client message (1 text, 2 binary) or control
---- (8 close, 9 ping, 10 pong). Reply to ping with pong and the same
---- bytes. Echo close unless already sent. Close transport on any failure.
+--- (8 close, 9 ping, 10 pong). The caller replies to ping with pong and
+--- the same bytes and echoes close unless already sent. Reply to client
+--- code 1010 with an empty close. Close the transport on any failure.
 public read_socket: (provider: type is io.reader, inout s: stream, host: provider, fd: io.file,
                      inout state: websocket_input, room: []mut u8)
                     -> (op: u8, size: usize) ! failure =
@@ -47,9 +49,9 @@ public read_socket: (provider: type is io.reader, inout s: stream, host: provide
         op = first & 15
         size = usize(second - 128)
         if op >= 8 then
-            fail invalid when not final or size > 125
+            fail invalid when not final or size > 125 or op > 10 or (op == 8 and size == 1)
             try unmask(s, reader, fd, state.control[0..<size])
-            try valid_control(op, state.control[0..<size])
+            try valid_control(op, state.control[0..<size], false)
             state.finished = op == 8
             return
         end if
@@ -89,7 +91,7 @@ public send_frame: (provider: type is io.writer, host: provider, fd: io.file,
                     op: u8, final: bool, data: []u8) -> none ! failure =
     if op > 2 then
         fail invalid when not final
-        try valid_control(op, data)
+        try valid_control(op, data, true)
     end if
     fail invalid when op == 1 and final and not text.valid(data)
     mut header: [10]u8 = zeroed

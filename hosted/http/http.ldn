@@ -14,8 +14,8 @@ public failure: type = invalid | too_large | io.io_failed
 --- One direction of one connection: zero one for reading and one for
 --- writing once per connection, and keep each across messages, since the
 --- reader keeps bytes of later messages. `retired` is set by any failure
---- and by a message that ends the connection; a call on a retired stream
---- fails `invalid` and reads or writes nothing.
+--- and by a message that ends HTTP. Further HTTP calls fail `invalid`
+--- without I/O. After upgrade, read_socket keeps using the same input.
 public stream: type = struct
     bytes: [2048]u8
     first: usize
