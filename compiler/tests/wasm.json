@@ -198,6 +198,7 @@
       "posix-terminals",
       "posix-transfer-above-int-max",
       "posix-wait-on-address",
+      "python-columns",
       "r420-argument-text-worlds",
       "r420-failing-providers",
       "r420-map-operations",
