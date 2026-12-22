@@ -5418,7 +5418,7 @@ sample without extrapolation. Empty input produces nothing.
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-audio/main.ldn)
 
 The example compares both channels against SoX through the last input
-timestamp with an absolute tolerance of 2⁻²² of full scale. It uses a
+timestamp with an absolute tolerance of `2^-22` of full scale. It uses a
 three-tap FIR, blocks of three, one and five frames and a single output
 slot. For stereo blocks of 256 frames, two planar f32 buffers take
 4096 bytes total. Reuse the decoded buffer for resampler output after

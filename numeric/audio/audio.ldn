@@ -1,7 +1,7 @@
---- Malformed WAV, incomplete frame or invalid channel or rate.
+--- malformed WAV, incomplete frame or invalid channel or rate
 public invalid: atom
 
---- The stream uses a format other than integer PCM at 8, 16, 24 or 32 bits.
+--- encoding other than integer PCM at 8, 16, 24 or 32 bits
 public unsupported: atom
 
 --- Byte offset of the first frame, number of frames, samples per frame,
