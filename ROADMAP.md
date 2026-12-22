@@ -3398,7 +3398,8 @@ report truncated input without publishing partial results.
 
 ### R33.240 — Flash storage
 
-Status: active
+Status: blocked
+Blocked because: Q-1458 awaits a reserved flash range and permission for physical verification.
 Depends on: R33.90
 
 Adapt the block contract to erase-before-write flash with wear accounting.
