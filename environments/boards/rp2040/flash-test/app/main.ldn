@@ -1,0 +1,160 @@
+-- Manual SRAM-only Pico H test. The loader parks core 1 and stops DMA.
+import descriptions/rp2040
+import platform/cortex_m
+import core/io/kv
+import core/mem
+
+-- RP2040 boot ROM section 2.8.3, pico-sdk 2.2.0 bootrom_constants.h.
+lookup_fn: type = extern(c) (table: u32, code: u32) -> (entry: u32)
+action: type = extern(c) () -> none
+erase_fn: type = extern(c) (offset: u32, count: u32, block: u32, opcode: u8) -> none
+program_fn: type = extern(c) (offset: u32, bytes: ptr u8, count: u32) -> none
+
+lookup: (code: u32) -> (entry: u32) ! kv.device_error =
+    table: ptr u16 = ptr(usize(0x14))
+    address: ptr u16 = ptr(usize(0x18))
+    word := u32(address.val)
+    fail kv.device_error when word >= 0x4000 or word % 2 == 0
+    f: ptr lookup_fn = ptr(usize(addr word))
+    entry = f.val(u32(table.val), code)
+    fail kv.device_error when entry >= 0x4000 or entry % 2 == 0
+end lookup
+
+-- Resolve all six functions before disconnecting XIP. The address and
+-- transfer size come only from bounded sector and page indices.
+change: (index: usize, data: []u8) -> none ! kv.device_error =
+    connect := try lookup(0x4649)
+    leave := try lookup(0x5845)
+    erase := try lookup(0x4552)
+    program := try lookup(0x5052)
+    flush := try lookup(0x4346)
+    enter := try lookup(0x5843)
+    begin_flash: ptr action = ptr(usize(addr connect))
+    exit_xip: ptr action = ptr(usize(addr leave))
+    wipe: ptr erase_fn = ptr(usize(addr erase))
+    write: ptr program_fn = ptr(usize(addr program))
+    clear: ptr action = ptr(usize(addr flush))
+    command_xip: ptr action = ptr(usize(addr enter))
+    if lenof data == 0 then
+        fail kv.device_error when index >= 2
+        begin_flash.val()
+        exit_xip.val()
+        wipe.val(0x1fe000 + u32(index) * 4096, 4096, 65536, 0xd8)
+    else
+        fail kv.device_error when index >= 32 or lenof data <> 256
+        begin_flash.val()
+        exit_xip.val()
+        write.val(0x1fe000 + u32(index) * 256, addr data[0], 256)
+    end if
+    clear.val()
+    command_xip.val()
+end change
+
+link(symbol: "flash_result", keep) mut result: [10]u32 = zeroed
+mut db: kv.store = zeroed
+mut counts: kv.wear = zeroed
+mut calls: usize = 0
+mut cut: usize = 0
+chip: type = struct
+    base: usize
+end chip
+
+fetch: (self: chip, page: usize, into: []mut u8) -> none ! kv.device_error =
+    fail kv.device_error when page >= 32 or lenof into <> 256
+    for i in usize(0)..<256 do
+        byte: ptr u8 = ptr(self.base + page * 256 + i)
+        into[i] = byte.val
+    end for
+end fetch
+
+finish: () -> none ! kv.device_error =
+    inc calls
+    fail kv.device_error when calls == cut
+end finish
+
+erase_sector: (self: chip, sector: usize) -> none ! kv.device_error =
+    try change(sector, "")
+    inc result[1 + sector]
+    for i in usize(0)..<4096 do
+        byte: ptr u8 = ptr(self.base + sector * 4096 + i)
+        fail kv.device_error when byte.val <> 255
+    end for
+    try finish()
+end erase_sector
+
+program_page: (self: chip, page: usize, data: []u8) -> none ! kv.device_error =
+    fail kv.device_error when lenof data <> 256
+    try change(page, data)
+    for i in usize(0)..<256 do
+        byte: ptr u8 = ptr(self.base + page * 256 + i)
+        fail kv.device_error when byte.val <> data[i]
+    end for
+    try finish()
+end program_page
+
+chip is kv.nor (fetch: fetch, erase: erase_sector, program: program_page)
+
+wrong: atom
+save: (dev: kv.flash, revision: u8) -> none ! ... =
+    try kv.open(dev, db)
+    mut body: [600]u8 = zeroed
+    mem.fill(body[0..<600], revision)
+    try kv.put(db, "a", body[0..<600])
+    try kv.put(db, "b", body[0..<1])
+    try kv.commit(dev, db)
+end save
+
+verify: (dev: kv.flash, expected: u8) -> none ! ... =
+    try kv.open(dev, db)
+    mut body: [600]u8 = zeroed
+    fail wrong when (try kv.get(db, "a", body[0..<600])) <> 600
+    for byte in body do
+        fail wrong when byte <> expected
+    end for
+    fail wrong when (try kv.get(db, "b", body[0..<1])) <> 1
+    fail wrong when body[0] <> expected
+end verify
+
+interrupted: (dev: kv.flash, at: usize, expected: u8) -> none ! ... =
+    calls = 0
+    cut = at
+    save(dev, 2) else (problem)
+        fail wrong when problem <> kv.device_error or calls <> at
+        db = zeroed
+        try verify(dev, expected)
+        return
+    end
+    fail wrong
+end interrupted
+
+run: () -> none ! ... =
+    raw: chip = (base: 0x101fe000)
+    dev: kv.flash = (chip: any(addr raw), sectors_per_bank: 1, counts: addr counts)
+    try erase_sector(raw, 0)
+    try erase_sector(raw, 1)
+    result[0] = 2
+    try save(dev, 1)
+    try verify(dev, 1)
+    result[0] = 3
+    try interrupted(dev, 35, 1)
+    result[3] = counts.attempts[0]
+    result[4] = counts.attempts[1]
+    result[5] = u32(calls)
+    result[0] = 4
+    try interrupted(dev, 36, 2)
+    result[6] = counts.attempts[0]
+    result[7] = counts.attempts[1]
+    result[8] = u32(calls)
+    result[9] = u32(db.selector[0])
+end run
+
+start: () -> none =
+    _ = cortex_m.disable_interrupts()
+    result[0] = 1
+    run() else (problem)
+        _ = problem
+        loop do continue end loop
+    end
+    result[0] = 42
+    loop do continue end loop
+end start
