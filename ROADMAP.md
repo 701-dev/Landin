@@ -2496,7 +2496,7 @@ passed.
 
 ### R29.170 — Portable ChaCha20-Poly1305 and AES-GCM at BearSSL's class
 
-Status: planned
+Status: active
 Depends on: R22.120
 Review: required
 
