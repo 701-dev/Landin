@@ -3558,7 +3558,7 @@ Gate run 51028276996 and boards run 51028284073 passed.
 
 ### R33.250 — Embedded networking
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Supply a bounded Ethernet, IPv4 and UDP provider for freestanding callers.
