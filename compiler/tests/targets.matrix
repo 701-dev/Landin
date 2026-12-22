@@ -88,6 +88,7 @@ end-to-end/assembly-refuses-a-public-main-that-is-not-the-entry | linux-x86-64
 end-to-end/boot-stage-too-long | cortex-m0
 end-to-end/check-refuses-a-public-main-that-is-not-the-entry | linux-x86-64
 end-to-end/check-refuses-a-static-c-import | linux-x86-64
+end-to-end/couchdb | linux-x86-64
 end-to-end/example-firmware-serial | cortex-m0
 end-to-end/feature-level-armv6-m-lacks-idiv | cortex-m0
 end-to-end/feature-level-armv7-m-has-idiv | cortex-m0
@@ -2624,6 +2625,7 @@ runtime/fixed-array-reference-shapes | linux-x86-64, linux-arm64, darwin-arm64, 
 runtime/fixed-conditional-generic-runtime | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/fixed-conditional-runtime | linux-x86-64, darwin-arm64, freebsd-x86-64, windows-x86-64
 runtime/fizzbuzz | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+runtime/flash-recovery | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/flexible-member-trailing-bytes | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/float-comparisons-branch-on-nan | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/float-decimal-rounding | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

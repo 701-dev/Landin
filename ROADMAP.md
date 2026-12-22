@@ -3198,7 +3198,7 @@ and a failed autocommit reset after a successful commit. Batch gate run
 
 ### R33.116 — CouchDB document client
 
-Status: planned
+Status: complete
 Depends on: R33.40
 
 Use the existing JSON and HTTP facilities for an optional hosted CouchDB
@@ -3209,6 +3209,12 @@ caller without silently overwriting changes.
 Exit evidence: against a pinned CouchDB instance, round-trip documents,
 page through a query and show that a stale update leaves the newer
 revision intact. Distinguish missing documents from connection failures.
+
+Done: `hosted/couchdb` uses HTTP and JSON for named documents and Mango
+queries. Against the locked CouchDB package, `compiler/tests/couchdb.sh`
+reads back a replacement after a stale update and deletion both conflict,
+follows bookmarks to an empty page and distinguishes a deleted document
+from an unavailable server.
 
 ### R33.117 — MongoDB document client
 
@@ -3439,13 +3445,21 @@ report truncated input without publishing partial results.
 
 ### R33.240 — Flash storage
 
-Status: planned
+Status: complete
 Depends on: R33.90
 
 Adapt the block contract to erase-before-write flash with wear accounting.
 
 Exit evidence: replay interrupted updates on a flash model and verify
 recovery and erase counts on a named board using reserved test storage.
+
+Done: `core/io/kv` alternates NOR banks and counts erase attempts by
+sector. The model reopened and reused 144 interrupted updates. On the
+Pico H, Q-1458 reserved the last 8 KiB. Interrupting before and after
+header publication recovered revisions one and two. SWD confirmed both
+sectors, six adapter erases per sector plus one preparation erase each,
+and an unchanged resident image ([record](environments/boards/rp2040/flash-test/evidence.json)).
+Gate run 51028276996 and boards run 51028284073 passed.
 
 ### R33.250 — Embedded networking
 

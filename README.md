@@ -194,6 +194,7 @@ it names.
 | Durable settings | [Binary keys and values](docs/library.md#coreiokv) with atomic commits, recovery and a [file adapter](docs/library.md#hosteddisk) |
 | Documents | [MongoDB](docs/library.md#hostedmongodb) with BSON documents and batched queries |
 | SQL | [Statements and transactions](docs/library.md#hostedsql) with optional [SQLite](docs/library.md#hostedsqlite), [PostgreSQL](docs/library.md#hostedpostgres) and [ODBC](docs/library.md#hostedodbc) drivers |
+| CouchDB | [Document reads, revision-checked writes and Mango queries](docs/library.md#hostedcouchdb) |
 | Terminal input | [`hosted/lineedit`](docs/library.md#hostedlineedit) edits UTF-8 by grapheme cluster, searches history and calls your Tab completer. Pipes supply plain lines. |
 | HTTP | [`hosted/http`](docs/library.md#hostedhttp): HTTP/1.1 clients and servers, [HTTPS](docs/library.md#hostedhttps), [HTTP/2](docs/library.md#hostedhttp2) with multiplexed streams, method and path routing, streaming multipart uploads, WebSocket upgrades and server-sent events |
 | WebAssembly | [a first program on each of the three targets](docs/target-wasm.md), [choosing between them](docs/refine.md#webassembly) and [compiling for the browser](docs/refine.md#browser-webassembly) |
@@ -373,7 +374,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.116 — CouchDB document client (planned).**
+**Next roadmap item: R33.140 — Audio (planned).**
 
 ## Questions, bugs and ideas
 
