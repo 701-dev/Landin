@@ -43,7 +43,8 @@ end merit
 --- The method of multipliers uses a fixed positive finite `penalty`
 --- (try 1) and backtracked spectral gradient steps. Larger penalties can
 --- improve feasibility faster but make the inner minimization harder.
---- `limit` counts primal steps and multiplier updates. `converged` means
+--- `limit` counts primal steps and multiplier updates between inner
+--- solves. The final multiplier estimate costs no extra iteration. `converged` means
 --- every cᵢ ≤ tolerance, every |λᵢcᵢ| ≤ tolerance and every component
 --- of ∇f + Jᵀλ is within tolerance of zero, with nonnegative λ. These
 --- first-order conditions do not establish a minimum. A stall or limit
@@ -110,9 +111,9 @@ public inequalities: (item: type is math.floating, context: type,
                 --  trying to resolve the last few bits of the objective.
                 noise := item(8) * math.epsilon(item: item) * math.max(item(1), math.abs(current.total))
                 if math.is_finite(candidate.total) and math.is_finite(largest(next_g))
-                   and (candidate.total < current.total
-                        and candidate.total <= current.total - step * slope / item(10000)
-                        or candidate.total <= current.total + noise and largest(next_g) < norm) then
+                  and ((candidate.total < current.total
+                        and candidate.total <= current.total - step * slope / item(10000))
+                       or (candidate.total <= current.total + noise and largest(next_g) < norm)) then
                     --  Barzilai–Borwein step sᵀs/sᵀy, s = −step·g.
                     curvature := slope - inner(g, next_g)
                     step = if curvature > item(0) then step * slope / curvature else item(1) end if
