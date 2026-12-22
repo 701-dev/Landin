@@ -4846,7 +4846,18 @@ digit. Streamed, the central sums of n values are within about n ε κ of
 their size, where κ = 1 + |mean|/deviation; in two passes, within
 n ε + (n ε κ)². Empty data give NaN; one value gives a NaN variance and a
 zero population variance; constant data have a NaN skewness and
-kurtosis. `quantile` needs sorted data: `sort.sort` puts every NaN at an
+kurtosis.
+
+For survey data, pass equal-length slices of observations and weights to
+`weighted_moments_of`. It skips zero weights, even for missing readings.
+Divide `m2`, `m3` or `m4` by `weight` for the population central moment.
+An empty sample or zero total weight gives NaN for the mean and sums.
+Use finite, nonnegative weights. An invalid weight or a total that
+overflows gives NaN in every field.
+
+`quantile_unsorted` sorts a copy in caller scratch, one element per
+observation. For several probabilities, reuse that sorted prefix with
+`quantile`. The latter needs sorted data: `sort.sort` puts every NaN at an
 end, and a NaN there gives NaN. Quantiles and histogram counts are
 NumPy's exactly.
 
@@ -4871,8 +4882,7 @@ the call.
 
 Left out: the exact small-sample distributions of Wilcoxon's statistic,
 of Kruskal–Wallis's H and of Spearman's coefficient, and any automatic
-switch between exact and asymptotic p-values; weighted statistics; and
-quantiles of unsorted data.
+switch between exact and asymptotic p-values.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-statistics/main.ldn)
 

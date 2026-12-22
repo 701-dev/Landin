@@ -26,6 +26,13 @@ seed are the same on every target.
 | statistics-quantiles | type-7 `quantile` at eleven chances and `median` of 13 and 12 values sorted by core/sort, exactly NumPy's (f32: NumPy at f64 on the f32 data, rounded); `histogram` counts exactly numpy.histogram's in 4, 5 and 10 bins, values on edges, at `upper`, below, above, ±infinity and NaN, the tenths on rounded edges; p outside [0, 1], NaN, empty, single and NaN data |
 | statistics-correlation | `add_pair`, `pairs_of` and `combine_pairs` on five sets (hand-written; 200 pairs far from zero; y = 3x + 1; y = 7 - 2x; 100 independent): means, sums of squares, co-moment, covariances and r within the moments bounds of the exact values, r of the lines ±1 within ε; empty, one, constant, NaN and infinite data |
 
+The survey cases in statistics-moments and statistics-quantiles use
+`python3 compiler/tests/statistics/answers_survey.py`. At both widths the
+weighted mean and central sums match the exact fractions, and the nine
+unsorted quantiles match independently sorted ranks including ties.
+A zero weight masks a NaN. The fixtures also check empty input, invalid
+weights, a singleton and the unused tail of the scratch slice.
+
 Reference program: compiler/tests/statistics/answers_descriptive.py
 (SciPy 1.17.1, NumPy 2.4.4, mpmath 1.4.1).
 
