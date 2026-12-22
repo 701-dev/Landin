@@ -3571,7 +3571,7 @@ seam names no native type.
 
 ### R33.341 — Precomputed glyph sets
 
-Status: planned
+Status: active
 Depends on: R33.150
 
 Define a precomputed glyph set format, look up a scalar's glyph and draw
