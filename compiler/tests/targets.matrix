@@ -126,6 +126,7 @@ end-to-end/link-static-unreached-c-import | linux-x86-64
 end-to-end/link-static-unsatisfied-c-import | linux-x86-64
 end-to-end/odbc-inventory | linux-x86-64
 end-to-end/placement-with-no-reference-profile | cortex-m0
+end-to-end/postgres-inventory | linux-x86-64
 end-to-end/r430-option-override-range | linux-x86-64, linux-arm64, synthetic-32
 end-to-end/r430-option-override-type | linux-x86-64, linux-arm64, synthetic-32
 end-to-end/refine-identity | linux-x86-64, linux-arm64, darwin-arm64, linux-rv64

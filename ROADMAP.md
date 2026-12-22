@@ -3128,13 +3128,20 @@ now reports both. SR-4471 tracks live execution in CI. Batch 64 gate 50853103772
 
 ### R33.110 — PostgreSQL driver
 
-Status: planned
+Status: complete
 Depends on: R33.30, R33.100
 
 Implement the SQL contract over verified TLS.
 
 Exit evidence: run shared driver cases against a local PostgreSQL instance
 and check cancellation, disconnect and transaction recovery.
+
+Done: `hosted/postgres` implements `hosted/sql` through libpq with TLS 1.3
+and host verification. The inventory client rejected an unrelated root
+and a wrong host, cancelled a query, recovered after a duplicate key
+and reconnected after backend termination. It checked committed rows
+against a second client. The driver refuses commit in an aborted
+transaction because PostgreSQL would silently roll it back.
 
 ### R33.115 — Database-independent SQL access through ODBC
 

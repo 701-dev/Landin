@@ -35,7 +35,7 @@ module's own section follows them, grouped by namespace.
 | Test a program: its test routines, fakes of the system, and allocation failures | [core/test](../core/test), [core/io/fake](../core/io/fake), [core/fault](../core/fault) |
 | Open sockets and resolve names | [core/net](../core/net) |
 | Save settings in one transaction | [core/io/kv](../core/io/kv) and [hosted/disk](../hosted/disk) |
-| Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite) or [hosted/odbc](../hosted/odbc) |
+| Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite), [hosted/postgres](../hosted/postgres) or [hosted/odbc](../hosted/odbc) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
 | Connect or accept a TLS 1.3 stream | [core/tls](../core/tls) |
@@ -7636,6 +7636,39 @@ It builds this client once and runs it against temporary SQLite and
 PostgreSQL databases using the locked driver packages.
 
 [Executable example](../compiler/tests/fixtures/end-to-end/odbc-inventory/main.ldn)
+
+## hosted/postgres
+
+Use `postgres.open(addr room, host)` with a zeroed `postgres.workspace` and
+one DNS name or IP address. Keep the workspace stationary until
+`postgres.close(db)`. Set `PGDATABASE`, `PGUSER`, `PGPORT` and `PGSSLROOTCERT`
+for your server and use a libpq password file for credentials. The driver
+requires TCP, TLS 1.3 and certificate chain and host verification, even
+if `PGSSLMODE` requests a weaker mode. Use a UTF-8 database.
+
+Prepare one statement at a time, up to 8191 bytes. Use PostgreSQL parameters
+`$1` through `$16` with types inferred from the query or supplied by casts
+such as `$1::bigint`. Bind integers to smallint, integer or bigint, real
+values to double precision, text to char, varchar or text, and binary data
+to bytea. Text and binary parameters hold up to 4096 bytes each. Text and
+SQL exclude zero bytes. The same types work for columns, with no 4096-byte
+limit. libpq buffers the whole result. Unsupported types give `sql.invalid`.
+Avoid COPY, which requires a separate protocol and disconnects this driver.
+
+To cancel a long query, call `postgres.send(db, s)` after binding and
+before the first step. Call `postgres.cancel(db, s)` while it is pending.
+The request can race completion. Check step or finish for the outcome.
+A server cancellation gives `sql.database_error` and SQLSTATE `57014` in
+`room.state`. Read it before preparing another statement. Finish before
+checking transaction state. Roll back an aborted transaction before reuse.
+After losing the connection, finish, close and reopen. Check whether a
+write committed before retrying it.
+
+Link with `--link=libc -L DIR` where DIR contains libpq 17 or later.
+In the pinned Linux x86-64 shell, run `./scripts/dev-build.sh` then
+`./compiler/tests/postgres.sh` to test against a temporary TLS server.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/postgres-inventory/main.ldn)
 
 ## hosted/sqlite
 
