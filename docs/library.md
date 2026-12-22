@@ -37,6 +37,7 @@ module's own section follows them, grouped by namespace.
 | Open sockets and resolve names | [core/net](../core/net) |
 | Save settings in one transaction | [core/io/kv](../core/io/kv) and [hosted/disk](../hosted/disk) |
 | Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite), [hosted/postgres](../hosted/postgres) or [hosted/odbc](../hosted/odbc) |
+| Read and update CouchDB documents | [hosted/couchdb](../hosted/couchdb) |
 | Edit a command line with history and Tab completion | [hosted/lineedit](../hosted/lineedit) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) or, over TLS, [hosted/https](../hosted/https) and [hosted/http2](../hosted/http2) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
@@ -7923,6 +7924,43 @@ or rolling back.
 [Executable example](../compiler/tests/fixtures/end-to-end/sqlite-inventory/main.ldn)
 
 The inventory client binds six values and reads them back after rollback.
+
+## hosted/couchdb
+
+Use a network provider such as `blocking.new()` and a `couchdb.database`
+with the peer address, HTTP Host value (`authority`), database name and
+Authorization value (empty to omit it). Use a trusted connection such as
+loopback to a local proxy. Each call opens a fresh plain HTTP connection,
+so anyone on the link can read credentials and documents.
+
+Call `couchdb.create(host, db, id, body, room)` with a document ID and a
+JSON object of user fields. Leave out top-level names starting with an
+underscore. Pass raw names and IDs, as the client quotes each path segment.
+Use ordinary databases and documents, excluding names starting with an
+underscore and the path segments `.` and `..`.
+
+After `r := try couchdb.lookup(host, db, id, room)`, read the JSON document
+in `room[0..<r.size]`. Pass `r.token[0..<r.length]` as `rev` to
+`couchdb.update(host, db, id, rev, body, room)` for a full replacement or
+`couchdb.delete(host, db, id, rev, room)` to delete it. Successful writes
+also return the new revision. On `couchdb.conflict`, read the latest
+document and decide how to reconcile the changes. A 404 gives
+`couchdb.missing`, a failed connection gives `couchdb.unavailable`, and
+other HTTP errors give `couchdb.rejected`. A failure after sending a
+write can leave its outcome unknown.
+
+For a Mango query, call `couchdb.find(host, db, selector, limit, "", room)`
+with a JSON selector object and a positive page size. Read the `docs` array
+from the response. While `r.count` equals the limit, repeat the same query
+with `r.token[0..<r.length]` as the bookmark. The token survives reuse of
+`room`. Tokens and decoded keys have 4096 bytes of space each. The client reserves 16 KiB
+each for the HTTP head and Mango request body, including framing.
+
+Run `./compiler/tests/couchdb.sh` after `./scripts/dev-build.sh` in the
+Linux x86-64 development shell to test the client
+against the CouchDB package pinned by the flake.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/couchdb/main.ldn)
 
 ## hosted/odbc
 
