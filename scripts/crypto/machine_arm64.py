@@ -139,7 +139,7 @@ class Target:
             if line.startswith("."):
                 continue
             out.append(M.Instruction(raw, decode(line, self.darwin)))
-        return fills(out)
+        return fills(expand_stack_probe(out))
 
 
 FILL_STORE = re.compile(r"str(b|h)?\s+([wx]\w+),\s*\[(x\d+)\],\s*#(\d+)")
@@ -147,6 +147,28 @@ FILL_COUNT = re.compile(r"subs\s+(x\d+),\s*\1,\s*#1")
 
 
 FILL_LOAD = re.compile(r"ldr(b|h)?\s+([wx]\w+),\s*\[(x\d+)\],\s*#(\d+)")
+
+
+def expand_stack_probe(out):
+    """Unroll only the backend's constant-count page probe at entry.
+
+    Joining a back edge widens sp to an unbounded offset. Keep each
+    decrement, zero store and flag update, with the exact page count.
+    A branch into the loop from elsewhere must still fail resolution.
+    """
+    if len(out) < 10:
+        return out
+    lines = [" ".join(ins.text.split()) for ins in out[:10]]
+    if lines[:2] != ["stp x29, x30, [sp, #-16]!", "mov x29, sp"]:
+        return out
+    count = re.fullmatch(r"movz x15, #([1-9][0-9]?)", lines[2])
+    loop = out[4].label
+    if (not count or not loop or lines[3] != f"cbz x15, {loop}_tail"
+            or out[9].label != loop + "_tail"
+            or lines[5:9] != ["sub sp, sp, #1, lsl #12", "str xzr, [sp]",
+                              "subs x15, x15, #1", "b.ne " + loop]):
+        return out
+    return out[:3] + out[5:8] * int(count[1]) + out[9:]
 
 
 def fills(out):
@@ -177,6 +199,19 @@ def fills(out):
             continue
         if ins.label:
             body = [x.text.strip() for x in out[i + 1:i + 5]]
+            # A speed-profile frame clear repeats the same register
+            # twice. Model its actual value, including any taint.
+            if (len(body) >= 3 and body[:3] == [
+                    "stp q16, q16, [x9], #32", "subs x11, x11, #1", "b.ne " + ins.label]):
+                result.append(ins)
+                result.append(M.Instruction("; ".join(body[:3]), [
+                    M.Op("copy", srcs=("x9", "x9", "x11"), width=32, extra={"fill": "v16"}),
+                    M.Op("alu", dst="x9", srcs=("x9", "x11"), detail="add", extra={"scale": 32}),
+                    M.Op("set", dst="x11", extra={"value": M.const(0)}),
+                    M.Op("flags", srcs=("x11",)),
+                ]))
+                i += 4
+                continue
             load = FILL_LOAD.fullmatch(body[0]) if body else None
             if load:
                 body = body[1:]

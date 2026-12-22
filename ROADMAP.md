@@ -2455,7 +2455,7 @@ completion and failure.
 
 ### R29.160 — Curve25519 in wider limbs
 
-Status: planned
+Status: complete
 Depends on: R22.120
 Review: required
 
@@ -2472,6 +2472,17 @@ the arm64 host; TLS handshakes within 10 times portable wolfSSL's rate;
 every vector, proof, secret-flow, erasure and timing check of `R29.50` to
 `R29.120` passing on the new code, the field proof covering both limb
 forms; every firmware example within 32 KiB and its stack limit.
+
+Done: [Wider field elements](docs/crypto-verification.md#wider-field-elements)
+and a joint public multiplication put verification at 3.88 times
+Monocypher’s time on x86-64 and 3.73 on arm64. Three-certificate chains
+reached 2,195 a second on arm64. TLS took 4.99 and 3.64 times portable
+wolfSSL’s time. Paired arm64 stores clear the larger frames, and the
+hosted curve scans now cover unoptimized products. The field proof
+covers both widths. Batch and scheduled crypto checks passed, as did
+all three native timing seeds on both hosts. The old cost table’s
+radix is corrected. Firmware examples fit. The existing RV32 image limit
+for the unoptimized signing erasure probe remains.
 
 ### R29.170 — Portable ChaCha20-Poly1305 and AES-GCM at BearSSL's class
 
