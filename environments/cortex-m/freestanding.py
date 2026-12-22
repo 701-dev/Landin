@@ -27,7 +27,7 @@ MODULES = tuple('core/'+name for name in
                  'fibre', 'gcm', 'graphics', 'hkdf', 'hmac', 'io', 'iter', 'json', 'line', 'log', 'map', 'math', 'mem', 'msgpack', 'net', 'panic',
                  'png', 'pool', 'protobuf', 'random', 'region', 'sha2', 'sha3', 'sort', 'spill', 'test', 'text', 'time', 'tls', 'toml', 'tree',
                  'vec', 'x509', 'yaml', 'zone')) + tuple('numeric/'+name for name in
-                ('calculus', 'complex', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
+                ('audio', 'calculus', 'complex', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'learn', 'ode', 'optimize', 'pde', 'polynomial', 'sparse', 'special',
                  'statistics')) + tuple('strings/'+name for name in
                 ('base64', 'encoding', 'hex', 'locale', 'regex', 'unicode', 'url', 'uuid')) + ('platform/cortex_m',)

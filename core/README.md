@@ -83,7 +83,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/text/locations`, `core/time`, `core/tls`, `core/toml`,
 `core/tree`, `core/vec`, `core/x509`, `core/yaml` and `core/zone`. The numerical methods, and the
 complex and fixed-point numbers they use, are freestanding too and are
-available wherever `core` is, under `numeric` (D4340): `numeric/calculus`,
+available wherever `core` is, under `numeric` (D4340): `numeric/audio`, `numeric/calculus`,
 `numeric/complex`, `numeric/dense`, `numeric/distribution`, `numeric/filter`,
 `numeric/fourier`, `numeric/fractional`, `numeric/geometry`,
 `numeric/interpolation`, `numeric/learn`, `numeric/ode`, `numeric/optimize`,

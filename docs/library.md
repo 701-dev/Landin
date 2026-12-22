@@ -54,6 +54,7 @@ module's own section follows them, grouped by namespace.
 | Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
 | Describe data, test a hypothesis, or learn from data | [numeric/statistics](../numeric/statistics), [numeric/learn](../numeric/learn) |
 | Solve a differential equation | [numeric/ode](../numeric/ode), [numeric/pde](../numeric/pde) |
+| Stream and resample PCM WAV | [numeric/audio](../numeric/audio) |
 | Transform or filter a signal | [numeric/fourier](../numeric/fourier), [numeric/filter](../numeric/filter) |
 | Call a system's own interface directly | [platform/posix](../platform/posix), [platform/linux](../platform/linux), [platform/linux/numbers](../platform/linux/numbers), [platform/linux/vdso](../platform/linux/vdso), [platform/kqueue](../platform/kqueue), [platform/libc](../platform/libc), [platform/libc/entry](../platform/libc/entry), [platform/windows](../platform/windows), [platform/windows/sockets](../platform/windows/sockets) |
 | Run under a WebAssembly host | [platform/wasi](../platform/wasi), [platform/browser](../platform/browser) |
@@ -5420,6 +5421,46 @@ workloads `firmware-fourier-q15` and `-q31` time a 256-point forward and
 inverse transform on every board.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fourier/main.ldn)
+
+## numeric/audio
+
+Pass the beginning of a little-endian RIFF/WAVE file to
+`audio.header(bytes)`, through the first `data` chunk header. Keep the
+returned `stream` and start reading at its byte `offset`. The reader skips
+padded metadata chunks before the samples. It accepts PCM format 1 with
+unsigned 8-bit or signed 16-, 24- or 32-bit samples. Other encodings give
+`audio.unsupported`. A malformed or incomplete prefix gives `audio.invalid`.
+
+Read exactly `n * info.channels * info.width` bytes for each block of
+`n` frames. Call `audio.decode(info, first, block, channel, samples)`
+once per channel with an independent destination of length `n`.
+Frame and channel numbers start at zero. Advance `first` by `n` until
+it reaches `info.frames`. Treat earlier EOF as truncation. The decoder
+checks the entire block before writing, including channels after the
+selected one. It divides by the magnitude of the most negative sample,
+so full negative scale is −1 and large positive values can round to 1.
+
+Carry separate filter history and a zero-initialized `audio.cursor` per
+channel. Apply [numeric/filter](#numericfilter) to the decoded samples.
+Before reducing the rate, choose a low-pass filter for the lower Nyquist
+frequency. Linear interpolation alone can alias.
+
+Call `audio.resample(state, source, target, input, output)` with positive
+rates in Hz and separate buffers. Send the first `written` samples and
+repeat with the unconsumed input starting at `used`. A full output can
+leave an interval unfinished even with zero input consumed. Keep both
+rates fixed. Output sample k interpolates at input position
+`k * source / target`, starting at zero and stopping at the last input
+sample without extrapolation. Empty input produces nothing.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-audio/main.ldn)
+
+The example compares both channels against SoX through the last input
+timestamp with an absolute tolerance of `2^-22` of full scale. It uses a
+three-tap FIR, blocks of three, one and five frames and a single output
+slot. For stereo blocks of 256 frames, two planar f32 buffers take
+4096 bytes total. Reuse the decoded buffer for resampler output after
+filtering. The FIR keeps two samples per channel and interpolation one.
 
 ## numeric/filter
 

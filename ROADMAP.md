@@ -3298,13 +3298,18 @@ and scanline sizing example. Batch gate run 50942301353 passed.
 
 ### R33.140 — Audio
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Stream PCM WAV blocks through existing filters and add resampling.
 
 Exit evidence: compare tones and impulses against reference samples within
 published tolerances across block boundaries and reject truncated channels.
+
+Done: `numeric/audio` reads integer PCM WAV blocks and resamples each
+channel with linear interpolation. The shared fixture filters a stereo
+tone and impulse across uneven blocks, matches SoX within `2^-22` of full
+scale through the last input sample and rejects incomplete frames.
 
 ### R33.150 — Graphics
 

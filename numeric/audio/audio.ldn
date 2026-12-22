@@ -1,0 +1,135 @@
+--- malformed WAV, incomplete frame or invalid channel or rate
+public invalid: atom
+
+--- encoding other than integer PCM at 8, 16, 24 or 32 bits
+public unsupported: atom
+
+--- Byte offset of the first frame, number of frames, samples per frame,
+--- bytes per sample and frames per second, from the first data chunk.
+public stream: type = struct
+    offset: usize
+    frames: usize
+    channels: usize
+    width: usize
+    rate: u32
+end stream
+
+-- Little-endian, after checking the containing chunk.
+half: (bytes: []u8, at: usize) -> (n: usize) =
+    n = usize(bytes[at]) | (usize(bytes[at + 1]) << 8)
+end half
+
+word: (bytes: []u8, at: usize) -> (n: u32) =
+    n = u32(half(bytes, at)) | (u32(half(bytes, at + 2)) << 16)
+end word
+
+--- Supply the RIFF/WAVE prefix through the data chunk header. Skip padded
+--- ancillary chunks. The sample payload need not be resident.
+public header: (bytes: []u8) -> (info: stream) ! invalid | unsupported =
+    fail invalid when lenof bytes < 12
+    fail invalid when word(bytes, 0) <> 0x46464952 or word(bytes, 8) <> 0x45564157
+    size := usize(word(bytes, 4))
+    fail invalid when size < 4
+    mut left := size - 4
+    mut at: usize = 12
+    info = zeroed
+    loop do
+        fail invalid when left < 8 or lenof bytes - at < 8
+        tag := word(bytes, at)
+        n := usize(word(bytes, at + 4))
+        at = at + 8
+        left = left - 8
+        fail invalid when n > left
+        span := n + (n & 1)
+        fail invalid when span > left
+        if tag == 0x61746164 then
+            stride := info.channels * info.width
+            fail invalid when stride == 0
+            fail invalid when n % stride <> 0
+            info.frames = n / stride
+            info.offset = at
+            return
+        end if
+        fail invalid when span > lenof bytes - at
+        if tag == 0x20746d66 then
+            fail invalid when info.channels <> 0 or n < 16
+            fail unsupported when half(bytes, at) <> 1
+            info.channels = half(bytes, at + 2)
+            info.rate = word(bytes, at + 4)
+            depth := half(bytes, at + 14)
+            fail unsupported when depth == 0 or depth > 32 or depth % 8 <> 0
+            info.width = depth / 8
+            stride := info.channels * info.width
+            fail invalid when stride == 0 or info.rate == 0 or half(bytes, at + 12) <> stride
+            fail invalid when u64(word(bytes, at + 8)) <> u64(info.rate) * u64(stride)
+        end if
+        at = at + span
+        left = left - span
+    end loop
+end header
+
+--- Decode one zero-based channel of an exact block starting at frame
+--- first. Supply all interleaved bytes for lenof output frames. A short
+--- last channel fails even when reading the first. Full scale is 1.
+public decode: (info: stream, first: usize, bytes: []u8, channel: usize,
+                output: []mut f32) -> none ! invalid =
+    fail invalid when channel >= info.channels or info.channels > 65535
+    fail invalid when info.width == 0 or info.width > 4 or first > info.frames
+    fail invalid when lenof output > info.frames - first
+    stride := info.channels * info.width
+    fail invalid when lenof bytes % stride <> 0 or lenof bytes / stride <> lenof output
+    for i in usize(0)..<lenof output do
+        at := i * stride + channel * info.width
+        -- Sign extend from the most significant byte, biasing unsigned PCM8.
+        top := i32(bytes[at + info.width - 1])
+        mut sample := if info.width == 1 then top - 128 else if top >= 128 then top - 256 else top end if end if
+        mut scale: f32 = 128.0
+        mut j := info.width - 1
+        while j > 0 do
+            j = j - 1
+            sample = sample * 256 + i32(bytes[at + j])
+            scale = scale * 256.0
+        end while
+        output[i] = f32(sample) / scale
+    end for
+end decode
+
+--- Zero once per channel. Keep the same rates until the next reset.
+public cursor: type = struct
+    started: bool
+    previous: f32
+    phase: u64
+end cursor
+
+--- Linear interpolation at k * source / target through the last input
+--- sample. Resume on input[used..<lenof input] with fresh output space.
+--- Low-pass the signal before decimation. Input and output must be disjoint.
+public resample: (inout state: cursor, source: u32, target: u32, input: []f32,
+                  output: []mut f32) -> (used: usize, written: usize) ! invalid =
+    fail invalid when source == 0 or target == 0
+    used = 0
+    written = 0
+    while used < lenof input and written < lenof output do
+        x := input[used]
+        if not state.started then
+            state.started = true
+            output[written] = x
+            written = written + 1
+            state.phase = u64(source)
+        else
+            -- Distance from the previous sample in units of 1/target.
+            -- Leave the right endpoint unconsumed on a partial interval.
+            while state.phase <= u64(target) do
+                return when written == lenof output
+                fraction := f32(u32(state.phase)) / f32(target)
+                output[written] = if state.phase == u64(target) then x else
+                                      state.previous + (x - state.previous) * fraction end if
+                written = written + 1
+                state.phase = state.phase + u64(source)
+            end while
+            state.phase = state.phase - u64(target)
+        end if
+        state.previous = x
+        used = used + 1
+    end while
+end resample
