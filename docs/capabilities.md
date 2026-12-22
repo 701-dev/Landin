@@ -1626,6 +1626,9 @@ buffer, as `core`'s is.
   Cortex-M0's 32 KiB and run on the Cortex-M7 lane, the modules' small
   consumers on Cortex-M0 (D3687). Cubature in several dimensions, rational
   and minimax approximation and symbolic differentiation are not covered.
+- **Audio.** [`numeric/audio`](library.md#numericaudio) reads integer PCM WAV
+  blocks into f32 channels for filtering and linearly resamples them
+  with integer phase across input and output boundaries.
 - **Filters.** `numeric/filter` writes ten window shapes, from rectangular
   to Kaiser's, symmetric for a filter's taps or periodic for spectral
   analysis, with Kaiser's beta and tap count for an attenuation (D3825,

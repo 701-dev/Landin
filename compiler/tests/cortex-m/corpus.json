@@ -3944,6 +3944,9 @@
     "runtime/library-shared-atomic": {
       "mode": "execute"
     },
+    "runtime/library-shared-audio": {
+      "mode": "execute"
+    },
     "runtime/library-shared-base64": {
       "mode": "execute"
     },

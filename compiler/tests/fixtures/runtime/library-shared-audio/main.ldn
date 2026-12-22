@@ -25,7 +25,7 @@ play: (info: audio.stream, channel: usize, expected: []f32) -> (ok: bool) =
         n := blocks[b]
         if b < 3 then
             pos := info.offset + first * 4
-            audio.decode(info, first, wav[pos..<pos + n * 4], channel, samples[0..<n]) else begin return end
+            (audio.decode(info, first, wav[pos..<pos + n * 4], channel, samples[0..<n]) else begin return end)
         end if
         filter.fir(taps: taps, state: history, input: samples[0..<n], output: filtered[0..<n])
         mut at: usize = if b == 0 then 1 else 0 end if
@@ -43,6 +43,41 @@ play: (info: audio.stream, channel: usize, expected: []f32) -> (ok: bool) =
     ok = next == lenof expected
 end play
 
+reject: (bytes: []u8) -> (ok: bool) =
+    ok = true
+    info := audio.header(bytes) else begin return end
+    _ = info
+    ok = false
+end reject
+
+edges: () -> (ok: bool) =
+    ok = false
+    mut prefix: [44]u8 = zeroed
+    for i in usize(0)..<44 do
+        prefix[i] = wav[i]
+    end for
+    prefix[40] = 34
+    return when not reject(prefix) or not reject(wav[0..<43])
+    mut info: audio.stream = zeroed
+    info.frames = 2
+    info.channels = 1
+    mut samples: [2]f32 = zeroed
+    info.width = 1
+    audio.decode(info, 0, "\x00\x80", 0, samples) else begin return end
+    return when samples[0] <> -1.0 or samples[1] <> 0.0
+    info.width = 3
+    audio.decode(info, 0, "\x00\x00\x80\x01\x00\x00", 0, samples) else begin return end
+    return when samples[0] <> -1.0 or samples[1] <> 0x1.0p-23
+    info.width = 4
+    audio.decode(info, 0, "\x00\x00\x00\x80\xff\xff\xff\xff", 0, samples) else begin return end
+    return when samples[0] <> -1.0 or samples[1] <> -0x1.0p-31
+    mut state: audio.cursor = zeroed
+    ramp: [4]f32 = [0.0, 0.25, 0.5, 0.75]
+    mut out: [3]f32 = zeroed
+    (used: n, written: m) := audio.resample(state, 3, 2, ramp, out) else begin return end
+    ok = n == 4 and m == 3 and out[0] == 0.0 and out[1] == 0.375 and out[2] == 0.75
+end edges
+
 public main: () -> (code: i32) =
     code = 1
     info := audio.header(wav[0..<44]) else begin return end
@@ -50,6 +85,8 @@ public main: () -> (code: i32) =
     return when not play(info, 0, tone)
     code = 2
     return when not play(info, 1, pulse)
+    code = 4
+    return when not edges()
     code = 3
     mut out: [1]f32 = zeroed
     audio.decode(info, 8, wav[76..<79], 0, out) else begin
