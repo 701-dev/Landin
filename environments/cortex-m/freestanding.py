@@ -28,7 +28,7 @@ MODULES = tuple('core/'+name for name in
                  'png', 'pool', 'protobuf', 'random', 'region', 'sha2', 'sha3', 'sort', 'spill', 'test', 'text', 'time', 'tls', 'toml', 'tree',
                  'vec', 'x509', 'yaml', 'zone')) + tuple('numeric/'+name for name in
                 ('audio', 'calculus', 'complex', 'dataframe', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
-                 'interpolation', 'learn', 'ode', 'optimize', 'pde', 'polynomial', 'sparse', 'special',
+                 'interpolation', 'learn', 'ode', 'optimize', 'pde', 'plots', 'polynomial', 'sparse', 'special',
                  'statistics')) + tuple('strings/'+name for name in
                 ('base64', 'encoding', 'hex', 'locale', 'regex', 'unicode', 'url', 'uuid')) + ('platform/cortex_m',)
 #  A library module whose smallest consumer is past the reference profile's
@@ -40,9 +40,10 @@ MODULES = tuple('core/'+name for name in
 #  none/off alone, 44,948 bytes, as core/args's is (D3923).  numeric/dense's
 #  is past it at none/off alone too, 39,224 bytes, since every step of its
 #  product is core/math's software fma there, which links libgcc's soft
-#  double (D5177).
+#  double (D5177). The plots bitmap comparison takes 35,028 bytes at
+#  none/off. The corpus runs its three smaller profiles on the reference.
 OUTSIZED = {'core/args', 'strings/locale', 'numeric/pde', 'strings/regex',
-            'numeric/dense', 'core/tls', 'core/x509'}
+            'numeric/dense', 'numeric/plots', 'core/tls', 'core/x509'}
 
 
 def browser_only(program):

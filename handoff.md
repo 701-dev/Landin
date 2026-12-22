@@ -262,7 +262,7 @@ alongside the serial phases. The register is one file a row under `roadmap/regis
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Next roadmap item: R33.220 — Plots (planned).**
+**Next roadmap item: R33.250 — Embedded networking (planned).**
 
 ## Versions
 

@@ -4161,6 +4161,11 @@
         }
       }
     },
+    "runtime/library-shared-plots": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the line and histogram bitmap comparison needs 35,028 flash bytes on Cortex-M0, 2,260 over 32 KiB. The same profile exceeds flash by 7,940 bytes on sifive-e and 10,876 on esp32c3. All three optimized profiles fit on each map."
+    },
     "runtime/library-shared-png": {
       "mode": "execute"
     },

@@ -1,0 +1,157 @@
+import core/glyphs
+import core/math
+import numeric/dataframe
+import numeric/statistics
+
+--- Image, first data row and RRGGBBAA colours. Reserve the rows above
+--- top for the title, whose pen starts at (0, baseline).
+public layout: type = struct
+    image: glyphs.target
+    top: i32
+    baseline: i32
+    ink: u32
+    series: u32
+end layout
+
+-- A single opaque coverage sample uses the same blending, packing
+-- and stride checks as the label, including on one-bit displays.
+dot: (p: layout, pixels: []mut u8, x: i32, y: i32, colour: u32) -> none ! glyphs.invalid =
+    mut point: glyphs.glyph = zeroed
+    point.width = 1
+    point.height = 1
+    try glyphs.draw(point, "\xff", pixels, p.image, x, y, 1, colour)
+end dot
+
+frame: (p: layout, pixels: []mut u8, title: []u32, font: []glyphs.glyph, masks: []u8)
+       -> none ! glyphs.invalid | glyphs.missing =
+    fail glyphs.invalid when p.image.first <> 0 or p.image.width < 7 or p.image.height < 6
+    fail glyphs.invalid when p.image.width > 100000000 or p.image.height > 100000000
+    fail glyphs.invalid when p.top < 0 or p.top > i32(p.image.height) - 6
+    right := i32(p.image.width) - 2
+    bottom := i32(p.image.height) - 4
+    for x in 1..<right + 1 do
+        try dot(p, pixels, x, bottom + 2, p.ink)
+    end for
+    for y in p.top..<bottom + 2 do
+        try dot(p, pixels, 1, y, p.ink)
+    end for
+    try dot(p, pixels, 0, p.top, p.ink)
+    try dot(p, pixels, 0, bottom, p.ink)
+    mut pen: i32 = 0
+    for scalar in title do
+        g := try glyphs.lookup(font, scalar)
+        try glyphs.draw(g, masks, pixels, p.image, pen, p.baseline, 1, p.ink)
+        pen = pen + i32(g.advance)
+        break when pen >= i32(p.image.width) + 32768
+    end for
+end frame
+
+-- Bresenham, excluding the previous sample already painted.
+connect: (p: layout, pixels: []mut u8, a: i32, b: i32, x: i32, y: i32) -> none ! glyphs.invalid =
+    mut u: i32 = a
+    mut v: i32 = b
+    dx := x - a
+    dy := if y < b then y - b else b - y end if
+    mut error: i32 = dx + dy
+    while u <> x or v <> y do
+        twice := 2 * error
+        if twice >= dy then
+            error = error + dy
+            inc u
+        end if
+        if twice <= dx then
+            error = error + dx
+            if y < b then dec v else inc v end if
+        end if
+        try dot(p, pixels, u, v, p.series)
+    end while
+end connect
+
+--- Plot finite observations against row index. Nulls break the line.
+public line: (values: []dataframe.cell(f64), p: layout, pixels: []mut u8,
+              title: []u32, font: []glyphs.glyph, masks: []u8)
+             -> none ! glyphs.invalid | glyphs.missing =
+    mut low: f64 = 0.0
+    mut high: f64 = 0.0
+    mut seen: bool = false
+    for c in values do
+        if c.valid then
+            fail glyphs.invalid when not math.is_finite(c.value)
+            if not seen or c.value < low then low = c.value end if
+            if not seen or c.value > high then high = c.value end if
+            seen = true
+        end if
+    end for
+    try frame(p, pixels, title, font, masks)
+    width := i32(p.image.width) - 5
+    bottom := i32(p.image.height) - 4
+    try dot(p, pixels, 3, bottom + 3, p.ink)
+    try dot(p, pixels, 3 + width, bottom + 3, p.ink)
+    -- Halve only when opposite extremes overflow their difference.
+    scale: f64 = if math.is_finite(high - low) then 1.0 else 0.5 end if
+    mut previous: bool = false
+    mut a: i32 = 0
+    mut b: i32 = 0
+    for c, i in values do
+        if c.valid then
+            mut t: f64 = 0.5
+            if lenof values > 1 then t = f64(i) / f64(lenof values - 1) end if
+            x := 3 + i32(math.floor(t * f64(width) + 0.5))
+            mut fraction: f64 = 0.5
+            if high > low then
+                fraction = (c.value * scale - low * scale) / (high * scale - low * scale)
+            end if
+            y := bottom - i32(math.floor(fraction * f64(bottom - p.top) + 0.5))
+            if previous then
+                try connect(p, pixels, a, b, x, y)
+            else
+                try dot(p, pixels, x, y, p.series)
+            end if
+            a = x
+            b = y
+        end if
+        previous = c.valid
+    end for
+end line
+
+--- One equal-width bin per count. Scratch holds all present values.
+--- Return excluded values, counting nulls as missing.
+public histogram: (values: []dataframe.cell(f64), lower: f64, upper: f64,
+                   counts: []mut u64, scratch: []mut f64, p: layout, pixels: []mut u8,
+                   title: []u32, font: []glyphs.glyph, masks: []u8)
+                  -> (rest: statistics.outside) ! glyphs.invalid | glyphs.missing =
+    fail glyphs.invalid when not (lower < upper) or not math.is_finite(upper - lower)
+    fail glyphs.invalid when lenof counts == 0 or p.image.width < 7 or lenof counts > (p.image.width - 5) / 2
+    mut n: usize = 0
+    for c in values do
+        if c.valid then
+            fail glyphs.invalid when n == lenof scratch or not math.is_finite(c.value)
+            scratch[n] = c.value
+            inc n
+        end if
+    end for
+    rest = statistics.histogram(scratch[0..<n], lower, upper, counts)
+    rest.missing = u64(lenof values - n)
+    try frame(p, pixels, title, font, masks)
+    mut peak: u64 = 1
+    for count in counts do
+        if count > peak then peak = count end if
+    end for
+    bottom := i32(p.image.height) - 4
+    mut start: i32 = 3
+    try dot(p, pixels, start, bottom + 3, p.ink)
+    for count, i in counts do
+        stop := 3 + i32(u64(i + 1) * u64(p.image.width - 5) / u64(lenof counts))
+        try dot(p, pixels, stop, bottom + 3, p.ink)
+        height := i32(math.floor(f64(count) / f64(peak) * f64(bottom - p.top + 1) + 0.5))
+        if count > 0 then
+            first := if height == 0 then bottom else bottom - height + 1 end if
+            for y in first..<bottom + 1 do
+                for x in start..<stop - 1 do
+                    try dot(p, pixels, x, y, p.series)
+                end for
+            end for
+        end if
+        start = stop
+    end for
+end histogram

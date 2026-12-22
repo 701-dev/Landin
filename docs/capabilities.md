@@ -1756,6 +1756,9 @@ buffer, as `core`'s is.
   `numeric/dataframe` reads nullable integer and real cells from CSV,
   filters by a nullable boolean column, joins integer keys and computes
   counts and weighted means by group in caller storage.
+  [`numeric/plots`](library.md#numericplots) draws labelled lines and
+  histograms from nullable real columns. Nulls break lines and count as
+  missing in histograms.
   [hosted/python](library.md#hostedpython) exchanges nullable signed
   64-bit and binary64 columns with a Python process. The
   [pipe test](../compiler/tests/python_columns.py) runs in the native CLI
