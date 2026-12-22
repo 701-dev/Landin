@@ -1297,6 +1297,11 @@
       "profile_limit": "selected-image",
       "reason": "The immediate and retained MessagePack round trips need 53,784 bytes of flash at none/off. All three optimized profiles fit and execute."
     },
+    "runtime/codec-png": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The decoder uses a static 32 KiB history, beyond the constrained reference RAM. The header parser runs in runtime/library-shared-png."
+    },
     "runtime/codec-toml": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -4101,6 +4106,9 @@
           "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; at none/off RV32's needs FLASH 51208 of this lane's 32 KiB, over by 18440; at size/off RV32's needs FLASH 37328 of this lane's 32 KiB, over by 4560; at size/auto RV32's needs FLASH 37240 of this lane's 32 KiB, over by 4472; at speed/auto RV32's needs FLASH 35816 of this lane's 32 KiB, over by 3048."
         }
       }
+    },
+    "runtime/library-shared-png": {
+      "mode": "execute"
     },
     "runtime/library-shared-polynomial": {
       "mode": "execute"
