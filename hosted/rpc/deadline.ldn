@@ -3,9 +3,9 @@ import core/net
 import core/time
 import hosted/events
 
---- The absolute monotonic deadline passed.
+--- call deadline expired
 public expired: atom
---- Another fibre stopped this call.
+--- call cancelled
 public cancelled: atom
 
 --- One token per connected socket, shared only within its event loop.

@@ -16,7 +16,7 @@ public replace: (inout s: services, members: []net.address) -> none ! full =
     s.cursor = 0
 end replace
 
---- More static addresses than fit in the snapshot.
+--- too many static service addresses
 public full: atom
 
 --- Resolve through the provider. A lookup failure keeps the last snapshot.

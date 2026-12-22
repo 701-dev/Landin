@@ -8119,6 +8119,50 @@ python3 compiler/tests/http2/peers.py ./landin-http2
 Two fibres use the event provider over loopback. The server answers the
 second request first and sends GOAWAY after answering both.
 
+## hosted/rpc
+
+Use a fresh HTTP/2 connection for each unary call. A
+method has a path, a request type and a response type. Supply a pair
+of Protocol Buffers codecs for each type. Each codec
+writes into caller storage or reads one complete message. The wire
+format is a POST on stream 1 with one raw protobuf body in each
+direction, content type `application/protobuf` and status 200 on success.
+There is no gRPC envelope or trailer. Messages fit in 16 KiB each.
+A send that would need more peer credit fails with `http2.limit`.
+
+1. Start with `rpc.empty()`. Install up to 16 addresses with
+   `rpc.replace`, or call `rpc.refresh` with a network provider, DNS
+   name and port. The provider resolves the name into at most 16 slots.
+   Refresh explicitly. Failure leaves the previous list in place.
+   Each replacement restarts round-robin selection at the first entry.
+   An empty list makes `rpc.pick` fail with `net.unknown_name`.
+2. Pick once, connect to that address and authenticate the service name
+   with `http2.connect`. Keep the same authority across address changes.
+   Discovery, TCP setup and the TLS handshake precede the call. Budget
+   them separately. Leave the initial SETTINGS for the RPC routines.
+3. On the client, use `rpc.arm` with the event provider, connected socket
+   and absolute monotonic deadline. Give `rpc.call` the token's address.
+   It sets socket timeouts from the remaining budget before each transfer
+   and checks the clock again before returning. Another fibre on the
+   same loop can call `rpc.cancel` on the live token to shut down the
+   socket. Only use the output on success.
+4. On the server, call `rpc.serve` after `http2.accept`. It checks the
+   authority and path, decodes the request, calls the handler once and
+   sends the response. It waits for the client's GOAWAY so the client
+   can return flow-control credit before the socket closes. Use a
+   bounded transport for untrusted peers. Both roles must wipe the
+   connection and close the socket on every exit.
+
+**An expired or cancelled call may already have changed server state.**
+Deadlines and cancellation stop the client locally. They cannot interrupt
+a running handler. The library never retries, even after discovery changes.
+
+[Executable example](../compiler/tests/fixtures/runtime/rpc-services/main.ldn)
+
+Two loopback servers keep independent counters. After one leaves the
+list, the client times out on one increment and cancels another. The
+next receipt includes each increment exactly once.
+
 ## hosted/disk
 
 Use a regular file for `core/io/kv`. Create it with

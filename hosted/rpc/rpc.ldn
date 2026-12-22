@@ -3,7 +3,7 @@ import core/text
 import core/tls
 import hosted/http2
 
---- A message or method mismatch, capacity refusal, cancellation or transport error.
+--- A codec, method, capacity, deadline, cancellation or transport failure.
 public failure: type = data.refused | data.full | expired | cancelled | http2.failure
 
 expect: (inout h: http2.fields, name: []u8, value: []u8) -> none ! data.refused =
