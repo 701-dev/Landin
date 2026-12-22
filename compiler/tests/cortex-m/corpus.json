@@ -3640,6 +3640,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/http2-events": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/https-events": {
       "codes": [
         "L0015"
