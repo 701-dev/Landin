@@ -1079,7 +1079,7 @@ timings, image sizes and none/off flash limits are in
 
 ### R22.122 — `hosted/sqlite` without a copy or allocation a row
 
-Status: planned
+Status: active
 Depends on: R22.120
 
 The driver copies each column through `sql.value` and its row buffer,
