@@ -19,8 +19,8 @@ solve: (a: sparse.matrix(f64), slots: usize, bound: f64) -> (ok: bool) =
     return when length <> 4 * n or sparse.cholesky_stored(a, work[0..<length]) <> slots
     l := sparse.cholesky(a, starts[0..<n + 1], indices[0..<slots], values[0..<slots],
                          work[0..<length], sums[0..<n]) else begin
-        return
-    end
+                             return
+                         end
     return when sparse.stored(l) <> slots
     b := dense.vector_over(rhs[0..<n])
     x := dense.vector_over(solution[0..<n])
@@ -61,8 +61,8 @@ edges: () -> (ok: bool) =
         ax[3] = if i == 0 then 1.0 else 0.5 end if
         _ = sparse.cholesky(square, cp[0..<3], ci[0..<3], cx[0..<3],
                             work[0..<8], sums[0..<2]) else begin
-            continue
-        end
+                                continue
+                            end
         return
     end for
     ok = true
@@ -73,18 +73,18 @@ public main: () -> (code: i32) =
     return when not edges()
     code = 2
     bcsstk01 := cases.build(hb_bcsstk01.order, true, hb_bcsstk01.rows[0..<224],
-                         hb_bcsstk01.columns[0..<224], hb_bcsstk01.values[0..<224],
-                         sparse.by_columns)
+                            hb_bcsstk01.columns[0..<224], hb_bcsstk01.values[0..<224],
+                            sparse.by_columns)
     return when not solve(bcsstk01, 877, 1.0e-15)
     code = 3
     nos4 := cases.build(hb_nos4.order, true, hb_nos4.rows[0..<347],
-                         hb_nos4.columns[0..<347], hb_nos4.values[0..<347],
-                         sparse.by_columns)
+                        hb_nos4.columns[0..<347], hb_nos4.values[0..<347],
+                        sparse.by_columns)
     return when not solve(nos4, 805, 3.0e-15)
     code = 4
     bcsstk05 := cases.build(hb_bcsstk05.order, true, hb_bcsstk05.rows[0..<1288],
-                         hb_bcsstk05.columns[0..<1288], hb_bcsstk05.values[0..<1288],
-                         sparse.by_columns)
+                            hb_bcsstk05.columns[0..<1288], hb_bcsstk05.values[0..<1288],
+                            sparse.by_columns)
     return when not solve(bcsstk05, 2592, 6.0e-15)
     code = 42
 end main
