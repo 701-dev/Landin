@@ -33,8 +33,8 @@ end unmask
 --- Read one complete client message (1 text, 2 binary) or control
 --- (8 close, 9 ping, 10 pong). Reply to ping with pong and the same
 --- bytes. Echo close unless already sent. Close transport on any failure.
-public read_socket: (provider: type is io.reader, inout s: stream, inout state: websocket_input,
-                     host: provider, fd: io.file, room: []mut u8)
+public read_socket: (provider: type is io.reader, inout s: stream, host: provider, fd: io.file,
+                     inout state: websocket_input, room: []mut u8)
                     -> (op: u8, size: usize) ! failure =
     fail invalid when state.finished
     state.finished = true
@@ -84,7 +84,7 @@ public read_socket: (provider: type is io.reader, inout s: stream, inout state: 
 end read_socket
 
 --- Write an unmasked server frame. The caller sequences fragments
---- (opcode 0 for continuations) and supplies valid UTF-8 across text fragments.
+--- (opcode 0 for continuations) and ensures valid UTF-8 across fragments.
 public send_frame: (provider: type is io.writer, host: provider, fd: io.file,
                     op: u8, final: bool, data: []u8) -> none ! failure =
     if op > 2 then

@@ -15,16 +15,16 @@ serve: () -> none ! http.failure =
         try http.upgrade(host, output, r, head)
         mut state: http.websocket_input = zeroed
         mut room: [32768]u8 = zeroed
-        (op, size) := try http.read_socket(s, state, host, input, room)
+        (op, size) := try http.read_socket(s, host, input, state, room)
         fail http.invalid when op <> 1 or size <> lenof room
         for c in room do fail http.invalid when c <> 97 end for
         try http.send_frame(host, output, 1, false, "hel")
         try http.send_frame(host, output, 9, true, "probe")
         try http.send_frame(host, output, 0, true, "lo")
-        (op: pong, size: n) := try http.read_socket(s, state, host, input, room)
+        (op: pong, size: n) := try http.read_socket(s, host, input, state, room)
         fail http.invalid when pong <> 10 or not text.equal_bytes(state.control[0..<n], "probe")
         try http.send_frame(host, output, 8, true, "")
-        (op: reply, size: count) := try http.read_socket(s, state, host, input, room)
+        (op: reply, size: count) := try http.read_socket(s, host, input, state, room)
         fail http.invalid when reply <> 8 or count > 125
     else
         fail http.invalid when not text.equal_bytes(head[4..<r.target_end], "/events")

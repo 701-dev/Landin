@@ -11,9 +11,9 @@ test_fragments: (inout each: test.case) -> none ! ... =
     mut s: stream = zeroed
     mut state: websocket_input = zeroed
     mut room: [3]u8 = zeroed
-    (op, size) := try read_socket(s, state, host, io.input(host), room)
+    (op, size) := try read_socket(s, host, io.input(host), state, room)
     test.check(each, op == 9 and size == 1 and state.control[0] == 33, "ping")
-    (op: kind, size: n) := try read_socket(s, state, host, io.input(host), room)
+    (op: kind, size: n) := try read_socket(s, host, io.input(host), state, room)
     test.check(each, kind == 1 and n == 3, "text")
     test.equal_bytes(each, room, "€")
 end test_fragments
@@ -25,7 +25,7 @@ refused_frame: (wire: []u8) -> (yes: bool) =
     mut state: websocket_input = zeroed
     mut room: [3]u8 = zeroed
     yes = false
-    (op, size) := read_socket(s, state, host, io.input(host), room) else (problem)
+    (op, size) := read_socket(s, host, io.input(host), state, room) else (problem)
         yes = problem == invalid and state.finished and space.input_used - (s.past - s.first) == lenof wire
         return
     end
@@ -81,7 +81,7 @@ test_switch: (inout each: test.case) -> none ! ... =
     try upgrade(host, io.out(host), r, head)
     test.equal_bytes(each, io.written(host), "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n")
     mut state: websocket_input = zeroed
-    (op, size) := try read_socket(s, state, host, io.input(host), head)
+    (op, size) := try read_socket(s, host, io.input(host), state, head)
     test.check(each, op == 2 and size == 0, "buffered binary frame")
 end test_switch
 
