@@ -3641,7 +3641,7 @@ for lossy pixels and check malformed dimensions and padded rows.
 
 ### R33.330 — Mixing and MIDI
 
-Status: planned
+Status: active
 Depends on: R33.140
 
 Mix bounded streams and schedule MIDI events against the sample clock.
