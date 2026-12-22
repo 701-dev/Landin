@@ -3085,7 +3085,7 @@ under their size limit. Batch 64 gate 50853103772 passed.
 
 ### R33.165 — Interactive terminal line editing
 
-Status: active
+Status: complete
 Depends on: R33.10
 
 Provide a reusable hosted line editor with prompts, cursor and word
@@ -3098,6 +3098,14 @@ Exit evidence: replay editing, search, completion and resize sessions
 through a pseudo-terminal, including combining marks and wide characters.
 Check that interrupted reads, EOF and errors restore terminal settings,
 that excluded input stays out of history and that piped input works.
+
+Done: [hosted/lineedit](docs/library.md#hostedlineedit) edits one row on
+POSIX terminals and Windows consoles. Its pseudo-terminal replay checks
+cluster and word edits, recall and exclusion, search, completion, resize,
+plain pipe input and mode restoration after Ctrl-C, EOF, malformed input
+and a failed read. Invalid UTF-8 lead bytes now fail immediately instead
+of waiting for a continuation. A poll after restoring canonical mode
+clears Darwin’s pending-input flag without discarding queued bytes.
 
 ### R33.170 — Sparse direct methods
 
