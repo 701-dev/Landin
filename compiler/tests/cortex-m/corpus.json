@@ -5145,6 +5145,9 @@
     "runtime/optimize-inequalities": {
       "mode": "execute"
     },
+    "runtime/optimize-inequalities-narrow": {
+      "mode": "execute"
+    },
     "runtime/optimize-least-squares": {
       "mode": "execute",
       "profile_limit": "selected-image",

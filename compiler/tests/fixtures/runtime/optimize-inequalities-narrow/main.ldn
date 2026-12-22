@@ -1,0 +1,41 @@
+import numeric/optimize
+import numeric/dense
+
+--  An initially violated constraint becomes inactive. With a negative
+--  radius squared, even a stationary point cannot pass feasibility.
+sphere: (by: f32, x: []f32, gradient: []mut f32, c: []mut f32,
+         jacobian: dense.matrix(f32)) -> (value: f32) =
+    value = f32(0)
+    for j in 0..<lenof x do
+        value = value + x[j] * x[j]
+        gradient[j] = f32(2) * x[j]
+    end for
+    for i in 0..<lenof c do
+        c[i] = value - by - f32(i)
+        for j in 0..<lenof x do
+            dense.set_element(jacobian, i, j, gradient[j])
+        end for
+    end for
+end sphere
+
+narrow: () -> (ok: bool) =
+    mut work: [192]f32 = zeroed
+    mut x: [16]f32 = zeroed
+    mut dual: [8]f32 = zeroed
+    ok = false
+    return when optimize.inequalities_scratch(16, 8) <> lenof work
+    bad := optimize.inequalities(f: sphere, by: f32(-1), x: x, multipliers: dual,
+                                 penalty: f32(1), tolerance: f32(0), limit: 3, scratch: work)
+    return when bad.outcome <> optimize.limit_reached or bad.iterations <> 3
+    x[0] = f32(2)
+    good := optimize.inequalities(f: sphere, by: f32(1), x: x, multipliers: dual,
+                                  penalty: f32(1), tolerance: f32(0.0001), limit: 100, scratch: work)
+    for i in 0..<lenof dual do
+        return when dual[i] <> f32(0)
+    end for
+    ok = good.outcome == optimize.converged and good.value <= f32(0.000001)
+end narrow
+
+public main: () -> (code: i32) =
+    code = if narrow() then 42 else 1 end if
+end main

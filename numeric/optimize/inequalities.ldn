@@ -44,7 +44,7 @@ end merit
 --- (try 1) and backtracked spectral gradient steps. Larger penalties can
 --- improve feasibility faster but make the inner minimization harder.
 --- `limit` counts primal steps and multiplier updates between inner
---- solves. The final multiplier estimate costs no extra iteration. `converged` means
+--- solves. The final dual estimate is free. `converged` means
 --- every cᵢ ≤ tolerance, every |λᵢcᵢ| ≤ tolerance and every component
 --- of ∇f + Jᵀλ is within tolerance of zero, with nonnegative λ. These
 --- first-order conditions do not establish a minimum. A stall or limit
