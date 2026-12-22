@@ -3398,7 +3398,7 @@ report truncated input without publishing partial results.
 
 ### R33.240 — Flash storage
 
-Status: planned
+Status: active
 Depends on: R33.90
 
 Adapt the block contract to erase-before-write flash with wear accounting.
