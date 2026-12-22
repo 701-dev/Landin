@@ -5,6 +5,7 @@ wrong: atom
 
 model: type = struct
     bytes: [65536]u8
+    programmed: [256]bool
     erased: [16]u32
     calls: usize
     cut: usize
@@ -33,12 +34,17 @@ erase: (self: chip, sector: usize) -> none ! kv.device_error =
         p.val.bytes[i] = p.val.bytes[i] | mask
     end for
     fail kv.device_error when p.val.calls == p.val.cut
+    for page in sector * 16..<(sector + 1) * 16 do
+        p.val.programmed[page] = false
+    end for
 end erase
 
 program: (self: chip, page: usize, data: []u8) -> none ! kv.device_error =
     p := self.p
     at := page * 256
     fail kv.device_error when at >= p.val.limit or lenof data <> 256
+    fail kv.device_error when p.val.programmed[page]
+    p.val.programmed[page] = true
     inc p.val.calls
     keep := if p.val.calls == p.val.cut then 255 - p.val.mask else u8(0) end if
     for i in usize(0)..<256 do
@@ -108,17 +114,32 @@ end trial
 all_blocks: (provider: type is kv.blocks, dev: provider) -> none ! ... =
     mut data: [4096]u8 = zeroed
     for i in usize(0)..<7 do
-        mem.fill(data[0..<4096], u8(1 + i))
+        mem.fill(data[0..<4096], u8(255 - i))
         try provider.write(dev, i, data[0..<4096])
     end for
     try provider.flush(dev)
+    try check_blocks(dev)
+end all_blocks
+
+check_blocks: (provider: type is kv.blocks, dev: provider) -> none ! ... =
+    mut data: [4096]u8 = zeroed
     for i in usize(0)..<7 do
         try provider.read(dev, i, data[0..<4096])
         for byte in data do
-            fail wrong when byte <> u8(1 + i)
+            fail wrong when byte <> u8(255 - i)
         end for
     end for
-end all_blocks
+end check_blocks
+
+refused: (provider: type is kv.blocks, dev: provider) -> none ! ... =
+    mut data: [4096]u8 = zeroed
+    provider.write(dev, 0, data[0..<4096]) else (problem)
+        fail wrong when problem <> kv.device_error
+        try check_blocks(dev)
+        return
+    end
+    fail wrong
+end refused
 
 capacity: () -> none ! ... =
     mut m: model = zeroed
@@ -131,7 +152,29 @@ capacity: () -> none ! ... =
         fail wrong when problem <> kv.device_error or m.calls <> 0
         dev.sectors_per_bank = 8
         try all_blocks(dev)
+        --  Bank 1 now holds all seven blocks. Its first payload page
+        --  looks erased but cannot be programmed twice.
+        before := m.calls
+        mut page: [256]u8 = zeroed
+        program(raw, 129, page[0..<256]) else none
+        fail wrong when m.calls <> before
+        --  Interrupt the second sector of bank 0, after its header
+        --  sector is gone. On retry the same sector has no wear left.
+        m.cut = m.calls + 2
+        m.mask = 85
+        try refused(dev)
+        fail wrong when m.calls <> m.cut
         for i in usize(0)..<16 do
+            fail wrong when counts.attempts[i] <> m.erased[i]
+            expected := if i < 2 or i >= 8 then u32(4) else u32(3) end if
+            fail wrong when m.erased[i] <> expected
+        end for
+        m.cut = 0
+        counts.attempts[1] = 4294967295
+        try refused(dev)
+        fail wrong when counts.attempts[1] <> 4294967295 or m.erased[1] <> 4
+        fail wrong when counts.attempts[0] <> 5 or m.erased[0] <> 5
+        for i in usize(2)..<16 do
             fail wrong when counts.attempts[i] <> m.erased[i]
             fail wrong when m.erased[i] <> (if i < 8 then u32(3) else u32(4) end if)
         end for
