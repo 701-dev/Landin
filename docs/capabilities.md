@@ -1678,7 +1678,7 @@ buffer, as `core`'s is.
   or Jacobian when the argument for it is not empty, NLopt's convention,
   and forward or central differences stand in for one it does not have
   (D3757). No method fails: each says whether it `converged`, `stalled`
-  or reached its `limit`, leaves the best point it found, and counts its
+  or reached its `limit`, and counts its function
   evaluations, the differences' included; a linear program ends
   `optimal`, `infeasible`, `unbounded` or at its limit of pivots (D3758).
   It is one module, each routine generic over `f32` and `f64`, with work
@@ -1686,7 +1686,11 @@ buffer, as `core`'s is.
   the 35 test problems of Moré, Garbow and Hillstrom, with how each
   ended, the minimum it reached and its evaluations; the fixtures are
   past Cortex-M0's 32 KiB and run on the Cortex-M7 and Xtensa lanes, the
-  module's small consumer on Cortex-M0 (D3766). General nonlinear
+  module's small consumer on Cortex-M0 (D3766). For smooth inequalities,
+  `inequalities` uses an augmented Lagrangian with caller-supplied
+  derivatives. It counts iterations against its limit and returns the
+  last point and nonnegative multipliers. Convergence requires feasibility,
+  stationarity and complementarity within tolerance. Nonlinear equality
   constraints, integer and mixed-integer programming, global and
   stochastic methods, automatic differentiation, and conic and
   semidefinite programming are not covered.
