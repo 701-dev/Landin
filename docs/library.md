@@ -4733,6 +4733,7 @@ their derivatives there, row `i` those of value `i`.
 |---|---|
 | `optimize.bfgs`, `optimize.bfgs_scratch` | The least value near a point by the BFGS method, which keeps the whole inverse Hessian, n² of scratch for n variables, with a line search for the strong Wolfe conditions. |
 | `optimize.limited_memory_bfgs`, `optimize.limited_memory_scratch`, `optimize.limited_memory_indices` | The least value with every variable within its bounds, by the limited-memory BFGS method of Byrd, Lu, Nocedal and Zhu, which keeps the last `history` pairs of steps and gradient changes. Empty `lower` and `upper` are no bounds. |
+| `optimize.inequalities`, `optimize.inequalities_scratch` | A local search under smooth nonlinear inequalities by the augmented Lagrangian method. Supply the objective gradient and constraint Jacobian. |
 | `optimize.conjugate_gradients`, `optimize.conjugate_scratch` | The least value by nonlinear conjugate gradients, which keep six vectors, with the `method`'s β. |
 | `optimize.conjugate_kind`, `optimize.fletcher_reeves`, `optimize.polak_ribiere`, `optimize.hager_zhang` | How conjugate gradients make their next direction: Fletcher and Reeves's β, Polak and Ribière's kept at least 0, the one to reach for, or Hager and Zhang's, which descends whatever the line search does. |
 | `optimize.nelder_mead`, `optimize.nelder_mead_scratch` | The least value by Nelder and Mead's simplex search with Gao and Han's coefficients, which compares values and needs no derivatives. The first simplex is `x` and `x` moved along each axis by `step` times the larger of 1 and that element's magnitude. |
@@ -4775,7 +4776,7 @@ exercise: () -> (ok: bool) =
     return when not (near(x[0], f32(1.0)) and near(x[1], f32(-0.5)))
 ```
 
-A method starts from the point it is given in `x` and leaves the best
+An unconstrained or bound-constrained method starts at `x` and leaves the best
 point it found there. How it ended is reported, never a failure:
 `converged` when its stopping test held, `stalled` when no step could
 make progress at the arithmetic's precision, which is how a method ends
@@ -4785,6 +4786,28 @@ ones the differences made included, which is what a method costs when
 `f` is dear. Scratch too short, shapes that disagree or a negative
 tolerance are mistakes in the calling program and stop it, reported at
 the call.
+
+### Smooth inequalities
+
+For a curved boundary such as an ellipse, write each constraint as
+cᵢ(x) ≤ 0. For example, 4x² + y² ≤ 25 gives the value 4x² + y² − 25
+and Jacobian row (8x, 2y). On every call `f(by, x, gradient, c, jacobian)`
+returns the objective and fills all three output arguments. The
+[starting points and callbacks](../compiler/tests/fixtures/runtime/optimize-inequalities/main.ldn)
+include a point outside the feasible region.
+
+Give `inequalities` one multiplier per constraint and a positive finite
+penalty. Start with 1 for constraints on similar scales. With n variables
+and m constraints, scratch takes nm + 3n + 2m elements. This method
+leaves the last iterate in `x` and `multipliers`. Its limit counts steps
+and updates between inner solves, so a line search may evaluate the
+callback several times per iteration.
+
+On convergence, the multipliers λ are nonnegative. Each constraint is at
+most the tolerance, and each component of ∇f + Jᵀλ and each product λᵢcᵢ
+is within that tolerance of zero. These tests establish approximate
+stationarity, feasibility and complementarity. A stationary point can be
+a saddle point. A limit or stall leaves feasibility undecided.
 
 ### Linear programs and choosing a method
 

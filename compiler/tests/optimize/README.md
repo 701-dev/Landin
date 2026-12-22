@@ -2,12 +2,33 @@
 
 `numeric/optimize`'s methods are held to the 35 test problems of Moré,
 Garbow and Hillstrom, to four problems with bounds whose minima are
-closed forms, and to eleven small linear programs. Every method uses only
+closed forms, and to eleven small linear programs. These methods use only
 IEEE arithmetic and `core/math`, so every target computes the same bits:
 the fixtures hold how each run ended, the minimum it reached and the
 evaluations it spent exactly, and this file records them. A change that
 makes a method spend more or reach less changes its fixture's table,
 which is the point.
+
+## Smooth inequalities
+
+[`optimize-inequalities`](../fixtures/runtime/optimize-inequalities/main.ldn)
+checks two problems from Hock and Schittkowski, *Test Examples for
+Nonlinear Programming Codes*. The reference points can also be verified
+by substitution. Both objectives are strictly convex and the constraints
+are convex, so the following feasible stationary points are minima.
+
+| Problem | Start | Minimum point | Objective | Multipliers for c ≤ 0 |
+|---|---|---|---:|---|
+| [HS12](https://raw.githubusercontent.com/casadi/casadi/main/test/python/hock_schittkowski/hs012.py) | (0, 0) | (2, 3) | −30 | 1/2 |
+| [HS22](https://raw.githubusercontent.com/casadi/casadi/main/test/python/hock_schittkowski/hs022.py) | (2, 2) | (1, 1) | 1 | 2/3, 2/3 |
+
+The fixture recomputes feasibility, complementarity and both stationarity
+equations at the returned point to 10⁻⁷. It checks iteration budgets
+of zero and one separately from callback counts. The
+[f32 fixture](../fixtures/runtime/optimize-inequalities-narrow/main.ldn) uses a sphere in
+16 variables to exercise eight inactive constraints and an impossible
+variant with a stationary start. The scratch holds 192 elements, 768
+bytes at f32 or 1,536 at f64.
 
 ## The problems
 

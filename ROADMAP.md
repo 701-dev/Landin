@@ -3411,13 +3411,22 @@ relative solve residual was 2.82e-15 against CXSparse's 2.82e-15.
 
 ### R33.180 — Constrained optimization
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Extend numeric optimization to smooth nonlinear inequality constraints.
 
 Exit evidence: check objective, feasibility and stationarity on reference
 problems and distinguish iteration limits from convergence.
+
+Done: [numeric/optimize](docs/library.md#numericoptimize) accepts
+smooth inequalities and returns the last point and its multipliers.
+[HS12 and HS22](compiler/tests/optimize/README.md#smooth-inequalities)
+check the objective, feasibility, stationarity and complementarity.
+Separate runs exhaust zero and one iteration and keep an infeasible
+stationary point from counting as convergence. Splitting the two widths
+lets every optimized firmware image fit. Only the unoptimized f64
+images on ESP32-C3 and SiFive E exceed 32 KiB of flash.
 
 ### R33.190 — Statistics
 
