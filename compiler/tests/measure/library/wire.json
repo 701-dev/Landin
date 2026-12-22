@@ -16,7 +16,8 @@
    "pugixml",
    "libsodium",
    "uriparser",
-   "cctz"
+   "cctz",
+   "zlib"
   ],
   "link": [
    "-lyyjson",
@@ -26,11 +27,12 @@
    "-lpugixml",
    "-lsodium",
    "-luriparser",
-   "-lcctz"
+   "-lcctz",
+   "-lz"
   ],
   "env": {}
  },
- "inputs": "splitmix64 from a seed of each operation's own, its place in the program's order counting from one (json-read 1 to date-format-rfc3339 23)",
+ "inputs": "splitmix64 from a seed of each operation's own, its place in the program's order counting from one (json-read 1 to date-format-rfc3339 23); compression uses the text part's whole-line log from seed 0x10c",
  "checksum": "FNV-1a 64 over each rep's result: decoded fields and sums, or output length and sampled bytes",
  "operations": [
   {
@@ -238,6 +240,60 @@
    "stated": "format 50,000 moments as RFC 3339 text",
    "small": "100 moments",
    "reference": "cctz 2.5 cctz::format",
+   "compare": "exact"
+  },
+  {
+   "name": "deflate-encode",
+   "module": "core/compress",
+   "routine": "compress.encode",
+   "stated": "encode the 1 MiB server log to raw fixed Huffman DEFLATE, check the last round trip",
+   "small": "8 KiB server log",
+   "reference": "zlib deflateInit2 level 1 Z_FIXED",
+   "compare": "exact"
+  },
+  {
+   "name": "deflate-decode",
+   "module": "core/compress",
+   "routine": "compress.decode",
+   "stated": "decode the 1 MiB server log from raw fixed Huffman DEFLATE",
+   "small": "8 KiB server log",
+   "reference": "zlib inflate raw",
+   "compare": "exact"
+  },
+  {
+   "name": "deflate-stored",
+   "module": "core/compress",
+   "routine": "compress.decode",
+   "stated": "decode a 1 MiB server log in stored DEFLATE blocks of up to 65,535 bytes",
+   "small": "8 KiB server log",
+   "reference": "zlib inflate raw",
+   "compare": "exact"
+  },
+  {
+   "name": "gzip-small",
+   "module": "core/compress",
+   "routine": "compress.decode",
+   "stated": "decode one gzip member holding at least 256 bytes of whole server-log lines",
+   "small": "same gzip member",
+   "reference": "zlib inflate gzip",
+   "compare": "exact"
+  },
+  {
+   "name": "crc32",
+   "module": "core/compress",
+   "routine": "compress.start and update (gzip)",
+   "stated": "CRC-32 over the 1 MiB server log",
+   "small": "8 KiB server log",
+   "reference": "zlib crc32",
+   "compare": "exact"
+  },
+  {
+   "name": "adler32",
+   "module": "core/compress",
+   "routine": "compress.start and update (zlib)",
+   "stated": "Adler-32 over the 1 MiB server log",
+   "small": "8 KiB server log",
+   "reference": "zlib adler32",
    "compare": "exact"
   }
  ]

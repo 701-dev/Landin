@@ -1,0 +1,130 @@
+-- Time the same statement lifetimes as the raw SQLite reference in sql.c.
+import core/cmp
+import core/io
+import core/mem
+import core/text
+import hosted/blocking
+import hosted/sql
+import hosted/sqlite
+
+bad_operation: atom
+names: [3][]u8 = ["sqlite-insert", "sqlite-point-select", "sqlite-scan"]
+
+integer: (n: usize) -> (item: sql.value) =
+    item = (tag: sql.integer, number: i64(n), fraction: 0.0, size: 0)
+end integer
+
+insert_one: (provider: type is sql.driver, db: provider, key: usize) -> none ! sql.failure =
+    mut s := try provider.prepare(db, "INSERT INTO items VALUES (?,?)")
+    defer provider.finish(db, s) else none
+    try provider.bind(db, s, 1, integer(key), [])
+    try provider.bind(db, s, 2, integer(3 * key + 7), [])
+    row := try provider.step(db, s)
+    fail sql.invalid when row
+    try provider.finish(db, s)
+end insert_one
+
+read_rows: (provider: type is sql.driver, db: provider, source: []u8, point: bool, key: usize)
+           -> (total: u64) ! sql.failure =
+    mut s := try provider.prepare(db, source)
+    defer provider.finish(db, s) else none
+    if point then try provider.bind(db, s, 1, integer(key), []) end if
+    mut room: [1]u8 = zeroed
+    total = 0
+    loop do
+        row := try provider.step(db, s)
+        break when not row
+        v := try provider.column(db, s, 0, room)
+        fail sql.invalid when v.tag <> sql.integer
+        total += u64(v.number)
+    end loop
+    try provider.finish(db, s)
+end read_rows
+
+work: (provider: type is sql.driver, db: provider, which: usize, n: usize, reps: usize)
+      -> (checksum: u64) ! sql.failure =
+    try sql.execute(db, "CREATE TABLE items(k INTEGER PRIMARY KEY,v INTEGER NOT NULL)")
+    if which <> 0 then
+        mut seed := try provider.prepare(db, "WITH RECURSIVE seq(k) AS (VALUES(0) UNION ALL SELECT k+1 FROM seq WHERE k+1<?) INSERT INTO items SELECT k,3*k+7 FROM seq")
+        defer provider.finish(db, seed) else none
+        try provider.bind(db, seed, 1, integer(n), [])
+        row := try provider.step(db, seed)
+        fail sql.invalid when row
+        try provider.finish(db, seed)
+    end if
+    checksum = 0
+    for rep in usize(0)..<reps do
+        _ = rep
+        if which == 0 then
+            try provider.transact(db, sql.start)
+            for key in usize(0)..<n do try insert_one(db, key) end for
+            checksum += try read_rows(db, "SELECT sum(v) FROM items", false, 0)
+            try provider.transact(db, sql.rollback)
+        elsif which == 1 then
+            for i in usize(0)..<n do
+                key := (4051 * i + 17) % n
+                checksum += try read_rows(db, "SELECT v FROM items WHERE k=?", true, key)
+            end for
+        else
+            checksum += try read_rows(db, "SELECT v FROM items", false, 0)
+        end if
+    end for
+end work
+
+run: (which: usize, small: bool, reps: usize) -> (checksum: u64) ! sql.failure =
+    n: usize = if small then 32 else 8192 end if
+    mut db := try sqlite.open(":memory:")
+    defer sqlite.close(db) else none
+    checksum = try work(db, which, n, reps)
+    try sqlite.close(db)
+end run
+
+same: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = cmp.compare(left, right) == cmp.equal
+end same
+report: (host: blocking.host, name: []u8, checksum: u64)
+        -> none ! io.io_failed | mem.out_of_memory | text.invalid_format =
+    mut storage: [128]u8 = zeroed
+    mut line := text.over(storage)
+    try text.format(line, "{} {}\n", [any(addr name), any(addr checksum)])
+    try io.write(host, io.out(host), text.used(line))
+end report
+
+measure: (host: blocking.host) -> none ! ... =
+    first: usize = 0
+    second: usize = 1
+    asked := io.argument(host, first) else (problem)
+        _ = problem
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(which, true, 1))
+        end for
+        return
+    end
+    operation: []u8 = text.os_string_bytes(asked)
+    reps: usize = try text.parse_usize(text.os_string_bytes(try io.argument(host, second)))
+    if same(operation, "all") then
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(which, false, reps))
+        end for
+        return
+    end if
+    for which in usize(0)..<lenof names do
+        if same(operation, names[which]) then
+            try report(host, names[which], try run(which, false, reps))
+            return
+        end if
+    end for
+    fail bad_operation
+end measure
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    measure(host) else (problem)
+        _ = problem
+        io.write(host, io.err(host),
+                 "usage: measure-library-sql [OP REPS | all REPS]\n") else none
+        return
+    end
+    code = 0
+end main

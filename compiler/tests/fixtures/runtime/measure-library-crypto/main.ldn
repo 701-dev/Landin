@@ -12,6 +12,11 @@
 --  checksum over every rep's output.  REPS may be 0, which makes the
 --  inputs and runs nothing, so a script can take the difference.
 
+import compiler/tests/tls/peer
+import core/x509
+import core/tls
+import hosted/trust
+import strings/base64
 import core/blake3
 import core/chacha
 import core/cmp
@@ -31,12 +36,13 @@ memory_of: type = heap.heap
 
 bad_operation: atom
 
-names: [15][]u8 = ["sha2-256", "sha2-512", "sha3-256", "sha3-512",
+operations: [19][]u8 = ["sha2-256", "sha2-512", "sha3-256", "sha3-512",
                    "blake3-hash", "hmac-sha256", "hmac-sha512",
                    "chacha-seal", "chacha-open",
                    "gcm-seal-128", "gcm-open-128", "gcm-seal-256",
                    "curve25519-x25519", "curve25519-ed-sign",
-                   "curve25519-ed-verify"]
+                   "curve25519-ed-verify", "x509-chain",
+                   "x509-malformed", "x509-trust", "tls-handshake"]
 
 fnv_offset: u64 = 0xcbf29ce484222325
 
@@ -416,8 +422,103 @@ op_ed_verify: (count: usize, reps: usize) -> (result: u64) =
     end for
 end op_ed_verify
 
-run: (memory: memory_of, which: usize, small: bool, reps: usize)
-     -> (checksum: u64) ! mem.out_of_memory =
+-- These in-memory peers use only the disposable fixture identity.
+bundle_lookup: (reps: usize) -> (total: u64) ! ... =
+    mut contents: [512]u8 = zeroed
+    prefix: []u8 = "-----BEGIN CERTIFICATE-----\n"
+    suffix: []u8 = "\n-----END CERTIFICATE-----\n"
+    for i in usize(0)..<lenof prefix do contents[i] = prefix[i] end for
+    n := try base64.encode(peer.root, contents[lenof prefix..<512], base64.standard, base64.padded)
+    for i in usize(0)..<lenof suffix do contents[lenof prefix + n + i] = suffix[i] end for
+    mut files: [1]io.memory_file = [
+        (name: "ca", contents: contents[0..<512], length: lenof prefix + n + lenof suffix,
+         cursor: 0, readable: true, writable: false, state: io.closed_slot)]
+    mut state: io.memory_space = zeroed
+    mut out: [1]u8 = zeroed
+    mut errors: [1]u8 = zeroed
+    host := io.memory_over(state, files, [], "", out, errors)
+    mut storage: [512]u8 = zeroed
+    mut scratch: [512]u8 = zeroed
+    total = 0
+    for i in usize(0)..<reps do
+        _ = i
+        found := try trust.trusted(host, text.os_string_over("ca"), peer.root, storage, scratch)
+        fail bad_operation when not found
+        total += 1
+    end for
+end bundle_lookup
+
+-- Run one peer against a replayed flight. Unlike the fragmentation test,
+-- use ordinary in-memory reads and stop at handshake completion.
+flight: (server: bool, input: []u8, output: []mut u8, inout used: usize) -> none ! tls.failure =
+    mut state: io.memory_space = zeroed
+    mut errors: [1]u8 = zeroed
+    host := io.memory_over(state, [], [], input, output, errors)
+    world: any io.world = any(addr host)
+    link: tls.transport = (reader: world, input: world.input(), writer: world, output: world.out())
+    mut session: tls.stream = zeroed
+    defer tls.wipe(session)
+    mut entropy: [64]u8 = zeroed
+    if server then
+        entropy[1] = 1
+        entropy[32] = 1
+        chain: [1][]u8 = [peer.leaf[0..<lenof peer.leaf]]
+        tls.accept(session, link, entropy, "h2", chain, peer.seed) else (e)
+            used = state.output_used
+            fail e
+        end
+    else
+        tls.connect(session, link, entropy, "h2", peer.root, peer.issued, "localhost") else (e)
+            used = state.output_used
+            fail e
+        end
+    end if
+    used = state.output_used
+end flight
+
+handshakes: (reps: usize) -> (total: u64) ! ... =
+    mut request: [1024]u8 = zeroed
+    mut response: [2048]u8 = zeroed
+    mut c: usize = 0
+    mut s: usize = 0
+    flight(false, "", request, c) else (e)
+        fail bad_operation when e <> tls.truncated
+    end
+    flight(true, request[0..<c], response, s) else (e)
+        fail bad_operation when e <> tls.truncated
+    end
+    total = 0
+    for i in usize(0)..<reps do
+        _ = i
+        try flight(false, response[0..<s], request, c)
+        try flight(true, request[0..<c], response, s)
+        total += 1
+    end for
+end handshakes
+
+certificates: (which: usize, reps: usize) -> (total: u64) ! ... =
+    chain: [1][]u8 = [peer.leaf[0..<lenof peer.leaf]]
+    total = 0
+    for i in usize(0)..<reps do
+        _ = i
+        if which == 15 then
+            key := try x509.verify(chain, peer.root, peer.issued, x509.server, "localhost")
+            fail bad_operation when lenof key <> 32
+        else
+            short: [1][]u8 = [peer.leaf[0..<lenof peer.leaf - 1]]
+            mut rejected := false
+            _ = x509.verify(short, peer.root, peer.issued, x509.server, "localhost") else (e)
+                rejected = e == x509.malformed
+                ""
+            end
+            fail bad_operation when not rejected
+        end if
+        total += 1
+    end for
+end certificates
+
+dispatch: (memory: memory_of, which: usize, small: bool, reps: usize)
+     -> (checksum: u64) ! ... =
     size: usize = if small then 256 else 65536 end if
     count: usize = if small then 1 else 16 end if
     if which == 0 then
@@ -448,10 +549,16 @@ run: (memory: memory_of, which: usize, small: bool, reps: usize)
         checksum = op_x25519(count, reps)
     elsif which == 13 then
         checksum = op_ed_sign(count, reps)
-    else
+    elsif which == 14 then
         checksum = op_ed_verify(count, reps)
+    elsif which < 17 then
+        checksum = try certificates(which, reps)
+    elsif which == 17 then
+        checksum = try bundle_lookup(reps)
+    else
+        checksum = try handshakes(reps)
     end if
-end run
+end dispatch
 
 report: (host: blocking.host, name: []u8, checksum: u64)
         -> none ! io.io_failed | mem.out_of_memory | text.invalid_format =
@@ -471,22 +578,22 @@ measure: (host: blocking.host) -> none ! ... =
     second: usize = 1
     asked := io.argument(host, first) else (problem)
         _ = problem
-        for which in usize(0)..<lenof names do
-            try report(host, names[which], try run(memory, which, true, 1))
+        for which in usize(0)..<lenof operations do
+            try report(host, operations[which], try dispatch(memory, which, true, 1))
         end for
         return
     end
     operation: []u8 = text.os_string_bytes(asked)
     reps: usize = try text.parse_usize(text.os_string_bytes(try io.argument(host, second)))
     if same(operation, "all") then
-        for which in usize(0)..<lenof names do
-            try report(host, names[which], try run(memory, which, false, reps))
+        for which in usize(0)..<lenof operations do
+            try report(host, operations[which], try dispatch(memory, which, false, reps))
         end for
         return
     end if
-    for which in usize(0)..<lenof names do
-        if same(operation, names[which]) then
-            try report(host, names[which], try run(memory, which, false, reps))
+    for which in usize(0)..<lenof operations do
+        if same(operation, operations[which]) then
+            try report(host, operations[which], try dispatch(memory, which, false, reps))
             return
         end if
     end for

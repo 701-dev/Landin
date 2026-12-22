@@ -1,0 +1,11 @@
+class: runtime
+profiles: standard
+summary: prepared inserts, primary-key selects and a scan of an in-memory SQLite table, with a checksum of the values read by each operation
+constructs: 0670, 0710, 1590
+program: main.ldn
+root: ../../../../../..
+run_expect: output.txt
+link: libc
+status: 0
+stream: output
+targets: linux-x86-64, linux-arm64

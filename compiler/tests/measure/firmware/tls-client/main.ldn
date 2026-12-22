@@ -1,0 +1,21 @@
+-- Link-only client on the AN505 Cortex-M33 with a larger memory map.
+-- This uses public test inputs and an empty transport. Never use the
+-- fixed entropy for a real connection.
+import compiler/tests/tls/peer
+import core/io
+import core/tls
+import board
+
+mut session: tls.stream = zeroed
+
+start: () -> none =
+    mut state: io.memory_space = zeroed
+    mut output: [512]u8 = zeroed
+    mut errors: [1]u8 = zeroed
+    host := io.memory_over(state, [], [], "", output, errors)
+    world: any io.world = any(addr host)
+    link: tls.transport = (reader: world, input: world.input(), writer: world, output: world.out())
+    defer tls.wipe(session)
+    entropy: [64]u8 = zeroed
+    tls.connect(session, link, entropy, "h2", peer.root, peer.issued, "localhost") else begin return end
+end start

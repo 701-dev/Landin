@@ -6,6 +6,8 @@
  * (URL), and cctz (RFC 3339 date text).
  */
 
+#include <algorithm>
+#include <zlib.h>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -950,7 +952,171 @@ static uint64_t op_date_format(size_t count, size_t reps) {
     return hash;
 }
 
-static const char *NAMES[23] = {
+static const char *levels[4] = {"INFO", "WARN", "ERROR", "DEBUG"};
+static const char *methods[4] = {"GET", "POST", "PUT", "GET"};
+static const unsigned statuses[8] = {200, 200, 200, 404, 500, 302, 200, 301};
+static const char *words[16] = {"alpha", "beta", "gamma", "delta", "cache", "miss",
+                                "hit", "request", "timeout", "retry", "socket",
+                                "closed", "open", "read", "write", "error"};
+
+static std::string make_log(size_t size) {
+    std::string s;
+    uint64_t st = 0x10c;
+    char line[256];
+    while (s.size() < size) {
+        uint64_t r = mix(st), w = mix(st);
+        int n = snprintf(line, sizeof line,
+                         "%llu.%llu.%llu.%llu - user%llu [%s] %s /%s/%s status=%u"
+                         " bytes=%llu msg: %s %s\n",
+                         (unsigned long long)(r & 0xff), (unsigned long long)((r >> 8) & 0xff),
+                         (unsigned long long)((r >> 16) & 0xff),
+                         (unsigned long long)((r >> 24) & 0xff),
+                         (unsigned long long)((r >> 32) % 1000), levels[(r >> 42) & 3],
+                         methods[(r >> 44) & 3], words[w & 15], words[(w >> 4) & 15],
+                         statuses[(r >> 46) & 7], (unsigned long long)((r >> 49) % 100000),
+                         words[(w >> 8) & 15], words[(w >> 12) & 15]);
+        s.append(line, n);
+    }
+    return s;
+}
+
+static size_t zlib_pack(const std::string &plain, std::vector<uint8_t> &encoded,
+                        int window, int level, int strategy) {
+    z_stream z{};
+    if (deflateInit2(&z, level, Z_DEFLATED, window, 8, strategy) != Z_OK) std::abort();
+    z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(plain.data()));
+    z.avail_in = plain.size();
+    z.next_out = encoded.data();
+    z.avail_out = encoded.size();
+    if (deflate(&z, Z_FINISH) != Z_STREAM_END) std::abort();
+    size_t written = z.total_out;
+    if (deflateEnd(&z) != Z_OK) std::abort();
+    return written;
+}
+
+static size_t zlib_unpack(const std::vector<uint8_t> &encoded, size_t n,
+                          std::vector<uint8_t> &plain, int window) {
+    z_stream z{};
+    if (inflateInit2(&z, window) != Z_OK) std::abort();
+    z.next_in = const_cast<Bytef *>(encoded.data());
+    z.avail_in = n;
+    z.next_out = plain.data();
+    z.avail_out = plain.size();
+    if (inflate(&z, Z_FINISH) != Z_STREAM_END || z.avail_in != 0) std::abort();
+    size_t written = z.total_out;
+    if (inflateEnd(&z) != Z_OK) std::abort();
+    return written;
+}
+
+static size_t stored_log(const std::string &plain, std::vector<uint8_t> &encoded) {
+    size_t size = 0;
+    for (size_t at = 0; at < plain.size();) {
+        size_t n = std::min<size_t>(plain.size() - at, 65535);
+        encoded[size++] = at + n == plain.size();
+        encoded[size++] = n & 255;
+        encoded[size++] = n >> 8;
+        encoded[size++] = (~n) & 255;
+        encoded[size++] = (~n >> 8) & 255;
+        std::memcpy(encoded.data() + size, plain.data() + at, n);
+        size += n;
+        at += n;
+    }
+    return size;
+}
+
+// Canonical decoder input, generated just as in the Landin fixture.
+static size_t decoder_input(const std::string &plain, std::vector<uint8_t> &encoded,
+                            bool wrapped) {
+    size_t pos = 0;
+    if (wrapped) {
+        const uint8_t header[] = {31, 139, 8, 0, 0, 0, 0, 0, 0, 255};
+        std::memcpy(encoded.data(), header, sizeof header);
+        pos = sizeof header;
+    }
+    unsigned bits = 0, pending = 0;
+    auto send = [&](unsigned value, unsigned width) {
+        bits |= value << pending;
+        pending += width;
+        while (pending >= 8) {
+            encoded.at(pos++) = bits & 255;
+            bits >>= 8;
+            pending -= 8;
+        }
+    };
+    auto huffman = [&](unsigned value, unsigned width) {
+        unsigned reversed = 0;
+        for (unsigned i = 0; i < width; ++i) reversed = reversed * 2 + ((value >> i) & 1);
+        send(reversed, width);
+    };
+    send(3, 3);
+    size_t recent[256]{};
+    for (size_t at = 0; at < plain.size();) {
+        auto key = static_cast<uint8_t>(plain[at]);
+        size_t prev = recent[key];
+        recent[key] = at;
+        size_t length = 0, distance = at - prev;
+        if (distance > 0 && distance <= 256) {
+            while (length < 10 && length < plain.size() - at &&
+                   plain[at + length] == plain[prev + length]) ++length;
+        }
+        if (length >= 3) {
+            huffman(1 + length - 3, 7);
+            static const unsigned bases[] = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193};
+            unsigned index = 15;
+            while (bases[index] > distance) --index;
+            huffman(index, 5);
+            send(distance - bases[index], index < 4 ? 0 : index / 2 - 1);
+            at += length;
+        } else {
+            // Generated log lines are ASCII, all literal codes are eight bits.
+            huffman(48 + key, 8);
+            ++at;
+        }
+    }
+    huffman(0, 7);
+    if (pending) encoded.at(pos++) = bits;
+    if (wrapped) {
+        auto bytes = reinterpret_cast<const Bytef *>(plain.data());
+        for (uint32_t value : {uint32_t(crc32(0, bytes, plain.size())), uint32_t(plain.size())})
+            for (unsigned shift = 0; shift < 32; shift += 8)
+                encoded.at(pos++) = (value >> shift) & 255;
+    }
+    return pos;
+}
+
+static uint64_t op_compression(size_t which, bool small, size_t reps) {
+    auto plain = make_log(which == 26 ? 256 : small ? 8192 : 1048576);
+    auto bytes = reinterpret_cast<const Bytef *>(plain.data());
+    uint64_t hash = FNV_OFFSET;
+    if (which >= 27) {
+        for (size_t rep = 0; rep < reps; ++rep) {
+            auto sum = which == 27 ? crc32(0, bytes, plain.size())
+                                   : adler32(1, bytes, plain.size());
+            fold_u64(hash, sum);
+        }
+        return hash;
+    }
+    int window = which == 26 ? 31 : -15;
+    std::vector<uint8_t> encoded(plain.size() * 2 + 64), decoded(plain.size());
+    size_t n;
+    if (which == 25) n = stored_log(plain, encoded);
+    else if (which == 23) n = zlib_pack(plain, encoded, window, 1, Z_FIXED);
+    else n = decoder_input(plain, encoded, which == 26);
+    for (size_t rep = 0; rep < reps; ++rep) {
+        if (which == 23) {
+            n = zlib_pack(plain, encoded, window, 1, Z_FIXED);
+            fold_u64(hash, plain.size());
+        } else {
+            auto written = zlib_unpack(encoded, n, decoded, window);
+            fold_sampled(hash, decoded.data(), written);
+        }
+    }
+    if (zlib_unpack(encoded, n, decoded, window) != plain.size()
+        || std::memcmp(decoded.data(), plain.data(), plain.size()) != 0) std::abort();
+    return hash;
+}
+
+static const char *NAMES[] = {
     "json-read", "json-write",
     "cbor-read", "cbor-write",
     "msgpack-read", "msgpack-write",
@@ -961,6 +1127,7 @@ static const char *NAMES[23] = {
     "hex-encode", "hex-decode",
     "url-parse", "url-resolve", "url-encode", "url-decode",
     "date-parse-rfc3339", "date-format-rfc3339",
+    "deflate-encode", "deflate-decode", "deflate-stored", "gzip-small", "crc32", "adler32",
 };
 
 static uint64_t run_one(size_t which, bool small, size_t reps) {
@@ -995,17 +1162,25 @@ static uint64_t run_one(size_t which, bool small, size_t reps) {
         case 20: return op_url_decode(url_n, reps);
         case 21: return op_date_parse(date_n, reps);
         case 22: return op_date_format(date_n, reps);
-        default: return 0;
+        default: return op_compression(which, small, reps);
     }
 }
 
 int main(int argc, char **argv) {
     if (sodium_init() < 0) return 1;
     if (argc == 1) {
-        for (size_t i = 0; i < 23; i++) {
+        for (size_t i = 0; i < sizeof(NAMES)/sizeof(NAMES[0]); i++) {
             uint64_t h = run_one(i, true, 1);
             std::printf("%s %llu\n", NAMES[i], static_cast<unsigned long long>(h));
         }
+        return 0;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "deflate-size") == 0) {
+        auto plain = make_log(1048576);
+        std::vector<uint8_t> encoded(plain.size() * 2 + 64);
+        std::printf("deflate-size %zu\n", zlib_pack(plain, encoded, -15, 1, Z_FIXED));
+        std::printf("deflate-size-default %zu\n",
+                    zlib_pack(plain, encoded, -15, Z_DEFAULT_COMPRESSION, Z_DEFAULT_STRATEGY));
         return 0;
     }
     if (argc != 3) {
@@ -1015,13 +1190,13 @@ int main(int argc, char **argv) {
     const char *op = argv[1];
     size_t reps = static_cast<size_t>(std::strtoull(argv[2], nullptr, 10));
     if (std::strcmp(op, "all") == 0) {
-        for (size_t i = 0; i < 23; i++) {
+        for (size_t i = 0; i < sizeof(NAMES)/sizeof(NAMES[0]); i++) {
             uint64_t h = run_one(i, false, reps);
             std::printf("%s %llu\n", NAMES[i], static_cast<unsigned long long>(h));
         }
         return 0;
     }
-    for (size_t i = 0; i < 23; i++) {
+    for (size_t i = 0; i < sizeof(NAMES)/sizeof(NAMES[0]); i++) {
         if (std::strcmp(op, NAMES[i]) == 0) {
             uint64_t h = run_one(i, false, reps);
             std::printf("%s %llu\n", NAMES[i], static_cast<unsigned long long>(h));

@@ -1401,6 +1401,8 @@ module, and no `core` module is in an import cycle or reaches half of
   Ed25519 v3 chains against a supplied anchor, clock, TLS role and DNS
   name. [hosted/trust](library.md#hostedtrust) checks anchor membership
   in plain system PEM bundles. No revocation or path discovery.
+  The [verification example fits in 32 KiB of flash](measurement.md#certificate-verification-and-tls-on-firmware)
+  on the Cortex-M and RV32 corpus maps at `size` and `speed`.
 - **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
   implements X25519 and pure Ed25519, including public key derivation,
   signing and verification. See the [checks and limits](crypto-verification.md#curve25519).
@@ -1456,8 +1458,10 @@ providers are `core/io/fake`'s, each named for what it fakes.
 | programs | starts a program by its path with the arguments and environment its parent builds, in the parent's working directory or another (D2534), each standard stream inherited, discarded or piped; reads its output and errors together while it runs, and waits for it to exit with a code or be ended by a signal; `find_program` finds a name on a `PATH` value as a shell does (D2535) | scripted programs, each in a directory |
 | clocks, in `core/time` | a monotonic clock with sleeping and a wall clock, with time in nanoseconds in a `u64` and no floating point; on Linux the clock is read through the vDSO the auxiliary vector names, falling back to the system call | `fake.clock`, a manual clock |
 | entropy | the system's entropy | `fake.entropy`, scripted entropy |
-| [Key-value storage](library.md#coreiokv) | exclusive transactions over seven 4 KiB blocks, two snapshots and a [hosted file adapter](library.md#hosteddisk) | [write and flush interruptions, disk reopen](../compiler/tests/fixtures/runtime/kv-recovery/main.ldn) |
+| [Key-value storage](library.md#coreiokv) | exclusive transactions over seven 4 KiB blocks, two snapshots, a [hosted file adapter](library.md#hosteddisk) and NOR flash with erase counts | [write and flush interruptions, disk reopen](../compiler/tests/fixtures/runtime/kv-recovery/main.ldn), [flash model](../compiler/tests/fixtures/runtime/flash-recovery/main.ldn) |
 | [SQL](library.md#hostedsql) with [SQLite](library.md#hostedsqlite), [PostgreSQL](library.md#hostedpostgres) or [ODBC](library.md#hostedodbc) | prepared statements, copied parameters and columns, transactions, SQLite lock contention, PostgreSQL verified TLS and cancellation, and ODBC capabilities and SQLSTATE | [SQLite](../compiler/tests/sqlite.sh), [PostgreSQL](../compiler/tests/postgres.sh) and [two ODBC drivers](../compiler/tests/odbc.sh) on Linux x86-64 |
+| [CouchDB](library.md#hostedcouchdb) | document creation, lookup, revision-checked replacement and deletion, Mango bookmarks over HTTP | [temporary single-node database](../compiler/tests/couchdb.sh) on Linux x86-64 |
+| [MongoDB](library.md#hostedmongodb) | BSON, single-document writes and batched reads through the optional MongoDB C driver | [Standalone and sharded collection](../compiler/tests/mongodb.py) on Linux x86-64 |
 | [HTTP/2](library.md#hostedhttp2), in `hosted/http2` | TLS negotiation, HPACK, eight concurrent streams and per-stream and connection flow control | both roles against hyper-h2, stalled streams and malformed frames |
 | [HTTPS](library.md#hostedhttps), in `hosted/https` | HTTP/1.1 over TLS 1.3, DNS name verification, one origin per client connection and sequential reuse | blocking and event providers against OpenSSL and GnuTLS |
 | [HTTP/1.1](library.md#hostedhttp), in `hosted/http` | client and server on connected streams, pipelining, keep-alive, fixed-length, chunked and close-delimited bodies, bounded heads, strict framing checks, method and path routing, streaming multipart uploads, WebSocket server upgrades and bounded server-sent events | `io.memory` with short reads and writes, [streaming fixture](../compiler/tests/fixtures/runtime/http-socket/main.ldn) for frame checks and enqueue during flush, [Firefox peer](../compiler/tests/http/browser.py) for fragmentation, controls and event replay |
@@ -1629,6 +1633,9 @@ buffer, as `core`'s is.
   Cortex-M0's 32 KiB and run on the Cortex-M7 lane, the modules' small
   consumers on Cortex-M0 (D3687). Cubature in several dimensions, rational
   and minimax approximation and symbolic differentiation are not covered.
+- **Audio.** [`numeric/audio`](library.md#numericaudio) reads integer PCM WAV
+  blocks into f32 channels for filtering and linearly resamples them
+  with integer phase across input and output boundaries.
 - **Filters.** `numeric/filter` writes ten window shapes, from rectangular
   to Kaiser's, symmetric for a filter's taps or periodic for spectral
   analysis, with Kaiser's beta and tap count for an attenuation (D3825,

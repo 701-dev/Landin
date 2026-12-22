@@ -223,3 +223,4 @@ Answered:
 - [Q-1382 — May R29.80's Ed25519 signing scan go unmeasured at none/off on RV32?](questions/Q-1382.md)
 - [Q-1416 — How should crypto routines request clearing on return?](questions/Q-1416.md)
 - [Q-1437 — What budget should a one-off Debian source bootstrap meet?](questions/Q-1437.md)
+- [Q-1458 — May the flash recovery test use the Pico H's last two sectors?](questions/Q-1458.md)

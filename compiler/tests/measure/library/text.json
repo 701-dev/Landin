@@ -290,6 +290,39 @@
    "reference": "ICU 78 unum_formatDouble, UNUM_DECIMAL, \"de\", minimum and maximum fraction digits 3",
    "compare": "exact",
    "note": "pinned to three places on both sides: locale.decimal alone writes six, where CLDR's German pattern and ICU write at most three"
+  },
+  {
+   "name": "regex-script",
+   "module": "strings/regex",
+   "routine": "regex.matches",
+   "stated": "count maximal matches of \\p{Greek}+ in the 1 MiB mixed-script text of unicode-nfc, pattern compiled once",
+   "small": "8 KiB",
+   "reference": "RE2 2025-11-05 RE2::Match",
+   "compare": "exact",
+   "second_reference": {
+    "name": "regex-script@pcre2",
+    "reference": "PCRE2 pcre2_match with its JIT, \\p{sc:Greek}+ for primary Script",
+    "compare": "exact"
+   }
+  },
+  {
+   "name": "unicode-script-lookup",
+   "module": "strings/unicode",
+   "routine": "unicode.script",
+   "stated": "count the Greek primary Script among 100,000 scalars, each one splitmix64 draw from seed 0x5c71 modulo 0x3000, generated before the repetitions",
+   "small": "500 scalars",
+   "reference": "ICU 78 uscript_getScript",
+   "compare": "exact"
+  },
+  {
+   "name": "unicode-script-runs",
+   "module": "strings/unicode",
+   "routine": "unicode.script_run_end, unicode.script",
+   "stated": "count scalars of Greek primary Script below U+3000 by summing the lengths of Greek ranges",
+   "small": "below U+0400",
+   "reference": "ICU 78 ucpmap_getRange on the UCHAR_SCRIPT map",
+   "compare": "exact",
+   "note": "Landin returns ranges constant in both Script and Script_Extensions, so it may visit more ranges to count the same scalars."
   }
  ]
 }
