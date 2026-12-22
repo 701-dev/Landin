@@ -2846,13 +2846,20 @@ passed.
 
 ### R33.40 — HTTPS
 
-Status: active
+Status: complete
 Depends on: R33.30
 
 Connect hosted HTTP/1.1 to TLS with verified origin names.
 
 Exit evidence: serve and fetch through both hosted providers against
 independent peers. Check name refusal, truncation and connection reuse.
+
+Done: `hosted/https` verifies the DNS name and checks each request's Host
+against the original authority. Both hosted providers served and fetched
+two messages per connection with OpenSSL and GnuTLS. The peers checked
+wrong names, changed ports, truncated requests and the closing alert a
+close-delimited response needs. The events peer uses a nonblocking socket
+so writes can wait in the event loop.
 
 ### R33.50 — HTTP/2
 
