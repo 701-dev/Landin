@@ -1794,7 +1794,7 @@ buffer, as `core`'s is.
   ensembles, Gaussian mixtures, kernel methods, reinforcement learning,
   the lasso and elastic net, shuffled stratified folds and distances
   other than the Euclidean are not covered.
-- **Sparse matrices and iterative solvers.** `numeric/sparse` has
+- **Sparse matrices and solvers.** `numeric/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns
   with sorted indices, its transpose a view of the same arrays; the form
@@ -1802,7 +1802,11 @@ buffer, as `core`'s is.
   matrix is built from triplets by two counting sorts, duplicates summed
   and stored zeros kept (D3657). The products with `numeric/dense`'s vectors
   and matrices and the triangular solves take its triangles and diagonals
-  (D3658). The preconditioners are Jacobi, symmetric Gauss–Seidel and the
+  (D3658). Two matrices by columns give a sparse product. Natural-order
+  Cholesky reads the upper triangle by columns and returns a lower factor
+  by columns, with structural fill. Both operations can count the result
+  slots before the caller supplies storage. The preconditioners are
+  Jacobi, symmetric Gauss–Seidel and the
   zero-fill incomplete Cholesky and LU, which keep the matrix's pattern
   and fail with `dense.singular` or `dense.not_positive_definite` (D3659).
   Conjugate gradients, BiCGSTAB and restarted GMRES stop on the true
@@ -1814,9 +1818,9 @@ buffer, as `core`'s is.
   1e-8 on every hosted target, the first of them on the Cortex-M7 and
   Xtensa emulators, each case bounded a tenth over its recorded iterations
   (D3663); Cortex-M0 solves a Poisson problem at `f32`, a fixture per
-  solver within its 32 KiB at `size` (D3664). Sparse direct factorizations
-  and orderings, algebraic multigrid, eigensolvers, block and hierarchical
-  formats, incomplete factorizations with fill, sparse–sparse products and
+  solver within its 32 KiB at `size` (D3664). Fill-reducing
+  orderings, algebraic multigrid, eigensolvers, block and hierarchical
+  formats, incomplete factorizations with fill and
   complex elements are not covered.
 - **Small vectors, rotations and transforms.** `numeric/geometry` has
   vectors and matrices of two, three and four elements as plain structs

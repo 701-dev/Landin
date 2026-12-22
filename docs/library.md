@@ -5992,7 +5992,7 @@ the RV32 lanes record them as image limits.
 
 Sparse matrices over `f32` and `f64`, compressed by rows or by columns:
 a matrix is a view over the caller's three arrays, given as they stand
-or built from triplets. On the views are the products with
+or built from triplets. The views support sparse products, Cholesky, products with
 `numeric/dense`'s vectors and matrices, triangular solves, the Jacobi,
 symmetric Gauss–Seidel and zero-fill incomplete Cholesky and LU
 preconditioners, and the Krylov solvers: conjugate gradients, BiCGSTAB
@@ -6005,6 +6005,8 @@ and restarted GMRES. Nothing allocates.
 | `sparse.stored`, `sparse.major_count`, `sparse.minor_count` | How many elements a matrix stores, how many rows or columns it is compressed in, and the bound on its `indices`. |
 | `sparse.element`, `sparse.diagonal` | One element by row and column, 0 where none is stored, by a binary search; and a square matrix's diagonal written into a vector. |
 | `sparse.rows_from_triplets`, `sparse.columns_from_triplets`, `sparse.triplets_scratch` | A matrix built from triplets of row, column and value in any order, into the caller's three arrays, and the length of the scratch that takes. |
+| `sparse.product_stored`, `sparse.product` | Count the slots in a sparse product and form it by columns. |
+| `sparse.cholesky_stored`, `sparse.cholesky_scratch`, `sparse.cholesky` | Count the lower factor’s slots including fill, size the index workspace and factor a symmetric positive definite matrix in natural order. |
 | `sparse.multiply_vector` | `y ← α·A·x + β·y` for dense vectors `x` and `y`: the inner loop of every iterative solver. |
 | `sparse.multiply` | `C ← α·A·B + β·C` for a sparse `A` and dense `B` and `C` of any layout. |
 | `sparse.solve_triangular` | `x ← T⁻¹·x` in place for the triangle `T` of a square matrix, `dense.lower` or `dense.upper`, its diagonal `dense.stored` or `dense.unit`. |
@@ -6026,9 +6028,26 @@ columns, the same with rows and columns exchanged. The sorted indices
 let `sparse.element` find an element by a binary search and let a
 factorization merge two rows in order. The transpose is a view: a matrix
 laid out by rows is its transpose laid out by columns, over the same
-arrays. The form by columns with sorted indices is the one sparse direct
-factorizations take, so they can stand beside the iterative solvers on
-the same matrices; they are left for later.
+arrays.
+
+For two matrices by columns, `sparse.product_stored(a, b, marks)` counts
+the slots in A·B, including sums that cancel. Give `marks` one `usize` per
+row of A. Pass `sparse.product(a, b, starts, indices, values, marks, sums)`
+one start per column of B plus the end, one index and value per slot
+and one floating-point sum per row of A. For two inputs by rows, multiply
+their transposes in reverse order and transpose the result.
+
+For a symmetric positive definite A of order n, store its upper triangle
+by columns. `sparse.cholesky_stored(a, scratch)` counts the slots in L,
+including the diagonal and fill. Give `scratch` the `4*n` indices
+`sparse.cholesky_scratch(n)` specifies. Then
+`sparse.cholesky(a, starts, indices, values, scratch, sums)` takes n + 1
+starts, one index and value per slot and n floating-point sums. Both
+operations need separate inputs, output arrays and workspace. A missing
+diagonal or nonpositive pivot fails with `dense.not_positive_definite`.
+On success A = L·Lᵀ. To solve A·x = b, start x at b and call
+`sparse.solve_triangular(x, l, dense.lower, dense.stored)` followed by
+`sparse.solve_triangular(x, sparse.transposed(l), dense.upper, dense.stored)`.
 
 `sparse.rows_from_triplets` takes the triplets' rows, columns and values
 as three slices in any order. Triplets that name the same element are
@@ -6127,9 +6146,9 @@ image fits its 32 KiB at `size`. [The
 measurements](../compiler/tests/sparse/README.md) give the iteration counts
 and show how to time each case.
 
-Sparse direct factorizations and fill-reducing orderings, algebraic
+Fill-reducing orderings, algebraic
 multigrid, sparse eigensolvers, block and hierarchical formats,
-incomplete factorizations with fill, sparse–sparse products and complex
+incomplete factorizations with fill and complex
 elements are not here.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-sparse/main.ldn)

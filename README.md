@@ -354,7 +354,7 @@ What the library's namespaces hold:
 | `core`: systems and security | networking, serial line settings, random numbers, atomic cells, bit operations and byte order; SHA-2, SHA-3, SHAKE, BLAKE3, HMAC, HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519, written in Landin. Each `core` provider, the value through which a program reaches the host's I/O, time or other services, has a fake for testing. |
 | `core`: numbers | the elementary mathematical functions, and integers and rationals of any size |
 | `strings` | as available as `core`: Base64, hex, UUIDs, URLs, Unicode text, character encodings, numbers written for CLDR's locales and regular expressions |
-| `numeric`: linear algebra | dense vectors and matrices with LAPACK's factorizations, solves, least squares, eigenvalues and singular values, and a matrix's exponential and square root; optional worker teams for matrix products, triangular solves and LU, Cholesky and QR; sparse matrices and their iterative solvers; small vectors, rotations and transforms |
+| `numeric`: linear algebra | dense vectors and matrices with LAPACK's factorizations, solves, least squares, eigenvalues and singular values, and a matrix's exponential and square root; optional worker teams for matrix products, triangular solves and LU, Cholesky and QR; sparse products, Cholesky and iterative solvers; small vectors, rotations and transforms |
 | `numeric`: calculus and equations | roots, minima, derivatives and integrals of a function of one variable; polynomials and their roots; interpolation by polynomials and splines; minimization, least squares, nonlinear equations and linear programs; ordinary differential equations, stiff ones and events among them; partial differential equations by finite differences on grids and finite volumes on meshes of polygons and polyhedra |
 | `numeric`: data and signals | [dataframes](docs/library.md#numericdataframe) with nullable columns, filters, joins and weighted groups; statistics with the common distributions, their draws, the standard tests and linear regression; learning from data by clustering, principal components, nearest neighbours, regression, naive Bayes and decision trees; Fourier transforms, convolution and correlation; digital filters with their windows, FIR and IIR filtering and the design of both |
 | `numeric`: other | the special functions, complex numbers, and Q15 and Q31 fixed point |
@@ -375,7 +375,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R33.170 — Sparse direct methods.**
+**Next roadmap item: R33.180 — Constrained optimization (planned).**
 
 ## Questions, bugs and ideas
 
