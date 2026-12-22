@@ -2455,7 +2455,7 @@ completion and failure.
 
 ### R29.160 — Curve25519 in wider limbs
 
-Status: planned
+Status: active
 Depends on: R22.120
 Review: required
 
