@@ -1,20 +1,21 @@
 import core/mem
 import core/text
 
---- A descriptor, console or terminal operation failed.
+--- terminal or descriptor operation failed
 public io_error: atom
---- Ctrl-C or a read interrupted by the operating system.
+--- line read interrupted
 public interrupted: atom
---- An interactive prompt, keystroke or completion was invalid UTF-8 or contained controls.
+--- invalid UTF-8 or control character in interactive text
 public invalid_text: atom
---- The input or completion exceeded the remaining line capacity.
+--- input or completion exceeds the line capacity
 public full: atom
 --- Failures of a line read.
 public failure: type = io_error | interrupted | invalid_text | full
 
 --- Maximum line length in bytes, excluding the terminator.
 public capacity: usize = 4096
---- The first length bytes hold the result. eof distinguishes end of input from an empty line.
+--- The first length bytes hold the result. The eof flag distinguishes
+--- end of input from an empty line.
 public line: type = struct
     bytes: [capacity]u8
     length: usize
