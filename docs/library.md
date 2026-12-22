@@ -50,7 +50,7 @@ module's own section follows them, grouped by namespace.
 | Compute with complex numbers, or with Q15 and Q31 fractions | [numeric/complex](../numeric/complex), [numeric/fractional](../numeric/fractional) |
 | Solve linear systems, or work with vectors, matrices and rotations | [numeric/dense](../numeric/dense), [numeric/sparse](../numeric/sparse), [numeric/geometry](../numeric/geometry) |
 | Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
-| Describe data, test a hypothesis, or learn from data | [numeric/statistics](../numeric/statistics), [numeric/learn](../numeric/learn) |
+| Join or describe data, test a hypothesis, or learn from data | [numeric/dataframe](../numeric/dataframe), [numeric/statistics](../numeric/statistics), [numeric/learn](../numeric/learn) |
 | Solve a differential equation | [numeric/ode](../numeric/ode), [numeric/pde](../numeric/pde) |
 | Transform or filter a signal | [numeric/fourier](../numeric/fourier), [numeric/filter](../numeric/filter) |
 | Call a system's own interface directly | [platform/posix](../platform/posix), [platform/linux](../platform/linux), [platform/linux/numbers](../platform/linux/numbers), [platform/linux/vdso](../platform/linux/vdso), [platform/kqueue](../platform/kqueue), [platform/libc](../platform/libc), [platform/libc/entry](../platform/libc/entry), [platform/windows](../platform/windows), [platform/windows/sockets](../platform/windows/sockets) |
@@ -462,6 +462,7 @@ For numbers, the library covers:
   quantiles and draws, `numeric/distribution`; and statistics of data, their
   moments, quantiles and histograms, the standard tests and linear
   regression, `numeric/statistics`;
+- nullable columns, filters, joins and grouped summaries, `numeric/dataframe`;
 - vectors and matrices of two to four elements, rotations as matrices,
   quaternions and an axis and angle, rigid and affine transforms and a
   perspective projection, `numeric/geometry`.
@@ -4823,6 +4824,46 @@ gives NaN. Nothing allocates, and nothing keeps state but the caller's
 generator.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-distribution/main.ldn)
+
+## numeric/dataframe
+
+Keep one slice of `dataframe.cell(T)` per column, with the same row
+index across all columns. Read `value` only when `valid` is true.
+Between `csv.begin_row` and `csv.end_row`, call `integer_field` for
+an i64 column or `real_field` for an f64 column. Each consumes one
+field. An empty field, quoted or bare, gives null. A missing field or
+a number that `core/text` cannot parse raises `data.refused`. Check
+`csv.more` before closing the row to reject extra fields.
+
+To keep rows where a reading exceeds a threshold, give each boolean
+cell the reading's validity and the result of the comparison when
+valid. `filter` writes indices of true cells in order, skipping false
+and null. Use the indices to read any column. For two i64 key columns,
+`join` writes pairs of indices in left row order and then right row
+order. Two left rows and three right rows with the same key give six
+pairs. Null keys never match. Pass `keep_left` as true for a left join,
+where an unmatched row gets a null right index, or false for an inner join.
+
+`summarize` groups i64 keys in order of first appearance. All null keys
+share a group. Each result counts rows and non-null values separately.
+Only rows with both an f64 value and an f64 weight contribute to the
+weight total and weighted mean. Zero total gives a null mean. The
+[numerical rules](../numeric/statistics) of `weighted_moments_of` apply,
+with `data.refused` for negative or nonfinite contributing weights,
+overflow of their total or unequal column lengths.
+
+All three operations return the number of entries written. Use separate
+output and scratch buffers and discard their contents on `data.full` or
+any other failure. The join scans the right column per left key. Grouping
+can also take quadratic time and uses two f64 scratch slices, each as
+long as the largest group's number of complete pairs.
+
+[Executable example](../compiler/tests/fixtures/runtime/dataframe/main.ldn)
+
+The seven-row example checks its peak buffer storage on 64-bit targets. Its columns, mask,
+three indices, nine join pairs, four summaries and CSV and grouping
+scratch together occupy 856 bytes, excluding input, expected answers
+and fixed call frames.
 
 ## numeric/statistics
 
