@@ -1734,8 +1734,10 @@ buffer, as `core`'s is.
   rounds once, and a parameter outside its domain gives NaN (D3853).
   `numeric/statistics` has streaming and two-pass moments and covariances in
   accumulators whose empty value is `zeroed` (D3836), with SciPy's edge
-  values and adjusted skewness and kurtosis (D3837); quantiles of sorted
-  data and histograms, NumPy's exactly (D3838); the one-sample, paired,
+  values and adjusted skewness and kurtosis (D3837). It computes weighted
+  means and central sums through the fourth power, skipping zero weights.
+  Type-7 quantiles take sorted data or sort a copy in caller scratch.
+  Quantiles and histograms follow NumPy (D3838). Tests include the one-sample, paired,
   pooled and Welch t-tests and the chi-squared tests of fit and of
   independence, held to SciPy's definitions at 40 digits (D3846); the
   Mann–Whitney, Wilcoxon, Kruskal–Wallis and Spearman rank tests in the
@@ -1746,8 +1748,8 @@ buffer, as `core`'s is.
   least-squares regression by Householder QR with standard errors, R² and
   F, beside the straight line through pairs (D3850). The exact
   small-sample distributions of the Wilcoxon, Kruskal–Wallis and Spearman
-  statistics, the multivariate normal's distribution function, weighted
-  statistics, quantiles of unsorted data and F with infinite degrees are
+  statistics, the multivariate normal's distribution function and F with
+  infinite degrees are
   not covered.
 - **Learning from data.** `numeric/learn` takes samples by features as a
   `numeric/dense` matrix, classes counted from 0, generic over `f32` and

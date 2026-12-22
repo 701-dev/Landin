@@ -196,7 +196,7 @@ run: (item: type is math.floating, sorted: []mut item, values: []mut item,
                          item(5), item(5), item(7), item(9)]
     for x, i in expected do
         p := item(i) / item(8)
-        if statistics.quantile_unsorted(sample[0..<5], p, scratch[0..<6]) <> x then
+        if not (statistics.quantile_unsorted(sample[0..<5], p, scratch[0..<6]) == x) then
             failed = 31
             return
         end if

@@ -280,7 +280,7 @@ descriptive_central: (item: type is math.floating, mean: item, n: item,
     m2 = s2 - s1 * shift
     m3 = s3 - item(3) * shift * s2 + item(2) * n * shift_squared * shift
     m4 = s4 - item(4) * shift * s3 + item(6) * shift_squared * s2
-           - item(3) * n * shift_squared * shift_squared
+         - item(3) * n * shift_squared * shift_squared
 end descriptive_central
 
 --- Total weight, weighted mean and central sums Σw(x - mean)^k for

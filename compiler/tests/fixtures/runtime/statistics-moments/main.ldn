@@ -258,16 +258,16 @@ run: (item: type is math.floating, long: []mut item, offset: f64, modulus: u64, 
     half := item(1) / item(2)
     weights: [5]item = [half, item(1), item(3) * half, item(0), item(1)]
     m := statistics.weighted_moments_of(sample, weights)
-    if m.weight <> item(4) or m.mean <> item(9) / item(4)
-      or m.m2 <> item(139) / item(4) or m.m3 <> item(-297) / item(8)
-      or m.m4 <> item(28357) / item(64) then
+    if not (m.weight == item(4) and m.mean == item(9) / item(4)
+            and m.m2 == item(139) / item(4) and m.m3 == item(-297) / item(8)
+            and m.m4 == item(28357) / item(64)) then
         failed = 90
         return
     end if
-    for n in 0..<2 do
+    for n in 0..<usize(2) do
         empty := statistics.weighted_moments_of(sample[3..<3 + n], weights[3..<3 + n])
         if empty.weight <> item(0) or not (math.is_nan(empty.mean) and math.is_nan(empty.m2)
-          and math.is_nan(empty.m3) and math.is_nan(empty.m4)) then
+                                           and math.is_nan(empty.m3) and math.is_nan(empty.m4)) then
             failed = 91
             return
         end if

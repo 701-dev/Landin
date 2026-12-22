@@ -3346,13 +3346,19 @@ problems and distinguish iteration limits from convergence.
 
 ### R33.190 — Statistics
 
-Status: active
+Status: complete
 Depends on: R33.10
 
 Add weighted moments and unsorted quantiles.
 
 Exit evidence: compare statistics with exact rational examples and check
 zero weights, empty samples and tied observations.
+
+Done: `numeric/statistics` computes weighted central sums through the
+fourth power and sorts a copy in caller scratch for type-7 quantiles.
+Both widths match Python fractions and independently sorted ranks,
+including ties. The fixtures cover empty samples, zero and invalid
+weights, a masked NaN and the scratch boundary.
 
 ### R33.200 — Big integers
 
