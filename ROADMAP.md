@@ -3470,7 +3470,7 @@ rendered output for empty, constant and mixed-sign series.
 
 ### R33.230 — Python interoperability
 
-Status: planned
+Status: active
 Depends on: R33.210
 
 Exchange column buffers with a Python process using an explicit schema,
