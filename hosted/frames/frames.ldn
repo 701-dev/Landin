@@ -1,0 +1,156 @@
+import core/io
+
+linker.library("zstd")
+linker.library("lz4")
+
+--- Zstandard frame without an external dictionary.
+public zstandard: atom
+--- LZ4 frame without an external dictionary.
+public lz4: atom
+--- Wire format for encode and decode.
+public format: type = zstandard | lz4
+--- The codec rejected the stream or could not allocate its context.
+public codec_error: atom
+--- End of input inside a frame.
+public truncated: atom
+--- The next output chunk would exceed the remaining allowance.
+public limit: atom
+
+-- ZSTD_inBuffer and ZSTD_outBuffer each have three machine words:
+-- byte address, size and cursor. The library advances the two cursors.
+extern(c) link(symbol: "ZSTD_createCStream") zstd_create_cstream: () -> (ctx: usize)
+extern(c) link(symbol: "ZSTD_createDStream") zstd_create_dstream: () -> (ctx: usize)
+extern(c) link(symbol: "ZSTD_freeCStream") zstd_free_cstream: (ctx: usize) -> (rc: usize)
+extern(c) link(symbol: "ZSTD_freeDStream") zstd_free_dstream: (ctx: usize) -> (rc: usize)
+extern(c) link(symbol: "ZSTD_isError") zstd_is_error: (rc: usize) -> (bad: u32)
+extern(c) link(symbol: "ZSTD_DCtx_setParameter") zstd_dctx_set_parameter: (ctx: usize, key: i32, value: i32) -> (rc: usize)
+extern(c) link(symbol: "ZSTD_compressStream2") zstd_compress_stream2: (ctx: usize, dst: ptr mut usize, src: ptr mut usize, mode: i32) -> (rc: usize)
+extern(c) link(symbol: "ZSTD_decompressStream") zstd_decompress_stream: (ctx: usize, dst: ptr mut usize, src: ptr mut usize) -> (rc: usize)
+
+extern(c) link(symbol: "LZ4F_createCompressionContext") lz4f_create_compression_context: (ctx: ptr mut usize, version: u32) -> (rc: usize)
+extern(c) link(symbol: "LZ4F_createDecompressionContext") lz4f_create_decompression_context: (ctx: ptr mut usize, version: u32) -> (rc: usize)
+extern(c) link(symbol: "LZ4F_freeCompressionContext") lz4f_free_compression_context: (ctx: usize) -> (rc: usize)
+extern(c) link(symbol: "LZ4F_freeDecompressionContext") lz4f_free_decompression_context: (ctx: usize) -> (rc: usize)
+extern(c) link(symbol: "LZ4F_isError") lz4f_is_error: (rc: usize) -> (bad: u32)
+extern(c) link(symbol: "LZ4F_compressBegin") lz4f_compress_begin: (ctx: usize, dst: ptr mut u8, size: usize, prefs: usize) -> (rc: usize)
+extern(c) link(symbol: "LZ4F_compressUpdate") lz4f_compress_update: (ctx: usize, dst: ptr mut u8, size: usize, src: ptr u8, n: usize, opts: usize) -> (rc: usize)
+extern(c) link(symbol: "LZ4F_compressEnd") lz4f_compress_end: (ctx: usize, dst: ptr mut u8, size: usize, opts: usize) -> (rc: usize)
+extern(c) link(symbol: "LZ4F_decompress") lz4f_decompress: (ctx: usize, dst: ptr mut u8, size: ptr mut usize, src: ptr u8, n: ptr mut usize, opts: usize) -> (rc: usize)
+
+release: (ctx: usize, form: format, encoding: bool) -> none =
+    if form == zstandard then
+        if encoding then _ = zstd_free_cstream(ctx)
+        else _ = zstd_free_dstream(ctx) end if
+    else
+        if encoding then _ = lz4f_free_compression_context(ctx)
+        else _ = lz4f_free_decompression_context(ctx) end if
+    end if
+end release
+
+-- Default LZ4F blocks are 64 KiB. Allow the whole buffered block,
+-- its length and the frame footer even on the last short update.
+capacity: usize = 65568
+
+--- Write one frame, including its header and footer in the output limit.
+public encode: (incoming: type is io.reader, outgoing: type is io.writer,
+                reader: incoming, writer: outgoing, form: format,
+                input: io.file, output: io.file, maximum: usize)
+               -> none ! io.io_failed | codec_error | limit =
+    mut ctx: usize = 0
+    mut room := maximum
+    mut bytes: [8192]u8 = zeroed
+    mut result: [capacity]u8 = zeroed
+    if form == zstandard then
+        ctx = zstd_create_cstream()
+        fail codec_error when ctx == 0
+    else
+        fail codec_error when lz4f_is_error(lz4f_create_compression_context(addr ctx, 100)) <> 0
+    end if
+    defer release(ctx, form, true)
+    if form == lz4 then
+        size := lz4f_compress_begin(ctx, addr result[0], capacity, 0)
+        fail codec_error when lz4f_is_error(size) <> 0
+        fail limit when size > room
+        try io.write(writer, output, result[0..<size])
+        room -= size
+    end if
+    loop do
+        n := try io.read(reader, input, bytes)
+        fail io.io_failed when n > lenof bytes
+        mut src: [3]usize = [usize(addr bytes[0]), n, 0]
+        loop do
+            mut size: usize = 0
+            mut more: usize = 0
+            if form == zstandard then
+                mut dst: [3]usize = [usize(addr result[0]), capacity, 0]
+                mode: i32 = if n == 0 then 2 else 0 end if
+                more = zstd_compress_stream2(ctx, addr dst[0], addr src[0], mode)
+                fail codec_error when zstd_is_error(more) <> 0
+                size = dst[2]
+            else
+                if n == 0 then
+                    size = lz4f_compress_end(ctx, addr result[0], capacity, 0)
+                else
+                    size = lz4f_compress_update(ctx, addr result[0], capacity, addr bytes[0], n, 0)
+                end if
+                fail codec_error when lz4f_is_error(size) <> 0
+                src[2] = n
+            end if
+            fail limit when size > room
+            try io.write(writer, output, result[0..<size])
+            room -= size
+            break when src[2] == n and (n > 0 or more == 0)
+        end loop
+        return when n == 0
+    end loop
+end encode
+
+--- Expand complete, possibly concatenated frames under one output limit.
+public decode: (incoming: type is io.reader, outgoing: type is io.writer,
+                reader: incoming, writer: outgoing, form: format,
+                input: io.file, output: io.file, maximum: usize)
+               -> none ! io.io_failed | codec_error | truncated | limit =
+    mut ctx: usize = 0
+    if form == zstandard then
+        ctx = zstd_create_dstream()
+        fail codec_error when ctx == 0
+    else
+        fail codec_error when lz4f_is_error(lz4f_create_decompression_context(addr ctx, 100)) <> 0
+    end if
+    defer release(ctx, form, false)
+    if form == zstandard then
+        -- ZSTD_d_windowLogMax = 100. Refuse windows above 8 MiB.
+        fail codec_error when zstd_is_error(zstd_dctx_set_parameter(ctx, 100, 23)) <> 0
+    end if
+    mut room := maximum
+    mut bytes: [8192]u8 = zeroed
+    mut result: [8192]u8 = zeroed
+    mut more: usize = 1
+    loop do
+        n := try io.read(reader, input, bytes)
+        fail io.io_failed when n > lenof bytes
+        return when n == 0 and more == 0
+        mut src: [3]usize = [usize(addr bytes[0]), n, 0]
+        loop do
+            at := src[2]
+            mut size: usize = lenof result
+            if form == zstandard then
+                mut dst: [3]usize = [usize(addr result[0]), size, 0]
+                more = zstd_decompress_stream(ctx, addr dst[0], addr src[0])
+                fail codec_error when zstd_is_error(more) <> 0
+                size = dst[2]
+            else
+                mut used := n - at
+                more = lz4f_decompress(ctx, addr result[0], addr size, addr bytes[at], addr used, 0)
+                fail codec_error when lz4f_is_error(more) <> 0
+                src[2] += used
+            end if
+            fail truncated when n == 0 and size == 0 and more <> 0
+            fail codec_error when src[2] == at and size == 0 and n > 0
+            fail limit when size > room
+            try io.write(writer, output, result[0..<size])
+            room -= size
+            break when src[2] == n
+        end loop
+    end loop
+end decode

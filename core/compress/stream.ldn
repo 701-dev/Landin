@@ -224,3 +224,10 @@ distance_bits: (index: usize) -> (width: usize) =
     if index >= 4 then width = index / 2 - 1 end if
 end distance_bits
 magic: [3]usize = [31, 139, 8]
+
+--- The reflected CRC-32 used by gzip and ZIP.
+public crc32: (bytes: []u8) -> (value: u32) =
+    mut c := start()
+    update(c, gzip, bytes)
+    value = ~c.crc
+end crc32

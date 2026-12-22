@@ -1,0 +1,159 @@
+import core/cmp
+import core/compress
+import core/io
+import core/text
+
+--- Malformed or unsupported archive, including a failed checksum.
+public invalid: atom
+--- The archive, entry table or expanded bytes do not fit.
+public limit: atom
+
+--- One file to store. Names are UTF-8 bytes, never host paths.
+public file: type = struct
+    name: []u8
+    data: []u8
+end file
+
+--- Half-open ranges into the archive (name) and expanded buffer (data).
+public entry: type = struct
+    name_start: usize
+    name_end: usize
+    start: usize
+    stop: usize
+end entry
+
+-- Callers check the entire fixed header before accessing its fields.
+word: (b: []u8, p: usize) -> (v: usize) =
+    v = usize(b[p]) | (usize(b[p + 1]) << 8)
+end word
+
+long: (b: []u8, p: usize) -> (v: usize) =
+    v = word(b, p) | (word(b, p + 2) << 16)
+end long
+
+put: (b: []mut u8, p: usize, v: usize) -> none =
+    b[p] = u8(v & 255)
+    b[p + 1] = u8((v >> 8) & 255)
+    b[p + 2] = u8((v >> 16) & 255)
+    b[p + 3] = u8(v >> 24)
+end put
+
+check_name: (name: []u8) -> none ! invalid =
+    fail invalid when lenof name == 0 or lenof name > 65535 or not text.valid(name)
+    for b in name do fail invalid when b == 0 end for
+end check_name
+
+-- Reserve only ZIP32 offsets, leaving the ZIP64 sentinel unavailable.
+reserve: (b: []u8, inout at: usize, size: usize) -> none ! limit =
+    fail limit when size > lenof b - at or size > 0xfffffffe - at
+    at += size
+end reserve
+
+--- Write an ordered ZIP32 archive with stored entries and a fixed DOS date.
+public write: (files: []file, b: []mut u8) -> (used: usize) ! invalid | limit =
+    fail limit when lenof files >= 65535
+    used = 0
+    for f in files do
+        try check_name(f.name)
+        p := used
+        try reserve(b, used, 30 + lenof f.name)
+        try reserve(b, used, lenof f.data)
+        put(b, p, 0x04034b50)
+        put(b, p + 4, 0x08000014)
+        put(b, p + 8, 0)
+        b[p + 12] = 33
+        b[p + 13] = 0
+        put(b, p + 14, usize(compress.crc32(f.data)))
+        put(b, p + 18, lenof f.data)
+        put(b, p + 22, lenof f.data)
+        put(b, p + 26, lenof f.name)
+        for i in usize(0)..<lenof f.name do b[p + 30 + i] = f.name[i] end for
+        for i in usize(0)..<lenof f.data do b[p + 30 + lenof f.name + i] = f.data[i] end for
+    end for
+    directory := used
+    mut offset: usize = 0
+    for f in files do
+        p := used
+        try reserve(b, used, 46 + lenof f.name)
+        put(b, p, 0x02014b50)
+        b[p + 4] = 20
+        b[p + 5] = 0
+        for i in usize(0)..<26 do b[p + 6 + i] = b[offset + 4 + i] end for
+        for i in usize(32)..<42 do b[p + i] = 0 end for
+        b[p + 38] = 32
+        put(b, p + 42, offset)
+        for i in usize(0)..<lenof f.name do b[p + 46 + i] = f.name[i] end for
+        offset += 30 + lenof f.name + lenof f.data
+    end for
+    p := used
+    try reserve(b, used, 22)
+    put(b, p, 0x06054b50)
+    put(b, p + 4, 0)
+    put(b, p + 8, lenof files | ((lenof files) << 16))
+    put(b, p + 12, p - directory)
+    put(b, p + 16, directory)
+    b[p + 20] = 0
+    b[p + 21] = 0
+end write
+
+expand: (method: usize, packed: []u8, data: []mut u8, history: []mut u8) -> none ! invalid =
+    if method == 0 then
+        fail invalid when lenof packed <> lenof data
+        for i in usize(0)..<lenof data do data[i] = packed[i] end for
+    else
+        mut state: io.memory_space = zeroed
+        host := io.memory_over(state, [], [], packed, data, [])
+        compress.decode(host, host, compress.raw, io.input(host), io.out(host), history, lenof data)
+            else begin fail invalid end
+        fail invalid when state.output_used <> lenof data
+    end if
+end expand
+
+--- Read stored and deflated files in directory order, retaining duplicates.
+--- Supply 32768 bytes of history for deflated entries. Discard output on error.
+public read: (b: []u8, entries: []mut entry, data: []mut u8, history: []mut u8)
+             -> (count: usize) ! invalid | limit =
+    fail invalid when lenof b < 22 or lenof b >= 0xffffffff
+    e := lenof b - 22
+    fail invalid when long(b, e) <> 0x06054b50 or long(b, e + 4) <> 0 or word(b, e + 20) <> 0
+    count = word(b, e + 10)
+    fail invalid when count == 65535 or word(b, e + 8) <> count
+    fail limit when count > lenof entries
+    directory := long(b, e + 16)
+    fail invalid when directory > e or long(b, e + 12) <> e - directory
+    mut p := directory
+    mut used: usize = 0
+    for i in usize(0)..<count do
+        fail invalid when e - p < 46 or long(b, p) <> 0x02014b50
+        flags := word(b, p + 8)
+        method := word(b, p + 10)
+        fail invalid when (flags & 0xf7f9) <> 0 or (method <> 0 and method <> 8)
+        fail invalid when word(b, p + 34) <> 0
+        packed_size := long(b, p + 20)
+        size := long(b, p + 24)
+        names := word(b, p + 28)
+        tail := names + word(b, p + 30) + word(b, p + 32)
+        fail invalid when tail > e - p - 46 or size == 0xffffffff
+        name := b[p + 46..<p + 46 + names]
+        try check_name(name)
+        -- Local and directory headers must describe the same file.
+        q := long(b, p + 42)
+        fail invalid when q > directory or directory - q < 30 or long(b, q) <> 0x04034b50
+        fail invalid when word(b, q + 26) <> names or long(b, q + 6) <> long(b, p + 8)
+        fail invalid when long(b, q + 14) <> long(b, p + 16)
+        fail invalid when long(b, q + 18) <> packed_size or long(b, q + 22) <> size
+        skip := names + word(b, q + 28)
+        fail invalid when skip > directory - q - 30
+        first := q + 30 + skip
+        fail invalid when cmp.compare(name, b[q + 30..<q + 30 + names]) <> cmp.equal
+        fail invalid when packed_size > directory - first
+        fail limit when size > lenof data - used or (method == 8 and lenof history < 32768)
+        bytes := data[used..<used + size]
+        try expand(method, b[first..<first + packed_size], bytes, history)
+        fail invalid when usize(compress.crc32(bytes)) <> long(b, p + 16)
+        entries[i] = (name_start: p + 46, name_end: p + 46 + names, start: used, stop: used + size)
+        used += size
+        p += 46 + tail
+    end for
+    fail invalid when p <> e
+end read
