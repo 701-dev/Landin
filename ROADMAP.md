@@ -1075,7 +1075,7 @@ within 1.20 times on both hosts. Both checksums sped up at least
 The memory provider now moves disjoint blocks in bulk. The 1 KiB
 window test ran on Cortex-M0 and RV32 at size/auto. The focused
 timings, image sizes and none/off flash limits are in
-`compiler/tests/measure/library-costs.md`.
+`compiler/tests/measure/library-costs.md`. Gate run 51180372944 passed.
 
 ### R22.122 — `hosted/sqlite` without a copy or allocation a row
 
@@ -2491,7 +2491,8 @@ hosted curve scans now cover unoptimized products. The field proof
 covers both widths. Batch and scheduled crypto checks passed, as did
 all three native timing seeds on both hosts. The old cost table’s
 radix is corrected. Firmware examples fit. The existing RV32 image limit
-for the unoptimized signing erasure probe remains.
+for the unoptimized signing erasure probe remains. Gate run 51180372944
+passed.
 
 ### R29.170 — Portable ChaCha20-Poly1305 and AES-GCM at BearSSL's class
 
@@ -3428,6 +3429,7 @@ Cholesky factors by columns. On three pinned HB matrices the largest
 relative solve residual was 2.82e-15 against CXSparse's 2.82e-15.
 `compiler/tests/sparse/README.md` records fill and workspace.
 `runtime/sparse-direct` checks the counts, residuals and nonpositive pivots.
+Gate run 51180372944 passed.
 
 ### R33.180 — Constrained optimization
 
@@ -3446,7 +3448,8 @@ check the objective, feasibility, stationarity and complementarity.
 Separate runs exhaust zero and one iteration and keep an infeasible
 stationary point from counting as convergence. Splitting the two widths
 lets every optimized firmware image fit. Only the unoptimized f64
-images on ESP32-C3 and SiFive E exceed 32 KiB of flash.
+images on ESP32-C3 and SiFive E exceed 32 KiB of flash. Gate run
+51180372944 passed.
 
 ### R33.190 — Statistics
 
@@ -3480,6 +3483,7 @@ order. The same 54 Python vectors check both limb widths, sign extension
 and short writes that leave the buffer unchanged. Reusing the decoded
 integer keeps the table within its arena. All four Cortex-M0 profiles
 execute and the 28 fixture images fit. SR-2746 and SR-3240 remain open.
+Gate run 51180372944 passed.
 
 ### R33.210 — Dataframes
 
@@ -3514,7 +3518,8 @@ real columns into caller storage. The shared fixture compares every byte
 of both images for empty, all-null, constant and mixed-sign inputs,
 including tick positions and a gap. It checks counts at both endpoints
 and the interior edge. At none/off the fixture exceeds 32 KiB of flash
-on Cortex-M0 and both RV32 maps. Its three optimized profiles fit.
+on Cortex-M0 and both RV32 maps. Its three optimized profiles fit. Gate
+run 51180372944 passed.
 
 ### R33.230 — Python interoperability
 
@@ -3530,7 +3535,8 @@ report truncated input without publishing partial results.
 Done: `hosted/python` exchanges nullable dataframe columns with a Python
 process over pipes. A fixed byte vector and round trips preserve signed
 64-bit integers and binary64 values. Every truncated prefix fails with
-empty stdout and the destination cells unchanged.
+empty stdout and the destination cells unchanged. Gate run 51180372944
+passed.
 
 ### R33.240 — Flash storage
 
