@@ -994,7 +994,7 @@ boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R22.120 — The library measured again, with the application parts
 
-Status: planned
+Status: active
 Depends on: none
 
 The library's comparison has no operation for `core/compress`,
