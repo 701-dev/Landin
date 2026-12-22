@@ -1,0 +1,3 @@
+sqlite-insert 1712
+sqlite-point-select 1712
+sqlite-scan 1712

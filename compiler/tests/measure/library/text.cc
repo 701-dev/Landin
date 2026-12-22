@@ -33,6 +33,8 @@
 #include <unicode/ucasemap.h>
 #include <unicode/ucnv.h>
 #include <unicode/unum.h>
+#include <unicode/uscript.h>
+#include <unicode/ucpmap.h>
 #include <unicode/ustring.h>
 #include <unicode/utext.h>
 
@@ -658,6 +660,60 @@ static u64 pcre_log(size_t size, size_t reps, int which) {
     return h;
 }
 
+static u64 regex_script(size_t size, size_t reps, bool pcre) {
+    std::string source = make_unicode(size);
+    u64 h = fnv_basis;
+    if (pcre) {
+        pcre_check_utf(source);
+        // PCRE2 defaults a bare script name to Script_Extensions.
+        pcre2_code *re = pcre_compile("\\p{sc:Greek}+");
+        pcre2_match_data *md = pcre2_match_data_create_from_pattern(re, nullptr);
+        for (size_t rep = 0; rep < reps; rep++) fold_u64(h, pcre_count(re, md, source));
+        pcre2_match_data_free(md);
+        pcre2_code_free(re);
+    } else {
+        RE2 re("\\p{Greek}+");
+        if (!re.ok()) exit(1);
+        for (size_t rep = 0; rep < reps; rep++) fold_u64(h, re2_count(re, source));
+    }
+    return h;
+}
+
+static u64 unicode_script_lookup(size_t count, size_t reps) {
+    std::vector<UChar32> scalars(count);
+    u64 state = 0x5c71, h = fnv_basis;
+    for (auto &scalar : scalars) scalar = splitmix(state) % 0x3000;
+    UErrorCode e = U_ZERO_ERROR;
+    for (size_t rep = 0; rep < reps; rep++) {
+        u64 hits = 0;
+        for (auto scalar : scalars) hits += uscript_getScript(scalar, &e) == USCRIPT_GREEK;
+        icu_check(e, "uscript_getScript");
+        fold_u64(h, hits);
+    }
+    return h;
+}
+
+static u64 unicode_script_runs(UChar32 limit, size_t reps) {
+    UErrorCode e = U_ZERO_ERROR;
+    const UCPMap *map = u_getIntPropertyMap(UCHAR_SCRIPT, &e);
+    icu_check(e, "u_getIntPropertyMap");
+    u64 h = fnv_basis;
+    for (size_t rep = 0; rep < reps; rep++) {
+        u64 hits = 0;
+        UChar32 first = 0;
+        while (first < limit) {
+            uint32_t script;
+            UChar32 last = ucpmap_getRange(map, first, UCPMAP_RANGE_NORMAL, 0,
+                                            nullptr, nullptr, &script);
+            UChar32 stop = last < limit ? last + 1 : limit;
+            if (script == USCRIPT_GREEK) hits += stop - first;
+            first = stop;
+        }
+        fold_u64(h, hits);
+    }
+    return h;
+}
+
 static u64 locale_numbers(size_t count, size_t reps, bool decimals) {
     std::vector<int64_t> integers;
     std::vector<double> floats;
@@ -730,6 +786,10 @@ static const char *names[] = {
     "regex-replace@pcre2",
     "locale-integer-de",
     "locale-decimal-de",
+    "regex-script",
+    "regex-script@pcre2",
+    "unicode-script-lookup",
+    "unicode-script-runs",
 };
 static const int operations = sizeof names / sizeof names[0];
 
@@ -769,7 +829,11 @@ static u64 run(int index, bool stated, size_t reps) {
     case 28: return re2_log(size, reps, 3);
     case 29: return pcre_log(size, reps, 3);
     case 30: return locale_numbers(places, reps, false);
-    default: return locale_numbers(places, reps, true);
+    case 31: return locale_numbers(places, reps, true);
+    case 32: return regex_script(size, reps, false);
+    case 33: return regex_script(size, reps, true);
+    case 34: return unicode_script_lookup(count, reps);
+    default: return unicode_script_runs(stated ? 0x3000 : 0x400, reps);
     }
 }
 

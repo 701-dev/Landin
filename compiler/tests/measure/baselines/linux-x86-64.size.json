@@ -60,12 +60,12 @@
   "x86-64-v1/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 475697,
-    ".rodata": 5989,
+    ".text": 737128,
+    ".rodata": 7432,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -120,24 +120,24 @@
   "x86-64-v1/none-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1511479,
-    ".rodata": 145857,
+    ".text": 1523094,
+    ".rodata": 145929,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v1/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1296820,
-    ".rodata": 15020,
+    ".text": 1409646,
+    ".rodata": 16306,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -195,6 +195,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/none-all/script-table-default": {
+   "sections": {
+    ".text": 751091,
+    ".rodata": 55117,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/none-all/script-table-lean": {
+   "sections": {
+    ".text": 713359,
+    ".rodata": 3168,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -279,12 +299,12 @@
   "x86-64-v1/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 475697,
-    ".rodata": 5989,
+    ".text": 737128,
+    ".rodata": 7432,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -339,24 +359,24 @@
   "x86-64-v1/none-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1512259,
-    ".rodata": 145857,
+    ".text": 1524030,
+    ".rodata": 145929,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v1/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1299835,
-    ".rodata": 15020,
+    ".text": 1412776,
+    ".rodata": 16306,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 936,
-    ".data": 640,
+    ".data.rel.ro": 1120,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -414,6 +434,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/none-auto/script-table-default": {
+   "sections": {
+    ".text": 751091,
+    ".rodata": 55117,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/none-auto/script-table-lean": {
+   "sections": {
+    ".text": 713359,
+    ".rodata": 3168,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -499,12 +539,12 @@
   "x86-64-v1/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 476210,
-    ".rodata": 5989,
+    ".text": 738558,
+    ".rodata": 7432,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -559,24 +599,24 @@
   "x86-64-v1/none-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1513423,
-    ".rodata": 145857,
+    ".text": 1525194,
+    ".rodata": 145929,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v1/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1300388,
-    ".rodata": 15020,
+    ".text": 1414393,
+    ".rodata": 16306,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -634,6 +674,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/none-off/script-table-default": {
+   "sections": {
+    ".text": 751260,
+    ".rodata": 55117,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/none-off/script-table-lean": {
+   "sections": {
+    ".text": 713528,
+    ".rodata": 3168,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -718,12 +778,12 @@
   "x86-64-v1/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 129489,
-    ".rodata": 5542,
+    ".text": 202065,
+    ".rodata": 6972,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -778,24 +838,24 @@
   "x86-64-v1/size-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 409297,
-    ".rodata": 145039,
+    ".text": 412785,
+    ".rodata": 145111,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v1/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 314018,
-    ".rodata": 14472,
+    ".text": 342014,
+    ".rodata": 15758,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -853,6 +913,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/size-all/script-table-default": {
+   "sections": {
+    ".text": 206104,
+    ".rodata": 54617,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/size-all/script-table-lean": {
+   "sections": {
+    ".text": 197675,
+    ".rodata": 2680,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -937,12 +1017,12 @@
   "x86-64-v1/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 129489,
-    ".rodata": 5542,
+    ".text": 202065,
+    ".rodata": 6972,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -997,24 +1077,24 @@
   "x86-64-v1/size-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 410027,
-    ".rodata": 145039,
+    ".text": 413661,
+    ".rodata": 145111,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v1/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 310638,
-    ".rodata": 14472,
+    ".text": 338732,
+    ".rodata": 15758,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 936,
-    ".data": 640,
+    ".data.rel.ro": 1120,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -1072,6 +1152,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/size-auto/script-table-default": {
+   "sections": {
+    ".text": 206104,
+    ".rodata": 54617,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/size-auto/script-table-lean": {
+   "sections": {
+    ".text": 197675,
+    ".rodata": 2680,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -1157,12 +1257,12 @@
   "x86-64-v1/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 129985,
-    ".rodata": 5542,
+    ".text": 203035,
+    ".rodata": 6972,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -1217,24 +1317,24 @@
   "x86-64-v1/size-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 411222,
-    ".rodata": 145039,
+    ".text": 414856,
+    ".rodata": 145111,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v1/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 311184,
-    ".rodata": 14472,
+    ".text": 339680,
+    ".rodata": 15758,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -1292,6 +1392,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/size-off/script-table-default": {
+   "sections": {
+    ".text": 206290,
+    ".rodata": 54617,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/size-off/script-table-lean": {
+   "sections": {
+    ".text": 197861,
+    ".rodata": 2680,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -1376,12 +1496,12 @@
   "x86-64-v1/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 163476,
-    ".rodata": 5542,
+    ".text": 260436,
+    ".rodata": 6972,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -1436,24 +1556,24 @@
   "x86-64-v1/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 579540,
-    ".rodata": 145039,
+    ".text": 586388,
+    ".rodata": 145111,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v1/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 419476,
-    ".rodata": 14472,
+    ".text": 461524,
+    ".rodata": 15758,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -1511,6 +1631,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/speed-all/script-table-default": {
+   "sections": {
+    ".text": 299092,
+    ".rodata": 54617,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/speed-all/script-table-lean": {
+   "sections": {
+    ".text": 287572,
+    ".rodata": 2680,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -1595,12 +1735,12 @@
   "x86-64-v1/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 163476,
-    ".rodata": 5542,
+    ".text": 260436,
+    ".rodata": 6972,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -1655,24 +1795,24 @@
   "x86-64-v1/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 579540,
-    ".rodata": 145039,
+    ".text": 586388,
+    ".rodata": 145111,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v1/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 419476,
-    ".rodata": 14472,
+    ".text": 461524,
+    ".rodata": 15758,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -1730,6 +1870,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/speed-auto/script-table-default": {
+   "sections": {
+    ".text": 299092,
+    ".rodata": 54617,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/speed-auto/script-table-lean": {
+   "sections": {
+    ".text": 287572,
+    ".rodata": 2680,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -1815,12 +1975,12 @@
   "x86-64-v1/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 165026,
-    ".rodata": 5542,
+    ".text": 263010,
+    ".rodata": 6972,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -1875,24 +2035,24 @@
   "x86-64-v1/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 579426,
-    ".rodata": 145039,
+    ".text": 586146,
+    ".rodata": 145111,
     ".note.gnu.property": 48,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v1/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 416546,
-    ".rodata": 14472,
+    ".text": 460386,
+    ".rodata": 15758,
     ".note.gnu.property": 48,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -1950,6 +2110,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/speed-off/script-table-default": {
+   "sections": {
+    ".text": 299062,
+    ".rodata": 54617,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v1/speed-off/script-table-lean": {
+   "sections": {
+    ".text": 287542,
+    ".rodata": 2680,
+    ".note.gnu.property": 48,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -2034,12 +2214,12 @@
   "x86-64-v2/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 480093,
-    ".rodata": 6157,
+    ".text": 741524,
+    ".rodata": 7600,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -2094,24 +2274,24 @@
   "x86-64-v2/none-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1515875,
-    ".rodata": 146029,
+    ".text": 1527490,
+    ".rodata": 146097,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v2/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1301216,
-    ".rodata": 15192,
+    ".text": 1414042,
+    ".rodata": 16474,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -2169,6 +2349,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/none-all/script-table-default": {
+   "sections": {
+    ".text": 755487,
+    ".rodata": 55289,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/none-all/script-table-lean": {
+   "sections": {
+    ".text": 717755,
+    ".rodata": 3336,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -2253,12 +2453,12 @@
   "x86-64-v2/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 480093,
-    ".rodata": 6157,
+    ".text": 741524,
+    ".rodata": 7600,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -2313,24 +2513,24 @@
   "x86-64-v2/none-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1516655,
-    ".rodata": 146029,
+    ".text": 1528426,
+    ".rodata": 146097,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v2/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1304231,
-    ".rodata": 15192,
+    ".text": 1417172,
+    ".rodata": 16474,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 936,
-    ".data": 640,
+    ".data.rel.ro": 1120,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -2388,6 +2588,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/none-auto/script-table-default": {
+   "sections": {
+    ".text": 755487,
+    ".rodata": 55289,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/none-auto/script-table-lean": {
+   "sections": {
+    ".text": 717755,
+    ".rodata": 3336,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -2473,12 +2693,12 @@
   "x86-64-v2/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 480606,
-    ".rodata": 6157,
+    ".text": 742954,
+    ".rodata": 7600,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -2533,24 +2753,24 @@
   "x86-64-v2/none-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1517819,
-    ".rodata": 146029,
+    ".text": 1529590,
+    ".rodata": 146097,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v2/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1304784,
-    ".rodata": 15192,
+    ".text": 1418789,
+    ".rodata": 16474,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -2608,6 +2828,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/none-off/script-table-default": {
+   "sections": {
+    ".text": 755656,
+    ".rodata": 55289,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/none-off/script-table-lean": {
+   "sections": {
+    ".text": 717924,
+    ".rodata": 3336,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -2692,12 +2932,12 @@
   "x86-64-v2/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 131152,
-    ".rodata": 5702,
+    ".text": 203728,
+    ".rodata": 7132,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -2752,24 +2992,24 @@
   "x86-64-v2/size-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 410960,
-    ".rodata": 145203,
+    ".text": 414448,
+    ".rodata": 145271,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v2/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 315681,
-    ".rodata": 14636,
+    ".text": 343677,
+    ".rodata": 15918,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -2827,6 +3067,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/size-all/script-table-default": {
+   "sections": {
+    ".text": 207767,
+    ".rodata": 54781,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/size-all/script-table-lean": {
+   "sections": {
+    ".text": 199338,
+    ".rodata": 2840,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -2911,12 +3171,12 @@
   "x86-64-v2/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 131152,
-    ".rodata": 5702,
+    ".text": 203728,
+    ".rodata": 7132,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -2971,24 +3231,24 @@
   "x86-64-v2/size-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 411690,
-    ".rodata": 145203,
+    ".text": 415324,
+    ".rodata": 145271,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v2/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 312301,
-    ".rodata": 14636,
+    ".text": 340395,
+    ".rodata": 15918,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 936,
-    ".data": 640,
+    ".data.rel.ro": 1120,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -3046,6 +3306,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/size-auto/script-table-default": {
+   "sections": {
+    ".text": 207767,
+    ".rodata": 54781,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/size-auto/script-table-lean": {
+   "sections": {
+    ".text": 199338,
+    ".rodata": 2840,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -3131,12 +3411,12 @@
   "x86-64-v2/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 131648,
-    ".rodata": 5702,
+    ".text": 204698,
+    ".rodata": 7132,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -3191,24 +3471,24 @@
   "x86-64-v2/size-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 412885,
-    ".rodata": 145203,
+    ".text": 416519,
+    ".rodata": 145271,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v2/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 312847,
-    ".rodata": 14636,
+    ".text": 341343,
+    ".rodata": 15918,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -3266,6 +3546,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/size-off/script-table-default": {
+   "sections": {
+    ".text": 207953,
+    ".rodata": 54781,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/size-off/script-table-lean": {
+   "sections": {
+    ".text": 199524,
+    ".rodata": 2840,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -3350,12 +3650,12 @@
   "x86-64-v2/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 166228,
-    ".rodata": 5702,
+    ".text": 263188,
+    ".rodata": 7132,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -3410,24 +3710,24 @@
   "x86-64-v2/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 587284,
-    ".rodata": 145203,
+    ".text": 594132,
+    ".rodata": 145271,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v2/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 426644,
-    ".rodata": 14636,
+    ".text": 468692,
+    ".rodata": 15918,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -3485,6 +3785,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/speed-all/script-table-default": {
+   "sections": {
+    ".text": 301844,
+    ".rodata": 54781,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/speed-all/script-table-lean": {
+   "sections": {
+    ".text": 290324,
+    ".rodata": 2840,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -3569,12 +3889,12 @@
   "x86-64-v2/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 166228,
-    ".rodata": 5702,
+    ".text": 263188,
+    ".rodata": 7132,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -3629,24 +3949,24 @@
   "x86-64-v2/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 587284,
-    ".rodata": 145203,
+    ".text": 594132,
+    ".rodata": 145271,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v2/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 426644,
-    ".rodata": 14636,
+    ".text": 468692,
+    ".rodata": 15918,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -3704,6 +4024,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/speed-auto/script-table-default": {
+   "sections": {
+    ".text": 301844,
+    ".rodata": 54781,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/speed-auto/script-table-lean": {
+   "sections": {
+    ".text": 290324,
+    ".rodata": 2840,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -3789,12 +4129,12 @@
   "x86-64-v2/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 167778,
-    ".rodata": 5702,
+    ".text": 265762,
+    ".rodata": 7132,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -3849,24 +4189,24 @@
   "x86-64-v2/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 587106,
-    ".rodata": 145203,
+    ".text": 593826,
+    ".rodata": 145271,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v2/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 423650,
-    ".rodata": 14636,
+    ".text": 467490,
+    ".rodata": 15918,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -3924,6 +4264,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/speed-off/script-table-default": {
+   "sections": {
+    ".text": 301814,
+    ".rodata": 54781,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v2/speed-off/script-table-lean": {
+   "sections": {
+    ".text": 290294,
+    ".rodata": 2840,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -4008,12 +4368,12 @@
   "x86-64-v3/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 481427,
-    ".rodata": 6217,
+    ".text": 742837,
+    ".rodata": 7660,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -4068,24 +4428,24 @@
   "x86-64-v3/none-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1516313,
-    ".rodata": 146089,
+    ".text": 1527928,
+    ".rodata": 146157,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v3/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1302796,
-    ".rodata": 15252,
+    ".text": 1415440,
+    ".rodata": 16534,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -4143,6 +4503,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/none-all/script-table-default": {
+   "sections": {
+    ".text": 757425,
+    ".rodata": 55349,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/none-all/script-table-lean": {
+   "sections": {
+    ".text": 720221,
+    ".rodata": 3396,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -4227,12 +4607,12 @@
   "x86-64-v3/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 481427,
-    ".rodata": 6217,
+    ".text": 742837,
+    ".rodata": 7660,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -4287,24 +4667,24 @@
   "x86-64-v3/none-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1517093,
-    ".rodata": 146089,
+    ".text": 1528864,
+    ".rodata": 146157,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v3/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1305811,
-    ".rodata": 15252,
+    ".text": 1418570,
+    ".rodata": 16534,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 936,
-    ".data": 640,
+    ".data.rel.ro": 1120,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -4362,6 +4742,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/none-auto/script-table-default": {
+   "sections": {
+    ".text": 757425,
+    ".rodata": 55349,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/none-auto/script-table-lean": {
+   "sections": {
+    ".text": 720221,
+    ".rodata": 3396,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -4447,12 +4847,12 @@
   "x86-64-v3/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 481940,
-    ".rodata": 6217,
+    ".text": 744267,
+    ".rodata": 7660,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -4507,24 +4907,24 @@
   "x86-64-v3/none-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1518257,
-    ".rodata": 146089,
+    ".text": 1530028,
+    ".rodata": 146157,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v3/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1306364,
-    ".rodata": 15252,
+    ".text": 1420187,
+    ".rodata": 16534,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -4582,6 +4982,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/none-off/script-table-default": {
+   "sections": {
+    ".text": 757594,
+    ".rodata": 55349,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/none-off/script-table-lean": {
+   "sections": {
+    ".text": 720390,
+    ".rodata": 3396,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -4666,12 +5086,12 @@
   "x86-64-v3/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 131846,
-    ".rodata": 5758,
+    ".text": 204418,
+    ".rodata": 7188,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -4726,24 +5146,24 @@
   "x86-64-v3/size-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 411584,
-    ".rodata": 145259,
+    ".text": 415072,
+    ".rodata": 145327,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v3/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 316351,
-    ".rodata": 14692,
+    ".text": 344329,
+    ".rodata": 15974,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -4801,6 +5221,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/size-all/script-table-default": {
+   "sections": {
+    ".text": 208465,
+    ".rodata": 54837,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/size-all/script-table-lean": {
+   "sections": {
+    ".text": 200036,
+    ".rodata": 2896,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -4885,12 +5325,12 @@
   "x86-64-v3/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 131846,
-    ".rodata": 5758,
+    ".text": 204418,
+    ".rodata": 7188,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -4945,24 +5385,24 @@
   "x86-64-v3/size-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 412314,
-    ".rodata": 145259,
+    ".text": 415948,
+    ".rodata": 145327,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v3/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 312971,
-    ".rodata": 14692,
+    ".text": 341047,
+    ".rodata": 15974,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 936,
-    ".data": 640,
+    ".data.rel.ro": 1120,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -5020,6 +5460,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/size-auto/script-table-default": {
+   "sections": {
+    ".text": 208465,
+    ".rodata": 54837,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/size-auto/script-table-lean": {
+   "sections": {
+    ".text": 200036,
+    ".rodata": 2896,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -5105,12 +5565,12 @@
   "x86-64-v3/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 132342,
-    ".rodata": 5758,
+    ".text": 205388,
+    ".rodata": 7188,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -5165,24 +5625,24 @@
   "x86-64-v3/size-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 413512,
-    ".rodata": 145259,
+    ".text": 417146,
+    ".rodata": 145327,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v3/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 313520,
-    ".rodata": 14692,
+    ".text": 341998,
+    ".rodata": 15974,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -5240,6 +5700,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/size-off/script-table-default": {
+   "sections": {
+    ".text": 208651,
+    ".rodata": 54837,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/size-off/script-table-lean": {
+   "sections": {
+    ".text": 200222,
+    ".rodata": 2896,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -5324,12 +5804,12 @@
   "x86-64-v3/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 167060,
-    ".rodata": 5758,
+    ".text": 264084,
+    ".rodata": 7188,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -5384,24 +5864,24 @@
   "x86-64-v3/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 588244,
-    ".rodata": 145259,
+    ".text": 595092,
+    ".rodata": 145327,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v3/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 427412,
-    ".rodata": 14692,
+    ".text": 469332,
+    ".rodata": 15974,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -5459,6 +5939,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/speed-all/script-table-default": {
+   "sections": {
+    ".text": 302612,
+    ".rodata": 54837,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/speed-all/script-table-lean": {
+   "sections": {
+    ".text": 291156,
+    ".rodata": 2896,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -5543,12 +6043,12 @@
   "x86-64-v3/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 167060,
-    ".rodata": 5758,
+    ".text": 264084,
+    ".rodata": 7188,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -5603,24 +6103,24 @@
   "x86-64-v3/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 588244,
-    ".rodata": 145259,
+    ".text": 595092,
+    ".rodata": 145327,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v3/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 427412,
-    ".rodata": 14692,
+    ".text": 469332,
+    ".rodata": 15974,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -5678,6 +6178,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/speed-auto/script-table-default": {
+   "sections": {
+    ".text": 302612,
+    ".rodata": 54837,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/speed-auto/script-table-lean": {
+   "sections": {
+    ".text": 291156,
+    ".rodata": 2896,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -5763,12 +6283,12 @@
   "x86-64-v3/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 168610,
-    ".rodata": 5758,
+    ".text": 266658,
+    ".rodata": 7188,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -5823,24 +6343,24 @@
   "x86-64-v3/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 588258,
-    ".rodata": 145259,
+    ".text": 594978,
+    ".rodata": 145327,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v3/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 424482,
-    ".rodata": 14692,
+    ".text": 468194,
+    ".rodata": 15974,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -5898,6 +6418,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/speed-off/script-table-default": {
+   "sections": {
+    ".text": 302582,
+    ".rodata": 54837,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v3/speed-off/script-table-lean": {
+   "sections": {
+    ".text": 291126,
+    ".rodata": 2896,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -5982,12 +6522,12 @@
   "x86-64-v4/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 482835,
-    ".rodata": 6273,
+    ".text": 744245,
+    ".rodata": 7716,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -6042,24 +6582,24 @@
   "x86-64-v4/none-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1517721,
-    ".rodata": 146145,
+    ".text": 1529336,
+    ".rodata": 146217,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v4/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1304204,
-    ".rodata": 15308,
+    ".text": 1416848,
+    ".rodata": 16594,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -6117,6 +6657,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/none-all/script-table-default": {
+   "sections": {
+    ".text": 758833,
+    ".rodata": 55405,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/none-all/script-table-lean": {
+   "sections": {
+    ".text": 721629,
+    ".rodata": 3456,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -6201,12 +6761,12 @@
   "x86-64-v4/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 482835,
-    ".rodata": 6273,
+    ".text": 744245,
+    ".rodata": 7716,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -6261,24 +6821,24 @@
   "x86-64-v4/none-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1518501,
-    ".rodata": 146145,
+    ".text": 1530272,
+    ".rodata": 146217,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v4/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1307219,
-    ".rodata": 15308,
+    ".text": 1419978,
+    ".rodata": 16594,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 936,
-    ".data": 640,
+    ".data.rel.ro": 1120,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -6336,6 +6896,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/none-auto/script-table-default": {
+   "sections": {
+    ".text": 758833,
+    ".rodata": 55405,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/none-auto/script-table-lean": {
+   "sections": {
+    ".text": 721629,
+    ".rodata": 3456,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -6421,12 +7001,12 @@
   "x86-64-v4/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 483348,
-    ".rodata": 6273,
+    ".text": 745675,
+    ".rodata": 7716,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -6481,24 +7061,24 @@
   "x86-64-v4/none-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1519665,
-    ".rodata": 146145,
+    ".text": 1531436,
+    ".rodata": 146217,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v4/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1307772,
-    ".rodata": 15308,
+    ".text": 1421595,
+    ".rodata": 16594,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -6556,6 +7136,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/none-off/script-table-default": {
+   "sections": {
+    ".text": 759002,
+    ".rodata": 55405,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/none-off/script-table-lean": {
+   "sections": {
+    ".text": 721798,
+    ".rodata": 3456,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -6640,12 +7240,12 @@
   "x86-64-v4/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 132228,
-    ".rodata": 5814,
+    ".text": 204800,
+    ".rodata": 7244,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -6700,24 +7300,24 @@
   "x86-64-v4/size-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 411966,
-    ".rodata": 145315,
+    ".text": 415454,
+    ".rodata": 145387,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v4/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 316733,
-    ".rodata": 14748,
+    ".text": 344711,
+    ".rodata": 16034,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -6775,6 +7375,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/size-all/script-table-default": {
+   "sections": {
+    ".text": 208847,
+    ".rodata": 54893,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/size-all/script-table-lean": {
+   "sections": {
+    ".text": 200418,
+    ".rodata": 2956,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -6859,12 +7479,12 @@
   "x86-64-v4/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 132228,
-    ".rodata": 5814,
+    ".text": 204800,
+    ".rodata": 7244,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -6919,24 +7539,24 @@
   "x86-64-v4/size-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 412696,
-    ".rodata": 145315,
+    ".text": 416330,
+    ".rodata": 145387,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v4/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 313353,
-    ".rodata": 14748,
+    ".text": 341429,
+    ".rodata": 16034,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 936,
-    ".data": 640,
+    ".data.rel.ro": 1120,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -6994,6 +7614,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/size-auto/script-table-default": {
+   "sections": {
+    ".text": 208847,
+    ".rodata": 54893,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/size-auto/script-table-lean": {
+   "sections": {
+    ".text": 200418,
+    ".rodata": 2956,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -7079,12 +7719,12 @@
   "x86-64-v4/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 132724,
-    ".rodata": 5814,
+    ".text": 205770,
+    ".rodata": 7244,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -7139,24 +7779,24 @@
   "x86-64-v4/size-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 413894,
-    ".rodata": 145315,
+    ".text": 417528,
+    ".rodata": 145387,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v4/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 313902,
-    ".rodata": 14748,
+    ".text": 342380,
+    ".rodata": 16034,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -7214,6 +7854,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/size-off/script-table-default": {
+   "sections": {
+    ".text": 209033,
+    ".rodata": 54893,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/size-off/script-table-lean": {
+   "sections": {
+    ".text": 200604,
+    ".rodata": 2956,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -7298,12 +7958,12 @@
   "x86-64-v4/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 167572,
-    ".rodata": 5814,
+    ".text": 264596,
+    ".rodata": 7244,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -7358,24 +8018,24 @@
   "x86-64-v4/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 588756,
-    ".rodata": 145315,
+    ".text": 595604,
+    ".rodata": 145387,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v4/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 427924,
-    ".rodata": 14748,
+    ".text": 469844,
+    ".rodata": 16034,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -7433,6 +8093,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/speed-all/script-table-default": {
+   "sections": {
+    ".text": 303124,
+    ".rodata": 54893,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/speed-all/script-table-lean": {
+   "sections": {
+    ".text": 291668,
+    ".rodata": 2956,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -7517,12 +8197,12 @@
   "x86-64-v4/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 167572,
-    ".rodata": 5814,
+    ".text": 264596,
+    ".rodata": 7244,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 72,
-    ".data": 384,
+    ".data.rel.ro": 392,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -7577,24 +8257,24 @@
   "x86-64-v4/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 588756,
-    ".rodata": 145315,
+    ".text": 595604,
+    ".rodata": 145387,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 240,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v4/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 427924,
-    ".rodata": 14748,
+    ".text": 469844,
+    ".rodata": 16034,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 120,
-    ".data": 640,
+    ".data.rel.ro": 176,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -7652,6 +8332,26 @@
     ".tbss": 4,
     ".data.rel.ro": 72,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/speed-auto/script-table-default": {
+   "sections": {
+    ".text": 303124,
+    ".rodata": 54893,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/speed-auto/script-table-lean": {
+   "sections": {
+    ".text": 291668,
+    ".rodata": 2956,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 48,
+    ".data": 2360,
     ".bss": 408
    }
   },
@@ -7737,12 +8437,12 @@
   "x86-64-v4/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 169122,
-    ".rodata": 5814,
+    ".text": 267170,
+    ".rodata": 7244,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 264,
-    ".data": 384,
+    ".data.rel.ro": 584,
+    ".data": 480,
     ".bss": 408
    }
   },
@@ -7797,24 +8497,24 @@
   "x86-64-v4/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 588770,
-    ".rodata": 145315,
+    ".text": 595490,
+    ".rodata": 145387,
     ".note.gnu.property": 64,
     ".tbss": 4,
     ".data.rel.ro": 464,
-    ".data": 9856,
+    ".data": 9904,
     ".bss": 408
    }
   },
   "x86-64-v4/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 424994,
-    ".rodata": 14748,
+    ".text": 468706,
+    ".rodata": 16034,
     ".note.gnu.property": 64,
     ".tbss": 4,
-    ".data.rel.ro": 1160,
-    ".data": 640,
+    ".data.rel.ro": 1280,
+    ".data": 1120,
     ".bss": 408
    }
   },
@@ -7872,6 +8572,26 @@
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/speed-off/script-table-default": {
+   "sections": {
+    ".text": 303094,
+    ".rodata": 54893,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 7976,
+    ".bss": 408
+   }
+  },
+  "x86-64-v4/speed-off/script-table-lean": {
+   "sections": {
+    ".text": 291638,
+    ".rodata": 2956,
+    ".note.gnu.property": 64,
+    ".data.rel.ro": 96,
+    ".data": 2360,
     ".bss": 408
    }
   },

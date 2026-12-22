@@ -1,0 +1,64 @@
+import core/io
+import core/text
+import hosted/blocking
+
+bad_operation: atom
+
+-- As in core/tls's record tests, install a disposable traffic key in
+-- each direction. Keep the sequence counters across records.
+transfer: (aes: bool, n: usize, reps: usize) -> (total: u64) ! ... =
+    mut sender: stream = zeroed
+    mut receiver: stream = zeroed
+    defer wipe(sender)
+    defer wipe(receiver)
+    sender.live = true
+    receiver.live = true
+    sender.tx.aes = aes
+    receiver.rx.aes = aes
+    sender.tx.key[0] = 1
+    receiver.rx.key[0] = 1
+    mut data: [16384]u8 = zeroed
+    mut received: [16384]u8 = zeroed
+    mut wire: [16645]u8 = zeroed
+    mut errors: [1]u8 = zeroed
+    mut reply: [1]u8 = zeroed
+    for i in usize(0)..<n do data[i] = u8(i % 256) end for
+    total = 0
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut sent: io.memory_space = zeroed
+        source := io.memory_over(sent, [], [], "", wire, errors)
+        output: any io.world = any(addr source)
+        tx: transport = (reader: output, input: output.input(), writer: output, output: output.out())
+        try write(sender, tx, data[0..<n])
+        mut state: io.memory_space = zeroed
+        host := io.memory_over(state, [], [], wire[0..<sent.output_used], reply, errors)
+        world: any io.world = any(addr host)
+        rx: transport = (reader: world, input: world.input(), writer: world, output: world.out())
+        count := try read(receiver, rx, received)
+        fail bad_operation when count <> n
+        for i in usize(0)..<n do
+            fail bad_operation when received[i] <> data[i]
+            total += u64(received[i])
+        end for
+    end for
+end transfer
+
+public main: () -> (code: i32) =
+    code = 1
+    host := blocking.new()
+    op := text.os_string_bytes(io.argument(host, 0) else begin return end)
+    reps := text.parse_usize(text.os_string_bytes(io.argument(host, 1) else begin return end)) else begin return end
+    n: usize = if text.equal_bytes(op, "tls-small") then 64 else 16384 end if
+    mut sum: u64 = 0
+    if text.equal_bytes(op, "tls-memory") then
+        sum = 2 * u64(sizeof stream)
+    else
+        sum = transfer(text.equal_bytes(op, "tls-aes"), n, reps) else begin return end
+    end if
+    mut storage: [128]u8 = zeroed
+    mut line := text.over(storage)
+    text.format(line, "{} {}\n", [any(addr op), any(addr sum)]) else begin return end
+    io.write(host, io.out(host), text.used(line)) else begin return end
+    code = 0
+end main

@@ -452,7 +452,7 @@ takes it to the routine.
 ## The library
 
 The library's own code is measured the same way, so that a later change
-to it is held as the compiler's emission is. Each part of the library has
+to it is held as the compiler's emission is. Each of the seven self-contained parts has
 one hosted workload, `library-PART`, whose program
 `runtime/measure-library-PART` runs each of the part's operations: the
 numbers (`core/math`, `numeric/complex`, `numeric/special`, `core/big`,
@@ -463,8 +463,12 @@ text (`core/text`, `strings/unicode`, `strings/encoding`, `strings/regex`,
 SipHash, `core/bits`, `core/random`, the allocators and `hosted/heap`),
 wire (`core/json`, `core/cbor`, `core/msgpack`, `core/csv`, `core/toml`,
 `core/data/xml`, `strings/base64`, `strings/hex`, `strings/url` and
-`core/date`'s text) and crypto (`core/sha2`, `core/sha3`, `core/blake3`,
-`core/hmac`, `core/chacha`, `core/gcm` and `core/curve25519`).
+`core/date`'s text, and `core/compress`) and crypto (`core/sha2`, `core/sha3`, `core/blake3`,
+`core/hmac`, `core/chacha`, `core/gcm`, `core/curve25519`, `core/x509`,
+`hosted/trust` and `core/tls`).
+Every firmware workload must fit every firmware target and level so that
+the same programs can be compared on the smallest board and its larger
+counterparts. A hosted size probe has no such constraint.
 Two firmware workloads, `library-float` and `library-integer`, run the
 freestanding parts that fit the 32 KiB reference. They are in the sets of
 `workloads.json`, so their size, instructions, wall time and cycles are
@@ -523,6 +527,47 @@ no library has it, each at nixpkgs' version at `flake.lock`'s revision,
 built with `-O2 -march=native` and held to one thread (D4059); D6917
 names the wire and crypto parts' references, with portable C libraries
 beside accelerated ones for crypto.
+
+The native comparison reports compression, Unicode scripts, X.509, TLS
+and SQL separately so their ratios leave the earlier means unchanged.
+Select them with `--part wire`, `--part text`, `--part crypto` or
+`--part sql`. The two SQL programs link the same SQLite from the flake
+and use an in-memory table. Each statement is prepared for one execution.
+The point and scan setup includes populating the table. The SQL driver
+lives under `compiler/tests/measure/library/runtime/` because the other
+hosted targets need no SQLite installation.
+
+The wire run records the log's compressed length for Landin, zlib at
+level 1 with fixed codes and zlib's default. Separate native programs
+round-trip the same message through Landin and static miniz. The text
+run builds the same ASCII pattern with lean and default regex options.
+The hosted size lane also measures both script variants at every
+level and profile. The sizes include the whole linked programs. Their differences include
+any code and tables the options bring in.
+
+The TLS and X.509 comparisons build portable and dispatched wolfSSL as
+separate executables, plus OpenSSL. Use `--wolfssl-flake PATH` to test a
+local flake providing both `wolfssl-portable` and `wolfssl`. The programs
+share the disposable TLS peer's Ed25519 identity and validation time.
+Parsing alone includes Landin's certificate policy checks. The trust
+lookup reads a singleton PEM bundle. OpenSSL queries a preloaded store by subject and checks the returned
+certificate. Landin scans the PEM and wolfSSL decodes it on each lookup.
+Each chain operation loads its anchor per repetition. The wolfSSL
+certificate manager checks signatures and dates, while OpenSSL and
+Landin also check the DNS name. All three handshakes check the peer
+name and stop when both peers finish. Landin replays the deterministic
+first flight from setup to let the two peers run consecutively.
+Record drivers send and check one record per repetition. The Landin
+driver installs test traffic keys and the C drivers negotiate them in
+setup. Separate programs compile the unmodified private parser and
+record sources with their drivers.
+
+`connected_pair_bytes` records two Landin stream values or the net
+requested heap bytes for two connected C peers after one warm-up pair.
+The latter excludes shared contexts and allocator overhead. OpenSSL
+includes its BIO buffers, while wolfSSL's caller-supplied transport and
+Landin's in-memory transport are outside the count. Neither figure
+measures peak handshake stack use.
 
 The run also says what the system did for each operation, a rep at a
 time, Landin's program's and the reference's: the memory calls `mmap`,

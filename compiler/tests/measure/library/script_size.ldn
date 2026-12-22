@@ -1,0 +1,23 @@
+-- Keep the pattern and program identical. Only the table selection changes.
+import strings/regex
+import hosted/heap
+
+option lean: bool = false
+fixed if lean then
+    options: () -> (value: regex.options) =
+        value = regex.lean()
+    end options
+else
+    options: () -> (value: regex.options) =
+        value = regex.defaults()
+    end options
+end if
+
+public main: () -> (code: i32) =
+    code = 1
+    memory := heap.new()
+    settings := options()
+    mut pattern := regex.compile_with(memory, "[a-z]+", settings) else begin return end
+    defer regex.release(pattern, memory)
+    if regex.is_match(pattern, "landin") then code = 0 end if
+end main

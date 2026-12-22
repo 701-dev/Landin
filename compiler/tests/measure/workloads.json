@@ -193,6 +193,21 @@
    }
   }
  ],
+ "hosted_size": [
+  {
+   "name": "script-table-default",
+   "source": "library/script_size.ldn",
+   "status": 0
+  },
+  {
+   "name": "script-table-lean",
+   "source": "library/script_size.ldn",
+   "status": 0,
+   "options": [
+    "lean=true"
+   ]
+  }
+ ],
  "firmware": [
   {
    "name": "sieve-of-eratosthenes",

@@ -1003,7 +1003,7 @@ boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R22.120 — The library measured again, with the application parts
 
-Status: planned
+Status: complete
 Depends on: none
 
 The library's comparison has no operation for `core/compress`,
@@ -1032,6 +1032,18 @@ recorded on every target their set runs on, with the seconds they add to
 each lane stated; `library-costs.md`'s table and part means regenerated
 and the application libraries' leaders attributed; the performance page
 showing them beside the earlier parts' means, unmixed.
+
+Done: Both December 22 runs agree on all 20 new operations and their
+17 alternate comparisons. The ranked table and performance page keep
+five application means separate from the earlier seven. No library
+changed. Portable wolfSSL came from `nix-packages` commit `124a3c7`,
+now pinned in `flake.lock`. The comparison now preserves 64-bit
+checksums and accepts relative output paths (SR-3795). The five
+affected workloads took 425 s for FreeBSD size and 113 s for Darwin
+size. Linux and Windows size took 112 s and 72 s in two passes, RV64
+counts 44 s and 19 s, with crypto repeated in each second pass.
+These are focused lane times including the existing work in changed
+programs. The two new script probes add only hosted size entries.
 
 ### R22.121 — `core/compress`'s decoding and checksums
 

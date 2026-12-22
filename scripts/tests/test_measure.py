@@ -747,33 +747,52 @@ class JobsAndCleanup(unittest.TestCase):
                                   ("none", "off"), {"name": "w", "fixture": "runtime/w"},
                                   root, None, root=root, jobs=8)
 
+    def test_script_tables_build_one_hosted_size_source_with_two_option_sets(self):
+        sets = measure.workloads()
+        pair = sets["hosted_size"]
+        self.assertEqual([w["name"] for w in pair], ["script-table-default", "script-table-lean"])
+        self.assertFalse({w["name"] for w in pair} & {w["name"] for w in sets["hosted"]})
+        for workload, expected in zip(pair, ([], ["--option=lean=true"])):
+            with self.subTest(workload=workload["name"]), mock.patch.object(
+                    measure.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+                _, meta, fixture = measure.build("refine", "linux-x86-64", "x86-64-v1",
+                                                 ("size", "auto"), workload, Path("."), None)
+                command = run.call_args.args[0]
+                self.assertEqual([arg for arg in command if arg.startswith("--option=")], expected)
+                self.assertIn(str(measure.MEASURE / "library/script_size.ldn"), command)
+                self.assertEqual(meta.status, 0)
+                self.assertEqual(meta.program_arguments(fixture), [])
+
     def test_measure_size_removes_measured_images_unless_keep_images(self):
         for keep in (False, True):
-            with self.subTest(keep_images=keep), tempfile.TemporaryDirectory() as directory:
-                out = Path(directory)
+            with self.subTest(keep_images=keep), tempfile.TemporaryDirectory(dir=".") as directory:
+                out = Path(directory).resolve()
 
                 def fake_build(refine, target, level, profile, workload, images_dir,
                                toolchain, jobs=None):
+                    self.assertTrue(images_dir.is_absolute())
                     image = images_dir / f"{target}-{level}-{workload['name']}"
                     image.write_bytes(elf32([(".text", 1, 0x6, b"\x01" * 8)]))
                     Path(f"{image}.json").write_text("{}\n")
                     return image, None, None
 
                 args = mock.Mock(
-                    refine="refine", target=["linux-x86-64"], output=directory,
+                    refine="refine", target=["linux-x86-64"], output=str(out.relative_to(Path.cwd())),
                     environment="nix", toolchain=[], runner=[], host=None,
                     skip=[], jobs=1, keep_images=keep)
                 with mock.patch.object(measure, "targets",
                                        lambda r: {"linux-x86-64": {"x86-64-v1": []}}), \
                         mock.patch.object(measure, "workloads",
-                                          lambda: {"hosted": [{"name": "w", "fixture": "runtime/w"}]}), \
+                                          lambda: {"hosted": [{"name": "w", "fixture": "runtime/w"}],
+                                                   "hosted_size": [{"name": "small"}]}), \
                         mock.patch.object(measure, "linker_identity", lambda d: "ld"), \
                         mock.patch.object(measure, "PROFILES", [("none", "off")]), \
                         mock.patch.object(measure, "build", fake_build), \
                         contextlib.redirect_stdout(io.StringIO()):
                     status = measure.measure_size(args)
                 self.assertEqual(status, 0)
-                self.assertTrue((out / "size.json").is_file())
+                figures = json.loads((out / "size.json").read_text())["targets"]["linux-x86-64"]
+                self.assertEqual(set(figures), {"x86-64-v1/none-off/w", "x86-64-v1/none-off/small"})
                 if keep:
                     self.assertTrue((out / "images").is_dir())
                     self.assertTrue(any((out / "images").iterdir()))
