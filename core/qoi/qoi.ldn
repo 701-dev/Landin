@@ -1,6 +1,6 @@
---- A malformed QOI header or pixel stream.
+--- malformed QOI header or pixel stream
 public invalid: atom
---- Dimensions outside the target range or insufficient buffer space or stride.
+--- dimensions outside the target range or insufficient buffer space or stride
 public limit: atom
 
 --- Channels are RGB (3) or RGBA (4). Colorspace 0 is sRGB with linear

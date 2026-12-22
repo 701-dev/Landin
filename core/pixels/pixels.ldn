@@ -1,4 +1,4 @@
---- Invalid dimensions, channel count, stride, buffer extent or crop.
+--- invalid dimensions, channel count, stride, buffer extent or crop
 public invalid: atom
 
 --- Top-down gray, gray-alpha, RGB or RGBA bytes, with straight alpha.

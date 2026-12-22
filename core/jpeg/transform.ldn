@@ -1,8 +1,8 @@
---- Malformed JPEG or an invalid image shape.
+--- malformed JPEG or an invalid image shape
 public invalid: atom
---- Unsupported JPEG process, scan or component layout.
+--- unsupported JPEG process, scan or component layout
 public unsupported: atom
---- Insufficient storage, invalid stride or an unrepresentable size.
+--- insufficient storage, invalid stride or an unrepresentable size
 public limit: atom
 
 --- Each pixel is one gray byte or three bytes in RGB order.

@@ -133,7 +133,7 @@ sample: (pixels: []u8, at: usize, channels: usize, c: usize) -> (v: i32) =
 end sample
 
 --- Write an 8-bit baseline JFIF with a uniform quantization step of 2.
---- RGB uses 4:4:4. Supply separate buffers and discard partial output on failure.
+--- RGB uses 4:4:4. Use separate buffers. Discard partial output on failure.
 public encode: (info: image, pixels: []u8, stride: usize, data: []mut u8)
                -> (used: usize) ! invalid | limit =
     try layout(info, stride, lenof pixels)

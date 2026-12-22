@@ -1,8 +1,8 @@
---- Malformed bitmap header or incomplete pixel data.
+--- malformed bitmap header or incomplete pixel data
 public invalid: atom
---- Unsupported bitmap header, color depth or compression.
+--- unsupported bitmap header, color depth or compression
 public unsupported: atom
---- Insufficient storage, invalid stride or image size outside the format range.
+--- insufficient storage, invalid stride or oversized image
 public limit: atom
 
 --- Top-to-bottom rows of RGB bytes. Channels is always three.
