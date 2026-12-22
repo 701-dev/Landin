@@ -1315,6 +1315,10 @@ module, and no `core` module is in an import cycle or reaches half of
   `core/cbor` and `core/msgpack`. All three read and write the shared
   value types, subject to the [format limits](library.md).
   JSON checks UTF-8 and surrogate pairs and uses `core/text` for floats.
+  `core/yaml` sends plain-text block mappings and sequences to a
+  `data.writer` and reports the position of unsupported syntax.
+  `core/protobuf` reads and writes wire fields and lets a relay preserve
+  unknown fields byte for byte without a schema compiler.
   CBOR accepts indefinite lengths. MessagePack exposes extension payloads.
   `core/toml` reads and writes TOML 1.0 with pull events and retained
   tables. A retained cursor and a record writer support `data.copy`.

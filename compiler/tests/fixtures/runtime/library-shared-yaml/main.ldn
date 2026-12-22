@@ -1,0 +1,13 @@
+import core/yaml
+import core/data
+import core/cbor
+
+public main: () -> (code: i32) =
+    mut pos: data.position = zeroed
+    mut buf: [5]u8 = zeroed
+    mut out := cbor.write(buf)
+    code = 1
+    yaml.copy("- hi", addr out, pos) else begin return end
+    return when not data.named(buf, "\x9f\x62hi\xff")
+    code = 42
+end main

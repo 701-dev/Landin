@@ -3193,7 +3193,7 @@ early exit. Check that unused clients add no driver dependencies.
 
 ### R33.120 — Additional data formats
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Add a documented YAML subset over existing data events and a Protocol
@@ -3201,6 +3201,13 @@ Buffers wire reader and writer with unknown-field preservation.
 
 Exit evidence: run upstream cases, check precise refusals outside the
 subset and exchange messages across schema revisions with a reference codec.
+
+Done: `core/yaml` streams plain block collections into a data writer.
+`runtime/codec-yaml` checks YAML Test Suite FQ7F and 229Q, ten
+refusal locations and the 1024-byte key limit. Longer keys now point
+to the first excess byte. `core/protobuf` exposes complete wire fields.
+`runtime/codec-protobuf` updates an older schema's field between two
+protoc messages while preserving the newer fields byte for byte.
 
 ### R33.130 — Images
 
