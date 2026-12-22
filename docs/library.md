@@ -7635,14 +7635,34 @@ use the same transport and fresh entropy as `hosted/https` and
 require TLS 1.3 to negotiate `h2`. Defer `wipe` and socket closure even if
 the handshake fails. One caller drives both directions.
 
+**Bound each burst of writes and keep reading.** HTTP/2 credit limits
+DATA bytes. It says nothing about free space in the socket. TLS writes
+whole records synchronously, including the control replies that
+`receive` sends. The event provider suspends a blocked writer but cannot
+read that connection for it. If both peers fill their transports while
+writing, neither can reach its next read, even with credit left.
+
+Use this interface where you can arrange who reads next. For example,
+let the client send a small request and start reading before the server
+sends a large response.
+Limit outstanding writes to what the transport can absorb, allowing for
+TLS framing and control replies, and return to `receive` between bursts.
+Even one 16 KiB frame can block on a smaller transport. If you cannot
+guarantee room or a reading peer, use a transport with independent,
+bounded read and write buffering and a deadline. Never drive the same
+connection concurrently from two fibres.
+
 1. Call `receive` for the peer's SETTINGS. It sends the acknowledgement.
    When `available` is true the client can start a request on a new odd
    stream number greater than every previous one.
 2. Build a zeroed `fields` with `add`. Put `:method`, `:scheme` (`https`),
    `:authority` (the exact DNS name) and `:path` before regular lowercase
-   names. The server checks the authority against its own routing policy
-   and replies on the same stream with `:status`. Send the list with
-   `headers`, setting the last argument to true to end that direction.
+   names. Start the path with `/` and use complete percent escapes in
+   both path and query. OPTIONS also accepts `*`. The library checks
+   DNS syntax and refuses explicit ports. The server application decides
+   which names it serves and replies on the same stream with `:status`.
+   Send the list with `headers`. Set the last argument to true to end
+   that direction.
    For a body, call `write` with the unsent suffix. A short count leaves
    the end flag pending. When blocked, serve another stream or call
    `receive` for more credit.
@@ -7652,10 +7672,13 @@ the handshake fails. One caller drives both directions.
    DATA (0) writes `size` bytes to your buffer. Supply 16,384 bytes.
    Both events report `finished` on END_STREAM. Return consumed bytes
    with `release` while the stream remains open. Connection credit is
-   returned immediately, so withholding one stream's credit stalls only
-   that stream. Copy any bytes you need before reusing the buffers.
-4. RST_STREAM (3) retires one stream. GOAWAY (7) stops new requests and
-   reports the last accepted ID. Both carry `error`. The library handles
+   returned immediately, so withholding one stream's credit leaves
+   credit for the others. Copy any bytes you need before reusing the
+   buffers.
+4. RST_STREAM (3) retires one stream. Drop pending writes and releases
+   for that ID before continuing. GOAWAY (7) stops new requests and
+   reports the last accepted ID. Clients must also stop using higher IDs.
+   Both events carry `error`. The library handles
    SETTINGS, PING and WINDOW_UPDATE itself. Ignore unknown frame types.
    Call `close` after the exchanges finish. Discard the connection on
    any failure, including malformed messages.
@@ -7667,8 +7690,9 @@ accepts indexed and Huffman-coded fields. The encoder uses never-indexed
 literals. There is no push, CONNECT, Host field or cleartext mode.
 
 Run the [duplex peer](../compiler/tests/http2/peer.ldn) on Unix with
-OpenSSL 3 and Python's `h2` package. It runs each role against hyper-h2
-and finishes a second exchange while the first has exhausted its window.
+OpenSSL 3 and Python's `h2` package. This manual check runs both roles
+against hyper-h2 and finishes a second exchange while the first has
+exhausted its window.
 
 ```sh
 refine test --library=. hosted/http2

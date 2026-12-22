@@ -3057,10 +3057,11 @@ and show a stalled stream leaves others progressing within memory limits.
 Done: `hosted/http2` negotiates h2 over TLS and multiplexes eight streams.
 The duplex peer exchanged requests and responses with hyper-h2 in both
 roles. With stream 1 stalled, stream 3 completed before stream 1 resumed
-and finished. The peer rejected eleven malformed inputs. Module tests
-check RFC 7541 Huffman examples, eviction and invalid encodings. Review
-fixed writes above the GOAWAY cutoff and body handling for status 205.
-SR-4492 records the limits on recovery and request forms.
+and finished. Both roles rejected malformed input across 35 peer cases.
+Module tests cover RFC 7541 Huffman examples and table eviction. Review
+fixed idle even-stream controls, request target validation, GOAWAY bounds,
+status 205, HPACK size updates and retries after partial grants. SR-4492
+records the synchronous write constraint, recovery and request limits.
 
 ### R33.60 — Routing and multipart bodies
 
