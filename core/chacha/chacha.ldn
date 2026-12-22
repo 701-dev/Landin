@@ -366,7 +366,7 @@ poly_init: (inout s: poly_state, v: ptr [16]u32) -> none =
         bit := usize(poly_bits) * i
         at := bit >> 3
         mut word := u32(s.block[at]) | (u32(s.block[at + 1]) << 8)
-                | (u32(s.block[at + 2]) << 16)
+                    | (u32(s.block[at + 2]) << 16)
         if poly_bits == 26 then
             word = word | (u32(s.block[at + 3]) << 24)
         end if

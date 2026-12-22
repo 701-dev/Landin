@@ -9,8 +9,10 @@ from .arithmetic import L, P, sources
 from .field import declarations, fits, total
 from .limb_math import Model, Obligation
 
-B = 8192
-M = B**10
+M = 2**130
+# Both representations keep the low limb below 52 times their radix.
+# The shared whole-number proofs can take the larger of the two bounds.
+LOOSE = M + 51 * 2**26
 W = 2**32
 N = 256**32
 
@@ -33,19 +35,19 @@ def carry_pass(radix, count):
     ))
 
 
-def convolution(poly):
-    n, radix = (10, B) if poly else (32, 256)
+def convolution(poly_bits=None):
+    n, radix = (130 // poly_bits, 1 << poly_bits) if poly_bits else (32, 256)
     products = [[f"p{i}_{j}" for j in range(n)] for i in range(n)]
     names = sum(products, [])
     exact = total(f"(* {radix**(i+j)} {products[i][j]})"
                   for i in range(n) for j in range(n))
-    if poly:
-        # factors[9+i-j] is r[i-j] or 5*r[10+i-j].
-        columns = [total(f"(* {5 if 9+i-j < 9 else 1} {products[j][(i-j)%10]})"
+    if poly_bits:
+        # factors[n-1+i-j] is r[i-j] or 5*r[n+i-j].
+        columns = [total(f"(* {5 if i < j else 1} {products[j][(i-j)%n]})"
                          for j in range(n)) for i in range(n)]
-        high = total(f"(* {B**(i+j-n)} {products[i][j]})"
+        high = total(f"(* {radix**(i+j-n)} {products[i][j]})"
                      for i in range(n) for j in range(n) if i+j >= n)
-        rhs = f"(+ {weighted(B, columns)} (* {P} {high}))"
+        rhs = f"(+ {weighted(radix, columns)} (* {P} {high}))"
     else:
         r = [f"r{i}" for i in range(n)]
         names += r
@@ -59,9 +61,15 @@ def convolution(poly):
     ))
 
 
-def poly_bounds():
+def poly_bounds(bits):
+    radix, n = 1 << bits, 130 // bits
+    limit = W if bits == 13 else 2**57
+    controls = ()
+    if bits == 13:
+        # Even four wrapped products can overflow with 14-bit digits.
+        controls = (Obligation("14-bit digits", fits(f"(* wide {wide_column()})", W), "sat"),)
     # Bound partial sums by their last value (all terms nonnegative).
-    # At column nine no factor is scaled. This tighter bound closes the
+    # At the last column no factor is scaled. This tighter bound closes the
     # invariant even though the next block starts with a loose digit.
     return Model("QF_NIA", f"""
 (declare-const h Int)
@@ -71,27 +79,25 @@ def poly_bounds():
 (declare-const x Int)
 (declare-const r Int)
 (declare-const c Int)
-(assert {fits('h', 52*B)})
-(assert {fits('m', B)})
-(assert {fits('x', B+5)})
-(assert {fits('r', B)})
-(assert {fits('c', 51*B)})
+(assert {fits('h', 52*radix)})
+(assert {fits('m', radix)})
+(assert {fits('x', radix+5)})
+(assert {fits('r', radix)})
+(assert {fits('c', 51*radix)})
 (define-fun product () Int (* x r))
-(define-fun worst () Int (+ c (* 50 product)))
-(define-fun last () Int (+ c (* 10 product)))
+(define-fun worst () Int (+ c (* {5*n} product)))
+(define-fun last () Int (+ c (* {n} product)))
 """, (
-        Obligation("finish first column", f"(< (+ h 5) {53*B})"),
-        Obligation("finish subsequent columns", f"(< (+ m 52) {2*B})"),
-        Obligation("loose add", f"(< (+ h m) {53*B})"),
-        Obligation("next add", f"(< (+ (* 2 m) 52) {3*B})"),
-        Obligation("top add with implicit bit", f"(< (+ m 4095 2) {2*B})"),
+        Obligation("finish first column", f"(< (+ h 5) {53*radix})"),
+        Obligation("finish subsequent columns", f"(< (+ m 52) {2*radix})"),
+        Obligation("loose add", f"(< (+ h m) {53*radix})"),
+        Obligation("next add", f"(< (+ (* 2 m) 52) {3*radix})"),
+        Obligation("top add with implicit bit", f"(< (+ m {radix//2-1} 2) {2*radix})"),
         Obligation("clamped factors", fits("(* 5 r)", W)),
-        Obligation("product and column", f"(and {fits('worst', W)} (< worst {51*B*B}))"),
-        Obligation("last fold restores loose bound", f"(< (+ m (* 5 (div last {B}))) {52*B})"),
-        # With 14-bit digits even four wrapped products can overflow.
-        # r[2..5] are taken from the clamped all-ones key.
-        Obligation("14-bit digits", fits(f"(* wide {wide_column()})", W), "sat"),
-    ))
+        Obligation("product and column", f"(and {fits('worst', limit)} (< worst {51*radix*radix}))"),
+        Obligation("last fold restores loose bound", f"(< (+ m (* 5 (div last {radix}))) {52*radix})"),
+        Obligation("32-bit sums and folded carry", f"(< {53*radix} {W})"),
+    ) + controls)
 
 
 def wide_column():
@@ -104,7 +110,7 @@ def block():
     # 'high' is the high part in convolution, 'top' the product pass carry.
     return Model("QF_NIA", declarations(
         ["h", "message", "r", "high", "top", "d", "carry", "low"]) + f"""
-(assert {fits('h', M+51*B)})
+(assert {fits('h', LOOSE)})
 (assert {fits('message', 2**129)})
 (assert {fits('d', M)})
 (assert (= (+ h message) (+ d (* {M} carry))))
@@ -137,9 +143,9 @@ def poly_finish():
         Obligation("pass bounds", f"(and {fits('high', 2)} {fits('third', M)} {fits('bit', 2)})"),
         Obligation("canonical subtraction", f"(and {fits('result', P)} "
                    f"(= (+ d (* {M} k)) (+ result (* {P} (+ k high bit)))))"),
-        Obligation("reachable second carry", f"(=> (< (+ d (* {M} k)) {M+51*B}) (= high 0))"),
+        Obligation("reachable second carry", f"(=> (< (+ d (* {M} k)) {LOOSE}) (= high 0))"),
         Obligation("lost first carry within loose bound",
-                   f"(=> (< (+ d (* {M} k)) {M+51*B}) (= d third))", "sat"),
+                   f"(=> (< (+ d (* {M} k)) {LOOSE}) (= d third))", "sat"),
         Obligation("dropped third pass", "(= low third)", "sat"),
     ))
 
@@ -246,9 +252,9 @@ def join(parts):
     return "(concat " + " ".join(reversed(parts)) + ")"
 
 
-def codecs():
+def codecs(bits):
     # Check the two little-endian word loads, byte clamps, implicit bit,
-    # 24-bit windows, and the finish loop's pending-bit buffer.
+    # digit windows, and the finish loop's pending-bit buffer.
     definitions = """
 (declare-const v (_ BitVec 256))
 (declare-const msg (_ BitVec 128))
@@ -272,8 +278,20 @@ def codecs():
     claims.append(Obligation("pad bytes", "(= pad ((_ extract 255 128) v))"))
     for name, top in (("key", "#x00"), ("msg", "#x01")):
         block = f"(concat {top} {name})"
-        limbs = [extract(extract(block, 8*((13*i) >> 3), 24), (13*i) & 7, 13)
-                 for i in range(10)]
+        if name == "msg" and bits == 26:
+            # Four little-endian u32 loads. Cross-word digits use the
+            # same shift counts and bitwise OR as the unrolled block.
+            w = [extract(name, 32*i, 32) for i in range(4)]
+            limbs = [extract(w[0], 0, 26)]
+            for i, shift in enumerate((26, 20, 14)):
+                parts = (f"(bvor (bvlshr {w[i]} (_ bv{shift} 32)) "
+                         f"(bvshl {w[i+1]} (_ bv{32-shift} 32)))")
+                limbs.append(extract(parts, 0, 26))
+            limbs.append(extract(f"(bvor (bvlshr {w[3]} (_ bv8 32)) #x01000000)", 0, 26))
+        else:
+            width = 24 if bits == 13 else 32
+            limbs = [extract(extract(block, 8*(offset >> 3), width), offset & 7, bits)
+                     for offset in range(0, 130, bits)]
         claims.append(Obligation(name+" digits", f"(= {join(limbs)} {extract(block, 0, 130)})"))
     words = [f"(concat {extract('v', i+8, 8)} {extract('v', i, 8)})"
              for i in range(0, 256, 16)]
@@ -281,10 +299,10 @@ def codecs():
     result = [extract(word, shift, 8) for word in words for shift in (0, 8)]
     claims.append(Obligation("residue bytes", f"(= {join(result)} v)"))
     packed, available, output = "#x00000000", 0, []
-    for i in range(10):
-        digit = f"((_ zero_extend 19) {extract('digits', 13*i, 13)})"
+    for offset in range(0, 130, bits):
+        digit = f"((_ zero_extend {32-bits}) {extract('digits', offset, bits)})"
         packed = f"(bvor {packed} (bvshl {digit} (_ bv{available} 32)))"
-        available += 13
+        available += bits
         while available >= 8:
             output.append(extract(packed, 0, 8))
             packed = f"(bvlshr {packed} (_ bv8 32))"
@@ -312,12 +330,15 @@ def models():
     order[0] ^= 1
     mutant = scalar_step(int.from_bytes(order, "little"))
     return [
-        ("block", block()), ("poly bounds", poly_bounds()), ("poly expansion", convolution(True)),
-        ("poly pass", carry_pass(B, 10)), ("poly finish", poly_finish()),
-        ("poly codec", codecs()), ("tag pass", carry_pass(256, 16)),
+        ("block", block()), ("poly finish", poly_finish()),
+        ("poly bounds", poly_bounds(13)), ("poly expansion", convolution(13)),
+        ("poly pass", carry_pass(2**13, 10)), ("poly codec", codecs(13)),
+        ("poly26 bounds", poly_bounds(26)), ("poly26 expansion", convolution(26)),
+        ("poly26 pass", carry_pass(2**26, 5)), ("poly26 codec", codecs(26)),
+        ("tag pass", carry_pass(256, 16)),
         ("byte differences", scalar_words(256)),
         ("scalar words", scalar_words(65536)), ("word pass", carry_pass(65536, 16)), ("scalar columns", scalar_columns()),
-        ("scalar expansion", convolution(False)), ("wide pass", carry_pass(256, 64)),
+        ("scalar expansion", convolution()), ("wide pass", carry_pass(256, 64)),
         ("scalar pass", carry_pass(256, 32)), ("scalar step", correct),
         ("scalar control", Model(mutant.logic, mutant.definitions, (
             Obligation("changed order byte", mutant.obligations[-1].claim, "sat"),))),

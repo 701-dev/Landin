@@ -20,6 +20,8 @@ KERNELS = {
             "gcm_mix", "gcm_encrypt", "gcm_counter", "gcm_crypt", "gcm_product",
             "gcm_absorb", "gcm_authenticate", "gcm_tag"),
 }
+WIDE_GCM = ("gcm_spread", "gcm_transpose", "gcm_shiftrows", "gcm_reverse")
+WIDE_TARGETS = frozenset(t for t in TARGETS if t not in ("cortex-m0", "rv32", "xtensa"))
 PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
 # The public wrappers, audited through their length and overlap checks to
 # the one status each may disclose: seal none, open the bit
@@ -63,7 +65,9 @@ def equality_status(body):
     return tests[0]
 
 
-def check_wrapper(dump, algorithm, name):
+def check_wrapper(dump, algorithm, name, kernels=None):
+    if kernels is None:
+        kernels = KERNELS[algorithm]
     body = routine(dump, "@" + name)
     # The overlap checks read only addresses and lengths. Only open compares
     # the tag; seal discloses nothing, so it may not call the comparison.
@@ -74,7 +78,7 @@ def check_wrapper(dump, algorithm, name):
         status = equality_status(body)
         public_calls += (EQUALITY, f"core.mem.{EQUALITY}")
         helpers += (EQUALITY,)
-    audit(body, kernels=KERNELS[algorithm], helpers=helpers,
+    audit(body, kernels=kernels, helpers=helpers,
           forwarders={name: FORWARD[algorithm]}, status=status,
           public_calls=public_calls)
 
@@ -84,14 +88,23 @@ def check(refine, target, profile, algorithm, ir):
     source = Path("compiler/tests/fixtures/runtime") / ("library-shared-" + algorithm)
     subprocess.run([refine, "compile", "--library=.", "--target=" + target,
                     "--optimize=" + optimize, "--specialize=" + specialize,
-                    "--emit=ir", source / "main.ldn", "-o", ir], check=True)
-    dump = ir.read_text()
-    for name in KERNELS[algorithm]:
-        audit(routine(dump, "@" + name), kernels=KERNELS[algorithm])
+                    "--emit=ir-annotated", source / "main.ldn", "-o", ir], check=True)
+    # Keep the annotated address origins. Local calls use the same
+    # unqualified names as the signature inventory.
+    dump = ir.read_text().replace(f"core.{algorithm}.", "").replace("core.mem.", "").replace("core.panic.", "")
+    dump = re.sub(r" pointee \d+$", "", dump, flags=re.M)
+    wide = target in WIDE_TARGETS
+    kernels = KERNELS[algorithm] + (WIDE_GCM if wide and algorithm == "gcm" else ())
+    if algorithm == "chacha" and wide:
+        kernels = ("chacha_rounds", *kernels[1:])
+    for name in kernels:
+        audit(routine(dump, "@" + name), kernels=kernels,
+              products=("poly_block", "poly_init", "poly_finish", "gcm_absorb"),
+              native64_products=("poly_block", "gcm_absorb") if wide else ())
     audit_equality(routine(dump, "@equal_constant_time"))
     for name in WRAPPERS:
-        check_wrapper(dump, algorithm, name)
-    return len(KERNELS[algorithm]) + 1 + len(WRAPPERS)
+        check_wrapper(dump, algorithm, name, kernels)
+    return len(kernels) + 1 + len(WRAPPERS)
 
 
 def main():
@@ -101,9 +114,10 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         for target in TARGETS:
             for profile in PROFILES:
+                count = 0
                 for algorithm in KERNELS:
-                    check(args.refine, target, profile, algorithm, Path(work) / "aead.ir")
-                print(target, profile, "24 AEAD and comparison kernels and 4 wrappers checked")
+                    count += check(args.refine, target, profile, algorithm, Path(work) / "aead.ir")
+                print(target, profile, count - 4, "AEAD and comparison kernels and 4 wrappers checked")
 
 
 if __name__ == "__main__":

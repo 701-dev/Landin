@@ -55,9 +55,10 @@ class Classes(unittest.TestCase):
             h = 0
             for block in blocks:
                 h = (h + (int.from_bytes(block, "little") | 1 << 128)) * r % timing.P1305
-            model = timing.poly_accumulator(r, blocks)
-            self.assertLess(model, 1 << 130)
-            self.assertEqual(model % timing.P1305, h)
+            for bits in (13, 26):
+                model = timing.poly_accumulator(r, blocks, bits)
+                self.assertLess(model, 1 << 130)
+                self.assertEqual(model % timing.P1305, h)
 
     def test_accumulator_at_or_above_modulus(self):
         rng = random.Random(2)

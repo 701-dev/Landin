@@ -354,7 +354,9 @@ def poly_secrets(block):
     value = int.from_bytes(bytes(r), "little")
     limbs = [(value >> (13 * i)) & 8191 for i in range(10)]
     factors = [limbs[i + 1] * 5 for i in range(9)] + limbs
-    return [bytes(r), block[16:32], words32(factors)]
+    wide = [(value >> (26 * i)) & 0x3ffffff for i in range(5)]
+    return [bytes(r), block[16:32], words32(factors),
+            words32([5 * limb for limb in wide[1:]] + wide)]
 
 
 def aes_tables():
@@ -415,6 +417,19 @@ def aes_encrypt(schedule, rounds, block):
 
 assert aes_encrypt(*aes_expand(bytes(range(16))), bytes.fromhex(
     "00112233445566778899aabbccddeeff")).hex() == "69c4e0d86a7b0430d8cdb78070b4c55a"
+
+
+def aes_planes(key):
+    """Round keys 1 onward, four copies of each column in bit planes."""
+    schedule, rounds = aes_expand(key)
+    planes = []
+    for r in range(1, rounds + 1):
+        block = schedule[16 * r:16 * (r + 1)]
+        for bit in range(8):
+            planes.append(sum(15 << (16 * (3 - row) + 4 * col)
+                              for col in range(4) for row in range(4)
+                              if block[4 * col + row] & (1 << bit)))
+    return words64(planes)
 
 
 def gcm_secrets(key, nonce, length):
@@ -762,10 +777,11 @@ def aead_families():
     gkey, gnonce = secret("gcm key", 32), secret("gcm nonce", 12)
     chacha = [("key", key)] + [(f"keystream block {c}", chacha_block(key, nonce, c))
                                for c in range(3)]
-    chacha += list(zip(("clamped r", "s", "radix 2^13 factors"),
+    chacha += list(zip(("clamped r", "s", "radix 2^13 factors", "radix 2^26 factors"),
                        poly_secrets(chacha_block(key, nonce, 0))))
     found = gcm_secrets(gkey, gnonce, 100)
     gcm = [("key", gkey), ("round keys", found[0]), ("hash key", found[1])]
+    gcm.append(("bitsliced round keys", aes_planes(gkey)))
     gcm += [(f"counter block {i}", b) for i, b in enumerate(found[2:], start=1)]
     common = (literal("aad", aad), literal("plain", plain),
               "mut sealed: [100]u8 = zeroed\nmut opened: [100]u8 = zeroed\n"
