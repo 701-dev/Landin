@@ -1283,7 +1283,9 @@
       "reason": "The retained tree and immediate CSV round trips exceed 32 KiB of flash at none/off. The optimized profiles fit."
     },
     "runtime/codec-jpeg": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The baseline JPEG round trip exceeds the reference flash by 8,744 bytes at none/off. The optimized profiles fit. The frame header alone runs in runtime/library-shared-jpeg."
     },
     "runtime/codec-json": {
       "mode": "execute",
