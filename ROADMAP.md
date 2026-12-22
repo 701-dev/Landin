@@ -3046,7 +3046,7 @@ run 50942301353 passed.
 
 ### R33.50 — HTTP/2
 
-Status: planned
+Status: active
 Depends on: R33.40
 
 Add negotiated HTTP/2 with HPACK, stream multiplexing and flow control.
