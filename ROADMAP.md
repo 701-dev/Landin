@@ -3405,7 +3405,7 @@ report fill and workspace, and diagnose nonpositive pivots.
 
 ### R33.180 — Constrained optimization
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Extend numeric optimization to smooth nonlinear inequality constraints.
