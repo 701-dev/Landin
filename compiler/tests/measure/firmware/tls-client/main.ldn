@@ -17,5 +17,5 @@ start: () -> none =
     link: tls.transport = (reader: world, input: world.input(), writer: world, output: world.out())
     defer tls.wipe(session)
     entropy: [64]u8 = zeroed
-    tls.connect(session, link, entropy, "", peer.root, peer.issued, "localhost") else begin return end
+    tls.connect(session, link, entropy, "h2", peer.root, peer.issued, "localhost") else begin return end
 end start

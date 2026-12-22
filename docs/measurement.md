@@ -146,10 +146,10 @@ each of its two calls to `verify`. Those are its only calls. Subtracting
 cannot establish a worst-case stack bound.
 
 The [TLS client](../compiler/tests/measure/firmware/tls-client/main.ldn)
-links `tls.connect` with a test anchor, no ALPN, an empty memory
+links `tls.connect` with a test anchor, `h2` as its sole ALPN name, an empty memory
 transport and a static stream. Its Cortex-M33 map reserves 128 KiB each
 for flash and RAM, including 64 KiB of stack. At `size/auto` the build
-report gives **67,840 bytes of flash and 49,864 bytes of static RAM**.
+report gives **67,844 bytes of flash and 49,864 bytes of static RAM**.
 This link measurement exercises no connection. To reproduce it from the
 repository root with the locked Arm compiler on the path, run
 
