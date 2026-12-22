@@ -3212,7 +3212,7 @@ revision intact. Distinguish missing documents from connection failures.
 
 ### R33.117 — MongoDB document client
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Wrap the MongoDB C driver in an optional hosted package. Leave the wire
