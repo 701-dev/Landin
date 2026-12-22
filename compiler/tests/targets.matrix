@@ -125,6 +125,7 @@ end-to-end/link-static-needs-linux | darwin-arm64
 end-to-end/link-static-unprojected-evidence-entry | linux-x86-64
 end-to-end/link-static-unreached-c-import | linux-x86-64
 end-to-end/link-static-unsatisfied-c-import | linux-x86-64
+end-to-end/mongodb-documents | linux-x86-64
 end-to-end/odbc-inventory | linux-x86-64
 end-to-end/placement-with-no-reference-profile | cortex-m0
 end-to-end/postgres-inventory | linux-x86-64

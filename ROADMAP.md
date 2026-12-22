@@ -3227,7 +3227,7 @@ from an unavailable server.
 
 ### R33.117 — MongoDB document client
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Wrap the MongoDB C driver in an optional hosted package. Leave the wire
@@ -3240,6 +3240,13 @@ Exit evidence: run the same client against a standalone MongoDB server
 and a sharded collection through `mongos`. Round-trip ObjectIds, dates
 and binary fields, verify duplicate-key errors and release cursors on
 early exit. Check that unused clients add no driver dependencies.
+
+Done: `hosted/mongodb` wraps libmongoc independently of SQL. The same
+Linux x86-64 executable passed against standalone MongoDB and a sharded
+collection through `mongos`. It preserved ObjectIds, dates and binary
+subtypes across batches and short buffers, handled duplicate keys,
+updated and deleted documents and sent `killCursors` on early exit.
+A program without the import linked without either driver library.
 
 ### R33.120 — Additional data formats
 
