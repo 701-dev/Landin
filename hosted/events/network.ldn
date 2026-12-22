@@ -218,18 +218,20 @@ fixed if compiler.os <> windows and compiler.os <> browser then
         end loop
     end events_accept
 
-    events_send: (self: host, connection: io.file, bytes: []u8)
+    send_stream: (self: host, connection: io.file, bytes: []u8, until: u64)
                  -> none ! net.disconnected | net.timed_out | io.io_failed =
         cleared(self)
         socket: posix.descriptor = system.descriptor_of(connection)
         mut sent: usize = 0
         while sent < lenof bytes do
+            fail net.timed_out when until <> 0 and reading() >= until
             accepted: usize =
                 posix.send(socket, bytes[sent..<lenof bytes]) else (problem)
                     continue when problem == posix.eintr
                     if would_wait(problem) then
+                        fail net.timed_out when until <> 0 and reading() >= until
                         try socket_ready(self, socket, true,
-                                         limit_of(socket, true))
+                                         if until == 0 then limit_of(socket, true) else until end if)
                         continue
                     end if
                     record(self, problem)
@@ -240,20 +242,22 @@ fixed if compiler.os <> windows and compiler.os <> browser then
               or accepted > lenof bytes - sent
             sent += accepted
         end while
-    end events_send
+    end send_stream
 
-    events_receive: (self: host, connection: io.file, into: []mut u8)
+    receive_stream: (self: host, connection: io.file, into: []mut u8, until: u64)
                     -> (count: usize)
                     ! net.disconnected | net.timed_out | io.io_failed =
         cleared(self)
         count = 0
         return when lenof into == 0
         socket: posix.descriptor = system.descriptor_of(connection)
-        deadline: u64 = limit_of(socket, false)
+        deadline: u64 = if until == 0 then limit_of(socket, false) else until end if
         loop do
+            fail net.timed_out when until <> 0 and reading() >= until
             got: usize = posix.receive(socket, into) else (problem)
                 continue when problem == posix.eintr
                 if would_wait(problem) then
+                    fail net.timed_out when until <> 0 and reading() >= until
                     try socket_ready(self, socket, false, deadline)
                     continue
                 end if
@@ -265,7 +269,7 @@ fixed if compiler.os <> windows and compiler.os <> browser then
             count = got
             return
         end loop
-    end events_receive
+    end receive_stream
 
     events_send_to: (self: host, socket: io.file, bytes: []u8,
                      to: net.address) -> none
@@ -749,4 +753,32 @@ fixed if compiler.os <> windows and compiler.os <> browser then
          open_local_datagram: events_open_local_datagram,
          send_to_local: events_send_to_local,
          receive_from_local: events_receive_from_local)
+end if
+
+fixed if compiler.os <> browser then
+    -- Zero selects the ordinary network provider's socket timeout policy.
+    events_send: (self: host, connection: io.file, bytes: []u8)
+                 -> none ! net.disconnected | net.timed_out | io.io_failed =
+        try send_stream(self, connection, bytes, 0)
+    end events_send
+
+    events_receive: (self: host, connection: io.file, into: []mut u8)
+                    -> (count: usize) ! net.disconnected | net.timed_out | io.io_failed =
+        count = try receive_stream(self, connection, into, 0)
+    end events_receive
+
+    --- Send all bytes by one monotonic deadline, ignoring socket timeouts.
+    --- A timeout can follow partial output. Do not replay the buffer.
+    public send_until: (self: host, connection: io.file, bytes: []u8, deadline: time.instant)
+                       -> none ! net.disconnected | net.timed_out | io.io_failed =
+        fail net.timed_out when u64(deadline) == 0
+        try send_stream(self, connection, bytes, u64(deadline))
+    end send_until
+
+    --- Receive once by a monotonic deadline, ignoring socket timeouts.
+    public receive_until: (self: host, connection: io.file, into: []mut u8, deadline: time.instant)
+                          -> (count: usize) ! net.disconnected | net.timed_out | io.io_failed =
+        fail net.timed_out when u64(deadline) == 0
+        count = try receive_stream(self, connection, into, u64(deadline))
+    end receive_until
 end if

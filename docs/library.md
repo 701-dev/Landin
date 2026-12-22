@@ -7353,6 +7353,10 @@ with `io_failed`.
 - A socket's limits from `set_timeouts` bound each wait, and a wait that
   passes its limit fails with `timed_out`. A `connect` has no limit; a
   `connect_within` waits with its limit as the deadline.
+  On native sockets, `events.send_until` and `events.receive_until`
+  take an absolute instant from the event clock. They ignore socket
+  timeouts and keep the same deadline across partial writes and waits.
+  A timeout can follow partial output.
 - `sleep` waits for its deadline in the loop, never early. No timer or
   descriptor is made for it.
 - A child's end is waited for on a pidfd on Linux and with kqueue's
@@ -8142,8 +8146,9 @@ A send that would need more peer credit fails with `http2.limit`.
    them separately. Leave the initial SETTINGS for the RPC routines.
 3. On the client, use `rpc.arm` with the event provider, connected socket
    and absolute monotonic deadline. Give `rpc.call` the token's address.
-   It sets socket timeouts from the remaining budget before each transfer
-   and checks the clock again before returning. Another fibre on the
+   Each socket operation uses that deadline directly, including every
+   wait after a partial write. The client checks the clock again before
+   returning. Another fibre on the
    same loop can call `rpc.cancel` on the live token to shut down the
    socket. Only use the output on success.
 4. On the server, call `rpc.serve` after `http2.accept`. It checks the
@@ -8152,6 +8157,10 @@ A send that would need more peer credit fails with `http2.limit`.
    can return flow-control credit before the socket closes. Use a
    bounded transport for untrusted peers. Both roles must wipe the
    connection and close the socket on every exit.
+
+A server may send a graceful GOAWAY before answering. The client keeps
+reading if the last stream ID includes stream 1. Both roles reject a
+GOAWAY reporting an error.
 
 **An expired or cancelled call may already have changed server state.**
 Deadlines and cancellation stop the client locally. They cannot interrupt

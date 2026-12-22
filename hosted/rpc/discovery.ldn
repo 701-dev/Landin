@@ -24,11 +24,16 @@ public refresh: (provider: type is net.network, host: provider, inout s: service
                  name: []u8, port: u16) -> none ! net.unknown_name | net.timed_out | io.io_failed =
     mut found: [16]net.address = [16 of net.unspecified(net.ipv4, 0)]
     n := try net.resolve(host, name, port, found)
+    try publish(s, found, n)
+end refresh
+
+publish: (inout s: services, found: [16]net.address, n: usize) -> none ! net.unknown_name | io.io_failed =
     fail net.unknown_name when n == 0
+    fail io.io_failed when n > lenof found
     s.members = found
     s.count = n
     s.cursor = 0
-end refresh
+end publish
 
 --- Pick once per logical call. The returned address survives a refresh.
 public pick: (inout s: services) -> (target: net.address) ! net.unknown_name =

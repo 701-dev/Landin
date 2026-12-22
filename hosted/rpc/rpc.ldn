@@ -34,7 +34,9 @@ receive: (inout c: http2.connection, link: tls.transport, authority: []u8,
     n = 0
     loop do
         e := try http2.receive(c, link, h, frame)
-        fail data.refused when e.kind == 3 or e.kind == 7
+        fail data.refused when e.kind == 3
+        -- A draining server can still complete stream 1.
+        fail data.refused when e.kind == 7 and (server or e.error <> 0 or e.id < 1)
         if e.kind <> 0 and e.kind <> 1 then continue end if
         fail data.refused when e.id <> 1
         if e.kind == 1 then
@@ -117,6 +119,7 @@ public serve: (request: type, response: type, context: type, inout c: http2.conn
     loop do
         e := try http2.receive(c, link, h, body)
         fail data.refused when e.kind <= 1 or e.kind == 3
+        fail data.refused when e.kind == 7 and e.error <> 0
         return when e.kind == 7
     end loop
 end serve

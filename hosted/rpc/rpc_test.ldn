@@ -1,0 +1,20 @@
+import core/io
+import core/net
+import core/test
+
+test_oversized_resolution: (inout each: test.case) -> none ! full | net.unknown_name =
+    mut s := empty()
+    a := net.loopback(net.ipv4, 1)
+    b := net.loopback(net.ipv4, 2)
+    try replace(s, [a, b])
+    _ = try pick(s)
+    -- A provider filled every slot but reported one more than it wrote.
+    found: [16]net.address = [16 of a]
+    publish(s, found, 17) else (e)
+        test.check(each, e == io.io_failed, "invalid provider count")
+        test.check(each, s.count == 2 and s.cursor == 1, "snapshot and cursor unchanged")
+        test.check(each, net.same_address(try pick(s), b), "previous service still selected")
+        return
+    end
+    test.check(each, false, "published an oversized snapshot")
+end test_oversized_resolution

@@ -37,18 +37,10 @@ adapter: type = struct
     token: ptr mut control
 end adapter
 
--- Use network operations, since ordinary file I/O can ignore socket limits.
-prepare: (inout c: control) -> none ! io.io_failed =
-    now := time.now(c.host)
-    fail io.io_failed when c.stopped or now >= c.deadline
-    left := time.elapsed(now, c.deadline)
-    try net.set_timeouts(c.host, c.socket, left, left)
-end prepare
-
 read: (self: adapter, fd: io.file, into: []mut u8) -> (n: usize) ! io.io_failed =
     c := self.token
-    try prepare(c.val)
-    n = net.receive(c.val.host, fd, into) else (e)
+    fail io.io_failed when c.val.stopped
+    n = events.receive_until(c.val.host, fd, into, c.val.deadline) else (e)
         if e == net.timed_out then c.val.elapsed = true end if
         fail io.io_failed
     end
@@ -56,8 +48,8 @@ end read
 
 write: (self: adapter, fd: io.file, bytes: []u8) -> none ! io.io_failed =
     c := self.token
-    try prepare(c.val)
-    net.send(c.val.host, fd, bytes) else (e)
+    fail io.io_failed when c.val.stopped
+    events.send_until(c.val.host, fd, bytes, c.val.deadline) else (e)
         if e == net.timed_out then c.val.elapsed = true end if
         fail io.io_failed
     end
