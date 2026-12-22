@@ -138,10 +138,8 @@ end floor_remainder
 --- Whether `year` is a leap year: a multiple of 4 and not of 100, or a
 --- multiple of 400, as the Gregorian calendar counts, year zero included.
 public is_leap_year: (year: i32) -> (yes: bool) =
-    wide: i64 = i64(year)
-    yes = floor_remainder(wide, 4) == 0
-          and (floor_remainder(wide, 100) <> 0
-               or floor_remainder(wide, 400) == 0)
+    -- Only divisibility matters, so truncation works for negative years too.
+    yes = year % 4 == 0 and (year % 100 <> 0 or year % 400 == 0)
 end is_leap_year
 
 --- How many days `month`, from 1 to 12, has in `year`: 28 to 31.  It traps
@@ -182,16 +180,20 @@ end of
 
 --  The day number of a date whose fields are in range.
 days_from_civil: (year: i32, month: u8, day: u8) -> (days: i64) =
-    mut shifted: i64 = i64(year)
-    if month <= 2 then shifted = shifted - 1 end if
-    era: i64 = floor_divide(shifted, 400)
-    year_of_era: i64 = shifted - era * 400
-    march_month: i64 = if month > 2 then i64(month) - 3 else i64(month) + 9
+    -- January and February belong to the preceding March year.
+    -- Even at the endpoints the era is in -2500..2499 and the
+    -- epoch-relative count fits in 367 million days either way.
+    mut shifted := year
+    if month <= 2 then shifted -= 1 end if
+    mut era := shifted / 400
+    if shifted % 400 < 0 then era -= 1 end if
+    year_of_era := shifted - era * 400
+    march_month: i32 = if month > 2 then i32(month) - 3 else i32(month) + 9
                        end if
-    day_of_year: i64 = (153 * march_month + 2) / 5 + i64(day) - 1
-    day_of_era: i64 = year_of_era * 365 + year_of_era / 4 - year_of_era / 100
-                      + day_of_year
-    days = era * era_days + day_of_era - epoch_shift
+    day_of_year := (153 * march_month + 2) / 5 + i32(day) - 1
+    day_of_era := year_of_era * 365 + year_of_era / 4 - year_of_era / 100
+                  + day_of_year
+    days = i64(era * i32(era_days) + day_of_era - i32(epoch_shift))
 end days_from_civil
 
 --- The day's number: days from 1970-01-01, negative before it, so that
