@@ -3256,7 +3256,7 @@ published tolerances across block boundaries and reject truncated channels.
 
 ### R33.150 — Graphics
 
-Status: planned
+Status: active
 Depends on: R33.130
 
 Rasterize clipped paths and composite layers into supplied image buffers.
