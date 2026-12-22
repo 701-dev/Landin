@@ -1,0 +1,128 @@
+import core/graphics
+
+--- no entry for the requested scalar
+public missing: atom
+--- invalid mask, destination layout or scale
+public invalid: atom
+
+--- Straight red, green, blue and alpha bytes.
+public rgba8: u8 = 1
+--- Little-endian RGB565.
+public rgb565: u8 = 2
+--- White on black, most significant bit first.
+public mono: u8 = 3
+
+--- One entry in scalar order. Offset addresses tightly packed coverage bytes.
+public glyph: type = struct
+    scalar: u32
+    offset: usize
+    width: u16
+    height: u16
+    left: i16
+    top: i16
+    advance: u16
+end glyph
+
+--- Find a Unicode scalar in a strictly increasing table.
+public lookup: (table: []glyph, scalar: u32) -> (found: glyph) ! missing =
+    fail missing when scalar > 0x10ffff or (scalar >= 0xd800 and scalar <= 0xdfff)
+    mut lo: usize = 0
+    mut hi: usize = lenof table
+    while lo < hi do
+        mid := lo + (hi - lo) / 2
+        if table[mid].scalar < scalar then
+            lo = mid + 1
+        elsif table[mid].scalar > scalar then
+            hi = mid
+        else
+            found = table[mid]
+            return
+        end if
+    end while
+    fail missing
+end lookup
+
+--- A full image or a strip starting at global row first. Stride counts bytes.
+public target: type = struct
+    format: u8
+    width: usize
+    height: usize
+    stride: usize
+    first: usize
+end target
+
+paint: (pixels: []mut u8, row: usize, x: usize, format: u8, ink: u32) -> none =
+    return when (ink & 255) == 0
+    if format == rgba8 then
+        at := row + x * 4
+        mut bg: u32 = 0
+        for i in at..<at + 4 do
+            bg = (bg << 8) | u32(pixels[i])
+        end for
+        result := graphics.over(ink, bg)
+        for i in usize(0)..<4 do
+            pixels[at + i] = u8((result >> u32(24 - i * 8)) & 255)
+        end for
+    elsif format == rgb565 then
+        at := row + x * 2
+        word := u32(pixels[at]) | (u32(pixels[at + 1]) << 8)
+        r := ((word >> 11) * 255 + 15) / 31
+        g := (((word >> 5) & 63) * 255 + 31) / 63
+        b := ((word & 31) * 255 + 15) / 31
+        result := graphics.over(ink, (r << 24) | (g << 16) | (b << 8) | 255)
+        packed := ((result >> 16) & 0xf800) | ((result >> 13) & 0x7e0) | ((result >> 11) & 31)
+        pixels[at] = u8(packed & 255)
+        pixels[at + 1] = u8(packed >> 8)
+    else
+        at := row + x / 8
+        bit := u8(128) >> u8(x % 8)
+        mut bg: u32 = 255
+        if (pixels[at] & bit) <> 0 then bg = 0xffffffff end if
+        result := graphics.over(ink, bg)
+        light := 299 * (result >> 24) + 587 * ((result >> 16) & 255) + 114 * ((result >> 8) & 255)
+        if light >= 128000 then
+            pixels[at] = pixels[at] | bit
+        else
+            pixels[at] = pixels[at] & (255 - bit)
+        end if
+    end if
+end paint
+
+--- Paint a mask at pen (x, y) in RRGGBBAA, clipping to the supplied rows.
+public draw: (item: glyph, masks: []u8, pixels: []mut u8, dest: target,
+              x: i32, y: i32, scale: u16, colour: u32) -> none ! invalid =
+    fail invalid when scale == 0 or item.offset > lenof masks
+    fail invalid when usize(item.width) * usize(item.height) > lenof masks - item.offset
+    fail invalid when dest.format < rgba8 or dest.format > mono
+    fail invalid when dest.width == 0 or dest.height == 0
+    fail invalid when dest.width > 100000000 or dest.height > 100000000 or dest.first > 100000000
+    mut bytes: usize = (dest.width + 7) / 8
+    if dest.format == rgba8 then
+        bytes = dest.width * 4
+    elsif dest.format == rgb565 then
+        bytes = dest.width * 2
+    end if
+    fail invalid when dest.stride < bytes or lenof pixels < bytes
+    fail invalid when dest.height - 1 > (lenof pixels - bytes) / dest.stride
+
+    -- Clip before iterating, even for a very large magnification.
+    step := i64(scale)
+    left := i64(x) + i64(item.left) * step
+    top := i64(y) + i64(item.top) * step - i64(dest.first)
+    mut right: i64 = left + i64(item.width) * step
+    mut bottom: i64 = top + i64(item.height) * step
+    if right > i64(dest.width) then right = i64(dest.width) end if
+    if bottom > i64(dest.height) then bottom = i64(dest.height) end if
+    mut start: i64 = left
+    mut first: i64 = top
+    if start < 0 then start = 0 end if
+    if first < 0 then first = 0 end if
+    for v in first..<bottom do
+        base := item.offset + usize((v - top) / step) * usize(item.width)
+        for u in start..<right do
+            coverage := u32(masks[base + usize((u - left) / step)])
+            alpha := ((colour & 255) * coverage + 127) / 255
+            paint(pixels, usize(v) * dest.stride, usize(u), dest.format, (colour & 0xffffff00) | alpha)
+        end for
+    end for
+end draw

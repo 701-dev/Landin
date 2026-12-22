@@ -24,6 +24,7 @@ module's own section follows them, grouped by namespace.
 | Find a pattern in text | [strings/regex](../strings/regex) |
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
+| Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
 | Read or write a PNG image | [core/png](../core/png) |
 | Compress or expand a byte stream | [core/compress](../core/compress) |
@@ -3243,6 +3244,46 @@ It writes a [native manifest](refine.md) for `refine build`. The driver
 continues to read the keyword syntax of `landin.package`.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-toml/main.ldn)
+
+## core/glyphs
+
+A baked set consists of two arrays the caller keeps alive. Store one
+`glyphs.glyph` per Unicode scalar in strictly increasing scalar order.
+Each `offset` indexes the second array, a pool of coverage bytes. Starting
+there, store `height` rows of `width` bytes from top left, without padding.
+Zero leaves a pixel alone and 255 applies the full ink opacity. A space
+can have zero width and a nonzero advance.
+
+Call `glyphs.lookup(table, scalar)` to get an entry by binary search.
+An absent or invalid scalar gives `glyphs.missing`. The caller decides
+what to draw in its place. With the pen at `(x, y)`, call
+`glyphs.draw(entry, masks, pixels, dest, x, y, scale, colour)`.
+The mask starts at `(x + left × scale, y + top × scale)`, with positive
+y down. Each sample covers a square of side `scale`. For the next glyph,
+move the pen right by `advance × scale` pixels.
+
+Set `dest.width` and `dest.height` to the supplied buffer's dimensions in
+pixels, `stride` to the byte distance between row starts and `first` to
+the global y of its first row. Use zero for a full image. Keep the same
+pen coordinates for every strip. Keep the masks separate from the output.
+The renderer clips to the supplied rectangle and composites straight
+`0xRRGGBBAA` ink over destination pixels using `graphics.over`.
+
+- `glyphs.rgba8` stores straight red, green, blue and alpha bytes.
+- `glyphs.rgb565` stores little-endian words with red in the high five
+  bits. It expands channels to the nearest byte value before blending
+  and takes the high 5, 6 and 5 bits of the result.
+- `glyphs.mono` stores the leftmost pixel in the high bit of each row's
+  first byte. A set bit means white. The blended pixel becomes white
+  when 299R + 587G + 114B reaches 128000.
+
+A zero scale, short mask, unknown format, empty or undersized destination,
+short stride or a width, height or first row above 100000000 gives
+`glyphs.invalid` before any write.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-glyphs/main.ldn)
+
+The example compares whole images and one-row strips at two scales.
 
 ## core/graphics
 
