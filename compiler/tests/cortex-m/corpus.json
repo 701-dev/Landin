@@ -2021,6 +2021,11 @@
       ],
       "mode": "refuse"
     },
+    "runtime/dataframe": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The CSV, numeric conversion and weighted grouping example exceeds the 32 KiB Cortex-M0 flash map at every profile. Its smallest image, size/auto, needs 34,324 bytes. The separate library-shared-dataframe filter fits the reference."
+    },
     "runtime/date-arithmetic": {
       "codes": [
         "L0015"
@@ -3995,6 +4000,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-data-tree": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-dataframe": {
       "mode": "execute"
     },
     "runtime/library-shared-date": {

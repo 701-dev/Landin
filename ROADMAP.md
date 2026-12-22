@@ -3439,7 +3439,7 @@ both word widths, including short destinations and both byte orders.
 
 ### R33.210 — Dataframes
 
-Status: planned
+Status: complete
 Depends on: R33.190
 
 Build nullable typed columns, filters, joins and grouped summaries over
@@ -3447,6 +3447,12 @@ existing CSV input and SQL-compatible null semantics.
 
 Exit evidence: compare duplicate keys, missing data and weighted summaries
 with reference tables and record peak storage.
+
+Done: `numeric/dataframe` reads nullable CSV numbers, filters rows and
+joins integer keys. SQLite reference tables agree on duplicate matches,
+unmatched rows, null groups, counts and weighted means. The seven-row
+fixture checks a peak of 856 bytes of caller buffers on 64-bit targets
+and rejects short storage. A separate filter fits the small shared probe.
 
 ### R33.220 — Plots
 

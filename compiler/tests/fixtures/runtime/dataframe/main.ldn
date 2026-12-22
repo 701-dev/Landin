@@ -1,0 +1,102 @@
+import core/csv
+import core/data
+import numeric/dataframe
+
+-- All variable-size storage live at once, including CSV scratch.
+buffers: type = struct
+    keys: [7]dataframe.cell(i64)
+    xs: [7]dataframe.cell(f64)
+    ws: [7]dataframe.cell(f64)
+    mask: [7]dataframe.cell(bool)
+    rows: [3]usize
+    pairs: [9]dataframe.pair
+    groups: [4]dataframe.summary
+    x: [2]f64
+    w: [2]f64
+    scratch: [8]u8
+end buffers
+
+exercise: () -> none ! data.full | data.refused =
+    mut b: buffers = zeroed
+    mut r := csv.read("1,2,1\r\n,6,2\r\n1,\"10\",3\r\n2,,9\r\n,2,2\r\n3,1,0\r\n2,7,\"\"", b.scratch, 44)
+    for i in 0..<lenof b.keys do
+        mut f := try csv.begin_row(addr r)
+        b.keys[i] = try dataframe.integer_field(addr r)
+        b.xs[i] = try dataframe.real_field(addr r)
+        b.ws[i] = try dataframe.real_field(addr r)
+        fail data.refused when try csv.more(addr r, f)
+        try csv.end_row(addr r, f)
+        b.mask[i] = (valid: b.xs[i].valid, value: b.xs[i].value > 3.0)
+    end for
+    fail data.refused when csv.has_row(addr r)
+    -- SQLite t(i INTEGER PRIMARY KEY, k, x, w), zero-based i.
+    -- SELECT i FROM t WHERE x > 3 ORDER BY i
+    b.mask[3].value = true
+    n := try dataframe.filter(b.mask, b.rows)
+    fail data.refused when n <> 3 or b.rows[0] <> 1 or b.rows[1] <> 2 or b.rows[2] <> 6
+
+    -- SELECT a.i,b.i FROM t a LEFT JOIN t b ON a.k=b.k AND b.i<3 ORDER BY a.i,b.i
+    lhs: [9]usize = [0, 0, 1, 2, 2, 3, 4, 5, 6]
+    rhs: [9]usize = [0, 2, 9, 0, 2, 9, 9, 9, 9]
+    outer := try dataframe.join(b.keys, b.keys[0..<3], true, b.pairs)
+    fail data.refused when outer <> 9
+    for p, i in b.pairs do
+        fail data.refused when p.lhs <> lhs[i] or p.rhs.valid <> (rhs[i] <> 9)
+        fail data.refused when p.rhs.valid and p.rhs.value <> rhs[i]
+    end for
+    inner := try dataframe.join(b.keys, b.keys[0..<3], false, b.pairs)
+    fail data.refused when inner <> 4
+    for i in 0..<inner do
+        fail data.refused when b.pairs[i].lhs <> (i / 2) * 2 or b.pairs[i].rhs.value <> (i % 2) * 2
+    end for
+
+    -- SELECT k,count(*),count(x),total(w) FILTER(WHERE x IS NOT NULL),
+    -- total(x*w)/total(w) FILTER(WHERE x IS NOT NULL) FROM t GROUP BY k ORDER BY min(i)
+    keys: [4]i64 = [1, 0, 2, 3]
+    counts: [4]usize = [2, 2, 2, 1]
+    means: [4]f64 = [8.0, 4.0, 0.0, 0.0]
+    groups := try dataframe.summarize(b.keys, b.xs, b.ws, b.groups, b.x, b.w)
+    fail data.refused when groups <> 4
+    for g, i in b.groups do
+        fail data.refused when g.key.valid <> (i <> 1) or (g.key.valid and g.key.value <> keys[i])
+        fail data.refused when g.rows <> counts[i] or g.present <> (if i < 2 then 2 else 1 end if)
+        fail data.refused when g.weight <> (if i < 2 then 4.0 else 0.0 end if)
+        fail data.refused when g.mean.valid <> (i < 2) or (g.mean.valid and g.mean.value <> means[i])
+    end for
+    mut full := false
+    _ = dataframe.summarize(b.keys, b.xs, b.ws, b.groups, b.x[0..<1], b.w) else (e)
+        full = e == data.full
+    end
+    fail data.refused when not full
+    full = false
+    _ = dataframe.join(b.keys, b.keys[0..<3], true, b.pairs[0..<8]) else (e)
+        full = e == data.full
+    end
+    fail data.refused when not full
+    full = false
+    _ = dataframe.filter(b.mask, b.rows[0..<2]) else (e)
+        full = e == data.full
+    end
+    fail data.refused when not full
+    empty := try dataframe.summarize(b.keys[0..<0], b.xs[0..<0], b.ws[0..<0], b.groups, b.x, b.w)
+    fail data.refused when empty <> 0
+    mut refused := false
+    b.ws[0].value = -1.0
+    _ = dataframe.summarize(b.keys, b.xs, b.ws, b.groups, b.x, b.w) else (e)
+        refused = e == data.refused
+    end
+    fail data.refused when not refused
+    mut bad := csv.read("x", b.scratch, 44)
+    _ = try csv.begin_row(addr bad)
+    _ = dataframe.integer_field(addr bad) else begin
+        return
+    end
+    fail data.refused
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    return when sizeof usize == 8 and sizeof buffers <> 856
+    exercise() else begin return end
+    code = 42
+end main

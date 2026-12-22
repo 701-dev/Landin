@@ -1,0 +1,138 @@
+import core/csv
+import core/data
+import core/text
+import numeric/statistics
+
+--- A column is a slice of cells. Ignore value when valid is false.
+public cell: type (item: type) = struct
+    valid: bool
+    value: item
+end cell
+
+--- Consume one CSV field. Empty fields, including "", are null.
+public integer_field: (r: ptr mut csv.reader) -> (c: cell(i64)) ! data.refused =
+    bytes := try csv.field(r)
+    c = zeroed
+    if lenof bytes > 0 then
+        c.value = text.parse_i64(bytes) else (problem)
+            fail data.refused
+        end
+        c.valid = true
+    end if
+end integer_field
+
+--- Read one f64 field. An empty field gives null, as for integer_field.
+public real_field: (r: ptr mut csv.reader) -> (c: cell(f64)) ! data.refused =
+    bytes := try csv.field(r)
+    c = zeroed
+    if lenof bytes > 0 then
+        c.value = text.parse_f64(bytes) else (problem)
+            fail data.refused
+        end
+        c.valid = true
+    end if
+end real_field
+
+--- Return the indices of true predicates in input order. False and
+--- unknown both drop the row. All outputs are scratch on failure.
+public filter: (mask: []cell(bool), rows: []mut usize) -> (n: usize) ! data.full =
+    n = 0
+    for c, i in mask do
+        if c.valid and c.value then
+            fail data.full when n == lenof rows
+            rows[n] = i
+            inc n
+        end if
+    end for
+end filter
+
+--- Input row indices. A null rhs marks an unmatched left row.
+public pair: type = struct
+    lhs: usize
+    rhs: cell(usize)
+end pair
+
+--- Stable inner equality join. With keep_left, emit a null right
+--- index for each unmatched left row. Null never equals null here.
+public join: (a: []cell(i64), b: []cell(i64), keep_left: bool,
+              pairs: []mut pair) -> (n: usize) ! data.full =
+    n = 0
+    for x, i in a do
+        start := n
+        if x.valid then
+            for y, j in b do
+                if y.valid and x.value == y.value then
+                    fail data.full when n == lenof pairs
+                    pairs[n] = (lhs: i, rhs: (valid: true, value: j))
+                    inc n
+                end if
+            end for
+        end if
+        if keep_left and n == start then
+            fail data.full when n == lenof pairs
+            pairs[n] = (lhs: i, rhs: (valid: false, value: 0))
+            inc n
+        end if
+    end for
+end join
+
+--- Row and value counts, paired weight and nullable weighted mean.
+public summary: type = struct
+    key: cell(i64)
+    rows: usize
+    present: usize
+    weight: f64
+    mean: cell(f64)
+end summary
+
+same_group: (a: cell(i64), b: cell(i64)) -> (yes: bool) =
+    yes = a.valid == b.valid and (not a.valid or a.value == b.value)
+end same_group
+
+--- Group in first occurrence order, including one group for null.
+--- Count all rows and non-null values separately. Pack only complete
+--- pairs for weighted_moments_of. Both scratch slices need room for
+--- the largest group's complete pairs. All writable slices are disjoint.
+public summarize: (keys: []cell(i64), values: []cell(f64), weights: []cell(f64),
+                   groups: []mut summary, xs: []mut f64, ws: []mut f64)
+                  -> (n: usize) ! data.refused | data.full =
+    fail data.refused when lenof keys <> lenof values or lenof keys <> lenof weights
+    n = 0
+    for k, i in keys do
+        mut seen := false
+        for g in groups[0..<n] do
+            if same_group(k, g.key) then
+                seen = true
+                break
+            end if
+        end for
+        if not seen then
+            fail data.full when n == lenof groups
+            mut s: summary = zeroed
+            s.key = k
+            mut used: usize = 0
+            for j in i..<lenof keys do
+                if same_group(k, keys[j]) then
+                    inc s.rows
+                    if values[j].valid then
+                        inc s.present
+                        if weights[j].valid then
+                            fail data.full when used == lenof xs or used == lenof ws
+                            xs[used] = values[j].value
+                            ws[used] = weights[j].value
+                            inc used
+                        end if
+                    end if
+                end if
+            end for
+            m := statistics.weighted_moments_of(xs[0..<used], ws[0..<used])
+            fail data.refused when m.weight <> m.weight
+            s.weight = m.weight
+            if m.weight > 0.0 then
+                s.mean = (valid: true, value: m.mean)
+            end if
+            groups[n] = s
+            inc n
+        end if
+    end for
+end summarize
