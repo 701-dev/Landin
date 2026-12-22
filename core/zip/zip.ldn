@@ -109,6 +109,19 @@ expand: (method: usize, packed: []u8, data: []mut u8, history: []mut u8) -> none
     end if
 end expand
 
+-- Each header has its own sequence of tag, size and payload records.
+check_extra: (fields: []u8) -> none ! invalid =
+    mut at: usize = 0
+    while at < lenof fields do
+        fail invalid when lenof fields - at < 4
+        fail invalid when word(fields, at) == 1 -- ZIP64 extended information
+        size := word(fields, at + 2)
+        at += 4
+        fail invalid when size > lenof fields - at
+        at += size
+    end while
+end check_extra
+
 --- Read stored and deflated files in directory order, retaining duplicates.
 --- Give DEFLATE 32768 bytes of history. Discard output on error.
 public read: (b: []u8, entries: []mut entry, data: []mut u8, history: []mut u8)
@@ -128,6 +141,7 @@ public read: (b: []u8, entries: []mut entry, data: []mut u8, history: []mut u8)
         flags := word(b, p + 8)
         method := word(b, p + 10)
         fail invalid when (flags & 0xf7f9) <> 0 or (method <> 0 and method <> 8)
+        fail invalid when method == 0 and (flags & 6) <> 0
         fail invalid when word(b, p + 34) <> 0
         packed_size := long(b, p + 20)
         size := long(b, p + 24)
@@ -136,6 +150,8 @@ public read: (b: []u8, entries: []mut entry, data: []mut u8, history: []mut u8)
         fail invalid when tail > e - p - 46 or size == 0xffffffff
         name := b[p + 46..<p + 46 + names]
         try check_name(name)
+        extra := p + 46 + names
+        try check_extra(b[extra..<extra + word(b, p + 30)])
         -- Local and directory headers must describe the same file.
         q := long(b, p + 42)
         fail invalid when q > directory or directory - q < 30 or long(b, q) <> 0x04034b50
@@ -145,6 +161,7 @@ public read: (b: []u8, entries: []mut entry, data: []mut u8, history: []mut u8)
         skip := names + word(b, q + 28)
         fail invalid when skip > directory - q - 30
         first := q + 30 + skip
+        try check_extra(b[q + 30 + names..<first])
         fail invalid when cmp.compare(name, b[q + 30..<q + 30 + names]) <> cmp.equal
         fail invalid when packed_size > directory - first
         fail limit when size > lenof data - used or (method == 8 and lenof history < 32768)

@@ -3426,7 +3426,8 @@ A short buffer gives `zip.limit`. Discard partial results on failure.
 For each returned `zip.entry` read the name from
 `archive[e.name_start..<e.name_end]` and the contents from
 `data[e.start..<e.stop]`. Empty entries have equal start and stop offsets.
-Duplicates keep their directory order. Treat names as untrusted bytes
+Duplicates keep their directory order. Entry names must be valid UTF-8
+even when the UTF-8 flag is clear. Treat names as untrusted bytes
 when choosing where to save files.
 
 Use single-disk ZIP32 archives with sizes and CRCs in the local headers.
