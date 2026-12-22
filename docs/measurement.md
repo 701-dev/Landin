@@ -117,6 +117,51 @@ against itself 2.04 times slower on a single sample. Every timed image runs
 once untimed before its samples, since macOS vets a newly linked program
 on its first launch.
 
+### Certificate verification and TLS on firmware
+
+The Cortex-M and RV32 corpus lanes hold
+[`library-shared-x509`](../compiler/tests/fixtures/runtime/library-shared-x509/main.ldn)
+to a 32 KiB flash ceiling at `size` and `speed`. The program verifies a
+client certificate against its issuer and rejects a changed signature.
+These are loaded bytes for the whole program, including both certificates
+and the lane startup code. The ceiling applies even on the M7's larger map.
+
+| Map | size/auto | speed/auto |
+|---|---:|---:|
+| Cortex-M0 reference | 26,241 | 26,609 |
+| M7 (mps2-an500) | 24,609 | 25,561 |
+| M33 (mps2-an505) | 24,505 | 25,457 |
+| esp32c3 | 32,625 | 30,961 |
+| sifive-e | 32,369 | 30,705 |
+
+To repeat a measurement, run
+[`backend_corpus.py`](../environments/cortex-m/README.md#the-corpus-inventory)
+with `--case runtime/library-shared-x509` and the desired `--lane`.
+Omit the lane for the M0. On that map the stack paint showed 3,224
+bytes used at `size/auto` and 3,264 at `speed/auto`. The assembly for
+`main` saves 24 bytes, allocates 600 and passes 16 on the stack to
+each of its two calls to `verify`. Those are its only calls. Subtracting
+640 gives observed peaks of **2,584 and 2,624 bytes** below entry to
+`verify`, including its callees. Paint records writes on this path and
+cannot establish a worst-case stack bound.
+
+The [TLS client](../compiler/tests/measure/firmware/tls-client/main.ldn)
+links `tls.connect` with a test anchor, `h2` as its sole ALPN name, an empty
+memory transport and a static stream. The shared handshake routine also
+brings in `ed_sign`, even though the program calls only the client API.
+Its Cortex-M33 map reserves 128 KiB each for flash and RAM, including 64 KiB
+of stack. At `size/auto` the build report gives **67,844 bytes of flash and 49,864 bytes of static RAM**.
+This link measurement exercises no connection. To reproduce it from the
+repository root with the locked Arm compiler on the path, run
+
+```sh
+client=compiler/tests/measure/firmware/tls-client
+refine compile --target=cortex-m0 --level=armv8-m.main --firmware-entry=start \
+    --toolchain="$(command -v arm-eabi-gcc)" --root=. --root="$client" \
+    --emit=exe --optimize=size --specialize=auto --build-report=tls.json \
+    "$client" -o tls.elf
+```
+
 ## Time
 
 How time is measured depends on where the code runs. Each way is a

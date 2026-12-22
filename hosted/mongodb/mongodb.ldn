@@ -1,0 +1,227 @@
+linker.library("mongoc-1.0")
+linker.library("bson-1.0")
+
+extern(c) link(symbol: "mongoc_init") c_mongoc_init:
+    () -> none
+extern(c) link(symbol: "mongoc_cleanup") c_mongoc_cleanup:
+    () -> none
+extern(c) link(symbol: "mongoc_client_new") c_mongoc_client_new:
+    (uri: usize) -> (rc: usize)
+extern(c) link(symbol: "mongoc_client_destroy") c_mongoc_client_destroy:
+    (client: usize) -> none
+extern(c) link(symbol: "mongoc_client_set_error_api") c_mongoc_client_set_error_api:
+    (client: usize, version: i32) -> (rc: u8)
+extern(c) link(symbol: "mongoc_client_get_collection") c_mongoc_client_get_collection:
+    (client: usize, db: usize, name: usize) -> (rc: usize)
+extern(c) link(symbol: "mongoc_collection_destroy") c_mongoc_collection_destroy:
+    (collection: usize) -> none
+extern(c) link(symbol: "mongoc_collection_insert_one") c_mongoc_collection_insert_one:
+    (collection: usize, doc: usize, opts: usize, reply: usize, error: usize) -> (rc: u8)
+extern(c) link(symbol: "mongoc_collection_update_one") c_mongoc_collection_update_one:
+    (collection: usize, filter: usize, update: usize, opts: usize, reply: usize, error: usize) -> (rc: u8)
+extern(c) link(symbol: "mongoc_collection_delete_one") c_mongoc_collection_delete_one:
+    (collection: usize, filter: usize, opts: usize, reply: usize, error: usize) -> (rc: u8)
+extern(c) link(symbol: "mongoc_collection_find_with_opts") c_mongoc_collection_find_with_opts:
+    (collection: usize, filter: usize, opts: usize, prefs: usize) -> (rc: usize)
+extern(c) link(symbol: "mongoc_cursor_set_batch_size") c_mongoc_cursor_set_batch_size:
+    (cursor: usize, size: u32) -> none
+extern(c) link(symbol: "mongoc_cursor_next") c_mongoc_cursor_next:
+    (cursor: usize, doc: usize) -> (rc: u8)
+extern(c) link(symbol: "mongoc_cursor_error") c_mongoc_cursor_error:
+    (cursor: usize, error: usize) -> (rc: u8)
+extern(c) link(symbol: "mongoc_cursor_destroy") c_mongoc_cursor_destroy:
+    (cursor: usize) -> none
+extern(c) link(symbol: "bson_new_from_data") c_bson_new_from_data:
+    (data: usize, size: usize) -> (rc: usize)
+extern(c) link(symbol: "bson_new_from_json") c_bson_new_from_json:
+    (data: usize, size: isize, error: usize) -> (rc: usize)
+extern(c) link(symbol: "bson_validate") c_bson_validate:
+    (doc: usize, flags: i32, offset: usize) -> (rc: u8)
+extern(c) link(symbol: "bson_get_data") c_bson_get_data:
+    (doc: usize) -> (rc: usize)
+extern(c) link(symbol: "bson_destroy") c_bson_destroy:
+    (doc: usize) -> none
+
+--- invalid input or client state
+public invalid: atom
+--- destination too small for the document
+public short_buffer: atom
+--- duplicate key reported by the server (11000)
+public duplicate_key: atom
+--- driver, connection or other server failure
+public database_error: atom
+--- Failures of document and collection operations.
+public failure: type = invalid | short_buffer | duplicate_key | database_error
+
+state: type = struct
+    client: usize
+    collection: usize
+    cursor: usize
+    pending: usize
+end state
+
+--- Start zeroed. Never copy a live handle. Use it on one thread.
+public connection: type = state
+
+--- Call once before using the driver in this process.
+public initialize: () -> none =
+    c_mongoc_init()
+end initialize
+
+--- Call once after closing all clients.
+public cleanup: () -> none =
+    c_mongoc_cleanup()
+end cleanup
+
+--- Release the cursor, including any unread part of a batch.
+public finish: (inout c: connection) -> none =
+    if c.cursor <> 0 then
+        c_mongoc_cursor_destroy(c.cursor)
+        c.cursor = 0
+        c.pending = 0
+    end if
+end finish
+
+--- Release the cursor, collection and client in that order.
+public close: (inout c: connection) -> none =
+    finish(c)
+    if c.collection <> 0 then
+        c_mongoc_collection_destroy(c.collection)
+        c.collection = 0
+    end if
+    if c.client <> 0 then
+        c_mongoc_client_destroy(c.client)
+        c.client = 0
+    end if
+end close
+
+terminated: (src: []u8, dest: []mut u8) -> none ! invalid =
+    fail invalid when lenof src == 0 or lenof src >= lenof dest
+    for i in usize(0)..<lenof src do
+        fail invalid when src[i] == 0
+        dest[i] = src[i]
+    end for
+    dest[lenof src] = 0
+end terminated
+
+--- Select one collection. The driver connects on the first operation.
+public open: (inout c: connection, uri: []u8, database: []u8, name: []u8) -> none ! failure =
+    fail invalid when c.client <> 0
+    mut address: [8192]u8 = zeroed
+    mut db: [64]u8 = zeroed
+    mut table: [256]u8 = zeroed
+    try terminated(uri, address)
+    try terminated(database, db)
+    try terminated(name, table)
+    c.client = c_mongoc_client_new(usize(addr address[0]))
+    fail invalid when c.client == 0
+    if c_mongoc_client_set_error_api(c.client, 2) <> 0 then
+        c.collection = c_mongoc_client_get_collection(c.client, usize(addr db[0]), usize(addr table[0]))
+    end if
+    if c.collection == 0 then
+        close(c)
+        fail database_error
+    end if
+end open
+
+document: (bytes: []u8) -> (doc: usize) ! invalid =
+    fail invalid when lenof bytes < 5
+    doc = c_bson_new_from_data(usize(addr bytes[0]), lenof bytes)
+    fail invalid when doc == 0
+    if c_bson_validate(doc, 0, 0) == 0 then
+        c_bson_destroy(doc)
+        fail invalid
+    end if
+end document
+
+-- The first four BSON bytes include the length itself, little endian.
+copy_document: (doc: usize, dest: []mut u8) -> (size: usize) ! short_buffer =
+    base := c_bson_get_data(doc)
+    size = 0
+    for i in usize(0)..<4 do
+        b: ptr u8 = ptr(base + (3 - i))
+        size = size * 256 + usize(b.val)
+    end for
+    fail short_buffer when size > lenof dest
+    for i in usize(0)..<size do
+        b: ptr u8 = ptr(base + i)
+        dest[i] = b.val
+    end for
+end copy_document
+
+--- Encode a MongoDB Extended JSON document as caller-owned BSON.
+public encode: (json: []u8, dest: []mut u8) -> (size: usize) ! failure =
+    fail invalid when lenof json == 0
+    doc := c_bson_new_from_json(usize(addr json[0]), isize(lenof json), 0)
+    fail invalid when doc == 0
+    defer c_bson_destroy(doc)
+    size = try copy_document(doc, dest)
+end encode
+
+-- bson_error_t has two uint32 fields and 504 message bytes, aligned to 8.
+check_write: (ok: u8, detail: ptr u64) -> none ! failure =
+    if ok == 0 then
+        code: ptr u32 = ptr(usize(detail) + 4)
+        fail duplicate_key when code.val == 11000
+        fail database_error
+    end if
+end check_write
+
+--- Insert one document. Supply BSON.
+public insert_one: (inout c: connection, bytes: []u8) -> none ! failure =
+    fail invalid when c.collection == 0
+    doc := try document(bytes)
+    defer c_bson_destroy(doc)
+    mut detail: [64]u64 = zeroed
+    ok := c_mongoc_collection_insert_one(c.collection, doc, 0, 0, usize(addr detail[0]))
+    try check_write(ok, addr detail[0])
+end insert_one
+
+--- Update one document. Supply BSON filter and update operators.
+public update_one: (inout c: connection, bytes: []u8, changes: []u8) -> none ! failure =
+    fail invalid when c.collection == 0
+    doc := try document(bytes)
+    defer c_bson_destroy(doc)
+    update := try document(changes)
+    defer c_bson_destroy(update)
+    mut detail: [64]u64 = zeroed
+    ok := c_mongoc_collection_update_one(c.collection, doc, update, 0, 0, usize(addr detail[0]))
+    try check_write(ok, addr detail[0])
+end update_one
+
+--- Delete one document. Supply BSON filter.
+public delete_one: (inout c: connection, bytes: []u8) -> none ! failure =
+    fail invalid when c.collection == 0
+    doc := try document(bytes)
+    defer c_bson_destroy(doc)
+    mut detail: [64]u64 = zeroed
+    ok := c_mongoc_collection_delete_one(c.collection, doc, 0, 0, usize(addr detail[0]))
+    try check_write(ok, addr detail[0])
+end delete_one
+
+--- Start one batched query. The driver copies the filter.
+public find: (inout c: connection, filter: []u8, batch: u32) -> none ! failure =
+    fail invalid when c.collection == 0 or c.cursor <> 0 or batch == 0
+    doc := try document(filter)
+    defer c_bson_destroy(doc)
+    c.cursor = c_mongoc_collection_find_with_opts(c.collection, doc, 0, 0)
+    fail database_error when c.cursor == 0
+    c_mongoc_cursor_set_batch_size(c.cursor, batch)
+end find
+
+--- Copy the next BSON document. Retry short_buffer with more room.
+--- Exhaustion returns zero and releases the cursor.
+public next: (inout c: connection, dest: []mut u8) -> (size: usize) ! failure =
+    fail invalid when c.cursor == 0
+    if c.pending == 0 then
+        if c_mongoc_cursor_next(c.cursor, usize(addr c.pending)) == 0 then
+            failed := c_mongoc_cursor_error(c.cursor, 0)
+            finish(c)
+            fail database_error when failed <> 0
+            size = 0
+            return
+        end if
+    end if
+    size = try copy_document(c.pending, dest)
+    c.pending = 0
+end next

@@ -1,0 +1,200 @@
+-- One HTTP connection per operation. The caller supplies the network,
+-- database, credentials and response storage.
+import core/data
+import core/io
+import core/json
+import core/mem
+import core/net
+import core/text
+import hosted/http
+import strings/url
+
+--- the server returned 404
+public missing: atom
+--- the server refused the proposed revision
+public conflict: atom
+--- another unsuccessful HTTP status
+public rejected: atom
+--- no connection could be established
+public unavailable: atom
+--- invalid arguments or unexpected response shape
+public invalid: atom
+--- After a transport or decoding error a write may already have succeeded.
+public failure: type = missing | conflict | rejected | unavailable | invalid
+    | http.failure | data.refused | data.full | mem.out_of_memory
+
+--- Plain HTTP only. Use a trusted link. Supply the entire Authorization
+--- value, or an empty string to omit it.
+public database: type = struct
+    peer: net.address
+    authority: []u8
+    name: []u8
+    authorization: []u8
+end database
+
+--- The response occupies the first size bytes of the caller's buffer.
+--- token holds the revision, or the bookmark for a page of count documents.
+public reply: type = struct
+    size: usize
+    count: usize
+    token: [4096]u8
+    length: usize
+end reply
+
+-- CouchDB owns all top-level underscore fields. In particular a create
+-- must never smuggle in a revision, even through a JSON escape.
+object: (body: []u8, document: bool) -> none ! data.refused | invalid =
+    mut scratch: [4096]u8 = zeroed
+    mut r := json.read(body, scratch)
+    mut frame := try json.begin_record(addr r)
+    while try json.more(addr r, frame) do
+        key := try json.key(addr r)
+        fail invalid when document and lenof key > 0 and key[0] == 95
+        try json.skip(addr r)
+    end while
+    try json.end_record(addr r, frame)
+    try json.finish(addr r)
+end object
+
+decode: (body: []u8, field: []u8, page: bool) -> (result: reply) ! data.refused | invalid =
+    result = zeroed
+    result.size = lenof body
+    mut scratch: [4096]u8 = zeroed
+    mut r := json.read(body, scratch)
+    mut frame := try json.begin_record(addr r)
+    mut found := false
+    while try json.more(addr r, frame) do
+        key := try json.key(addr r)
+        if text.equal_bytes(key, field) then
+            value := try json.text(addr r)
+            fail invalid when result.length <> 0 or lenof value == 0 or lenof value > lenof result.token
+            for b, i in value do result.token[i] = b end for
+            result.length = lenof value
+        elsif page and text.equal_bytes(key, "docs") then
+            fail invalid when found
+            found = true
+            mut docs := try json.begin_list(addr r)
+            while try json.more(addr r, docs) do
+                doc := try json.begin_record(addr r)
+                try json.end_record(addr r, doc)
+                inc result.count
+            end while
+            try json.end_list(addr r, docs)
+        else
+            try json.skip(addr r)
+        end if
+    end while
+    try json.end_record(addr r, frame)
+    try json.finish(addr r)
+    fail invalid when result.length == 0 or (page and not found)
+end decode
+
+component: (inout head: text.builder, value: []u8) -> none ! failure =
+    fail invalid when lenof value == 0 or text.equal_bytes(value, ".") or text.equal_bytes(value, "..")
+    mut room: [8192]u8 = zeroed
+    n := try url.encode(value, room)
+    try text.append(head, room[0..<n])
+end component
+
+request: (provider: type is net.network, host: provider, db: database,
+          method: []u8, id: []u8, rev: []u8, body: []u8, output: []mut u8)
+         -> (result: reply) ! failure =
+    page := text.equal_bytes(method, "POST")
+    fail invalid when lenof db.name == 0 or db.name[0] == 95
+    fail invalid when not page and (lenof id == 0 or id[0] == 95)
+    mut room: [16384]u8 = zeroed
+    mut head := text.over(room)
+    try text.append(head, method)
+    try text.append(head, " /")
+    try component(head, db.name)
+    try text.append(head, "/")
+    try component(head, id)
+    if lenof rev > 0 then
+        try text.append(head, "?rev=")
+        try component(head, rev)
+    end if
+    try text.append(head, " HTTP/1.1\r\nHost: ")
+    for b in db.authority do fail invalid when b <= 32 or b == 127 end for
+    try text.append(head, db.authority)
+    if lenof db.authorization > 0 then
+        try text.append(head, "\r\nAuthorization: ")
+        for b in db.authorization do fail invalid when b < 32 or b == 127 end for
+        try text.append(head, db.authorization)
+    end if
+    try text.append(head, "\r\nConnection: close\r\nAccept: application/json\r\nContent-Type: application/json\r\nContent-Length: ")
+    try text.append_usize(head, lenof body)
+    try text.append(head, "\r\n\r\n")
+    fd: io.file = net.connect(host, db.peer) else begin fail unavailable end
+    defer net.close(host, fd) else none
+    mut out: http.stream = zeroed
+    mut input: http.stream = zeroed
+    try http.send(out, host, fd, false, false, text.used(head), body)
+    loop do
+        m := try http.receive(input, host, fd, true, false, room, output)
+        if m.status >= 200 then
+            fail missing when m.status == 404
+            fail conflict when m.status == 409
+            fail rejected when m.status >= 300
+            if page then
+                result = try decode(output[0..<m.size], "bookmark", true)
+            elsif text.equal_bytes(method, "GET") then
+                result = try decode(output[0..<m.size], "_rev", false)
+            else
+                result = try decode(output[0..<m.size], "rev", false)
+            end if
+            return
+        end if
+    end loop
+end request
+
+--- Create a named document from a JSON object without reserved fields.
+public create: (provider: type is net.network, host: provider, db: database,
+                id: []u8, body: []u8, output: []mut u8) -> (result: reply) ! failure =
+    try object(body, true)
+    result = try request(host, db, "PUT", id, "", body, output)
+end create
+
+--- Read the complete document, including its _id and _rev.
+public lookup: (provider: type is net.network, host: provider, db: database,
+                id: []u8, output: []mut u8) -> (result: reply) ! failure =
+    result = try request(host, db, "GET", id, "", "", output)
+end lookup
+
+--- Replace the named revision with a fresh object of user fields.
+public update: (provider: type is net.network, host: provider, db: database,
+                id: []u8, rev: []u8, body: []u8, output: []mut u8) -> (result: reply) ! failure =
+    fail invalid when lenof rev == 0
+    try object(body, true)
+    result = try request(host, db, "PUT", id, rev, body, output)
+end update
+
+--- Delete only the named revision.
+public delete: (provider: type is net.network, host: provider, db: database,
+                id: []u8, rev: []u8, output: []mut u8) -> (result: reply) ! failure =
+    fail invalid when lenof rev == 0
+    result = try request(host, db, "DELETE", id, rev, "", output)
+end delete
+
+--- One Mango page. Start with an empty bookmark and keep the selector
+--- unchanged. A page shorter than limit ends the scan.
+public find: (provider: type is net.network, host: provider, db: database,
+              selector: []u8, limit: usize, bookmark: []u8, output: []mut u8)
+             -> (result: reply) ! failure =
+    fail invalid when limit == 0
+    try object(selector, false)
+    mut room: [16384]u8 = zeroed
+    mut body := text.over(room)
+    try text.append(body, "{\"selector\":")
+    try text.append(body, selector)
+    try text.append(body, ",\"limit\":")
+    try text.append_usize(body, limit)
+    if lenof bookmark > 0 then
+        try text.append(body, ",\"bookmark\":")
+        mut quoted: [8192]u8 = zeroed
+        mut w := json.write(quoted)
+        try json.write_text(addr w, bookmark)
+        try text.append(body, quoted[0..<json.written(addr w)])
+    end if
+    try text.append(body, "}")
+    result = try request(host, db, "POST", "_find", "", text.used(body), output)
+end find

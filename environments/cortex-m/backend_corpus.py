@@ -175,6 +175,10 @@ def inventory():
         #  itself: the corpus reads the refused imports from it.
         if (row['mode'] != 'execute' or 'profile_limit' in row) and not namespace_only(row):
             require(bool(row.get('reason')), 'unexplained corpus exclusion: ' + name)
+        if 'optimized_flash_limit' in row:
+            limit = row['optimized_flash_limit']
+            require(row['mode'] == 'execute' and type(limit) is int and limit > 0,
+                    '%s: optimized_flash_limit needs an execute row and a positive byte count' % name)
         if 'selects' in row:
             require(row['mode'] == 'execute', '%s: only an execute row selects' % name)
             levels = set(row['selects']) - {'routine'}
@@ -644,6 +648,18 @@ def over(overflows, image):
     return {part: value if value is not None else
             image['regions'][part]['used'] - image['regions'][part]['limit']
             for part, value in overflows.items()}
+
+
+def check_optimized_flash(row, result):
+    """A limit on the unoptimized image must not mask an optimized regression."""
+    limit = row.get('optimized_flash_limit')
+    if limit is None or result['optimize'] == 'none':
+        return
+    require(result['verdict'] == 'executed',
+            'optimized image must execute within %d bytes of flash, got %s'
+            % (limit, result['verdict']))
+    used = result['image']['regions']['FLASH']['used']
+    require(used <= limit, 'optimized image uses %d bytes of flash, limit %d' % (used, limit))
 
 
 def stale_limits(rows, results):
@@ -1256,6 +1272,7 @@ def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=
                     if level == 'armv6-m':
                         result['profiles'] = {device: against(run, profile, result)
                                               for device, profile in others.items()}
+            check_optimized_flash(row, result)
             result['status'] = 'passed'
         except Exception as error:
             result.update(status='failed', error='%s: %s' % (out.name, error))

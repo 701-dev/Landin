@@ -562,7 +562,7 @@ unread slots keep. Batch 56 gate: run `50497291916`.
 
 ### R16.102 — X.509 within the 32 KiB reference, and TLS on firmware measured
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -587,6 +587,15 @@ the reference on every Cortex-M map, held by a gated size baseline; the
 peak stack of `verify` on Cortex-M0 stated; a TLS client with a minimal
 profile built for a Cortex-M4 or M33 map and its flash recorded; no
 other firmware image over its limit.
+
+Done: Keeping Gregorian day arithmetic in 32 bits removed wide division
+from X.509 validity checks. The unchanged certificate fixture ran at
+`size/auto` and `speed/auto` in 32,625 and 30,961 bytes on esp32c3 and
+32,369 and 30,705 on sifive-e. The corpus now enforces 32 KiB even
+where an unoptimized limit could mask growth. The [measurements](docs/measurement.md#certificate-verification-and-tls-on-firmware)
+include all three Cortex-M maps, the M0 verifier's observed stack peaks
+and the 67,844-byte M33 TLS client link. SR-2746 retains the broader
+image selection and reporting issues.
 
 ### R16 gate
 
@@ -3198,7 +3207,7 @@ and a failed autocommit reset after a successful commit. Batch gate run
 
 ### R33.116 — CouchDB document client
 
-Status: planned
+Status: complete
 Depends on: R33.40
 
 Use the existing JSON and HTTP facilities for an optional hosted CouchDB
@@ -3210,9 +3219,15 @@ Exit evidence: against a pinned CouchDB instance, round-trip documents,
 page through a query and show that a stale update leaves the newer
 revision intact. Distinguish missing documents from connection failures.
 
+Done: `hosted/couchdb` uses HTTP and JSON for named documents and Mango
+queries. Against the locked CouchDB package, `compiler/tests/couchdb.sh`
+reads back a replacement after a stale update and deletion both conflict,
+follows bookmarks to an empty page and distinguishes a deleted document
+from an unavailable server.
+
 ### R33.117 — MongoDB document client
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Wrap the MongoDB C driver in an optional hosted package. Leave the wire
@@ -3225,6 +3240,13 @@ Exit evidence: run the same client against a standalone MongoDB server
 and a sharded collection through `mongos`. Round-trip ObjectIds, dates
 and binary fields, verify duplicate-key errors and release cursors on
 early exit. Check that unused clients add no driver dependencies.
+
+Done: `hosted/mongodb` wraps libmongoc independently of SQL. The same
+Linux x86-64 executable passed against standalone MongoDB and a sharded
+collection through `mongos`. It preserved ObjectIds, dates and binary
+subtypes across batches and short buffers, handled duplicate keys,
+updated and deleted documents and sent `killCursors` on early exit.
+A program without the import linked without either driver library.
 
 ### R33.120 — Additional data formats
 
@@ -3437,13 +3459,21 @@ report truncated input without publishing partial results.
 
 ### R33.240 — Flash storage
 
-Status: planned
+Status: complete
 Depends on: R33.90
 
 Adapt the block contract to erase-before-write flash with wear accounting.
 
 Exit evidence: replay interrupted updates on a flash model and verify
 recovery and erase counts on a named board using reserved test storage.
+
+Done: `core/io/kv` alternates NOR banks and counts erase attempts by
+sector. The model reopened and reused 144 interrupted updates. On the
+Pico H, Q-1458 reserved the last 8 KiB. Interrupting before and after
+header publication recovered revisions one and two. SWD confirmed both
+sectors, six adapter erases per sector plus one preparation erase each,
+and an unchanged resident image ([record](environments/boards/rp2040/flash-test/evidence.json)).
+Gate run 51028276996 and boards run 51028284073 passed.
 
 ### R33.250 — Embedded networking
 
