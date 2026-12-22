@@ -3,7 +3,7 @@ import core/mem
 import core/text
 import strings/base64
 
---- Reply with HTTP 426 and Sec-WebSocket-Version 13, then close.
+--- unsupported WebSocket version (reply with HTTP 426 and version 13)
 public unsupported_version: atom
 
 --- Offsets into the supplied request head. A missing field has zero offsets.

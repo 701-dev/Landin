@@ -7586,9 +7586,13 @@ refuses the request queued behind it.
 
 For a streaming endpoint use `r := try http.subscribe(rx, host, fd, head)`
 in place of `receive`. It reads a bodyless HTTP/1.1 GET and retires the
-HTTP reader. It accepts a Connection list of keep-alive and Upgrade
-tokens. A WebSocket upgrade needs both upgrade headers, version 13 and
-one key encoding 16 bytes. Before answering, check the target
+HTTP reader. Connection accepts keep-alive and Upgrade tokens, plus
+close for event streams. The parser ignores up to 16 empty elements
+across the Connection fields. A WebSocket request needs a Connection
+Upgrade token, a single `Upgrade: websocket` field, version 13 and one
+key encoding 16 bytes. For `http.unsupported_version`, answer with
+HTTP 426 and `Sec-WebSocket-Version: 13` before closing.
+Before accepting a request, check the target
 `head[4..<r.target_end]`, Host and Origin against the application's
 policy. The pairs `host_first`, `host_past` and `origin_first`,
 `origin_past` delimit those fields in the same head. Missing fields
@@ -7606,7 +7610,7 @@ returns one of the following.
 | 1 or 2 | `room[0..<size]` | Consume a complete UTF-8 text or binary message. |
 | 9 | `state.control[0..<size]` | Send a pong with the same bytes, then continue reading. |
 | 10 | `state.control[0..<size]` | Match a pong to an outstanding ping. |
-| 8 | `state.control[0..<size]` | Echo close if still needed and close the connection. |
+| 8 | `state.control[0..<size]` | If a reply is due, echo close except for client-only status 1010, which takes an empty close reply. Then close the connection. |
 
 Use `http.send_frame(host, fd, op, final, data)` for unmasked server
 frames. To fragment a message, start with 1 or 2 and use 0 for each
@@ -7624,9 +7628,16 @@ once. Give each reader a zeroed `http.event_queue`. The producer calls
 data lines and no CR. IDs exclude control bytes and leading or trailing
 spaces. An empty ID resets the browser's cursor. If the encoded event
 would exceed the 4096-byte queue, `http.too_large` leaves pending events
-intact. Disconnect that reader or drain and retry. Serialize access to
-the queue and call `http.flush_events(q, host, fd)` from the reader's
-writer. Closing the response lets EventSource reconnect.
+intact. Disconnect that reader or drain and retry.
+
+Give each reader one writer fibre. Its call to
+`http.flush_events(addr q, host, fd)` copies the pending data into
+4096 bytes of local storage and empties the queue before the first
+write. Other fibres on the same thread can enqueue while the writer
+waits. Their events stay queued for the next flush. Keep the queue alive
+through the call and discard it and the connection on write failure.
+The queue provides no synchronization between threads. Closing the
+response lets EventSource reconnect.
 
 Run the [browser peer](../compiler/tests/http/browser.ldn) on loopback
 with Firefox to exercise both protocols.
