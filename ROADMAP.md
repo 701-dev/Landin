@@ -2859,7 +2859,8 @@ against the original authority. Both hosted providers served and fetched
 two messages per connection with OpenSSL and GnuTLS. The peers checked
 wrong names, changed ports, truncated requests and the closing alert a
 close-delimited response needs. The events peer uses a nonblocking socket
-so writes can wait in the event loop.
+so writes can wait in the event loop. The peer checks the server alert
+directly to avoid racing a write against socket closure on Darwin.
 
 ### R33.50 — HTTP/2
 

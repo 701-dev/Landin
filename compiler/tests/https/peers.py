@@ -44,7 +44,12 @@ def dialogue(connect, wire, case):
         message(b"GET /two HTTP/1.1\r\nHost: localhost:8443\r\nConnection: close\r\n\r\n",
                 b"HTTP/1.1 200 OK\r\n\r\ndone" if server else
                 b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndone")
-        if case != "truncate":
+        if not server:
+            # The server has sent close_notify and may already have released
+            # its socket. Verify its alert without racing a return write.
+            if receive(1) != b"":
+                raise ValueError("expected server close_notify")
+        elif case != "truncate":
             close()
 
 
