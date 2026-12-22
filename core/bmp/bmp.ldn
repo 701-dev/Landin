@@ -72,6 +72,7 @@ read_header: (data: []u8) -> (file: bitmap) ! invalid | unsupported | limit =
     file.offset = usize(word(data, 10))
     file.length = usize(word(data, 2))
     fail invalid when file.offset < header_size or file.offset > file.length
+    fail invalid when usize(word(data, 46)) > (file.offset - header_size) / 4
     fail limit when file.info.height > (max_file_size - file.offset) / file.pitch
     fail invalid when file.info.height > (file.length - file.offset) / file.pitch
     declared := usize(word(data, 34))

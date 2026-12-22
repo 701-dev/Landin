@@ -43,7 +43,7 @@ end bad_field
 
 public main: () -> (code: i32) =
     mut pixels: [22]u8 = zeroed
-    mut output: [79]u8 = zeroed
+    mut output: [82]u8 = zeroed
     code = 1
     info := bmp.header(bottom[0..<54]) else begin return end
     return when info.width <> 3 or info.height <> 2 or info.channels <> 3
@@ -55,6 +55,18 @@ public main: () -> (code: i32) =
     used := bmp.encode(info, pixels, 13, output) else begin return end
     return when used <> size or output[used] <> 77
     for i in usize(0)..<used do return when output[i] <> bottom[i] end for
+    code = 5
+    -- A 24-bit file may carry a table of four-byte color entries.
+    return when not bad_field(46, 1, bmp.invalid)
+    return when not bad_field(46, 0xffffffff, bmp.invalid)
+    output[2] = 82
+    output[10] = 58
+    output[46] = 1
+    for i in usize(54)..<58 do output[i] = 0 end for
+    for i in usize(54)..<78 do output[i + 4] = bottom[i] end for
+    return when not check_pixels(output, pixels)
+    output[10] = 57
+    return when not reject(output, 22, 13, bmp.invalid)
     code = 3
     return when not bad_field(18, 0, bmp.invalid)
     return when not bad_field(18, 0xffffffff, bmp.invalid)

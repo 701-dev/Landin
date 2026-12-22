@@ -44,7 +44,10 @@ frame: (bytes: []u8) -> (info: image) ! invalid | unsupported | limit =
         at := 6 + 3 * c
         fail unsupported when info.channels == 3 and usize(bytes[at]) <> c + 1
         factors := bytes[at + 1]
-        if c == 0 and info.channels == 3 then
+        if info.channels == 1 then
+            fail invalid when factors / 16 < 1 or factors / 16 > 4
+            fail invalid when factors % 16 < 1 or factors % 16 > 4
+        elsif c == 0 then
             fail unsupported when factors <> 0x11 and factors <> 0x21 and factors <> 0x22 and factors <> 0x12
         else
             fail unsupported when factors <> 0x11

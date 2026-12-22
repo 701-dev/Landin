@@ -33,6 +33,11 @@ rejected: (data: []u8, stride: usize) -> (ok: bool) =
     jpeg.decode(data, pixels, stride) else begin ok = true end
 end rejected
 
+invalid_header: (data: []u8) -> (ok: bool) =
+    ok = false
+    _ = jpeg.header(data) else (e) ok = e == jpeg.invalid end
+end invalid_header
+
 gray: () -> (ok: bool) =
     mut bytes: [1024]u8 = zeroed
     mut pixels: [117]u8 = zeroed
@@ -41,15 +46,28 @@ gray: () -> (ok: bool) =
     for i in usize(0)..<117 do pixels[i] = u8((i * 73 + i / 13 * 7) % 256) end for
     ok = false
     n := jpeg.encode(info, pixels, 13, bytes) else begin return end
-    jpeg.decode(bytes[0..<n], decoded, 13) else begin return end
-    for i in usize(0)..<117 do
-        if i % 13 >= 11 then
-            return when decoded[i] <> 0
-        else
-            -- This particular high-contrast ramp also round trips within one.
-            delta := i32(decoded[i]) - i32(pixels[i])
-            return when delta < -1 or delta > 1
-        end if
+    -- Change only the SOF0 sampling byte. A grayscale scan still has
+    -- four one-block MCUs, even for factors larger than the block grid.
+    return when bytes[100] <> 0x11
+    legal: [5]u8 = [0x11, 0x22, 0x14, 0x41, 0x44]
+    for factors in legal do
+        bytes[100] = factors
+        decoded = zeroed
+        jpeg.decode(bytes[0..<n], decoded, 13) else begin return end
+        for i in usize(0)..<117 do
+            if i % 13 >= 11 then
+                return when decoded[i] <> 0
+            else
+                -- This particular high-contrast ramp also round trips within one.
+                delta := i32(decoded[i]) - i32(pixels[i])
+                return when delta < -1 or delta > 1
+            end if
+        end for
+    end for
+    illegal: [4]u8 = [0x01, 0x10, 0x51, 0x15]
+    for factors in illegal do
+        bytes[100] = factors
+        return when not invalid_header(bytes[0..<n])
     end for
     ok = true
 end gray

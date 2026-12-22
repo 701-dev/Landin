@@ -92,8 +92,14 @@ parameters: (data: []u8, info: image) -> (result: scan) ! invalid | unsupported 
             fail invalid when number(data, s.stop - 3) <> 63 or data[s.stop - 1] <> 0
             result.start = at
             result.interval = t.interval
-            result.across = usize(data[sof + 7]) / 16
-            result.down = usize(data[sof + 7]) % 16
+            -- T.81 A.2.1: a non-interleaved MCU is one data unit.
+            if info.channels == 1 then
+                result.across = 1
+                result.down = 1
+            else
+                result.across = usize(data[sof + 7]) / 16
+                result.down = usize(data[sof + 7]) % 16
+            end if
             for c in usize(0)..<info.channels do
                 part := sof + 6 + c * 3
                 field := s.start + 1 + c * 2
