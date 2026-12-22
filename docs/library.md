@@ -53,6 +53,7 @@ module's own section follows them, grouped by namespace.
 | Compute with complex numbers, or with Q15 and Q31 fractions | [numeric/complex](../numeric/complex), [numeric/fractional](../numeric/fractional) |
 | Solve linear systems, or work with vectors, matrices and rotations | [numeric/dense](../numeric/dense), [numeric/sparse](../numeric/sparse), [numeric/geometry](../numeric/geometry) |
 | Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
+| Plot a nullable series | [numeric/plots](../numeric/plots) |
 | Join or describe data, test a hypothesis, or learn from data | [numeric/dataframe](../numeric/dataframe), [numeric/statistics](../numeric/statistics), [numeric/learn](../numeric/learn) |
 | Solve a differential equation | [numeric/ode](../numeric/ode), [numeric/pde](../numeric/pde) |
 | Stream and resample PCM WAV | [numeric/audio](../numeric/audio) |
@@ -467,6 +468,7 @@ For numbers, the library covers:
   moments, quantiles and histograms, the standard tests and linear
   regression, `numeric/statistics`;
 - nullable columns, filters, joins and grouped summaries, `numeric/dataframe`;
+- labelled line plots and histograms, `numeric/plots`;
 - vectors and matrices of two to four elements, rotations as matrices,
   quaternions and an axis and angle, rigid and affine transforms and a
   perspective projection, `numeric/geometry`.
@@ -4944,6 +4946,44 @@ The seven-row example checks its peak buffer storage on 64-bit targets. Its colu
 three indices, nine join pairs, four summaries and CSV and grouping
 scratch together occupy 856 bytes, excluding input, expected answers
 and fixed call frames.
+
+## numeric/plots
+
+Pass a column of `dataframe.cell(f64)` to `plots.line` or
+`plots.histogram`. Both draw over the pixels you supply. Clear them
+first for a fresh plot. In `plots.layout`, set `image` to a full
+`glyphs.target` with `first` zero. Set `ink` for the
+axes and title and `series` for the data, both in RRGGBBAA order.
+Supply the title as Unicode scalars with the glyph table and masks.
+The pen starts at column zero on `baseline` and moves by each glyph's
+advance. Leave room above `top` for the title.
+
+With coordinates starting at zero, the data run from column 3 to
+width minus 2 and from row `top` to height minus 4. Allow at least
+seven columns and six rows from `top` down. The left ticks mark the
+top and bottom of that area. Empty and all-null columns still draw
+the frame and title.
+
+- `line` places the first and last rows at the bottom ticks and spaces
+  the intervening rows evenly. A null keeps its place and breaks the
+  line. The lowest and highest present values span the vertical range.
+  A constant series sits halfway up and a lone row halfway across.
+  Pixel ties round up in value and to the right in row index.
+- `histogram` needs one scratch f64 per present value and one u64
+  count per bin. Allow at least two horizontal pixel intervals per bin.
+  The bottom ticks mark equal steps from `lower` to `upper`. As in
+  `numeric/statistics`, a value on an interior edge
+  goes to the bin on its right and the last bin includes `upper`.
+  The tallest bar fills the height. Every nonzero count gets at least
+  one pixel. The result counts values below and above the range and
+  nulls separately.
+
+Use disjoint buffers and finite observations. A missing title glyph
+gives `glyphs.missing`. Invalid geometry, masks, nonfinite observations,
+short storage or a histogram range without positive finite width give
+`glyphs.invalid`. Discard outputs on failure.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-plots/main.ldn)
 
 ## numeric/statistics
 

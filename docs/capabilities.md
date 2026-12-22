@@ -1750,6 +1750,9 @@ buffer, as `core`'s is.
   `numeric/dataframe` reads nullable integer and real cells from CSV,
   filters by a nullable boolean column, joins integer keys and computes
   counts and weighted means by group in caller storage.
+  [`numeric/plots`](library.md#numericplots) draws labelled lines and
+  histograms from nullable real columns. Nulls break lines and count as
+  missing in histograms.
   `numeric/statistics` has streaming and two-pass moments and covariances in
   accumulators whose empty value is `zeroed` (D3836), with SciPy's edge
   values and adjusted skewness and kurtosis (D3837). It computes weighted

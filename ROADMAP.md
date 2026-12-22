@@ -3460,13 +3460,20 @@ Gate run 51084799576 passed.
 
 ### R33.220 — Plots
 
-Status: active
+Status: complete
 Depends on: R33.150, R33.210, R33.341
 
 Render dataframe series as labelled line plots and histograms.
 
 Exit evidence: pin tick positions, missing-value gaps, bin edges and
 rendered output for empty, constant and mixed-sign series.
+
+Done: `numeric/plots` draws labelled lines and histograms from nullable
+real columns into caller storage. The shared fixture compares every byte
+of both images for empty, all-null, constant and mixed-sign inputs,
+including tick positions and a gap. It checks counts at both endpoints
+and the interior edge. At none/off the fixture exceeds 32 KiB of flash
+on Cortex-M0 and both RV32 maps. Its three optimized profiles fit.
 
 ### R33.230 — Python interoperability
 
