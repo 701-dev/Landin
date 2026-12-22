@@ -81,7 +81,7 @@ def audit_equality(body):
 def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
           products=("poly_block", "poly_init", "poly_finish"),
           forwarders=(), public_inputs=False, public_calls=(), disclosure=None, status=None,
-          helpers=()):
+          helpers=(), native64_products=()):
     name = body.split()[2]
     slots = secret_parameters(body, name, signatures)
     values = set()
@@ -132,11 +132,11 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
     if kernels:
         # Inlining can forward that parameter through scalar copies.
         refs = set(re.findall(
-            r"^  slot (\d+) \S+ address of (?:struct .+|\[\d+\]u32) param \d+$", body, re.M))
+            r"^  slot (\d+) \S+ address of (?:struct .+|\[\d+\]u(?:32|64)) param \d+$", body, re.M))
         refs.difference_update(stores)
         # Annotated IR also identifies array fields in local aggregates
         # passed to inlined kernels. Their word reads are already secret.
-        arrays = set(re.findall(r"^  slot (\d+) \S+ address of \[\d+\]u32(?: inline .*)?$", body, re.M))
+        arrays = set(re.findall(r"^  slot (\d+) \S+ address of \[\d+\]u(?:32|64)(?: inline .*)?$", body, re.M))
         fields = {value for value, base in re.findall(
             r"^    (\d+) PLACE_ADDRESS usize storage slot (\d+) field \d+$", body, re.M)
                   if base in aggregates}
@@ -242,8 +242,10 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
                     disclosure is not None or name in (*signatures, "gcm_word")):
                 # The caller marks the whole result secret.
                 continue
-            elif op == "WRAPPING_MULTIPLY" and name in products and (
-                    " WRAPPING_MULTIPLY u32 " in line):
+            elif name in products and (
+                    (op == "WRAPPING_MULTIPLY" and " WRAPPING_MULTIPLY u32 " in line)
+                    or (op in ("WRAPPING_MULTIPLY", "MULTIPLY_HIGH")
+                        and name in native64_products and f" {op} u64 " in line)):
                 # Never allow wide products lowered to a variable-time helper.
                 pass
             elif op == "CALL" and " mix signature " in line:

@@ -66,7 +66,7 @@ class Solver(unittest.TestCase):
 
     def test_every_field_group_runs_with_its_failing_bound(self):
         groups = evidence.field.models()
-        self.assertEqual(len(groups), 10)
+        self.assertEqual(len(groups), 13)
         claims = {(name, o.name): o.expected for name, model in groups for o in model.obligations}
         self.assertEqual(claims[("limbs", "mutated product bound")], "sat")
 

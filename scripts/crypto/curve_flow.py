@@ -21,12 +21,12 @@ else:
 
 SOURCE = Path("scripts/crypto/curve.ldn")
 MODULE = "core.curve25519."
-FIELD = "address of [17]u32"
+FIELD = "address of [10]u32"
 SLICE = "elements 2 of usize"
 EQUALITY = "core.mem.equal_constant_time"
 OVERLAPS = "core.mem.overlaps"
-STATE = "address of struct (" + "[17]u32," * 8 + "[32]u8,u32) nominal x_state"
-POINT_SHAPE = "struct (" + ",".join(["[17]u32"] * 4) + ") nominal ed_point"
+STATE = "address of struct (" + "[10]u32," * 8 + "[32]u8,u32) nominal x_state"
+POINT_SHAPE = "struct (" + ",".join(["[10]u32"] * 4) + ") nominal ed_point"
 POINT = "address of " + POINT_SHAPE
 PTR = "pointer to " + POINT_SHAPE
 # Each contract gives the lowered parameter shapes and the 1-based positions
@@ -76,6 +76,7 @@ PRODUCTS = {MODULE + name for name in ("fe_reduce", "fe_mul", "fe_sq", "ed_mul_a
 # Some profiles only forward buffer addresses. Require the operation that
 # consumes them to be present as a call or inlined body in those profiles.
 FORWARDERS = {
+    MODULE + "fe_sq": MODULE + "fe_mul",
     MODULE + "fe_inv": MODULE + "fe_mul",
     MODULE + "x_step": MODULE + "fe_mul",
     MODULE + "ed_wipe": "core.mem.zero_explicit",
@@ -90,7 +91,6 @@ FORWARDERS = {
 COMPACT_FORWARDERS = {
     **FORWARDERS,
     MODULE + "ed_base": MODULE + "ed_mul",
-    MODULE + "fe_sq": MODULE + "fe_mul",
     MODULE + "ed_double": MODULE + "ed_add",
 }
 # Verification can branch on public encodings. Keep its entry and the
@@ -99,7 +99,13 @@ PUBLIC = {MODULE + name for name in (
     "ed_decode_negative", "ed_equation", "ed_valid_key", "ed_verify")}
 
 
-def check_kernel(body, forwarders=FORWARDERS):
+def check_kernel(body, forwarders=FORWARDERS, *, wide=False):
+    signatures = SIGNATURES
+    if wide:
+        signatures = {
+            key: (tuple(t.replace("[10]u32", "[5]u64") for t in types), positions)
+            for key, (types, positions) in SIGNATURES.items()
+        }
     name = body.split()[2]
     if name not in SIGNATURES:
         raise ValueError(f"unknown kernel {name}")
@@ -122,10 +128,13 @@ def check_kernel(body, forwarders=FORWARDERS):
     elif name in ("core.bits.ct_eq", MODULE + "ed_borrow", MODULE + "ed_diff",
                   MODULE + "ed_small_mask"):
         result = "u32"
+    if wide and name == MODULE + "ed_diff":
+        result = "u64"
     if f" result {result} signature " not in body.partition("\n")[0]:
         raise ValueError(f"{name}: unexpected result signature")
     audit(body, kernels=CALLS if name in PUBLIC else CALLS - PUBLIC - {EQUALITY},
-          signatures=SIGNATURES, products=PRODUCTS, forwarders=forwarders,
+          signatures=signatures, products=PRODUCTS,
+          native64_products={MODULE + "fe_mul", MODULE + "fe_reduce"} if wide else (), forwarders=forwarders,
           public_inputs=name in PUBLIC, public_calls=(OVERLAPS,),
           disclosure=status_comparison(body) if name == MODULE + "x25519" else None)
 
@@ -148,13 +157,13 @@ def routines(dump):
         yield header[2], re.sub(r" pointee \d+$", "", body, flags=re.M)
 
 
-def check_dump(dump, forwarders=FORWARDERS):
+def check_dump(dump, forwarders=FORWARDERS, *, wide=False):
     seen = set()
     for name, body in routines(dump):
         if name not in SIGNATURES or name in seen:
             raise ValueError(f"unexpected or duplicate kernel {name}")
         seen.add(name)
-        check_kernel(body, forwarders)
+        check_kernel(body, forwarders, wide=wide)
     if missing := SIGNATURES.keys() - seen:
         raise ValueError(f"missing kernels {sorted(missing)}")
     return len(seen)
@@ -167,7 +176,7 @@ def check(refine, target, profile, ir):
                     "--optimize=" + optimize, "--specialize=" + specialize,
                     "--emit=ir-annotated", SOURCE, "-o", ir], check=True)
     compact = target in ("cortex-m0", "rv32", "xtensa")
-    return check_dump(ir.read_text(), COMPACT_FORWARDERS if compact else FORWARDERS)
+    return check_dump(ir.read_text(), COMPACT_FORWARDERS if compact else FORWARDERS, wide=not compact)
 
 
 def main():

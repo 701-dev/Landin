@@ -4,29 +4,29 @@ import core/mem
 import core/panic
 
 x_state: type = struct
-    u: [17]u32
-    x2: [17]u32
-    z2: [17]u32
-    x3: [17]u32
-    z3: [17]u32
-    a: [17]u32
-    b: [17]u32
-    t: [17]u32
+    u: [fe_count]fe_word
+    x2: [fe_count]fe_word
+    z2: [fe_count]fe_word
+    x3: [fe_count]fe_word
+    z3: [fe_count]fe_word
+    a: [fe_count]fe_word
+    b: [fe_count]fe_word
+    t: [fe_count]fe_word
     scalar: [32]u8
     swap: u32
 end x_state
 
-x_swap: (inout x: [17]u32, inout y: [17]u32, mask: u32) -> none =
-    for i in usize(0)..<17 do
-        change := mask & (x[i] ^ y[i])
+x_swap: (inout x: [fe_count]fe_word, inout y: [fe_count]fe_word, mask: u32) -> none =
+    for i in usize(0)..<fe_count do
+        change := (fe_word(0) -% fe_word(mask & 1)) & (x[i] ^ y[i])
         x[i] = x[i] ^ change
         y[i] = y[i] ^ change
     end for
 end x_swap
 
 x_step: (inout s: x_state) -> none =
-    --  a24 = 121665 in radix 2^15
-    a24: [17]u32 = [23361, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    mut a24: [fe_count]fe_word = zeroed
+    a24[0] = 121665
     fe_add(s.a, s.x2, s.z2)
     fe_sub(s.b, s.x2, s.z2)
     fe_add(s.t, s.x3, s.z3)

@@ -296,7 +296,7 @@ def result_type(routine, pointees):
 SOURCE_PARAM = re.compile(r"^\s*(?:(inout)\s+|caller\s+)?(\w+)\s*:\s*(.+)$", re.S)
 
 
-def source_params(name):
+def source_params(name, word):
     module, _, short = name.rpartition(".")
     directory = ROOT / module.replace(".", "/")
     files = sorted(directory.glob("*.ldn")) if directory.is_dir() else []
@@ -339,7 +339,9 @@ def source_params(name):
         element = None
         em = re.match(r"\[\](?:mut )?(\w+)$", ptype)
         if em:
-            element = SCALARS.get(em[1], 8 if em[1] in ("usize", "isize") else None)
+            element = SCALARS.get(em[1], word if em[1] in ("usize", "isize") else None)
+            if module == "core.curve25519" and em[1] == "fe_word":
+                element = word
         out.append((pname, writes, element))
     return out
 
@@ -465,7 +467,7 @@ def contract_for(name, routines_, isa, word, inventory):
 
 
 def typed_params(r, word):
-    source = source_params(r.name)
+    source = source_params(r.name, word)
     hidden = len(r.params) - len(source) if source is not None else 0
     source = source or []
     out = []

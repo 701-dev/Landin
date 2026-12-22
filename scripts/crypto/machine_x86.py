@@ -411,6 +411,18 @@ def decode(line):
             ops.append(M.Op("flags", srcs=("%t1",)))
         write_dst(d, ops, "%t1", bits)
         return ops
+    if mn == "mulxq":
+        # AT&T order is source, low, high. Both products read the
+        # original rdx and source, even if a destination aliases one.
+        # Unlike mul, this instruction leaves flags unchanged.
+        source, low, high = operands
+        v = src_value(source, ops, 64, T)
+        ops.append(M.Op("mulcheck", srcs=("rdx", v), detail=mn))
+        for dst, part in (("%t1", "mullo"), ("%t2", "mulhi")):
+            ops.append(M.Op("alu", dst=dst, srcs=("rdx", v), detail=part, extra={"bits": 64}))
+        write_dst(low, ops, "%t1", 64)
+        write_dst(high, ops, "%t2", 64)
+        return ops
     if stem in ("mul", "imul") and len(operands) == 1:
         # rdx:rax = rax * src
         v = src_value(operands[0], ops, bits, T)

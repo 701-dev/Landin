@@ -4305,6 +4305,37 @@ package body Landin.Backend.Arm64 is
             Move_Saves (Store => False);
          end Restore_Saves;
 
+         --  The frame is 16-byte aligned and wholly ours after restoring
+         --  the saves. At speed, clear two vectors per iteration. v16 is
+         --  caller-saved and part of the register clear below. Never round
+         --  the last store up into the frame record.
+         procedure Clear_Local_Frame;
+
+         procedure Clear_Local_Frame is
+            Bytes : constant Landin.Targets.Byte_Count := Extent (Layout);
+         begin
+            Emit ("mov x9, sp");
+            if Options.Optimize /= Landin.Optimization.Speed
+              or else Bytes < 64 or else Bytes mod 16 /= 0
+            then
+               Move_Units (Bytes, 8, Copy => False);
+               return;
+            end if;
+            declare
+               Loop_Label : constant String := Fresh;
+            begin
+               Emit ("movi v16.16b, #0");
+               Immediate ("x11", Pattern (Bytes / 32));
+               Put (Loop_Label & ":");
+               Emit ("stp q16, q16, [x9], #32");
+               Emit ("subs x11, x11, #1");
+               Emit ("b.ne " & Loop_Label);
+               if Bytes mod 32 /= 0 then
+                  Emit ("stp xzr, xzr, [x9], #16");
+               end if;
+            end;
+         end Clear_Local_Frame;
+
          procedure Epilogue is
          begin
             if Debug /= null then
@@ -4312,8 +4343,7 @@ package body Landin.Backend.Arm64 is
             end if;
             Restore_Saves;
             if Clears_Frame (Of_Unit, Meanings, Names, Item) then
-               Emit ("mov x9, sp");
-               Move_Units (Extent (Layout), 8, Copy => False);
+               Clear_Local_Frame;
                --  x8 carries failure, x18 belongs to the platform.
                for Index in 0 .. 17 loop
                   if Index /= 8 and then

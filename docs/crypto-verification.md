@@ -63,7 +63,7 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
 | `machine-flow` | `machine_flow.py`: the 71 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
-| `field-proof` | `field.py`'s ten groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
+| `field-proof` | `field.py`'s thirteen groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
 | `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
@@ -542,7 +542,8 @@ constructors `sha2.new_256`,
 unless the scan finds that copy in the region. A
 program also fails if an entry reaches the bottom 64 bytes of the
 painted region, which it would otherwise leave unsearched. The region is
-16 KiB on 64-bit targets and 3,584 or 3,712 bytes on 32-bit ones. Every
+16 KiB on 64-bit targets (32 KiB for the curve entries, to cover the
+unoptimized wide products) and 3,584 or 3,712 bytes on 32-bit ones. Every
 hosted and firmware lane runs the twelve programs at the four standard
 profiles, with one exception: at none/off, Ed25519 signing alone already
 needs nearly all of an RV32 lane's 32 KiB, so `crypto-erasure-ed25519-sign`
@@ -575,8 +576,8 @@ The report cannot see a secret held in a register, fewer than eight
 consecutive bytes of a pattern, or
 the bytes between the probe's frame and the region's top, where the
 entry's return address and saved registers go. It cannot see the
-Curve25519 field elements either, which are radix 2¹⁵ limbs the
-patterns do not model. The whole working state is wiped at once instead.
+Curve25519 field elements either, because the patterns do not model
+their limb encodings. The whole working state is wiped at once instead.
 A trap or an interrupt before cleanup leaves everything in place, and an
 interrupt handler's own frame is outside the region.
 
@@ -611,6 +612,8 @@ The x86 count includes one `rep stosb`. The arm64 loop runs 112 times,
 three instructions each, and the Thumb loop 108 times, four each.
 The same machine code serves every frame size whose count fits the
 same immediate. Small arm64 frames can use straight-line stores.
+At speed, arm64 clears frames of at least 64 bytes in pairs of zeroed
+128-bit vectors, with one pair of zero registers for a 16-byte tail.
 
 Here are the corresponding return costs for the 37 distinct scanned
 entries at none/off, where each has its own routine. Each cell gives
@@ -926,24 +929,42 @@ group order and compares the encoded point [S]B − [k]A with R. It uses
 all 512 challenge bits and rejects small-order A and R. It does not
 require prime-subgroup membership.
 
-Field elements have 17 limbs of 15 bits. Freestanding targets share the
-ladder for both kinds of point multiplication, double by addition and
-square by multiplication to fit the firmware profile. Elsewhere a square
-uses 17 diagonal products and 136 doubled cross products. Splitting each
-product of at most 31 bits before column accumulation keeps the arithmetic
-within 32 bits. The short addition chain for inversion uses 254 squares
-and 11 multiplications. Ed25519 doubles with four squares and four
-multiplications. For a fixed base, each of 128 steps reads all three
-cached points and selects one of them or the identity with masks. The
-table test reconstructs the points from the RFC 8032 base point using
-affine addition.
+Field elements occupy 40 bytes. A 64-bit target uses five 51-bit
+digits and splits each product at bit 51 using both words of the
+product. The multiplier consumes one digit at a time, folding the
+coefficient of 2²⁵⁵ into the low digit with weight 19. Sums and
+differences can wait for the next product to propagate carries.
+The largest input digit is below six times the radix. Comparisons and
+encoding require canonical digits.
+
+A 32-bit target alternates 26-bit and 25-bit digits. Products of
+13-bit halves fit in native words. The product of two odd positions
+starts one bit above the start of its column. This path reduces after
+every field operation. Both paths square by multiplication.
+
+Freestanding targets share the ladder for both kinds of point
+multiplication and double by addition. Elsewhere inversion takes 254
+squares and 11 multiplications. Ed25519 doubles with four squares and
+four multiplications. For a secret scalar and fixed base, each of 128
+steps reads all three cached points and selects one of them or the
+identity with masks. The table test reconstructs the points from the
+RFC 8032 base point using affine addition.
+
+Hosted verification computes both scalar products together, using
+public radix-16 digits to index two tables. To retain the effect of
+all 512 challenge bits on a point Q of possibly mixed order, write
+k = 256h + l. Compute [l]Q separately and reduce h modulo the prime
+order L only for the multiplication by [256]Q. This is valid because
+the full group has order 8L. The secret signing path cannot call this
+verification routine.
 
 The Z3 script matches the source loops, checks the bounds, and proves the
 integer identities for addition, biased subtraction, multiplication,
 squaring and reduction modulo 2²⁵⁵ − 19. It also checks byte packing and
 both inversion exponents. A deliberately narrowed 29-bit product
 bound must produce a counterexample. These checks assume the language
-operations behave as specified. They do not prove the group formulas,
+operations behave as specified and callers respect the stated digit bounds.
+They do not prove the group formulas,
 signature algorithm or generated machine code.
 
 Run in the development shell with the same `REFINE` and `WOLFSSL` as
@@ -971,7 +992,8 @@ cases and refused all 64 invalid cases. Of 29 marked acceptable,
 seven met the verification policy above. Differential tests compared
 112 cases per algorithm with wolfSSL 5.9.1.
 
-The table reports median microseconds per call on a shared AMD EPYC
+Before the wider limbs, the following measurements recorded median
+microseconds per call on a shared AMD EPYC
 7302, five samples of 16 calls including wrappers. Signing and verification
 used a 64-byte message. These are sample costs on that machine.
 
@@ -986,8 +1008,9 @@ used a 64-byte message. These are sample costs on that machine.
 curve. Check in particular that the target’s 32-bit multiply has
 operand-independent timing.
 
-Separate exchange, signing and verification examples fit the 32 KiB
-firmware profile even without optimization. At none/off, signing used
+Separate exchange, signing and verification examples target the 32 KiB
+firmware profile even without optimization. Before the wider limbs,
+signing at none/off used
 3,504 of 4,096 stack bytes on Cortex-M0 and 3,408 on RV32IMC. Allow
 space for your own callers and interrupts.
 
@@ -1059,3 +1082,20 @@ in a separate trial. AES already expanded its key once per call.
 With the faster S-box in place, a four-bit GHASH product raised the
 median seal time from 30,250 to 30,335 µs on x86-64 and from 22,962 to
 23,634 µs on arm64. The original product remains.
+
+### Wider field elements
+
+With five 51-bit digits at `speed`, verification of a 256-byte message
+took 731 µs on Linux x86-64 and 221 µs on Linux arm64. The same calls to
+Monocypher 4.0.3 took 188 and 59 µs. Both peers of a TLS 1.3 handshake
+together took 4,431 and 1,450 µs, against 887 and 398 µs for portable
+wolfSSL. These are elapsed times on one pinned core. The x86-64 run used
+the library cost runner. The arm64 run took the median of five samples
+after subtracting the time for zero repetitions, with 1,600 verifications
+or 200 handshakes per sample.
+
+On arm64, passing the leaf and intermediate from the `x509-trust`
+fixture to `x509.verify` with that fixture's trusted root, time and DNS
+name took 456 µs per chain, about 2,195 chains per second. The root is
+the trust anchor. The two signatures checked are the intermediate's and
+the leaf's. This measurement excludes the handshake.
