@@ -3599,7 +3599,7 @@ device through disconnect, rediscovery and resubscription.
 
 ### R33.290 — Distributed RPC and discovery
 
-Status: planned
+Status: active
 Depends on: R33.50, R33.120
 
 Carry typed RPC over HTTP/2 with deadlines and cancellation. Supply
