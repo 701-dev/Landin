@@ -1,0 +1,71 @@
+import core/io
+import core/text
+import hosted/blocking
+import hosted/python
+import numeric/dataframe
+
+-- With an argument, read one frame to EOF and return it through typed cells.
+exchange: (host: blocking.host) -> none ! ... =
+    mut input: [65536]u8 = zeroed
+    mut output: [65536]u8 = zeroed
+    mut keys: [3640]dataframe.cell(i64) = zeroed
+    mut xs: [3640]dataframe.cell(f64) = zeroed
+    columns: [2]python.column = [python.integers(keys), python.reals(xs)]
+    mut buffer := text.over(input)
+    try io.read_all(host, io.input(host), buffer)
+    rows := try python.decode(text.used(buffer), columns)
+    size := try python.encode(columns, rows, output)
+    try io.write(host, io.out(host), output[0..<size])
+end exchange
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    if io.arguments_length(host) > 0 then
+        exchange(host) else (problem)
+            io.write_text(host, io.err(host), compiler.summary(problem)) else none
+            return
+        end
+        code = 0
+        return
+    end if
+    mut keys: [2]dataframe.cell(i64) = zeroed
+    mut xs: [2]dataframe.cell(f64) = zeroed
+    columns: [2]python.column = [python.integers(keys), python.reals(xs)]
+    keys[0] = (valid: true, value: -9007199254740993)
+    xs[1] = (valid: true, value: 1.25)
+    mut frame: [58]u8 = zeroed
+    mut short := false
+    _ = python.encode(columns, 2, frame[0..<57]) else (e)
+        short = e == python.short_buffer
+    end
+    return when not short or frame[0] <> 0
+    size := python.encode(columns, 2, frame) else begin return end
+    return when size <> 58
+    keys[0].value = 7
+    xs[1].value = 8.0
+    for i in 0..<size do
+        mut cut := false
+        _ = python.decode(frame[0..<i], columns) else (e)
+            cut = e == python.truncated
+        end
+        return when not cut or keys[0].value <> 7 or xs[1].value <> 8.0
+    end for
+    small: [2]python.column = [python.integers(keys), python.reals(xs[0..<1])]
+    short = false
+    _ = python.decode(frame, small) else (e)
+        short = e == python.short_buffer
+    end
+    return when not short or keys[0].value <> 7 or xs[1].value <> 8.0
+    frame[41] = 2
+    mut bad := false
+    _ = python.decode(frame, columns) else (e)
+        bad = e == python.malformed
+    end
+    return when not bad or keys[0].value <> 7 or xs[1].value <> 8.0
+    frame[41] = 1
+    rows := python.decode(frame, columns) else begin return end
+    return when rows <> 2 or not keys[0].valid or keys[0].value <> -9007199254740993
+    return when keys[1].valid or xs[0].valid or not xs[1].valid or xs[1].value <> 1.25
+    code = 42
+end main

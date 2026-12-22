@@ -3485,7 +3485,7 @@ rendered output for empty, constant and mixed-sign series.
 
 ### R33.230 — Python interoperability
 
-Status: planned
+Status: complete
 Depends on: R33.210
 
 Exchange column buffers with a Python process using an explicit schema,
@@ -3493,6 +3493,11 @@ lengths and error reports. Reserve the CPython extension for R41.20.
 
 Exit evidence: round-trip nullable columns, preserve numeric widths and
 report truncated input without publishing partial results.
+
+Done: `hosted/python` exchanges nullable dataframe columns with a Python
+process over pipes. A fixed byte vector and round trips preserve signed
+64-bit integers and binary64 values. Every truncated prefix fails with
+empty stdout and the destination cells unchanged.
 
 ### R33.240 — Flash storage
 

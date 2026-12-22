@@ -1754,6 +1754,11 @@ buffer, as `core`'s is.
   `numeric/dataframe` reads nullable integer and real cells from CSV,
   filters by a nullable boolean column, joins integer keys and computes
   counts and weighted means by group in caller storage.
+  [hosted/python](library.md#hostedpython) exchanges nullable signed
+  64-bit and binary64 columns with a Python process. The
+  [pipe test](../compiler/tests/python_columns.py) runs in the native CLI
+  tests in the compiler-checks and release lanes. It checks a fixed byte
+  vector, both numeric widths and rejection of every truncated prefix.
   `numeric/statistics` has streaming and two-pass moments and covariances in
   accumulators whose empty value is `zeroed` (D3836), with SciPy's edge
   values and adjusted skewness and kurtosis (D3837). It computes weighted
