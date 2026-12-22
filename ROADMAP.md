@@ -3631,7 +3631,7 @@ limits and handle truncated entries, duplicate names and empty files.
 
 ### R33.320 — More image formats and operations
 
-Status: planned
+Status: active
 Depends on: R33.130
 
 Add JPEG, BMP and QOI codecs and crop, resize and pixel conversion.
