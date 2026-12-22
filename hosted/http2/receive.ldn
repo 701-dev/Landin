@@ -51,8 +51,13 @@ public release: (inout c: connection, link: tls.transport, id: usize, amount: us
     if not c.streams[slot].rx.done then try grant(c, link, id, amount) end if
 end release
 
+-- Only clients open streams. Skipping lower IDs closes odd ones only.
+idle: (id: usize, high: usize) -> (yes: bool) =
+    yes = id > high or (id & 1) == 0
+end idle
+
 update: (inout c: connection, id: usize, n: usize) -> none ! invalid =
-    fail invalid when n <> 4 or id > c.high
+    fail invalid when n <> 4 or (id <> 0 and idle(id, c.high))
     delta := i64(number(c.frame, 0) & 0x7fffffff)
     fail invalid when delta == 0
     if id == 0 then
@@ -143,7 +148,7 @@ public receive: (inout c: connection, link: tls.transport, inout h: fields,
     elsif k == 2 then
         fail invalid when id == 0 or n <> 5 or (number(c.frame, 0) & 0x7fffffff) == id
     elsif k == 3 then
-        fail invalid when id == 0 or id > c.high or n <> 4
+        fail invalid when idle(id, c.high) or n <> 4
         ev.error = number(c.frame, 0)
         slot := find(c, id)
         if slot < 8 then c.streams[slot].id = 0 end if
@@ -157,8 +162,10 @@ public receive: (inout c: connection, link: tls.transport, inout h: fields,
         if (flags & 1) == 0 then try send(c.keys, link, 6, 1, 0, c.frame[0..<8]) end if
     elsif k == 7 then
         fail invalid when id <> 0 or n < 8
-        c.draining = true
         ev.id = number(c.frame, 0) & 0x7fffffff
+        fail invalid when c.draining and ev.id > c.cutoff
+        c.draining = true
+        c.cutoff = ev.id
         ev.error = number(c.frame, 4)
         if not c.server then
             for i in usize(0)..<8 do

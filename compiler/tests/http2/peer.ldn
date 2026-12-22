@@ -24,7 +24,8 @@ end certificate
 exchange: (link: tls.transport) -> none ! http2.failure =
     mut header: [9]u8 = zeroed
     try fill(link, header)
-    server := header[0] <> 0
+    server := (header[0] & 1) <> 0
+    fail tls.invalid when header[1] >= 128
     mut now: i64 = 0
     for i in usize(1)..<9 do now = now * 256 + i64(header[i]) end for
     mut root: [8192]u8 = zeroed
@@ -47,7 +48,22 @@ exchange: (link: tls.transport) -> none ! http2.failure =
     end if
     settings := try http2.receive(c, link, h, data)
     fail tls.invalid when settings.kind <> 4
-    if header[0] == 2 then
+    if (header[0] & 2) <> 0 then
+        if not server then
+            mut request: http2.fields = zeroed
+            try http2.add(request, ":method", "GET")
+            try http2.add(request, ":scheme", "https")
+            try http2.add(request, ":authority", "localhost")
+            try http2.add(request, ":path", "/a%2fb?x=%23/?")
+            try http2.headers(c, link, 3, request, true)
+        end if
+        -- A refusal only counts on the last frame, after all valid controls.
+        for i in usize(0)..<usize(header[0] >> 2) do
+            _ = http2.receive(c, link, h, data) else (p)
+                _ = p
+                fail tls.invalid
+            end
+        end for
         _ = try http2.receive(c, link, h, data)
         fail tls.invalid
     end if
@@ -84,14 +100,14 @@ exchange: (link: tls.transport) -> none ! http2.failure =
         end if
     end for
     if server then
-        loop do
+        rest: []u8 = "ll"
+        mut sent: usize = 0
+        while sent < lenof rest do
             e := try http2.receive(c, link, h, data)
-            if e.kind == 8 and e.id == 1 then
-                n := try http2.write(c, link, 1, "ll", true)
-                fail tls.invalid when n <> 2
-                break
+            if e.kind == 8 and (e.id == 1 or e.id == 0) then
+                sent += try http2.write(c, link, 1, rest[sent..<lenof rest], true)
             end if
-        end loop
+        end while
     else
         mut resumed := false
         loop do

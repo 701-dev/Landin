@@ -13,6 +13,8 @@ test_requests: (inout each: test.case) -> none ! problem =
     try decode(t, [0x3f, 0x16, 0xbe], h)
     test.check(each, t.count == 1, "evicted oldest entry")
     test.equal_bytes(each, h.bytes[0..<h.used], "cache-controlno-cache")
+    try decode(t, [0x20, 0x3f, 0xe1, 0x1f, 0x82], h)
+    test.check(each, t.count == 0 and t.capacity == 4096, "clear then restore")
 end test_requests
 
 refuse: (inout each: test.case, src: []u8) -> none =
@@ -26,6 +28,8 @@ refuse: (inout each: test.case, src: []u8) -> none =
 end refuse
 
 test_rejections: (inout each: test.case) -> none =
+    refuse(each, [0x20, 0x20, 0x20, 0x82])
+    refuse(each, [0x21, 0x20, 0x82])
     refuse(each, [0x80])
     refuse(each, [0xbe])
     refuse(each, [0x82, 0x20])
@@ -36,3 +40,34 @@ test_rejections: (inout each: test.case) -> none =
     refuse(each, [0x01, 0x84, 0xff, 0xff, 0xff, 0xff])
     refuse(each, [0x01, 0x01])
 end test_rejections
+
+test_response: (inout each: test.case) -> none ! problem =
+    -- RFC 7541 C.6.1. Four entries in the 256-byte table.
+    mut t: table = zeroed
+    t.capacity = 256
+    mut h: fields = zeroed
+    try decode(t, [0x48, 0x82, 0x64, 0x02, 0x58, 0x85, 0xae, 0xc3, 0x77, 0x1a, 0x4b,
+                   0x61, 0x96, 0xd0, 0x7a, 0xbe, 0x94, 0x10, 0x54, 0xd4, 0x44, 0xa8,
+                   0x20, 0x05, 0x95, 0x04, 0x0b, 0x81, 0x66, 0xe0, 0x82, 0xa6, 0x2d,
+                   0x1b, 0xff, 0x6e, 0x91, 0x9d, 0x29, 0xad, 0x17, 0x18, 0x63, 0xc7,
+                   0x8f, 0x0b, 0x97, 0xc8, 0xe9, 0xae, 0x82, 0xae, 0x43, 0xd3], h)
+    test.check(each, h.count == 4 and t.count == 4, "four response fields")
+    test.equal_bytes(each, h.bytes[0..<h.entries[2].first], ":status302cache-controlprivate")
+    test.equal_bytes(each, h.bytes[h.entries[2].first..<h.used],
+                     "dateMon, 21 Oct 2013 20:13:21 GMTlocationhttps://www.example.com")
+end test_response
+
+test_outgoing_target: (inout each: test.case) -> none ! problem =
+    mut d: direction = zeroed
+    mut head := false
+    mut h: fields = zeroed
+    try add(h, ":method", "GET")
+    try add(h, ":scheme", "https")
+    try add(h, ":authority", "localhost")
+    try add(h, ":path", "/a?b=%2")
+    validate(d, head, h, true, true, "localhost") else (p)
+        test.check(each, p == invalid, "incomplete query escape")
+        return
+    end
+    test.check(each, false, "accepted an incomplete escape")
+end test_outgoing_target

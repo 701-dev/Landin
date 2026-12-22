@@ -28,6 +28,7 @@ state: type = struct
     ready: bool
     ack: bool
     draining: bool
+    cutoff: usize
     high: usize
     credit: i64
     initial: i64

@@ -1,5 +1,7 @@
 import core/text
 import core/mem
+import core/x509
+import strings/url
 
 token: (src: []u8, lower: bool) -> none ! invalid =
     fail invalid when lenof src == 0
@@ -59,14 +61,26 @@ validate: (inout d: direction, inout head: bool, inout h: fields,
             elsif text.equal_bytes(name, ":path") then
                 fail invalid when path or (value[0] <> 47 and not text.equal_bytes(value, "*"))
                 star = value[0] == 42
-                fail invalid when mem.find(value, 35) < lenof value
+                if not star then
+                    -- In :path, leading slashes are path bytes even in pairs.
+                    -- Start at the last one so parse cannot infer an authority.
+                    mut start_at: usize = 0
+                    while start_at + 1 < lenof value and value[start_at + 1] == 47 do
+                        inc start_at
+                    end while
+                    target := url.parse(value[start_at..<lenof value]) else (p)
+                        _ = p
+                        fail invalid
+                    end
+                    fail invalid when target.fragment.present
+                end if
                 path = true
             elsif text.equal_bytes(name, ":scheme") then
                 fail invalid when scheme or not text.equal_bytes(value, "https")
                 scheme = true
             elsif text.equal_bytes(name, ":authority") then
                 fail invalid when authority or (lenof origin > 0 and not text.equal_bytes(value, origin))
-                fail invalid when mem.find(value, 64) < lenof value or mem.find(value, 47) < lenof value
+                fail invalid when not x509.dns(value)
                 authority = true
             else
                 fail invalid

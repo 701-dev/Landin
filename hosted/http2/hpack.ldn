@@ -126,13 +126,16 @@ end insert
 decode: (inout t: table, src: []u8, inout h: fields) -> none ! problem =
     h.used = 0
     h.count = 0
+    mut updates: usize = 0
     mut at: usize = 0
     while at < lenof src do
         tag := src[at]
         if tag >= 32 and tag < 64 then
-            fail invalid when h.count <> 0
-            t.capacity = try integer_at(src, at, 31)
-            fail invalid when t.capacity > 4096
+            fail invalid when h.count <> 0 or updates == 2
+            capacity := try integer_at(src, at, 31)
+            fail invalid when capacity > 4096 or (updates == 1 and capacity < t.capacity)
+            t.capacity = capacity
+            inc updates
             evict(t, 0)
             continue
         end if
