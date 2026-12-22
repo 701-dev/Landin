@@ -316,7 +316,9 @@ end first_monday
 --- begins on a Thursday, or on a Wednesday in a leap year, and 52
 --- otherwise.
 public weeks_in_year: (year: i32) -> (count: u8) =
-    first: u8 = u8(floor_remainder(days_from_civil(year, 1, 1) + 3, 7) + 1)
+    -- Unlike a date, this query accepts every i32. A 400-year cycle
+    -- contains exactly 20871 weeks, so reduce before shifting January.
+    first: u8 = u8(floor_remainder(days_from_civil(year % 400, 1, 1) + 3, 7) + 1)
     count = 52
     if first == 4 or (first == 3 and is_leap_year(year)) then
         count = 53

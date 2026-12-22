@@ -646,6 +646,18 @@ def over(overflows, image):
             for part, value in overflows.items()}
 
 
+def check_optimized_flash(row, result):
+    """A limit on the unoptimized image must not mask an optimized regression."""
+    limit = row.get('optimized_flash_limit')
+    if limit is None or result['optimize'] == 'none':
+        return
+    require(result['verdict'] == 'executed',
+            'optimized image must execute within %d bytes of flash, got %s'
+            % (limit, result['verdict']))
+    used = result['image']['regions']['FLASH']['used']
+    require(used <= limit, 'optimized image uses %d bytes of flash, limit %d' % (used, limit))
+
+
 def stale_limits(rows, results):
     """Fixtures whose recorded image limit no profile met in this run.
 
@@ -1256,6 +1268,7 @@ def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=
                     if level == 'armv6-m':
                         result['profiles'] = {device: against(run, profile, result)
                                               for device, profile in others.items()}
+            check_optimized_flash(row, result)
             result['status'] = 'passed'
         except Exception as error:
             result.update(status='failed', error='%s: %s' % (out.name, error))
