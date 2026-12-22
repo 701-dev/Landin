@@ -5523,7 +5523,7 @@ selected one. It divides by the magnitude of the most negative sample,
 so full negative scale is −1 and large positive values can round to 1.
 
 Carry separate filter history and a zero-initialized `audio.cursor` per
-channel. Apply [numeric/filter](#numericfilter) to the decoded samples.
+channel. Apply [numeric/filter](../numeric/filter) to the decoded samples.
 Before reducing the rate, choose a low-pass filter for the lower Nyquist
 frequency. Linear interpolation alone can alias.
 
