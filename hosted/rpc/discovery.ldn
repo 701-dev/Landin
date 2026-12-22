@@ -1,0 +1,43 @@
+import core/io
+import core/net
+
+--- A caller-owned snapshot. Refresh between selections on one event loop.
+public services: type = struct
+    members: [16]net.address
+    count: usize
+    cursor: usize
+end services
+
+--- Install a static list, including an empty list to withdraw all servers.
+public replace: (inout s: services, members: []net.address) -> none ! full =
+    fail full when lenof members > lenof s.members
+    for i in 0..<lenof members do s.members[i] = members[i] end for
+    s.count = lenof members
+    s.cursor = 0
+end replace
+
+--- More static addresses than fit in the snapshot.
+public full: atom
+
+--- Resolve through the provider. A lookup failure keeps the last snapshot.
+public refresh: (provider: type is net.network, host: provider, inout s: services,
+                 name: []u8, port: u16) -> none ! net.unknown_name | net.timed_out | io.io_failed =
+    mut found: [16]net.address = [16 of net.unspecified(net.ipv4, 0)]
+    n := try net.resolve(host, name, port, found)
+    fail net.unknown_name when n == 0
+    s.members = found
+    s.count = n
+    s.cursor = 0
+end refresh
+
+--- Pick once per logical call. The returned address survives a refresh.
+public pick: (inout s: services) -> (target: net.address) ! net.unknown_name =
+    fail net.unknown_name when s.count == 0
+    target = s.members[s.cursor]
+    s.cursor = (s.cursor + 1) % s.count
+end pick
+
+--- Start without a destination.
+public empty: () -> (s: services) =
+    s = (members: [16 of net.unspecified(net.ipv4, 0)], count: 0, cursor: 0)
+end empty

@@ -1,0 +1,122 @@
+import core/data
+import core/text
+import core/tls
+import hosted/http2
+
+--- A message or method mismatch, capacity refusal, cancellation or transport error.
+public failure: type = data.refused | data.full | expired | cancelled | http2.failure
+
+expect: (inout h: http2.fields, name: []u8, value: []u8) -> none ! data.refused =
+    mut seen := false
+    for i in 0..<h.count do
+        e := h.entries[i]
+        if text.equal_bytes(h.bytes[e.first..<e.split], name) then
+            fail data.refused when seen or not text.equal_bytes(h.bytes[e.split..<e.last], value)
+            seen = true
+        end if
+    end for
+    fail data.refused when not seen
+end expect
+
+send: (inout c: http2.connection, link: tls.transport, inout h: http2.fields,
+       body: []u8) -> none ! http2.failure =
+    try http2.add(h, "content-type", "application/protobuf")
+    try http2.headers(c, link, 1, h, false)
+    n := try http2.write(c, link, 1, body, true)
+    fail http2.limit when n <> lenof body
+end send
+
+receive: (inout c: http2.connection, link: tls.transport, authority: []u8,
+          path: []u8, server: bool, body: []mut u8) -> (n: usize) ! failure =
+    mut h: http2.fields = zeroed
+    mut frame: [16384]u8 = zeroed
+    mut started := false
+    n = 0
+    loop do
+        e := try http2.receive(c, link, h, frame)
+        fail data.refused when e.kind == 3 or e.kind == 7
+        if e.kind <> 0 and e.kind <> 1 then continue end if
+        fail data.refused when e.id <> 1
+        if e.kind == 1 then
+            fail data.refused when started
+            try expect(h, "content-type", "application/protobuf")
+            if server then
+                try expect(h, ":method", "POST")
+                try expect(h, ":authority", authority)
+                try expect(h, ":path", path)
+            else
+                try expect(h, ":status", "200")
+            end if
+            started = true
+        else
+            fail data.refused when not started
+            fail data.full when e.size > lenof body - n
+            for i in 0..<e.size do body[n + i] = frame[i] end for
+            n += e.size
+        end if
+        return when e.finished
+    end loop
+end receive
+
+exchange: (inout c: http2.connection, link: tls.transport, authority: []u8,
+           path: []u8, body: []mut u8, size: usize) -> (n: usize) ! failure =
+    mut h: http2.fields = zeroed
+    mut scratch: [16384]u8 = zeroed
+    settings := try http2.receive(c, link, h, scratch)
+    fail data.refused when settings.kind <> 4
+    try http2.add(h, ":method", "POST")
+    try http2.add(h, ":scheme", "https")
+    try http2.add(h, ":authority", authority)
+    try http2.add(h, ":path", path)
+    try send(c, link, h, body[0..<size])
+    n = try receive(c, link, authority, path, false, body)
+    -- End the one-call connection after returning DATA credit. A failed
+    -- closing alert cannot undo an already complete response.
+    http2.close(c, link) else none
+end exchange
+
+--- One request on a fresh h2 connection after connect. Never retry.
+public call: (request: type, response: type, inout c: http2.connection,
+              token: ptr mut control, authority: []u8, path: []u8, input: request,
+              inout output: response,
+              encode: (item: request, dst: []mut u8) -> (n: usize) ! data.full | data.refused,
+              decode: (src: []u8, inout item: response) -> none ! data.refused) -> none ! failure =
+    try check(token.val)
+    mut body: [16384]u8 = zeroed
+    size := try encode(input, body)
+    fail data.full when size > lenof body
+    io: adapter = (token: token)
+    link: tls.transport = (reader: any(addr io), input: token.val.socket,
+                           writer: any(addr io), output: token.val.socket)
+    n := exchange(c, link, authority, path, body, size) else (e)
+        try check(token.val)
+        fail e
+    end
+    try check(token.val)
+    try decode(body[0..<n], output)
+    try check(token.val)
+end call
+
+--- Decode before dispatch. The handler runs once, even if sending fails.
+public serve: (request: type, response: type, context: type, inout c: http2.connection,
+               link: tls.transport, authority: []u8, path: []u8, inout state: context,
+               inout input: request, inout output: response,
+               decode: (src: []u8, inout item: request) -> none ! data.refused,
+               handle: (inout state: context, item: request, inout result: response) -> none ! data.refused,
+               encode: (item: response, dst: []mut u8) -> (n: usize) ! data.full | data.refused) -> none ! failure =
+    mut body: [16384]u8 = zeroed
+    n := try receive(c, link, authority, path, true, body)
+    try decode(body[0..<n], input)
+    try handle(state, input, output)
+    size := try encode(output, body)
+    fail data.full when size > lenof body
+    mut h: http2.fields = zeroed
+    try http2.add(h, ":status", "200")
+    try send(c, link, h, body[0..<size])
+    -- Closing immediately can break the reader's final WINDOW_UPDATE.
+    loop do
+        e := try http2.receive(c, link, h, body)
+        fail data.refused when e.kind <= 1 or e.kind == 3
+        return when e.kind == 7
+    end loop
+end serve
