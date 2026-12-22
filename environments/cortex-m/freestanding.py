@@ -25,7 +25,7 @@ EVERYWHERE = ('core/', 'numeric/', 'strings/')
 MODULES = tuple('core/'+name for name in
                 ('args', 'arena', 'atomic', 'big', 'bits', 'blake3', 'cache', 'cbor', 'chacha', 'cmp', 'compress', 'csv', 'curve25519', 'data', 'date', 'diag', 'fault',
                  'fibre', 'gcm', 'hkdf', 'hmac', 'io', 'iter', 'json', 'line', 'log', 'map', 'math', 'mem', 'msgpack', 'net', 'panic',
-                 'pool', 'protobuf', 'random', 'region', 'sha2', 'sha3', 'sort', 'spill', 'test', 'text', 'time', 'tls', 'toml', 'tree',
+                 'png', 'pool', 'protobuf', 'random', 'region', 'sha2', 'sha3', 'sort', 'spill', 'test', 'text', 'time', 'tls', 'toml', 'tree',
                  'vec', 'x509', 'yaml', 'zone')) + tuple('numeric/'+name for name in
                 ('calculus', 'complex', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'learn', 'ode', 'optimize', 'pde', 'polynomial', 'sparse', 'special',

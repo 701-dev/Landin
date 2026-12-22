@@ -1287,6 +1287,11 @@ module, and no `core` module is in an import cycle or reaches half of
   fail-fast `tee` and `erased` adapters. `runtime/library-shared-log`
   exercises zero-allocation firmware logging on Cortex-M0 and
   `runtime/log-structured` exercises hosted sinks, formats and adapters.
+- **Images.** [`core/png`](library.md#corepng) reads and writes
+  non-interlaced 8-bit grayscale and RGB images, with or without alpha.
+  Callers supply the byte stride and all storage. `runtime/codec-png`
+  checks all five filters against libpng pixels, and
+  `runtime/library-shared-png` checks the header on Cortex-M0.
 - **Compression.** [`core/compress`](library.md#corecompress) streams raw
   DEFLATE, zlib and gzip through `core/io`. The encoder emits fixed
   Huffman blocks. The decoder accepts stored, fixed and dynamic blocks,

@@ -24,6 +24,7 @@ module's own section follows them, grouped by namespace.
 | Find a pattern in text | [strings/regex](../strings/regex) |
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
+| Read or write a PNG image | [core/png](../core/png) |
 | Compress or expand a byte stream | [core/compress](../core/compress) |
 | Read YAML block collections into a data writer | [core/yaml](../core/yaml) |
 | Read, write or forward Protocol Buffers fields | [core/protobuf](../core/protobuf) |
@@ -3200,6 +3201,41 @@ It writes a [native manifest](refine.md) for `refine build`. The driver
 continues to read the keyword syntax of `landin.package`.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-toml/main.ldn)
+
+## core/png
+
+Call `png.header(data)` to read the dimensions and channel count from
+the first 33 bytes. Each sample occupies one byte. One or two channels
+mean gray or gray followed by alpha. Three or four mean RGB or RGBA.
+Alpha is straight. The codec preserves sample values without applying
+color profiles. It refuses interlacing, indexed color, other bit depths
+and transparency keys (`tRNS`).
+
+Choose a stride in bytes from the start of one row to the start of the
+next. For example, two RGBA pixels need eight bytes per row. With a
+stride of ten, five rows fit in 48 bytes. Neither operation touches the
+two padding bytes between rows. Rows run from top to bottom.
+
+- `png.decode(data, pixels, stride, compressed, rows, history)` checks
+  chunk CRCs and order, joins consecutive IDAT chunks, inflates exactly
+  the required scanlines and reverses filters 0 through 4. Supply as
+  many bytes in `compressed` as the combined IDAT payloads (the file
+  length always suffices) and at least 32768 bytes in `history`.
+- `png.encode(info, pixels, stride, rows, data)` returns the number of
+  bytes written to `data`. Set `info.width`, `info.height` and
+  `info.channels` in a `png.image`. The encoder uses filter zero and one
+  IDAT chunk, at most 2147483647 compressed bytes.
+
+Use separate buffers. Both calls need `png.filtered_size(info)` bytes
+in `rows`. This includes the filter byte on every row. Discard partial
+output on failure. `png.limit` covers size overflow, short buffers and
+short strides. `png.invalid` covers malformed image data and
+`png.unsupported` covers unsupported formats and unknown critical chunks.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-png/main.ldn)
+
+The example sizes a grayscale image from its header. See also the
+[round trip with padding](../compiler/tests/fixtures/runtime/codec-png/main.ldn).
 
 ## core/compress
 
