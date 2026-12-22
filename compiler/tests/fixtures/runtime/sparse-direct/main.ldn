@@ -1,0 +1,90 @@
+import compiler/tests/sparse/cases
+import compiler/tests/sparse/collection/hb_bcsstk01
+import compiler/tests/sparse/collection/hb_bcsstk05
+import compiler/tests/sparse/collection/hb_nos4
+import numeric/dense
+import numeric/sparse
+
+solve: (a: sparse.matrix(f64), slots: usize, bound: f64) -> (ok: bool) =
+    ok = false
+    mut starts: [154]usize = zeroed
+    mut indices: [2592]usize = zeroed
+    mut values: [2592]f64 = zeroed
+    mut work: [612]usize = zeroed
+    mut sums: [153]f64 = zeroed
+    mut rhs: [153]f64 = zeroed
+    mut solution: [153]f64 = zeroed
+    n := a.rows
+    length := sparse.cholesky_scratch(n)
+    return when length <> 4 * n or sparse.cholesky_stored(a, work[0..<length]) <> slots
+    l := sparse.cholesky(a, starts[0..<n + 1], indices[0..<slots], values[0..<slots],
+                         work[0..<length], sums[0..<n]) else begin
+        return
+    end
+    return when sparse.stored(l) <> slots
+    b := dense.vector_over(rhs[0..<n])
+    x := dense.vector_over(solution[0..<n])
+    dense.fill(x, 1.0)
+    sparse.multiply_vector(b, 1.0, a, x, 0.0)
+    scale := dense.norm_two(b)
+    for i in 0..<n do
+        solution[i] = rhs[i]
+    end for
+    sparse.solve_triangular(x, l, dense.lower, dense.stored)
+    sparse.solve_triangular(x, sparse.transposed(l), dense.upper, dense.stored)
+    sparse.multiply_vector(b, -1.0, a, x, 1.0)
+    ok = dense.norm_two(b) / scale <= bound
+end solve
+
+edges: () -> (ok: bool) =
+    ok = false
+    --  Columns [1,1], [1,-1], [] times [2,2,3] and an empty column.
+    mut ap: [4]usize = [0, 2, 4, 4]
+    mut ai: [4]usize = [0, 1, 0, 1]
+    mut ax: [4]f32 = [1.0, 1.0, 1.0, -1.0]
+    mut bp: [3]usize = [0, 3, 3]
+    mut bi: [3]usize = [0, 1, 2]
+    mut bx: [3]f32 = [2.0, 2.0, 3.0]
+    mut cp: [3]usize = zeroed
+    mut ci: [3]usize = zeroed
+    mut cx: [3]f32 = zeroed
+    mut work: [8]usize = zeroed
+    mut sums: [2]f32 = zeroed
+    a := sparse.columns_over(ap[0..<4], ai[0..<4], ax[0..<4], 2, 3)
+    b := sparse.columns_over(bp[0..<3], bi[0..<3], bx[0..<3], 3, 2)
+    return when sparse.product_stored(a, b, work[0..<2]) <> 2
+    c := sparse.product(a, b, cp[0..<3], ci[0..<2], cx[0..<2], work[0..<2], sums[0..<2])
+    return when sparse.stored(c) <> 2 or cp[1] <> 2 or ci[0] <> 0 or ci[1] <> 1
+      or cx[0] <> 4.0 or cx[1] <> 0.0
+    square := sparse.columns_over(ap[0..<3], ai[0..<4], ax[0..<4], 2, 2)
+    for i in 0..<2 do
+        ax[3] = if i == 0 then 1.0 else 0.5 end if
+        _ = sparse.cholesky(square, cp[0..<3], ci[0..<3], cx[0..<3],
+                            work[0..<8], sums[0..<2]) else begin
+            continue
+        end
+        return
+    end for
+    ok = true
+end edges
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not edges()
+    code = 2
+    bcsstk01 := cases.build(hb_bcsstk01.order, true, hb_bcsstk01.rows[0..<224],
+                         hb_bcsstk01.columns[0..<224], hb_bcsstk01.values[0..<224],
+                         sparse.by_columns)
+    return when not solve(bcsstk01, 877, 1.0e-15)
+    code = 3
+    nos4 := cases.build(hb_nos4.order, true, hb_nos4.rows[0..<347],
+                         hb_nos4.columns[0..<347], hb_nos4.values[0..<347],
+                         sparse.by_columns)
+    return when not solve(nos4, 805, 3.0e-15)
+    code = 4
+    bcsstk05 := cases.build(hb_bcsstk05.order, true, hb_bcsstk05.rows[0..<1288],
+                         hb_bcsstk05.columns[0..<1288], hb_bcsstk05.values[0..<1288],
+                         sparse.by_columns)
+    return when not solve(bcsstk05, 2592, 6.0e-15)
+    code = 42
+end main
