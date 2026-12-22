@@ -3395,13 +3395,19 @@ passed.
 
 ### R33.170 — Sparse direct methods
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Extend sparse matrices with sparse products and Cholesky factorization.
 
 Exit evidence: compare residuals with SuiteSparse on pinned matrices,
 report fill and workspace, and diagnose nonpositive pivots.
+
+Done: `numeric/sparse` counts and forms sparse products and natural-order
+Cholesky factors by columns. On three pinned HB matrices the largest
+relative solve residual was 2.82e-15 against CXSparse's 2.82e-15.
+`compiler/tests/sparse/README.md` records fill and workspace.
+`runtime/sparse-direct` checks the counts, residuals and nonpositive pivots.
 
 ### R33.180 — Constrained optimization
 
