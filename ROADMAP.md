@@ -3264,7 +3264,7 @@ and scanline sizing example. Batch gate run 50942301353 passed.
 
 ### R33.140 — Audio
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Stream PCM WAV blocks through existing filters and add resampling.
