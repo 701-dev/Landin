@@ -1109,7 +1109,7 @@ def counted_cortex(args, sets) -> dict:
                 for one in workloads]
     names = dict(zip(backend_corpus.program_names(programs),
                      (one["name"] for one in workloads)))
-    results = backend_corpus.observe(Path(args.output) / "cortex", args.tools,
+    results = backend_corpus.observe(Path(args.output).resolve() / "cortex", args.tools,
                                      args.refine, programs, list(PROFILES), levels)
     found = {}
     for result in results:

@@ -123,11 +123,10 @@ class Report(unittest.TestCase):
                 mock.patch.object(library_costs, "parts", return_value=[{"part": "sql"}]), \
                 mock.patch.object(library_costs, "build_landin", side_effect=StopIteration) as build, \
                 tempfile.TemporaryDirectory(dir=".") as directory:
-            args = mock.Mock(output=Path(directory).relative_to(Path.cwd()), no_calls=True)
+            args = mock.Mock(output=Path(directory).resolve().relative_to(Path.cwd()), no_calls=True)
             with self.assertRaises(StopIteration):
                 library_costs.run_command(args)
             self.assertEqual(build.call_args.args[2], Path(directory).resolve() / "images")
-
 
     def test_ranks_each_part_by_its_multiple(self):
         def op(ratio, landin=1e-3):

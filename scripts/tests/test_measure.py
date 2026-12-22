@@ -765,18 +765,19 @@ class JobsAndCleanup(unittest.TestCase):
 
     def test_measure_size_removes_measured_images_unless_keep_images(self):
         for keep in (False, True):
-            with self.subTest(keep_images=keep), tempfile.TemporaryDirectory() as directory:
-                out = Path(directory)
+            with self.subTest(keep_images=keep), tempfile.TemporaryDirectory(dir=".") as directory:
+                out = Path(directory).resolve()
 
                 def fake_build(refine, target, level, profile, workload, images_dir,
                                toolchain, jobs=None):
+                    self.assertTrue(images_dir.is_absolute())
                     image = images_dir / f"{target}-{level}-{workload['name']}"
                     image.write_bytes(elf32([(".text", 1, 0x6, b"\x01" * 8)]))
                     Path(f"{image}.json").write_text("{}\n")
                     return image, None, None
 
                 args = mock.Mock(
-                    refine="refine", target=["linux-x86-64"], output=directory,
+                    refine="refine", target=["linux-x86-64"], output=str(out.relative_to(Path.cwd())),
                     environment="nix", toolchain=[], runner=[], host=None,
                     skip=[], jobs=1, keep_images=keep)
                 with mock.patch.object(measure, "targets",
