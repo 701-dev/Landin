@@ -14,6 +14,13 @@ from common import require
 BASE = 0x10000000
 TEST = BASE + 0x1fe000
 
+# W25Q16JV AC characteristics (tSE 400 ms, tPP 3 ms maximum).
+# Two preparation erases and twelve block writes (one sector and
+# at most sixteen pages each) take at most 6.176 s of flash busy time.
+# Allow another 23.824 s for ROM calls, transfers and verification,
+# over three times the entire six-second observed run window.
+SETTLE_SECONDS = 30
+
 
 def resident(elf):
     data = elf.read_bytes()
@@ -75,9 +82,13 @@ def check(args, run, result):
         if not args.erase_last_8k:
             return
         with common.uninterrupted():
-            result['load'] = common.ram_load(run, args, 'rp2040', image)
-            # Let the bounded test park before opening the SWD read session.
-            time.sleep(6)
+            try:
+                result['load'] = common.ram_load(run, args, 'rp2040', image)
+            finally:
+                # The core may already be running when the helper, its
+                # report or the USB check fails. Keep the rig exclusively
+                # through that ambiguity, including deferred cancellation.
+                time.sleep(SETTLE_SECONDS)
         words = probe.read_words('counters', address, 10)
         result['counters'] = words
         require(words == [42, 7, 7, 4, 4, 35, 6, 6, 36, 2],
