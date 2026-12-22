@@ -3,6 +3,7 @@ import core/io
 import core/mem
 import core/text
 import core/tls
+import core/x509
 import hosted/http
 
 --- Any failure ends the connection. Wipe it and close the transport.
@@ -59,6 +60,7 @@ public connect: (inout c: connection, link: tls.transport, entropy: []u8,
     end if
     c.used = lenof origin
     for i in usize(0)..<c.used do c.authority[i] = origin[i] end for
+    fail http.invalid when not x509.dns(c.authority[0..<n])
     try tls.connect(c.keys, link, entropy, "http/1.1", root, now, c.authority[0..<n])
     c.live = true
 end connect
@@ -110,6 +112,11 @@ advance: (inout c: connection, m: http.message, head: []u8) -> none =
         c.pending = true
     elsif m.status >= 200 then
         c.pending = false
+        -- Only one request was outstanding. No bytes already read past
+        -- its final reply can belong to a future exchange.
+        if not c.server and (c.rx.first < c.rx.past or tls.buffered(c.keys)) then
+            c.rx.retired = true
+        end if
     end if
     c.live = true
 end advance

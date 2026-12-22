@@ -7453,7 +7453,8 @@ profile and stack requirements of `core/tls`.
 
 - Call `https.connect` with the DER trust anchor, current Unix time in
   seconds and the intended origin, such as `example.org:8443`. The client
-  verifies the DNS name without the port. Every request must use that
+  checks the DNS syntax before sending its first handshake bytes and
+  verifies the name without the port. Every request must use that
   exact origin in Host, including the port if supplied. A mismatch fails
   before the first byte of the request goes out.
 - Call `https.accept` with the leaf-first DER certificate chain and its
@@ -7462,8 +7463,10 @@ profile and stack requirements of `core/tls`.
 Exchange one request at a time with `https.send` and `https.receive`,
 using the same heads and body buffers as `hosted/http`. Read again after
 each informational reply. The connection remembers HEAD requests and
-keeps any bytes read ahead. After the final response, `https.reusable`
-says whether another exchange can start. Send the closing alert with
+keeps bytes read ahead for the next request or after an informational
+reply. After the final response, `https.reusable` says whether another
+exchange can start. If HTTP or TLS has already buffered bytes past a
+final response, the client returns that response and refuses reuse. Send the closing alert with
 `https.close` when finished. On any failure discard the connection.
 A close-delimited response needs the peer's TLS closing alert to finish.
 Transport EOF alone gives `tls.truncated`.

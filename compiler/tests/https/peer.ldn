@@ -41,7 +41,7 @@ exchange: (link: tls.transport) -> none ! https.failure =
     try fill(link, entropy)
     mut c: https.connection = zeroed
     defer https.wipe(c)
-    mut head: [512]u8 = zeroed
+    mut head: [2048]u8 = zeroed
     mut body: [32]u8 = zeroed
     if server then
         chain: [1][]u8 = [leaf[0..<l]]
@@ -54,11 +54,33 @@ exchange: (link: tls.transport) -> none ! https.failure =
         fail http.invalid when not text.equal_bytes(head[0..<b.target_end], "GET /two") or not b.closing
         try https.send(c, link, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n", "done")
     else
+        if header[0] == 6 then
+            size := try certificate(link, head)
+            https.connect(c, link, entropy, root[0..<r], now, head[0..<size]) else (problem)
+                fail problem when problem <> http.invalid
+                return
+            end
+            fail tls.invalid
+        end if
         if header[0] == 2 then
             try https.connect(c, link, entropy, root[0..<r], now, "other.test")
             fail http.invalid
         end if
         try https.connect(c, link, entropy, root[0..<r], now, "localhost:8443")
+        if header[0] == 5 then
+            request: []u8 = "GET /one HTTP/1.1\r\nHost: localhost:8443\r\n\r\n"
+            try https.send(c, link, request, "")
+            early := try https.receive(c, link, head, body)
+            fail http.invalid when early.status <> 103 or https.reusable(c)
+            final := try https.receive(c, link, head, body)
+            fail http.invalid when final.status <> 200 or not text.equal_bytes(body[0..<final.size], "one")
+            fail http.invalid when https.reusable(c)
+            https.send(c, link, request, "") else (problem)
+                fail problem when problem <> http.invalid
+                return
+            end
+            fail tls.invalid
+        end if
         if header[0] == 3 then
             https.send(c, link, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", "") else (problem)
                 fail problem when problem <> http.invalid
