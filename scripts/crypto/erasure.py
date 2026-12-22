@@ -500,9 +500,10 @@ class Family:
     bytes the snapshot holds on a 32-bit target, where an entry needs it
     for something besides the scan."""
 
-    def __init__(self, name, summary, entries, depth32=3584, scratch32=0, targets=TARGETS):
+    def __init__(self, name, summary, entries, depth32=3584, scratch32=0, targets=TARGETS, depth64=16384):
         self.name, self.summary, self.entries = name, summary, entries
         self.targets = targets
+        self.depth64 = depth64
         self.depth32, self.size32 = depth32, max(depth32, scratch32)
         self.imports = sorted({i for e in entries for i in e.imports})
         seen, decls = set(), []
@@ -823,16 +824,16 @@ def curve_families():
 """, x + [("shared secret", shared)], None, xdecl + (literal("peer", public),), imports),
             Entry("x25519 refusing a zero exchange", """    ok := curve25519.x25519(scalar, zero, output[0..<32])
     wrong = wrong or ok
-""", x, None, xdecl + ("mut zero: [32]u8 = zeroed\n",), imports)], depth32=3712),
+""", x, None, xdecl + ("mut zero: [32]u8 = zeroed\n",), imports)], depth32=3712, depth64=32768),
         Family("ed25519-public", "Ed25519 public keys", [
             Entry("curve25519.ed_public", """    curve25519.ed_public(seed, output[0..<32])
 """, [("seed", seed)] + list(zip(ed_names, ed_secrets(seed, None))), None,
-                  (literal("seed", seed), out), ["core/curve25519"])], depth32=3712),
+                  (literal("seed", seed), out), ["core/curve25519"])], depth32=3712, depth64=32768),
         Family("ed25519-sign", "Ed25519 signing", [
             Entry("curve25519.ed_sign", """    curve25519.ed_sign(seed, message, output)
 """, [("seed", seed)] + list(zip(ed_names, ed_secrets(seed, message))), None,
                   (literal("seed", seed), literal("message", message), out),
-                  ["core/curve25519"])], depth32=3712,
+                  ["core/curve25519"])], depth32=3712, depth64=32768,
             #  RV32's none/off image outgrows 32 KiB, a lane limit on both
             #  RV32 lanes (D698), which still run the other profiles.
             targets=tuple(t for t in TARGETS if t != "rv32")),
@@ -849,8 +850,8 @@ SCANNER = """
 --  covers it before each call, and a call that changes its lowest bytes
 --  fails the program rather than leaving its deepest frames unsearched.
 fixed if compiler.word_size == 64 then
-    scan_depth: usize = 16384
-    snapshot_size: usize = 16384
+    scan_depth: usize = {depth64}
+    snapshot_size: usize = {depth64}
 else
     scan_depth: usize = {depth32}
     snapshot_size: usize = {size32}
@@ -1075,7 +1076,7 @@ def generate(family, report=False):
            "--  state. Entry 0 is the control the scan must find.\n"]
     imports = list(family.imports) + (["core/io", "hosted/blocking"] if report else [])
     out.append("".join(f"import {name}\n" for name in sorted(set(imports))))
-    out.append(SCANNER.format(depth32=family.depth32, size32=family.size32,
+    out.append(SCANNER.format(depth64=family.depth64, depth32=family.depth32, size32=family.size32,
                               window=REPORT_WINDOW if report else WINDOW))
     out.append(family.declarations + "\n")
     #  Every secret once, in one array; a row names an entry's pattern by

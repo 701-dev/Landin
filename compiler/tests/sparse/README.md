@@ -1,10 +1,31 @@
 # numeric/sparse against the SuiteSparse Matrix Collection
 
-`numeric/sparse`'s evidence is of three kinds: its iterative solvers on
-matrices of the SuiteSparse Matrix Collection, on every hosted target and
-on the Cortex-M7 and Xtensa emulators; a small Poisson problem on
-Cortex-M0; and the iterations and times each case takes, which the
-fixtures hold their bounds to.
+The iterative solver fixtures exercise matrices of the SuiteSparse Matrix
+Collection on every hosted target and a subset on Cortex-M7 and Xtensa.
+Cortex-M0 runs a small Poisson problem. The direct solver fixture runs
+on hosted targets.
+
+## Direct solves
+
+`runtime/sparse-direct` forms b = A·1, factors A in natural order and
+solves with L and Lᵀ at `f64`. The table compares ‖b − A·x‖₂ / ‖b‖₂ on
+Linux x86-64 with SuiteSparse 5.13.0 CXSparse (`cs_di_cholsol`, order 0).
+Both programs sum each row in increasing column order. The last column
+bounds the Landin residual on every hosted target.
+
+| HB matrix | n | Upper slots | L slots | Fill | Scratch bytes | Landin | CXSparse | Bound |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| bcsstk01 | 48 | 224 | 877 | 653 | 1920 | 3.326e-16 | 3.303e-16 | 1e-15 |
+| nos4 | 100 | 347 | 805 | 458 | 4000 | 1.102e-15 | 1.032e-15 | 3e-15 |
+| bcsstk05 | 153 | 1288 | 2592 | 1304 | 6120 | 2.819e-15 | 2.816e-15 | 6e-15 |
+
+Scratch counts four `usize` arrays and one `f64` array of length n with
+64-bit indices. L separately takes n + 1 starts and one index and value
+per slot. Run `python3 compiler/tests/sparse/direct.py /path/to/libcxsparse.so`
+to repeat the reference solves from the pinned modules. It counts fill
+independently by connecting each eliminated vertex's later neighbours.
+The fixture checks the counts with exactly sized slices and tests a
+rectangular product with cancellation and zero and negative pivots.
 
 ## The matrices
 

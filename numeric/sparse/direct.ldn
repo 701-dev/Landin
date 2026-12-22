@@ -1,0 +1,190 @@
+--  Products and natural-order Cholesky in compressed columns. The
+--  pattern includes explicit zeros and entries that cancel.
+import core/math
+import core/sort
+import numeric/dense
+
+--- The number of slots for indices and values in A·B. Both operands
+--- must be compressed by columns and conform. Supply a.rows marks,
+--- disjoint from the inputs.
+public product_stored: (item: type is math.floating, a: matrix(item),
+                        b: matrix(item), marks: []mut usize, caller where: site)
+                       -> (count: usize) =
+    require(a.order == by_columns and b.order == by_columns
+            and a.columns == b.rows and lenof marks >= a.rows, where: where)
+    for i in 0..<a.rows do
+        marks[i] = b.columns
+    end for
+    count = 0
+    for j in 0..<b.columns do
+        for p in b.starts[j]..<b.starts[j + 1] do
+            k := b.indices[p]
+            for q in a.starts[k]..<a.starts[k + 1] do
+                i := a.indices[q]
+                if marks[i] <> j then
+                    marks[i] = j
+                    count += 1
+                end if
+            end for
+        end for
+    end for
+end product_stored
+
+--- A·B by columns for conforming operands by columns. Supply b.columns
+--- + 1 starts, product_stored indices and values and a.rows marks and
+--- sums each. Keep all writable arrays separate from each other and the
+--- inputs. Each structural entry is stored even when its sum is zero.
+public product: (item: type is math.floating, a: matrix(item), b: matrix(item),
+                 starts: []mut usize, indices: []mut usize, values: []mut item,
+                 marks: []mut usize, sums: []mut item, caller where: site)
+                -> (m: matrix(item) from starts, indices, values) =
+    require(a.order == by_columns and b.order == by_columns
+            and a.columns == b.rows and lenof starts > b.columns
+            and lenof marks >= a.rows and lenof sums >= a.rows, where: where)
+    for i in 0..<a.rows do
+        marks[i] = b.columns
+    end for
+    --  Gustavson's sparse accumulator. Sort only the rows touched.
+    starts[0] = 0
+    mut count: usize = 0
+    for j in 0..<b.columns do
+        for p in b.starts[j]..<b.starts[j + 1] do
+            k := b.indices[p]
+            for q in a.starts[k]..<a.starts[k + 1] do
+                i := a.indices[q]
+                if marks[i] <> j then
+                    require(count < lenof indices and count < lenof values, where: where)
+                    indices[count] = i
+                    count += 1
+                    marks[i] = j
+                    sums[i] = item(0)
+                end if
+                sums[i] = sums[i] + a.values[q] * b.values[p]
+            end for
+        end for
+        sort.sort(indices[starts[j]..<count])
+        for p in starts[j]..<count do
+            values[p] = sums[indices[p]]
+        end for
+        starts[j + 1] = count
+    end for
+    m = (starts: starts, indices: indices, values: values, rows: a.rows,
+         columns: b.columns, order: by_columns)
+end product
+
+--- Number of usize entries for either Cholesky call. The numeric
+--- factorization also takes order floating-point entries.
+public cholesky_scratch: (order: usize) -> (length: usize) =
+    length = 4 * order
+end cholesky_scratch
+
+--  Row k of L reaches the ancestors of the upper entries in column
+--  k of A up to k. The first later row to reach a root is its parent.
+--  Build those links during counting and reuse them during factoring.
+reach: (item: type is math.floating, a: matrix(item), k: usize,
+        parent: []mut usize, marks: []mut usize, row: []mut usize)
+       -> (count: usize) =
+    count = 0
+    for p in a.starts[k]..<a.starts[k + 1] do
+        mut i := a.indices[p]
+        while i < k and marks[i] <> k do
+            marks[i] = k
+            row[count] = i
+            count += 1
+            if parent[i] == a.rows then
+                parent[i] = k
+            end if
+            i = parent[i]
+        end while
+    end for
+end reach
+
+--- Slots in the lower Cholesky factor, counting its diagonal and all
+--- structural fill. Use the upper triangle of a square matrix by columns
+--- and cholesky_scratch(a.rows) separate indices. No values are read.
+public cholesky_stored: (item: type is math.floating, a: matrix(item),
+                         scratch: []mut usize, caller where: site)
+                        -> (count: usize) =
+    n := a.rows
+    require(a.order == by_columns and a.columns == n
+            and lenof scratch >= cholesky_scratch(n), where: where)
+    parent := scratch[0..<n]
+    marks := scratch[n..<2 * n]
+    row := scratch[2 * n..<3 * n]
+    sizes := scratch[3 * n..<4 * n]
+    for i in 0..<n do
+        parent[i] = n
+        marks[i] = n
+        sizes[i] = 1
+    end for
+    count = n
+    for k in 0..<n do
+        used := reach(a, k, parent, marks, row)
+        count += used
+        for p in 0..<used do
+            sizes[row[p]] += 1
+        end for
+    end for
+end cholesky_stored
+
+--- Lower L by columns with A = L·Lᵀ in natural order. Only the upper
+--- triangle of square A by columns is used. Supply n + 1 starts,
+--- cholesky_stored indices and values, cholesky_scratch(n) indices and
+--- n sums, all disjoint from one another and A. A missing diagonal or
+--- a pivot that is not positive fails with dense.not_positive_definite.
+--- On failure the output arrays are incomplete.
+public cholesky: (item: type is math.floating, a: matrix(item),
+                  starts: []mut usize, indices: []mut usize, values: []mut item,
+                  scratch: []mut usize, sums: []mut item, caller where: site)
+                 -> (l: matrix(item) from starts, indices, values)
+                 ! dense.not_positive_definite =
+    n := a.rows
+    count := cholesky_stored(a, scratch, where: where)
+    require(lenof starts > n and lenof indices >= count and lenof values >= count
+            and lenof sums >= n, where: where)
+    parent := scratch[0..<n]
+    marks := scratch[n..<2 * n]
+    row := scratch[2 * n..<3 * n]
+    next := scratch[3 * n..<4 * n]
+    starts[0] = 0
+    for i in 0..<n do
+        starts[i + 1] = starts[i] + next[i]
+        next[i] = starts[i]
+        marks[i] = n
+        sums[i] = item(0)
+    end for
+    for k in 0..<n do
+        used := reach(a, k, parent, marks, row)
+        sort.sort(row[0..<used])
+        for p in a.starts[k]..<a.starts[k + 1] do
+            if a.indices[p] <= k then
+                sums[a.indices[p]] = a.values[p]
+            end if
+        end for
+        --  Solve against the previous columns and append row k to
+        --  each, so that the factor's indices are already sorted.
+        mut pivot := sums[k]
+        for p in 0..<used do
+            i := row[p]
+            x := sums[i] / values[starts[i]]
+            sums[i] = item(0)
+            for q in starts[i] + 1..<next[i] do
+                j := indices[q]
+                sums[j] = sums[j] - values[q] * x
+            end for
+            pivot = pivot - x * x
+            indices[next[i]] = k
+            values[next[i]] = x
+            next[i] += 1
+        end for
+        if not (pivot > item(0)) then
+            fail dense.not_positive_definite
+        end if
+        indices[next[k]] = k
+        values[next[k]] = math.sqrt(pivot)
+        next[k] += 1
+        sums[k] = item(0)
+    end for
+    l = (starts: starts, indices: indices, values: values, rows: n,
+         columns: n, order: by_columns)
+end cholesky

@@ -101,10 +101,10 @@ multiples are x86-64's and arm64's.
 
 | operation | × x86-64 | × arm64 | whose | what pays it |
 |---|---:|---:|---|---|
-| `curve25519-ed-verify`, `curve25519-ed-sign` | 96.2, 86.5 (263–265 vs wolfSSL) | 78.2, 71.8 (85–106 vs wolfSSL) | R22 | `core/curve25519` represents field elements in 17 radix-2^16 `[17]u32` limbs (289 limb products per multiply) and computes scalar multiplies without precomputed basepoint tables or extended-coordinate doubling, where Monocypher uses 10-limb / 5-limb field arithmetic |
+| `curve25519-ed-verify`, `curve25519-ed-sign` | 96.2, 86.5 (263–265 vs wolfSSL) | 78.2, 71.8 (85–106 vs wolfSSL) | R22 | the measured `core/curve25519` used 17 radix-2^15 limbs (289 limb products per multiply) against Monocypher’s 10-limb or 5-limb arithmetic |
 | `gcm-seal-256`, `gcm-open-128`, `gcm-seal-128` | 56.8, 51.7, 51.5 (1,094–1,419 vs wolfSSL AES-NI) | 90.1, 80.5, 76.8 (99–115 vs wolfSSL) | R22 | `core/gcm` runs byte-by-byte GF(2^8) AES and bit-by-bit 128-step GHASH per block, where BearSSL's portable C bitslices 4 AES blocks in 64-bit registers (`br_aes_ct64`) and uses 64-bit Karatsuba GHASH (`br_ghash_ctmul64`) |
 | `bits-read-u32-big` | 44.4 | 8.93 | R22 and R16 | `bits.read_u32` reads a byte at a time through `read_raw`; GCC turns the C loop into wide loads and byte swaps, which no Landin backend does |
-| `curve25519-x25519` | 27.8 (81.4 vs wolfSSL) | 21.6 (18.5 vs wolfSSL) | R22 | same 17-limb radix-2^16 field arithmetic in `core/curve25519/field.ldn` against Monocypher's compact limb representation |
+| `curve25519-x25519` | 27.8 (81.4 vs wolfSSL) | 21.6 (18.5 vs wolfSSL) | R22 | same measured 17-limb radix-2^15 field arithmetic in `core/curve25519/field.ldn` against Monocypher's compact limb representation |
 | `bits-multiply-wide-u64` | 11.0 | 9.83 | R16 | portable 32-bit half-word product where no backend yet lowers the carry-complete 128-bit multiply instruction |
 | `complex-multiply-f64` | 7.84 | 11.4 | R22 | NaN/infinity recovery path and register pressure around the four-multiply fast path against C99's inline `double complex *` |
 | `learn-kmeans-f64` | 7.65 | 3.38 | R16 | plain inner distance loop against GCC's auto-vectorised C loop |

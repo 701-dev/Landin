@@ -1,0 +1,82 @@
+--  Hock and Schittkowski, Test Examples for Nonlinear Programming
+--  Codes, problems 12 and 22. Start at (0,0) and (2,2) respectively.
+import numeric/optimize
+import numeric/dense
+import core/math
+
+problem: (by: usize, x: []f64, gradient: []mut f64, c: []mut f64,
+          jacobian: dense.matrix(f64)) -> (value: f64) =
+    a := x[0]
+    b := x[1]
+    if by == 12 then
+        value = a * a / 2.0 + b * b - a * b - 7.0 * (a + b)
+        gradient[0] = a - b - 7.0
+        gradient[1] = 2.0 * b - a - 7.0
+        c[0] = 4.0 * a * a + b * b - 25.0
+        dense.set_element(jacobian, 0, 0, 8.0 * a)
+        dense.set_element(jacobian, 0, 1, 2.0 * b)
+    else
+        value = (a - 2.0) * (a - 2.0) + (b - 1.0) * (b - 1.0)
+        gradient[0] = 2.0 * (a - 2.0)
+        gradient[1] = 2.0 * (b - 1.0)
+        c[0] = a + b - 2.0
+        c[1] = a * a - b
+        dense.set_element(jacobian, 0, 0, 1.0)
+        dense.set_element(jacobian, 0, 1, 1.0)
+        dense.set_element(jacobian, 1, 0, 2.0 * a)
+        dense.set_element(jacobian, 1, 1, -1.0)
+    end if
+end problem
+
+exercise: (which: usize, limit: usize) -> (ok: bool) =
+    mut x: [2]f64 = zeroed
+    mut dual: [2]f64 = zeroed
+    mut work: [14]f64 = zeroed
+    m := if which == 12 then usize(1) else usize(2) end if
+    if which == 22 then
+        x[0] = 2.0
+        x[1] = 2.0
+    end if
+    tol := f64(1.0e-7)
+    size := optimize.inequalities_scratch(2, m)
+    r := optimize.inequalities(f: problem, by: which, x: x, multipliers: dual[0..<m],
+                               penalty: 1.0, tolerance: tol, limit: limit, scratch: work[0..<size])
+    ok = false
+    return when r.iterations > limit or r.evaluations <= r.iterations
+    if limit <= 1 then
+        ok = r.outcome == optimize.limit_reached and r.iterations == limit
+        return
+    end if
+    return when r.outcome <> optimize.converged
+    a := x[0]
+    b := x[1]
+    u := dual[0]
+    v := dual[1]
+    if which == 12 then
+        --  Minimum −30 at (2,3), multiplier 1/2.
+        ellipse := 4.0 * a * a + b * b - 25.0
+        ok = math.abs(r.value + 30.0) <= tol and math.abs(a - 2.0) <= tol
+             and math.abs(b - 3.0) <= tol and math.abs(u - 0.5) <= tol
+             and ellipse <= tol and math.abs(u * ellipse) <= tol
+             and math.abs(a * (1.0 + 8.0 * u) - b - 7.0) <= tol
+             and math.abs(2.0 * b * (1.0 + u) - a - 7.0) <= tol
+    else
+        --  Minimum 1 at (1,1), both multipliers 2/3.
+        line := a + b - 2.0
+        curve := a * a - b
+        ok = math.abs(r.value - 1.0) <= 2.0 * tol and math.abs(a - 1.0) <= tol
+             and math.abs(b - 1.0) <= tol and u >= 0.0 and v >= 0.0
+             and line <= tol and curve <= tol
+             and math.abs(u * line) <= tol and math.abs(v * curve) <= tol
+             and math.abs(2.0 * a * (1.0 + v) + u - 4.0) <= tol
+             and math.abs(2.0 * b + u - v - 2.0) <= tol
+    end if
+end exercise
+
+public main: () -> (code: i32) =
+    code = if not exercise(12, 0) then 1
+           elsif not exercise(22, 1) then 2
+           elsif not exercise(12, 5000) then 3
+           elsif not exercise(22, 5000) then 4
+           else 42 end if
+end main

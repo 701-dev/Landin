@@ -44,6 +44,11 @@ class NativeCLI(unittest.TestCase):
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         return result
 
+    def test_python_columns(self):
+        root = Path(__file__).resolve().parents[2]
+        subprocess.run([sys.executable, 'compiler/tests/python_columns.py', self.refine],
+                       cwd=root, check=True, timeout=120)
+
     def assert_version(self, expected=None):
         machine = self.run_cli('version', '--json')
         self.assertEqual(machine.stderr, '')
