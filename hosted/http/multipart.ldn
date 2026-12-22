@@ -20,7 +20,8 @@ public begin_upload: (provider: type is io.reader, inout s: stream, host: provid
                       fd: io.file, head: []mut u8, inout u: upload) -> (m: message) ! failure =
     reader: any io.reader = any(addr host)
     u = zeroed
-    m = try read_head(s, reader, fd, false, false, head)
+    mut request: subscription = zeroed
+    m = try read_head(s, reader, fd, false, false, head, request)
     u.remaining = m.size
     u.chunked = m.chunked
     u.closing = m.closing
