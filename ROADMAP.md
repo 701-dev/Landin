@@ -3023,13 +3023,20 @@ subset and exchange messages across schema revisions with a reference codec.
 
 ### R33.130 — Images
 
-Status: active
+Status: complete
 Depends on: R33.80
 
 Read and write PNG over strided pixel buffers.
 
 Exit evidence: compare decoded pixels with libpng and check corrupt chunks,
 overflowing dimensions and row padding.
+
+Done: `core/png` reads and writes non-interlaced 8-bit grayscale and RGB
+with optional alpha. The codec fixture compares all five filters and
+the encoded image against libpng, checks corrupt chunks and size limits,
+and preserves padding. Moving its history off the stack kept the full
+round trip within the Cortex-M7 stack budget. Cortex-M0 runs the header
+and scanline sizing example.
 
 ### R33.140 — Audio
 
