@@ -18,11 +18,12 @@ import machine_flow as F  # noqa: E402
 class ParameterTests(unittest.TestCase):
     def test_fixed_alternatives(self):
         name = "core.curve25519.fe_sq"
-        self.assertEqual(F.source_params(name), [("dst", True, None), ("a", False, 4)])
+        self.assertEqual(F.source_params(name, 4), [("dst", True, None), ("a", False, 4)])
+        self.assertEqual(F.source_params(name, 8), [("dst", True, None), ("a", False, 8)])
         with patch.object(Path, "read_text", return_value=(
                 "    fe_sq: (a: []u32) -> none\n    fe_sq: (a: []mut u32) -> none")):
             with self.assertRaisesRegex(M.Refusal, "parameter lists differ"):
-                F.source_params(name)
+                F.source_params(name, 4)
 
 
 def run(target, code, args, regions=None, calls=None, policy=frozenset()):
@@ -43,6 +44,34 @@ def table(secret=True):
 
 
 class Leaks(unittest.TestCase):
+    def test_mulx_both_halves_and_flags(self):
+        for result in ("%rdx", "%rdi"):
+            code = ("cmpq $0, %rsi\nmulxq %rdi, %rdx, %rdi\n"
+                    f"testq {result}, {result}\njne .L1\n.L1:\nret\n")
+            for args in ([M.SEC, M.PUB, M.PUB], [M.PUB, M.PUB, M.SEC]):
+                self.assertIn("secret branch", run("linux-x86-64", code, args))
+        code = "cmpq $0, %rsi\nmulxq %rdi, %rdx, %rdi\njne .L1\n.L1:\nret\n"
+        self.assertIn("secret branch", run("linux-x86-64", code, [M.PUB, M.SEC, M.PUB]))
+
+    def test_stack_probe(self):
+        code = """stp x29, x30, [sp, #-16]!
+mov x29, sp
+movz x15, #2
+cbz x15, .L1_tail
+.L1:
+sub sp, sp, #1, lsl #12
+str xzr, [sp]
+subs x15, x15, #1
+b.ne .L1
+.L1_tail:
+"""
+        decode = F.isa_for("linux-arm64").decode
+        def stores(body):
+            return sum(ins.text.strip() == "str xzr, [sp]" for ins in decode(body, {}))
+        self.assertEqual(stores(code), 2)
+        self.assertEqual(stores(code.replace("subs x15, x15, #1", "subs x15, x15, #2")), 1)
+
+
     def test_branch_on_a_secret(self):
         code = "\tcmpl $1, %edi\n\tjne .L1\n\tmovl $7, %eax\n.L1:\n\tret\n"
         self.assertIn("secret branch", run("linux-x86-64", code, [M.SEC]))

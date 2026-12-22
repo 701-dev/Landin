@@ -14,12 +14,11 @@ class FieldTests(unittest.TestCase):
     def test_source_translation(self):
         # Gate the correspondence even on hosts without Z3.
         actual = field.constants(field.SOURCE)
-        self.assertEqual(actual, dict(first=65498, rest=65534, high=19,
-                                      fold=19, test=19, select=19, sq_high=19))
+        self.assertEqual(actual, dict(fold=19, test=19, select=19))
         with tempfile.TemporaryDirectory() as work:
             source = Path(work, "field.ldn")
             text = field.SOURCE.read_text()
-            source.write_text(text.replace("product >> 15", "product >> 14"))
+            source.write_text(text.replace("cross >> 13", "cross >> 14"))
             with self.assertRaisesRegex(ValueError, "arithmetic changed"):
                 field.constants(source)
             source.write_text(text.replace("fold +% 19", "fold +% 18"))
@@ -45,10 +44,13 @@ class FieldTests(unittest.TestCase):
         text = field.SOURCE.with_name("ed.ldn").read_text()
         for i, (x, y) in enumerate((base, high, add(base, high)), 1):
             for name, value in (("minus", y-x), ("plus", y+x), ("product", 2*d*x*y)):
-                row = re.search(rf"ed_comb_{name}_{i}: \[17\]u32 = \[([^]]+)\]", text)
-                self.assertIsNotNone(row)
-                self.assertEqual(list(map(int, row[1].split(","))),
-                                 [(value % p >> (15*j)) & 32767 for j in range(17)])
+                rows = re.findall(rf"ed_comb_{name}_{i}: \[fe_count\]fe_word = \[([^]]+)\]", text)
+                self.assertEqual(len(rows), 2)
+                for n, row in zip((5, 10), rows):
+                    offsets = [(255*j+n-1)//n for j in range(n+1)]
+                    self.assertEqual(list(map(int, row.split(","))),
+                                     [(value % p >> a) & ((1 << (b-a))-1)
+                                      for a, b in zip(offsets, offsets[1:])])
 
 
 class CurveTests(unittest.TestCase):

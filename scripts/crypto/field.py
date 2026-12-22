@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Prove the radix-2^15 Curve25519 arithmetic with the Z3 executable.
+"""Prove the mixed-radix Curve25519 arithmetic with the Z3 executable.
 
 Match the Landin loops exactly and read their constants into the models.
-All inputs with 17 digits below the radix are covered, even above p. The
+The 32-bit path takes ten normalized digits. On the 64-bit path a
+product accepts five digits each below 6*2^51, including the unreduced
+sums and differences in the curve formulas. The
 proof composes exact integer identities with bounds on every intermediate
 of the wrapping operations. It assumes Landin semantics, valid slices and
 either identical or disjoint arrays. The inverse check proves the exponent,
@@ -22,14 +24,11 @@ else:
 
 
 SOURCE = Path(__file__).resolve().parents[2] / "core/curve25519/field.ldn"
-N = 17
-B = 1 << 15
-M = B**N
+M = 1 << 255
 P = M - 19
 WORD = 1 << 32
-COLUMN = 2 * N * B
-LIMIT = COLUMN * 20
-CARRY = LIMIT // B
+B = 1 << 25  # smallest radix in either representation
+CARRY = 4096  # common induction bound for every carry pass
 
 
 # Match the entire arithmetic section, including the read/write order,
@@ -38,61 +37,206 @@ CARRY = LIMIT // B
 # whose values matter to the identities and range checks below.
 ARITHMETIC = """
 import core/mem
-fe_reduce: (inout dst: [17]u32) -> none =
-    mut carry: u32 = 0
-    for i in usize(0)..<17 do
-        total := dst[i] +% carry
-        dst[i] = total & 32767
-        carry = total >> 15
-    end for
-    fold := carry *% @fold
-    carry = fold +% @test
-    for i in usize(0)..<17 do
-        carry = (dst[i] +% carry) >> 15
-    end for
-    carry = fold +% (carry *% @select)
-    for i in usize(0)..<17 do
-        total := dst[i] +% carry
-        dst[i] = total & 32767
-        carry = total >> 15
-    end for
-end fe_reduce
-fe_add: (inout dst: [17]u32, a: []u32, b: []u32) -> none =
-    for i in usize(0)..<17 do
-        dst[i] = a[i] +% b[i]
-    end for
-    fe_reduce(dst)
-end fe_add
-fe_sub: (inout dst: [17]u32, a: []u32, b: []u32) -> none =
-    dst[0] = a[0] +% @first -% b[0]
-    for i in usize(1)..<17 do
-        dst[i] = a[i] +% @rest -% b[i]
-    end for
-    fe_reduce(dst)
-end fe_sub
-fe_mul: (inout dst: [17]u32, a: []u32, b: []u32) -> none =
-    mut t: [34]u32 = zeroed
-    for i in usize(0)..<17 do
-        for j in usize(0)..<17 do
-            product := a[i] *% b[j]
-            t[i + j] = t[i + j] +% (product & 32767)
-            t[i + j + 1] = t[i + j + 1] +% (product >> 15)
+fixed if compiler.word_size == 64 then
+    fe_word: type = u64
+    fe_count: usize = 5
+    fe_bits: fe_word = 51
+    fe_alternate: fe_word = 0
+    fe_mask: [5]u64 = [2251799813685247, 2251799813685247, 2251799813685247, 2251799813685247, 2251799813685247]
+else
+    fe_word: type = u32
+    fe_count: usize = 10
+    fe_bits: fe_word = 26
+    fe_alternate: fe_word = 1
+    fe_mask: [10]u32 = [67108863, 33554431, 67108863, 33554431, 67108863, 33554431, 67108863, 33554431, 67108863, 33554431]
+end if
+fixed if compiler.word_size == 64 then
+    fe_reduce: (inout dst: [fe_count]fe_word) -> none =
+        mask: u64 = 2251799813685247
+        a := dst[0]
+        b := dst[1] +% (a >> 51)
+        c := dst[2] +% (b >> 51)
+        d := dst[3] +% (c >> 51)
+        e := dst[4] +% (d >> 51)
+        fold := (e >> 51) *% 19
+        lo := (a & mask) +% fold
+        probe := (lo +% 19) >> 51
+        top := (b & c & d & e & mask) +% probe
+        x := lo +% ((top >> 51) *% 19)
+        y := (b & mask) +% (x >> 51)
+        z := (c & mask) +% (y >> 51)
+        t := (d & mask) +% (z >> 51)
+        dst[0] = x & mask
+        dst[1] = y & mask
+        dst[2] = z & mask
+        dst[3] = t & mask
+        dst[4] = (e +% (t >> 51)) & mask
+    end fe_reduce
+else
+    fe_reduce: (inout dst: [fe_count]fe_word) -> none =
+        unchecked begin
+            mut carry: fe_word = 0
+            for i in usize(0)..<fe_count do
+                total := dst[i] +% carry
+                dst[i] = total & fe_mask[i]
+                carry = total >> (fe_bits - (fe_word(i) & fe_alternate))
+            end for
+            fold := carry *% @fold
+            carry = fold +% @test
+            for i in usize(0)..<fe_count do
+                carry = (dst[i] +% carry) >> (fe_bits - (fe_word(i) & fe_alternate))
+            end for
+            carry = fold +% (carry *% @select)
+            for i in usize(0)..<fe_count do
+                total := dst[i] +% carry
+                dst[i] = total & fe_mask[i]
+                carry = total >> (fe_bits - (fe_word(i) & fe_alternate))
+            end for
+        end unchecked
+    end fe_reduce
+end if
+fixed if compiler.word_size == 64 then
+    fe_add: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        dst[0] = a[0] +% b[0]
+        dst[1] = a[1] +% b[1]
+        dst[2] = a[2] +% b[2]
+        dst[3] = a[3] +% b[3]
+        dst[4] = a[4] +% b[4]
+    end fe_add
+else
+    fe_add: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        unchecked begin
+            for i in usize(0)..<fe_count do
+                dst[i] = a[i] +% b[i]
+            end for
+            fe_reduce(dst)
+        end unchecked
+    end fe_add
+end if
+fixed if compiler.word_size == 64 then
+    fe_sub: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        dst[0] = a[0] +% 6755399441055687 -% b[0]
+        dst[1] = a[1] +% 6755399441055741 -% b[1]
+        dst[2] = a[2] +% 6755399441055741 -% b[2]
+        dst[3] = a[3] +% 6755399441055741 -% b[3]
+        dst[4] = a[4] +% 6755399441055741 -% b[4]
+    end fe_sub
+else
+    fe_sub: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        unchecked begin
+            dst[0] = a[0] +% ((fe_mask[0] -% 18) << 1) -% b[0]
+            for i in usize(1)..<fe_count do
+                dst[i] = a[i] +% (fe_mask[i] << 1) -% b[i]
+            end for
+            fe_reduce(dst)
+        end unchecked
+    end fe_sub
+end if
+fixed if compiler.word_size == 64 then
+    fe_mul: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        mut t: [5]u64 = zeroed
+        for i in usize(0)..<5 do
+            x := a[4 - i]
+            y4 := b[4]
+            hi4 := (x >> 32) *% (y4 >> 32)
+                   +% (((x >> 32) *% (y4 & 0xffffffff)
+                        +% (((x & 0xffffffff) *% (y4 & 0xffffffff)) >> 32)) >> 32)
+                   +% (((((x >> 32) *% (y4 & 0xffffffff)
+                          +% (((x & 0xffffffff) *% (y4 & 0xffffffff)) >> 32))
+                         & 0xffffffff)
+                        +% (x & 0xffffffff) *% (y4 >> 32)) >> 32)
+            lo4 := x *% y4
+            upper4 := (hi4 << 13) | (lo4 >> 51)
+            fold := (t[4] +% upper4) *% 19
+            y3 := b[3]
+            hi3 := (x >> 32) *% (y3 >> 32)
+                   +% (((x >> 32) *% (y3 & 0xffffffff)
+                        +% (((x & 0xffffffff) *% (y3 & 0xffffffff)) >> 32)) >> 32)
+                   +% (((((x >> 32) *% (y3 & 0xffffffff)
+                          +% (((x & 0xffffffff) *% (y3 & 0xffffffff)) >> 32))
+                         & 0xffffffff)
+                        +% (x & 0xffffffff) *% (y3 >> 32)) >> 32)
+            lo3 := x *% y3
+            upper3 := (hi3 << 13) | (lo3 >> 51)
+            t[4] = t[3] +% upper3 +% (lo4 & 2251799813685247)
+            y2 := b[2]
+            hi2 := (x >> 32) *% (y2 >> 32)
+                   +% (((x >> 32) *% (y2 & 0xffffffff)
+                        +% (((x & 0xffffffff) *% (y2 & 0xffffffff)) >> 32)) >> 32)
+                   +% (((((x >> 32) *% (y2 & 0xffffffff)
+                          +% (((x & 0xffffffff) *% (y2 & 0xffffffff)) >> 32))
+                         & 0xffffffff)
+                        +% (x & 0xffffffff) *% (y2 >> 32)) >> 32)
+            lo2 := x *% y2
+            upper2 := (hi2 << 13) | (lo2 >> 51)
+            t[3] = t[2] +% upper2 +% (lo3 & 2251799813685247)
+            y1 := b[1]
+            hi1 := (x >> 32) *% (y1 >> 32)
+                   +% (((x >> 32) *% (y1 & 0xffffffff)
+                        +% (((x & 0xffffffff) *% (y1 & 0xffffffff)) >> 32)) >> 32)
+                   +% (((((x >> 32) *% (y1 & 0xffffffff)
+                          +% (((x & 0xffffffff) *% (y1 & 0xffffffff)) >> 32))
+                         & 0xffffffff)
+                        +% (x & 0xffffffff) *% (y1 >> 32)) >> 32)
+            lo1 := x *% y1
+            upper1 := (hi1 << 13) | (lo1 >> 51)
+            t[2] = t[1] +% upper1 +% (lo2 & 2251799813685247)
+            y0 := b[0]
+            hi0 := (x >> 32) *% (y0 >> 32)
+                   +% (((x >> 32) *% (y0 & 0xffffffff)
+                        +% (((x & 0xffffffff) *% (y0 & 0xffffffff)) >> 32)) >> 32)
+                   +% (((((x >> 32) *% (y0 & 0xffffffff)
+                          +% (((x & 0xffffffff) *% (y0 & 0xffffffff)) >> 32))
+                         & 0xffffffff)
+                        +% (x & 0xffffffff) *% (y0 >> 32)) >> 32)
+            lo0 := x *% y0
+            upper0 := (hi0 << 13) | (lo0 >> 51)
+            t[1] = t[0] +% upper0 +% (lo1 & 2251799813685247)
+            t[0] = fold +% (lo0 & 2251799813685247)
         end for
-    end for
-    for i in usize(0)..<17 do
-        dst[i] = t[i] +% (t[i + 17] *% @high)
-    end for
-    raw: ptr mut [136]u8 = ptr(usize(addr t))
-    mem.zero_explicit(raw.val[0..<136])
-    fe_reduce(dst)
-end fe_mul
+        dst = t
+        for i in usize(0)..<5 do
+            compiler.volatile_store(addr t[i], 0)
+        end for
+        compiler.compiler_barrier()
+        fe_reduce(dst)
+    end fe_mul
+else
+    fe_mul: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        mut t: [20]u32 = zeroed
+        for i in usize(0)..<10 do
+            x := a[i] & 8191
+            y := a[i] >> 13
+            for j in usize(0)..<10 do
+                u := b[j] & 8191
+                v := b[j] >> 13
+                twice := u32(i & j & 1)
+                shift := u32((i | j) & 1)
+                cross := (x *% v) +% (y *% u)
+                low := (x *% u) +% ((cross & 8191) << 13)
+                high := (y *% v) +% (cross >> 13)
+                t[i + j] = t[i + j] +% (low << twice)
+                t[i + j + 1] = t[i + j + 1] +% (high << shift)
+            end for
+        end for
+        mut carry: u32 = 0
+        for i in usize(0)..<10 do
+            top := t[i + 10] +% carry
+            dst[i] = t[i] +% ((top & fe_mask[i]) *% 19)
+            carry = top >> (fe_bits - (fe_word(i) & fe_alternate))
+        end for
+        raw: ptr mut [80]u8 = ptr(usize(addr t))
+        mem.zero_explicit(raw.val[0..<80])
+        fe_reduce(dst)
+    end fe_mul
+end if
+fe_sq: (inout dst: [fe_count]fe_word, a: []fe_word) -> none =
+    fe_mul(dst, a, a)
+end fe_sq
 fixed if compiler.os == freestanding then
-    fe_sq: (inout dst: [17]u32, a: []u32) -> none =
-        fe_mul(dst, a, a)
-    end fe_sq
-    fe_inv: (inout dst: [17]u32, a: []u32) -> none =
-        mut x: [17]u32 = zeroed
-        mut y: [17]u32 = zeroed
+    fe_inv: (inout dst: [fe_count]fe_word, a: []fe_word) -> none =
+        mut x: [fe_count]fe_word = zeroed
+        mut y: [fe_count]fe_word = zeroed
         fe_sq(x, a)
         for i in usize(0)..<249 do
             fe_mul(y, x, a)
@@ -105,38 +249,17 @@ fixed if compiler.os == freestanding then
         fe_mul(y, x, a)
         fe_sq(x, y)
         fe_mul(dst, x, a)
-        raw_x: ptr mut [68]u8 = ptr(usize(addr x))
-        raw_y: ptr mut [68]u8 = ptr(usize(addr y))
-        mem.zero_explicit(raw_x.val[0..<68])
-        mem.zero_explicit(raw_y.val[0..<68])
+        raw_x: ptr mut [40]u8 = ptr(usize(addr x))
+        raw_y: ptr mut [40]u8 = ptr(usize(addr y))
+        mem.zero_explicit(raw_x.val[0..<40])
+        mem.zero_explicit(raw_y.val[0..<40])
     end fe_inv
 else
-    fe_sq: (inout dst: [17]u32, a: []u32) -> none =
-        mut t: [34]u32 = zeroed
-        for i in usize(0)..<17 do
-            digit := a[i]
-            twice := digit +% digit
-            for j in usize(0)..<i do
-                product := twice *% a[j]
-                t[i + j] = t[i + j] +% (product & 32767)
-                t[i + j + 1] = t[i + j + 1] +% (product >> 15)
-            end for
-            diagonal := digit *% digit
-            t[i + i] = t[i + i] +% (diagonal & 32767)
-            t[i + i + 1] = t[i + i + 1] +% (diagonal >> 15)
-        end for
-        for i in usize(0)..<17 do
-            dst[i] = t[i] +% (t[i + 17] *% @sq_high)
-        end for
-        raw: ptr mut [136]u8 = ptr(usize(addr t))
-        mem.zero_explicit(raw.val[0..<136])
-        fe_reduce(dst)
-    end fe_sq
-    fe_inv: (inout dst: [17]u32, a: []u32) -> none =
-        mut scratch: [17]u32 = zeroed
-        mut x: [17]u32 = zeroed
-        mut y: [17]u32 = zeroed
-        mut z: [17]u32 = zeroed
+    fe_inv: (inout dst: [fe_count]fe_word, a: []fe_word) -> none =
+        mut scratch: [fe_count]fe_word = zeroed
+        mut x: [fe_count]fe_word = zeroed
+        mut y: [fe_count]fe_word = zeroed
+        mut z: [fe_count]fe_word = zeroed
         fe_sq(x, a)
         fe_sq(y, x)
         fe_sq(z, y)
@@ -198,49 +321,52 @@ else
             fe_sq(y, x)
         end for
         fe_mul(dst, y, z)
-        raw_x: ptr mut [68]u8 = ptr(usize(addr x))
-        raw_y: ptr mut [68]u8 = ptr(usize(addr y))
-        raw_z: ptr mut [68]u8 = ptr(usize(addr z))
-        mem.zero_explicit(raw_x.val[0..<68])
-        mem.zero_explicit(raw_y.val[0..<68])
-        mem.zero_explicit(raw_z.val[0..<68])
-        temp: ptr mut [68]u8 = ptr(usize(addr scratch))
-        mem.zero_explicit(temp.val[0..<68])
+        raw_x: ptr mut [40]u8 = ptr(usize(addr x))
+        raw_y: ptr mut [40]u8 = ptr(usize(addr y))
+        raw_z: ptr mut [40]u8 = ptr(usize(addr z))
+        mem.zero_explicit(raw_x.val[0..<40])
+        mem.zero_explicit(raw_y.val[0..<40])
+        mem.zero_explicit(raw_z.val[0..<40])
+        temp: ptr mut [40]u8 = ptr(usize(addr scratch))
+        mem.zero_explicit(temp.val[0..<40])
     end fe_inv
 end if
-
-fe_decode: (inout dst: [17]u32, bytes: []u8) -> none =
-    mut packed: u32 = 0
-    mut available: u32 = 0
-    mut at: usize = 0
-    for i in usize(0)..<17 do
-        while available < 15 do
-            packed = packed | (u32(bytes[at]) << available)
-            available = available + 8
-            at = at + 1
-        end while
-        dst[i] = packed & 32767
-        packed = packed >> 15
-        available = available - 15
-    end for
-    fe_reduce(dst)
+fe_decode: (inout dst: [fe_count]fe_word, bytes: []u8) -> none =
+    unchecked begin
+        mut packed: fe_word = 0
+        mut available: fe_word = 0
+        mut at: usize = 0
+        for i in usize(0)..<fe_count do
+            width := fe_bits - (fe_word(i) & fe_alternate)
+            while available < width do
+                packed = packed | (fe_word(bytes[at]) << available)
+                available = available + 8
+                at = at + 1
+            end while
+            dst[i] = packed & fe_mask[i]
+            packed = packed >> width
+            available = available - width
+        end for
+        fe_reduce(dst)
+    end unchecked
 end fe_decode
-
-fe_encode: (bytes: []mut u8, a: []u32) -> none =
-    mut packed: u32 = 0
-    mut available: u32 = 0
-    mut at: usize = 0
-    for i in usize(0)..<17 do
-        packed = packed | (a[i] << available)
-        available = available + 15
-        while available >= 8 do
-            bytes[at] = u8(packed & 255)
-            packed = packed >> 8
-            available = available - 8
-            at = at + 1
-        end while
-    end for
-    bytes[31] = u8(packed & 127)
+fe_encode: (bytes: []mut u8, a: []fe_word) -> none =
+    unchecked begin
+        mut packed: fe_word = 0
+        mut available: fe_word = 0
+        mut at: usize = 0
+        for i in usize(0)..<fe_count do
+            packed = packed | (a[i] << available)
+            available = available + fe_bits - (fe_word(i) & fe_alternate)
+            while available >= 8 do
+                bytes[at] = u8(packed & 255)
+                packed = packed >> 8
+                available = available - 8
+                at = at + 1
+            end while
+        end for
+        bytes[31] = u8(packed & 127)
+    end unchecked
 end fe_encode
 """
 
@@ -262,154 +388,207 @@ def total(terms):
     return "(+ " + " ".join(terms) + ")"
 
 
-def value(limbs):
-    return total(f"(* {B**i} {x})" for i, x in enumerate(limbs))
-
-
 def fits(term, limit=WORD):
     return f"(and (<= 0 {term}) (< {term} {limit}))"
 
 
+def widths(n):
+    return [51] * 5 if n == 5 else [26, 25] * 5
+
+
+def wide_product():
+    # a,b,c,d are the four unsigned 32-bit-half products, in order
+    # low*low, high*low, low*high, high*high. Their separate bounds
+    # overapproximate the attainable tuples. The low product wraps.
+    half, word, digit = 1 << 32, 1 << 64, 1 << 51
+    small, large = 6*(1 << 19)-1, half-1
+    return Model("QF_LIA", declarations("abcd") + f"""
+(assert {fits('a', large*large+1)})
+(assert {fits('b', small*large+1)})
+(assert {fits('c', large*small+1)})
+(assert {fits('d', small*small+1)})
+(define-fun product () Int (+ a (* {half} (+ b c)) (* {word} d)))
+(define-fun t () Int (+ b (div a {half})))
+(define-fun u () Int (+ (mod t {half}) c))
+(define-fun hi () Int (+ d (div t {half}) (div u {half})))
+(define-fun lo () Int (mod product {word}))
+(define-fun carry () Int (+ (* hi 8192) (div lo {digit})))
+""", (
+        Obligation("partial sums", f"(and {fits('t', word)} {fits('u', word)} {fits('hi', 36 << 38)})"),
+        Obligation("upper word", f"(= hi (div product {word}))"),
+        Obligation("disjoint carry pieces", f"(and {fits(f'(div lo {digit})', 8192)} {fits('carry', 36*digit)})"),
+        Obligation("radix split", f"(= (+ lo (* {word} hi)) (+ (mod lo {digit}) (* {digit} carry)))"),
+    ))
+
+
 def split():
-    # The same two instructions split a product and a carry-pass sum.
-    # Prove this for all u32 words, reconstructing in a wider type.
-    return Model("QF_BV", """
-(declare-const x (_ BitVec 32))
-(define-fun low () (_ BitVec 32) (bvand x #x00007fff))
-(define-fun high () (_ BitVec 32) (bvlshr x #x0000000f))
+    # The low and high halves are independent nonnegative integers.
+    # Split the cross term at the complement of the low half's width.
+    half, cut = 13, 13
+    a, b = 1 << half, 1 << cut
+    return Model("QF_NIA", declarations("xyuv") + f"""
+(define-fun cross () Int (+ (* x v) (* y u)))
+(define-fun low () Int (+ (* x u) (* {a} (mod cross {b}))))
+(define-fun high () Int (+ (* {a//b} y v) (div cross {b})))
+""", (Obligation("partial product identity",
+                 f"(= (* (+ x (* {a} y)) (+ u (* {a} v))) (+ low (* {a*b} high)))"),))
+
+
+def limbs():
+    # Keep a negative control for the product bound, now applied to a
+    # pair of 26-bit digits before splitting.
+    return Model("QF_NIA", declarations("ab") + f"""
+(assert {fits('a', 1 << 26)})
+(assert {fits('b', 1 << 26)})
 """, (
-        Obligation("mask and shift", """
-(and (bvult low #x00008000)
-     (=> (bvult x #x40000000) (bvult high #x00008000))
-     (=> (bvult x #x80000000) (bvult high #x00010000))
-     (= ((_ zero_extend 32) x)
-        (bvadd ((_ zero_extend 32) low)
-               (bvmul ((_ zero_extend 32) high) (_ bv32768 64)))))
-"""),
-    ))
-
-
-def limbs(c):
-    checks = [
-        Obligation("addition", fits("(+ a b)", LIMIT)),
-        Obligation("product", fits("(* a b)", B*B)),
-        Obligation("twice digit", fits("(+ a a)", 2*B)),
-        Obligation("doubled product", fits("(* (+ a a) b)", 2*B*B)),
-        # A 29-bit accumulator cannot hold every product.
+        Obligation("full product", fits("(* a b)", 1 << 52)),
         Obligation("mutated product bound", fits("(* a b)", 1 << 29), "sat"),
-    ]
-    for key in ("first", "rest"):
-        biased = f"(+ a {c[key]})"
-        checks.append(Obligation(f"subtraction {key}",
-                                 f"(and {fits(biased)} {fits(f'(- {biased} b)', LIMIT)})"))
-    return Model("QF_NIA", f"""
-(declare-const a Int)
-(declare-const b Int)
-(assert {fits('a', B)})
-(assert {fits('b', B)})
-""", tuple(checks))
-
-
-def expansion(c):
-    a = [f"a{i}" for i in range(N)]
-    b = [f"b{i}" for i in range(N)]
-    add = value(f"(+ {x} {y})" for x, y in zip(a, b))
-    biases = [c["first"]] + [c["rest"]] * (N - 1)
-    sub = value(f"(- (+ {x} {k}) {y})" for x, y, k in zip(a, b, biases))
-
-    def products(left, right):
-        return total(f"(* {B**(i+j)} {x} {y})"
-                     for i, x in enumerate(left) for j, y in enumerate(right))
-
-    square = total(f"(* {B**(i+j)} {1 if i == j else 2} {a[i]} {a[j]})"
-                   for i in range(N) for j in range(i+1))
-    return Model("QF_NIA", declarations(a + b), (
-        Obligation("addition", f"(= {add} (+ {value(a)} {value(b)}))"),
-        Obligation("subtraction", f"(= {sub} (+ (- {value(a)} {value(b)}) {2*P}))"),
-        Obligation("multiply", f"(= {products(a, b)} (* {value(a)} {value(b)}))"),
-        Obligation("square", f"(= {square} (* {value(a)} {value(a)}))"),
     ))
 
 
-def convolution(c):
-    # Model both loop nests. A doubled cross product has pieces below
-    # 2*B; each diagonal or ordinary product has pieces below B. The
-    # sum of their weights bounds every prefix since all are nonnegative.
-    declarations_list = ["n", "partial", "piece"]
-    checks = []
-    for square in (False, True):
-        tag = "sq" if square else "mul"
-        products = []
-        columns = [[] for _ in range(2*N)]
-        weights = [0] * (2*N)
-        for i in range(N):
-            for j in range(i+1 if square else N):
-                weight = 2 if square and i != j else 1
-                lo, hi = f"{tag}_lo{i}_{j}", f"{tag}_hi{i}_{j}"
-                declarations_list.extend((lo, hi))
-                products.append(f"(* {B**(i+j)} (+ {lo} (* {B} {hi})))")
-                for col, piece in ((i+j, lo), (i+j+1, hi)):
-                    columns[col].append(piece)
-                    weights[col] += weight
-        for weight in range(1, 3 if square else 2):
-            # For n=0 the partial sum is zero. At n>0 it is below n*B.
-            room = f"(<= (+ n {weight}) {max(weights)})"
-            pre = f"(and {room} {fits('piece', weight*B)})"
-            checks.append(Obligation(f"{tag} partial sum (weight {weight})",
-                          f"(=> {pre} (and {fits('(+ partial piece)', COLUMN)}"
-                          f" (< (+ partial piece) (* (+ n {weight}) {B}))))"))
-        t = [total(column) for column in columns]
-        high = c["sq_high" if square else "high"]
-        folded = value(f"(+ {t[i]} (* {t[i+N]} {high}))" for i in range(N))
-        checks.append(Obligation(f"{tag} folded product",
-                      f"(= {total(products)} (+ {folded} (* {P} {value(t[N:])})))"))
-    return Model("QF_LIA", declarations(declarations_list) + f"""
-(assert (<= 0 n))
-(assert (and (<= 0 partial) (<= partial (* n {B}))))
-""", tuple(checks))
+def linear(n):
+    # On the wide path either operand can be a sum of two digits
+    # (ed_add). The final sum in ed_double adds a first difference
+    # to a first sum. The narrow path reduces after each operation.
+    w = widths(n)
+    wide = n == 5
+    scale = 3 if wide else 2
+    a, b = ([f"{prefix}{i}" for i in range(n)] for prefix in "ab")
+    assumptions = [declarations(a+b)]
+    sums, differences, bounds = [], [], []
+    for i, bits in enumerate(w):
+        r = 1 << bits
+        bias = scale * (r - 1 - (18 if i == 0 else 0))
+        limit = (2 if wide else 1) * (r-1) + 1
+        for digit in (a[i], b[i]):
+            assumptions.append(f"(assert {fits(digit, limit)})")
+        plus = f"(+ {a[i]} {b[i]})"
+        biased = f"(+ {a[i]} {bias})"
+        minus = f"(- {biased} {b[i]})"
+        sums.append(plus)
+        differences.append(minus)
+        # 3*(r-1) on the narrow path is also the bound used by columns.
+        result_limit = 6*r if wide else 3*(r-1)+1
+        bounds.extend((fits(plus, result_limit), fits(biased, result_limit),
+                       fits(minus, result_limit)))
+        if wide:
+            # First difference <= r-1+bias. Add the largest first sum.
+            bounds.append(f"(< {r-1+bias+2*(r-1)} {result_limit})")
+
+    def value(digits):
+        return total(f"(* {1 << sum(w[:i])} {x})" for i, x in enumerate(digits))
+
+    return Model("QF_LIA", "\n".join(assumptions), (
+        Obligation("sum", f"(= {value(sums)} (+ {value(a)} {value(b)}))"),
+        Obligation("biased difference",
+                   f"(= {value(differences)} (+ (- {value(a)} {value(b)}) {scale*P}))"),
+        Obligation("digit bounds", "(and " + " ".join(bounds) + ")"),
+    ))
 
 
-def bounds(c):
-    # One step suffices by induction. Pass one starts at zero. Passes
-    # two and three start below B and then propagate at most one bit.
-    high = f"(* column {c['high']})"
-    return Model("QF_LIA", f"""
-(declare-const column Int)
-(declare-const low Int)
-(declare-const limb Int)
-(declare-const carry Int)
-(declare-const digit Int)
-(declare-const start Int)
-(assert {fits('column', COLUMN)})
-(assert {fits('low', COLUMN)})
-(assert {fits('limb', LIMIT)})
-(assert {fits('carry', CARRY+1)})
-(assert {fits('digit', B)})
-(assert {fits('start', B)})
-""", (
-        Obligation("u32 bounds", f"(and (< {B*B} {WORD}) (< {LIMIT} {WORD})"
-                   f" (< {COLUMN} {WORD}) (< {CARRY} {B}))"),
-        Obligation("same high half bound for square", f"(= {c['sq_high']} {c['high']})"),
-        Obligation("high half", f"(and {fits(high)} {fits(f'(+ low {high})', LIMIT)})"),
-        Obligation("first pass", f"(and {fits('(+ limb carry)')}"
-                   f" (< (+ limb carry) {(CARRY+1)*B}))"),
-        Obligation("last two passes", fits("(+ digit start)", 2*B)),
+def horner():
+    # A row reads five previous columns and five products split at bit
+    # 51. The multiple of p is exactly the discarded sixth column.
+    r = 1 << 51
+    old, low, high = ([f"{prefix}{i}" for i in range(5)] for prefix in ("t", "l", "h"))
+    def value(terms):
+        return total(f"(* {r**i} {x})" for i, x in enumerate(terms))
+
+    fold = "(+ t4 h4)"
+    new = [f"(+ (* 19 {fold}) l0)"] + [f"(+ t{i-1} h{i-1} l{i})" for i in range(1, 5)]
+    row = f"(+ (* {r} {value(old)}) {value(low)} (* {r} {value(high)}))"
+    # Track upper bounds through exactly five shifts. In particular
+    # the contribution folded at step one cannot fold again.
+    bounds = [0]*5
+    largest = 0
+    for _ in range(5):
+        bounds = [19*(bounds[4]+36*r-1)+r-1] + [v+37*r-2 for v in bounds[:4]]
+        largest = max(largest, *bounds)
+    bias = [6755399441055687] + [6755399441055741]*4
+    return Model("QF_LIA", declarations(old+low+high), (
+        Obligation("Horner step", f"(= {row} (+ {value(new)} (* {P} {fold})))"),
+        Obligation("subtraction bias", f"(= {value(bias)} {3*P})"),
+        Obligation("two-digit subtrahend", f"(>= {min(bias)} {2*(r-1)})"),
+        Obligation("word bounds", f"(< {largest+CARRY} {1 << 64})"),
+        Obligation("carry induction", f"(<= {largest+CARRY} {CARRY*r})"),
+    ))
+
+
+def probe():
+    # For five digits, carry from the low digit propagates iff the
+    # bitwise intersection of the four upper digits is all ones.
+    m = (1 << 51) - 1
+    return Model("QF_BV", "\n".join(f"(declare-const {x} (_ BitVec 51))" for x in "bcde"), (
+        Obligation("carry propagation",
+                   f"(= (= (bvand b c d e) (_ bv{m} 51)) "
+                   + "(and " + " ".join(f"(= {x} (_ bv{m} 51))" for x in "bcde") + "))"),
+    ))
+
+
+def columns():
+    n = 10
+    # Propagate inclusive upper bounds through every nonnegative partial
+    # sum, checking products before each shift and both column stores.
+    # Check the weights independently of the bounds. All t entries are
+    # nonnegative, so the upper half alone is below M*M: normalizing it
+    # cannot produce a carry at bit 510 (the full product is < M*M).
+    w = widths(n)
+    radix = [1 << bits for bits in w]
+    weights = [1 << sum((w+w)[:i]) for i in range(2*n+1)]
+    word = 1 << 32
+    half = cut = 13
+    base = 1 << 26
+    t = [0] * (2*n)
+    bounds, identities = [], []
+    for i, ri in enumerate(radix):
+        for j, rj in enumerate(radix):
+            x = u = (1 << half) - 1
+            y, v = (ri >> half) - 1, (rj >> half) - 1
+            cross = x*v + y*u
+            bounds.append(cross)
+            low = x*u + (((1 << cut)-1) << half)
+            high = y*v + (cross >> cut)
+            twice = (i & j & 1)
+            shift = ((i | j) & 1)
+            k = i+j
+            t[k] += low << twice
+            t[k+1] += high << shift
+            bounds.extend([low, high, t[k], t[k+1]])
+            identities.extend([(weights[k] << twice, weights[i]*weights[j]),
+                               (weights[k+1] << shift, weights[i]*weights[j]*base)])
+    bias = sum(2*(r-1)*weights[i] for i, r in enumerate(radix)) - 36
+    identities.append((bias, 2*P))
+    carry = 0
+    carry_bounds = []
+    for i, r in enumerate(radix):
+        top = t[n+i] + carry
+        bounds.append(top)
+        carry = top // r
+        folded = t[i] + 19*(r-1)
+        largest = max(folded, 3*(r-1)) + CARRY
+        bounds.append(largest)
+        carry_bounds.append(largest // r)
+        identities.append((weights[n+i], weights[i]*(P+19)))
+    return Model("QF_LIA", "", (
+        Obligation("column weights and bias", "(and " + " ".join(
+            f"(= {x} {y})" for x, y in identities) + ")"),
+        Obligation("word bounds", f"(< {max(bounds)} {word})"),
+        Obligation("carry induction", f"(<= {max(carry_bounds)} {CARRY})"),
     ))
 
 
 def carry_pass():
-    # For any pass, digit[i] + B*carry[i+1] = input[i] + carry[i]
-    # by split(). Eliminate input[i] with this equation. The probe pass
-    # doesn't store the digits, but the same remainder exists.
-    d = [f"d{i}" for i in range(N)]
-    k = [f"k{i}" for i in range(N+1)]
-    inputs = value(f"(- (+ {d[i]} (* {B} {k[i+1]})) {k[i]})" for i in range(N))
-    return Model("QF_LIA", declarations(d + k) + "\n" + "\n".join(
-        f"(assert {fits(x, B)})" for x in d), (
-        Obligation("255-bit remainder", fits(value(d), M)),
-        Obligation("telescoping carries",
-                   f"(= (+ {inputs} {k[0]}) (+ {value(d)} (* {M} {k[-1]})))"),
-    ))
+    claims = []
+    for n in (5, 10):
+        w = widths(n)
+        d = [f"d{i}" for i in range(n)]
+        k = [f"k{i}" for i in range(n+1)]
+        def value(terms):
+            return total(f"(* {1 << sum(w[:i])} {x})" for i, x in enumerate(terms))
+        inputs = value(f"(- (+ {d[i]} (* {1 << w[i]} {k[i+1]})) {k[i]})" for i in range(n))
+        claims.append(Obligation(f"telescoping {n} limbs",
+                                 f"(= (+ {inputs} k0) (+ {value(d)} (* {M} {k[n]})))"))
+    return Model("QF_LIA", declarations(d+k), tuple(claims))
 
 
 def reduction(c):
@@ -459,45 +638,48 @@ def inverse():
     return Model("QF_LIA", "\n".join(definitions), tuple(claims))
 
 
-def codec(decode):
-    # Unroll the public packing schedule. Each input chunk is the next
-    # little-endian group in a symbolic 256-bit word. Decode produces
-    # the input to fe_reduce. Encode starts with 17 reduced limbs.
-    read, write = (8, 15) if decode else (15, 8)
-    consumed = available = 0
-    packed = "#x00000000"
-    output = []
-    for _ in range(32 if decode else N):
-        top = consumed + read
-        chunk = f"((_ extract {top-1} {consumed}) input)"
-        word = f"((_ zero_extend {32-read}) {chunk})"
-        packed = f"(bvor {packed} (bvshl {word} (_ bv{available} 32)))"
-        consumed = top
-        available += read
-        if available > 32:
-            raise ValueError("packing overflow")
-        while available >= write:
-            output.append(f"((_ extract {write-1} 0) {packed})")
-            packed = f"(bvlshr {packed} (_ bv{write} 32))"
-            available -= write
-    if not decode:
-        output.append(f"((_ extract 6 0) {packed})")
-    if len(output) != (N if decode else 32) or available != (1 if decode else 7):
-        raise ValueError("unexpected packing length")
-    bits = "(concat #b0 " + " ".join(reversed(output)) + ")"
-    return Model("QF_BV", "(declare-const input (_ BitVec 256))", (
-        Obligation("low 255 bits", f"(= {bits} (concat #b0 ((_ extract 254 0) input)))"),
-    ))
+
+def codec(n):
+    claims = []
+    for decode in (True, False):
+        reads = [8]*32 if decode else widths(n)
+        writes = widths(n) if decode else [8]*31
+        consumed = available = 0
+        word_bits = 64 if n == 5 else 32
+        packed = f"(_ bv0 {word_bits})"
+        output = []
+        for read in reads:
+            top = consumed + read
+            chunk = f"((_ extract {top-1} {consumed}) input)"
+            word = f"((_ zero_extend {word_bits-read}) {chunk})"
+            packed = f"(bvor {packed} (bvshl {word} (_ bv{available} {word_bits})))"
+            consumed = top
+            available += read
+            if available > word_bits:
+                raise ValueError("packing overflow")
+            while writes and available >= writes[0]:
+                write = writes.pop(0)
+                output.append(f"((_ extract {write-1} 0) {packed})")
+                packed = f"(bvlshr {packed} (_ bv{write} {word_bits}))"
+                available -= write
+        if not decode:
+            output.append(f"((_ extract 6 0) {packed})")
+        if writes or available != (1 if decode else 7):
+            raise ValueError("unexpected packing length")
+        bits = "(concat #b0 " + " ".join(reversed(output)) + ")"
+        claims.append(Obligation("decode" if decode else "encode",
+                                 f"(= {bits} (concat #b0 ((_ extract 254 0) input)))"))
+    return Model("QF_BV", "(declare-const input (_ BitVec 256))", tuple(claims))
 
 
 def models(source=SOURCE):
-    """The ten groups of obligations, read against SOURCE's constants."""
     c = constants(source)
     return (
-        ("u32", split()), ("limbs", limbs(c)), ("expansion", expansion(c)),
-        ("convolution", convolution(c)), ("bounds", bounds(c)),
+        ("split51", wide_product()), ("split26", split()), ("limbs", limbs()),
+        ("linear51", linear(5)), ("linear26", linear(10)),
+        ("columns51", horner()), ("columns26", columns()), ("probe", probe()),
         ("carry", carry_pass()), ("reduction", reduction(c)),
-        ("inverse", inverse()), ("decode", codec(True)), ("encode", codec(False)),
+        ("inverse", inverse()), ("codec51", codec(5)), ("codec26", codec(10)),
     )
 
 

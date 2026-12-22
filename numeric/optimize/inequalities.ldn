@@ -1,0 +1,140 @@
+--  Powell–Hestenes–Rockafellar augmented Lagrangian for c(x) ≤ 0.
+import core/math
+import numeric/dense
+
+--- Scratch elements for `inequalities`, including a dense Jacobian.
+public inequalities_scratch: (variables: usize, constraints: usize) -> (length: usize) =
+    length = variables * constraints + 3 * variables + 2 * constraints
+end inequalities_scratch
+
+--  With the multipliers held fixed, the augmented objective differs
+--  from f by Σ (max(0, λ + ρc)² − λ²)/(2ρ). Drop the constant.
+--  Its gradient is the ordinary Lagrangian gradient at the prospective
+--  multipliers. Keep the corresponding feasibility and complementarity
+--  errors so that all three tests refer to the same point and duals.
+merit: (item: type is math.floating, value: item, gradient: []mut item,
+        c: []item, jacobian: dense.matrix(item), dual: []item, penalty: item)
+       -> (total: item, error: item) =
+    total = value
+    error = item(0)
+    for i in 0..<lenof c do
+        shifted := dual[i] + penalty * c[i]
+        if not math.is_finite(shifted) then
+            total = math.infinity(item: item)
+            return
+        end if
+        weight := math.max(item(0), shifted)
+        total = total + weight / penalty * weight / item(2)
+        error = math.max(error, math.max(c[i], math.abs(weight * c[i])))
+        for j in 0..<lenof gradient do
+            gradient[j] = gradient[j] + weight * dense.element(jacobian, i, j)
+        end for
+    end for
+end merit
+
+--- Minimize a smooth function subject to smooth inequalities cᵢ(x) ≤ 0.
+--- At every call `f` returns the objective and writes its gradient, the
+--- constraint values and their Jacobian (row i for cᵢ). `x` need not
+--- start feasible. `multipliers` has one element per constraint and
+--- starts internally at zero. Both slices hold the last iterate on exit.
+--- Use separate storage for them and at least `inequalities_scratch`
+--- elements of scratch. Scale the constraints to comparable magnitudes.
+---
+--- The method of multipliers uses a fixed positive finite `penalty`
+--- (try 1) and backtracked spectral gradient steps. Larger penalties can
+--- improve feasibility faster but make the inner minimization harder.
+--- `limit` counts primal steps and multiplier updates between inner
+--- solves. The final dual estimate is free. `converged` means
+--- every cᵢ ≤ tolerance, every |λᵢcᵢ| ≤ tolerance and every component
+--- of ∇f + Jᵀλ is within tolerance of zero, with nonnegative λ. These
+--- first-order conditions do not establish a minimum. A stall or limit
+--- does not establish infeasibility. Invalid storage lengths, penalty
+--- or tolerance (negative or nonfinite) stop the program.
+public inequalities: (item: type is math.floating, context: type,
+                      f: (by: context, x: []item, gradient: []mut item,
+                          c: []mut item, jacobian: dense.matrix(item)) -> (value: item),
+                      by: context, x: []mut item, multipliers: []mut item,
+                      penalty: item, tolerance: item, limit: usize, scratch: []mut item,
+                      caller where: site) -> (done: result(item)) =
+    n := lenof x
+    m := lenof multipliers
+    require(lenof scratch >= inequalities_scratch(n, m) and penalty > item(0)
+            and math.is_finite(penalty) and usable(tolerance) and math.is_finite(tolerance),
+            where: where)
+    g := scratch[0..<n]
+    trial := scratch[n..<2 * n]
+    next_g := scratch[2 * n..<3 * n]
+    c := scratch[3 * n..<3 * n + m]
+    next_c := scratch[3 * n + m..<3 * n + 2 * m]
+    start := 3 * n + 2 * m
+    jac := dense.rows_over(scratch[start..<start + m * n], m, n)
+    for i in 0..<m do
+        multipliers[i] = item(0)
+    end for
+    initial := f(by, x, g, c, jac)
+    done = (value: initial, evaluations: 1, iterations: 0, outcome: limit_reached)
+    mut current := merit(initial, g, c, jac, multipliers, penalty)
+    mut step := item(1)
+    while true do
+        norm := largest(g)
+        if not math.is_finite(current.total) or not math.is_finite(norm) then
+            done.outcome = stalled
+            return
+        end if
+        if norm <= tolerance and current.error <= tolerance then
+            for i in 0..<m do
+                multipliers[i] = math.max(item(0), multipliers[i] + penalty * c[i])
+            end for
+            done.outcome = converged
+            return
+        end if
+        return when done.iterations >= limit
+        if norm <= tolerance then
+            for i in 0..<m do
+                multipliers[i] = math.max(item(0), multipliers[i] + penalty * c[i])
+            end for
+            done.value = f(by, x, g, c, jac)
+            done.evaluations += 1
+            current = merit(done.value, g, c, jac, multipliers, penalty)
+            step = item(1)
+        else
+            slope := inner(g, g)
+            mut accepted := false
+            for attempt in usize(0)..<60 do
+                for j in 0..<n do
+                    trial[j] = x[j] - step * g[j]
+                end for
+                value := f(by, trial, next_g, next_c, jac)
+                done.evaluations += 1
+                candidate := merit(value, next_g, next_c, jac, multipliers, penalty)
+                --  At roundoff, require a smaller gradient instead of
+                --  trying to resolve the last few bits of the objective.
+                noise := item(8) * math.epsilon(item: item) * math.max(item(1), math.abs(current.total))
+                if math.is_finite(candidate.total) and math.is_finite(largest(next_g))
+                  and ((candidate.total < current.total
+                        and candidate.total <= current.total - step * slope / item(10000))
+                       or (candidate.total <= current.total + noise and largest(next_g) < norm)) then
+                    --  Barzilai–Borwein step sᵀs/sᵀy, s = −step·g.
+                    curvature := slope - inner(g, next_g)
+                    step = if curvature > item(0) then step * slope / curvature else item(1) end if
+                    if not math.is_finite(step) or step <= item(0) then
+                        step = item(1)
+                    end if
+                    copy_into(x, trial)
+                    copy_into(g, next_g)
+                    copy_into(c, next_c)
+                    done.value = value
+                    current = candidate
+                    accepted = true
+                    break
+                end if
+                step = step / item(2)
+            end for
+            if not accepted then
+                done.outcome = stalled
+                return
+            end if
+        end if
+        done.iterations += 1
+    end while
+end inequalities

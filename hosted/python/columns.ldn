@@ -1,0 +1,121 @@
+import core/bits
+import core/text
+import numeric/dataframe
+
+--- truncated Python column frame
+public truncated: atom
+--- invalid Python column schema or payload
+public malformed: atom
+--- insufficient column or frame capacity
+public short_buffer: atom
+
+storage: type = struct
+    tag: u8
+    integers: []mut dataframe.cell(i64)
+    reals: []mut dataframe.cell(f64)
+end storage
+
+--- One borrowed column. Use integers or reals to select its wire type.
+public column: type = storage
+
+--- A signed 64-bit column (Python struct code q).
+public integers: (cells: []mut dataframe.cell(i64)) -> (c: column from cells) =
+    c = (tag: u8('q'), integers: cells, reals: [])
+end integers
+
+--- An IEEE binary64 column (Python struct code d).
+public reals: (cells: []mut dataframe.cell(f64)) -> (c: column from cells) =
+    c = (tag: u8('d'), integers: [], reals: cells)
+end reals
+
+capacity: (columns: []column, rows: usize) -> none ! malformed | short_buffer =
+    fail malformed when lenof columns == 0
+    for c in columns do
+        fail malformed when c.tag <> u8('q') and c.tag <> u8('d')
+        available := if c.tag == u8('q') then lenof c.integers else lenof c.reals end if
+        fail short_buffer when rows > available
+    end for
+end capacity
+
+--- Write the first rows of each column to a disjoint buffer. Return the
+--- byte count. A short buffer leaves all bytes untouched.
+public encode: (columns: []column, rows: usize, output: []mut u8)
+               -> (used: usize) ! malformed | short_buffer =
+    try capacity(columns, rows)
+    n := lenof columns
+    fail short_buffer when lenof output < 20 or n > lenof output - 20
+    fail short_buffer when rows > (lenof output - 20 - n) / n / 9
+    magic: []u8 = "LDC1"
+    for b, i in magic do
+        output[i] = b
+    end for
+    used = 4
+    bits.write_u64(output, used, u64(n), bits.little) else begin fail short_buffer end
+    bits.write_u64(output, used, u64(rows), bits.little) else begin fail short_buffer end
+    for c in columns do
+        output[used] = c.tag
+        inc used
+    end for
+    for c in columns do
+        mask := used
+        used = used + rows
+        for i in 0..<rows do
+            valid := if c.tag == u8('q') then c.integers[i].valid else c.reals[i].valid end if
+            output[mask + i] = if valid then 1 else 0 end if
+            mut raw: u64 = 0
+            if valid then
+                if c.tag == u8('q') then
+                    view: ptr u64 = ptr(usize(addr c.integers[i].value))
+                    raw = view.val
+                else
+                    view: ptr u64 = ptr(usize(addr c.reals[i].value))
+                    raw = view.val
+                end if
+            end if
+            bits.write_u64(output, used, raw, bits.little) else begin fail short_buffer end
+        end for
+    end for
+end encode
+
+--- Validate the entire frame before changing any cells. Supply disjoint
+--- columns in schema order, separate from input. Return the row count.
+public decode: (input: []u8, columns: []column)
+               -> (rows: usize) ! truncated | malformed | short_buffer =
+    fail truncated when lenof input < 20
+    fail malformed when not text.equal_bytes(input[0..<4], "LDC1")
+    mut at: usize = 4
+    count := bits.read_u64(input, at, bits.little) else begin fail truncated end
+    length := bits.read_u64(input, at, bits.little) else begin fail truncated end
+    n := lenof columns
+    fail malformed when n == 0 or count <> u64(n)
+    fail truncated when n > lenof input - at
+    for c in columns do
+        fail malformed when input[at] <> c.tag
+        inc at
+    end for
+    fail truncated when length > u64((lenof input - at) / n / 9)
+    rows = usize(length)
+    stride := 9 * rows
+    fail malformed when lenof input - at <> stride * n
+    try capacity(columns, rows)
+    for j in 0..<n do
+        for i in 0..<rows do
+            fail malformed when input[at + j * stride + i] > 1
+        end for
+    end for
+    for c in columns do
+        mask := at
+        at = at + rows
+        for i in 0..<rows do
+            valid := input[mask + i] == 1
+            raw := bits.read_u64(input, at, bits.little) else begin fail truncated end
+            if c.tag == u8('q') then
+                view: ptr i64 = ptr(usize(addr raw))
+                c.integers[i] = (valid: valid, value: view.val)
+            else
+                view: ptr f64 = ptr(usize(addr raw))
+                c.reals[i] = (valid: valid, value: view.val)
+            end if
+        end for
+    end for
+end decode

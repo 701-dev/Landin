@@ -95,16 +95,19 @@ class CurveFlowTests(unittest.TestCase):
             # its own kernel even if a different leak also gets inlined.
             change("x.ldn", "mask: u32) -> none =",
                    "renamed: u32) -> none =\n    if renamed == 7 then return end if")
-            change("x.ldn", "change := mask", "change := renamed")
+            change("x.ldn", "fe_word(mask & 1)", "fe_word(renamed & 1)")
             change("x.ldn", "        diff = diff |",
                    "        if output[i] == 1 then ok = false return end if\n        diff = diff |")
             change("ed.ldn", "ed_point: type", "mut leak: [2]u32 = zeroed\ned_point: type")
             change("ed.ldn", "        delta :=", "        leak[usize(mask & 1)] = mask\n        delta :=")
             change("ed.ldn", "    ed_base_encoded(expanded[0..<32], key)",
                    "    if expanded[0] == 7 then return end if\n    ed_base_encoded(expanded[0..<32], key)")
-            change("field.ldn", "    dst[0] = a[0]", "    leak[0] = a[0]\n    dst[0] = a[0]")
-            change("field.ldn", "product := a[i] *% b[j]",
-                   "product := u32((u64(a[i]) *% u64(b[j])) & 0xffffffff)")
+            for bias in ("6755399441055687", "((fe_mask[0]"):
+                start = "    dst[0] = a[0] +% " + bias
+                change("field.ldn", start, "    leak[0] = u32(a[0] & 1)\n" + start)
+            change("field.ldn", "x := a[i] & 8191",
+                   "x := u32((u64(a[i]) *% u64(b[0])) & 8191)")
+            change("field.ldn", "x := a[4 - i]", "x := a[4 - i] / b[0]")
             change("scalar.ldn", "u32(ed_order[i])", "u32(ed_order[usize(a[i] & 31)])")
             change("scalar.ldn", "total +% u32(r[i])", "total / u32(r[i])")
 
@@ -118,21 +121,21 @@ class CurveFlowTests(unittest.TestCase):
                                    ("ed_swap", "unresolved secret store .*STORE_ELEMENT"),
                                    ("ed_sign", "EQUAL_TO"),
                                    ("fe_sub", "unresolved secret store .*STORE_FIELD datum"),
-                                   ("fe_mul", "WRAPPING_MULTIPLY u64"),
+                                   ("fe_mul", "WRAPPING_MULTIPLY u64" if target in ("rv32", "xtensa", "cortex-m0") else "DIVIDE"),
                                    ("ed_borrow", "LOAD_ELEMENT"), ("ed_mul_add", "DIVIDE")):
                     with self.subTest(target=target, routine=name):
                         body = kernels[MODULE + name]
                         if name == "ed_sign":
                             self.assertIn("LOAD_FIELD u8", body)
                         with self.assertRaisesRegex(ValueError, sink):
-                            check_kernel(body)
+                            check_kernel(body, wide=target not in ("rv32", "xtensa", "cortex-m0"))
 
     def test_mask_signature_and_sinks(self):
         from scripts.crypto.curve_flow import check_kernel
 
         prefix = ("1 ROUTINE core.curve25519.x_swap result none signature 1 params 3 values 2\n"
-                  "  slot 1 - address of [17]u32 param 1\n"
-                  "  slot 2 - address of [17]u32 param 2\n"
+                  "  slot 1 - address of [10]u32 param 1\n"
+                  "  slot 2 - address of [10]u32 param 2\n"
                   "  slot 7 renamed u32 param 3\n"
                   "    1 LOAD u32 slot 7\n    2 ")
         check_kernel(prefix + "BITWISE_XOR u32 <- 1 1")
@@ -154,7 +157,7 @@ class CurveFlowTests(unittest.TestCase):
         from scripts.crypto.curve_flow import check_kernel
 
         prefix = ("1 ROUTINE core.curve25519.fe_reduce result none signature 1 params 1 values 2\n"
-                  "  slot 1 - address of [17]u32 param 1\n"
+                  "  slot 1 - address of [10]u32 param 1\n"
                   "    1 LOAD_FIELD u32 slot 2 field 1\n    2 ")
         check_kernel(prefix + "WRAPPING_MULTIPLY u32 <- 1 1")
         for op in ("WRAPPING_MULTIPLY u64", "MULTIPLY u32", "DIVIDE u32", "EQUAL_TO bool"):
@@ -170,7 +173,7 @@ class CurveFlowTests(unittest.TestCase):
             check_dump("item 1 ROUTINE core.curve25519.unknown result none")
 
         body = ("1 ROUTINE core.curve25519.fe_inv result none signature 1 params 2 values 1\n"
-                "  slot 1 - address of [17]u32 param 1\n"
+                "  slot 1 - address of [10]u32 param 1\n"
                 "  slot 2 - elements 2 of usize param 2\n"
                 "    1 CALL none callee 2 core.curve25519.fe_mul signature 2 <- 1 2 2")
         check_kernel(body)
@@ -183,7 +186,7 @@ class CurveFlowTests(unittest.TestCase):
         from scripts.crypto.curve_flow import check_kernel
 
         body = ("1 ROUTINE core.curve25519.fe_reduce result none signature 1 params 1 values 5\n"
-                "  slot 1 - address of [17]u32 param 1\n"
+                "  slot 1 - address of [10]u32 param 1\n"
                 "  slot 2 - elements 2 of usize\n"
                 "    1 LOAD_INDIRECT u32 address slot 3 <- 9\n"
                 "    2 CONVERSION usize <- 1\n"

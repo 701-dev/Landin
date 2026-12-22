@@ -2464,7 +2464,7 @@ completion and failure.
 
 ### R29.160 — Curve25519 in wider limbs
 
-Status: planned
+Status: complete
 Depends on: R22.120
 Review: required
 
@@ -2481,6 +2481,17 @@ the arm64 host; TLS handshakes within 10 times portable wolfSSL's rate;
 every vector, proof, secret-flow, erasure and timing check of `R29.50` to
 `R29.120` passing on the new code, the field proof covering both limb
 forms; every firmware example within 32 KiB and its stack limit.
+
+Done: [Wider field elements](docs/crypto-verification.md#wider-field-elements)
+and a joint public multiplication put verification at 3.88 times
+Monocypher’s time on x86-64 and 3.73 on arm64. Three-certificate chains
+reached 2,195 a second on arm64. TLS took 4.99 and 3.64 times portable
+wolfSSL’s time. Paired arm64 stores clear the larger frames, and the
+hosted curve scans now cover unoptimized products. The field proof
+covers both widths. Batch and scheduled crypto checks passed, as did
+all three native timing seeds on both hosts. The old cost table’s
+radix is corrected. Firmware examples fit. The existing RV32 image limit
+for the unoptimized signing erasure probe remains.
 
 ### R29.170 — Portable ChaCha20-Poly1305 and AES-GCM at BearSSL's class
 
@@ -3404,7 +3415,7 @@ passed.
 
 ### R33.170 — Sparse direct methods
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Extend sparse matrices with sparse products and Cholesky factorization.
@@ -3412,15 +3423,30 @@ Extend sparse matrices with sparse products and Cholesky factorization.
 Exit evidence: compare residuals with SuiteSparse on pinned matrices,
 report fill and workspace, and diagnose nonpositive pivots.
 
+Done: `numeric/sparse` counts and forms sparse products and natural-order
+Cholesky factors by columns. On three pinned HB matrices the largest
+relative solve residual was 2.82e-15 against CXSparse's 2.82e-15.
+`compiler/tests/sparse/README.md` records fill and workspace.
+`runtime/sparse-direct` checks the counts, residuals and nonpositive pivots.
+
 ### R33.180 — Constrained optimization
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Extend numeric optimization to smooth nonlinear inequality constraints.
 
 Exit evidence: check objective, feasibility and stationarity on reference
 problems and distinguish iteration limits from convergence.
+
+Done: [numeric/optimize](docs/library.md#numericoptimize) accepts
+smooth inequalities and returns the last point and its multipliers.
+[HS12 and HS22](compiler/tests/optimize/README.md#smooth-inequalities)
+check the objective, feasibility, stationarity and complementarity.
+Separate runs exhaust zero and one iteration and keep an infeasible
+stationary point from counting as convergence. Splitting the two widths
+lets every optimized firmware image fit. Only the unoptimized f64
+images on ESP32-C3 and SiFive E exceed 32 KiB of flash.
 
 ### R33.190 — Statistics
 
@@ -3441,13 +3467,19 @@ weights, a masked NaN and the scratch boundary. Batch gate run
 
 ### R33.200 — Big integers
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Extend bigint conversion with signed byte interchange for exact integer data.
 
 Exit evidence: compare byte round trips with Python at sign boundaries on
 both word widths, including short destinations and both byte orders.
+
+Done: `core/big` reads and writes signed two's complement bytes in either
+order. The same 54 Python vectors check both limb widths, sign extension
+and short writes that leave the buffer unchanged. Reusing the decoded
+integer keeps the table within its arena. All four Cortex-M0 profiles
+execute and the 28 fixture images fit. SR-2746 and SR-3240 remain open.
 
 ### R33.210 — Dataframes
 
@@ -3469,7 +3501,7 @@ Gate run 51084799576 passed.
 
 ### R33.220 — Plots
 
-Status: planned
+Status: complete
 Depends on: R33.150, R33.210, R33.341
 
 Render dataframe series as labelled line plots and histograms.
@@ -3477,9 +3509,16 @@ Render dataframe series as labelled line plots and histograms.
 Exit evidence: pin tick positions, missing-value gaps, bin edges and
 rendered output for empty, constant and mixed-sign series.
 
+Done: `numeric/plots` draws labelled lines and histograms from nullable
+real columns into caller storage. The shared fixture compares every byte
+of both images for empty, all-null, constant and mixed-sign inputs,
+including tick positions and a gap. It checks counts at both endpoints
+and the interior edge. At none/off the fixture exceeds 32 KiB of flash
+on Cortex-M0 and both RV32 maps. Its three optimized profiles fit.
+
 ### R33.230 — Python interoperability
 
-Status: planned
+Status: complete
 Depends on: R33.210
 
 Exchange column buffers with a Python process using an explicit schema,
@@ -3487,6 +3526,11 @@ lengths and error reports. Reserve the CPython extension for R41.20.
 
 Exit evidence: round-trip nullable columns, preserve numeric widths and
 report truncated input without publishing partial results.
+
+Done: `hosted/python` exchanges nullable dataframe columns with a Python
+process over pipes. A fixed byte vector and round trips preserve signed
+64-bit integers and binary64 values. Every truncated prefix fails with
+empty stdout and the destination cells unchanged.
 
 ### R33.240 — Flash storage
 

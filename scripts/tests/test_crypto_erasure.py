@@ -234,6 +234,38 @@ class Compiled(unittest.TestCase):
                             for offset in range(0, 16, 4):
                                 self.assertIn(f"str r2, [sp, #{offset}]", body[restore:release])
 
+    def test_arm64_speed_clear_covers_exact_frame(self):
+        from scripts.crypto import machine_flow as flow
+
+        target = "linux-arm64"
+        isa = flow.isa_for(target)
+        with tempfile.TemporaryDirectory() as work:
+            dump, code = flow.compile_source(
+                os.environ["LANDIN_REFINE"], ROOT / "scripts/crypto/curve.ldn",
+                target, "armv8-a", "speed/auto", work)
+        symbols = isa.symbols(code, flow.routines(dump)[0])
+        tails = set()
+        for routine in ("fe_add", "fe_mul", "fe_reduce", "fe_sub"):
+            with self.subTest(routine=routine):
+                body = isa.function(code, symbols, "core.curve25519." + routine)
+                lines = [line.strip() for line in body.splitlines()]
+                frame = next(line for line in lines if line.startswith("sub sp, sp, #"))
+                size = int(frame.split("#")[1])
+                pairs, tail = divmod(size, 32)
+                tails.add(tail)
+                self.assertIn(tail, (0, 16))
+                start = lines.index("mov x9, sp")
+                label = lines[start + 3].removesuffix(":")
+                expected = ["mov x9, sp", "movi v16.16b, #0", f"movz x11, #{pairs}",
+                            label + ":", "stp q16, q16, [x9], #32",
+                            "subs x11, x11, #1", "b.ne " + label]
+                if tail:
+                    expected.append("stp xzr, xzr, [x9], #16")
+                self.assertEqual(lines[start:start + len(expected)], expected)
+                self.assertEqual(lines[start + len(expected)], "mov x0, xzr")
+                self.assertLess(start, lines.index("mov sp, x29"))
+        self.assertEqual(tails, {0, 16})
+
     def test_thumb2_restores_high_registers_before_clearing_the_whole_frame(self):
         from scripts.crypto import machine_flow as flow
 
@@ -305,7 +337,7 @@ class Compiled(unittest.TestCase):
         s = erasure.secret("sha256 message", 100)
         h = s[6:14] + s[27:42]
         self.assertEqual(h[7:], s[26:42])
-        program = (erasure.SCANNER.format(depth32=3584, size32=3584,
+        program = (erasure.SCANNER.format(depth64=16384, depth32=3584, size32=3584,
                                           window=erasure.REPORT_WINDOW)
                    + erasure.literal("secrets", s) + erasure.literal("planted", h)
                    + erasure.REPORT_RESIDUE + """
