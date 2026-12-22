@@ -45,9 +45,8 @@ exact: (link: transport, dst: []mut u8) -> none ! failure =
 end exact
 
 place: (dst: []mut u8, at: usize, src: []u8) -> none =
-    for i in 0..<lenof src do
-        dst[at + i] = src[i]
-    end for
+    -- Slicing checks the full destination before the word copy.
+    mem.copy(dst[at..<at + lenof src], src) else none
 end place
 
 put16: (dst: []mut u8, at: usize, n: usize) -> none =
