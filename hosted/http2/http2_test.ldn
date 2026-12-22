@@ -1,0 +1,38 @@
+import core/test
+
+test_requests: (inout each: test.case) -> none ! problem =
+    -- RFC 7541 C.4.1 and C.4.2, including reuse of :authority.
+    mut t: table = zeroed
+    t.capacity = 4096
+    mut h: fields = zeroed
+    try decode(t, [0x82, 0x86, 0x84, 0x41, 0x8c, 0xf1, 0xe3, 0xc2, 0xe5, 0xf2,
+                   0x3a, 0x6b, 0xa0, 0xab, 0x90, 0xf4, 0xff], h)
+    test.equal_bytes(each, h.bytes[h.entries[3].first..<h.used], ":authoritywww.example.com")
+    try decode(t, [0x82, 0x86, 0x84, 0xbe, 0x58, 0x86, 0xa8, 0xeb, 0x10, 0x64, 0x9c, 0xbf], h)
+    test.equal_bytes(each, h.bytes[h.entries[3].first..<h.used], ":authoritywww.example.comcache-controlno-cache")
+    try decode(t, [0x3f, 0x16, 0xbe], h)
+    test.check(each, t.count == 1, "evicted oldest entry")
+    test.equal_bytes(each, h.bytes[0..<h.used], "cache-controlno-cache")
+end test_requests
+
+refuse: (inout each: test.case, src: []u8) -> none =
+    mut t: table = zeroed
+    mut h: fields = zeroed
+    decode(t, src, h) else (p)
+        test.check(each, p == invalid, "invalid compression")
+        return
+    end
+    test.check(each, false, "accepted malformed block")
+end refuse
+
+test_rejections: (inout each: test.case) -> none =
+    refuse(each, [0x80])
+    refuse(each, [0xbe])
+    refuse(each, [0x82, 0x20])
+    refuse(each, [0x3f, 0xe2, 0x1f])
+    refuse(each, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0])
+    refuse(each, [0x01, 0x81, 0xff])
+    refuse(each, [0x01, 0x81, 0])
+    refuse(each, [0x01, 0x84, 0xff, 0xff, 0xff, 0xff])
+    refuse(each, [0x01, 0x01])
+end test_rejections
