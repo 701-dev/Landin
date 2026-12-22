@@ -3072,13 +3072,20 @@ remaining HTTP limits. Batch gate run 50914137991 passed.
 
 ### R33.70 — WebSockets and server-sent events
 
-Status: active
+Status: complete
 Depends on: R33.40
 
 Add WebSocket upgrades and SSE event streams over HTTP/1.1.
 
 Exit evidence: exchange fragmented messages and control frames with a browser.
 Reconnect an SSE reader by event ID and bound queues for slow readers.
+
+Done: `hosted/http` switches a GET to WebSocket framing without losing
+buffered bytes. Firefox received fragmented text with an intervening
+ping, returned a pong and completed the close handshake. EventSource
+reconnected after ID 41 and received event 42. Module tests split a
+UTF-8 scalar around a control frame and filled a slow reader's 4096-byte
+queue without losing the pending event.
 
 ### R33.80 — Compression
 
