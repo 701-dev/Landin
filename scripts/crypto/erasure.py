@@ -812,7 +812,7 @@ def aead_families():
                   gcm, None, gdecl, gi),
             Entry("gcm.open refusing a tag",
                   seal_g + forge + open_g.format(tag="forged", want="false"),
-                  gcm, None, gdecl, gi)]),
+                  gcm, None, gdecl, gi)], depth64=32768),
     ]
 
 

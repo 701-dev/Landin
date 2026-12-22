@@ -25,12 +25,12 @@ import tempfile
 
 if __package__:
     from . import machine as M
-    from .aead_flow import KERNELS as AEAD_KERNELS, PROFILES, WIDE_GCM, WIDE_TARGETS
+    from .aead_flow import KERNELS as AEAD_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM, WIDE_TARGETS
     from .curve_flow import KERNELS as CURVE_KERNELS
     from .hash_flow import SCALAR_SECRETS
 else:
     import machine as M
-    from aead_flow import KERNELS as AEAD_KERNELS, PROFILES, WIDE_GCM, WIDE_TARGETS
+    from aead_flow import KERNELS as AEAD_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM, WIDE_TARGETS
     from curve_flow import KERNELS as CURVE_KERNELS
     from hash_flow import SCALAR_SECRETS
 
@@ -678,7 +678,7 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                     continue
             for config in configurations(targets, levels, profiles):
                 selected = names
-                if config[0] not in WIDE_TARGETS:
+                if config[0] not in GCM_TARGETS:
                     selected = tuple(n for n in names if n not in wide_names)
                 omit = ("core.chacha.chacha_quarter" if config[0] in WIDE_TARGETS
                         else "core.chacha.chacha_rounds")

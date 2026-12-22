@@ -152,7 +152,7 @@ def complete_aead(counts, keys, common, what):
     # Independent counts keep a dropped kernel from shrinking the contract.
     for wide in (False, True):
         def selected(key):
-            return (key[0] in aead_flow.WIDE_TARGETS) == wide
+            return key[0].endswith(("x86-64", "arm64")) == wide
         complete({k: v for k, v in counts.items() if selected(k)},
                  [k for k in keys if selected(k)], common + (4 if wide else 0), what)
 
@@ -167,8 +167,8 @@ def aead_flow_check(args):
     for (target, profile, _), count in counts:
         total[target, profile] = total.get((target, profile), 0) + count
     complete_aead(total, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
-             AEAD_KERNELS, "AEAD kernels and wrappers")
-    return (f"{AEAD_KERNELS - 4} shared and 4 64-bit AEAD and comparison kernels and 4 wrappers on {len(TARGETS)} targets "
+                  AEAD_KERNELS, "AEAD kernels and wrappers")
+    return (f"{AEAD_KERNELS - 4} shared and 4 x86-64/arm64 AEAD and comparison kernels and 4 wrappers on {len(TARGETS)} targets "
             f"by {len(PROFILES)} profiles, "
             f"{sum(total.values())} audits")
 
@@ -214,7 +214,7 @@ def machine_check(args, levels):
     complete_aead(counts, keys, MACHINE_ROUTINES, "emitted-code routines")
     if failures:
         raise ValueError(f"{failures} routine(s) failed or could not be checked")
-    return (f"{MACHINE_ROUTINES} shared and 4 64-bit routines on {len(levels)} targets at "
+    return (f"{MACHINE_ROUTINES} shared and 4 x86-64/arm64 routines on {len(levels)} targets at "
             f"{sum(len(v) for v in levels.values())} levels by {len(EXPECTED_PROFILES)} profiles, "
             f"{sum(counts.values())} checks")
 

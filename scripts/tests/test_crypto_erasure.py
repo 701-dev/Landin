@@ -92,6 +92,7 @@ class ClearLengths(unittest.TestCase):
               ("core/blake3/blake3.ldn", "next", 1), ("core/blake3/blake3.ldn", "block", 1),
               ("core/blake3/blake3.ldn", "s", 1), ("core/sha2/sha256.ldn", "s", 1),
               ("core/sha2/sha512.ldn", "s", 1), ("core/gcm/gcm.ldn", "s", 1),
+              ("core/gcm/gcm.ldn", "q", 1), ("core/gcm/gcm.ldn", "keys", 1),
               ("core/chacha/chacha.ldn", "s", 1), ("core/curve25519/ed.ldn", "p", 1),
               ("core/curve25519/x.ldn", "s", 1)]
 
@@ -117,8 +118,10 @@ class ClearLengths(unittest.TestCase):
             if not erase and not view:
                 continue
             start = max(j for j in range(i + 1)
-                        if re.match(r"^(public )?\w+: \(", lines[j]))
-            end = next(j for j in range(i, len(lines)) if re.match(r"^end \w+", lines[j]))
+                        if re.match(r"^ *(public )?\w+: \(", lines[j]))
+            routine_name = lines[start].split(":")[0].split()[-1]
+            end = next(j for j in range(i, len(lines))
+                       if lines[j].strip() == "end " + routine_name)
             routine = "\n".join(lines[start:end])
             declared = re.search(rf"(?:mut |inout |\()?\b{name}: ([\w.\[\]]+)", routine)
             if erase:
@@ -157,6 +160,8 @@ class ClearLengths(unittest.TestCase):
             ("sha3", "row", sha3.replace("raw.val[0..<5 * sizeof u64]",
                                          "raw.val[0..<4 * sizeof u64]")),
             ("sha3", "row", sha3.replace("ptr mut [5 * sizeof u64]u8", "ptr mut [6 * sizeof u64]u8")),
+            ("gcm", "keys", gcm.replace("raw_keys.val[0..<112 * sizeof u64]",
+                                        "raw_keys.val[0..<111 * sizeof u64]")),
             ("gcm", "s", gcm.replace("bytes[0..<sizeof gcm_state]",
                                      "bytes[0..<sizeof gcm_state - 8]")),
         ]

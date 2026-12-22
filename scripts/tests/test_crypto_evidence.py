@@ -136,6 +136,15 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected 22 per combination"):
             evidence.complete(counts, keys, 22, "AEAD")
 
+    def test_aead_counts_follow_the_target(self):
+        counts = {("linux-rv64", "size/off"): 28, ("linux-arm64", "size/off"): 32, ("rv32", "size/off"): 28,
+                  ("wasm32", "speed/auto"): 28}
+        evidence.complete_aead(counts, counts, 28, "AEAD")
+        for key in counts:
+            wrong = {**counts, key: 28 if counts[key] == 32 else 32}
+            with self.assertRaisesRegex(ValueError, "per combination"):
+                evidence.complete_aead(wrong, counts, 28, "AEAD")
+
     def test_each_check_refuses_a_shrunken_matrix(self):
         args = SimpleNamespace(refine=Path("/nonexistent/refine"), jobs=1, work=None)
         saved = evidence.TARGETS, evidence.PROFILES

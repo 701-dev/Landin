@@ -9,8 +9,8 @@ import core/gcm
 --  covers it before each call, and a call that changes its lowest bytes
 --  fails the program rather than leaving its deepest frames unsearched.
 fixed if compiler.word_size == 64 then
-    scan_depth: usize = 16384
-    snapshot_size: usize = 16384
+    scan_depth: usize = 32768
+    snapshot_size: usize = 32768
 else
     scan_depth: usize = 3584
     snapshot_size: usize = 3584

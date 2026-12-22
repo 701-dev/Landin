@@ -1,4 +1,4 @@
-"""Check the AEAD kernels in compact IR for every standard fixture profile."""
+"""Check the AEAD kernels in annotated IR for every standard fixture profile."""
 import argparse
 from pathlib import Path
 import re
@@ -21,6 +21,7 @@ KERNELS = {
             "gcm_absorb", "gcm_authenticate", "gcm_tag"),
 }
 WIDE_GCM = ("gcm_spread", "gcm_transpose", "gcm_shiftrows", "gcm_reverse")
+GCM_TARGETS = frozenset(t for t in TARGETS if t.endswith(("x86-64", "arm64")))
 WIDE_TARGETS = frozenset(t for t in TARGETS if t not in ("cortex-m0", "rv32", "xtensa"))
 PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
 # The public wrappers, audited through their length and overlap checks to
@@ -94,13 +95,16 @@ def check(refine, target, profile, algorithm, ir):
     dump = ir.read_text().replace(f"core.{algorithm}.", "").replace("core.mem.", "").replace("core.panic.", "")
     dump = re.sub(r" pointee \d+$", "", dump, flags=re.M)
     wide = target in WIDE_TARGETS
-    kernels = KERNELS[algorithm] + (WIDE_GCM if wide and algorithm == "gcm" else ())
+    kernels = KERNELS[algorithm] + (WIDE_GCM if target in GCM_TARGETS and algorithm == "gcm" else ())
     if algorithm == "chacha" and wide:
         kernels = ("chacha_rounds", *kernels[1:])
+    native = ("poly_block",) if wide else ()
+    if target in GCM_TARGETS:
+        native += ("gcm_absorb",)
     for name in kernels:
         audit(routine(dump, "@" + name), kernels=kernels,
               products=("poly_block", "poly_init", "poly_finish", "gcm_absorb"),
-              native64_products=("poly_block", "gcm_absorb") if wide else ())
+              native64_products=native)
     audit_equality(routine(dump, "@equal_constant_time"))
     for name in WRAPPERS:
         check_wrapper(dump, algorithm, name, kernels)

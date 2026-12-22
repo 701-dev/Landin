@@ -128,7 +128,7 @@ gcm_counter: (inout s: gcm_state, rounds: usize, nonce: []u8, value: u32) -> non
     gcm_encrypt(s, rounds)
 end gcm_counter
 
-fixed if compiler.word_size == 64 then
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
     --  Four counter blocks share eight bit planes. Bit i of byte
     --  (row r, column c) in block b sits at bit 16*(3-r) + 4*c + b
     --  of q[i]. Interleave columns 0 and 2, then 1 and 3, by byte
@@ -474,9 +474,9 @@ gcm_product: (inout s: gcm_state) -> none =
     s.sum[1] = b
 end gcm_product
 
---  On 64-bit targets use Karatsuba multiplication for complete blocks.
+--  Use Karatsuba only where the backend clears the frame holding H.
 --  Keep the bit loop for the final length block and partial blocks.
-fixed if compiler.word_size == 64 then
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
     gcm_reverse: (x: u64) -> (result: u64) =
         a := ((x & 0x5555555555555555) << 1) | ((x >> 1) & 0x5555555555555555)
         b := ((a & 0x3333333333333333) << 2) | ((a >> 2) & 0x3333333333333333)
