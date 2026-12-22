@@ -235,6 +235,78 @@
     "reference": "wolfSSL 5.9.1 wc_ed25519_verify_msg (accelerated)",
     "compare": "exact"
    }
+  },
+  {
+   "name": "x509-chain",
+   "module": "core/x509",
+   "stated": "verify one Ed25519 leaf against one trusted root",
+   "small": "same",
+   "reference": "wolfSSL portable",
+   "compare": "exact",
+   "application": true
+  },
+  {
+   "name": "x509-parse",
+   "module": "core/x509",
+   "stated": "parse the leaf without signature verification",
+   "small": "same",
+   "reference": "wolfSSL portable",
+   "compare": "exact",
+   "application": true
+  },
+  {
+   "name": "x509-malformed",
+   "module": "core/x509",
+   "stated": "reject a leaf missing its last DER byte",
+   "small": "same",
+   "reference": "wolfSSL portable",
+   "compare": "exact",
+   "application": true
+  },
+  {
+   "name": "x509-trust",
+   "module": "hosted/trust",
+   "stated": "find the root in a one-certificate PEM bundle",
+   "small": "same",
+   "reference": "wolfSSL portable",
+   "compare": "exact",
+   "application": true
+  },
+  {
+   "name": "tls-handshake",
+   "module": "core/tls",
+   "stated": "both TLS 1.3 peers, X25519 and Ed25519",
+   "small": "same",
+   "reference": "wolfSSL portable",
+   "compare": "exact",
+   "application": true
+  },
+  {
+   "name": "tls-chacha",
+   "module": "core/tls",
+   "stated": "one 16384-byte ChaCha20-Poly1305 record",
+   "small": "same",
+   "reference": "wolfSSL portable",
+   "compare": "exact",
+   "application": true
+  },
+  {
+   "name": "tls-aes",
+   "module": "core/tls",
+   "stated": "one 16384-byte AES-128-GCM record",
+   "small": "same",
+   "reference": "wolfSSL portable",
+   "compare": "exact",
+   "application": true
+  },
+  {
+   "name": "tls-small",
+   "module": "core/tls",
+   "stated": "one 64-byte ChaCha20-Poly1305 record",
+   "small": "same",
+   "reference": "wolfSSL portable",
+   "compare": "exact",
+   "application": true
   }
  ]
 }

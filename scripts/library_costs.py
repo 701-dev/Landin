@@ -109,7 +109,14 @@ def build_landin(refine, part: dict, out: Path, level: str | None = None,
     image = out / f"landin-{part['part']}"
     #  The library is this checkout's, whatever checkout `refine` was built
     #  in, so a before-and-after pair from one compiler times the two trees.
+    link = []
+    if part["part"] == "sql":
+        # Match the raw C reference's SQLite, including its runtime path.
+        stores = nix_paths(["sqlite^out"])
+        require(len(stores) == 1, "expected one SQLite library output")
+        link = ["--link=libc", "-L", str(stores[0] / "lib")]
     command = [str(refine), "compile", "--optimize=speed", "--library", str(ROOT),
+               *link,
                *([f"--level={level}"] if level else []),
                *[f"--option={option}" for option in options],
                *meta.library_arguments(fixture),
@@ -157,6 +164,77 @@ def build_reference(part: dict, out: Path, cc: str, cxx: str) -> tuple[Path, str
     done = subprocess.run(command, capture_output=True, text=True, env=env)
     require(done.returncode == 0, f"{' '.join(command)}\n{done.stdout}{done.stderr}")
     return image, identity([compiler, "--version"], env)
+
+
+def application_sizes(args, images, part):
+    """Native size-only pairs. Execute each before counting allocated bytes."""
+    sizes = {}
+    if part == "text":
+        builds = [("script-lean", "script_size.ldn", ["--option=lean=true"]),
+                  ("script-default", "script_size.ldn", [])]
+    else:
+        builds = [("compress", "compress_size.ldn", [])]
+        spec = dict(source="miniz.c", nix=["miniz"], link=["-lminiz"])
+        reference, _ = build_reference(dict(part="miniz", reference=spec),
+                                       images, args.cc, args.cxx)
+        subprocess.run([reference], check=True)
+        sizes["miniz"] = image_size(reference)
+    for name, source, flags in builds:
+        image = images / ("landin-" + name)
+        subprocess.run([args.refine, "compile", "--optimize=size", "--library", ROOT,
+                        *([f"--level={args.level}"] if args.level else []),
+                        *flags, PARTS / source, "-o", image], check=True)
+        subprocess.run([image], check=True)
+        sizes[name] = image_size(image)
+    return sizes
+
+
+def application_images(args, images):
+    """Build the three TLS references separately so wolfSSL ABIs never mix."""
+    peer = (ROOT / "compiler/tests/tls/peer/peer.ldn").read_text()
+    header, declarations = [], []
+    for field in ("root", "leaf", "seed", "issued"):
+        line = next(line for line in peer.splitlines()
+                    if line.startswith(f"public {field}:"))
+        value = line.split(" = ")[1]
+        if field in ("issued", "leaf"):
+            declarations.append(line)
+        if field == "issued":
+            header.append(f"#define ISSUED {int(value)}")
+            continue
+        data = bytes(json.loads(value))
+        if field == "seed":
+            # DER PrivateKeyInfo wrapping the disposable Ed25519 seed.
+            data = bytes.fromhex("302e020100300506032b657004220420") + data
+            field = "key_der"
+        header.append(f"static const unsigned char {field}[] = {{"
+                      + ",".join(map(str, data)) + "};")
+    (images / "identity.h").write_text("\n".join(header) + "\n")
+    identity_source = images / "identity.ldn"
+    identity_source.write_text("\n".join(declarations) + "\n")
+    drivers = {}
+    # Compile private routines in the same module as each driver.
+    for stem, sources in (
+        ("parse", [identity_source, *sorted((ROOT / "core/x509").glob("*.ldn"))]),
+        ("records", [ROOT / "core/tls/records.ldn", ROOT / "core/tls/keys.ldn"]),
+    ):
+        image = images / ("landin-" + stem)
+        command = [args.refine, "compile", "--optimize=speed", "--library", ROOT,
+                   *([f"--level={args.level}"] if args.level else []),
+                   *[f"--option={v}" for v in args.option],
+                   PARTS / (stem + ".ldn"), *sources, "-o", image]
+        subprocess.run(command, check=True)
+        drivers[stem] = image
+    refs = {}
+    for label, source, package, link in (
+        ("portable", "wolf.c", args.wolfssl_flake + "#wolfssl-portable", ["-lwolfssl"]),
+        ("wolfssl", "wolf.c", args.wolfssl_flake + "#wolfssl", ["-lwolfssl"]),
+        ("openssl", "openssl.c", "openssl", ["-lssl", "-lcrypto"]),
+    ):
+        spec = dict(source=source, nix=[package], link=link, flags=["-I", str(images)])
+        refs[label], _ = build_reference(dict(part=label, reference=spec),
+                                         images, args.cc, args.cxx)
+    return drivers, refs
 
 
 # --- running -----------------------------------------------------------------
@@ -302,8 +380,15 @@ def calibrated(image, operation, seconds, core, scratch) -> int:
         reps = min(10_000_000, reps * min(100, max(2, math.ceil(seconds / 10 / max(spent, 1e-9)))))
 
 
+APPLICATION_GROUPS = {
+    "wire": {"compression": ("deflate-", "gzip-", "crc32", "adler32")},
+    "text": {"scripts": ("regex-script", "unicode-script-")},
+    "crypto": {"x509": ("x509-",), "tls": ("tls-",)},
+}
+
+
 def run_command(args) -> int:
-    out = Path(args.output)
+    out = Path(args.output).resolve()
     images = out / "images"
     images.mkdir(parents=True, exist_ok=True)
     scratch = out / "runs"
@@ -331,10 +416,37 @@ def run_command(args) -> int:
                 f"{landin.name}'s output differs from its fixture's oracle")
         entry = {"fixture": part["fixture"], "reference": part["reference"]["source"],
                  "compiler": compiler, "image": image_size(landin), "operations": {}}
+        if name in ("wire", "text") and not args.only:
+            entry["sizes"] = application_sizes(args, images, name)
+            if name == "wire":
+                lengths = {}
+                for label, image in (("landin", landin), ("zlib", reference)):
+                    output = subprocess.check_output([image, "deflate-size"], text=True)
+                    for line in output.splitlines():
+                        key, value = line.split()
+                        lengths[label + "-" + key] = int(value)
+                entry["compressed_bytes"] = lengths
+        main_image, main_reference = landin, reference
+        applications = None
         for op in part["operations"]:
             operation = op["name"]
             if args.only and operation not in args.only:
                 continue
+            landin = main_image
+            reference = main_reference
+            if op.get("application"):
+                if applications is None:
+                    applications = application_images(args, images)
+                    records, references = applications
+                    entry["connected_pair_bytes"] = {
+                        label: int(result_of(subprocess.check_output(
+                            [image, "tls-memory", "1"], text=True), "tls-memory"))
+                        for label, image in {"landin": records["records"], **references}.items()}
+                drivers, refs = applications
+                if operation == "x509-parse":
+                    landin = drivers["parse"]
+                elif operation in ("tls-aes", "tls-chacha", "tls-small"):
+                    landin = drivers["records"]
             #  R from Landin's own cost of one rep, so that `OP R` takes
             #  about --seconds; both sides run the same R.
             reps = args.reps or calibrated(landin, operation, args.seconds,
@@ -354,7 +466,12 @@ def run_command(args) -> int:
                 second = op["second_reference"]
                 compared.append((second["name"], second.get("reference"),
                                  second.get("compare", "none")))
+            if op.get("application"):
+                compared.extend([(operation + "@wolfssl", "wolfSSL dispatched", "exact"),
+                                 (operation + "@openssl", "OpenSSL", "exact")])
             for asked, described, rule in compared:
+                if op.get("application"):
+                    reference = refs[asked.partition("@")[2] or "portable"]
                 full, empty, output, system = cost(reference, asked, reps, args.runs,
                                                    args.core, scratch, env)
                 theirs = {"seconds": round(full, 6), "setup": round(empty, 6),
@@ -380,6 +497,14 @@ def run_command(args) -> int:
                 if agreed is False:
                     differ.append(f"{asked}: Landin printed {mine['result']} and the"
                                   f" reference {theirs['result']}, beyond {rule}")
+        # Keep each new group out of the corresponding historical mean.
+        for group, prefixes in APPLICATION_GROUPS.get(name, {}).items():
+            operations = entry["operations"]
+            selected = [k for k in operations if k.startswith(prefixes)]
+            if selected:
+                results["parts"][group] = {
+                    "fixture": part["fixture"], "compiler": compiler,
+                    "operations": {k: operations.pop(k) for k in selected}}
         results["parts"][name] = entry
         (out / "results.json").write_text(json.dumps(results, indent=1) + "\n")
     (out / "report.md").write_text(report([results]))
@@ -428,6 +553,23 @@ def built(run: dict) -> str:
     return f", Landin built {' '.join(words)}" if words else ""
 
 
+def part_means(runs):
+    """Use only the primary comparison for the mean of a part."""
+    rows = ["| part | " + " | ".join(r["host"]["cpu"] for r in runs) + " |",
+            "|---|" + "---:|" * len(runs)]
+    for name in sorted(set().union(*(r["parts"] for r in runs))):
+        cells = []
+        for run in runs:
+            operations = run["parts"].get(name, {}).get("operations", {})
+            ratios = [v["ratio"] for key, v in operations.items()
+                      if "@" not in key and v.get("agree") is not False
+                      and v.get("ratio") and v["ratio"] > 0]
+            cells.append(f"{math.exp(sum(map(math.log, ratios)) / len(ratios)):.2f}×"
+                         if ratios else "—")
+        rows.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(rows)
+
+
 def report(runs: list[dict]) -> str:
     """Each part's operations ranked by their multiple of the reference's
     time on the first run, the other runs' multiples beside it."""
@@ -457,7 +599,8 @@ def report(runs: list[dict]) -> str:
     return ("# The library's operations against their references\n\n"
             "Written by `scripts/library_costs.py report`. A multiple is Landin's"
             " time for one operation over the reference's, on one core.\n\n"
-            f"{hosts}\n\n" + "\n".join(lines) + "\n" + system_report(first, ranked))
+            f"{hosts}\n\nGeometric means of positive primary ratios by part\n\n"
+            + part_means(runs) + "\n\n" + "\n".join(lines) + "\n" + system_report(first, ranked))
 
 
 def per_rep(value) -> str:
@@ -555,6 +698,8 @@ def main(argv=None) -> int:
     lane_refine.argument(one)
     one.add_argument("--output", required=True)
     one.add_argument("--core", type=int, help="the core every run is pinned to")
+    one.add_argument("--wolfssl-flake", default="nix-packages",
+                     help="flake providing wolfssl and wolfssl-portable")
     one.add_argument("--part", action="append", default=[])
     one.add_argument("--only", action="append", default=[], help="an operation's name")
     one.add_argument("--runs", type=int, default=5)
@@ -583,7 +728,7 @@ def main(argv=None) -> int:
         if args.command == "dense":
             return dense_command(args)
         return run_command(args) if args.command == "run" else report_command(args)
-    except (Failure, subprocess.TimeoutExpired) as error:
+    except (Failure, subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
         print(f"library_costs.py: {error}", file=sys.stderr)
         return 1
 

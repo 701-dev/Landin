@@ -32,7 +32,7 @@ class Parts(unittest.TestCase):
     def test_each_part_names_its_fixture_reference_and_operations(self):
         found = library_costs.parts([])
         self.assertEqual(sorted(part["part"] for part in found),
-                         ["crypto", "data", "linalg", "methods", "numbers", "text", "wire"])
+                         ["crypto", "data", "linalg", "methods", "numbers", "sql", "text", "wire"])
         for part in found:
             fixture = library_costs.FIXTURES / part["fixture"]
             self.assertTrue((fixture / "fixture.meta").is_file(), part["part"])
@@ -55,9 +55,13 @@ class Parts(unittest.TestCase):
                 self.assertTrue(op.get("stated"), op["name"])
                 self.assertTrue(op.get("reference"), op["name"])
 
-    def test_every_part_is_a_hosted_workload_timed_at_all_1(self):
+    def test_self_contained_parts_are_hosted_workloads_timed_at_all_1(self):
         hosted = {one["name"]: one for one in json.loads(WORKLOADS.read_text())["hosted"]}
         for part in library_costs.parts([]):
+            if part["part"] == "sql":
+                # SQLite needs a native shared library on the measuring host.
+                self.assertEqual(part["reference"]["nix"], ["sqlite"])
+                continue
             workload = hosted[f"library-{part['part']}"]
             self.assertEqual(workload["fixture"], part["fixture"])
             self.assertEqual(workload["timing"]["args"], ["all", "1"])
@@ -69,6 +73,13 @@ class Parts(unittest.TestCase):
                 (library_costs.FIXTURES / part["fixture"]).glob("*.ldn"))
             reference = (library_costs.PARTS / part["reference"]["source"]).read_text()
             for op in part["operations"]:
+                if op.get("application"):
+                    for driver in ("wolf.c", "openssl.c"):
+                        self.assertIn(op["name"], (library_costs.PARTS / driver).read_text())
+                    if op["name"] in ("x509-parse", "tls-small", "tls-aes", "tls-chacha"):
+                        continue
+                    self.assertIn(f'"{op["name"]}"', source)
+                    continue
                 self.assertIn(f'"{op["name"]}"', source, op["name"])
                 self.assertIn(op["name"], reference, op["name"])
 
@@ -96,6 +107,27 @@ class Comparing(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
+    def test_primary_means_do_not_mix_application_or_secondary_ratios(self):
+        run = {"host": {"cpu": "test"}, "parts": {
+            "crypto": {"operations": {"a": {"ratio": 2}, "b": {"ratio": 8}}},
+            "tls": {"operations": {"c": {"ratio": 3}, "c@openssl": {"ratio": 9}}}}}
+        means = library_costs.part_means([run])
+        self.assertIn("| crypto | 4.00× |", means)
+        self.assertIn("| tls | 3.00× |", means)
+
+    def test_relative_output_is_absolute_before_the_compiler_changes_directory(self):
+        with mock.patch.object(library_costs, "host", return_value={}), \
+                mock.patch.object(library_costs, "identity"), \
+                mock.patch.object(library_costs, "built_from"), \
+                mock.patch.object(library_costs, "parts", return_value=[{"part": "sql"}]), \
+                mock.patch.object(library_costs, "build_landin", side_effect=StopIteration) as build, \
+                tempfile.TemporaryDirectory(dir=".") as directory:
+            args = mock.Mock(output=Path(directory).relative_to(Path.cwd()), no_calls=True)
+            with self.assertRaises(StopIteration):
+                library_costs.run_command(args)
+            self.assertEqual(build.call_args.args[2], Path(directory).resolve() / "images")
+
+
     def test_ranks_each_part_by_its_multiple(self):
         def op(ratio, landin=1e-3):
             return {"stated": "s", "reference": "r", "landin": {"per_rep": landin},
@@ -105,7 +137,7 @@ class Report(unittest.TestCase):
                "refine": "refine", "parts": {"p": {"operations": {
                    "slow": op(9.0), "fast": op(1.5), "alone": op(None)}}}}
         text = library_costs.report([run])
-        rows = [line for line in text.splitlines() if line.startswith("| p |")]
+        rows = [line for line in text.splitlines() if line.startswith("| p | `")]
         self.assertEqual([re.search(r"`([a-z]+)`", row).group(1) for row in rows],
                          ["slow", "fast", "alone"])
         self.assertIn("9.00", rows[0])
