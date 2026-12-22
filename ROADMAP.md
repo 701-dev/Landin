@@ -3198,7 +3198,7 @@ and a failed autocommit reset after a successful commit. Batch gate run
 
 ### R33.116 — CouchDB document client
 
-Status: active
+Status: complete
 Depends on: R33.40
 
 Use the existing JSON and HTTP facilities for an optional hosted CouchDB
@@ -3209,6 +3209,12 @@ caller without silently overwriting changes.
 Exit evidence: against a pinned CouchDB instance, round-trip documents,
 page through a query and show that a stale update leaves the newer
 revision intact. Distinguish missing documents from connection failures.
+
+Done: `hosted/couchdb` uses HTTP and JSON for named documents and Mango
+queries. Against the locked CouchDB package, `compiler/tests/couchdb.sh`
+reads back a replacement after a stale update and deletion both conflict,
+follows bookmarks to an empty page and distinguishes a deleted document
+from an unavailable server.
 
 ### R33.117 — MongoDB document client
 

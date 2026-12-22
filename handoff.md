@@ -262,7 +262,7 @@ alongside the serial phases. The register is one file a row under `roadmap/regis
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Current roadmap work: R33.116 — CouchDB document client.**
+**Next roadmap item: R33.117 — MongoDB document client (planned).**
 
 ## Versions
 

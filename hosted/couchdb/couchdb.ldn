@@ -9,15 +9,15 @@ import core/text
 import hosted/http
 import strings/url
 
---- The server returned 404.
+--- the server returned 404
 public missing: atom
---- The server refused the proposed revision.
+--- the server refused the proposed revision
 public conflict: atom
---- Another unsuccessful HTTP status.
+--- another unsuccessful HTTP status
 public rejected: atom
---- No connection could be established.
+--- no connection could be established
 public unavailable: atom
---- Invalid arguments or unexpected response shape.
+--- invalid arguments or unexpected response shape
 public invalid: atom
 --- After a transport or decoding error a write may already have succeeded.
 public failure: type = missing | conflict | rejected | unavailable | invalid
