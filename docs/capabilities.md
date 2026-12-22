@@ -1372,7 +1372,9 @@ module, and no `core` module is in an import cycle or reaches half of
   modulus of two limbs or more is taken in Montgomery's form over a
   sliding window on hosted targets (D4860); the integers add powers,
   roots, the greatest common divisor, modular inverse and power, two's
-  complement bit operations (D2599) and decimal and hex text, which
+  complement bit operations (D2599), signed byte conversion in either
+  byte order (`big.set_signed_bytes`, `big.write_signed_bytes`) and
+  decimal and hex text, which
   `big.read_decimal` and `big.read_hex` also read into the caller's limbs
   without allocating (D5061). A mistake in the program, as a zero divisor is, stops it,
   and what a caller can foresee fails (D2597). A conversion to a float

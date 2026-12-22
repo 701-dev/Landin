@@ -3963,8 +3963,8 @@ denominator, always in lowest terms. Both are written in Landin over
 `core/big/limbs`, whose limb is one target word. The same integer can
 take twice as many limbs on Cortex-M0 as on a 64-bit host.
 
-Each routine writes a destination passed `inout` as its first argument,
-grows it through `memory`, an allocator, and takes its operands after:
+A routine that builds an integer or rational takes its destination first
+as `inout`, then the allocator and the operands, as in
 `try big.multiply(product, memory, left, right)`. It fails only
 `mem.out_of_memory` unless the table names another failure.
 
@@ -3972,6 +3972,9 @@ grows it through `memory`, an allocator, and takes its operands after:
 |---|---|
 | `big.new`, `big.release` | Zero, which allocates nothing, and giving a value's block back to `memory`. |
 | `big.set`, `big.set_i64`, `big.set_u64`, `big.set_limbs`, `big.limbs_of` | A copy of another integer, a machine integer, or a magnitude in limbs with a sign; `limbs_of` is a `[]limbs.limb` view of the magnitude, for `core/big/limbs`. |
+| `big.signed_byte_length(value)` | Minimum two's complement width in bytes. Zero takes one byte. For example, −128 fits in one byte and +128 needs two. |
+| `big.write_signed_bytes(buffer, value, order)` | Fills the slice in `bits.big` or `bits.little` order, extending the sign to the chosen width. A short buffer stays unchanged and the call fails with `mem.out_of_memory`. |
+| `big.set_signed_bytes(value, memory, bytes, order)` | Reads the entire slice in the same order, accepting extra sign bytes. An empty slice gives zero. |
 | `big.to_i64`, `big.to_u64` | The machine integer, failing `text.number_overflow` when the value is outside the type. |
 | `big.to_f64`, `big.to_f32`, `big.set_f64`, `big.set_f32` | The nearest float, ties to even, rounded once, and infinity beyond the float's range; `set_f64` and `set_f32` take a float's integer part, rounded toward zero, and fail `big.not_finite`. |
 | `big.sign`, `big.compare`, `big.negate`, `big.absolute` | The sign as -1, 0 or 1, the order as a `cmp.order`, and the negation and magnitude in place. |

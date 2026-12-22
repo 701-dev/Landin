@@ -3432,13 +3432,19 @@ weights, a masked NaN and the scratch boundary. Batch gate run
 
 ### R33.200 — Big integers
 
-Status: active
+Status: complete
 Depends on: R33.10
 
 Extend bigint conversion with signed byte interchange for exact integer data.
 
 Exit evidence: compare byte round trips with Python at sign boundaries on
 both word widths, including short destinations and both byte orders.
+
+Done: `core/big` reads and writes signed two's complement bytes in either
+order. The same 54 Python vectors check both limb widths, sign extension
+and short writes that leave the buffer unchanged. Reusing the decoded
+integer keeps the table within its arena. All four Cortex-M0 profiles
+execute and the 28 fixture images fit. SR-2746 and SR-3240 remain open.
 
 ### R33.210 — Dataframes
 
