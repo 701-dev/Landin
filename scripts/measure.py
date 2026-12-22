@@ -348,10 +348,19 @@ def default_jobs(cpus: int | None = None, memory_mib: int | None = None,
 
 def build(refine, target, level, profile, workload, out, toolchain, library=None,
           root=ROOT, library_option="--library DIR", jobs: int | None = None):
-    fixture = root / "compiler/tests/fixtures" / workload["fixture"]
-    require(fixture.is_dir(), f"{root} has no fixture {workload['fixture']} to build"
-            f" {workload['name']} from")
-    meta = fixture_meta.read(fixture)
+    if "source" in workload:
+        source = root / "compiler/tests/measure" / workload["source"]
+        require(source.is_file(), f"{workload['name']}: no size workload source {source}")
+        fixture = source.parent
+        meta = fixture_meta.Metadata.of(
+            {"program": source.name, "status": str(workload["status"])}, workload["name"])
+        arguments = [f"--root={root}", str(source)]
+    else:
+        fixture = root / "compiler/tests/fixtures" / workload["fixture"]
+        require(fixture.is_dir(), f"{root} has no fixture {workload['fixture']} to build"
+                f" {workload['name']} from")
+        meta = fixture_meta.read(fixture)
+        arguments = meta.source_arguments(fixture)
     image = out / (f"{target}-{level}-{profile[0]}-{profile[1]}-{workload['name']}"
                    + (".exe" if target.startswith("windows-") else ""))
     firmware = (["--firmware-entry=start"] if target in FIRMWARE else [])
@@ -359,9 +368,9 @@ def build(refine, target, level, profile, workload, out, toolchain, library=None
                f"--optimize={profile[0]}", f"--specialize={profile[1]}",
                *firmware, *(["--toolchain=" + toolchain] if toolchain else []),
                *([f"--library={library}"] if library else []),
+               *[f"--option={option}" for option in workload.get("options", [])],
                *meta.library_arguments(fixture),
-               *(sources(meta.source_arguments(fixture)) + entry(target, level)
-                 if firmware else meta.source_arguments(fixture)),
+               *(sources(arguments) + entry(target, level) if firmware else arguments),
                "-o", str(image),
                f"--build-report={image}.json"]
     done = subprocess.run(command, capture_output=True, text=True, timeout=900,
@@ -401,7 +410,7 @@ def oracle(image: Path, meta, fixture: Path, runner: list[str]):
 def measure_size(args) -> int:
     given = targets(args.refine)
     sets = workloads()
-    out = Path(args.output)
+    out = Path(args.output).resolve()
     out.mkdir(parents=True, exist_ok=True)
     images = out / "images"
     images.mkdir(exist_ok=True)
@@ -416,11 +425,12 @@ def measure_size(args) -> int:
         require(driver is not None, f"{target}: --toolchain names its driver")
         result["environments"][target] = (
             f"{args.environment}; {linker_identity(driver)}")
+        size_workloads = sets[kind] + sets.get(f"{kind}_size", [])
         for level, features in given[target].items():
             runs = target in runners or (
                 target == args.host and not host_lacks(features))
             for profile in PROFILES:
-                for workload in sets[kind]:
+                for workload in size_workloads:
                     if workload["name"] not in args.skip:
                         work.append((target, level, profile, workload, runs))
 
@@ -595,7 +605,7 @@ def measure_time(args) -> int:
     target = args.target
     require(target in given and target in HOSTED, f"{target}: not a hosted target")
     sets = workloads()
-    out = Path(args.output)
+    out = Path(args.output).resolve()
     for side in ("candidate", "base"):
         (out / side).mkdir(parents=True, exist_ok=True)
     scratch = out / "runs"
@@ -1067,7 +1077,7 @@ def judge_time(result: dict) -> int:
 
 def counted_rv64(args, given, sets) -> dict:
     import measure_count
-    out = Path(args.output) / "rv64"
+    out = Path(args.output).resolve() / "rv64"
     out.mkdir(parents=True, exist_ok=True)
     work = [(level, profile, workload) for level in given["linux-rv64"]
             for profile in PROFILES for workload in sets["hosted"]]

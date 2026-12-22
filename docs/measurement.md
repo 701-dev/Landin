@@ -421,6 +421,9 @@ wire (`core/json`, `core/cbor`, `core/msgpack`, `core/csv`, `core/toml`,
 `core/date`'s text, and `core/compress`) and crypto (`core/sha2`, `core/sha3`, `core/blake3`,
 `core/hmac`, `core/chacha`, `core/gcm`, `core/curve25519`, `core/x509`,
 `hosted/trust` and `core/tls`).
+Every firmware workload must fit every firmware target and level so that
+the same programs can be compared on the smallest board and its larger
+counterparts. A hosted size probe has no such constraint.
 Two firmware workloads, `library-float` and `library-integer`, run the
 freestanding parts that fit the 32 KiB reference. They are in the sets of
 `workloads.json`, so their size, instructions, wall time and cycles are
@@ -493,7 +496,8 @@ The wire run records the log's compressed length for Landin, zlib at
 level 1 with fixed codes and zlib's default. Separate native programs
 round-trip the same message through Landin and static miniz. The text
 run builds the same ASCII pattern with lean and default regex options.
-The sizes include the whole linked programs. Their differences include
+The hosted size lane also measures both script variants at every
+level and profile. The sizes include the whole linked programs. Their differences include
 any code and tables the options bring in.
 
 The TLS and X.509 comparisons build portable and dispatched wolfSSL as
@@ -501,9 +505,13 @@ separate executables, plus OpenSSL. Use `--wolfssl-flake PATH` to test a
 local flake providing both `wolfssl-portable` and `wolfssl`. The programs
 share the disposable TLS peer's Ed25519 identity and validation time.
 Parsing alone includes Landin's certificate policy checks. The trust
-lookup reads a singleton PEM bundle. The Landin handshake replays the
-first flight from setup, completes both peers and exchanges a five-byte
-message and closure. The C programs stop at handshake completion.
+lookup reads a singleton PEM bundle. OpenSSL queries a preloaded store by subject and checks the returned
+certificate. Landin scans the PEM and wolfSSL decodes it on each lookup.
+Each chain operation loads its anchor per repetition. The wolfSSL
+certificate manager checks signatures and dates, while OpenSSL and
+Landin also check the DNS name. All three handshakes check the peer
+name and stop when both peers finish. Landin replays the deterministic
+first flight from setup to let the two peers run consecutively.
 Record drivers send and check one record per repetition. The Landin
 driver installs test traffic keys and the C drivers negotiate them in
 setup. Separate programs compile the unmodified private parser and
