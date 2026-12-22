@@ -37,12 +37,12 @@ memory_of: type = heap.heap
 bad_operation: atom
 
 operations: [19][]u8 = ["sha2-256", "sha2-512", "sha3-256", "sha3-512",
-                   "blake3-hash", "hmac-sha256", "hmac-sha512",
-                   "chacha-seal", "chacha-open",
-                   "gcm-seal-128", "gcm-open-128", "gcm-seal-256",
-                   "curve25519-x25519", "curve25519-ed-sign",
-                   "curve25519-ed-verify", "x509-chain",
-                   "x509-malformed", "x509-trust", "tls-handshake"]
+                        "blake3-hash", "hmac-sha256", "hmac-sha512",
+                        "chacha-seal", "chacha-open",
+                        "gcm-seal-128", "gcm-open-128", "gcm-seal-256",
+                        "curve25519-x25519", "curve25519-ed-sign",
+                        "curve25519-ed-verify", "x509-chain",
+                        "x509-malformed", "x509-trust", "tls-handshake"]
 
 fnv_offset: u64 = 0xcbf29ce484222325
 
@@ -518,7 +518,7 @@ certificates: (which: usize, reps: usize) -> (total: u64) ! ... =
 end certificates
 
 dispatch: (memory: memory_of, which: usize, small: bool, reps: usize)
-     -> (checksum: u64) ! ... =
+          -> (checksum: u64) ! ... =
     size: usize = if small then 256 else 65536 end if
     count: usize = if small then 1 else 16 end if
     if which == 0 then
