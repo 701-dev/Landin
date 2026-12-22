@@ -3992,6 +3992,9 @@
     "runtime/library-shared-data-tree": {
       "mode": "execute"
     },
+    "runtime/library-shared-dataframe": {
+      "mode": "execute"
+    },
     "runtime/library-shared-date": {
       "mode": "execute",
       "lanes": {
