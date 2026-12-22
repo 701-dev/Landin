@@ -112,6 +112,5 @@ bounded: () -> (code: i32) =
     yaml.copy("- x", addr out, pos) else (e)
         return when e <> data.full
         code = 42
-        prepare_mapping()
     end
 end bounded
