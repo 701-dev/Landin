@@ -53,7 +53,7 @@ current: (dev: flash, buf: []mut u8) -> (live: directory) ! device_error =
             fail device_error when buf[0] > 3 or usize(buf[0]) % 2 <> bank
             --  Consecutive generations modulo four, even across wrap.
             if not found or
-               (live.generation + 1) % 4 == buf[0] then
+                (live.generation + 1) % 4 == buf[0] then
                 found = true
                 live.bank = bank
                 live.generation = buf[0]
