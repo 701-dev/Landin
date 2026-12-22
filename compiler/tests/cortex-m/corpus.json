@@ -1282,6 +1282,9 @@
       "profile_limit": "selected-image",
       "reason": "The retained tree and immediate CSV round trips exceed 32 KiB of flash at none/off. The optimized profiles fit."
     },
+    "runtime/codec-jpeg": {
+      "mode": "execute"
+    },
     "runtime/codec-json": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -4101,6 +4104,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-iter": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-jpeg": {
       "mode": "execute"
     },
     "runtime/library-shared-json": {
