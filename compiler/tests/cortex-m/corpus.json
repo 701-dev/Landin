@@ -4209,15 +4209,15 @@
       "lanes": {
         "esp32c3": {
           "mode": "limit",
-          "reason": "Only none/off exceeds flash, by 30,417 bytes."
+          "reason": "D698: Only none/off exceeds flash, by 30,417 bytes."
         },
         "mps2-an505": {
           "mode": "limit",
-          "reason": "Only none/off exceeds flash, by 23,745 bytes."
+          "reason": "D698: Only none/off exceeds flash, by 23,745 bytes."
         },
         "sifive-e": {
           "mode": "limit",
-          "reason": "Only none/off exceeds flash, by 30,161 bytes."
+          "reason": "D698: Only none/off exceeds flash, by 30,161 bytes."
         }
       }
     },

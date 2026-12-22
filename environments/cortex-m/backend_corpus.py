@@ -175,6 +175,10 @@ def inventory():
         #  itself: the corpus reads the refused imports from it.
         if (row['mode'] != 'execute' or 'profile_limit' in row) and not namespace_only(row):
             require(bool(row.get('reason')), 'unexplained corpus exclusion: ' + name)
+        if 'optimized_flash_limit' in row:
+            limit = row['optimized_flash_limit']
+            require(row['mode'] == 'execute' and type(limit) is int and limit > 0,
+                    '%s: optimized_flash_limit needs an execute row and a positive byte count' % name)
         if 'selects' in row:
             require(row['mode'] == 'execute', '%s: only an execute row selects' % name)
             levels = set(row['selects']) - {'routine'}

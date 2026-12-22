@@ -605,6 +605,14 @@ def judge(rows, verdicts):
             unjudged.append("%s %s/%s on %s (%s): could not judge: %s"
                             % (name, optimize, specialize, place, level, what))
         over = [r for r in results if r[3] == "over"]
+        limit = row.get("optimized_flash_limit")
+        if limit and not place.startswith("xtensa-"):
+            for result in results:
+                level, opt, spec, state, what = result
+                if opt != "none" and (state == "over" or flash_used(result) > limit):
+                    findings.append("%s %s/%s on %s (%s): optimized image must fit in"
+                                    " %d bytes of flash (%s)"
+                                    % (name, opt, spec, place, level, limit, what))
         if over and not recorded:
             for level, optimize, specialize, _, what in over:
                 findings.append("%s %s/%s on %s (%s): does not fit (%s), and %s records no"
