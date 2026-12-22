@@ -54,6 +54,7 @@ module's own section follows them, grouped by namespace.
 | Solve linear systems, or work with vectors, matrices and rotations | [numeric/dense](../numeric/dense), [numeric/sparse](../numeric/sparse), [numeric/geometry](../numeric/geometry) |
 | Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
 | Plot a nullable series | [numeric/plots](../numeric/plots) |
+| Exchange nullable dataframe columns with Python | [hosted/python](../hosted/python) |
 | Join or describe data, test a hypothesis, or learn from data | [numeric/dataframe](../numeric/dataframe), [numeric/statistics](../numeric/statistics), [numeric/learn](../numeric/learn) |
 | Solve a differential equation | [numeric/ode](../numeric/ode), [numeric/pde](../numeric/pde) |
 | Stream and resample PCM WAV | [numeric/audio](../numeric/audio) |
@@ -3965,8 +3966,8 @@ denominator, always in lowest terms. Both are written in Landin over
 `core/big/limbs`, whose limb is one target word. The same integer can
 take twice as many limbs on Cortex-M0 as on a 64-bit host.
 
-Each routine writes a destination passed `inout` as its first argument,
-grows it through `memory`, an allocator, and takes its operands after:
+A routine that builds an integer or rational takes its destination first
+as `inout`, then the allocator and the operands, as in
 `try big.multiply(product, memory, left, right)`. It fails only
 `mem.out_of_memory` unless the table names another failure.
 
@@ -3974,6 +3975,9 @@ grows it through `memory`, an allocator, and takes its operands after:
 |---|---|
 | `big.new`, `big.release` | Zero, which allocates nothing, and giving a value's block back to `memory`. |
 | `big.set`, `big.set_i64`, `big.set_u64`, `big.set_limbs`, `big.limbs_of` | A copy of another integer, a machine integer, or a magnitude in limbs with a sign; `limbs_of` is a `[]limbs.limb` view of the magnitude, for `core/big/limbs`. |
+| `big.signed_byte_length(value)` | Minimum two's complement width in bytes. Zero takes one byte. For example, −128 fits in one byte and +128 needs two. |
+| `big.write_signed_bytes(buffer, value, order)` | Fills the slice in `bits.big` or `bits.little` order, extending the sign to the chosen width. A short buffer stays unchanged and the call fails with `mem.out_of_memory`. |
+| `big.set_signed_bytes(value, memory, bytes, order)` | Reads the entire slice in the same order, accepting extra sign bytes. An empty slice gives zero. |
 | `big.to_i64`, `big.to_u64` | The machine integer, failing `text.number_overflow` when the value is outside the type. |
 | `big.to_f64`, `big.to_f32`, `big.set_f64`, `big.set_f32` | The nearest float, ties to even, rounded once, and infinity beyond the float's range; `set_f64` and `set_f32` take a float's integer part, rounded toward zero, and fail `big.not_finite`. |
 | `big.sign`, `big.compare`, `big.negate`, `big.absolute` | The sign as -1, 0 or 1, the order as a `cmp.order`, and the negation and magnitude in place. |
@@ -4735,6 +4739,7 @@ their derivatives there, row `i` those of value `i`.
 |---|---|
 | `optimize.bfgs`, `optimize.bfgs_scratch` | The least value near a point by the BFGS method, which keeps the whole inverse Hessian, n² of scratch for n variables, with a line search for the strong Wolfe conditions. |
 | `optimize.limited_memory_bfgs`, `optimize.limited_memory_scratch`, `optimize.limited_memory_indices` | The least value with every variable within its bounds, by the limited-memory BFGS method of Byrd, Lu, Nocedal and Zhu, which keeps the last `history` pairs of steps and gradient changes. Empty `lower` and `upper` are no bounds. |
+| `optimize.inequalities`, `optimize.inequalities_scratch` | A local search under smooth nonlinear inequalities by the augmented Lagrangian method. Supply the objective gradient and constraint Jacobian. |
 | `optimize.conjugate_gradients`, `optimize.conjugate_scratch` | The least value by nonlinear conjugate gradients, which keep six vectors, with the `method`'s β. |
 | `optimize.conjugate_kind`, `optimize.fletcher_reeves`, `optimize.polak_ribiere`, `optimize.hager_zhang` | How conjugate gradients make their next direction: Fletcher and Reeves's β, Polak and Ribière's kept at least 0, the one to reach for, or Hager and Zhang's, which descends whatever the line search does. |
 | `optimize.nelder_mead`, `optimize.nelder_mead_scratch` | The least value by Nelder and Mead's simplex search with Gao and Han's coefficients, which compares values and needs no derivatives. The first simplex is `x` and `x` moved along each axis by `step` times the larger of 1 and that element's magnitude. |
@@ -4777,7 +4782,7 @@ exercise: () -> (ok: bool) =
     return when not (near(x[0], f32(1.0)) and near(x[1], f32(-0.5)))
 ```
 
-A method starts from the point it is given in `x` and leaves the best
+An unconstrained or bound-constrained method starts at `x` and leaves the best
 point it found there. How it ended is reported, never a failure:
 `converged` when its stopping test held, `stalled` when no step could
 make progress at the arithmetic's precision, which is how a method ends
@@ -4787,6 +4792,28 @@ ones the differences made included, which is what a method costs when
 `f` is dear. Scratch too short, shapes that disagree or a negative
 tolerance are mistakes in the calling program and stop it, reported at
 the call.
+
+### Smooth inequalities
+
+For a curved boundary such as an ellipse, write each constraint as
+cᵢ(x) ≤ 0. For example, 4x² + y² ≤ 25 gives the value 4x² + y² − 25
+and Jacobian row (8x, 2y). On every call `f(by, x, gradient, c, jacobian)`
+returns the objective and fills all three output arguments. The
+[starting points and callbacks](../compiler/tests/fixtures/runtime/optimize-inequalities/main.ldn)
+include a point outside the feasible region.
+
+Give `inequalities` one multiplier per constraint and a positive finite
+penalty. Start with 1 for constraints on similar scales. With n variables
+and m constraints, scratch takes nm + 3n + 2m elements. This method
+leaves the last iterate in `x` and `multipliers`. Its limit counts steps
+and updates between inner solves, so a line search may evaluate the
+callback several times per iteration.
+
+On convergence, the multipliers λ are nonnegative. Each constraint is at
+most the tolerance, and each component of ∇f + Jᵀλ and each product λᵢcᵢ
+is within that tolerance of zero. These tests establish approximate
+stationarity, feasibility and complementarity. A stationary point can be
+a saddle point. A limit or stall leaves feasibility undecided.
 
 ### Linear programs and choosing a method
 
@@ -6032,7 +6059,7 @@ the RV32 lanes record them as image limits.
 
 Sparse matrices over `f32` and `f64`, compressed by rows or by columns:
 a matrix is a view over the caller's three arrays, given as they stand
-or built from triplets. On the views are the products with
+or built from triplets. The views support sparse products, Cholesky, products with
 `numeric/dense`'s vectors and matrices, triangular solves, the Jacobi,
 symmetric Gauss–Seidel and zero-fill incomplete Cholesky and LU
 preconditioners, and the Krylov solvers: conjugate gradients, BiCGSTAB
@@ -6045,6 +6072,8 @@ and restarted GMRES. Nothing allocates.
 | `sparse.stored`, `sparse.major_count`, `sparse.minor_count` | How many elements a matrix stores, how many rows or columns it is compressed in, and the bound on its `indices`. |
 | `sparse.element`, `sparse.diagonal` | One element by row and column, 0 where none is stored, by a binary search; and a square matrix's diagonal written into a vector. |
 | `sparse.rows_from_triplets`, `sparse.columns_from_triplets`, `sparse.triplets_scratch` | A matrix built from triplets of row, column and value in any order, into the caller's three arrays, and the length of the scratch that takes. |
+| `sparse.product_stored`, `sparse.product` | Count the slots in a sparse product and form it by columns. |
+| `sparse.cholesky_stored`, `sparse.cholesky_scratch`, `sparse.cholesky` | Count the lower factor’s slots including fill, size the index workspace and factor a symmetric positive definite matrix in natural order. |
 | `sparse.multiply_vector` | `y ← α·A·x + β·y` for dense vectors `x` and `y`: the inner loop of every iterative solver. |
 | `sparse.multiply` | `C ← α·A·B + β·C` for a sparse `A` and dense `B` and `C` of any layout. |
 | `sparse.solve_triangular` | `x ← T⁻¹·x` in place for the triangle `T` of a square matrix, `dense.lower` or `dense.upper`, its diagonal `dense.stored` or `dense.unit`. |
@@ -6066,9 +6095,26 @@ columns, the same with rows and columns exchanged. The sorted indices
 let `sparse.element` find an element by a binary search and let a
 factorization merge two rows in order. The transpose is a view: a matrix
 laid out by rows is its transpose laid out by columns, over the same
-arrays. The form by columns with sorted indices is the one sparse direct
-factorizations take, so they can stand beside the iterative solvers on
-the same matrices; they are left for later.
+arrays.
+
+For two matrices by columns, `sparse.product_stored(a, b, marks)` counts
+the slots in A·B, including sums that cancel. Give `marks` one `usize` per
+row of A. Pass `sparse.product(a, b, starts, indices, values, marks, sums)`
+one start per column of B plus the end, one index and value per slot
+and one floating-point sum per row of A. For two inputs by rows, multiply
+their transposes in reverse order and transpose the result.
+
+For a symmetric positive definite A of order n, store its upper triangle
+by columns. `sparse.cholesky_stored(a, scratch)` counts the slots in L,
+including the diagonal and fill. Give `scratch` the `4*n` indices
+`sparse.cholesky_scratch(n)` specifies. Then
+`sparse.cholesky(a, starts, indices, values, scratch, sums)` takes n + 1
+starts, one index and value per slot and n floating-point sums. Both
+operations need separate inputs, output arrays and workspace. A missing
+diagonal or nonpositive pivot fails with `dense.not_positive_definite`.
+On success A = L·Lᵀ. To solve A·x = b, start x at b and call
+`sparse.solve_triangular(x, l, dense.lower, dense.stored)` followed by
+`sparse.solve_triangular(x, sparse.transposed(l), dense.upper, dense.stored)`.
 
 `sparse.rows_from_triplets` takes the triplets' rows, columns and values
 as three slices in any order. Triplets that name the same element are
@@ -6167,9 +6213,9 @@ image fits its 32 KiB at `size`. [The
 measurements](../compiler/tests/sparse/README.md) give the iteration counts
 and show how to time each case.
 
-Sparse direct factorizations and fill-reducing orderings, algebraic
+Fill-reducing orderings, algebraic
 multigrid, sparse eigensolvers, block and hierarchical formats,
-incomplete factorizations with fill, sparse–sparse products and complex
+incomplete factorizations with fill and complex
 elements are not here.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-sparse/main.ldn)
@@ -7552,6 +7598,41 @@ explicit entry if the program needs different providers, custom exit
 statuses or a different way to report failure.
 
 [Executable example](../compiler/tests/fixtures/runtime/example-exact-numbers/main.ldn)
+
+## hosted/python
+
+Send one table per message. In Python, put [the adapter](../hosted/python)
+on the import path and call `landin_columns.encode("qd", [[7, None],
+[None, 1.25]])`. The two columns have two rows each. The first holds
+signed 64-bit integers and the second holds binary64 numbers. Use
+`landin_columns.decode("qd", reply)` to read the same schema back.
+
+In Landin, wrap mutable [dataframe](../numeric/dataframe) cell slices with
+`python.integers` and `python.reals` in that order. Pass the resulting
+columns to `python.decode(input, columns)`. It checks the entire message
+before filling the slices and returns the row count. To send those rows
+back, `python.encode(columns, rows, output)` returns the number of bytes
+to write. Keep the slices and wire buffer disjoint. Both calls borrow
+caller storage and allocate nothing.
+
+The wire header is Python `struct` format `<4sQQ` with magic `LDC1`,
+column count (at least one) and row count. One ASCII byte per column
+follows, `q` or `d`. Each column then has one presence byte per row
+(0 for null, 1 for present), followed by one little-endian eight-byte
+value per row. Writers zero null slots and readers ignore their values.
+A truncated message raises `EOFError` or fails with `python.truncated`.
+Schema mismatches, bad presence bytes and extra bytes give `ValueError`
+or `python.malformed`. A short Landin destination gives
+`python.short_buffer`.
+
+[Executable example](../compiler/tests/fixtures/runtime/python-columns/main.ldn)
+
+The pipe example reads to EOF, stages up to 65,536 bytes in each
+direction and writes only after successful conversion. Discard stdout
+on a nonzero exit, since a write can fail partway through. Run the
+[Python test](../compiler/tests/python_columns.py) from the checkout
+with `python3 compiler/tests/python_columns.py refine` and a built
+compiler on PATH.
 
 ## hosted/lineedit
 

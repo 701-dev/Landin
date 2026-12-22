@@ -296,8 +296,8 @@ def prove(args, groups):
 def field_proof(args):
     groups = field.models()
     record, refuted = prove(args, groups)
-    if len(groups) != 10 or "limbs / mutated product bound" not in refuted:
-        raise ValueError("the ten field groups or the 29-bit bound's counterexample are missing")
+    if len(groups) != 13 or "limbs / mutated product bound" not in refuted:
+        raise ValueError("the thirteen field groups or the 29-bit bound's counterexample are missing")
     return (f"{len(groups)} groups, {len(record)} obligations under Z3 {Z3_VERSION}; "
             f"counterexamples found for {', '.join(refuted)}")
 

@@ -882,6 +882,9 @@
       "profile_limit": "selected-image",
       "reason": "At none/off core/big's bit operations take the image to 40,580 bytes of flash, over the 32 KiB profile by 7,812: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
+    "runtime/big-integer-bytes": {
+      "mode": "execute"
+    },
     "runtime/big-integer-conversion": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -5147,6 +5150,22 @@
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding Newton's and Powell's hybrid methods on fourteen Moré–Garbow–Hillstrom problems, with numeric/dense's LU factorization, core/math's functions and the soft float, is past the 32 KiB profile: 123,940 bytes of flash at size/auto, over by 91,172. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
+    "runtime/optimize-inequalities": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: The f64 constrained solver and both reference problems exceed 32 KiB of flash by 3,948 bytes at none/off. All optimized profiles fit."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: The f64 constrained solver and both reference problems exceed 32 KiB of flash by 1,756 bytes at none/off. All optimized profiles fit."
+        }
+      }
+    },
+    "runtime/optimize-inequalities-narrow": {
+      "mode": "execute"
+    },
     "runtime/optimize-least-squares": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -5410,6 +5429,13 @@
     },
     "runtime/programs-by-name-memory": {
       "mode": "execute"
+    },
+    "runtime/python-columns": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse",
+      "reason": "Python column exchange uses hosted standard streams."
     },
     "runtime/qualified-module-array-copied-and-lent": {
       "mode": "execute"
@@ -6376,6 +6402,11 @@
       "mode": "execute",
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding the SuiteSparse cases' storage, the first matrices' triplets and the three solvers at f64, with libgcc's soft double, is past the 32 KiB profile: 54,804 bytes of flash at size/auto, over by 22,036 and 652,912 bytes of RAM, over by 640,624. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes bcsstk01's and nos4's cases, which firmware runs; this image limit is not runtime evidence."
+    },
+    "runtime/sparse-direct": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The SuiteSparse triplets and solve workspace alone exceed the constrained RAM budget."
     },
     "runtime/sparse-matrices": {
       "mode": "execute",

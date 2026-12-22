@@ -1,78 +1,237 @@
---  Field elements are 17 little-endian radix 2^15 limbs, canonical
---  between calls. Arithmetic accepts either input as the destination.
+--  Little-endian field elements. Every representation has
+--  40 bytes. Limb i starts at bit ceil(255*i/fe_count).
 import core/mem
 
---  At entry each coefficient is below 34 * 32768 * 20. Propagating
---  carries leaves a 255-bit value d and a carry at most 680. Fold it
---  using 2^255 = 19 mod p. Then x = d + fold is below 2p, so the carry
---  from x + 19 tells us whether to subtract p. In the last pass the
---  discarded bit supplies the -2^255 part of that subtraction.
-fe_reduce: (inout dst: [17]u32) -> none =
-    mut carry: u32 = 0
-    for i in usize(0)..<17 do
-        total := dst[i] +% carry
-        dst[i] = total & 32767
-        carry = total >> 15
-    end for
-    fold := carry *% 19
-    carry = fold +% 19
-    for i in usize(0)..<17 do
-        carry = (dst[i] +% carry) >> 15
-    end for
-    carry = fold +% (carry *% 19)
-    for i in usize(0)..<17 do
-        total := dst[i] +% carry
-        dst[i] = total & 32767
-        carry = total >> 15
-    end for
-end fe_reduce
+fixed if compiler.word_size == 64 then
+    fe_word: type = u64
+    fe_count: usize = 5
+    fe_bits: fe_word = 51
+    fe_alternate: fe_word = 0
+    fe_mask: [5]u64 = [2251799813685247, 2251799813685247, 2251799813685247, 2251799813685247, 2251799813685247]
+else
+    fe_word: type = u32
+    fe_count: usize = 10
+    fe_bits: fe_word = 26
+    fe_alternate: fe_word = 1
+    fe_mask: [10]u32 = [67108863, 33554431, 67108863, 33554431, 67108863, 33554431, 67108863, 33554431, 67108863, 33554431]
+end if
 
-fe_add: (inout dst: [17]u32, a: []u32, b: []u32) -> none =
-    for i in usize(0)..<17 do
-        dst[i] = a[i] +% b[i]
-    end for
-    fe_reduce(dst)
-end fe_add
+--  Fold the carry at bit 255, then use the carry of x + 19 to
+--  select the canonical representative without branching.
+fixed if compiler.word_size == 64 then
+    fe_reduce: (inout dst: [fe_count]fe_word) -> none =
+        mask: u64 = 2251799813685247
+        a := dst[0]
+        b := dst[1] +% (a >> 51)
+        c := dst[2] +% (b >> 51)
+        d := dst[3] +% (c >> 51)
+        e := dst[4] +% (d >> 51)
+        fold := (e >> 51) *% 19
+        lo := (a & mask) +% fold
+        probe := (lo +% 19) >> 51
+        --  The probe propagates only through four all-ones digits.
+        top := (b & c & d & e & mask) +% probe
+        x := lo +% ((top >> 51) *% 19)
+        y := (b & mask) +% (x >> 51)
+        z := (c & mask) +% (y >> 51)
+        t := (d & mask) +% (z >> 51)
+        dst[0] = x & mask
+        dst[1] = y & mask
+        dst[2] = z & mask
+        dst[3] = t & mask
+        dst[4] = (e +% (t >> 51)) & mask
+    end fe_reduce
+else
+    fe_reduce: (inout dst: [fe_count]fe_word) -> none =
+        unchecked begin
+            --  The digit and mask arrays both have fe_count entries.
+            mut carry: fe_word = 0
+            for i in usize(0)..<fe_count do
+                total := dst[i] +% carry
+                dst[i] = total & fe_mask[i]
+                carry = total >> (fe_bits - (fe_word(i) & fe_alternate))
+            end for
+            fold := carry *% 19
+            carry = fold +% 19
+            for i in usize(0)..<fe_count do
+                carry = (dst[i] +% carry) >> (fe_bits - (fe_word(i) & fe_alternate))
+            end for
+            carry = fold +% (carry *% 19)
+            for i in usize(0)..<fe_count do
+                total := dst[i] +% carry
+                dst[i] = total & fe_mask[i]
+                carry = total >> (fe_bits - (fe_word(i) & fe_alternate))
+            end for
+        end unchecked
+    end fe_reduce
+end if
 
---  Add twice p limb by limb to avoid underflow even at limb zero.
-fe_sub: (inout dst: [17]u32, a: []u32, b: []u32) -> none =
-    dst[0] = a[0] +% 65498 -% b[0]
-    for i in usize(1)..<17 do
-        dst[i] = a[i] +% 65534 -% b[i]
-    end for
-    fe_reduce(dst)
-end fe_sub
+--  On 64-bit targets defer carries through at most two additions
+--  or subtractions. In units of 2^51 a first sum is below 2 and a
+--  first difference below 4. The largest second sum is their sum,
+--  below 6 in ed_double. Products always return canonical digits.
+fixed if compiler.word_size == 64 then
+    fe_add: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        dst[0] = a[0] +% b[0]
+        dst[1] = a[1] +% b[1]
+        dst[2] = a[2] +% b[2]
+        dst[3] = a[3] +% b[3]
+        dst[4] = a[4] +% b[4]
+    end fe_add
+else
+    fe_add: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        unchecked begin
+            --  Both slices hold fe_count digits.
+            for i in usize(0)..<fe_count do
+                dst[i] = a[i] +% b[i]
+            end for
+            fe_reduce(dst)
+        end unchecked
+    end fe_add
+end if
 
---  Split each product before accumulating. Each column receives at
---  most 17 low and 17 high pieces. No wide multiply helper is needed.
-fe_mul: (inout dst: [17]u32, a: []u32, b: []u32) -> none =
-    mut t: [34]u32 = zeroed
-    for i in usize(0)..<17 do
-        for j in usize(0)..<17 do
-            product := a[i] *% b[j]
-            t[i + j] = t[i + j] +% (product & 32767)
-            t[i + j + 1] = t[i + j + 1] +% (product >> 15)
+--  Add 3p on 64-bit targets because the subtrahend can be a sum of
+--  two canonical digits. The 32-bit path reduces after every operation.
+fixed if compiler.word_size == 64 then
+    fe_sub: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        dst[0] = a[0] +% 6755399441055687 -% b[0]
+        dst[1] = a[1] +% 6755399441055741 -% b[1]
+        dst[2] = a[2] +% 6755399441055741 -% b[2]
+        dst[3] = a[3] +% 6755399441055741 -% b[3]
+        dst[4] = a[4] +% 6755399441055741 -% b[4]
+    end fe_sub
+else
+    fe_sub: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        unchecked begin
+            --  Both slices hold fe_count digits.
+            dst[0] = a[0] +% ((fe_mask[0] -% 18) << 1) -% b[0]
+            for i in usize(1)..<fe_count do
+                dst[i] = a[i] +% (fe_mask[i] << 1) -% b[i]
+            end for
+            fe_reduce(dst)
+        end unchecked
+    end fe_sub
+end if
+
+--  Form the high word from halves as in core/bits.multiply_wide.
+--  At speed and size the native backends recognize this expression
+--  as one high multiply. Split the exact product at bit 51.
+fixed if compiler.word_size == 64 then
+    fe_mul: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        --  Horner step t <- 2^51*t + a[i]*b. Visit high columns
+        --  first to read the old t before replacing it. The top
+        --  carry wraps to column zero with weight 19.
+        mut t: [5]u64 = zeroed
+        for i in usize(0)..<5 do
+            x := a[4 - i]
+            y4 := b[4]
+            hi4 := (x >> 32) *% (y4 >> 32)
+                   +% (((x >> 32) *% (y4 & 0xffffffff)
+                        +% (((x & 0xffffffff) *% (y4 & 0xffffffff)) >> 32)) >> 32)
+                   +% (((((x >> 32) *% (y4 & 0xffffffff)
+                          +% (((x & 0xffffffff) *% (y4 & 0xffffffff)) >> 32))
+                         & 0xffffffff)
+                        +% (x & 0xffffffff) *% (y4 >> 32)) >> 32)
+            lo4 := x *% y4
+            upper4 := (hi4 << 13) | (lo4 >> 51)
+            fold := (t[4] +% upper4) *% 19
+            y3 := b[3]
+            hi3 := (x >> 32) *% (y3 >> 32)
+                   +% (((x >> 32) *% (y3 & 0xffffffff)
+                        +% (((x & 0xffffffff) *% (y3 & 0xffffffff)) >> 32)) >> 32)
+                   +% (((((x >> 32) *% (y3 & 0xffffffff)
+                          +% (((x & 0xffffffff) *% (y3 & 0xffffffff)) >> 32))
+                         & 0xffffffff)
+                        +% (x & 0xffffffff) *% (y3 >> 32)) >> 32)
+            lo3 := x *% y3
+            upper3 := (hi3 << 13) | (lo3 >> 51)
+            t[4] = t[3] +% upper3 +% (lo4 & 2251799813685247)
+            y2 := b[2]
+            hi2 := (x >> 32) *% (y2 >> 32)
+                   +% (((x >> 32) *% (y2 & 0xffffffff)
+                        +% (((x & 0xffffffff) *% (y2 & 0xffffffff)) >> 32)) >> 32)
+                   +% (((((x >> 32) *% (y2 & 0xffffffff)
+                          +% (((x & 0xffffffff) *% (y2 & 0xffffffff)) >> 32))
+                         & 0xffffffff)
+                        +% (x & 0xffffffff) *% (y2 >> 32)) >> 32)
+            lo2 := x *% y2
+            upper2 := (hi2 << 13) | (lo2 >> 51)
+            t[3] = t[2] +% upper2 +% (lo3 & 2251799813685247)
+            y1 := b[1]
+            hi1 := (x >> 32) *% (y1 >> 32)
+                   +% (((x >> 32) *% (y1 & 0xffffffff)
+                        +% (((x & 0xffffffff) *% (y1 & 0xffffffff)) >> 32)) >> 32)
+                   +% (((((x >> 32) *% (y1 & 0xffffffff)
+                          +% (((x & 0xffffffff) *% (y1 & 0xffffffff)) >> 32))
+                         & 0xffffffff)
+                        +% (x & 0xffffffff) *% (y1 >> 32)) >> 32)
+            lo1 := x *% y1
+            upper1 := (hi1 << 13) | (lo1 >> 51)
+            t[2] = t[1] +% upper1 +% (lo2 & 2251799813685247)
+            y0 := b[0]
+            hi0 := (x >> 32) *% (y0 >> 32)
+                   +% (((x >> 32) *% (y0 & 0xffffffff)
+                        +% (((x & 0xffffffff) *% (y0 & 0xffffffff)) >> 32)) >> 32)
+                   +% (((((x >> 32) *% (y0 & 0xffffffff)
+                          +% (((x & 0xffffffff) *% (y0 & 0xffffffff)) >> 32))
+                         & 0xffffffff)
+                        +% (x & 0xffffffff) *% (y0 >> 32)) >> 32)
+            lo0 := x *% y0
+            upper0 := (hi0 << 13) | (lo0 >> 51)
+            t[1] = t[0] +% upper0 +% (lo1 & 2251799813685247)
+            t[0] = fold +% (lo0 & 2251799813685247)
         end for
-    end for
-    for i in usize(0)..<17 do
-        dst[i] = t[i] +% (t[i + 17] *% 19)
-    end for
-    raw: ptr mut [136]u8 = ptr(usize(addr t))
-    mem.zero_explicit(raw.val[0..<136])
-    fe_reduce(dst)
-end fe_mul
+        dst = t
+        for i in usize(0)..<5 do
+            compiler.volatile_store(addr t[i], 0)
+        end for
+        compiler.compiler_barrier()
+        fe_reduce(dst)
+    end fe_mul
+else
+    --  Thirteen-bit halves keep every partial product in a native
+    --  word. Two odd positions start one bit above their column.
+    fe_mul: (inout dst: [fe_count]fe_word, a: []fe_word, b: []fe_word) -> none =
+        mut t: [20]u32 = zeroed
+        for i in usize(0)..<10 do
+            x := a[i] & 8191
+            y := a[i] >> 13
+            for j in usize(0)..<10 do
+                u := b[j] & 8191
+                v := b[j] >> 13
+                twice := u32(i & j & 1)
+                shift := u32((i | j) & 1)
+                cross := (x *% v) +% (y *% u)
+                low := (x *% u) +% ((cross & 8191) << 13)
+                high := (y *% v) +% (cross >> 13)
+                t[i + j] = t[i + j] +% (low << twice)
+                t[i + j + 1] = t[i + j + 1] +% (high << shift)
+            end for
+        end for
+        --  Normalize the upper half before multiplying by 19.
+        mut carry: u32 = 0
+        for i in usize(0)..<10 do
+            top := t[i + 10] +% carry
+            dst[i] = t[i] +% ((top & fe_mask[i]) *% 19)
+            carry = top >> (fe_bits - (fe_word(i) & fe_alternate))
+        end for
+        raw: ptr mut [80]u8 = ptr(usize(addr t))
+        mem.zero_explicit(raw.val[0..<80])
+        fe_reduce(dst)
+    end fe_mul
+end if
+
+fe_sq: (inout dst: [fe_count]fe_word, a: []fe_word) -> none =
+    fe_mul(dst, a, a)
+end fe_sq
 
 fixed if compiler.os == freestanding then
-    fe_sq: (inout dst: [17]u32, a: []u32) -> none =
-        fe_mul(dst, a, a)
-    end fe_sq
-
     --  Exponent p - 2 has 250 leading ones and the suffix 01011.
     --  Alternate buffers to keep the base live until the last multiply.
     --  Zero maps to zero.
-    fe_inv: (inout dst: [17]u32, a: []u32) -> none =
-        mut x: [17]u32 = zeroed
-        mut y: [17]u32 = zeroed
+    fe_inv: (inout dst: [fe_count]fe_word, a: []fe_word) -> none =
+        mut x: [fe_count]fe_word = zeroed
+        mut y: [fe_count]fe_word = zeroed
         fe_sq(x, a)
         for i in usize(0)..<249 do
             fe_mul(y, x, a)
@@ -86,43 +245,19 @@ fixed if compiler.os == freestanding then
         fe_mul(y, x, a)
         fe_sq(x, y)
         fe_mul(dst, x, a)
-        raw_x: ptr mut [68]u8 = ptr(usize(addr x))
-        raw_y: ptr mut [68]u8 = ptr(usize(addr y))
-        mem.zero_explicit(raw_x.val[0..<68])
-        mem.zero_explicit(raw_y.val[0..<68])
+        raw_x: ptr mut [40]u8 = ptr(usize(addr x))
+        raw_y: ptr mut [40]u8 = ptr(usize(addr y))
+        mem.zero_explicit(raw_x.val[0..<40])
+        mem.zero_explicit(raw_y.val[0..<40])
     end fe_inv
 else
-    --  The off-diagonal terms occur twice. Double one input digit before
-    --  multiplying so each pair needs one split and two additions.
-    fe_sq: (inout dst: [17]u32, a: []u32) -> none =
-        mut t: [34]u32 = zeroed
-        for i in usize(0)..<17 do
-            digit := a[i]
-            twice := digit +% digit
-            for j in usize(0)..<i do
-                product := twice *% a[j]
-                t[i + j] = t[i + j] +% (product & 32767)
-                t[i + j + 1] = t[i + j + 1] +% (product >> 15)
-            end for
-            diagonal := digit *% digit
-            t[i + i] = t[i + i] +% (diagonal & 32767)
-            t[i + i + 1] = t[i + i + 1] +% (diagonal >> 15)
-        end for
-        for i in usize(0)..<17 do
-            dst[i] = t[i] +% (t[i + 17] *% 19)
-        end for
-        raw: ptr mut [136]u8 = ptr(usize(addr t))
-        mem.zero_explicit(raw.val[0..<136])
-        fe_reduce(dst)
-    end fe_sq
-
     --  Raise to p - 2 with 254 squarings and 11 multiplies. The first
     --  write to dst follows the last read of a, allowing either to alias.
-    fe_inv: (inout dst: [17]u32, a: []u32) -> none =
-        mut scratch: [17]u32 = zeroed
-        mut x: [17]u32 = zeroed
-        mut y: [17]u32 = zeroed
-        mut z: [17]u32 = zeroed
+    fe_inv: (inout dst: [fe_count]fe_word, a: []fe_word) -> none =
+        mut scratch: [fe_count]fe_word = zeroed
+        mut x: [fe_count]fe_word = zeroed
+        mut y: [fe_count]fe_word = zeroed
+        mut z: [fe_count]fe_word = zeroed
         fe_sq(x, a)
         fe_sq(y, x)
         fe_sq(z, y)
@@ -184,48 +319,55 @@ else
             fe_sq(y, x)
         end for
         fe_mul(dst, y, z)
-        raw_x: ptr mut [68]u8 = ptr(usize(addr x))
-        raw_y: ptr mut [68]u8 = ptr(usize(addr y))
-        raw_z: ptr mut [68]u8 = ptr(usize(addr z))
-        mem.zero_explicit(raw_x.val[0..<68])
-        mem.zero_explicit(raw_y.val[0..<68])
-        mem.zero_explicit(raw_z.val[0..<68])
-        temp: ptr mut [68]u8 = ptr(usize(addr scratch))
-        mem.zero_explicit(temp.val[0..<68])
+        raw_x: ptr mut [40]u8 = ptr(usize(addr x))
+        raw_y: ptr mut [40]u8 = ptr(usize(addr y))
+        raw_z: ptr mut [40]u8 = ptr(usize(addr z))
+        mem.zero_explicit(raw_x.val[0..<40])
+        mem.zero_explicit(raw_y.val[0..<40])
+        mem.zero_explicit(raw_z.val[0..<40])
+        temp: ptr mut [40]u8 = ptr(usize(addr scratch))
+        mem.zero_explicit(temp.val[0..<40])
     end fe_inv
 end if
 
 --  Consume only the low 255 bits and accept noncanonical inputs.
-fe_decode: (inout dst: [17]u32, bytes: []u8) -> none =
-    mut packed: u32 = 0
-    mut available: u32 = 0
-    mut at: usize = 0
-    for i in usize(0)..<17 do
-        while available < 15 do
-            packed = packed | (u32(bytes[at]) << available)
-            available = available + 8
-            at = at + 1
-        end while
-        dst[i] = packed & 32767
-        packed = packed >> 15
-        available = available - 15
-    end for
-    fe_reduce(dst)
+fe_decode: (inout dst: [fe_count]fe_word, bytes: []u8) -> none =
+    unchecked begin
+        --  The 255 bits occupy 32 input bytes. The buffer holds at most 32 or 58 bits.
+        mut packed: fe_word = 0
+        mut available: fe_word = 0
+        mut at: usize = 0
+        for i in usize(0)..<fe_count do
+            width := fe_bits - (fe_word(i) & fe_alternate)
+            while available < width do
+                packed = packed | (fe_word(bytes[at]) << available)
+                available = available + 8
+                at = at + 1
+            end while
+            dst[i] = packed & fe_mask[i]
+            packed = packed >> width
+            available = available - width
+        end for
+        fe_reduce(dst)
+    end unchecked
 end fe_decode
 
-fe_encode: (bytes: []mut u8, a: []u32) -> none =
-    mut packed: u32 = 0
-    mut available: u32 = 0
-    mut at: usize = 0
-    for i in usize(0)..<17 do
-        packed = packed | (a[i] << available)
-        available = available + 15
-        while available >= 8 do
-            bytes[at] = u8(packed & 255)
-            packed = packed >> 8
-            available = available - 8
-            at = at + 1
-        end while
-    end for
-    bytes[31] = u8(packed & 127)
+fe_encode: (bytes: []mut u8, a: []fe_word) -> none =
+    unchecked begin
+        --  The fe_count digits produce 31 full bytes and seven remaining bits.
+        mut packed: fe_word = 0
+        mut available: fe_word = 0
+        mut at: usize = 0
+        for i in usize(0)..<fe_count do
+            packed = packed | (a[i] << available)
+            available = available + fe_bits - (fe_word(i) & fe_alternate)
+            while available >= 8 do
+                bytes[at] = u8(packed & 255)
+                packed = packed >> 8
+                available = available - 8
+                at = at + 1
+            end while
+        end for
+        bytes[31] = u8(packed & 127)
+    end unchecked
 end fe_encode

@@ -1372,7 +1372,9 @@ module, and no `core` module is in an import cycle or reaches half of
   modulus of two limbs or more is taken in Montgomery's form over a
   sliding window on hosted targets (D4860); the integers add powers,
   roots, the greatest common divisor, modular inverse and power, two's
-  complement bit operations (D2599) and decimal and hex text, which
+  complement bit operations (D2599), signed byte conversion in either
+  byte order (`big.set_signed_bytes`, `big.write_signed_bytes`) and
+  decimal and hex text, which
   `big.read_decimal` and `big.read_hex` also read into the caller's limbs
   without allocating (D5061). A mistake in the program, as a zero divisor is, stops it,
   and what a caller can foresee fails (D2597). A conversion to a float
@@ -1678,7 +1680,7 @@ buffer, as `core`'s is.
   or Jacobian when the argument for it is not empty, NLopt's convention,
   and forward or central differences stand in for one it does not have
   (D3757). No method fails: each says whether it `converged`, `stalled`
-  or reached its `limit`, leaves the best point it found, and counts its
+  or reached its `limit`, and counts its function
   evaluations, the differences' included; a linear program ends
   `optimal`, `infeasible`, `unbounded` or at its limit of pivots (D3758).
   It is one module, each routine generic over `f32` and `f64`, with work
@@ -1686,7 +1688,11 @@ buffer, as `core`'s is.
   the 35 test problems of Moré, Garbow and Hillstrom, with how each
   ended, the minimum it reached and its evaluations; the fixtures are
   past Cortex-M0's 32 KiB and run on the Cortex-M7 and Xtensa lanes, the
-  module's small consumer on Cortex-M0 (D3766). General nonlinear
+  module's small consumer on Cortex-M0 (D3766). For smooth inequalities,
+  `inequalities` uses an augmented Lagrangian with caller-supplied
+  derivatives. It counts iterations against its limit and returns the
+  last point and nonnegative multipliers. Convergence requires feasibility,
+  stationarity and complementarity within tolerance. Nonlinear equality
   constraints, integer and mixed-integer programming, global and
   stochastic methods, automatic differentiation, and conic and
   semidefinite programming are not covered.
@@ -1753,6 +1759,11 @@ buffer, as `core`'s is.
   [`numeric/plots`](library.md#numericplots) draws labelled lines and
   histograms from nullable real columns. Nulls break lines and count as
   missing in histograms.
+  [hosted/python](library.md#hostedpython) exchanges nullable signed
+  64-bit and binary64 columns with a Python process. The
+  [pipe test](../compiler/tests/python_columns.py) runs in the native CLI
+  tests in the compiler-checks and release lanes. It checks a fixed byte
+  vector, both numeric widths and rejection of every truncated prefix.
   `numeric/statistics` has streaming and two-pass moments and covariances in
   accumulators whose empty value is `zeroed` (D3836), with SciPy's edge
   values and adjusted skewness and kurtosis (D3837). It computes weighted
@@ -1797,7 +1808,7 @@ buffer, as `core`'s is.
   ensembles, Gaussian mixtures, kernel methods, reinforcement learning,
   the lasso and elastic net, shuffled stratified folds and distances
   other than the Euclidean are not covered.
-- **Sparse matrices and iterative solvers.** `numeric/sparse` has
+- **Sparse matrices and solvers.** `numeric/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns
   with sorted indices, its transpose a view of the same arrays; the form
@@ -1805,7 +1816,11 @@ buffer, as `core`'s is.
   matrix is built from triplets by two counting sorts, duplicates summed
   and stored zeros kept (D3657). The products with `numeric/dense`'s vectors
   and matrices and the triangular solves take its triangles and diagonals
-  (D3658). The preconditioners are Jacobi, symmetric Gauss–Seidel and the
+  (D3658). Two matrices by columns give a sparse product. Natural-order
+  Cholesky reads the upper triangle by columns and returns a lower factor
+  by columns, with structural fill. Both operations can count the result
+  slots before the caller supplies storage. The preconditioners are
+  Jacobi, symmetric Gauss–Seidel and the
   zero-fill incomplete Cholesky and LU, which keep the matrix's pattern
   and fail with `dense.singular` or `dense.not_positive_definite` (D3659).
   Conjugate gradients, BiCGSTAB and restarted GMRES stop on the true
@@ -1817,9 +1832,9 @@ buffer, as `core`'s is.
   1e-8 on every hosted target, the first of them on the Cortex-M7 and
   Xtensa emulators, each case bounded a tenth over its recorded iterations
   (D3663); Cortex-M0 solves a Poisson problem at `f32`, a fixture per
-  solver within its 32 KiB at `size` (D3664). Sparse direct factorizations
-  and orderings, algebraic multigrid, eigensolvers, block and hierarchical
-  formats, incomplete factorizations with fill, sparse–sparse products and
+  solver within its 32 KiB at `size` (D3664). Fill-reducing
+  orderings, algebraic multigrid, eigensolvers, block and hierarchical
+  formats, incomplete factorizations with fill and
   complex elements are not covered.
 - **Small vectors, rotations and transforms.** `numeric/geometry` has
   vectors and matrices of two, three and four elements as plain structs

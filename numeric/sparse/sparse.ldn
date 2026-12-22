@@ -1,4 +1,4 @@
---  Sparse matrices over f32 and f64, and the iterative solvers of the
+--  Sparse matrices over f32 and f64, and the direct and iterative solvers of the
 --  systems discretized fields and graphs give.  A matrix is compressed:
 --  by rows, each row's stored elements one after another with their
 --  column numbers in increasing order, or by columns, each column's with
@@ -18,14 +18,14 @@
 --  caller's `scratch`, and a function beside each routine that needs it
 --  gives its length.
 --
---  The compressed form with its indices sorted is the one sparse direct
---  factorizations take, by columns as CHOLMOD's and UMFPACK's do, so
---  they fit beside the iterative solvers as a later addition.
+--  For two matrices by columns, product forms their sparse product.
+--  For a symmetric positive definite matrix by columns, cholesky
+--  factors its upper triangle into a lower factor with structural fill.
 --
 --  A view whose arrays disagree with its shape, operands whose shapes
 --  disagree or a scratch too short is a mistake in the calling program,
 --  and stops it, reported at the call.  A preconditioner that meets a
---  zero pivot fails with `dense.singular`, and an incomplete Cholesky
+--  zero pivot fails with `dense.singular`, and a Cholesky
 --  factorization that meets a pivot that is not positive with
 --  `dense.not_positive_definite`.  A solver that does not reach its
 --  residual says so in its report: it is a condition a program meets.
