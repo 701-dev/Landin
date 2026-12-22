@@ -3400,7 +3400,7 @@ both word widths, including short destinations and both byte orders.
 
 ### R33.210 — Dataframes
 
-Status: planned
+Status: active
 Depends on: R33.190
 
 Build nullable typed columns, filters, joins and grouped summaries over
