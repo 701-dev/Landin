@@ -1,0 +1,82 @@
+import core/bmp
+
+-- ImageMagick 7.1.2-31 decoded both files with -depth 8 rgb:- to reference.
+-- Top-down uses a two-byte gap, nonzero row padding and a zero image size.
+bottom: []u8 = "\x42\x4d\x4e\x00\x00\x00\x00\x00\x00\x00\x36\x00\x00\x00\x28\x00\x00\x00\x03\x00\x00\x00\x02\x00\x00\x00\x01\x00\x18\x00\x00\x00\x00\x00\x18\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x59\x53\x4f\x6d\x65\x61\x83\x7f\x71\x00\x00\x00\x0b\x05\x03\x2f\x1d\x11\x47\x3d\x35\x00\x00\x00"
+top: []u8 = "\x42\x4d\x50\x00\x00\x00\x00\x00\x00\x00\x38\x00\x00\x00\x28\x00\x00\x00\x03\x00\x00\x00\xfe\xff\xff\xff\x01\x00\x18\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xe1\xd2\x0b\x05\x03\x2f\x1d\x11\x47\x3d\x35\xa1\xa2\xa3\x59\x53\x4f\x6d\x65\x61\x83\x7f\x71\xa1\xa2\xa3"
+reference: []u8 = "\x03\x05\x0b\x11\x1d\x2f\x35\x3d\x47\x4f\x53\x59\x61\x65\x6d\x71\x7f\x83"
+
+check_pixels: (data: []u8, pixels: []mut u8) -> (ok: bool) =
+    for i in usize(0)..<lenof pixels do pixels[i] = 77 end for
+    ok = false
+    info := bmp.decode(data, pixels, 13) else begin return end
+    return when info.width <> 3 or info.height <> 2 or info.channels <> 3
+    for i in usize(0)..<lenof pixels do
+        if i % 13 < 9 then
+            return when pixels[i] <> reference[i / 13 * 9 + i % 13]
+        else
+            return when pixels[i] <> 77
+        end if
+    end for
+    ok = true
+end check_pixels
+
+decode_error: type = bmp.invalid | bmp.unsupported | bmp.limit
+
+reject: (data: []u8, capacity: usize, stride: usize, expected: decode_error) -> (ok: bool) =
+    mut pixels: [22]u8 = zeroed
+    pixels[0] = 77
+    ok = false
+    _ = bmp.decode(data, pixels[0..<capacity], stride) else (e)
+        ok = e == expected and pixels[0] == 77
+    end
+end reject
+
+bad_field: (at: usize, value: u32, expected: decode_error) -> (ok: bool) =
+    mut data: [78]u8 = zeroed
+    for i in usize(0)..<lenof data do data[i] = bottom[i] end for
+    for i in usize(0)..<4 do
+        data[at + i] = u8((value >> u32(i * 8)) & 255)
+    end for
+    ok = reject(data, 22, 13, expected)
+end bad_field
+
+public main: () -> (code: i32) =
+    mut pixels: [22]u8 = zeroed
+    mut output: [79]u8 = zeroed
+    code = 1
+    info := bmp.header(bottom[0..<54]) else begin return end
+    return when info.width <> 3 or info.height <> 2 or info.channels <> 3
+    return when not check_pixels(bottom, pixels) or not check_pixels(top, pixels)
+    code = 2
+    size := bmp.encoded_size(info) else begin return end
+    return when size <> lenof bottom
+    for i in usize(0)..<lenof output do output[i] = 77 end for
+    used := bmp.encode(info, pixels, 13, output) else begin return end
+    return when used <> size or output[used] <> 77
+    for i in usize(0)..<used do return when output[i] <> bottom[i] end for
+    code = 3
+    return when not bad_field(18, 0, bmp.invalid)
+    return when not bad_field(18, 0xffffffff, bmp.invalid)
+    return when not bad_field(18, 0x7fffffff, bmp.limit)
+    return when not bad_field(22, 0, bmp.invalid)
+    return when not bad_field(22, 0x80000000, bmp.invalid)
+    return when not bad_field(22, 0x7fffffff, bmp.limit)
+    return when not bad_field(10, 53, bmp.invalid)
+    return when not bad_field(10, 0xffffffff, bmp.invalid)
+    return when not bad_field(2, 77, bmp.invalid)
+    return when not bad_field(34, 23, bmp.invalid)
+    return when not bad_field(14, 12, bmp.unsupported)
+    return when not bad_field(30, 1, bmp.unsupported)
+    for n in usize(0)..<lenof bottom do
+        return when not reject(bottom[0..<n], 22, 13, bmp.invalid)
+    end for
+    code = 4
+    return when not reject(bottom, 21, 13, bmp.limit)
+    return when not reject(bottom, 22, 8, bmp.limit)
+    return when not reject(bottom, 22, 0 -% usize(1), bmp.limit)
+    output[0] = 77
+    _ = bmp.encode(info, pixels, 13, output[0..<used - 1]) else (e)
+        if e == bmp.limit and output[0] == 77 then code = 42 end if
+    end
+end main
