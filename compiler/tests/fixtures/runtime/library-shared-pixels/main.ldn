@@ -1,0 +1,42 @@
+import core/pixels
+
+shape: (w: usize, h: usize, c: usize, s: usize) -> (p: pixels.layout) =
+    p = (width: w, height: h, channels: c, stride: s)
+end shape
+
+refused: (src: pixels.layout, x: usize, dst: pixels.layout, output: []mut u8) -> (ok: bool) =
+    ok = false
+    pixels.crop(src, "abcd", x, 0, dst, output) else begin ok = true end
+end refused
+
+public main: () -> (code: i32) =
+    code = 1
+    mut buf: [16]u8 = zeroed
+    for i in usize(0)..<16 do buf[i] = 99 end for
+    pair := shape(2, 2, 1, 3)
+    pixels.crop(shape(3, 3, 1, 4), "abc.def.ghi", 1, 1, pair, buf[0..<5]) else begin return end
+    return when buf[0] <> 101 or buf[1] <> 102 or buf[2] <> 99 or buf[3] <> 104 or buf[4] <> 105
+    code = 2
+    pixels.resize(pair, "ab.cd", shape(3, 1, 1, 4), buf) else begin return end
+    return when buf[0] <> 99 or buf[1] <> 100 or buf[2] <> 100 or buf[3] <> 104
+    code = 3
+    gray := shape(1, 2, 2, 3)
+    rgba := shape(1, 2, 4, 5)
+    pixels.convert(rgba, "\xff\x00\x00\x0a.\x00\xff\x00\x0b", gray, buf) else begin return end
+    return when buf[0] <> 76 or buf[1] <> 10 or buf[2] <> 100 or buf[3] <> 150 or buf[4] <> 11
+    pixels.convert(gray, buf[0..<5], rgba, buf[6..<15]) else begin return end
+    return when buf[6] <> 76 or buf[7] <> 76 or buf[8] <> 76 or buf[9] <> 10 or buf[10] <> 99 or buf[14] <> 11
+    pixels.convert(shape(1, 1, 3, 3), "abc", shape(1, 1, 4, 4), buf) else begin return end
+    return when buf[3] <> 255
+    code = 4
+    one := shape(1, 1, 1, 1)
+    huge: usize = 0 -% 1
+    return when not refused(one, huge, one, buf)
+    return when not refused(shape(huge, 1, 4, huge), 0, one, buf)
+    return when not refused(shape(1, 2, 1, huge), 0, one, buf)
+    return when not refused(one, 0, shape(0, 1, 1, 0), buf)
+    return when not refused(one, 0, one, buf[0..<0])
+    return when not refused(shape(2, 2, 1, 1), 0, one, buf)
+    return when buf[0] <> 97
+    code = 42
+end main

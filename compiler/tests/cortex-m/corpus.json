@@ -1259,6 +1259,9 @@
     "runtime/cmp-siphash-vectors": {
       "mode": "execute"
     },
+    "runtime/codec-bmp": {
+      "mode": "execute"
+    },
     "runtime/codec-cbor": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -1306,6 +1309,9 @@
       "reason": "The decoder uses a static 32 KiB history, beyond the constrained reference RAM. The header parser runs in runtime/library-shared-png."
     },
     "runtime/codec-protobuf": {
+      "mode": "execute"
+    },
+    "runtime/codec-qoi": {
       "mode": "execute"
     },
     "runtime/codec-toml": {
@@ -3977,6 +3983,9 @@
     "runtime/library-shared-blake3": {
       "mode": "execute"
     },
+    "runtime/library-shared-bmp": {
+      "mode": "execute"
+    },
     "runtime/library-shared-cache": {
       "mode": "execute"
     },
@@ -4166,6 +4175,9 @@
         }
       }
     },
+    "runtime/library-shared-pixels": {
+      "mode": "execute"
+    },
     "runtime/library-shared-plots": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -4181,6 +4193,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-protobuf": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-qoi": {
       "mode": "execute"
     },
     "runtime/library-shared-random": {

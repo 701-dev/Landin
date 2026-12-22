@@ -1,0 +1,10 @@
+import core/bmp
+
+public main: () -> (code: i32) =
+    code = 1
+    info: bmp.image = (width: 1, height: 2, channels: 3)
+    mut buf: [62]u8 = zeroed
+    used := bmp.encode(info, "abc.def", 4, buf) else begin return end
+    return when used <> 62 or buf[54] <> 102 or buf[57] <> 0 or buf[60] <> 97
+    code = 42
+end main

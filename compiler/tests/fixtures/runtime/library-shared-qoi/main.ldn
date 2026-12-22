@@ -1,0 +1,9 @@
+import core/qoi
+
+public main: () -> (code: i32) =
+    code = 1
+    mut buf: [9]u8 = zeroed
+    info := qoi.decode("qoif\x00\x00\x00\x01\x00\x00\x00\x02\x04\x00\xc1\x00\x00\x00\x00\x00\x00\x00\x01", buf, 5) else begin return end
+    return when info.channels <> 4 or buf[3] <> 255 or buf[4] <> 0 or buf[8] <> 255
+    code = 42
+end main
