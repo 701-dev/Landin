@@ -24,6 +24,7 @@ module's own section follows them, grouped by namespace.
 | Find a pattern in text | [strings/regex](../strings/regex) |
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
+| Draw paths, masks and images | [core/graphics](../core/graphics) |
 | Read or write a PNG image | [core/png](../core/png) |
 | Compress or expand a byte stream | [core/compress](../core/compress) |
 | Read YAML block collections into a data writer | [core/yaml](../core/yaml) |
@@ -3202,6 +3203,59 @@ It writes a [native manifest](refine.md) for `refine build`. The driver
 continues to read the keyword syntax of `landin.package`.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-toml/main.ldn)
+
+## core/graphics
+
+To draw into a PNG's four-channel buffer, start with an array of
+`graphics.command` and a `usize` count of zero. Set the fields of a
+zeroed command and call `graphics.record(list, used, command)` for each
+step. On `graphics.full` the count and previous commands stay intact.
+Only replay a list you finished recording.
+
+Call `graphics.replay(list[0..<used], data, pixels, width, height, stride, first)`.
+The top left pixel in this buffer is at column zero and global row
+`first`. For strips, pass the same list and source bytes each time,
+advancing `first` by the previous strip's height. Supply separate storage
+for the commands, source bytes and destination. Rows run downwards.
+Both images and destinations use straight RGBA8 in byte order. Strides
+include any padding and count bytes. Start with zero pixels for a
+transparent background.
+
+Set `op` to one of the following constants. Positions count quarter
+pixels, so `x = -2` starts half a pixel left of the buffer. A colour
+is a `u32` written as `0xRRGGBBAA`.
+
+- Three or more `graphics.vertex` commands give successive `x`, `y`
+  pairs. Follow with `graphics.fill` to close the polygon and paint
+  its even-odd interior with `colour`.
+- `graphics.clip` replaces the initially unrestricted clip. Include
+  samples from `x`, `y` up to but excluding `right`, `bottom`. A reversed
+  or empty interval hides all samples.
+- `graphics.layer` starts a transparent group. `graphics.merge` applies
+  the low byte of `colour` as opacity to the whole group and paints it
+  over the saved background. Finish one group before starting another.
+  Clips affect each draw and persist across both commands.
+- `graphics.image`, `graphics.mask` and `graphics.bits` draw from
+  `data` at byte `offset`, with pixel dimensions `width`, `height` and
+  byte `stride`, placing the top left corner at `x`, `y`. Masks multiply
+  the alpha of `colour` by coverage. Supply a byte per pixel from 0 to
+  255 or, for `bits`, pack each row most significant bit first.
+
+Replay checks the whole list and buffer extents before drawing.
+`graphics.invalid` leaves the destination intact. Dimensions must be
+positive. Destination width and the exclusive global end row may reach
+25 million pixels. Source dimensions and the magnitude of `x` and `y`
+may reach 100 million in their respective units.
+
+Each pixel uses a four by four grid of sample centres. Each sample
+reads the source pixel containing it and composites in list order
+with source-over in the supplied colour space. The result averages
+premultiplied samples before returning to straight alpha. Replay uses
+constant scratch space and walks the list for every sample.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-graphics/main.ldn)
+
+The example draws a clipped triangle. See also [strip replay](../compiler/tests/fixtures/runtime/graphics/main.ldn).
 
 ## core/png
 

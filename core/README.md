@@ -76,7 +76,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/big` with its submodule `core/big/limbs`, `core/bits`, `core/blake3`, `core/cache`,
 `core/cbor`, `core/chacha`, `core/cmp`, `core/compress`, `core/csv`, `core/curve25519`, `core/data` with its submodule `core/data/xml`, `core/date` with its submodule `core/date/tz`, `core/diag`,
 `core/fault`, `core/fibre` with its submodule
-`core/fibre/stacks`, `core/gcm`, `core/hkdf`, `core/hmac`, `core/io` with its submodules `core/io/kv`, `core/io/fake` and
+`core/fibre/stacks`, `core/gcm`, `core/graphics`, `core/hkdf`, `core/hmac`, `core/io` with its submodules `core/io/kv`, `core/io/fake` and
 `core/io/signal`, `core/iter`, `core/json`, `core/line`, `core/log`, `core/map`, `core/math`,
 `core/mem`, `core/msgpack`, `core/net`, `core/panic`, `core/png`, `core/pool`, `core/protobuf`, `core/random`,
 `core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text` with its submodule
@@ -638,7 +638,9 @@ A new `core/NAME` directory is known in four other places, and a full
    `python3 scripts/add_fixture.py runtime/library-shared-NAME` adds while it
    regenerates the corpus's generated files;
 4. a `## core/NAME` section in `docs/library.md`, the module's overview in the
-   library reference.
+   library reference. Link the probe's `main.ldn` on a line of its own
+   with the exact label `Executable example`. The site uses that line
+   to separate the overview from comments about the example.
 
 The [availability inventory](#availability-inventory) above then says which
 targets it serves. Put the module's sources in `refine fmt`'s layout

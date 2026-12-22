@@ -1,0 +1,123 @@
+import core/graphics
+import core/png
+
+-- Cairo RGBA surface, blue rectangle (1.5,0)..(3.5,2) clipped to columns 1..3.
+-- Second PNG from half-pixel areas. Red covers blue on row zero, green
+-- on row one. Yellow covers one quarter of two pixels. Group opacity 128.
+polygon: []u8 = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x05\x00\x00\x00\x04\x08\x06\x00\x00\x00\x46\x33\xf5\x40\x00\x00\x00\x06\x62\x4b\x47\x44\x00\xff\x00\xff\x00\xff\xa0\xbd\xa7\x93\x00\x00\x00\x1d\x49\x44\x41\x54\x08\x99\x63\x60\x60\x60\x60\x60\x60\xf8\xdf\xc0\xc0\xf0\xff\x3f\x84\x66\x60\x60\x62\xa0\x08\x00\x00\x6a\xbe\x04\xff\x2d\x74\x5a\x43\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82"
+scene: []u8 = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x05\x00\x00\x00\x04\x08\x06\x00\x00\x00\x46\x33\xf5\x40\x00\x00\x00\x2a\x49\x44\x41\x54\x78\x9c\x63\x60\x00\x82\xff\x0c\x0c\x09\x0d\x0c\x0d\x0d\x40\x96\x03\x03\x02\x00\x39\x0d\x40\xc1\xff\x0c\x0d\x08\xa1\xff\x0c\x0a\x0c\xe8\x00\x5d\x10\x00\x78\xad\x0c\x99\xf1\x56\xa1\x24\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82"
+data: []u8 = "\x80\xff\x00\xff\x00\xff\x00\xff\x00\xff\x80"
+mut history: [32768]u8
+
+build: (list: []mut graphics.command, inout n: usize) -> none ! graphics.full =
+    mut c: graphics.command = zeroed
+    c.op = graphics.clip
+    c.x = 4
+    c.right = 16
+    c.bottom = 16
+    try graphics.record(list, n, c)
+    c.op = graphics.layer
+    try graphics.record(list, n, c)
+    c.op = graphics.vertex
+    c.x = 6
+    try graphics.record(list, n, c)
+    c.x = 14
+    try graphics.record(list, n, c)
+    c.y = 8
+    try graphics.record(list, n, c)
+    c.x = 6
+    try graphics.record(list, n, c)
+    c.op = graphics.fill
+    c.colour = 0x0000ffff
+    try graphics.record(list, n, c)
+    c.op = graphics.mask
+    c.colour = 0xff0000ff
+    c.x = 2
+    c.y = 0
+    c.width = 2
+    c.height = 1
+    c.stride = 2
+    try graphics.record(list, n, c)
+    c.op = graphics.image
+    c.x = 10
+    c.y = 4
+    c.offset = 2
+    c.stride = 8
+    try graphics.record(list, n, c)
+    c.op = graphics.bits
+    c.colour = 0xffff00ff
+    c.x = 2
+    c.y = 10
+    c.offset = 10
+    c.stride = 1
+    try graphics.record(list, n, c)
+    c.op = graphics.merge
+    c.colour = 128
+    try graphics.record(list, n, c)
+end build
+
+matches: (gold: []u8, pixels: []u8) -> (ok: bool) =
+    ok = false
+    mut expected: [80]u8 = zeroed
+    mut compressed: [128]u8 = zeroed
+    mut rows: [84]u8 = zeroed
+    png.decode(gold, expected, 20, compressed, rows, history) else begin return end
+    for i in usize(0)..<80 do
+        return when pixels[i / 20 * 24 + i % 20] <> expected[i]
+    end for
+    ok = true
+end matches
+
+rejected: (list: []graphics.command, bytes: []u8, pixels: []mut u8) -> (ok: bool) =
+    ok = false
+    graphics.replay(list, bytes, pixels, 5, 4, 24, 0) else (e)
+        ok = e == graphics.invalid
+    end
+end rejected
+
+public main: () -> (code: i32) =
+    mut list: [11]graphics.command = zeroed
+    mut n: usize = 0
+    mut pixels: [96]u8 = zeroed
+    mut strips: [96]u8 = zeroed
+    code = 1
+    build(list[0..<10], n) else (e)
+        return when e <> graphics.full or n <> 10
+        code = 2
+    end
+    return when code <> 2 or not rejected(list[0..<10], data, pixels)
+    n = 0
+    build(list, n) else begin return end
+    return when n <> 11 or not rejected(list, data[0..<10], pixels)
+    return when not rejected(list, data, pixels[0..<91])
+    for i in usize(0)..<96 do
+        return when pixels[i] <> 0
+        if i % 24 >= 20 then pixels[i] = 77 end if
+    end for
+    code = 3
+    graphics.replay(list, data, pixels, 5, 4, 24, 0) else begin return end
+    return when not matches(scene, pixels)
+    code = 4
+    for row in usize(0)..<4 do
+        graphics.replay(list, data, strips[row * 24..<row * 24 + 20], 5, 1, 24, row) else begin return end
+    end for
+    for i in usize(0)..<96 do
+        if i % 24 >= 20 then
+            return when pixels[i] <> 77
+        else
+            return when pixels[i] <> strips[i]
+        end if
+        strips[i] = 57
+    end for
+    code = 5
+    list[0].right = 4
+    graphics.replay(list, data, strips, 5, 4, 24, 0) else begin return end
+    for i in usize(0)..<96 do
+        return when strips[i] <> 57
+        strips[i] = 0
+    end for
+    code = 6
+    graphics.replay(list[2..<7], data, strips, 5, 4, 24, 0) else begin return end
+    return when not matches(polygon, strips)
+    code = 42
+end main
