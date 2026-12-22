@@ -3395,7 +3395,7 @@ passed.
 
 ### R33.170 — Sparse direct methods
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Extend sparse matrices with sparse products and Cholesky factorization.

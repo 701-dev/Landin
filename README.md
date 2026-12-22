@@ -375,7 +375,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.170 — Sparse direct methods (planned).**
+**Current roadmap work: R33.170 — Sparse direct methods.**
 
 ## Questions, bugs and ideas
 
