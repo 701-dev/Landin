@@ -689,6 +689,27 @@ arm64 ratios lay within 0.7% of one. The x86-64 instruction counts
 matched, and the two apparent increases above 5%, cascade filtering
 and natural splines, measured 1.014 and 0.999 over eleven longer pairs.
 
+## Stretch targets for the application libraries, 2026-12-22
+
+The roadmap's items for compression, SQLite, script properties, X.509
+and TLS carry only their first targets. The maintainer decided on
+2026-12-21 that the further targets below are recorded here instead, as
+the direction after those items, and are no item's exit criterion. Each
+multiple is Landin's time over the named reference's, on both
+measurement hosts, as in the table of every operation. A portable
+wolfSSL built without assembly is the primary X.509 and TLS reference.
+mbedTLS and BearSSL, the other C libraries a programmer reaches for,
+verify no Ed25519 certificate, so their X.509 becomes comparable only
+once ECDSA P-256 is supported.
+
+| library | stretch target |
+|---|---|
+| compression | decoding within 1.5 times zlib and no slower than miniz; CRC-32 by carry-less multiplication under the library's CPU kernels; fixed level-1 encoding within 1.2 times zlib; the log's encoded size within 5% of zlib's default level, which needs a dynamic-Huffman encoder with 32 KiB lazy matching and is feature work in its own right; encoder state within 2 KiB at a 32 KiB window; the decoder's Thumb code within 1.2 times miniz's `tinfl` built by the pinned `arm-none-eabi-gcc -Os` |
+| SQLite | inserts and the scan within 1.05 times raw C and point selects within 1.10; no allocator call for unprepared `execute` either; the wrapper within 8 KiB of `.text` on x86-64 at `size` |
+| regex and Unicode | the regex operations' geometric mean within 1.2 times RE2 and regex-redux within 1.5 times C; normalization, case mapping and script lookup within 1.25 times ICU; Script and Script_Extensions tables within 12 KiB linked, as a two-stage table; a script-filtering caller within the 32 KiB reference at `speed/auto` as well as `size/auto` |
+| X.509 | Ed25519 verification within 1.5 times Monocypher; the parser no slower than portable wolfSSL's; the parser within 4 KiB of Thumb and the parser with a compact curve within 20 KiB; `verify` within 2 KiB of stack beyond the caller's certificates |
+| TLS | bulk transfer at 97% of the raw AEAD's throughput; ChaCha20-Poly1305 at parity with BearSSL's portable code, with a vector kernel under the library's CPU kernels; AES-128-GCM at parity with BearSSL's `ct64`, and AES-NI or the Armv8 cryptography extension behind the constant-time checks; handshakes within 3 times portable wolfSSL's rate; a firmware profile with 4 KiB records within 24 KiB a connection, so an RP2040 or ESP32 holds one; a client with X.509 within 48 KiB of flash |
+
 ## Every operation
 
 Each part's operations from its largest multiple on x86-64 down, from

@@ -1,0 +1,11 @@
+import core/png
+
+public main: () -> (code: i32) =
+    code = 1
+    bytes: []u8 = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x07\x00\x00\x00\x03\x08\x00\x00\x00\x00\x7a\xa8\x4a\x19"
+    info := png.header(bytes) else begin return end
+    return when info.width <> 7 or info.height <> 3 or info.channels <> 1
+    size := png.filtered_size(info) else begin return end
+    return when size <> 24
+    code = 42
+end main
