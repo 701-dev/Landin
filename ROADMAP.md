@@ -3198,7 +3198,7 @@ and a failed autocommit reset after a successful commit. Batch gate run
 
 ### R33.116 — CouchDB document client
 
-Status: planned
+Status: active
 Depends on: R33.40
 
 Use the existing JSON and HTTP facilities for an optional hosted CouchDB

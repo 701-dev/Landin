@@ -372,7 +372,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.116 — CouchDB document client (planned).**
+**Current roadmap work: R33.116 — CouchDB document client.**
 
 ## Questions, bugs and ideas
 
