@@ -131,3 +131,56 @@ board's receive protocol is the RP2040's (D594), not the synthetic drain.
 What `board.py` shares with the other boards' tools, the framing, the
 command log, the ELF reader, probe-rs, the hub, the console and the record,
 is [`../common.py`](../common.py) (D646); the oracle is this board's own.
+
+## Manual flash recovery test
+
+The rig's Pico H reserves flash offsets 0x1fe000 through 0x1fffff for
+destructive tests. The ordinary board runs never invoke
+[the recovery test](flash-test/check.py). Its SRAM image uses the
+RP2040 boot ROM functions listed in
+[the SDK's ROM table](https://github.com/raspberrypi/pico-sdk/blob/2.2.0/src/rp2_common/boot_bootrom_headers/include/boot/bootrom_constants.h).
+The loader parks the second core and stops DMA. The test masks interrupts,
+uses only ROM and SRAM while XIP is off and checks every erase and page
+program by reading it back.
+
+From the checkout root in the pinned shell, with a built compiler, run
+
+```sh
+r=compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine
+t=environments/boards/rp2040/flash-test
+"$r" compile --library=. --root=devices --root=devices/generated \
+    --root=compiler/tests/driver --root=compiler/tests/board/fixed/rp2040 \
+    --target=cortex-m0 --firmware-entry=start --emit=exe \
+    compiler/tests/board/fixed/rp2040/app -o fixed.elf
+"$r" compile --library=. --root=devices --root=devices/generated --root="$t" \
+    --target=cortex-m0 --firmware-entry=start --firmware-layout=ram \
+    --emit=exe --build-report=flash.json "$t/app" -o flash.elf
+sha256sum flash.elf
+```
+
+Copy both ELFs and the matching `environments/boards` tree to a private
+directory on the rig host. From that directory, substitute the printed
+digest for HASH and run
+
+```sh
+python3 environments/boards/rp2040/flash-test/check.py \
+    --image-sha256 HASH --output preflight
+```
+
+This checks the shared lock, rig identity, SRAM layout and resident
+image. It compares all loadable flash bytes of the fixed image with
+live slot 0 and refuses overlap. Only with explicit authorization for
+the run, repeat with a fresh output directory and `--erase-last-8k`.
+That repeats the checks under the lock before loading SRAM. It erases
+each reserved sector seven times, once for preparation and six times
+for the adapter. It leaves the processor parked in SRAM and the test
+data in those sectors. It neither resets the board nor switches power.
+
+The test interrupts the second transaction after its last data page
+and again on retry after publishing the header. Each time it discards
+the in-memory store and checks both keys after reopening. These are
+errors between operations. The [flash model](../../../compiler/tests/fixtures/runtime/flash-recovery/main.ldn)
+also interrupts operations partway through. The host checks both
+sectors independently over SWD, including unused space, then compares
+the resident image again. The [record](flash-test/evidence.json)
+gives the image and readback hashes for the measured run.

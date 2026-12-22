@@ -2108,6 +2108,42 @@ flushes first so even an uncertain choice is stable before the next reuse.
 
 [Executable example](../compiler/tests/fixtures/runtime/kv-recovery/main.ldn)
 
+### Settings on NOR flash
+
+Give `kv.flash` exclusive use of two equally sized banks, initially
+erased. Set `chip` to an `any kv.nor` over your driver, `counts` to the
+address of a zeroed `kv.wear`, and `sectors_per_bank` to 1 through 8.
+Keep the geometry and reserved region fixed across reopens. Pass this
+device to the same `kv.open` and `kv.commit` calls. An erased region
+reads as seven zero blocks.
+
+Each 4096-byte sector holds sixteen 256-byte pages. Eight sectors per
+bank fit all seven blocks. One sector per bank fits small settings if
+the seven blocks together use at most fifteen pages after dropping
+whole trailing zero pages from each block. Budget for both snapshots
+and the selector, including intermediate block replacements. An
+oversized replacement fails with `kv.device_error` before erasing.
+Reopen after an error as on disk.
+
+Each block write erases the older bank, copies the updated image
+through one page of scratch space and writes the first page last.
+That page pairs the generation modulo four and seven page counts with
+their complements. An interrupted program can only clear intended
+bits. An interrupted erase can only set bits. Either leaves each pair
+unchanged, incomplete or fully written. A surviving stale header loses
+to its successor, even if its data was partly erased. The driver must
+finish each operation durably before returning success and confine
+failures to the addressed sector or page. Flush has no pending work.
+
+Each successful transaction issues four block writes, hence two
+erases per sector. `counts.val.attempts` counts calls by sector,
+including attempts that fail. A counter at its maximum stops further
+erases of that sector. Keep the counters across reopens and save them
+separately if needed across power loss. They measure requested erases
+during observation, not physical endurance.
+
+[Executable example](../compiler/tests/fixtures/runtime/flash-recovery/main.ldn)
+
 ## core/io/signal
 
 Signals as events: the concept a provider that takes turns supplies when it delivers the system's signals to a fibre that waits for them.

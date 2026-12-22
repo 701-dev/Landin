@@ -3167,6 +3167,11 @@
       ],
       "mode": "refuse"
     },
+    "runtime/flash-recovery": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The independent NOR model keeps a full 64 KiB medium on the stack to test every logical block, exceeding the reference's 4 KiB stack."
+    },
     "runtime/flexible-member-trailing-bytes": {
       "mode": "execute"
     },

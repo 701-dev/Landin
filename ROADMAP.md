@@ -3438,13 +3438,21 @@ report truncated input without publishing partial results.
 
 ### R33.240 — Flash storage
 
-Status: planned
+Status: complete
 Depends on: R33.90
 
 Adapt the block contract to erase-before-write flash with wear accounting.
 
 Exit evidence: replay interrupted updates on a flash model and verify
 recovery and erase counts on a named board using reserved test storage.
+
+Done: `core/io/kv` alternates NOR banks and counts erase attempts by
+sector. The model reopened and reused 144 interrupted updates. On the
+Pico H, Q-1458 reserved the last 8 KiB. Interrupting before and after
+header publication recovered revisions one and two. SWD confirmed both
+sectors, six adapter erases per sector plus one preparation erase each,
+and an unchanged resident image ([record](environments/boards/rp2040/flash-test/evidence.json)).
+Gate run 51028276996 and boards run 51028284073 passed.
 
 ### R33.250 — Embedded networking
 
