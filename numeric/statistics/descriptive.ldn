@@ -1,11 +1,12 @@
 --  Descriptive statistics: the mean and the central moments to the
 --  fourth, kept by a streaming accumulator or computed in two passes;
 --  covariance and correlation of paired data, likewise; quantiles and
---  the median of sorted data; and the equal-width histogram.  The
+--  the median of sorted data, quantiles in scratch; and the equal-width histogram.  The
 --  arithmetic is the data's own width, by methods that stay accurate
 --  on data far from zero, where the textbook one-pass formula
 --  Σx² - (Σx)²/n loses every digit.
 import core/math
+import core/sort
 
 --- The count, mean and central sums of a stream of values: `m2`, `m3`
 --- and `m4` are Σ(x - mean)^k for k = 2, 3, 4.  `zeroed` is the empty
@@ -270,6 +271,83 @@ public moments_of: (item: type is math.floating, values: []item) -> (m: moments(
     m.m4 = s4 - item(4) * shift * s3 + item(6) * shift_squared * s2
            - item(3) * n * shift_squared * shift_squared
 end moments_of
+
+--- Total weight, weighted mean and central sums Σw(x - mean)^k for
+--- k = 2, 3 and 4. Divide each sum by `weight` for the corresponding
+--- population moment. No sample correction is implied.
+public weighted_moments: type (item: type is math.floating) = struct
+    weight: item
+    mean: item
+    m2: item
+    m3: item
+    m4: item
+end weighted_moments
+
+--- Compute weighted moments in two passes without allocating. The first
+--- pass updates the mean by each new weight's share of the running total.
+--- The second corrects for the residual mean as `moments_of` does.
+--- Zero weights ignore even non-finite observations. Empty or all-zero
+--- weights give zero weight and NaN statistics. A negative or non-finite
+--- weight or overflowing total gives NaN in every field. A non-finite
+--- observation with positive weight gives NaN statistics. Arithmetic is
+--- in the data's width and intermediate powers and sums can overflow.
+--- Stops the program if the slice lengths differ.
+public weighted_moments_of: (item: type is math.floating, values: []item, weights: []item,
+                             caller where: site) -> (m: weighted_moments(item)) =
+    require(lenof values == lenof weights, where: where)
+    m.weight = item(0)
+    m.mean = item.nan()
+    m.m2 = m.mean
+    m.m3 = m.mean
+    m.m4 = m.mean
+    mut average := item(0)
+    for w, i in weights do
+        if w < item(0) or not math.is_finite(m.weight + w) then
+            m.weight = item.nan()
+            return
+        end if
+        if w > item(0) then
+            m.weight = m.weight + w
+            x := values[i]
+            delta := x - average
+            share := w / m.weight
+            if math.is_finite(delta) then
+                average = average + delta * share
+            else
+                average = average * (item(1) - share) + x * share
+            end if
+        end if
+    end for
+    return when m.weight == item(0) or not math.is_finite(average)
+    mut s1 := item(0)
+    mut s2 := item(0)
+    mut s3 := item(0)
+    mut s4 := item(0)
+    for w, i in weights do
+        if w > item(0) then
+            d := values[i] - average
+            first := w * d
+            second := first * d
+            third := second * d
+            s1 = s1 + first
+            s2 = s2 + second
+            s3 = s3 + third
+            s4 = s4 + third * d
+        end if
+    end for
+    m.mean = average
+    return when not math.is_finite(s1)
+    --  As in moments_of, translate each sum to the corrected mean.
+    --  Keeping the correction local avoids a four-result call on small
+    --  targets when the compiler does not inline it.
+    shift := s1 / m.weight
+    shift_squared := shift * shift
+    m.mean = average + shift
+    m.m2 = s2 - s1 * shift
+    m.m3 = s3 - item(3) * shift * s2 + item(2) * m.weight * shift_squared * shift
+    m.m4 = s4 - item(4) * shift * s3 + item(6) * shift_squared * s2
+           - item(3) * m.weight * shift_squared * shift_squared
+end weighted_moments_of
 
 --- The mean of the values `m` holds; NaN when it holds none.
 public mean: (item: type is math.floating, m: moments(item)) -> (result: item) =
@@ -539,6 +617,26 @@ public quantile: (item: type is math.floating, sorted: []item, p: item) -> (resu
              elsif t >= item(1) / item(2) then b - difference * (item(1) - t)
              else a + difference * t end if
 end quantile
+
+--- Number of scratch elements for `quantile_unsorted` on `count` values.
+public quantile_scratch: (count: usize) -> (length: usize) =
+    length = count
+end quantile_scratch
+
+--- The same type-7 quantile and NaN cases as `quantile`, for values
+--- in any order. Supply separate scratch with one element per value.
+--- Stops the program if scratch is too short. Leaves the sorted copy
+--- in its first `lenof values` elements for further calls to `quantile`.
+public quantile_unsorted: (item: type is math.floating, values: []item, p: item,
+                           scratch: []mut item, caller where: site) -> (result: item) =
+    require(lenof scratch >= quantile_scratch(lenof values), where: where)
+    sorted := scratch[0..<lenof values]
+    for x, i in values do
+        sorted[i] = x
+    end for
+    sort.sort(sorted)
+    result = quantile(sorted, p)
+end quantile_unsorted
 
 --- The median of `sorted`, data sorted ascending: its middle value, or
 --- the midpoint of the two middle values, `quantile` at 1/2.  NaN where

@@ -1,0 +1,228 @@
+import core/tls
+import core/text
+import core/x509
+
+--- Protocol, capacity or underlying TLS failure.
+public failure: type = problem | tls.failure
+
+direction: type = struct
+    started: bool
+    done: bool
+    known: bool
+    left: u64
+    no_body: bool
+end direction
+
+channel: type = struct
+    id: usize
+    tx: direction
+    rx: direction
+    head: bool
+    credit: i64
+    held: usize
+end channel
+
+state: type = struct
+    keys: tls.stream
+    server: bool
+    ready: bool
+    ack: bool
+    draining: bool
+    cutoff: usize
+    high: usize
+    credit: i64
+    initial: i64
+    maximum: usize
+    streams: [8]channel
+    dynamic: table
+    frame: [16384]u8
+    block: [16384]u8
+    origin: [255]u8
+    used: usize
+end state
+
+--- Use a fresh zeroed connection with one transport. Discard on failure.
+public connection: type = state
+
+--- Frame type, stream ID, end flag, DATA size and reset or GOAWAY code.
+public event: type = struct
+    kind: u8
+    id: usize
+    finished: bool
+    size: usize
+    error: usize
+end event
+
+--- Erase TLS secrets on every exit, including a failed handshake.
+public wipe: (inout c: connection) -> none =
+    tls.wipe(c.keys)
+end wipe
+
+word: (dst: []mut u8, at: usize, n: usize) -> none =
+    for i in usize(0)..<4 do dst[at + i] = u8((n >> (24 - 8 * i)) & 255) end for
+end word
+
+number: (src: []u8, at: usize) -> (n: usize) =
+    n = 0
+    for i in at..<at + 4 do n = n * 256 + usize(src[i]) end for
+end number
+
+send: (inout keys: tls.stream, link: tls.transport, kind: u8, flags: u8,
+       id: usize, payload: []u8) -> none ! failure =
+    mut header: [9]u8 = zeroed
+    header[1] = u8(lenof payload >> 8)
+    header[2] = u8(lenof payload & 255)
+    header[3] = kind
+    header[4] = flags
+    word(header, 5, id)
+    try tls.write(keys, link, header)
+    if lenof payload > 0 then try tls.write(keys, link, payload) end if
+end send
+
+fill: (inout keys: tls.stream, link: tls.transport, dst: []mut u8) -> none ! failure =
+    mut at: usize = 0
+    while at < lenof dst do
+        n := try tls.read(keys, link, dst[at..<lenof dst])
+        fail invalid when n == 0
+        at += n
+    end while
+end fill
+
+preface: []u8 = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+
+start: (inout c: connection, link: tls.transport) -> none ! failure =
+    c.initial = 65535
+    c.credit = 65535
+    c.maximum = 8
+    c.dynamic.capacity = 4096
+    if c.server then
+        mut magic: [24]u8 = zeroed
+        try fill(c.keys, link, magic)
+        fail invalid when not text.equal_bytes(magic, preface)
+        try send(c.keys, link, 4, 0, 0, [0, 3, 0, 0, 0, 8])
+    else
+        try tls.write(c.keys, link, preface)
+        try send(c.keys, link, 4, 0, 0, [0, 2, 0, 0, 0, 0])
+    end if
+end start
+
+--- Authenticate a single DNS origin on the default HTTPS port.
+public connect: (inout c: connection, link: tls.transport, entropy: []u8,
+                 root: []u8, now: i64, name: []u8) -> none ! failure =
+    fail invalid when not x509.dns(name)
+    try append_bytes(c.origin, c.used, name)
+    try tls.connect(c.keys, link, entropy, "h2", root, now, name)
+    try start(c, link)
+end connect
+
+--- Negotiate h2 with 64 fresh random bytes, a leaf-first DER chain
+--- and its Ed25519 seed.
+public accept: (inout c: connection, link: tls.transport, entropy: []u8,
+                chain: [][]u8, seed: []u8) -> none ! failure =
+    try tls.accept(c.keys, link, entropy, "h2", chain, seed)
+    c.server = true
+    try start(c, link)
+end accept
+
+--- Send GOAWAY and the TLS closing alert after the last exchange.
+public close: (inout c: connection, link: tls.transport) -> none ! failure =
+    mut msg: [8]u8 = zeroed
+    if c.server then word(msg, 0, c.high) end if
+    try send(c.keys, link, 7, 0, 0, msg)
+    try tls.close(c.keys, link)
+end close
+
+find: (inout c: connection, id: usize) -> (slot: usize) =
+    slot = 8
+    for i in usize(0)..<8 do
+        if c.streams[i].id == id and id <> 0 then
+            slot = i
+            return
+        end if
+    end for
+end find
+
+active: (inout c: connection) -> (n: usize) =
+    n = 0
+    for i in usize(0)..<8 do
+        if c.streams[i].id <> 0 then inc n end if
+    end for
+end active
+
+--- Whether another client request can start with the current settings.
+public available: (inout c: connection) -> (yes: bool) =
+    yes = not c.server and not c.draining and c.high < 0x7fffffff and active(c) < c.maximum and active(c) < 8
+end available
+
+open_stream: (inout c: connection, id: usize) -> (slot: usize) ! problem =
+    fail invalid when id <= c.high or (id & 1) == 0 or id > 0x7fffffff or c.draining
+    fail limit when not c.server and not available(c)
+    slot = 0
+    while slot < 8 and c.streams[slot].id <> 0 do inc slot end while
+    fail limit when slot == 8
+    c.high = id
+    mut fresh: channel = zeroed
+    fresh.id = id
+    fresh.credit = c.initial
+    c.streams[slot] = fresh
+end open_stream
+
+retire: (inout s: channel) -> none =
+    if s.tx.done and s.rx.done then s.id = 0 end if
+end retire
+
+finish: (inout d: direction, last: bool) -> none ! invalid =
+    if last then
+        fail invalid when d.known and d.left <> 0 and not d.no_body
+        d.done = true
+    end if
+end finish
+
+account: (inout d: direction, n: usize, last: bool) -> none ! invalid =
+    fail invalid when not d.started or d.done or (d.no_body and n > 0)
+    if d.known then
+        fail invalid when u64(n) > d.left
+        d.left -= u64(n)
+    end if
+    try finish(d, last)
+end account
+
+--- Start a request with an increasing odd ID, respond, or send trailers.
+public headers: (inout c: connection, link: tls.transport, id: usize,
+                 inout h: fields, last: bool) -> none ! failure =
+    mut slot := find(c, id)
+    if slot == 8 then
+        fail invalid when c.server
+        slot = try open_stream(c, id)
+    end if
+    s := addr c.streams[slot]
+    try validate(s.val.tx, s.val.head, h, not c.server, last, c.origin[0..<c.used])
+    n := try encode(c.block, h)
+    mut flags: u8 = 4
+    if last then flags = 5 end if
+    try send(c.keys, link, 1, flags, id, c.block[0..<n])
+    retire(s.val)
+end headers
+
+--- Write at most one frame. A short count leaves END_STREAM pending.
+--- For nonempty input zero means blocked. Drive receive or another stream.
+public write: (inout c: connection, link: tls.transport, id: usize,
+               data: []u8, last: bool) -> (n: usize) ! failure =
+    slot := find(c, id)
+    fail invalid when slot == 8
+    s := addr c.streams[slot]
+    fail invalid when not s.val.tx.started or s.val.tx.done
+    n = 0
+    if lenof data > 0 and (s.val.credit <= 0 or c.credit == 0) then return end if
+    n = lenof data
+    if n > 16384 then n = 16384 end if
+    if i64(n) > c.credit then n = usize(c.credit) end if
+    if n > 0 and i64(n) > s.val.credit then n = usize(s.val.credit) end if
+    mut flags: u8 = 0
+    if n == lenof data and last then flags = 1 end if
+    try account(s.val.tx, n, flags == 1)
+    try send(c.keys, link, 0, flags, id, data[0..<n])
+    c.credit -= i64(n)
+    s.val.credit -= i64(n)
+    retire(s.val)
+end write

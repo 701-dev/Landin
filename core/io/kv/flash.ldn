@@ -1,0 +1,140 @@
+import core/mem
+
+--- Exclusive NOR region starting erased. Page numbers count 256 bytes,
+--- sector numbers 4096. Operations finish durably in order and retain
+--- no buffers. A cut may set any subset of the erased sector's bits or
+--- clear any subset of the programmed page's requested bits.
+public nor: type = concept (provider: type)
+    --- Read one page.
+    fetch: (self: provider, page: usize, into: []mut u8) -> none ! device_error
+    --- Set one sector to all ones.
+    erase: (self: provider, sector: usize) -> none ! device_error
+    --- Write one freshly erased page.
+    program: (self: provider, page: usize, data: []u8) -> none ! device_error
+end nor
+
+--- Erase attempts since initialization, including failed calls. Keep
+--- across reopens. Index by physical sector within the reserved region.
+public wear: type = struct
+    attempts: [16]u32
+end wear
+
+--- Two banks of one to eight sectors each. Eight fits every block
+--- image. Smaller banks can return device_error before erasing when
+--- the seven blocks' nonzero prefixes exceed the available pages.
+public flash: type = struct
+    chip: any nor
+    sectors_per_bank: usize
+    counts: ptr mut wear
+end flash
+
+directory: type = struct
+    bank: usize
+    generation: u8
+    pages: [7]u8
+end directory
+
+--  Each header byte has its complement. No proper subset of the
+--  transitions from or toward erased can give another valid pair.
+current: (dev: flash, buf: []mut u8) -> (live: directory) ! device_error =
+    n := dev.sectors_per_bank
+    fail device_error when n == 0 or n > 8
+    mut found := false
+    live = zeroed
+    for bank in usize(0)..<2 do
+        try dev.chip.fetch(bank * n * 16, buf)
+        mut valid := true
+        for i in usize(0)..<8 do
+            if buf[i] <> 255 - buf[8 + i] then
+                valid = false
+            end if
+        end for
+        if valid then
+            fail device_error when buf[0] > 3 or usize(buf[0]) % 2 <> bank
+            --  Consecutive generations modulo four, even across wrap.
+            if not found or
+                (live.generation + 1) % 4 == buf[0] then
+                found = true
+                live.bank = bank
+                live.generation = buf[0]
+                mut total: usize = 0
+                for i in usize(0)..<7 do
+                    fail device_error when buf[i + 1] > 16
+                    live.pages[i] = buf[i + 1]
+                    total += usize(buf[i + 1])
+                end for
+                fail device_error when total >= n * 16
+            end if
+        end if
+    end for
+end current
+
+first_page: (dev: flash, live: directory, index: usize) -> (page: usize) =
+    page = live.bank * dev.sectors_per_bank * 16 + 1
+    for i in usize(0)..<index do
+        page += usize(live.pages[i])
+    end for
+end first_page
+
+flash_read: (dev: flash, index: usize, into: []mut u8) -> none ! device_error =
+    fail device_error when index >= 7 or lenof into <> 4096
+    live := try current(dev, into[0..<256])
+    start := first_page(dev, live, index)
+    count := usize(live.pages[index])
+    for i in usize(0)..<count do
+        try dev.chip.fetch(start + i, into[i * 256..<(i + 1) * 256])
+    end for
+    mem.fill(into[count * 256..<4096], 0)
+end flash_read
+
+flash_write: (dev: flash, index: usize, data: []u8) -> none ! device_error =
+    fail device_error when index >= 7 or lenof data <> 4096
+    mut scratch: [256]u8 = zeroed
+    buf := scratch[0..<256]
+    live := try current(dev, buf)
+    mut next := live
+    next.bank = 1 - live.bank
+    next.generation = (live.generation + 1) % 4
+    mut used: usize = 4096
+    while used > 0 and data[used - 1] == 0 do
+        dec used
+    end while
+    next.pages[index] = u8((used + 255) / 256)
+    n := dev.sectors_per_bank
+    first := next.bank * n
+    fail device_error when first_page(dev, next, 7) > (first + n) * 16
+    --  Invalidate the stale header before touching later sectors.
+    for sector in first..<first + n do
+        fail device_error when dev.counts.val.attempts[sector] == 4294967295
+        inc dev.counts.val.attempts[sector]
+        try dev.chip.erase(sector)
+    end for
+    mut page := first * 16 + 1
+    for block in usize(0)..<7 do
+        source := first_page(dev, live, block)
+        for i in usize(0)..<usize(next.pages[block]) do
+            if block == index then
+                try dev.chip.program(page, data[i * 256..<(i + 1) * 256])
+            else
+                try dev.chip.fetch(source + i, buf)
+                try dev.chip.program(page, buf)
+            end if
+            inc page
+        end for
+    end for
+    mem.fill(buf, 255)
+    buf[0] = next.generation
+    for i in usize(0)..<7 do
+        buf[i + 1] = next.pages[i]
+    end for
+    for i in usize(0)..<8 do
+        buf[8 + i] = 255 - buf[i]
+    end for
+    try dev.chip.program(first * 16, buf)
+end flash_write
+
+flash_flush: (dev: flash) -> none ! device_error =
+    _ = dev
+end flash_flush
+
+flash is blocks (read: flash_read, write: flash_write, flush: flash_flush)

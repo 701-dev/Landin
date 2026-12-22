@@ -19,6 +19,56 @@ BOARD = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOARD)
 
 
+class FlashRecovery(unittest.TestCase):
+    def test_load_failure_after_launch_settles_before_unlock(self):
+        spec = importlib.util.spec_from_file_location(
+            'flash_check', BOARD.HERE / 'flash-test/check.py')
+        flash = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(flash)
+        events = []
+        failure = flash.common.Failed('USB completion check failed')
+        probe = mock.Mock()
+
+        @contextlib.contextmanager
+        def lock(_):
+            events.append('lock')
+            try:
+                yield
+            finally:
+                events.append('unlock')
+
+        def launch(*_):
+            events.append('started')
+            raise failure
+
+        def settle(seconds):
+            self.assertTrue(flash.common._UNINTERRUPTED[0])
+            events.append(('settle', seconds))
+
+        args = SimpleNamespace(erase_last_8k=True, image_sha256='digest')
+        with contextlib.ExitStack() as stack:
+            patch = stack.enter_context
+            patch(mock.patch.multiple(
+                flash.common, RIG_STATE=flash.common.SYSTEM_STATE,
+                sha=lambda _: 'digest', validate_ram_image=mock.Mock(),
+                elf_symbols=lambda _: {'flash_result': 0x20000000},
+                verify_ram_helper=mock.Mock(), rig_lock=lock,
+                cascade_root=lambda: '7-2', off_cascade=mock.Mock(),
+                usb_identity=lambda _: flash.common.CASCADE_HUB, ram_load=launch))
+            patch(mock.patch.multiple(flash.rig, probehive_files=mock.Mock(),
+                                      verify=lambda _: {'arty': {}}))
+            patch(mock.patch.object(flash, 'resident', return_value=[(flash.BASE, b'ABCD')]))
+            patch(mock.patch.object(flash.board, 'probe', return_value=probe))
+            patch(mock.patch.object(flash.time, 'sleep', settle))
+            probe.read_bytes.return_value = b'ABCD'
+            with self.assertRaises(flash.common.Failed) as raised:
+                flash.check(args, mock.Mock(), {})
+        self.assertIs(raised.exception, failure)
+        self.assertEqual(events, ['lock', 'started', ('settle', 30), 'unlock'])
+        probe.read_words.assert_not_called()
+        probe.read_bytes.assert_called_once_with('before-0', flash.BASE, 4)
+
+
 class Hub:
     """uhubctl as the tool sees it: a status listing, and every call kept."""
     def __init__(self, status):

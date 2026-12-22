@@ -1292,6 +1292,10 @@ module, and no `core` module is in an import cycle or reaches half of
   Callers supply the byte stride and all storage. `runtime/codec-png`
   checks all five filters against libpng pixels, and
   `runtime/library-shared-png` checks the header on Cortex-M0.
+  [`core/graphics`](library.md#coregraphics) replays polygons, rectangular
+  clips, isolated layers, masks and images into straight RGBA8 rows.
+  `runtime/graphics` compares full and strip replay with PNG references.
+  `runtime/library-shared-graphics` draws a clipped triangle.
 - **Compression.** [`core/compress`](library.md#corecompress) streams raw
   DEFLATE, zlib and gzip through `core/io`. The encoder emits fixed
   Huffman blocks. The decoder accepts stored, fixed and dynamic blocks,
@@ -1451,10 +1455,11 @@ providers are `core/io/fake`'s, each named for what it fakes.
 | programs | starts a program by its path with the arguments and environment its parent builds, in the parent's working directory or another (D2534), each standard stream inherited, discarded or piped; reads its output and errors together while it runs, and waits for it to exit with a code or be ended by a signal; `find_program` finds a name on a `PATH` value as a shell does (D2535) | scripted programs, each in a directory |
 | clocks, in `core/time` | a monotonic clock with sleeping and a wall clock, with time in nanoseconds in a `u64` and no floating point; on Linux the clock is read through the vDSO the auxiliary vector names, falling back to the system call | `fake.clock`, a manual clock |
 | entropy | the system's entropy | `fake.entropy`, scripted entropy |
-| [Key-value storage](library.md#coreiokv) | exclusive transactions over seven 4 KiB blocks, two snapshots and a [hosted file adapter](library.md#hosteddisk) | [write and flush interruptions, disk reopen](../compiler/tests/fixtures/runtime/kv-recovery/main.ldn) |
+| [Key-value storage](library.md#coreiokv) | exclusive transactions over seven 4 KiB blocks, two snapshots, a [hosted file adapter](library.md#hosteddisk) and NOR flash with erase counts | [write and flush interruptions, disk reopen](../compiler/tests/fixtures/runtime/kv-recovery/main.ldn), [flash model](../compiler/tests/fixtures/runtime/flash-recovery/main.ldn) |
 | [SQL](library.md#hostedsql) with [SQLite](library.md#hostedsqlite), [PostgreSQL](library.md#hostedpostgres) or [ODBC](library.md#hostedodbc) | prepared statements, copied parameters and columns, transactions, SQLite lock contention, PostgreSQL verified TLS and cancellation, and ODBC capabilities and SQLSTATE | [SQLite](../compiler/tests/sqlite.sh), [PostgreSQL](../compiler/tests/postgres.sh) and [two ODBC drivers](../compiler/tests/odbc.sh) on Linux x86-64 |
+| [HTTP/2](library.md#hostedhttp2), in `hosted/http2` | TLS negotiation, HPACK, eight concurrent streams and per-stream and connection flow control | both roles against hyper-h2, stalled streams and malformed frames |
 | [HTTPS](library.md#hostedhttps), in `hosted/https` | HTTP/1.1 over TLS 1.3, DNS name verification, one origin per client connection and sequential reuse | blocking and event providers against OpenSSL and GnuTLS |
-| [HTTP/1.1](library.md#hostedhttp), in `hosted/http` | client and server on connected streams, pipelining, keep-alive, fixed-length, chunked and close-delimited bodies, bounded heads, strict framing checks, method and path routing and streaming multipart uploads to per-part writers | `io.memory` with short reads and writes |
+| [HTTP/1.1](library.md#hostedhttp), in `hosted/http` | client and server on connected streams, pipelining, keep-alive, fixed-length, chunked and close-delimited bodies, bounded heads, strict framing checks, method and path routing, streaming multipart uploads, WebSocket server upgrades and bounded server-sent events | `io.memory` with short reads and writes, [streaming fixture](../compiler/tests/fixtures/runtime/http-socket/main.ldn) for frame checks and enqueue during flush, [Firefox peer](../compiler/tests/http/browser.py) for fragmentation, controls and event replay |
 | network, in `core/net` | TCP and UDP over IPv4 and IPv6 that listen, accept, connect, send and receive, blocking the thread over `hosted/blocking` and letting other fibres run over `hosted/events`; address values read from and written to their text, an IPv6 address's zone among it, `fe80::1%eth0`, which the hosted providers turn into the interface's number and back (D581); time limits whose passing is an atom, a connection's own among them (D580); a connection read and written as a file, a line reader and a buffered writer among them; a host name resolved to its addresses by the system's resolver, or from `/etc/hosts` and the name servers of `/etc/resolv.conf` by a static Linux program itself (D3075), and a connection by name that tries each address in turn (D3076); socket options set and read back, address and port reuse, keepalive and its spans, buffer sizes, broadcast, IPv6 only, hop limits and linger among them, with multicast groups joined and left (D3074); Unix-domain sockets at a path, streams on every hosted system and datagrams on all but Windows (D3077) | `fake.network`, loopback addresses in the caller's buffers, with names from a hosts file's text, options kept and read back, Unix-domain paths and multicast groups (D3078), whose calls take turns where they would wait when it is given a `fibre.turns`, beside a `fake.clock` whose sleepers it waits for (D483, D493) |
 | file system | opening with options, appending and exclusive creation among them, and a directory opened as a file refused as `io.is_a_directory`; renaming that replaces a taken name in one step; a status of size, kind, modification time, a read-only flag and whether a file is executable (D2535); read-only files, synchronizing, truncation, reading and writing at an offset; temporary files created exclusively under names drawn from entropy; the working directory's path | `fake.volume`, over the caller's nodes |
 | terminals | detection and size, plus [hosted/lineedit](library.md#hostedlineedit) for interactive UTF-8 editing, searchable history and Tab completion on native hosts | `fake.terminals` for detection and size, a POSIX pseudo-terminal for editing |
@@ -1736,8 +1741,10 @@ buffer, as `core`'s is.
   rounds once, and a parameter outside its domain gives NaN (D3853).
   `numeric/statistics` has streaming and two-pass moments and covariances in
   accumulators whose empty value is `zeroed` (D3836), with SciPy's edge
-  values and adjusted skewness and kurtosis (D3837); quantiles of sorted
-  data and histograms, NumPy's exactly (D3838); the one-sample, paired,
+  values and adjusted skewness and kurtosis (D3837). It computes weighted
+  means and central sums through the fourth power, skipping zero weights.
+  Type-7 quantiles take sorted data or sort a copy in caller scratch.
+  Quantiles and histograms follow NumPy (D3838). Tests include the one-sample, paired,
   pooled and Welch t-tests and the chi-squared tests of fit and of
   independence, held to SciPy's definitions at 40 digits (D3846); the
   Mann–Whitney, Wilcoxon, Kruskal–Wallis and Spearman rank tests in the
@@ -1748,8 +1755,8 @@ buffer, as `core`'s is.
   least-squares regression by Householder QR with standard errors, R² and
   F, beside the straight line through pairs (D3850). The exact
   small-sample distributions of the Wilcoxon, Kruskal–Wallis and Spearman
-  statistics, the multivariate normal's distribution function, weighted
-  statistics, quantiles of unsorted data and F with infinite degrees are
+  statistics, the multivariate normal's distribution function and F with
+  infinite degrees are
   not covered.
 - **Learning from data.** `numeric/learn` takes samples by features as a
   `numeric/dense` matrix, classes counted from 0, generic over `f32` and

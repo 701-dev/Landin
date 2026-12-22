@@ -3055,13 +3055,23 @@ run 50942301353 passed.
 
 ### R33.50 — HTTP/2
 
-Status: planned
+Status: complete
 Depends on: R33.40
 
 Add negotiated HTTP/2 with HPACK, stream multiplexing and flow control.
 
 Exit evidence: interoperate in both roles, run protocol conformance cases
 and show a stalled stream leaves others progressing within memory limits.
+
+Done: `hosted/http2` negotiates h2 over TLS and multiplexes eight streams.
+The duplex peer exchanged requests and responses with hyper-h2 in both
+roles. With stream 1 stalled, stream 3 completed before stream 1 resumed
+and finished. Both roles rejected malformed input across 35 peer cases.
+Module tests cover RFC 7541 Huffman examples and table eviction. Review
+fixed idle even-stream controls, request target validation, GOAWAY bounds,
+status 205, HPACK size updates and retries after partial grants. SR-4492
+records the synchronous write constraint, recovery and request limits.
+Batch gate run 50972808324 passed.
 
 ### R33.60 — Routing and multipart bodies
 
@@ -3081,13 +3091,21 @@ remaining HTTP limits. Batch gate run 50914137991 passed.
 
 ### R33.70 — WebSockets and server-sent events
 
-Status: planned
+Status: complete
 Depends on: R33.40
 
 Add WebSocket upgrades and SSE event streams over HTTP/1.1.
 
 Exit evidence: exchange fragmented messages and control frames with a browser.
 Reconnect an SSE reader by event ID and bound queues for slow readers.
+
+Done: `hosted/http` switches a GET to WebSocket framing without losing
+buffered bytes. Firefox received fragmented text with an intervening
+ping, returned a pong and completed the close handshake. EventSource
+reconnected after ID 41 and received event 42. The runtime fixture
+checks 64-bit lengths, rejects malformed controls before reading the
+mask and verifies that a slow writer preserves events queued during a
+flush by taking its own copy first. Batch gate run 50972808324 passed.
 
 ### R33.80 — Compression
 
@@ -3265,7 +3283,7 @@ published tolerances across block boundaries and reject truncated channels.
 
 ### R33.150 — Graphics
 
-Status: planned
+Status: complete
 Depends on: R33.130
 
 Rasterize clipped paths and composite layers into supplied image buffers.
@@ -3283,6 +3301,15 @@ and replay it into a full image and into strips with identical pixels.
 Composite a mask and an image across a clip edge at a fractional position
 with guard pixels untouched. Refuse a list one command short of the scene,
 leaving the target unchanged or reporting how far it got.
+
+Done: `core/graphics` replays bounded commands into strided RGBA8.
+`runtime/graphics` compares a Cairo polygon PNG and a layered scene
+PNG, checks fractional mask and image edges, padding and empty clips,
+and matches full replay to four strips. A list one command short
+reports its count and cannot replay the unfinished layer.
+`runtime/library-shared-graphics` checks diagonal coverage on a triangle.
+The module guide now names the exact example link label the site needs.
+Batch gate run 50972808324 passed.
 
 ### R33.160 — Unicode text and regex
 
@@ -3355,13 +3382,20 @@ problems and distinguish iteration limits from convergence.
 
 ### R33.190 — Statistics
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Add weighted moments and unsorted quantiles.
 
 Exit evidence: compare statistics with exact rational examples and check
 zero weights, empty samples and tied observations.
+
+Done: `numeric/statistics` computes weighted central sums through the
+fourth power and sorts a copy in caller scratch for type-7 quantiles.
+Both widths match Python fractions and independently sorted ranks,
+including ties. The fixtures cover empty samples, zero and invalid
+weights, a masked NaN and the scratch boundary. Batch gate run
+50972808324 passed.
 
 ### R33.200 — Big integers
 
@@ -3407,13 +3441,21 @@ report truncated input without publishing partial results.
 
 ### R33.240 — Flash storage
 
-Status: planned
+Status: complete
 Depends on: R33.90
 
 Adapt the block contract to erase-before-write flash with wear accounting.
 
 Exit evidence: replay interrupted updates on a flash model and verify
 recovery and erase counts on a named board using reserved test storage.
+
+Done: `core/io/kv` alternates NOR banks and counts erase attempts by
+sector. The model reopened and reused 144 interrupted updates. On the
+Pico H, Q-1458 reserved the last 8 KiB. Interrupting before and after
+header publication recovered revisions one and two. SWD confirmed both
+sectors, six adapter erases per sector plus one preparation erase each,
+and an unchanged resident image ([record](environments/boards/rp2040/flash-test/evidence.json)).
+Gate run 51028276996 and boards run 51028284073 passed.
 
 ### R33.250 — Embedded networking
 
