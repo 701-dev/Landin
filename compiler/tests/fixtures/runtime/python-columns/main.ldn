@@ -51,6 +51,12 @@ public main: () -> (code: i32) =
         end
         return when not cut or keys[0].value <> 7 or xs[1].value <> 8.0
     end for
+    small: [2]python.column = [python.integers(keys), python.reals(xs[0..<1])]
+    short = false
+    _ = python.decode(frame, small) else (e)
+        short = e == python.short_buffer
+    end
+    return when not short or keys[0].value <> 7 or xs[1].value <> 8.0
     frame[41] = 2
     mut bad := false
     _ = python.decode(frame, columns) else (e)

@@ -7543,9 +7543,8 @@ or `python.malformed`. A short Landin destination gives
 [Executable example](../compiler/tests/fixtures/runtime/python-columns/main.ldn)
 
 The pipe example reads to EOF, stages up to 65,536 bytes in each
-direction and writes
-only after successful conversion. Discard stdout on a nonzero exit,
-since a write can fail partway through. Run the
+direction and writes only after successful conversion. Discard stdout
+on a nonzero exit, since a write can fail partway through. Run the
 [Python test](../compiler/tests/python_columns.py) from the checkout
 with `python3 compiler/tests/python_columns.py refine` and a built
 compiler on PATH.

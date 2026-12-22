@@ -1752,7 +1752,8 @@ buffer, as `core`'s is.
   counts and weighted means by group in caller storage.
   [hosted/python](library.md#hostedpython) exchanges nullable signed
   64-bit and binary64 columns with a Python process. The
-  [pipe test](../compiler/tests/python_columns.py) checks a fixed byte
+  [pipe test](../compiler/tests/python_columns.py) runs in the native CLI
+  tests in the compiler-checks and release lanes. It checks a fixed byte
   vector, both numeric widths and rejection of every truncated prefix.
   `numeric/statistics` has streaming and two-pass moments and covariances in
   accumulators whose empty value is `zeroed` (D3836), with SciPy's edge

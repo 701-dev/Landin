@@ -32,16 +32,22 @@ def encode(schema, columns):
 def decode(schema, frame):
     """Return lists of nullable cells only after the whole frame succeeds."""
     tags = _schema(schema)
+    frame = memoryview(frame).cast("B")
     if len(frame) < _HEADER.size:
         raise EOFError("truncated header")
     magic, count, rows = _HEADER.unpack_from(frame)
     if magic != b"LDC1" or count != len(tags):
         raise ValueError("unexpected format or column count")
     at = _HEADER.size + count
-    if len(frame) < at + 9 * rows * count:
+    if len(frame) < at:
+        raise EOFError("truncated schema")
+    if frame[_HEADER.size:at] != tags:
+        raise ValueError("wrong schema")
+    size = at + 9 * rows * count
+    if len(frame) < size:
         raise EOFError("truncated columns")
-    if len(frame) != at + 9 * rows * count or frame[_HEADER.size:at] != tags:
-        raise ValueError("wrong schema or trailing bytes")
+    if len(frame) != size:
+        raise ValueError("trailing bytes")
     columns = []
     for tag in schema:
         mask = frame[at:at + rows]
