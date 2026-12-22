@@ -178,9 +178,12 @@ class Report(unittest.TestCase):
         family = erasure.Family("only", "Only", [erasure.Entry("e", "", [])])
         args = types.SimpleNamespace(refine=None, target=[target], all=False)
         with mock.patch.object(erasure, "families", return_value=[family]), \
-                mock.patch.object(erasure, "report_rows", return_value=rows), \
+                mock.patch.object(erasure, "report_rows", return_value=rows) as scan, \
                 mock.patch("sys.stdout"):
-            return erasure.report(args)
+            status = erasure.report(args)
+            for profile in erasure.PROFILES:
+                scan.assert_any_call(args.refine, family, target, profile, mock.ANY, erasure.ROOT)
+            return status
 
     def test_a_copy_passes(self):
         self.assertEqual(self.run_report(

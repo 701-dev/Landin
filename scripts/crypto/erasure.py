@@ -1316,7 +1316,7 @@ def report(args):
         for family in families():
             for target in args.target or HOSTED:
                 for profile in PROFILES:
-                    rows = report_rows(args.refine, family, target, profile, work)
+                    rows = report_rows(args.refine, family, target, profile, work, ROOT)
                     #  The control counts only as a contiguous copy in the
                     #  region; a floor failure fails whichever entry it is.
                     if not any(r[0] == "control" and r[2].startswith("copy in the region")
