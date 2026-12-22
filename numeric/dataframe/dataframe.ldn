@@ -46,7 +46,7 @@ public filter: (mask: []cell(bool), rows: []mut usize) -> (n: usize) ! data.full
     end for
 end filter
 
---- Row indices into the two input tables. A missing rhs marks an unmatched left row.
+--- Input row indices. A null rhs marks an unmatched left row.
 public pair: type = struct
     lhs: usize
     rhs: cell(usize)
@@ -76,7 +76,7 @@ public join: (a: []cell(i64), b: []cell(i64), keep_left: bool,
     end for
 end join
 
---- Counts of all rows and present values, total paired weight and nullable weighted mean.
+--- Row and value counts, paired weight and nullable weighted mean.
 public summary: type = struct
     key: cell(i64)
     rows: usize
