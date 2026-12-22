@@ -1,0 +1,73 @@
+--  Python's minimal big-endian two's complement encodings, each prefixed
+--  by its length. See compiler/tests/big/README.md for the generator.
+import core/arena
+import core/big
+import core/bits
+import core/cmp
+import core/mem
+
+mut backing: [1024]u8 = zeroed
+cases: [447]u8 = [1, 0, 1, 1, 1, 2, 1, 254, 1, 255, 1, 0, 1, 127, 2, 0, 128, 2, 0, 129, 2, 255, 127, 1, 128, 1, 129, 2, 127, 255, 3, 0, 128, 0, 3, 0, 128, 1, 3, 255, 127, 255, 2, 128, 0, 2, 128, 1, 4, 127, 255, 255, 255, 5, 0, 128, 0, 0, 0, 5, 0, 128, 0, 0, 1, 5, 255, 127, 255, 255, 255, 4, 128, 0, 0, 0, 4, 128, 0, 0, 1, 5, 0, 255, 255, 255, 255, 5, 1, 0, 0, 0, 0, 5, 1, 0, 0, 0, 1, 5, 254, 255, 255, 255, 255, 5, 255, 0, 0, 0, 0, 5, 255, 0, 0, 0, 1, 8, 127, 255, 255, 255, 255, 255, 255, 255, 9, 0, 128, 0, 0, 0, 0, 0, 0, 0, 9, 0, 128, 0, 0, 0, 0, 0, 0, 1, 9, 255, 127, 255, 255, 255, 255, 255, 255, 255, 8, 128, 0, 0, 0, 0, 0, 0, 0, 8, 128, 0, 0, 0, 0, 0, 0, 1, 9, 0, 255, 255, 255, 255, 255, 255, 255, 255, 9, 1, 0, 0, 0, 0, 0, 0, 0, 0, 9, 1, 0, 0, 0, 0, 0, 0, 0, 1, 9, 254, 255, 255, 255, 255, 255, 255, 255, 255, 9, 255, 0, 0, 0, 0, 0, 0, 0, 0, 9, 255, 0, 0, 0, 0, 0, 0, 0, 1, 16, 127, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 17, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 17, 255, 127, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 16, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 17, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 17, 254, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 17, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+
+check: (provider: type is mem.allocator, memory: provider, value: big.integer,
+        expected: []u8, order: bits.byte_order) -> (yes: bool) ! mem.out_of_memory =
+    yes = false
+    mut buffer: [20]u8 = zeroed
+    n: usize = lenof expected
+    return when big.signed_byte_length(value) <> n
+    mut refused: bool = false
+    big.write_signed_bytes(buffer[0..<n - 1], value, order) else begin refused = true end
+    return when not refused
+    for byte in buffer do
+        return when byte <> 0
+    end for
+    mut decoded := big.new()
+    defer big.release(decoded, memory)
+    for extra in usize(0)..<3 do
+        width: usize = n + extra
+        try big.write_signed_bytes(buffer[0..<width], value, order)
+        for i in usize(0)..<width do
+            at: usize = if order == bits.big then i else width - 1 - i end if
+            pad: u8 = if expected[0] >= 128 then 255 else 0 end if
+            want: u8 = if i < extra then pad else expected[i - extra] end if
+            return when buffer[at] <> want
+        end for
+        try big.set_signed_bytes(decoded, memory, buffer[0..<width], order)
+        return when big.compare(decoded, value) <> cmp.equal
+    end for
+    try big.set_signed_bytes(decoded, memory, buffer[0..<0], order)
+    yes = big.compare(decoded, big.new()) == cmp.equal
+end check
+
+run: (provider: type is mem.allocator, memory: provider) -> (yes: bool) ! mem.out_of_memory =
+    yes = false
+    mut value := big.new()
+    mut offset := big.new()
+    mut at: usize = 0
+    powers: [9]usize = [0, 7, 15, 31, 32, 63, 64, 127, 128]
+    signs: [2]i64 = [1, -1]
+    for k in powers do
+        for sign in signs do
+            for delta in i64(-1)..<2 do
+                try big.set_i64(value, memory, sign)
+                try big.shift_left(value, memory, value, k)
+                try big.set_i64(offset, memory, delta)
+                try big.add(value, memory, value, offset)
+                n: usize = usize(cases[at])
+                inc at
+                expected: []u8 = cases[at..<at + n]
+                return when not try check(memory, value, expected, bits.big)
+                return when not try check(memory, value, expected, bits.little)
+                at = at + n
+            end for
+        end for
+    end for
+    yes = at == lenof cases
+end run
+
+public main: () -> (code: i32) =
+    mut space: arena.space = zeroed
+    memory := arena.over_unchecked(space, addr backing[0], 1024)
+    ok := run(memory) else false
+    code = if ok then 42 else 1 end if
+end main
