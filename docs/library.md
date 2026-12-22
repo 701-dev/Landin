@@ -36,6 +36,7 @@ module's own section follows them, grouped by namespace.
 | Test a program: its test routines, fakes of the system, and allocation failures | [core/test](../core/test), [core/io/fake](../core/io/fake), [core/fault](../core/fault) |
 | Open sockets and resolve names | [core/net](../core/net) |
 | Save settings in one transaction | [core/io/kv](../core/io/kv) and [hosted/disk](../hosted/disk) |
+| Read and write MongoDB documents | [hosted/mongodb](../hosted/mongodb) |
 | Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite), [hosted/postgres](../hosted/postgres) or [hosted/odbc](../hosted/odbc) |
 | Edit a command line with history and Tab completion | [hosted/lineedit](../hosted/lineedit) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) or, over TLS, [hosted/https](../hosted/https) and [hosted/http2](../hosted/http2) |
@@ -7887,6 +7888,44 @@ or rolling back.
 [Executable example](../compiler/tests/fixtures/end-to-end/sqlite-inventory/main.ldn)
 
 The inventory client binds six values and reads them back after rollback.
+
+## hosted/mongodb
+
+Link with `--link=libc -L DIR` where DIR contains libmongoc-1.0 and
+libbson-1.0. Only programs importing the package need those libraries.
+Call `mongodb.initialize()` once before using the driver and
+`mongodb.cleanup()` once after closing all clients.
+
+Start with a zeroed `mongodb.connection` named `db`. Call
+`mongodb.open(db, uri, database, collection)` and defer `mongodb.close(db)`.
+Use one thread per handle and never copy a live handle. The URI, database
+and collection take up to 8191, 63 and 255 bytes respectively, without
+embedded zeros. The driver handles TLS, authentication and server selection
+on demand. For a local standalone server use
+`mongodb://127.0.0.1:27017/?directConnection=true`. For a router use its
+MongoDB URI without the direct option. Choose TLS settings in the URI.
+
+Pass complete BSON documents to `insert_one(db, document)`,
+`update_one(db, filter, changes)` and `delete_one(db, filter)`. Use update
+operators such as `$set` in changes. Writes report driver success even
+when no document matched. An acknowledged duplicate key gives
+`mongodb.duplicate_key`. To build a document, pass Extended JSON and a
+byte buffer to `mongodb.encode` and use the first returned number of bytes.
+
+Call `mongodb.find(db, filter, batch)` with a positive batch size and
+defer `mongodb.finish(db)` for early exits. You can reuse the filter
+buffer immediately. Each `mongodb.next(db, buffer)` copies one BSON
+document and returns its byte count. The bytes survive cursor advance
+and close. Retry `mongodb.short_buffer` with more room. Zero means the
+cursor is exhausted. Finish one query before starting another.
+
+The example runs against temporary loopback servers. After building
+refine in the pinned Linux x86-64 shell, put MongoDB 8.0's `mongod` and
+`mongos` on PATH and
+PyMongo on PYTHONPATH. Run `python3 compiler/tests/mongodb.py DIR` with
+the same library directory you use for linking.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/mongodb-documents/main.ldn)
 
 ## hosted/odbc
 
