@@ -186,15 +186,17 @@ it names.
 | subject | where |
 | --- | --- |
 | projects and packages | [starting a project](docs/starting.md), then [the manual's project commands](docs/refine.md#projects-and-packages) |
-| images | [Read and write PNG](docs/library.md#corepng) with padding between rows |
+| images | [Read and write PNG](docs/library.md#corepng) with padding between rows and [draw clipped paths, images and masks](docs/library.md#coregraphics) |
 | compression | [Raw DEFLATE, zlib and gzip](docs/library.md#corecompress) with an output limit you choose |
 | data formats | readers and writers that the formats share within each one's limits, [`core/data`](docs/library.md#coredata), streaming values or keeping a tree in storage you supply, with [JSON](docs/library.md#corejson), [XML](docs/library.md#coredataxml), [TOML](docs/library.md#coretoml), [CSV](docs/library.md#corecsv), [CBOR](docs/library.md#corecbor), [MessagePack](docs/library.md#coremsgpack) and [YAML block input](docs/library.md#coreyaml), plus [Protocol Buffers wire fields](docs/library.md#coreprotobuf); fixed-width and variable-length (LEB128) integers in [`core/bits`](docs/library.md#corebits) |
 | dates and time zones | [`core/date`](docs/library.md#coredate) and [`core/date/tz`](docs/library.md#coredatetz) |
 | cryptography | hashes in [`core/sha2`](docs/library.md#coresha2), [`core/sha3`](docs/library.md#coresha3) and [`core/blake3`](docs/library.md#coreblake3); [HMAC generation and verification](docs/library.md#corehmac) and [HKDF](docs/library.md#corehkdf); [ChaCha20-Poly1305](docs/library.md#corechacha) and [AES-GCM](docs/library.md#coregcm); [X25519 and Ed25519](docs/library.md#corecurve25519), [Ed25519 certificate paths](docs/library.md#corex509) and [TLS 1.3 streams](docs/library.md#coretls); and [how secret-dependent code is checked](docs/crypto-verification.md) |
 | Durable settings | [Binary keys and values](docs/library.md#coreiokv) with atomic commits, recovery and a [file adapter](docs/library.md#hosteddisk) |
+| Documents | [MongoDB](docs/library.md#hostedmongodb) with BSON documents and batched queries |
 | SQL | [Statements and transactions](docs/library.md#hostedsql) with optional [SQLite](docs/library.md#hostedsqlite), [PostgreSQL](docs/library.md#hostedpostgres) and [ODBC](docs/library.md#hostedodbc) drivers |
+| CouchDB | [Document reads, revision-checked writes and Mango queries](docs/library.md#hostedcouchdb) |
 | Terminal input | [`hosted/lineedit`](docs/library.md#hostedlineedit) edits UTF-8 by grapheme cluster, searches history and calls your Tab completer. Pipes supply plain lines. |
-| HTTP | [`hosted/http`](docs/library.md#hostedhttp): HTTP/1.1 clients and servers, [HTTPS](docs/library.md#hostedhttps), method and path routing, streaming multipart uploads |
+| HTTP | [`hosted/http`](docs/library.md#hostedhttp): HTTP/1.1 clients and servers, [HTTPS](docs/library.md#hostedhttps), [HTTP/2](docs/library.md#hostedhttp2) with multiplexed streams, method and path routing, streaming multipart uploads, WebSocket upgrades and server-sent events |
 | WebAssembly | [a first program on each of the three targets](docs/target-wasm.md), [choosing between them](docs/refine.md#webassembly) and [compiling for the browser](docs/refine.md#browser-webassembly) |
 | firmware | a first program under QEMU, and how to package it for a board, for [Cortex-M](docs/target-cortex-m.md), [RV32](docs/target-rv32.md) and [Xtensa](docs/target-xtensa.md) |
 
@@ -372,7 +374,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.50 — HTTP/2 (planned).**
+**Next roadmap item: R33.140 — Audio (planned).**
 
 ## Questions, bugs and ideas
 

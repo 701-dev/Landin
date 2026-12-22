@@ -1,0 +1,110 @@
+import compiler/tests/tls/peer
+import core/fibre
+import core/io
+import core/net
+import core/text
+import core/tls
+import hosted/events
+import hosted/http2
+
+task: type = struct
+    host: events.host
+    listener: io.file
+    server: bool
+end task
+
+exchange: (inout t: task) -> none ! ... =
+    host := t.host
+    address := try net.local_address(host, t.listener)
+    mut socket := t.listener
+    if t.server then
+        socket = try net.accept(host, t.listener)
+    else
+        socket = try net.connect(host, address)
+    end if
+    defer net.close(host, socket) else none
+    link: tls.transport = (reader: any(addr host), input: socket,
+                           writer: any(addr host), output: socket)
+    mut c: http2.connection = zeroed
+    defer http2.wipe(c)
+    -- Fixed entropy and a fixed clock only for this disposable test identity.
+    mut entropy: [64]u8 = zeroed
+    if t.server then
+        entropy[1] = 1
+        entropy[32] = 1
+        chain: [1][]u8 = [peer.leaf[0..<lenof peer.leaf]]
+        try http2.accept(c, link, entropy, chain, peer.seed)
+    else
+        try http2.connect(c, link, entropy, peer.root, peer.issued, "localhost")
+    end if
+    mut incoming: http2.fields = zeroed
+    mut outgoing: http2.fields = zeroed
+    mut body: [16384]u8 = zeroed
+    first := try http2.receive(c, link, incoming, body)
+    fail io.io_failed when first.kind <> 4
+    if not t.server then
+        try http2.add(outgoing, ":method", "GET")
+        try http2.add(outgoing, ":scheme", "https")
+        try http2.add(outgoing, ":authority", "localhost")
+        try http2.add(outgoing, ":path", "/")
+        try http2.headers(c, link, 1, outgoing, true)
+        try http2.headers(c, link, 3, outgoing, true)
+    end if
+    mut count: usize = 0
+    while count < 2 do
+        e := try http2.receive(c, link, incoming, body)
+        if e.kind <> 1 then continue end if
+        fail io.io_failed when not e.finished
+        if t.server then
+            fail io.io_failed when e.id <> 1 + count * 2
+        else
+            fail io.io_failed when e.id <> 3 - count * 2
+            field := incoming.entries[0]
+            fail io.io_failed when not text.equal_bytes(incoming.bytes[field.split..<field.last], "204")
+        end if
+        inc count
+    end while
+    if t.server then
+        try http2.add(outgoing, ":status", "204")
+        try http2.headers(c, link, 3, outgoing, true)
+        try http2.headers(c, link, 1, outgoing, true)
+        try http2.close(c, link)
+    else
+        last := try http2.receive(c, link, incoming, body)
+        fail io.io_failed when last.kind <> 7 or last.id <> 3 or last.error <> 0 or http2.available(c)
+    end if
+end exchange
+
+work: (inout t: task) -> none ! io.io_failed =
+    exchange(t) else (problem)
+        _ = problem
+        fail io.io_failed
+    end
+end work
+
+mut stacks: [2 * 1048576]u8 = zeroed
+
+run: () -> none ! ... =
+    mut state: events.space = zeroed
+    mut entries: [3]usize = zeroed
+    host := try events.over(state, entries)
+    listener := try net.listen(host, net.loopback(net.ipv4, 0))
+    defer net.close(host, listener) else none
+    mut tasks := try fibre.turns_over(failure_type: io.io_failed, runs: any(addr host),
+                                      backing: stacks, count: 2)
+    defer fibre.join(tasks) else none
+    for i in usize(0)..<2 do
+        t: task = (host: host, listener: listener, server: i == 0)
+        try fibre.admit(tasks, work, t)
+    end for
+    try fibre.join(tasks)
+end run
+
+public main: () -> (code: i32) =
+    code = 1
+    run() else (problem)
+        _ = problem
+        return
+    end
+    code = 0
+end main

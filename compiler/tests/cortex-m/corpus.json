@@ -3167,6 +3167,11 @@
       ],
       "mode": "refuse"
     },
+    "runtime/flash-recovery": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The independent NOR model keeps a full 64 KiB medium on the stack to test every logical block, exceeding the reference's 4 KiB stack."
+    },
     "runtime/flexible-member-trailing-bytes": {
       "mode": "execute"
     },
@@ -3522,6 +3527,11 @@
         }
       }
     },
+    "runtime/graphics": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The golden PNG decoder uses a static 32 KiB history. The triangle runs in runtime/library-shared-graphics."
+    },
     "runtime/greatest-common-divisor": {
       "mode": "execute"
     },
@@ -3622,6 +3632,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/http-socket": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/http-stream": {
       "codes": [
         "L0015"
@@ -3629,6 +3645,12 @@
       "mode": "refuse"
     },
     "runtime/http-upload": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/http2-events": {
       "codes": [
         "L0015"
       ],
@@ -4029,6 +4051,9 @@
     "runtime/library-shared-geometry": {
       "mode": "execute"
     },
+    "runtime/library-shared-graphics": {
+      "mode": "execute"
+    },
     "runtime/library-shared-hex": {
       "mode": "execute"
     },
@@ -4204,19 +4229,20 @@
     "runtime/library-shared-x509": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "The DER parser and Ed25519 verifier at none/off exceed the reference flash by 28,404 bytes. The other three profiles fit. The freestanding probe uses the M7 map.",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 26,497 bytes. The freestanding probe uses the M7 map.",
       "lanes": {
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: Flash overflow in bytes is 35396 at none/off, 4556 at size/off and size/auto and 2860 at speed/auto."
+          "reason": "D698: Only none/off exceeds flash, by 30,417 bytes."
         },
         "mps2-an505": {
           "mode": "limit",
-          "reason": "D698: The none/off image exceeds flash by 26340 bytes."
+          "reason": "D698: Only none/off exceeds flash, by 23,745 bytes."
         },
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: Flash overflow in bytes is 34628 at none/off, 3788 at size/off and size/auto and 2092 at speed/auto."
+          "reason": "D698: Only none/off exceeds flash, by 30,161 bytes."
         }
       }
     },

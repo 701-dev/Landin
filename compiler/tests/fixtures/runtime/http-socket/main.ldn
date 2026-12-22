@@ -1,0 +1,235 @@
+import hosted/http
+import core/io
+import core/text
+
+switch: () -> none ! ... =
+    wire: []u8 = "GET / HTTP/1.1\r\nHost: x\r\nConnection: keep-alive, , Upgrade,\r\nUpgrade: WebSocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    -- Split a UTF-8 scalar around a masked ping. All three frames arrive
+    -- with the head, so the upgraded reader must retain the unread tail.
+    frames: [22]u8 = [1, 129, 1, 2, 3, 4, 227, 137, 129, 5, 6, 7, 8, 36,
+                      128, 130, 9, 10, 11, 12, 139, 166]
+    mut bytes: [256]u8 = zeroed
+    for b, i in wire do bytes[i] = b end for
+    for b, i in frames do bytes[lenof wire + i] = b end for
+    mut space: io.memory_space = zeroed
+    mut out: [256]u8 = zeroed
+    host := io.memory_over(space, [], [], bytes[0..<lenof wire + lenof frames], out, [])
+    mut s: http.stream = zeroed
+    mut head: [256]u8 = zeroed
+    r := try http.subscribe(s, host, io.input(host), head)
+    try http.upgrade(host, io.out(host), r, head)
+    fail http.invalid when not text.equal_bytes(io.written(host), "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n")
+    mut state: http.websocket_input = zeroed
+    mut room: [3]u8 = zeroed
+    (op, size) := try http.read_socket(s, host, io.input(host), state, room)
+    fail http.invalid when op <> 9 or size <> 1 or state.control[0] <> 33
+    try http.send_frame(host, io.out(host), 10, true, state.control[0..<size])
+    (op: kind, size: n) := try http.read_socket(s, host, io.input(host), state, room)
+    fail http.invalid when kind <> 1 or n <> 3 or not text.equal_bytes(room, "€")
+end switch
+
+-- A second provider read fails. A decoder which waits for a mask after
+-- a known bad header cannot pass just because EOF also gives invalid.
+refusal: (wire: []u8, expected: http.failure) -> none ! http.invalid =
+    mut space: io.memory_space = zeroed
+    host := io.memory_over(space, [], [], wire, [], [])
+    space.fail_read_at = 2
+    mut s: http.stream = zeroed
+    mut state: http.websocket_input = zeroed
+    mut room: [3]u8 = zeroed
+    (op, size) := http.read_socket(s, host, io.input(host), state, room) else (problem)
+        fail http.invalid when problem <> expected or not state.finished or space.reads <> 1
+        (op: next, size: n) := http.read_socket(s, host, io.input(host), state, room) else (again)
+            fail http.invalid when again <> http.invalid or space.reads <> 1
+            return
+        end
+        _ = next
+        _ = n
+        fail http.invalid
+    end
+    _ = op
+    _ = size
+    fail http.invalid
+end refusal
+
+bad_frames: () -> none ! http.invalid =
+    mut pair: [2]u8 = [128, 128]
+    for i in usize(0)..<16 do
+        if (i >= 3 and i <= 7) or i > 10 then
+            pair[0] = 128 + u8(i)
+            try refusal(pair, http.invalid)
+        end if
+    end for
+    for i in usize(1)..<8 do
+        pair[0] = 129 + u8(i * 16)
+        try refusal(pair, http.invalid)
+    end for
+    plain: [2]u8 = [129, 0]
+    orphan: [2]u8 = [128, 128]
+    split: [2]u8 = [9, 128]
+    long: [4]u8 = [130, 254, 0, 125]
+    bad_text: [7]u8 = [129, 129, 0, 0, 0, 0, 255]
+    bad_close: [8]u8 = [136, 130, 0, 0, 0, 0, 3, 238]
+    try refusal(plain, http.invalid)
+    try refusal(orphan, http.invalid)
+    try refusal(split, http.invalid)
+    try refusal(long, http.invalid)
+    try refusal(bad_text, http.invalid)
+    try refusal(bad_close, http.invalid)
+    short_close: [2]u8 = [136, 129]
+    long_ping: [2]u8 = [137, 254]
+    bad_reason: [9]u8 = [136, 131, 0, 0, 0, 0, 3, 232, 255]
+    high: [3]u8 = [130, 255, 128]
+    nonminimal: [10]u8 = [130, 255, 0, 0, 0, 0, 0, 0, 255, 255]
+    huge: [10]u8 = [130, 255, 127, 255, 255, 255, 255, 255, 255, 255]
+    cumulative: [10]u8 = [2, 130, 0, 0, 0, 0, 65, 66, 128, 130]
+    try refusal(short_close, http.invalid)
+    try refusal(long_ping, http.invalid)
+    try refusal(bad_reason, http.invalid)
+    try refusal(high, http.invalid)
+    try refusal(nonminimal, http.invalid)
+    try refusal(huge, http.too_large)
+    try refusal(cumulative, http.too_large)
+end bad_frames
+
+large_frame: () -> none ! ... =
+    mut wire: [65550]u8 = zeroed
+    wire[0] = 130
+    wire[1] = 255
+    wire[7] = 1
+    wire[13] = 42
+    mut room: [65536]u8 = zeroed
+    mut out: [65546]u8 = zeroed
+    mut space: io.memory_space = zeroed
+    host := io.memory_over(space, [], [], wire, out, [])
+    mut s: http.stream = zeroed
+    mut state: http.websocket_input = zeroed
+    (op, size) := try http.read_socket(s, host, io.input(host), state, room)
+    fail http.invalid when op <> 2 or size <> 65536 or room[65535] <> 42
+    try http.send_frame(host, io.out(host), 2, true, room)
+    result := io.written(host)
+    header: [10]u8 = [130, 127, 0, 0, 0, 0, 0, 1, 0, 0]
+    fail http.invalid when lenof result <> lenof out or not text.equal_bytes(result[0..<10], header)
+    fail http.invalid when not text.equal_bytes(result[10..<lenof result], room)
+end large_frame
+
+closed: () -> none ! ... =
+    wire: [8]u8 = [136, 130, 0, 0, 0, 0, 3, 242]
+    mut out: [4]u8 = zeroed
+    mut space: io.memory_space = zeroed
+    host := io.memory_over(space, [], [], wire, out, [])
+    mut s: http.stream = zeroed
+    mut state: http.websocket_input = zeroed
+    mut room: [2]u8 = zeroed
+    (op, size) := try http.read_socket(s, host, io.input(host), state, room)
+    fail http.invalid when op <> 8 or size <> 2 or not state.finished
+    http.send_frame(host, io.out(host), 8, true, state.control[0..<size]) else (problem)
+        fail http.invalid when problem <> http.invalid or space.writes <> 0
+        try http.send_frame(host, io.out(host), 8, true, "")
+        (op: next, size: n) := http.read_socket(s, host, io.input(host), state, room) else (again)
+            fail http.invalid when again <> http.invalid or space.reads <> 1
+            return
+        end
+        _ = next
+        _ = n
+    end
+    fail http.invalid
+end closed
+
+-- Model another fibre running at the first one-byte write.
+sink_state: type = struct
+    queue: http.event_queue
+    bytes: [128]u8
+    used: usize
+end sink_state
+
+device: type = struct
+    state: ptr mut sink_state
+end device
+
+write: (self: device, opened: io.file, bytes: []u8) -> none ! io.io_failed =
+    _ = opened
+    for b in bytes do
+        fail io.io_failed when self.state.val.used == lenof self.state.val.bytes
+        self.state.val.bytes[self.state.val.used] = b
+        inc self.state.val.used
+    end for
+end write
+
+write_some: (self: device, opened: io.file, bytes: []u8) -> (count: usize) ! io.io_failed =
+    count = 0
+    return when lenof bytes == 0
+    if self.state.val.used == 0 then
+        fail io.io_failed when self.state.val.queue.used <> 0
+        http.enqueue(self.state.val.queue, "9", "later") else (problem)
+            _ = problem
+            fail io.io_failed
+        end
+    end if
+    try write(self, opened, bytes[0..<1])
+    count = 1
+end write_some
+
+device is io.writer (write: write, write_some: write_some)
+
+events: () -> none ! ... =
+    wire: []u8 = "GET /events HTTP/1.1\r\nHost: x\r\nConnection: close\r\nLast-Event-ID: 7\r\n\r\n"
+    mut space: io.memory_space = zeroed
+    mut out: [128]u8 = zeroed
+    host := io.memory_over(space, [], [], wire, out, [])
+    mut s: http.stream = zeroed
+    mut head: [128]u8 = zeroed
+    r := try http.subscribe(s, host, io.input(host), head)
+    fail http.invalid when r.websocket or not text.equal_bytes(head[r.id_first..<r.id_past], "7")
+    try http.start_events(host, io.out(host))
+    fail http.invalid when not text.equal_bytes(io.written(host), "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
+    mut state: sink_state = zeroed
+    slow: device = (state: addr state)
+    try http.enqueue(slow.state.val.queue, "8", "a\nb")
+    data: [4096]u8 = zeroed
+    http.enqueue(slow.state.val.queue, "9", data) else (problem)
+        fail http.invalid when problem <> http.too_large
+        try http.flush_events(addr slow.state.val.queue, slow, io.file(1))
+        fail http.invalid when not text.equal_bytes(state.bytes[0..<state.used], "id: 8\ndata: a\ndata: b\n\n")
+        fail http.invalid when state.queue.used == 0
+        start := state.used
+        try http.flush_events(addr slow.state.val.queue, slow, io.file(1))
+        fail http.invalid when not text.equal_bytes(state.bytes[start..<state.used], "id: 9\ndata: later\n\n")
+        fail http.invalid when state.queue.used <> 0
+        return
+    end
+    fail http.invalid
+end events
+
+denied: (wire: []u8, version: bool) -> none ! http.invalid =
+    mut space: io.memory_space = zeroed
+    host := io.memory_over(space, [], [], wire, [], [])
+    mut s: http.stream = zeroed
+    mut head: [256]u8 = zeroed
+    _ = http.subscribe(s, host, io.input(host), head) else (problem)
+        if version then fail http.invalid when problem <> http.unsupported_version
+        else fail http.invalid when problem <> http.invalid
+        end if
+        return
+    end
+    fail http.invalid
+end denied
+
+public main: () -> (code: i32) =
+    code = 1
+    switch() else begin return end
+    code = 2
+    bad_frames() else begin return end
+    code = 3
+    large_frame() else begin return end
+    code = 4
+    closed() else begin return end
+    code = 5
+    events() else begin return end
+    code = 6
+    denied("GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\r\n", false) else begin return end
+    denied("GET / HTTP/1.1\r\nHost: x\r\nConnection: close, Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n", false) else begin return end
+    denied("GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 12\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n", true) else begin return end
+    denied("GET / HTTP/1.1\r\nHost: x\r\nConnection: ,,,,,,,,,,,,,,,,,,,\r\n\r\n", false) else begin return end
+    code = 0
+end main

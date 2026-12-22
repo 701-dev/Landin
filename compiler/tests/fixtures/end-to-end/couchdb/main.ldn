@@ -1,0 +1,94 @@
+import hosted/blocking
+import hosted/couchdb
+import core/io
+import core/net
+import core/text
+
+mut step: i32 = 1
+
+exercise: (host: blocking.host, db: couchdb.database) -> none ! ... =
+    mut room: [16384]u8 = zeroed
+    id: []u8 = "a? #%"
+    first: []u8 = "{\"kind\":\"fruit\",\"name\":\"pear\"}"
+    second: []u8 = "{\"kind\":\"fruit\",\"name\":\"plum\"}"
+    step = 2
+    old := try couchdb.create(host, db, id, first, room)
+    step = 3
+    read := try couchdb.lookup(host, db, id, room)
+    _ = try text.find_bytes(room[0..<read.size], "pear")
+    rev := old.token[0..<old.length]
+    fail couchdb.invalid when not text.equal_bytes(rev, read.token[0..<read.length])
+    step = 4
+    _ = couchdb.create(host, db, id, first, room) else (e)
+        fail couchdb.invalid when e <> couchdb.conflict
+        step = 5
+    end
+    fail couchdb.invalid when step <> 5
+    fresh := try couchdb.update(host, db, id, rev, second, room)
+    step = 6
+    _ = couchdb.update(host, db, id, rev, first, room) else (e)
+        fail couchdb.invalid when e <> couchdb.conflict
+        step = 7
+    end
+    fail couchdb.invalid when step <> 7
+    _ = couchdb.delete(host, db, id, rev, room) else (e)
+        fail couchdb.invalid when e <> couchdb.conflict
+        step = 8
+    end
+    fail couchdb.invalid when step <> 8
+    current := try couchdb.lookup(host, db, id, room)
+    _ = try text.find_bytes(room[0..<current.size], "plum")
+    latest := fresh.token[0..<fresh.length]
+    fail couchdb.invalid when text.equal_bytes(latest, rev)
+      or not text.equal_bytes(latest, current.token[0..<current.length])
+    step = 9
+    _ = try couchdb.create(host, db, "b", first, room)
+    _ = try couchdb.create(host, db, "c", "{\"kind\":\"stone\"}", room)
+    selector: []u8 = "{\"kind\":\"fruit\"}"
+    step = 10
+    one := try couchdb.find(host, db, selector, 1, "", room)
+    fail couchdb.invalid when one.count <> 1
+    _ = try text.find_bytes(room[0..<one.size], "plum")
+    step = 11
+    two := try couchdb.find(host, db, selector, 1, one.token[0..<one.length], room)
+    fail couchdb.invalid when two.count <> 1
+    _ = try text.find_bytes(room[0..<two.size], "pear")
+    step = 12
+    last := try couchdb.find(host, db, selector, 1, two.token[0..<two.length], room)
+    fail couchdb.invalid when last.count <> 0
+    step = 13
+    _ = try couchdb.delete(host, db, id, latest, room)
+    _ = couchdb.lookup(host, db, id, room) else (e)
+        fail couchdb.invalid when e <> couchdb.missing
+        step = 14
+    end
+    fail couchdb.invalid when step <> 14
+    mut offline := db
+    offline.peer = net.loopback(net.ipv4, 0)
+    _ = couchdb.lookup(host, offline, id, room) else (e)
+        fail couchdb.invalid when e <> couchdb.unavailable
+        step = 15
+    end
+    fail couchdb.invalid when step <> 15
+    _ = couchdb.create(host, offline, id, "{\"\\u005frev\":\"1-x\"}", room) else (e)
+        fail couchdb.invalid when e <> couchdb.invalid
+        return
+    end
+    fail couchdb.invalid
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    host := blocking.new()
+    port := io.variable_named(host, text.os_string_over("PORT")) else begin return end
+    auth := io.variable_named(host, text.os_string_over("AUTH")) else begin return end
+    n := text.parse_u16(text.os_string_bytes(port)) else begin return end
+    mut room: [32]u8 = zeroed
+    mut authority := text.over(room)
+    text.append(authority, "127.0.0.1:") else begin return end
+    text.append_u16(authority, n) else begin return end
+    db: couchdb.database = (peer: net.loopback(net.ipv4, n), authority: text.used(authority),
+                            name: "fruit", authorization: text.os_string_bytes(auth))
+    exercise(host, db) else begin code = step return end
+    code = 0
+end main

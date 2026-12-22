@@ -131,6 +131,17 @@ class WhichFixtures(unittest.TestCase):
 
 class Judgement(unittest.TestCase):
 
+    def test_optimized_flash_limit_even_on_a_larger_map(self):
+        name = "runtime/reference-limit"
+        rows = {name: dict(ROWS[name], optimized_flash_limit=32768)}
+        results = [verdict(name, "reference", "over"),
+                   verdict(name, "reference", "over", "size"),
+                   verdict(name, "mps2-an500", "fits", "speed", "FLASH 32769/4194304"),
+                   verdict(name, "esp32c3", "fits", "size", "FLASH 32768/32768")]
+        findings, _, _, _ = firmware_limits.judge(rows, results)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("32768 bytes" in f for f in findings))
+
     def test_a_limit_every_image_fits_is_a_stale_candidate(self):
         findings, notes, candidates, _ = firmware_limits.judge(ROWS, [
             verdict("runtime/lane-limit", "esp32c3", "fits", what="FLASH 30000/32768"),

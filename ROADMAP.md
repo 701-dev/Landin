@@ -562,7 +562,7 @@ unread slots keep. Batch 56 gate: run `50497291916`.
 
 ### R16.102 — X.509 within the 32 KiB reference, and TLS on firmware measured
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -587,6 +587,15 @@ the reference on every Cortex-M map, held by a gated size baseline; the
 peak stack of `verify` on Cortex-M0 stated; a TLS client with a minimal
 profile built for a Cortex-M4 or M33 map and its flash recorded; no
 other firmware image over its limit.
+
+Done: Keeping Gregorian day arithmetic in 32 bits removed wide division
+from X.509 validity checks. The unchanged certificate fixture ran at
+`size/auto` and `speed/auto` in 32,625 and 30,961 bytes on esp32c3 and
+32,369 and 30,705 on sifive-e. The corpus now enforces 32 KiB even
+where an unoptimized limit could mask growth. The [measurements](docs/measurement.md#certificate-verification-and-tls-on-firmware)
+include all three Cortex-M maps, the M0 verifier's observed stack peaks
+and the 67,844-byte M33 TLS client link. SR-2746 retains the broader
+image selection and reporting issues.
 
 ### R16 gate
 
@@ -1028,7 +1037,7 @@ Done: Both December 22 runs agree on all 20 new operations and their
 17 alternate comparisons. The ranked table and performance page keep
 five application means separate from the earlier seven. No library
 changed. Portable wolfSSL came from `nix-packages` commit `124a3c7`,
-pending a separate pin update. The comparison now preserves 64-bit
+now pinned in `flake.lock`. The comparison now preserves 64-bit
 checksums and accepts relative output paths (SR-3795). The five
 affected workloads took 425 s for FreeBSD size and 113 s for Darwin
 size. Linux and Windows size took 112 s and 72 s in two passes, RV64
@@ -3058,13 +3067,23 @@ run 50942301353 passed.
 
 ### R33.50 — HTTP/2
 
-Status: planned
+Status: complete
 Depends on: R33.40
 
 Add negotiated HTTP/2 with HPACK, stream multiplexing and flow control.
 
 Exit evidence: interoperate in both roles, run protocol conformance cases
 and show a stalled stream leaves others progressing within memory limits.
+
+Done: `hosted/http2` negotiates h2 over TLS and multiplexes eight streams.
+The duplex peer exchanged requests and responses with hyper-h2 in both
+roles. With stream 1 stalled, stream 3 completed before stream 1 resumed
+and finished. Both roles rejected malformed input across 35 peer cases.
+Module tests cover RFC 7541 Huffman examples and table eviction. Review
+fixed idle even-stream controls, request target validation, GOAWAY bounds,
+status 205, HPACK size updates and retries after partial grants. SR-4492
+records the synchronous write constraint, recovery and request limits.
+Batch gate run 50972808324 passed.
 
 ### R33.60 — Routing and multipart bodies
 
@@ -3084,13 +3103,21 @@ remaining HTTP limits. Batch gate run 50914137991 passed.
 
 ### R33.70 — WebSockets and server-sent events
 
-Status: planned
+Status: complete
 Depends on: R33.40
 
 Add WebSocket upgrades and SSE event streams over HTTP/1.1.
 
 Exit evidence: exchange fragmented messages and control frames with a browser.
 Reconnect an SSE reader by event ID and bound queues for slow readers.
+
+Done: `hosted/http` switches a GET to WebSocket framing without losing
+buffered bytes. Firefox received fragmented text with an intervening
+ping, returned a pong and completed the close handshake. EventSource
+reconnected after ID 41 and received event 42. The runtime fixture
+checks 64-bit lengths, rejects malformed controls before reading the
+mask and verifies that a slow writer preserves events queued during a
+flush by taking its own copy first. Batch gate run 50972808324 passed.
 
 ### R33.80 — Compression
 
@@ -3192,7 +3219,7 @@ and a failed autocommit reset after a successful commit. Batch gate run
 
 ### R33.116 — CouchDB document client
 
-Status: planned
+Status: complete
 Depends on: R33.40
 
 Use the existing JSON and HTTP facilities for an optional hosted CouchDB
@@ -3204,9 +3231,15 @@ Exit evidence: against a pinned CouchDB instance, round-trip documents,
 page through a query and show that a stale update leaves the newer
 revision intact. Distinguish missing documents from connection failures.
 
+Done: `hosted/couchdb` uses HTTP and JSON for named documents and Mango
+queries. Against the locked CouchDB package, `compiler/tests/couchdb.sh`
+reads back a replacement after a stale update and deletion both conflict,
+follows bookmarks to an empty page and distinguishes a deleted document
+from an unavailable server.
+
 ### R33.117 — MongoDB document client
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Wrap the MongoDB C driver in an optional hosted package. Leave the wire
@@ -3219,6 +3252,13 @@ Exit evidence: run the same client against a standalone MongoDB server
 and a sharded collection through `mongos`. Round-trip ObjectIds, dates
 and binary fields, verify duplicate-key errors and release cursors on
 early exit. Check that unused clients add no driver dependencies.
+
+Done: `hosted/mongodb` wraps libmongoc independently of SQL. The same
+Linux x86-64 executable passed against standalone MongoDB and a sharded
+collection through `mongos`. It preserved ObjectIds, dates and binary
+subtypes across batches and short buffers, handled duplicate keys,
+updated and deleted documents and sent `killCursors` on early exit.
+A program without the import linked without either driver library.
 
 ### R33.120 — Additional data formats
 
@@ -3268,7 +3308,7 @@ published tolerances across block boundaries and reject truncated channels.
 
 ### R33.150 — Graphics
 
-Status: planned
+Status: complete
 Depends on: R33.130
 
 Rasterize clipped paths and composite layers into supplied image buffers.
@@ -3286,6 +3326,15 @@ and replay it into a full image and into strips with identical pixels.
 Composite a mask and an image across a clip edge at a fractional position
 with guard pixels untouched. Refuse a list one command short of the scene,
 leaving the target unchanged or reporting how far it got.
+
+Done: `core/graphics` replays bounded commands into strided RGBA8.
+`runtime/graphics` compares a Cairo polygon PNG and a layered scene
+PNG, checks fractional mask and image edges, padding and empty clips,
+and matches full replay to four strips. A list one command short
+reports its count and cannot replay the unfinished layer.
+`runtime/library-shared-graphics` checks diagonal coverage on a triangle.
+The module guide now names the exact example link label the site needs.
+Batch gate run 50972808324 passed.
 
 ### R33.160 — Unicode text and regex
 
@@ -3358,13 +3407,20 @@ problems and distinguish iteration limits from convergence.
 
 ### R33.190 — Statistics
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Add weighted moments and unsorted quantiles.
 
 Exit evidence: compare statistics with exact rational examples and check
 zero weights, empty samples and tied observations.
+
+Done: `numeric/statistics` computes weighted central sums through the
+fourth power and sorts a copy in caller scratch for type-7 quantiles.
+Both widths match Python fractions and independently sorted ranks,
+including ties. The fixtures cover empty samples, zero and invalid
+weights, a masked NaN and the scratch boundary. Batch gate run
+50972808324 passed.
 
 ### R33.200 — Big integers
 
@@ -3410,13 +3466,21 @@ report truncated input without publishing partial results.
 
 ### R33.240 — Flash storage
 
-Status: planned
+Status: complete
 Depends on: R33.90
 
 Adapt the block contract to erase-before-write flash with wear accounting.
 
 Exit evidence: replay interrupted updates on a flash model and verify
 recovery and erase counts on a named board using reserved test storage.
+
+Done: `core/io/kv` alternates NOR banks and counts erase attempts by
+sector. The model reopened and reused 144 interrupted updates. On the
+Pico H, Q-1458 reserved the last 8 KiB. Interrupting before and after
+header publication recovered revisions one and two. SWD confirmed both
+sectors, six adapter erases per sector plus one preparation erase each,
+and an unchanged resident image ([record](environments/boards/rp2040/flash-test/evidence.json)).
+Gate run 51028276996 and boards run 51028284073 passed.
 
 ### R33.250 — Embedded networking
 

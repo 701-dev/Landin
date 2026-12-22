@@ -187,6 +187,32 @@ run: (item: type is math.floating, sorted: []mut item, values: []mut item,
     failed = histograms(values, tenths)
     return when failed <> 0
     failed = edges(item: item, sorted: sorted)
+    return when failed <> 0
+    --  Independently sorted ranks in answers_survey.py.
+    sample: [5]item = [item(5), item(1), item(5), item(9), item(-2)]
+    mut scratch: [6]item = zeroed
+    scratch[5] = item(11)
+    expected: [9]item = [item(-2), -item(1) / item(2), item(1), item(3), item(5),
+                         item(5), item(5), item(7), item(9)]
+    for x, i in expected do
+        p := item(i) / item(8)
+        if not (statistics.quantile_unsorted(sample[0..<5], p, scratch[0..<6]) == x) then
+            failed = 31
+            return
+        end if
+    end for
+    if statistics.quantile_scratch(5) <> 5 or scratch[5] <> item(11)
+      or scratch[0] <> item(-2) or sample[0] <> item(5) then
+        failed = 32
+        return
+    end if
+    missing: [3]item = [item(1), item.nan(), item(2)]
+    if not math.is_nan(statistics.quantile_unsorted(missing[0..<3], item(0), scratch[0..<3]))
+      or not math.is_nan(statistics.quantile_unsorted(sample[0..<0], item(0), scratch[0..<0]))
+      or not math.is_nan(statistics.quantile_unsorted(sample[0..<5], item(2), scratch[0..<5])) then
+        failed = 33
+        return
+    end if
 end run
 
 public main: () -> (code: i32) =
