@@ -1048,7 +1048,7 @@ Gate run 51084799576 passed.
 
 ### R22.121 — `core/compress`'s decoding and checksums
 
-Status: active
+Status: complete
 Depends on: R22.120
 
 The decoder reads Huffman codes a bit at a time and writes each byte
@@ -1067,6 +1067,15 @@ zlib's size at the same strategy; a stream with a 1 KiB window decoded
 on Cortex-M0 in about that much history; decoder and encoder bytes at
 `size/auto` recorded on Cortex-M0 and RV32; every cross-read and refusal
 fixture unchanged.
+
+Done: Primary tables, bulk history copies, reversed fixed codes and
+block checksums brought decoding within 2.75 times zlib and encoding
+within 1.20 times on both hosts. Both checksums sped up at least
+16 times. The log took 473698 bytes, 14.7% above fixed level 1.
+The memory provider now moves disjoint blocks in bulk. The 1 KiB
+window test ran on Cortex-M0 and RV32 at size/auto. The focused
+timings, image sizes and none/off flash limits are in
+`compiler/tests/measure/library-costs.md`.
 
 ### R22.122 — `hosted/sqlite` without a copy or allocation a row
 
