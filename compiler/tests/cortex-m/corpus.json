@@ -2773,6 +2773,9 @@
     "runtime/escaping-into-group-state": {
       "mode": "execute"
     },
+    "runtime/ethernet": {
+      "mode": "execute"
+    },
     "runtime/evaluation-order-is-left-then-right": {
       "mode": "execute"
     },

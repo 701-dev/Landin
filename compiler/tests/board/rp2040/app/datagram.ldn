@@ -1,0 +1,45 @@
+import core/net/ethernet
+import report
+
+pico: ethernet.station = (mac: [2, 0, 0, 0, 0, 1], ip: [192, 0, 2, 1], port: 7001)
+host: ethernet.station = (mac: [2, 0, 0, 0, 0, 2], ip: [192, 0, 2, 2], port: 7002)
+route: ethernet.channel = (local: pico, peer: host)
+mut incoming: [60]u8 = zeroed
+mut remaining: usize = 0
+
+-- Command 0x13 followed by one minimum Ethernet frame. Two letters
+-- per byte keep every command byte and indicator digit out of the body.
+datagram: (byte: u8) -> none =
+    if byte == 19 then
+        remaining = 120
+        return
+    end if
+    if remaining == 0 then return end if
+    if byte < 65 or byte > 80 then
+        remaining = 0
+        return
+    end if
+    i := (120 - remaining) / 2
+    incoming[i] = (incoming[i] << 4) | (byte - 65)
+    dec remaining
+    if remaining <> 0 then return end if
+    mut payload: [18]u8 = zeroed
+    n := ethernet.receive(route, incoming[0..<60], payload[0..<18]) else (problem)
+        _ = problem
+        return
+    end
+    mut reply: [60]u8 = zeroed
+    _ = ethernet.send(route, payload[0..<n], reply[0..<60]) else (problem)
+        _ = problem
+        return
+    end
+    report.open_frame(110)
+    for k in usize(0)..<15 do
+        mut value: u32 = 0
+        for j in usize(0)..<4 do
+            value = (value << 8) | u32(reply[4 * k + j])
+        end for
+        report.field(97 + u8(k), value)
+    end for
+    report.close_frame()
+end datagram

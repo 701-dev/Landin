@@ -178,6 +178,38 @@ def send_stream(console, data):
                 'the ordinary stream echo differs at byte %d' % at)
 
 
+def datagram(source, destination, payload):
+    """Build the peer's Ethernet frame independently of the firmware."""
+    def checksum(data):
+        data += bytes(len(data) % 2)
+        total = sum(v for v, in struct.iter_unpack('!H', data))
+        while total >> 16:
+            total = (total & 65535) + (total >> 16)
+        return total ^ 65535
+
+    addresses = bytes([192, 0, 2, source, 192, 0, 2, destination])
+    size = 8 + len(payload)
+    ports = struct.pack('!HHH', 7000 + source, 7000 + destination, size)
+    pseudo = addresses + struct.pack('!HH', 17, size)
+    check = checksum(pseudo + ports + bytes(2) + payload) or 65535
+    udp = ports + struct.pack('!H', check) + payload
+    ip = struct.pack('!HHHHBB', 0x4500, 20 + size, 0, 0x4000, 64, 17)
+    ip += struct.pack('!H', checksum(ip + bytes(2) + addresses)) + addresses
+    mac = bytes([2, 0, 0, 0, 0, destination, 2, 0, 0, 0, 0, source, 8, 0])
+    return (mac + ip + udp).ljust(60, bytes(1))
+
+
+def exchange(console, seed):
+    payload = random.Random(seed).randbytes(17)
+    request = datagram(2, 1, payload)
+    send_stream(console, bytes([19]) + bytes(65 + int(x, 16) for x in request.hex()))
+    stream = console.wait(lambda s: common.tagged(s, 'n'), 5, 'the UDP reply')
+    fields = common.tagged(stream, 'n')[0]
+    reply = b''.join(struct.pack('!I', fields[key]) for key in 'abcdefghijklmno')
+    require(reply == datagram(1, 2, payload), 'wrong Ethernet, IPv4 or UDP reply')
+    return dict(request=request.hex(), reply=reply.hex())
+
+
 def scenario(console, run, seed, pins=None, mode='boot', vector=None):
     """The board-port scenario and its oracle.  Returns the verdicts and
     the last telemetry frame."""
@@ -262,6 +294,7 @@ def scenario(console, run, seed, pins=None, mode='boot', vector=None):
             'after an exhausted epoch: %d restarts and %d completions, not 3 and 2'
             % (after['c'], after['d']))
     send_stream(console, bytes(rng.randrange(0x20, 0x7f) for _ in range(3000)))
+    verdicts['udp'] = exchange(console, seed)
     final = report(console, seen); seen += 1
     require(final['c'] == 3 and final['d'] == 2, 'the last epoch restarted the ring')
     require(final['m'] > after['m'] > high['m'], 'the timer did not advance')

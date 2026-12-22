@@ -1,0 +1,95 @@
+import core/net/ethernet
+
+a: ethernet.station = (mac: [2, 0, 0, 0, 0, 1], ip: [192, 0, 2, 1], port: 7001)
+b: ethernet.station = (mac: [2, 0, 0, 0, 0, 2], ip: [192, 0, 2, 2], port: 7002)
+tx: ethernet.channel = (local: a, peer: b)
+rx: ethernet.channel = (local: b, peer: a)
+wrong: atom
+
+exhausted: (packet: []u8) -> none ! wrong =
+    mut short: [1]u8 = zeroed
+    _ = ethernet.receive(rx, packet, short[0..<0]) else (problem)
+        fail wrong when problem <> ethernet.full
+        return
+    end
+    fail wrong
+end exhausted
+
+mut frame: [1514]u8 = zeroed
+mut bytes: [1473]u8 = zeroed
+
+limits: () -> none ! ... =
+    n := try ethernet.send(tx, bytes[0..<0], frame[0..<60])
+    fail wrong when n <> 60
+    k := try ethernet.receive(rx, frame[0..<60], bytes[0..<0])
+    fail wrong when k <> 0
+    bytes[1471] = 123
+    maximum := try ethernet.send(tx, bytes[0..<1472], frame[0..<1514])
+    fail wrong when maximum <> 1514
+    bytes[1471] = 0
+    size := try ethernet.receive(rx, frame[0..<1514], bytes[0..<1472])
+    fail wrong when size <> 1472 or bytes[1471] <> 123
+    for length in usize(0)..<1514 do
+        _ = ethernet.receive(rx, frame[0..<length], bytes[0..<1472]) else (problem)
+            fail wrong when problem <> ethernet.discard
+            continue
+        end
+        fail wrong
+    end for
+    _ = ethernet.send(tx, bytes[0..<1473], frame[0..<1514]) else (problem)
+        fail wrong when problem <> ethernet.too_large
+        return
+    end
+    fail wrong
+end limits
+
+-- The link drops packet two and delivers the two retained slots newest first.
+replay: () -> none ! ... =
+    mut slots: [2][60]u8 = zeroed
+    mut used: usize = 0
+    for sequence in usize(1)..<5 do
+        mut body := [u8(sequence)]
+        if used == 2 then
+            _ = ethernet.send(tx, body[0..<1], slots[0][0..<0]) else (problem)
+                fail wrong when problem <> ethernet.full
+                continue
+            end
+            fail wrong
+        end if
+        n := try ethernet.send(tx, body[0..<1], slots[used][0..<60])
+        fail wrong when n <> 60
+        if sequence <> 2 then inc used end if
+    end for
+    mut outbox := [u8(99)]
+    while used > 0 do
+        dec used
+        packet := slots[used][0..<60]
+        try exhausted(packet)
+        n := try ethernet.receive(rx, packet, outbox[0..<1])
+        fail wrong when n <> 1 or outbox[0] <> u8(1 + 2 * used)
+        outbox[0] = 99
+    end while
+    for i in usize(0)..<43 do
+        slots[0][i] = slots[0][i] ^ 1
+        _ = ethernet.receive(rx, slots[0][0..<60], outbox[0..<1]) else (problem)
+            fail wrong when problem <> ethernet.discard or outbox[0] <> 99
+            slots[0][i] = slots[0][i] ^ 1
+            continue
+        end
+        fail wrong
+    end for
+end replay
+
+public main: () -> (code: i32) =
+    replay() else (problem)
+        _ = problem
+        code = 1
+        return
+    end
+    limits() else (problem)
+        _ = problem
+        code = 2
+        return
+    end
+    code = 42
+end main
