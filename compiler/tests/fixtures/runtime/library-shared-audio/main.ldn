@@ -114,7 +114,7 @@ render: (size: usize) -> (ok: bool) =
                                   (samples: backing[at..<at + n], gain: 0.5),
                                   (samples: cancel[at..<at + n], gain: 1.0)]
         mut out: [8]f32 = zeroed
-        (audio.mix(voices, out[0..<n]) else begin return end)
+        audio.mix(voices, out[0..<n]) else begin return end
         for i in usize(0)..<n do
             return when out[i] <> expected[at + i]
         end for
