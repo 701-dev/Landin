@@ -1,0 +1,57 @@
+import core/io
+import core/text
+
+--- One subscriber's pending wire bytes. Zero before use.
+public event_queue: type = struct
+    bytes: [4096]u8
+    used: usize
+end event_queue
+
+--- Start a close-delimited response. Close the connection to reconnect.
+public start_events: (provider: type is io.writer, host: provider, fd: io.file)
+                     -> none ! failure =
+    writer: any io.writer = any(addr host)
+    try put(writer, fd, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
+end start_events
+
+append_event: (inout q: event_queue, inout at: usize, bytes: []u8) -> none ! too_large =
+    fail too_large when lenof bytes > lenof q.bytes - at
+    for b in bytes do
+        q.bytes[at] = b
+        inc at
+    end for
+end append_event
+
+--- Queue one UTF-8 event without waiting. An empty id resets the cursor.
+--- On too_large the pending prefix is unchanged. Disconnect a slow reader
+--- or drain and retry. Data uses LF between lines.
+public enqueue: (inout q: event_queue, id: []u8, data: []u8) -> none ! failure =
+    fail too_large when lenof id > lenof q.bytes or lenof data > lenof q.bytes
+    fail invalid when not text.valid(id) or not text.valid(data)
+    for c in id do fail invalid when c < 32 or c == 127 end for
+    fail invalid when lenof id > 0 and (id[0] == 32 or id[lenof id - 1] == 32)
+    mut at := q.used
+    try append_event(q, at, "id: ")
+    try append_event(q, at, id)
+    try append_event(q, at, "\ndata: ")
+    mut start: usize = 0
+    for i in usize(0)..<lenof data do
+        fail invalid when data[i] == 13
+        if data[i] == 10 then
+            try append_event(q, at, data[start..<i])
+            try append_event(q, at, "\ndata: ")
+            start = i + 1
+        end if
+    end for
+    try append_event(q, at, data[start..<lenof data])
+    try append_event(q, at, "\n\n")
+    q.used = at
+end enqueue
+
+--- Write the pending events. Discard the connection and queue on failure.
+public flush_events: (provider: type is io.writer, inout q: event_queue,
+                      host: provider, fd: io.file) -> none ! failure =
+    writer: any io.writer = any(addr host)
+    try put(writer, fd, q.bytes[0..<q.used])
+    q.used = 0
+end flush_events

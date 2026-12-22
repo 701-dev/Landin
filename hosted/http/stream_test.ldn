@@ -1,0 +1,99 @@
+import core/test
+import core/io
+
+test_fragments: (inout each: test.case) -> none ! ... =
+    -- A UTF-8 scalar split across two frames with a ping in between.
+    wire: [22]u8 = [1, 129, 1, 2, 3, 4, 227, 137, 129, 5, 6, 7, 8, 36,
+                    128, 130, 9, 10, 11, 12, 139, 166]
+    mut space: io.memory_space = zeroed
+    host := io.memory_over(space, [], [], wire, [], [])
+    space.read_limit = 1
+    mut s: stream = zeroed
+    mut state: websocket_input = zeroed
+    mut room: [3]u8 = zeroed
+    (op, size) := try read_socket(s, state, host, io.input(host), room)
+    test.check(each, op == 9 and size == 1 and state.control[0] == 33, "ping")
+    (op: kind, size: n) := try read_socket(s, state, host, io.input(host), room)
+    test.check(each, kind == 1 and n == 3, "text")
+    test.equal_bytes(each, room, "€")
+end test_fragments
+
+refused_frame: (wire: []u8) -> (yes: bool) =
+    mut space: io.memory_space = zeroed
+    host := io.memory_over(space, [], [], wire, [], [])
+    mut s: stream = zeroed
+    mut state: websocket_input = zeroed
+    mut room: [3]u8 = zeroed
+    yes = false
+    (op, size) := read_socket(s, state, host, io.input(host), room) else (problem)
+        yes = problem == invalid and state.finished and space.input_used - (s.past - s.first) == lenof wire
+        return
+    end
+    _ = op
+    _ = size
+end refused_frame
+
+test_bad_frames: (inout each: test.case) -> none =
+    plain: [2]u8 = [129, 0]
+    orphan: [2]u8 = [128, 128]
+    split: [2]u8 = [9, 128]
+    long: [4]u8 = [130, 254, 0, 125]
+    bad_text: [7]u8 = [129, 129, 0, 0, 0, 0, 255]
+    bad_close: [8]u8 = [136, 130, 0, 0, 0, 0, 3, 238]
+    test.check(each, refused_frame(plain), "mask")
+    test.check(each, refused_frame(orphan), "continuation")
+    test.check(each, refused_frame(split), "fragmented control")
+    test.check(each, refused_frame(long), "non-minimal length")
+    test.check(each, refused_frame(bad_text), "UTF-8")
+    test.check(each, refused_frame(bad_close), "reserved code")
+end test_bad_frames
+
+test_slow_reader: (inout each: test.case) -> none ! ... =
+    mut q: event_queue = zeroed
+    try enqueue(q, "7", "a\nb")
+    used := q.used
+    mut data: [4096]u8 = zeroed
+    enqueue(q, "8", data) else (problem)
+        test.check(each, problem == too_large and q.used == used, "overflow")
+        mut space: io.memory_space = zeroed
+        host := io.memory_over(space, [], [], "", data, [])
+        space.write_limit = 1
+        try flush_events(q, host, io.out(host))
+        test.equal_bytes(each, io.written(host), "id: 7\ndata: a\ndata: b\n\n")
+        test.check(each, q.used == 0, "drained")
+        return
+    end
+    test.failure(each, "unbounded queue")
+end test_slow_reader
+
+test_switch: (inout each: test.case) -> none ! ... =
+    wire: []u8 = "GET / HTTP/1.1\r\nHost: example.org\r\nConnection: keep-alive, Upgrade\r\nUpgrade: WebSocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    mut space: io.memory_space = zeroed
+    mut bytes: [256]u8 = zeroed
+    for i in usize(0)..<lenof wire do bytes[i] = wire[i] end for
+    bytes[lenof wire] = 130
+    bytes[lenof wire + 1] = 128
+    mut out: [256]u8 = zeroed
+    host := io.memory_over(space, [], [], bytes[0..<lenof wire + 6], out, [])
+    mut s: stream = zeroed
+    mut head: [256]u8 = zeroed
+    r := try subscribe(s, host, io.input(host), head)
+    try upgrade(host, io.out(host), r, head)
+    test.equal_bytes(each, io.written(host), "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n")
+    mut state: websocket_input = zeroed
+    (op, size) := try read_socket(s, state, host, io.input(host), head)
+    test.check(each, op == 2 and size == 0, "buffered binary frame")
+end test_switch
+
+test_incomplete_upgrade: (inout each: test.case) -> none =
+    wire: []u8 = "GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    mut space: io.memory_space = zeroed
+    host := io.memory_over(space, [], [], wire, [], [])
+    mut s: stream = zeroed
+    mut head: [256]u8 = zeroed
+    _ = subscribe(s, host, io.input(host), head) else (problem)
+        test.check(each, problem == invalid and s.retired, "reject missing key")
+        return
+    end
+    test.failure(each, "accepted without key")
+end test_incomplete_upgrade

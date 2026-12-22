@@ -1,0 +1,158 @@
+import core/io
+import core/mem
+import core/text
+import strings/base64
+
+--- Offsets into the supplied request head. A missing field has zero offsets.
+public subscription: type = struct
+    streaming: bool
+    websocket: bool
+    connection_upgrade: bool
+    version_seen: bool
+    key: usize
+    host_first: usize
+    host_past: usize
+    origin_first: usize
+    origin_past: usize
+    id_first: usize
+    id_past: usize
+    target_end: usize
+    head_size: usize
+end subscription
+
+stream_field: (inout r: subscription, name: []u8, head: []u8, lo: usize, hi: usize)
+              -> (handled: bool) ! invalid =
+    value := head[lo..<hi]
+    handled = true
+    if same(name, "host") then
+        r.host_first = lo
+        r.host_past = hi
+        handled = false
+    elsif same(name, "connection") then
+        mut i: usize = 0
+        loop do
+            comma := i + mem.find(value[i..<lenof value], 44)
+            mut last := comma
+            while i < last and ows(value[i]) do inc i end while
+            while last > i and ows(value[last - 1]) do dec last end while
+            if same(value[i..<last], "upgrade") then r.connection_upgrade = true
+            else fail invalid when not same(value[i..<last], "keep-alive")
+            end if
+            if comma == lenof value then break end if
+            i = comma + 1
+        end loop
+    elsif same(name, "upgrade") then
+        fail invalid when r.websocket or not same(value, "websocket")
+        r.websocket = true
+    elsif same(name, "sec-websocket-version") then
+        fail invalid when r.version_seen or not text.equal_bytes(value, "13")
+        r.version_seen = true
+    elsif same(name, "sec-websocket-key") then
+        fail invalid when r.key <> 0 or lenof value <> 24
+        mut nonce: [16]u8 = zeroed
+        n := base64.decode(value, nonce, base64.standard, base64.padded) else (problem)
+            _ = problem
+            fail invalid
+        end
+        fail invalid when n <> 16
+        r.key = lo
+    elsif same(name, "origin") then
+        fail invalid when r.origin_first <> 0 or lo == hi
+        r.origin_first = lo
+        r.origin_past = hi
+    elsif same(name, "last-event-id") then
+        fail invalid when r.id_first <> 0 or not text.valid(value)
+        r.id_first = lo
+        r.id_past = hi
+    else
+        handled = false
+    end if
+end stream_field
+
+--- Take over one HTTP input stream for a bodyless GET. Check the target,
+--- Host and Origin before answering. Close on failure or after streaming.
+public subscribe: (provider: type is io.reader, inout s: stream, host: provider,
+                   fd: io.file, head: []mut u8) -> (r: subscription) ! failure =
+    r = zeroed
+    r.streaming = true
+    reader: any io.reader = any(addr host)
+    m := try read_head(s, reader, fd, false, false, head, r)
+    fail invalid when not text.equal_bytes(head[0..<m.method_end], "GET") or m.chunked or m.size <> 0
+    fail invalid when r.websocket <> r.connection_upgrade or r.websocket <> r.version_seen
+      or r.websocket <> (r.key <> 0)
+    r.target_end = m.target_end
+    r.head_size = m.head_size
+end subscribe
+
+-- RFC 6455 uses SHA-1 only on the 60 public bytes of the challenge.
+-- The two padded blocks are fixed in size.
+challenge: (key: []u8, digest: []mut u8) -> none =
+    mut blocks: [128]u8 = zeroed
+    guid: []u8 = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+    for i in usize(0)..<24 do blocks[i] = key[i] end for
+    for i in usize(0)..<36 do blocks[24 + i] = guid[i] end for
+    blocks[60] = 128
+    blocks[126] = 1
+    blocks[127] = 224
+    mut h: [5]u32 = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]
+    for part in usize(0)..<2 do
+        mut w: [80]u32 = zeroed
+        for i in usize(0)..<16 do
+            at := part * 64 + i * 4
+            w[i] = (u32(blocks[at]) << 24) | (u32(blocks[at + 1]) << 16)
+                   | (u32(blocks[at + 2]) << 8) | u32(blocks[at + 3])
+        end for
+        mut a := h[0]
+        mut b := h[1]
+        mut c := h[2]
+        mut d := h[3]
+        mut e := h[4]
+        for i in usize(0)..<80 do
+            if i >= 16 then
+                x := w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]
+                w[i] = (x << 1) | (x >> 31)
+            end if
+            mut f := b ^ c ^ d
+            mut k: u32 = 0xca62c1d6
+            if i < 20 then
+                f = d ^ (b & (c ^ d))
+                k = 0x5a827999
+            elsif i < 40 then k = 0x6ed9eba1
+            elsif i < 60 then
+                f = (b & c) | (d & (b | c))
+                k = 0x8f1bbcdc
+            end if
+            t := ((a << 5) | (a >> 27)) +% f +% e +% k +% w[i]
+            e = d
+            d = c
+            c = (b << 30) | (b >> 2)
+            b = a
+            a = t
+        end for
+        h[0] = h[0] +% a
+        h[1] = h[1] +% b
+        h[2] = h[2] +% c
+        h[3] = h[3] +% d
+        h[4] = h[4] +% e
+    end for
+    for i in usize(0)..<20 do
+        digest[i] = u8((h[i / 4] >> u32(24 - i % 4 * 8)) & 255)
+    end for
+end challenge
+
+--- Accept a checked WebSocket request, negotiating no extensions.
+public upgrade: (provider: type is io.writer, host: provider, fd: io.file,
+                 r: subscription, head: []u8) -> none ! failure =
+    fail invalid when not r.websocket or r.head_size > lenof head
+    mut digest: [20]u8 = zeroed
+    mut answer: [28]u8 = zeroed
+    challenge(head[r.key..<r.key + 24], digest)
+    _ = base64.encode(digest, answer, base64.standard, base64.padded) else (problem)
+        _ = problem
+        fail invalid
+    end
+    writer: any io.writer = any(addr host)
+    try put(writer, fd, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ")
+    try put(writer, fd, answer)
+    try put(writer, fd, "\r\n\r\n")
+end upgrade
