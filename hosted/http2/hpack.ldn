@@ -1,0 +1,198 @@
+-- RFC 7541. Both tables use byte offsets so decoding never lends out
+-- references to entries that a subsequent insertion can evict.
+--- malformed frame, field list or stream transition
+public invalid: atom
+--- the connection or caller buffer has no room
+public limit: atom
+--- HTTP/2 protocol and capacity failures.
+public problem: type = invalid | limit
+
+--- Half-open name and value ranges share the split offset.
+public span: type = struct
+    first: usize
+    split: usize
+    last: usize
+end span
+
+--- Up to 128 fields in wire order. Build with add or fill with receive.
+public fields: type = struct
+    bytes: [16384]u8
+    entries: [128]span
+    used: usize
+    count: usize
+end fields
+
+table: type = struct
+    bytes: [4096]u8
+    entries: [128]span
+    count: usize
+    used: usize
+    capacity: usize
+end table
+
+append_bytes: (dst: []mut u8, inout at: usize, src: []u8) -> none ! limit =
+    fail limit when lenof src > lenof dst - at
+    for i in 0..<lenof src do dst[at + i] = src[i] end for
+    at += lenof src
+end append_bytes
+
+--- Append a field to a zeroed outgoing list, pseudo-headers first.
+public add: (inout h: fields, name: []u8, value: []u8) -> none ! limit =
+    fail limit when h.count == 128
+    h.entries[h.count].first = h.used
+    try append_bytes(h.bytes, h.used, name)
+    h.entries[h.count].split = h.used
+    try append_bytes(h.bytes, h.used, value)
+    h.entries[h.count].last = h.used
+    inc h.count
+end add
+
+integer_at: (src: []u8, inout at: usize, mask: usize) -> (n: usize) ! invalid =
+    fail invalid when at == lenof src
+    n = usize(src[at]) & mask
+    inc at
+    if n < mask then return end if
+    mut shift: usize = 0
+    loop do
+        fail invalid when at == lenof src or shift > 28
+        b := usize(src[at])
+        inc at
+        fail invalid when (b & 127) > ((0x7fffffff - n) >> shift)
+        n += (b & 127) << shift
+        if b < 128 then return end if
+        shift += 7
+    end loop
+end integer_at
+
+literal: (src: []u8, inout at: usize, inout h: fields) -> none ! problem =
+    fail invalid when at == lenof src
+    coded := src[at] >= 128
+    size := try integer_at(src, at, 127)
+    fail invalid when size > lenof src - at
+    if not coded then
+        try append_bytes(h.bytes, h.used, src[at..<at + size])
+    else
+        mut node: usize = 0
+        mut tail: usize = 0
+        mut ones := true
+        for i in at..<at + size do
+            for j in usize(0)..<8 do
+                bit := (usize(src[i]) >> (7 - j)) & 1
+                node = usize(branches[node * 2 + bit])
+                inc tail
+                ones = ones and bit == 1
+                if node >= 512 then
+                    fail invalid when node == 768
+                    fail limit when h.used == lenof h.bytes
+                    h.bytes[h.used] = u8(node - 512)
+                    inc h.used
+                    node = 0
+                    tail = 0
+                    ones = true
+                end if
+            end for
+        end for
+        fail invalid when tail > 7 or not ones
+    end if
+    at += size
+end literal
+
+-- Oldest first. Compact the surviving suffix once per insertion.
+evict: (inout t: table, needed: usize) -> none =
+    mut cut: usize = 0
+    mut skip: usize = 0
+    while skip < t.count and t.used - cut + (t.count - skip) * 32 + needed > t.capacity do
+        cut = t.entries[skip].last
+        inc skip
+    end while
+    if skip == 0 then return end if
+    t.used -= cut
+    t.count -= skip
+    for i in 0..<t.used do t.bytes[i] = t.bytes[i + cut] end for
+    for i in 0..<t.count do
+        e := t.entries[i + skip]
+        t.entries[i] = (first: e.first - cut, split: e.split - cut, last: e.last - cut)
+    end for
+end evict
+
+insert: (inout t: table, bytes: []u8, middle: usize) -> none ! limit =
+    evict(t, lenof bytes + 32)
+    if lenof bytes + 32 > t.capacity then return end if
+    t.entries[t.count] = (first: t.used, split: t.used + middle, last: t.used + lenof bytes)
+    try append_bytes(t.bytes, t.used, bytes)
+    inc t.count
+end insert
+
+decode: (inout t: table, src: []u8, inout h: fields) -> none ! problem =
+    h.used = 0
+    h.count = 0
+    mut updates: usize = 0
+    mut at: usize = 0
+    while at < lenof src do
+        tag := src[at]
+        if tag >= 32 and tag < 64 then
+            fail invalid when h.count <> 0 or updates == 2
+            capacity := try integer_at(src, at, 31)
+            fail invalid when capacity > 4096 or (updates == 1 and capacity < t.capacity)
+            t.capacity = capacity
+            inc updates
+            evict(t, 0)
+            continue
+        end if
+        fail limit when h.count == 128
+        mut mask: usize = 15
+        if tag >= 128 then mask = 127
+        elsif tag >= 64 then mask = 63 end if
+        index := try integer_at(src, at, mask)
+        first := h.used
+        if index == 0 then
+            fail invalid when tag >= 128
+            try literal(src, at, h)
+        elsif index < 62 then
+            try append_bytes(h.bytes, h.used, static_names[index])
+        else
+            fail invalid when index - 62 >= t.count
+            e := t.entries[t.count - (index - 61)]
+            try append_bytes(h.bytes, h.used, t.bytes[e.first..<e.split])
+        end if
+        middle := h.used
+        if tag < 128 then
+            try literal(src, at, h)
+            if tag >= 64 then try insert(t, h.bytes[first..<h.used], middle - first) end if
+        elsif index < 62 then
+            try append_bytes(h.bytes, h.used, static_values[index])
+        else
+            e := t.entries[t.count - (index - 61)]
+            try append_bytes(h.bytes, h.used, t.bytes[e.split..<e.last])
+        end if
+        h.entries[h.count] = (first: first, split: middle, last: h.used)
+        inc h.count
+    end while
+end decode
+
+put_string: (dst: []mut u8, inout at: usize, bytes: []u8) -> none ! limit =
+    mut n := lenof bytes
+    if n >= 127 then
+        try append_bytes(dst, at, [127])
+        n -= 127
+        while n >= 128 do
+            try append_bytes(dst, at, [u8(128 + (n & 127))])
+            n = n >> 7
+        end while
+    end if
+    try append_bytes(dst, at, [u8(n)])
+    try append_bytes(dst, at, bytes)
+end put_string
+
+-- Never index outbound fields. A zero table update also satisfies any
+-- reduction in the peer's SETTINGS_HEADER_TABLE_SIZE.
+encode: (dst: []mut u8, inout h: fields) -> (n: usize) ! limit =
+    dst[0] = 32
+    n = 1
+    for i in 0..<h.count do
+        e := h.entries[i]
+        try append_bytes(dst, n, [16])
+        try put_string(dst, n, h.bytes[e.first..<e.split])
+        try put_string(dst, n, h.bytes[e.split..<e.last])
+    end for
+end encode

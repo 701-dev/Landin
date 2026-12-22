@@ -1,0 +1,144 @@
+import core/io
+import core/text
+import core/tls
+import hosted/blocking
+import hosted/http2
+
+fill: (link: tls.transport, dst: []mut u8) -> none ! tls.failure =
+    mut at: usize = 0
+    while at < lenof dst do
+        n := try link.reader.read(link.input, dst[at..<lenof dst])
+        fail tls.invalid when n == 0
+        at += n
+    end while
+end fill
+
+certificate: (link: tls.transport, dst: []mut u8) -> (n: usize) ! tls.failure =
+    mut size: [2]u8 = zeroed
+    try fill(link, size)
+    n = usize(size[0]) * 256 + usize(size[1])
+    fail tls.invalid when n > lenof dst
+    try fill(link, dst[0..<n])
+end certificate
+
+exchange: (link: tls.transport) -> none ! http2.failure =
+    mut header: [9]u8 = zeroed
+    try fill(link, header)
+    server := (header[0] & 1) <> 0
+    fail tls.invalid when header[1] >= 128
+    mut now: i64 = 0
+    for i in usize(1)..<9 do now = now * 256 + i64(header[i]) end for
+    mut root: [8192]u8 = zeroed
+    mut leaf: [8192]u8 = zeroed
+    r := try certificate(link, root)
+    l := try certificate(link, leaf)
+    mut seed: [32]u8 = zeroed
+    mut entropy: [64]u8 = zeroed
+    try fill(link, seed)
+    try fill(link, entropy)
+    mut c: http2.connection = zeroed
+    defer http2.wipe(c)
+    mut h: http2.fields = zeroed
+    mut data: [16384]u8 = zeroed
+    if server then
+        chain: [1][]u8 = [leaf[0..<l]]
+        try http2.accept(c, link, entropy, chain, seed)
+    else
+        try http2.connect(c, link, entropy, root[0..<r], now, "localhost")
+    end if
+    settings := try http2.receive(c, link, h, data)
+    fail tls.invalid when settings.kind <> 4
+    if (header[0] & 2) <> 0 then
+        if not server then
+            mut request: http2.fields = zeroed
+            try http2.add(request, ":method", "GET")
+            try http2.add(request, ":scheme", "https")
+            try http2.add(request, ":authority", "localhost")
+            try http2.add(request, ":path", "/a%2fb?x=%23/?")
+            try http2.headers(c, link, 3, request, true)
+        end if
+        -- A refusal only counts on the last frame, after all valid controls.
+        for i in usize(0)..<usize(header[0] >> 2) do
+            _ = http2.receive(c, link, h, data) else (p)
+                _ = p
+                fail tls.invalid
+            end
+        end for
+        _ = try http2.receive(c, link, h, data)
+        fail tls.invalid
+    end if
+    mut held: usize = 0
+    for i in usize(0)..<2 do
+        id := 1 + i * 2
+        mut outgoing: http2.fields = zeroed
+        if server then
+            loop do
+                e := try http2.receive(c, link, h, data)
+                if e.kind <> 1 then continue end if
+                fail tls.invalid when e.id <> id or not e.finished or h.count <> 5
+                item := h.entries[4]
+                fail tls.invalid when not text.equal_bytes(h.bytes[item.split..<item.last], "repeated")
+                break
+            end loop
+            try http2.add(outgoing, ":status", "200")
+            try http2.headers(c, link, id, outgoing, false)
+            if i == 0 then
+                n := try http2.write(c, link, id, "stall", true)
+                fail tls.invalid when n <> 3
+                blocked := try http2.write(c, link, id, "ll", true)
+                fail tls.invalid when blocked <> 0
+            else
+                n := try http2.write(c, link, id, "ok", true)
+                fail tls.invalid when n <> 2
+            end if
+        else
+            try http2.add(outgoing, ":method", "GET")
+            try http2.add(outgoing, ":scheme", "https")
+            try http2.add(outgoing, ":authority", "localhost")
+            try http2.add(outgoing, ":path", "/")
+            try http2.headers(c, link, id, outgoing, true)
+        end if
+    end for
+    if server then
+        rest: []u8 = "ll"
+        mut sent: usize = 0
+        while sent < lenof rest do
+            e := try http2.receive(c, link, h, data)
+            if e.kind == 8 and (e.id == 1 or e.id == 0) then
+                sent += try http2.write(c, link, 1, rest[sent..<lenof rest], true)
+            end if
+        end while
+    else
+        mut resumed := false
+        loop do
+            e := try http2.receive(c, link, h, data)
+            if e.kind <> 0 then continue end if
+            if e.id == 1 then
+                if resumed then
+                    fail tls.invalid when not e.finished or not text.equal_bytes(data[0..<e.size], "end")
+                    break
+                end if
+                held += e.size
+                fail tls.invalid when e.finished
+            else
+                fail tls.invalid when e.id <> 3 or not e.finished or held <> 65535
+                fail tls.invalid when not text.equal_bytes(data[0..<e.size], "ok")
+                try http2.release(c, link, 1, held)
+                resumed = true
+            end if
+        end loop
+    end if
+    try http2.close(c, link)
+end exchange
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    world: any io.world = any(addr host)
+    link: tls.transport = (reader: world, input: world.input(), writer: world, output: world.out())
+    code = 0
+    exchange(link) else (problem)
+        code = 1
+        if problem == http2.invalid then code = 2 end if
+        if problem == http2.limit then code = 3 end if
+    end
+end main
