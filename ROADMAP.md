@@ -3072,7 +3072,7 @@ remaining HTTP limits. Batch gate run 50914137991 passed.
 
 ### R33.70 — WebSockets and server-sent events
 
-Status: planned
+Status: active
 Depends on: R33.40
 
 Add WebSocket upgrades and SSE event streams over HTTP/1.1.
