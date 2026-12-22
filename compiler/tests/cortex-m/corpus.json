@@ -3622,6 +3622,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/http-socket": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/http-stream": {
       "codes": [
         "L0015"
