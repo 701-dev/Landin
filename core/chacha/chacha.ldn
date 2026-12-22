@@ -300,22 +300,43 @@ else
     end chacha_block
 end if
 
-chacha_xor: (key: []u8, nonce: []u8, input: []u8, output: []mut u8) -> none =
-    mut v: [16]u32 = zeroed
-    mut counter: u32 = 0
-    mut at: usize = 0
-    while at < lenof input do
-        counter = counter + 1
-        chacha_block(v, key, nonce, counter)
-        if unaligned_words and lenof input - at >= 64 then
-            source: ptr [8]u64 = ptr(usize(addr input[at]))
-            dest: ptr mut [8]u64 = ptr(usize(addr output[at]))
-            words: ptr [8]u64 = ptr(usize(addr v))
-            for j in usize(0)..<8 do
-                dest.val[j] = source.val[j] ^ words.val[j]
-            end for
-            at = at + 64
-        else
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+    chacha_xor: (key: []u8, nonce: []u8, input: []u8, output: []mut u8) -> none =
+        mut v: [16]u32 = zeroed
+        mut counter: u32 = 0
+        mut at: usize = 0
+        while at < lenof input do
+            counter = counter + 1
+            chacha_block(v, key, nonce, counter)
+            if lenof input - at >= 64 then
+                source: ptr [8]u64 = ptr(usize(addr input[at]))
+                dest: ptr mut [8]u64 = ptr(usize(addr output[at]))
+                words: ptr [8]u64 = ptr(usize(addr v))
+                for j in usize(0)..<8 do
+                    dest.val[j] = source.val[j] ^ words.val[j]
+                end for
+                at = at + 64
+            else
+                mut i: usize = 0
+                while i < 64 and at < lenof input do
+                    shift := u32(i & 3) << 3
+                    output[at] = input[at] ^ u8((v[i >> 2] >> shift) & 255)
+                    i = i + 1
+                    at = at + 1
+                end while
+            end if
+        end while
+        raw: ptr mut [64]u8 = ptr(usize(addr v))
+        mem.zero_explicit(raw.val[0..<64])
+    end chacha_xor
+else
+    chacha_xor: (key: []u8, nonce: []u8, input: []u8, output: []mut u8) -> none =
+        mut v: [16]u32 = zeroed
+        mut counter: u32 = 0
+        mut at: usize = 0
+        while at < lenof input do
+            counter = counter + 1
+            chacha_block(v, key, nonce, counter)
             mut i: usize = 0
             while i < 64 and at < lenof input do
                 shift := u32(i & 3) << 3
@@ -323,11 +344,11 @@ chacha_xor: (key: []u8, nonce: []u8, input: []u8, output: []mut u8) -> none =
                 i = i + 1
                 at = at + 1
             end while
-        end if
-    end while
-    raw: ptr mut [64]u8 = ptr(usize(addr v))
-    mem.zero_explicit(raw.val[0..<64])
-end chacha_xor
+        end while
+        raw: ptr mut [64]u8 = ptr(usize(addr v))
+        mem.zero_explicit(raw.val[0..<64])
+    end chacha_xor
+end if
 
 --  Radix 2^13 keeps products in u32 even on targets whose wide
 --  multiplication helper has data-dependent branches. Native u64
