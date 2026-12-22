@@ -300,10 +300,12 @@ edit: (input: descriptor, output: descriptor, inout saved: mode,
             end if
         else
             original_length := row.length
-            if (key == 8 or key == 127) and cursor > 0 then
-                limit := cursor
-                cursor = previous_cluster(s, cursor)
-                try splice(row, cursor, limit, "")
+            if key == 8 or key == 127 then
+                if cursor > 0 then
+                    limit := cursor
+                    cursor = previous_cluster(s, cursor)
+                    try splice(row, cursor, limit, "")
+                end if
             elsif key == 4 or key == delete_key then
                 if cursor < row.length then
                     limit := cluster_end(row.bytes[0..<row.length], cursor)

@@ -186,6 +186,10 @@ run: () -> none ! problem =
     stage = 21
     past = zeroed
     try replay("ab\x01\x1b[A!\r", true, "!ab", "", 0)
+    stage = 22
+    try replay("\x08\x7fok\r", true, "ok", "", 0)
+    stage = 23
+    try replay("draft\x1b[A\x1b[H\x7f\x1b[B\r", true, "draft", "", 0)
 end run
 
 public main: () -> (code: i32) =
