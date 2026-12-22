@@ -252,6 +252,39 @@ run: (item: type is math.floating, long: []mut item, offset: f64, modulus: u64, 
         return
     end if
     failed = edges(item: item)
+    return when failed <> 0
+    --  Fraction reference in compiler/tests/statistics/answers_survey.py.
+    sample: [5]item = [item(5), item(1), item(5), item.nan(), item(-2)]
+    half := item(1) / item(2)
+    weights: [5]item = [half, item(1), item(3) * half, item(0), item(1)]
+    m := statistics.weighted_moments_of(sample, weights)
+    if m.weight <> item(4) or m.mean <> item(9) / item(4)
+      or m.m2 <> item(139) / item(4) or m.m3 <> item(-297) / item(8)
+      or m.m4 <> item(28357) / item(64) then
+        failed = 90
+        return
+    end if
+    for n in 0..<2 do
+        empty := statistics.weighted_moments_of(sample[3..<3 + n], weights[3..<3 + n])
+        if empty.weight <> item(0) or not (math.is_nan(empty.mean) and math.is_nan(empty.m2)
+          and math.is_nan(empty.m3) and math.is_nan(empty.m4)) then
+            failed = 91
+            return
+        end if
+    end for
+    bad: [3]item = [item(-1), item.nan(), math.infinity(item: item)]
+    for x, i in bad do
+        invalid := statistics.weighted_moments_of(sample[0..<1], bad[i..<i + 1])
+        if not (math.is_nan(invalid.weight) and math.is_nan(invalid.mean)) then
+            failed = 92
+            return
+        end if
+    end for
+    single := statistics.weighted_moments_of(sample[2..<4], weights[2..<4])
+    if single.mean <> item(5) or single.m2 <> item(0) or single.m4 <> item(0) then
+        failed = 93
+        return
+    end if
 end run
 
 public main: () -> (code: i32) =
