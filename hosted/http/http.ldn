@@ -14,8 +14,8 @@ public failure: type = invalid | too_large | io.io_failed
 --- One direction of one connection: zero one for reading and one for
 --- writing once per connection, and keep each across messages, since the
 --- reader keeps bytes of later messages. `retired` is set by any failure
---- and by a message that ends the connection; a call on a retired stream
---- fails `invalid` and reads or writes nothing.
+--- and by a message that ends HTTP. Further HTTP calls fail `invalid`
+--- without I/O. After upgrade, read_socket keeps using the same input.
 public stream: type = struct
     bytes: [2048]u8
     first: usize
@@ -148,7 +148,7 @@ field: (name: []u8, value: []u8, inout m: message, inout host_seen: bool) -> non
     end if
 end field
 
-parse: (head: []u8, response: bool, for_head: bool, origin: []u8) -> (m: message) ! failure =
+parse: (head: []u8, response: bool, for_head: bool, origin: []u8, inout request: subscription) -> (m: message) ! failure =
     m = zeroed
     m.head_size = lenof head
     m.head_only = response and for_head
@@ -184,7 +184,9 @@ parse: (head: []u8, response: bool, for_head: bool, origin: []u8) -> (m: message
             mut hi := b
             while lo < hi and ows(head[lo]) do inc lo end while
             while lo < hi and ows(head[hi - 1]) do dec hi end while
-            try field(head[a..<colon], head[lo..<hi], m, host_seen)
+            if not request.streaming or not (try stream_field(request, head[a..<colon], head, lo, hi)) then
+                try field(head[a..<colon], head[lo..<hi], m, host_seen)
+            end if
             if lenof origin > 0 and same(head[a..<colon], "host") then
                 fail invalid when not text.equal_bytes(head[lo..<hi], origin)
             end if
@@ -303,7 +305,7 @@ chunks: (inout s: stream, reader: any io.reader, fd: io.file, out: []mut u8)
 end chunks
 
 read_head: (inout s: stream, reader: any io.reader, fd: io.file, response: bool,
-            for_head: bool, head: []mut u8) -> (m: message) ! failure =
+            for_head: bool, head: []mut u8, inout request: subscription) -> (m: message) ! failure =
     fail invalid when s.retired
     s.retired = true
     mut n: usize = 0
@@ -314,7 +316,7 @@ read_head: (inout s: stream, reader: any io.reader, fd: io.file, response: bool,
         n += got
         if got == 2 then break end if
     end loop
-    m = try parse(head[0..<n], response, for_head, "")
+    m = try parse(head[0..<n], response, for_head, "", request)
 end read_head
 
 --- Read one request (response false) or one response. For responses set
@@ -324,7 +326,8 @@ public receive: (provider: type is io.reader, inout s: stream, host: provider, f
                  response: bool, for_head: bool, head: []mut u8, body: []mut u8)
                 -> (m: message) ! failure =
     reader: any io.reader = any(addr host)
-    m = try read_head(s, reader, fd, response, for_head, head)
+    mut request: subscription = zeroed
+    m = try read_head(s, reader, fd, response, for_head, head, request)
     if not m.head_only then
         if m.chunked then
             m.size = try chunks(s, reader, fd, body)
@@ -364,7 +367,8 @@ public send_bound: (provider: type is io.writer, inout s: stream, host: provider
     fail invalid when s.retired
     s.retired = true
     fail too_large when lenof head > 32768
-    m = try parse(head, response, for_head, origin)
+    mut request: subscription = zeroed
+    m = try parse(head, response, for_head, origin, request)
     if m.head_only or (not m.chunked and (m.has_length or not response)) then
         fail invalid when m.size <> lenof body
     end if
