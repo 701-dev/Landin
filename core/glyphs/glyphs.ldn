@@ -1,8 +1,8 @@
 import core/graphics
 
---- No entry for the requested scalar.
+--- no entry for the requested scalar
 public missing: atom
---- Invalid mask, destination layout or scale.
+--- invalid mask, destination layout or scale
 public invalid: atom
 
 --- Straight red, green, blue and alpha bytes.
