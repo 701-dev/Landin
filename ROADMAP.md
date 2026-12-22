@@ -3558,13 +3558,19 @@ Gate run 51028276996 and boards run 51028284073 passed.
 
 ### R33.250 — Embedded networking
 
-Status: active
+Status: complete
 Depends on: R33.10
 
 Supply a bounded Ethernet, IPv4 and UDP provider for freestanding callers.
 
 Exit evidence: exchange datagrams with a hosted peer on hardware and
 replay loss, reordering and buffer exhaustion with a fake link.
+
+Done: `core/net/ethernet` sends and receives unfragmented IPv4 UDP
+datagrams between two fixed stations. A two-slot fake drops and reorders
+packets and exhausts buffers. The Pico RAM run exchanged Ethernet frames
+over UART with an independent hosted peer that checked every reply byte.
+SR-4493 records where a linked worktree looks for remote hosts.
 
 ### R33.260 — USB device support
 

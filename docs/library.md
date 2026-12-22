@@ -2481,6 +2481,26 @@ changes is `invalid_zone`.
 
 [Executable example](../compiler/tests/fixtures/runtime/date-zones/main.ldn)
 
+## core/net/ethernet
+
+Use an `ethernet.channel` for two stations on one link. Set each
+station's MAC and IPv4 bytes in wire order and its UDP port as a number.
+The caller supplies the link and all storage. No address discovery,
+routing, fragmentation or retransmission runs in the background.
+
+Give `ethernet.send` a payload of up to 1472 bytes and a separate output
+buffer. Send the returned number of bytes through the device, which
+supplies the preamble and frame check sequence. A 1514-byte buffer fits
+every frame. Short frames include zero padding to 60 bytes.
+
+Give `ethernet.receive` one such frame, padding included, and a payload
+buffer. It checks both stations, lengths, the IPv4 header checksum and
+any nonzero UDP checksum before copying. Use only the returned payload
+length, which can be zero. Drop a frame on `discard`. On `full` the
+output is untouched, so the caller can retry with more space.
+
+[Executable example](../compiler/tests/fixtures/runtime/ethernet/main.ldn)
+
 ## core/net
 
 The network concept, whose connections are readers and writers, and internet addresses with their text.

@@ -78,7 +78,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/fault`, `core/fibre` with its submodule
 `core/fibre/stacks`, `core/gcm`, `core/glyphs`, `core/graphics`, `core/hkdf`, `core/hmac`, `core/io` with its submodules `core/io/kv`, `core/io/fake` and
 `core/io/signal`, `core/iter`, `core/json`, `core/line`, `core/log`, `core/map`, `core/math`,
-`core/mem`, `core/msgpack`, `core/net`, `core/panic`, `core/png`, `core/pool`, `core/protobuf`, `core/random`,
+`core/mem`, `core/msgpack`, `core/net` with its submodule `core/net/ethernet`, `core/panic`, `core/png`, `core/pool`, `core/protobuf`, `core/random`,
 `core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text` with its submodule
 `core/text/locations`, `core/time`, `core/tls`, `core/toml`,
 `core/tree`, `core/vec`, `core/x509`, `core/yaml` and `core/zone`. The numerical methods, and the

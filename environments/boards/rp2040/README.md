@@ -85,6 +85,7 @@ host never sends STX or ETX.
 |---|---|---|
 | `b` | for each startup ACK, after peripheral initialization | `r` CHIP_RESET as read first in `start`, `v` VTOR then, `k` CLK_REF_SELECTED |
 | `r` | after GO and a fresh DMA epoch | no fields; application readiness |
+| `n` | after 0x13 and a valid request | the reply frame in wire order, fields `a` through `o`, four bytes each |
 | `t` | after each 0x11 | `h` bytes handled, `c` ring restarts, `d` DMA completions, `m` timer interrupts, `u` USBCTRL_IRQ entries, `p` the exception number it ran in, `n` DMA channel 0's TRANS_COUNT, `e` bytes consumed in this epoch, `g` the indicator's pad read back, `s` the application's state |
 | `h` | when the application halts | `s` its status |
 
@@ -94,8 +95,15 @@ handshake without echo, restarts its 4096-byte DMA epoch and emits `r`.
 Only after `r` does the host send application bytes. `sent.bin` keeps
 all ACKs and GO; echo and handled-count checks exclude that prefix.
 
-Three bytes are commands after their echo: 0x05 sets IRQ5 pending in the
+Four bytes are commands after their echo. The first three work as follows. 0x05 sets IRQ5 pending in the
 NVIC (D596), 0x11 asks for a `t` frame, and 0x12 stops reading for 100 ms.
+
+After 0x13 the host sends a 60-byte Ethernet II frame, high nibble
+first, each nibble encoded as A through P to avoid the command bytes.
+The Pico checks the IPv4 and UDP headers and returns the 17 payload
+bytes in a new frame. The host builds the expected reply independently
+and compares every byte, including checksums and padding. The link here
+is UART0. The test makes no claim about an Ethernet PHY.
 
 Ordinary epoch fills and the final stream use pieces of at most 64 bytes,
 each sent after the previous piece is echoed. A measured boot run lost
