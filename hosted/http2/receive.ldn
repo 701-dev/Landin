@@ -160,6 +160,11 @@ public receive: (inout c: connection, link: tls.transport, inout h: fields,
         c.draining = true
         ev.id = number(c.frame, 0) & 0x7fffffff
         ev.error = number(c.frame, 4)
+        if not c.server then
+            for i in usize(0)..<8 do
+                if c.streams[i].id > ev.id then c.streams[i].id = 0 end if
+            end for
+        end if
     elsif k == 8 then
         try update(c, id, n)
     end if

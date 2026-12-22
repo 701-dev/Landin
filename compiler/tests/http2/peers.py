@@ -46,17 +46,22 @@ def exchange(receive, send, server, malformed):
             elif isinstance(event, h2.events.WindowUpdated) and event.stream_id == 1:
                 assert sent and event.delta == 65535
                 released = True
+                peer.send_data(1, b"end", end_stream=True)
             elif isinstance(event, h2.events.PingAckReceived):
                 ping = event.ping_data == b"12345678"
             elif isinstance(event, h2.events.DataReceived):
                 bodies[event.stream_id] += event.data
-                assert bool(event.stream_ended) == (event.stream_id == 3)
+                if event.stream_id == 3:
+                    assert event.stream_ended and bodies[1] == b"sta"
+                    peer.increment_flow_control_window(2, 1)
+                else:
+                    assert bool(event.stream_ended) == (bodies[1] == b"stall")
             elif isinstance(event, h2.events.ConnectionTerminated):
                 assert event.error_code == 0
                 if server:
                     assert requests == [1, 3] and released
                 else:
-                    assert ping and bodies == {1: b"sta", 3: b"ok"}
+                    assert ping and bodies == {1: b"stall", 3: b"ok"}
                 return
         if server and requests == [1, 3] and not sent and peer.local_flow_control_window(3) >= 2:
             assert peer.local_flow_control_window(1) == 0

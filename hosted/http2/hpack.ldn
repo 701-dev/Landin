@@ -1,15 +1,20 @@
 -- RFC 7541. Both tables use byte offsets so decoding never lends out
 -- references to entries that a subsequent insertion can evict.
+--- Malformed frame, field list or stream transition.
 public invalid: atom
+--- The connection or caller buffer has no room.
 public limit: atom
+--- HTTP/2 protocol and capacity failures.
 public problem: type = invalid | limit
 
+--- Half-open name and value ranges share the split offset.
 public span: type = struct
     first: usize
     split: usize
     last: usize
 end span
 
+--- Up to 128 fields in wire order. Build with add or fill with receive.
 public fields: type = struct
     bytes: [16384]u8
     entries: [128]span

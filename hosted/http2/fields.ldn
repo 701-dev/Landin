@@ -95,7 +95,8 @@ validate: (inout d: direction, inout head: bool, inout h: fields,
                 fail invalid when last
                 return
             end if
-            d.no_body = head or status == 204 or status == 304
+            fail invalid when status == 205 and d.left <> 0
+            d.no_body = head or status == 204 or status == 205 or status == 304
         end if
         d.started = true
     end if

@@ -83,18 +83,32 @@ exchange: (link: tls.transport) -> none ! http2.failure =
             try http2.headers(c, link, id, outgoing, true)
         end if
     end for
-    if not server then
+    if server then
+        loop do
+            e := try http2.receive(c, link, h, data)
+            if e.kind == 8 and e.id == 1 then
+                n := try http2.write(c, link, 1, "ll", true)
+                fail tls.invalid when n <> 2
+                break
+            end if
+        end loop
+    else
+        mut resumed := false
         loop do
             e := try http2.receive(c, link, h, data)
             if e.kind <> 0 then continue end if
             if e.id == 1 then
+                if resumed then
+                    fail tls.invalid when not e.finished or not text.equal_bytes(data[0..<e.size], "end")
+                    break
+                end if
                 held += e.size
                 fail tls.invalid when e.finished
             else
                 fail tls.invalid when e.id <> 3 or not e.finished or held <> 65535
                 fail tls.invalid when not text.equal_bytes(data[0..<e.size], "ok")
                 try http2.release(c, link, 1, held)
-                break
+                resumed = true
             end if
         end loop
     end if
