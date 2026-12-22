@@ -3041,7 +3041,8 @@ two messages per connection with OpenSSL and GnuTLS. The peers checked
 wrong names, changed ports, truncated requests and the closing alert a
 close-delimited response needs. The events peer uses a nonblocking socket
 so writes can wait in the event loop. The peer checks the server alert
-directly to avoid racing a write against socket closure on Darwin.
+directly to avoid racing a write against socket closure on Darwin. Batch gate
+run 50942301353 passed.
 
 ### R33.50 — HTTP/2
 
@@ -3149,7 +3150,8 @@ and host verification. The inventory client rejected an unrelated root
 and a wrong host, cancelled a query, recovered after a duplicate key
 and reconnected after backend termination. It checked committed rows
 against a second client. The driver refuses commit in an aborted
-transaction because PostgreSQL would silently roll it back.
+transaction because PostgreSQL would silently roll it back. Batch gate run
+50942301353 passed.
 
 ### R33.115 — Database-independent SQL access through ODBC
 
@@ -3222,7 +3224,8 @@ Done: `core/yaml` streams plain block collections into a data writer.
 refusal locations and the 1024-byte key limit. Longer keys now point
 to the first excess byte. `core/protobuf` exposes complete wire fields.
 `runtime/codec-protobuf` updates an older schema's field between two
-protoc messages while preserving the newer fields byte for byte.
+protoc messages while preserving the newer fields byte for byte. Batch gate
+run 50942301353 passed.
 
 ### R33.130 — Images
 
@@ -3239,7 +3242,7 @@ with optional alpha. The codec fixture compares all five filters and
 the encoded image against libpng, checks corrupt chunks and size limits,
 and preserves padding. Moving its history off the stack kept the full
 round trip within the Cortex-M7 stack budget. Cortex-M0 runs the header
-and scanline sizing example.
+and scanline sizing example. Batch gate run 50942301353 passed.
 
 ### R33.140 — Audio
 
@@ -3318,7 +3321,8 @@ of waiting for a continuation. A poll after restoring canonical mode
 clears Darwin’s pending-input flag without discarding queued bytes.
 Review added complete escape matching, a timeout for partial keys,
 Home and End variants, draft preservation on ignored input and tests
-for full-length CRLF lines on POSIX and Windows.
+for full-length CRLF lines on POSIX and Windows. Batch gate run 50942301353
+passed.
 
 ### R33.170 — Sparse direct methods
 
