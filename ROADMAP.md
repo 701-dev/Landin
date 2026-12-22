@@ -3432,7 +3432,7 @@ weights, a masked NaN and the scratch boundary. Batch gate run
 
 ### R33.200 — Big integers
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Extend bigint conversion with signed byte interchange for exact integer data.
