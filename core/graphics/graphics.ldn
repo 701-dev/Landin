@@ -126,7 +126,8 @@ source: (c: command, data: []u8, x: i32, y: i32) -> (rgba: u32) =
     end if
 end source
 
-over: (fg: u32, bg: u32) -> (v: u32) =
+--- Composite straight RRGGBBAA foreground over background.
+public over: (fg: u32, bg: u32) -> (v: u32) =
     alpha := fg & 255
     v = bg
     return when alpha == 0

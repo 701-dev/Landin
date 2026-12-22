@@ -3618,7 +3618,7 @@ seam names no native type.
 
 ### R33.341 — Precomputed glyph sets
 
-Status: planned
+Status: complete
 Depends on: R33.150
 
 Define a precomputed glyph set format, look up a scalar's glyph and draw
@@ -3631,6 +3631,12 @@ bakes a glyph set from a font file lives in the GUI repository.
 Exit evidence: draw a fixed glyph set at integer scales into RGBA8, RGB565
 and one-bit targets and compare each with a reference image. Check that a
 missing scalar is reported or drawn as the set's declared replacement glyph.
+
+Done: `core/glyphs` looks up scalar metrics by binary search and reports
+`missing` for absent scalars. It clips scaled coverage masks to the supplied
+rows. `runtime/library-shared-glyphs` compares full images and one-row strips
+with fixed RGBA8, RGB565 and monochrome bytes at scales one and two, and
+checks the last partial byte and rejection of a short mask.
 
 ### R33.342 — Portable GPU interface and provider trial
 

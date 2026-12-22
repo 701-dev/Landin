@@ -1,0 +1,69 @@
+import core/glyphs
+
+-- Cyan over zero. Coverage 128 gives straight cyan at half alpha,
+-- RGB565 0x0410 on black, and black below the monochrome threshold.
+masks: []u8 = "\x00\xff\x80\x00\xff"
+
+check: (g: glyphs.glyph, format: u8, scale: u16, stride: usize, gold: []u8) -> (ok: bool) =
+    ok = false
+    mut d: glyphs.target = zeroed
+    d.format = format
+    d.width = 2 * usize(scale)
+    d.height = d.width
+    d.stride = stride
+    mut whole: [64]u8 = zeroed
+    mut strips: [64]u8 = zeroed
+    glyphs.draw(g, masks, whole, d, 0, i32(scale), scale, 0x00ffffff) else begin return end
+    d.height = 1
+    for row in usize(0)..<d.width do
+        d.first = row
+        glyphs.draw(g, masks, strips[row * stride..<(row + 1) * stride], d, 0, i32(scale), scale, 0x00ffffff) else begin return end
+    end for
+    for i in usize(0)..<lenof gold do
+        return when whole[i] <> gold[i] or strips[i] <> gold[i]
+    end for
+    ok = true
+end check
+
+public main: () -> (code: i32) =
+    code = 1
+    mut table: [3]glyphs.glyph = zeroed
+    table[0].scalar = 32
+    table[1].scalar = 65
+    table[1].offset = 1
+    table[1].width = 2
+    table[1].height = 2
+    table[1].top = -1
+    table[1].advance = 3
+    table[2].scalar = 0x1f642
+    g := glyphs.lookup(table, 65) else begin return end
+    return when g.advance <> 3
+    last := glyphs.lookup(table, 0x1f642) else begin return end
+    return when last.scalar <> 0x1f642
+    absent := glyphs.lookup(table, 66) else (e)
+        return when e <> glyphs.missing
+        code = 2
+        zeroed
+    end
+    return when code <> 2 or absent.width <> 0
+    return when not check(g, glyphs.rgba8, 1, 8, "\x00\xff\xff\xff\x00\xff\xff\x80\x00\x00\x00\x00\x00\xff\xff\xff")
+    return when not check(g, glyphs.rgb565, 1, 4, "\xff\x07\x10\x04\x00\x00\xff\x07")
+    return when not check(g, glyphs.mono, 1, 1, "\x80\x40")
+    return when not check(g, glyphs.rgba8, 2, 16, "\x00\xff\xff\xff\x00\xff\xff\xff\x00\xff\xff\x80\x00\xff\xff\x80\x00\xff\xff\xff\x00\xff\xff\xff\x00\xff\xff\x80\x00\xff\xff\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\x00\xff\xff\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xff\x00\xff\xff\xff")
+    return when not check(g, glyphs.rgb565, 2, 8, "\xff\x07\xff\x07\x10\x04\x10\x04\xff\x07\xff\x07\x10\x04\x10\x04\x00\x00\x00\x00\xff\x07\xff\x07\x00\x00\x00\x00\xff\x07\xff\x07")
+    return when not check(g, glyphs.mono, 2, 1, "\xc0\xc0\x30\x30")
+    mut d: glyphs.target = zeroed
+    d.format = glyphs.mono
+    d.width = 9
+    d.height = 1
+    d.stride = 3
+    mut guard: [3]u8 = [255, 255, 91]
+    glyphs.draw(g, masks, guard, d, 8, 1, 2, 255) else begin return end
+    return when guard[0] <> 255 or guard[1] <> 127 or guard[2] <> 91
+    glyphs.draw(g, masks[0..<4], guard, d, 0, 1, 1, 255) else (e)
+        return when e <> glyphs.invalid
+        code = 3
+    end
+    return when code <> 3 or guard[0] <> 255
+    code = 42
+end main

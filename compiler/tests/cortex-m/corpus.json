@@ -4054,6 +4054,9 @@
     "runtime/library-shared-geometry": {
       "mode": "execute"
     },
+    "runtime/library-shared-glyphs": {
+      "mode": "execute"
+    },
     "runtime/library-shared-graphics": {
       "mode": "execute"
     },
