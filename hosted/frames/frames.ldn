@@ -9,11 +9,11 @@ public zstandard: atom
 public lz4: atom
 --- Wire format for encode and decode.
 public format: type = zstandard | lz4
---- The codec rejected the stream or could not allocate its context.
+--- the codec rejected the stream or could not allocate its context
 public codec_error: atom
---- End of input inside a frame.
+--- end of input inside a frame
 public truncated: atom
---- The next output chunk would exceed the remaining allowance.
+--- the next output chunk would exceed the remaining allowance
 public limit: atom
 
 -- ZSTD_inBuffer and ZSTD_outBuffer each have three machine words:

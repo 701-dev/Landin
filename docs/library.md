@@ -27,7 +27,8 @@ module's own section follows them, grouped by namespace.
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
 | Read or write a PNG image | [core/png](../core/png) |
-| Compress or expand a byte stream | [core/compress](../core/compress) |
+| Compress or expand a byte stream | [core/compress](../core/compress) or [hosted/frames](../hosted/frames) for Zstandard and LZ4 |
+| Read or write a ZIP archive | [core/zip](../core/zip) |
 | Read YAML block collections into a data writer | [core/yaml](../core/yaml) |
 | Read, write or forward Protocol Buffers fields | [core/protobuf](../core/protobuf) |
 | Read or write JSON, CSV, TOML, XML, CBOR or MessagePack | [core/data](../core/data), [core/json](../core/json), [core/csv](../core/csv), [core/toml](../core/toml), [core/data/xml](../core/data/xml), [core/cbor](../core/cbor), [core/msgpack](../core/msgpack) |
@@ -3408,6 +3409,35 @@ no checksum.
 The example sends twelve bytes through one-byte transfers and checks
 the five encoded bytes. The [decoder tests](../compiler/tests/fixtures/runtime/codec-compress/main.ldn)
 also exercise truncation, checksums and cumulative limits.
+
+## core/zip
+
+`zip.write(files, archive)` takes a slice of `zip.file` values, each with
+a UTF-8 byte name and a data slice. It returns the number of bytes used.
+Budget 22 bytes for the archive plus 76 bytes, twice the name length and
+the data length for each file. The writer stores the data uncompressed.
+
+`zip.read(archive, entries, data, history)` returns the entry count.
+Pass only the used archive bytes. Give each buffer separate storage.
+The length of `data` caps the sum of all expanded sizes. Supply 32768
+bytes of scratch history for DEFLATE or an empty slice for stored files.
+A short buffer gives `zip.limit`. Discard partial results on failure.
+
+For each returned `zip.entry` read the name from
+`archive[e.name_start..<e.name_end]` and the contents from
+`data[e.start..<e.stop]`. Empty entries have equal start and stop offsets.
+Duplicates keep their directory order. Treat names as untrusted bytes
+when choosing where to save files.
+
+Use single-disk ZIP32 archives with sizes and CRCs in the local headers.
+The reader checks those fields against the directory and verifies the
+expanded size and CRC of each file. It rejects encrypted entries, data
+descriptors, archive comments and ZIP64 archives.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-zip/main.ldn)
+
+The [reader test](../compiler/tests/fixtures/runtime/codec-zip/main.ldn)
+uses Python's `zipfile` output for stored and deflated entries.
 
 ## core/yaml
 
@@ -7139,6 +7169,25 @@ count on success and discard any partial output on failure.
 ## The hosted modules
 
 The two providers a hosted program starts from, the system's own provider, the process heap, HTTP, SQL and threads.
+
+## hosted/frames
+
+Use `frames.encode(reader, writer, format, input, output, maximum)` to
+write one frame. Select `frames.zstandard` or `frames.lz4`.
+`frames.decode` takes the same arguments and reads through EOF, sharing
+one output limit across concatenated frames. Neither call closes the
+files. Limit input separately to bound work. Discard partial output
+on failure, including `frames.limit` or `frames.truncated`.
+
+The codecs use native contexts released on return. Zstandard decoding
+accepts windows up to 8 MiB. LZ4 uses the frame format. Both expect
+streams that need no external dictionary. Link with `--link=libc` and
+install both libzstd and liblz4, adding `-L` for their directories if
+needed. In the pinned Linux x86-64 shell, run
+[`./compiler/tests/frames.sh`](../compiler/tests/frames.sh) after a
+debug build to cross-read both formats with their command-line tools.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/frames/main.ldn)
 
 ## hosted/blocking
 

@@ -3,9 +3,9 @@ import core/compress
 import core/io
 import core/text
 
---- Malformed or unsupported archive, including a failed checksum.
+--- malformed or unsupported archive, including a failed checksum
 public invalid: atom
---- The archive, entry table or expanded bytes do not fit.
+--- the archive, entry table or expanded bytes do not fit
 public limit: atom
 
 --- One file to store. Names are UTF-8 bytes, never host paths.
@@ -110,7 +110,7 @@ expand: (method: usize, packed: []u8, data: []mut u8, history: []mut u8) -> none
 end expand
 
 --- Read stored and deflated files in directory order, retaining duplicates.
---- Supply 32768 bytes of history for deflated entries. Discard output on error.
+--- Give DEFLATE 32768 bytes of history. Discard output on error.
 public read: (b: []u8, entries: []mut entry, data: []mut u8, history: []mut u8)
              -> (count: usize) ! invalid | limit =
     fail invalid when lenof b < 22 or lenof b >= 0xffffffff

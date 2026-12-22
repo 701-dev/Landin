@@ -3621,13 +3621,19 @@ loss accounting and bounded storage during collector downtime.
 
 ### R33.310 — Archive and compression formats
 
-Status: active
+Status: complete
 Depends on: R33.80
 
 Add bounded Zstandard and LZ4 streams and ZIP archive reading and writing.
 
 Exit evidence: cross-read archives with independent tools, check expansion
 limits and handle truncated entries, duplicate names and empty files.
+
+Done: `hosted/frames` bounds Zstandard and LZ4 output across frames.
+Both codecs cross-read with the command-line tools. `core/zip` writes
+stored ZIP32 files and reads stored and deflated entries in directory
+order. Python's zipfile cross-reads cover repeated names and empty files.
+Tests reject truncation, corrupt data and excess expansion.
 
 ### R33.320 — More image formats and operations
 
