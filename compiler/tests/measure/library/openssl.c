@@ -84,14 +84,24 @@ static uint64_t trust(uint64_t reps) {
     check(pem && PEM_write_bio_X509(pem, anchor), "make PEM bundle");
     char *bytes;
     long size = BIO_get_mem_data(pem, &bytes);
+    BIO *input = BIO_new_mem_buf(bytes, (int)size);
+    check(input != NULL, "open PEM bundle");
+    X509 *stored = PEM_read_bio_X509(input, NULL, NULL, NULL);
+    X509_STORE *store = X509_STORE_new();
+    X509_STORE_CTX *ctx = X509_STORE_CTX_new();
+    check(stored && store && ctx && X509_STORE_add_cert(store, stored) &&
+          X509_STORE_CTX_init(ctx, store, NULL, NULL), "load trust store");
     for (uint64_t i = 0; i < reps; ++i) {
-        BIO *input = BIO_new_mem_buf(bytes, (int)size);
-        check(input != NULL, "open PEM bundle");
-        X509 *found = PEM_read_bio_X509(input, NULL, NULL, NULL);
-        check(found && X509_cmp(found, anchor) == 0, "find anchor in PEM");
-        X509_free(found);
-        BIO_free(input);
+        X509_OBJECT *match = X509_OBJECT_new();
+        check(match && X509_STORE_CTX_get_by_subject(ctx, X509_LU_X509,
+              X509_get_subject_name(anchor), match) == 1 &&
+              X509_cmp(X509_OBJECT_get0_X509(match), anchor) == 0, "find anchor in store");
+        X509_OBJECT_free(match);
     }
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    X509_free(stored);
+    BIO_free(input);
     BIO_free(pem);
     X509_free(anchor);
     return reps;

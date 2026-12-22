@@ -448,24 +448,50 @@ bundle_lookup: (reps: usize) -> (total: u64) ! ... =
     end for
 end bundle_lookup
 
--- Replay the deterministic first flight so both complete peers run once
--- per repetition. The fixture also exchanges "hello" and close_notify.
+-- Run one peer against a replayed flight. Unlike the fragmentation test,
+-- use ordinary in-memory reads and stop at handshake completion.
+flight: (server: bool, input: []u8, output: []mut u8, inout used: usize) -> none ! tls.failure =
+    mut state: io.memory_space = zeroed
+    mut errors: [1]u8 = zeroed
+    host := io.memory_over(state, [], [], input, output, errors)
+    world: any io.world = any(addr host)
+    link: tls.transport = (reader: world, input: world.input(), writer: world, output: world.out())
+    mut session: tls.stream = zeroed
+    defer tls.wipe(session)
+    mut entropy: [64]u8 = zeroed
+    if server then
+        entropy[1] = 1
+        entropy[32] = 1
+        chain: [1][]u8 = [peer.leaf[0..<lenof peer.leaf]]
+        tls.accept(session, link, entropy, "h2", chain, peer.seed) else (e)
+            used = state.output_used
+            fail e
+        end
+    else
+        tls.connect(session, link, entropy, "h2", peer.root, peer.issued, "localhost") else (e)
+            used = state.output_used
+            fail e
+        end
+    end if
+    used = state.output_used
+end flight
+
 handshakes: (reps: usize) -> (total: u64) ! ... =
     mut request: [1024]u8 = zeroed
     mut response: [2048]u8 = zeroed
     mut c: usize = 0
     mut s: usize = 0
-    peer.run(false, "", request, peer.issued, "h2", c) else (e)
+    flight(false, "", request, c) else (e)
         fail bad_operation when e <> tls.truncated
     end
-    peer.run(true, request[0..<c], response, peer.issued, "h2", s) else (e)
+    flight(true, request[0..<c], response, s) else (e)
         fail bad_operation when e <> tls.truncated
     end
     total = 0
     for i in usize(0)..<reps do
         _ = i
-        try peer.run(false, response[0..<s], request, peer.issued, "h2", c)
-        try peer.run(true, request[0..<c], response, peer.issued, "h2", s)
+        try flight(false, response[0..<s], request, c)
+        try flight(true, request[0..<c], response, s)
         total += 1
     end for
 end handshakes

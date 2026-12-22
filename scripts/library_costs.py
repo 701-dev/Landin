@@ -51,6 +51,7 @@ from nix and the toolchains it names.
 from __future__ import annotations
 
 import argparse
+from decimal import Decimal, InvalidOperation
 import json
 import math
 import os
@@ -325,8 +326,8 @@ def agree(rule: str, landin: str, reference: str) -> bool | None:
         #  The same number may be spelled `3145728.0` by one program and
         #  `3145728` by the other.
         try:
-            return landin == reference or float(landin) == float(reference)
-        except ValueError:
+            return landin == reference or Decimal(landin) == Decimal(reference)
+        except InvalidOperation:
             return False
     kind, _, bound = rule.partition(" ")
     require(kind == "relative", f"unknown comparison {rule!r}")

@@ -155,19 +155,19 @@ static uint64_t x509(int op, uint64_t reps)
     WOLFSSL_CERT_MANAGER *manager = NULL;
     unsigned char pem[1024];
     int pem_size = 0;
-    if (op == 0) {
-        manager = wolfSSL_CertManagerNew();
-        check(manager != NULL, "certificate manager");
-        check(wolfSSL_CertManagerLoadCABuffer(manager, root, sizeof(root),
-              WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS, "root");
-    } else if (op == 3) {
+    if (op == 3) {
         pem_size = wc_DerToPem(root, sizeof(root), pem, sizeof(pem), CERT_TYPE);
         check(pem_size > 0, "root PEM");
     }
     for (uint64_t i = 0; i < reps; ++i) {
         if (op == 0) {
+            manager = wolfSSL_CertManagerNew();
+            check(manager != NULL, "certificate manager");
+            check(wolfSSL_CertManagerLoadCABuffer(manager, root, sizeof(root),
+                  WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS, "root");
             check(wolfSSL_CertManagerVerifyBuffer(manager, leaf, sizeof(leaf),
                   WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS, "verify certificate");
+            wolfSSL_CertManagerFree(manager);
         } else if (op == 3) {
             unsigned char der[sizeof(root)];
             int size = wc_CertPemToDer(pem, pem_size, der, sizeof(der), CERT_TYPE);
@@ -180,7 +180,6 @@ static uint64_t x509(int op, uint64_t reps)
             check((rc == 0) == (op == 1), "leaf parse result");
         }
     }
-    if (manager) wolfSSL_CertManagerFree(manager);
     return reps;
 }
 
