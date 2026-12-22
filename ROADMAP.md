@@ -3621,7 +3621,7 @@ loss accounting and bounded storage during collector downtime.
 
 ### R33.310 — Archive and compression formats
 
-Status: planned
+Status: active
 Depends on: R33.80
 
 Add bounded Zstandard and LZ4 streams and ZIP archive reading and writing.
