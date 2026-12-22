@@ -1,0 +1,40 @@
+{
+  "board": "Raspberry Pi Pico H",
+  "slot": 0,
+  "mode": "manual SRAM",
+  "outcome": "passed",
+  "source_sha256": "1cb8a3be098532c81b0e4f88d4aef95b5d09519868af137d5699068eb8fb60f7",
+  "compiler_sha256": "84b3d66dfb000ecc3013b56bc70b3b59860faceb44f30face5fbf10e00a7cf14",
+  "image_sha256": "7e669c03ad58395e393cb7da9285a8ec605dab24775f69c89c6edcdd2fe8345d",
+  "helper_source_sha256": "fc2f5b5081e7f4778195e621b04081bd05ac04dee304934a44bab3475aff0880",
+  "fixed_sha256": "333b8845deb48cd19f37c9939bdfe57537da5acdd4ef9efa3836300343095fba",
+  "resident_end_exclusive": "0x10000258",
+  "resident_unchanged": true,
+  "offsets": [
+    "0x1fe000",
+    "0x1ff000"
+  ],
+  "readback_sha256": "59fd131ef5621e996c4361385941a8d29a1879318203d3400b2a2924cc34b2c0",
+  "erases_including_preparation": [
+    7,
+    7
+  ],
+  "cuts": [
+    {
+      "after": 35,
+      "adapter_erases": [
+        4,
+        4
+      ],
+      "recovered_revision": 1
+    },
+    {
+      "after": 36,
+      "adapter_erases": [
+        6,
+        6
+      ],
+      "recovered_revision": 2
+    }
+  ]
+}

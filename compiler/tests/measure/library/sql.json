@@ -1,0 +1,43 @@
+{
+ "part": "sql",
+ "fixture": "../measure/library/runtime/measure-library-sql",
+ "reference": {
+  "source": "sql.c",
+  "language": "c",
+  "nix": ["sqlite"],
+  "link": ["-lsqlite3"]
+ },
+ "inputs": "An in-memory SQLite table with integer primary keys k = 0 through n-1 and v = 3*k+7. Each side prepares, binds, steps and finalizes each statement once. For reads, OP 0 includes populating the table.",
+ "operations": [
+  {
+   "name": "sqlite-insert",
+   "module": "hosted/sqlite",
+   "routine": "sql.driver.prepare, bind, step, finish and transact",
+   "stated": "8,192 parameterized inserts in one transaction",
+   "small": "32 inserts",
+   "reference": "raw SQLite prepared insert",
+   "compare": "exact",
+   "inputs": "Insert keys in order, read sum(v) and roll back to the empty table each rep. Result is the sum over all reps."
+  },
+  {
+   "name": "sqlite-point-select",
+   "module": "hosted/sqlite",
+   "routine": "sql.driver.prepare, bind, step, column and finish",
+   "stated": "8,192 primary-key selects",
+   "small": "32 selects",
+   "reference": "raw SQLite prepared point select",
+   "compare": "exact",
+   "inputs": "Read every key once in the order (4051*i+17) mod n, summing the returned integers over all reps."
+  },
+  {
+   "name": "sqlite-scan",
+   "module": "hosted/sqlite",
+   "routine": "sql.driver.prepare, step, column and finish",
+   "stated": "one scan of 8,192 integer rows",
+   "small": "32 rows",
+   "reference": "raw SQLite full table scan",
+   "compare": "exact",
+   "inputs": "SELECT v FROM items, summing each integer as it is read over all reps."
+  }
+ ]
+}

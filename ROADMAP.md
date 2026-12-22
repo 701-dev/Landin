@@ -562,7 +562,7 @@ unread slots keep. Batch 56 gate: run `50497291916`.
 
 ### R16.102 — X.509 within the 32 KiB reference, and TLS on firmware measured
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -587,6 +587,15 @@ the reference on every Cortex-M map, held by a gated size baseline; the
 peak stack of `verify` on Cortex-M0 stated; a TLS client with a minimal
 profile built for a Cortex-M4 or M33 map and its flash recorded; no
 other firmware image over its limit.
+
+Done: Keeping Gregorian day arithmetic in 32 bits removed wide division
+from X.509 validity checks. The unchanged certificate fixture ran at
+`size/auto` and `speed/auto` in 32,625 and 30,961 bytes on esp32c3 and
+32,369 and 30,705 on sifive-e. The corpus now enforces 32 KiB even
+where an unoptimized limit could mask growth. The [measurements](docs/measurement.md#certificate-verification-and-tls-on-firmware)
+include all three Cortex-M maps, the M0 verifier's observed stack peaks
+and the 67,844-byte M33 TLS client link. SR-2746 retains the broader
+image selection and reporting issues.
 
 ### R16 gate
 
@@ -994,7 +1003,7 @@ boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R22.120 — The library measured again, with the application parts
 
-Status: planned
+Status: complete
 Depends on: none
 
 The library's comparison has no operation for `core/compress`,
@@ -1023,6 +1032,18 @@ recorded on every target their set runs on, with the seconds they add to
 each lane stated; `library-costs.md`'s table and part means regenerated
 and the application libraries' leaders attributed; the performance page
 showing them beside the earlier parts' means, unmixed.
+
+Done: Both December 22 runs agree on all 20 new operations and their
+17 alternate comparisons. The ranked table and performance page keep
+five application means separate from the earlier seven. No library
+changed. Portable wolfSSL came from `nix-packages` commit `124a3c7`,
+now pinned in `flake.lock`. The comparison now preserves 64-bit
+checksums and accepts relative output paths (SR-3795). The five
+affected workloads took 425 s for FreeBSD size and 113 s for Darwin
+size. Linux and Windows size took 112 s and 72 s in two passes, RV64
+counts 44 s and 19 s, with crypto repeated in each second pass.
+These are focused lane times including the existing work in changed
+programs. The two new script probes add only hosted size entries.
 
 ### R22.121 — `core/compress`'s decoding and checksums
 
@@ -3198,7 +3219,7 @@ and a failed autocommit reset after a successful commit. Batch gate run
 
 ### R33.116 — CouchDB document client
 
-Status: planned
+Status: complete
 Depends on: R33.40
 
 Use the existing JSON and HTTP facilities for an optional hosted CouchDB
@@ -3210,9 +3231,15 @@ Exit evidence: against a pinned CouchDB instance, round-trip documents,
 page through a query and show that a stale update leaves the newer
 revision intact. Distinguish missing documents from connection failures.
 
+Done: `hosted/couchdb` uses HTTP and JSON for named documents and Mango
+queries. Against the locked CouchDB package, `compiler/tests/couchdb.sh`
+reads back a replacement after a stale update and deletion both conflict,
+follows bookmarks to an empty page and distinguishes a deleted document
+from an unavailable server.
+
 ### R33.117 — MongoDB document client
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Wrap the MongoDB C driver in an optional hosted package. Leave the wire
@@ -3225,6 +3252,13 @@ Exit evidence: run the same client against a standalone MongoDB server
 and a sharded collection through `mongos`. Round-trip ObjectIds, dates
 and binary fields, verify duplicate-key errors and release cursors on
 early exit. Check that unused clients add no driver dependencies.
+
+Done: `hosted/mongodb` wraps libmongoc independently of SQL. The same
+Linux x86-64 executable passed against standalone MongoDB and a sharded
+collection through `mongos`. It preserved ObjectIds, dates and binary
+subtypes across batches and short buffers, handled duplicate keys,
+updated and deleted documents and sent `killCursors` on early exit.
+A program without the import linked without either driver library.
 
 ### R33.120 — Additional data formats
 
@@ -3264,13 +3298,18 @@ and scanline sizing example. Batch gate run 50942301353 passed.
 
 ### R33.140 — Audio
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Stream PCM WAV blocks through existing filters and add resampling.
 
 Exit evidence: compare tones and impulses against reference samples within
 published tolerances across block boundaries and reject truncated channels.
+
+Done: `numeric/audio` reads integer PCM WAV blocks and resamples each
+channel with linear interpolation. The shared fixture filters a stereo
+tone and impulse across uneven blocks, matches SoX within `2^-22` of full
+scale through the last input sample and rejects incomplete frames.
 
 ### R33.150 — Graphics
 
@@ -3438,13 +3477,21 @@ report truncated input without publishing partial results.
 
 ### R33.240 — Flash storage
 
-Status: planned
+Status: complete
 Depends on: R33.90
 
 Adapt the block contract to erase-before-write flash with wear accounting.
 
 Exit evidence: replay interrupted updates on a flash model and verify
 recovery and erase counts on a named board using reserved test storage.
+
+Done: `core/io/kv` alternates NOR banks and counts erase attempts by
+sector. The model reopened and reused 144 interrupted updates. On the
+Pico H, Q-1458 reserved the last 8 KiB. Interrupting before and after
+header publication recovered revisions one and two. SWD confirmed both
+sectors, six adapter erases per sector plus one preparation erase each,
+and an unchanged resident image ([record](environments/boards/rp2040/flash-test/evidence.json)).
+Gate run 51028276996 and boards run 51028284073 passed.
 
 ### R33.250 — Embedded networking
 

@@ -1,0 +1,22 @@
+import core/io
+import core/text
+import hosted/blocking
+
+-- identity.ldn supplies the same leaf and validation time as the TLS peer.
+public main: () -> (code: i32) =
+    code = 1
+    host := blocking.new()
+    reps := text.parse_usize(text.os_string_bytes(io.argument(host, 1) else begin return end)) else begin return end
+    mut total: u64 = 0
+    for i in usize(0)..<reps do
+        _ = i
+        cert := parse(leaf, 0, issued, server, "localhost") else begin return end
+        return when lenof cert.key <> 32
+        total += 1
+    end for
+    mut storage: [128]u8 = zeroed
+    mut line := text.over(storage)
+    text.format(line, "x509-parse {}\n", [any(addr total)]) else begin return end
+    io.write(host, io.out(host), text.used(line)) else begin return end
+    code = 0
+end main

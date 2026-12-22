@@ -36,7 +36,9 @@ module's own section follows them, grouped by namespace.
 | Test a program: its test routines, fakes of the system, and allocation failures | [core/test](../core/test), [core/io/fake](../core/io/fake), [core/fault](../core/fault) |
 | Open sockets and resolve names | [core/net](../core/net) |
 | Save settings in one transaction | [core/io/kv](../core/io/kv) and [hosted/disk](../hosted/disk) |
+| Read and write MongoDB documents | [hosted/mongodb](../hosted/mongodb) |
 | Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite), [hosted/postgres](../hosted/postgres) or [hosted/odbc](../hosted/odbc) |
+| Read and update CouchDB documents | [hosted/couchdb](../hosted/couchdb) |
 | Edit a command line with history and Tab completion | [hosted/lineedit](../hosted/lineedit) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) or, over TLS, [hosted/https](../hosted/https) and [hosted/http2](../hosted/http2) |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
@@ -52,6 +54,7 @@ module's own section follows them, grouped by namespace.
 | Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
 | Join or describe data, test a hypothesis, or learn from data | [numeric/dataframe](../numeric/dataframe), [numeric/statistics](../numeric/statistics), [numeric/learn](../numeric/learn) |
 | Solve a differential equation | [numeric/ode](../numeric/ode), [numeric/pde](../numeric/pde) |
+| Stream and resample PCM WAV | [numeric/audio](../numeric/audio) |
 | Transform or filter a signal | [numeric/fourier](../numeric/fourier), [numeric/filter](../numeric/filter) |
 | Call a system's own interface directly | [platform/posix](../platform/posix), [platform/linux](../platform/linux), [platform/linux/numbers](../platform/linux/numbers), [platform/linux/vdso](../platform/linux/vdso), [platform/kqueue](../platform/kqueue), [platform/libc](../platform/libc), [platform/libc/entry](../platform/libc/entry), [platform/windows](../platform/windows), [platform/windows/sockets](../platform/windows/sockets) |
 | Run under a WebAssembly host | [platform/wasi](../platform/wasi), [platform/browser](../platform/browser) |
@@ -2107,6 +2110,42 @@ The second flush makes the choice durable before commit returns. Open
 flushes first so even an uncertain choice is stable before the next reuse.
 
 [Executable example](../compiler/tests/fixtures/runtime/kv-recovery/main.ldn)
+
+### Settings on NOR flash
+
+Give `kv.flash` exclusive use of two equally sized banks, initially
+erased. Set `chip` to an `any kv.nor` over your driver, `counts` to the
+address of a zeroed `kv.wear`, and `sectors_per_bank` to 1 through 8.
+Keep the geometry and reserved region fixed across reopens. Pass this
+device to the same `kv.open` and `kv.commit` calls. An erased region
+reads as seven zero blocks.
+
+Each 4096-byte sector holds sixteen 256-byte pages. Eight sectors per
+bank fit all seven blocks. One sector per bank fits small settings if
+the seven blocks together use at most fifteen pages after dropping
+whole trailing zero pages from each block. Budget for both snapshots
+and the selector, including intermediate block replacements. An
+oversized replacement fails with `kv.device_error` before erasing.
+Reopen after an error as on disk.
+
+Each block write erases the older bank, copies the updated image
+through one page of scratch space and writes the first page last.
+That page pairs the generation modulo four and seven page counts with
+their complements. An interrupted program can only clear intended
+bits. An interrupted erase can only set bits. Either leaves each pair
+unchanged, incomplete or fully written. A surviving stale header loses
+to its successor, even if its data was partly erased. The driver must
+finish each operation durably before returning success and confine
+failures to the addressed sector or page. Flush has no pending work.
+
+Each successful transaction issues four block writes, hence two
+erases per sector. `counts.val.attempts` counts calls by sector,
+including attempts that fail. A counter at its maximum stops further
+erases of that sector. Keep the counters across reopens and save them
+separately if needed across power loss. They measure requested erases
+during observation, not physical endurance.
+
+[Executable example](../compiler/tests/fixtures/runtime/flash-recovery/main.ldn)
 
 ## core/io/signal
 
@@ -5424,6 +5463,46 @@ inverse transform on every board.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fourier/main.ldn)
 
+## numeric/audio
+
+Pass the beginning of a little-endian RIFF/WAVE file to
+`audio.header(bytes)`, through the first `data` chunk header. Keep the
+returned `stream` and start reading at its byte `offset`. The reader skips
+padded metadata chunks before the samples. It accepts PCM format 1 with
+unsigned 8-bit or signed 16-, 24- or 32-bit samples. Other encodings give
+`audio.unsupported`. A malformed or incomplete prefix gives `audio.invalid`.
+
+Read exactly `n * info.channels * info.width` bytes for each block of
+`n` frames. Call `audio.decode(info, first, block, channel, samples)`
+once per channel with an independent destination of length `n`.
+Frame and channel numbers start at zero. Advance `first` by `n` until
+it reaches `info.frames`. Treat earlier EOF as truncation. The decoder
+checks the entire block before writing, including channels after the
+selected one. It divides by the magnitude of the most negative sample,
+so full negative scale is −1 and large positive values can round to 1.
+
+Carry separate filter history and a zero-initialized `audio.cursor` per
+channel. Apply [numeric/filter](#numericfilter) to the decoded samples.
+Before reducing the rate, choose a low-pass filter for the lower Nyquist
+frequency. Linear interpolation alone can alias.
+
+Call `audio.resample(state, source, target, input, output)` with positive
+rates in Hz and separate buffers. Send the first `written` samples and
+repeat with the unconsumed input starting at `used`. A full output can
+leave an interval unfinished even with zero input consumed. Keep both
+rates fixed. Output sample k interpolates at input position
+`k * source / target`, starting at zero and stopping at the last input
+sample without extrapolation. Empty input produces nothing.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-audio/main.ldn)
+
+The example compares both channels against SoX through the last input
+timestamp with an absolute tolerance of `2^-22` of full scale. It uses a
+three-tap FIR, blocks of three, one and five frames and a single output
+slot. For stereo blocks of 256 frames, two planar f32 buffers take
+4096 bytes total. Reuse the decoded buffer for resampler output after
+filtering. The FIR keeps two samples per channel and interpolation one.
+
 ## numeric/filter
 
 Digital filters over `f32` and `f64`: window functions, FIR filtering,
@@ -7928,6 +8007,81 @@ or rolling back.
 [Executable example](../compiler/tests/fixtures/end-to-end/sqlite-inventory/main.ldn)
 
 The inventory client binds six values and reads them back after rollback.
+
+## hosted/couchdb
+
+Use a network provider such as `blocking.new()` and a `couchdb.database`
+with the peer address, HTTP Host value (`authority`), database name and
+Authorization value (empty to omit it). Use a trusted connection such as
+loopback to a local proxy. Each call opens a fresh plain HTTP connection,
+so anyone on the link can read credentials and documents.
+
+Call `couchdb.create(host, db, id, body, room)` with a document ID and a
+JSON object of user fields. Leave out top-level names starting with an
+underscore. Pass raw names and IDs, as the client quotes each path segment.
+Use ordinary databases and documents, excluding names starting with an
+underscore and the path segments `.` and `..`.
+
+After `r := try couchdb.lookup(host, db, id, room)`, read the JSON document
+in `room[0..<r.size]`. Pass `r.token[0..<r.length]` as `rev` to
+`couchdb.update(host, db, id, rev, body, room)` for a full replacement or
+`couchdb.delete(host, db, id, rev, room)` to delete it. Successful writes
+also return the new revision. On `couchdb.conflict`, read the latest
+document and decide how to reconcile the changes. A 404 gives
+`couchdb.missing`, a failed connection gives `couchdb.unavailable`, and
+other HTTP errors give `couchdb.rejected`. A failure after sending a
+write can leave its outcome unknown.
+
+For a Mango query, call `couchdb.find(host, db, selector, limit, "", room)`
+with a JSON selector object and a positive page size. Read the `docs` array
+from the response. While `r.count` equals the limit, repeat the same query
+with `r.token[0..<r.length]` as the bookmark. The token survives reuse of
+`room`. Tokens and decoded keys have 4096 bytes of space each. The client reserves 16 KiB
+each for the HTTP head and Mango request body, including framing.
+
+Run `./compiler/tests/couchdb.sh` after `./scripts/dev-build.sh` in the
+Linux x86-64 development shell to test the client
+against the CouchDB package pinned by the flake.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/couchdb/main.ldn)
+
+## hosted/mongodb
+
+Link with `--link=libc -L DIR` where DIR contains libmongoc-1.0 and
+libbson-1.0. Only programs importing the package need those libraries.
+Call `mongodb.initialize()` once before using the driver and
+`mongodb.cleanup()` once after closing all clients.
+
+Start with a zeroed `mongodb.connection` named `db`. Call
+`mongodb.open(db, uri, database, collection)` and defer `mongodb.close(db)`.
+Use one thread per handle and never copy a live handle. The URI, database
+and collection take up to 8191, 63 and 255 bytes respectively, without
+embedded zeros. The driver handles TLS, authentication and server selection
+on demand. For a local standalone server use
+`mongodb://127.0.0.1:27017/?directConnection=true`. For a router use its
+MongoDB URI without the direct option. Choose TLS settings in the URI.
+
+Pass complete BSON documents to `insert_one(db, document)`,
+`update_one(db, filter, changes)` and `delete_one(db, filter)`. Use update
+operators such as `$set` in changes. Writes report driver success even
+when no document matched. An acknowledged duplicate key gives
+`mongodb.duplicate_key`. To build a document, pass Extended JSON and a
+byte buffer to `mongodb.encode` and use the first returned number of bytes.
+
+Call `mongodb.find(db, filter, batch)` with a positive batch size and
+defer `mongodb.finish(db)` for early exits. You can reuse the filter
+buffer immediately. Each `mongodb.next(db, buffer)` copies one BSON
+document and returns its byte count. The bytes survive cursor advance
+and close. Retry `mongodb.short_buffer` with more room. Zero means the
+cursor is exhausted. Finish one query before starting another.
+
+The example runs against temporary loopback servers. After building
+refine in the pinned Linux x86-64 shell, put MongoDB 8.0's `mongod` and
+`mongos` on PATH and
+PyMongo on PYTHONPATH. Run `python3 compiler/tests/mongodb.py DIR` with
+the same library directory you use for linking.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/mongodb-documents/main.ldn)
 
 ## hosted/odbc
 

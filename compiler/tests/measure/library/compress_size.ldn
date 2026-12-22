@@ -1,0 +1,19 @@
+import core/io
+import core/compress
+
+public main: () -> (code: i32) =
+    code = 1
+    mut encoded: [256]u8 = zeroed
+    mut plain: [16]u8 = zeroed
+    mut history: [32768]u8 = zeroed
+    mut sent: io.memory_space = zeroed
+    mut received: io.memory_space = zeroed
+    source := io.memory_over(sent, [], [], "landin", encoded, [])
+    compress.encode(source, source, compress.zlib, io.input(source), io.out(source), lenof encoded) else begin return end
+    destination := io.memory_over(received, [], [], encoded[0..<sent.output_used], plain, [])
+    compress.decode(destination, destination, compress.zlib, io.input(destination), io.out(destination), history, lenof plain) else begin return end
+    expected: []u8 = "landin"
+    return when received.output_used <> lenof expected
+    for i in usize(0)..<lenof expected do return when plain[i] <> expected[i] end for
+    code = 0
+end main

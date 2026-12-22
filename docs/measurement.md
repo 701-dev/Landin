@@ -117,6 +117,51 @@ against itself 2.04 times slower on a single sample. Every timed image runs
 once untimed before its samples, since macOS vets a newly linked program
 on its first launch.
 
+### Certificate verification and TLS on firmware
+
+The Cortex-M and RV32 corpus lanes hold
+[`library-shared-x509`](../compiler/tests/fixtures/runtime/library-shared-x509/main.ldn)
+to a 32 KiB flash ceiling at `size` and `speed`. The program verifies a
+client certificate against its issuer and rejects a changed signature.
+These are loaded bytes for the whole program, including both certificates
+and the lane startup code. The ceiling applies even on the M7's larger map.
+
+| Map | size/auto | speed/auto |
+|---|---:|---:|
+| Cortex-M0 reference | 26,241 | 26,609 |
+| M7 (mps2-an500) | 24,609 | 25,561 |
+| M33 (mps2-an505) | 24,505 | 25,457 |
+| esp32c3 | 32,625 | 30,961 |
+| sifive-e | 32,369 | 30,705 |
+
+To repeat a measurement, run
+[`backend_corpus.py`](../environments/cortex-m/README.md#the-corpus-inventory)
+with `--case runtime/library-shared-x509` and the desired `--lane`.
+Omit the lane for the M0. On that map the stack paint showed 3,224
+bytes used at `size/auto` and 3,264 at `speed/auto`. The assembly for
+`main` saves 24 bytes, allocates 600 and passes 16 on the stack to
+each of its two calls to `verify`. Those are its only calls. Subtracting
+640 gives observed peaks of **2,584 and 2,624 bytes** below entry to
+`verify`, including its callees. Paint records writes on this path and
+cannot establish a worst-case stack bound.
+
+The [TLS client](../compiler/tests/measure/firmware/tls-client/main.ldn)
+links `tls.connect` with a test anchor, `h2` as its sole ALPN name, an empty
+memory transport and a static stream. The shared handshake routine also
+brings in `ed_sign`, even though the program calls only the client API.
+Its Cortex-M33 map reserves 128 KiB each for flash and RAM, including 64 KiB
+of stack. At `size/auto` the build report gives **67,844 bytes of flash and 49,864 bytes of static RAM**.
+This link measurement exercises no connection. To reproduce it from the
+repository root with the locked Arm compiler on the path, run
+
+```sh
+client=compiler/tests/measure/firmware/tls-client
+refine compile --target=cortex-m0 --level=armv8-m.main --firmware-entry=start \
+    --toolchain="$(command -v arm-eabi-gcc)" --root=. --root="$client" \
+    --emit=exe --optimize=size --specialize=auto --build-report=tls.json \
+    "$client" -o tls.elf
+```
+
 ## Time
 
 How time is measured depends on where the code runs. Each way is a
@@ -407,7 +452,7 @@ takes it to the routine.
 ## The library
 
 The library's own code is measured the same way, so that a later change
-to it is held as the compiler's emission is. Each part of the library has
+to it is held as the compiler's emission is. Each of the seven self-contained parts has
 one hosted workload, `library-PART`, whose program
 `runtime/measure-library-PART` runs each of the part's operations: the
 numbers (`core/math`, `numeric/complex`, `numeric/special`, `core/big`,
@@ -418,8 +463,12 @@ text (`core/text`, `strings/unicode`, `strings/encoding`, `strings/regex`,
 SipHash, `core/bits`, `core/random`, the allocators and `hosted/heap`),
 wire (`core/json`, `core/cbor`, `core/msgpack`, `core/csv`, `core/toml`,
 `core/data/xml`, `strings/base64`, `strings/hex`, `strings/url` and
-`core/date`'s text) and crypto (`core/sha2`, `core/sha3`, `core/blake3`,
-`core/hmac`, `core/chacha`, `core/gcm` and `core/curve25519`).
+`core/date`'s text, and `core/compress`) and crypto (`core/sha2`, `core/sha3`, `core/blake3`,
+`core/hmac`, `core/chacha`, `core/gcm`, `core/curve25519`, `core/x509`,
+`hosted/trust` and `core/tls`).
+Every firmware workload must fit every firmware target and level so that
+the same programs can be compared on the smallest board and its larger
+counterparts. A hosted size probe has no such constraint.
 Two firmware workloads, `library-float` and `library-integer`, run the
 freestanding parts that fit the 32 KiB reference. They are in the sets of
 `workloads.json`, so their size, instructions, wall time and cycles are
@@ -478,6 +527,47 @@ no library has it, each at nixpkgs' version at `flake.lock`'s revision,
 built with `-O2 -march=native` and held to one thread (D4059); D6917
 names the wire and crypto parts' references, with portable C libraries
 beside accelerated ones for crypto.
+
+The native comparison reports compression, Unicode scripts, X.509, TLS
+and SQL separately so their ratios leave the earlier means unchanged.
+Select them with `--part wire`, `--part text`, `--part crypto` or
+`--part sql`. The two SQL programs link the same SQLite from the flake
+and use an in-memory table. Each statement is prepared for one execution.
+The point and scan setup includes populating the table. The SQL driver
+lives under `compiler/tests/measure/library/runtime/` because the other
+hosted targets need no SQLite installation.
+
+The wire run records the log's compressed length for Landin, zlib at
+level 1 with fixed codes and zlib's default. Separate native programs
+round-trip the same message through Landin and static miniz. The text
+run builds the same ASCII pattern with lean and default regex options.
+The hosted size lane also measures both script variants at every
+level and profile. The sizes include the whole linked programs. Their differences include
+any code and tables the options bring in.
+
+The TLS and X.509 comparisons build portable and dispatched wolfSSL as
+separate executables, plus OpenSSL. Use `--wolfssl-flake PATH` to test a
+local flake providing both `wolfssl-portable` and `wolfssl`. The programs
+share the disposable TLS peer's Ed25519 identity and validation time.
+Parsing alone includes Landin's certificate policy checks. The trust
+lookup reads a singleton PEM bundle. OpenSSL queries a preloaded store by subject and checks the returned
+certificate. Landin scans the PEM and wolfSSL decodes it on each lookup.
+Each chain operation loads its anchor per repetition. The wolfSSL
+certificate manager checks signatures and dates, while OpenSSL and
+Landin also check the DNS name. All three handshakes check the peer
+name and stop when both peers finish. Landin replays the deterministic
+first flight from setup to let the two peers run consecutively.
+Record drivers send and check one record per repetition. The Landin
+driver installs test traffic keys and the C drivers negotiate them in
+setup. Separate programs compile the unmodified private parser and
+record sources with their drivers.
+
+`connected_pair_bytes` records two Landin stream values or the net
+requested heap bytes for two connected C peers after one warm-up pair.
+The latter excludes shared contexts and allocator overhead. OpenSSL
+includes its BIO buffers, while wolfSSL's caller-supplied transport and
+Landin's in-memory transport are outside the count. Neither figure
+measures peak handshake stack use.
 
 The run also says what the system did for each operation, a rep at a
 time, Landin's program's and the reference's: the memory calls `mmap`,

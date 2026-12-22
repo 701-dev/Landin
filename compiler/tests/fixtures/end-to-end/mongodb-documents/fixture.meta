@@ -1,0 +1,9 @@
+class: end-to-end
+summary: Link the BSON collection client with the optional MongoDB C driver
+program: main.ldn
+constructs: 1590
+targets: linux-x86-64
+expect: expected.txt
+args: compile --target=linux-x86-64 --link=libc --library=../.. --emit=exe --dry-run -o out ../tests/fixtures/end-to-end/mongodb-documents/main.ldn
+status: 0
+stream: output

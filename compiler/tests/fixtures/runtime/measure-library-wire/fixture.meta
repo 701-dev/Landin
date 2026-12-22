@@ -1,9 +1,9 @@
 class: runtime
 profiles: standard
-summary: the measured wire part of the library runs each of its 23 operations once at its small size, core/json, core/cbor, core/msgpack, core/csv, core/toml, core/data/xml, strings/base64, strings/hex, strings/url and core/date text, and prints one checksum a line that compiler/tests/measure/library/wire.cc computes the same
+summary: the measured wire part of the library runs each of its 29 operations once at its small size, core/json, core/cbor, core/msgpack, core/csv, core/toml, core/data/xml, strings/base64, strings/hex, strings/url, core/date text and core/compress, and prints one checksum a line that compiler/tests/measure/library/wire.cc computes the same
 constructs: 0150, 0170, 0290, 0300, 0310, 0320, 0330, 0350, 0520, 0670, 0710, 0900, 1140, 1240, 1290, 1360
 program: main.ldn
-root: ../../../../..
+with: ../../../../../core/compress/stream.ldn, ../../../../../core/compress/deflate.ldn, ../../../../../core/compress/inflate.ldn
 run_expect: output.txt
 status: 0
 stream: output

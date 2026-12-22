@@ -25,7 +25,7 @@ import hosted/heap
 memory_of: type = heap.heap
 
 --- The operations, in the order `all` and the no-argument run take them.
-names: [26]utf8 = [
+names: [29]utf8 = [
     "text-find", "text-find-byte", "text-split", "text-replace",
     "text-parse-i64", "text-format-i64", "text-parse-f64", "text-format-f64",
     "unicode-nfc", "unicode-nfd", "unicode-lower", "unicode-fold",
@@ -34,7 +34,8 @@ names: [26]utf8 = [
     "encoding-decode-windows-1252", "encoding-decode-shift-jis",
     "regex-compile", "regex-variants", "regex-ip", "regex-captures",
     "regex-level", "regex-replace",
-    "locale-integer-de", "locale-decimal-de"
+    "locale-integer-de", "locale-decimal-de",
+    "regex-script", "unicode-script-lookup", "unicode-script-runs"
 ]
 
 --- The input sizes: text in bytes, numbers in values, at the stated size
@@ -799,6 +800,66 @@ locale_numbers: (memory: memory_of, count: usize, reps: usize, decimals: bool)
     end for
 end locale_numbers
 
+--  Count sequences of Greek scalars in the same mixed text as NFC.
+regex_script: (memory: memory_of, size: usize, reps: usize) -> (result: u64)
+              ! mem.out_of_memory | text.invalid_scalar | text.invalid_text
+              | regex.compile_failure =
+    result = fnv_basis
+    mut words_text := text.growing(any(addr memory))
+    defer text.release(words_text)
+    try make_unicode(words_text, size)
+    source: utf8 = try text.from_bytes(text.used(words_text))
+    mut compiled := try regex.compile(memory, "\\p{Greek}+")
+    defer regex.release(compiled, memory)
+    for rep in usize(0)..<reps do
+        _ = rep
+        fold_u64(result, count_matches(compiled, source))
+    end for
+end regex_script
+
+--  Count Greek scalars in a precomputed sample of the first 12,288.
+unicode_script_lookup: (memory: memory_of, count: usize, reps: usize)
+                       -> (result: u64) ! mem.out_of_memory =
+    result = fnv_basis
+    greek := unicode.script_named("Grek")
+    mut scalars := vec.new(item: u32)
+    defer vec.release(scalars, memory)
+    try vec.reserve(scalars, memory, count)
+    mut state: u64 = 0x5c71
+    for index in usize(0)..<count do
+        _ = index
+        try vec.push(scalars, memory, u32(splitmix(state) % 0x3000))
+    end for
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut hits: u64 = 0
+        for scalar in vec.used(scalars) do
+            if unicode.script(scalar) == greek then inc hits end if
+        end for
+        fold_u64(result, hits)
+    end for
+end unicode_script_lookup
+
+--  Count Greek scalars below limit by walking constant-property ranges.
+unicode_script_runs: (limit: u32, reps: usize) -> (result: u64) =
+    result = fnv_basis
+    greek := unicode.script_named("Grek")
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut hits: u64 = 0
+        mut first: u32 = 0
+        while first < limit do
+            last := unicode.script_run_end(first)
+            stop := if last < limit then last + 1 else limit end if
+            if unicode.script(first) == greek then
+                hits += u64(stop - first)
+            end if
+            first = stop
+        end while
+        fold_u64(result, hits)
+    end for
+end unicode_script_runs
+
 --  Operation `index` at the stated size (`stated`) or the small one,
 --  `reps` times.
 run: (memory: memory_of, index: usize, stated: bool, reps: usize)
@@ -859,8 +920,15 @@ run: (memory: memory_of, index: usize, stated: bool, reps: usize)
         result = try regex_log(memory, size, reps, 3)
     elsif index == 24 then
         result = try locale_numbers(memory, places, reps, false)
-    else
+    elsif index == 25 then
         result = try locale_numbers(memory, places, reps, true)
+    elsif index == 26 then
+        result = try regex_script(memory, size, reps)
+    elsif index == 27 then
+        result = try unicode_script_lookup(memory, count, reps)
+    else
+        limit: u32 = if stated then 0x3000 else 0x400 end if
+        result = unicode_script_runs(limit, reps)
     end if
 end run
 

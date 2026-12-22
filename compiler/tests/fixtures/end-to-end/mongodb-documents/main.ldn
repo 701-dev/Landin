@@ -1,0 +1,75 @@
+import hosted/mongodb
+import hosted/blocking
+import core/io
+import core/text
+
+exercise: (inout db: mongodb.connection) -> none ! mongodb.failure =
+    mut original: [256]u8 = zeroed
+    mut other: [64]u8 = zeroed
+    mut room: [256]u8 = zeroed
+    mut saved: [256]u8 = zeroed
+    n := try mongodb.encode("{\"_id\":{\"$oid\":\"0123456789abcdef01234567\"},\"day\":{\"$date\":{\"$numberLong\":\"-1000\"}},\"data\":{\"$binary\":{\"base64\":\"/wAq\",\"subType\":\"80\"}}}", original)
+    k := try mongodb.encode("{\"_id\":2}", other)
+    mut refused := false
+    mongodb.insert_one(db, original[0..<n - 1]) else (problem)
+        refused = problem == mongodb.invalid
+    end
+    fail mongodb.invalid when not refused
+    try mongodb.insert_one(db, original[0..<n])
+    mut duplicate := false
+    mongodb.insert_one(db, original[0..<n]) else (problem)
+        duplicate = problem == mongodb.duplicate_key
+    end
+    fail mongodb.invalid when not duplicate
+    try mongodb.insert_one(db, other[0..<k])
+    empty := try mongodb.encode("{}", room)
+    try mongodb.find(db, room[0..<empty], 1)
+    defer mongodb.finish(db)
+    mut short := false
+    _ = mongodb.next(db, room[0..<1]) else (problem)
+        short = problem == mongodb.short_buffer
+    end
+    fail mongodb.invalid when not short
+    first := try mongodb.next(db, saved)
+    fail mongodb.invalid when first == 0
+    second := try mongodb.next(db, room)
+    fail mongodb.invalid when second == 0
+    last := try mongodb.next(db, room)
+    fail mongodb.invalid when last <> 0
+    if text.equal_bytes(saved[0..<first], other[0..<k]) then
+        fail mongodb.invalid when not text.equal_bytes(room[0..<second], original[0..<n])
+    else
+        fail mongodb.invalid when not text.equal_bytes(saved[0..<first], original[0..<n])
+        fail mongodb.invalid when not text.equal_bytes(room[0..<second], other[0..<k])
+    end if
+    all_size := try mongodb.encode("{}", room)
+    try mongodb.find(db, room[0..<all_size], 1)
+    got := try mongodb.next(db, room)
+    fail mongodb.invalid when got == 0
+    mongodb.finish(db)
+    changes := try mongodb.encode("{\"$set\":{\"count\":3}}", room)
+    try mongodb.update_one(db, other[0..<k], room[0..<changes])
+    try mongodb.find(db, other[0..<k], 1)
+    updated := try mongodb.next(db, room)
+    fail mongodb.invalid when updated == 0
+    more := try mongodb.next(db, saved)
+    fail mongodb.invalid when more <> 0
+    expected := try mongodb.encode("{\"_id\":2,\"count\":3}", saved)
+    fail mongodb.invalid when not text.equal_bytes(room[0..<updated], saved[0..<expected])
+    try mongodb.delete_one(db, other[0..<k])
+end exercise
+
+public main: () -> (code: i32) =
+    code = 1
+    host := blocking.new()
+    settings := io.variable_named(host, text.os_string_over("MONGODB_URI")) else begin return end
+    mongodb.initialize()
+    defer mongodb.cleanup()
+    mut db: mongodb.connection = zeroed
+    code = 2
+    mongodb.open(db, text.os_string_bytes(settings), "inventory", "items") else begin return end
+    defer mongodb.close(db)
+    code = 3
+    exercise(db) else begin return end
+    code = 0
+end main
