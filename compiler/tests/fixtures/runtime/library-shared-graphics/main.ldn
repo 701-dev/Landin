@@ -1,0 +1,26 @@
+import core/graphics
+
+public main: () -> (code: i32) =
+    code = 1
+    mut commands: [5]graphics.command = zeroed
+    mut used: usize = 0
+    mut c: graphics.command = zeroed
+    c.op = graphics.clip
+    c.right = 4
+    c.bottom = 4
+    graphics.record(commands, used, c) else begin return end
+    c.op = graphics.vertex
+    graphics.record(commands, used, c) else begin return end
+    c.x = 4
+    graphics.record(commands, used, c) else begin return end
+    c.x = 0
+    c.y = 4
+    graphics.record(commands, used, c) else begin return end
+    c.op = graphics.fill
+    c.colour = 0xff0000ff
+    graphics.record(commands, used, c) else begin return end
+    mut pixels: [8]u8 = zeroed
+    graphics.replay(commands, "", pixels, 2, 1, 8, 0) else begin return end
+    return when pixels[0] <> 255 or pixels[3] <> 96 or pixels[7] <> 0
+    code = 42
+end main

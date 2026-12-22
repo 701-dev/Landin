@@ -3522,6 +3522,11 @@
         }
       }
     },
+    "runtime/graphics": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The golden PNG decoder uses a static 32 KiB history. The triangle runs in runtime/library-shared-graphics."
+    },
     "runtime/greatest-common-divisor": {
       "mode": "execute"
     },
@@ -4027,6 +4032,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-geometry": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-graphics": {
       "mode": "execute"
     },
     "runtime/library-shared-hex": {

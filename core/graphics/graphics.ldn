@@ -1,0 +1,207 @@
+--- Invalid command sequence, dimensions or buffer extent.
+public invalid: atom
+--- No space for another command.
+public full: atom
+
+--- Append a polygon vertex in quarter pixels.
+public vertex: u8 = 1
+--- Close and paint the preceding polygon.
+public fill: u8 = 2
+--- Replace the clip with a half-open rectangle in quarter pixels.
+public clip: u8 = 3
+--- Begin a transparent isolated group.
+public layer: u8 = 4
+--- Composite the group with the low byte of colour as opacity.
+public merge: u8 = 5
+--- Draw straight RGBA8 pixels.
+public image: u8 = 6
+--- Tint byte coverage with colour.
+public mask: u8 = 7
+--- Tint packed coverage, most significant bit first.
+public bits: u8 = 8
+
+--- Zero unused fields. Source dimensions are pixels, stride and offset bytes.
+public command: type = struct
+    op: u8
+    x: i32
+    y: i32
+    right: i32
+    bottom: i32
+    colour: u32
+    width: usize
+    height: usize
+    stride: usize
+    offset: usize
+end command
+
+--- Append at used and advance it only on success.
+public record: (list: []mut command, inout used: usize, item: command) -> none ! full =
+    fail full when used >= lenof list
+    list[used] = item
+    used = used + 1
+end record
+
+-- Check the last row without forming an overflowing product.
+extent: (size: usize, row: usize, height: usize, stride: usize) -> none ! invalid =
+    fail invalid when row == 0 or height == 0 or stride < row or size < row
+    fail invalid when height - 1 > (size - row) / stride
+end extent
+
+validate: (list: []command, size: usize) -> none ! invalid =
+    mut group: bool = false
+    mut count: usize = 0
+    for i in usize(0)..<lenof list do
+        c := list[i]
+        fail invalid when c.op < vertex or c.op > bits
+        -- Leave room for doubled coordinates and signed edge products.
+        fail invalid when c.x < -100000000 or c.x > 100000000 or c.y < -100000000 or c.y > 100000000
+        if c.op == vertex then
+            count = count + 1
+        elsif c.op == fill then
+            fail invalid when count < 3
+            count = 0
+        else
+            fail invalid when count <> 0
+            if c.op == layer then
+                fail invalid when group
+                group = true
+            elsif c.op == merge then
+                fail invalid when not group
+                group = false
+            elsif c.op >= image then
+                fail invalid when c.offset > size or c.width > 100000000 or c.height > 100000000
+                mut row: usize = c.width
+                if c.op == image then
+                    row = row * 4
+                elsif c.op == bits then
+                    row = (row + 7) / 8
+                end if
+                try extent(size - c.offset, row, c.height, c.stride)
+            end if
+        end if
+    end for
+    fail invalid when group or count <> 0
+end validate
+
+-- Even-odd crossings at sample centres in eighths of a pixel.
+inside: (path: []command, x: i32, y: i32) -> (odd: bool) =
+    odd = false
+    mut last: usize = lenof path - 1
+    for i in usize(0)..<lenof path do
+        a := path[last]
+        b := path[i]
+        if (2 * a.y > y) <> (2 * b.y > y) then
+            left := i64(x - 2 * a.x) * i64(b.y - a.y)
+            right := i64(y - 2 * a.y) * i64(b.x - a.x)
+            if (b.y > a.y and left < right) or (b.y < a.y and left > right) then odd = not odd end if
+        end if
+        last = i
+    end for
+end inside
+
+read_pixel: (data: []u8, at: usize) -> (rgba: u32) =
+    rgba = 0
+    for i in at..<at + 4 do
+        rgba = (rgba << 8) | u32(data[i])
+    end for
+end read_pixel
+
+fade: (rgba: u32, opacity: u32) -> (v: u32) =
+    v = (rgba & 0xffffff00) | (((rgba & 255) * opacity + 127) / 255)
+end fade
+
+source: (c: command, data: []u8, x: i32, y: i32) -> (rgba: u32) =
+    rgba = 0
+    return when x < c.x or y < c.y
+    col := usize((x - c.x) / 4)
+    row := usize((y - c.y) / 4)
+    return when col >= c.width or row >= c.height
+    at := c.offset + row * c.stride
+    if c.op == image then
+        rgba = read_pixel(data, at + col * 4)
+    elsif c.op == mask then
+        rgba = fade(c.colour, u32(data[at + col]))
+    elsif (data[at + col / 8] & (u8(128) >> u8(col % 8))) <> 0 then
+        rgba = c.colour
+    end if
+end source
+
+over: (fg: u32, bg: u32) -> (v: u32) =
+    alpha := fg & 255
+    v = bg
+    return when alpha == 0
+    front := alpha * 255
+    back := (bg & 255) * (255 - alpha)
+    total := front + back
+    v = (total + 127) / 255
+    for i in u32(1)..<4 do
+        shift := i * 8
+        sum := ((fg >> shift) & 255) * front + ((bg >> shift) & 255) * back
+        v = v | (((sum + total / 2) / total) << shift)
+    end for
+end over
+
+sample: (list: []command, data: []u8, x: i32, y: i32, base: u32) -> (v: u32) =
+    v = base
+    mut saved: u32 = 0
+    mut visible: bool = true
+    mut start: usize = 0
+    for i in usize(0)..<lenof list do
+        c := list[i]
+        if c.op == vertex then
+            continue
+        elsif c.op == clip then
+            visible = x >= c.x and x < c.right and y >= c.y and y < c.bottom
+        elsif c.op == layer then
+            saved = v
+            v = 0
+        elsif c.op == merge then
+            v = over(fade(v, c.colour & 255), saved)
+        elsif visible then
+            if c.op == fill then
+                if inside(list[start..<i], 2 * x + 1, 2 * y + 1) then
+                    v = over(c.colour, v)
+                end if
+            else
+                v = over(source(c, data, x, y), v)
+            end if
+        end if
+        start = i + 1
+    end for
+end sample
+
+--- Replay into a strided straight RGBA8 strip starting at global row first.
+--- Validate the entire list and both extents before changing any byte.
+public replay: (list: []command, data: []u8, pixels: []mut u8,
+                width: usize, height: usize, stride: usize, first: usize) -> none ! invalid =
+    fail invalid when width > 25000000 or first > 25000000
+    fail invalid when height > 25000000 - first
+    try extent(lenof pixels, width * 4, height, stride)
+    try validate(list, lenof data)
+    for row in usize(0)..<height do
+        for col in usize(0)..<width do
+            at := row * stride + col * 4
+            base := read_pixel(pixels, at)
+            mut sums: [3]u32 = zeroed
+            mut alpha: u32 = 0
+            mut changed: bool = false
+            for dy in 0..<4 do
+                for dx in 0..<4 do
+                    v := sample(list, data, i32(col) * 4 + dx, i32(first + row) * 4 + dy, base)
+                    a := v & 255
+                    if v <> base then changed = true end if
+                    alpha = alpha + a
+                    for k in usize(0)..<3 do
+                        sums[k] = sums[k] + ((v >> u32(24 - k * 8)) & 255) * a
+                    end for
+                end for
+            end for
+            if changed and alpha > 0 then
+                for k in usize(0)..<3 do
+                    pixels[at + k] = u8((sums[k] + alpha / 2) / alpha)
+                end for
+                pixels[at + 3] = u8((alpha + 8) / 16)
+            end if
+        end for
+    end for
+end replay
