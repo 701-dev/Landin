@@ -3627,6 +3627,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/http-socket": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/http-stream": {
       "codes": [
         "L0015"
@@ -3634,6 +3640,12 @@
       "mode": "refuse"
     },
     "runtime/http-upload": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/http2-events": {
       "codes": [
         "L0015"
       ],

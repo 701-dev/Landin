@@ -1,0 +1,178 @@
+import core/tls
+
+settings: (inout c: connection, link: tls.transport, n: usize, flags: u8) -> none ! failure =
+    if (flags & 1) <> 0 then
+        fail invalid when not c.ready or c.ack or n <> 0
+        c.ack = true
+        return
+    end if
+    mut at: usize = 0
+    while at < n do
+        fail invalid when n - at < 6
+        key := usize(c.frame[at]) * 256 + usize(c.frame[at + 1])
+        value := number(c.frame, at + 2)
+        at += 6
+        if key == 2 then
+            fail invalid when value > 1 or (not c.server and value <> 0)
+        elsif key == 3 and not c.server then
+            c.maximum = value
+        elsif key == 4 then
+            fail invalid when value > 0x7fffffff
+            for i in usize(0)..<8 do
+                s := addr c.streams[i]
+                if s.val.id <> 0 then
+                    s.val.credit += i64(value) - c.initial
+                    fail invalid when s.val.credit > 0x7fffffff
+                end if
+            end for
+            c.initial = i64(value)
+        elsif key == 5 then
+            fail invalid when value < 16384 or value > 0xffffff
+        end if
+    end while
+    c.ready = true
+    try send(c.keys, link, 4, 1, 0, "")
+end settings
+
+grant: (inout c: connection, link: tls.transport, id: usize, amount: usize) -> none ! failure =
+    if amount > 0 then
+        mut payload: [4]u8 = zeroed
+        word(payload, 0, amount)
+        try send(c.keys, link, 8, 0, id, payload)
+    end if
+end grant
+
+--- Return consumed DATA bytes to an open stream. Connection credit and
+--- padding are returned automatically. No release is needed after END_STREAM.
+public release: (inout c: connection, link: tls.transport, id: usize, amount: usize) -> none ! failure =
+    slot := find(c, id)
+    fail invalid when slot == 8 or amount > c.streams[slot].held
+    c.streams[slot].held -= amount
+    if not c.streams[slot].rx.done then try grant(c, link, id, amount) end if
+end release
+
+-- Only clients open streams. Skipping lower IDs closes odd ones only.
+idle: (id: usize, high: usize) -> (yes: bool) =
+    yes = id > high or (id & 1) == 0
+end idle
+
+update: (inout c: connection, id: usize, n: usize) -> none ! invalid =
+    fail invalid when n <> 4 or (id <> 0 and idle(id, c.high))
+    delta := i64(number(c.frame, 0) & 0x7fffffff)
+    fail invalid when delta == 0
+    if id == 0 then
+        c.credit += delta
+        fail invalid when c.credit > 0x7fffffff
+    else
+        slot := find(c, id)
+        if slot < 8 then
+            c.streams[slot].credit += delta
+            fail invalid when c.streams[slot].credit > 0x7fffffff
+        end if
+    end if
+end update
+
+frame_header: (inout c: connection, link: tls.transport, inout ev: event,
+               inout flags: u8) -> (n: usize) ! failure =
+    mut buf: [9]u8 = zeroed
+    try fill(c.keys, link, buf)
+    n = number(buf, 0) >> 8
+    fail limit when n > lenof c.frame
+    ev.kind = buf[3]
+    flags = buf[4]
+    ev.id = number(buf, 5) & 0x7fffffff
+    try fill(c.keys, link, c.frame[0..<n])
+end frame_header
+
+content: (inout c: connection, link: tls.transport, inout ev: event,
+          flags: u8, n: usize, inout h: fields, data: []mut u8) -> none ! failure =
+    id := ev.id
+    fail invalid when id == 0
+    ev.finished = (flags & 1) <> 0
+    mut first: usize = 0
+    mut end_at := n
+    if (flags & 8) <> 0 then
+        fail invalid when n == 0 or usize(c.frame[0]) >= n
+        first = 1
+        end_at -= usize(c.frame[0])
+    end if
+    mut slot := find(c, id)
+    if ev.kind == 0 then
+        fail invalid when slot == 8
+        s := addr c.streams[slot]
+        fail invalid when s.val.held + n > 65535
+        try account(s.val.rx, end_at - first, ev.finished)
+        try append_bytes(data, ev.size, c.frame[first..<end_at])
+        s.val.held += ev.size
+        retire(s.val)
+        try grant(c, link, 0, n)
+        if not ev.finished then try grant(c, link, id, n - ev.size) end if
+        return
+    end if
+    if slot == 8 then
+        fail invalid when not c.server
+        slot = try open_stream(c, id)
+    end if
+    if (flags & 32) <> 0 then
+        fail invalid when end_at - first < 5 or (number(c.frame, first) & 0x7fffffff) == id
+        first += 5
+    end if
+    mut size: usize = 0
+    try append_bytes(c.block, size, c.frame[first..<end_at])
+    mut more := flags
+    while (more & 4) == 0 do
+        mut next_frame: event = zeroed
+        length := try frame_header(c, link, next_frame, more)
+        fail invalid when next_frame.kind <> 9 or next_frame.id <> id
+        try append_bytes(c.block, size, c.frame[0..<length])
+    end while
+    try decode(c.dynamic, c.block[0..<size], h)
+    s := addr c.streams[slot]
+    try validate(s.val.rx, s.val.head, h, c.server, ev.finished, "")
+    retire(s.val)
+end content
+
+--- Read one frame (including all CONTINUATIONs). kind is the wire type.
+--- HEADERS replaces h, DATA fills data[0..<size]. Controls are handled
+--- before return so a writer can retry after SETTINGS or WINDOW_UPDATE.
+public receive: (inout c: connection, link: tls.transport, inout h: fields,
+                 data: []mut u8) -> (ev: event) ! failure =
+    mut flags: u8 = 0
+    ev = zeroed
+    n := try frame_header(c, link, ev, flags)
+    k := ev.kind
+    id := ev.id
+    fail invalid when not c.ready and k <> 4
+    if k <= 1 then
+        try content(c, link, ev, flags, n, h, data)
+    elsif k == 2 then
+        fail invalid when id == 0 or n <> 5 or (number(c.frame, 0) & 0x7fffffff) == id
+    elsif k == 3 then
+        fail invalid when idle(id, c.high) or n <> 4
+        ev.error = number(c.frame, 0)
+        slot := find(c, id)
+        if slot < 8 then c.streams[slot].id = 0 end if
+    elsif k == 4 then
+        fail invalid when id <> 0
+        try settings(c, link, n, flags)
+    elsif k == 5 or k == 9 then
+        fail invalid
+    elsif k == 6 then
+        fail invalid when id <> 0 or n <> 8
+        if (flags & 1) == 0 then try send(c.keys, link, 6, 1, 0, c.frame[0..<8]) end if
+    elsif k == 7 then
+        fail invalid when id <> 0 or n < 8
+        ev.id = number(c.frame, 0) & 0x7fffffff
+        fail invalid when c.draining and ev.id > c.cutoff
+        c.draining = true
+        c.cutoff = ev.id
+        ev.error = number(c.frame, 4)
+        if not c.server then
+            for i in usize(0)..<8 do
+                if c.streams[i].id > ev.id then c.streams[i].id = 0 end if
+            end for
+        end if
+    elsif k == 8 then
+        try update(c, id, n)
+    end if
+end receive

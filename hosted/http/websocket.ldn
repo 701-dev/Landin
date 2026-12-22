@@ -1,0 +1,120 @@
+import core/io
+import core/text
+
+--- Zero once per upgraded input. Supply the same message buffer across
+--- calls. Controls use separate space even inside a fragmented message.
+public websocket_input: type = struct
+    control: [125]u8
+    kind: u8
+    used: usize
+    finished: bool
+end websocket_input
+
+valid_control: (op: u8, data: []u8, sending: bool) -> none ! invalid =
+    fail invalid when (op <> 8 and op <> 9 and op <> 10) or lenof data > 125
+    if op == 8 then
+        fail invalid when lenof data == 1
+        if lenof data >= 2 then
+            code := usize(data[0]) * 256 + usize(data[1])
+            fail invalid when (sending and code == 1010) or code < 1000 or code == 1004 or code == 1005
+              or code == 1006
+              or (code > 1014 and code < 3000) or code >= 5000
+              or not text.valid(data[2..<lenof data])
+        end if
+    end if
+end valid_control
+
+unmask: (inout s: stream, reader: any io.reader, fd: io.file, out: []mut u8) -> none ! failure =
+    mut key: [4]u8 = zeroed
+    _ = try payload(s, reader, fd, key, false)
+    _ = try payload(s, reader, fd, out, false)
+    for i in usize(0)..<lenof out do out[i] = out[i] ^ key[i % 4] end for
+end unmask
+
+--- Read one complete client message (1 text, 2 binary) or control
+--- (8 close, 9 ping, 10 pong). The caller replies to ping with pong and
+--- the same bytes and echoes close unless already sent. Reply to client
+--- code 1010 with an empty close. Close the transport on any failure.
+public read_socket: (provider: type is io.reader, inout s: stream, host: provider, fd: io.file,
+                     inout state: websocket_input, room: []mut u8)
+                    -> (op: u8, size: usize) ! failure =
+    fail invalid when state.finished
+    state.finished = true
+    reader: any io.reader = any(addr host)
+    loop do
+        first := try take(s, reader, fd)
+        second := try take(s, reader, fd)
+        fail invalid when (first & 112) <> 0 or second < 128
+        final := first >= 128
+        op = first & 15
+        size = usize(second - 128)
+        if op >= 8 then
+            fail invalid when not final or size > 125 or op > 10 or (op == 8 and size == 1)
+            try unmask(s, reader, fd, state.control[0..<size])
+            try valid_control(op, state.control[0..<size], false)
+            state.finished = op == 8
+            return
+        end if
+        fail invalid when op > 2 or (op == 0) <> (state.kind <> 0)
+        if op <> 0 then state.kind = op end if
+        if size >= 126 then
+            mut bytes: usize = 2
+            if size == 127 then bytes = 8 end if
+            mut n: u64 = 0
+            for i in usize(0)..<bytes do
+                b := try take(s, reader, fd)
+                fail invalid when i == 0 and bytes == 8 and b >= 128
+                n = (n << 8) | u64(b)
+            end for
+            fail invalid when n < 126 or (bytes == 8 and n <= 65535)
+            fail too_large when n > u64(lenof room)
+            size = usize(n)
+        end if
+        fail too_large when state.used > lenof room or size > lenof room - state.used
+        try unmask(s, reader, fd, room[state.used..<state.used + size])
+        state.used += size
+        if final then
+            op = state.kind
+            size = state.used
+            fail invalid when op == 1 and not text.valid(room[0..<size])
+            state.kind = 0
+            state.used = 0
+            state.finished = false
+            return
+        end if
+    end loop
+end read_socket
+
+--- Write an unmasked server frame. The caller sequences fragments
+--- (opcode 0 for continuations) and ensures valid UTF-8 across fragments.
+public send_frame: (provider: type is io.writer, host: provider, fd: io.file,
+                    op: u8, final: bool, data: []u8) -> none ! failure =
+    if op > 2 then
+        fail invalid when not final
+        try valid_control(op, data, true)
+    end if
+    fail invalid when op == 1 and final and not text.valid(data)
+    mut header: [10]u8 = zeroed
+    header[0] = op
+    if final then header[0] += 128 end if
+    mut count: usize = 2
+    mut n := lenof data
+    if n < 126 then header[1] = u8(n)
+    else
+        count = 4
+        header[1] = 126
+        if n > 65535 then
+            count = 10
+            header[1] = 127
+        end if
+        mut i := count
+        while i > 2 do
+            dec i
+            header[i] = u8(n % 256)
+            n /= 256
+        end while
+    end if
+    writer: any io.writer = any(addr host)
+    try put(writer, fd, header[0..<count])
+    try put(writer, fd, data)
+end send_frame
