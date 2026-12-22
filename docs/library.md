@@ -3382,11 +3382,14 @@ DEFLATE, `compress.zlib` for the zlib wrapper with Adler-32, or
 2³². Both calls run through EOF and leave the files open. Give the
 reader just the compressed input when it sits inside a larger message.
 
-`compress.encode` finds repeated strings within each 1 KiB chunk and
-writes one fixed Huffman block. Its limit includes the header and trailer.
+`compress.encode` finds repeated strings within each chunk and writes
+one fixed Huffman block. Chunks hold 1 KiB on freestanding targets and
+32 KiB elsewhere. Its limit includes the header and trailer.
 Incompressible input can grow. `compress.decode` also accepts stored
-blocks and dynamic Huffman trees. Supply a separate mutable slice of at
-least 32768 bytes before the limit argument. Each gzip member starts
+blocks and dynamic Huffman trees. Before the limit argument, supply a
+separate mutable history slice. Raw DEFLATE and gzip need at least
+32768 bytes. For zlib the header sets the minimum, from 256 to 32768
+bytes. A shorter slice gives `short_history` after the header check. Each gzip member starts
 with empty history and uses what remains of the same limit. The decoder
 rejects trailing data and zlib preset dictionaries.
 

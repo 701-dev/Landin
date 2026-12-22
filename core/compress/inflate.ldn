@@ -1,3 +1,4 @@
+import core/mem
 import core/io
 
 -- Pull only the bytes the field needs, leaving at most seven bits.
@@ -18,6 +19,7 @@ align: (inout s: source) -> none =
 end align
 
 tree: type = struct
+    lookup: [256]u16
     empty: bool
     counts: [16]usize
     symbols: [288]u16
@@ -28,6 +30,7 @@ end tree
 -- distance alphabet is also legal until a match asks to use it.
 build: (inout t: tree, lengths: []u8, strict: bool, empty_ok: bool)
        -> none ! invalid =
+    t.lookup = zeroed
     t.counts = zeroed
     for n in usize(0)..<lenof lengths do
         inc t.counts[usize(lengths[n])]
@@ -54,10 +57,37 @@ build: (inout t: tree, lengths: []u8, strict: bool, empty_ok: bool)
             inc next[width]
         end if
     end for
+    -- Expand short canonical codes into all their eight-bit prefixes.
+    mut code: usize = 0
+    at = 0
+    for width in usize(1)..<9 do
+        code *= 2
+        for i in usize(0)..<t.counts[width] do
+            _ = i
+            mut key: usize = 0
+            for j in usize(0)..<width do key = key * 2 + ((code >> j) & 1) end for
+            while key < 256 do
+                t.lookup[key] = u16(usize(t.symbols[at]) * 16 + width)
+                key += usize(1) << width
+            end while
+            inc at
+            inc code
+        end for
+    end for
 end build
 
 symbol: (inout s: source, t: ptr tree) -> (value: usize) ! io.io_failed | truncated | invalid =
     fail invalid when t.val.empty
+    -- Peek only at buffered bytes. A short last symbol needs no read
+    -- past the end, and long codes restart at the same bit.
+    if s.pos < s.size then
+        entry := usize(t.val.lookup[(s.bits | (usize(s.bytes[s.pos]) << s.left)) & 255])
+        if entry <> 0 then
+            _ = try field(s, entry & 15)
+            value = entry >> 4
+            return
+        end if
+    end if
     mut offset: usize = 0
     mut index: usize = 0
     for n in usize(1)..<16 do
@@ -76,60 +106,50 @@ end symbol
 
 order: [19]usize = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 
-tables: (inout s: source, inout lit: tree, inout dist: tree, is_fixed: bool)
+tables: (inout s: source, inout lit: tree, inout dist: tree)
         -> none ! io.io_failed | truncated | invalid =
     mut lengths: [320]u8 = zeroed
-    mut nl: usize = 288
-    mut nd: usize = 32
-    if is_fixed then
-        for n in usize(0)..<144 do lengths[n] = 8 end for
-        for n in usize(144)..<256 do lengths[n] = 9 end for
-        for n in usize(256)..<280 do lengths[n] = 7 end for
-        for n in usize(280)..<288 do lengths[n] = 8 end for
-        for n in usize(288)..<320 do lengths[n] = 5 end for
-    else
-        nl = try field(s, 5)
-        nd = try field(s, 5)
-        nl += 257
-        inc nd
-        -- HDIST may describe all 32 symbols. Reject 30 and 31 only
-        -- if a match actually uses them (RFC 1951 section 3.2.7).
-        fail invalid when nl > 286
-        nc := try field(s, 4)
-        mut widths: [19]u8 = zeroed
-        for n in usize(0)..<nc + 4 do
-            width := try field(s, 3)
-            widths[order[n]] = u8(width)
-        end for
-        try build(lit, widths, true, false)
-        mut at: usize = 0
-        while at < nl + nd do
-            code := try symbol(s, addr lit)
-            mut width: u8 = 0
-            mut count: usize = 1
-            if code < 16 then
-                width = u8(code)
-            elsif code == 16 then
-                fail invalid when at == 0
-                width = lengths[at - 1]
-                count = try field(s, 2)
-                count += 3
-            elsif code == 17 then
-                count = try field(s, 3)
-                count += 3
-            else
-                count = try field(s, 7)
-                count += 11
-            end if
-            fail invalid when count > nl + nd - at
-            while count > 0 do
-                lengths[at] = width
-                inc at
-                dec count
-            end while
+    mut nl := try field(s, 5)
+    mut nd := try field(s, 5)
+    nl += 257
+    inc nd
+    -- HDIST may describe all 32 symbols. Reject 30 and 31 only
+    -- if a match actually uses them (RFC 1951 section 3.2.7).
+    fail invalid when nl > 286
+    nc := try field(s, 4)
+    mut widths: [19]u8 = zeroed
+    for n in usize(0)..<nc + 4 do
+        width := try field(s, 3)
+        widths[order[n]] = u8(width)
+    end for
+    try build(lit, widths, true, false)
+    mut at: usize = 0
+    while at < nl + nd do
+        code := try symbol(s, addr lit)
+        mut width: u8 = 0
+        mut count: usize = 1
+        if code < 16 then
+            width = u8(code)
+        elsif code == 16 then
+            fail invalid when at == 0
+            width = lengths[at - 1]
+            count = try field(s, 2)
+            count += 3
+        elsif code == 17 then
+            count = try field(s, 3)
+            count += 3
+        else
+            count = try field(s, 7)
+            count += 11
+        end if
+        fail invalid when count > nl + nd - at
+        while count > 0 do
+            lengths[at] = width
+            inc at
+            dec count
         end while
-        fail invalid when lengths[256] == 0
-    end if
+    end while
+    fail invalid when lengths[256] == 0
     try build(lit, lengths[0..<nl], false, false)
     try build(dist, lengths[nl..<nl + nd], false, true)
 end tables
@@ -143,13 +163,139 @@ window: type = struct
     check: digest
 end window
 
-emit: (inout w: window, inout d: sink_state, byte: u8) -> none ! io.io_failed | limit =
-    try put(d, byte)
-    update(w.check, w.form, byte)
-    w.bytes[w.pos] = byte
-    w.pos = (w.pos + 1) & 32767
-    if w.filled < w.maximum then inc w.filled end if
-end emit
+-- The history ring doubles as the output buffer. Drain at a wrap or
+-- member end, preserving the bytes for subsequent matches.
+drain: (inout w: window, inout d: sink_state) -> none ! io.io_failed =
+    update(w.check, w.form, w.bytes[0..<w.pos])
+    mut at: usize = 0
+    while at < w.pos do
+        n := try d.host.write_some(d.file, w.bytes[at..<w.pos])
+        fail io.io_failed when n == 0 or n > w.pos - at
+        at += n
+    end while
+    w.pos = 0
+end drain
+
+-- Inverse fixed codes indexed by the next nine low bits. Low nibble
+-- gives the width. Missing high bits cannot affect a shorter code.
+primary: [512]u16 = [
+    4103, 1288, 264, 4488, 4359, 1800, 776, 3081, 4231, 1544, 520, 2569,
+    8, 2056, 1032, 3593, 4167, 1416, 392, 2313, 4423, 1928, 904, 3337,
+    4295, 1672, 648, 2825, 136, 2184, 1160, 3849, 4135, 1352, 328, 4552,
+    4391, 1864, 840, 3209, 4263, 1608, 584, 2697, 72, 2120, 1096, 3721,
+    4199, 1480, 456, 2441, 4455, 1992, 968, 3465, 4327, 1736, 712, 2953,
+    200, 2248, 1224, 3977, 4119, 1320, 296, 4520, 4375, 1832, 808, 3145,
+    4247, 1576, 552, 2633, 40, 2088, 1064, 3657, 4183, 1448, 424, 2377,
+    4439, 1960, 936, 3401, 4311, 1704, 680, 2889, 168, 2216, 1192, 3913,
+    4151, 1384, 360, 4584, 4407, 1896, 872, 3273, 4279, 1640, 616, 2761,
+    104, 2152, 1128, 3785, 4215, 1512, 488, 2505, 4471, 2024, 1000, 3529,
+    4343, 1768, 744, 3017, 232, 2280, 1256, 4041, 4103, 1304, 280, 4504,
+    4359, 1816, 792, 3113, 4231, 1560, 536, 2601, 24, 2072, 1048, 3625,
+    4167, 1432, 408, 2345, 4423, 1944, 920, 3369, 4295, 1688, 664, 2857,
+    152, 2200, 1176, 3881, 4135, 1368, 344, 4568, 4391, 1880, 856, 3241,
+    4263, 1624, 600, 2729, 88, 2136, 1112, 3753, 4199, 1496, 472, 2473,
+    4455, 2008, 984, 3497, 4327, 1752, 728, 2985, 216, 2264, 1240, 4009,
+    4119, 1336, 312, 4536, 4375, 1848, 824, 3177, 4247, 1592, 568, 2665,
+    56, 2104, 1080, 3689, 4183, 1464, 440, 2409, 4439, 1976, 952, 3433,
+    4311, 1720, 696, 2921, 184, 2232, 1208, 3945, 4151, 1400, 376, 4600,
+    4407, 1912, 888, 3305, 4279, 1656, 632, 2793, 120, 2168, 1144, 3817,
+    4215, 1528, 504, 2537, 4471, 2040, 1016, 3561, 4343, 1784, 760, 3049,
+    248, 2296, 1272, 4073, 4103, 1288, 264, 4488, 4359, 1800, 776, 3097,
+    4231, 1544, 520, 2585, 8, 2056, 1032, 3609, 4167, 1416, 392, 2329,
+    4423, 1928, 904, 3353, 4295, 1672, 648, 2841, 136, 2184, 1160, 3865,
+    4135, 1352, 328, 4552, 4391, 1864, 840, 3225, 4263, 1608, 584, 2713,
+    72, 2120, 1096, 3737, 4199, 1480, 456, 2457, 4455, 1992, 968, 3481,
+    4327, 1736, 712, 2969, 200, 2248, 1224, 3993, 4119, 1320, 296, 4520,
+    4375, 1832, 808, 3161, 4247, 1576, 552, 2649, 40, 2088, 1064, 3673,
+    4183, 1448, 424, 2393, 4439, 1960, 936, 3417, 4311, 1704, 680, 2905,
+    168, 2216, 1192, 3929, 4151, 1384, 360, 4584, 4407, 1896, 872, 3289,
+    4279, 1640, 616, 2777, 104, 2152, 1128, 3801, 4215, 1512, 488, 2521,
+    4471, 2024, 1000, 3545, 4343, 1768, 744, 3033, 232, 2280, 1256, 4057,
+    4103, 1304, 280, 4504, 4359, 1816, 792, 3129, 4231, 1560, 536, 2617,
+    24, 2072, 1048, 3641, 4167, 1432, 408, 2361, 4423, 1944, 920, 3385,
+    4295, 1688, 664, 2873, 152, 2200, 1176, 3897, 4135, 1368, 344, 4568,
+    4391, 1880, 856, 3257, 4263, 1624, 600, 2745, 88, 2136, 1112, 3769,
+    4199, 1496, 472, 2489, 4455, 2008, 984, 3513, 4327, 1752, 728, 3001,
+    216, 2264, 1240, 4025, 4119, 1336, 312, 4536, 4375, 1848, 824, 3193,
+    4247, 1592, 568, 2681, 56, 2104, 1080, 3705, 4183, 1464, 440, 2425,
+    4439, 1976, 952, 3449, 4311, 1720, 696, 2937, 184, 2232, 1208, 3961,
+    4151, 1400, 376, 4600, 4407, 1912, 888, 3321, 4279, 1656, 632, 2809,
+    120, 2168, 1144, 3833, 4215, 1528, 504, 2553, 4471, 2040, 1016, 3577,
+    4343, 1784, 760, 3065, 248, 2296, 1272, 4089
+]
+
+fixed_symbol: (inout s: source) -> (value: usize) ! io.io_failed | truncated =
+    if s.left < 7 then
+        byte := try take(s)
+        s.bits = s.bits | (byte << s.left)
+        s.left += 8
+    end if
+    mut entry := usize(primary[s.bits & 511])
+    if (entry & 15) > s.left then
+        byte := try take(s)
+        s.bits = s.bits | (byte << s.left)
+        s.left += 8
+        entry = usize(primary[s.bits & 511])
+    end if
+    s.bits = s.bits >> (entry & 15)
+    s.left -= entry & 15
+    value = entry >> 4
+end fixed_symbol
+-- On little-endian hosts with unaligned loads, look ahead without
+-- consuming the trailer. A fixed token uses at most 8+5+5+13 bits.
+-- Leave ring crossings and exceptional tokens to the common path.
+fast_fixed: (inout s: source, inout d: sink_state, inout w: window) -> none =
+    mut pos := w.pos
+    mut cursor := s.pos
+    mut held := s.left
+    mut bits := s.bits
+    mut room := d.room
+    unchecked begin
+        -- The input guard covers the word. Each match is at most 258
+        -- bytes and starts in this contiguous prefix of the window.
+        while s.size - cursor >= 8 and w.maximum - pos > 258 and room >= 258 do
+            view: ptr u64 = ptr(usize(addr s.bytes[cursor]))
+            look := u64(bits) | (view.val << u64(held))
+            entry := usize(primary[usize(look & 511)])
+            code := entry >> 4
+            mut width := entry & 15
+            if code < 256 then
+                w.bytes[pos] = u8(code)
+                inc pos
+                dec room
+            else
+                break when code == 256 or code > 285
+                n := length_bits[code - 257]
+                extra := usize((look >> u64(width)) & ((u64(1) << u64(n)) - 1))
+                break when code == 284 and extra == 31
+                count := length_base[code - 257] + extra
+                width += n
+                index := usize(dist_codes[usize((look >> u64(width)) & 31)])
+                break when index >= 30
+                width += 5
+                k := distance_bits(index)
+                back := distance_base[index] + usize((look >> u64(width)) & ((u64(1) << u64(k)) - 1))
+                break when back > pos
+                width += k
+                for i in usize(0)..<count do
+                    w.bytes[pos + i] = w.bytes[pos + i - back]
+                end for
+                pos += count
+                room -= count
+            end if
+            pulled := (width + 7 - held) >> 3
+            cursor += pulled
+            held = held + pulled * 8 - width
+            bits = usize((look >> u64(width)) & ((u64(1) << u64(held)) - 1))
+        end while
+    end unchecked
+    s.pos = cursor
+    s.bits = bits
+    s.left = held
+    d.room = room
+    w.pos = pos
+    if pos > w.filled then w.filled = pos end if
+end fast_fixed
 
 inflate: (inout s: source, inout d: sink_state, inout w: window)
          -> none ! io.io_failed | invalid | truncated | limit =
@@ -165,47 +311,93 @@ inflate: (inout s: source, inout d: sink_state, inout w: window)
             complement := try field(s, 16)
             fail invalid when size + complement <> 65535
             fail limit when size > d.room
-            for i in usize(0)..<size do
-                _ = i
-                byte := try take(s)
-                try emit(w, d, u8(byte))
-            end for
+            mut remaining := size
+            d.room -= size
+            while remaining > 0 do
+                mut n := w.maximum - w.pos
+                if n > remaining then n = remaining end if
+                if s.pos < s.size then
+                    if n > s.size - s.pos then n = s.size - s.pos end if
+                    mem.copy(w.bytes[w.pos..<w.maximum], s.bytes[s.pos..<s.pos + n]) else (problem) _ = problem fail invalid end
+                    s.pos += n
+                else
+                    got := try s.host.read(s.file, w.bytes[w.pos..<w.pos + n])
+                    fail io.io_failed when got > n
+                    fail truncated when got == 0
+                    n = got
+                end if
+                remaining -= n
+                w.pos += n
+                if w.pos > w.filled then w.filled = w.pos end if
+                if w.pos == w.maximum then try drain(w, d) end if
+            end while
         else
-            try tables(s, lit, dist, kind == 1)
+            if kind == 2 then try tables(s, lit, dist) end if
             loop do
-                code := try symbol(s, addr lit)
+                mut code: usize = 0
+                if kind == 1 then
+                    if wide_loads then fast_fixed(s, d, w) end if
+                    code = try fixed_symbol(s)
+                else
+                    code = try symbol(s, addr lit)
+                end if
                 break when code == 256
                 if code < 256 then
-                    try emit(w, d, u8(code))
+                    fail limit when d.room == 0
+                    dec d.room
+                    w.bytes[w.pos] = u8(code)
+                    inc w.pos
+                    if w.pos > w.filled then w.filled = w.pos end if
+                    if w.pos == w.maximum then try drain(w, d) end if
                 else
                     fail invalid when code > 285
                     extra := try field(s, length_bits[code - 257])
                     -- RFC 1951 section 3.2.5 reserves length 258 for code 285.
                     fail invalid when code == 284 and extra == 31
                     count := length_base[code - 257] + extra
-                    index := try symbol(s, addr dist)
+                    mut index: usize = 0
+                    if kind == 1 then
+                        index = usize(dist_codes[try field(s, 5)])
+                    else
+                        index = try symbol(s, addr dist)
+                    end if
                     fail invalid when index >= 30
                     low := try field(s, distance_bits(index))
                     back := distance_base[index] + low
                     fail invalid when back > w.filled
                     fail limit when count > d.room
-                    -- Recompute after each byte so overlapping copies work.
-                    for i in usize(0)..<count do
-                        _ = i
-                        byte := w.bytes[(w.pos + 32768 - back) & 32767]
-                        try emit(w, d, byte)
-                    end for
+                    d.room -= count
+                    mut remaining := count
+                    while remaining > 0 do
+                        origin_at := (w.pos + w.maximum - back) & (w.maximum - 1)
+                        mut n := remaining
+                        if n > w.maximum - w.pos then n = w.maximum - w.pos end if
+                        if n > w.maximum - origin_at then n = w.maximum - origin_at end if
+                        -- Forward order repeats the pattern when count exceeds back.
+                        if n >= 16 and n <= back then
+                            mem.copy(w.bytes[w.pos..<w.maximum], w.bytes[origin_at..<origin_at + n]) else (problem) _ = problem fail invalid end
+                        else
+                            for i in usize(0)..<n do
+                                w.bytes[w.pos + i] = w.bytes[origin_at + i]
+                            end for
+                        end if
+                        remaining -= n
+                        w.pos += n
+                        if w.pos > w.filled then w.filled = w.pos end if
+                        if w.pos == w.maximum then try drain(w, d) end if
+                    end while
                 end if
             end loop
         end if
         break when last == 1
     end loop
     align(s)
+    try drain(w, d)
 end inflate
 
 header_byte: (inout s: source, inout c: digest) -> (byte: usize) ! io.io_failed | truncated =
     byte = try take(s)
-    update(c, gzip, u8(byte))
+    c.crc = crc_byte(c.crc, u8(byte))
 end header_byte
 
 gzip_header: (inout s: source) -> none ! io.io_failed | invalid | truncated | mismatch =
@@ -253,7 +445,8 @@ verify: (inout s: source, expected: u32, little: bool)
 end verify
 
 --- Decode through EOF, accepting consecutive gzip members. Supply a
---- separate history slice of at least 32768 bytes. The output maximum
+--- separate history slice of 32768 bytes or more for raw and gzip,
+--- or at least the window declared by zlib (256..32768). The maximum
 --- covers all members together. Discard partial output on any failure,
 --- including a late checksum or I/O error. Bound the input separately
 --- if empty blocks or header bytes must also be limited.
@@ -262,7 +455,7 @@ public decode: (incoming: type is io.reader, outgoing: type is io.writer,
                 input: io.file, output: io.file, history: []mut u8,
                 maximum: usize)
                -> none ! io.io_failed | invalid | truncated | mismatch | limit | short_history =
-    fail short_history when lenof history < 32768
+    fail short_history when form <> zlib and lenof history < 32768
     mut s: source = (host: any(addr reader), file: input, bytes: zeroed, pos: 0, size: 0, bits: 0, left: 0)
     mut d: sink_state = (host: any(addr writer), file: output, bytes: zeroed, used: 0, room: maximum, bits: 0, pending: 0)
     loop do
@@ -272,6 +465,7 @@ public decode: (incoming: type is io.reader, outgoing: type is io.writer,
             flags := try take(s)
             fail invalid when (cmf & 15) <> 8 or cmf >= 128 or (flags & 32) <> 0 or (cmf * 256 + flags) % 31 <> 0
             w.maximum = usize(256) << (cmf >> 4)
+            fail short_history when lenof history < w.maximum
         elsif form == gzip then
             try gzip_header(s)
         end if
@@ -286,5 +480,4 @@ public decode: (incoming: type is io.reader, outgoing: type is io.writer,
         break when not more
         fail invalid when form <> gzip
     end loop
-    try flush(d)
 end decode

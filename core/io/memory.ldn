@@ -188,11 +188,10 @@ memory_take: (source: []u8, start: usize, into: []mut u8, limit: usize)
     fail io_failed when count > 0 and limit == 0
     if count > lenof into then count = lenof into end if
     if count > limit then count = limit end if
-    mut at: usize = 0
-    while at < count do
-        into[at] = source[start + at]
-        inc at
-    end while
+    mem.copy(into, source[start..<start + count]) else (problem)
+        _ = problem
+        fail io_failed
+    end
 end memory_take
 
 memory_read: (self: memory, opened: file, into: []mut u8)
@@ -240,11 +239,10 @@ memory_write_some: (self: memory, opened: file, bytes: []u8)
         available: usize = lenof self.output - state.val.output_used
         fail io_failed when available == 0
         if count > available then count = available end if
-        mut n: usize = 0
-        while n < count do
-            self.output[state.val.output_used + n] = bytes[n]
-            inc n
-        end while
+        mem.copy(self.output[state.val.output_used..<lenof self.output], bytes[0..<count]) else (problem)
+            _ = problem
+            fail io_failed
+        end
         state.val.output_used += count
     elsif usize(opened) == 2 then
         fail io_failed when not state.val.errors_open
