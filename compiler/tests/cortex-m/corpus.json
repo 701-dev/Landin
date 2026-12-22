@@ -5143,7 +5143,17 @@
       "reason": "At every profile the image holding Newton's and Powell's hybrid methods on fourteen Moré–Garbow–Hillstrom problems, with numeric/dense's LU factorization, core/math's functions and the soft float, is past the 32 KiB profile: 123,940 bytes of flash at size/auto, over by 91,172. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-inequalities": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: The f64 constrained solver and both reference problems exceed 32 KiB of flash by 3,948 bytes at none/off. All optimized profiles fit."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: The f64 constrained solver and both reference problems exceed 32 KiB of flash by 1,756 bytes at none/off. All optimized profiles fit."
+        }
+      }
     },
     "runtime/optimize-inequalities-narrow": {
       "mode": "execute"
