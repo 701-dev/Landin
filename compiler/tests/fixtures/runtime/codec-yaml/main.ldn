@@ -1,0 +1,116 @@
+--  yaml/yaml-test-suite, FQ7F and 229Q at 6ad3d2c62885d82fc349026c136ef560838fdf3d.
+--
+--  MIT License
+--
+--  Copyright (c) 2016-2020 Ingy döt Net
+--
+--  Permission is hereby granted, free of charge, to any person obtaining a copy
+--  of this software and associated documentation files (the "Software"), to deal
+--  in the Software without restriction, including without limitation the rights
+--  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+--  copies of the Software, and to permit persons to whom the Software is
+--  furnished to do so, subject to the following conditions:
+--
+--  The above copyright notice and this permission notice shall be included in all
+--  copies or substantial portions of the Software.
+--
+--  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+--  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+--  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+--  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+--  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+--  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+--  SOFTWARE.
+
+import core/yaml
+import core/json
+import core/data
+
+mut buf: [1032]u8 = zeroed
+mut mapping: [1028]u8 = zeroed
+
+-- Dropping the first byte leaves exactly 1024 key bytes before the colon.
+prepare_mapping: () -> none =
+    for i in usize(0)..<1025 do
+        mapping[i] = u8('a')
+    end for
+    mapping[1025] = u8(':')
+    mapping[1026] = 32
+    mapping[1027] = u8('x')
+end prepare_mapping
+
+key_limit: () -> (yes: bool) =
+    mut out := json.write(buf)
+    mut pos: data.position = zeroed
+    yes = false
+    yaml.copy(mapping[1..<1028], addr out, pos) else begin return end
+    return when json.written(addr out) <> lenof buf
+    return when not data.named(buf[2..<1026], mapping[1..<1025])
+    yes = true
+end key_limit
+
+events: (input: []u8, expected: []u8) -> (yes: bool) =
+    mut out := json.write(buf)
+    mut pos: data.position = zeroed
+    yes = false
+    yaml.copy(input, addr out, pos) else begin return end
+    yes = data.named(buf[0..<json.written(addr out)], expected)
+end events
+
+bad: (input: []u8, offset: usize, line: usize, column: usize) -> (yes: bool) =
+    mut out := json.write(buf)
+    mut pos: data.position = zeroed
+    yes = false
+    yaml.copy(input, addr out, pos) else (e)
+        yes = e == data.refused and pos.offset == offset and pos.line == line and pos.column == column
+    end
+end bad
+
+refusal: type = struct
+    input: []u8
+    offset: usize
+    line: usize
+    column: usize
+end refusal
+
+refusals: [10]refusal = [
+    (input: "a: &anchor", offset: 3, line: 1, column: 4),
+    (input: "- *alias", offset: 2, line: 1, column: 3),
+    (input: "a: [x]", offset: 3, line: 1, column: 4),
+    (input: "- !tag", offset: 2, line: 1, column: 3),
+    (input: "a:\n - x", offset: 4, line: 2, column: 2),
+    (input: "a:\n", offset: 3, line: 2, column: 1),
+    (input: "a: x\n- y", offset: 5, line: 2, column: 1),
+    (input: "- x # no", offset: 4, line: 1, column: 5),
+    (input: "a: x\r\nb: |", offset: 9, line: 2, column: 4),
+    (input: "a:\tb", offset: 2, line: 1, column: 3)
+]
+
+public main: () -> (code: i32) =
+    -- yaml/yaml-test-suite data 6ad3d2c6, FQ7F and 229Q. Compare
+    -- test.event with all plain scalars interpreted as text.
+    code = 1
+    return when not events("- Mark McGwire\n- Sammy Sosa\n- Ken Griffey\n", "[\"Mark McGwire\",\"Sammy Sosa\",\"Ken Griffey\"]")
+    return when not events("-\n  name: Mark McGwire\n  hr:   65\n  avg:  0.278\n-\n  name: Sammy Sosa\n  hr:   63\n  avg:  0.288\n", "[{\"name\":\"Mark McGwire\",\"hr\":\"65\",\"avg\":\"0.278\"},{\"name\":\"Sammy Sosa\",\"hr\":\"63\",\"avg\":\"0.288\"}]")
+    return when not events("list:\r\n  - x\r\n\r\nb: false", "{\"list\":[\"x\"],\"b\":\"false\"}")
+    code = 2
+    for i in 0..<lenof refusals do
+        test := refusals[i]
+        return when not bad(test.input, test.offset, test.line, test.column)
+    end for
+    code = 4
+    prepare_mapping()
+    return when not key_limit()
+    return when not bad(mapping, 1024, 1, 1025)
+    code = bounded()
+end main
+
+bounded: () -> (code: i32) =
+    code = 3
+    mut out := json.write(buf[0..<1])
+    mut pos: data.position = zeroed
+    yaml.copy("- x", addr out, pos) else (e)
+        return when e <> data.full
+        code = 42
+    end
+end bounded

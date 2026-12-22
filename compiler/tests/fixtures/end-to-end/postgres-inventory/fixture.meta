@@ -1,0 +1,9 @@
+class: end-to-end
+summary: Compile the inventory client through the SQL driver and link only libpq
+program: main.ldn
+constructs: 1590
+targets: linux-x86-64
+expect: expected.txt
+args: compile --target=linux-x86-64 --link=libc --library=../.. --emit=exe --dry-run -o out ../tests/fixtures/end-to-end/postgres-inventory/main.ldn
+status: 0
+stream: output

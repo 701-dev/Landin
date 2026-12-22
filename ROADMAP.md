@@ -560,6 +560,34 @@ specialization fixtures on arm64, given each fixture's roots, link and sources:
 3,163 comparisons. `SR-4021` is deleted; SR-4286 records the frame space the
 unread slots keep. Batch 56 gate: run `50497291916`.
 
+### R16.102 — X.509 within the 32 KiB reference, and TLS on firmware measured
+
+Status: planned
+Depends on: none
+Review: required
+
+`core/x509`'s DER parser and Ed25519 verifier, in
+`runtime/library-shared-x509`, overflow the 32 KiB reference flash at
+`size` and `speed` on the two RV32 lanes that
+`compiler/tests/cortex-m/corpus.json` records: by 4,556 bytes at `size`
+and 2,860 at `speed/auto` on `esp32c3`, and by 3,788 and 2,092 on
+`sifive-e`. On the Cortex-M lanes the optimized profiles fit and only
+`none/off` overflows, by 28,404 bytes on the default map and 26,340 on
+`mps2-an505`. The RV32 cut is taken where the measurement puts it, in the
+code the compiler emits or, with the library lane, in the parser and the
+compact curve path, and the Cortex-M fit is held rather than recovered.
+The item needs no host timing, so it waits for no library measurement.
+TLS streams exceed the constrained firmware stack, so their flash is
+only measured, on the 64 KiB-and-up class rather than the reference.
+
+Exit evidence: the parser and verifier within the 32 KiB reference at
+`size/auto` and `speed/auto` on `esp32c3` and `sifive-e`, their
+optimized-profile limit entries removed; the same profiles still within
+the reference on every Cortex-M map, held by a gated size baseline; the
+peak stack of `verify` on Cortex-M0 stated; a TLS client with a minimal
+profile built for a Cortex-M4 or M33 map and its flash recorded; no
+other firmware image over its limit.
+
 ### R16 gate
 
 Standing invariant: every supported target, CPU feature level and
@@ -963,6 +991,118 @@ The reference checks, convergence fixtures and 100,000 complex oracle
 inputs per width passed. The Cortex-M0 float fixture used at most
 16,272 of 32,768 flash bytes. Batch 58 gate `50568182271` (72 jobs) and
 boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
+
+### R22.120 — The library measured again, with the application parts
+
+Status: planned
+Depends on: none
+
+The library's comparison has no operation for `core/compress`,
+`hosted/sqlite`, script properties, `core/x509` or TLS streams, and its
+last whole-library run predates `R22.117` and `R29.130`. Operations are
+added as `R22.115` added its parts, inputs generated in the program and
+the outputs agreeing on both sides. `wire` gains DEFLATE encoding and
+decoding of the regex operations' server log, a stored stream, a small
+gzip body, and CRC-32 and Adler-32 timed alone over the same log, against zlib with fixed Huffman codes at level 1, its
+default level beside it for the compressed size and miniz beside it for
+the code size. `text` gains script matching against RE2 and PCRE2 and
+script lookup and runs against ICU, and the size workloads gain a lean
+and a default script-table pair. `crypto` gains chain verification,
+parsing alone, refusal of malformed certificates and a trust-bundle
+lookup, and the TLS handshake, bulk transfer over each suite and small
+records with memory a connection, against a portable wolfSSL built
+without assembly, added to `nix-packages` as the primary X.509 and TLS
+reference, with the dispatched wolfSSL and
+OpenSSL beside it. A new part `sql` times prepared inserts, point
+selects and a scan against raw C over the same SQLite, in memory. Then
+one whole-library run on each machine. The item changes no library code.
+
+Exit evidence: both whole-library runs kept, every new operation's result
+agreeing with its reference; the new workloads' size and count baselines
+recorded on every target their set runs on, with the seconds they add to
+each lane stated; `library-costs.md`'s table and part means regenerated
+and the application libraries' leaders attributed; the performance page
+showing them beside the earlier parts' means, unmixed.
+
+### R22.121 — `core/compress`'s decoding and checksums
+
+Status: planned
+Depends on: R22.120
+
+The decoder reads Huffman codes a bit at a time and writes each byte
+through its window, the encoder bit-reverses every code it emits, and
+gzip's CRC-32 runs a bit at a time. Decoding takes a primary table and
+copies matches in bulk; CRC-32 reads a table, at most four bytes a step
+at `size`, and Adler-32 sums whole blocks; the encoder keeps its codes
+reversed in advance. The
+decoder accepts the history the stream's header declares, so a stream
+with a small window decodes in that much memory.
+
+Exit evidence: against `R22.120`'s run on x86-64 and arm64, decoding
+within 3 times zlib, both checksums at least 10 times faster and fixed
+level-1 encoding within twice zlib, its output on the log within 15% of
+zlib's size at the same strategy; a stream with a 1 KiB window decoded
+on Cortex-M0 in about that much history; decoder and encoder bytes at
+`size/auto` recorded on Cortex-M0 and RV32; every cross-read and refusal
+fixture unchanged.
+
+### R22.122 — `hosted/sqlite` without a copy or allocation a row
+
+Status: planned
+Depends on: R22.120
+
+The driver copies each column through `sql.value` and its row buffer,
+and its cost over the C it wraps is unmeasured until `R22.120`. The
+copies and conversions the measurement shows go, and a prepared
+statement steps without the allocator. A cost in the `extern(c)` call
+sequence itself is taken to the compiler lane.
+
+Exit evidence: inserts and the scan within 1.10 times raw C and point
+selects within 1.20, on x86-64 and arm64; zero allocator calls a row or
+step once a statement is prepared, from the heap counters; the linked
+size of the Landin side without SQLite recorded; every driver fixture
+unchanged.
+
+### R22.123 — Regex compile within twice RE2, and Unicode within twice ICU
+
+Status: planned
+Depends on: R22.120
+
+At the last whole-library run compile, captures and the address search
+stood above twice RE2 on x86-64, and compile and replacement on arm64;
+normalization and case mapping stood above twice ICU. `R22.117` has
+changed the regex engine since, so `R22.120`'s run sets which operations
+remain above their targets, and it times script matching and lookup for
+the first time. The
+compiler's construction and the normalization and mapping loops are
+profiled and taken apart, each change kept only if it pays, with the
+script tables held to their size baseline.
+
+Exit evidence: on x86-64 and arm64, every regex operation within twice
+RE2 and the script operations within 1.5 times; NFC, NFD, lowercasing
+and folding within twice ICU and script lookup within 1.5 times; the
+script tables' bytes stated in `library-costs.md`; a script-filtering
+caller with lean tables within the 32 KiB reference at `size/auto`;
+every Unicode and regex conformance fixture unchanged.
+
+### R22.124 — `core/x509`'s parser and refusals
+
+Status: planned
+Depends on: R22.120
+Review: required
+
+Chain verification is dominated by the curve, which `R29.160` owns;
+`R22.120`'s parse-only operation separates the parser's share. A
+malformed certificate is the attacker's input, so refusing it is
+measured and held, and a refused certificate never reaches the verifier.
+The trust-bundle lookup is compared with OpenSSL's store for the
+first time by `R22.120`; a scan of a pinned bundle is expected to beat
+it, and the item records the comparison without setting a target.
+
+Exit evidence: on x86-64 and arm64, the parser alone within twice
+portable wolfSSL's parse; a malformed certificate refused within 1 µs,
+with the verify count asserted zero; the trust-bundle lookup's multiple
+against OpenSSL's stated; every path and refusal fixture unchanged.
 
 ### R22 gate
 
@@ -2291,6 +2431,47 @@ Check that unsupported operations use the portable path, that RP2040
 requires no peripheral and that the providers clear key material on
 completion and failure.
 
+### R29.160 — Curve25519 in wider limbs
+
+Status: planned
+Depends on: R22.120
+Review: required
+
+Ed25519 verification runs at about a hundred a second a core, one call
+for each certificate of a chain, which makes a server checking client
+certificates a target for denial of service and dominates the TLS
+handshake with X25519 and signing. The field moves to 2^51 limbs on
+64-bit targets and 2^25.5 on 32-bit ones, with extended coordinates on
+the curve, behind every check `R29.130` kept.
+
+Exit evidence: Ed25519 verification within 4 times Monocypher on x86-64
+and arm64, and at least 1,500 three-certificate chains a second a core on
+the arm64 host; TLS handshakes within 10 times portable wolfSSL's rate;
+every vector, proof, secret-flow, erasure and timing check of `R29.50` to
+`R29.120` passing on the new code, the field proof covering both limb
+forms; every firmware example within 32 KiB and its stack limit.
+
+### R29.170 — Portable ChaCha20-Poly1305 and AES-GCM at BearSSL's class
+
+Status: planned
+Depends on: R22.120
+Review: required
+
+TLS streams prefer ChaCha20-Poly1305 because portable AES-GCM runs at
+about a thousandth of wolfSSL's speed on x86-64, which would make bulk
+transfer unusable; ChaCha20-Poly1305 itself runs at about a fiftieth.
+Both are brought to the class of BearSSL's portable code, constant time
+kept, before HTTPS relies on them, and the record layer adds little to
+the cipher beneath it.
+
+Exit evidence: on x86-64 and arm64, ChaCha20-Poly1305 within twice
+BearSSL's portable code and AES-128-GCM within 3 times its `ct64`;
+TLS bulk transfer at 16 KiB records at least 90% of the raw AEAD's
+throughput, with zero allocations a record and memory a connection
+within the stated budget; every check of `R29.50` to `R29.120` passing
+on the changed code; the streams' suite preference reconsidered and
+recorded as a decision once AES-128-GCM meets its target.
+
 ### R29 gate
 
 `R29.10`-`R29.40` complete with all NIST/RFC/Wycheproof vectors, static CT
@@ -2955,13 +3136,20 @@ now reports both. SR-4471 tracks live execution in CI. Batch 64 gate 50853103772
 
 ### R33.110 — PostgreSQL driver
 
-Status: planned
+Status: complete
 Depends on: R33.30, R33.100
 
 Implement the SQL contract over verified TLS.
 
 Exit evidence: run shared driver cases against a local PostgreSQL instance
 and check cancellation, disconnect and transaction recovery.
+
+Done: `hosted/postgres` implements `hosted/sql` through libpq with TLS 1.3
+and host verification. The inventory client rejected an unrelated root
+and a wrong host, cancelled a query, recovered after a duplicate key
+and reconnected after backend termination. It checked committed rows
+against a second client. The driver refuses commit in an aborted
+transaction because PostgreSQL would silently roll it back.
 
 ### R33.115 — Database-independent SQL access through ODBC
 
@@ -3020,7 +3208,7 @@ early exit. Check that unused clients add no driver dependencies.
 
 ### R33.120 — Additional data formats
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Add a documented YAML subset over existing data events and a Protocol
@@ -3029,15 +3217,29 @@ Buffers wire reader and writer with unknown-field preservation.
 Exit evidence: run upstream cases, check precise refusals outside the
 subset and exchange messages across schema revisions with a reference codec.
 
+Done: `core/yaml` streams plain block collections into a data writer.
+`runtime/codec-yaml` checks YAML Test Suite FQ7F and 229Q, ten
+refusal locations and the 1024-byte key limit. Longer keys now point
+to the first excess byte. `core/protobuf` exposes complete wire fields.
+`runtime/codec-protobuf` updates an older schema's field between two
+protoc messages while preserving the newer fields byte for byte.
+
 ### R33.130 — Images
 
-Status: planned
+Status: complete
 Depends on: R33.80
 
 Read and write PNG over strided pixel buffers.
 
 Exit evidence: compare decoded pixels with libpng and check corrupt chunks,
 overflowing dimensions and row padding.
+
+Done: `core/png` reads and writes non-interlaced 8-bit grayscale and RGB
+with optional alpha. The codec fixture compares all five filters and
+the encoded image against libpng, checks corrupt chunks and size limits,
+and preserves padding. Moving its history off the stack kept the full
+round trip within the Cortex-M7 stack budget. Cortex-M0 runs the header
+and scanline sizing example.
 
 ### R33.140 — Audio
 

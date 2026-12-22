@@ -1,0 +1,79 @@
+import core/png
+
+-- Five rows with filter bytes 0 through 4. libpng png_image_finish_read
+-- in PNG_FORMAT_RGBA produced reference from both files.
+sample: []u8 = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x02\x00\x00\x00\x05\x08\x06\x00\x00\x00\x6f\xb3\x3d\x9c\x00\x00\x00\x01\x49\x44\x41\x54\x78\x76\xe6\x84\xe6\x00\x00\x00\x37\x49\x44\x41\x54\x9c\x01\x2d\x00\xd2\xff\x00\x83\xca\x11\x58\x9f\xe6\x2d\x74\x01\xa0\xe7\x2e\x75\xbc\x03\x4a\x91\x02\xbd\x04\x4b\x92\xd9\x20\x67\xae\x03\xda\x21\x68\xaf\xf6\x3d\x84\xcb\x04\xf7\x3e\x85\xcc\x13\x5a\xa1\xe8\xb9\x38\x14\x67\x03\x93\x71\xa5\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82"
+reference: []u8 = "\x83\xca\x11\x58\x9f\xe6\x2d\x74\xa0\xe7\x2e\x75\x5c\xea\x78\x06\x5d\xeb\x79\x07\x35\x0a\xdf\xb4\x08\x96\xa4\xb2\x14\x8d\x45\x7e\xff\xd4\x29\x7e\x12\x2e\xca\x66"
+huge: []u8 = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x80\x00\x00\x00\x7f\xff\xff\xff\x08\x06\x00\x00\x00\xe4\x42\xb2\x1b"
+encoded: []u8 = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x02\x00\x00\x00\x05\x08\x06\x00\x00\x00\x6f\xb3\x3d\x9c\x00\x00\x00\x37\x49\x44\x41\x54\x78\x01\x63\x68\x3e\x25\x18\x31\xff\x99\x6e\x09\xc3\x82\xe7\x7a\xa5\x31\xaf\x2a\xd8\x18\x62\x5f\x57\xb2\x9b\x72\xdd\xdf\xc2\xc0\x31\x6d\xc9\x26\x91\x5e\xd7\x3a\x86\xff\x57\x34\xeb\x84\xf4\x4e\xa5\x01\x00\xac\x15\x12\xa7\x65\x85\x36\x50\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82"
+
+rejected: (data: []u8, stride: usize, window: []mut u8) -> (ok: bool) =
+    mut pixels: [48]u8 = zeroed
+    mut compressed: [128]u8 = zeroed
+    mut rows: [45]u8 = zeroed
+    ok = false
+    png.decode(data, pixels, stride, compressed, rows, window) else begin ok = true end
+end rejected
+
+oversize: () -> (ok: bool) =
+    ok = false
+    _ = png.header(huge) else (e)
+        ok = e == png.limit
+    end
+end oversize
+
+-- Keep the DEFLATE window off the firmware stack.
+mut history: [32768]u8
+
+public main: () -> (code: i32) =
+    mut compressed: [128]u8 = zeroed
+    mut rows: [45]u8 = zeroed
+    mut pixels: [48]u8 = zeroed
+    mut data: [160]u8 = zeroed
+    code = 1
+    info := png.header(sample) else begin return end
+    return when info.width <> 2 or info.height <> 5 or info.channels <> 4
+    for i in usize(0)..<48 do pixels[i] = 77 end for
+    png.decode(sample, pixels, 10, compressed, rows, history) else begin return end
+    code = 2
+    for i in usize(0)..<48 do
+        if i % 10 >= 8 then
+            return when pixels[i] <> 77
+        else
+            return when pixels[i] <> reference[i / 10 * 8 + i % 10]
+        end if
+    end for
+    code = 3
+    n := png.encode(info, pixels, 10, rows, data) else begin return end
+    return when n <> lenof encoded
+    for i in usize(0)..<n do return when data[i] <> encoded[i] end for
+    code = 4
+    for channels in usize(1)..<5 do
+        shape: png.image = (width: 2, height: 5, channels: channels)
+        count := png.encode(shape, pixels, 10, rows, data) else begin return end
+        mut packed: [40]u8 = zeroed
+        png.decode(data[0..<count], packed, 2 * channels, compressed, rows, history) else begin return end
+        for y in usize(0)..<5 do
+            for x in usize(0)..<2 * channels do
+                return when packed[y * 2 * channels + x] <> pixels[y * 10 + x]
+            end for
+        end for
+    end for
+    code = 5
+    return when not oversize() or not rejected(sample, 7, history)
+    return when not rejected(sample, 0 -% usize(1), history)
+    return when not rejected(sample, 10, history[0..<32767])
+    return when not rejected(sample[0..<lenof sample - 1], 10, history)
+    for i in usize(0)..<lenof sample do data[i] = sample[i] end for
+    corrupt: [5]usize = [0, 29, 33, 41, lenof sample - 1]
+    for i in usize(0)..<5 do
+        at := corrupt[i]
+        data[at] = data[at] ^ 1
+        return when not rejected(data[0..<lenof sample], 10, history)
+        data[at] = sample[at]
+    end for
+    code = 6
+    _ = png.encode(info, pixels, 10, rows, data[0..<n - 1]) else (e)
+        if e == png.limit then code = 42 end if
+    end
+end main

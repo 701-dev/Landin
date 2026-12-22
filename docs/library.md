@@ -24,7 +24,10 @@ module's own section follows them, grouped by namespace.
 | Find a pattern in text | [strings/regex](../strings/regex) |
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
+| Read or write a PNG image | [core/png](../core/png) |
 | Compress or expand a byte stream | [core/compress](../core/compress) |
+| Read YAML block collections into a data writer | [core/yaml](../core/yaml) |
+| Read, write or forward Protocol Buffers fields | [core/protobuf](../core/protobuf) |
 | Read or write JSON, CSV, TOML, XML, CBOR or MessagePack | [core/data](../core/data), [core/json](../core/json), [core/csv](../core/csv), [core/toml](../core/toml), [core/data/xml](../core/data/xml), [core/cbor](../core/cbor), [core/msgpack](../core/msgpack) |
 | Read a clock, measure a span of time, or sleep | [core/time](../core/time) |
 | Work with dates, times of day and time zones | [core/date](../core/date), [core/date/tz](../core/date/tz) |
@@ -32,7 +35,7 @@ module's own section follows them, grouped by namespace.
 | Test a program: its test routines, fakes of the system, and allocation failures | [core/test](../core/test), [core/io/fake](../core/io/fake), [core/fault](../core/fault) |
 | Open sockets and resolve names | [core/net](../core/net) |
 | Save settings in one transaction | [core/io/kv](../core/io/kv) and [hosted/disk](../hosted/disk) |
-| Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite) or [hosted/odbc](../hosted/odbc) |
+| Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite), [hosted/postgres](../hosted/postgres) or [hosted/odbc](../hosted/odbc) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) or [hosted/https](../hosted/https) over TLS |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
 | Connect or accept a TLS 1.3 stream | [core/tls](../core/tls) |
@@ -3199,6 +3202,41 @@ continues to read the keyword syntax of `landin.package`.
 
 [Executable example](../compiler/tests/fixtures/runtime/codec-toml/main.ldn)
 
+## core/png
+
+Call `png.header(data)` to read the dimensions and channel count from
+the first 33 bytes. Each sample occupies one byte. One or two channels
+mean gray or gray followed by alpha. Three or four mean RGB or RGBA.
+Alpha is straight. The codec preserves sample values without applying
+color profiles. It refuses interlacing, indexed color, other bit depths
+and transparency keys (`tRNS`).
+
+Choose a stride in bytes from the start of one row to the start of the
+next. For example, two RGBA pixels need eight bytes per row. With a
+stride of ten, five rows fit in 48 bytes. Neither operation touches the
+two padding bytes between rows. Rows run from top to bottom.
+
+- `png.decode(data, pixels, stride, compressed, rows, history)` checks
+  chunk CRCs and order, joins consecutive IDAT chunks, inflates exactly
+  the required scanlines and reverses filters 0 through 4. Supply as
+  many bytes in `compressed` as the combined IDAT payloads (the file
+  length always suffices) and at least 32768 bytes in `history`.
+- `png.encode(info, pixels, stride, rows, data)` returns the number of
+  bytes written to `data`. Set `info.width`, `info.height` and
+  `info.channels` in a `png.image`. The encoder uses filter zero and one
+  IDAT chunk, at most 2147483647 compressed bytes.
+
+Use separate buffers. Both calls need `png.filtered_size(info)` bytes
+in `rows`. This includes the filter byte on every row. Discard partial
+output on failure. `png.limit` covers size overflow, short buffers and
+short strides. `png.invalid` covers malformed image data and
+`png.unsupported` covers unsupported formats and unknown critical chunks.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-png/main.ldn)
+
+The example sizes a grayscale image from its header. See also the
+[round trip with padding](../compiler/tests/fixtures/runtime/codec-png/main.ldn).
+
 ## core/compress
 
 Pass the reader and writer, the format, the input and output files,
@@ -3228,6 +3266,68 @@ no checksum.
 The example sends twelve bytes through one-byte transfers and checks
 the five encoded bytes. The [decoder tests](../compiler/tests/fixtures/runtime/codec-compress/main.ldn)
 also exercise truncation, checksums and cumulative limits.
+
+## core/yaml
+
+`yaml.copy(input, addr writer, pos)` reads one nonempty YAML block
+mapping or sequence. It sends keys and text values in source order to
+a `core/data` writer that accepts unknown counts, such as a JSON or CBOR
+writer. For example, this input gives the JSON value
+`{"players":["Ada","Jo"],"round":"2"}`.
+
+```yaml
+players:
+  - Ada
+  - Jo
+round: 2
+```
+
+- Start at the left margin. Each level adds two spaces, up to 32
+  collections including the root. Use LF or CRLF. Blank lines and
+  trailing spaces are ignored. The last line may end at EOF.
+- Write a key followed immediately by a colon, or a dash for a sequence
+  item. Follow either with one or more spaces and a plain scalar, or
+  start a nested collection on the next nonblank line.
+- Keys and scalars start with an ASCII letter, digit or underscore.
+  Later bytes may also be dots or hyphens, and values may contain
+  spaces. Keys have at most 1024 bytes. Ensure unique keys yourself.
+  All values are text, including numbers, booleans and null.
+- Other syntax, including comments, quotes, tags, anchors, aliases,
+  block scalars, document markers and flow collections, gives
+  `data.refused`. Inspect `pos` for the byte offset and one-based line
+  and byte column of the offending token, indentation's first content
+  byte or missing value at EOF. Writer errors propagate. Discard partial
+  output on either error.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-yaml/main.ldn)
+checks YAML Test Suite events and refusal locations.
+
+## core/protobuf
+
+Start a `usize` cursor at zero. While it is below the message length,
+`protobuf.next(input, at)` returns one field and advances the cursor.
+Match both `number` and `wire` against your schema. A relay can change
+a known field and call `protobuf.put(output, used, item)`, or pass
+`item.raw` to `protobuf.append(output, used, item.raw)` for every field
+it does not recognise. This preserves even repeated fields and redundant
+varint bytes. Start `used` at zero and keep input and output separate.
+
+| Wire type | Field contents |
+|---|---|
+| 0, 1, 5 | `value` holds the unsigned varint, fixed64 or fixed32 bits. |
+| 2 | `payload` borrows the bytes after the length. The schema distinguishes strings, nested messages, packed values and arbitrary bytes. |
+| 3 | `payload` borrows the fields inside a group. The reader checks matching type 4 ends, up to 32 groups deep. |
+
+The reader refuses truncated fields, bad tags, overflowing integers,
+lengths above 2147483647 and tags or lengths longer than five bytes.
+Field numbers range from 1 through 536870911. The writer emits minimal
+varints and little-endian fixed words. Supply valid group contents and
+apply schema rules such as ZigZag conversion yourself. On `data.refused`
+or `data.full` the cursor stays put. Only the output prefix before it
+is valid.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-protobuf/main.ldn)
+updates a known field while retaining fields from a newer schema.
 
 ## core/cbor
 
@@ -7580,6 +7680,39 @@ It builds this client once and runs it against temporary SQLite and
 PostgreSQL databases using the locked driver packages.
 
 [Executable example](../compiler/tests/fixtures/end-to-end/odbc-inventory/main.ldn)
+
+## hosted/postgres
+
+Use `postgres.open(addr room, host)` with a zeroed `postgres.workspace` and
+one DNS name or IP address. Keep the workspace stationary until
+`postgres.close(db)`. Set `PGDATABASE`, `PGUSER`, `PGPORT` and `PGSSLROOTCERT`
+for your server and use a libpq password file for credentials. The driver
+requires TCP, TLS 1.3 and certificate chain and host verification, even
+if `PGSSLMODE` requests a weaker mode. Use a UTF-8 database.
+
+Prepare one statement at a time, up to 8191 bytes. Use PostgreSQL parameters
+`$1` through `$16` with types inferred from the query or supplied by casts
+such as `$1::bigint`. Bind integers to smallint, integer or bigint, real
+values to double precision, text to char, varchar or text, and binary data
+to bytea. Text and binary parameters hold up to 4096 bytes each. Text and
+SQL exclude zero bytes. The same types work for columns, with no 4096-byte
+limit. libpq buffers the whole result. Unsupported types give `sql.invalid`.
+Avoid COPY, which requires a separate protocol and disconnects this driver.
+
+To cancel a long query, call `postgres.send(db, s)` after binding and
+before the first step. Call `postgres.cancel(db, s)` while it is pending.
+The request can race completion. Check step or finish for the outcome.
+A server cancellation gives `sql.database_error` and SQLSTATE `57014` in
+`room.state`. Read it before preparing another statement. Finish before
+checking transaction state. Roll back an aborted transaction before reuse.
+After losing the connection, finish, close and reopen. Check whether a
+write committed before retrying it.
+
+Link with `--link=libc -L DIR` where DIR contains libpq 17 or later.
+In the pinned Linux x86-64 shell, run `./scripts/dev-build.sh` then
+`./compiler/tests/postgres.sh` to test against a temporary TLS server.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/postgres-inventory/main.ldn)
 
 ## hosted/sqlite
 

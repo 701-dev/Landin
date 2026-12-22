@@ -1,0 +1,113 @@
+import core/bits
+import core/data
+
+--- A complete wire field. For types 0, 1 and 5 value holds the unsigned
+--- bits. For 2 and 3 payload holds the contents without framing. Raw
+--- includes the original tag, length or group delimiters as applicable.
+public field: type = struct
+    number: u32
+    wire: u8
+    value: u64
+    payload: []u8
+    raw: []u8
+end field
+
+varint: (input: []u8, inout at: usize) -> (n: u64) ! data.refused =
+    n = bits.read_uleb128(input, at) else begin fail data.refused end
+end varint
+
+--- Read one field, advancing at only on success. Stop at input length.
+--- Groups may nest 32 deep. Length-delimited contents stay opaque.
+public next: (input: []u8, inout at: usize) -> (item: field from input) ! data.refused =
+    mut cursor := at
+    mut groups: [32]u32 = zeroed
+    mut depth: usize = 0
+    mut body: usize = 0
+    item = (number: 0, wire: 0, value: 0, payload: input[0..<0], raw: input[0..<0])
+    loop do
+        start := cursor
+        tag := try varint(input, cursor)
+        fail data.refused when tag < 8 or tag > 0xffffffff or cursor - start > 5
+        number := u32(tag >> 3)
+        wire := u8(tag & 7)
+        if depth == 0 then
+            item.number = number
+            item.wire = wire
+            body = cursor
+        end if
+        mut n: u64 = 0
+        if wire == 0 then
+            n = try varint(input, cursor)
+        elsif wire == 1 then
+            n = bits.read_u64(input, cursor, bits.little) else (e) fail data.refused end
+        elsif wire == 2 then
+            prefix := cursor
+            size := try varint(input, cursor)
+            fail data.refused when cursor - prefix > 5 or size > 0x7fffffff or size > u64(lenof input - cursor)
+            if depth == 0 then
+                item.payload = input[cursor..<cursor + usize(size)]
+            end if
+            cursor += usize(size)
+        elsif wire == 3 then
+            fail data.refused when depth == lenof groups
+            groups[depth] = number
+            inc depth
+        elsif wire == 4 then
+            fail data.refused when depth == 0
+            dec depth
+            fail data.refused when groups[depth] <> number
+            if depth == 0 then
+                item.payload = input[body..<start]
+            end if
+        elsif wire == 5 then
+            word := bits.read_u32(input, cursor, bits.little) else (e) fail data.refused end
+            n = u64(word)
+        else
+            fail data.refused
+        end if
+        if depth == 0 then
+            item.value = n
+            item.raw = input[at..<cursor]
+            at = cursor
+            return
+        end if
+    end loop
+end next
+
+--- Append bytes such as an unknown field's raw slice, without validation.
+--- Use separate input and output storage.
+public append: (output: []mut u8, inout at: usize, raw: []u8) -> none ! data.full =
+    fail data.full when at > lenof output
+    fail data.full when lenof raw > lenof output - at
+    for i in 0..<lenof raw do
+        output[at + i] = raw[i]
+    end for
+    at += lenof raw
+end append
+
+--- Encode a field from number, wire and value or payload, ignoring raw.
+--- Supply already encoded contents for a group. On failure at stays put
+--- but output from there on may have changed.
+public put: (output: []mut u8, inout at: usize, item: field) -> none ! data.refused | data.full =
+    fail data.refused when item.number == 0 or item.number > 0x1fffffff
+    fail data.refused when item.wire == 4 or item.wire > 5
+    fail data.refused when item.wire == 5 and item.value > 0xffffffff
+    fail data.refused when item.wire == 2 and lenof item.payload > 0x7fffffff
+    mut cursor := at
+    base := u64(item.number) << 3
+    bits.write_uleb128(output, cursor, base | u64(item.wire)) else begin fail data.full end
+    if item.wire == 0 then
+        bits.write_uleb128(output, cursor, item.value) else (e) fail data.full end
+    elsif item.wire == 1 then
+        bits.write_u64(output, cursor, item.value, bits.little) else (e) fail data.full end
+    elsif item.wire == 5 then
+        bits.write_u32(output, cursor, u32(item.value), bits.little) else (e) fail data.full end
+    elsif item.wire == 2 then
+        bits.write_uleb128(output, cursor, u64(lenof item.payload)) else (e) fail data.full end
+        try append(output, cursor, item.payload)
+    else
+        try append(output, cursor, item.payload)
+        bits.write_uleb128(output, cursor, base | 4) else begin fail data.full end
+    end if
+    at = cursor
+end put
