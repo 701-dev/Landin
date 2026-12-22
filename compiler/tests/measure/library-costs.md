@@ -721,6 +721,47 @@ arm64 ratios lay within 0.7% of one. The x86-64 instruction counts
 matched, and the two apparent increases above 5%, cascade filtering
 and natural splines, measured 1.014 and 0.999 over eleven longer pairs.
 
+## Compression, 2026-12-22
+
+These focused runs compare the wire operations at `9fe85c788` with
+`46d44b3d4f5b` and zlib. Times are microseconds per operation.
+The first two columns reproduce the December 22 whole-library runs.
+The new comparisons use one core on a shared EPYC 7302 (the earlier
+x86-64 run used Milan) and core 9 on the same arm64 system. Each
+number is the median of three elapsed times, each less its own
+zero-repetition run, divided by the repetition count. The Landin
+programs used `--optimize=speed`. All six result checksums agreed with zlib.
+Rerunning the starting tree on the same cores gave CRC-32 and
+Adler-32 times of 56057 and 8936 µs on x86-64, 34455 and 3603 µs
+on arm64. Even against the earlier whole-library times, both checksums
+sped up by at least 16 times on each machine.
+
+| Operation | Earlier x86-64 | Earlier arm64 | Repetitions | x86-64 | x86-64 zlib | arm64 | arm64 zlib |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `deflate-encode` | 15321 | 11590 | 30 | 11037 | 9767 | 6111 | 5099 |
+| `deflate-decode` | 27655 | 22562 | 40 | 7626 | 3884 | 5390 | 2437 |
+| `deflate-stored` | 9487 | 7292 | 400 | 202 | 110 | 175 | 63.8 |
+| `gzip-small` | 8.43 | 9.34 | 120000 | 2.84 | 1.52 | 2.13 | 0.803 |
+| `crc32` | 44225 | 34574 | 100 | 2682 | 250 | 2078 | 152 |
+| `adler32` | 6029 | 3615 | 500 | 286 | 352 | 119 | 271 |
+
+On the 1 MiB log the fixed encoder produced 473698 bytes, down from
+635366 and 14.7% above zlib's 412954 at level 1 with `Z_FIXED`. The
+hosted encoder spends 32 KiB each on input and match positions.
+Firmware retains a 1 KiB chunk and 512 bytes of positions.
+
+The two complete `size/auto` images below include the memory provider
+and test code. `runtime/compress-window` decoded 2400 bytes across two
+wraps of the 1024-byte history and refused a 1023-byte slice.
+`runtime/library-shared-compress` encoded a repeated pair. Both ran
+on the Cortex-M0 and SiFive E emulators. The decoder image exceeded
+32 KiB flash at `none/off` on both.
+
+| Target | Decoder flash | Decoder .text | Decoder stack observed | Encoder flash | Encoder .text | Encoder stack observed |
+|---|---:|---:|---:|---:|---:|---:|
+| Cortex-M0 | 16508 | 13728 | 3368 | 9856 | 7632 | 2672 |
+| RV32IMAC | 16548 | 13828 | 3524 | 9944 | 7784 | 2684 |
+
 ## Stretch targets for the application libraries, 2026-12-22
 
 The roadmap's items for compression, SQLite, script properties, X.509

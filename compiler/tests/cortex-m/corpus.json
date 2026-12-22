@@ -1525,6 +1525,11 @@
     "runtime/compound-statement-boundaries": {
       "mode": "execute"
     },
+    "runtime/compress-window": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The decoder with all three wrappers and the memory provider exceeds the reference's 32 KiB flash at none/off. The optimized images execute with a 1 KiB history."
+    },
     "runtime/computed-aggregate-elements": {
       "mode": "execute"
     },

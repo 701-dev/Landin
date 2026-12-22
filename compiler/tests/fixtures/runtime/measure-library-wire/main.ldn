@@ -1039,7 +1039,7 @@ decoder_input: (plain: []u8, encoded: []mut u8, wrapped: bool) -> (n: usize) ! .
     if d.pending > 0 then try put(d, u8(d.bits)) end if
     if wrapped then
         mut c := start()
-        for b in plain do update(c, gzip, b) end for
+        update(c, gzip, plain)
         try word(d, ~c.crc, true)
         try word(d, c.size, true)
     end if
@@ -1061,7 +1061,7 @@ op_compression: (memory: memory_of, which: usize, small: bool, reps: usize)
         for rep in usize(0)..<reps do
             _ = rep
             mut c := start()
-            for b in plain do update(c, form, b) end for
+            update(c, form, plain)
             value := if which == 27 then ~c.crc else (c.b << 16) | c.a end if
             fold_u64(result, u64(value))
         end for

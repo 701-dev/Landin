@@ -1303,7 +1303,8 @@ module, and no `core` module is in an import cycle or reaches half of
   DEFLATE, zlib and gzip through `core/io`. The encoder emits fixed
   Huffman blocks. The decoder accepts stored, fixed and dynamic blocks,
   checks wrapper checksums and shares one output limit across gzip
-  members. `runtime/codec-compress` exercises short transfers and malformed
+  members. For zlib the declared window sets the history requirement
+  (256 to 32768 bytes). `runtime/codec-compress` exercises short transfers and malformed
   streams. `runtime/library-shared-compress` exercises the encoder without
   the decoder's 32 KiB history.
 - **Serialization.** `core/data` has the `data.reader` and

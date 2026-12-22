@@ -11,47 +11,76 @@ send: (inout d: sink_state, value: usize, width: usize) -> none ! io.io_failed |
     end while
 end send
 
-huffman: (inout d: sink_state, value: usize, width: usize) -> none ! io.io_failed | limit =
-    mut reversed: usize = 0
-    for i in usize(0)..<width do
-        reversed = reversed * 2 + ((value >> i) & 1)
-    end for
-    try send(d, reversed, width)
-end huffman
+-- RFC 1951 fixed codes, reversed for send. The low nibble holds the width.
+fixed_codes: [288]u16 = [
+    200, 2248, 1224, 3272, 712, 2760, 1736, 3784, 456, 2504, 1480, 3528,
+    968, 3016, 1992, 4040, 40, 2088, 1064, 3112, 552, 2600, 1576, 3624,
+    296, 2344, 1320, 3368, 808, 2856, 1832, 3880, 168, 2216, 1192, 3240,
+    680, 2728, 1704, 3752, 424, 2472, 1448, 3496, 936, 2984, 1960, 4008,
+    104, 2152, 1128, 3176, 616, 2664, 1640, 3688, 360, 2408, 1384, 3432,
+    872, 2920, 1896, 3944, 232, 2280, 1256, 3304, 744, 2792, 1768, 3816,
+    488, 2536, 1512, 3560, 1000, 3048, 2024, 4072, 24, 2072, 1048, 3096,
+    536, 2584, 1560, 3608, 280, 2328, 1304, 3352, 792, 2840, 1816, 3864,
+    152, 2200, 1176, 3224, 664, 2712, 1688, 3736, 408, 2456, 1432, 3480,
+    920, 2968, 1944, 3992, 88, 2136, 1112, 3160, 600, 2648, 1624, 3672,
+    344, 2392, 1368, 3416, 856, 2904, 1880, 3928, 216, 2264, 1240, 3288,
+    728, 2776, 1752, 3800, 472, 2520, 1496, 3544, 984, 3032, 2008, 4056,
+    313, 4409, 2361, 6457, 1337, 5433, 3385, 7481, 825, 4921, 2873, 6969,
+    1849, 5945, 3897, 7993, 185, 4281, 2233, 6329, 1209, 5305, 3257, 7353,
+    697, 4793, 2745, 6841, 1721, 5817, 3769, 7865, 441, 4537, 2489, 6585,
+    1465, 5561, 3513, 7609, 953, 5049, 3001, 7097, 1977, 6073, 4025, 8121,
+    121, 4217, 2169, 6265, 1145, 5241, 3193, 7289, 633, 4729, 2681, 6777,
+    1657, 5753, 3705, 7801, 377, 4473, 2425, 6521, 1401, 5497, 3449, 7545,
+    889, 4985, 2937, 7033, 1913, 6009, 3961, 8057, 249, 4345, 2297, 6393,
+    1273, 5369, 3321, 7417, 761, 4857, 2809, 6905, 1785, 5881, 3833, 7929,
+    505, 4601, 2553, 6649, 1529, 5625, 3577, 7673, 1017, 5113, 3065, 7161,
+    2041, 6137, 4089, 8185, 7, 1031, 519, 1543, 263, 1287, 775, 1799,
+    135, 1159, 647, 1671, 391, 1415, 903, 1927, 71, 1095, 583, 1607,
+    327, 1351, 839, 1863, 56, 2104, 1080, 3128, 568, 2616, 1592, 3640
+]
+
+dist_codes: [32]u8 = [
+    0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26,
+    6, 22, 14, 30, 1, 17, 9, 25, 5, 21, 13, 29,
+    3, 19, 11, 27, 7, 23, 15, 31
+]
 
 literal: (inout d: sink_state, code: usize) -> none ! io.io_failed | limit =
-    if code < 144 then
-        try huffman(d, code + 48, 8)
-    elsif code < 256 then
-        try huffman(d, code + 256, 9)
-    elsif code < 280 then
-        try huffman(d, code - 256, 7)
-    else
-        try huffman(d, code - 88, 8)
-    end if
+    entry := usize(fixed_codes[code])
+    try send(d, entry >> 4, entry & 15)
 end literal
 
 pair: (inout d: sink_state, count: usize, back: usize) -> none ! io.io_failed | limit =
     mut index: usize = 28
+    if count <= 10 then index = count - 3 end if
     while length_base[index] > count do dec index end while
     try literal(d, index + 257)
     try send(d, count - length_base[index], length_bits[index])
     index = 29
+    if back <= 256 then index = 15 end if
     while distance_base[index] > back do dec index end while
-    try huffman(d, index, 5)
+    try send(d, usize(dist_codes[index]), 5)
     try send(d, back - distance_base[index], distance_bits(index))
 end pair
+
+fixed if compiler.os == freestanding then
+    chunk_size: usize = 1024
+    slots: usize = 256
+else
+    chunk_size: usize = 32768
+    slots: usize = 16384
+end if
 
 -- One candidate per hash bounds the work even on colliding input.
 -- A chunk boundary loses match opportunities but adds no wire framing.
 chunk: (inout d: sink_state, bytes: []u8) -> none ! io.io_failed | limit =
-    mut recent: [256]u16 = zeroed
+    mut recent: [slots]u16 = zeroed
     mut at: usize = 0
     while at < lenof bytes do
         mut count: usize = 0
         mut previous: usize = 0
         if lenof bytes - at >= 3 then
-            key := (usize(bytes[at]) * 31 + usize(bytes[at + 1]) * 7 + usize(bytes[at + 2])) & 255
+            key := (usize(bytes[at]) * 251 + usize(bytes[at + 1]) * 31 + usize(bytes[at + 2])) & (slots - 1)
             previous = usize(recent[key])
             recent[key] = u16(at)
             if previous < at then
@@ -81,9 +110,9 @@ end word
 
 gzip_prefix: [10]u8 = [31, 139, 8, 0, 0, 0, 0, 0, 0, 255]
 
---- Encode through EOF with fixed Huffman codes and matches within
---- each 1024-byte chunk. The maximum counts every encoded byte,
---- including framing. A failure may leave partial output.
+--- Encode through EOF with fixed Huffman codes. Matches stay within
+--- chunks of 1 KiB on firmware or 32 KiB elsewhere. The maximum includes
+--- framing. A failure may leave partial output.
 public encode: (incoming: type is io.reader, outgoing: type is io.writer,
                 reader: incoming, writer: outgoing, form: format,
                 input: io.file, output: io.file, maximum: usize)
@@ -97,18 +126,18 @@ public encode: (incoming: type is io.reader, outgoing: type is io.writer,
     end if
     mut c := start()
     try send(d, 3, 3)
-    mut bytes: [1024]u8 = zeroed
+    mut bytes: [chunk_size]u8 = zeroed
     loop do
         mut used: usize = 0
-        while used < 1024 do
-            n := try incoming.read(reader, input, bytes[used..<1024])
-            fail io.io_failed when n > 1024 - used
+        while used < chunk_size do
+            n := try incoming.read(reader, input, bytes[used..<chunk_size])
+            fail io.io_failed when n > chunk_size - used
             break when n == 0
             used += n
         end while
-        for i in usize(0)..<used do update(c, form, bytes[i]) end for
+        update(c, form, bytes[0..<used])
         try chunk(d, bytes[0..<used])
-        break when used < 1024
+        break when used < chunk_size
     end loop
     try literal(d, 256)
     if d.pending > 0 then try put(d, u8(d.bits)) end if
