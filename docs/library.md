@@ -36,6 +36,7 @@ module's own section follows them, grouped by namespace.
 | Open sockets and resolve names | [core/net](../core/net) |
 | Save settings in one transaction | [core/io/kv](../core/io/kv) and [hosted/disk](../hosted/disk) |
 | Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite), [hosted/postgres](../hosted/postgres) or [hosted/odbc](../hosted/odbc) |
+| Edit a command line with history and Tab completion | [hosted/lineedit](../hosted/lineedit) |
 | Make or serve an HTTP request | [hosted/http](../hosted/http) or [hosted/https](../hosted/https) over TLS |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
 | Connect or accept a TLS 1.3 stream | [core/tls](../core/tls) |
@@ -7286,6 +7287,47 @@ explicit entry if the program needs different providers, custom exit
 statuses or a different way to report failure.
 
 [Executable example](../compiler/tests/fixtures/runtime/example-exact-numbers/main.ldn)
+
+## hosted/lineedit
+
+Keep a zeroed `lineedit.history` across calls. On POSIX, read a command with
+`row := try lineedit.read(posix.standard_input, posix.standard_output, "> ", past, true, lineedit.no_completion)`.
+On Windows pass the standard input and output handles. With console input
+and redirected output, Windows keeps the console’s current input mode and
+reads plain lines without prompting. Stop on `row.eof`.
+Otherwise `row.bytes[0..<row.length]` holds up to 4096 bytes without the
+line terminator. An empty line is a valid result.
+
+On a terminal the prompt and edits must be UTF-8 without control characters.
+Left, Right, Backspace and Delete move or remove one extended grapheme
+cluster. Home and End go to either end. Alt-B and Alt-F (also Ctrl-Left and
+Ctrl-Right) move by space-separated words. Escape starts a key sequence.
+The editor waits up to 75 ms for each subsequent byte and ignores an
+incomplete sequence on timeout. The editor scrolls horizontally,
+checking the width on each redraw. It counts wide and fullwidth characters
+and emoji presentation as two cells, ambiguous characters as one. A terminal
+with different width conventions may place the cursor differently.
+
+Up recalls older lines and Down returns to newer ones and finally the draft.
+Type part of a line and press Ctrl-R to search backwards. Press it again for
+the preceding match. History holds the last sixteen nonempty lines. Pass
+`false` for one prompt to disable both recall and recording. The input is
+still visible. For Tab completion, supply a function that receives the bytes
+before the cursor and writes a suffix into the available room. Return the
+number of bytes to insert, or zero to leave the line unchanged.
+
+Enter accepts the line. Ctrl-C fails with `interrupted`. Ctrl-D deletes the
+next cluster or returns EOF on an empty line. The editor restores terminal
+settings before returning, including on failure. As with other raw terminal
+users, a process killed by a signal cannot perform this cleanup.
+
+Redirected input reads bytes through LF, CRLF or the end of the stream.
+The final unterminated line is returned before EOF. No prompt, control
+sequences, completion or history are involved. A line that exceeds the
+buffer fails with `full` after reading the first excess byte. If that byte
+is CR, the reader takes one more byte to check for CRLF.
+
+[Executable example](../compiler/tests/fixtures/runtime/lineedit/main.ldn)
 
 ## hosted/heap
 
