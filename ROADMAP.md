@@ -3022,8 +3022,9 @@ Exit evidence: run upstream cases, check precise refusals outside the
 subset and exchange messages across schema revisions with a reference codec.
 
 Done: `core/yaml` streams plain block collections into a data writer.
-`runtime/codec-yaml` checks YAML Test Suite FQ7F and 229Q and ten
-refusal locations. `core/protobuf` exposes complete wire fields.
+`runtime/codec-yaml` checks YAML Test Suite FQ7F and 229Q, ten
+refusal locations and the 1024-byte key limit. Longer keys now point
+to the first excess byte. `core/protobuf` exposes complete wire fields.
 `runtime/codec-protobuf` updates an older schema's field between two
 protoc messages while preserving the newer fields byte for byte.
 

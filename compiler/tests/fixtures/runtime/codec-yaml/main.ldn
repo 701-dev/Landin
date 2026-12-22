@@ -26,7 +26,28 @@ import core/yaml
 import core/json
 import core/data
 
-mut buf: [160]u8 = zeroed
+mut buf: [1032]u8 = zeroed
+mut mapping: [1028]u8 = zeroed
+
+-- Dropping the first byte leaves exactly 1024 key bytes before the colon.
+prepare_mapping: () -> none =
+    for i in usize(0)..<1025 do
+        mapping[i] = u8('a')
+    end for
+    mapping[1025] = u8(':')
+    mapping[1026] = 32
+    mapping[1027] = u8('x')
+end prepare_mapping
+
+key_limit: () -> (yes: bool) =
+    mut out := json.write(buf)
+    mut pos: data.position = zeroed
+    yes = false
+    yaml.copy(mapping[1..<1028], addr out, pos) else begin return end
+    return when json.written(addr out) <> lenof buf
+    return when not data.named(buf[2..<1026], mapping[1..<1025])
+    yes = true
+end key_limit
 
 events: (input: []u8, expected: []u8) -> (yes: bool) =
     mut out := json.write(buf)
@@ -77,6 +98,10 @@ public main: () -> (code: i32) =
         test := refusals[i]
         return when not bad(test.input, test.offset, test.line, test.column)
     end for
+    code = 4
+    prepare_mapping()
+    return when not key_limit()
+    return when not bad(mapping, 1024, 1, 1025)
     code = bounded()
 end main
 
@@ -87,5 +112,6 @@ bounded: () -> (code: i32) =
     yaml.copy("- x", addr out, pos) else (e)
         return when e <> data.full
         code = 42
+        prepare_mapping()
     end
 end bounded

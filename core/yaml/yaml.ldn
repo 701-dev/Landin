@@ -6,11 +6,13 @@ end word
 
 -- A token begins with a word byte. Values also allow internal spaces.
 token: (input: []u8, inout pos: data.position, finish: usize, key: bool) -> none ! data.refused =
+    first := pos.offset
     fail data.refused when not word(input[pos.offset])
     loop do
         break when pos.offset == finish
         b := input[pos.offset]
         break when key and b == u8(':')
+        fail data.refused when key and pos.offset - first == 1024
         fail data.refused when not word(b) and b <> u8('-') and b <> u8('.') and (key or b <> 32)
         inc pos.offset
         inc pos.column
@@ -71,7 +73,7 @@ public copy: (w: type is data.writer, input: []u8, target: ptr mut w, inout pos:
             if not sequence then
                 first := pos.offset
                 try token(input, pos, finish, true)
-                fail data.refused when pos.offset == finish or pos.offset - first > 1024
+                fail data.refused when pos.offset == finish
                 try w.key(target, input[first..<pos.offset])
             end if
             inc pos.offset
