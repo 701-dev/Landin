@@ -53,6 +53,7 @@ module's own section follows them, grouped by namespace.
 | Compute with complex numbers, or with Q15 and Q31 fractions | [numeric/complex](../numeric/complex), [numeric/fractional](../numeric/fractional) |
 | Solve linear systems, or work with vectors, matrices and rotations | [numeric/dense](../numeric/dense), [numeric/sparse](../numeric/sparse), [numeric/geometry](../numeric/geometry) |
 | Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
+| Exchange nullable dataframe columns with Python | [hosted/python](../hosted/python) |
 | Join or describe data, test a hypothesis, or learn from data | [numeric/dataframe](../numeric/dataframe), [numeric/statistics](../numeric/statistics), [numeric/learn](../numeric/learn) |
 | Solve a differential equation | [numeric/ode](../numeric/ode), [numeric/pde](../numeric/pde) |
 | Stream and resample PCM WAV | [numeric/audio](../numeric/audio) |
@@ -7512,6 +7513,42 @@ explicit entry if the program needs different providers, custom exit
 statuses or a different way to report failure.
 
 [Executable example](../compiler/tests/fixtures/runtime/example-exact-numbers/main.ldn)
+
+## hosted/python
+
+Send one table per message. In Python, put [the adapter](../hosted/python)
+on the import path and call `landin_columns.encode("qd", [[7, None],
+[None, 1.25]])`. The two columns have two rows each. The first holds
+signed 64-bit integers and the second holds binary64 numbers. Use
+`landin_columns.decode("qd", reply)` to read the same schema back.
+
+In Landin, wrap mutable [dataframe](../numeric/dataframe) cell slices with
+`python.integers` and `python.reals` in that order. Pass the resulting
+columns to `python.decode(input, columns)`. It checks the entire message
+before filling the slices and returns the row count. To send those rows
+back, `python.encode(columns, rows, output)` returns the number of bytes
+to write. Keep the slices and wire buffer disjoint. Both calls borrow
+caller storage and allocate nothing.
+
+The wire header is Python `struct` format `<4sQQ` with magic `LDC1`,
+column count (at least one) and row count. One ASCII byte per column
+follows, `q` or `d`. Each column then has one presence byte per row
+(0 for null, 1 for present), followed by one little-endian eight-byte
+value per row. Writers zero null slots and readers ignore their values.
+A truncated message raises `EOFError` or fails with `python.truncated`.
+Schema mismatches, bad presence bytes and extra bytes give `ValueError`
+or `python.malformed`. A short Landin destination gives
+`python.short_buffer`.
+
+[Executable example](../compiler/tests/fixtures/runtime/python-columns/main.ldn)
+
+The pipe example reads to EOF, stages up to 65,536 bytes in each
+direction and writes
+only after successful conversion. Discard stdout on a nonzero exit,
+since a write can fail partway through. Run the
+[Python test](../compiler/tests/python_columns.py) from the checkout
+with `python3 compiler/tests/python_columns.py refine` and a built
+compiler on PATH.
 
 ## hosted/lineedit
 

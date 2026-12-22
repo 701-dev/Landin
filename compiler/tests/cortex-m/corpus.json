@@ -5406,6 +5406,13 @@
     "runtime/programs-by-name-memory": {
       "mode": "execute"
     },
+    "runtime/python-columns": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse",
+      "reason": "Python column exchange uses hosted standard streams."
+    },
     "runtime/qualified-module-array-copied-and-lent": {
       "mode": "execute"
     },
