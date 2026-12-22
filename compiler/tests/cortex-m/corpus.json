@@ -2021,6 +2021,9 @@
       ],
       "mode": "refuse"
     },
+    "runtime/dataframe": {
+      "mode": "execute"
+    },
     "runtime/date-arithmetic": {
       "codes": [
         "L0015"
