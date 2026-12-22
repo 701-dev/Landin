@@ -179,6 +179,40 @@ memory_close: (self: memory, sink opened: file) -> none ! io_failed =
     fail io_failed when state.val.closes == state.val.fail_close_at
 end memory_close
 
+-- Large memory transfers (for example stored DEFLATE blocks) can
+-- move four vectors at a time. Keep forward byte order for aliases.
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+    memory_bulk: (into: []mut u8, source: []u8) -> (at: usize) =
+        at = 0
+        return when lenof source < 64 or lenof into < lenof source or mem.overlaps(into, source)
+        unchecked begin
+            -- Each complete group fits both slices. Arrays of bytes have
+            -- byte alignment and the two targets allow unaligned loads.
+            while lenof source - at >= 64 do
+                src: ptr [16]u8 = ptr(usize(addr source[at]))
+                dst: ptr mut [16]u8 = ptr(usize(addr into[at]))
+                dst.val = src.val
+                src1: ptr [16]u8 = ptr(usize(addr source[at + 16]))
+                dst1: ptr mut [16]u8 = ptr(usize(addr into[at + 16]))
+                dst1.val = src1.val
+                src2: ptr [16]u8 = ptr(usize(addr source[at + 32]))
+                dst2: ptr mut [16]u8 = ptr(usize(addr into[at + 32]))
+                dst2.val = src2.val
+                src3: ptr [16]u8 = ptr(usize(addr source[at + 48]))
+                dst3: ptr mut [16]u8 = ptr(usize(addr into[at + 48]))
+                dst3.val = src3.val
+                at += 64
+            end while
+        end unchecked
+    end memory_bulk
+else
+    memory_bulk: (into: []mut u8, source: []u8) -> (at: usize) =
+        _ = into
+        _ = source
+        at = 0
+    end memory_bulk
+end if
+
 --  Copy what remains of SOURCE after START into INTO, at most LIMIT bytes:
 --  standard input and a file are read alike.
 memory_take: (source: []u8, start: usize, into: []mut u8, limit: usize)
@@ -188,10 +222,11 @@ memory_take: (source: []u8, start: usize, into: []mut u8, limit: usize)
     fail io_failed when count > 0 and limit == 0
     if count > lenof into then count = lenof into end if
     if count > limit then count = limit end if
-    mem.copy(into, source[start..<start + count]) else (problem)
-        _ = problem
-        fail io_failed
-    end
+    mut at := memory_bulk(into, source[start..<start + count])
+    while at < count do
+        into[at] = source[start + at]
+        inc at
+    end while
 end memory_take
 
 memory_read: (self: memory, opened: file, into: []mut u8)
@@ -239,10 +274,11 @@ memory_write_some: (self: memory, opened: file, bytes: []u8)
         available: usize = lenof self.output - state.val.output_used
         fail io_failed when available == 0
         if count > available then count = available end if
-        mem.copy(self.output[state.val.output_used..<lenof self.output], bytes[0..<count]) else (problem)
-            _ = problem
-            fail io_failed
-        end
+        mut n := memory_bulk(self.output[state.val.output_used..<lenof self.output], bytes[0..<count])
+        while n < count do
+            self.output[state.val.output_used + n] = bytes[n]
+            inc n
+        end while
         state.val.output_used += count
     elsif usize(opened) == 2 then
         fail io_failed when not state.val.errors_open
