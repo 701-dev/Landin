@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "image_sha256": "6fac4dc90c268b3b6f357c82bbfedea68272bdb14eef60fb43857d09b512a1b4",
+  "image_sha256": "08023ce1d9c792a9fc70b37a223dfd9268986c11182cf2a0b400cc176e86b472",
   "image_name": "board.elf",
   "verdicts": {
     "boot": {
@@ -25,27 +25,31 @@
       "burst": 300,
       "recoveries": 1
     },
+    "udp": {
+      "request": "02000000000102000000000208004500002d000040004011b6bcc0000202c00002011b5a1b59001990f536f0bb44d68454ff9b371aa3f12cd54e1a00",
+      "reply": "02000000000202000000000108004500002d000040004011b6bcc0000201c00002021b591b5a001990f536f0bb44d68454ff9b371aa3f12cd54e1a00"
+    },
     "epochs": {
       "flagged_burst": 100,
       "held_by_fifo": 32,
       "restarts": 3,
       "dma_completions": 2,
-      "timer_events": 9977,
-      "echoed": 11202,
-      "sent": 11572
+      "timer_events": 9971,
+      "echoed": 11323,
+      "sent": 11693
     },
     "line": {
       "status": "not run: probehive bridge fixed at 115200 8N1"
     }
   },
   "swd": {
-    "handled": 11202,
+    "handled": 11323,
     "recoveries": 3,
     "dma_events": 2,
     "usb_events": 1,
-    "trans_count": 1094
+    "trans_count": 973
   },
-  "uart_sha256": "654007e9ae81b326d18289816f2226d3120b79d673c57e4bb41c63ed789680b6",
+  "uart_sha256": "97edfa9a71077c1d4819a3ffb4454c6883b08f4a651e3f0f4f6f2e66465b24b9",
   "mode": "ram",
   "warm_load": {
     "board": "rp2040",
@@ -55,32 +59,32 @@
       "peripheral_sources_stopped": true,
       "rom_reset": false
     },
-    "elf_sha256": "6fac4dc90c268b3b6f357c82bbfedea68272bdb14eef60fb43857d09b512a1b4",
+    "elf_sha256": "08023ce1d9c792a9fc70b37a223dfd9268986c11182cf2a0b400cc176e86b472",
     "entry": 536871105,
     "flash_written": false,
     "format_version": 1,
     "helper_source_sha256": "fc2f5b5081e7f4778195e621b04081bd05ac04dee304934a44bab3475aff0880",
     "mode": "warm",
-    "previous_pc": 268436046,
+    "previous_pc": 536877440,
     "segments": [
       {
         "address": 536870912,
-        "bytes": 9696,
-        "sha256": "38e2748f6d08ae6912f52c76e7d074eda1dba23aa81e96cf2a7390952e96b85d"
+        "bytes": 13312,
+        "sha256": "d3b309226829cf00cab153798e09cdabeb33919257f05eaba41fa75c6065dac4"
       }
     ],
     "stack": 537141248,
     "status": "passed",
     "vector": 536870912
   },
-  "seconds": 21.455,
+  "seconds": 16.795,
   "kernel_usb": {
-    "since": 1797681206.6560621,
-    "until": 1797681228.090435,
+    "since": 1797982385.386916,
+    "until": 1797982402.1618803,
     "lines": [],
     "status": "captured"
   },
-  "sent_sha256": "862543372c500f893b20ccce8a53c22a29917e5b561e86a0fe674a64666d86ba",
+  "sent_sha256": "a0acc7979ac674735792bca799aaa493cf56a50c38e0cee3c7a4cec431bf9ae4",
   "frames": [
     {
       "tag": "b",
@@ -90,14 +94,14 @@
     },
     {
       "tag": "t",
-      "h": "00002bc2",
+      "h": "00002c3b",
       "c": "00000003",
       "d": "00000002",
-      "m": "000026f9",
+      "m": "000026f3",
       "u": "00000001",
       "p": "00000015",
-      "n": "00000446",
-      "e": "00000bba",
+      "n": "000003cd",
+      "e": "00000c33",
       "g": "00000000",
       "s": "00000002"
     }
