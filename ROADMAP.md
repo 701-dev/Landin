@@ -562,7 +562,7 @@ unread slots keep. Batch 56 gate: run `50497291916`.
 
 ### R16.102 — X.509 within the 32 KiB reference, and TLS on firmware measured
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -587,6 +587,15 @@ the reference on every Cortex-M map, held by a gated size baseline; the
 peak stack of `verify` on Cortex-M0 stated; a TLS client with a minimal
 profile built for a Cortex-M4 or M33 map and its flash recorded; no
 other firmware image over its limit.
+
+Done: Keeping Gregorian day arithmetic in 32 bits removed wide division
+from X.509 validity checks. The unchanged certificate fixture ran at
+`size/auto` and `speed/auto` in 32,625 and 30,961 bytes on esp32c3 and
+32,369 and 30,705 on sifive-e. The corpus now enforces 32 KiB even
+where an unoptimized limit could mask growth. The [measurements](docs/measurement.md#certificate-verification-and-tls-on-firmware)
+include all three Cortex-M maps, the M0 verifier's observed stack peaks
+and the 67,844-byte M33 TLS client link. SR-2746 retains the broader
+image selection and reporting issues.
 
 ### R16 gate
 

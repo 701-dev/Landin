@@ -733,6 +733,14 @@ carry these where RV32's text or frames outgrow the reference's 32 KiB and
 4 KiB and Thumb's do not, each reason giving the measured overflow.
 Begin each lane limit reason with `D698: `, as the inventory test requires.
 
+An execute row can set `optimized_flash_limit` to a positive byte count.
+At `size` and `speed` the Cortex-M and RV32 corpus lanes then require a
+successful execution within that many loaded flash bytes, even on a larger
+map. A recorded limit can still cover `none/off`. The local
+`scripts/firmware_limits.py` checks the same ceiling when building images.
+The [X.509 and TLS measurements](../../docs/measurement.md#certificate-verification-and-tls-on-firmware)
+show what fits on each map.
+
 The `runtime/crypto-corpus` fixture combines all the primitives in one
 image. When it exceeds a constrained map the lane retains the limit
 and must also pass the same oracle on the same emulator with 128 KiB of

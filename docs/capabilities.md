@@ -1398,6 +1398,8 @@ module, and no `core` module is in an import cycle or reaches half of
   Ed25519 v3 chains against a supplied anchor, clock, TLS role and DNS
   name. [hosted/trust](library.md#hostedtrust) checks anchor membership
   in plain system PEM bundles. No revocation or path discovery.
+  The [verification example fits in 32 KiB of flash](measurement.md#certificate-verification-and-tls-on-firmware)
+  on the Cortex-M and RV32 corpus maps at `size` and `speed`.
 - **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
   implements X25519 and pure Ed25519, including public key derivation,
   signing and verification. See the [checks and limits](crypto-verification.md#curve25519).

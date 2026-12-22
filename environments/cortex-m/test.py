@@ -2634,6 +2634,21 @@ class RV32Lanes(unittest.TestCase):
         self.assertIn(STACK_OVERRUN, rv32_session(Run(Path('/out'), HERE), 1, 42, False,
                                                   profile=dict(__import__('backend').LANE_PROFILES['esp32c3'], device='esp32c3')))
 
+    def test_optimized_flash_limit_requires_execution_and_counts_loaded_bytes(self):
+        from backend_corpus import check_optimized_flash
+        row = {'optimized_flash_limit': 32768}
+        for verdict in ('selected-stack-limit', 'selected-image-limit'):
+            result = {'optimize': 'none', 'verdict': verdict}
+            check_optimized_flash(row, result)
+            with self.assertRaisesRegex(RuntimeError, 'must execute'):
+                check_optimized_flash(row, dict(result, optimize='size'))
+        image = {'regions': {'FLASH': {'used': 32768}}}
+        result = {'optimize': 'speed', 'verdict': 'executed', 'image': image}
+        check_optimized_flash(row, result)
+        image['regions']['FLASH']['used'] += 1
+        with self.assertRaisesRegex(RuntimeError, '32769'):
+            check_optimized_flash(row, result)
+
     def test_the_inventory_admits_a_lane_limit_on_an_execute_row_only(self):
         from backend_corpus import LANES, inventory
         corpus = json.loads((HERE.parents[1] / 'compiler/tests/cortex-m/corpus.json').read_text())
