@@ -3634,6 +3634,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/https-events": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/if-numeric-branch-context": {
       "mode": "execute"
     },

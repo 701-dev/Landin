@@ -36,7 +36,7 @@ module's own section follows them, grouped by namespace.
 | Open sockets and resolve names | [core/net](../core/net) |
 | Save settings in one transaction | [core/io/kv](../core/io/kv) and [hosted/disk](../hosted/disk) |
 | Query a database | [hosted/sql](../hosted/sql) with [hosted/sqlite](../hosted/sqlite), [hosted/postgres](../hosted/postgres) or [hosted/odbc](../hosted/odbc) |
-| Make or serve an HTTP request | [hosted/http](../hosted/http) |
+| Make or serve an HTTP request | [hosted/http](../hosted/http) or [hosted/https](../hosted/https) over TLS |
 | Hash, authenticate and derive keys | [core/sha2](../core/sha2), [core/sha3](../core/sha3), [core/blake3](../core/blake3), [core/hmac](../core/hmac), [core/hkdf](../core/hkdf) |
 | Connect or accept a TLS 1.3 stream | [core/tls](../core/tls) |
 | Check an Ed25519 certificate chain | [core/x509](../core/x509), [hosted/trust](../hosted/trust) |
@@ -7374,8 +7374,7 @@ sends requests and reads responses, and a server reads requests and
 sends responses. HTTP never opens or closes a socket itself. A client
 connects with `net.connect`, a server takes a connection from
 `net.accept`, and either can use `hosted/blocking` or `hosted/events`.
-To put TLS beneath HTTP, pass a provider whose `io.reader` and
-`io.writer` transfer the plaintext of that connection.
+For HTTP over TLS, use `hosted/https`.
 
 ### One request and one response
 
@@ -7540,6 +7539,51 @@ the one request and response shown first, and a separate blocking exchange
 checks that the server refuses a request with both Content-Length and
 chunked Transfer-Encoding, and that its stream, retired by that refusal,
 refuses the request queued behind it.
+
+## hosted/https
+
+Use one zeroed `https.connection` per connected socket. Put the socket
+in both handle fields of a `tls.transport` and use the same provider
+and handles throughout. Arrange to call `https.wipe` and close the
+socket on every exit. Never copy a live connection.
+
+Both roles need 64 fresh cryptographically random bytes for each handshake.
+They require the `http/1.1` application protocol and use the certificate
+profile and stack requirements of `core/tls`.
+
+- Call `https.connect` with the DER trust anchor, current Unix time in
+  seconds and the intended origin, such as `example.org:8443`. The client
+  checks the DNS syntax before sending its first handshake bytes and
+  verifies the name without the port. Every request must use that
+  exact origin in Host, including the port if supplied. A mismatch fails
+  before the first byte of the request goes out.
+- Call `https.accept` with the leaf-first DER certificate chain and its
+  Ed25519 seed. The server application decides which hosts it serves.
+
+Exchange one request at a time with `https.send` and `https.receive`,
+using the same heads and body buffers as `hosted/http`. Read again after
+each informational reply. The connection remembers HEAD requests and
+keeps bytes read ahead for the next request or after an informational
+reply. After the final response, `https.reusable` says whether another
+exchange can start. If HTTP or TLS has already buffered bytes past a
+final response, the client returns that response and refuses reuse. Send the closing alert with
+`https.close` when finished. On any failure discard the connection.
+A close-delimited response needs the peer's TLS closing alert to finish.
+Transport EOF alone gives `tls.truncated`.
+
+The [duplex example](../compiler/tests/https/peer.ldn) uses both hosted
+providers. Run it on a Unix host with OpenSSL 3 and GnuTLS installed.
+
+```sh
+refine compile --library=. compiler/tests/https/peer.ldn -o ./landin-https
+python3 compiler/tests/https/peers.py ./landin-https
+```
+
+[Executable example](../compiler/tests/fixtures/runtime/https-events/main.ldn)
+
+Two fibres exchange an informational response, a chunked body and a
+close-delimited body over one loopback connection. The fixed entropy
+and test certificate are for this fixture alone.
 
 ## hosted/disk
 
