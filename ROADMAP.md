@@ -3460,7 +3460,7 @@ Gate run 51084799576 passed.
 
 ### R33.220 — Plots
 
-Status: planned
+Status: active
 Depends on: R33.150, R33.210, R33.341
 
 Render dataframe series as labelled line plots and histograms.
