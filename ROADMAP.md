@@ -595,7 +595,7 @@ from X.509 validity checks. The unchanged certificate fixture ran at
 where an unoptimized limit could mask growth. The [measurements](docs/measurement.md#certificate-verification-and-tls-on-firmware)
 include all three Cortex-M maps, the M0 verifier's observed stack peaks
 and the 67,844-byte M33 TLS client link. SR-2746 retains the broader
-image selection and reporting issues.
+image selection and reporting issues. Gate run 51084799576 passed.
 
 ### R16 gate
 
@@ -1044,6 +1044,7 @@ size. Linux and Windows size took 112 s and 72 s in two passes, RV64
 counts 44 s and 19 s, with crypto repeated in each second pass.
 These are focused lane times including the existing work in changed
 programs. The two new script probes add only hosted size entries.
+Gate run 51084799576 passed.
 
 ### R22.121 — `core/compress`'s decoding and checksums
 
@@ -3235,7 +3236,7 @@ Done: `hosted/couchdb` uses HTTP and JSON for named documents and Mango
 queries. Against the locked CouchDB package, `compiler/tests/couchdb.sh`
 reads back a replacement after a stale update and deletion both conflict,
 follows bookmarks to an empty page and distinguishes a deleted document
-from an unavailable server.
+from an unavailable server. Gate run 51084799576 passed.
 
 ### R33.117 — MongoDB document client
 
@@ -3259,6 +3260,7 @@ collection through `mongos`. It preserved ObjectIds, dates and binary
 subtypes across batches and short buffers, handled duplicate keys,
 updated and deleted documents and sent `killCursors` on early exit.
 A program without the import linked without either driver library.
+Gate run 51084799576 passed.
 
 ### R33.120 — Additional data formats
 
@@ -3310,6 +3312,7 @@ Done: `numeric/audio` reads integer PCM WAV blocks and resamples each
 channel with linear interpolation. The shared fixture filters a stereo
 tone and impulse across uneven blocks, matches SoX within `2^-22` of full
 scale through the last input sample and rejects incomplete frames.
+Gate run 51084799576 passed.
 
 ### R33.150 — Graphics
 
@@ -3453,6 +3456,7 @@ joins integer keys. SQLite reference tables agree on duplicate matches,
 unmatched rows, null groups, counts and weighted means. The seven-row
 fixture checks a peak of 856 bytes of caller buffers on 64-bit targets
 and rejects short storage. A separate filter fits the small shared probe.
+Gate run 51084799576 passed.
 
 ### R33.220 — Plots
 
@@ -3643,6 +3647,7 @@ Done: `core/glyphs` looks up scalar metrics by binary search and reports
 rows. `runtime/library-shared-glyphs` compares full images and one-row strips
 with fixed RGBA8, RGB565 and monochrome bytes at scales one and two, and
 checks the last partial byte and rejection of a short mask.
+Gate run 51084799576 passed.
 
 ### R33.342 — Portable GPU interface and provider trial
 
