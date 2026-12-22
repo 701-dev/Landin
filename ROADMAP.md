@@ -562,7 +562,7 @@ unread slots keep. Batch 56 gate: run `50497291916`.
 
 ### R16.102 — X.509 within the 32 KiB reference, and TLS on firmware measured
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
