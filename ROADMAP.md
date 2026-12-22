@@ -3446,6 +3446,7 @@ Pico H, Q-1458 reserved the last 8 KiB. Interrupting before and after
 header publication recovered revisions one and two. SWD confirmed both
 sectors, six adapter erases per sector plus one preparation erase each,
 and an unchanged resident image ([record](environments/boards/rp2040/flash-test/evidence.json)).
+Gate run 51028276996 and boards run 51028284073 passed.
 
 ### R33.250 — Embedded networking
 
