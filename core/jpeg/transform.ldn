@@ -1,0 +1,94 @@
+--- Malformed JPEG or an invalid image shape.
+public invalid: atom
+--- Unsupported JPEG process, scan or component layout.
+public unsupported: atom
+--- Insufficient storage, invalid stride or an unrepresentable size.
+public limit: atom
+
+--- Each pixel is one gray byte or three bytes in RGB order.
+public image: type = struct
+    width: usize
+    height: usize
+    channels: usize
+end image
+
+shape: (info: image) -> none ! invalid | limit =
+    fail invalid when info.width == 0 or info.height == 0
+    fail invalid when info.channels <> 1 and info.channels <> 3
+    fail limit when info.width > 65535 or info.height > 65535
+    fail limit when info.height > (usize(0) -% 1) / (info.width * info.channels)
+end shape
+
+layout: (info: image, stride: usize, capacity: usize) -> none ! invalid | limit =
+    try shape(info)
+    row := info.width * info.channels
+    fail limit when stride < row or capacity < row
+    fail limit when info.height - 1 > (capacity - row) / stride
+end layout
+
+quant_step: usize = 2
+
+zigzag: [64]usize = [
+    0, 1, 8, 16, 9, 2, 3, 10,
+    17, 24, 32, 25, 18, 11, 4, 5,
+    12, 19, 26, 33, 40, 48, 41, 34,
+    27, 20, 13, 6, 7, 14, 21, 28,
+    35, 42, 49, 56, 57, 50, 43, 36,
+    29, 22, 15, 23, 30, 37, 44, 51,
+    58, 59, 52, 45, 38, 31, 39, 46,
+    53, 60, 61, 54, 47, 55, 62, 63
+]
+
+-- Orthonormal DCT-II matrix in Q16. Row k is cos((2x+1)k*pi/16)/2,
+-- with an additional factor of 1/sqrt(2) for the constant row.
+basis: [64]i64 = [
+    23170, 23170, 23170, 23170, 23170, 23170, 23170, 23170,
+    32138, 27246, 18205, 6393, -6393, -18205, -27246, -32138,
+    30274, 12540, -12540, -30274, -30274, -12540, 12540, 30274,
+    27246, -6393, -32138, -18205, 18205, 32138, 6393, -27246,
+    23170, -23170, -23170, 23170, 23170, -23170, -23170, 23170,
+    18205, -32138, 6393, 27246, -27246, -6393, 32138, -18205,
+    12540, -30274, 30274, -12540, -12540, 30274, -30274, 12540,
+    6393, -18205, 27246, -32138, 32138, -27246, 18205, -6393
+]
+
+rounded: (value: i64, scale: i64) -> (v: i32) =
+    if value < 0 then v = -i32((-value + scale / 2) / scale)
+    else v = i32((value + scale / 2) / scale)
+    end if
+end rounded
+
+-- Two separable passes. Even malformed dequantized coefficients are
+-- bounded by 1024*255, so 64 products of two Q16 weights fit in i64.
+transform: (block: []mut i32, inverse: bool) -> none =
+    mut tmp: [64]i64 = zeroed
+    mut scale: i64 = 4294967296
+    if not inverse then scale *= i64(quant_step) end if
+    for j in usize(0)..<8 do
+        for k in usize(0)..<8 do
+            mut index := j * 8 + k
+            if inverse then index = k * 8 + j end if
+            for y in usize(0)..<8 do
+                tmp[y * 8 + j] += i64(block[y * 8 + k]) * basis[index]
+            end for
+        end for
+    end for
+    for y in usize(0)..<8 do
+        for x in usize(0)..<8 do
+            mut sum: i64 = 0
+            for k in usize(0)..<8 do
+                mut index := y * 8 + k
+                if inverse then index = k * 8 + y end if
+                sum += tmp[k * 8 + x] * basis[index]
+            end for
+            block[y * 8 + x] = rounded(sum, scale)
+        end for
+    end for
+end transform
+
+clamp: (sample: i32) -> (v: u8) =
+    if sample < 0 then v = 0
+    elsif sample > 255 then v = 255
+    else v = u8(sample)
+    end if
+end clamp
