@@ -3551,6 +3551,7 @@ runtime/windows-events-console-control | windows-x86-64, windows-arm64
 runtime/windows-events-control-in-worker | windows-x86-64, windows-arm64
 runtime/windows-events-handle-of-another-loop | windows-x86-64, windows-arm64
 runtime/windows-level-check | windows-x86-64, windows-arm64
+runtime/windows-lineedit | windows-x86-64, windows-arm64
 runtime/windows-names-wide-and-records | windows-x86-64, windows-arm64
 runtime/windows-prepared-stack-is-the-threads | windows-x86-64, windows-arm64
 runtime/windows-run-programs | windows-x86-64, windows-arm64

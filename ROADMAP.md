@@ -3106,6 +3106,9 @@ plain pipe input and mode restoration after Ctrl-C, EOF, malformed input
 and a failed read. Invalid UTF-8 lead bytes now fail immediately instead
 of waiting for a continuation. A poll after restoring canonical mode
 clears Darwin’s pending-input flag without discarding queued bytes.
+Review added complete escape matching, a timeout for partial keys,
+Home and End variants, draft preservation on ignored input and tests
+for full-length CRLF lines on POSIX and Windows.
 
 ### R33.170 — Sparse direct methods
 

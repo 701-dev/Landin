@@ -29,21 +29,35 @@ problem: type = failed | mem.out_of_memory
 
 --  Wait for the prompt before typing, so the line discipline cannot
 --  interpret the test's Ctrl-C, Backspace or carriage return.
-type_keys: (inout state: session) -> none ! problem =
+prompt_seen: (controller: posix.descriptor) -> none ! problem =
     mut prompt: [6]u8 = zeroed
     mut used: usize = 0
     while used < lenof prompt do
         mut watched: [1]posix.poll_entry =
-            [posix.watch(state.controller, posix.poll_input)]
+            [posix.watch(controller, posix.poll_input)]
         ready := posix.poll(watched, 5000) else (why) _ = why fail failed end
         fail failed when ready == 0
-        n := posix.read(state.controller, prompt[used..<6])
+        n := posix.read(controller, prompt[used..<6])
             else (why) _ = why fail failed end
         fail failed when n == 0
         used += n
     end while
+    fail failed when not text.equal_bytes(prompt, "\r\x1b[2K>")
+end prompt_seen
+
+type_keys: (inout state: session) -> none ! problem =
+    try prompt_seen(state.controller)
     sent := posix.write(state.controller, state.keys) else (why) _ = why fail failed end
-    fail failed when sent <> lenof state.keys or not text.equal_bytes(prompt, "\r\x1b[2K>")
+    fail failed when sent <> lenof state.keys
+    --  A lone escape or truncated sequence must time out and redraw
+    --  before the next key is sent. Unblock the reader even on failure.
+    if text.equal_bytes(state.keys, "\x1b") or text.equal_bytes(state.keys, "\x1b[1;") then
+        prompt_seen(state.controller) else (why)
+            _ = posix.write(state.controller, "x\r\r") else (err) _ = err fail failed end
+            fail why
+        end
+        _ = posix.write(state.controller, "x\r") else (why) _ = why fail failed end
+    end if
 end type_keys
 
 replay: (keys: []u8, remember: bool, expected: []u8, screen: []u8,
@@ -107,8 +121,15 @@ end read_error
 plain: () -> none ! problem =
     pipe := posix.pipe() else (why) _ = why fail failed end
     defer posix.close(pipe.reading) else none
+    mut body: [4096]u8 = zeroed
+    for at in usize(0)..<lenof body do body[at] = 97 end for
+    _ = posix.write(pipe.writing, body) else (why) _ = why fail failed end
+    _ = posix.write(pipe.writing, "\r\n") else (why) _ = why fail failed end
     _ = posix.write(pipe.writing, "a\tb\r\nlast") else (why) _ = why fail failed end
     posix.close(pipe.writing) else (why) _ = why fail failed end
+    maximum := lineedit.read(pipe.reading, posix.descriptor(-1), ">", past, true, finish)
+        else (why) _ = why fail failed end
+    fail failed when not text.equal_bytes(maximum.bytes[0..<maximum.length], body)
     first := lineedit.read(pipe.reading, posix.descriptor(-1), ">", past, true, finish)
         else (why) _ = why fail failed end
     last := lineedit.read(pipe.reading, posix.descriptor(-1), ">", past, true, lineedit.no_completion)
@@ -145,6 +166,26 @@ run: () -> none ! problem =
     stage = 12
     try plain()
     fail failed when past.count <> 6
+    stage = 13
+    try replay("ab\x01\x1b[13~\x1b[23~\x1b[?25h\x1bO3~\x1b[31;5C!\r",
+               false, "!ab", "", 0)
+    stage = 14
+    try replay("ab\x1b[1~1\x1b[4~4\x1b[7~7\x1b[8~8\r", false, "71ab48", "", 0)
+    stage = 15
+    try replay("\x1b", false, "x", "", 0)
+    stage = 16
+    try replay("\x1b[1;", false, "x", "", 0)
+    stage = 17
+    try replay("\x1bé\x1b[1;\rx\r", false, "é", "", 0)
+    stage = 18
+    try replay("draft\x1b[A\t\x1b[B\r", true, "draft", "", 0)
+    stage = 19
+    try replay("next\x1b[A\x1b[13~\x1b[B\r", true, "next", "", 0)
+    stage = 20
+    try replay("missing\x01\x12!\r", true, "!missing", "", 0)
+    stage = 21
+    past = zeroed
+    try replay("ab\x01\x1b[A!\r", true, "!ab", "", 0)
 end run
 
 public main: () -> (code: i32) =

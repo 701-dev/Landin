@@ -20,6 +20,7 @@
     "windows-events-control-in-worker",
     "windows-events-handle-of-another-loop",
     "windows-level-check",
+    "windows-lineedit",
     "windows-names-wide-and-records",
     "windows-prepared-stack-is-the-threads",
     "windows-run-programs",

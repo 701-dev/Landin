@@ -148,35 +148,64 @@ word_left: i32 = 256
 word_right: i32 = 257
 delete_key: i32 = 258
 
-escape_key: (input: descriptor, inout saved: mode) -> (key: i32) ! failure =
-    lead := try get(input, saved)
+--  Recognize complete parameter strings only. Keep at most the longest
+--  supported one, but drain even an unknown sequence through its final.
+sequence: (csi: bool, parameters: []u8, final: i32) -> (key: i32) =
     key = 0
+    if lenof parameters == 0 then
+        if final == 65 then key = 16
+        elsif final == 66 then key = 14
+        elsif final == 67 then key = 6
+        elsif final == 68 then key = 2
+        elsif final == 72 then key = 1
+        elsif final == 70 then key = 5
+        end if
+    elsif csi and final == 126 then
+        if text.equal_bytes(parameters, "1") or text.equal_bytes(parameters, "7") then
+            key = 1
+        elsif text.equal_bytes(parameters, "4") or text.equal_bytes(parameters, "8") then
+            key = 5
+        elsif text.equal_bytes(parameters, "3") then
+            key = delete_key
+        end if
+    elsif csi and text.equal_bytes(parameters, "1;5") then
+        if final == 67 then key = word_right
+        elsif final == 68 then key = word_left
+        end if
+    end if
+end sequence
+
+escape_ms: u32 = 75
+
+escape_key: (input: descriptor, inout saved: mode) -> (key: i32) ! failure =
+    key = 0
+    return when not try ready(input, saved)
+    lead := try get(input, saved)
     if lead == 98 then key = word_left
     elsif lead == 102 then key = word_right
     elsif lead == 91 or lead == 79 then
-        mut parameter: i32 = 0
-        while true do
-            final := try get(input, saved)
-            if final >= 48 and final <= 57 then
-                parameter = final - 48
-            elsif final == 59 then
-                parameter = 0
-            else
-                if final == 65 then key = 16
-                elsif final == 66 then key = 14
-                elsif final == 67 and parameter == 5 then key = word_right
-                elsif final == 68 and parameter == 5 then key = word_left
-                elsif final == 67 then key = 6
-                elsif final == 68 then key = 2
-                elsif final == 72 then key = 1
-                elsif final == 70 then key = 5
-                elsif final == 126 and parameter == 3 then key = delete_key
-                elsif final < 0 or final == 3 then key = final
+        mut parameters: [3]u8 = zeroed
+        mut count: usize = 0
+        while try ready(input, saved) do
+            byte := try get(input, saved)
+            if byte < 32 or byte >= 127 then
+                --  A control key or UTF-8 lead starts a new key.
+                key = byte
+                return
+            elsif byte >= 64 then
+                if count <= lenof parameters then
+                    key = sequence(lead == 91, parameters[0..<count], byte)
                 end if
                 return
+            elsif count < lenof parameters then
+                parameters[count] = u8(byte)
+                inc count
+            else
+                count = lenof parameters + 1
             end if
         end while
-    elsif lead < 0 or lead == 3 then key = lead
+    else
+        key = lead
     end if
 end escape_key
 
@@ -244,7 +273,7 @@ edit: (input: descriptor, output: descriptor, inout saved: mode,
         s := row.bytes[0..<row.length]
         try draw(input, output, prompt, s, cursor)
         mut key := try get(input, saved)
-        if key == 27 then key = try escape_key(input, saved) end if
+        while key == 27 do key = try escape_key(input, saved) end while
         fail interrupted when key == 3
         if key == 13 or key == 10 or key < 0 or key == 4 and row.length == 0 then
             row.eof = key < 0 or key == 4
@@ -265,12 +294,13 @@ edit: (input: descriptor, output: descriptor, inout saved: mode,
             end while
         elsif key == 16 or key == 14 or key == 18 then
             if remember then
+                old_age := age
                 recall(past, draft, row, age, key)
-                cursor = row.length
+                if age <> old_age then cursor = row.length end if
             end if
         else
-            age = 0
-            if key == 8 or key == 127 then
+            original_length := row.length
+            if (key == 8 or key == 127) and cursor > 0 then
                 limit := cursor
                 cursor = previous_cluster(s, cursor)
                 try splice(row, cursor, limit, "")
@@ -283,17 +313,17 @@ edit: (input: descriptor, output: descriptor, inout saved: mode,
                 mut room: [capacity]u8 = zeroed
                 count := complete(row.bytes[0..<cursor], room[0..<capacity - row.length])
                 fail full when count > capacity - row.length
-                try splice(row, cursor, cursor, room[0..<count])
+                if count > 0 then try splice(row, cursor, cursor, room[0..<count]) end if
             elsif key >= 32 and key <= 255 then
                 try typed(input, saved, key, row, cursor)
             end if
+            if row.length <> original_length then age = 0 end if
         end if
     end while
 end edit
 
-plain: (input: descriptor) -> (row: line) ! failure =
+plain: (input: descriptor, inout saved: mode) -> (row: line) ! failure =
     row = zeroed
-    mut saved: mode = zeroed
     while true do
         key := try get(input, saved)
         if key < 0 then
@@ -306,7 +336,14 @@ plain: (input: descriptor) -> (row: line) ! failure =
             end if
             return
         end if
-        fail full when row.length == capacity
+        if row.length == capacity then
+            --  A CR just beyond the buffer can still start a terminator.
+            if key == 13 then
+                next := try get(input, saved)
+                return when next == 10
+            end if
+            fail full
+        end if
         row.bytes[row.length] = u8(key)
         inc row.length
     end while
@@ -319,8 +356,9 @@ end plain
 public read: (input: descriptor, output: descriptor, prompt: []u8,
               inout past: history, remember: bool, complete: completion)
              -> (row: line) ! failure =
-    if not interactive(input) then
-        row = try plain(input)
+    mut reader: mode = zeroed
+    if not interactive(input, output, reader) then
+        row = try plain(input, reader)
         return
     end if
     fail invalid_text when not printable(prompt)

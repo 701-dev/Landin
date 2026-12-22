@@ -6,7 +6,9 @@ fixed if compiler.os <> windows then
     mode: type = posix.terminal_mode
     bsd: bool = compiler.os <> linux
 
-    interactive: (input: descriptor) -> (yes: bool) =
+    interactive: (input: descriptor, output: descriptor, inout reader: mode) -> (yes: bool) =
+        _ = output
+        _ = reader
         yes = posix.is_terminal(input)
     end interactive
 
@@ -41,6 +43,16 @@ fixed if compiler.os <> windows then
         n = usize(size.columns)
         if n == 0 then n = 80 end if
     end columns
+
+    ready: (input: descriptor, saved: mode) -> (yes: bool) ! failure =
+        _ = saved
+        mut watched: [1]posix.poll_entry = [posix.watch(input, posix.poll_input)]
+        count := posix.poll(watched, i32(escape_ms)) else (why)
+            fail interrupted when why == posix.eintr
+            fail io_error
+        end
+        yes = count > 0
+    end ready
 
     get: (input: descriptor, inout saved: mode) -> (key: i32) ! failure =
         _ = saved

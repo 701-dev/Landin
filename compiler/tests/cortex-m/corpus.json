@@ -7072,6 +7072,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/windows-lineedit": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/windows-names-wide-and-records": {
       "codes": [
         "L0015"

@@ -249,6 +249,7 @@
       "windows-events-control-in-worker",
       "windows-events-handle-of-another-loop",
       "windows-level-check",
+      "windows-lineedit",
       "windows-names-wide-and-records",
       "windows-run-programs",
       "windows-spawn-edges",

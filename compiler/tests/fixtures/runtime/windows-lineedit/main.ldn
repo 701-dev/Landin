@@ -1,0 +1,43 @@
+import hosted/lineedit
+import platform/windows
+import core/text
+
+extern(c) link(symbol: "CreatePipe") make_pipe:
+    (reader: ptr mut windows.handle, writer: ptr mut windows.handle,
+     security: usize, size: u32) -> (done: i32)
+
+mut past: lineedit.history = zeroed
+
+read_line: (reader: windows.handle) -> (row: lineedit.line) ! lineedit.failure =
+    row = try lineedit.read(reader, windows.invalid_handle, ">", past, true,
+                            lineedit.no_completion)
+end read_line
+
+public main: () -> (code: i32) =
+    code = 1
+    mut reader: windows.handle = 0
+    mut writer: windows.handle = 0
+    return when make_pipe(addr reader, addr writer, 0, 16384) == 0
+    defer windows.close_handle(reader)
+    mut body: [4096]u8 = zeroed
+    for at in usize(0)..<lenof body do body[at] = 97 end for
+    tail: []u8 = "\r\na\tb\nlast"
+    mut put: u32 = 0
+    return when windows.write_file(writer, addr body[0], 4096, addr put, 0) == 0
+      or put <> 4096
+    return when windows.write_file(writer, addr tail[0], u32(lenof tail), addr put, 0) == 0
+      or put <> u32(lenof tail)
+    return when windows.close_handle(writer) == 0
+    code = 2
+    first := read_line(reader) else (why) _ = why return end
+    return when not text.equal_bytes(first.bytes[0..<first.length], body)
+    code = 3
+    second := read_line(reader) else (why) _ = why return end
+    return when not text.equal_bytes(second.bytes[0..<second.length], "a\tb")
+    code = 4
+    last := read_line(reader) else (why) _ = why return end
+    return when last.eof or not text.equal_bytes(last.bytes[0..<last.length], "last")
+    done := read_line(reader) else (why) _ = why return end
+    return when not done.eof or past.count <> 0
+    code = 42
+end main

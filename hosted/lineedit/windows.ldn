@@ -26,9 +26,12 @@ fixed if compiler.os == windows then
         byte_count: usize
     end mode
 
-    interactive: (input: descriptor) -> (yes: bool) =
+    interactive: (input: descriptor, output: descriptor, inout reader: mode) -> (yes: bool) =
         mut flags: u32 = 0
-        yes = windows.get_console_mode(input, addr flags) <> 0
+        --  With redirected output keep the console in its original mode.
+        --  ReadConsoleW still supplies Unicode, but the editor emits nothing.
+        reader.console = windows.get_console_mode(input, addr flags) <> 0
+        yes = reader.console and windows.get_console_mode(output, addr flags) <> 0
     end interactive
 
     enter: (input: descriptor, output: descriptor) -> (saved: mode) ! failure =
@@ -38,10 +41,11 @@ fixed if compiler.os == windows then
         --  VT input and extended flags on, processed/line/echo input,
         --  window events, mouse events and Quick Edit off.
         raw: u32 = (saved.input_flags & ~u32(0x5F)) | 0x280
-        fail io_error when set_console_mode(input, raw) == 0
-        --  Processed output, automatic wrapping and VT interpretation.
-        if set_console_mode(output, saved.output_flags | 7) == 0 then
-            _ = set_console_mode(input, saved.input_flags)
+        --  Prepare output first. A refused output mode must never leave
+        --  the user with raw input. Roll back output if input then fails.
+        fail io_error when set_console_mode(output, saved.output_flags | 7) == 0
+        if set_console_mode(input, raw) == 0 then
+            fail io_error when set_console_mode(output, saved.output_flags) == 0
             fail io_error
         end if
         saved.console = true
@@ -60,6 +64,51 @@ fixed if compiler.os == windows then
         fail io_error when found.right < found.left
         n = usize(i32(found.right) - i32(found.left) + 1)
     end columns
+
+    --  A console handle signals for key releases and focus changes too.
+    --  Discard those records before asking ReadConsoleW for the next key,
+    --  keeping the same deadline across unrelated events.
+    input_record: type = struct
+        kind: u16
+        padding: u16
+        down: i32
+        repeat_count: u16
+        virtual_key: u16
+        scan: u16
+        character: u16
+        flags: u32
+    end input_record
+
+    extern(c) link(symbol: "PeekConsoleInputW") peek_record:
+        (input: descriptor, record: ptr mut input_record, count: u32,
+         got: ptr mut u32) -> (done: i32)
+    extern(c) link(symbol: "ReadConsoleInputW") consume_record:
+        (input: descriptor, record: ptr mut input_record, count: u32,
+         got: ptr mut u32) -> (done: i32)
+    extern(c) link(symbol: "GetTickCount64") ticks: () -> (ms: u64)
+
+    ready: (input: descriptor, saved: mode) -> (yes: bool) ! failure =
+        yes = true
+        return when saved.next_byte < saved.byte_count
+        yes = false
+        start := ticks()
+        while true do
+            elapsed := ticks() - start
+            return when elapsed >= u64(escape_ms)
+            result := windows.wait_for(input, escape_ms - u32(elapsed))
+            fail io_error when result == windows.wait_failed
+            return when result <> windows.wait_object_0
+            mut record: input_record = zeroed
+            mut got: u32 = 0
+            fail io_error when peek_record(input, addr record, 1, addr got) == 0
+            continue when got == 0
+            if record.kind == 1 and record.down <> 0 and record.character <> 0 then
+                yes = true
+                return
+            end if
+            fail io_error when consume_record(input, addr record, 1, addr got) == 0
+        end while
+    end ready
 
     --  Zero units on a successful read marks EOF. An aborted synchronous
     --  console read can also succeed with zero units and ERROR_OPERATION_ABORTED.
