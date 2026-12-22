@@ -3256,7 +3256,7 @@ published tolerances across block boundaries and reject truncated channels.
 
 ### R33.150 — Graphics
 
-Status: active
+Status: complete
 Depends on: R33.130
 
 Rasterize clipped paths and composite layers into supplied image buffers.
@@ -3274,6 +3274,14 @@ and replay it into a full image and into strips with identical pixels.
 Composite a mask and an image across a clip edge at a fractional position
 with guard pixels untouched. Refuse a list one command short of the scene,
 leaving the target unchanged or reporting how far it got.
+
+Done: `core/graphics` replays bounded commands into strided RGBA8.
+`runtime/graphics` compares a Cairo polygon PNG and a layered scene
+PNG, checks fractional mask and image edges, padding and empty clips,
+and matches full replay to four strips. A list one command short
+reports its count and cannot replay the unfinished layer.
+`runtime/library-shared-graphics` checks diagonal coverage on a triangle.
+The module guide now names the exact example link label the site needs.
 
 ### R33.160 — Unicode text and regex
 

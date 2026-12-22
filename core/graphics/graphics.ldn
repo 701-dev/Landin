@@ -1,6 +1,6 @@
---- Invalid command sequence, dimensions or buffer extent.
+--- invalid command sequence, dimensions or buffer extent
 public invalid: atom
---- No space for another command.
+--- no space for another command
 public full: atom
 
 --- Append a polygon vertex in quarter pixels.

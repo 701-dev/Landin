@@ -1292,6 +1292,10 @@ module, and no `core` module is in an import cycle or reaches half of
   Callers supply the byte stride and all storage. `runtime/codec-png`
   checks all five filters against libpng pixels, and
   `runtime/library-shared-png` checks the header on Cortex-M0.
+  [`core/graphics`](library.md#coregraphics) replays polygons, rectangular
+  clips, isolated layers, masks and images into straight RGBA8 rows.
+  `runtime/graphics` compares full and strip replay with PNG references.
+  `runtime/library-shared-graphics` draws a clipped triangle.
 - **Compression.** [`core/compress`](library.md#corecompress) streams raw
   DEFLATE, zlib and gzip through `core/io`. The encoder emits fixed
   Huffman blocks. The decoder accepts stored, fixed and dynamic blocks,
