@@ -78,7 +78,56 @@ edges: () -> (ok: bool) =
     ok = n == 4 and m == 3 and out[0] == 0.0 and out[1] == 0.375 and out[2] == 0.75
 end edges
 
+-- Note velocity controls a square wave. At frame three the old note
+-- stops before the new one starts. At frame six the backing plays alone.
+track: [4]audio.midi = [(frame: 0, status: 0x90, first: 60, second: 96),
+                        (frame: 3, status: 0x80, first: 60, second: 0),
+                        (frame: 3, status: 0x90, first: 62, second: 32),
+                        (frame: 6, status: 0x80, first: 62, second: 0)]
+
+render: (size: usize) -> (ok: bool) =
+    ok = false
+    expected: [8]f32 = [1.0, -1.0, 0.75, -0.75, 0.75, -0.75, 0.5, -0.5]
+    backing: [8]f32 = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0]
+    cancel: [8]f32 = [0.0, 0.0, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0]
+    mut at: usize = 0
+    mut next: usize = 0
+    mut level: f32 = 0.0
+    while at < 8 do
+        n := if size < 8 - at then size else 8 - at end if
+        mut offsets: [4]usize = zeroed
+        count := audio.schedule(track[next..<4], u64(at), n, offsets) else begin return end
+        mut note: [8]f32 = zeroed
+        mut j: usize = 0
+        for i in usize(0)..<n do
+            while j < count and offsets[j] == i do
+                event := track[next]
+                return when event.frame <> u64(at + i)
+                level = f32(event.second) / 128.0
+                next = next + 1
+                j = j + 1
+            end while
+            note[i] = level * backing[at + i]
+        end for
+        return when j <> count
+        voices: [3]audio.voice = [(samples: note[0..<n], gain: 1.0),
+                                  (samples: backing[at..<at + n], gain: 0.5),
+                                  (samples: cancel[at..<at + n], gain: 1.0)]
+        mut out: [8]f32 = zeroed
+        (audio.mix(voices, out[0..<n]) else begin return end)
+        for i in usize(0)..<n do
+            return when out[i] <> expected[at + i]
+        end for
+        at = at + n
+    end while
+    ok = next == 4
+end render
+
 public main: () -> (code: i32) =
+    code = 5
+    for size in usize(1)..<9 do
+        return when not render(size)
+    end for
     code = 1
     info := audio.header(wav[0..<44]) else begin return end
     return when info.channels <> 2 or info.width <> 2 or info.frames <> 9 or info.offset <> 44

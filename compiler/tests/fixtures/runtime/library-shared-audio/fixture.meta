@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: numeric/audio streams a stereo WAV tone and impulse through FIR and linear interpolation across blocks against SoX and rejects truncated channels
+summary: numeric/audio streams a stereo WAV tone and impulse through FIR and linear interpolation across blocks against SoX and rejects truncated channels, mixes voices and schedules MIDI across block sizes
 program: main.ldn
 root: ../../../../..
 status: 42

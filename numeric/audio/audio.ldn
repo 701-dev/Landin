@@ -133,3 +133,60 @@ public resample: (inout state: cursor, source: u32, target: u32, input: []f32,
         used = used + 1
     end while
 end resample
+
+--- One aligned mono block. A short block ends in silence.
+public voice: type = struct
+    samples: []f32
+    gain: f32
+end voice
+
+--- Mix finite samples and gains in voice order. Clip once after summing.
+--- Keep output separate from inputs. No input may exceed the block.
+public mix: (voices: []voice, output: []mut f32) -> none ! invalid =
+    for j in usize(0)..<lenof voices do
+        fail invalid when lenof voices[j].samples > lenof output
+    end for
+    for i in usize(0)..<lenof output do
+        mut sum: f64 = 0.0
+        for j in usize(0)..<lenof voices do
+            if i < lenof voices[j].samples then
+                sum = sum + f64(voices[j].samples[i]) * f64(voices[j].gain)
+            end if
+        end for
+        output[i] = if sum > 1.0 then 1.0 else if sum < -1.0 then -1.0 else f32(sum) end if end if
+    end for
+end mix
+
+--- MIDI channel voice message at an absolute zero-based sample frame.
+--- Set second to zero for program change and channel pressure.
+public midi: type = struct
+    frame: u64
+    status: u8
+    first: u8
+    second: u8
+end midi
+
+--- Take the due prefix of a time-ordered track in stable order. Dispatch
+--- message i before rendering offsets[i]. Pass the remaining suffix next.
+public schedule: (events: []midi, start: u64, frames: usize,
+                  offsets: []mut usize) -> (count: usize) ! invalid =
+    fail invalid when u64(frames) > 0xffffffffffffffff - start
+    count = 0
+    mut previous := start
+    while count < lenof events do
+        event := events[count]
+        fail invalid when event.frame < previous
+        if event.frame - start >= u64(frames) then
+            break
+        end if
+        fail invalid when event.status < 0x80 or event.status >= 0xf0
+        fail invalid when event.first >= 128 or event.second >= 128
+        fail invalid when event.status >= 0xc0 and event.status < 0xe0 and event.second <> 0
+        fail invalid when count == lenof offsets
+        previous = event.frame
+        count = count + 1
+    end while
+    for i in usize(0)..<count do
+        offsets[i] = usize(events[i].frame - start)
+    end for
+end schedule
