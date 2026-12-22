@@ -1048,7 +1048,7 @@ Gate run 51084799576 passed.
 
 ### R22.121 — `core/compress`'s decoding and checksums
 
-Status: planned
+Status: active
 Depends on: R22.120
 
 The decoder reads Huffman codes a bit at a time and writes each byte
