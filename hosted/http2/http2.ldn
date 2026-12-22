@@ -43,7 +43,7 @@ end state
 --- Use a fresh zeroed connection with one transport. Discard on failure.
 public connection: type = state
 
---- Wire frame kind, stream ID, end flag, DATA byte count and reset or GOAWAY code.
+--- Frame type, stream ID, end flag, DATA size and reset or GOAWAY code.
 public event: type = struct
     kind: u8
     id: usize
@@ -114,7 +114,8 @@ public connect: (inout c: connection, link: tls.transport, entropy: []u8,
     try start(c, link)
 end connect
 
---- Negotiate h2 using 64 fresh random bytes, a leaf-first DER chain and its Ed25519 seed.
+--- Negotiate h2 with 64 fresh random bytes, a leaf-first DER chain
+--- and its Ed25519 seed.
 public accept: (inout c: connection, link: tls.transport, entropy: []u8,
                 chain: [][]u8, seed: []u8) -> none ! failure =
     try tls.accept(c.keys, link, entropy, "h2", chain, seed)

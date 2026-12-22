@@ -3046,13 +3046,21 @@ run 50942301353 passed.
 
 ### R33.50 — HTTP/2
 
-Status: active
+Status: complete
 Depends on: R33.40
 
 Add negotiated HTTP/2 with HPACK, stream multiplexing and flow control.
 
 Exit evidence: interoperate in both roles, run protocol conformance cases
 and show a stalled stream leaves others progressing within memory limits.
+
+Done: `hosted/http2` negotiates h2 over TLS and multiplexes eight streams.
+The duplex peer exchanged requests and responses with hyper-h2 in both
+roles. With stream 1 stalled, stream 3 completed before stream 1 resumed
+and finished. The peer rejected eleven malformed inputs. Module tests
+check RFC 7541 Huffman examples, eviction and invalid encodings. Review
+fixed writes above the GOAWAY cutoff and body handling for status 205.
+SR-4492 records the limits on recovery and request forms.
 
 ### R33.60 — Routing and multipart bodies
 

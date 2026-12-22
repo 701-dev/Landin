@@ -1,8 +1,8 @@
 -- RFC 7541. Both tables use byte offsets so decoding never lends out
 -- references to entries that a subsequent insertion can evict.
---- Malformed frame, field list or stream transition.
+--- malformed frame, field list or stream transition
 public invalid: atom
---- The connection or caller buffer has no room.
+--- the connection or caller buffer has no room
 public limit: atom
 --- HTTP/2 protocol and capacity failures.
 public problem: type = invalid | limit
