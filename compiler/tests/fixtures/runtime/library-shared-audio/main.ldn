@@ -123,8 +123,39 @@ render: (size: usize) -> (ok: bool) =
     ok = next == 4
 end render
 
+refused: (events: []audio.midi, start: u64, frames: usize) -> (ok: bool) =
+    mut offsets: [1]usize = [99]
+    ok = false
+    _ = audio.schedule(events, start, frames, offsets) else begin
+        ok = offsets[0] == 99
+        return
+    end
+end refused
+
+bounds: () -> (ok: bool) =
+    ok = false
+    return when not refused(track, 0, 4)
+    return when not refused(track, 1, 1)
+    return when not refused(track, 0xffffffffffffffff, 1)
+    bad: [1]audio.midi = [(frame: 0, status: 0xc1, first: 7, second: 1)]
+    return when not refused(bad, 0, 1)
+    mut offsets: [1]usize = [99]
+    n := audio.schedule(track, 0, 0, offsets) else begin return end
+    return when n <> 0 or offsets[0] <> 99
+    single: [1]f32 = [0.25]
+    voices: [1]audio.voice = [(samples: single[0..<1], gain: 2.0)]
+    mut out: [2]f32 = [1.0, 1.0]
+    audio.mix(voices, out) else begin return end
+    return when out[0] <> 0.5 or out[1] <> 0.0
+    audio.mix(voices, out[0..<0]) else begin
+        ok = true
+        return
+    end
+end bounds
+
 public main: () -> (code: i32) =
     code = 5
+    return when not bounds()
     for size in usize(1)..<9 do
         return when not render(size)
     end for
