@@ -3346,7 +3346,7 @@ problems and distinguish iteration limits from convergence.
 
 ### R33.190 — Statistics
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Add weighted moments and unsorted quantiles.
