@@ -7582,6 +7582,71 @@ checks that the server refuses a request with both Content-Length and
 chunked Transfer-Encoding, and that its stream, retired by that refusal,
 refuses the request queued behind it.
 
+### WebSockets and server-sent events
+
+For a streaming endpoint use `r := try http.subscribe(rx, host, fd, head)`
+in place of `receive`. It reads a bodyless HTTP/1.1 GET and retires the
+HTTP reader. Connection accepts keep-alive and Upgrade tokens, plus
+close for event streams. The parser ignores up to 16 empty elements
+across the Connection fields. A WebSocket request needs a Connection
+Upgrade token, a single `Upgrade: websocket` field, version 13 and one
+key encoding 16 bytes. For `http.unsupported_version`, answer with
+HTTP 426 and `Sec-WebSocket-Version: 13` before closing.
+Before accepting a request, check the target
+`head[4..<r.target_end]`, Host and Origin against the application's
+policy. The pairs `host_first`, `host_past` and `origin_first`,
+`origin_past` delimit those fields in the same head. Missing fields
+have zero offsets. Close the connection on failure.
+
+If `r.websocket`, call `http.upgrade(host, fd, r, head)` with that
+unchanged head. The server selects no extensions or subprotocol.
+Keep `rx` for bytes already read, one zeroed `http.websocket_input`
+called `state` and the same message buffer `room`. Each
+`(op, size) := try http.read_socket(rx, host, fd, state, room)`
+returns one of the following.
+
+| Opcode | Payload | Action |
+|---|---|---|
+| 1 or 2 | `room[0..<size]` | Consume a complete UTF-8 text or binary message. |
+| 9 | `state.control[0..<size]` | Send a pong with the same bytes, then continue reading. |
+| 10 | `state.control[0..<size]` | Match a pong to an outstanding ping. |
+| 8 | `state.control[0..<size]` | If a reply is due, echo close except for client-only status 1010, which takes an empty close reply. Then close the connection. |
+
+Use `http.send_frame(host, fd, op, final, data)` for unmasked server
+frames. To fragment a message, start with 1 or 2 and use 0 for each
+continuation. Set `final` on the last fragment and on every control
+frame. The sender must keep the sequence legal and fragmented text
+valid across boundaries. The receiver checks client masking, lengths,
+fragment order, control payloads and complete text within the caller's
+buffer. Set transport deadlines to bound waiting for a peer.
+
+For an event stream require `not r.websocket`. Look up
+`head[r.id_first..<r.id_past]` in the application's event history and
+resume after that Last-Event-ID. Call `http.start_events(host, fd)`
+once. Give each reader a zeroed `http.event_queue`. The producer calls
+`http.enqueue(q, id, data)` without doing I/O. Use UTF-8 with LF between
+data lines and no CR. IDs exclude control bytes and leading or trailing
+spaces. An empty ID resets the browser's cursor. If the encoded event
+would exceed the 4096-byte queue, `http.too_large` leaves pending events
+intact. Disconnect that reader or drain and retry.
+
+Give each reader one writer fibre. Its call to
+`http.flush_events(addr q, host, fd)` copies the pending data into
+4096 bytes of local storage and empties the queue before the first
+write. Other fibres on the same thread can enqueue while the writer
+waits. Their events stay queued for the next flush. Keep the queue alive
+through the call and discard it and the connection on write failure.
+The queue provides no synchronization between threads. Closing the
+response lets EventSource reconnect.
+
+Run the [browser peer](../compiler/tests/http/browser.ldn) on loopback
+with Firefox to exercise both protocols.
+
+```sh
+refine compile --library=. compiler/tests/http/browser.ldn -o ./landin-http
+python3 compiler/tests/http/browser.py ./landin-http firefox
+```
+
 ## hosted/https
 
 Use one zeroed `https.connection` per connected socket. Put the socket
