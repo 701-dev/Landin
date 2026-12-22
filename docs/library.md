@@ -25,6 +25,8 @@ module's own section follows them, grouped by namespace.
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
 | Compress or expand a byte stream | [core/compress](../core/compress) |
+| Read YAML block collections into a data writer | [core/yaml](../core/yaml) |
+| Read, write or forward Protocol Buffers fields | [core/protobuf](../core/protobuf) |
 | Read or write JSON, CSV, TOML, XML, CBOR or MessagePack | [core/data](../core/data), [core/json](../core/json), [core/csv](../core/csv), [core/toml](../core/toml), [core/data/xml](../core/data/xml), [core/cbor](../core/cbor), [core/msgpack](../core/msgpack) |
 | Read a clock, measure a span of time, or sleep | [core/time](../core/time) |
 | Work with dates, times of day and time zones | [core/date](../core/date), [core/date/tz](../core/date/tz) |
@@ -3228,6 +3230,68 @@ no checksum.
 The example sends twelve bytes through one-byte transfers and checks
 the five encoded bytes. The [decoder tests](../compiler/tests/fixtures/runtime/codec-compress/main.ldn)
 also exercise truncation, checksums and cumulative limits.
+
+## core/yaml
+
+`yaml.copy(input, addr writer, pos)` reads one nonempty YAML block
+mapping or sequence. It sends keys and text values in source order to
+a `core/data` writer that accepts unknown counts, such as a JSON or CBOR
+writer. For example, this input gives the JSON value
+`{"players":["Ada","Jo"],"round":"2"}`.
+
+```yaml
+players:
+  - Ada
+  - Jo
+round: 2
+```
+
+- Start at the left margin. Each level adds two spaces, up to 32
+  collections including the root. Use LF or CRLF. Blank lines and
+  trailing spaces are ignored. The last line may end at EOF.
+- Write a key followed immediately by a colon, or a dash for a sequence
+  item. Follow either with one or more spaces and a plain scalar, or
+  start a nested collection on the next nonblank line.
+- Keys and scalars start with an ASCII letter, digit or underscore.
+  Later bytes may also be dots or hyphens, and values may contain
+  spaces. Keys have at most 1024 bytes. Ensure unique keys yourself.
+  All values are text, including numbers, booleans and null.
+- Other syntax, including comments, quotes, tags, anchors, aliases,
+  block scalars, document markers and flow collections, gives
+  `data.refused`. Inspect `pos` for the byte offset and one-based line
+  and byte column of the offending token, indentation's first content
+  byte or missing value at EOF. Writer errors propagate. Discard partial
+  output on either error.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-yaml/main.ldn)
+checks YAML Test Suite events and refusal locations.
+
+## core/protobuf
+
+Start a `usize` cursor at zero. While it is below the message length,
+`protobuf.next(input, at)` returns one field and advances the cursor.
+Match both `number` and `wire` against your schema. A relay can change
+a known field and call `protobuf.put(output, used, item)`, or pass
+`item.raw` to `protobuf.append(output, used, item.raw)` for every field
+it does not recognise. This preserves even repeated fields and redundant
+varint bytes. Start `used` at zero and keep input and output separate.
+
+| Wire type | Field contents |
+|---|---|
+| 0, 1, 5 | `value` holds the unsigned varint, fixed64 or fixed32 bits. |
+| 2 | `payload` borrows the bytes after the length. The schema distinguishes strings, nested messages, packed values and arbitrary bytes. |
+| 3 | `payload` borrows the fields inside a group. The reader checks matching type 4 ends, up to 32 groups deep. |
+
+The reader refuses truncated fields, bad tags, overflowing integers,
+lengths above 2147483647 and tags or lengths longer than five bytes.
+Field numbers range from 1 through 536870911. The writer emits minimal
+varints and little-endian fixed words. Supply valid group contents and
+apply schema rules such as ZigZag conversion yourself. On `data.refused`
+or `data.full` the cursor stays put. Only the output prefix before it
+is valid.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-protobuf/main.ldn)
+updates a known field while retaining fields from a newer schema.
 
 ## core/cbor
 
