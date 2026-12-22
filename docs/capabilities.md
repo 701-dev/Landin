@@ -1638,7 +1638,9 @@ buffer, as `core`'s is.
   and minimax approximation and symbolic differentiation are not covered.
 - **Audio.** [`numeric/audio`](library.md#numericaudio) reads integer PCM WAV
   blocks into f32 channels for filtering and linearly resamples them
-  with integer phase across input and output boundaries.
+  with integer phase across input and output boundaries. It mixes bounded
+  mono blocks with per-voice gain and schedules MIDI channel messages at
+  sample frames, preserving the order of simultaneous messages.
 - **Filters.** `numeric/filter` writes ten window shapes, from rectangular
   to Kaiser's, symmetric for a filter's taps or periodic for spectral
   analysis, with Kaiser's beta and tap count for an attenuation (D3825,

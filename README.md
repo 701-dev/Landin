@@ -186,7 +186,7 @@ it names.
 | subject | where |
 | --- | --- |
 | projects and packages | [starting a project](docs/starting.md), then [the manual's project commands](docs/refine.md#projects-and-packages) |
-| audio | [Stream PCM WAV](docs/library.md#numericaudio) through digital filters and resample each channel |
+| audio | [Stream PCM WAV](docs/library.md#numericaudio) through filters, resample, mix voices and schedule MIDI |
 | images | [Read and write PNG](docs/library.md#corepng) with padding between rows and [draw clipped paths, images and masks](docs/library.md#coregraphics) |
 | compression | [Raw DEFLATE, zlib and gzip](docs/library.md#corecompress) with an output limit you choose |
 | data formats | readers and writers that the formats share within each one's limits, [`core/data`](docs/library.md#coredata), streaming values or keeping a tree in storage you supply, with [JSON](docs/library.md#corejson), [XML](docs/library.md#coredataxml), [TOML](docs/library.md#coretoml), [CSV](docs/library.md#corecsv), [CBOR](docs/library.md#corecbor), [MessagePack](docs/library.md#coremsgpack) and [YAML block input](docs/library.md#coreyaml), plus [Protocol Buffers wire fields](docs/library.md#coreprotobuf); fixed-width and variable-length (LEB128) integers in [`core/bits`](docs/library.md#corebits) |

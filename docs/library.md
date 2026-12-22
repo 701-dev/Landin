@@ -57,7 +57,7 @@ module's own section follows them, grouped by namespace.
 | Exchange nullable dataframe columns with Python | [hosted/python](../hosted/python) |
 | Join or describe data, test a hypothesis, or learn from data | [numeric/dataframe](../numeric/dataframe), [numeric/statistics](../numeric/statistics), [numeric/learn](../numeric/learn) |
 | Solve a differential equation | [numeric/ode](../numeric/ode), [numeric/pde](../numeric/pde) |
-| Stream and resample PCM WAV | [numeric/audio](../numeric/audio) |
+| Stream and resample PCM WAV, mix voices and schedule MIDI | [numeric/audio](../numeric/audio) |
 | Transform or filter a signal | [numeric/fourier](../numeric/fourier), [numeric/filter](../numeric/filter) |
 | Call a system's own interface directly | [platform/posix](../platform/posix), [platform/linux](../platform/linux), [platform/linux/numbers](../platform/linux/numbers), [platform/linux/vdso](../platform/linux/vdso), [platform/kqueue](../platform/kqueue), [platform/libc](../platform/libc), [platform/libc/entry](../platform/libc/entry), [platform/windows](../platform/windows), [platform/windows/sockets](../platform/windows/sockets) |
 | Run under a WebAssembly host | [platform/wasi](../platform/wasi), [platform/browser](../platform/browser) |
@@ -5613,6 +5613,35 @@ three-tap FIR, blocks of three, one and five frames and a single output
 slot. For stereo blocks of 256 frames, two planar f32 buffers take
 4096 bytes total. Reuse the decoded buffer for resampler output after
 filtering. The FIR keeps two samples per channel and interpolation one.
+
+### Mixing and MIDI
+
+Use one sample clock for all voices after resampling. For each channel,
+pass `audio.mix(voices, output)` one `audio.voice` per source, with a slice
+of finite f32 `samples` and a finite f32 `gain`. Keep output separate.
+The mixer multiplies and adds in f64 in slice order, then clips the sum
+to [−1, 1] and writes f32. A short voice contributes silence after its
+last sample. No voices gives silence. A voice longer than the output
+returns `audio.invalid` before any write.
+
+For each block call `audio.schedule(events, start, frames, offsets)`.
+Supply `audio.midi` messages in nondecreasing order of absolute u64
+`frame`, starting at frame zero. Use a MIDI channel voice `status`
+(0x80 through 0xef) and seven-bit data bytes `first` and `second`.
+Set `second` to zero for program change and channel pressure.
+
+The returned count covers the prefix before `start + frames`. Apply
+event i just before sample `offsets[i]`, in input order for ties.
+Drop that prefix and advance `start` by `frames` once per block across
+all channels. A message on the end boundary waits for the next block.
+The scan stops at the first future message. A late, out-of-order or
+malformed due message, insufficient offset space or clock overflow
+returns `audio.invalid` with offsets unchanged.
+
+The [reference track](../compiler/tests/fixtures/runtime/library-shared-audio/main.ldn)
+switches notes at frame three. At frame two a third voice brings the
+sum from 1.25 back to 0.75 before clipping. Block sizes one through
+eight give the same samples and event positions.
 
 ## numeric/filter
 

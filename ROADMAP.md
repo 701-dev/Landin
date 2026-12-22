@@ -3641,13 +3641,18 @@ for lossy pixels and check malformed dimensions and padded rows.
 
 ### R33.330 — Mixing and MIDI
 
-Status: active
+Status: complete
 Depends on: R33.140
 
 Mix bounded streams and schedule MIDI events against the sample clock.
 
 Exit evidence: check clipping, event ordering and sample positions across
 block sizes with a reference track.
+
+Done: `numeric/audio` mixes caller-supplied voices and schedules MIDI
+channel messages by absolute sample frame. The shared reference track
+checks both clipping limits, cancellation before clipping, simultaneous
+note changes and exact offsets for block sizes one through eight.
 
 ### R33.340 — Windows, surfaces and input
 
