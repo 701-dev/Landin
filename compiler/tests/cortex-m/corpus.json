@@ -4158,6 +4158,9 @@
         }
       }
     },
+    "runtime/library-shared-plots": {
+      "mode": "execute"
+    },
     "runtime/library-shared-png": {
       "mode": "execute"
     },

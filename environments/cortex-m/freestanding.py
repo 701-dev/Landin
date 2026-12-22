@@ -28,7 +28,7 @@ MODULES = tuple('core/'+name for name in
                  'png', 'pool', 'protobuf', 'random', 'region', 'sha2', 'sha3', 'sort', 'spill', 'test', 'text', 'time', 'tls', 'toml', 'tree',
                  'vec', 'x509', 'yaml', 'zone')) + tuple('numeric/'+name for name in
                 ('audio', 'calculus', 'complex', 'dataframe', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
-                 'interpolation', 'learn', 'ode', 'optimize', 'pde', 'polynomial', 'sparse', 'special',
+                 'interpolation', 'learn', 'ode', 'optimize', 'pde', 'plots', 'polynomial', 'sparse', 'special',
                  'statistics')) + tuple('strings/'+name for name in
                 ('base64', 'encoding', 'hex', 'locale', 'regex', 'unicode', 'url', 'uuid')) + ('platform/cortex_m',)
 #  A library module whose smallest consumer is past the reference profile's
