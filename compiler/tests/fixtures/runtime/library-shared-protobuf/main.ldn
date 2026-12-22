@@ -1,0 +1,13 @@
+import core/protobuf
+
+public main: () -> (code: i32) =
+    mut at: usize = 0
+    code = 1
+    item := protobuf.next("\x08\xac\x02", at) else begin return end
+    return when item.value <> 300 or item.number <> 1 or at <> 3
+    mut buf: [3]u8 = zeroed
+    at = 0
+    protobuf.put(buf, at, item) else begin return end
+    return when at <> 3 or buf[0] <> 8 or buf[1] <> 172 or buf[2] <> 2
+    code = 42
+end main

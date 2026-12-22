@@ -148,7 +148,7 @@ field: (name: []u8, value: []u8, inout m: message, inout host_seen: bool) -> non
     end if
 end field
 
-parse: (head: []u8, response: bool, for_head: bool) -> (m: message) ! failure =
+parse: (head: []u8, response: bool, for_head: bool, origin: []u8) -> (m: message) ! failure =
     m = zeroed
     m.head_size = lenof head
     m.head_only = response and for_head
@@ -185,6 +185,9 @@ parse: (head: []u8, response: bool, for_head: bool) -> (m: message) ! failure =
             while lo < hi and ows(head[lo]) do inc lo end while
             while lo < hi and ows(head[hi - 1]) do dec hi end while
             try field(head[a..<colon], head[lo..<hi], m, host_seen)
+            if lenof origin > 0 and same(head[a..<colon], "host") then
+                fail invalid when not text.equal_bytes(head[lo..<hi], origin)
+            end if
         end if
     end while
     fail invalid
@@ -311,7 +314,7 @@ read_head: (inout s: stream, reader: any io.reader, fd: io.file, response: bool,
         n += got
         if got == 2 then break end if
     end loop
-    m = try parse(head[0..<n], response, for_head)
+    m = try parse(head[0..<n], response, for_head, "")
 end read_head
 
 --- Read one request (response false) or one response. For responses set
@@ -349,11 +352,19 @@ end put
 --- direction. Close after the exchange if either direction retires.
 public send: (provider: type is io.writer, inout s: stream, host: provider, fd: io.file,
               response: bool, for_head: bool, head: []u8, body: []u8) -> none ! failure =
+    _ = try send_bound(s, host, fd, response, for_head, head, body, "")
+end send
+
+--- As send, returning the framing facts. A nonempty origin requires an
+--- exact match with the trimmed Host field on requests before any output.
+public send_bound: (provider: type is io.writer, inout s: stream, host: provider, fd: io.file,
+                    response: bool, for_head: bool, head: []u8, body: []u8, origin: []u8)
+                   -> (m: message) ! failure =
     writer: any io.writer = any(addr host)
     fail invalid when s.retired
     s.retired = true
     fail too_large when lenof head > 32768
-    m := try parse(head, response, for_head)
+    m = try parse(head, response, for_head, origin)
     if m.head_only or (not m.chunked and (m.has_length or not response)) then
         fail invalid when m.size <> lenof body
     end if
@@ -380,4 +391,4 @@ public send: (provider: type is io.writer, inout s: stream, host: provider, fd: 
         try put(writer, fd, body)
     end if
     s.retired = m.closing
-end send
+end send_bound

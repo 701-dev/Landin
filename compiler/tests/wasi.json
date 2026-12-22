@@ -138,6 +138,7 @@
     "hosted-heap-threads-share-kept-pages",
     "hosted-io-directory-as-file",
     "http-events",
+    "https-events",
     "measure-thread-switches",
     "thread-creation-and-join-order-writes",
     "thread-creation-and-join-order-writes-libc",

@@ -282,6 +282,12 @@ continue_handshake: (inout s: stream, link: transport) -> none ! failure =
     end if
 end continue_handshake
 
+--- True when read can return more application bytes from the current
+--- record without transport I/O. Does not inspect subsequent records.
+public buffered: (inout s: stream) -> (yes: bool) =
+    yes = s.live and not s.received and s.at < s.past
+end buffered
+
 --- Read some bytes. Zero for a nonempty destination means close_notify.
 public read: (inout s: stream, link: transport, dst: []mut u8) -> (n: usize) ! failure =
     fail invalid when not s.live

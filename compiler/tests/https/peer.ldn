@@ -1,0 +1,138 @@
+import core/io
+import core/text
+import core/tls
+import hosted/blocking
+import hosted/events
+import hosted/https
+import hosted/http
+import core/fibre
+import core/x509
+
+fill: (link: tls.transport, dst: []mut u8) -> none ! tls.failure =
+    mut at: usize = 0
+    while at < lenof dst do
+        n := try link.reader.read(link.input, dst[at..<lenof dst])
+        fail tls.invalid when n == 0
+        at += n
+    end while
+end fill
+
+certificate: (link: tls.transport, dst: []mut u8) -> (n: usize) ! tls.failure =
+    mut size: [2]u8 = zeroed
+    try fill(link, size)
+    n = usize(size[0]) * 256 + usize(size[1])
+    fail tls.invalid when n > lenof dst
+    try fill(link, dst[0..<n])
+end certificate
+
+exchange: (link: tls.transport) -> none ! https.failure =
+    mut header: [9]u8 = zeroed
+    try fill(link, header)
+    server := header[0] == 1 or header[0] == 4
+    mut now: i64 = 0
+    for i in usize(1)..<9 do now = now * 256 + i64(header[i]) end for
+    mut root: [8192]u8 = zeroed
+    mut leaf: [8192]u8 = zeroed
+    r := try certificate(link, root)
+    l := try certificate(link, leaf)
+    mut seed: [32]u8 = zeroed
+    mut entropy: [64]u8 = zeroed
+    try fill(link, seed)
+    try fill(link, entropy)
+    mut c: https.connection = zeroed
+    defer https.wipe(c)
+    mut head: [2048]u8 = zeroed
+    mut body: [32]u8 = zeroed
+    if server then
+        chain: [1][]u8 = [leaf[0..<l]]
+        try https.accept(c, link, entropy, chain, seed)
+        a := try https.receive(c, link, head, body)
+        fail http.invalid when not text.equal_bytes(head[0..<a.target_end], "HEAD /one")
+        try https.send(c, link, "HTTP/1.1 200 OK\r\nContent-Length: 42\r\n\r\n", "")
+        fail http.invalid when not https.reusable(c)
+        b := try https.receive(c, link, head, body)
+        fail http.invalid when not text.equal_bytes(head[0..<b.target_end], "GET /two") or not b.closing
+        try https.send(c, link, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n", "done")
+    else
+        if header[0] == 6 then
+            size := try certificate(link, head)
+            https.connect(c, link, entropy, root[0..<r], now, head[0..<size]) else (problem)
+                fail problem when problem <> http.invalid
+                return
+            end
+            fail tls.invalid
+        end if
+        if header[0] == 2 then
+            try https.connect(c, link, entropy, root[0..<r], now, "other.test")
+            fail http.invalid
+        end if
+        try https.connect(c, link, entropy, root[0..<r], now, "localhost:8443")
+        if header[0] == 5 then
+            request: []u8 = "GET /one HTTP/1.1\r\nHost: localhost:8443\r\n\r\n"
+            try https.send(c, link, request, "")
+            early := try https.receive(c, link, head, body)
+            fail http.invalid when early.status <> 103 or https.reusable(c)
+            final := try https.receive(c, link, head, body)
+            fail http.invalid when final.status <> 200 or not text.equal_bytes(body[0..<final.size], "one")
+            fail http.invalid when https.reusable(c)
+            https.send(c, link, request, "") else (problem)
+                fail problem when problem <> http.invalid
+                return
+            end
+            fail tls.invalid
+        end if
+        if header[0] == 3 then
+            https.send(c, link, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", "") else (problem)
+                fail problem when problem <> http.invalid
+                return
+            end
+            fail tls.invalid
+        end if
+        try https.send(c, link, "HEAD /one HTTP/1.1\r\nHost: localhost:8443\r\n\r\n", "")
+        a := try https.receive(c, link, head, body)
+        fail http.invalid when a.status <> 200 or not a.head_only or a.closing
+        fail http.invalid when not https.reusable(c)
+        try https.send(c, link, "GET /two HTTP/1.1\r\nHost: localhost:8443\r\nConnection: close\r\n\r\n", "")
+        b := try https.receive(c, link, head, body)
+        fail http.invalid when b.status <> 200 or not b.closing or not text.equal_bytes(body[0..<b.size], "done")
+    end if
+    fail http.invalid when https.reusable(c)
+    try https.close(c, link)
+end exchange
+
+work: (inout host: events.host) -> none ! https.failure =
+    world: any io.world = any(addr host)
+    link: tls.transport = (reader: world, input: world.input(), writer: world, output: world.out())
+    try exchange(link)
+end work
+
+mut stack: [1048576]u8 = zeroed
+
+run: () -> none ! ... =
+    host := blocking.new()
+    world: any io.world = any(addr host)
+    link: tls.transport = (reader: world, input: world.input(), writer: world, output: world.out())
+    mut mode: [1]u8 = zeroed
+    try fill(link, mode)
+    if mode[0] == 0 then
+        try exchange(link)
+    else
+        mut state: events.space = zeroed
+        mut entries: [2]usize = zeroed
+        loop_host := try events.over(state, entries)
+        mut tasks := try fibre.turns_over(failure_type: https.failure,
+                                          runs: any(addr loop_host), backing: stack, count: 1)
+        defer fibre.join(tasks) else none
+        try fibre.admit(tasks, work, loop_host)
+        try fibre.join(tasks)
+    end if
+end run
+
+public main: () -> (code: i32) =
+    code = 0
+    run() else (problem)
+        code = 1
+        if problem == tls.truncated then code = 2 end if
+        if problem == x509.mismatch then code = 3 end if
+    end
+end main

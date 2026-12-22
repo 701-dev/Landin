@@ -15,8 +15,9 @@ fold: (b: u8) -> (c: u8) =
     c = if b >= 65 and b <= 90 then b + 32 else b end if
 end fold
 
--- Exact ASCII DNS labels only. No wildcard, numeric TLD or IP fallback.
-dns: (s: []u8) -> (ok: bool) =
+--- Whether the name meets the certificate verifier's ASCII DNS rules.
+--- Wildcards, numeric final labels and IP addresses are excluded.
+public dns: (s: []u8) -> (ok: bool) =
     ok = false
     return when lenof s == 0 or lenof s > 253
     mut width: usize = 0

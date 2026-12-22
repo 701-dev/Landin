@@ -1,0 +1,103 @@
+import compiler/tests/tls/peer
+import core/fibre
+import core/io
+import core/net
+import core/text
+import core/tls
+import hosted/events
+import hosted/https
+
+task: type = struct
+    host: events.host
+    listener: io.file
+    server: bool
+end task
+
+exchange: (inout t: task) -> none ! ... =
+    host := t.host
+    address := try net.local_address(host, t.listener)
+    mut socket := t.listener
+    if t.server then
+        socket = try net.accept(host, t.listener)
+    else
+        socket = try net.connect(host, address)
+    end if
+    defer net.close(host, socket) else none
+    link: tls.transport = (reader: any(addr host), input: socket,
+                           writer: any(addr host), output: socket)
+    mut c: https.connection = zeroed
+    defer https.wipe(c)
+    -- Fixed entropy and a fixed clock only for this disposable test identity.
+    mut entropy: [64]u8 = zeroed
+    if t.server then
+        entropy[1] = 1
+        entropy[32] = 1
+        chain: [1][]u8 = [peer.leaf[0..<lenof peer.leaf]]
+        try https.accept(c, link, entropy, chain, peer.seed)
+    else
+        try https.connect(c, link, entropy, peer.root, peer.issued, "localhost")
+    end if
+    mut head: [512]u8 = zeroed
+    mut body: [16]u8 = zeroed
+    for i in usize(0)..<2 do
+        if t.server then
+            request := try https.receive(c, link, head, body)
+            fail io.io_failed when not text.equal_bytes(head[0..<request.target_end], "GET /")
+            if i == 0 then
+                try https.send(c, link, "HTTP/1.1 103 Early Hints\r\n\r\n", "")
+                try https.send(c, link, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", "first")
+            else
+                try https.send(c, link, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", "last")
+            end if
+        else
+            try https.send(c, link, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", "")
+            if i == 0 then
+                early := try https.receive(c, link, head, body)
+                fail io.io_failed when early.status <> 103 or https.reusable(c)
+            end if
+            reply := try https.receive(c, link, head, body)
+            fail io.io_failed when reply.status <> 200
+            if i == 0 then
+                fail io.io_failed when not text.equal_bytes(body[0..<reply.size], "first")
+            else
+                fail io.io_failed when not text.equal_bytes(body[0..<reply.size], "last")
+            end if
+        end if
+        fail io.io_failed when https.reusable(c) <> (i == 0)
+    end for
+    try https.close(c, link)
+end exchange
+
+work: (inout t: task) -> none ! io.io_failed =
+    exchange(t) else (problem)
+        _ = problem
+        fail io.io_failed
+    end
+end work
+
+mut stacks: [2 * 1048576]u8 = zeroed
+
+run: () -> none ! ... =
+    mut state: events.space = zeroed
+    mut entries: [3]usize = zeroed
+    host := try events.over(state, entries)
+    listener := try net.listen(host, net.loopback(net.ipv4, 0))
+    defer net.close(host, listener) else none
+    mut tasks := try fibre.turns_over(failure_type: io.io_failed, runs: any(addr host),
+                                      backing: stacks, count: 2)
+    defer fibre.join(tasks) else none
+    for i in usize(0)..<2 do
+        t: task = (host: host, listener: listener, server: i == 0)
+        try fibre.admit(tasks, work, t)
+    end for
+    try fibre.join(tasks)
+end run
+
+public main: () -> (code: i32) =
+    code = 1
+    run() else (problem)
+        _ = problem
+        return
+    end
+    code = 0
+end main
