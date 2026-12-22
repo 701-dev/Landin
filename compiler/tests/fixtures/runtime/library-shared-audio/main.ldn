@@ -84,12 +84,14 @@ track: [4]audio.midi = [(frame: 0, status: 0x90, first: 60, second: 96),
                         (frame: 3, status: 0x80, first: 60, second: 0),
                         (frame: 3, status: 0x90, first: 62, second: 32),
                         (frame: 6, status: 0x80, first: 62, second: 0)]
+expected: [8]f32 = [1.0, -1.0, 0.75, -0.75, 0.75, -0.75, 0.5, -0.5]
+backing: [8]f32 = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0]
+cancel: [8]f32 = [0.0, 0.0, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0]
+bad: [1]audio.midi = [(frame: 0, status: 0xc1, first: 7, second: 1)]
+single: [1]f32 = [0.25]
 
 render: (size: usize) -> (ok: bool) =
     ok = false
-    expected: [8]f32 = [1.0, -1.0, 0.75, -0.75, 0.75, -0.75, 0.5, -0.5]
-    backing: [8]f32 = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0]
-    cancel: [8]f32 = [0.0, 0.0, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0]
     mut at: usize = 0
     mut next: usize = 0
     mut level: f32 = 0.0
@@ -137,12 +139,10 @@ bounds: () -> (ok: bool) =
     return when not refused(track, 0, 4)
     return when not refused(track, 1, 1)
     return when not refused(track, 0xffffffffffffffff, 1)
-    bad: [1]audio.midi = [(frame: 0, status: 0xc1, first: 7, second: 1)]
     return when not refused(bad, 0, 1)
     mut offsets: [1]usize = [99]
     n := audio.schedule(track, 0, 0, offsets) else begin return end
     return when n <> 0 or offsets[0] <> 99
-    single: [1]f32 = [0.25]
     voices: [1]audio.voice = [(samples: single[0..<1], gain: 2.0)]
     mut out: [2]f32 = [1.0, 1.0]
     audio.mix(voices, out) else begin return end
