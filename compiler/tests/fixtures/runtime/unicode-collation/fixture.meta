@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: All pairs of five ordered lists compare as ICU sorts them in English, German, Spanish, Swedish and Turkish, with separate canonical equivalence and fallback checks
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0570, 1150
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

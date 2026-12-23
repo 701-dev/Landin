@@ -9,14 +9,14 @@
 --  whole or not at all: on `mem.out_of_memory` the builder holds what it
 --  held before the call.  Nothing is allocated.  Case mapping, folding
 --  and caseless comparison are Unicode's default, which is right for
---  every language but Turkish, Azerbaijani and Lithuanian; the routines
+--  every language but Turkish, Azerbaijani and Lithuanian; the case routines
 --  whose names end in `_in` take a `strings/locale` locale and follow those
 --  three languages' rules for it (D3258).  A routine that takes a
 --  position into text takes a scalar's start, as `text.step` gives one.
 --
---  The `unicode-*` runtime fixtures check every table against the
---  database and every algorithm against Unicode's conformance files, on
---  every target, as scripts/unicode_tables.py writes them.
+--  scripts/unicode_tables.py generates runtime checks from the database
+--  and Unicode's conformance files. The Latin collation profile in
+--  collation.ldn has separate rank tables and ICU comparisons.
 
 --- A release of the Unicode Standard, as `unicode_version` names the one
 --- this module follows.

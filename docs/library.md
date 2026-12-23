@@ -6547,7 +6547,8 @@ Unicode; the character encodings; regular expressions; locales; Base64, hexadeci
 What the Unicode Standard says about a scalar and about text, where
 `core/text` reads and writes UTF-8 without interpreting it:
 a scalar's properties, case mapping, the four normalization forms, and
-where a reader's characters, words and sentences begin and end. The data
+where characters, words and sentences end and lines may wrap. It also
+compares Latin text in a locale's order. The character data
 is Unicode 18.0.0, which `unicode.unicode_version` names as a
 `version_number` of `major`, `minor` and `update`.
 
@@ -6561,13 +6562,15 @@ is Unicode 18.0.0, which `unicode.unicode_version` names as a
 | `unicode.equal_caseless_in`, `unicode.starts_with_caseless_in`, `unicode.ends_with_caseless_in`, `unicode.equal_canonical_caseless_in` | Compare without case as a locale's language folds. |
 | `unicode.append_nfc`, `unicode.append_nfd`, `unicode.append_nfkc`, `unicode.append_nfkd` | Append a text in a normalization form. |
 | `unicode.graphemes`, `unicode.words`, `unicode.sentences` | Walk a text's characters, words or sentences in a `for` loop. |
+| `unicode.line_pieces`, `unicode.line_end`, `unicode.mandatory_break` | Find where a line can wrap and where it must end. |
+| `unicode.collate_in` | Compare Latin text by letter, accent and case for a locale. |
 | `unicode.grapheme_end`, `unicode.word_end`, `unicode.sentence_end` | Find the next boundary after a position. |
 
 A scalar is a `u32`, as a `for` loop over `utf8` gives one. Every routine
 that writes appends to a `text.utf8_builder`, which the caller makes over
 its own buffer with `text.utf8_over`, and appends its whole result or
 nothing: on `mem.out_of_memory` the builder holds what it held. Nothing
-allocates and nothing keeps state. The tables are immutable data, written
+allocates and nothing keeps state. The Unicode property tables are immutable data, written
 by `scripts/unicode_tables.py` from a pinned copy of the Unicode Character
 Database.
 
@@ -6693,11 +6696,44 @@ counts: (source: utf8) -> (scalars: usize, characters: usize) =
 end counts
 ```
 
+### Wrapping a line
+
+Each `segment` in `unicode.line_pieces(source)` ends where Unicode's
+default line breaking rules (UAX #14) allow a break. For example, the
+pieces of `"red fox\r\nnext"` are `"red "`, `"fox\r\n"` and `"next"`.
+Keep adding pieces while they fit, taking the break whenever
+`unicode.mandatory_break(source, piece.ends)` is true. That includes
+the end of nonempty text. The caller measures the width.
+
+To step by hand, start at `text.start(source)` and pass each position
+to `unicode.line_end(source, at)`. It returns the next opportunity and
+stays at the end once there. Empty text yields no pieces. The walk uses
+constant space and reads each scalar a bounded number of times.
+
+### Comparing Latin text
+
+`unicode.collate_in(left, right, language)` returns a `cmp.order`.
+For example, “ä” precedes “z” with `locale.de` and follows it with
+`locale.sv`. The comparison reads both texts in NFD, so “é” and
+“e” followed by U+0301 compare equal. It compares all the letters
+before considering accents, then case, lowercase first. Printable ASCII
+punctuation and symbols precede digits, which precede letters. Digits
+compare one at a time, so “10” precedes “2”.
+
+The common order expands æ, œ and ß to ae, oe and ss, with a secondary
+difference. Spanish puts ñ after n. Swedish ends in å, ä, ö and groups
+ü with y, æ with ä and ø with ö. Turkish distinguishes ç, ğ, ı, ö, ş
+and ü, pairing I with ı and İ with i. These rules use the mark immediately
+following the base in NFD. All other languages use the common order.
+This Latin profile covers a subset of locale rules. Unlisted marks with
+nonzero combining class follow the listed accents in scalar order.
+Other unlisted scalars follow Latin letters in scalar order.
+
 ### What it leaves out
 
 - Properties outside the list above.
-- Line breaking, Unicode's UAX #14.
-- Collation, which is ordering text as a language's readers expect.
+- Dictionary segmentation and language-specific wrapping.
+- Full Unicode collation and CLDR tailoring.
 
 Case for Turkish, Azerbaijani and Lithuanian takes a locale from
 `strings/locale`, the section after `strings/regex`. Encodings other than
@@ -6707,9 +6743,13 @@ UTF-8 are `strings/encoding`, the next section, and regular expressions are
 ### Conformance and size
 
 Unicode's conformance tests for normalization and for grapheme cluster,
-word and sentence boundaries pass in full on every hosted target, and
-there every table is checked against the database over every
-scalar, by digest. Firmware checks every Nth scalar. The checks are the
+word, sentence and line boundaries run in full on hosted targets.
+The line tests compare both APIs with all 19,346 cases in LineBreakTest.
+The line table takes 9,008 bytes (`scripts/unicode_tables.py --sizes` with
+the pinned archive). Collation adds 67 bytes of ranks to the tables
+it reuses for normalization and locale selection. The collation fixture
+checks 8,444 pairs against ICU 78.3 in English, German, Spanish, Swedish
+and Turkish. Firmware samples the scalar property checks. The checks are the
 `unicode-*` fixtures under `compiler/tests/fixtures/runtime/`.
 
 The tables are immutable, so on a microcontroller they stay in flash and
@@ -7270,7 +7310,7 @@ program's own is a `locale.locale` over a function returning its own
 ### What it leaves out
 
 - Currencies, units, per mille and ordinal plural rules.
-- Dates and times, and collation.
+- Full CLDR collation. See `strings/unicode` for Latin ordering.
 - A numbering system other than the locale's default.
 
 ### Conformance and size
