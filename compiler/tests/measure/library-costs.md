@@ -762,6 +762,36 @@ on the Cortex-M0 and SiFive E emulators. The decoder image exceeded
 | Cortex-M0 | 16508 | 13728 | 3368 | 9856 | 7632 | 2672 |
 | RV32IMAC | 16548 | 13828 | 3524 | 9944 | 7784 | 2684 |
 
+## SQLite integer reads, 2026-12-23
+
+The SQL part of `scripts/library_costs.py run --part sql --core 9`
+ran five times per side on Linux with the debug compiler building at
+`speed`. The two trees used the same compiler sources at `6ea45bf17`.
+The x86-64 host was a shared EPYC 7302 and the arm64 host a Cortex-X925.
+Each cell gives Landin and C microseconds for 8192 rows, then their ratio.
+Both programs prepare and finalize once per insert or point query and
+once per complete scan. All checksums agreed.
+
+| Operation | x86-64 before | x86-64 after | arm64 before | arm64 after |
+|---|---:|---:|---:|---:|
+| Insert | 25142 / 23567 (1.07) | 19190 / 18195 (1.05) | 8559 / 8126 (1.05) | 8596 / 8120 (1.06) |
+| Point select | 27105 / 29307 (0.92) | 26762 / 25928 (1.03) | 10355 / 9748 (1.06) | 10102 / 9790 (1.03) |
+| Scan | 1295 / 919 (1.41) | 1041 / 981 (1.06) | 856 / 717 (1.19) | 739 / 717 (1.03) |
+
+`sqlite.next_integer` reads column zero directly, matching the C
+reference. It keeps the driver's owner and execution checks. The
+generic column operation still copies text and blobs for callers
+that retain them. The linked benchmark including its command line and
+output code, excluding dynamically linked SQLite, occupied 42750
+allocated bytes on x86-64 (36871 of text) and 40051 on arm64 (33876
+of text).
+
+In a separate single-threaded x86-64 build, a counter incremented on
+entry to each of the hosted heap's alloc, grow, resize and free routines.
+Around each complete `work` call with `all 1` the count and peak bytes
+were unchanged and live bytes were zero. This includes preparation and
+all steps. SQLite manages its own memory outside these counters.
+
 ## Stretch targets for the application libraries, 2026-12-22
 
 The roadmap's items for compression, SQLite, script properties, X.509

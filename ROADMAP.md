@@ -1079,7 +1079,7 @@ timings, image sizes and none/off flash limits are in
 
 ### R22.122 — `hosted/sqlite` without a copy or allocation a row
 
-Status: planned
+Status: complete
 Depends on: R22.120
 
 The driver copies each column through `sql.value` and its row buffer,
@@ -1093,6 +1093,14 @@ selects within 1.20, on x86-64 and arm64; zero allocator calls a row or
 step once a statement is prepared, from the heap counters; the linked
 size of the Landin side without SQLite recorded; every driver fixture
 unchanged.
+
+Done: `sqlite.next_integer` reads the first column without constructing
+a tagged value or copying a row. The generic driver fixtures are
+unchanged. Inserts, scans and point selects each took less than 1.07 times
+raw C on both hosts. The Landin heap counted no calls in any workload.
+`compiler/tests/measure/library-costs.md` records the times and linked
+sizes. SR-4543 tracks redundant x86-64 C call moves. SR-4471 remains
+open for running the live inventory test in CI.
 
 ### R22.123 — Regex compile within twice RE2, and Unicode within twice ICU
 

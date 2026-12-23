@@ -22,7 +22,7 @@
   {
    "name": "sqlite-point-select",
    "module": "hosted/sqlite",
-   "routine": "sql.driver.prepare, bind, step, column and finish",
+   "routine": "sqlite.prepare, bind, next_integer and finish",
    "stated": "8,192 primary-key selects",
    "small": "32 selects",
    "reference": "raw SQLite prepared point select",
@@ -32,7 +32,7 @@
   {
    "name": "sqlite-scan",
    "module": "hosted/sqlite",
-   "routine": "sql.driver.prepare, step, column and finish",
+   "routine": "sqlite.prepare, next_integer and finish",
    "stated": "one scan of 8,192 integer rows",
    "small": "32 rows",
    "reference": "raw SQLite full table scan",

@@ -8356,6 +8356,16 @@ bytes after its terminating semicolon. SQLite copies bound text and blobs,
 including empty values. It maps lock contention to `sql.busy` without
 installing a retry handler. SQLite owns its internal allocations.
 
+For a query whose first column holds integers, prepare it with
+`sqlite.prepare(db, source)`, bind any parameters with `sqlite.bind`
+and arrange `defer sqlite.finish(db, s) else none`. Pass a mutable
+`i64` to `try sqlite.next_integer(db, s, number)`. Each true result
+sets `number` directly from column zero without a row buffer. SQLite
+converts other values as for `sqlite3_column_int64`, including NULL
+to zero. A false result sets zero and ends the scan. Use the generic
+driver's `step` and `column` when you need to distinguish storage classes.
+Call `try sqlite.finish(db, s)` to check completion.
+
 Only importing this driver requests the SQLite C library. On Linux compile
 with `--link=libc` and use `-L DIR` for the directory containing
 `libsqlite3.so` if needed. From the repository root in the pinned Linux

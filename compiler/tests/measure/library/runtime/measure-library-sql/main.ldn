@@ -24,42 +24,40 @@ insert_one: (provider: type is sql.driver, db: provider, key: usize) -> none ! s
     try provider.finish(db, s)
 end insert_one
 
-read_rows: (provider: type is sql.driver, db: provider, source: []u8, point: bool, key: usize)
+read_rows: (db: sqlite.connection, source: []u8, point: bool, key: usize)
            -> (total: u64) ! sql.failure =
-    mut s := try provider.prepare(db, source)
-    defer provider.finish(db, s) else none
-    if point then try provider.bind(db, s, 1, integer(key), []) end if
-    mut room: [1]u8 = zeroed
+    mut s := try sqlite.prepare(db, source)
+    defer sqlite.finish(db, s) else none
+    if point then try sqlite.bind(db, s, 1, integer(key), []) end if
     total = 0
+    mut number: i64 = 0
     loop do
-        row := try provider.step(db, s)
+        row := try sqlite.next_integer(db, s, number)
         break when not row
-        v := try provider.column(db, s, 0, room)
-        fail sql.invalid when v.tag <> sql.integer
-        total += u64(v.number)
+        total += u64(number)
     end loop
-    try provider.finish(db, s)
+    try sqlite.finish(db, s)
 end read_rows
 
-work: (provider: type is sql.driver, db: provider, which: usize, n: usize, reps: usize)
+work: (db: sqlite.connection, which: usize, n: usize, reps: usize)
       -> (checksum: u64) ! sql.failure =
     try sql.execute(db, "CREATE TABLE items(k INTEGER PRIMARY KEY,v INTEGER NOT NULL)")
     if which <> 0 then
-        mut seed := try provider.prepare(db, "WITH RECURSIVE seq(k) AS (VALUES(0) UNION ALL SELECT k+1 FROM seq WHERE k+1<?) INSERT INTO items SELECT k,3*k+7 FROM seq")
-        defer provider.finish(db, seed) else none
-        try provider.bind(db, seed, 1, integer(n), [])
-        row := try provider.step(db, seed)
+        mut seed := try sqlite.prepare(db, "WITH RECURSIVE seq(k) AS (VALUES(0) UNION ALL SELECT k+1 FROM seq WHERE k+1<?) INSERT INTO items SELECT k,3*k+7 FROM seq")
+        defer sqlite.finish(db, seed) else none
+        try sqlite.bind(db, seed, 1, integer(n), [])
+        row := try sqlite.step(db, seed)
         fail sql.invalid when row
-        try provider.finish(db, seed)
+        try sqlite.finish(db, seed)
     end if
     checksum = 0
     for rep in usize(0)..<reps do
         _ = rep
         if which == 0 then
-            try provider.transact(db, sql.start)
+            try sqlite.transact(db, sql.start)
             for key in usize(0)..<n do try insert_one(db, key) end for
             checksum += try read_rows(db, "SELECT sum(v) FROM items", false, 0)
-            try provider.transact(db, sql.rollback)
+            try sqlite.transact(db, sql.rollback)
         elsif which == 1 then
             for i in usize(0)..<n do
                 key := (4051 * i + 17) % n

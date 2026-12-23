@@ -59,7 +59,8 @@ public close: (inout db: connection) -> none ! sql.failure =
     db.handle = 0
 end close
 
-prepare: (self: connection, source: []u8) -> (s: sql.statement) ! sql.failure =
+--- Prepare one statement. Finish it even on early return.
+public prepare: (self: connection, source: []u8) -> (s: sql.statement) ! sql.failure =
     fail sql.invalid when self.handle == 0 or lenof source == 0 or lenof source > 2147483647
     for b in source do
         fail sql.invalid when b == 0
@@ -76,8 +77,9 @@ prepare: (self: connection, source: []u8) -> (s: sql.statement) ! sql.failure =
     s.owner = self.handle
 end prepare
 
-bind: (self: connection, inout s: sql.statement, position: usize,
-       item: sql.value, bytes: []u8) -> none ! sql.failure =
+--- Bind a one-based parameter before stepping. SQLite copies the bytes.
+public bind: (self: connection, inout s: sql.statement, position: usize,
+              item: sql.value, bytes: []u8) -> none ! sql.failure =
     fail sql.invalid when s.owner <> self.handle or s.handle == 0 or s.started
     fail sql.invalid when position == 0 or position > usize(sqlite3_bind_parameter_count(s.handle))
     slot := i32(position)
@@ -102,7 +104,8 @@ bind: (self: connection, inout s: sql.statement, position: usize,
     end if
 end bind
 
-step: (self: connection, inout s: sql.statement) -> (row: bool) ! sql.failure =
+--- Advance to the next row. False or failure ends execution.
+public step: (self: connection, inout s: sql.statement) -> (row: bool) ! sql.failure =
     fail sql.invalid when s.owner <> self.handle or s.handle == 0 or (s.started and not s.row)
     s.started = true
     s.row = false
@@ -111,6 +114,15 @@ step: (self: connection, inout s: sql.statement) -> (row: bool) ! sql.failure =
     s.row = rc == 100
     row = s.row
 end step
+
+--- Advance like sql.driver.step and read the first column as SQLite's
+--- sqlite3_column_int64 does. NULL and end of results give zero. Use
+--- sql.driver.column instead when the storage class matters.
+public next_integer: (self: connection, inout s: sql.statement, inout number: i64)
+                     -> (row: bool) ! sql.failure =
+    row = try step(self, s)
+    number = if row then sqlite3_column_int64(s.handle, 0) else 0 end if
+end next_integer
 
 column: (self: connection, s: sql.statement, index: usize, into: []mut u8)
         -> (item: sql.value) ! sql.failure =
@@ -146,7 +158,8 @@ column: (self: connection, s: sql.statement, index: usize, into: []mut u8)
     end if
 end column
 
-finish: (self: connection, inout s: sql.statement) -> none ! sql.failure =
+--- Release a statement and report any completion error.
+public finish: (self: connection, inout s: sql.statement) -> none ! sql.failure =
     return when s.handle == 0
     fail sql.invalid when self.handle <> s.owner
     -- Finalize destroys the statement even if the implicit commit fails.
@@ -159,7 +172,8 @@ active: (self: connection) -> (yes: bool) =
     yes = self.handle <> 0 and sqlite3_get_autocommit(self.handle) == 0
 end active
 
-transact: (self: connection, change: sql.action) -> none ! sql.failure =
+--- Start, commit or roll back a transaction.
+public transact: (self: connection, change: sql.action) -> none ! sql.failure =
     fail sql.invalid when active(self) == (change == sql.start)
     if change == sql.start then
         try sql.execute(self, "BEGIN")
