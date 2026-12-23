@@ -120,12 +120,14 @@ class Target:
 
     def decode(self, body, symbols):
         out = []
+        sew = None
         for raw in body.splitlines():
             line = M.strip_comment(raw, ("#",)).strip()
             if not line:
                 continue
             m = re.fullmatch(r"([\w.$]+):", line)
             if m:
+                sew = None
                 out.append(M.Instruction(line, [], label=m[1]))
                 continue
             if line.startswith("."):
@@ -137,6 +139,15 @@ class Target:
                 if direct:
                     out.append(M.Instruction(raw, [M.Op("jump", target=direct[1])]))
                     continue
+            # The fixed-width access model below applies only inside a
+            # straight-line group with a matching four-element setup.
+            if line.startswith("vsetivli "):
+                sew = "32" if "e32" in line else "64"
+            elif line.startswith("v"):
+                if not sew or (line.startswith(("vle", "vse")) and line[3:5] != sew):
+                    raise M.Refusal(f"unknown vector length or element width: {line}")
+            else:
+                sew = None
             out.append(M.Instruction(raw, decode(line, self.word)))
         return loops(out, self.word)
 

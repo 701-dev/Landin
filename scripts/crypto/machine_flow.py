@@ -603,9 +603,31 @@ def check_chacha_xor(level, body):
         raise M.Refusal(f"{level}: missing full-block ChaCha vector XOR")
 
 
+def check_level(level, code):
+    """Check optional instructions even in helpers outside the inventory."""
+    if not isinstance(code, str):
+        return
+    allowed = {
+        "aesenc|aesenclast|pclmulqdq|sha256rnds2|sha256msg[12]": {"x86-64-v3-crypto"},
+        "aese|aesmc|pmull": {"armv8-a+crypto", "armv8-a+crypto+sha3"},
+        "sha256h2?": {"armv8-a+crypto", "armv8-a+crypto+sha3"},
+        "eor3": {"armv8-a+crypto+sha3"},
+        "sha(256|512)(sum|sig)[01]": {"rv64gc_zkn"},
+        r"vsha2c[lh]\.vv|vsetivli": {"rv64gcv_zvkn"},
+        "roriw?": {"rv64gc_zkn", "rv32imac_zbb_zbkb"},
+    }
+    instructions = set(re.findall(r"^[ \t]*([a-z][\w.]*)[ \t]", code, re.M))
+    for pattern, levels in allowed.items():
+        if level not in levels:
+            for op in instructions:
+                if re.fullmatch(pattern, op):
+                    raise M.Refusal(f"{level}: unexpected {op}")
+
+
 def check_source(refine, source, names, target, level, profile, work, inventory):
     """Check NAMES in SOURCE's code for one configuration: name -> (digest, findings)."""
     dump, code = compile_source(refine, source_for(source, target), target, level, profile, work)
+    check_level(level, code)
     isa = isa_for(target)
     word = isa.ABI.word
     routines_, _, _ = routines(dump)
@@ -622,6 +644,14 @@ def check_source(refine, source, names, target, level, profile, work, inventory)
             else:
                 required = ("pclmulqdq",) if level.startswith("x86") else ("pmull",)
             for op in required:
+                if not re.search(rf"^\s*{op}\s", body, re.M):
+                    raise M.Refusal(f"{level}: {name} lacks {op}")
+        if name == "core.chacha.chacha_quarter" and level == "rv32imac_zbb_zbkb" and profile == "speed/auto":
+            if not re.search(r"^\s*rori\s", body, re.M):
+                raise M.Refusal(f"{level}: missing quarter-round rotate")
+        if name.startswith("core.sha2.compress_") and level == "rv64gc_zkn":
+            for part in ("sig0", "sig1", "sum0", "sum1"):
+                op = "sha" + name[-3:] + part
                 if not re.search(rf"^\s*{op}\s", body, re.M):
                     raise M.Refusal(f"{level}: {name} lacks {op}")
         if name == "core.sha2.compress_256" and level == "x86-64-v3-crypto":

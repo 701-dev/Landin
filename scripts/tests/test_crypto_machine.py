@@ -16,6 +16,14 @@ import machine_flow as F  # noqa: E402
 
 
 class VectorTests(unittest.TestCase):
+    def test_portable_levels(self):
+        for level, op in (("x86-64-v4", "aesenc"), ("x86-64-v3", "sha256msg2"),
+                          ("armv8-a", "pmull"), ("armv8-a+crypto", "eor3"),
+                          ("rv64gc_zkn", "vsha2ch.vv"), ("rv64gcv_zvkn", "sha512sum1"),
+                          ("rv32imac", "rori")):
+            with self.subTest(level=level), self.assertRaises(M.Refusal):
+                F.check_level(level, f"  {op} operands")
+
     def test_chacha_level(self):
         narrow = "pxor %xmm9, %xmm8"
         wide = "vpxor %ymm9, %ymm8, %ymm8"
