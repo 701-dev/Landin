@@ -3901,7 +3901,7 @@ dependencies and that disabling acceleration preserves the software scene.
 
 ### R33.350 — Line breaking and collation
 
-Status: planned
+Status: active
 Depends on: R33.160
 
 Extend the existing normalization and segmentation support with line
