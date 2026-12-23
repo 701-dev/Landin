@@ -24,6 +24,8 @@ fixed if compiler.arch == x86_64 then
     fixed if compiler.feature.avx then
         fixed if compiler.feature.aesni then
             level_name: []u8 = "x86-64-v3-crypto"
+        elsif compiler.feature.avx512f then
+            level_name: []u8 = "x86-64-v4"
         else
             level_name: []u8 = "x86-64-v3"
         end if
