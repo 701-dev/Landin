@@ -10,15 +10,15 @@ if [[ ${1:-} == --browser ]]; then
     (cd "$tmp" && python3 test.py)
     exit
 fi
-extra=()
+common=(-O3 -Wall -Werror)
 if [[ ${1:-} == --ops ]]; then
     demo=$demo/ops
-    extra+=("$demo/native/ops.c")
+    common+=("$demo/native/ops.c")
     shift
 fi
 resources=$(cd "${1:?supply wgpu/resources or --browser}" && pwd)
 refine compile --library=. --root=. --emit=asm "$demo/native/main.ldn" -o "$tmp/compute.s"
-common=("${extra[@]}" -O3 -Wall -Werror -I"$resources" examples/gpu/native/bridge.c "$demo/native/run.c" "$tmp/compute.s")
+common+=(-I"$resources" examples/gpu/native/bridge.c "$demo/native/run.c" "$tmp/compute.s")
 if [[ $(uname) == Darwin ]]; then
     ln -s "$resources/libwgpu_native-release.dylib" "$tmp/libwgpu_native.dylib"
     clang "${common[@]}" -L"$tmp" -lwgpu_native -Wl,-rpath,"$tmp" -o "$tmp/run"
