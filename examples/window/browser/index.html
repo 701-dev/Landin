@@ -99,7 +99,7 @@ async function probeInput() {
     if (draws !== before + 1) throw Error("surface not restored");
     view.close();
     if (canvas.getAttribute("tabindex") !== "0" || editor.isConnected) throw Error("focus cleanup");
-    for (const original of [null, "03"]) {
+    for (const original of [null, "-1", "-3", "03"]) {
         const other = document.createElement("canvas");
         if (original !== null) other.setAttribute("tabindex", original);
         document.body.append(other);

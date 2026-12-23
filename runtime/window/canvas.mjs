@@ -59,7 +59,7 @@ export function adopt(canvas, {input, draw, wake, automatic = true}) {
     // A second tab stop before the editor would redirect Shift+Tab back to it.
     const originalTabIndex = canvas.getAttribute("tabindex");
     const hadFocus = document.activeElement === canvas;
-    editor.tabIndex = Math.max(0, canvas.tabIndex);
+    editor.tabIndex = originalTabIndex === null ? 0 : canvas.tabIndex;
     canvas.tabIndex = -1;
     editor.setAttribute("aria-label", canvas.getAttribute("aria-label") || "Canvas text input");
     editor.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
