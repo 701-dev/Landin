@@ -220,6 +220,14 @@ class Report(unittest.TestCase):
         with self.assertRaises(ValueError):
             erasure.configurations(types.SimpleNamespace(target=["linux-rv64"], level="armv8-a"))
 
+    def test_empty_level_is_rejected(self):
+        for command in ("report", "control"):
+            with self.subTest(command=command), mock.patch("sys.stderr") as err, \
+                    self.assertRaises(SystemExit) as exit_status:
+                erasure.main(["--refine", sys.executable, command, "--level="])
+            self.assertEqual(exit_status.exception.code, 2)
+            self.assertIn("--level requires a nonempty CPU level", str(err.write.call_args_list))
+
     def test_accelerated_controls_include_arm_sha3(self):
         with mock.patch.object(erasure, "control_at") as check:
             erasure.main(["--refine", sys.executable, "control", "--accelerated"])

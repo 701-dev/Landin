@@ -62,7 +62,9 @@ def configurations(args):
     if getattr(args, "accelerated", False):
         return [(t, level) for t, level in ACCELERATED if not targets or t in targets]
     level = getattr(args, "level", None)
-    if level:
+    if level is not None:
+        if not level:
+            raise ValueError("--level requires a nonempty CPU level")
         if __package__:
             from .machine_flow import LEVELS
         else:
@@ -1300,7 +1302,7 @@ def compile_run(refine, source, target, profile, work, library=None, level=None)
     exe = Path(work) / f"{source.parent.name}-{target}-{optimize}-{specialize}"
     command = [str(refine), "compile", "-q", "--target", target, "--optimize", optimize,
                "--specialize", specialize, "--root", str(source.parent), "-o", str(exe)]
-    if level:
+    if level is not None:
         command.append("--level=" + level)
     if library:
         command += ["--library", str(library)]
@@ -1310,7 +1312,7 @@ def compile_run(refine, source, target, profile, work, library=None, level=None)
         raise RuntimeError(f"{source} does not compile for {target} at {profile}:\n"
                            + built.stdout.decode())
     runner = HOSTED[target]
-    if level and runner:
+    if level is not None and runner:
         runner = runner + ["-cpu", "max"]
     done = subprocess.run(runner + [str(exe)], stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=600)
@@ -1391,7 +1393,7 @@ CONTROLS = (
 def control(args):
     # The batch runs natively. Cross-level checks explicitly select the
     # targets whose toolchains and QEMU runners the development shell has.
-    configs = (configurations(args) if getattr(args, "level", None)
+    configs = (configurations(args) if getattr(args, "level", None) is not None
                or getattr(args, "accelerated", False) or getattr(args, "target", None)
                else [("linux-x86-64", None)])
     for target, level in configs:
@@ -1463,7 +1465,7 @@ def main(argv=None):
         selection.add_argument("--level", help="compile and run at this hosted CPU level")
         selection.add_argument("--accelerated", action="store_true", help="all opt-in crypto levels")
     args = parser.parse_args(argv)
-    if getattr(args, "level", None):
+    if getattr(args, "level", None) is not None:
         try:
             configurations(args)
         except ValueError as error:

@@ -31,6 +31,14 @@ class VectorTests(unittest.TestCase):
                 self.assertIn(load.dst, combine.srcs)
                 self.assertIn("xmm1", combine.srcs)
 
+    def test_bare_memory_operands_are_refused(self):
+        isa = F.isa_for("linux-x86-64")
+        for code in ("xorl secret, %eax", "pxor secret, %xmm1",
+                     "vpxor secret, %ymm1, %ymm1", "vmovdqu secret, %ymm1"):
+            with self.subTest(code=code), self.assertRaisesRegex(M.Refusal, "bare memory"):
+                isa.decode(code, {})
+        self.assertEqual(isa.decode("jmp destination", {})[0].ops[0].target, "destination")
+
     def test_upper_half_of_ymm_memory_reaches_result(self):
         region = M.Region("input", lambda lo, hi, w: M.SEC if hi + w > 16 else M.PUB,
                           writable=False, extent=32)

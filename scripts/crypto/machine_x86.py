@@ -305,6 +305,10 @@ def decode(line):
         return [M.Op("alu", dst="rax", srcs=("rax",), detail="sext")]
 
     operands = [operand(t) for t in texts]
+    # Branches and calls handled above may name labels. In a data operand
+    # a bare symbol denotes absolute memory, which we do not model.
+    if any(o[0] == "label" for o in operands):
+        raise M.Refusal(f"unsupported bare memory operand in {line}")
     stem, suffix = base(mn)
     bits = mnemonic_width(mn, operands)
 
