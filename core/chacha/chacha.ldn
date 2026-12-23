@@ -301,6 +301,9 @@ else
 end if
 
 fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+    lanes: usize = mem.vector_bytes / 8
+    chunks: usize = 64 / mem.vector_bytes
+
     chacha_xor: (key: []u8, nonce: []u8, input: []u8, output: []mut u8) -> none =
         mut v: [16]u32 = zeroed
         mut counter: u32 = 0
@@ -311,8 +314,6 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
             if lenof input - at >= 64 then
                 --  A full block occupies two AVX2 registers or four
                 --  NEON or SSE2 registers. Leave short tails bytewise.
-                lanes: usize = mem.vector_bytes / 8
-                chunks: usize = 64 / mem.vector_bytes
                 source: ptr [chunks][lanes]u64 = ptr(usize(addr input[at]))
                 dest: ptr mut [chunks][lanes]u64 = ptr(usize(addr output[at]))
                 words: ptr [chunks][lanes]u64 = ptr(usize(addr v))
