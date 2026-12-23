@@ -255,7 +255,11 @@ full-block ChaCha XOR uses 16-byte vectors on arm64 and on x86-64 v1 and
 v2, and 32-byte vectors from v3. A short tail stays scalar. The RISC-V
 vector SHA helpers set a length of four for each group of rounds.
 On Arm the SHA-2 path accelerates SHA-256. SHA-512 retains the portable
-rounds even when the level exposes SHA-512 instructions.
+rounds even when the level exposes SHA-512 instructions. Both RV64
+crypto levels use portable AES-GCM. On x86-64, SSSE3 and AVX2 alone
+leave the routines other than ChaCha portable. For dynamically linked
+Linux executables at `x86-64-v3-crypto`, the ELF ISA note specifies v3.
+Check AES-NI, PCLMULQDQ and SHA support separately before deployment.
 
 These Linux measurements use `--optimize=speed`, the shared library
 wrappers from `scripts/crypto/aead.py` and `reference.py`, and wolfSSL
@@ -282,6 +286,8 @@ For the Hazard3 RAM images, run `scripts/crypto/boards.py build` with
 GNU size reports 8,694 text bytes for ChaCha seal at `rv32imac` and
 8,666 at `rv32imac_zbb_zbkb`. GCM seal takes 9,350 and 9,326 bytes.
 Both images in each pair have 8 bytes of data and 260 bytes of BSS.
+The board result and the JSON judgment summary record the CPU level.
+For older results without a level, the summary gives `null`.
 
 On the same RP2350 Hazard3, the two builds gave these cycles per
 operation at 12 MHz from `mcycle`. Each column used the same compiler,
@@ -629,6 +635,15 @@ message is three chunks long so that `join` runs. At none/off a later
 call at the same depth can overwrite the copy before the probe reads it,
 so a control need show at one profile; on Linux x86-64 they show at 18
 of the 20.
+
+By default the report uses each Linux target’s baseline and the control
+runs on Linux x86-64. Append `--level armv8-a+crypto+sha3` to either
+command to exercise the Arm SHA-3 permutation. Run both
+`erasure.py report --accelerated` and `erasure.py control --accelerated`
+to check all five opt-in Linux crypto levels across the four profiles.
+Use an x86-64 host supporting the selected level and the development
+shell’s QEMU user emulators for arm64 and RV64. Add `--target` with a
+Linux target name to restrict the run to that architecture.
 
 The report cannot see a secret held in a register, fewer than eight
 consecutive bytes of a pattern, or
