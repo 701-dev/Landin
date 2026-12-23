@@ -3837,7 +3837,7 @@ limits, in-flight release and cleanup after device loss. Gate run
 
 ### R33.343 — Native accelerated rendering
 
-Status: planned
+Status: complete
 Depends on: R33.340, R33.342
 
 Implement the selected provider for surfaces and offscreen images.
@@ -3850,6 +3850,16 @@ Exit evidence: render the reference scene on Vulkan, Metal and Direct3D 12,
 including a resized surface and an offscreen capture. Check clipping,
 blending and texture updates against software with stated tolerances.
 Exercise missing drivers and report software adapters separately.
+
+Done: [The native tile](examples/gpu/README.md#native-surfaces) checked
+surface acquisition and presentation. Offscreen captures matched software
+exactly before and after resize and texture update
+on Metal (Apple M1 Pro), Vulkan and OpenGL (llvmpipe) and Direct3D 12
+(Microsoft Basic Render Driver). The bridge checks for missing adapters
+before surface creation and releases partial allocations on failure.
+A missing mapped range fails readback. The example handles wheel library names and
+refuses noninteractive Windows sessions. Windows Vulkan was unavailable
+and the FreeBSD sysroot lacked Xlib and wgpu-native.
 
 ### R33.344 — Browser graphics from WebAssembly
 

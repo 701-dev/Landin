@@ -1316,8 +1316,11 @@ module, and no `core` module is in an import cycle or reaches half of
   modes with headless output. Its [Worker adapter](../examples/window/README.md#worker-graphics)
   draws opaque RGBA8 frames with WebGPU or WebGL 2, falls back to
   Canvas 2D and repaints after context loss. Only WebGPU exposes compute.
-  The optional [GPU trial](../examples/gpu/README.md) draws and reads back
+  The optional [GPU examples](../examples/gpu/README.md) draw and read back
   an offscreen textured quad on Linux x86-64 through wgpu-native and Vulkan.
+  A clipped tile draws to both a resizable surface and a capture on
+  macOS Metal, Linux Vulkan and OpenGL, and Windows Direct3D 12.
+  Only the Metal run used hardware acceleration.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
