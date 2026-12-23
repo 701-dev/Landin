@@ -3640,7 +3640,7 @@ filtering and recovery after bus-off.
 
 ### R33.280 — Bluetooth
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Support Bluetooth Low Energy discovery and GATT notifications through
