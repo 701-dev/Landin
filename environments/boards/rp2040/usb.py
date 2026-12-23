@@ -3,13 +3,41 @@ import hashlib
 import os
 from pathlib import Path
 import select
+import subprocess
 import sys
+import termios
 import time
 import tty
 from types import SimpleNamespace
 
 import board
 from board import common, require
+
+
+# Independent wire image including the ACM functional descriptors and
+# the notification and data endpoint addresses, sizes and intervals.
+EXPECTED = bytes.fromhex(
+    '1201000202000040feca0140000100000001'
+    '0902430002010080320904000001020201000524001001052401000104240202'
+    '05240600010705810310001009040100020a0000000705020240000007058202400000')
+
+
+def echo(path):
+    fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    with os.fdopen(fd, 'r+b', buffering=0) as port:
+        tty.setraw(port, termios.TCSANOW)
+        for n in (1, 63, 64, 65, 256):
+            sent = bytes(range(n))
+            require(select.select([], [port], [], 3)[1], 'write timeout')
+            require(port.write(sent) == n, 'short write')
+            received = bytearray()
+            while len(received) < n:
+                require(select.select([port], [], [], 3)[0], 'echo timeout')
+                data = port.read(n - len(received))
+                require(data, 'disconnected during echo')
+                received.extend(data)
+            require(received == sent, 'echo differs')
+            print('echo', n, hashlib.sha256(received).hexdigest(), flush=True)
 
 
 def exchange(device):
@@ -19,23 +47,13 @@ def exchange(device):
             path = Path('/dev') / node.name
             if os.access(path, os.R_OK | os.W_OK):
                 descriptors = (device / 'descriptors').read_bytes()
-                require(len(descriptors) == 85 and descriptors[8:12] == bytes.fromhex('feca0140')
-                        and descriptors[18:22] == bytes([9, 2, 67, 0]), 'unexpected USB device')
+                require(descriptors == EXPECTED, 'unexpected descriptors: ' + descriptors.hex())
                 number = int((device / 'devnum').read_text())
                 print(number, path, descriptors.hex(), flush=True)
-                with path.open('r+b', buffering=0) as port:
-                    tty.setraw(port)
-                    for n in (1, 63, 64, 65, 256):
-                        sent = bytes(range(n))
-                        require(port.write(sent) == n, 'short write')
-                        received = bytearray()
-                        while len(received) < n:
-                            require(select.select([port], [], [], 3)[0], 'echo timeout')
-                            data = port.read(n - len(received))
-                            require(data, 'disconnected during echo')
-                            received.extend(data)
-                        require(received == sent, 'echo differs')
-                        print('echo', n, hashlib.sha256(received).hexdigest(), flush=True)
+                # Bound even the driver's open, termios and close calls.
+                subprocess.run([sys.executable, '-c', 'import sys, usb; usb.echo(sys.argv[1])',
+                                str(path)], cwd=Path(__file__).resolve().parent,
+                               timeout=15, check=True)
                 return number
         time.sleep(0.1)
     raise common.Failed('no accessible CDC ACM port at ' + str(device))
@@ -65,12 +83,22 @@ def main(elf, output):
             try:
                 common.ram_load(run, args, 'rp2040', elf)
                 numbers.append(exchange(device))
-            finally:
-                board.power_cycle(common.InGroup(run), args)
-                time.sleep(1)
-                args.pace.before('Pico console recovery')
-                require(not device.exists(), 'console still attached after power cycle')
+            except BaseException as original:
+                try:
+                    recover(run, args, device)
+                except BaseException as cleanup:
+                    original.add_note('Pico recovery failed: ' + repr(cleanup))
+                raise
+            else:
+                recover(run, args, device)
         require(numbers[0] != numbers[1], 'no new USB address')
+
+
+def recover(run, args, device):
+    board.power_cycle(common.InGroup(run), args)
+    time.sleep(1)
+    args.pace.before('Pico console recovery')
+    require(not device.exists(), 'console still attached after power cycle')
 
 
 if __name__ == '__main__':

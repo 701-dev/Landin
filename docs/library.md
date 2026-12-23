@@ -4582,9 +4582,16 @@ previous control transfer and pass the two little-endian words to
 * For `cdc.stall`, stall until the next SETUP.
 
 Configuration 1 advertises interrupt IN 1 and bulk IN and OUT 2.
+For each endpoint number n, bit 2n identifies IN and bit 2n+1 identifies
+OUT in `halted` and `data1`. Toggle the corresponding `data1` bit on
+successful transfer. On a completed halt request, stop the selected
+direction. Clearing halt resets that direction to DATA0. Reconfiguration
+clears both masks and discards completions from the previous configuration.
+
 The [Pico console](../environments/boards/rp2040/README.md#usb-console)
 echoes one packet at a time. Line coding and DTR/RTS are stored for the
-application. The example drives no UART and sends no modem notifications.
+application. The example drives no UART. It sends an initial SERIAL_STATE notification
+with all modem bits clear.
 The descriptor uses a bench identity. Supply your own assigned identifiers
 before distributing hardware.
 

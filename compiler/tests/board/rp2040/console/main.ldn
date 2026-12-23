@@ -11,9 +11,10 @@ ram: usize = 0x50100000
 pll: usize = 0x4002c000
 mut dev: cdc.device = zeroed
 mut action: u8 = 0
-mut rx_pid: u32 = 0
-mut tx_pid: u32 = 0
-mut terminate: bool = false
+mut echo_pending: bool = false
+mut echo_size: u32 = 0
+mut notify: bool = false
+pipes: u32 = 0x34
 
 read: (address: usize) -> (value: u32) =
     p: ptr u32 = ptr(address)
@@ -70,23 +71,94 @@ control: (next: u8, pid: u32) -> none =
     end if
 end control
 
-configure: () -> none =
-    write(ram + 8, 0)
-    write(ram + 16, 0)
-    write(ram + 20, 0)
-    write(ram + 0x90, 0)
-    write(ram + 0x94, 0)
-    write(regs + 0x58, 0x30)
-    rx_pid = 0
-    tx_pid = 0
-    terminate = false
+-- EP_ABORT holds the selected directions at NAK. On the Pico's B2
+-- silicon EP_ABORT_DONE returns ownership of their buffer controls.
+revoke: (mask: u32) -> none =
+    write(regs + 0x60, mask)
+    while (read(regs + 0x64) & mask) <> mask do continue end while
+end revoke
+
+release: (mask: u32) -> none =
+    write(regs + 0x64, mask)
+    write(regs + 0x60, 0)
+end release
+
+-- Each completed transaction advances just its own direction. Keep OUT
+-- unavailable until IN (including a full packet's terminator) drains.
+retire: (done: u32) -> none =
+    dev.data1 = dev.data1 ^ (done & pipes)
+    if (done & 4) <> 0 then notify = false end if
+    if (done & 16) <> 0 then
+        echo_pending = echo_size == 64
+        echo_size = 0
+    end if
+    if (done & 32) <> 0 then
+        echo_size = read(ram + 0x94) & 1023
+        echo_pending = true
+        for i in usize(0)..<16 do
+            write(ram + 0x1c0 + 4 * i, read(ram + 0x200 + 4 * i))
+        end for
+    end if
+end retire
+
+submit: (mask: u32, offset: usize, ready: bool, bits: u32) -> none =
+    if (dev.halted & mask) <> 0 then
+        write(ram + offset, 0x800)
+    elsif ready then
+        if (dev.data1 & mask) == 0 then
+            arm(offset, bits)
+        else
+            arm(offset, bits | 0x2000)
+        end if
+    else
+        write(ram + offset, 0)
+    end if
+end submit
+
+bulk: () -> none =
+    submit(16, 0x90, echo_pending, 0x8000 | echo_size)
+    submit(32, 0x94, not echo_pending, 64)
+end bulk
+
+-- Called on reset or completed configuration/feature writes. Drain
+-- completions that arrived during abort too. Only a feature change keeps
+-- the old transfer, including a queued echo on a halted IN endpoint.
+restart: (change: u8, done: u32) -> none =
+    revoke(pipes)
+    late := read(regs + 0x58) & pipes
+    write(regs + 0x58, late)
+    if change == 1 or change == 3 then
+        retire(done | late)
+    else
+        echo_pending = false
+        echo_size = 0
+        notify = true
+    end if
+    if change == 0 then
+        cdc.reset(dev)
+    else
+        cdc.complete(dev)
+    end if
     if dev.configuration == 1 then
         write(ram + 8, 0xac000180)
         write(ram + 16, 0xa80001c0)
         write(ram + 20, 0xa8000200)
-        arm(0x94, 64)
+        -- SERIAL_STATE, interface zero, two bytes of idle modem state.
+        write(ram + 0x180, 0x20a1)
+        write(ram + 0x184, 0x20000)
+        write(ram + 0x188, 0)
+        submit(4, 0x88, notify, 0x800a)
+        bulk()
+    else
+        write(ram + 8, 0)
+        write(ram + 16, 0)
+        write(ram + 20, 0)
+        write(ram + 0x88, 0)
+        write(ram + 0x90, 0)
+        write(ram + 0x94, 0)
     end if
-end configure
+    release(pipes)
+end restart
 
 start: () -> noreturn =
     clock()
@@ -100,61 +172,52 @@ start: () -> noreturn =
         if (status & 0x80000) <> 0 then
             write(regs + 0x50, 0x80000)
             write(regs, 0)
-            cdc.reset(dev)
-            configure()
+            restart(0, 0)
             action = cdc.stall
             write(regs + 0x58, 0xffffffff)
             continue
         end if
-        done := read(regs + 0x58)
+        mut done := read(regs + 0x58)
+        setup_pending := (read(regs + 0x50) & 0x20000) <> 0
+        if setup_pending then
+            -- Include any old EP0 handshake between the two snapshots.
+            done = done | (read(regs + 0x58) & 3)
+        end if
         if done <> 0 then write(regs + 0x58, done) end if
-        if (done & 1) <> 0 then
-            if action == cdc.acknowledge then
-                change := dev.pending
+        -- A completed status write still takes effect before the next
+        -- SETUP. A superseded data stage must never submit another packet.
+        if (done & 1) <> 0 and action == cdc.acknowledge then
+            change := dev.pending
+            if change == 9 or change == 1 or change == 3 then
+                restart(change, done)
+                done = done & ~pipes
+            else
                 cdc.complete(dev)
                 if change == 5 then write(regs, u32(dev.address)) end if
-                if change == 9 then configure() end if
-            elsif action == cdc.send then
-                if cdc.more(dev) then
-                    control(cdc.send, 0)
-                else
-                    arm(0x84, 0x2000)
-                end if
             end if
+            action = cdc.stall
         end if
-        if (done & 2) <> 0 and action == cdc.receive then
+        if setup_pending then
+            write(regs + 0x50, 0x20000)
+            write(ram + 0x80, 0)
+            write(ram + 0x84, 0)
+            control(cdc.setup(dev, read(ram), read(ram + 4)), 0x2000)
+        elsif (done & 1) <> 0 and action == cdc.send then
+            if cdc.more(dev) then
+                control(cdc.send, 0)
+            else
+                arm(0x84, 0x2000)
+            end if
+        elsif (done & 2) <> 0 and action == cdc.receive then
             for i in usize(0)..<7 do
                 p: ptr u8 = ptr(ram + 0x100 + i)
                 dev.packet[i] = compiler.volatile_load(p)
             end for
             control(cdc.line_data(dev, usize(read(ram + 0x84) & 1023)), 0)
         end if
-        if (status & 0x20000) <> 0 then
-            write(regs + 0x50, 0x20000)
-            write(ram + 0x80, 0)
-            write(ram + 0x84, 0)
-            control(cdc.setup(dev, read(ram), read(ram + 4)), 0x2000)
-        end if
-        -- Backpressure: leave OUT unavailable until IN has drained.
-        if (done & 32) <> 0 and dev.configuration == 1 then
-            n := read(ram + 0x94) & 1023
-            rx_pid = rx_pid ^ 0x2000
-            for i in usize(0)..<16 do
-                write(ram + 0x1c0 + 4 * i, read(ram + 0x200 + 4 * i))
-            end for
-            terminate = n == 64
-            arm(0x90, 0x8000 | tx_pid | n)
-            tx_pid = tx_pid ^ 0x2000
-        end if
-        if (done & 16) <> 0 and dev.configuration == 1 then
-            -- A full packet alone leaves a longer host read pending.
-            if terminate then
-                terminate = false
-                arm(0x90, 0x8000 | tx_pid)
-                tx_pid = tx_pid ^ 0x2000
-            else
-                arm(0x94, rx_pid | 64)
-            end if
+        if (done & pipes) <> 0 and dev.configuration == 1 then
+            retire(done)
+            if (done & 48) <> 0 then bulk() end if
         end if
     end loop
 end start

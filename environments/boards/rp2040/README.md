@@ -195,9 +195,10 @@ gives the image and readback hashes for the measured run.
 
 ## USB console
 
-Use a Pico with a data cable on the rig's usual Pico port and the
-quiet resident image in flash. This separate RAM check uses the USB
-controller directly. Leave the Pico 2 on its power-only cable.
+Use a Pico with RP2040 B2 silicon and a data cable on the rig's usual Pico port and the
+quiet resident image in flash. The controller uses EP_ABORT_DONE to
+reclaim buffers before reconfiguration or endpoint halt changes. Earlier
+silicon has erratum RP2040-E2. Leave the Pico 2 on its power-only cable.
 
 Build from the checkout root in the pinned shell with the debug compiler.
 
@@ -223,7 +224,7 @@ bytes and echo digests. It binds the terminal to the Pico's physical
 port. The final cycle returns to the resident image. Follow the board
 guide's USB stop rule on a kernel error.
 
-Linux assigned addresses 45 and 46 in the recorded run. Both reads of
+Linux assigned addresses 49 and 50 in the recorded run. Both reads of
 the descriptor returned the following bytes. Each time, the terminal
 echoed the first 1, 63, 64, 65 and 256 bytes of the sequence 0 through
 255 exactly. The 64-byte case needs a terminating empty packet to
@@ -232,5 +233,5 @@ complete a longer host read.
 ```text
 1201000202000040feca0140000100000001
 0902430002010080320904000001020201000524001001052401000104240202
-05240600010705810308001009040100020a0000000705020240000007058202400000
+05240600010705810310001009040100020a0000000705020240000007058202400000
 ```

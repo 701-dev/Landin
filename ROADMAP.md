@@ -3604,8 +3604,9 @@ Exit evidence: replay control transfers and verify enumeration, traffic
 and reconnect on a board and host.
 
 Done: `core/cdc` handles enumeration and CDC ACM line controls. A replay
-checks interrupted requests and descriptor lengths across the packet
-boundary. The Pico RAM console ends full packets with a zero-length packet
+checks interrupted requests, per-direction halt recovery and descriptor
+lengths across the packet boundary. The Pico discards stale completions on
+reconfiguration. The RAM console ends full packets with a zero-length packet
 so longer host reads finish. Linux enumerated it twice across a guarded
 power cycle and echoed 1, 63, 64, 65 and 256 bytes each time.
 
