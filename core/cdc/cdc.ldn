@@ -20,6 +20,9 @@ public device: type = struct
     lines: u8
     address: u8
     configuration: u8
+    -- One bit per direction, IN at 2*n and OUT at 2*n+1.
+    halted: u32
+    data1: u32
     pending: u8
     value: u8
     tail: usize
@@ -41,10 +44,17 @@ configuration: [67]u8 = [
     5, 36, 1, 0, 1,
     4, 36, 2, 2,
     5, 36, 6, 0, 1,
-    7, 5, 129, 3, 8, 0, 16,
+    7, 5, 129, 3, 16, 0, 16,
     9, 4, 1, 0, 2, 10, 0, 0, 0,
     7, 5, 2, 2, 64, 0, 0,
     7, 5, 130, 2, 64, 0, 0]
+
+endpoint: (index: u32) -> (mask: u32) =
+    mask = 0
+    if index == 0x81 then mask = 4 end if
+    if index == 0x82 then mask = 16 end if
+    if index == 2 then mask = 32 end if
+end endpoint
 
 --- Decode a new SETUP. A short descriptor request ends at wLength.
 public setup: (inout d: device, first: u32, second: u32) -> (action: u8) =
@@ -89,6 +99,22 @@ public setup: (inout d: device, first: u32, second: u32) -> (action: u8) =
         d.packet[1] = 0
         d.count = 2
         action = send
+    elsif first == 0x82 and size == 2 then
+        mask := endpoint(index)
+        if index <> 0 and index <> 128 then
+            return when mask == 0 or d.configuration == 0
+        end if
+        d.packet[0] = 0
+        if (d.halted & mask) <> 0 then d.packet[0] = 1 end if
+        d.packet[1] = 0
+        d.count = 2
+        action = send
+    elsif (first == 0x0102 or first == 0x0302) and size == 0 and d.configuration == 1 then
+        mask := endpoint(index)
+        return when mask == 0
+        d.pending = u8(first >> 8)
+        d.value = u8(mask)
+        action = acknowledge
     elsif d.configuration == 1 and index == 0 then
         if first == 0x21a1 and size == 7 then
             for i in usize(0)..<7 do d.packet[i] = d.coding[i] end for
@@ -128,8 +154,15 @@ end line_data
 --- Commit a write only when the controller reports status IN complete.
 --- Apply the new address then, and reset bulk toggles on configuration.
 public complete: (inout d: device) -> none =
+    if d.pending == 1 then
+        d.halted = d.halted & ~u32(d.value)
+        d.data1 = d.data1 & ~u32(d.value)
+    end if
+    if d.pending == 3 then d.halted = d.halted | u32(d.value) end if
     if d.pending == 5 then d.address = d.value end if
     if d.pending == 9 then
+        d.halted = 0
+        d.data1 = 0
         d.configuration = d.value
         d.lines = 0
     end if

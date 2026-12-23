@@ -17,6 +17,9 @@ public main: () -> (code: i32) =
     return when cdc.setup(d, 0x00070500, 0) <> cdc.acknowledge
     cdc.complete(d)
     return when d.address <> 7
+    return when cdc.setup(d, 0x82, 0x20080) <> cdc.send or d.packet[0] <> 0
+    return when cdc.setup(d, 0x82, 0x20082) <> cdc.stall
+    return when cdc.setup(d, 0x0302, 2) <> cdc.stall
     code = 2
     for size in usize(1)..<70 do
         return when cdc.setup(d, 0x02000680, u32(size) << 16) <> cdc.send
@@ -54,6 +57,38 @@ public main: () -> (code: i32) =
     return when cdc.setup(d, 0x32221, 0) <> cdc.acknowledge
     cdc.complete(d)
     return when d.lines <> 3
+    code = 4
+    return when cdc.setup(d, 0x0302, 0) <> cdc.stall
+    return when cdc.setup(d, 0x0302, 1) <> cdc.stall
+    return when cdc.setup(d, 0x0102, 0x102) <> cdc.stall
+    return when cdc.setup(d, 0x010302, 2) <> cdc.stall
+    return when cdc.setup(d, 0x0102, 0x10002) <> cdc.stall
+    return when cdc.setup(d, 0x82, 0x20083) <> cdc.stall
+    return when cdc.setup(d, 0x82, 0x10002) <> cdc.stall
+    endpoints: [3]u32 = [129, 130, 2]
+    masks: [3]u32 = [4, 16, 32]
+    for i in usize(0)..<3 do
+        ep := endpoints[i]
+        d.data1 = 52
+        return when cdc.setup(d, 0x0302, ep) <> cdc.acknowledge
+        return when cdc.setup(d, 0x82, 131072 + ep) <> cdc.send or d.packet[0] <> 0
+        return when cdc.setup(d, 0x0302, ep) <> cdc.acknowledge
+        return when d.halted <> 0
+        cdc.complete(d)
+        return when d.halted <> masks[i] or d.data1 <> 52
+        return when cdc.setup(d, 0x82, 131072 + ep) <> cdc.send or d.packet[0] <> 1
+        return when d.count <> 2 or d.packet[1] <> 0
+        return when cdc.setup(d, 0x0102, ep) <> cdc.acknowledge
+        return when d.halted <> masks[i]
+        cdc.complete(d)
+        return when d.data1 <> (52 ^ masks[i]) or d.halted <> 0
+        return when cdc.setup(d, 0x82, 131072 + ep) <> cdc.send or d.packet[0] <> 0
+    end for
+    return when cdc.setup(d, 0x0302, 2) <> cdc.acknowledge
+    cdc.complete(d)
+    return when cdc.setup(d, 0x10900, 0) <> cdc.acknowledge
+    cdc.complete(d)
+    return when d.halted <> 0 or d.data1 <> 0
     cdc.reset(d)
     return when d.address <> 0 or d.configuration <> 0 or d.lines <> 0
     return when d.coding[0] <> 0 or d.coding[6] <> 8
