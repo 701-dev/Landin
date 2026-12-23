@@ -1136,7 +1136,7 @@ The conformance fixtures are unchanged. Gate run 51297489569 passed.
 
 ### R22.124 — `core/x509`'s parser and refusals
 
-Status: planned
+Status: active
 Depends on: R22.120
 Review: required
 
