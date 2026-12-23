@@ -55,8 +55,8 @@
   "armv8-a/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1135728,
-    ".rodata": 7272,
+    ".text": 1278224,
+    ".rodata": 7296,
     ".tbss": 4,
     ".data.rel.ro": 392,
     ".data": 480,
@@ -273,8 +273,8 @@
   "armv8-a/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1135728,
-    ".rodata": 7272,
+    ".text": 1278224,
+    ".rodata": 7296,
     ".tbss": 4,
     ".data.rel.ro": 392,
     ".data": 480,
@@ -492,8 +492,8 @@
   "armv8-a/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1137796,
-    ".rodata": 7272,
+    ".text": 1280292,
+    ".rodata": 7296,
     ".tbss": 4,
     ".data.rel.ro": 584,
     ".data": 480,
@@ -710,7 +710,7 @@
   "armv8-a/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 222772,
+    ".text": 233212,
     ".rodata": 6780,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -928,7 +928,7 @@
   "armv8-a/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 222772,
+    ".text": 233212,
     ".rodata": 6780,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -1147,7 +1147,7 @@
   "armv8-a/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 223788,
+    ".text": 234228,
     ".rodata": 6780,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -1365,7 +1365,7 @@
   "armv8-a/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 233892,
+    ".text": 243844,
     ".rodata": 6780,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -1583,7 +1583,7 @@
   "armv8-a/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 233892,
+    ".text": 243844,
     ".rodata": 6780,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -1802,7 +1802,7 @@
   "armv8-a/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 235216,
+    ".text": 245168,
     ".rodata": 6780,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -2020,8 +2020,8 @@
   "armv8.1-a/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1139192,
-    ".rodata": 7408,
+    ".text": 1281688,
+    ".rodata": 7432,
     ".tbss": 4,
     ".data.rel.ro": 392,
     ".data": 496,
@@ -2238,8 +2238,8 @@
   "armv8.1-a/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1139192,
-    ".rodata": 7408,
+    ".text": 1281688,
+    ".rodata": 7432,
     ".tbss": 4,
     ".data.rel.ro": 392,
     ".data": 496,
@@ -2457,8 +2457,8 @@
   "armv8.1-a/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1141260,
-    ".rodata": 7408,
+    ".text": 1283756,
+    ".rodata": 7432,
     ".tbss": 4,
     ".data.rel.ro": 584,
     ".data": 496,
@@ -2675,7 +2675,7 @@
   "armv8.1-a/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 223864,
+    ".text": 234304,
     ".rodata": 6908,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -2893,7 +2893,7 @@
   "armv8.1-a/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 223864,
+    ".text": 234304,
     ".rodata": 6908,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -3112,7 +3112,7 @@
   "armv8.1-a/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 224880,
+    ".text": 235320,
     ".rodata": 6908,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -3330,7 +3330,7 @@
   "armv8.1-a/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 235452,
+    ".text": 245404,
     ".rodata": 6908,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -3548,7 +3548,7 @@
   "armv8.1-a/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 235452,
+    ".text": 245404,
     ".rodata": 6908,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -3767,7 +3767,7 @@
   "armv8.1-a/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 237012,
+    ".text": 246964,
     ".rodata": 6908,
     ".tbss": 4,
     ".data.rel.ro": 584,
