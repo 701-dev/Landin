@@ -3,7 +3,7 @@ import examples/gpu/api
 state: type = struct
     caps: api.drawing
     calls: usize
-    lose: bool
+    fail_at: usize
 end state
 
 fake: type = struct
@@ -31,26 +31,30 @@ mark: (self: fake, digit: usize) -> none =
     self.context.val.calls = self.context.val.calls * 10 + digit
 end mark
 
-allocate: (self: fake) -> none =
+allocate: (self: fake) -> (ok: bool) =
     mark(self, 1)
+    ok = self.context.val.fail_at <> 1
 end allocate
 
-upload: (self: fake, data: []u8) -> none =
+upload: (self: fake, data: []u8) -> (ok: bool) =
     mark(self, 2)
+    ok = self.context.val.fail_at <> 2
 end upload
 
-submit: (self: fake) -> none =
+submit: (self: fake) -> (ok: bool) =
     mark(self, 3)
+    ok = self.context.val.fail_at <> 3
 end submit
 
 complete: (self: fake) -> (ok: bool) =
     mark(self, 4)
-    ok = not self.context.val.lose
+    ok = self.context.val.fail_at <> 4
 end complete
 
-read: (self: fake, into: []mut u8) -> none =
+read: (self: fake, into: []mut u8) -> (ok: bool) =
     mark(self, 5)
-    into[63] = 17
+    ok = self.context.val.fail_at <> 5
+    if ok then into[63] = 17 end if
 end read
 
 release: (self: fake) -> none =
@@ -102,10 +106,38 @@ public main: () -> (code: i32) =
     code = 3
     s.calls = 0
     return when not trial(dev)
-    s.lose = true
+    s.fail_at = 4
     return when api.wait(dev) <> api.lost
     return when api.read(dev, bytes[0..<64]) <> api.lost
     return when api.release(dev) <> api.ok
     return when api.acquire(dev) <> api.lost or s.calls <> 12346
+    code = 4
+    j = zeroed
+    s.calls = 0
+    s.fail_at = 1
+    return when api.acquire(dev) <> api.lost or api.release(dev) <> api.invalid
+    return when api.acquire(dev) <> api.lost or s.calls <> 1
+    code = 5
+    j = zeroed
+    s.calls = 0
+    s.fail_at = 2
+    return when api.acquire(dev) <> api.ok or api.upload(dev, bytes[0..<16]) <> api.lost
+    return when api.release(dev) <> api.ok or s.calls <> 126
+    code = 6
+    j = zeroed
+    s.calls = 0
+    s.fail_at = 3
+    return when api.acquire(dev) <> api.ok or api.upload(dev, bytes[0..<16]) <> api.ok
+    return when api.submit(dev) <> api.lost or api.wait(dev) <> api.lost
+    return when api.release(dev) <> api.ok or s.calls <> 1236
+    code = 7
+    j = zeroed
+    s.calls = 0
+    s.fail_at = 5
+    bytes[63] = 0
+    return when not trial(dev) or api.wait(dev) <> api.ok
+    return when api.read(dev, bytes[0..<64]) <> api.lost or bytes[63] <> 0
+    return when api.release(dev) <> api.ok or s.calls <> 123456
+    return when api.acquire(dev) <> api.lost
     code = 0
 end main

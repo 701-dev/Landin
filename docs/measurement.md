@@ -549,8 +549,15 @@ The TLS and X.509 comparisons build portable and dispatched wolfSSL as
 separate executables, plus OpenSSL. Use `--wolfssl-flake PATH` to test a
 local flake providing both `wolfssl-portable` and `wolfssl`. The programs
 share the disposable TLS peer's Ed25519 identity and validation time.
-Parsing alone includes Landin's certificate policy checks. The trust
-lookup reads a singleton PEM bundle. OpenSSL queries a preloaded store by subject and checks the returned
+Parsing alone includes Landin's certificate policy checks.
+`x509-malformed` times the public path check on the leaf with its last
+byte missing. Before timing it, the driver builds a separate copy of
+the library with a counter at entry to `ed_verify`. Every proper prefix
+of the leaf must return `malformed` with the count still zero. The
+complete leaf must pass and advance the count to one.
+
+The trust lookup reads a singleton PEM bundle. OpenSSL queries a
+preloaded store by subject and checks the returned
 certificate. Landin scans the PEM and wolfSSL decodes it on each lookup.
 Each chain operation loads its anchor per repetition. The wolfSSL
 certificate manager checks signatures and dates, while OpenSSL and

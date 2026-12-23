@@ -1,0 +1,31 @@
+import core/display
+
+bars: type = struct
+    blue: u32
+end bars
+
+colour: (self: bars, x: usize, y: usize) -> (rgb: u32) =
+    rgb = (u32(x % 256) << 16) | (u32(y) << 8) | self.blue
+end colour
+
+bars is display.source (pixel: colour)
+
+mut strip: [5120]u8 = zeroed
+
+public main: () -> (code: i32) =
+    code = 1
+    picture: bars = (blue: 171)
+    dirty: [1]display.rect = [(x: 0, y: 0, width: 320, height: 240)]
+    mut state: display.cursor = zeroed
+    for y in usize(0)..<30 do
+        (area: tile, used: size) := display.render(picture, display.rgb565, dirty, state, strip) else begin return end
+        return when size <> 5120 or tile.x <> 0 or tile.y <> y * 8 or tile.height <> 8 or tile.width <> 320
+        for i in usize(0)..<2560 do
+            expected := ((i % 320) % 256) / 8 * 2048 + (y * 8 + i / 320) / 4 * 32 + 21
+            return when 256 * usize(strip[2 * i]) + usize(strip[2 * i + 1]) <> expected
+        end for
+        display.complete(state) else begin return end
+    end for
+    return when state.index <> 1
+    code = 42
+end main

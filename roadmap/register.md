@@ -224,5 +224,6 @@ Answered:
 - [Q-1416 — How should crypto routines request clearing on return?](questions/Q-1416.md)
 - [Q-1437 — What budget should a one-off Debian source bootstrap meet?](questions/Q-1437.md)
 - [Q-1458 — May the flash recovery test use the Pico H's last two sectors?](questions/Q-1458.md)
+- [Q-1474 — May the display test use the RP2040 rig port?](questions/Q-1474.md)
 - [Q-1499 — Which CPU levels may select cryptographic instructions?](questions/Q-1499.md)
 - [Q-1500 — May the Hazard3 crypto timings use the shared rig?](questions/Q-1500.md)

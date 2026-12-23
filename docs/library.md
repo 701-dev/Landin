@@ -25,6 +25,7 @@ module's own section follows them, grouped by namespace.
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
+| Update a small display in strips | [core/display](../core/display) |
 | Present pixels and process input | [core/window](../core/window) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
 | Read or write images | [core/png](../core/png), [core/bmp](../core/bmp), [core/jpeg](../core/jpeg), [core/qoi](../core/qoi) |
@@ -2487,7 +2488,7 @@ changes is `invalid_zone`.
 ## core/net/ethernet
 
 Use an `ethernet.channel` for two stations on one link. Set each
-station's MAC and IPv4 bytes in wire order and its UDP port as a number.
+station's MAC and IPv4 bytes in wire order and its port as a number.
 The caller supplies the link and all storage. No address discovery,
 routing, fragmentation or retransmission runs in the background.
 
@@ -2501,6 +2502,63 @@ buffer. It checks both stations, lengths, the IPv4 header checksum and
 any nonzero UDP checksum before copying. Use only the returned payload
 length, which can be zero. Drop a frame on `discard`. On `full` the
 output is untouched, so the caller can retry with more space.
+
+For DHCPv4, zero a `lease`, choose a fresh `transaction` and call
+`solicit` with the station MAC and 342 bytes of frame space. Pass the
+server's broadcast OFFER to `configure`, then repeat the pair for
+REQUEST and ACK. Retry `solicit` on timeout. A NAK clears the offer.
+This client accepts up to 548 bytes of DHCP payload from a server on
+this link. It uses no relay or option overload. While `lifetime` is
+positive, use `address` as the local IP. Call `tick` with elapsed
+seconds. On expiry drop the associated connections and start discovery
+again. There is no automatic renewal.
+
+Set the peer IP and call `arp` with `false` to send a 60-byte query.
+Pass the reply to `learn` to fill the peer MAC. If `learn` returns
+true, the peer asked about our address. Answer with `arp` and `true`.
+
+For a TCP active open, call `dial` with the channel and a fresh initial
+sequence number. Call `transmit` for the SYN and again for the ACK after
+`accept_segment` processes the SYN-ACK. Supply 310 bytes for outbound
+frames and 256 bytes for received data, separate from the input frame.
+Queue one chunk of 1 to 256 bytes within the peer window with `queue`,
+then `transmit`. Each retry sends only the prefix that fits the current
+window. At zero window, `transmit` sends a pure ACK and holds the data
+and FIN until the peer advertises space. The caller handles timeouts,
+backoff and a retry limit. If a window update is lost, the caller may
+reach that limit and have to abandon the connection.
+
+Pass incoming segments to `accept_segment`. Consume exactly the returned
+bytes. On an overlapping retransmission the result contains just the
+new suffix. A stale ACK leaves the send queue and window unchanged
+while new data and FIN still advance the receive sequence.
+Send a response to data, duplicates and FIN, even when no new
+bytes arrived. An ordinary pure ACK needs no reply. Wait for `pending`
+to reach zero before queuing more. This small client expects a peer
+that closes first. After `eof`, finish outstanding data and transmit the
+FIN until `closed`. A reset also sets `closed`. Use a fresh port for a
+new connection. The client has no listener, reassembly queue, window
+scaling or congestion window growth.
+
+The [hosted peer](../compiler/tests/stream/peer.py) drives the same
+[handler](../compiler/tests/fixtures/runtime/ethernet-stream/root/linktest/linktest.ldn)
+as the [Pico size probe](../compiler/tests/stream/pico.ldn). From the
+repository root, run the exchange and measure the linked image with
+
+```sh
+f=compiler/tests/fixtures/runtime/ethernet-stream
+refine compile --library=. --root="$f/root" "$f/main.ldn" -o /tmp/stream-host
+python3 compiler/tests/stream/peer.py /tmp/stream-host
+refine compile --library=. --root="$f/root" --root=devices --target=cortex-m0 --firmware-entry=start compiler/tests/stream/pico.ldn -o /tmp/stream-pico
+arm-eabi-size /tmp/stream-pico
+```
+
+The measured RP2040 build used 11,756 bytes of flash and 2,212 bytes of
+static RAM, including the 1,514-byte input and 342-byte output buffers.
+The RAM figure excludes the stack and device drivers. A separate
+Armv6-M emulator run with the 78 exchanges embedded in the image
+used 2,872 bytes of stack at the size/auto profile. That observation
+includes the replay harness and gives no upper bound for a board driver.
 
 [Executable example](../compiler/tests/fixtures/runtime/ethernet/main.ldn)
 
@@ -3310,6 +3368,81 @@ short stride or a width, height or first row above 100000000 gives
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-glyphs/main.ldn)
 
 The example compares whole images and one-row strips at two scales.
+
+## core/display
+
+Use a zeroed `display.cursor` and a byte buffer large enough for at
+least one row of your widest update. Implement `display.source` on your
+scene. Its `pixel` operation returns opaque RGB at absolute panel
+coordinates. The renderer packs each pixel directly into the buffer.
+
+Keep a bounded array of `display.rect` in your application. Pass only
+the populated prefix. If another change would overflow the array, replace
+the list with one full-panel rectangle. Supply nonempty rectangles within
+the panel. Overlaps are sent twice. Keep the scene, format and list fixed
+during the update, separate from the cursor and pixel storage.
+
+Call `display.render(picture, format, dirty, state, bytes)` until
+`used` is zero. Each call handles one rectangle or as many of its
+remaining rows as fit. The rows are tightly packed from the top left of
+`area`. Send just `bytes[0..<used]` to that window. A device provider
+can poll or start DMA. It handles cache maintenance, barriers and device
+errors. Keep the buffer alive and unchanged until the provider confirms
+completion, then call `display.complete(state)`. Rendering again first
+returns `display.busy`. This check depends on using the same cursor.
+Retry a failed transfer from the pending bytes before releasing them.
+
+Choose `display.rgb565` for two bytes per pixel, most significant byte
+first. For `display.gray`, the renderer rounds the weighted sum of red,
+green and blue with weights 0.299, 0.587 and 0.114 to a byte.
+`display.mono` sets a bit for gray values of 128 or more. Each row
+starts at the high bit of a new byte. Ignore padding at the right edge.
+
+Before submitting a strip, call
+`display.paint(engine, format, area.width, area.height, rgb, opacity, bytes)`
+to fill it or blend a solid colour over it. Use `0x00RRGGBB` and an
+opacity from 0 (leave unchanged) to 255 (fill). Never paint while a
+transfer is reading this buffer. The operation checks that the strip
+fits and passes only its bytes to the device.
+
+Implement `display.painter` on the device. Its `paint` method returns
+true when the result is ready for use, including any cache maintenance.
+To decline an operation, leave the bytes untouched and return false.
+Software then performs the operation. Both paths must round
+`(old * (255 - opacity) + new * opacity) / 255` to the nearest integer
+per channel. For RGB565, truncate the source to 5, 6 and 5 bits before
+mixing. For gray and monochrome, use the luminance above. Expand
+monochrome destination bits to 0 or 255, threshold the result at 128
+and preserve row padding.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-display/main.ldn)
+
+The example updates two rectangles on a simulated panel. A gray device
+accepts fills and one blend weight. The example checks those results
+against software and exercises fallback for both other formats.
+
+Two standalone programs check every output byte against a reference.
+These measurements include the checker on
+the Cortex-M0 reference at none/off. Total RAM counts static bytes plus
+observed stack use. The linker reserves 4,096 stack bytes in each image.
+
+| Program | Pixel storage | Static RAM | Observed stack | Total RAM | Flash | Pixel bytes sent to checker |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [320 by 240 RGB565 in eight-row strips](../compiler/tests/display/rgb.ldn) | 5,120 | 5,140 | 1,000 | 6,140 | 5,828 | 153,600 |
+| [128 by 64 monochrome in one frame](../compiler/tests/display/mono.ldn) | 1,024 | 1,044 | 912 | 1,956 | 5,220 | 1,024 |
+
+To reproduce the comparisons from the repository root, set `REFINE` to
+the compiler and `TOOLS` to the installed embedded tool directory.
+Each program should return 42 on each target.
+
+```sh
+out=$(mktemp -d)
+set -- --refine "$REFINE" --tools "$TOOLS" --root . --profile none-off \
+    --program compiler/tests/display/rgb.ldn --program compiler/tests/display/mono.ldn
+python3 environments/cortex-m/backend_corpus.py "$@" --output "$out/arm-rv" \
+    --level armv6-m --level rv32imac
+python3 environments/xtensa/corpus.py "$@" --output "$out/xtensa" --chip esp32
+```
 
 ## core/window
 
@@ -4595,6 +4728,42 @@ The Cortex-M7's provider is `platform/cortex_m/l1`, on a cached profile
 alone.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-cache/main.ldn)
+
+## core/ble
+
+To monitor a Bluetooth LE peripheral, start a scan with your controller.
+Pass each legacy HCI LE Advertising Report event to `ble.scan` with the
+16-bit service UUID. For malformed events or no match, `ble.scan` returns
+zero. Otherwise the offset points to the address type and the next six
+bytes hold the address in controller order. If the controller already
+separates reports, use
+`ble.advertises` on the advertising data and check connectability yourself.
+A 16-bit UUID list must contain at least one UUID. A zero length ends
+the advertising data. The parser ignores any bytes after it as padding.
+
+Connect through the controller. Give each connection a separate
+`ble.client` and call `ble.discover` with the service and characteristic
+UUIDs. Send the first `count` bytes of `request` on the ATT bearer.
+Feed complete responses and notifications to `ble.receive` in order.
+Handle server-initiated ATT requests such as Exchange MTU in the caller.
+Keep them out of `ble.receive`, which expects a response or notification.
+
+* On `ble.send`, send the new request. Discovery walks characteristic
+  declarations and descriptors, then writes the client configuration.
+* On `ble.ready`, the peer has acknowledged the subscription.
+* On `ble.changed`, read the value from byte offset three to the end of
+  the incoming packet. Copy it before releasing the controller buffer.
+* On `ble.ignore`, keep waiting. On `ble.failed`, close the connection.
+
+Use one outstanding request per bearer and an ATT MTU of at most 247.
+The controller owns scanning, connections, security and packet assembly.
+The caller owns timeouts, peer selection and any queue. On timeout or
+disconnect, discard pending packets for that connection, call
+`ble.disconnect` and start discovery afresh after connecting. Handles
+can change even for the same peer. The [BlueZ test](../compiler/tests/ble/README.md)
+shows this with the Heart Rate service.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-ble/main.ldn)
 
 ## core/cdc
 

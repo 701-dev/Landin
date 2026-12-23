@@ -1,0 +1,59 @@
+import core/display
+import platform/cortex_m
+import report
+import rp2040/dma
+import rp2040/uart0
+
+gradient: type = struct
+    first: u32
+end gradient
+
+gray_pixel: (self: gradient, x: usize, y: usize) -> (rgb: u32) =
+    rgb = (self.first + u32(x + 4 * y)) * 0x010101
+end gray_pixel
+
+gradient is display.source (pixel: gray_pixel)
+
+mut pixels: [8]u8 = zeroed
+
+-- UART0 TX on channel 1, independent of the RX ring on channel 0.
+-- Channel registers repeat every 64 bytes. Use the channel-zero layout
+-- for the two registers absent from the generated channel-one subset.
+dma_strip: () -> (ok: bool) =
+    ok = false
+    block := dma.base + dma.ch1_read_addr_offset
+    return when (dma.ch1_ctrl_trig_read(dma.base) & 0x61000000) <> 0
+    while (uart0.uartfr_read(uart0.base) & 8) <> 0 do continue end while
+    uart0.uartdmacr_write(uart0.base, 3)
+    dma.ch1_read_addr_write(dma.base, u32(usize(addr pixels[0])))
+    dma.ch0_write_addr_write(block, u32(uart0.base))
+    dma.ch0_trans_count_write(block, 8)
+    cortex_m.device_barrier()
+    -- DREQ 20, chain to self, increment read, byte width, enable.
+    dma.ch1_ctrl_trig_write(dma.base, 0x000a0811)
+    while (dma.ch1_ctrl_trig_read(dma.base) & 0x01000000) <> 0 do continue end while
+    cortex_m.device_barrier()
+    uart0.uartdmacr_write(uart0.base, 1)
+    dma.intr_write(dma.base, 2)
+    ok = (dma.ch1_ctrl_trig_read(dma.base) & 0x60000000) == 0 and dma.ch0_trans_count_read(block) == 0
+end dma_strip
+
+-- The raw gray bytes double as a trace field's eight hexadecimal digits.
+show_strip: (assisted: bool) -> none =
+    picture: gradient = (first: 48)
+    dirty: [1]display.rect = [(x: 0, y: 0, width: 4, height: 2)]
+    mut state: display.cursor = zeroed
+    (area: tile, used: size) := display.render(picture, display.gray, dirty, state, pixels) else begin return end
+    return when tile.height <> 2 or size <> 8
+    if assisted then report.open_frame(118) else report.open_frame(117) end if
+    report.put(32)
+    report.put(112)
+    report.put(61)
+    if assisted then
+        return when not dma_strip()
+    else
+        for byte in pixels do report.put(byte) end for
+    end if
+    display.complete(state) else begin return end
+    report.close_frame()
+end show_strip

@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Windowless compute</title>
+<pre></pre>
+<script type="module">
+import {compute} from './compute.mjs';
+
+async function run() {
+    const {instance} = await WebAssembly.instantiate(await (await fetch('compute.wasm')).arrayBuffer());
+    const {memory, landin_main: call} = instance.exports;
+    const args = new Uint32Array(memory.buffer, call(), 12);
+    const adapter = await navigator.gpu?.requestAdapter();
+    if (!adapter) throw Error('WebGPU unavailable');
+    const info = adapter.info;
+    const lines = [`WebGPU ${info.vendor} ${info.architecture} ${info.description} fallback=${info.isFallbackAdapter}`];
+    const device = await adapter.requestDevice();
+    try {
+        device.pushErrorScope('validation');
+        const gpu = await compute(device, await (await fetch('vector.wgsl')).text(), ['transform', 'reduce']);
+        for (const bad of [[65,1,64,66], [65,2,63,66], [65,2,64,65]]) {
+            args.set(bad);
+            if (call()) throw Error('accepted excessive dispatch');
+        }
+        for (const n of [0, 1, 64, 65, 131]) {
+            args.set([n, gpu.groups, gpu.width, gpu.words]);
+            const address = call();
+            if (!address) throw Error('unsupported dispatch');
+            if (args[5] !== Math.ceil(n / 64) || args[7] !== args[5])
+                throw Error('incorrect workgroup count');
+            const data = new Uint32Array(memory.buffer, address, n + 1);
+            const buffer = gpu.allocate(data.length);
+            try {
+                try {
+                    buffer.dispatch(1, gpu.groups + 1);
+                    throw Error('exceeded device limit');
+                } catch (e) {
+                    if (!(e instanceof RangeError)) throw e;
+                }
+                const start = performance.now();
+                const fences = [];
+                for (let i = 0; i < args.length; i += 2) {
+                    const entry = args[i];
+                    if (entry === 0xffffffff) buffer.upload(data);
+                    else if (entry === 0xfffffffe) {
+                        await buffer.wait();
+                        fences.push(performance.now());
+                    } else if (entry === 0xfffffffd) await buffer.read(data);
+                    else buffer.dispatch(entry, args[i + 1]);
+                }
+                if (fences.length !== 2) throw Error('missing queue wait');
+                const [uploaded, executed] = fences;
+                const end = performance.now();
+                args.set([n, 0, 0, 0]);
+                if (!call()) throw Error('CPU mismatch at ' + n);
+                lines.push(`${n} sum=${data[0]} upload=${uploaded-start} execute=${executed-uploaded} read=${end-executed} ms`);
+            } finally {
+                buffer.release();
+            }
+        }
+        const error = await device.popErrorScope();
+        if (error) throw Error(error.message);
+        return lines.join('\n') + '\nPASS';
+    } finally {
+        device.destroy();
+    }
+}
+
+const body = await run().catch(error => String(error.stack || error));
+document.querySelector('pre').textContent = body;
+if (location.search === '?test') await fetch('/', {method: 'POST', body});
+</script>

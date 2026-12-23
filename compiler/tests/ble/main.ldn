@@ -1,0 +1,51 @@
+import core/ble
+import core/io
+import hosted/blocking
+
+-- A length byte frames each ATT PDU. Zero marks link loss.
+run: (host: blocking.host) -> none ! ... =
+    mut c: ble.client = zeroed
+    mut p: [247]u8 = zeroed
+    mut header: [1]u8 = zeroed
+    for connection in usize(0)..<2 do
+        ble.discover(c, 0x180d, 0x2a37)
+        mut delivered := false
+        mut sending := true
+        loop do
+            if sending then
+                header[0] = u8(c.count)
+                try io.write(host, io.out(host), header)
+                try io.write(host, io.out(host), c.request[0..<c.count])
+            end if
+            n := try io.read(host, io.input(host), header)
+            fail io.io_failed when n <> 1
+            size := usize(header[0])
+            break when size == 0
+            fail io.io_failed when size > lenof p
+            mut i := usize(0)
+            while i < size do
+                part := try io.read(host, io.input(host), p[i..<size])
+                fail io.io_failed when part == 0
+                i += part
+            end while
+            action := ble.receive(c, p[0..<size])
+            sending = action == ble.send
+            fail io.io_failed when action == ble.failed
+            if action == ble.changed then
+                fail io.io_failed when size < 5
+                delivered = true
+            end if
+        end loop
+        ble.disconnect(c)
+        fail io.io_failed when not delivered
+    end for
+end run
+
+public main: () -> (code: i32) =
+    code = 1
+    run(blocking.new()) else (problem)
+        _ = problem
+        return
+    end
+    code = 42
+end main

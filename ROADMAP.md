@@ -1136,7 +1136,7 @@ The conformance fixtures are unchanged. Gate run 51297489569 passed.
 
 ### R22.124 — `core/x509`'s parser and refusals
 
-Status: planned
+Status: complete
 Depends on: R22.120
 Review: required
 
@@ -1152,6 +1152,14 @@ Exit evidence: on x86-64 and arm64, the parser alone within twice
 portable wolfSSL's parse; a malformed certificate refused within 1 µs,
 with the verify count asserted zero; the trust-bundle lookup's multiple
 against OpenSSL's stated; every path and refusal fixture unchanged.
+
+Done: The existing parser took 0.37 times portable wolfSSL's time on
+x86-64 and 0.24 on arm64. Refusal took 0.0525 and 0.0216 µs. The benchmark
+now checks that every truncated prefix of the test leaf triggers
+zero signature checks and the complete path triggers one. The PEM scan took 11.05 and
+6.08 times OpenSSL's preloaded lookup. The library and fixtures are
+unchanged. See [the focused comparison](compiler/tests/measure/library-costs.md#x509-parsing-and-refusals-on-december-23).
+Gate run 51380810551 passed.
 
 ### R22 gate
 
@@ -3641,7 +3649,7 @@ filtering and recovery after bus-off.
 
 ### R33.280 — Bluetooth
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Support Bluetooth Low Energy discovery and GATT notifications through
@@ -3649,6 +3657,12 @@ a supplied controller.
 
 Exit evidence: replay controller events and interoperate with a second
 device through disconnect, rediscovery and resubscription.
+
+Done: `core/ble` selects connectable advertisers and subscribes by
+16-bit UUID. Controller replay covers malformed reports, paged discovery
+and stale handles. A [BlueZ software peripheral](compiler/tests/ble/README.md)
+sent notifications before and after disconnect, with a different value
+handle and subscription descriptor on reconnection. No radio was used.
 
 ### R33.290 — Distributed RPC and discovery
 
@@ -3839,7 +3853,7 @@ limits, in-flight release and cleanup after device loss. Gate run
 
 ### R33.343 — Native accelerated rendering
 
-Status: planned
+Status: complete
 Depends on: R33.340, R33.342
 
 Implement the selected provider for surfaces and offscreen images.
@@ -3853,9 +3867,20 @@ including a resized surface and an offscreen capture. Check clipping,
 blending and texture updates against software with stated tolerances.
 Exercise missing drivers and report software adapters separately.
 
+Done: [The native tile](examples/gpu/README.md#native-surfaces) checked
+surface acquisition and presentation. Offscreen captures matched software
+exactly before and after resize and texture update
+on Metal (Apple M1 Pro), Vulkan and OpenGL (llvmpipe) and Direct3D 12
+(Microsoft Basic Render Driver). The bridge checks for missing adapters
+before surface creation and releases partial allocations on failure.
+A missing mapped range fails readback. The example handles wheel library names and
+refuses noninteractive Windows sessions. Windows Vulkan was unavailable
+and the FreeBSD sysroot lacked Xlib and wgpu-native. Gate run 51380810551
+passed.
+
 ### R33.344 — Browser graphics from WebAssembly
 
-Status: planned
+Status: complete
 Depends on: R33.340, R33.342
 
 Connect the browser worker to WebGPU through the host adapter. Provide
@@ -3867,9 +3892,19 @@ Exit evidence: force each path in browser tests and compare captures,
 input and recovery. Reject unavailable compute on the WebGL 2 path.
 Keep freestanding Wasm and WASI independent of browser imports.
 
+Done: [Worker graphics](examples/window/README.md#worker-graphics)
+presents the Landin tile through WebGPU, WebGL 2 or Canvas 2D. Transferring
+an offscreen bitmap fixed transparent WebGPU captures in Chromium.
+All three paths matched the native input replay byte for byte at both
+sizes and after provider replacement on SwiftShader or software. WebGL 2
+refused compute. The local `./examples/window/test.sh --graphics` run also
+checked loss during setup and valid resizes after oversized frames. No CI
+lane runs that option. The freestanding and WASI builds have no browser imports.
+Gate run 51380810551 passed.
+
 ### R33.345 — Small displays and hardware-assisted transfers
 
-Status: planned
+Status: complete
 Depends on: R33.150
 
 Render dirty regions in caller-sized strips to monochrome, grayscale
@@ -3888,9 +3923,20 @@ full software image. Compare strip output on all three families with a
 reference and capture a physical board transfer with and without hardware
 assistance. Test reuse before completion and a partial final strip.
 
+Done: `core/display` packs dirty rectangles directly into caller storage
+and refuses reuse until completion. A device can fill or blend a solid
+colour into a packed strip. The fixture checks accepted operations and
+software fallback when the device declines. The [measurements](docs/library.md#coredisplay)
+cover the 5 KiB RGB565 strip and 1 KiB monochrome frame. Both matched
+reference pixels on Cortex-M0, RV32IMAC and Xtensa ESP32. Two rectangles
+updated 19 bytes in four transfers including a short final strip.
+The [RP2040 RAM run](environments/boards/rp2040/ram-record.json) under
+Q-1474 captured the same eight grayscale bytes over UART by CPU and DMA.
+Gate 51341878197 and boards 51341885506 passed.
+
 ### R33.346 — Portable compute dispatch
 
-Status: planned
+Status: complete
 Depends on: R33.343, R33.344
 
 Expose compute pipelines, storage buffers, workgroup limits and dispatch
@@ -3901,6 +3947,13 @@ implementation. Never silently move a workload between devices.
 Exit evidence: run a vector transform and reduction on a native GPU and
 browser WebGPU. Compare with CPU results for empty and partial groups,
 reject excessive dispatches and distinguish transfer from execution time.
+
+Done: [Windowless compute](examples/gpu/README.md#windowless-compute)
+kept one buffer across two WGSL dispatches. Metal on Apple M1 Pro,
+Vulkan on llvmpipe and Chromium WebGPU on SwiftShader matched the Landin
+CPU path for empty, full and partial groups and rejected excessive work.
+Flushing deferred writes before the first wait separated upload from
+execution and readback.
 
 ### R33.347 — Accelerated numerical and image operations
 
@@ -3969,13 +4022,21 @@ firmware selection and documentation findings. Gate run 51297489569 passed.
 
 ### R33.360 — Address configuration and reliable streams
 
-Status: planned
+Status: complete
 Depends on: R33.250
 
 Add ARP, DHCP and TCP to the embedded provider with explicit buffer limits.
 
 Exit evidence: acquire a lease and exchange a stream with a hosted peer,
 replay lost packets and lease expiry, and measure board RAM and image size.
+
+Done: `core/net/ethernet` acquires a DHCPv4 lease, resolves a neighbour
+with ARP and opens a TCP stream with one 256-byte segment in flight.
+A hosted Python peer checks 78 exchanges including loss, lease expiry,
+shrinking and zero windows, stale ACKs and overlapping retransmissions
+across sequence wrap. The Pico probe links in 11,756 bytes of flash and
+2,212 bytes of static RAM. A separate Armv6-M replay observed 2,872 bytes
+of stack including the harness. Gate run 51380810551 passed.
 
 ### R33 gate
 

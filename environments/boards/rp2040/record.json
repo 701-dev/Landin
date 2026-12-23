@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "image_sha256": "14a45905b827229802864c5b9ff0018f9f29d8929150bd2bab282a084f7d97bf",
+  "image_sha256": "aadcf6db3e7daff68d1c4c55bea9f0f75362db60ce64db15f4dc6d174d64ca29",
   "image_name": "board.elf",
   "second_stage_crc32": "e5e96a65",
   "second_stage_sha256": "bb2162f7be7e4aeb609c398074206139e53a83696702a404021297271f3cd140",
@@ -32,27 +32,29 @@
       "request": "02000000000102000000000208004500002d000040004011b6bcc0000202c00002011b5a1b59001990f536f0bb44d68454ff9b371aa3f12cd54e1a00",
       "reply": "02000000000202000000000108004500002d000040004011b6bcc0000201c00002021b591b5a001990f536f0bb44d68454ff9b371aa3f12cd54e1a00"
     },
+    "strip_cpu": 19088743,
+    "strip_dma": 19088743,
     "epochs": {
       "flagged_burst": 100,
       "held_by_fifo": 32,
       "restarts": 3,
       "dma_completions": 2,
-      "timer_events": 10114,
-      "echoed": 11323,
-      "sent": 11693
+      "timer_events": 10230,
+      "echoed": 11325,
+      "sent": 11695
     },
     "line": {
       "status": "not run: probehive bridge fixed at 115200 8N1"
     }
   },
   "swd": {
-    "handled": 11323,
+    "handled": 11325,
     "recoveries": 3,
     "dma_events": 2,
     "usb_events": 1,
-    "trans_count": 973
+    "trans_count": 971
   },
-  "uart_sha256": "08293ddcd1df825db7ab2705fa675f92d57b2b545fec1caecc1eb60c619de177",
+  "uart_sha256": "3c33521b8b85ea156558ff7b298bccef0761929968675d9975093989ec826b88",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -64,14 +66,14 @@
       "elf_sha256": "333b8845deb48cd19f37c9939bdfe57537da5acdd4ef9efa3836300343095fba"
     }
   },
-  "seconds": 29.434,
+  "seconds": 29.776,
   "kernel_usb": {
-    "since": 1797982413.4206536,
-    "until": 1797982442.8348892,
+    "since": 1798031801.1677122,
+    "until": 1798031830.9258008,
     "lines": [],
     "status": "captured"
   },
-  "sent_sha256": "a0acc7979ac674735792bca799aaa493cf56a50c38e0cee3c7a4cec431bf9ae4",
+  "sent_sha256": "c08b81de4ec2cc25ac321ff83d589fa0fcf2994099243c3d6e3c4288755b933a",
   "frames": [
     {
       "tag": "b",
@@ -81,14 +83,14 @@
     },
     {
       "tag": "t",
-      "h": "00002c3b",
+      "h": "00002c3d",
       "c": "00000003",
       "d": "00000002",
-      "m": "00002782",
+      "m": "000027f6",
       "u": "00000001",
       "p": "00000015",
-      "n": "000003cd",
-      "e": "00000c33",
+      "n": "000003cb",
+      "e": "00000c35",
       "g": "00000000",
       "s": "00000002"
     }
