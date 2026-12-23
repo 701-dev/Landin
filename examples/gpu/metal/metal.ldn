@@ -1,0 +1,47 @@
+-- Optional macOS binding. All handles are live Objective-C objects.
+extern(c) metal_check: (queue: usize, buffer: usize) -> (status: u32)
+extern(c) metal_hold: (buffer: usize) -> none
+extern(c) metal_drop: (buffer: usize) -> none
+extern(c) metal_blit: (queue: usize, buffer: usize, start: usize, count: usize, value: u8) -> (status: u32)
+
+public ok: u32 = 0
+public wrong_device: u32 = 1
+public unsupported: u32 = 2
+public invalid_range: u32 = 3
+public failed: u32 = 4
+public invalid_state: u32 = 5
+
+-- Keep one zeroed slot by address. The queue is borrowed until release.
+public slot: type = struct
+    queue: usize
+    buffer: usize
+end slot
+
+public acquire: (owner: ptr mut slot, queue: usize, buffer: usize) -> (status: u32) =
+    status = invalid_state
+    return when owner.val.buffer <> 0 or queue == 0 or buffer == 0
+    status = metal_check(queue, buffer)
+    return when status <> ok
+    metal_hold(buffer)
+    owner.val = (queue: queue, buffer: buffer)
+end acquire
+
+public fill: (owner: ptr slot, start: usize, count: usize, value: u8) -> (status: u32) =
+    status = invalid_state
+    return when owner.val.buffer == 0
+    status = metal_blit(owner.val.queue, owner.val.buffer, start, count, value)
+end fill
+
+-- A peer may borrow the result until release.
+public borrow: (owner: ptr slot) -> (buffer: usize) =
+    buffer = owner.val.buffer
+end borrow
+
+public release: (owner: ptr mut slot) -> (status: u32) =
+    status = invalid_state
+    buffer := owner.val.buffer
+    return when buffer == 0
+    owner.val = zeroed
+    metal_drop(buffer)
+    status = ok
+end release

@@ -1328,6 +1328,9 @@ module, and no `core` module is in an import cycle or reaches half of
   [Optional native kernels](../examples/gpu/README.md#matrix-products-and-image-resizing)
   multiply dense binary32 matrices and resize RGBA8 images on Metal
   and Vulkan. Both accept padded rows. CPU defaults are unchanged.
+  An optional [Metal binding](../examples/gpu/README.md#direct-metal-buffer-exchange)
+  fills a range of a native peer’s shared buffer on the same device and
+  waits for completion before the peer reads it.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.

@@ -284,3 +284,37 @@ The CPU won every single call and both small resident comparisons.
 With data already resident, the larger product and resize each took
 about a third of the CPU time per dispatch. On llvmpipe even the larger
 resident product took 7.678 ms against 2.165 ms on its host CPU.
+
+## Direct Metal buffer exchange
+
+On Apple silicon, run `./examples/gpu/metal/run.sh` from the repository root
+with `refine` and Apple clang on PATH. The optional [Metal binding](metal/metal.ldn)
+uses a blit encoder to fill a byte range of an existing Metal buffer.
+It links Foundation and Metal directly. Neither the portable API nor
+`./examples/gpu/run.sh` without arguments needs these frameworks or wgpu-native.
+
+1. Give `acquire` the address of a zeroed `metal.slot` and the addresses of
+   a live `MTLCommandQueue` and `MTLBuffer` in this process. Keep the queue
+   alive through release. Use the same slot by address throughout, never
+   copy it or edit its fields, and serialize all access. The two objects
+   must have the same Metal device. A mismatch returns `wrong_device`.
+   Only shared storage is supported. Private storage returns `unsupported`.
+2. On `ok` the slot owns one additional buffer reference. The importer can
+   drop its original reference. Refusal transfers nothing. Finish prior
+   work on the buffer before handing it over.
+3. Call `fill` with a byte offset, byte count and byte value. The range
+   must be nonempty, in bounds and aligned to four bytes at both ends.
+   The call waits for completion. On `ok` the peer can read the bytes
+   immediately. On `failed` discard the result and release the slot.
+4. `borrow` exports the same buffer address without a retain. Finish using
+   it before `release`, which clears the slot and drops its reference.
+   A second release or fill on an empty slot returns `invalid_state`.
+   Borrowing from an empty slot returns zero.
+
+The [native peer](metal/peer.m) on an Apple M1 Pro dropped its reference
+before the fill. It read back 56 bytes of value 165 and four unchanged
+bytes on each side, then checked that its weak reference cleared.
+The [trial](metal/trial/main.ldn) also refused a second acquisition, an
+out-of-bounds fill, use after release and a second release. It tested
+private storage on the GPU and used a queue double to supply a different
+device identity on this single-GPU machine.
