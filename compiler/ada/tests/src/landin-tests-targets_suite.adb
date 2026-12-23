@@ -17,6 +17,7 @@ with Landin.Targets.Assembly;
 with Landin.Targets.Capabilities;
 with Landin.Targets.Firmware;
 with Landin.Targets.Levels;
+with Landin.Targets.RiscV_ISA;
 with Landin.Targets.Selection;
 with Landin.Types;
 with Landin.Packed;
@@ -466,8 +467,10 @@ package body Landin.Tests.Targets_Suite is
      (Item : in out Landin.Testing.Context)
    is
       package L renames Landin.Targets.Levels;
+      package ISA renames Landin.Targets.RiscV_ISA;
       use type L.Feature;
       use type L.Feature_Level;
+      use type L.Level_List;
 
       function At_Level (Facts : Target_Facts; Name : String)
         return L.Feature_Level is (L.Level_Named (Facts, Name));
@@ -518,11 +521,11 @@ package body Landin.Tests.Targets_Suite is
 
       Landin.Testing.Check_Equal
         (Item, L.Levels_Of (Linux_X86_64),
-         "x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4",
-         "x86-64 selects the four psABI levels");
+         "x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, x86-64-v3-crypto",
+         "x86-64 selects the four psABI levels and the crypto level");
       Landin.Testing.Check_Equal
         (Item, L.Levels_Of (Darwin_Arm64), "armv8-a, armv8.1-a",
-         "arm64 selects Armv8.0-A and Armv8.1-A");
+         "Darwin arm64 selects Armv8.0-A and Armv8.1-A");
       Landin.Testing.Check_Equal
         (Item, L.Levels_Of (Cortex_M),
          "armv6-m, armv7-m, armv7e-m, armv8-m.main",
@@ -551,6 +554,21 @@ package body Landin.Tests.Targets_Suite is
          & " avx512dq avx512vl",
          "x86-64-v4 adds the psABI's v4 list");
       Landin.Testing.Check_Equal
+        (Item, Holds (Linux_X86_64, "x86-64-v3-crypto"),
+         Holds (Linux_X86_64, "x86-64-v3") & " aesni pclmulqdq sha",
+         "x86-64-v3-crypto adds three features to x86-64-v3");
+      declare
+         Crypto : constant L.Feature_Level :=
+           At_Level (Linux_X86_64, "x86-64-v3-crypto");
+      begin
+         Landin.Testing.Check
+           (Item, L.Belongs_To (Crypto, FreeBSD_X86_64)
+             and then L.Belongs_To (Crypto, Windows_X86_64)
+             and then L.Vector_Bytes (Crypto) = 32
+             and then L.Multiplies_Lanes (Crypto, 4),
+            "x86-64 crypto keeps v3 vector capabilities on all hosts");
+      end;
+      Landin.Testing.Check_Equal
         (Item, Holds (Darwin_Arm64, "armv8-a"), "",
          "Armv8.0-A holds no level feature");
       Landin.Testing.Check_Equal
@@ -559,6 +577,11 @@ package body Landin.Tests.Targets_Suite is
       Landin.Testing.Check_Equal
         (Item, L.Name (L.Default_Level (Linux_RV64)), "rv64gc",
          "RV64 defaults to GC under LP64D");
+      Landin.Testing.Check_Equal
+        (Item, L.Levels_Of (Linux_RV64),
+         "rv64gc, rv64gc_zba, rv64gc_xtheadba, rv64gc_zba_xtheadba, "
+         & "rv64gc_zkn, rv64gcv_zvkn",
+         "RV64 places crypto levels after its address-extension levels");
       Landin.Testing.Check_Equal
         (Item, Holds (Linux_RV64, "rv64gc"), "i m a f d c zicsr zifencei",
          "G expands into its actual independent extensions");
@@ -573,6 +596,14 @@ package body Landin.Tests.Targets_Suite is
         (Item, Holds (Linux_RV64, "rv64gc_zba_xtheadba"),
          "i m a f d c zicsr zifencei zba xtheadba",
          "standard and vendor address extensions combine freely");
+      Landin.Testing.Check_Equal
+        (Item, Holds (Linux_RV64, "rv64gc_zkn"),
+         "i m a f d c zicsr zifencei zkn zbkb",
+         "rv64gc_zkn adds scalar crypto to GC");
+      Landin.Testing.Check_Equal
+        (Item, Holds (Linux_RV64, "rv64gcv_zvkn"),
+         "i m a f d c zicsr zifencei v zvkn",
+         "rv64gcv_zvkn adds vector crypto to GC");
       Landin.Testing.Check
         (Item, not L.Is_Level_Of (Linux_RV64, "rv64g")
            and then not L.Is_Level_Of (Linux_RV64, "rv64gc_zbb")
@@ -580,29 +611,62 @@ package body Landin.Tests.Targets_Suite is
            and then not L.Has
              (L.Default_Level (Linux_X86_64), L.Xtheadba),
          "unknown ISA strings and foreign extension facts are refused");
-      --  A family is the architecture's, so both arm64 descriptions select
-      --  the same levels with the same features and default.
+      --  Linux arm64 adds two crypto levels to the common arm64 levels.
       Landin.Testing.Check
-        (Item, L.Levels_Of (Linux_Arm64) = L.Levels_Of (Darwin_Arm64)
-         and then L.Name (L.Default_Level (Linux_Arm64)) = "armv8-a"
+        (Item, L.Name (L.Default_Level (Linux_Arm64)) = "armv8-a"
          and then Holds (Linux_Arm64, "armv8.1-a")
                     = Holds (Darwin_Arm64, "armv8.1-a")
          and then L.Belongs_To
                     (L.Level_Named (Darwin_Arm64, "armv8.1-a"), Linux_Arm64),
-         "both arm64 descriptions share one level family");
+         "Linux and Darwin arm64 share the base levels and default");
+      Landin.Testing.Check_Equal
+        (Item, L.Levels_Of (Linux_Arm64),
+         "armv8-a, armv8.1-a, armv8-a+crypto, armv8-a+crypto+sha3",
+         "Linux arm64 selects two additional crypto levels");
+      Landin.Testing.Check_Equal
+        (Item, Holds (Linux_Arm64, "armv8-a+crypto"), "aes pmull sha2",
+         "armv8-a+crypto adds AES, PMULL and SHA-2 to Armv8.0-A");
+      Landin.Testing.Check_Equal
+        (Item, Holds (Linux_Arm64, "armv8-a+crypto+sha3"),
+         "aes pmull sha2 sha512 sha3",
+         "armv8-a+crypto+sha3 adds SHA-512 and SHA-3");
+      for Level of L.Family_Levels (Linux_Arm64) loop
+         if L.Has (Level, L.Aes) then
+            Landin.Testing.Check
+              (Item, not L.Belongs_To (Level, Darwin_Arm64)
+                and then not L.Belongs_To (Level, FreeBSD_Arm64)
+                and then not L.Belongs_To (Level, Windows_Arm64)
+                and then L.Vector_Bytes (Level) = 16
+                and then L.Multiplies_Lanes (Level, 1),
+               "arm64 crypto levels keep NEON and belong to Linux");
+         end if;
+      end loop;
       --  D660: RV32's microcontroller levels, rv32imc below rv32imac.
       Landin.Testing.Check_Equal
         (Item, L.Name (L.Default_Level (RV32)), "rv32imc",
          "RV32 defaults to rv32imc, which every RV32 core executes");
       Landin.Testing.Check_Equal
-        (Item, L.Levels_Of (RV32), "rv32imc, rv32imac",
-         "RV32 selects rv32imc and rv32imac");
+        (Item, L.Levels_Of (RV32), "rv32imc, rv32imac, rv32imac_zbb_zbkb",
+         "RV32 also selects rv32imac with the Hazard3 bit extensions");
       Landin.Testing.Check_Equal
         (Item, Holds (RV32, "rv32imc"), "i m c zicsr zifencei",
          "rv32imc has no A, F or D");
       Landin.Testing.Check_Equal
         (Item, Holds (RV32, "rv32imac"), "i m a c zicsr zifencei",
          "rv32imac adds A alone");
+      Landin.Testing.Check_Equal
+        (Item, Holds (RV32, "rv32imac_zbb_zbkb"),
+         "i m a c zicsr zifencei zbkb zbb",
+         "the Hazard3 ISA adds Zbb and Zbkb to rv32imac");
+      for Level of L.Family_Levels (RV32) & L.Family_Levels (Linux_RV64) loop
+         declare
+            Name : constant String := L.Name (Level);
+         begin
+            Landin.Testing.Check_Equal
+              (Item, ISA.Name (ISA.Named (Name)), Name,
+               "the RISC-V ISA model preserves " & Name);
+         end;
+      end loop;
       Landin.Testing.Check
         (Item, not L.Is_Level_Of (RV32, "rv64gc")
            and then not L.Is_Level_Of (RV32, "armv6-m")
