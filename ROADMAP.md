@@ -3821,7 +3821,7 @@ Keep freestanding Wasm and WASI independent of browser imports.
 
 ### R33.345 — Small displays and hardware-assisted transfers
 
-Status: active
+Status: complete
 Depends on: R33.150
 
 Render dirty regions in caller-sized strips to monochrome, grayscale
@@ -3839,6 +3839,14 @@ only the strips that intersect them and reassemble a panel equal to the
 full software image. Compare strip output on all three families with a
 reference and capture a physical board transfer with and without hardware
 assistance. Test reuse before completion and a partial final strip.
+
+Done: `core/display` packs dirty rectangles directly into caller storage
+and refuses reuse until completion. The [measurements](docs/library.md#coredisplay)
+cover the 5 KiB RGB565 strip and 1 KiB monochrome frame. Both matched
+reference pixels on Cortex-M0, RV32IMAC and Xtensa ESP32. Two rectangles
+updated 19 bytes in four transfers including a short final strip.
+The [RP2040 RAM run](environments/boards/rp2040/ram-record.json) under
+Q-1474 captured the same eight grayscale bytes over UART by CPU and DMA.
 
 ### R33.346 — Portable compute dispatch
 
