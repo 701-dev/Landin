@@ -3647,7 +3647,7 @@ gate run 51233966958 passed.
 
 ### R33.300 — Tracing and metrics
 
-Status: planned
+Status: active
 Depends on: R33.290
 
 Propagate trace context across calls, correlate structured logs and
