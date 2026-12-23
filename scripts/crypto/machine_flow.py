@@ -584,6 +584,22 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+def check_chacha_xor(level, body):
+    """Distinguish a full-block XOR from register clearing at return."""
+    if level in ("x86-64-v1", "x86-64-v2"):
+        if re.search(r"%ymm|\bvpxor\b", body):
+            raise M.Refusal(f"{level}: unexpected AVX in ChaCha XOR")
+        pattern = r"pxor (%xmm\d+), (%xmm\d+)"
+    elif level in ("x86-64-v3", "x86-64-v4"):
+        pattern = r"vpxor (%ymm\d+), (%ymm\d+), %ymm\d+"
+    elif level in ("armv8-a", "armv8.1-a"):
+        pattern = r"eor v\d+\.16b, (v\d+)\.16b, (v\d+)\.16b"
+    else:
+        return
+    if not any(a != b for a, b in re.findall(r"\b" + pattern, body)):
+        raise M.Refusal(f"{level}: missing full-block ChaCha vector XOR")
+
+
 def check_source(refine, source, names, target, level, profile, work, inventory):
     """Check NAMES in SOURCE's code for one configuration: name -> (digest, findings)."""
     dump, code = compile_source(refine, source_for(source, target), target, level, profile, work)
@@ -597,6 +613,8 @@ def check_source(refine, source, names, target, level, profile, work, inventory)
         if name not in routines_:
             raise M.Refusal(f"{target} {level} {profile}: no routine {name}")
         body = isa.function(code, symbols, name)
+        if name == "core.chacha.chacha_xor" and profile == "speed/auto":
+            check_chacha_xor(level, body)
         try:
             findings = check_routine(routines_[name], body, isa, word, routines_, inventory,
                                      policy, symbols)

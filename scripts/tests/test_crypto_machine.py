@@ -15,6 +15,21 @@ import machine as M  # noqa: E402
 import machine_flow as F  # noqa: E402
 
 
+class VectorTests(unittest.TestCase):
+    def test_chacha_level(self):
+        narrow = "pxor %xmm9, %xmm8"
+        wide = "vpxor %ymm9, %ymm8, %ymm8"
+        F.check_chacha_xor("x86-64-v1", narrow)
+        F.check_chacha_xor("x86-64-v3", wide)
+        F.check_chacha_xor("armv8-a", "eor v18.16b, v18.16b, v19.16b")
+        for level, body in (("x86-64-v2", narrow + "\n" + wide),
+                            ("x86-64-v4", narrow),
+                            ("x86-64-v1", "pxor %xmm0, %xmm0"),
+                            ("armv8.1-a", "eor v2.16b, v1.16b, v1.16b")):
+            with self.subTest(level=level), self.assertRaises(M.Refusal):
+                F.check_chacha_xor(level, body)
+
+
 class ParameterTests(unittest.TestCase):
     def test_fixed_alternatives(self):
         name = "core.curve25519.fe_sq"
