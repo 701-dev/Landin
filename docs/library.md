@@ -7162,7 +7162,12 @@ meets a byte past ASCII. The answer is the same either way; only the
 time differs.
 
 The options' engine is `regex.automatic` unless `with_engine` sets one
-of the four above. An engine that was asked for and cannot answer a
+of the four above. On x86-64 and arm64 with library kernels enabled,
+automatic selection can scan greedy runs of a single ASCII range
+directly. For example, in `([a-z]+)=([0-9]+)` each run ends at the
+first byte outside its range. If the suffix fails, starting later in
+the first run would reach the same separator, so the scan skips that
+run. An engine that was asked for and cannot answer a
 search leaves it to the Pike VM.
 
 A search takes time linear in the text: at most the text's length times
@@ -7181,8 +7186,8 @@ Four calls measure a compiled pattern, for tests and tuning:
 | Call | What it gives |
 |---|---|
 | `program_size(expression)` | The size of the compiled program, in the instructions and edges the size limit counts. |
-| `prepared(expression)` | Three `bool`s, `lazy`, `one_pass` and `literals`: which engines were prepared beside the Pike VM. |
-| `work(expression)` | A count of the work the pattern's searches have done since it was compiled: the threads the Pike VM stepped, the bytes the DFAs and the prefilter read, and the instructions the lazy DFA's new states reached. |
+| `prepared(expression)` | Three `bool`s, `lazy`, `one_pass` and `literals`: which of these engines were prepared. A direct scan needs none of the three. |
+| `work(expression)` | A count of the work the pattern's searches have done since it was compiled: the threads the Pike VM stepped, the bytes the DFAs, direct scan and prefilter read, and the instructions the lazy DFA's new states reached. |
 | `fallbacks(expression)` | How many searches the lazy DFA has left to the Pike VM since the pattern was compiled. |
 
 ### Conformance and size

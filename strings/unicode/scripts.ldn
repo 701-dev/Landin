@@ -2,6 +2,7 @@
 --  character properties. Code zero is reserved for a failed name lookup.
 
 import core/text
+import core/bits
 
 --- The Script of a scalar. Compare with script_named. Codes are local
 --- to this Unicode release. Unassigned values have script Zzzz.
@@ -53,7 +54,17 @@ end script_extensions
 
 --- Last scalar in a run sharing Script and Script_Extensions.
 public script_run_end: (scalar: u32) -> (last: u32) =
-    last = primary_script_run(scalar)
-    other: u32 = extension_set_run(scalar)
+    mut at: u32 = scalar
+    while at < 0x4000 do
+        block: usize = usize(script_end_index[usize(at >> 5)])
+        mask: u32 = script_end_bits[block] >> (at & 31)
+        if mask <> 0 then
+            last = at + bits.trailing_zeros(mask)
+            return
+        end if
+        at = (at | 31) + 1
+    end while
+    last = primary_script_run(at)
+    other: u32 = extension_set_run(at)
     if other < last then last = other end if
 end script_run_end

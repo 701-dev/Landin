@@ -1,0 +1,15 @@
+--  Cortex-M0 size probe. Filter a mailbox by the Greek script of its
+--  scalar value. The first mailbox word supplies the input, the second
+--  receives the accepted scalar or zero. Compare with alpha so no name
+--  or Script_Extensions table needs to be linked.
+import strings/unicode
+
+start: () -> none =
+    input: ptr u32 = ptr(0x2000_0100)
+    output: ptr mut u32 = ptr(0x2000_0104)
+    scalar: u32 = compiler.register_read(input, compiler.normal_read)
+    greek: u8 = unicode.script(0x3b1)
+    kept: u32 = if unicode.script(scalar) == greek then scalar else 0 end if
+    compiler.register_write(output, kept, compiler.normal_write,
+                            compiler.write_zero, 0xffff_ffff)
+end start

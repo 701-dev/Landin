@@ -90,6 +90,55 @@ storage for two peers, with OpenSSL's BIO buffers included.
 | Dispatched wolfSSL pair | 128,469 | 127,077 |
 | OpenSSL pair | 174,214 | 174,214 |
 
+## Regex and Unicode on December 23
+
+These focused Linux runs compare the library at `e9a674103a35` with
+`fc60f846d`. Each column gives Landin time divided by RE2 time for
+regex and ICU time for Unicode. Both hosts used core 9, five runs per
+side and operation, and `scripts/library_costs.py run --part text`
+with `--only` for the operations below, `--seconds 0.1 --no-calls`.
+All results agreed. The x86-64 host was a shared EPYC 7302, different
+from the Milan above. The arm64 host used the same Cortex-X925.
+
+| Operation | x86-64 before | x86-64 after | arm64 before | arm64 after |
+|---|---:|---:|---:|---:|
+| `regex-captures` | 1.92 | 0.49 | 1.59 | 0.39 |
+| `regex-compile` | 3.12 | 1.41 | 4.40 | 1.87 |
+| `regex-ip` | 2.07 | 0.73 | 1.35 | 0.49 |
+| `regex-level` | 1.38 | 1.37 | 1.02 | 1.08 |
+| `regex-replace` | 1.62 | 0.54 | 1.04 | 0.44 |
+| `regex-script` | 1.56 | 1.37 | 1.13 | 1.14 |
+| `regex-variants` | 1.83 | 1.43 | 1.28 | 1.27 |
+| `unicode-fold` | 2.84 | 1.01 | 3.06 | 1.22 |
+| `unicode-lower` | 2.83 | 1.03 | 3.23 | 1.24 |
+| `unicode-nfc` | 1.96 | 1.74 | 2.30 | 1.91 |
+| `unicode-nfd` | 1.89 | 1.45 | 2.03 | 1.89 |
+| `unicode-script-lookup` | 0.97 | 0.97 | 1.26 | 1.27 |
+| `unicode-script-runs` | 3.09 | 0.32 | 2.99 | 0.52 |
+
+In the x86-64 cycle profile, the ASCII scan and UTF-8 decoding together
+took 43% of folding time. Default lowercase and folding now buffer
+ASCII, common two-byte mappings and Hangul together. Canonical
+normalization takes ASCII starters and common combining marks directly.
+Regex compilation spent time building tries, compacting instructions
+and copying literal products. Separated ASCII runs can now use a direct
+scan, and a single common prefix can stop literal expansion before an
+alternation.
+
+The primary Script trie takes 14,248 bytes. Script_Extensions adds
+1,916 bytes of trie and 1,321 of offsets and values. The joint run
+index takes 1,382 bytes, down from 1,789. Together these arrays take
+18,867 bytes, down from 19,274, before alignment and excluding name
+lookup. The hosted case and mark shortcuts add 2,048 and 224 bytes
+respectively outside the script tables.
+
+The [script filter](library/script_filter.ldn) compares the input's
+primary Script with Greek alpha's. At `size/auto` on Cortex-M0 it
+links just the primary trie. The firmware build report gives 15,016
+bytes of flash out of 32,768, including startup and vectors. This
+measures a direct property filter. The regex image pair above includes
+the pattern compiler.
+
 ## Earlier leading costs and whose they are
 
 The operations at the head of the 2026-12-19 list, with what pays each
