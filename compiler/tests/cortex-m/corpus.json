@@ -4056,6 +4056,9 @@
     "runtime/library-shared-diag": {
       "mode": "execute"
     },
+    "runtime/library-shared-display": {
+      "mode": "execute"
+    },
     "runtime/library-shared-distribution": {
       "mode": "execute",
       "lanes": {

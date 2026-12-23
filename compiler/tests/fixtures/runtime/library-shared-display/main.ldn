@@ -1,0 +1,59 @@
+import core/display
+
+ramp: type = struct
+    width: usize
+end ramp
+
+shade: (self: ramp, x: usize, y: usize) -> (rgb: u32) =
+    rgb = u32(1 + x + y * self.width) * 0x010101
+end shade
+
+ramp is display.source (pixel: shade)
+
+held: (picture: ramp, dirty: []display.rect, inout state: display.cursor, strip: []mut u8) -> (yes: bool) =
+    yes = false
+    (area: tile, used: size) := display.render(picture, display.gray, dirty, state, strip) else (problem)
+        yes = problem == display.busy
+        return
+    end
+    _ = tile
+    _ = size
+end held
+
+public main: () -> (code: i32) =
+    code = 1
+    picture: ramp = (width: 8)
+    dirty: [2]display.rect = [(x: 1, y: 1, width: 3, height: 5),
+                             (x: 6, y: 3, width: 2, height: 2)]
+    mut panel: [64]u8 = zeroed
+    for i in usize(0)..<64 do
+        x := i % 8
+        y := i / 8
+        if not ((x >= 1 and x < 4 and y >= 1 and y < 6) or
+                (x >= 6 and y >= 3 and y < 5)) then
+            panel[i] = u8(i + 1)
+        end if
+    end for
+    mut state: display.cursor = zeroed
+    mut strip: [6]u8 = zeroed
+    mut count: usize = 0
+    mut total: usize = 0
+    loop do
+        (area: tile, used: size) := display.render(picture, display.gray, dirty, state, strip) else begin return end
+        break when size == 0
+        return when size <> tile.width * tile.height
+        if count == 2 then return when tile.height <> 1 or tile.y <> 5 end if
+        return when not held(picture, dirty, state, strip)
+        for i in usize(0)..<size do
+            panel[(tile.y + i / tile.width) * 8 + tile.x + i % tile.width] = strip[i]
+        end for
+        total = total + size
+        inc count
+        display.complete(state) else begin return end
+    end loop
+    return when count <> 4 or total <> 19
+    for i in usize(0)..<64 do
+        return when panel[i] <> u8(i + 1)
+    end for
+    code = 42
+end main
