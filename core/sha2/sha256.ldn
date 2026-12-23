@@ -46,24 +46,7 @@ public new_256: () -> (s: state_256) =
     s.hash = initial_256
 end new_256
 
-fixed if compiler.feature.sha then
-    --  SHA256RNDS2 and the vector SHA instructions take ABEF and
-    --  CDGH, most significant word first. Each pair exchanges roles.
-    four_256: (inout state: [8]u32, inout wk: [4]u32) -> none =
-        assembler.block("""
-            movdqu ({state}), %xmm1
-            movdqu 16({state}), %xmm2
-            movdqu ({words}), %xmm0
-            sha256rnds2 %xmm0, %xmm1, %xmm2
-            pshufd $14, %xmm0, %xmm0
-            sha256rnds2 %xmm0, %xmm2, %xmm1
-            movdqu %xmm1, ({state})
-            movdqu %xmm2, 16({state})
-            """, in state: usize at rax = usize(addr state),
-                        in words: usize at rcx = usize(addr wk),
-                        out _ at xmm0, out _ at xmm1, out _ at xmm2)
-    end four_256
-elsif compiler.feature.sha2 then
+fixed if compiler.feature.sha2 then
     four_256: (inout state: [8]u32, inout wk: [4]u32) -> none =
         assembler.block("""
             ldr q0, [{state}]
@@ -98,7 +81,97 @@ elsif compiler.feature.zvkn then
     end four_256
 end if
 
-fixed if compiler.feature.zvkn or compiler.feature.sha or compiler.feature.sha2 then
+fixed if compiler.feature.sha then
+    --  SHA256RNDS2 takes ABEF and CDGH, most significant word first.
+    --  Carry the sixteen schedule words in four registers. Each group
+    --  consumes four words and prepares their replacements for the
+    --  next sixteen rounds, rotating the register roles in place.
+    order_256: [8]usize = [5, 4, 1, 0, 7, 6, 3, 2]
+    compress_256: (inout s: state_256) -> none =
+        --  Only the preceding sixteen schedule words are live.
+        mut words: [16]u32 = zeroed
+        for i in usize(0)..<16 do
+            at := i * 4
+            words[i] = (u32(s.block[at]) << 24) |
+                (u32(s.block[at + 1]) << 16) |
+                (u32(s.block[at + 2]) << 8) |
+                       u32(s.block[at + 3])
+        end for
+        mut state: [8]u32 = zeroed
+        for i in usize(0)..<8 do
+            state[i] = s.hash[order_256[i]]
+        end for
+        for group in usize(0)..<4 do
+            assembler.block("""
+                movdqu ({state}), %xmm1
+                movdqu 16({state}), %xmm2
+                movdqu ({words}), %xmm3
+                movdqu 16({words}), %xmm4
+                movdqu 32({words}), %xmm5
+                movdqu 48({words}), %xmm6
+                movdqu 0({constants}), %xmm0
+                paddd %xmm3, %xmm0
+                sha256rnds2 %xmm0, %xmm1, %xmm2
+                pshufd $14, %xmm0, %xmm0
+                sha256rnds2 %xmm0, %xmm2, %xmm1
+                sha256msg1 %xmm4, %xmm3
+                movdqa %xmm6, %xmm0
+                palignr $4, %xmm5, %xmm0
+                paddd %xmm0, %xmm3
+                sha256msg2 %xmm6, %xmm3
+                movdqu 16({constants}), %xmm0
+                paddd %xmm4, %xmm0
+                sha256rnds2 %xmm0, %xmm1, %xmm2
+                pshufd $14, %xmm0, %xmm0
+                sha256rnds2 %xmm0, %xmm2, %xmm1
+                sha256msg1 %xmm5, %xmm4
+                movdqa %xmm3, %xmm0
+                palignr $4, %xmm6, %xmm0
+                paddd %xmm0, %xmm4
+                sha256msg2 %xmm3, %xmm4
+                movdqu 32({constants}), %xmm0
+                paddd %xmm5, %xmm0
+                sha256rnds2 %xmm0, %xmm1, %xmm2
+                pshufd $14, %xmm0, %xmm0
+                sha256rnds2 %xmm0, %xmm2, %xmm1
+                sha256msg1 %xmm6, %xmm5
+                movdqa %xmm4, %xmm0
+                palignr $4, %xmm3, %xmm0
+                paddd %xmm0, %xmm5
+                sha256msg2 %xmm4, %xmm5
+                movdqu 48({constants}), %xmm0
+                paddd %xmm6, %xmm0
+                sha256rnds2 %xmm0, %xmm1, %xmm2
+                pshufd $14, %xmm0, %xmm0
+                sha256rnds2 %xmm0, %xmm2, %xmm1
+                sha256msg1 %xmm3, %xmm6
+                movdqa %xmm5, %xmm0
+                palignr $4, %xmm4, %xmm0
+                paddd %xmm0, %xmm6
+                sha256msg2 %xmm5, %xmm6
+                movdqu %xmm1, ({state})
+                movdqu %xmm2, 16({state})
+                movdqu %xmm3, ({words})
+                movdqu %xmm4, 16({words})
+                movdqu %xmm5, 32({words})
+                movdqu %xmm6, 48({words})
+                """, in state: usize at rax = usize(addr state),
+                            in words: usize at rcx = usize(addr words),
+                            in constants: usize at rdx = usize(addr rounds_256[group * 16]),
+                            out _ at xmm0, out _ at xmm1, out _ at xmm2, out _ at xmm3,
+                            out _ at xmm4, out _ at xmm5, out _ at xmm6)
+        end for
+        for i in usize(0)..<8 do
+            at := order_256[i]
+            s.hash[at] = s.hash[at] +% state[i]
+        end for
+        raw_state: ptr mut [32]u8 = ptr(usize(addr state))
+        mem.zero_explicit(raw_state.val[0..<32])
+        schedule: ptr mut [64]u8 = ptr(usize(addr words))
+        mem.zero_explicit(schedule.val[0..<64])
+        s.used = 0
+    end compress_256
+elsif compiler.feature.zvkn or compiler.feature.sha2 then
     fixed if compiler.feature.sha2 then
         order_256: [8]usize = [0, 1, 2, 3, 4, 5, 6, 7]
     else

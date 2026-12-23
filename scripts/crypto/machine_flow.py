@@ -58,9 +58,9 @@ LEVELS = {
 # The three inventories by source, and the wrappers each source holds.
 HASH = {
     FIXTURES / "library-shared-hkdf/main.ldn": (
-        "core.sha2.compress_256", "core.hmac.init_256", "core.hkdf.finalize_256"),
+        "core.sha2.four_256", "core.sha2.compress_256", "core.hmac.init_256", "core.hkdf.finalize_256"),
     FIXTURES / "crypto-hkdf-512/main.ldn": (
-        "core.sha2.compress_512", "core.hmac.init_512", "core.hkdf.finalize_512"),
+        "core.sha2.four_512", "core.sha2.compress_512", "core.hmac.init_512", "core.hkdf.finalize_512"),
     FIXTURES / "library-shared-sha3/main.ldn": ("core.sha3.permute", "core.sha3.absorb"),
     FIXTURES / "library-shared-blake3/main.ldn": ("core.blake3.mix", "core.blake3.compress"),
 }
@@ -624,9 +624,13 @@ def check_source(refine, source, names, target, level, profile, work, inventory)
             for op in required:
                 if not re.search(rf"^\s*{op}\s", body, re.M):
                     raise M.Refusal(f"{level}: {name} lacks {op}")
+        if name == "core.sha2.compress_256" and level == "x86-64-v3-crypto":
+            for op in ("sha256rnds2", "sha256msg1", "sha256msg2"):
+                if not re.search(rf"^\s*{op}\s", body, re.M):
+                    raise M.Refusal(f"{level}: {name} lacks {op}")
         if name.startswith("core.sha2.four_"):
             required = (("vsha2cl.vv", "vsha2ch.vv") if level == "rv64gcv_zvkn"
-                        else ("sha256rnds2",) if level.startswith("x86") else ("sha256h", "sha256h2"))
+                        else ("sha256h", "sha256h2"))
             for op in required:
                 if not re.search(rf"^\s*{re.escape(op)}\s", body, re.M):
                     raise M.Refusal(f"{level}: {name} lacks {op}")
@@ -719,7 +723,7 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                     selected = tuple(n for n in names if n not in wide_names)
                 if config[1] != "rv64gcv_zvkn":
                     selected = tuple(n for n in selected if n != "core.sha2.four_512")
-                    if config[1] not in AES_LEVELS:
+                    if config[1] not in ("armv8-a+crypto", "armv8-a+crypto+sha3"):
                         selected = tuple(n for n in selected if n != "core.sha2.four_256")
                 if config[1] in AES_LEVELS:
                     selected = tuple(n for n in selected if n not in {

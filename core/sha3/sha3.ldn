@@ -78,21 +78,26 @@ fixed if compiler.feature.sha3 then
             --  Theta mixes each column with its neighbours' parities.
             --  Two adjacent parities at a time. The fifth column
             --  has no partner and the final row ends at lane 24.
-            for pair in usize(0)..<2 do
-                x := pair * 2
-                assembler.block("""
-                    ldr q0, [{base}]
-                    ldur q1, [{base}, #40]
-                    ldr q2, [{base}, #80]
-                    ldur q3, [{base}, #120]
-                    ldr q4, [{base}, #160]
-                    eor3 v0.16b, v0.16b, v1.16b, v2.16b
-                    eor3 v0.16b, v0.16b, v3.16b, v4.16b
-                    str q0, [{dest}]
-                    """, in base: usize at x0 = usize(addr a[x]),
-                                in dest: usize at x1 = usize(addr row[x]),
-                                out _ at v0, out _ at v1, out _ at v2, out _ at v3, out _ at v4)
-            end for
+            assembler.block("""
+                ldr q0, [{base}]
+                ldur q1, [{base}, #40]
+                ldr q2, [{base}, #80]
+                ldur q3, [{base}, #120]
+                ldr q4, [{base}, #160]
+                eor3 v0.16b, v0.16b, v1.16b, v2.16b
+                eor3 v0.16b, v0.16b, v3.16b, v4.16b
+                str q0, [{dest}]
+                ldr q0, [{base}, #16]
+                ldur q1, [{base}, #56]
+                ldr q2, [{base}, #96]
+                ldur q3, [{base}, #136]
+                ldr q4, [{base}, #176]
+                eor3 v0.16b, v0.16b, v1.16b, v2.16b
+                eor3 v0.16b, v0.16b, v3.16b, v4.16b
+                str q0, [{dest}, #16]
+                """, in base: usize at x0 = usize(addr a),
+                            in dest: usize at x1 = usize(addr row),
+                            out _ at v0, out _ at v1, out _ at v2, out _ at v3, out _ at v4)
             row[4] = a[4] ^ a[9] ^ a[14] ^ a[19] ^ a[24]
             for x in 0..<lenof row do
                 right := row[(x + 1) % 5]

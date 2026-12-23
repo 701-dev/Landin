@@ -130,6 +130,13 @@ class Target:
                 continue
             if line.startswith("."):
                 continue
+            # A long direct branch loads a local label into the reserved
+            # scratch and jumps through it. Nothing can enter between them.
+            if line == "jr x26" and out:
+                direct = re.fullmatch(r"lla x26, (\.L[\w.$]+)", out[-1].text.strip())
+                if direct:
+                    out.append(M.Instruction(raw, [M.Op("jump", target=direct[1])]))
+                    continue
             out.append(M.Instruction(raw, decode(line, self.word)))
         return loops(out, self.word)
 

@@ -313,7 +313,11 @@ def decode(line):
             raise M.Refusal(line)
         return [M.Op("alu", dst=operands[-1][1],
                      srcs=tuple(o[1] for o in operands), detail="vector")]
-    if mn in ("aesenc", "aesenclast", "pshufb", "pclmulqdq"):
+    if mn == "palignr":
+        if len(operands) != 3 or operands[0][0] != "imm":
+            raise M.Refusal(line)
+        operands = operands[1:]
+    if mn in ("palignr", "paddd", "sha256msg1", "sha256msg2", "aesenc", "aesenclast", "pshufb", "pclmulqdq"):
         source, dest = operands[-2:]
         if source[0] != "reg" or dest[0] != "reg":
             raise M.Refusal(line)
