@@ -18,7 +18,7 @@ public main: () -> (code: i32) =
     dirty: [1]display.rect = [(x: 0, y: 0, width: 320, height: 240)]
     mut state: display.cursor = zeroed
     for y in usize(0)..<30 do
-        (area: tile, used: size) := display.render(bars, picture, display.rgb565, dirty, state, strip) else begin return end
+        (area: tile, used: size) := display.render(picture, display.rgb565, dirty, state, strip) else begin return end
         return when size <> 5120 or tile.x <> 0 or tile.y <> y * 8 or tile.height <> 8 or tile.width <> 320
         for i in usize(0)..<2560 do
             expected := ((i % 320) % 256) / 8 * 2048 + (y * 8 + i / 320) / 4 * 32 + 21

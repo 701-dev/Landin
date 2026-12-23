@@ -18,7 +18,7 @@ public main: () -> (code: i32) =
     picture: checks = (white: 0xffffff)
     dirty: [1]display.rect = [(x: 0, y: 0, width: 128, height: 64)]
     mut state: display.cursor = zeroed
-    (area: tile, used: size) := display.render(checks, picture, display.mono, dirty, state, frame) else begin return end
+    (area: tile, used: size) := display.render(picture, display.mono, dirty, state, frame) else begin return end
     return when size <> 1024 or tile.height <> 64
     for i in usize(0)..<1024 do
         return when frame[i] <> 170 - u8(i / 16 % 2) * 85
