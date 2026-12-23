@@ -3622,7 +3622,7 @@ Gate 51258966726 and boards 51258973252 passed.
 
 ### R33.270 — CAN
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Expose CAN frames, filters and controller state through a device provider.

@@ -377,7 +377,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.270 — CAN (planned).**
+**Current roadmap work: R33.270 — CAN.**
 
 ## Questions, bugs and ideas
 
