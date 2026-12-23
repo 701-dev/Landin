@@ -435,10 +435,21 @@ def aes_planes(key):
 def gcm_secrets(key, nonce, length):
     schedule, rounds = aes_expand(key)
     h = aes_encrypt(schedule, rounds, bytes(16))
-    found = [be_words32(schedule), be_words64(h)]
-    for counter in range(1, 2 + -(-length // 16)):
-        found.append(be_words32(aes_encrypt(schedule, rounds,
-                                            nonce + counter.to_bytes(4, "big"))))
+    found = [("key", key), ("round keys", be_words32(schedule)), ("hash key", be_words64(h)),
+             ("bitsliced round keys", aes_planes(key))]
+    # Counter 1 masks the tag. The four-block loop starts at 2 and
+    # encrypts all four lanes even when the last group is short.
+    blocks = [aes_encrypt(schedule, rounds, nonce + (counter & M32).to_bytes(4, "big"))
+              for counter in range(1, 2 + 4 * ((length + 63) // 64))]
+    found += [(f"counter block {i}", be_words32(block))
+              for i, block in enumerate(blocks[:1 + (length + 15) // 16], start=1)]
+    for start in range(1, len(blocks), 4):
+        # After transposition q[0..3] pair columns 0 and 2, q[4..7]
+        # pair 1 and 3. Each little-endian word starts with row 3.
+        group = blocks[start:start + 4]
+        q = bytes(block[col + row + offset] for col in (0, 4) for block in group
+                  for row in (3, 2, 1, 0) for offset in (0, 8))
+        found.append((f"interleaved counters {start + 1} to {start + 4}", q))
     return found
 
 
@@ -779,10 +790,7 @@ def aead_families():
                                for c in range(3)]
     chacha += list(zip(("clamped r", "s", "radix 2^13 factors", "radix 2^26 factors"),
                        poly_secrets(chacha_block(key, nonce, 0))))
-    found = gcm_secrets(gkey, gnonce, 100)
-    gcm = [("key", gkey), ("round keys", found[0]), ("hash key", found[1])]
-    gcm.append(("bitsliced round keys", aes_planes(gkey)))
-    gcm += [(f"counter block {i}", b) for i, b in enumerate(found[2:], start=1)]
+    gcm = gcm_secrets(gkey, gnonce, len(plain))
     common = (literal("aad", aad), literal("plain", plain),
               "mut sealed: [100]u8 = zeroed\nmut opened: [100]u8 = zeroed\n"
               "mut tag: [16]u8 = zeroed\nmut forged: [16]u8 = zeroed\n")

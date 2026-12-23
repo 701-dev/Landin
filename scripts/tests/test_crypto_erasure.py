@@ -39,6 +39,25 @@ class References(unittest.TestCase):
         # Two chunks: sixteen blocks, then two, then the root parent.
         self.assertEqual(len(erasure.blake3(bytes(1100), 32)[0]), 16 + 2 + 1)
 
+    def test_gcm_interleaved_counters_include_unused_final_lanes(self):
+        key = erasure.secret("gcm key", 32)
+        nonce = erasure.secret("gcm nonce", 12)
+        schedule, rounds = erasure.aes_expand(key)
+        family = next(f for f in erasure.aead_families() if f.name == "gcm")
+        # A 100-byte payload consumes counters 2 through 8. The last
+        # group also stores counter 9, even though no output uses it.
+        for first in (2, 6):
+            expected = b"".join(erasure.aes_encrypt(schedule, rounds, nonce + i.to_bytes(4, "big"))
+                                for i in range(first, first + 4))
+            for entry in family.entries:
+                pattern = dict(entry.patterns)[f"interleaved counters {first} to {first + 3}"]
+                self.assertEqual(len(pattern), 64)
+                # Read q as gcm_crypt does when consuming a partial group.
+                words = [int.from_bytes(pattern[i:i + 8], "little") for i in range(0, 64, 8)]
+                actual = bytes((words[(i >> 4) + (i & 4)] >> (16 * (3 - (i & 3)) + (i & 8))) & 255
+                               for i in range(64))
+                self.assertEqual(actual, expected, entry.name)
+
     def test_hmac_patterns_carry_every_chaining_state_and_label(self):
         key, message = erasure.secret("k", 32), erasure.secret("m", 150)
         found, tag = erasure.hmac_secrets(key, message, False)
