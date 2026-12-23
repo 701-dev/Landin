@@ -1,0 +1,63 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Clipped tile</title>
+<style>body {margin:0} canvas {display:block;width:100vw;height:100vh;touch-action:none}</style>
+<canvas tabindex="0"></canvas>
+<script type="module">
+import {adopt} from "./canvas.mjs";
+
+async function run(automatic, replay) {
+    const {instance} = await WebAssembly.instantiate(await (await fetch("scene.wasm")).arrayBuffer());
+    const {memory, landin_main: call} = instance.exports;
+    const words = new Int32Array(memory.buffer, call(), 4);
+    let resolve, observed = false;
+    const canvas = document.querySelector("canvas");
+    const view = adopt(canvas, {
+        automatic,
+        input(...event) {
+            words.set(event);
+            if (!call()) throw Error("invalid input or image too large");
+        },
+        draw(width, height) {
+            words.fill(0);
+            const address = call();
+            if (!address) throw Error("draw failed");
+            resolve?.();
+            return new Uint8ClampedArray(memory.buffer, address, width * height * 4);
+        }
+    });
+    if (!replay) return;
+    view.canvas.addEventListener("probe", () => observed = true, {once:true});
+    canvas.dispatchEvent(new CustomEvent("probe"));
+    if (!observed || view.canvas !== canvas) throw Error("native seam");
+    const captures = [];
+    // Let initial resize notifications settle before replay.
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    for (const event of replay) {
+        if (event[0]) view.enqueue(...event);
+        else {
+            if (automatic) await new Promise(done => resolve = done);
+            else view.step();
+            captures.push(canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data);
+        }
+    }
+    if (automatic) {
+        const worker = new Worker("wake.js");
+        await new Promise(done => {
+            resolve = done;
+            worker.postMessage(view.port, [view.port]);
+        });
+        worker.terminate();
+    }
+    view.close();
+    return new Blob(captures);
+}
+
+if (location.search === "?test") {
+    const replay = (await (await fetch("replay.txt")).text()).trim().split("\n")
+        .map(row => row.split(" ").map(Number));
+    const a = await run(false, replay);
+    const b = await run(true, replay);
+    await fetch("/result", {method:"POST", body:new Blob([a,b])});
+} else await run(true);
+</script>

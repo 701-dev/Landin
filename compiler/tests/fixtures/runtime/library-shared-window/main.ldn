@@ -1,0 +1,34 @@
+import core/window
+import examples/window/scene
+
+public main: () -> (code: i32) =
+    code = 1
+    mut pixels: [129]u8 = zeroed
+    mut s: scene.model = zeroed
+    mut e: window.event = zeroed
+    e.kind = window.pointer
+    e.a = 128
+    e.b = 256
+    e.c = 1
+    scene.input(s, e, 128) else begin return end
+    e.kind = window.text
+    e.a = 128578
+    scene.input(s, e, 128) else begin return end
+    e.kind = window.scroll
+    e.a = -64
+    e.b = 128
+    scene.input(s, e, 128) else begin return end
+    return when s.dx <> -64 or s.dy <> 128 or s.scalar <> 128578
+    for density in 1..2 do
+        e.kind = window.resize
+        e.a = 4 * density
+        e.b = 2 * density
+        e.c = 256 * density
+        scene.input(s, e, 128) else begin return end
+        n := usize(e.a * e.b * 4)
+        pixels[n] = 77
+        scene.draw(s, pixels[0..<n]) else begin return end
+        return when s.dirty or pixels[n] <> 77 or pixels[0] <> 255 or pixels[2] <> 66 or pixels[n - 1] <> 255
+    end for
+    scene.input(s, e, 127) else begin code = 42 end
+end main

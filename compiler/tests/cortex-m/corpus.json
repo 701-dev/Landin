@@ -4284,6 +4284,9 @@
     "runtime/library-shared-vec": {
       "mode": "execute"
     },
+    "runtime/library-shared-window": {
+      "mode": "execute"
+    },
     "runtime/library-shared-x509": {
       "mode": "execute",
       "profile_limit": "selected-image",

@@ -1,0 +1,41 @@
+--- Backing width and height in pixels, then pixels per point times 256.
+public resize: i32 = 1
+--- Position in 1/256 points from top left, then primary button state.
+public pointer: i32 = 2
+--- Provider key code and down flag. Text arrives separately.
+public key: i32 = 3
+--- One committed Unicode scalar.
+public text: i32 = 4
+--- One for focus gained, zero for lost.
+public focus: i32 = 5
+--- Horizontal and vertical deltas in 1/256 points, positive right and down.
+public scroll: i32 = 6
+--- Repaint even if the scene has not changed.
+public redraw: i32 = 7
+
+--- Ordered input. Unused payload words are zero.
+public event: type = struct
+    kind: i32
+    a: i32
+    b: i32
+    c: i32
+end event
+
+--- A tightly packed RGBA8 surface, top row first.
+public surface: type = struct
+    width: usize
+    height: usize
+    scale: i32
+end surface
+
+--- Invalid dimensions, scale or storage.
+public invalid: atom
+
+--- Reject overflow and short storage before handing the image to a painter.
+public fit: (change: event, capacity: usize) -> (view: surface) ! invalid =
+    fail invalid when change.kind <> resize or change.a <= 0 or change.b <= 0 or change.c <= 0
+    fail invalid when usize(change.a) > capacity / 4 / usize(change.b)
+    view.width = usize(change.a)
+    view.height = usize(change.b)
+    view.scale = change.c
+end fit
