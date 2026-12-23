@@ -1,5 +1,5 @@
 with Landin.Optimization;
-with Landin.Targets;
+with Landin.Targets.Levels;
 
 package Landin.IR.Simplification is
    --  Input is verified even when the objective disables edits.  An
@@ -18,6 +18,13 @@ package Landin.IR.Simplification is
    procedure Run_On_Verified
      (Into : in out Unit;
       Facts : Landin.Targets.Target_Facts;
+      Objective : Landin.Optimization.Objective;
+      Keep_Locals : Boolean := False);
+
+   procedure Run_On_Verified
+     (Into : in out Unit;
+      Facts : Landin.Targets.Target_Facts;
+      Level : Landin.Targets.Levels.Feature_Level;
       Objective : Landin.Optimization.Objective;
       Keep_Locals : Boolean := False);
 end Landin.IR.Simplification;
