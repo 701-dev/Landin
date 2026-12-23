@@ -2435,7 +2435,7 @@ jobs).
 
 ### R29.140 — Cryptography and hashing with CPU instructions
 
-Status: planned
+Status: active
 Depends on: R29.130
 Review: required
 
