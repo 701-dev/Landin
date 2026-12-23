@@ -1303,6 +1303,8 @@ module, and no `core` module is in an import cycle or reaches half of
   clips, isolated layers, masks and images into straight RGBA8 rows.
   `runtime/graphics` compares full and strip replay with PNG references.
   `runtime/library-shared-graphics` draws a clipped triangle.
+  The optional [GPU trial](../examples/gpu/README.md) draws and reads back
+  an offscreen textured quad on Linux x86-64 through wgpu-native and Vulkan.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.

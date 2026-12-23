@@ -3769,7 +3769,7 @@ Gate run 51084799576 passed.
 
 ### R33.342 — Portable GPU interface and provider trial
 
-Status: active
+Status: complete
 Depends on: R33.150
 Review: required
 
@@ -3788,6 +3788,11 @@ Exit evidence: render a textured quad offscreen and read it back. Report
 dependencies, shader tools, cold start, memory and supported targets.
 Record the provider choice and exercise limits, device loss and release
 while commands are in flight with a fake provider.
+
+Done: [The offscreen trial](examples/gpu/README.md) selects wgpu-native
+through C with external WGSL. Five Linux x86-64 Vulkan runs on llvmpipe
+matched all 64 RGBA bytes. The Landin fake checks independent capabilities,
+limits, in-flight release and cleanup after device loss.
 
 ### R33.343 — Native accelerated rendering
 
