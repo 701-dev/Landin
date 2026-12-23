@@ -1,0 +1,205 @@
+-- LE central, one procedure per ordered ATT bearer. The controller
+-- supplies complete advertising data and reassembled ATT packets.
+
+word: (p: []u8, i: usize) -> (v: u16) =
+    v = u16(p[i]) | (u16(p[i + 1]) << 8)
+end word
+
+--- Match a 16-bit service in complete or incomplete UUID lists or
+--- service data. Pass the advertising data of one controller report.
+--- A zero length ends the list. Ignore all padding after it.
+public advertises: (data: []u8, service: u16) -> (found: bool) =
+    found = false
+    mut i := usize(0)
+    while i < lenof data do
+        size := usize(data[i])
+        i += 1
+        return when size == 0
+        if size > lenof data - i then
+            found = false
+            return
+        end if
+        stop := i + size
+        kind := data[i]
+        i += 1
+        if kind == 2 or kind == 3 then
+            if size == 1 or (stop - i) % 2 <> 0 then
+                found = false
+                return
+            end if
+            while i < stop do
+                if word(data, i) == service then found = true end if
+                i += 2
+            end while
+        elsif kind == 22 then
+            if size < 3 then
+                found = false
+                return
+            end if
+            if word(data, i) == service then found = true end if
+        end if
+        i = stop
+    end while
+end advertises
+
+--- Send count bytes of request on this bearer.
+public send: u8 = 1
+--- Subscription acknowledged.
+public ready: u8 = 2
+--- The packet after its three-byte header is the new value.
+public changed: u8 = 3
+--- No action for this packet.
+public ignore: u8 = 4
+--- Drop the connection. Discovery failed or the peer refused the request.
+public failed: u8 = 5
+
+--- Caller-owned state for one connection. Treat fields as read-only.
+public client: type = struct
+    request: [9]u8
+    count: usize
+    phase: u8
+    target: u16
+    first: u16
+    last: u16
+    handle: u16
+end client
+
+--- Forget the bearer and its handles on disconnect or timeout.
+public disconnect: (inout c: client) -> none =
+    c = zeroed
+end disconnect
+
+--- On connection send count bytes of request to find the first primary
+--- service and subscribe to its first matching notifiable characteristic.
+public discover: (inout c: client, service: u16, characteristic: u16) -> none =
+    disconnect(c)
+    c.target = characteristic
+    c.request = [6, 1, 0, 255, 255, 0, 40, u8(service & 255), u8(service >> 8)]
+    c.count = 9
+    c.phase = 7
+end discover
+
+query: (inout c: client, start: u16, descriptors: bool) -> (action: u8) =
+    c.first = start
+    c.request = [8, u8(start & 255), u8(start >> 8), u8(c.last & 255), u8(c.last >> 8), 3, 40, 0, 0]
+    c.phase = 9
+    c.count = 7
+    if descriptors then
+        c.phase = 5
+        c.request[0] = 4
+        c.count = 5
+    end if
+    action = send
+end query
+
+-- Read By Type returns declarations. Find Information then walks
+-- descriptors only up to the next declaration, even across pages.
+page: (inout c: client, p: []u8) -> (action: u8) =
+    action = failed
+    return when lenof p < 2
+    descriptors := c.phase == 5
+    mut width := usize(p[1])
+    if descriptors then
+        return when width <> 1 and width <> 2
+        if width == 1 then width = 4 else width = 18 end if
+    else
+        return when width <> 7 and width <> 21
+    end if
+    return when lenof p == 2 or (lenof p - 2) % width <> 0
+    mut selected := u16(0)
+    mut limit := c.last
+    mut previous := c.first - 1
+    mut i := usize(2)
+    while i < lenof p do
+        h := word(p, i)
+        return when h <= previous or h > c.last
+        previous = h
+        if descriptors then
+            if width == 4 then
+                uuid := word(p, i + 2)
+                return when uuid == 0x2803 or uuid == 0x2800 or uuid == 0x2801
+                if uuid == 0x2902 then
+                    c.request = [18, p[i], p[i + 1], 1, 0, 0, 0, 0, 0]
+                    c.phase = 19
+                    c.count = 5
+                    action = send
+                    return
+                end if
+            end if
+        else
+            value := word(p, i + 3)
+            return when value <= h or value > c.last
+            previous = value
+            -- Keep validating against the service end even after the
+            -- next declaration has fixed the selected descriptor range.
+            if selected <> 0 then
+                if limit == c.last then limit = h - 1 end if
+            elsif width == 7 and (p[i + 2] & 16) <> 0 and word(p, i + 5) == c.target then
+                selected = value
+            end if
+        end if
+        i += width
+    end while
+    if selected <> 0 then
+        return when selected >= limit
+        c.handle = selected
+        c.last = limit
+        action = query(c, selected + 1, true)
+        return
+    end if
+    return when previous == c.last
+    action = query(c, previous + 1, descriptors)
+end page
+
+--- Feed one ATT response or notification from this connection, up to
+--- 247 bytes. Consume changed values before reusing the packet buffer.
+public receive: (inout c: client, p: []u8) -> (action: u8) =
+    action = ignore
+    return when c.phase == 0
+    if lenof p >= 1 and p[0] == 27 then
+        return when c.phase <> ready or lenof p < 3 or lenof p > 247
+        if word(p, 1) == c.handle then action = changed end if
+        return
+    end if
+    return when c.phase == ready
+    c.count = 0
+    action = failed
+    if lenof p > 0 and lenof p <= 247 and p[0] == c.phase then
+        if c.phase == 7 then
+            if lenof p >= 5 and (lenof p - 1) % 4 == 0 then
+                start := word(p, 1)
+                c.last = word(p, 3)
+                if start > 0 and start < c.last then action = query(c, start + 1, false) end if
+            end if
+        elsif c.phase == 19 then
+            if lenof p == 1 then
+                c.phase = ready
+                action = ready
+            end if
+        else
+            action = page(c, p)
+        end if
+    end if
+    if action == failed then disconnect(c) end if
+end receive
+
+--- Find the first connectable peer advertising service in a legacy
+--- HCI LE Advertising Report event (event code first, no H4 prefix).
+--- Return the address-type offset followed by six address bytes.
+--- Return zero for malformed event framing or no match.
+public scan: (event: []u8, service: u16) -> (offset: usize) =
+    offset = 0
+    return when lenof event < 4 or event[0] <> 62 or usize(event[1]) <> lenof event - 2 or event[2] <> 2
+    mut i := usize(4)
+    mut match_at := usize(0)
+    for n in u8(0)..<event[3] do
+        return when lenof event - i < 10
+        size := usize(event[i + 8])
+        return when size > 31 or size > lenof event - i - 10
+        if match_at == 0 and event[i] == 0 and event[i + 1] <= 1 and advertises(event[i + 9..<i + 9 + size], service) then
+            match_at = i + 1
+        end if
+        i += 10 + size
+    end for
+    if i == lenof event then offset = match_at end if
+end scan

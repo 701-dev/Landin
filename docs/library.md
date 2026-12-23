@@ -4729,6 +4729,42 @@ alone.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-cache/main.ldn)
 
+## core/ble
+
+To monitor a Bluetooth LE peripheral, start a scan with your controller.
+Pass each legacy HCI LE Advertising Report event to `ble.scan` with the
+16-bit service UUID. For malformed events or no match, `ble.scan` returns
+zero. Otherwise the offset points to the address type and the next six
+bytes hold the address in controller order. If the controller already
+separates reports, use
+`ble.advertises` on the advertising data and check connectability yourself.
+A 16-bit UUID list must contain at least one UUID. A zero length ends
+the advertising data. The parser ignores any bytes after it as padding.
+
+Connect through the controller. Give each connection a separate
+`ble.client` and call `ble.discover` with the service and characteristic
+UUIDs. Send the first `count` bytes of `request` on the ATT bearer.
+Feed complete responses and notifications to `ble.receive` in order.
+Handle server-initiated ATT requests such as Exchange MTU in the caller.
+Keep them out of `ble.receive`, which expects a response or notification.
+
+* On `ble.send`, send the new request. Discovery walks characteristic
+  declarations and descriptors, then writes the client configuration.
+* On `ble.ready`, the peer has acknowledged the subscription.
+* On `ble.changed`, read the value from byte offset three to the end of
+  the incoming packet. Copy it before releasing the controller buffer.
+* On `ble.ignore`, keep waiting. On `ble.failed`, close the connection.
+
+Use one outstanding request per bearer and an ATT MTU of at most 247.
+The controller owns scanning, connections, security and packet assembly.
+The caller owns timeouts, peer selection and any queue. On timeout or
+disconnect, discard pending packets for that connection, call
+`ble.disconnect` and start discovery afresh after connecting. Handles
+can change even for the same peer. The [BlueZ test](../compiler/tests/ble/README.md)
+shows this with the Heart Rate service.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-ble/main.ldn)
+
 ## core/cdc
 
 Use `cdc.device` for a full-speed USB serial console. The controller

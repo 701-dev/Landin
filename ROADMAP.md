@@ -3640,7 +3640,7 @@ filtering and recovery after bus-off.
 
 ### R33.280 — Bluetooth
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Support Bluetooth Low Energy discovery and GATT notifications through
@@ -3648,6 +3648,12 @@ a supplied controller.
 
 Exit evidence: replay controller events and interoperate with a second
 device through disconnect, rediscovery and resubscription.
+
+Done: `core/ble` selects connectable advertisers and subscribes by
+16-bit UUID. Controller replay covers malformed reports, paged discovery
+and stale handles. A [BlueZ software peripheral](compiler/tests/ble/README.md)
+sent notifications before and after disconnect, with a different value
+handle and subscription descriptor on reconnection. No radio was used.
 
 ### R33.290 — Distributed RPC and discovery
 
