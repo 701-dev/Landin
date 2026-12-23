@@ -40,7 +40,7 @@ end complete
 --- Submit bytes[0..<used] to the device at area. Zero used means finished.
 public render: (scene: type is source, picture: scene, format: u8,
                 dirty: []rect, inout state: cursor, bytes: []mut u8)
-                -> (area: rect, used: usize) ! invalid | busy =
+               -> (area: rect, used: usize) ! invalid | busy =
     fail busy when state.pending
     fail invalid when format < mono or format > rgb565 or state.index > lenof dirty
     area = zeroed
