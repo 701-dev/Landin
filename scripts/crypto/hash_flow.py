@@ -33,6 +33,7 @@ KERNELS = {
 SCALAR_SECRETS = {
     "gcm_spread": (("u32",), (1,)),
     "gcm_shiftrows": (("u64",), (1,)),
+    "gcm_clmul": (("u64", "u64"), (1, 2)),
     "gcm_reverse": (("u64",), (1,)),
     "gcm_double": (("u32",), (1,)),
     "gcm_multiply": (("u32", "u32"), (1, 2)),

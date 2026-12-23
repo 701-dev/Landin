@@ -471,6 +471,8 @@ package body Landin.Tests.Targets_Suite is
       use type L.Feature;
       use type L.Feature_Level;
       use type L.Level_List;
+      RiscV_Levels : constant L.Level_List :=
+        L.Family_Levels (RV32) & L.Family_Levels (Linux_RV64);
 
       function At_Level (Facts : Target_Facts; Name : String)
         return L.Feature_Level is (L.Level_Named (Facts, Name));
@@ -658,7 +660,7 @@ package body Landin.Tests.Targets_Suite is
         (Item, Holds (RV32, "rv32imac_zbb_zbkb"),
          "i m a c zicsr zifencei zbkb zbb",
          "the Hazard3 ISA adds Zbb and Zbkb to rv32imac");
-      for Level of L.Family_Levels (RV32) & L.Family_Levels (Linux_RV64) loop
+      for Level of RiscV_Levels loop
          declare
             Name : constant String := L.Name (Level);
          begin

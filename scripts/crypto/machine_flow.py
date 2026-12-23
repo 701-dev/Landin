@@ -69,7 +69,7 @@ AEAD = {
         "core.chacha." + k for k in (*AEAD_KERNELS["chacha"], "chacha_rounds", "seal", "open")) + (
         "core.mem.equal_constant_time",),
     FIXTURES / "library-shared-gcm/main.ldn": tuple(
-        "core.gcm." + k for k in (*AEAD_KERNELS["gcm"], *WIDE_GCM, "seal", "open")),
+        "core.gcm." + k for k in (*AEAD_KERNELS["gcm"], *WIDE_GCM, "gcm_clmul", "seal", "open")),
 }
 CURVE = {
     Path("scripts/crypto/curve.ldn"): (
@@ -584,6 +584,9 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+AES_LEVELS = {"x86-64-v3-crypto", "armv8-a+crypto", "armv8-a+crypto+sha3"}
+
+
 def check_chacha_xor(level, body):
     """Distinguish a full-block XOR from register clearing at return."""
     if level in ("x86-64-v1", "x86-64-v2"):
@@ -613,6 +616,14 @@ def check_source(refine, source, names, target, level, profile, work, inventory)
         if name not in routines_:
             raise M.Refusal(f"{target} {level} {profile}: no routine {name}")
         body = isa.function(code, symbols, name)
+        if name in ("core.gcm.gcm_encrypt", "core.gcm.gcm_clmul") and level in AES_LEVELS:
+            if name == "core.gcm.gcm_encrypt":
+                required = ("aesenc", "aesenclast") if level.startswith("x86") else ("aese", "aesmc")
+            else:
+                required = ("pclmulqdq",) if level.startswith("x86") else ("pmull",)
+            for op in required:
+                if not re.search(rf"^\s*{op}\s", body, re.M):
+                    raise M.Refusal(f"{level}: {name} lacks {op}")
         if name == "core.chacha.chacha_xor" and profile == "speed/auto":
             check_chacha_xor(level, body)
         try:
@@ -698,6 +709,12 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                 selected = names
                 if config[0] not in GCM_TARGETS:
                     selected = tuple(n for n in names if n not in wide_names)
+                if config[1] in AES_LEVELS:
+                    selected = tuple(n for n in selected if n not in {
+                        "core.gcm.gcm_mix", "core.gcm.gcm_spread", "core.gcm.gcm_transpose",
+                        "core.gcm.gcm_shiftrows"})
+                else:
+                    selected = tuple(n for n in selected if n != "core.gcm.gcm_clmul")
                 omit = ("core.chacha.chacha_quarter" if config[0] in WIDE_TARGETS
                         else "core.chacha.chacha_rounds")
                 selected = tuple(n for n in selected if n != omit)

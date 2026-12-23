@@ -308,6 +308,12 @@ def decode(line):
     stem, suffix = base(mn)
     bits = mnemonic_width(mn, operands)
 
+    if mn in ("aesenc", "aesenclast", "pshufb", "pclmulqdq"):
+        source, dest = operands[-2:]
+        if source[0] != "reg" or dest[0] != "reg":
+            raise M.Refusal(line)
+        return [M.Op("alu", dst=dest[1], srcs=(dest[1], source[1]), detail="vector")]
+
     # Vector moves and the few vector operations a fill uses.
     if mn in ("vmovdqu", "movdqu", "vmovupd", "movupd", "vmovdqa", "movdqa", "vmovups",
               "movups", "vmovaps", "movaps", "vmovd", "movd", "vmovq"):

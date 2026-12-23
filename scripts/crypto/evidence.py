@@ -211,12 +211,18 @@ def machine_check(args, levels):
     print(machine_flow.table(rows, EXPECTED_PROFILES), flush=True)
     keys = [(t, l, p) for t, ls in levels.items() for l in ls for p in EXPECTED_PROFILES]
     counts = {key: rows.get(key, [0, 0])[0] for key in keys if key in rows}
-    complete_aead(counts, keys, MACHINE_ROUTINES, "emitted-code routines")
+    # Hardware AES uses one CLMUL routine in place of four portable helpers.
+    crypto = [k for k in keys if k[1] in machine_flow.AES_LEVELS]
+    if crypto:
+        complete({k: counts.pop(k) for k in crypto if k in counts}, crypto,
+                 MACHINE_ROUTINES + 1, "hardware AES routines")
+    complete_aead(counts, [k for k in keys if k[1] not in machine_flow.AES_LEVELS],
+                  MACHINE_ROUTINES, "emitted-code routines")
     if failures:
         raise ValueError(f"{failures} routine(s) failed or could not be checked")
     return (f"{MACHINE_ROUTINES} shared and 4 x86-64/arm64 routines on {len(levels)} targets at "
             f"{sum(len(v) for v in levels.values())} levels by {len(EXPECTED_PROFILES)} profiles, "
-            f"{sum(counts.values())} checks")
+            f"{sum(row[0] for row in rows.values())} checks")
 
 
 def machine_flow_check(args):
