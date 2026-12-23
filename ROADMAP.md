@@ -3960,7 +3960,7 @@ firmware selection and documentation findings. Gate run 51297489569 passed.
 
 ### R33.360 — Address configuration and reliable streams
 
-Status: planned
+Status: active
 Depends on: R33.250
 
 Add ARP, DHCP and TCP to the embedded provider with explicit buffer limits.
