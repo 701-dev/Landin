@@ -3830,7 +3830,7 @@ limits, in-flight release and cleanup after device loss. Gate run
 
 ### R33.343 — Native accelerated rendering
 
-Status: planned
+Status: active
 Depends on: R33.340, R33.342
 
 Implement the selected provider for surfaces and offscreen images.
