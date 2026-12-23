@@ -3595,7 +3595,7 @@ Gate 51201697615 and boards 51201710499 passed.
 
 ### R33.260 — USB device support
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Implement enumeration and a CDC serial device over a controller interface.

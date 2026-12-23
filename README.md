@@ -375,7 +375,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.260 — USB device support (planned).**
+**Current roadmap work: R33.260 — USB device support.**
 
 ## Questions, bugs and ideas
 
