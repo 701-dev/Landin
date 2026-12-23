@@ -2478,7 +2478,8 @@ remaining Xtensa shift work. Gate run 51449536748 passed.
 
 ### R29.150 — Cryptography and hash peripherals on physical boards
 
-Status: active
+Status: blocked
+Blocked because: Q-1509 asks whether the seven-board comparisons and slot refusals suffice without a provisioned ESP HMAC test key.
 Depends on: R29.140
 Review: required
 
