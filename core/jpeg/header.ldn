@@ -1,0 +1,73 @@
+number: (data: []u8, at: usize) -> (n: usize) =
+    n = usize(data[at]) * 256 + usize(data[at + 1])
+end number
+
+marker: (data: []u8, inout at: usize) -> (kind: u8) ! invalid =
+    fail invalid when at == lenof data or data[at] <> 255
+    loop do
+        inc at
+        fail invalid when at == lenof data
+        break when data[at] <> 255
+    end loop
+    kind = data[at]
+    inc at
+end marker
+
+segment: type = struct
+    kind: u8
+    start: usize
+    stop: usize
+end segment
+
+next: (data: []u8, inout at: usize) -> (s: segment) ! invalid | unsupported =
+    s.kind = try marker(data, at)
+    fail invalid when s.kind == 0 or (s.kind >= 0xd0 and s.kind <= 0xd9)
+    fail unsupported when s.kind < 0xc0
+    fail invalid when lenof data - at < 2
+    n := number(data, at)
+    fail invalid when n < 2 or n > lenof data - at
+    s.start = at + 2
+    at += n
+    s.stop = at
+end next
+
+frame: (bytes: []u8) -> (info: image) ! invalid | unsupported | limit =
+    fail invalid when lenof bytes < 6
+    fail unsupported when bytes[0] <> 8
+    info.height = number(bytes, 1)
+    info.width = number(bytes, 3)
+    info.channels = usize(bytes[5])
+    fail invalid when lenof bytes <> 6 + 3 * info.channels or info.channels == 0
+    fail unsupported when info.channels <> 1 and info.channels <> 3
+    try shape(info)
+    for c in usize(0)..<info.channels do
+        at := 6 + 3 * c
+        fail unsupported when info.channels == 3 and usize(bytes[at]) <> c + 1
+        factors := bytes[at + 1]
+        if info.channels == 1 then
+            fail invalid when factors / 16 < 1 or factors / 16 > 4
+            fail invalid when factors % 16 < 1 or factors % 16 > 4
+        elsif c == 0 then
+            fail unsupported when factors <> 0x11 and factors <> 0x21 and factors <> 0x22 and factors <> 0x12
+        else
+            fail unsupported when factors <> 0x11
+        end if
+        fail invalid when bytes[at + 2] > 3
+    end for
+end frame
+
+--- Read through the first baseline frame header. Color uses JFIF component
+--- identifiers 1, 2 and 3. This does not check tables or scan data.
+public header: (data: []u8) -> (info: image) ! invalid | unsupported | limit =
+    fail invalid when lenof data < 2 or number(data, 0) <> 0xffd8
+    mut at: usize = 2
+    loop do
+        s := try next(data, at)
+        if s.kind == 0xc0 then
+            info = try frame(data[s.start..<s.stop])
+            return
+        end if
+        fail invalid when s.kind == 0xda
+        fail unsupported when s.kind >= 0xc1 and s.kind <= 0xcf and s.kind <> 0xc4
+    end loop
+end header

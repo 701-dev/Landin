@@ -1,0 +1,166 @@
+writer: type = struct
+    bytes: []mut u8
+    used: usize
+    bits: usize
+    pending: usize
+end writer
+
+put: (inout w: writer, byte: usize) -> none ! limit =
+    fail limit when w.used == lenof w.bytes
+    w.bytes[w.used] = u8(byte)
+    inc w.used
+end put
+
+word: (inout w: writer, value: usize) -> none ! limit =
+    try put(w, value >> 8)
+    try put(w, value & 255)
+end word
+
+jfif: []u8 = "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+
+prefix: (inout w: writer, info: image) -> none ! limit =
+    for byte in jfif do try put(w, usize(byte)) end for
+    try word(w, 0xffdb)
+    try word(w, 67)
+    try put(w, 0)
+    for i in 0..<64 do
+        _ = i
+        try put(w, quant_step)
+    end for
+    try word(w, 0xffc0)
+    try word(w, 8 + info.channels * 3)
+    try put(w, 8)
+    try word(w, info.height)
+    try word(w, info.width)
+    try put(w, info.channels)
+    for c in usize(1)..<info.channels + 1 do
+        try put(w, c)
+        try word(w, 0x1100)
+    end for
+    -- Canonical DC categories 0..11 at four bits. AC EOB is 00,
+    -- ZRL is 01000000 and the 160 run/size pairs follow at eight bits.
+    try word(w, 0xffc4)
+    try word(w, 2 + 17 + 12 + 17 + 162)
+    try put(w, 0)
+    for i in 1..<17 do
+        if i == 4 then try put(w, 12) else try put(w, 0) end if
+    end for
+    for i in usize(0)..<12 do try put(w, i) end for
+    try put(w, 16)
+    for i in 1..<17 do
+        if i == 2 then try put(w, 1)
+        elsif i == 8 then try put(w, 161)
+        else try put(w, 0)
+        end if
+    end for
+    try word(w, 0x00f0)
+    for run in usize(0)..<16 do
+        for size in usize(1)..<11 do try put(w, run * 16 + size) end for
+    end for
+    try word(w, 0xffda)
+    try word(w, 6 + info.channels * 2)
+    try put(w, info.channels)
+    for c in usize(1)..<info.channels + 1 do
+        try put(w, c)
+        try put(w, 0)
+    end for
+    try put(w, 0)
+    try word(w, 0x3f00)
+end prefix
+
+send: (inout w: writer, bits: usize, count: usize) -> none ! limit =
+    w.bits = (w.bits << count) | bits
+    w.pending += count
+    while w.pending >= 8 do
+        w.pending -= 8
+        byte := w.bits >> w.pending
+        try put(w, byte)
+        if byte == 255 then try put(w, 0) end if
+        w.bits = w.bits & ((usize(1) << w.pending) - 1)
+    end while
+end send
+
+coefficient: (inout w: writer, dc: bool, run: usize, value: i32) -> none ! limit =
+    mut magnitude := value
+    if value < 0 then magnitude = -value end if
+    mut width: usize = 0
+    mut n := usize(magnitude)
+    while n > 0 do
+        inc width
+        n = n >> 1
+    end while
+    if dc then try send(w, width, 4)
+    else try send(w, 64 + run * 10 + width, 8)
+    end if
+    mut bits := usize(magnitude)
+    if value < 0 then bits = (usize(1) << width) - 1 - bits end if
+    try send(w, bits, width)
+end coefficient
+
+compress: (inout w: writer, block: []i32, prior: i32) -> none ! limit =
+    try coefficient(w, true, 0, block[0] - prior)
+    mut run: usize = 0
+    for i in usize(1)..<64 do
+        v := block[zigzag[i]]
+        if v == 0 then
+            inc run
+        else
+            while run >= 16 do
+                try send(w, 64, 8)
+                run -= 16
+            end while
+            try coefficient(w, false, run, v)
+            run = 0
+        end if
+    end for
+    if run > 0 then try send(w, 0, 2) end if
+end compress
+
+-- JFIF full-range YCbCr, already centered for the forward transform.
+-- Chroma bias is 128 * 65536 + 32767 to round the upper extreme to 255.
+sample: (pixels: []u8, at: usize, channels: usize, c: usize) -> (v: i32) =
+    r := i32(pixels[at])
+    if channels == 1 then
+        v = r - 128
+        return
+    end if
+    g := i32(pixels[at + 1])
+    b := i32(pixels[at + 2])
+    if c == 0 then v = (19595 * r + 38470 * g + 7471 * b + 32768) / 65536 - 128
+    elsif c == 1 then v = (32768 * b - 11059 * r - 21709 * g + 8421375) / 65536 - 128
+    else v = (32768 * r - 27439 * g - 5329 * b + 8421375) / 65536 - 128
+    end if
+end sample
+
+--- Write an 8-bit baseline JFIF with a uniform quantization step of 2.
+--- RGB uses 4:4:4. Use separate buffers. Discard partial output on failure.
+public encode: (info: image, pixels: []u8, stride: usize, data: []mut u8)
+               -> (used: usize) ! invalid | limit =
+    try layout(info, stride, lenof pixels)
+    mut w: writer = (bytes: data, used: 0, bits: 0, pending: 0)
+    try prefix(w, info)
+    mut prior: [3]i32 = zeroed
+    mut block: [64]i32 = zeroed
+    for by in usize(0)..<(info.height + 7) / 8 do
+        for bx in usize(0)..<(info.width + 7) / 8 do
+            for c in usize(0)..<info.channels do
+                for i in usize(0)..<64 do
+                    mut x := bx * 8 + i % 8
+                    mut y := by * 8 + i / 8
+                    if x >= info.width then x = info.width - 1 end if
+                    if y >= info.height then y = info.height - 1 end if
+                    block[i] = sample(pixels, y * stride + x * info.channels, info.channels, c)
+                end for
+                transform(block, false)
+                try compress(w, block, prior[c])
+                prior[c] = block[0]
+            end for
+        end for
+    end for
+    if w.pending > 0 then
+        pad := 8 - w.pending
+        try send(w, (usize(1) << pad) - 1, pad)
+    end if
+    try word(w, 0xffd9)
+    used = w.used
+end encode

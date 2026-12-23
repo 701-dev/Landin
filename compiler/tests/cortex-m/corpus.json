@@ -1259,6 +1259,9 @@
     "runtime/cmp-siphash-vectors": {
       "mode": "execute"
     },
+    "runtime/codec-bmp": {
+      "mode": "execute"
+    },
     "runtime/codec-cbor": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -1278,6 +1281,11 @@
       "mode": "execute",
       "profile_limit": "selected-image",
       "reason": "The retained tree and immediate CSV round trips exceed 32 KiB of flash at none/off. The optimized profiles fit."
+    },
+    "runtime/codec-jpeg": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The baseline JPEG round trip exceeds the reference flash by 9,904 bytes at none/off. The optimized profiles fit. The frame header alone runs in runtime/library-shared-jpeg."
     },
     "runtime/codec-json": {
       "mode": "execute",
@@ -1306,6 +1314,9 @@
       "reason": "The decoder uses a static 32 KiB history, beyond the constrained reference RAM. The header parser runs in runtime/library-shared-png."
     },
     "runtime/codec-protobuf": {
+      "mode": "execute"
+    },
+    "runtime/codec-qoi": {
       "mode": "execute"
     },
     "runtime/codec-toml": {
@@ -3985,6 +3996,9 @@
     "runtime/library-shared-blake3": {
       "mode": "execute"
     },
+    "runtime/library-shared-bmp": {
+      "mode": "execute"
+    },
     "runtime/library-shared-cache": {
       "mode": "execute"
     },
@@ -4102,6 +4116,9 @@
     "runtime/library-shared-iter": {
       "mode": "execute"
     },
+    "runtime/library-shared-jpeg": {
+      "mode": "execute"
+    },
     "runtime/library-shared-json": {
       "mode": "execute"
     },
@@ -4174,6 +4191,9 @@
         }
       }
     },
+    "runtime/library-shared-pixels": {
+      "mode": "execute"
+    },
     "runtime/library-shared-plots": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -4189,6 +4209,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-protobuf": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-qoi": {
       "mode": "execute"
     },
     "runtime/library-shared-random": {

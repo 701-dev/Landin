@@ -1,0 +1,122 @@
+import core/qoi
+
+-- phoboslab/qoi@ffb2d2cb74a1de60819b21b939f7209aa53e91c1 qoi_encode
+-- produced sample. Its qoi_decode produced 63 opaque black pixels
+-- followed by tail. The stream uses all six opcodes, and its first
+-- run spans several rows and hits the 62-pixel limit.
+sample: []u8 = "\x71\x6f\x69\x66\x00\x00\x00\x05\x00\x00\x00\x0e\x04\x01\xfd\xc0\x55\xab\x97\xfe\xc9\x64\x0a\xff\xc9\x64\x0a\x11\x0a\x10\xc0\x00\x00\x00\x00\x00\x00\x00\x01"
+tail: []u8 = "\xff\xff\xff\xff\x0b\x0a\x09\xff\xc9\x64\x0a\xff\xc9\x64\x0a\x11\xc9\x64\x0a\xff\xc9\x64\x0a\x11\xc9\x64\x0a\x11"
+huge: []u8 = "qoif\xff\xff\xff\xff\xff\xff\xff\xff\x04\x00"
+short_luma: []u8 = "qoif\x00\x00\x00\x01\x00\x00\x00\x01\x04\x00\xab\x00\x00\x00\x00\x00\x00\x00\x01"
+short_rgba: []u8 = "qoif\x00\x00\x00\x01\x00\x00\x00\x01\x04\x00\xff\x10\x20\x30\x00\x00\x00\x00\x00\x00\x00\x01"
+
+invalid_stream: (data: []u8) -> (ok: bool) =
+    mut pixels: [319]u8 = zeroed
+    ok = false
+    _ = qoi.decode(data, pixels, 23) else (e)
+        ok = e == qoi.invalid
+    end
+end invalid_stream
+
+limited_decode: (stride: usize, capacity: usize) -> (ok: bool) =
+    mut pixels: [319]u8 = zeroed
+    ok = false
+    _ = qoi.decode(sample, pixels[0..<capacity], stride) else (e)
+        ok = e == qoi.limit
+    end
+end limited_decode
+
+limited_header: () -> (ok: bool) =
+    ok = false
+    _ = qoi.header(huge) else (e)
+        ok = e == qoi.limit
+    end
+end limited_header
+
+-- An independently verified RGBA stream in a buffer with three padding
+-- bytes between rows and none after the last row.
+rgba: () -> (ok: bool) =
+    mut pixels: [319]u8 = zeroed
+    mut data: [64]u8 = zeroed
+    ok = false
+    for i in usize(0)..<lenof pixels do pixels[i] = 77 end for
+    info := qoi.decode(sample, pixels, 23) else begin return end
+    return when info.width <> 5 or info.height <> 14 or info.channels <> 4 or info.colorspace <> 1
+    for i in usize(0)..<lenof pixels do
+        column := i % 23
+        if column >= 20 then
+            return when pixels[i] <> 77
+        else
+            n := (i / 23) * 20 + column
+            if n >= 63 * 4 then
+                return when pixels[i] <> tail[n - 63 * 4]
+            elsif n % 4 == 3 then
+                return when pixels[i] <> 255
+            else
+                return when pixels[i] <> 0
+            end if
+        end if
+    end for
+    n := qoi.encode(info, pixels, 23, data[0..<lenof sample]) else begin return end
+    return when n <> lenof sample
+    for i in usize(0)..<n do return when data[i] <> sample[i] end for
+    _ = qoi.encode(info, pixels, 23, data[0..<n - 1]) else (e)
+        ok = e == qoi.limit
+    end
+end rgba
+
+rgb: () -> (ok: bool) =
+    info: qoi.image = (width: 2, height: 2, channels: 3, colorspace: 0)
+    pixels: [16]u8 = [201, 2, 255, 201, 2, 255, 99, 99,
+                      10, 9, 8, 201, 2, 255, 99, 99]
+    mut decoded: [16]u8 = zeroed
+    mut data: [48]u8 = zeroed
+    ok = false
+    n := qoi.encode(info, pixels, 8, data) else begin return end
+    result := qoi.decode(data[0..<n], decoded, 8) else begin return end
+    return when result.width <> 2 or result.height <> 2 or result.channels <> 3 or result.colorspace <> 0
+    for i in usize(0)..<lenof pixels do
+        if i % 8 < 6 then
+            return when decoded[i] <> pixels[i]
+        else
+            return when decoded[i] <> 0
+        end if
+    end for
+    ok = true
+end rgb
+
+public main: () -> (code: i32) =
+    code = 1
+    info := qoi.header(sample[0..<14]) else begin return end
+    return when info.width <> 5 or info.height <> 14 or info.channels <> 4 or info.colorspace <> 1
+    code = 2
+    return when not rgba()
+    code = 3
+    return when not rgb()
+    code = 4
+    return when not limited_header() or not limited_decode(19, 319)
+    return when not limited_decode(23, 318) or not limited_decode(0 -% usize(1), 319)
+    code = 5
+    return when not invalid_stream(short_luma) or not invalid_stream(short_rgba)
+    for i in usize(0)..<lenof sample do
+        return when not invalid_stream(sample[0..<i])
+    end for
+    code = 6
+    mut malformed: [40]u8 = zeroed
+    for i in usize(0)..<lenof sample do malformed[i] = sample[i] end for
+    -- Change magic, set width to zero, change channel and colorspace
+    -- codes, overflow the declared last run, or damage the marker.
+    positions: [6]usize = [0, 7, 12, 13, 30, lenof sample - 1]
+    changes: [6]u8 = [0, 0, 2, 2, 0xc1, 0]
+    for i in usize(0)..<6 do
+        at := positions[i]
+        malformed[at] = changes[i]
+        return when not invalid_stream(malformed[0..<lenof sample])
+        malformed[at] = sample[at]
+    end for
+    -- Insert a byte between the final opcode and marker.
+    malformed[lenof sample - 1] = 0
+    malformed[lenof sample] = 1
+    return when not invalid_stream(malformed)
+    code = 42
+end main

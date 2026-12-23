@@ -1,0 +1,8 @@
+import core/jpeg
+
+public main: () -> (code: i32) =
+    code = 1
+    frame := jpeg.header("\xff\xd8\xff\xc0\x00\x0b\x08\x00\x02\x00\x03\x01\x01\x11\x00") else begin return end
+    return when frame.width <> 3 or frame.height <> 2 or frame.channels <> 1
+    code = 42
+end main

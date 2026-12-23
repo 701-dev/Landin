@@ -1,0 +1,263 @@
+-- Keep offsets into the input. Zero denotes an absent table.
+tables: type = struct
+    quant: [4]usize
+    dc: [2]usize
+    ac: [2]usize
+    interval: usize
+end tables
+
+quantization: (inout t: tables, data: []u8, s: segment) -> none ! invalid | unsupported =
+    mut at := s.start
+    fail invalid when at == s.stop
+    while at < s.stop do
+        id := usize(data[at])
+        fail unsupported when id >= 16
+        fail invalid when id > 3 or s.stop - at < 65
+        inc at
+        t.quant[id] = at
+        for i in at..<at + 64 do fail invalid when data[i] == 0 end for
+        at += 64
+    end while
+end quantization
+
+huffman: (inout t: tables, data: []u8, s: segment) -> none ! invalid =
+    mut at := s.start
+    fail invalid when at == s.stop
+    while at < s.stop do
+        fail invalid when s.stop - at < 17
+        id := usize(data[at])
+        inc at
+        if id < 2 then t.dc[id] = at
+        elsif id == 16 or id == 17 then t.ac[id - 16] = at
+        else fail invalid
+        end if
+        mut n: usize = 0
+        mut room: usize = 1
+        for i in at..<at + 16 do
+            count := usize(data[i])
+            room *= 2
+            -- All ones is reserved for padding.
+            fail invalid when count >= room
+            room -= count
+            n += count
+        end for
+        at += 16
+        fail invalid when n == 0 or n > 256 or n > s.stop - at
+        for i in at..<at + n do
+            v := data[i]
+            if id < 2 then fail invalid when v > 11
+            else
+                fail invalid when (v & 15) > 10
+                fail invalid when (v & 15) == 0 and v <> 0 and v <> 0xf0
+            end if
+        end for
+        at += n
+    end while
+end huffman
+
+component: type = struct
+    dc: usize
+    ac: usize
+    quant: usize
+end component
+
+scan: type = struct
+    parts: [3]component
+    across: usize
+    down: usize
+    interval: usize
+    start: usize
+end scan
+
+parameters: (data: []u8, info: image) -> (result: scan) ! invalid | unsupported =
+    mut t: tables = zeroed
+    mut sof: usize = 0
+    mut at: usize = 2
+    result = zeroed
+    loop do
+        s := try next(data, at)
+        if s.kind == 0xdb then try quantization(t, data, s)
+        elsif s.kind == 0xc4 then try huffman(t, data, s)
+        elsif s.kind == 0xdd then
+            fail invalid when s.stop - s.start <> 2
+            t.interval = number(data, s.start)
+        elsif s.kind == 0xc0 then
+            -- header already validated the first SOF and its extent.
+            fail invalid when sof <> 0
+            sof = s.start
+        elsif s.kind == 0xda then
+            fail invalid when sof == 0 or s.stop - s.start < 4
+            fail unsupported when usize(data[s.start]) <> info.channels
+            fail invalid when s.stop - s.start <> 4 + 2 * info.channels
+            fail invalid when number(data, s.stop - 3) <> 63 or data[s.stop - 1] <> 0
+            result.start = at
+            result.interval = t.interval
+            -- T.81 A.2.1: a non-interleaved MCU is one data unit.
+            if info.channels == 1 then
+                result.across = 1
+                result.down = 1
+            else
+                result.across = usize(data[sof + 7]) / 16
+                result.down = usize(data[sof + 7]) % 16
+            end if
+            for c in usize(0)..<info.channels do
+                part := sof + 6 + c * 3
+                field := s.start + 1 + c * 2
+                fail unsupported when data[field] <> data[part]
+                id := usize(data[field + 1])
+                fail invalid when id / 16 > 1 or id % 16 > 1
+                dc := t.dc[id / 16]
+                ac := t.ac[id % 16]
+                q := t.quant[usize(data[part + 2])]
+                fail invalid when dc == 0 or ac == 0 or q == 0
+                result.parts[c] = (dc: dc, ac: ac, quant: q)
+            end for
+            return
+        elsif s.kind == 0xee and s.stop - s.start >= 12 then
+            -- Adobe transform zero can signal direct RGB components.
+            if number(data, s.start) == 0x4164 and number(data, s.start + 2) == 0x6f62 and data[s.start + 4] == 101 then
+                fail unsupported when info.channels == 3 and data[s.start + 11] <> 1
+            end if
+        else
+            fail unsupported when s.kind <> 0xfe and (s.kind < 0xe0 or s.kind > 0xef)
+        end if
+    end loop
+end parameters
+
+reader: type = struct
+    at: usize
+    bits: usize
+    left: usize
+end reader
+
+take: (inout r: reader, data: []u8, width: usize) -> (value: usize) ! invalid =
+    while r.left < width do
+        fail invalid when r.at == lenof data
+        byte := usize(data[r.at])
+        inc r.at
+        if byte == 255 then
+            fail invalid when r.at == lenof data or data[r.at] <> 0
+            inc r.at
+        end if
+        r.bits = r.bits * 256 + byte
+        r.left += 8
+    end while
+    r.left -= width
+    value = r.bits >> r.left
+    r.bits = r.bits & ((usize(1) << r.left) - 1)
+end take
+
+boundary: (inout r: reader, data: []u8, expected: u8) -> none ! invalid =
+    fail invalid when r.bits <> (usize(1) << r.left) - 1
+    r.bits = 0
+    r.left = 0
+    fail invalid when try marker(data, r.at) <> expected
+end boundary
+
+symbol: (inout r: reader, data: []u8, table: usize) -> (v: usize) ! invalid =
+    mut offset: usize = 0
+    mut index := table + 16
+    for i in table..<table + 16 do
+        bit := try take(r, data, 1)
+        offset = offset * 2 + bit
+        count := usize(data[i])
+        if offset < count then
+            v = usize(data[index + offset])
+            return
+        end if
+        offset -= count
+        index += count
+    end for
+    fail invalid
+end symbol
+
+amplitude: (inout r: reader, data: []u8, width: usize) -> (v: i32) ! invalid =
+    bits := try take(r, data, width)
+    size := usize(1) << width
+    v = i32(bits)
+    if bits < size / 2 then v -= i32(size - 1) end if
+end amplitude
+
+expand: (inout r: reader, data: []u8, part: component, inout prior: i32, block: []mut i32)
+        -> none ! invalid =
+    width := try symbol(r, data, part.dc)
+    prior += try amplitude(r, data, width)
+    fail invalid when prior < -1024 or prior > 1023
+    block[0] = prior * i32(data[part.quant])
+    for i in usize(1)..<64 do block[i] = 0 end for
+    mut k: usize = 1
+    while k < 64 do
+        pair := try symbol(r, data, part.ac)
+        break when pair == 0
+        k += pair / 16
+        fail invalid when k >= 64
+        -- ZRL has width zero and advances by sixteen places.
+        v := try amplitude(r, data, pair % 16)
+        block[zigzag[k]] = v * i32(data[part.quant + k])
+        inc k
+    end while
+    transform(block, true)
+end expand
+
+rgb: (pixels: []mut u8, at: usize) -> none =
+    y := i32(pixels[at])
+    cb := i64(pixels[at + 1]) - 128
+    cr := i64(pixels[at + 2]) - 128
+    pixels[at] = clamp(y + rounded(91881 * cr, 65536))
+    pixels[at + 1] = clamp(y - rounded(22554 * cb + 46802 * cr, 65536))
+    pixels[at + 2] = clamp(y + rounded(116130 * cb, 65536))
+end rgb
+
+--- Decode one 8-bit baseline scan to separate strided storage. Color
+--- accepts 1x1, 2x1, 1x2 or 2x2 luma with 1x1 chroma, expanded by nearest
+--- neighbor. Discard partial output on failure.
+public decode: (data: []u8, pixels: []mut u8, stride: usize) -> none ! invalid | unsupported | limit =
+    info := try header(data)
+    try layout(info, stride, lenof pixels)
+    scan_info := try parameters(data, info)
+    mut r: reader = (at: scan_info.start, bits: 0, left: 0)
+    mut prior: [3]i32 = zeroed
+    mut block: [64]i32 = zeroed
+    mut restart: usize = 0
+    mut count: usize = 0
+    width := scan_info.across * 8
+    height := scan_info.down * 8
+    for my in usize(0)..<(info.height + height - 1) / height do
+        for mx in usize(0)..<(info.width + width - 1) / width do
+            if scan_info.interval > 0 and count == scan_info.interval then
+                try boundary(r, data, u8(0xd0 + restart))
+                restart = (restart + 1) % 8
+                prior = zeroed
+                count = 0
+            end if
+            inc count
+            -- Stage the components in the destination until Cr arrives.
+            for c in usize(0)..<info.channels do
+                mut sx := scan_info.across
+                mut sy := scan_info.down
+                if c == 0 then
+                    sx = 1
+                    sy = 1
+                end if
+                for by in usize(0)..<scan_info.down / sy do
+                    for bx in usize(0)..<scan_info.across / sx do
+                        try expand(r, data, scan_info.parts[c], prior[c], block)
+                        for dy in usize(0)..<8 * sy do
+                            y := my * height + by * 8 + dy
+                            break when y >= info.height
+                            for dx in usize(0)..<8 * sx do
+                                x := mx * width + bx * 8 + dx
+                                break when x >= info.width
+                                at := y * stride + x * info.channels
+                                pixels[at + c] = clamp(block[dy / sy * 8 + dx / sx] + 128)
+                                if c == 2 then rgb(pixels, at) end if
+                            end for
+                        end for
+                    end for
+                end for
+            end for
+        end for
+    end for
+    try boundary(r, data, 0xd9)
+    fail invalid when r.at <> lenof data
+end decode

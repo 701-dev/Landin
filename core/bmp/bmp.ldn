@@ -1,0 +1,148 @@
+--- malformed bitmap header or incomplete pixel data
+public invalid: atom
+--- unsupported bitmap header, color depth or compression
+public unsupported: atom
+--- insufficient storage, invalid stride or oversized image
+public limit: atom
+
+--- Top-to-bottom rows of RGB bytes. Channels is always three.
+public image: type = struct
+    width: usize
+    height: usize
+    channels: usize
+end image
+
+file_header: usize = 14
+dib_header: usize = 40
+header_size: usize = file_header + dib_header
+max_file_size: usize = 0xffffffff
+max_dimension: usize = 0x7fffffff
+
+bitmap: type = struct
+    info: image
+    offset: usize
+    length: usize
+    pitch: usize
+    top_down: bool
+end bitmap
+
+word: (data: []u8, at: usize) -> (value: u32) =
+    value = 0
+    for i in usize(0)..<4 do
+        value = value | (u32(data[at + i]) << u32(i * 8))
+    end for
+end word
+
+store: (data: []mut u8, at: usize, value: u32) -> none =
+    for i in usize(0)..<4 do
+        data[at + i] = u8((value >> u32(i * 8)) & 255)
+    end for
+end store
+
+pitch_of: (info: image) -> (pitch: usize) ! invalid | limit =
+    fail invalid when info.width == 0 or info.height == 0 or info.channels <> 3
+    fail limit when info.width > max_dimension or info.height > max_dimension
+    fail limit when info.width > (max_file_size - 3) / 3
+    pitch = (info.width * 3 + 3) & ~usize(3)
+end pitch_of
+
+--- Number of bytes in the file written by encode, including row padding.
+public encoded_size: (info: image) -> (size: usize) ! invalid | limit =
+    pitch := try pitch_of(info)
+    fail limit when info.height > (max_file_size - header_size) / pitch
+    size = header_size + pitch * info.height
+end encoded_size
+
+read_header: (data: []u8) -> (file: bitmap) ! invalid | unsupported | limit =
+    fail invalid when lenof data < 18
+    fail invalid when data[0] <> 66 or data[1] <> 77
+    fail unsupported when word(data, 14) <> u32(dib_header)
+    fail invalid when lenof data < header_size
+    fail invalid when word(data, 6) <> 0 or data[26] <> 1 or data[27] <> 0
+    fail unsupported when data[28] <> 24 or data[29] <> 0 or word(data, 30) <> 0
+    width := word(data, 18)
+    raw_height := word(data, 22)
+    fail invalid when width == 0 or width > u32(max_dimension) or raw_height == 0
+    fail invalid when raw_height == 0x80000000
+    file.top_down = raw_height > u32(max_dimension)
+    mut height := raw_height
+    if file.top_down then height = 0 -% raw_height end if
+    file.info = (width: usize(width), height: usize(height), channels: 3)
+    file.pitch = try pitch_of(file.info)
+    file.offset = usize(word(data, 10))
+    file.length = usize(word(data, 2))
+    fail invalid when file.offset < header_size or file.offset > file.length
+    fail invalid when usize(word(data, 46)) > (file.offset - header_size) / 4
+    fail limit when file.info.height > (max_file_size - file.offset) / file.pitch
+    fail invalid when file.info.height > (file.length - file.offset) / file.pitch
+    declared := usize(word(data, 34))
+    fail invalid when declared <> 0 and declared <> file.info.height * file.pitch
+end read_header
+
+--- Read a Windows BITMAPINFOHEADER for an uncompressed 24-bit BMP.
+--- The slice can contain just the headers.
+public header: (data: []u8) -> (info: image) ! invalid | unsupported | limit =
+    file := try read_header(data)
+    info = file.info
+end header
+
+check_stride: (info: image, stride: usize, capacity: usize) -> none ! limit =
+    row := info.width * 3
+    fail limit when stride < row or capacity < row
+    fail limit when info.height - 1 > (capacity - row) / stride
+end check_stride
+
+swap_red_blue: (source: []u8, destination: []mut u8, width: usize) -> none =
+    for x in usize(0)..<width do
+        at := x * 3
+        destination[at] = source[at + 2]
+        destination[at + 1] = source[at + 1]
+        destination[at + 2] = source[at]
+    end for
+end swap_red_blue
+
+--- Decode top-down or bottom-up BMP rows into separate top-down RGB storage.
+--- The stride is in bytes. Padding in pixels is left untouched.
+public decode: (data: []u8, pixels: []mut u8, stride: usize)
+               -> (info: image) ! invalid | unsupported | limit =
+    file := try read_header(data)
+    fail invalid when file.length > lenof data
+    info = file.info
+    try check_stride(info, stride, lenof pixels)
+    row := info.width * 3
+    for y in usize(0)..<info.height do
+        mut disk_y := y
+        if not file.top_down then disk_y = info.height - 1 - y end if
+        source := file.offset + disk_y * file.pitch
+        destination := y * stride
+        swap_red_blue(data[source..<source + row], pixels[destination..<destination + row], info.width)
+    end for
+end decode
+
+--- Write an uncompressed bottom-up 24-bit BMP into separate output storage.
+--- The source is top-down RGB with a stride in bytes.
+public encode: (info: image, pixels: []u8, stride: usize, output: []mut u8)
+               -> (used: usize) ! invalid | limit =
+    used = try encoded_size(info)
+    fail limit when lenof output < used
+    try check_stride(info, stride, lenof pixels)
+    row := info.width * 3
+    pitch := (used - header_size) / info.height
+    for i in usize(0)..<header_size do output[i] = 0 end for
+    output[0] = 66
+    output[1] = 77
+    store(output, 2, u32(used))
+    store(output, 10, u32(header_size))
+    store(output, 14, u32(dib_header))
+    store(output, 18, u32(info.width))
+    store(output, 22, u32(info.height))
+    output[26] = 1
+    output[28] = 24
+    store(output, 34, u32(used - header_size))
+    for y in usize(0)..<info.height do
+        source := (info.height - 1 - y) * stride
+        destination := header_size + y * pitch
+        swap_red_blue(pixels[source..<source + row], output[destination..<destination + row], info.width)
+        for i in destination + row..<destination + pitch do output[i] = 0 end for
+    end for
+end encode

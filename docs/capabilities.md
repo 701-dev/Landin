@@ -1292,6 +1292,13 @@ module, and no `core` module is in an import cycle or reaches half of
   Callers supply the byte stride and all storage. `runtime/codec-png`
   checks all five filters against libpng pixels, and
   `runtime/library-shared-png` checks the header on Cortex-M0.
+  [`core/bmp`](library.md#corebmp) reads both row orders of 24-bit
+  uncompressed BMP and writes bottom-up files. [`core/jpeg`](library.md#corejpeg)
+  decodes single-scan baseline grayscale and YCbCr images and encodes
+  grayscale and 4:4:4. [`core/qoi`](library.md#coreqoi) reads and writes
+  lossless RGB and RGBA. [`core/pixels`](library.md#corepixels) crops,
+  resizes by nearest neighbor and converts between gray and RGB with
+  optional straight alpha.
   [`core/graphics`](library.md#coregraphics) replays polygons, rectangular
   clips, isolated layers, masks and images into straight RGBA8 rows.
   `runtime/graphics` compares full and strip replay with PNG references.

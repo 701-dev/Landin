@@ -1,0 +1,90 @@
+--- invalid dimensions, channel count, stride, buffer extent or crop
+public invalid: atom
+
+--- Top-down gray, gray-alpha, RGB or RGBA bytes, with straight alpha.
+public layout: type = struct
+    width: usize
+    height: usize
+    channels: usize
+    stride: usize
+end layout
+
+validate: (p: layout, size: usize) -> none ! invalid =
+    fail invalid when p.width == 0 or p.height == 0 or p.channels == 0 or p.channels > 4
+    fail invalid when p.width > 0xffffffff or p.height > 0xffffffff
+    fail invalid when p.width > p.stride / p.channels
+    row := p.width * p.channels
+    fail invalid when size < row
+    fail invalid when p.height - 1 > (size - row) / p.stride
+end validate
+
+--- Copy the rectangle at (x, y) with the destination's dimensions.
+public crop: (src: layout, input: []u8, x: usize, y: usize, dst: layout, output: []mut u8) -> none ! invalid =
+    try validate(src, lenof input)
+    try validate(dst, lenof output)
+    fail invalid when src.channels <> dst.channels or x > src.width or y > src.height
+    fail invalid when dst.width > src.width - x or dst.height > src.height - y
+    for j in usize(0)..<dst.height do
+        start := (j + y) * src.stride + x * src.channels
+        for i in usize(0)..<dst.width * dst.channels do
+            output[j * dst.stride + i] = input[start + i]
+        end for
+    end for
+end crop
+
+-- Map the destination pixel centre to its containing source pixel.
+-- Each factor occupies at most 32 bits and i is strictly below size.
+sample: (i: usize, original: usize, size: usize) -> (at: usize) =
+    at = usize((u64(i) * u64(original) + u64(original) / 2) / u64(size))
+end sample
+
+--- Nearest neighbour, breaking ties towards the right and bottom.
+public resize: (src: layout, input: []u8, dst: layout, output: []mut u8) -> none ! invalid =
+    try validate(src, lenof input)
+    try validate(dst, lenof output)
+    fail invalid when src.channels <> dst.channels
+    for y in usize(0)..<dst.height do
+        row := sample(y, src.height, dst.height) * src.stride
+        for x in usize(0)..<dst.width do
+            a := row + sample(x, src.width, dst.width) * src.channels
+            b := y * dst.stride + x * dst.channels
+            for c in usize(0)..<src.channels do
+                output[b + c] = input[a + c]
+            end for
+        end for
+    end for
+end resize
+
+--- Convert channel layout. Add opaque alpha or discard alpha without blending.
+public convert: (src: layout, input: []u8, dst: layout, output: []mut u8) -> none ! invalid =
+    try validate(src, lenof input)
+    try validate(dst, lenof output)
+    fail invalid when src.width <> dst.width or src.height <> dst.height
+    for y in usize(0)..<dst.height do
+        for x in usize(0)..<dst.width do
+            a := y * src.stride + x * src.channels
+            b := y * dst.stride + x * dst.channels
+            r := input[a]
+            mut g: u8 = r
+            mut blue: u8 = r
+            if src.channels >= 3 then
+                g = input[a + 1]
+                blue = input[a + 2]
+            end if
+            if dst.channels >= 3 then
+                output[b] = r
+                output[b + 1] = g
+                output[b + 2] = blue
+            else
+                output[b] = u8((299 * u32(r) + 587 * u32(g) + 114 * u32(blue) + 500) / 1000)
+            end if
+            if dst.channels % 2 == 0 then
+                mut alpha: u8 = 255
+                if src.channels % 2 == 0 then
+                    alpha = input[a + (src.channels - 1)]
+                end if
+                output[b + (dst.channels - 1)] = alpha
+            end if
+        end for
+    end for
+end convert

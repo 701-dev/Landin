@@ -3671,13 +3671,21 @@ Tests reject truncation, corrupt data and excess expansion.
 
 ### R33.320 — More image formats and operations
 
-Status: planned
+Status: complete
 Depends on: R33.130
 
 Add JPEG, BMP and QOI codecs and crop, resize and pixel conversion.
 
 Exit evidence: compare with independent decoders, use published tolerances
 for lossy pixels and check malformed dimensions and padded rows.
+
+Done: `core/jpeg` reads and writes baseline grayscale and color JPEG,
+`core/bmp` handles both row orders of 24-bit BMP and `core/qoi` preserves
+RGB and RGBA. The fixtures match ImageMagick and the QOI reference
+exactly and libjpeg-turbo within one level per channel on the two JPEG
+vectors. They check malformed dimensions and padding. `core/pixels`
+crops, resizes by nearest neighbor and converts gray and RGB with optional
+alpha. The JPEG round trip exceeds reference flash only at none/off.
 
 ### R33.330 — Mixing and MIDI
 

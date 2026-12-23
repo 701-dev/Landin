@@ -73,12 +73,12 @@ and nothing else.
 ## Availability inventory
 
 The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
-`core/big` with its submodule `core/big/limbs`, `core/bits`, `core/blake3`, `core/cache`,
+`core/big` with its submodule `core/big/limbs`, `core/bits`, `core/blake3`, `core/bmp`, `core/cache`,
 `core/cbor`, `core/chacha`, `core/cmp`, `core/compress`, `core/csv`, `core/curve25519`, `core/data` with its submodule `core/data/xml`, `core/date` with its submodule `core/date/tz`, `core/diag`,
 `core/fault`, `core/fibre` with its submodule
 `core/fibre/stacks`, `core/gcm`, `core/glyphs`, `core/graphics`, `core/hkdf`, `core/hmac`, `core/io` with its submodules `core/io/kv`, `core/io/fake` and
-`core/io/signal`, `core/iter`, `core/json`, `core/line`, `core/log`, `core/map`, `core/math`,
-`core/mem`, `core/msgpack`, `core/net` with its submodule `core/net/ethernet`, `core/panic`, `core/png`, `core/pool`, `core/protobuf`, `core/random`,
+`core/io/signal`, `core/iter`, `core/jpeg`, `core/json`, `core/line`, `core/log`, `core/map`, `core/math`,
+`core/mem`, `core/msgpack`, `core/net` with its submodule `core/net/ethernet`, `core/panic`, `core/pixels`, `core/png`, `core/pool`, `core/protobuf`, `core/qoi`, `core/random`,
 `core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text` with its submodule
 `core/text/locations`, `core/time`, `core/tls`, `core/toml`,
 `core/tree`, `core/vec`, `core/x509`, `core/yaml`, `core/zip` and `core/zone`. The numerical methods, and the

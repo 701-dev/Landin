@@ -26,7 +26,8 @@ module's own section follows them, grouped by namespace.
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
-| Read or write a PNG image | [core/png](../core/png) |
+| Read or write images | [core/png](../core/png), [core/bmp](../core/bmp), [core/jpeg](../core/jpeg), [core/qoi](../core/qoi) |
+| Crop, resize or convert pixels | [core/pixels](../core/pixels) |
 | Compress or expand a byte stream | [core/compress](../core/compress) or [hosted/frames](../hosted/frames) for Zstandard and LZ4 |
 | Read or write a ZIP archive | [core/zip](../core/zip) |
 | Read YAML block collections into a data writer | [core/yaml](../core/yaml) |
@@ -3361,6 +3362,83 @@ constant scratch space and walks the list for every sample.
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-graphics/main.ldn)
 
 The example draws a clipped triangle. See also [strip replay](../compiler/tests/fixtures/runtime/graphics/main.ldn).
+
+## core/pixels
+
+Describe each buffer with a `pixels.layout`. Its `width` and `height` are
+positive pixel counts up to 4294967295. Set `channels` to 1 for gray, 2
+for gray with alpha, 3 for RGB or 4 for RGBA. Each sample is one byte.
+Rows run from top to bottom. The `stride` counts bytes between row starts.
+A two-by-two RGB image with stride eight needs fourteen bytes. The two
+padding bytes between rows stay untouched.
+
+Supply disjoint input and output buffers. All three operations check
+both layouts and buffer lengths before writing and fail with
+`pixels.invalid` on a mismatch.
+
+- `pixels.crop(src, input, x, y, dst, output)` copies a rectangle from
+  zero-based coordinates in the source. Its size comes from `dst` and it
+  must fit entirely inside `src`. Keep the channel counts equal.
+- `pixels.resize(src, input, dst, output)` keeps the channel count and
+  samples the nearest pixel to each output pixel's center. Ties go right
+  or down, so reducing a two-by-two image to one pixel picks the bottom
+  right pixel.
+- `pixels.convert(src, input, dst, output)` keeps the dimensions. It
+  repeats gray across RGB or rounds 0.299 R + 0.587 G + 0.114 B to the
+  nearest byte, rounding halves up. Alpha is straight. Conversion
+  preserves it, adds opaque alpha or drops it without blending.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-pixels/main.ldn)
+
+## core/bmp
+
+Read uncompressed 24-bit Windows bitmaps with a 40-byte information
+header. `bmp.header(data)` reports a `bmp.image` with `width`, `height`
+and three `channels`. `bmp.decode(data, pixels, stride)` converts BGR
+triples in either row order to top-down RGB bytes. The byte stride you
+choose for memory is independent of the four-byte alignment on disk.
+
+Use `bmp.encoded_size(info)` to size the output, then
+`bmp.encode(info, pixels, stride, output)` to write a bottom-up bitmap
+with zero padding. It returns the number of bytes written. Use separate
+buffers. See the [two row orders](../compiler/tests/fixtures/runtime/codec-bmp/main.ldn).
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-bmp/main.ldn)
+
+## core/jpeg
+
+`jpeg.header(data)` reads through the baseline frame header. Use the
+returned `jpeg.image` to size your pixel buffer. Each row needs `width`
+bytes for grayscale or three times that for RGB. Pass the distance in
+bytes between row starts to `jpeg.decode(data, pixels, stride)`.
+It accepts one 8-bit baseline scan, including restart markers. Color
+components use JFIF identifiers 1, 2 and 3. Chroma can have full or half
+resolution in either direction. The decoder expands it by nearest
+neighbor. Progressive JPEG is unsupported.
+
+`jpeg.encode(info, pixels, stride, output)` writes grayscale or 4:4:4
+JFIF and returns its length. Set `width` and `height` from 1 to 65535
+and `channels` to 1 or 3. Encoding is lossy with a fixed quantization
+step of two. Use separate buffers and discard partial output on failure.
+See the [decoder comparisons](../compiler/tests/fixtures/runtime/codec-jpeg/main.ldn).
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-jpeg/main.ldn)
+
+## core/qoi
+
+`qoi.header(data)` reads the first fourteen bytes. The returned
+`qoi.image` gives the `width`, `height`, `channels` (3 for RGB or 4 for
+RGBA) and `colorspace` (0 for sRGB with linear alpha or 1 for linear
+samples). The codec preserves the tag and sample values.
+
+`qoi.decode(data, pixels, stride)` reads a complete image including the
+end marker. `qoi.encode(info, pixels, stride, output)` returns the number
+of bytes written. Allow up to one more byte per pixel than the channel
+count, plus 22 bytes for the header and end marker. Use separate buffers
+and a stride in bytes between row starts. Discard partial output on
+failure. See the [six chunk types](../compiler/tests/fixtures/runtime/codec-qoi/main.ldn).
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-qoi/main.ldn)
 
 ## core/png
 
