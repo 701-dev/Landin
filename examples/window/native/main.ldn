@@ -1,0 +1,5 @@
+import examples/window/bridge
+
+extern(c) link(symbol: "scene_dispatch") dispatch: (words: ptr [4]i32) -> (address: usize) =
+    address = bridge.dispatch(words.val)
+end dispatch

@@ -25,6 +25,7 @@ module's own section follows them, grouped by namespace.
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
+| Present pixels and process input | [core/window](../core/window) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
 | Read or write images | [core/png](../core/png), [core/bmp](../core/bmp), [core/jpeg](../core/jpeg), [core/qoi](../core/qoi) |
 | Crop, resize or convert pixels | [core/pixels](../core/pixels) |
@@ -3310,6 +3311,38 @@ short stride or a width, height or first row above 100000000 gives
 
 The example compares whole images and one-row strips at two scales.
 
+## core/window
+
+Keep your scene independent of the window system. Pass it a
+`window.event` for each input, then draw into your own contiguous
+straight RGBA8 bytes. Rows start at the top. On `window.resize`, call
+`window.fit(event, lenof pixels)` before drawing. It returns the backing
+width and height in pixels and the scale in units of 1/256 pixel per
+logical point. An empty extent, nonpositive scale or short buffer fails
+with `window.invalid`. Skip presentation until a resize fits.
+Use `window.pixel(view, position, delta)` to add a scroll delta to a pointer
+coordinate and round down to the containing pixel, including negative positions.
+
+The event's `kind` determines its three signed words `a`, `b` and `c`.
+Unused words are zero.
+
+| Kind | Payload in order |
+| --- | --- |
+| `resize` | backing width, height, scale |
+| `pointer` | x and y from top left in 1/256 points, primary button down (1 or 0) |
+| `key` | provider key code, down (1 or 0) |
+| `text` | one committed Unicode scalar |
+| `focus` | gained (1) or lost (0) |
+| `scroll` | horizontal and vertical deltas in 1/256 points, positive right and down |
+| `redraw` | none |
+
+[The clipped tile](../examples/window/README.md) shows how to adopt a
+window or canvas, wake its loop and compare captures without a display.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-window/main.ldn)
+
+The fixture replays a pointer, a text scalar and fractional scroll deltas at two densities.
+
 ## core/graphics
 
 To draw into a PNG's four-channel buffer, start with an array of
@@ -4562,6 +4595,41 @@ The Cortex-M7's provider is `platform/cortex_m/l1`, on a cached profile
 alone.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-cache/main.ldn)
+
+## core/cdc
+
+Use `cdc.device` for a full-speed USB serial console. The controller
+owns endpoint buffers. The caller supplies one device with a 64-byte
+control packet. Call `cdc.reset` on bus reset. On SETUP, cancel any
+previous control transfer and pass the two little-endian words to
+`cdc.setup`. Its result selects the next endpoint-zero operation.
+
+* For `cdc.send`, send `count` bytes of `packet` with DATA1. Call
+  `cdc.more` after completion. If it returns true, send the remaining
+  bytes with DATA0. Finish with an empty OUT status packet.
+* For `cdc.receive`, receive the line coding into `packet` and pass
+  the actual length to `cdc.line_data`. Follow its result.
+* For `cdc.acknowledge`, quiesce any affected endpoints, call
+  `cdc.complete` and apply the changes before arming the empty IN
+  packet. Only SET_ADDRESS (`pending == 5`) waits until the handshake
+  completes. Call `cdc.complete` and set the address then.
+* For `cdc.stall`, stall until the next SETUP.
+
+Configuration 1 advertises interrupt IN 1 and bulk IN and OUT 2.
+For each endpoint number n, bit 2n identifies IN and bit 2n+1 identifies
+OUT in `halted` and `data1`. Toggle the corresponding `data1` bit on
+successful transfer. On a completed halt request, stop the selected
+direction. Clearing halt resets that direction to DATA0. Reconfiguration
+clears both masks and discards completions from the previous configuration.
+
+The [Pico console](../environments/boards/rp2040/README.md#usb-console)
+echoes one packet at a time. Line coding and DTR/RTS are stored for the
+application. The example drives no UART. It sends an initial SERIAL_STATE notification
+with all modem bits clear.
+The descriptor uses a bench identity. Supply your own assigned identifiers
+before distributing hardware.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-cdc/main.ldn)
 
 ## core/line
 
