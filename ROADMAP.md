@@ -3863,7 +3863,9 @@ presents the Landin tile through WebGPU, WebGL 2 or Canvas 2D. Transferring
 an offscreen bitmap fixed transparent WebGPU captures in Chromium.
 All three paths matched the native input replay byte for byte at both
 sizes and after provider replacement on SwiftShader or software. WebGL 2
-refused compute. The freestanding and WASI builds have no browser imports.
+refused compute. The local `./examples/window/test.sh --graphics` run also
+checked loss during setup and valid resizes after oversized frames. No CI
+lane runs that option. The freestanding and WASI builds have no browser imports.
 
 ### R33.345 — Small displays and hardware-assisted transfers
 

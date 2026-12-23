@@ -6,6 +6,7 @@ async function webgpu(canvas, lost) {
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter) throw Error('WebGPU unavailable');
     const device = await adapter.requestDevice();
+    device.lost.then(lost);
     try {
         const context = canvas.getContext('webgpu');
         const format = navigator.gpu.getPreferredCanvasFormat();
@@ -18,12 +19,10 @@ async function webgpu(canvas, lost) {
             fragment: {module, entryPoint: 'fragment', targets: [{format}]},
             primitive: {topology: 'triangle-strip'},
         });
-        device.lost.then(lost);
         return {
+            maxSide: device.limits.maxTextureDimension2D,
             device, close: () => device.destroy(),
             draw({width, height, pixels}) {
-                if (Math.max(width, height) > device.limits.maxTextureDimension2D)
-                    throw RangeError('WebGPU texture limit');
                 const size = [width, height];
                 const texture = device.createTexture({size, format: 'rgba8unorm',
                     usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING});
@@ -84,11 +83,12 @@ function webgl2(canvas, lost) {
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    const maxSide = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),
+                             gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+                             ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
     return {
-        gl, close() { gl.deleteTexture(texture); gl.deleteProgram(program); },
+        gl, maxSide, close() { gl.deleteTexture(texture); gl.deleteProgram(program); },
         draw({width, height, pixels}) {
-            if (Math.max(width, height) > limit) throw RangeError('WebGL texture limit');
             gl.viewport(0, 0, width, height);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -101,7 +101,7 @@ function software(canvas, lost) {
     if (!context) throw Error('Canvas 2D unavailable');
     canvas.addEventListener('contextlost', lost, {once: true});
     return {
-        close() {},
+        maxSide: Infinity, close() {},
         draw({width, height, pixels}) {
             context.putImageData(new ImageData(pixels, width, height), 0, 0);
         },
@@ -118,6 +118,12 @@ export async function connect(bytes, canvas, {path = 'auto', onReady, onError = 
     let active, last, closed = false, pending, recovering;
     function paint() {
         if (!last || !active) return;
+        // The scene can fit a long, thin image that the adapter cannot.
+        // Leave both canvases intact and accept another resize.
+        if (Math.max(last.width, last.height) > active.maxSide) {
+            last = null;
+            return;
+        }
         for (const surface of [active.canvas, canvas]) {
             if (surface.width !== last.width) surface.width = last.width;
             if (surface.height !== last.height) surface.height = last.height;
@@ -131,9 +137,13 @@ export async function connect(bytes, canvas, {path = 'auto', onReady, onError = 
     }
     async function setup() {
         for (const name of choices) {
-            let source, provider;
+            let source, provider, lostDuringSetup = false;
             function lost() {
-                if (closed || active?.canvas !== source) return;
+                if (closed) return;
+                if (active?.canvas !== source) {
+                    lostDuringSetup = true;
+                    return;
+                }
                 const old = active;
                 active = null;
                 old.close();
@@ -142,6 +152,10 @@ export async function connect(bytes, canvas, {path = 'auto', onReady, onError = 
             try {
                 source = name === 'webgpu' ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
                 provider = await providers[name](source, lost);
+                if (lostDuringSetup) {
+                    provider.close();
+                    throw Error(name + ' lost during setup');
+                }
             } catch (error) {
                 if (name === choices.at(-1)) throw error;
                 continue;
@@ -180,7 +194,7 @@ export async function connect(bytes, canvas, {path = 'auto', onReady, onError = 
             if (active) paint();
             else await recovering;
             if (closed) return;
-            pending.resolve(!!data);
+            pending.resolve(!!last);
             pending = null;
         } catch (error) { fail(error); }
     };
@@ -194,12 +208,20 @@ export async function connect(bytes, canvas, {path = 'auto', onReady, onError = 
         },
         frame(events) {
             if (closed || pending) throw Error(closed ? 'window closed' : 'frame in flight');
-            if (!Array.isArray(events) || !events.every(event =>
-                Array.isArray(event) && event.length === 4 && event[0] > 0 &&
-                event.every(word => (word | 0) === word)))
-                throw TypeError('expected four signed words per window event');
+            if (!Array.isArray(events)) throw TypeError('expected a window event batch');
+            for (const event of events) {
+                if (!Array.isArray(event) || event.length !== 4 || !(event[0] > 0))
+                    throw TypeError('expected four words per window event');
+                for (const word of event) {
+                    if ((word | 0) !== word) throw TypeError('expected signed window event words');
+                }
+            }
             pending = Promise.withResolvers();
-            port1.postMessage(events);
+            try { port1.postMessage(events); }
+            catch (error) {
+                pending = null;
+                throw error;
+            }
             return pending.promise;
         },
     };

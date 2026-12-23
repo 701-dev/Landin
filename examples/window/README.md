@@ -100,5 +100,6 @@ Pass a batch of four-word events to `frame(events)` and await it
 before sending another. The Worker runs the Landin scene and transfers
 a snapshot of its opaque RGBA8 pixels. The GPU paths draw a textured
 quad at pixel size. All three copy to the caller's 2D canvas.
-An invalid extent returns false and discards the saved frame. Await
+An invalid extent or a frame beyond the GPU's size limit returns false
+and discards the saved frame. Send a smaller resize to resume drawing. Await
 `close()` to release the provider and stop the Worker.
