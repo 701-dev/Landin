@@ -3850,7 +3850,7 @@ on Metal (Apple M1 Pro), Vulkan and OpenGL (llvmpipe) and Direct3D 12
 (Microsoft Basic Render Driver). The bridge checks for missing adapters
 before surface creation. The example handles wheel library names and
 refuses noninteractive Windows sessions. Windows Vulkan was unavailable
-and the FreeBSD sysroot lacked X11 and wgpu-native.
+and the FreeBSD sysroot lacked Xlib and wgpu-native.
 
 ### R33.344 — Browser graphics from WebAssembly
 
