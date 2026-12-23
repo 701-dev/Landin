@@ -1,0 +1,36 @@
+import hosted/frames
+import hosted/blocking
+import core/io
+
+-- Five-byte request on stdin: operation followed by a little-endian cap.
+public main: () -> (code: i32) =
+    host := blocking.new()
+    input := io.input(host)
+    output := io.out(host)
+    mut request: [5]u8 = zeroed
+    code = 1
+    mut at: usize = 0
+    while at < 5 do
+        n := io.read(host, input, request[at..<5]) else begin return end
+        return when n == 0
+        at += n
+    end while
+    form: frames.format = if request[0] < 2 then frames.zstandard else frames.lz4 end if
+    mut maximum: usize = 0
+    for i in usize(1)..<5 do
+        maximum = maximum * 256 + usize(request[5 - i])
+    end for
+    if request[0] % 2 == 0 then
+        frames.encode(host, host, form, input, output, maximum) else (e)
+            if e == frames.limit then code = 2 end if
+            return
+        end
+    else
+        frames.decode(host, host, form, input, output, maximum) else (e)
+            if e == frames.limit then code = 2 end if
+            if e == frames.truncated then code = 3 end if
+            return
+        end
+    end if
+    code = 0
+end main

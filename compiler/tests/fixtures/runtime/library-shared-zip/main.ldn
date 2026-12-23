@@ -1,0 +1,10 @@
+import core/zip
+
+public main: () -> (code: i32) =
+    files: [1]zip.file = [(name: "a", data: [])]
+    mut archive: [100]u8 = zeroed
+    code = 1
+    n := zip.write(files, archive) else begin return end
+    return when n <> 100 or archive[30] <> 97 or archive[77] <> 97
+    code = 42
+end main

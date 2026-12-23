@@ -1307,6 +1307,13 @@ module, and no `core` module is in an import cycle or reaches half of
   (256 to 32768 bytes). `runtime/codec-compress` exercises short transfers and malformed
   streams. `runtime/library-shared-compress` exercises the encoder without
   the decoder's 32 KiB history.
+  [`hosted/frames`](library.md#hostedframes) streams Zstandard and LZ4
+  through their C libraries. [The live test](../compiler/tests/frames.sh)
+  cross-reads both formats with their command-line tools.
+- **ZIP archives.** [`core/zip`](library.md#corezip) writes stored ZIP32
+  entries and reads stored and deflated entries into caller buffers.
+  `runtime/codec-zip` checks Python archives, CRCs, duplicate names,
+  empty files, truncated input and expansion limits.
 - **Serialization.** `core/data` has the `data.reader` and
   `data.writer` concepts a format satisfies with its own functions, so
   one function written over them reads or writes any format with no

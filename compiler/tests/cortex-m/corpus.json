@@ -1321,6 +1321,11 @@
     "runtime/codec-yaml": {
       "mode": "execute"
     },
+    "runtime/codec-zip": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The raw DEFLATE decoder uses a 32 KiB history in the fixture, beyond the 4 KiB stack reservation."
+    },
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
     },
@@ -4296,6 +4301,9 @@
       }
     },
     "runtime/library-shared-yaml": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-zip": {
       "mode": "execute"
     },
     "runtime/library-shared-zone": {
