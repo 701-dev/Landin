@@ -246,6 +246,66 @@ Repeat after changing the compiler, options or target. Neither this
 discipline nor a timing sample rules out speculative execution, power
 or electromagnetic leakage.
 
+## CPU levels and throughput
+
+D7579 lists the opt-in CPU levels. The assembler checks in
+`machine_flow.py` require the accelerated instructions in their kernels
+and reject them elsewhere on levels lacking the feature. At speed the
+full-block ChaCha XOR uses 16-byte vectors on arm64 and on x86-64 v1 and
+v2, and 32-byte vectors from v3. A short tail stays scalar. The RISC-V
+vector SHA helpers set a length of four for each group of rounds.
+On Arm the SHA-2 path accelerates SHA-256. SHA-512 retains the portable
+rounds even when the level exposes SHA-512 instructions. Both RV64
+crypto levels use portable AES-GCM. On x86-64, SSSE3 and AVX2 alone
+leave the routines other than ChaCha portable. For dynamically linked
+Linux executables at `x86-64-v3-crypto`, the ELF ISA note specifies v3.
+Check AES-NI, PCLMULQDQ and SHA support separately before deployment.
+
+These Linux measurements use `--optimize=speed`, the shared library
+wrappers from `scripts/crypto/aead.py` and `reference.py`, and wolfSSL
+5.9.1 on the same host. Each cell gives Landin / wolfSSL in MiB/s,
+the median of five runs. Each run seals sixteen 4 KiB messages with
+13 bytes of associated data or hashes 256 inputs of 64 KiB. The x86-64
+host lacks v4. The figures include wrapper costs and describe these
+runs only.
+
+| Level | ChaCha20-Poly1305 seal | AES-256-GCM seal | SHA-256 |
+| --- | ---: | ---: | ---: |
+| `x86-64-v1` | 109.52 / 258.84 | 18.52 / 215.03 | 84.51 / 1228.88 |
+| `x86-64-v2` | 106.82 / 254.34 | 18.43 / 214.72 | 85.53 / 1227.45 |
+| `x86-64-v3` | 107.15 / 260.77 | 18.51 / 215.20 | 83.67 / 1227.22 |
+| `x86-64-v3-crypto` | 108.48 / 248.31 | 33.24 / 208.48 | 257.66 / 1232.01 |
+| `armv8-a` | 266.22 / 362.46 | 52.55 / 135.79 | 180.72 / 332.60 |
+| `armv8.1-a` | 264.76 / 361.16 | 52.60 / 135.82 | 180.56 / 331.74 |
+| `armv8-a+crypto` | 265.84 / 363.34 | 114.43 / 135.94 | 209.53 / 333.96 |
+| `armv8-a+crypto+sha3` | 266.06 / 359.43 | 114.36 / 135.98 | 211.06 / 333.82 |
+
+For the Hazard3 RAM images, run `scripts/crypto/boards.py build` with
+`--board rp2350_hazard3` and once more with
+`--hazard3-level rv32imac_zbb_zbkb` in a second directory. For set zero,
+GNU size reports 8,694 text bytes for ChaCha seal at `rv32imac` and
+8,666 at `rv32imac_zbb_zbkb`. GCM seal takes 9,350 and 9,326 bytes.
+Both images in each pair have 8 bytes of data and 260 bytes of BSS.
+The board result and the JSON judgment summary record the CPU level.
+For older results without a level, the summary gives `null`.
+
+On the same RP2350 Hazard3, the two builds gave these cycles per
+operation at 12 MHz from `mcycle`. Each column used the same compiler,
+seed (`r29.120-boards`) and inputs. The [board procedure](#on-the-boards)
+loaded each of the 16 RAM images three times per level. Each operation
+gave one count across all 16 secrets and all three loads. All checksums
+matched. At both levels the control detected the deliberate 15-cycle
+difference (p = 0.0005). The boot check restored the fixed Hazard3 image.
+
+| Operation | `rv32imac` | `rv32imac_zbb_zbkb` |
+| --- | ---: | ---: |
+| X25519 | 28,359,717 | 28,359,717 |
+| Ed25519 signing | 103,311,278 | 103,311,278 |
+| ChaCha20-Poly1305 seal | 45,443 | 44,163 |
+| ChaCha20-Poly1305 refused open | 33,019 | 32,379 |
+| AES-256-GCM seal | 654,240 | 653,394 |
+| AES-256-GCM refused open | 390,749 | 390,319 |
+
 ## Check the emitted code
 
 The IR audits below read what the backend receives, so they cannot see
@@ -575,6 +635,15 @@ message is three chunks long so that `join` runs. At none/off a later
 call at the same depth can overwrite the copy before the probe reads it,
 so a control need show at one profile; on Linux x86-64 they show at 18
 of the 20.
+
+By default the report uses each Linux target’s baseline and the control
+runs on Linux x86-64. Append `--level armv8-a+crypto+sha3` to either
+command to exercise the Arm SHA-3 permutation. Run both
+`erasure.py report --accelerated` and `erasure.py control --accelerated`
+to check all five opt-in Linux crypto levels across the four profiles.
+Use an x86-64 host supporting the selected level and the development
+shell’s QEMU user emulators for arm64 and RV64. Add `--target` with a
+Linux target name to restrict the run to that architecture.
 
 The report cannot see a secret held in a register, fewer than eight
 consecutive bytes of a pattern, or

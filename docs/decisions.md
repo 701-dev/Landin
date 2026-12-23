@@ -1204,6 +1204,7 @@ contract an optimization has to keep.
 | [D6938](decisions/D6938.md) | Cortex-M rotates by a constant in one form |
 | [D6939](decisions/D6939.md) | Cortex-M places a literal pool where no path runs through it |
 | [D7277](decisions/D7277.md) | Scalar loop state in a result or an inout record |
+| [D7579](decisions/D7579.md) | Cryptographic instructions require explicit CPU levels |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

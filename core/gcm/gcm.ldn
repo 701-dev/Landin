@@ -98,27 +98,98 @@ gcm_mix: (x: u32) -> (result: u32) =
     result = x ^ pair ^ ((pair << 16) | (pair >> 16)) ^ gcm_double(pair)
 end gcm_mix
 
-gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
-    for i in usize(0)..<4 do
-        s.block[i] = s.block[i] ^ s.keys[i]
-    end for
-    for round in usize(1)..<(rounds + 1) do
-        --  ShiftRows takes row r from column (i + r) mod 4.
-        a := gcm_subword(s.block[0])
-        b := gcm_subword(s.block[1])
-        c := gcm_subword(s.block[2])
-        d := gcm_subword(s.block[3])
-        s.block[0] = (a & 0xff000000) | (b & 0x00ff0000) | (c & 0xff00) | (d & 0xff)
-        s.block[1] = (b & 0xff000000) | (c & 0x00ff0000) | (d & 0xff00) | (a & 0xff)
-        s.block[2] = (c & 0xff000000) | (d & 0x00ff0000) | (a & 0xff00) | (b & 0xff)
-        s.block[3] = (d & 0xff000000) | (a & 0x00ff0000) | (b & 0xff00) | (c & 0xff)
+fixed if compiler.feature.aesni then
+    --  AES-NI numbers bytes in memory order. Reverse bytes in each
+    --  column on entry to a round and undo that on the way out.
+    gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
+        shuffle: [4]u32 = [0x00010203, 0x04050607, 0x08090a0b, 0x0c0d0e0f]
         for i in usize(0)..<4 do
-            mut column := s.block[i]
-            if round < rounds then column = gcm_mix(column) end if
-            s.block[i] = column ^ s.keys[round * 4 + i]
+            s.block[i] = s.block[i] ^ s.keys[i]
         end for
-    end for
-end gcm_encrypt
+        for round in usize(1)..<rounds do
+            assembler.block("""
+                movdqu ({mask}), %xmm2
+                movdqu ({state}), %xmm0
+                movdqu ({key}), %xmm1
+                pshufb %xmm2, %xmm0
+                pshufb %xmm2, %xmm1
+                aesenc %xmm1, %xmm0
+                pshufb %xmm2, %xmm0
+                movdqu %xmm0, ({state})
+                """, in mask: usize at rax = usize(addr shuffle),
+                            in state: usize at rcx = usize(addr s.block),
+                            in key: usize at rdx = usize(addr s.keys[round * 4]),
+                            out _ at xmm0, out _ at xmm1, out _ at xmm2)
+        end for
+        assembler.block("""
+            movdqu ({mask}), %xmm2
+            movdqu ({state}), %xmm0
+            movdqu ({key}), %xmm1
+            pshufb %xmm2, %xmm0
+            pshufb %xmm2, %xmm1
+            aesenclast %xmm1, %xmm0
+            pshufb %xmm2, %xmm0
+            movdqu %xmm0, ({state})
+            """, in mask: usize at rax = usize(addr shuffle),
+                        in state: usize at rcx = usize(addr s.block),
+                        in key: usize at rdx = usize(addr s.keys[rounds * 4]),
+                        out _ at xmm0, out _ at xmm1, out _ at xmm2)
+    end gcm_encrypt
+elsif compiler.feature.aes then
+    --  AESE applies the round key before substitution. The last
+    --  substitution omits MixColumns and takes a final XOR.
+    gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
+        for round in usize(0)..<(rounds - 1) do
+            assembler.block("""
+                ldr q0, [{state}]
+                ldr q1, [{key}]
+                rev32 v0.16b, v0.16b
+                rev32 v1.16b, v1.16b
+                aese v0.16b, v1.16b
+                aesmc v0.16b, v0.16b
+                rev32 v0.16b, v0.16b
+                str q0, [{state}]
+                """, in state: usize at x0 = usize(addr s.block),
+                            in key: usize at x1 = usize(addr s.keys[round * 4]),
+                            out _ at v0, out _ at v1)
+        end for
+        assembler.block("""
+            ldr q0, [{state}]
+            ldr q1, [{key}]
+            rev32 v0.16b, v0.16b
+            rev32 v1.16b, v1.16b
+            aese v0.16b, v1.16b
+            rev32 v0.16b, v0.16b
+            ldr q1, [{key}, #16]
+            eor v0.16b, v0.16b, v1.16b
+            str q0, [{state}]
+            """, in state: usize at x0 = usize(addr s.block),
+                        in key: usize at x1 = usize(addr s.keys[(rounds - 1) * 4]),
+                        out _ at v0, out _ at v1)
+    end gcm_encrypt
+else
+    gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
+        for i in usize(0)..<4 do
+            s.block[i] = s.block[i] ^ s.keys[i]
+        end for
+        for round in usize(1)..<(rounds + 1) do
+            --  ShiftRows takes row r from column (i + r) mod 4.
+            a := gcm_subword(s.block[0])
+            b := gcm_subword(s.block[1])
+            c := gcm_subword(s.block[2])
+            d := gcm_subword(s.block[3])
+            s.block[0] = (a & 0xff000000) | (b & 0x00ff0000) | (c & 0xff00) | (d & 0xff)
+            s.block[1] = (b & 0xff000000) | (c & 0x00ff0000) | (d & 0xff00) | (a & 0xff)
+            s.block[2] = (c & 0xff000000) | (d & 0x00ff0000) | (a & 0xff00) | (b & 0xff)
+            s.block[3] = (d & 0xff000000) | (a & 0x00ff0000) | (b & 0xff00) | (c & 0xff)
+            for i in usize(0)..<4 do
+                mut column := s.block[i]
+                if round < rounds then column = gcm_mix(column) end if
+                s.block[i] = column ^ s.keys[round * 4 + i]
+            end for
+        end for
+    end gcm_encrypt
+end if
 
 gcm_counter: (inout s: gcm_state, rounds: usize, nonce: []u8, value: u32) -> none =
     for i in usize(0)..<3 do
@@ -128,7 +199,8 @@ gcm_counter: (inout s: gcm_state, rounds: usize, nonce: []u8, value: u32) -> non
     gcm_encrypt(s, rounds)
 end gcm_counter
 
-fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+fixed if (compiler.arch == x86_64 or compiler.arch == arm64)
+  and not compiler.feature.aesni and not compiler.feature.aes then
     --  Four counter blocks share eight bit planes. Bit i of byte
     --  (row r, column c) in block b sits at bit 16*(3-r) + 4*c + b
     --  of q[i]. Interleave columns 0 and 2, then 1 and 3, by byte
@@ -486,81 +558,159 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
         result = (e << 32) | (e >> 32)
     end gcm_reverse
 
-    gcm_absorb: (inout s: gcm_state, data: []u8) -> none =
-        c := s.h[0]
-        d := s.h[1]
-        rc := gcm_reverse(c)
-        rd := gcm_reverse(d)
-        h: [6]u64 = [c, d, c ^ d, rc, rd, rc ^ rd]
-        mut y0: [6]u64 = zeroed
-        mut y1: [6]u64 = zeroed
-        mut y2: [6]u64 = zeroed
-        mut y3: [6]u64 = zeroed
-        for j in usize(0)..<6 do
-            y0[j] = h[j] & 0x1111111111111111
-            y1[j] = h[j] & 0x2222222222222222
-            y2[j] = h[j] & 0x4444444444444444
-            y3[j] = h[j] & 0x8888888888888888
-        end for
-        mut p: [6]u64 = zeroed
-        mut at: usize = 0
-        while lenof data - at >= 16 do
-            mut a := s.sum[0]
-            mut b := s.sum[1]
-            a = a ^ (u64(data[at]) << 56) ^ (u64(data[at + 1]) << 48)
-                ^ (u64(data[at + 2]) << 40) ^ (u64(data[at + 3]) << 32)
-                ^ (u64(data[at + 4]) << 24) ^ (u64(data[at + 5]) << 16)
-                ^ (u64(data[at + 6]) << 8) ^ u64(data[at + 7])
-            b = b ^ (u64(data[at + 8]) << 56) ^ (u64(data[at + 9]) << 48)
-                ^ (u64(data[at + 10]) << 40) ^ (u64(data[at + 11]) << 32)
-                ^ (u64(data[at + 12]) << 24) ^ (u64(data[at + 13]) << 16)
-                ^ (u64(data[at + 14]) << 8) ^ u64(data[at + 15])
-            --  Karatsuba gives the cross term as (a+b)(c+d) + ac + bd.
-            --  In GHASH order the low half of each carryless product
-            --  gives degrees 63..126. Get degrees 0..63 by reversing
-            --  both operands and the result, then discard the overlap.
-            ra := gcm_reverse(a)
-            rb := gcm_reverse(b)
-            words: [6]u64 = [a, b, a ^ b, ra, rb, ra ^ rb]
-            --  Each ordinary multiply uses every fourth bit, leaving
-            --  three bits for carries. A column can reach 16 terms only
-            --  at bit 60 or above, where the fourth carry bit falls
-            --  outside the word. Keep the parity of each column.
-            for j in usize(0)..<6 do
-                x := words[j]
-                x0 := x & 0x1111111111111111
-                x1 := x & 0x2222222222222222
-                x2 := x & 0x4444444444444444
-                x3 := x & 0x8888888888888888
-                z0 := (x0 *% y0[j]) ^ (x1 *% y3[j]) ^ (x2 *% y2[j]) ^ (x3 *% y1[j])
-                z1 := (x0 *% y1[j]) ^ (x1 *% y0[j]) ^ (x2 *% y3[j]) ^ (x3 *% y2[j])
-                z2 := (x0 *% y2[j]) ^ (x1 *% y1[j]) ^ (x2 *% y0[j]) ^ (x3 *% y3[j])
-                z3 := (x0 *% y3[j]) ^ (x1 *% y2[j]) ^ (x2 *% y1[j]) ^ (x3 *% y0[j])
-                p[j] = (z0 & 0x1111111111111111) | (z1 & 0x2222222222222222)
-                       | (z2 & 0x4444444444444444) | (z3 & 0x8888888888888888)
+    --  Only the low 64 coefficients are needed. Reversing the inputs
+    --  below supplies the complementary half of the same product.
+    fixed if compiler.feature.pclmulqdq then
+        gcm_clmul: (x: u64, y: u64) -> (low: u64) =
+            low = assembler.block("""
+                movq {x}, %xmm0
+                movq {y}, %xmm1
+                pclmulqdq $0, %xmm1, %xmm0
+                movq %xmm0, {result}
+                """, in x: u64 at rax = x, in y: u64 at rcx = y,
+                                  out result: u64 at rdx, out _ at xmm0, out _ at xmm1)
+        end gcm_clmul
+    elsif compiler.feature.pmull then
+        gcm_clmul: (x: u64, y: u64) -> (low: u64) =
+            low = assembler.block("""
+                fmov d0, {x}
+                fmov d1, {y}
+                pmull v0.1q, v0.1d, v1.1d
+                fmov {result}, d0
+                """, in x: u64 at x0 = x, in y: u64 at x1 = y,
+                                  out result: u64 at x2, out _ at v0, out _ at v1)
+        end gcm_clmul
+    end if
+
+    fixed if compiler.feature.pclmulqdq or compiler.feature.pmull then
+        gcm_absorb: (inout s: gcm_state, data: []u8) -> none =
+            c := s.h[0]
+            d := s.h[1]
+            rc := gcm_reverse(c)
+            rd := gcm_reverse(d)
+            h: [6]u64 = [c, d, c ^ d, rc, rd, rc ^ rd]
+            mut p: [6]u64 = zeroed
+            mut at: usize = 0
+            while lenof data - at >= 16 do
+                mut a := s.sum[0]
+                mut b := s.sum[1]
+                a = a ^ (u64(data[at]) << 56) ^ (u64(data[at + 1]) << 48)
+                    ^ (u64(data[at + 2]) << 40) ^ (u64(data[at + 3]) << 32)
+                    ^ (u64(data[at + 4]) << 24) ^ (u64(data[at + 5]) << 16)
+                    ^ (u64(data[at + 6]) << 8) ^ u64(data[at + 7])
+                b = b ^ (u64(data[at + 8]) << 56) ^ (u64(data[at + 9]) << 48)
+                    ^ (u64(data[at + 10]) << 40) ^ (u64(data[at + 11]) << 32)
+                    ^ (u64(data[at + 12]) << 24) ^ (u64(data[at + 13]) << 16)
+                    ^ (u64(data[at + 14]) << 8) ^ u64(data[at + 15])
+                --  Karatsuba gives the cross term as (a+b)(c+d) + ac + bd.
+                --  In GHASH order the low half of each carryless product
+                --  gives degrees 63..126. Get degrees 0..63 by reversing
+                --  both operands and the result, then discard the overlap.
+                ra := gcm_reverse(a)
+                rb := gcm_reverse(b)
+                words: [6]u64 = [a, b, a ^ b, ra, rb, ra ^ rb]
+                for j in usize(0)..<6 do
+                    p[j] = gcm_clmul(words[j], h[j])
+                end for
+                ac := p[0] << 1
+                bd := p[1] << 1
+                cross := (p[2] << 1) ^ ac ^ bd
+                rac := gcm_reverse(p[3])
+                rbd := gcm_reverse(p[4])
+                rcross := gcm_reverse(p[5] ^ p[3] ^ p[4])
+                --  Fold degrees 192..255, then 128..191, using
+                --  x^128 = 1 + x + x^2 + x^7. Multiplying by x shifts right.
+                high := cross ^ rbd ^ (bd << 63) ^ (bd << 62) ^ (bd << 57)
+                s.sum[0] = rac ^ high ^ (high >> 1) ^ (high >> 2) ^ (high >> 7)
+                s.sum[1] = ac ^ rcross ^ bd ^ (bd >> 1) ^ (bd >> 2) ^ (bd >> 7)
+                           ^ (high << 63) ^ (high << 62) ^ (high << 57)
+                at += 16
+            end while
+            --  Pad the last partial block with zero.
+            for i in at..<lenof data do
+                word := (i >> 3) & 1
+                shift := u64(7 - (i & 7)) << 3
+                s.sum[word] = s.sum[word] ^ (u64(data[i]) << shift)
             end for
-            ac := p[0] << 1
-            bd := p[1] << 1
-            cross := (p[2] << 1) ^ ac ^ bd
-            rac := gcm_reverse(p[3])
-            rbd := gcm_reverse(p[4])
-            rcross := gcm_reverse(p[5] ^ p[3] ^ p[4])
-            --  Fold degrees 192..255, then 128..191, using
-            --  x^128 = 1 + x + x^2 + x^7. Multiplying by x shifts right.
-            high := cross ^ rbd ^ (bd << 63) ^ (bd << 62) ^ (bd << 57)
-            s.sum[0] = rac ^ high ^ (high >> 1) ^ (high >> 2) ^ (high >> 7)
-            s.sum[1] = ac ^ rcross ^ bd ^ (bd >> 1) ^ (bd >> 2) ^ (bd >> 7)
-                       ^ (high << 63) ^ (high << 62) ^ (high << 57)
-            at += 16
-        end while
-        --  Pad the last partial block with zero.
-        for i in at..<lenof data do
-            word := (i >> 3) & 1
-            shift := u64(7 - (i & 7)) << 3
-            s.sum[word] = s.sum[word] ^ (u64(data[i]) << shift)
-        end for
-        if lenof data & 15 <> 0 then gcm_product(s) end if
-    end gcm_absorb
+            if lenof data & 15 <> 0 then gcm_product(s) end if
+        end gcm_absorb
+    else
+        gcm_absorb: (inout s: gcm_state, data: []u8) -> none =
+            c := s.h[0]
+            d := s.h[1]
+            rc := gcm_reverse(c)
+            rd := gcm_reverse(d)
+            h: [6]u64 = [c, d, c ^ d, rc, rd, rc ^ rd]
+            mut y0: [6]u64 = zeroed
+            mut y1: [6]u64 = zeroed
+            mut y2: [6]u64 = zeroed
+            mut y3: [6]u64 = zeroed
+            for j in usize(0)..<6 do
+                y0[j] = h[j] & 0x1111111111111111
+                y1[j] = h[j] & 0x2222222222222222
+                y2[j] = h[j] & 0x4444444444444444
+                y3[j] = h[j] & 0x8888888888888888
+            end for
+            mut p: [6]u64 = zeroed
+            mut at: usize = 0
+            while lenof data - at >= 16 do
+                mut a := s.sum[0]
+                mut b := s.sum[1]
+                a = a ^ (u64(data[at]) << 56) ^ (u64(data[at + 1]) << 48)
+                    ^ (u64(data[at + 2]) << 40) ^ (u64(data[at + 3]) << 32)
+                    ^ (u64(data[at + 4]) << 24) ^ (u64(data[at + 5]) << 16)
+                    ^ (u64(data[at + 6]) << 8) ^ u64(data[at + 7])
+                b = b ^ (u64(data[at + 8]) << 56) ^ (u64(data[at + 9]) << 48)
+                    ^ (u64(data[at + 10]) << 40) ^ (u64(data[at + 11]) << 32)
+                    ^ (u64(data[at + 12]) << 24) ^ (u64(data[at + 13]) << 16)
+                    ^ (u64(data[at + 14]) << 8) ^ u64(data[at + 15])
+                --  Karatsuba gives the cross term as (a+b)(c+d) + ac + bd.
+                --  In GHASH order the low half of each carryless product
+                --  gives degrees 63..126. Get degrees 0..63 by reversing
+                --  both operands and the result, then discard the overlap.
+                ra := gcm_reverse(a)
+                rb := gcm_reverse(b)
+                words: [6]u64 = [a, b, a ^ b, ra, rb, ra ^ rb]
+                --  Each ordinary multiply uses every fourth bit, leaving
+                --  three bits for carries. A column can reach 16 terms only
+                --  at bit 60 or above, where the fourth carry bit falls
+                --  outside the word. Keep the parity of each column.
+                for j in usize(0)..<6 do
+                    x := words[j]
+                    x0 := x & 0x1111111111111111
+                    x1 := x & 0x2222222222222222
+                    x2 := x & 0x4444444444444444
+                    x3 := x & 0x8888888888888888
+                    z0 := (x0 *% y0[j]) ^ (x1 *% y3[j]) ^ (x2 *% y2[j]) ^ (x3 *% y1[j])
+                    z1 := (x0 *% y1[j]) ^ (x1 *% y0[j]) ^ (x2 *% y3[j]) ^ (x3 *% y2[j])
+                    z2 := (x0 *% y2[j]) ^ (x1 *% y1[j]) ^ (x2 *% y0[j]) ^ (x3 *% y3[j])
+                    z3 := (x0 *% y3[j]) ^ (x1 *% y2[j]) ^ (x2 *% y1[j]) ^ (x3 *% y0[j])
+                    p[j] = (z0 & 0x1111111111111111) | (z1 & 0x2222222222222222)
+                           | (z2 & 0x4444444444444444) | (z3 & 0x8888888888888888)
+                end for
+                ac := p[0] << 1
+                bd := p[1] << 1
+                cross := (p[2] << 1) ^ ac ^ bd
+                rac := gcm_reverse(p[3])
+                rbd := gcm_reverse(p[4])
+                rcross := gcm_reverse(p[5] ^ p[3] ^ p[4])
+                --  Fold degrees 192..255, then 128..191, using
+                --  x^128 = 1 + x + x^2 + x^7. Multiplying by x shifts right.
+                high := cross ^ rbd ^ (bd << 63) ^ (bd << 62) ^ (bd << 57)
+                s.sum[0] = rac ^ high ^ (high >> 1) ^ (high >> 2) ^ (high >> 7)
+                s.sum[1] = ac ^ rcross ^ bd ^ (bd >> 1) ^ (bd >> 2) ^ (bd >> 7)
+                           ^ (high << 63) ^ (high << 62) ^ (high << 57)
+                at += 16
+            end while
+            --  Pad the last partial block with zero.
+            for i in at..<lenof data do
+                word := (i >> 3) & 1
+                shift := u64(7 - (i & 7)) << 3
+                s.sum[word] = s.sum[word] ^ (u64(data[i]) << shift)
+            end for
+            if lenof data & 15 <> 0 then gcm_product(s) end if
+        end gcm_absorb
+    end if
 else
     --  XOR only the available bytes, implicitly padding the tail with zero.
     gcm_absorb: (inout s: gcm_state, data: []u8) -> none =

@@ -738,6 +738,7 @@ package body Landin.Backend.RiscV is
                   end if;
                end;
             elsif Op in Landin.IR.Shift_Left | Landin.IR.Shift_Right
+                         | Landin.IR.Rotate_Left
               and then Landin.IR.Result_Of (Of_Unit, Item, Value)
                 in Landin.Types.Integer_Name
               and then Small (Landin.IR.Nth_Operand (Of_Unit, Item, Value, 2))
@@ -3019,8 +3020,11 @@ package body Landin.Backend.RiscV is
       Store_Word : constant String := (if Pairs then "sw" else "sd");
       Word_Directive : constant String :=
         (if Pairs then ".long" else ".quad");
-      Atomics : constant Boolean :=
-        Landin.Targets.Levels.Has (Level, Landin.Targets.Levels.A);
+      package Levels renames Landin.Targets.Levels;
+      Atomics : constant Boolean := Levels.Has (Level, Levels.A);
+      Has_Rotate : constant Boolean :=
+        Levels.Has (Level, Levels.Zbb) or else Levels.Has (Level, Levels.Zbkb)
+        or else Levels.Has (Level, Levels.Zkn);
 
       --  D678: firmware's text lies in its profile's regions, and a
       --  routine is one input section in one of them, so where every
@@ -8835,10 +8839,33 @@ package body Landin.Backend.RiscV is
                      Store_Value (Value);
                   end if;
                when Landin.IR.Rotate_Left =>
-                  --  Simplification forms one only for x86-64, arm64 and
-                  --  Cortex-M.
-                  raise Compiler_Defect with
-                    "a rotate on a target that selects none";
+                  declare
+                     Bits : constant Natural := Natural
+                       (Landin.Types.Width (Kind (Value), Facts));
+                     Count : constant Integer := Shift_Count (Operand (2));
+                     Into : constant String := Result_In (Value);
+                  begin
+                     if not Has_Rotate or else Bits not in 32 | 64
+                       or else Bits > Natural (Width)
+                       or else Count not in 1 .. Bits - 1
+                     then
+                        raise Compiler_Defect with
+                          "a rotate outside the selected RISC-V level";
+                     end if;
+                     --  Left by n is right by the width less n. On RV64,
+                     --  roriw sign-extends, so Store_Value normalizes any
+                     --  held 32-bit result to the backend's zero extension.
+                     declare
+                        Source : constant String := Operand_In (Operand (1),
+                          "x5", Kind (Value));
+                     begin
+                        Emit ((if Bits = Natural (Width) then "rori "
+                               else "roriw ")
+                          & Into & ", " & Source & ", "
+                          & Image (Bits - Count));
+                     end;
+                     Store_Value (Value, Into);
+                  end;
                when Landin.IR.Add | Landin.IR.Subtract | Landin.IR.Multiply
                   | Landin.IR.Divide | Landin.IR.Remainder
                   | Landin.IR.Wrapping_Add | Landin.IR.Wrapping_Subtract

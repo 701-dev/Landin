@@ -7,7 +7,7 @@
 --  layout, one calling convention and one C ABI, and code built at two
 --  levels of one family links together.  Layout and type checking do not
 --  depend on a level, but for the admission of the atomic
---  read-modify-writes (D690); configuration, Cortex assembly text
+--  read-modify-writes (D690); configuration, assembly text
 --  validation, emission and the toolchain can use it.
 --
 --  A level's features are a set rather than a rank.  The x86-64 levels of
@@ -30,13 +30,18 @@ package Landin.Targets.Levels is
       Avx, Avx2, Bmi1, Bmi2, F16c, Fma, Lzcnt, Movbe, Xsave,
       --  x86-64-v4
       Avx512f, Avx512bw, Avx512cd, Avx512dq, Avx512vl,
+      --  x86-64-v3-crypto
+      Aesni, Pclmulqdq, Sha,
       --  Armv8.1-A
       Lse, Crc32, Rdm,
+      --  Armv8-A cryptography extensions
+      Aes, Pmull, Sha2, Sha512, Sha3,
       --  Armv7-M, Armv7E-M and Armv8-M Mainline
       Thumb2, Idiv, Dsp,
       --  RV64GC, RV32's microcontroller levels and independent
-      --  address-generation extensions
+      --  address-generation and cryptography extensions
       I, M, A, F, D, C, Zicsr, Zifencei, Zba, Xtheadba,
+      Zkn, Zbkb, V, Zvkn, Zbb,
       --  ESP32-S3 integer comparisons, absent from ESP32.
       Salt);
 
@@ -118,11 +123,13 @@ private
 
    type Level_Id is
      (No_Level,
-      X86_64_V1, X86_64_V2, X86_64_V3, X86_64_V4,
-      Armv8_A, Armv8_1_A,
+      X86_64_V1, X86_64_V2, X86_64_V3, X86_64_V4, X86_64_V3_Crypto,
+      Armv8_A, Armv8_1_A, Armv8_A_Crypto, Armv8_A_Crypto_SHA3,
       Armv6_M, Armv7_M, Armv7E_M, Armv8_M_Main,
       RV64GC, RV64GC_Zba, RV64GC_Xtheadba, RV64GC_Zba_Xtheadba,
-      RV32IMC, RV32IMAC, Xtensa_ESP32, Xtensa_ESP32S3, Wasm_Core);
+      RV64GC_Zkn, RV64GCV_Zvkn,
+      RV32IMC, RV32IMAC, RV32IMAC_Zbb_Zbkb,
+      Xtensa_ESP32, Xtensa_ESP32S3, Wasm_Core);
 
    type Feature_Level is record
       Id : Level_Id;

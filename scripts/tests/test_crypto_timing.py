@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 import random
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/crypto"))
@@ -155,6 +157,33 @@ class Statistics(unittest.TestCase):
 
 
 class Boards(unittest.TestCase):
+    def test_judge_keeps_level_and_accepts_older_results(self):
+        image = dict(operation="seal_chacha", secrets=[0], loads=[[123, 0]] * 3,
+                     clock={}, counter="mcycle")
+        result = dict(board="rp2350_hazard3", status="passed", images=[image])
+        with tempfile.TemporaryDirectory() as work, patch("sys.stdout"), \
+                patch.object(boards, "OPERATIONS", ("seal_chacha",)):
+            port = Path(work) / "port"
+            port.mkdir()
+            summary = Path(work) / "summary.json"
+            for level in (None, "rv32imac_zbb_zbkb"):
+                if level:
+                    result["level"] = level
+                (port / "result.json").write_text(json.dumps(result))
+                self.assertEqual(boards.main(["judge", "--results", work,
+                                              "--summary", str(summary)]), 0)
+                self.assertEqual(json.loads(summary.read_text())["rows"][0]["level"], level)
+
+    def test_hazard3_level(self):
+        for board, default in boards.board_timing.BOARDS.items():
+            self.assertEqual(boards.configuration(board, None), default)
+            level = "rv32imac_zbb_zbkb"
+            expected = ("rv32", level) if board == "rp2350_hazard3" else default
+            self.assertEqual(boards.configuration(board, level), expected)
+        command = boards.compile_command("refine", "rp2350_hazard3", "seal_chacha",
+                                         "secrets.ldn", "exe", "image.elf", level)
+        self.assertIn("--level=" + level, command)
+
     def test_rp2040_cycles(self):
         for exact in (5, 12 * 1000 + 7, (1 << 24) - 1, 3 * (1 << 24) + 12345, 46572458):
             # SysTick's 24-bit value counts down; the program subtracts in 32 bits.

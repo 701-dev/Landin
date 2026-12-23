@@ -51,7 +51,7 @@ package body Landin.IR.Pipeline is
         (Into, Facts, Options.Optimize, Report);
       Landin.IR.Vector_Slots.Run_On_Verified (Into, Facts, Options.Optimize);
       Landin.IR.Simplification.Run_On_Verified
-        (Into, Facts, Options.Optimize, Keep_Locals);
+        (Into, Facts, Level, Options.Optimize, Keep_Locals);
       Landin.IR.If_Conversion.Run_On_Verified
         (Into, Facts, Options.Optimize);
       Landin.IR.Hoisting.Run_On_Verified (Into, Facts, Options.Optimize);

@@ -368,6 +368,21 @@ class HashFlowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "EQUAL_TO"):
             audit(body)
 
+    def test_chacha_vector_xor(self):
+        from scripts.crypto.hash_flow import audit
+
+        for lanes in (2, 4):
+            body = ("1 ROUTINE chacha_xor values 3\n"
+                    "  slot 1 - address of u64\n"
+                    f"    1 LOAD_INDIRECT array lanes {lanes} u64 address slot 1 <- 9\n"
+                    f"    2 LANEWISE array lanes {lanes} u64 BITWISE_XOR <- 9 1\n"
+                    f"    3 STORE_INDIRECT lanes {lanes} u64 address slot 1 <- 9 2")
+            audit(body)
+            with self.assertRaisesRegex(ValueError, "secret address"):
+                audit(body.replace("<- 9 2", "<- 2 9"))
+            with self.assertRaisesRegex(ValueError, "LANEWISE"):
+                audit(body.replace("BITWISE_XOR", "SHIFT_LEFT"))
+
     def test_hash_sinks(self):
         from scripts.crypto.hash_flow import audit
 

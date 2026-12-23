@@ -1588,55 +1588,69 @@ fixed if compiler.os == linux then
             words = (hwcap: if found then value else 0 end if)
         end read_cpu_words
 
-        fixed if compiler.feature.lse then
-            --- The level this executable was built for.
-            public level:
-                () -> (name: []u8) =
-                name = "armv8.1-a"
-            end level
+        has_lse: bool = compiler.feature.lse
+        has_aes: bool = compiler.feature.aes
+        has_sha3: bool = compiler.feature.sha3
 
-            --  Hold the processor to this level before `main` runs.
+        --- The level this executable was built for.
+        public level:
+            () -> (name: []u8) =
+            if has_lse then
+                name = "armv8.1-a"
+            elsif has_sha3 then
+                name = "armv8-a+crypto+sha3"
+            elsif has_aes then
+                name = "armv8-a+crypto"
+            else
+                name = "armv8-a"
+            end if
+        end level
+
+        --  Hold the processor to this level before `main` runs.
+        fixed if compiler.feature.lse or compiler.feature.aes then
             check_level: () -> none =
                 hold_level()
             end check_level
+        else
+            check_level: () -> none =
+            end check_level
+        end if
 
-            --- The first feature of this executable's level that `words`
-            --- lacks, by the name `compiler.feature` gives it, or "" when
-            --- the level is all there.
-            public missing_feature:
-                (words: cpu_words) -> (name: []u8) =
+        --- The first feature of this executable's level that `words`
+        --- lacks, by the name `compiler.feature` gives it, or "" when
+        --- the level is all there.
+        public missing_feature:
+            (words: cpu_words) -> (name: []u8) =
+            if has_lse then
                 hwcap: u64 = words.hwcap
                 name = if (hwcap & 0x100) == 0 then "lse"
                        elsif (hwcap & 0x80) == 0 then "crc32"
                        elsif (hwcap & 0x1000) == 0 then "rdm"
                        else "" end if
-            end missing_feature
-        else
-            --- The level this executable was built for.
-            public level:
-                () -> (name: []u8) =
-                name = "armv8-a"
-            end level
-
-            --  The family's baseline needs no check, and runs none.
-            check_level: () -> none =
-            end check_level
-
-            --- The first feature of this executable's level that `words`
-            --- lacks, by the name `compiler.feature` gives it, or "" when
-            --- the level is all there.
-            public missing_feature:
-                (words: cpu_words) -> (name: []u8) =
+            elsif has_aes then
+                hwcap: u64 = words.hwcap
+                name = if (hwcap & 0x08) == 0 then "aes"
+                       elsif (hwcap & 0x10) == 0 then "pmull"
+                       elsif (hwcap & 0x40) == 0 then "sha2"
+                       else "" end if
+                if has_sha3 then
+                    return when lenof name <> 0
+                    name = if (hwcap & 0x200000) == 0 then "sha512"
+                           elsif (hwcap & 0x020000) == 0 then "sha3"
+                           else "" end if
+                end if
+            else
                 _ = words
                 name = ""
-            end missing_feature
-        end if
+            end if
+        end missing_feature
 
     else
         --- What the kernel says of the processor: `riscv_hwprobe`'s
         --- RISCV_HWPROBE_KEY_IMA_EXT_0, or zero when the kernel cannot
-        --- answer.  Neither it nor AT_HWCAP reports a vendor extension, so
-        --- XTheadBa is not among what an executable is held to.
+        --- answer. At the vector crypto level, the V bit is also held to
+        --- AT_HWCAP, which reports whether Linux enabled vector state for
+        --- this process. XTheadBa is not among the extensions checked.
         public cpu_words: type = struct
             extensions: u64
         end cpu_words
@@ -1646,6 +1660,11 @@ fixed if compiler.os == linux then
             value: u64
         end probe_pair
 
+        has_zvkn: bool = compiler.feature.zvkn
+        has_zkn: bool = compiler.feature.zkn
+        has_zba: bool = compiler.feature.zba
+        has_xtheadba: bool = compiler.feature.xtheadba
+
         --- The words this processor gives.
         public read_cpu_words:
             () -> (words: cpu_words) =
@@ -1653,66 +1672,72 @@ fixed if compiler.os == linux then
             result: i64 = system_call(riscv_hwprobe_number,
                                       i64(usize(addr pair)), 1, 0, 0, 0, 0)
             answered: bool = result == 0 and pair.key == 4
-            words = (extensions: if answered then pair.value else 0 end if)
+            extensions: u64 = if answered then pair.value else 0 end if
+            if has_zvkn then
+                --  COMPAT_HWCAP_ISA_V is bit ('V' - 'A') in AT_HWCAP.
+                (found, value: hwcap) := auxiliary(16)
+                if not found or (hwcap & 0x200000) == 0 then
+                    words = (extensions: extensions & 0xFFFFFFFFFFFFFFFB)
+                    return
+                end if
+            end if
+            words = (extensions: extensions)
         end read_cpu_words
 
-        fixed if compiler.feature.zba then
-            fixed if compiler.feature.xtheadba then
-                --- The level this executable was built for.
-                public level:
-                    () -> (name: []u8) =
-                    name = "rv64gc_zba_xtheadba"
-                end level
+        --- The level this executable was built for.
+        public level:
+            () -> (name: []u8) =
+            if has_zvkn then
+                name = "rv64gcv_zvkn"
+            elsif has_zkn then
+                name = "rv64gc_zkn"
+            elsif has_zba and has_xtheadba then
+                name = "rv64gc_zba_xtheadba"
+            elsif has_zba then
+                name = "rv64gc_zba"
+            elsif has_xtheadba then
+                name = "rv64gc_xtheadba"
             else
-                --- The level this executable was built for.
-                public level:
-                    () -> (name: []u8) =
-                    name = "rv64gc_zba"
-                end level
+                name = "rv64gc"
             end if
+        end level
 
-            --  Hold the processor to this level before `main` runs.
+        --  Hold the processor to this level before `main` runs.
+        fixed if compiler.feature.zba or compiler.feature.zkn
+          or compiler.feature.zvkn then
             check_level: () -> none =
                 hold_level()
             end check_level
-
-            --- The first feature of this executable's level that `words`
-            --- lacks, by the name `compiler.feature` gives it, or "" when
-            --- the level is all there.
-            public missing_feature:
-                (words: cpu_words) -> (name: []u8) =
-                name = if (words.extensions & 0x8) == 0 then "zba"
-                       else "" end if
-            end missing_feature
         else
-            fixed if compiler.feature.xtheadba then
-                --- The level this executable was built for.
-                public level:
-                    () -> (name: []u8) =
-                    name = "rv64gc_xtheadba"
-                end level
-            else
-                --- The level this executable was built for.
-                public level:
-                    () -> (name: []u8) =
-                    name = "rv64gc"
-                end level
-            end if
-
-            --  The family's baseline needs no check, and runs none.
             check_level: () -> none =
             end check_level
-
-            --- The first feature of this executable's level that `words`
-            --- lacks, by the name `compiler.feature` gives it, or "" when
-            --- the level is all there.
-            public missing_feature:
-                (words: cpu_words) -> (name: []u8) =
-                _ = words
-                name = ""
-            end missing_feature
         end if
 
+        --  The kernel reports the component extensions of each suite.
+        zkn_mask: u64 = 0x3F00 --  Zbkb, Zbkc, Zbkx, Zknd, Zkne, Zknh.
+        zvkn_mask: u64 = 0x4A80000 --  Zvkb, Zvkned, Zvknhb, Zvkt.
+
+        --- The first feature of this executable's level that `words`
+        --- lacks, by the name `compiler.feature` gives it, or "" when
+        --- the level is all there.
+        public missing_feature:
+            (words: cpu_words) -> (name: []u8) =
+            if has_zvkn then
+                extensions: u64 = words.extensions
+                name = if (extensions & 0x4) == 0 then "v"
+                       elsif (extensions & zvkn_mask) <> zvkn_mask then "zvkn"
+                       else "" end if
+            elsif has_zkn then
+                name = if (words.extensions & zkn_mask) <> zkn_mask then "zkn"
+                       else "" end if
+            elsif has_zba then
+                name = if (words.extensions & 0x8) == 0 then "zba"
+                       else "" end if
+            else
+                _ = words
+                name = ""
+            end if
+        end missing_feature
     end if
 
     --  The status a dynamic loader exits with when it refuses to start a

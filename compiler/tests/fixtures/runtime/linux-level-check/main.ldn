@@ -22,7 +22,13 @@ fixed if compiler.arch == x86_64 then
          extended_ecx: 0xFFFFFFFF, enabled_state: 0)
 
     fixed if compiler.feature.avx then
-        level_name: []u8 = "x86-64-v3"
+        fixed if compiler.feature.aesni then
+            level_name: []u8 = "x86-64-v3-crypto"
+        elsif compiler.feature.avx512f then
+            level_name: []u8 = "x86-64-v4"
+        else
+            level_name: []u8 = "x86-64-v3"
+        end if
         first_missing: []u8 = "cmpxchg16b"
         after_second: []u8 = "avx"
         without_state: []u8 = "avx state"
@@ -39,16 +45,30 @@ fixed if compiler.arch == x86_64 then
     end if
 elsif compiler.arch == arm64 then
     everything: linux.cpu_words = (hwcap: 0xFFFFFFFFFFFFFFFF)
-    --  HWCAP_ATOMICS alone.
-    second: linux.cpu_words = (hwcap: 0x100)
-    stateless: linux.cpu_words = (hwcap: 0xFFFFFFFFFFFFFFFF)
-
     fixed if compiler.feature.lse then
+        --  HWCAP_ATOMICS alone.
+        second: linux.cpu_words = (hwcap: 0x100)
+        stateless: linux.cpu_words = (hwcap: 0xFFFFFFFFFFFFFFFF)
         level_name: []u8 = "armv8.1-a"
         first_missing: []u8 = "lse"
         after_second: []u8 = "crc32"
         without_state: []u8 = ""
+    elsif compiler.feature.aes then
+        --  AES alone, then AES, PMULL and SHA2 together.
+        second: linux.cpu_words = (hwcap: 0x08)
+        stateless: linux.cpu_words = (hwcap: 0x58)
+        first_missing: []u8 = "aes"
+        after_second: []u8 = "pmull"
+        fixed if compiler.feature.sha3 then
+            level_name: []u8 = "armv8-a+crypto+sha3"
+            without_state: []u8 = "sha512"
+        else
+            level_name: []u8 = "armv8-a+crypto"
+            without_state: []u8 = ""
+        end if
     else
+        second: linux.cpu_words = (hwcap: 0x100)
+        stateless: linux.cpu_words = (hwcap: 0xFFFFFFFFFFFFFFFF)
         level_name: []u8 = "armv8-a"
         first_missing: []u8 = ""
         after_second: []u8 = ""
@@ -56,25 +76,40 @@ elsif compiler.arch == arm64 then
     end if
 else
     everything: linux.cpu_words = (extensions: 0xFFFFFFFFFFFFFFFF)
-    --  RISCV_HWPROBE_EXT_ZBA alone.
-    second: linux.cpu_words = (extensions: 0x8)
-    stateless: linux.cpu_words = (extensions: 0xFFFFFFFFFFFFFFFF)
-
-    --  XTheadBa is named but not checked: no kernel interface reports it.
-    fixed if compiler.feature.zba and compiler.feature.xtheadba then
-        level_name: []u8 = "rv64gc_zba_xtheadba"
-        first_missing: []u8 = "zba"
-    elsif compiler.feature.zba then
-        level_name: []u8 = "rv64gc_zba"
-        first_missing: []u8 = "zba"
-    elsif compiler.feature.xtheadba then
-        level_name: []u8 = "rv64gc_xtheadba"
-        first_missing: []u8 = ""
+    fixed if compiler.feature.zvkn then
+        level_name: []u8 = "rv64gcv_zvkn"
+        first_missing: []u8 = "v"
+        --  V alone, then V with all four vector crypto extensions.
+        second: linux.cpu_words = (extensions: 0x4)
+        after_second: []u8 = "zvkn"
+        stateless: linux.cpu_words = (extensions: 0x4A80004)
+    elsif compiler.feature.zkn then
+        level_name: []u8 = "rv64gc_zkn"
+        first_missing: []u8 = "zkn"
+        --  Partial suite (missing Zbkb), then the complete suite.
+        second: linux.cpu_words = (extensions: 0x3E00)
+        after_second: []u8 = "zkn"
+        stateless: linux.cpu_words = (extensions: 0x3F00)
     else
-        level_name: []u8 = "rv64gc"
-        first_missing: []u8 = ""
+        --  XTheadBa is named but not checked.
+        fixed if compiler.feature.zba and compiler.feature.xtheadba then
+            level_name: []u8 = "rv64gc_zba_xtheadba"
+            first_missing: []u8 = "zba"
+        elsif compiler.feature.zba then
+            level_name: []u8 = "rv64gc_zba"
+            first_missing: []u8 = "zba"
+        elsif compiler.feature.xtheadba then
+            level_name: []u8 = "rv64gc_xtheadba"
+            first_missing: []u8 = ""
+        else
+            level_name: []u8 = "rv64gc"
+            first_missing: []u8 = ""
+        end if
+        --  RISCV_HWPROBE_EXT_ZBA alone.
+        second: linux.cpu_words = (extensions: 0x8)
+        after_second: []u8 = ""
+        stateless: linux.cpu_words = (extensions: 0xFFFFFFFFFFFFFFFF)
     end if
-    after_second: []u8 = ""
     without_state: []u8 = ""
 end if
 
@@ -86,6 +121,26 @@ same: (left: []u8, right: []u8) -> (equal: bool) =
     end for
     equal = true
 end same
+
+fixed if compiler.arch == x86_64 and compiler.feature.aesni then
+    crypto_checks: () -> (ok: bool) =
+        --  All v3 features and state, removing one crypto feature
+        --  at a time from the two CPUID leaves.
+        mut words: linux.cpu_words = everything
+        ok = false
+        words.standard_ecx = 0xFDFFFFFF
+        return when not same(linux.missing_feature(words), "aesni")
+        words.standard_ecx = 0xFFFFFFFD
+        return when not same(linux.missing_feature(words), "pclmulqdq")
+        words.standard_ecx = 0xFFFFFFFF
+        words.structured_ebx = 0xDFFFFFFF
+        ok = same(linux.missing_feature(words), "sha")
+    end crypto_checks
+else
+    crypto_checks: () -> (ok: bool) =
+        ok = true
+    end crypto_checks
+end if
 
 --  The level changes code in this same program: an atomic add is one LSE
 --  instruction at armv8.1-a and an exclusive-monitor loop below it, which
@@ -105,6 +160,8 @@ public main: () -> (code: i32) =
     return when not same(linux.missing_feature(second), after_second)
     code = 5
     return when not same(linux.missing_feature(stateless), without_state)
+    code = 7
+    return when not crypto_checks()
     --  This processor has the level, or the entry would not have run
     --  `main`.
     code = 6

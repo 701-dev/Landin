@@ -2398,7 +2398,7 @@ also showed that Xtensa decided comparison values, wide borrows among
 them, with a branch, so AES-GCM and signing depended on the secret on
 the ESP32 and the ESP32-S3. This item made the selector compute them
 without a branch. R29.60 made the same change (D6998), and the merge
-kept R29.60's form. `SR-4407` holds Xtensa's constant-amount wide shifts.
+kept R29.60's form. `SR-2756` now holds `SR-4407`'s Xtensa constant-amount wide shifts.
 
 ### R29.130 — Portable speed, behind the checks
 
@@ -2443,7 +2443,7 @@ jobs).
 
 ### R29.140 — Cryptography and hashing with CPU instructions
 
-Status: planned
+Status: complete
 Depends on: R29.130
 Review: required
 
@@ -2466,6 +2466,15 @@ its instructions. Run the same vectors, differential comparisons,
 secret-flow, erasure and timing checks on both paths. Record throughput
 by level and against wolfSSL on both hosted architectures, and cycles
 and image size on RV32. Remove the hardware AES-GCM clause of `SR-2756`.
+
+Done: D7579 adds opt-in CPU levels without changing defaults. The
+[instruction checks and measurements](docs/crypto-verification.md#cpu-levels-and-throughput)
+cover AES-GCM, SHA-2, SHA-3 and ChaCha, including 12,568 machine checks,
+hosted comparisons with wolfSSL and paired Hazard3 runs. ChaCha seal
+saved 1,280 cycles and 28 text bytes on Hazard3. Both levels passed the
+timing controls and the fixed boot image was restored. Removed the
+hardware AES-GCM clause of `SR-2756`, which now also holds `SR-4407`'s
+remaining Xtensa shift work.
 
 ### R29.150 — Cryptography and hash peripherals on physical boards
 

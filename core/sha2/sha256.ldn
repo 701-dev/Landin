@@ -46,68 +46,336 @@ public new_256: () -> (s: state_256) =
     s.hash = initial_256
 end new_256
 
-compress_256: (inout s: state_256) -> none =
-    --  Only the preceding sixteen schedule words are live.
-    mut words: [16]u32 = zeroed
-    for i in usize(0)..<16 do
-        at := i * 4
-        words[i] = (u32(s.block[at]) << 24) |
-            (u32(s.block[at + 1]) << 16) |
-            (u32(s.block[at + 2]) << 8) |
-                   u32(s.block[at + 3])
-    end for
-    mut a: u32 = s.hash[0]
-    mut b: u32 = s.hash[1]
-    mut c: u32 = s.hash[2]
-    mut d: u32 = s.hash[3]
-    mut e: u32 = s.hash[4]
-    mut f: u32 = s.hash[5]
-    mut g: u32 = s.hash[6]
-    mut h: u32 = s.hash[7]
-    for i in usize(0)..<64 do
-        j: usize = i & 15
-        if i >= 16 then
-            x: u32 = words[(i - 15) & 15]
-            y: u32 = words[(i - 2) & 15]
-            small0: u32 = ((x >> 7) | (x << 25))
-                          ^ ((x >> 18) | (x << 14))
-                          ^ (x >> 3)
-            small1: u32 = ((y >> 17) | (y << 15))
-                          ^ ((y >> 19) | (y << 13))
-                          ^ (y >> 10)
-            words[j] = words[j] +% small0 +% words[(i - 7) & 15] +% small1
-        end if
-        big0: u32 = ((a >> 2) | (a << 30))
-                    ^ ((a >> 13) | (a << 19))
-                    ^ ((a >> 22) | (a << 10))
-        big1: u32 = ((e >> 6) | (e << 26))
-                    ^ ((e >> 11) | (e << 21))
-                    ^ ((e >> 25) | (e << 7))
-        choose: u32 = g ^ (e & (f ^ g))
-        majority: u32 = (a & b) ^ (c & (a ^ b))
-        t1: u32 = h +% big1 +% choose +% rounds_256[i] +% words[j]
-        t2: u32 = big0 +% majority
-        h = g
-        g = f
-        f = e
-        e = d +% t1
-        d = c
-        c = b
-        b = a
-        a = t1 +% t2
-    end for
-    s.hash[0] = s.hash[0] +% a
-    s.hash[1] = s.hash[1] +% b
-    s.hash[2] = s.hash[2] +% c
-    s.hash[3] = s.hash[3] +% d
-    s.hash[4] = s.hash[4] +% e
-    s.hash[5] = s.hash[5] +% f
-    s.hash[6] = s.hash[6] +% g
-    s.hash[7] = s.hash[7] +% h
-    schedule: ptr mut [64]u8 = ptr(usize(addr words))
-    mem.zero_explicit(schedule.val[0..<64])
-    s.used = 0
-end compress_256
+fixed if compiler.feature.sha2 then
+    four_256: (inout state: [8]u32, inout wk: [4]u32) -> none =
+        assembler.block("""
+            ldr q0, [{state}]
+            ldr q1, [{state}, #16]
+            ldr q2, [{words}]
+            orr v3.16b, v0.16b, v0.16b
+            sha256h q0, q1, v2.4s
+            sha256h2 q1, q3, v2.4s
+            str q0, [{state}]
+            str q1, [{state}, #16]
+            """, in state: usize at x0 = usize(addr state),
+                        in words: usize at x1 = usize(addr wk),
+                        out _ at v0, out _ at v1, out _ at v2, out _ at v3)
+    end four_256
+elsif compiler.feature.zvkn then
+    four_256: (inout state: [8]u32, inout wk: [4]u32) -> none =
+        assembler.block("""
+            vsetivli zero, 4, e32, m1, ta, ma
+            vle32.v v8, ({first})
+            vle32.v v10, ({second})
+            vle32.v v12, ({words})
+            vsha2cl.vv v10, v8, v12
+            vsha2ch.vv v8, v10, v12
+            vse32.v v8, ({first})
+            vse32.v v10, ({second})
+            vmv.v.i v8, 0
+            vmv.v.i v10, 0
+            vmv.v.i v12, 0
+            """, in first: usize at x10 = usize(addr state[0]),
+                        in second: usize at x11 = usize(addr state[4]),
+                        in words: usize at x12 = usize(addr wk))
+    end four_256
+end if
+
+fixed if compiler.feature.sha then
+    --  SHA256RNDS2 takes ABEF and CDGH, most significant word first.
+    --  Carry the sixteen schedule words in four registers. Each group
+    --  consumes four words and prepares their replacements for the
+    --  next sixteen rounds, rotating the register roles in place.
+    compress_256: (inout s: state_256) -> none =
+        --  Only the preceding sixteen schedule words are live.
+        mut words: [16]u32 = zeroed
+        shuffle: [4]u32 = [0x00010203, 0x04050607, 0x08090a0b, 0x0c0d0e0f]
+        assembler.block("""
+            movdqu ({mask}), %xmm0
+            movdqu ({block}), %xmm1
+            movdqu 16({block}), %xmm2
+            movdqu 32({block}), %xmm3
+            movdqu 48({block}), %xmm4
+            pshufb %xmm0, %xmm1
+            pshufb %xmm0, %xmm2
+            pshufb %xmm0, %xmm3
+            pshufb %xmm0, %xmm4
+            movdqu %xmm1, ({words})
+            movdqu %xmm2, 16({words})
+            movdqu %xmm3, 32({words})
+            movdqu %xmm4, 48({words})
+            """, in mask: usize at rax = usize(addr shuffle),
+                        in words: usize at rcx = usize(addr words),
+                        in block: usize at rdx = usize(addr s.block),
+                        out _ at xmm0, out _ at xmm1, out _ at xmm2, out _ at xmm3, out _ at xmm4)
+        --  Two hardware state registers in low-to-high lane order.
+        mut state: [8]u32 = [s.hash[5], s.hash[4], s.hash[1], s.hash[0],
+                             s.hash[7], s.hash[6], s.hash[3], s.hash[2]]
+        for group in usize(0)..<4 do
+            assembler.block("""
+                movdqu ({state}), %xmm1
+                movdqu 16({state}), %xmm2
+                movdqu ({words}), %xmm3
+                movdqu 16({words}), %xmm4
+                movdqu 32({words}), %xmm5
+                movdqu 48({words}), %xmm6
+                movdqu 0({constants}), %xmm0
+                paddd %xmm3, %xmm0
+                sha256rnds2 %xmm0, %xmm1, %xmm2
+                pshufd $14, %xmm0, %xmm0
+                sha256rnds2 %xmm0, %xmm2, %xmm1
+                sha256msg1 %xmm4, %xmm3
+                movdqa %xmm6, %xmm0
+                palignr $4, %xmm5, %xmm0
+                paddd %xmm0, %xmm3
+                sha256msg2 %xmm6, %xmm3
+                movdqu 16({constants}), %xmm0
+                paddd %xmm4, %xmm0
+                sha256rnds2 %xmm0, %xmm1, %xmm2
+                pshufd $14, %xmm0, %xmm0
+                sha256rnds2 %xmm0, %xmm2, %xmm1
+                sha256msg1 %xmm5, %xmm4
+                movdqa %xmm3, %xmm0
+                palignr $4, %xmm6, %xmm0
+                paddd %xmm0, %xmm4
+                sha256msg2 %xmm3, %xmm4
+                movdqu 32({constants}), %xmm0
+                paddd %xmm5, %xmm0
+                sha256rnds2 %xmm0, %xmm1, %xmm2
+                pshufd $14, %xmm0, %xmm0
+                sha256rnds2 %xmm0, %xmm2, %xmm1
+                sha256msg1 %xmm6, %xmm5
+                movdqa %xmm4, %xmm0
+                palignr $4, %xmm3, %xmm0
+                paddd %xmm0, %xmm5
+                sha256msg2 %xmm4, %xmm5
+                movdqu 48({constants}), %xmm0
+                paddd %xmm6, %xmm0
+                sha256rnds2 %xmm0, %xmm1, %xmm2
+                pshufd $14, %xmm0, %xmm0
+                sha256rnds2 %xmm0, %xmm2, %xmm1
+                sha256msg1 %xmm3, %xmm6
+                movdqa %xmm5, %xmm0
+                palignr $4, %xmm4, %xmm0
+                paddd %xmm0, %xmm6
+                sha256msg2 %xmm5, %xmm6
+                movdqu %xmm1, ({state})
+                movdqu %xmm2, 16({state})
+                movdqu %xmm3, ({words})
+                movdqu %xmm4, 16({words})
+                movdqu %xmm5, 32({words})
+                movdqu %xmm6, 48({words})
+                """, in state: usize at rax = usize(addr state),
+                            in words: usize at rcx = usize(addr words),
+                            in constants: usize at rdx = usize(addr rounds_256[group * 16]),
+                            out _ at xmm0, out _ at xmm1, out _ at xmm2, out _ at xmm3,
+                            out _ at xmm4, out _ at xmm5, out _ at xmm6)
+        end for
+        s.hash[5] = s.hash[5] +% state[0]
+        s.hash[4] = s.hash[4] +% state[1]
+        s.hash[1] = s.hash[1] +% state[2]
+        s.hash[0] = s.hash[0] +% state[3]
+        s.hash[7] = s.hash[7] +% state[4]
+        s.hash[6] = s.hash[6] +% state[5]
+        s.hash[3] = s.hash[3] +% state[6]
+        s.hash[2] = s.hash[2] +% state[7]
+        compiler.volatile_store(addr state[0], 0)
+        compiler.volatile_store(addr state[1], 0)
+        compiler.volatile_store(addr state[2], 0)
+        compiler.volatile_store(addr state[3], 0)
+        compiler.volatile_store(addr state[4], 0)
+        compiler.volatile_store(addr state[5], 0)
+        compiler.volatile_store(addr state[6], 0)
+        compiler.volatile_store(addr state[7], 0)
+        compiler.volatile_store(addr words[0], 0)
+        compiler.volatile_store(addr words[1], 0)
+        compiler.volatile_store(addr words[2], 0)
+        compiler.volatile_store(addr words[3], 0)
+        compiler.volatile_store(addr words[4], 0)
+        compiler.volatile_store(addr words[5], 0)
+        compiler.volatile_store(addr words[6], 0)
+        compiler.volatile_store(addr words[7], 0)
+        compiler.volatile_store(addr words[8], 0)
+        compiler.volatile_store(addr words[9], 0)
+        compiler.volatile_store(addr words[10], 0)
+        compiler.volatile_store(addr words[11], 0)
+        compiler.volatile_store(addr words[12], 0)
+        compiler.volatile_store(addr words[13], 0)
+        compiler.volatile_store(addr words[14], 0)
+        compiler.volatile_store(addr words[15], 0)
+        compiler.compiler_barrier()
+        s.used = 0
+    end compress_256
+elsif compiler.feature.zvkn or compiler.feature.sha2 then
+    fixed if compiler.feature.sha2 then
+        order_256: [8]usize = [0, 1, 2, 3, 4, 5, 6, 7]
+    else
+        order_256: [8]usize = [5, 4, 1, 0, 7, 6, 3, 2]
+    end if
+    compress_256: (inout s: state_256) -> none =
+        --  Only the preceding sixteen schedule words are live.
+        mut words: [16]u32 = zeroed
+        for i in usize(0)..<16 do
+            at := i * 4
+            words[i] = (u32(s.block[at]) << 24) |
+                (u32(s.block[at + 1]) << 16) |
+                (u32(s.block[at + 2]) << 8) |
+                       u32(s.block[at + 3])
+        end for
+        mut state: [8]u32 = zeroed
+        mut wk: [4]u32 = zeroed
+        for i in usize(0)..<8 do
+            state[i] = s.hash[order_256[i]]
+        end for
+        for i in usize(0)..<64 do
+            j: usize = i & 15
+            if i >= 16 then
+                x: u32 = words[(i - 15) & 15]
+                y: u32 = words[(i - 2) & 15]
+                small0: u32 = ((x >> 7) | (x << 25))
+                              ^ ((x >> 18) | (x << 14))
+                              ^ (x >> 3)
+                small1: u32 = ((y >> 17) | (y << 15))
+                              ^ ((y >> 19) | (y << 13))
+                              ^ (y >> 10)
+                words[j] = words[j] +% small0 +% words[(i - 7) & 15] +% small1
+            end if
+            wk[i & 3] = rounds_256[i] +% words[j]
+            if i & 3 == 3 then four_256(state, wk) end if
+        end for
+        for i in usize(0)..<8 do
+            at := order_256[i]
+            s.hash[at] = s.hash[at] +% state[i]
+        end for
+        raw_state: ptr mut [32]u8 = ptr(usize(addr state))
+        raw_wk: ptr mut [16]u8 = ptr(usize(addr wk))
+        mem.zero_explicit(raw_state.val[0..<32])
+        mem.zero_explicit(raw_wk.val[0..<16])
+        schedule: ptr mut [64]u8 = ptr(usize(addr words))
+        mem.zero_explicit(schedule.val[0..<64])
+        s.used = 0
+    end compress_256
+elsif compiler.feature.zkn then
+    compress_256: (inout s: state_256) -> none =
+        --  Only the preceding sixteen schedule words are live.
+        mut words: [16]u32 = zeroed
+        for i in usize(0)..<16 do
+            at := i * 4
+            words[i & 15] = (u32(s.block[at]) << 24) |
+                (u32(s.block[at + 1]) << 16) |
+                (u32(s.block[at + 2]) << 8) |
+                            u32(s.block[at + 3])
+        end for
+        mut a: u32 = s.hash[0]
+        mut b: u32 = s.hash[1]
+        mut c: u32 = s.hash[2]
+        mut d: u32 = s.hash[3]
+        mut e: u32 = s.hash[4]
+        mut f: u32 = s.hash[5]
+        mut g: u32 = s.hash[6]
+        mut h: u32 = s.hash[7]
+        for i in usize(0)..<64 do
+            j: usize = i & 15
+            if i >= 16 then
+                x: u32 = words[(i - 15) & 15]
+                y: u32 = words[(i - 2) & 15]
+                small0: u32 = assembler.block("sha256sig0 {v}, {v}", inout v: u32 at x10 = x)
+                small1: u32 = assembler.block("sha256sig1 {v}, {v}", inout v: u32 at x10 = y)
+                words[j] = words[j] +% small0 +% words[(i - 7) & 15] +% small1
+            end if
+            big0: u32 = assembler.block("sha256sum0 {v}, {v}", inout v: u32 at x10 = a)
+            big1: u32 = assembler.block("sha256sum1 {v}, {v}", inout v: u32 at x10 = e)
+            choose: u32 = g ^ (e & (f ^ g))
+            majority: u32 = (a & b) ^ (c & (a ^ b))
+            t1: u32 = h +% big1 +% choose +% rounds_256[i] +% words[j]
+            t2: u32 = big0 +% majority
+            h = g
+            g = f
+            f = e
+            e = d +% t1
+            d = c
+            c = b
+            b = a
+            a = t1 +% t2
+        end for
+        s.hash[0] = s.hash[0] +% a
+        s.hash[1] = s.hash[1] +% b
+        s.hash[2] = s.hash[2] +% c
+        s.hash[3] = s.hash[3] +% d
+        s.hash[4] = s.hash[4] +% e
+        s.hash[5] = s.hash[5] +% f
+        s.hash[6] = s.hash[6] +% g
+        s.hash[7] = s.hash[7] +% h
+        for i in usize(0)..<16 do
+            compiler.volatile_store(addr words[i], 0)
+        end for
+        compiler.compiler_barrier()
+        s.used = 0
+    end compress_256
+else
+    compress_256: (inout s: state_256) -> none =
+        --  Only the preceding sixteen schedule words are live.
+        mut words: [16]u32 = zeroed
+        for i in usize(0)..<16 do
+            at := i * 4
+            words[i] = (u32(s.block[at]) << 24) |
+                (u32(s.block[at + 1]) << 16) |
+                (u32(s.block[at + 2]) << 8) |
+                       u32(s.block[at + 3])
+        end for
+        mut a: u32 = s.hash[0]
+        mut b: u32 = s.hash[1]
+        mut c: u32 = s.hash[2]
+        mut d: u32 = s.hash[3]
+        mut e: u32 = s.hash[4]
+        mut f: u32 = s.hash[5]
+        mut g: u32 = s.hash[6]
+        mut h: u32 = s.hash[7]
+        for i in usize(0)..<64 do
+            j: usize = i & 15
+            if i >= 16 then
+                x: u32 = words[(i - 15) & 15]
+                y: u32 = words[(i - 2) & 15]
+                small0: u32 = ((x >> 7) | (x << 25))
+                              ^ ((x >> 18) | (x << 14))
+                              ^ (x >> 3)
+                small1: u32 = ((y >> 17) | (y << 15))
+                              ^ ((y >> 19) | (y << 13))
+                              ^ (y >> 10)
+                words[j] = words[j] +% small0 +% words[(i - 7) & 15] +% small1
+            end if
+            big0: u32 = ((a >> 2) | (a << 30))
+                        ^ ((a >> 13) | (a << 19))
+                        ^ ((a >> 22) | (a << 10))
+            big1: u32 = ((e >> 6) | (e << 26))
+                        ^ ((e >> 11) | (e << 21))
+                        ^ ((e >> 25) | (e << 7))
+            choose: u32 = g ^ (e & (f ^ g))
+            majority: u32 = (a & b) ^ (c & (a ^ b))
+            t1: u32 = h +% big1 +% choose +% rounds_256[i] +% words[j]
+            t2: u32 = big0 +% majority
+            h = g
+            g = f
+            f = e
+            e = d +% t1
+            d = c
+            c = b
+            b = a
+            a = t1 +% t2
+        end for
+        s.hash[0] = s.hash[0] +% a
+        s.hash[1] = s.hash[1] +% b
+        s.hash[2] = s.hash[2] +% c
+        s.hash[3] = s.hash[3] +% d
+        s.hash[4] = s.hash[4] +% e
+        s.hash[5] = s.hash[5] +% f
+        s.hash[6] = s.hash[6] +% g
+        s.hash[7] = s.hash[7] +% h
+        schedule: ptr mut [64]u8 = ptr(usize(addr words))
+        mem.zero_explicit(schedule.val[0..<64])
+        s.used = 0
+    end compress_256
+end if
 
 --- Append bytes. The message length is public and must stay below
 --- 2^61 bytes. An empty slice leaves the state unchanged.

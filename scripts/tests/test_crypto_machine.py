@@ -15,6 +15,68 @@ import machine as M  # noqa: E402
 import machine_flow as F  # noqa: E402
 
 
+class VectorTests(unittest.TestCase):
+    def test_xor_sources(self):
+        isa = F.isa_for("linux-x86-64")
+        for code in ("xorl %eax, %eax", "pxor %xmm1, %xmm1",
+                     "vpxor %ymm1, %ymm1, %ymm3"):
+            with self.subTest(code=code):
+                self.assertIn("set", [op.kind for op in isa.decode(code, {})[0].ops])
+        for code, width in (("pxor (%rdi), %xmm1", 16),
+                            ("vpxor (%rdi), %xmm1, %xmm1", 16),
+                            ("vpxor (%rdi), %ymm1, %ymm1", 32)):
+            with self.subTest(code=code):
+                load, combine = isa.decode(code, {})[0].ops
+                self.assertEqual((load.kind, load.width, combine.kind), ("load", width, "alu"))
+                self.assertIn(load.dst, combine.srcs)
+                self.assertIn("xmm1", combine.srcs)
+
+    def test_bare_memory_operands_are_refused(self):
+        isa = F.isa_for("linux-x86-64")
+        for code in ("xorl secret, %eax", "pxor secret, %xmm1",
+                     "vpxor secret, %ymm1, %ymm1", "vmovdqu secret, %ymm1"):
+            with self.subTest(code=code), self.assertRaisesRegex(M.Refusal, "bare memory"):
+                isa.decode(code, {})
+        self.assertEqual(isa.decode("jmp destination", {})[0].ops[0].target, "destination")
+
+    def test_upper_half_of_ymm_memory_reaches_result(self):
+        region = M.Region("input", lambda lo, hi, w: M.SEC if hi + w > 16 else M.PUB,
+                          writable=False, extent=32)
+        code = ("vpxor %ymm1, %ymm1, %ymm1\nvpxor (%rdi), %ymm1, %ymm1\n"
+                "vmovq %xmm1, %rax\ntestq %rax, %rax\njne .L1\n.L1:\nret\n")
+        # Vector taint covers the whole register, including the upper lanes.
+        self.assertIn("secret branch", run("linux-x86-64", code, [M.pointer("input")],
+                                           {"input": region}))
+
+    def test_empty_filter_fails(self):
+        for filters in (["--target", "linux-arm64", "--level", "x86-64-v3"],
+                        ["--routine", "missing"], ["--target", "rv32", "--routine", "four_512"]):
+            with self.subTest(filters=filters), patch("sys.stderr") as err:
+                self.assertEqual(F.main(["unused", *filters]), 1)
+                self.assertIn("no routines selected", str(err.write.call_args_list))
+
+    def test_portable_levels(self):
+        for level, op in (("x86-64-v4", "aesenc"), ("x86-64-v3", "sha256msg2"),
+                          ("armv8-a", "pmull"), ("armv8-a+crypto", "eor3"),
+                          ("rv64gc_zkn", "vsha2ch.vv"), ("rv64gcv_zvkn", "sha512sum1"),
+                          ("rv32imac", "rori")):
+            with self.subTest(level=level), self.assertRaises(M.Refusal):
+                F.check_level(level, f"  {op} operands")
+
+    def test_chacha_level(self):
+        narrow = "pxor %xmm9, %xmm8"
+        wide = "vpxor %ymm9, %ymm8, %ymm8"
+        F.check_chacha_xor("x86-64-v1", narrow)
+        F.check_chacha_xor("x86-64-v3", wide)
+        F.check_chacha_xor("armv8-a", "eor v18.16b, v18.16b, v19.16b")
+        for level, body in (("x86-64-v2", narrow + "\n" + wide),
+                            ("x86-64-v4", narrow),
+                            ("x86-64-v1", "pxor %xmm0, %xmm0"),
+                            ("armv8.1-a", "eor v2.16b, v1.16b, v1.16b")):
+            with self.subTest(level=level), self.assertRaises(M.Refusal):
+                F.check_chacha_xor(level, body)
+
+
 class ParameterTests(unittest.TestCase):
     def test_fixed_alternatives(self):
         name = "core.curve25519.fe_sq"
