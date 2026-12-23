@@ -3846,7 +3846,7 @@ Exercise missing drivers and report software adapters separately.
 
 ### R33.344 — Browser graphics from WebAssembly
 
-Status: planned
+Status: complete
 Depends on: R33.340, R33.342
 
 Connect the browser worker to WebGPU through the host adapter. Provide
@@ -3857,6 +3857,15 @@ resize and context loss without blocking the browser event loop.
 Exit evidence: force each path in browser tests and compare captures,
 input and recovery. Reject unavailable compute on the WebGL 2 path.
 Keep freestanding Wasm and WASI independent of browser imports.
+
+Done: [Worker graphics](examples/window/README.md#worker-graphics)
+presents the Landin tile through WebGPU, WebGL 2 or Canvas 2D. Transferring
+an offscreen bitmap fixed transparent WebGPU captures in Chromium.
+All three paths matched the native input replay byte for byte at both
+sizes and after provider replacement on SwiftShader or software. WebGL 2
+refused compute. The local `./examples/window/test.sh --graphics` run also
+checked loss during setup and valid resizes after oversized frames. No CI
+lane runs that option. The freestanding and WASI builds have no browser imports.
 
 ### R33.345 — Small displays and hardware-assisted transfers
 

@@ -25,3 +25,11 @@ if [[ ${1:-} == --browser ]]; then
     test_script=$PWD/$demo/browser/test.py
     (cd "$tmp" && python3 "$test_script" reference)
 fi
+
+if [[ ${1:-} == --graphics ]]; then
+    refine compile --library=. --root=. --target=wasm32-browser "$demo/browser/main.ldn" -o "$tmp/worker.wasm"
+    cp "$demo/browser/graphics.html" "$demo/replay.txt" runtime/window/canvas.mjs \
+        runtime/browser/{host,worker,graphics}.mjs runtime/browser/window.wgsl "$tmp"
+    test_script=$PWD/$demo/browser/graphics.py
+    (cd "$tmp" && python3 "$test_script")
+fi

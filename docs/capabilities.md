@@ -1313,7 +1313,9 @@ module, and no `core` module is in an import cycle or reaches half of
   input events. Optional AppKit and Canvas 2D adapters present caller-owned
   pixels. `runtime/library-shared-window` checks clipping and short storage.
   [The window example](../examples/window/README.md) compares both loop
-  modes with headless output.
+  modes with headless output. Its [Worker adapter](../examples/window/README.md#worker-graphics)
+  draws opaque RGBA8 frames with WebGPU or WebGL 2, falls back to
+  Canvas 2D and repaints after context loss. Only WebGPU exposes compute.
   The optional [GPU trial](../examples/gpu/README.md) draws and reads back
   an offscreen textured quad on Linux x86-64 through wgpu-native and Vulkan.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
