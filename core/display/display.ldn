@@ -1,6 +1,6 @@
---- Invalid format, rectangle, cursor or insufficient space for one row.
+--- invalid format, rectangle, cursor or insufficient space for one row
 public invalid: atom
---- The previous transfer still owns the strip.
+--- previous transfer still owns the strip
 public busy: atom
 
 --- One bit per pixel, high bit first, each row padded with zero bits.

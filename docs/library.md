@@ -25,6 +25,7 @@ module's own section follows them, grouped by namespace.
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
+| Update a small display in strips | [core/display](../core/display) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
 | Read or write images | [core/png](../core/png), [core/bmp](../core/bmp), [core/jpeg](../core/jpeg), [core/qoi](../core/qoi) |
 | Crop, resize or convert pixels | [core/pixels](../core/pixels) |
@@ -3309,6 +3310,47 @@ short stride or a width, height or first row above 100000000 gives
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-glyphs/main.ldn)
 
 The example compares whole images and one-row strips at two scales.
+
+## core/display
+
+Use a zeroed `display.cursor` and a byte buffer large enough for at
+least one row of your widest update. Implement `display.source` on your
+scene. Its `pixel` operation returns opaque RGB at absolute panel
+coordinates. The renderer packs each pixel directly into the buffer.
+
+Keep a bounded array of `display.rect` in your application. Pass only
+the populated prefix. If another change would overflow the array, replace
+the list with one full-panel rectangle. Supply nonempty rectangles within
+the panel. Overlaps are sent twice. Keep the scene, format and list fixed
+during the update, separate from the cursor and pixel storage.
+
+Call `display.render(picture, format, dirty, state, bytes)` until
+`used` is zero. Each call handles one rectangle or as many of its
+remaining rows as fit. The rows are tightly packed from the top left of
+`area`. Send just `bytes[0..<used]` to that window. A device provider
+can poll or start DMA. It handles cache maintenance, barriers and device
+errors. Keep the buffer alive and unchanged until the provider confirms
+completion, then call `display.complete(state)`. Rendering again first
+returns `display.busy`. This check depends on using the same cursor.
+Retry a failed transfer from the pending bytes before releasing them.
+
+Choose `display.rgb565` for two bytes per pixel, most significant byte
+first. For `display.gray`, the renderer rounds the weighted sum of red,
+green and blue with weights 0.299, 0.587 and 0.114 to a byte.
+`display.mono` sets a bit for gray values of 128 or more. Each row
+starts at the high bit of a new byte. Ignore padding at the right edge.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-display/main.ldn)
+
+The example updates two rectangles on a simulated panel. Two standalone programs check every output
+byte against a reference. These measurements include the checker on
+the Cortex-M0 reference at none/off. Total RAM counts static bytes plus
+observed stack use. The linker reserves 4,096 stack bytes in each image.
+
+| Program | Pixel storage | Static RAM | Observed stack | Total RAM | Flash | Pixel bytes sent to checker |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [320 by 240 RGB565 in eight-row strips](../compiler/tests/display/rgb.ldn) | 5,120 | 5,140 | 1,000 | 6,140 | 5,828 | 153,600 |
+| [128 by 64 monochrome in one frame](../compiler/tests/display/mono.ldn) | 1,024 | 1,044 | 912 | 1,956 | 5,220 | 1,024 |
 
 ## core/graphics
 

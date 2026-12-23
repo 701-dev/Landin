@@ -1303,6 +1303,10 @@ module, and no `core` module is in an import cycle or reaches half of
   clips, isolated layers, masks and images into straight RGBA8 rows.
   `runtime/graphics` compares full and strip replay with PNG references.
   `runtime/library-shared-graphics` draws a clipped triangle.
+  [`core/display`](library.md#coredisplay) packs dirty rectangles into
+  caller-sized monochrome, grayscale or RGB565 strips. The caller releases
+  each strip after transfer. `runtime/library-shared-display` checks early
+  reuse and compares the updated panel with a full redraw.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
