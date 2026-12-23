@@ -53,9 +53,11 @@ python3 -m http.server --bind 127.0.0.1 --directory web
 
 Open `http://127.0.0.1:8000/`. Pass a focusable canvas with
 an explicit CSS size to [adopt](../../runtime/window/canvas.mjs).
-Attach additional DOM listeners to the returned `canvas`. The provider
-uses browser key codes and emits text for printable keys and composition
-commits. A wheel line counts as 16 points and a page as the canvas height.
+Attach additional DOM listeners to the returned `canvas`. Focus moves
+to the provider's editable `editor` textarea for native keyboard input.
+Listen there for key and composition events. The provider sends browser
+key codes separately from committed text, including AltGr and Option
+characters. Closing the provider removes the textarea. A wheel line counts as 16 points and a page as the canvas height.
 
 The default animation frame callback runs `step`. With `automatic: false`,
 use `wake` to schedule your own step. The painter returns a

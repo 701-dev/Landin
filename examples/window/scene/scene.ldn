@@ -17,18 +17,25 @@ public input: (inout s: model, e: window.event, capacity: usize) -> none ! windo
     if e.kind == window.resize then
         s.view = try window.fit(e, capacity)
     elsif e.kind == window.pointer then
+        fail window.invalid when e.c <> 0 and e.c <> 1
         s.x = e.a
         s.y = e.b
         s.pressed = e.c <> 0
     elsif e.kind == window.focus then
+        fail window.invalid when e.a <> 0 and e.a <> 1
         s.focused = e.a <> 0
-        if not s.focused then s.pressed = false end if
+        if not s.focused then
+            s.pressed = false
+            s.last_key = 0
+        end if
     elsif e.kind == window.scroll then
         s.dx = e.a
         s.dy = e.b
     elsif e.kind == window.key then
+        fail window.invalid when e.b <> 0 and e.b <> 1
         if e.b <> 0 then s.last_key = e.a else s.last_key = 0 end if
     elsif e.kind == window.text then
+        fail window.invalid when e.a < 0 or e.a > 0x10ffff or (e.a >= 0xd800 and e.a <= 0xdfff)
         s.scalar = e.a
     else
         fail window.invalid when e.kind <> window.redraw

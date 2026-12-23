@@ -28,6 +28,9 @@ static int32_t fixedPoint(CGFloat n) {
 }
 
 - (void)step {
+    void (^input)(const int32_t *) = self.input;
+    const uint8_t *(^draw)(int, int) = self.draw;
+    if (!input || !draw) return;
     NSData *events = _events;
     _events = nil;
     if (!events.length) return;
@@ -37,18 +40,23 @@ static int32_t fixedPoint(CGFloat n) {
             _width = words[i+1];
             _height = words[i+2];
         }
-        self.input(words+i);
+        input(words+i);
     }
     if (_width <= 0 || _height <= 0) return;
-    const uint8_t *pixels = self.draw(_width, _height);
+    const uint8_t *pixels = draw(_width, _height);
     if (!pixels) return;
     NSData *image = [NSData dataWithBytes:pixels length:(size_t)_width * _height * 4];
+    if (!image) return;
     CGDataProviderRef data = CGDataProviderCreateWithCFData((__bridge CFDataRef)image);
+    if (!data) return;
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!space) { CGDataProviderRelease(data); return; }
     CGImageRef frame = CGImageCreate(_width, _height, 8, 32, (size_t)_width * 4,
         space, (CGBitmapInfo)kCGImageAlphaLast, data, NULL, false, kCGRenderingIntentDefault);
-    self.layer.contents = (__bridge id)frame;
-    CGImageRelease(frame);
+    if (frame) {
+        self.layer.contents = (__bridge id)frame;
+        CGImageRelease(frame);
+    }
     CGColorSpaceRelease(space);
     CGDataProviderRelease(data);
 }
@@ -57,9 +65,8 @@ static int32_t fixedPoint(CGFloat n) {
     if (!self.window) return;
     CGFloat scale = self.window.backingScaleFactor;
     NSSize size = self.bounds.size;
-    if (size.width > 0 && size.height > 0)
-        [self enqueue:(int32_t[]){1, (int32_t)lround(size.width * scale),
-                                  (int32_t)lround(size.height * scale), fixedPoint(scale)}];
+    [self enqueue:(int32_t[]){1, (int32_t)lround(size.width * scale),
+                              (int32_t)lround(size.height * scale), fixedPoint(scale)}];
 }
 - (void)setFrameSize:(NSSize)size { [super setFrameSize:size]; [self measure]; }
 - (void)viewDidChangeBackingProperties { [super viewDidChangeBackingProperties]; [self measure]; }
@@ -91,7 +98,8 @@ static int32_t fixedPoint(CGFloat n) {
 }
 - (void)mouseMoved:(NSEvent *)e {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    [self enqueue:(int32_t[]){2, fixedPoint(p.x), fixedPoint(p.y), (int32_t)(NSEvent.pressedMouseButtons & 1)}];
+    BOOL pressed = e.type == NSEventTypeLeftMouseDown || e.type == NSEventTypeLeftMouseDragged;
+    [self enqueue:(int32_t[]){2, fixedPoint(p.x), fixedPoint(p.y), pressed}];
 }
 - (void)mouseDown:(NSEvent *)e { [self.window makeFirstResponder:self]; [self mouseMoved:e]; }
 - (void)mouseDragged:(NSEvent *)e { [self mouseMoved:e]; }
@@ -106,6 +114,7 @@ static int32_t fixedPoint(CGFloat n) {
     [self interpretKeyEvents:@[e]];
 }
 - (void)keyUp:(NSEvent *)e { [self enqueue:(int32_t[]){3,e.keyCode,0,0}]; }
+- (void)doCommandBySelector:(SEL)selector { /* Non-text keys were delivered by keyDown:. */ }
 - (void)insertText:(id)value {
     NSString *s = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
     NSData *data = [s dataUsingEncoding:NSUTF32LittleEndianStringEncoding];

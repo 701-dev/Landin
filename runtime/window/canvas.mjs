@@ -23,7 +23,7 @@ export function adopt(canvas, {input, draw, wake, automatic = true}) {
             if (kind === 1) [width, height] = [a, b];
             input(kind, a, b, c);
         }
-        if (!width || !height || !batch.length) return;
+        if (width <= 0 || height <= 0 || !batch.length) return;
         const pixels = draw(width, height);
         if (!pixels) return;
         if (canvas.width !== width) canvas.width = width;
@@ -33,8 +33,7 @@ export function adopt(canvas, {input, draw, wake, automatic = true}) {
     function measure() {
         const {width: w, height: h} = canvas.getBoundingClientRect();
         density = devicePixelRatio;
-        if (w && h) enqueue(1, Math.max(1, Math.round(w * density)),
-                            Math.max(1, Math.round(h * density)), fixed(density));
+        enqueue(1, Math.round(w * density), Math.round(h * density), fixed(density));
     }
     function watchDensity() {
         measure();
@@ -48,24 +47,50 @@ export function adopt(canvas, {input, draw, wake, automatic = true}) {
     for (const name of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) {
         on(name, e => {
             if (name === "pointerdown") {
-                canvas.focus();
+                e.preventDefault();
+                editor.focus({preventScroll: true});
                 canvas.setPointerCapture(e.pointerId);
             }
             enqueue(2, fixed(e.offsetX), fixed(e.offsetY), e.buttons & 1);
         });
     }
+    // Keep native editing (dead keys, AltGr and IME) separate from key events.
+    const editor = document.createElement("textarea");
+    editor.tabIndex = -1;
+    editor.setAttribute("aria-label", canvas.getAttribute("aria-label") || "Canvas text input");
+    editor.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+    canvas.after(editor);
+    on("focus", () => editor.focus({preventScroll: true}));
+    editor.addEventListener("focus", () => enqueue(5, 1), options);
+    editor.addEventListener("blur", () => enqueue(5, 0), options);
+    const commit = text => {
+        for (const ch of text) enqueue(4, ch.codePointAt(0));
+    };
+    let composing = false;
+    editor.addEventListener("compositionstart", () => composing = true, options);
+    editor.addEventListener("compositionend", e => {
+        composing = false;
+        commit(e.data);
+        editor.value = "";
+    }, options);
+    editor.addEventListener("input", e => {
+        if (composing || e.isComposing) return;
+        // Some engines also send a final input for the composition commit.
+        if (e.inputType !== "insertFromComposition" && e.inputType !== "insertCompositionText")
+            commit(editor.value);
+        editor.value = "";
+    }, options);
     for (const name of ["keydown", "keyup"]) {
-        on(name, e => {
+        function key(e) {
             enqueue(3, e.keyCode, Number(name === "keydown"));
-            if (name === "keydown" && !e.isComposing && !e.ctrlKey && !e.metaKey &&
-                !e.altKey && [...e.key].length === 1) enqueue(4, e.key.codePointAt(0));
-        });
+            // Only a key delivered directly to the noneditable canvas needs a fallback.
+            if (e.target === canvas && name === "keydown" && !e.isComposing &&
+                !e.metaKey && (!e.ctrlKey || e.altKey || e.getModifierState("AltGraph")) &&
+                [...e.key].length === 1) commit(e.key);
+        }
+        on(name, key);
+        editor.addEventListener(name, key, options);
     }
-    on("compositionend", e => {
-        for (const ch of e.data) enqueue(4, ch.codePointAt(0));
-    });
-    on("focus", () => enqueue(5, 1));
-    on("blur", () => enqueue(5, 0));
     on("wheel", e => {
         const unit = [1, 16, canvas.clientHeight][e.deltaMode];
         enqueue(6, fixed(e.deltaX * unit), fixed(e.deltaY * unit));
@@ -75,9 +100,10 @@ export function adopt(canvas, {input, draw, wake, automatic = true}) {
     channel.port1.onmessage = redraw;
     window.addEventListener("pageshow", redraw, options);
     return {
-        canvas, step, enqueue, redraw, port: channel.port2,
+        canvas, editor, step, enqueue, redraw, port: channel.port2,
         close() {
             controller.abort();
+            editor.remove();
             observer.disconnect();
             channel.port1.close();
             channel.port2.close();

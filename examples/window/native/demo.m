@@ -26,8 +26,45 @@ static void capture(LandinView *view) {
     CGImageRef frame = (__bridge CGImageRef)view.layer.contents;
     if (!frame) abort();
     CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(frame));
-    fwrite(CFDataGetBytePtr(data), 1, CFDataGetLength(data), stdout);
+    if (!data) abort();
+    size_t size = CFDataGetLength(data);
+    if (fwrite(CFDataGetBytePtr(data), 1, size, stdout) != size) abort();
     CFRelease(data);
+}
+
+// Queue a complete click before stepping. No physical button is held.
+static void probeInput(NSWindow *window) {
+    LandinView *probe = [[LandinView alloc] initWithFrame:NSMakeRect(0,0,8,8)];
+    __block int buttons = 0, draws = 0, empty = 0;
+    probe.input = ^(const int32_t *e) {
+        if (e[0] == 2) buttons = buttons * 10 + 1 + e[3];
+        if (e[0] == 1 && !e[1]) ++empty;
+    };
+    probe.draw = ^const uint8_t *(int w, int h) {
+        ++draws;
+        return NULL;
+    };
+    [window.contentView addSubview:probe];
+    for (NSNumber *kind in @[@(NSEventTypeLeftMouseDown), @(NSEventTypeLeftMouseDragged),
+                             @(NSEventTypeLeftMouseUp)]) {
+        NSEvent *event = [NSEvent mouseEventWithType:kind.unsignedIntegerValue
+            location:NSMakePoint(2,2) modifierFlags:0 timestamp:0 windowNumber:window.windowNumber
+            context:nil eventNumber:0 clickCount:1 pressure:0];
+        if (event.type == NSEventTypeLeftMouseDown) [probe mouseDown:event];
+        else if (event.type == NSEventTypeLeftMouseDragged) [probe mouseDragged:event];
+        else [probe mouseUp:event];
+    }
+    [probe step];
+    if (buttons != 221 || draws != 1) abort();
+    [probe setFrameSize:NSMakeSize(0,8)];
+    [probe step];
+    [probe enqueue:(int32_t[]){7,0,0,0}];
+    [probe step];
+    if (!empty || draws != 1) abort();
+    [probe setFrameSize:NSMakeSize(8,8)];
+    [probe step];
+    if (draws != 2) abort();
+    [probe removeFromSuperview];
 }
 
 int main(int argc, char **argv) {
@@ -39,12 +76,14 @@ int main(int argc, char **argv) {
         window.releasedWhenClosed = NO;
         LandinView *view = [[LandinView alloc] initWithFrame:window.contentView.bounds];
         view.input = ^(const int32_t *e) {
-            if (!scene_dispatch(e)) fprintf(stderr, "Surface exceeds scene storage\n");
+            if (!scene_dispatch(e) && !(e[0] == 1 && (!e[1] || !e[2])))
+                fprintf(stderr, "Invalid event or surface exceeds scene storage\n");
         };
         view.draw = ^const uint8_t *(int w, int h) {
             return (const uint8_t *)scene_dispatch((int32_t[4]){0});
         };
         window.contentView = view;
+        if (argc > 1) probeInput(window);
         [window makeFirstResponder:view];
         DemoWindow *native = (DemoWindow *)view.window;
         [native sendEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined

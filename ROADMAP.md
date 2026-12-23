@@ -3747,8 +3747,8 @@ seam names no native type.
 Done: `core/window` defines events and checks the caller’s RGBA8 storage.
 The AppKit and Canvas providers adopt caller-owned windows and canvases.
 Both expose the native object and leave unhandled messages observable.
-The clipped tile in `examples/window` matched headless pixels at two
-densities in caller and platform loops on macOS and Firefox. The shared
+Local runs of `examples/window` matched headless pixels at two densities
+in caller and platform loops on macOS and Firefox. The shared
 runtime fixture checks clipping, scalar input and a buffer one byte short.
 
 ### R33.341 — Precomputed glyph sets

@@ -9,17 +9,20 @@ import {adopt} from "./canvas.mjs";
 async function run(automatic, replay) {
     const {instance} = await WebAssembly.instantiate(await (await fetch("scene.wasm")).arrayBuffer());
     const {memory, landin_main: call} = instance.exports;
-    const words = new Int32Array(memory.buffer, call(), 4);
-    let resolve, observed = false;
+    const offset = call();
+    const words = () => new Int32Array(memory.buffer, offset, 4);
+    let resolve, observed = false, redraws = 0;
     const canvas = document.querySelector("canvas");
     const view = adopt(canvas, {
         automatic,
         input(...event) {
-            words.set(event);
-            if (!call()) console.warn("Surface exceeds scene storage");
+            words().set(event);
+            if (event[0] === 7) redraws++;
+            if (!call() && !(event[0] === 1 && (!event[1] || !event[2])))
+                console.warn("Invalid event or surface exceeds scene storage");
         },
         draw(width, height) {
-            words.fill(0);
+            words().fill(0);
             const address = call();
             if (!address) return null;
             resolve?.();
@@ -44,7 +47,8 @@ async function run(automatic, replay) {
     if (automatic) {
         const worker = new Worker("wake.js");
         await new Promise(done => {
-            resolve = done;
+            const before = redraws;
+            resolve = () => { if (redraws > before) done(); };
             worker.postMessage(view.port, [view.port]);
         });
         worker.terminate();
@@ -53,7 +57,50 @@ async function run(automatic, replay) {
     return new Blob(captures);
 }
 
+async function probeInput() {
+    const canvas = document.querySelector("canvas");
+    const events = [];
+    let draws = 0;
+    const view = adopt(canvas, {
+        automatic: false,
+        input: (...event) => events.push(event),
+        draw() { draws++; return null; }
+    });
+    const editor = view.editor;
+    canvas.focus();
+    if (document.activeElement !== editor || editor.readOnly) throw Error("editable focus");
+    editor.dispatchEvent(new CompositionEvent("compositionstart"));
+    editor.value = "draft";
+    editor.dispatchEvent(new InputEvent("input", {isComposing:true}));
+    editor.dispatchEvent(new CompositionEvent("compositionend", {data:"語🙂"}));
+    editor.dispatchEvent(new InputEvent("input", {inputType:"insertFromComposition"}));
+    editor.dispatchEvent(new KeyboardEvent("keydown", {key:"€", ctrlKey:true, altKey:true}));
+    editor.value = "€";
+    editor.dispatchEvent(new InputEvent("input", {inputType:"insertText"}));
+    canvas.dispatchEvent(new KeyboardEvent("keydown", {key:"@", ctrlKey:true, altKey:true}));
+    canvas.dispatchEvent(new KeyboardEvent("keydown", {key:"ø", altKey:true}));
+    view.step();
+    const text = events.filter(e => e[0] === 4).map(e => String.fromCodePoint(e[1])).join("");
+    if (text !== "語🙂€@ø") throw Error("unexpected commits " + text);
+    const settle = async () => {
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        view.step();
+    };
+    await settle();
+    const before = draws;
+    canvas.style.width = "0px";
+    await settle();
+    view.redraw();
+    view.step();
+    if (draws !== before || !events.some(e => e[0] === 1 && !e[1])) throw Error("stale surface");
+    canvas.style.width = "";
+    await settle();
+    if (draws !== before + 1) throw Error("surface not restored");
+    view.close();
+}
+
 if (location.search === "?test") {
+    await probeInput();
     const replay = (await (await fetch("replay.txt")).text()).trim().split("\n")
         .map(row => row.split(" ").map(Number));
     const a = await run(false, replay);
