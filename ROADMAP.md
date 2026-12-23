@@ -3609,6 +3609,7 @@ lengths across the packet boundary. The Pico discards stale completions on
 reconfiguration. The RAM console ends full packets with a zero-length packet
 so longer host reads finish. Linux enumerated it twice across a guarded
 power cycle and echoed 1, 63, 64, 65 and 256 bytes each time.
+Gate 51258966726 and boards 51258973252 passed.
 
 ### R33.270 — CAN
 
