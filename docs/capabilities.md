@@ -1897,14 +1897,17 @@ over `core/text`, whose `utf8` they read and write.
   scalar and against every NormalizationTest line (D3120); the NFC,
   NFD, NFKC and NFKD normalization forms; and UAX #29's default grapheme
   cluster, word and sentence boundaries, as positions or as walks a `for`
-  loop takes. It is written in Landin and allocates nothing: a routine
+  loop takes. UAX #14 line breaks distinguish optional wraps from required
+  breaks. `collate_in` compares Latin text by letter, accent and case with
+  Spanish, Swedish and Turkish tailorings and a common order elsewhere.
+  It is written in Landin and allocates nothing: a routine
   that writes appends to a `text.utf8_builder`, whole or not at all.
   Unicode's normalization and break conformance files pass on every
-  hosted target, where every table is checked against the database, and
+  hosted target, and
   firmware checks a sample of the scalars. An image links only the
   tables its routines reach, which stay in flash; NFKC and NFKD alone do
-  not fit Cortex-M0's 32 KiB profile. Scripts, line breaking and collation
-  are not covered.
+  not fit Cortex-M0's 32 KiB profile. The Latin profile covers selected
+  locale rules, leaving full Unicode collation outside its scope.
 - **Wire formats and identifiers.** `strings/base64` and `strings/hex`
   implement strict RFC 4648 codecs. `strings/uuid` reads and writes RFC
   9562 UUIDs and generates v4 and v7 with caller providers. `strings/url`
@@ -1948,8 +1951,8 @@ over `core/text`, whose `utf8` they read and write.
   `choose` picks the locale that fits a BCP 47 identifier, and
   `hosted/system`'s `preferred_locale` reads the user's from the
   environment on POSIX systems and from Windows (D3259, D3260).
-  Currencies, units, ordinal plurals, dates and collation are not
-  covered.
+  Currencies, units and ordinal plurals are not covered. The Latin
+  comparison in `strings/unicode` accepts this module's locales.
 - **Regular expressions.** `strings/regex` compiles a pattern when the
   program runs, with the caller's allocator, and searches `utf8` in time
   linear in the text: the syntax and leftmost-first meaning of Rust's
