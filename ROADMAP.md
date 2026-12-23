@@ -1105,7 +1105,7 @@ open for running the live inventory test in CI. Candidate gate run
 
 ### R22.123 — Regex compile within twice RE2, and Unicode within twice ICU
 
-Status: active
+Status: complete
 Depends on: R22.120
 
 At the last whole-library run compile, captures and the address search
@@ -1124,6 +1124,15 @@ and folding within twice ICU and script lookup within 1.5 times; the
 script tables' bytes stated in `library-costs.md`; a script-filtering
 caller with lean tables within the 32 KiB reference at `size/auto`;
 every Unicode and regex conformance fixture unchanged.
+
+Done: Direct scans of separated ASCII runs and shorter literal
+construction brought compilation to 1.41 times RE2 on x86-64 and 1.87
+on arm64. Buffered case mappings, direct mark classes and script run
+masks brought all thirteen operations within their targets on both
+hosts. The script arrays shrank by 407 bytes. The Cortex-M0 filter
+links in 15,016 bytes at size/auto. The focused comparisons are in
+[the library costs](compiler/tests/measure/library-costs.md#regex-and-unicode-on-december-23).
+The conformance fixtures are unchanged.
 
 ### R22.124 — `core/x509`'s parser and refusals
 
