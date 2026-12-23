@@ -1100,7 +1100,8 @@ unchanged. Inserts, scans and point selects each took less than 1.07 times
 raw C on both hosts. The Landin heap counted no calls in any workload.
 `compiler/tests/measure/library-costs.md` records the times and linked
 sizes. SR-2543 (merged from SR-4543) tracks redundant x86-64 C call moves. SR-4471 remains
-open for running the live inventory test in CI.
+open for running the live inventory test in CI. Candidate gate run
+51233966958 passed.
 
 ### R22.123 — Regex compile within twice RE2, and Unicode within twice ICU
 
@@ -2531,7 +2532,8 @@ connection. ChaCha stays first (D7418). The GCM scan now covers the
 larger unoptimized frame, and the erasure report checks this tree even
 with another tree’s compiler. WebAssembly keeps the byte loop. Batch
 and scheduled crypto checks and three timing seeds on both hosts
-passed. Board images built for the batch’s physical runs.
+passed. Board images built for the batch’s physical runs. Candidate gate
+run 51233966958 passed.
 
 ### R29 gate
 
@@ -3640,7 +3642,8 @@ In `runtime/rpc-services` two loopback servers answer through DNS and
 static discovery. Removing one, expiring an increment and cancelling
 another leaves totals of 11 and 27, with neither increment replayed.
 Review added absolute event waits across partial writes, graceful and
-failed GOAWAY cases and a check for oversized resolver results.
+failed GOAWAY cases and a check for oversized resolver results. Candidate
+gate run 51233966958 passed.
 
 ### R33.300 — Tracing and metrics
 
@@ -3667,7 +3670,8 @@ Done: `hosted/frames` bounds Zstandard and LZ4 output across frames.
 Both codecs cross-read with the command-line tools. `core/zip` writes
 stored ZIP32 files and reads stored and deflated entries in directory
 order. Python's zipfile cross-reads cover repeated names and empty files.
-Tests reject truncation, corrupt data and excess expansion.
+Tests reject truncation, corrupt data and excess expansion. Candidate
+gate run 51233966958 passed.
 
 ### R33.320 — More image formats and operations
 
@@ -3686,6 +3690,7 @@ exactly and libjpeg-turbo within one level per channel on the two JPEG
 vectors. They check malformed dimensions and padding. `core/pixels`
 crops, resizes by nearest neighbor and converts gray and RGB with optional
 alpha. The JPEG round trip exceeds reference flash only at none/off.
+Candidate gate run 51233966958 passed.
 
 ### R33.330 — Mixing and MIDI
 
@@ -3701,6 +3706,7 @@ Done: `numeric/audio` mixes caller-supplied voices and schedules MIDI
 channel messages by absolute sample frame. The shared reference track
 checks both clipping limits, cancellation before clipping, simultaneous
 note changes and exact offsets for block sizes one through eight.
+Candidate gate run 51233966958 passed.
 
 ### R33.340 — Windows, surfaces and input
 
