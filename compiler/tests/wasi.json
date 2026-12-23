@@ -43,7 +43,8 @@
     "run-signal-defaults",
     "run-signalled",
     "run-streams",
-    "spawn-inherited-closed-stream"
+    "spawn-inherited-closed-stream",
+    "telemetry"
   ],
   "direct POSIX or libc calls": [
     "clock-system-libc",

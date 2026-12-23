@@ -3463,6 +3463,7 @@ runtime/structs-copy-whole | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x8
 runtime/system-preferred-locale | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 runtime/system-preferred-locale-windows | windows-x86-64, windows-arm64
 runtime/target-hosted-system-facts | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, linux-rv64, windows-x86-64, windows-arm64
+runtime/telemetry | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
 runtime/text-conversion-invalid-traps | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/text-conversion-operand-exit | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/text-conversion-out-of-range-traps | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

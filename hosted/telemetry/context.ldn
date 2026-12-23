@@ -1,0 +1,54 @@
+import core/io
+import core/log
+
+--- Malformed context, invalid point or label outside the export profile.
+public invalid: atom
+
+--- A version 00 traceparent and the local span's optional parent ID.
+public context: type = struct
+    header: [55]u8
+    parent: [16]u8
+end context
+
+hex: (s: []u8, allow_zero: bool) -> none ! invalid =
+    mut valid := allow_zero
+    for c in s do
+        fail invalid when not ((c >= 48 and c <= 57) or (c >= 97 and c <= 102))
+        if c <> 48 then valid = true end if
+    end for
+    fail invalid when not valid
+end hex
+
+--- Validate an incoming W3C traceparent before using it as a parent.
+public extract: (s: []u8) -> (c: context) ! invalid =
+    fail invalid when lenof s <> 55 or s[0] <> 48 or s[1] <> 48 or s[2] <> 45
+      or s[35] <> 45 or s[52] <> 45
+    try hex(s[3..<35], false)
+    try hex(s[36..<52], false)
+    try hex(s[53..<55], true)
+    c = zeroed
+    for i in usize(0)..<55 do c.header[i] = s[i] end for
+end extract
+
+--- Supply a fresh nonzero span ID as 16 lowercase hex digits. Forward
+--- the resulting header as traceparent on the next call.
+public child: (source: context, id: []u8) -> (c: context) ! invalid =
+    c = try extract(source.header)
+    fail invalid when lenof id <> 16
+    try hex(id, false)
+    mut different := false
+    for i in usize(0)..<16 do
+        c.parent[i] = source.header[36 + i]
+        if id[i] <> c.parent[i] then different = true end if
+        c.header[36 + i] = id[i]
+    end for
+    fail invalid when not different
+end child
+
+--- Emit a structured record correlated with this span.
+public emit: (target: type is log.handler, out: ptr mut target, c: context,
+              level: log.level, message: []u8) -> none ! io.io_failed | invalid =
+    _ = try extract(c.header)
+    try log.emit(out, level, message, [log.str("trace_id", c.header[3..<35]),
+                                       log.str("span_id", c.header[36..<52])])
+end emit
