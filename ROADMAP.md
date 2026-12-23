@@ -3970,9 +3970,11 @@ replay lost packets and lease expiry, and measure board RAM and image size.
 
 Done: `core/net/ethernet` acquires a DHCPv4 lease, resolves a neighbour
 with ARP and opens a TCP stream with one 256-byte segment in flight.
-A hosted Python peer checks 53 exchanges including loss, duplicates,
-partial acknowledgements, sequence wrap and expiry. The Pico probe links
-in 11,524 bytes of flash and 2,208 bytes of static RAM before stack.
+A hosted Python peer checks 78 exchanges including loss, lease expiry,
+shrinking and zero windows, stale ACKs and overlapping retransmissions
+across sequence wrap. The Pico probe links in 11,756 bytes of flash and
+2,212 bytes of static RAM. A separate Armv6-M replay observed 2,872 bytes
+of stack including the harness.
 
 ### R33 gate
 

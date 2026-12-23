@@ -2521,11 +2521,17 @@ sequence number. Call `transmit` for the SYN and again for the ACK after
 `accept_segment` processes the SYN-ACK. Supply 310 bytes for outbound
 frames and 256 bytes for received data, separate from the input frame.
 Queue one chunk of 1 to 256 bytes within the peer window with `queue`,
-then `transmit`. A timeout repeats `transmit` with backoff. Set a retry
-limit in the caller and abandon the connection when it runs out.
+then `transmit`. Each retry sends only the prefix that fits the current
+window. At zero window, `transmit` sends a pure ACK and holds the data
+and FIN until the peer advertises space. The caller handles timeouts,
+backoff and a retry limit. If a window update is lost, the caller may
+reach that limit and have to abandon the connection.
 
 Pass incoming segments to `accept_segment`. Consume exactly the returned
-bytes. Send a response to data, duplicates and FIN, even when no new
+bytes. On an overlapping retransmission the result contains just the
+new suffix. A stale ACK leaves the send queue and window unchanged
+while new data and FIN still advance the receive sequence.
+Send a response to data, duplicates and FIN, even when no new
 bytes arrived. An ordinary pure ACK needs no reply. Wait for `pending`
 to reach zero before queuing more. This small client expects a peer
 that closes first. After `eof`, finish outstanding data and transmit the
@@ -2546,9 +2552,12 @@ refine compile --library=. --root="$f/root" --root=devices --target=cortex-m0 --
 arm-eabi-size /tmp/stream-pico
 ```
 
-The measured RP2040 build used 11,524 bytes of flash and 2,208 bytes of
+The measured RP2040 build used 11,756 bytes of flash and 2,212 bytes of
 static RAM, including the 1,514-byte input and 342-byte output buffers.
-The RAM figure excludes the stack and device drivers.
+The RAM figure excludes the stack and device drivers. A separate
+Armv6-M emulator run with the 78 exchanges embedded in the image
+used 2,872 bytes of stack at the size/auto profile. That observation
+includes the replay harness and gives no upper bound for a board driver.
 
 [Executable example](../compiler/tests/fixtures/runtime/ethernet/main.ldn)
 
