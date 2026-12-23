@@ -1,7 +1,7 @@
 import core/io
 import core/log
 
---- Malformed context, invalid point or label outside the export profile.
+--- malformed context, invalid point or label outside the export profile
 public invalid: atom
 
 --- A version 00 traceparent and the local span's optional parent ID.

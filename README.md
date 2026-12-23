@@ -197,6 +197,7 @@ it names.
 | SQL | [Statements and transactions](docs/library.md#hostedsql) with optional [SQLite](docs/library.md#hostedsqlite), [PostgreSQL](docs/library.md#hostedpostgres) and [ODBC](docs/library.md#hostedodbc) drivers |
 | CouchDB | [Document reads, revision-checked writes and Mango queries](docs/library.md#hostedcouchdb) |
 | Terminal input | [`hosted/lineedit`](docs/library.md#hostedlineedit) edits UTF-8 by grapheme cluster, searches history and calls your Tab completer. Pipes supply plain lines. |
+| Tracing and metrics | [`hosted/telemetry`](docs/library.md#hostedtelemetry) carries W3C trace context, correlates structured logs and exports spans, counters and histograms to OpenTelemetry |
 | HTTP | [`hosted/http`](docs/library.md#hostedhttp): HTTP/1.1 clients and servers, [HTTPS](docs/library.md#hostedhttps), [HTTP/2](docs/library.md#hostedhttp2) with multiplexed streams, [typed RPC](docs/library.md#hostedrpc) with static and DNS discovery, method and path routing, streaming multipart uploads, WebSocket upgrades and server-sent events |
 | WebAssembly | [a first program on each of the three targets](docs/target-wasm.md), [choosing between them](docs/refine.md#webassembly) and [compiling for the browser](docs/refine.md#browser-webassembly) |
 | firmware | a first program under QEMU, and how to package it for a board, for [Cortex-M](docs/target-cortex-m.md), [RV32](docs/target-rv32.md) and [Xtensa](docs/target-xtensa.md) |

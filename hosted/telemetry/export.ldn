@@ -5,7 +5,7 @@ import core/mem
 import core/text
 import hosted/http
 
---- The previous point or span is still pending.
+--- the previous point or span is still pending
 public busy: atom
 
 --- One string attribute. A record takes up to eight distinct keys.
