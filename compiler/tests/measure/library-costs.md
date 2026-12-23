@@ -90,6 +90,30 @@ storage for two peers, with OpenSSL's BIO buffers included.
 | Dispatched wolfSSL pair | 128,469 | 127,077 |
 | OpenSSL pair | 174,214 | 174,214 |
 
+## X.509 parsing and refusals on December 23
+
+On Linux, five runs per side on core 9 used the library from
+`8f7a1bfd312e` and the speed setting. The x86-64 CPU was an AMD EPYC
+7302 and the arm64 core was a Cortex-X925. The command was
+`scripts/library_costs.py run --part crypto` with `--only` for
+`x509-parse`, `x509-malformed` and `x509-trust`, and `--no-calls`.
+Times are microseconds
+per operation after subtracting setup. Each multiple divides Landin's
+time by the reference time before rounding.
+
+| Operation | Reference | x86-64 Landin | Reference | × | arm64 Landin | Reference | × |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Parse leaf | portable wolfSSL | 1.43 | 3.87 | 0.37 | 0.474 | 1.97 | 0.24 |
+| Refuse truncated leaf | portable wolfSSL | 0.0525 | 0.335 | 0.16 | 0.0216 | 0.127 | 0.17 |
+| Find one root | OpenSSL | 1.51 | 0.137 | 11.05 | 0.336 | 0.0553 | 6.08 |
+
+The timed refusal drops the last byte. In a separate counting build
+all 371 shorter prefixes returned `malformed` before any signature
+verification. The complete path passed with one verification.
+Landin scans and decodes the PEM bundle on every lookup. OpenSSL
+looks up the subject in a store loaded before the loop and compares
+the certificate it finds.
+
 ## Regex and Unicode on December 23
 
 These focused Linux runs compare the library at `e9a674103a35` with
