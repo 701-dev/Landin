@@ -16,7 +16,7 @@ held: (picture: ramp, dirty: []display.rect, inout state: display.cursor, strip:
         yes = problem == display.busy
         return
     end
-    _ = tile
+    _ = tile.width
     _ = size
 end held
 
