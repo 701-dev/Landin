@@ -4,7 +4,7 @@ set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 demo=examples/gpu/metal
-refine compile --library=. --root=. --emit=asm "$demo/main.ldn" -o "$tmp/exchange.s"
+refine compile --library=. --root=. --emit=asm "$demo/trial/main.ldn" -o "$tmp/exchange.s"
 clang -Wall -Werror -fobjc-arc -framework Metal -framework Foundation \
     "$demo/bridge.m" "$demo/peer.m" "$tmp/exchange.s" -o "$tmp/exchange"
 "$tmp/exchange"
