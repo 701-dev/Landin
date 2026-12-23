@@ -1,0 +1,26 @@
+import core/window
+import examples/window/scene
+
+mut state: scene.model = zeroed
+mut pixels: [16777216]u8 = zeroed
+
+-- Zero asks for the frame. A failed resize invalidates the old extent.
+process: (words: []i32) -> (address: usize) ! window.invalid =
+    if words[0] == 0 then
+        try scene.draw(state, pixels)
+        address = usize(addr pixels[0])
+    else
+        mut e: window.event = zeroed
+        e.kind = words[0]
+        e.a = words[1]
+        e.b = words[2]
+        e.c = words[3]
+        if e.kind == window.resize then state.view = zeroed end if
+        try scene.input(state, e, lenof pixels)
+        address = 1
+    end if
+end process
+
+public dispatch: (words: []i32) -> (address: usize) =
+    address = process(words) else 0
+end dispatch

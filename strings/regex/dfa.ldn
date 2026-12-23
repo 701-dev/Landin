@@ -656,35 +656,55 @@ dfa_forward: (inout cache: dfa_cache, code: ptr program, literals: ptr literal_s
                 if states[usize(state)].flags & start_flag <> 0 then
                     row = row | row_start
                 end if
-                while at < lenof bytes do
-                    if skipping and at <> skipped_at
-                      and row & row_start <> 0 then
-                        skip = true
-                        break
-                    end if
-                    class: usize = usize(classes[usize(bytes[at])])
-                    if class >= cache.quit_from then
-                        cache.work += u64(at - began)
-                        return
-                    end if
-                    target: u32 = table[usize(row & row_mask) + class]
-                    if target == unknown_state then
-                        pending = true
-                        break
-                    end if
-                    row = target
-                    inc at
-                    if row & row_match <> 0 then
-                        found = true
-                        ends = at - 1
-                        if earliest then
+                --  Without a prefilter or a Unicode word assertion the
+                --  common transition needs only the two table reads.
+                if not skipping and cache.quit_from == 256 and not earliest then
+                    while at < lenof bytes do
+                        class: usize = usize(classes[usize(bytes[at])])
+                        target: u32 = table[usize(row & row_mask) + class]
+                        if target == unknown_state then
+                            pending = true
+                            break
+                        end if
+                        row = target
+                        inc at
+                        if row & row_match <> 0 then
+                            found = true
+                            ends = at - 1
+                        end if
+                        break when row == dead_state
+                    end while
+                else
+                    while at < lenof bytes do
+                        if skipping and at <> skipped_at
+                          and row & row_start <> 0 then
+                            skip = true
+                            break
+                        end if
+                        class: usize = usize(classes[usize(bytes[at])])
+                        if class >= cache.quit_from then
                             cache.work += u64(at - began)
-                            outcome = dfa_found
                             return
                         end if
-                    end if
-                    break when row == dead_state
-                end while
+                        target: u32 = table[usize(row & row_mask) + class]
+                        if target == unknown_state then
+                            pending = true
+                            break
+                        end if
+                        row = target
+                        inc at
+                        if row & row_match <> 0 then
+                            found = true
+                            ends = at - 1
+                            if earliest then
+                                cache.work += u64(at - began)
+                                outcome = dfa_found
+                                return
+                            end if
+                        end if
+                        break when row == dead_state
+                    end while
+                end if
                 state = u32(usize(row & row_mask) / cache.stride)
             else
                 while at < lenof bytes do

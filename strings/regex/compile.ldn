@@ -846,3 +846,56 @@ past_gotos: (insts: []inst, origin: u32) -> (target: u32) =
         inc steps
     end while
 end past_gotos
+
+--  A sequence of greedy ASCII runs separated by single bytes outside
+--  the preceding run needs neither a reverse program nor a DFA cache.
+--  Each run is a single range, optionally captured. Restrict later runs
+--  to ranges identical to or disjoint from the first so that a scan of
+--  a later run never crosses multiple candidate starts.
+compile_runs: (inout code: program, memory: any mem.allocator, tree: hir)
+              -> (usable: bool) ! mem.out_of_memory =
+    usable = false
+    return when vec.length(tree.names) <> 0
+    nodes: []hir_node = vec.used(tree.nodes)
+    root: hir_node = nodes[usize(nodes[usize(tree.root)].child)]
+    mut at: u32 = if root.kind == node_concat then root.child
+                  else nodes[usize(tree.root)].child end if
+    mut steps: [31]inst = zeroed
+    mut used: usize = 0
+    while at <> nothing do
+        return when used == lenof steps
+        mut node: hir_node = nodes[usize(at)]
+        at = node.sibling
+        if used & 1 == 0 then
+            mut slot: u32 = 0
+            if node.kind == node_capture then
+                slot = node.value * 2
+                node = nodes[usize(node.child)]
+            end if
+            return when node.kind <> node_repeat or not node.greedy
+              or node.low <> 1 or node.high <> nothing
+            node = nodes[usize(node.child)]
+            return when node.kind <> node_class or node.count <> 1
+            ranges: []scalar_range = vec.used(tree.ranges)
+            part: scalar_range = ranges[usize(node.child)]
+            return when part.high >= 128
+            if used > 0 then
+                first: inst = steps[0]
+                return when u8(part.low) <= first.high and u8(part.high) >= first.low
+                  and (u8(part.low) <> first.low or u8(part.high) <> first.high)
+            end if
+            steps[used] = (kind: inst_range, low: u8(part.low), high: u8(part.high),
+                           next: 0, arg: slot)
+        else
+            return when node.kind <> node_literal or node.value >= 128
+            byte: u8 = u8(node.value)
+            return when byte >= steps[used - 1].low and byte <= steps[used - 1].high
+            steps[used] = (kind: inst_range, low: byte, high: byte, next: 0, arg: 0)
+        end if
+        inc used
+    end while
+    return when used & 1 == 0
+    try vec.reserve(code.insts, memory, used)
+    for step in steps[0..<used] do try vec.push(code.insts, memory, step) end for
+    usable = true
+end compile_runs
