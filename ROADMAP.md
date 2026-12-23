@@ -1159,6 +1159,7 @@ now checks that every truncated prefix of the test leaf triggers
 zero signature checks and the complete path triggers one. The PEM scan took 11.05 and
 6.08 times OpenSSL's preloaded lookup. The library and fixtures are
 unchanged. See [the focused comparison](compiler/tests/measure/library-costs.md#x509-parsing-and-refusals-on-december-23).
+Gate run 51380810551 passed.
 
 ### R22 gate
 
@@ -3859,7 +3860,8 @@ on Metal (Apple M1 Pro), Vulkan and OpenGL (llvmpipe) and Direct3D 12
 before surface creation and releases partial allocations on failure.
 A missing mapped range fails readback. The example handles wheel library names and
 refuses noninteractive Windows sessions. Windows Vulkan was unavailable
-and the FreeBSD sysroot lacked Xlib and wgpu-native.
+and the FreeBSD sysroot lacked Xlib and wgpu-native. Gate run 51380810551
+passed.
 
 ### R33.344 — Browser graphics from WebAssembly
 
@@ -3883,6 +3885,7 @@ sizes and after provider replacement on SwiftShader or software. WebGL 2
 refused compute. The local `./examples/window/test.sh --graphics` run also
 checked loss during setup and valid resizes after oversized frames. No CI
 lane runs that option. The freestanding and WASI builds have no browser imports.
+Gate run 51380810551 passed.
 
 ### R33.345 — Small displays and hardware-assisted transfers
 
@@ -4011,7 +4014,7 @@ A hosted Python peer checks 78 exchanges including loss, lease expiry,
 shrinking and zero windows, stale ACKs and overlapping retransmissions
 across sequence wrap. The Pico probe links in 11,756 bytes of flash and
 2,212 bytes of static RAM. A separate Armv6-M replay observed 2,872 bytes
-of stack including the harness.
+of stack including the harness. Gate run 51380810551 passed.
 
 ### R33 gate
 
