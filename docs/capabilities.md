@@ -1325,6 +1325,9 @@ module, and no `core` module is in an import cycle or reaches half of
   keeps a vector on one device across transform and reduction calls.
   The same Landin dispatches run on Metal, Vulkan and browser WebGPU,
   with explicit transfers, queue waits and a separate CPU implementation.
+  [Optional native kernels](../examples/gpu/README.md#matrix-products-and-image-resizing)
+  multiply dense binary32 matrices and resize RGBA8 images on Metal
+  and Vulkan. Both accept padded rows. CPU defaults are unchanged.
   An optional [Metal binding](../examples/gpu/README.md#direct-metal-buffer-exchange)
   fills a range of a native peer’s shared buffer on the same device and
   waits for completion before the peer reads it.

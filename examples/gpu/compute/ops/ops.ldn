@@ -1,0 +1,35 @@
+import examples/gpu/compute
+
+public product: compute.pipeline = (entry: 1, width: 64)
+public resize: compute.pipeline = (entry: 2, width: 64)
+
+-- Eight header words, padded input rows, then padded output rows.
+-- Bound all factors before multiplying, including pixel centre coordinates.
+public plan: (caps: compute.limits, header: []u32) -> (call: compute.command, words: u32) =
+    call = zeroed
+    words = 0
+    return when lenof header < 8
+    for i in usize(1)..<8 do
+        return when header[i] > 32767
+    end for
+    rows := header[1]
+    cols := header[2]
+    width := header[3]
+    height := header[4]
+    a := header[5]
+    b := header[6]
+    c := header[7]
+    return when rows == 0 or cols == 0 or a < width or c < cols
+    mut kernel := product
+    if header[0] == product.entry then
+        return when height <> 0 or b < cols
+        words = 8 + rows * a + width * b + rows * c
+    else
+        return when header[0] <> resize.entry or width == 0 or height == 0 or b <> 0
+        kernel = resize
+        words = 8 + height * a + rows * c
+    end if
+    return when words > caps.words
+    buffer: compute.storage = (count: rows * cols)
+    call = compute.dispatch(caps, kernel, buffer)
+end plan
