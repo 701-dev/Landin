@@ -1,0 +1,207 @@
+--  A Latin collation profile.  Each level reads the normalizer's NFD
+--  stream, so the spellings of a letter agree before any tailoring.
+--  Compare the whole primary stream before the accents, then the case:
+--  "äb" precedes "ac" in German even though "ä" follows "a".
+--
+--  The two rank tables take 33 bytes and 34 bytes respectively.  Their
+--  order is that of these characters in ICU 78.3's English collation,
+--  the marks compared on an 'a'.  The locale rules below cover selected
+--  letters, not the full Unicode Collation Algorithm or CLDR tailorings.
+
+import core/cmp
+import core/text
+import strings/locale
+
+--  Space and the printable ASCII punctuation and symbols, then digits
+--  by value.  Leave room between letters for the locale's own alphabet.
+punctuation_order: [33]u8 = [
+    32, 95, 45, 44, 59, 58, 33, 63, 46, 39, 34, 40, 41, 91, 93, 123,
+    125, 64, 42, 47, 92, 38, 35, 37, 96, 94, 43, 60, 61, 62, 124, 126, 36]
+
+accent_order: [17]u16 = [
+    0x301, 0x300, 0x306, 0x302, 0x30c, 0x30a, 0x308, 0x30b, 0x303,
+    0x307, 0x338, 0x327, 0x328, 0x304, 0x309, 0x31b, 0x323]
+
+accent_weight: (mark: u32) -> (weight: u32) =
+    for scalar, index in accent_order do
+        if mark == u32(scalar) then
+            weight = 3 + u32(index)
+            return
+        end if
+    end for
+    weight = 256 + mark
+end accent_weight
+
+common_order: u8 = 0
+spanish_order: u8 = 1
+swedish_order: u8 = 2
+turkish_order: u8 = 3
+
+--  Consume a tailoring's mark only when it immediately follows the base
+--  in NFD.  For example, Swedish "å" is one primary weight, after z.
+tailored_letter: (inout r: reader, letter: u32, rules: u8)
+                 -> (base: u32, accent: u32) =
+    base = 4 * letter
+    accent = 1
+    mark: u32 = if finished(r) then 0 else current(r) end if
+    if rules == spanish_order and letter == u32('n') and mark == 0x303 then
+        inc base
+    elsif rules == swedish_order and letter == u32('a') and mark == 0x30a then
+        base = 4 * u32('z') + 1
+    elsif rules == swedish_order and letter == u32('a') and mark == 0x308 then
+        base = 4 * u32('z') + 2
+    elsif rules == swedish_order and letter == u32('o') and mark == 0x308 then
+        base = 4 * u32('z') + 3
+    elsif rules == swedish_order and letter == u32('u') and mark == 0x308 then
+        base = 4 * u32('y')
+        accent = 2
+    elsif rules == turkish_order
+      and (((letter == u32('c') or letter == u32('s')) and mark == 0x327)
+           or (letter == u32('g') and mark == 0x306)
+           or ((letter == u32('o') or letter == u32('u')) and mark == 0x308))
+    then
+        inc base
+    else
+        return
+    end if
+    advance(r)
+end tailored_letter
+
+--  A starter's weights.  A ligature or sharp s also leaves a second
+--  primary weight to read.  The secondary distinguishes it from the
+--  spelling in separate letters; their case matters only on a tie.
+starter_weights: (inout r: reader, scalar: u32, rules: u8)
+                 -> (base: u32, accent: u32, form: u32, extra: u32) =
+    accent = 1
+    form = 1
+    extra = 0
+    mut letter: u32 = scalar
+    if scalar >= u32('A') and scalar <= u32('Z') then
+        letter += 32
+        form = 2
+    end if
+    if rules == turkish_order and scalar == u32('I') then
+        if not finished(r) and current(r) == 0x307 then
+            advance(r)
+            base = 4 * u32('i')
+        else
+            base = 4 * u32('i') - 1
+        end if
+    elsif letter >= u32('a') and letter <= u32('z') then
+        found := tailored_letter(r, letter, rules)
+        base = found.base
+        accent = found.accent
+    elsif scalar == 0x131 then
+        base = if rules == turkish_order then 4 * u32('i') - 1
+               else 4 * u32('i') + 1 end if
+    elsif scalar == 0xdf or scalar == 0x1e9e then
+        base = 4 * u32('s')
+        extra = base
+        accent = 2
+        if scalar == 0x1e9e then form = 2 end if
+    elsif scalar == 0xe6 or scalar == 0xc6 then
+        if rules == swedish_order then
+            base = 4 * u32('z') + 2
+        else
+            base = 4 * u32('a')
+            extra = 4 * u32('e')
+        end if
+        accent = 2
+        if scalar == 0xc6 then form = 2 end if
+    elsif scalar == 0x153 or scalar == 0x152 then
+        base = 4 * u32('o')
+        extra = 4 * u32('e')
+        accent = 2
+        if scalar == 0x152 then form = 2 end if
+    elsif scalar == 0xf8 or scalar == 0xd8 then
+        base = 4 * u32('o')
+        if rules == swedish_order then
+            base = 4 * u32('z') + 3
+            accent = 2
+        end if
+        if scalar == 0xd8 then form = 2 end if
+    elsif scalar >= u32('0') and scalar <= u32('9') then
+        base = scalar
+    elsif scalar >= 32 and scalar <= 126 then
+        base = 1024 + scalar
+        for symbol, index in punctuation_order do
+            if u32(symbol) == scalar then
+                base = 1 + u32(index)
+                return
+            end if
+        end for
+    else
+        base = 1024 + scalar
+    end if
+end starter_weights
+
+--  One nonzero weight at this level, zero only at the end.  Secondary
+--  weights include each starter, placing an accent at the right letter.
+next_weight: (inout r: reader, inout pending: u32, rules: u8, level: u8)
+             -> (weight: u32) =
+    weight = pending
+    pending = 0
+    return when weight <> 0
+    while not finished(r) do
+        scalar: u32 = current(r)
+        mark: bool = r.class <> 0
+        advance(r)
+        if mark then
+            if level == 2 then
+                weight = accent_weight(scalar)
+                return
+            end if
+        else
+            found := starter_weights(r, scalar, rules)
+            weight = if level == 1 then found.base
+                     elsif level == 2 then found.accent
+                     else found.form end if
+            if found.extra <> 0 then
+                pending = if level == 1 then found.extra else 1 end if
+            elsif level == 2 and rules <> swedish_order
+              and (scalar == 0xf8 or scalar == 0xd8) then
+                --  Outside Swedish, ø is o with a stroke overlay.
+                pending = accent_weight(0x338)
+            end if
+            return
+        end if
+    end while
+end next_weight
+
+--- Compare by Latin letter, then accent, then case (lowercase first).
+--- Canonically equivalent texts compare equal.  The common order expands
+--- æ, œ and ß.  Spanish orders ñ after n, Swedish ends in å, ä, ö and
+--- groups ü with y, æ with ä and ø with ö.  Turkish distinguishes ç, ğ,
+--- ı, ö, ş and ü.  Other languages use the common order.
+---
+--- Tailorings take the adjacent mark in NFD.  Unlisted marks of nonzero
+--- combining class sort by scalar after the listed accents; other
+--- unlisted scalars follow the Latin alphabet in scalar order.  No
+--- allocation, numeric comparison or complete CLDR tailoring.
+public collate_in: (left: utf8, right: utf8, language: locale.locale)
+                   -> (result: cmp.order) =
+    result = cmp.equal
+    return when text.equal(left, right)
+    held: locale.conventions = language.conventions()
+    rules: u8 = if text.equal(held.language, "es") then spanish_order
+                elsif text.equal(held.language, "sv") then swedish_order
+                elsif text.equal(held.language, "tr") then turkish_order
+                else common_order end if
+    mut level: u8 = 1
+    while level <= 3 do
+        mut ours: reader = reading(text.bytes(left), canonical_part)
+        mut theirs: reader = reading(text.bytes(right), canonical_part)
+        mut a: u32 = 0
+        mut b: u32 = 0
+        loop do
+            x: u32 = next_weight(ours, a, rules, level)
+            y: u32 = next_weight(theirs, b, rules, level)
+            if x <> y then
+                result = if x < y then cmp.less else cmp.greater end if
+                return
+            end if
+            break when x == 0
+        end loop
+        inc level
+    end while
+end collate_in

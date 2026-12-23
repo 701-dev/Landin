@@ -625,6 +625,17 @@ fixed if compiler.os <> freestanding then
                  scalar: u32, source: usize, composing: bool)
                 -> (yes: bool) ! mem.out_of_memory =
         yes = true
+        if scalar < 128 then
+            yes = try taken(into, s, scalar, 0, source, 0, composing)
+            return
+        end if
+        if scalar >= 0x300 and scalar < 0x370 then
+            class: u16 = mark_class[usize(scalar - 0x300)]
+            if class > 0 and class < 256 then
+                yes = added(s, scalar, u8(class), (source: source, part: 0))
+                return
+            end if
+        end if
         if scalar >= s_base and scalar < s_base + s_count then
             index: u32 = scalar - s_base
             _ = try taken(into, s, l_base + index / n_count, 0, source, 0,

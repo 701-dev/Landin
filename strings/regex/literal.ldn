@@ -135,6 +135,13 @@ literals_of: (provider: type is mem.allocator, inout set: literal_set,
             more = false
         end if
     elsif kind == node_alternate then
+        --  A common nonempty prefix already gives the byte scanner
+        --  its skip. Avoid expanding the product of all the alternatives.
+        if regex_kernels and literal_count(set) == 1 and vec.length(set.bytes) > 0 then
+            set.exact = false
+            more = false
+            return
+        end if
         more = try cross_alternate(set, memory, tree, node)
     else
         --  A repetition that may be empty: the literals so far are still

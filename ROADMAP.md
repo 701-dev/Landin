@@ -1105,7 +1105,7 @@ open for running the live inventory test in CI. Candidate gate run
 
 ### R22.123 — Regex compile within twice RE2, and Unicode within twice ICU
 
-Status: planned
+Status: complete
 Depends on: R22.120
 
 At the last whole-library run compile, captures and the address search
@@ -1124,6 +1124,15 @@ and folding within twice ICU and script lookup within 1.5 times; the
 script tables' bytes stated in `library-costs.md`; a script-filtering
 caller with lean tables within the 32 KiB reference at `size/auto`;
 every Unicode and regex conformance fixture unchanged.
+
+Done: Direct scans of separated ASCII runs and shorter literal
+construction brought compilation to 1.41 times RE2 on x86-64 and 1.87
+on arm64. Buffered case mappings, direct mark classes and script run
+masks brought all thirteen operations within their targets on both
+hosts. The script arrays shrank by 407 bytes. The Cortex-M0 filter
+links in 15,016 bytes at size/auto. The focused comparisons are in
+[the library costs](compiler/tests/measure/library-costs.md#regex-and-unicode-on-december-23).
+The conformance fixtures are unchanged.
 
 ### R22.124 — `core/x509`'s parser and refusals
 
@@ -3595,13 +3604,21 @@ Gate 51201697615 and boards 51201710499 passed.
 
 ### R33.260 — USB device support
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Implement enumeration and a CDC serial device over a controller interface.
 
 Exit evidence: replay control transfers and verify enumeration, traffic
 and reconnect on a board and host.
+
+Done: `core/cdc` handles enumeration and CDC ACM line controls. A replay
+checks interrupted requests, per-direction halt recovery and descriptor
+lengths across the packet boundary. The Pico discards stale completions on
+reconfiguration. The RAM console ends full packets with a zero-length packet
+so longer host reads finish. Linux enumerated it twice across a guarded
+power cycle and echoed 1, 63, 64, 65 and 256 bytes each time.
+Gate 51258966726 and boards 51258973252 passed.
 
 ### R33.270 — CAN
 
@@ -3710,7 +3727,7 @@ Candidate gate run 51233966958 passed.
 
 ### R33.340 — Windows, surfaces and input
 
-Status: planned
+Status: complete
 Depends on: R33.150
 
 Present caller-owned software images through optional window and input
@@ -3743,6 +3760,13 @@ platform's loop on macOS and in the browser, with identical captures.
 Build and run the headless program without any window system or GPU
 library, and show that a portable caller that does not use the native
 seam names no native type.
+
+Done: `core/window` defines events and checks the caller’s RGBA8 storage.
+The AppKit and Canvas providers adopt caller-owned windows and canvases.
+Both expose the native object and leave unhandled messages observable.
+Local runs of `examples/window` matched headless pixels at two densities
+in caller and platform loops on macOS and Firefox. The shared
+runtime fixture checks clipping, scalar input and a buffer one byte short.
 
 ### R33.341 — Precomputed glyph sets
 
@@ -3906,7 +3930,7 @@ dependencies and that disabling acceleration preserves the software scene.
 
 ### R33.350 — Line breaking and collation
 
-Status: planned
+Status: complete
 Depends on: R33.160
 
 Extend the existing normalization and segmentation support with line
@@ -3914,6 +3938,15 @@ breaking and locale-aware ordering.
 
 Exit evidence: pass pinned conformance cases, compare selected locale
 orderings with an independent implementation and measure table costs.
+
+Done: `strings/unicode` walks optional and mandatory line breaks and
+compares Latin text with Spanish, Swedish and Turkish tailorings. Both
+line APIs pass all 19,346 Unicode 18 cases, including unassigned emoji
+with implicit line class XX. Five locale lists match ICU across 8,444
+pairs. The line trie takes 9,008 bytes and collation adds 67 bytes of
+ranks beside normalization and locale data. SR-2268 retains broader
+CLDR ordering. SR-2337, SR-2746 and SR-4246 retain their renderer,
+firmware selection and documentation findings.
 
 ### R33.360 — Address configuration and reliable streams
 

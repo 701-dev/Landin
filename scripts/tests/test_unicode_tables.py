@@ -52,6 +52,9 @@ FOLDING = """\
 0049; T; 0131; # LATIN CAPITAL LETTER I
 """
 MEMBERS = {
+    "LineBreak.txt": "0041 ; AI\n0300 ; SA\n3041 ; CJ\n",
+    "EastAsianWidth.txt": "3041 ; W\n",
+    "auxiliary/LineBreakTest.txt": "× 0041 × 0300 ÷ 3041 ÷\n",
     "Scripts.txt": "0041..005A ; Latin\n",
     "ScriptExtensions.txt": "0300 ; Grek Latn\n",
     "PropertyValueAliases.txt": ("sc ; Latn ; Latin\nsc ; Grek ; Greek\n"
@@ -220,6 +223,25 @@ class Small(unittest.TestCase):
         self.assertEqual(db.script_sets[db.extensions[0x300] - 1], (2, 1))
         self.assertGreater(unicode_tables.sizes(db)["script"], 0)
 
+    def test_script_boundary_masks_include_extensions_and_the_last_bit(self):
+        db = self.database()
+        db.extensions[0x4000] = 1
+        blocks, index = unicode_tables.script_boundaries(db)
+        ends = [i for i in range(0x4000)
+                if blocks[index[i >> 5]][0] & (1 << (i & 31))]
+        pairs = list(zip(db.script[:0x4001], db.extensions[:0x4001]))
+        self.assertEqual(ends, [i for i in range(0x4000)
+                                if pairs[i] != pairs[i + 1]])
+        self.assertIn(0x3fff, ends)
+
+    def test_line_resolution_and_width(self):
+        db = self.database()
+        code = unicode_tables.LINE.index
+        self.assertEqual(db.line[0x1F600], code("ALPICT"))
+        self.assertEqual(db.line[65], code("AL"))
+        self.assertEqual(db.line[0x300], code("CM"))
+        self.assertEqual(db.line[0x3041], 128 | code("NS"))
+
     def test_the_fixtures_take_their_oracle_from_the_files(self):
         import unicode_fixtures
         written = unicode_fixtures.render_all(self.database())
@@ -253,6 +275,14 @@ class CheckedIn(unittest.TestCase):
             self.skipTest("the pinned UCD.zip is not at %s; run"
                           " scripts/unicode_tables.py --fetch to hold the"
                           " files to it" % cached)
+        # The regex parser emits the two ASCII partners directly except
+        # for K and S. A new Unicode release must preserve these orbits.
+        db = unicode_tables.Database(unicode_tables.read_archive(cached))
+        for lower in range(ord("a"), ord("z") + 1):
+            if lower not in (ord("k"), ord("s")):
+                self.assertEqual({key for key, value in db.fold_simple.items()
+                                  if value == lower} | {lower}, {lower - 32, lower})
+                self.assertEqual(db.fold_simple.get(lower, lower), lower)
         self.assertEqual(unicode_tables.main(["--zip", str(cached),
                                               "--check"]), 0)
 

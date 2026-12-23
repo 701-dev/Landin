@@ -1,0 +1,95 @@
+--  Lists in strictly increasing order according to Node.js 24.19.0's
+--  Intl.Collator (ICU 78.3, CLDR 48.0).  To check the independent oracle,
+--  run the following in this directory with that Node:
+--
+--  node --input-type=module <<'JS'
+--  import { readFileSync } from 'node:fs'
+--  const source = readFileSync('main.ldn', 'utf8')
+--  const lists = /^([a-z]{2}): \[\d+\]utf8 = (\[[^\]]+\])/gm
+--  let pairs = 0
+--  for (const [, tag, data] of source.matchAll(lists)) {
+--      const values = JSON.parse(data)
+--      const {compare} = new Intl.Collator(tag)
+--      for (const [i, x] of values.entries()) {
+--          for (const [j, y] of values.entries()) {
+--              if (Math.sign(compare(x,y)) !== Math.sign(i-j)) throw [tag,x,y]
+--              pairs++
+--          }
+--      }
+--  }
+--  if (pairs !== 8444) throw pairs
+--  console.log(process.versions.icu, pairs)
+--  JS
+
+import core/cmp
+import strings/locale
+import strings/unicode
+
+en: [61]utf8 = [
+    "", " ", "_", "-", ",", "!", ".", "$", "0", "10", "2",
+    "a", "A", "á", "Á", "à", "ă", "â", "ǎ", "å", "ä", "ã", "ȧ", "a̸", "a̧",
+    "ą", "ā", "ả", "ạ", "àa", "áaa", "ab", "aB", "Ab", "áb", "ae", "aE",
+    "aé", "áé", "æ", "b", "B", "i", "I", "İ", "ı", "j", "o", "ö", "ő",
+    "ø", "ơ", "oe", "øe", "œ", "s", "ss", "ß", "ẞ", "st", "z"]
+
+de: [32]utf8 = [
+    "", "a", "ä", "aa", "Aachen", "achen", "ae", "aer", "Ähre", "Apfel",
+    "Äpfel", "Arbeit", "Ärger", "Asche", "Äther", "äu", "aus", "Mueller",
+    "Müller", "Müllner", "Oel", "Ofen", "Öl", "ss", "ß", "ẞ", "Strasse",
+    "Straße", "Straßen", "Strauß", "sz", "z"]
+
+es: [25]utf8 = [
+    "", "a", "chico", "colegio", "lago", "llama", "luz", "mano", "mañana",
+    "n", "N", "nana", "nino", "niño", "non", "noño", "nube", "nuez", "nza",
+    "ñ", "Ñ", "ñame", "o", "otoño", "z"]
+
+sv: [35]utf8 = [
+    "", "a", "A", "aland", "Umeå", "Uppsala", "y", "Y", "ü", "übel",
+    "Yngve", "Ystad", "Yxa", "z", "Z", "Zebra", "å", "Å", "Åke", "Åland",
+    "ä", "Ä", "æ", "Æ", "älg", "älva", "Äng", "ö", "Ö", "ø", "Ø", "öra",
+    "Örebro", "Östersund", "övre"]
+
+tr: [43]utf8 = [
+    "", "a", "c", "C", "cüz", "ç", "Ç", "dağ", "g", "gel", "güz", "ğ", "h",
+    "ı", "I", "Iğdır", "ızgara", "i", "İ", "İstanbul", "İzmir", "j", "o",
+    "O", "oz", "ö", "Ö", "öğle", "p", "s", "S", "süt", "ş", "Ş", "şeker",
+    "t", "u", "U", "ü", "Ü", "üzüm", "v", "z"]
+
+ordered: (words: []utf8, language: locale.locale) -> (yes: bool) =
+    yes = false
+    for left, i in words do
+        for right, j in words do
+            expected: cmp.order = if i < j then cmp.less
+                                  elsif i > j then cmp.greater
+                                  else cmp.equal end if
+            return when unicode.collate_in(left, right, language) <> expected
+        end for
+    end for
+    yes = true
+end ordered
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not ordered(en[0..<lenof en], locale.en)
+    code = 2
+    return when not ordered(de[0..<lenof de], locale.de)
+    code = 3
+    return when not ordered(es[0..<lenof es], locale.es)
+    code = 4
+    return when not ordered(sv[0..<lenof sv], locale.sv)
+    code = 5
+    return when not ordered(tr[0..<lenof tr], locale.tr)
+    code = 6
+    return when unicode.collate_in("café", "cafe\u{301}", locale.de_ch) <> cmp.equal
+    return when unicode.collate_in("n\u{303}", "ñ", locale.es) <> cmp.equal
+    return when unicode.collate_in("A\u{30a}", "Å", locale.sv) <> cmp.equal
+    return when unicode.collate_in("I\u{307}", "İ", locale.tr) <> cmp.equal
+    return when unicode.collate_in("a\u{301}\u{323}", "ạ\u{301}", locale.en) <> cmp.equal
+    code = 7
+    return when unicode.collate_in("ه", "😀", locale.en) <> cmp.less
+    return when unicode.collate_in("😀", "😁", locale.tr) <> cmp.less
+    return when unicode.collate_in("한", "한", locale.sv) <> cmp.equal
+    return when unicode.collate_in("", "\u{301}", locale.en) <> cmp.less
+    return when unicode.collate_in("x\u{354}", "x\u{355}", locale.de) <> cmp.less
+    code = 42
+end main

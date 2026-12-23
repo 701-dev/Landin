@@ -1,0 +1,13 @@
+import examples/window/bridge
+
+mut words: [4]i32 = zeroed
+mut started: bool = false
+
+public main: () -> (code: i32) =
+    if started then
+        code = i32(bridge.dispatch(words))
+    else
+        started = true
+        code = i32(usize(addr words[0]))
+    end if
+end main
