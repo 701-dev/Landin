@@ -1,0 +1,111 @@
+import examples/gpu/api
+
+state: type = struct
+    caps: api.drawing
+    calls: usize
+    lose: bool
+end state
+
+fake: type = struct
+    slot: ptr mut api.job
+    context: ptr mut state
+end fake
+
+owner: (self: fake) -> (slot: ptr mut api.job from self) =
+    slot = self.slot
+end owner
+
+draw: (self: fake) -> (caps: api.drawing) =
+    caps = self.context.val.caps
+end draw
+
+present: (self: fake) -> (caps: api.presentation) =
+    caps = zeroed
+end present
+
+compute: (self: fake) -> (caps: api.compute) =
+    caps = (dispatch: true, max_groups: 7)
+end compute
+
+mark: (self: fake, digit: usize) -> none =
+    self.context.val.calls = self.context.val.calls * 10 + digit
+end mark
+
+allocate: (self: fake) -> none =
+    mark(self, 1)
+end allocate
+
+upload: (self: fake, data: []u8) -> none =
+    mark(self, 2)
+end upload
+
+submit: (self: fake) -> none =
+    mark(self, 3)
+end submit
+
+complete: (self: fake) -> (ok: bool) =
+    mark(self, 4)
+    ok = not self.context.val.lose
+end complete
+
+read: (self: fake, into: []mut u8) -> none =
+    mark(self, 5)
+    into[63] = 17
+end read
+
+release: (self: fake) -> none =
+    mark(self, 6)
+end release
+
+fake is api.device (owner: owner, draw_limits: draw, present_limits: present, compute_limits: compute,
+                    allocate: allocate, upload: upload, submit: submit,
+                    complete: complete, read: read, release: release)
+
+trial: (p: type is api.device, dev: p) -> (ok: bool) =
+    mut bytes: [64]u8 = zeroed
+    ok = false
+    features := p.compute_limits(dev)
+    surface := p.present_limits(dev)
+    return when not features.dispatch or features.max_groups <> 7 or surface.surface
+    return when api.acquire(dev) <> api.ok
+    return when api.submit(dev) <> api.invalid
+    return when api.upload(dev, bytes[0..<15]) <> api.invalid
+    return when api.upload(dev, bytes[0..<16]) <> api.ok
+    return when api.submit(dev) <> api.ok
+    alias_device := dev
+    return when api.acquire(alias_device) <> api.busy
+    return when api.release(alias_device) <> api.busy
+    return when api.upload(dev, bytes[0..<16]) <> api.busy
+    return when api.read(dev, bytes[0..<64]) <> api.busy
+    ok = true
+end trial
+
+public main: () -> (code: i32) =
+    mut s: state = zeroed
+    mut j: api.job = zeroed
+    dev: fake = (slot: addr j, context: addr s)
+    mut bytes: [64]u8 = zeroed
+    code = 1
+    return when api.acquire(dev) <> api.unsupported
+    s.caps = (rgba8: true, max_side: 3, max_buffer: 1024)
+    return when api.acquire(dev) <> api.limit
+    s.caps = (rgba8: true, max_side: 4, max_buffer: 1023)
+    return when api.acquire(dev) <> api.limit or s.calls <> 0
+    s.caps.max_buffer = 1024
+    code = 2
+    return when not trial(dev) or s.calls <> 123
+    return when api.wait(dev) <> api.ok
+    return when api.read(dev, bytes[0..<63]) <> api.invalid
+    return when api.read(dev, bytes[0..<64]) <> api.ok or bytes[63] <> 17
+    return when api.release(dev) <> api.ok
+    return when api.release(dev) <> api.invalid or s.calls <> 123456
+    code = 3
+    s.calls = 0
+    return when not trial(dev)
+    s.lose = true
+    return when api.wait(dev) <> api.lost
+    return when api.read(dev, bytes[0..<64]) <> api.lost
+    return when api.release(dev) <> api.ok
+    return when api.acquire(dev) <> api.lost or s.calls <> 12346
+    code = 0
+end main

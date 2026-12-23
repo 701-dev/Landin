@@ -169,6 +169,7 @@ regex_value: type = struct
     source: unicode_source
     anchored: bool
     captured: usize
+    runs: bool
 end regex_value
 
 --- A match: the text from `begins` to `ends`, positions of the text
@@ -206,8 +207,17 @@ public compile_with: (provider: type is mem.allocator, memory: provider,
               names: vec.new(item: group_name),
               name_bytes: vec.new(item: u8), pike: new_pike_cache(),
               source: settings.unicode, anchored: settings.anchored,
-              captured: 0)
+              captured: 0, runs: false)
     undo release_parts(result, erased)
+    --  At most 31 steps, even allowing the ordinary compiler's holes,
+    --  saves and unanchored prefix, fit in 512 instructions and edges.
+    if regex_kernels and settings.engine == automatic and settings.size_limit >= 512
+      and try settings.engines.runs(result.forward, erased, tree) then
+        result.runs = true
+        result.pike.slot_count = usize(tree.groups) * 2
+        try vec.push_copies(result.pike.found, erased, result.pike.slot_count, unset)
+        return
+    end if
     try compile_program(result.forward, erased, tree, false,
                         settings.size_limit)
     --  The other engines are reached through the options' table, so that
@@ -266,6 +276,7 @@ release_parts: (inout expression: regex_value, memory: any mem.allocator)
     vec.release(expression.names, memory)
     vec.release(expression.name_bytes, memory)
     release_pike_cache(expression.pike, memory)
+    expression.runs = false
     expression.groups = 0
     expression.captured = 0
 end release_parts
@@ -281,17 +292,18 @@ end fallbacks
 --- A measure of the work the pattern's searches have done since it was
 --- compiled: the threads the Pike VM stepped, the bytes the DFAs read and
 --- the instructions their new states reached, and the bytes the
---- prefilter and the one-pass DFA read.  A search's work grows at most
---- linearly with the text, which is what the tests hold it to.
+--- prefilter, the run scanner and the one-pass DFA read. A search's work
+--- grows at most linearly with the text, which is what the tests hold it to.
 public work: (expression: regex) -> (steps: u64) =
     steps = expression.pike.work + expression.forward_dfa.work
             + expression.backward_dfa.work + expression.scanned
 end work
 
---- Which engines `compile` prepared for the pattern beside the Pike VM:
+--- Which optional engines `compile` prepared for the pattern:
 --- the lazy DFA, whose cache the options' size allowed; the one-pass DFA,
 --- for a one-pass pattern with groups; and the literal prefilter, for a
 --- pattern every match of which begins with one of a few literals.
+--- A direct scan of ASCII runs needs none of these three.
 public prepared: (expression: regex)
                  -> (lazy: bool, one_pass: bool, literals: bool) =
     lazy = expression.forward_dfa.usable
@@ -390,6 +402,15 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
     end if
     width: usize = if wanted < expression.pike.slot_count then wanted
                    else expression.pike.slot_count end if
+    if regex_kernels and expression.runs then
+        mut read: u64 = 0
+        matched = expression.engines.scan(vec.used(expression.forward.insts), bytes, start,
+                                          expression.anchored, earliest,
+                                          vec.used(expression.pike.found), read)
+        expression.scanned += read
+        if matched then expression.captured = width end if
+        return
+    end if
     engines: engine_set = expression.engines
     if expression.anchored and width > 2 and expression.pass_table.usable then
         matched = engines.pass(addr expression.pass_table, expression.source,
@@ -722,6 +743,10 @@ end found_span
 --  literals and one-pass table through read-only pointers so a walk
 --  need not copy each of them for each match.
 engine_set: type = struct
+    runs: (inout code: program, memory: any mem.allocator, tree: hir)
+          -> (usable: bool) ! mem.out_of_memory
+    scan: (steps: []inst, bytes: []u8, start: usize, anchored: bool,
+           earliest: bool, slots: []mut usize, inout work: u64) -> (matched: bool)
     size_dfa: (memory: any mem.allocator, inout expression: regex_value,
                tree: hir, budget: usize, limit: usize)
               -> none ! build_failure
@@ -745,14 +770,17 @@ engine_set: type = struct
 end engine_set
 
 every_engine: () -> (engines: engine_set) =
-    engines = (size_dfa: erased_size_dfa, one_pass: erased_one_pass,
+    engines = (runs: if regex_kernels then compile_runs else no_runs end if,
+               scan: if regex_kernels then search_runs else no_scan end if,
+               size_dfa: erased_size_dfa, one_pass: erased_one_pass,
                literals: erased_literals, forward: dfa_forward,
                reverse: dfa_reverse, pass: one_pass_search,
                literal: next_literal)
 end every_engine
 
 no_engines: () -> (engines: engine_set) =
-    engines = (size_dfa: no_size_dfa, one_pass: no_one_pass,
+    engines = (runs: no_runs, scan: no_scan,
+               size_dfa: no_size_dfa, one_pass: no_one_pass,
                literals: no_literals, forward: no_forward,
                reverse: no_reverse, pass: no_pass, literal: no_literal)
 end no_engines
@@ -979,3 +1007,81 @@ unicode_script_run: (scalar: u32, code: u8, extended: bool)
         held = unicode.script(scalar) == code
     end if
 end unicode_script_run
+
+--  A failed candidate rules out the rest of its first run too. Starting
+--  later in it would find the very same separator and suffix. For any
+--  one step the runs it reads at successive candidates are disjoint.
+search_runs: (steps: []inst, bytes: []u8, start: usize, anchored: bool,
+              earliest: bool, slots: []mut usize, inout work: u64) -> (matched: bool) =
+    matched = false
+    first: inst = steps[0]
+    mut at: usize = start
+    while at < lenof bytes do
+        if not anchored then
+            while at < lenof bytes and (bytes[at] < first.low or bytes[at] > first.high) do
+                inc at
+            end while
+        end if
+        begin_at: usize = at
+        mut next: usize = at
+        mut index: usize = 0
+        while index < lenof steps do
+            step: inst = steps[index]
+            --  A boolean query has its answer at the first byte of
+            --  the final run. Only a span needs the greedy end.
+            if earliest and index + 1 == lenof steps then
+                if at < lenof bytes and bytes[at] >= step.low and bytes[at] <= step.high then
+                    work += u64(at - start) + 1
+                    matched = true
+                    return
+                end if
+                break
+            end if
+            run: usize = at
+            while at < lenof bytes and bytes[at] >= step.low and bytes[at] <= step.high do
+                inc at
+            end while
+            break when at == run
+            if index == 0 then next = at end if
+            if step.arg <> 0 and not earliest then
+                slots[usize(step.arg)] = run
+                slots[usize(step.arg) + 1] = at
+            end if
+            inc index
+            if index == lenof steps then
+                slots[0] = begin_at
+                slots[1] = at
+                work += u64(at - start)
+                matched = true
+                return
+            end if
+            break when at == lenof bytes or bytes[at] <> steps[index].low
+            inc at
+            inc index
+        end while
+        break when anchored or next == lenof bytes
+        work += u64(at - next)
+        at = next
+    end while
+    work += u64(at - start)
+end search_runs
+
+no_runs: (inout code: program, memory: any mem.allocator, tree: hir)
+         -> (usable: bool) ! mem.out_of_memory =
+    _ = code
+    _ = memory
+    _ = tree
+    usable = false
+end no_runs
+
+no_scan: (steps: []inst, bytes: []u8, start: usize, anchored: bool,
+          earliest: bool, slots: []mut usize, inout work: u64) -> (matched: bool) =
+    _ = steps
+    _ = earliest
+    _ = bytes
+    _ = start
+    _ = anchored
+    _ = slots
+    _ = work
+    matched = false
+end no_scan

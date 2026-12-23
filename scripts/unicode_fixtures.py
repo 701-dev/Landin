@@ -539,7 +539,7 @@ end main
     return lines
 
 
-def break_cases(text):
+def break_cases(text, start="÷"):
     """Each line's scalars and the byte offsets of its inner boundaries."""
     for line in text.splitlines():
         line = line.split("#", 1)[0].strip()
@@ -554,7 +554,7 @@ def break_cases(text):
                 scalar = int(token, 16)
                 scalars.append(scalar)
                 offset += len(chr(scalar).encode("utf-8"))
-        if tokens[0] != "÷" or tokens[-1] != "÷":
+        if tokens[0] != start or tokens[-1] != "÷":
             raise tables.GeneratorError("a break line without its ends")
         boundaries.append(offset)
         yield scalars, boundaries
@@ -565,12 +565,12 @@ def break_cases(text):
 BREAK_DATA = 16000
 
 
-def break_parts(cases):
-    """CASES split into parts of at most BREAK_DATA bytes of data each."""
+def break_parts(cases, limit=BREAK_DATA):
+    """CASES split into parts of at most limit bytes of data each."""
     parts, part, size = [], [], 0
     for scalars, found in cases:
         cost = len(tables.encoded(scalars)) + 4 + 2 * len(found)
-        if part and size + cost > BREAK_DATA:
+        if part and size + cost > limit:
             parts.append(part)
             part, size = [], 0
         part.append((scalars, found))
@@ -952,6 +952,7 @@ end main
 
 
 BREAKS = (
+    ("auxiliary/LineBreakTest.txt", "line", "line_pieces"),
     ("auxiliary/GraphemeBreakTest.txt", "grapheme", "graphemes"),
     ("auxiliary/WordBreakTest.txt", "word", "words"),
     ("auxiliary/SentenceBreakTest.txt", "sentence", "sentences"),
@@ -1223,9 +1224,14 @@ def render_all(database):
             caseless_scalars_fixture(database, number, CASELESS_PARTS,
                                      first, last))
     for member, unit, plural in BREAKS:
-        parts = break_parts(break_cases(database.members[member]))
+        # LB2 forbids a break at the start. Hosted line fixtures need
+        # only keep every byte offset and count within u16.
+        line = unit == "line"
+        parts = break_parts(break_cases(database.members[member],
+                                        "×" if line else "÷"),
+                            64000 if line else BREAK_DATA)
         for number, cases in enumerate(parts, 1):
-            name = "unicode-" + plural
+            name = "unicode-lines" if line else "unicode-" + plural
             if len(parts) > 1:
                 name += "-%d" % number
             made[name] = break_fixture(member, unit, plural, cases, number,

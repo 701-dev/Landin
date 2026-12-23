@@ -1,0 +1,79 @@
+import core/window
+
+public model: type = struct
+    view: window.surface
+    x: i32
+    y: i32
+    pressed: bool
+    focused: bool
+    last_key: i32
+    scalar: i32
+    dx: i32
+    dy: i32
+    dirty: bool
+end model
+
+public input: (inout s: model, e: window.event, capacity: usize) -> none ! window.invalid =
+    if e.kind == window.resize then
+        s.view = try window.fit(e, capacity)
+    elsif e.kind == window.pointer then
+        fail window.invalid when e.c <> 0 and e.c <> 1
+        s.x = e.a
+        s.y = e.b
+        s.pressed = e.c <> 0
+    elsif e.kind == window.focus then
+        fail window.invalid when e.a <> 0 and e.a <> 1
+        s.focused = e.a <> 0
+        if not s.focused then
+            s.pressed = false
+            s.last_key = 0
+        end if
+    elsif e.kind == window.scroll then
+        s.dx = e.a
+        s.dy = e.b
+    elsif e.kind == window.key then
+        fail window.invalid when e.b <> 0 and e.b <> 1
+        if e.b <> 0 then s.last_key = e.a else s.last_key = 0 end if
+    elsif e.kind == window.text then
+        fail window.invalid when e.a < 0 or e.a > 0x10ffff or (e.a >= 0xd800 and e.a <= 0xdfff)
+        s.scalar = e.a
+    else
+        fail window.invalid when e.kind <> window.redraw
+    end if
+    s.dirty = true
+end input
+
+-- A four by four tile, enlarged around the pointer and clipped at all edges.
+tile: [16]u8 = [0, 1, 1, 0, 1, 2, 2, 1, 1, 2, 2, 1, 0, 1, 1, 0]
+
+public draw: (inout s: model, pixels: []mut u8) -> none ! window.invalid =
+    w := s.view.width
+    h := s.view.height
+    fail window.invalid when h == 0 or w == 0 or w > lenof pixels / 4 / h or s.view.scale <= 0
+    scale := i64(s.view.scale)
+    cell := (scale * 8 + 255) / 256
+    left := window.pixel(s.view, s.x, s.dx) - 2 * cell
+    top := window.pixel(s.view, s.y, s.dy) - 2 * cell
+    for y in usize(0)..<h do
+        for x in usize(0)..<w do
+            at := (y * w + x) * 4
+            px := i64(x) - left
+            py := i64(y) - top
+            mut shade: u8 = 0
+            if px >= 0 and py >= 0 and px < 4 * cell and py < 4 * cell then
+                shade = tile[usize(py / cell * 4 + px / cell)]
+            end if
+            pixels[at] = 18 + shade * 80
+            pixels[at + 1] = 26 + shade * 60
+            pixels[at + 2] = 42
+            if s.focused then pixels[at + 2] = 82 end if
+            if shade <> 0 then
+                pixels[at + 2] = u8(s.scalar & 255)
+                pixels[at + 1] = 128 + u8(s.last_key & 127)
+                if s.pressed then pixels[at] = 255 end if
+            end if
+            pixels[at + 3] = 255
+        end for
+    end for
+    s.dirty = false
+end draw

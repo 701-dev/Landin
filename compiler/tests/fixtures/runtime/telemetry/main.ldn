@@ -1,0 +1,167 @@
+import core/io
+import core/json
+import core/log
+import core/net
+import core/text
+import hosted/blocking
+import hosted/telemetry
+
+root: []u8 = "00-0123456789abcdef0123456789abcdef-1234567890abcdef-01"
+start: u64 = 1700000000000000000
+
+deliver: (host: blocking.host, inout q: telemetry.exporter, live: bool) -> none ! ... =
+    fail io.io_failed when not json.validate(q.body[0..<q.size])
+    if live then
+        fd := try net.connect(host, net.loopback(net.ipv4, 4318))
+        defer net.close(host, fd) else none
+        try telemetry.flush(q, host, fd, fd, "localhost:4318")
+    else
+        mut state: io.memory_space = zeroed
+        mut wire: [10240]u8 = zeroed
+        reply: []u8 = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
+        fake := io.memory_over(state, [], [], reply, wire, [])
+        n := q.size
+        try telemetry.flush(q, fake, io.out(fake), io.input(fake), "localhost")
+        if q.traces then
+            _ = try text.find_bytes(wire[0..<state.output_used], "POST /v1/traces ")
+        else
+            _ = try text.find_bytes(wire[0..<state.output_used], "POST /v1/metrics ")
+        end if
+        _ = try text.find_bytes(wire[0..<state.output_used], q.body[0..<n])
+    end if
+    fail io.io_failed when q.size <> 0 or q.dropped <> 0
+end deliver
+
+called: (host: blocking.host, header: []u8, live: bool) -> none ! ... =
+    parent := try telemetry.extract(header)
+    c := try telemetry.child(parent, "fedcba0987654321")
+    mut q: telemetry.exporter = zeroed
+    try telemetry.span(q, c, "lookup", start + 1, start + 5, [])
+    mut room: [512]u8 = zeroed
+    mut logger := log.buffer_over(room, log.info, log.json_lines)
+    try telemetry.emit(addr logger, c, log.info, "lookup complete")
+    try io.write(host, io.out(host), log.buffer_bytes(addr logger))
+    try io.write(host, io.out(host), q.body[0..<q.size])
+    try deliver(host, q, live)
+end called
+
+call: (host: blocking.host, c: telemetry.context, live: bool) -> none ! ... =
+    mode: []u8 = if live then "collector" else "memory" end if
+    args: [2]text.os_string = [text.os_string_over(c.header), text.os_string_over(mode)]
+    mut proc := try io.spawn(host, io.program_name(host), args[0..<2], [], io.capturing)
+    mut answer: [2048]u8 = zeroed
+    mut n: usize = 0
+    loop do
+        part := try io.read_child(host, proc, answer[n..<lenof answer])
+        break when part.finished
+        if part.stream == io.child_output then n += part.count end if
+    end loop
+    ended := try io.wait(host, proc)
+    match ended.how
+        io.exited(status): fail io.io_failed when status <> 0
+        io.signalled: fail io.io_failed
+    end match
+    output := answer[0..<n]
+    _ = try text.find_bytes(output, "\"trace_id\":\"0123456789abcdef0123456789abcdef\"")
+    _ = try text.find_bytes(output, "\"span_id\":\"fedcba0987654321\"")
+    _ = try text.find_bytes(output, "\"traceId\":\"0123456789abcdef0123456789abcdef\"")
+    _ = try text.find_bytes(output, "\"spanId\":\"fedcba0987654321\"")
+    _ = try text.find_bytes(output, "\"parentSpanId\":\"1234567890abcdef\"")
+end call
+
+rejected: (header: []u8) -> (yes: bool) =
+    yes = true
+    _ = telemetry.extract(header) else (problem)
+        _ = problem
+        return
+    end
+    yes = false
+end rejected
+
+outage: () -> none ! ... =
+    mut q: telemetry.exporter = zeroed
+    fail io.io_failed when not rejected("") or not rejected("00-00000000000000000000000000000000-1234567890abcdef-01")
+    fail io.io_failed when not rejected("00-0123456789abcdef0123456789abcdef-0000000000000000-01")
+    fail io.io_failed when not rejected("00-0123456789abcdef0123456789abcdef-1234567890abcdef-0G")
+    mut many: [9]telemetry.label = [9 of (key: "", value: "")]
+    for i in usize(0)..<9 do
+        many[i].key = root[i + 3..<i + 5]
+        many[i].value = "ok"
+    end for
+    telemetry.counter(q, "calls", start, start + 1, many, 1) else none
+    telemetry.counter(q, "calls", start, start + 1, [many[0], many[0]], 1) else none
+    telemetry.histogram(q, "ms", start, start + 1, [], [2, 1], [1, 1, 1]) else none
+    fail io.io_failed when q.dropped <> 3 or q.size <> 0
+    try telemetry.counter(q, "calls", start, start + 1, many[0..<8], 7)
+    kept := q.size
+    for i in usize(0)..<10000 do
+        _ = i
+        telemetry.counter(q, "other", start, start + 1, [], 1) else none
+    end for
+    fail io.io_failed when q.dropped <> 10003 or q.size <> kept
+    _ = try text.find_bytes(q.body[0..<kept], "\"asInt\":\"7\"")
+    mut state: io.memory_space = zeroed
+    mut wire: [2048]u8 = zeroed
+    fake := io.memory_over(state, [], [], "", wire, [])
+    telemetry.flush(q, fake, io.out(fake), io.input(fake), "localhost") else none
+    fail io.io_failed when q.dropped <> 10004 or q.size <> 0
+    long: []u8 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef!"
+    many[0].key = long[0..<33]
+    telemetry.counter(q, "calls", start, start + 1, many[0..<1], 1) else none
+    many[0].key = long[0..<32]
+    many[0].value = long
+    telemetry.counter(q, "calls", start, start + 1, many[0..<1], 1) else none
+    fail io.io_failed when q.dropped <> 10006 or q.size <> 0
+    many[0].value = long[0..<96]
+    try telemetry.counter(q, "calls", start, start + 1, many[0..<1], 1)
+    reply: []u8 = "HTTP/1.1 200 OK\r\nContent-Length: 45\r\n\r\n{\"partialSuccess\":{\"rejectedDataPoints\":\"1\"}}"
+    refused := io.memory_over(state, [], [], reply, wire, [])
+    telemetry.flush(q, refused, io.out(refused), io.input(refused), "localhost") else none
+    fail io.io_failed when q.dropped <> 10007 or q.size <> 0
+    try telemetry.counter(q, "calls", start, start + 1, [], 1)
+    telemetry.discard(q)
+    telemetry.discard(q)
+    fail io.io_failed when q.dropped <> 10008 or q.size <> 0
+end outage
+
+run: (host: blocking.host, live: bool) -> none ! ... =
+    try outage()
+    c := try telemetry.extract(root)
+    try call(host, c, live)
+    mut q: telemetry.exporter = zeroed
+    tag: telemetry.label = (key: "route", value: "a\"b")
+    try telemetry.span(q, c, "request", start, start + 10, [tag])
+    try deliver(host, q, live)
+    try telemetry.counter(q, "calls", start, start + 10, [tag], 7)
+    try deliver(host, q, live)
+    try telemetry.histogram(q, "duration", start, start + 10, [tag], [1, 5], [2, 3, 2])
+    _ = try text.find_bytes(q.body[0..<q.size], "\"count\":\"7\"")
+    try deliver(host, q, live)
+end run
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 99
+    if io.arguments_length(host) == 2 then
+        header: text.os_string = io.argument(host, 0) else (problem)
+            _ = problem
+            return
+        end
+        mode: text.os_string = io.argument(host, 1) else (problem)
+            _ = problem
+            return
+        end
+        called(host, text.os_string_bytes(header), text.os_string_equal(mode, "collector")) else (problem)
+            _ = problem
+            return
+        end
+        code = 0
+        return
+    end if
+    mode: text.os_string = io.argument(host, 0) else text.os_string_over("")
+    run(host, text.os_string_equal(mode, "collector")) else (problem)
+        _ = problem
+        return
+    end
+    code = 42
+end main

@@ -1,0 +1,262 @@
+import core/data
+import core/io
+import core/json
+import core/mem
+import core/text
+import hosted/http
+
+--- the previous point or span is still pending
+public busy: atom
+
+--- One string attribute. A record takes up to eight distinct keys.
+public label: type = struct
+    key: []u8
+    value: []u8
+end label
+
+--- Zero once per producer. Treat all fields as read-only. A nonzero
+--- size means exactly one complete request body awaits delivery.
+public exporter: type = struct
+    body: [8192]u8
+    size: usize
+    traces: bool
+    dropped: u64
+end exporter
+
+lost: (inout q: exporter) -> none =
+    if q.dropped < u64(0) -% 1 then inc q.dropped end if
+end lost
+
+quoted: (inout b: text.builder, s: []u8) -> none ! ... =
+    fail invalid when lenof s > 96
+    mut room: [578]u8 = zeroed
+    mut w := json.write(room)
+    try json.write_text(addr w, s)
+    try text.append(b, room[0..<json.written(addr w)])
+end quoted
+
+attributes: (inout b: text.builder, tags: []label) -> none ! ... =
+    fail invalid when lenof tags > 8
+    try text.append(b, "\"attributes\":[")
+    for i in usize(0)..<lenof tags do
+        fail invalid when lenof tags[i].key == 0 or lenof tags[i].key > 32
+        for j in usize(0)..<i do
+            fail invalid when text.equal_bytes(tags[i].key, tags[j].key)
+        end for
+        if i > 0 then try text.append(b, ",") end if
+        try text.append(b, "{\"key\":")
+        try quoted(b, tags[i].key)
+        try text.append(b, ",\"value\":{\"stringValue\":")
+        try quoted(b, tags[i].value)
+        try text.append(b, "}}")
+    end for
+    try text.append(b, "]")
+end attributes
+
+times: (inout b: text.builder, start: u64, stop: u64, trace: bool) -> none ! ... =
+    fail invalid when start == 0 or stop < start
+    try text.append(b, ",\"startTimeUnixNano\":\"")
+    try text.append_u64(b, start)
+    if trace then
+        try text.append(b, "\",\"endTimeUnixNano\":\"")
+    else
+        try text.append(b, "\",\"timeUnixNano\":\"")
+    end if
+    try text.append_u64(b, stop)
+    try text.append(b, "\"")
+end times
+
+encode_span: (inout b: text.builder, c: context, name: []u8,
+              start: u64, stop: u64, tags: []label) -> none ! ... =
+    _ = try extract(c.header)
+    fail invalid when lenof name == 0
+    try text.append(b, "{\"resourceSpans\":[{\"scopeSpans\":[{\"spans\":[{\"name\":")
+    try quoted(b, name)
+    try text.append(b, ",\"traceId\":")
+    try quoted(b, c.header[3..<35])
+    try text.append(b, ",\"spanId\":")
+    try quoted(b, c.header[36..<52])
+    if c.parent[0] <> 0 then
+        try hex(c.parent, false)
+        try text.append(b, ",\"parentSpanId\":")
+        try quoted(b, c.parent)
+    end if
+    try text.append(b, ",\"flags\":")
+    try text.append_u32(b, try text.parse_hex_u32(c.header[53..<55]))
+    try times(b, start, stop, true)
+    try text.append(b, ",")
+    try attributes(b, tags)
+    try text.append(b, "}]}]}]}")
+end encode_span
+
+--- Queue a completed span. All times are Unix nanoseconds.
+public span: (inout q: exporter, c: context, name: []u8,
+              start: u64, stop: u64, tags: []label) -> none ! invalid | busy =
+    if q.size <> 0 then
+        lost(q)
+        fail busy
+    end if
+    mut b := text.over(q.body)
+    encode_span(b, c, name, start, stop, tags) else (problem)
+        _ = problem
+        lost(q)
+        fail invalid
+    end
+    q.traces = true
+    q.size = text.length(b)
+end span
+
+encode_metric: (inout b: text.builder, name: []u8, start: u64, stop: u64,
+                tags: []label, delta: u64, bounds: []u32, counts: []u64) -> none ! ... =
+    fail invalid when lenof name == 0 or lenof name > 96 or start >= stop
+    for i in usize(0)..<lenof name do
+        c := name[i]
+        fail invalid when not ((c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+                               or (i > 0 and ((c >= 48 and c <= 57) or mem.find("_.-/", c) < 4)))
+    end for
+    try text.append(b, "{\"resourceMetrics\":[{\"scopeMetrics\":[{\"metrics\":[{\"name\":")
+    try quoted(b, name)
+    if lenof counts == 0 then
+        fail invalid when delta > 9223372036854775807
+        try text.append(b, ",\"sum\":{\"isMonotonic\":true,\"aggregationTemporality\":1,\"dataPoints\":[{\"asInt\":\"")
+        try text.append_u64(b, delta)
+        try text.append(b, "\"")
+    else
+        fail invalid when lenof bounds > 16 or lenof counts <> lenof bounds + 1
+        try text.append(b, ",\"histogram\":{\"aggregationTemporality\":1,\"dataPoints\":[{\"explicitBounds\":[")
+        for i in usize(0)..<lenof bounds do
+            if i > 0 then
+                fail invalid when bounds[i] <= bounds[i - 1]
+                try text.append(b, ",")
+            end if
+            try text.append_u32(b, bounds[i])
+        end for
+        try text.append(b, "],\"bucketCounts\":[")
+        mut total: u64 = 0
+        for i in usize(0)..<lenof counts do
+            fail invalid when counts[i] > (u64(0) -% 1) - total
+            total += counts[i]
+            if i > 0 then try text.append(b, ",") end if
+            try text.append(b, "\"")
+            try text.append_u64(b, counts[i])
+            try text.append(b, "\"")
+        end for
+        try text.append(b, "],\"count\":\"")
+        try text.append_u64(b, total)
+        try text.append(b, "\"")
+    end if
+    try times(b, start, stop, false)
+    try text.append(b, ",")
+    try attributes(b, tags)
+    try text.append(b, "}]}}]}]}]}")
+end encode_metric
+
+metric: (inout q: exporter, name: []u8, start: u64, stop: u64,
+         tags: []label, delta: u64, bounds: []u32, counts: []u64) -> none ! invalid | busy =
+    if q.size <> 0 then
+        lost(q)
+        fail busy
+    end if
+    mut b := text.over(q.body)
+    encode_metric(b, name, start, stop, tags, delta, bounds, counts) else (problem)
+        _ = problem
+        lost(q)
+        fail invalid
+    end
+    q.traces = false
+    q.size = text.length(b)
+end metric
+
+--- Queue a monotonic counter increment over one interval.
+public counter: (inout q: exporter, name: []u8, start: u64, stop: u64,
+                 tags: []label, delta: u64) -> none ! invalid | busy =
+    try metric(q, name, start, stop, tags, delta, [], [])
+end counter
+
+--- Queue a delta histogram with increasing inclusive upper bounds
+--- and one more bucket than bounds (the final bucket is unbounded).
+public histogram: (inout q: exporter, name: []u8, start: u64, stop: u64,
+                   tags: []label, bounds: []u32, counts: []u64) -> none ! invalid | busy =
+    if lenof counts == 0 then
+        lost(q)
+        fail invalid
+    end if
+    try metric(q, name, start, stop, tags, 0, bounds, counts)
+end histogram
+
+-- A single-point export can only be accepted or rejected in full.
+acknowledged: (body: []u8, traces: bool) -> none ! ... =
+    mut room: [1024]u8 = zeroed
+    mut r := json.read(body, room)
+    mut outer := try json.begin_record(addr r)
+    if try json.more(addr r, outer) then
+        fail invalid when not text.equal_bytes(try json.key(addr r), "partialSuccess")
+        mut partial := try json.begin_record(addr r)
+        while try json.more(addr r, partial) do
+            key := try json.key(addr r)
+            if text.equal_bytes(key, "errorMessage") then
+                _ = try json.text(addr r)
+            else
+                if traces then
+                    fail invalid when not text.equal_bytes(key, "rejectedSpans")
+                else
+                    fail invalid when not text.equal_bytes(key, "rejectedDataPoints")
+                end if
+                if try json.peek(addr r) == data.text then
+                    fail invalid when not text.equal_bytes(try json.text(addr r), "0")
+                else
+                    fail invalid when try json.unsigned(addr r) <> 0
+                end if
+            end if
+        end while
+        try json.end_record(addr r, partial)
+        fail invalid when try json.more(addr r, outer)
+    end if
+    try json.end_record(addr r, outer)
+    try json.finish(addr r)
+end acknowledged
+
+post: (provider: type is io.world, host: provider, output: io.file, input: io.file,
+       authority: []u8, traces: bool, payload: []u8) -> none ! ... =
+    mut head: [2048]u8 = zeroed
+    mut body: [1024]u8 = zeroed
+    mut b := text.over(head)
+    if traces then
+        try text.append(b, "POST /v1/traces HTTP/1.1\r\nHost: ")
+    else
+        try text.append(b, "POST /v1/metrics HTTP/1.1\r\nHost: ")
+    end if
+    try text.append(b, authority)
+    try text.append(b, "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ")
+    try text.append_usize(b, lenof payload)
+    try text.append(b, "\r\n\r\n")
+    mut tx: http.stream = zeroed
+    mut rx: http.stream = zeroed
+    _ = try http.send_bound(tx, host, output, false, false, text.used(b), payload, authority)
+    response := try http.receive(rx, host, input, true, false, head, body)
+    fail invalid when response.status <> 200
+    try acknowledged(body[0..<response.size], traces)
+end post
+
+--- Abandon the pending record, for example after a connection refusal.
+public discard: (inout q: exporter) -> none =
+    if q.size <> 0 then
+        q.size = 0
+        lost(q)
+    end if
+end discard
+
+--- Send once via OTLP/HTTP JSON on a dedicated stream. Pass the same
+--- connected socket for both directions and close it after either result.
+--- An unconfirmed delivery counts as dropped and is never replayed.
+public flush: (provider: type is io.world, inout q: exporter, host: provider,
+               output: io.file, input: io.file, authority: []u8) -> none ! io.io_failed =
+    return when q.size == 0
+    n := q.size
+    q.size = 0
+    post(host, output, input, authority, q.traces, q.body[0..<n]) else (problem)
+        _ = problem
+        lost(q)
+        fail io.io_failed
+    end
+end flush

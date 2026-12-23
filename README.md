@@ -187,6 +187,7 @@ it names.
 | --- | --- |
 | projects and packages | [starting a project](docs/starting.md), then [the manual's project commands](docs/refine.md#projects-and-packages) |
 | audio | [Stream PCM WAV](docs/library.md#numericaudio) through filters, resample, mix voices and schedule MIDI |
+| windows | [Present a software image](docs/library.md#corewindow) in an AppKit window or browser canvas, or replay the same input headlessly |
 | images | Read and write [PNG](docs/library.md#corepng), [BMP](docs/library.md#corebmp), [JPEG](docs/library.md#corejpeg) and [QOI](docs/library.md#coreqoi), [crop, resize and convert pixels](docs/library.md#corepixels), and [draw clipped paths, images and masks](docs/library.md#coregraphics) |
 | compression | [ZIP archives](docs/library.md#corezip), [DEFLATE, zlib and gzip](docs/library.md#corecompress) and hosted [Zstandard and LZ4](docs/library.md#hostedframes) with output limits |
 | data formats | readers and writers that the formats share within each one's limits, [`core/data`](docs/library.md#coredata), streaming values or keeping a tree in storage you supply, with [JSON](docs/library.md#corejson), [XML](docs/library.md#coredataxml), [TOML](docs/library.md#coretoml), [CSV](docs/library.md#corecsv), [CBOR](docs/library.md#corecbor), [MessagePack](docs/library.md#coremsgpack) and [YAML block input](docs/library.md#coreyaml), plus [Protocol Buffers wire fields](docs/library.md#coreprotobuf); fixed-width and variable-length (LEB128) integers in [`core/bits`](docs/library.md#corebits) |
@@ -197,6 +198,7 @@ it names.
 | SQL | [Statements and transactions](docs/library.md#hostedsql) with optional [SQLite](docs/library.md#hostedsqlite), [PostgreSQL](docs/library.md#hostedpostgres) and [ODBC](docs/library.md#hostedodbc) drivers |
 | CouchDB | [Document reads, revision-checked writes and Mango queries](docs/library.md#hostedcouchdb) |
 | Terminal input | [`hosted/lineedit`](docs/library.md#hostedlineedit) edits UTF-8 by grapheme cluster, searches history and calls your Tab completer. Pipes supply plain lines. |
+| Tracing and metrics | [`hosted/telemetry`](docs/library.md#hostedtelemetry) carries W3C trace context, correlates structured logs and exports spans, counters and histograms to OpenTelemetry |
 | HTTP | [`hosted/http`](docs/library.md#hostedhttp): HTTP/1.1 clients and servers, [HTTPS](docs/library.md#hostedhttps), [HTTP/2](docs/library.md#hostedhttp2) with multiplexed streams, [typed RPC](docs/library.md#hostedrpc) with static and DNS discovery, method and path routing, streaming multipart uploads, WebSocket upgrades and server-sent events |
 | WebAssembly | [a first program on each of the three targets](docs/target-wasm.md), [choosing between them](docs/refine.md#webassembly) and [compiling for the browser](docs/refine.md#browser-webassembly) |
 | firmware | a first program under QEMU, and how to package it for a board, for [Cortex-M](docs/target-cortex-m.md), [RV32](docs/target-rv32.md) and [Xtensa](docs/target-xtensa.md) |
@@ -351,9 +353,9 @@ What the library's namespaces hold:
 | --- | --- |
 | `core`: memory and text | allocators, containers, text, I/O, command-line arguments parsed against a table with their help, and floats written and read as text, with a template's placeholders taking a subset of Rust's format specification |
 | `core`: data and time | readers and writers the formats share, streaming values or keeping a tree in storage you supply, with JSON, XML, CBOR, MessagePack, TOML and CSV, whose rows are lists of text; YAML block input and Protocol Buffers wire fields; PNG, BMP, JPEG and QOI images, ZIP archives, streaming DEFLATE, zlib and gzip; structured logging; time, and dates with their ISO 8601 and RFC 3339 text and time zones from IANA database files you supply or POSIX rules |
-| `core`: systems and security | networking including freestanding UDP over IPv4 and Ethernet, serial line settings, random numbers, atomic cells, bit operations and byte order; SHA-2, SHA-3, SHAKE, BLAKE3, HMAC, HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519, written in Landin. Each `core` provider, the value through which a program reaches the host's I/O, time or other services, has a fake for testing. |
+| `core`: systems and security | networking including freestanding UDP over IPv4 and Ethernet, USB CDC serial control transfers, serial line settings, random numbers, atomic cells, bit operations and byte order; SHA-2, SHA-3, SHAKE, BLAKE3, HMAC, HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519, written in Landin. Each `core` provider, the value through which a program reaches the host's I/O, time or other services, has a fake for testing. |
 | `core`: numbers | the elementary mathematical functions, and integers and rationals of any size |
-| `strings` | as available as `core`: Base64, hex, UUIDs, URLs, Unicode text, character encodings, numbers written for CLDR's locales and regular expressions |
+| `strings` | as available as `core`: Base64, hex, UUIDs, URLs, Unicode text, line breaking, Latin collation, character encodings, numbers written for CLDR's locales and regular expressions |
 | `numeric`: linear algebra | dense vectors and matrices with LAPACK's factorizations, solves, least squares, eigenvalues and singular values, and a matrix's exponential and square root; optional worker teams for matrix products, triangular solves and LU, Cholesky and QR; sparse products, Cholesky and iterative solvers; small vectors, rotations and transforms |
 | `numeric`: calculus and equations | roots, minima, derivatives and integrals of a function of one variable; polynomials and their roots; interpolation by polynomials and splines; minimization, least squares, nonlinear equations and linear programs; ordinary differential equations, stiff ones and events among them; partial differential equations by finite differences on grids and finite volumes on meshes of polygons and polyhedra |
 | `numeric`: data and signals | [dataframes](docs/library.md#numericdataframe) with nullable columns, filters, joins, weighted groups, [line plots and histograms](docs/library.md#numericplots) and [Python column exchange](docs/library.md#hostedpython); statistics with the common distributions, their draws, the standard tests and linear regression; learning from data by clustering, principal components, nearest neighbours, regression, naive Bayes and decision trees; Fourier transforms, convolution and correlation; digital filters with their windows, FIR and IIR filtering and the design of both |
@@ -375,7 +377,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.260 — USB device support (planned).**
+**Next roadmap item: R33.270 — CAN (planned).**
 
 ## Questions, bugs and ideas
 

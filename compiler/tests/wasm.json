@@ -234,6 +234,7 @@
       "spawn-inherited-closed-stream",
       "system-preferred-locale",
       "system-preferred-locale-windows",
+      "telemetry",
       "thread-creation-and-join-order-writes",
       "thread-creation-and-join-order-writes-libc",
       "thread-join-first-failure",

@@ -26,6 +26,7 @@ module's own section follows them, grouped by namespace.
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
 | Update a small display in strips | [core/display](../core/display) |
+| Present pixels and process input | [core/window](../core/window) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
 | Read or write images | [core/png](../core/png), [core/bmp](../core/bmp), [core/jpeg](../core/jpeg), [core/qoi](../core/qoi) |
 | Crop, resize or convert pixels | [core/pixels](../core/pixels) |
@@ -3386,6 +3387,38 @@ python3 environments/cortex-m/backend_corpus.py "$@" --output "$out/arm-rv" \
 python3 environments/xtensa/corpus.py "$@" --output "$out/xtensa" --chip esp32
 ```
 
+## core/window
+
+Keep your scene independent of the window system. Pass it a
+`window.event` for each input, then draw into your own contiguous
+straight RGBA8 bytes. Rows start at the top. On `window.resize`, call
+`window.fit(event, lenof pixels)` before drawing. It returns the backing
+width and height in pixels and the scale in units of 1/256 pixel per
+logical point. An empty extent, nonpositive scale or short buffer fails
+with `window.invalid`. Skip presentation until a resize fits.
+Use `window.pixel(view, position, delta)` to add a scroll delta to a pointer
+coordinate and round down to the containing pixel, including negative positions.
+
+The event's `kind` determines its three signed words `a`, `b` and `c`.
+Unused words are zero.
+
+| Kind | Payload in order |
+| --- | --- |
+| `resize` | backing width, height, scale |
+| `pointer` | x and y from top left in 1/256 points, primary button down (1 or 0) |
+| `key` | provider key code, down (1 or 0) |
+| `text` | one committed Unicode scalar |
+| `focus` | gained (1) or lost (0) |
+| `scroll` | horizontal and vertical deltas in 1/256 points, positive right and down |
+| `redraw` | none |
+
+[The clipped tile](../examples/window/README.md) shows how to adopt a
+window or canvas, wake its loop and compare captures without a display.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-window/main.ldn)
+
+The fixture replays a pointer, a text scalar and fractional scroll deltas at two densities.
+
 ## core/graphics
 
 To draw into a PNG's four-channel buffer, start with an array of
@@ -4638,6 +4671,41 @@ The Cortex-M7's provider is `platform/cortex_m/l1`, on a cached profile
 alone.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-cache/main.ldn)
+
+## core/cdc
+
+Use `cdc.device` for a full-speed USB serial console. The controller
+owns endpoint buffers. The caller supplies one device with a 64-byte
+control packet. Call `cdc.reset` on bus reset. On SETUP, cancel any
+previous control transfer and pass the two little-endian words to
+`cdc.setup`. Its result selects the next endpoint-zero operation.
+
+* For `cdc.send`, send `count` bytes of `packet` with DATA1. Call
+  `cdc.more` after completion. If it returns true, send the remaining
+  bytes with DATA0. Finish with an empty OUT status packet.
+* For `cdc.receive`, receive the line coding into `packet` and pass
+  the actual length to `cdc.line_data`. Follow its result.
+* For `cdc.acknowledge`, quiesce any affected endpoints, call
+  `cdc.complete` and apply the changes before arming the empty IN
+  packet. Only SET_ADDRESS (`pending == 5`) waits until the handshake
+  completes. Call `cdc.complete` and set the address then.
+* For `cdc.stall`, stall until the next SETUP.
+
+Configuration 1 advertises interrupt IN 1 and bulk IN and OUT 2.
+For each endpoint number n, bit 2n identifies IN and bit 2n+1 identifies
+OUT in `halted` and `data1`. Toggle the corresponding `data1` bit on
+successful transfer. On a completed halt request, stop the selected
+direction. Clearing halt resets that direction to DATA0. Reconfiguration
+clears both masks and discards completions from the previous configuration.
+
+The [Pico console](../environments/boards/rp2040/README.md#usb-console)
+echoes one packet at a time. Line coding and DTR/RTS are stored for the
+application. The example drives no UART. It sends an initial SERIAL_STATE notification
+with all modem bits clear.
+The descriptor uses a bench identity. Supply your own assigned identifiers
+before distributing hardware.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-cdc/main.ldn)
 
 ## core/line
 
@@ -6555,7 +6623,8 @@ Unicode; the character encodings; regular expressions; locales; Base64, hexadeci
 What the Unicode Standard says about a scalar and about text, where
 `core/text` reads and writes UTF-8 without interpreting it:
 a scalar's properties, case mapping, the four normalization forms, and
-where a reader's characters, words and sentences begin and end. The data
+where characters, words and sentences end and lines may wrap. It also
+compares Latin text in a locale's order. The character data
 is Unicode 18.0.0, which `unicode.unicode_version` names as a
 `version_number` of `major`, `minor` and `update`.
 
@@ -6569,13 +6638,15 @@ is Unicode 18.0.0, which `unicode.unicode_version` names as a
 | `unicode.equal_caseless_in`, `unicode.starts_with_caseless_in`, `unicode.ends_with_caseless_in`, `unicode.equal_canonical_caseless_in` | Compare without case as a locale's language folds. |
 | `unicode.append_nfc`, `unicode.append_nfd`, `unicode.append_nfkc`, `unicode.append_nfkd` | Append a text in a normalization form. |
 | `unicode.graphemes`, `unicode.words`, `unicode.sentences` | Walk a text's characters, words or sentences in a `for` loop. |
+| `unicode.line_pieces`, `unicode.line_end`, `unicode.mandatory_break` | Find where a line can wrap and where it must end. |
+| `unicode.collate_in` | Compare Latin text by letter, accent and case for a locale. |
 | `unicode.grapheme_end`, `unicode.word_end`, `unicode.sentence_end` | Find the next boundary after a position. |
 
 A scalar is a `u32`, as a `for` loop over `utf8` gives one. Every routine
 that writes appends to a `text.utf8_builder`, which the caller makes over
 its own buffer with `text.utf8_over`, and appends its whole result or
 nothing: on `mem.out_of_memory` the builder holds what it held. Nothing
-allocates and nothing keeps state. The tables are immutable data, written
+allocates and nothing keeps state. The Unicode property tables are immutable data, written
 by `scripts/unicode_tables.py` from a pinned copy of the Unicode Character
 Database.
 
@@ -6701,11 +6772,44 @@ counts: (source: utf8) -> (scalars: usize, characters: usize) =
 end counts
 ```
 
+### Wrapping a line
+
+Each `segment` in `unicode.line_pieces(source)` ends where Unicode's
+default line breaking rules (UAX #14) allow a break. For example, the
+pieces of `"red fox\r\nnext"` are `"red "`, `"fox\r\n"` and `"next"`.
+Keep adding pieces while they fit, taking the break whenever
+`unicode.mandatory_break(source, piece.ends)` is true. That includes
+the end of nonempty text. The caller measures the width.
+
+To step by hand, start at `text.start(source)` and pass each position
+to `unicode.line_end(source, at)`. It returns the next opportunity and
+stays at the end once there. Empty text yields no pieces. The walk uses
+constant space and reads each scalar a bounded number of times.
+
+### Comparing Latin text
+
+`unicode.collate_in(left, right, language)` returns a `cmp.order`.
+For example, “ä” precedes “z” with `locale.de` and follows it with
+`locale.sv`. The comparison reads both texts in NFD, so “é” and
+“e” followed by U+0301 compare equal. It compares all the letters
+before considering accents, then case, lowercase first. Printable ASCII
+punctuation and symbols precede digits, which precede letters. Digits
+compare one at a time, so “10” precedes “2”.
+
+The common order expands æ, œ and ß to ae, oe and ss, with a secondary
+difference. Spanish puts ñ after n. Swedish ends in å, ä, ö and groups
+ü with y, æ with ä and ø with ö. Turkish distinguishes ç, ğ, ı, ö, ş
+and ü, pairing I with ı and İ with i. These rules use the mark immediately
+following the base in NFD. All other languages use the common order.
+This Latin profile covers a subset of locale rules. Unlisted marks with
+nonzero combining class follow the listed accents in scalar order.
+Other unlisted scalars follow Latin letters in scalar order.
+
 ### What it leaves out
 
 - Properties outside the list above.
-- Line breaking, Unicode's UAX #14.
-- Collation, which is ordering text as a language's readers expect.
+- Dictionary segmentation and language-specific wrapping.
+- Full Unicode collation and CLDR tailoring.
 
 Case for Turkish, Azerbaijani and Lithuanian takes a locale from
 `strings/locale`, the section after `strings/regex`. Encodings other than
@@ -6715,9 +6819,13 @@ UTF-8 are `strings/encoding`, the next section, and regular expressions are
 ### Conformance and size
 
 Unicode's conformance tests for normalization and for grapheme cluster,
-word and sentence boundaries pass in full on every hosted target, and
-there every table is checked against the database over every
-scalar, by digest. Firmware checks every Nth scalar. The checks are the
+word, sentence and line boundaries run in full on hosted targets.
+The line tests compare both APIs with all 19,346 cases in LineBreakTest.
+The line table takes 9,008 bytes (`scripts/unicode_tables.py --sizes` with
+the pinned archive). Collation adds 67 bytes of ranks to the tables
+it reuses for normalization and locale selection. The collation fixture
+checks 8,444 pairs against ICU 78.3 in English, German, Spanish, Swedish
+and Turkish. Firmware samples the scalar property checks. The checks are the
 `unicode-*` fixtures under `compiler/tests/fixtures/runtime/`.
 
 The tables are immutable, so on a microcontroller they stay in flash and
@@ -7170,7 +7278,12 @@ meets a byte past ASCII. The answer is the same either way; only the
 time differs.
 
 The options' engine is `regex.automatic` unless `with_engine` sets one
-of the four above. An engine that was asked for and cannot answer a
+of the four above. On x86-64 and arm64 with library kernels enabled,
+automatic selection can scan greedy runs of a single ASCII range
+directly. For example, in `([a-z]+)=([0-9]+)` each run ends at the
+first byte outside its range. If the suffix fails, starting later in
+the first run would reach the same separator, so the scan skips that
+run. An engine that was asked for and cannot answer a
 search leaves it to the Pike VM.
 
 A search takes time linear in the text: at most the text's length times
@@ -7189,8 +7302,8 @@ Four calls measure a compiled pattern, for tests and tuning:
 | Call | What it gives |
 |---|---|
 | `program_size(expression)` | The size of the compiled program, in the instructions and edges the size limit counts. |
-| `prepared(expression)` | Three `bool`s, `lazy`, `one_pass` and `literals`: which engines were prepared beside the Pike VM. |
-| `work(expression)` | A count of the work the pattern's searches have done since it was compiled: the threads the Pike VM stepped, the bytes the DFAs and the prefilter read, and the instructions the lazy DFA's new states reached. |
+| `prepared(expression)` | Three `bool`s, `lazy`, `one_pass` and `literals`: which of these engines were prepared. A direct scan needs none of the three. |
+| `work(expression)` | A count of the work the pattern's searches have done since it was compiled: the threads the Pike VM stepped, the bytes the DFAs, direct scan and prefilter read, and the instructions the lazy DFA's new states reached. |
 | `fallbacks(expression)` | How many searches the lazy DFA has left to the Pike VM since the pattern was compiled. |
 
 ### Conformance and size
@@ -7273,7 +7386,7 @@ program's own is a `locale.locale` over a function returning its own
 ### What it leaves out
 
 - Currencies, units, per mille and ordinal plural rules.
-- Dates and times, and collation.
+- Full CLDR collation. See `strings/unicode` for Latin ordering.
 - A numbering system other than the locale's default.
 
 ### Conformance and size
@@ -8424,6 +8537,56 @@ a running handler. The library never retries, even after discovery changes.
 Two loopback servers keep independent counters. After one leaves the
 list, the client times out on one increment and cancels another. The
 next receipt includes each increment exactly once.
+
+## hosted/telemetry
+
+Pass a trace context with each call. To start a trace, supply
+`telemetry.extract` with a version 00 W3C traceparent containing fresh
+nonzero trace and span IDs in lowercase hex. The caller chooses the IDs
+and flags. Forward the 55 bytes in `context.header` as the traceparent.
+At the receiver, validate those bytes with `telemetry.extract`, then
+call `telemetry.child` with that result and a fresh 16-digit span ID.
+The child keeps the trace ID and flags and records the caller's span
+ID as its parent. Decide which spans to record in the application.
+`telemetry.emit` adds `trace_id` and `span_id` to a message sent through
+a `core/log` handler.
+
+Start each producer with a zeroed `telemetry.exporter`. Submit a
+completed `span`, a monotonic `counter` increment through 2⁶³ − 1 or a
+`histogram` of bucket counts. Use positive Unix nanoseconds for the
+start and end. Metrics describe deltas over nonempty, nonoverlapping
+intervals. Give the histogram up to 16 strictly increasing unsigned
+32-bit upper bounds, inclusive, and one count per bucket including the
+last open-ended bucket. Counts must sum without overflowing `u64`.
+
+Names are nonempty and take up to 96 UTF-8 bytes. Metric names start
+with an ASCII letter and continue with ASCII letters, digits or
+`_.-/`. Each record takes up to eight distinct labels with keys of
+1–32 bytes and values of up to 96 bytes, both UTF-8. Choose a bounded
+set of label values to limit the number of series at the collector.
+
+The exporter copies one record into 8192 bytes and keeps no series
+table. While it waits, further submissions fail with `busy` and leave
+the first record intact. On connection failure, keep it or call
+`telemetry.discard`. For a connected collector socket `fd`, call
+`telemetry.flush(q, host, fd, fd, "localhost:4318")` with the actual
+authority. Use a dedicated stream with a suitable timeout and close
+it after the call. The synchronous POST sends OTLP JSON to
+`/v1/traces` or `/v1/metrics`. An HTTP 200 response must acknowledge
+the record within a 2048-byte head and 1024-byte JSON body.
+A failed flush clears the slot because the collector may already
+have received the record. The saturating `dropped` count includes
+invalid submissions, overflow of the slot, explicit discards and
+unconfirmed deliveries.
+
+[Executable example](../compiler/tests/fixtures/runtime/telemetry/main.ldn)
+
+The parent passes its header to a child process and checks the
+returned log and span against the caller's IDs. The default run uses
+memory streams. To see the same trace and both metrics, enable an
+OpenTelemetry Collector's OTLP HTTP receiver on loopback port 4318
+with trace and metric pipelines and run the compiled example with
+the argument `collector`. Success exits with 42.
 
 ## hosted/disk
 

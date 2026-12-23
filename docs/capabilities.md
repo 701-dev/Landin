@@ -1309,6 +1309,13 @@ module, and no `core` module is in an import cycle or reaches half of
   into the strip, with software fallback for declined operations.
   `runtime/library-shared-display` checks both paths and early
   reuse. It compares the updated panel with a full redraw.
+  [`core/window`](library.md#corewindow) describes software surfaces and
+  input events. Optional AppKit and Canvas 2D adapters present caller-owned
+  pixels. `runtime/library-shared-window` checks clipping and short storage.
+  [The window example](../examples/window/README.md) compares both loop
+  modes with headless output.
+  The optional [GPU trial](../examples/gpu/README.md) draws and reads back
+  an offscreen textured quad on Linux x86-64 through wgpu-native and Vulkan.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
@@ -1485,10 +1492,12 @@ providers are `core/io/fake`'s, each named for what it fakes.
 | [SQL](library.md#hostedsql) with [SQLite](library.md#hostedsqlite), [PostgreSQL](library.md#hostedpostgres) or [ODBC](library.md#hostedodbc) | prepared statements, copied parameters and columns, transactions, direct SQLite integer scans and lock contention, PostgreSQL verified TLS and cancellation, and ODBC capabilities and SQLSTATE | [SQLite](../compiler/tests/sqlite.sh), [PostgreSQL](../compiler/tests/postgres.sh) and [two ODBC drivers](../compiler/tests/odbc.sh) on Linux x86-64 |
 | [CouchDB](library.md#hostedcouchdb) | document creation, lookup, revision-checked replacement and deletion, Mango bookmarks over HTTP | [temporary single-node database](../compiler/tests/couchdb.sh) on Linux x86-64 |
 | [MongoDB](library.md#hostedmongodb) | BSON, single-document writes and batched reads through the optional MongoDB C driver | [Standalone and sharded collection](../compiler/tests/mongodb.py) on Linux x86-64 |
+| [Tracing and metrics](library.md#hostedtelemetry), in `hosted/telemetry` | W3C traceparent version 00, correlated `core/log` fields and single-record OTLP/HTTP JSON export | [two processes](../compiler/tests/fixtures/runtime/telemetry/main.ldn), label limits, bounded storage and loss counts when the collector is unavailable |
 | [Unary RPC](library.md#hostedrpc), in `hosted/rpc` | typed Protocol Buffers over HTTP/2, static and DNS discovery, client deadlines and cancellation | [two loopback servers](../compiler/tests/fixtures/runtime/rpc-services/main.ldn) on Linux and macOS, membership changes and no automatic replay after a lost reply |
 | [HTTP/2](library.md#hostedhttp2), in `hosted/http2` | TLS negotiation, HPACK, eight concurrent streams and per-stream and connection flow control | both roles against hyper-h2, stalled streams and malformed frames |
 | [HTTPS](library.md#hostedhttps), in `hosted/https` | HTTP/1.1 over TLS 1.3, DNS name verification, one origin per client connection and sequential reuse | blocking and event providers against OpenSSL and GnuTLS |
 | [HTTP/1.1](library.md#hostedhttp), in `hosted/http` | client and server on connected streams, pipelining, keep-alive, fixed-length, chunked and close-delimited bodies, bounded heads, strict framing checks, method and path routing, streaming multipart uploads, WebSocket server upgrades and bounded server-sent events | `io.memory` with short reads and writes, [streaming fixture](../compiler/tests/fixtures/runtime/http-socket/main.ldn) for frame checks and enqueue during flush, [Firefox peer](../compiler/tests/http/browser.py) for fragmentation, controls and event replay |
+| USB serial, in `core/cdc` | Full-speed enumeration, configuration and CDC ACM line controls. A [Pico RAM console](../environments/boards/rp2040/README.md#usb-console) echoes bulk packets on Linux across a reconnect. | Control replay covers truncated descriptors, interrupted writes, invalid requests and bus reset. |
 | freestanding datagrams, in `core/net/ethernet` | One pair of stations sends and receives UDP over unfragmented IPv4 in caller-owned Ethernet II frames. The Pico exchanges frames with a hosted peer over UART. | A two-slot link drops and reorders packets and exhausts the buffers. |
 | network, in `core/net` | TCP and UDP over IPv4 and IPv6 that listen, accept, connect, send and receive, blocking the thread over `hosted/blocking` and letting other fibres run over `hosted/events`; address values read from and written to their text, an IPv6 address's zone among it, `fe80::1%eth0`, which the hosted providers turn into the interface's number and back (D581); time limits whose passing is an atom, a connection's own among them (D580); a connection read and written as a file, a line reader and a buffered writer among them; a host name resolved to its addresses by the system's resolver, or from `/etc/hosts` and the name servers of `/etc/resolv.conf` by a static Linux program itself (D3075), and a connection by name that tries each address in turn (D3076); socket options set and read back, address and port reuse, keepalive and its spans, buffer sizes, broadcast, IPv6 only, hop limits and linger among them, with multicast groups joined and left (D3074); Unix-domain sockets at a path, streams on every hosted system and datagrams on all but Windows (D3077) | `fake.network`, loopback addresses in the caller's buffers, with names from a hosts file's text, options kept and read back, Unix-domain paths and multicast groups (D3078), whose calls take turns where they would wait when it is given a `fibre.turns`, beside a `fake.clock` whose sleepers it waits for (D483, D493) |
 | file system | opening with options, appending and exclusive creation among them, and a directory opened as a file refused as `io.is_a_directory`; renaming that replaces a taken name in one step; a status of size, kind, modification time, a read-only flag and whether a file is executable (D2535); read-only files, synchronizing, truncation, reading and writing at an offset; temporary files created exclusively under names drawn from entropy; the working directory's path | `fake.volume`, over the caller's nodes |
@@ -1903,14 +1912,16 @@ over `core/text`, whose `utf8` they read and write.
   scalar and against every NormalizationTest line (D3120); the NFC,
   NFD, NFKC and NFKD normalization forms; and UAX #29's default grapheme
   cluster, word and sentence boundaries, as positions or as walks a `for`
-  loop takes. It is written in Landin and allocates nothing: a routine
+  loop takes. UAX #14 line breaks distinguish optional wraps from required
+  breaks. `collate_in` compares Latin text by letter, accent and case with
+  Spanish, Swedish and Turkish tailorings and a common order elsewhere.
+  It is written in Landin and allocates nothing: a routine
   that writes appends to a `text.utf8_builder`, whole or not at all.
-  Unicode's normalization and break conformance files pass on every
-  hosted target, where every table is checked against the database, and
-  firmware checks a sample of the scalars. An image links only the
+  Hosted fixtures run Unicode's full normalization and break conformance
+  files. Firmware checks a sample of the scalars. An image links only the
   tables its routines reach, which stay in flash; NFKC and NFKD alone do
-  not fit Cortex-M0's 32 KiB profile. Scripts, line breaking and collation
-  are not covered.
+  not fit Cortex-M0's 32 KiB profile. The Latin profile covers selected
+  locale rules, leaving full Unicode collation outside its scope.
 - **Wire formats and identifiers.** `strings/base64` and `strings/hex`
   implement strict RFC 4648 codecs. `strings/uuid` reads and writes RFC
   9562 UUIDs and generates v4 and v7 with caller providers. `strings/url`
@@ -1954,15 +1965,16 @@ over `core/text`, whose `utf8` they read and write.
   `choose` picks the locale that fits a BCP 47 identifier, and
   `hosted/system`'s `preferred_locale` reads the user's from the
   environment on POSIX systems and from Windows (D3259, D3260).
-  Currencies, units, ordinal plurals, dates and collation are not
-  covered.
+  Currencies, units and ordinal plurals are not covered. The Latin
+  comparison in `strings/unicode` accepts this module's locales.
 - **Regular expressions.** `strings/regex` compiles a pattern when the
   program runs, with the caller's allocator, and searches `utf8` in time
   linear in the text: the syntax and leftmost-first meaning of Rust's
   `regex` crate, without backreferences and look-around, with groups,
   walks over every match and replacement from a template. A Pike VM, a
   lazy DFA, a one-pass DFA and a literal prefilter are chosen per
-  pattern, among the engines the options allow: `lean` options link none
+  pattern. With library kernels on x86-64 and arm64, automatic selection
+  can also scan separated runs of ASCII ranges directly. The `lean` options link none
   of Unicode's tables, and `smallest` options the Pike VM alone. A
   program of one pattern and one search is still about 113 KB of Thumb
   code at `size/auto` with `smallest`, past the 32 KiB Cortex-M0
