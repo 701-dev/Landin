@@ -1,0 +1,82 @@
+import examples/gpu/api
+
+linker.library("quad")
+extern(c) gpu_open: () -> (handle: usize)
+extern(c) gpu_close: (handle: usize) -> none
+extern(c) gpu_allocate: (handle: usize) -> none
+extern(c) gpu_upload: (handle: usize, data: ptr u8) -> none
+extern(c) gpu_submit: (handle: usize) -> none
+extern(c) gpu_wait: (handle: usize) -> (success: u32)
+extern(c) gpu_read: (handle: usize, into: ptr mut u8) -> none
+extern(c) gpu_release: (handle: usize) -> none
+
+native: type = struct
+    slot: ptr mut api.job
+    handle: usize
+end native
+
+owner: (self: native) -> (slot: ptr mut api.job from self) =
+    slot = self.slot
+end owner
+
+draw: (self: native) -> (caps: api.drawing) =
+    caps = (rgba8: true, max_side: 4, max_buffer: 1024)
+end draw
+
+present: (self: native) -> (caps: api.presentation) =
+    caps = zeroed
+end present
+
+compute: (self: native) -> (caps: api.compute) =
+    caps = zeroed
+end compute
+
+allocate: (self: native) -> none =
+    gpu_allocate(self.handle)
+end allocate
+
+upload: (self: native, data: []u8) -> none =
+    gpu_upload(self.handle, addr data[0])
+end upload
+
+submit: (self: native) -> none =
+    gpu_submit(self.handle)
+end submit
+
+complete: (self: native) -> (ok: bool) =
+    ok = gpu_wait(self.handle) == 1
+end complete
+
+read: (self: native, into: []mut u8) -> none =
+    gpu_read(self.handle, addr into[0])
+end read
+
+release: (self: native) -> none =
+    gpu_release(self.handle)
+end release
+
+native is api.device (owner: owner, draw_limits: draw, present_limits: present, compute_limits: compute,
+                      allocate: allocate, upload: upload, submit: submit,
+                      complete: complete, read: read, release: release)
+
+public main: () -> (code: i32) =
+    mut j: api.job = zeroed
+    dev: native = (slot: addr j, handle: gpu_open())
+    code = 1
+    return when dev.handle == 0
+    pixels: [16]u8 = [255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 64, 13, 27, 41, 0]
+    mut result: [64]u8 = zeroed
+    if api.acquire(dev) == api.ok then
+        if api.upload(dev, pixels[0..<16]) == api.ok and
+          api.submit(dev) == api.ok and api.wait(dev) == api.ok and
+          api.read(dev, result[0..<64]) == api.ok then
+            code = 0
+            for i in usize(0)..<64 do
+                source := (i / 32) * 8 + ((i / 8) % 2) * 4 + i % 4
+                if result[i] <> pixels[source] then code = 2 end if
+            end for
+        end if
+        if api.release(dev) <> api.ok then code = 3 end if
+    end if
+    gpu_close(dev.handle)
+end main

@@ -1,0 +1,136 @@
+-- Trial profile. One exclusive owner per device, one job at a time.
+public drawing: type = struct
+    rgba8: bool
+    max_side: usize
+    max_buffer: usize
+end drawing
+
+public presentation: type = struct
+    surface: bool
+    max_frames: usize
+end presentation
+
+public compute: type = struct
+    dispatch: bool
+    max_groups: usize
+end compute
+
+-- Every copy of the device refers to the same zero-initialized slot.
+public job: type = struct
+    phase: u8
+end job
+
+empty: u8 = 0
+allocated: u8 = 1
+uploaded: u8 = 2
+pending: u8 = 3
+ready: u8 = 4
+failed: u8 = 5
+retired: u8 = 6
+
+-- Backends borrow the slices for one call. Allocate the two textures and
+-- readback buffer together. Completion returns false on terminal loss.
+public device: type = concept (provider: type)
+    owner: (self: provider) -> (slot: ptr mut job from self)
+    draw_limits: (self: provider) -> (caps: drawing)
+    present_limits: (self: provider) -> (caps: presentation)
+    compute_limits: (self: provider) -> (caps: compute)
+    allocate: (self: provider) -> none
+    upload: (self: provider, data: []u8) -> none
+    submit: (self: provider) -> none
+    complete: (self: provider) -> (ok: bool)
+    read: (self: provider, into: []mut u8) -> none
+    release: (self: provider) -> none
+end device
+
+public ok: u8 = 0
+public unsupported: u8 = 1
+public limit: u8 = 2
+public invalid: u8 = 3
+public busy: u8 = 4
+public lost: u8 = 5
+
+public acquire: (p: type is device, dev: p) -> (status: u8) =
+    j := p.owner(dev)
+    status = lost
+    return when j.val.phase >= failed
+    status = busy
+    return when j.val.phase <> empty
+    caps := p.draw_limits(dev)
+    status = unsupported
+    return when not caps.rgba8
+    status = limit
+    return when caps.max_side < 4 or caps.max_buffer < 1024
+    p.allocate(dev)
+    j.val.phase = allocated
+    status = ok
+end acquire
+
+public upload: (p: type is device, dev: p, data: []u8) -> (status: u8) =
+    j := p.owner(dev)
+    status = lost
+    return when j.val.phase >= failed
+    status = busy
+    return when j.val.phase == pending
+    status = invalid
+    return when j.val.phase <> allocated and j.val.phase <> uploaded
+    return when lenof data <> 16
+    p.upload(dev, data)
+    j.val.phase = uploaded
+    status = ok
+end upload
+
+public submit: (p: type is device, dev: p) -> (status: u8) =
+    j := p.owner(dev)
+    status = lost
+    return when j.val.phase >= failed
+    status = busy
+    return when j.val.phase == pending
+    status = invalid
+    return when j.val.phase <> uploaded
+    p.submit(dev)
+    j.val.phase = pending
+    status = ok
+end submit
+
+public wait: (p: type is device, dev: p) -> (status: u8) =
+    j := p.owner(dev)
+    status = lost
+    return when j.val.phase >= failed
+    status = invalid
+    return when j.val.phase <> pending
+    if p.complete(dev) then
+        j.val.phase = ready
+        status = ok
+    else
+        j.val.phase = failed
+        status = lost
+    end if
+end wait
+
+public read: (p: type is device, dev: p, into: []mut u8) -> (status: u8) =
+    j := p.owner(dev)
+    status = lost
+    return when j.val.phase >= failed
+    status = busy
+    return when j.val.phase == pending
+    status = invalid
+    return when j.val.phase <> ready or lenof into <> 64
+    p.read(dev, into)
+    status = ok
+end read
+
+public release: (p: type is device, dev: p) -> (status: u8) =
+    j := p.owner(dev)
+    status = busy
+    return when j.val.phase == pending
+    status = invalid
+    return when j.val.phase == empty or j.val.phase == retired
+    p.release(dev)
+    if j.val.phase == failed then
+        j.val.phase = retired
+    else
+        j.val.phase = empty
+    end if
+    status = ok
+end release

@@ -1308,6 +1308,8 @@ module, and no `core` module is in an import cycle or reaches half of
   pixels. `runtime/library-shared-window` checks clipping and short storage.
   [The window example](../examples/window/README.md) compares both loop
   modes with headless output.
+  The optional [GPU trial](../examples/gpu/README.md) draws and reads back
+  an offscreen textured quad on Linux x86-64 through wgpu-native and Vulkan.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
