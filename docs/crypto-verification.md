@@ -246,6 +246,41 @@ Repeat after changing the compiler, options or target. Neither this
 discipline nor a timing sample rules out speculative execution, power
 or electromagnetic leakage.
 
+## CPU levels and throughput
+
+D7579 lists the opt-in CPU levels. The assembler checks in
+`machine_flow.py` require the accelerated instructions in their kernels
+and reject them elsewhere on levels lacking the feature. At speed the
+full-block ChaCha XOR uses 16-byte vectors on arm64 and on x86-64 v1 and
+v2, and 32-byte vectors from v3. A short tail stays scalar. The RISC-V
+vector SHA helpers set a length of four for each group of rounds.
+On Arm the SHA-2 path accelerates SHA-256. SHA-512 retains the portable
+rounds even when the level exposes SHA-512 instructions.
+
+These Linux measurements use `--optimize=speed`, the shared library
+wrappers from `scripts/crypto/aead.py` and `reference.py`, and wolfSSL
+5.9.1 on the same host. Each cell gives Landin / wolfSSL in MiB/s,
+the median of five runs. Each run seals sixteen 4 KiB messages with
+13 bytes of associated data or hashes 256 inputs of 64 KiB. The x86-64
+host lacks v4. The figures include wrapper costs and describe these
+runs only.
+
+| Level | ChaCha20-Poly1305 seal | AES-256-GCM seal | SHA-256 |
+| --- | ---: | ---: | ---: |
+| `x86-64-v1` | 109.52 / 258.84 | 18.52 / 215.03 | 84.51 / 1228.88 |
+| `x86-64-v2` | 106.82 / 254.34 | 18.43 / 214.72 | 85.53 / 1227.45 |
+| `x86-64-v3` | 107.15 / 260.77 | 18.51 / 215.20 | 83.67 / 1227.22 |
+| `x86-64-v3-crypto` | 108.48 / 248.31 | 33.24 / 208.48 | 257.66 / 1232.01 |
+| `armv8-a` | 266.22 / 362.46 | 52.55 / 135.79 | 180.72 / 332.60 |
+| `armv8.1-a` | 264.76 / 361.16 | 52.60 / 135.82 | 180.56 / 331.74 |
+| `armv8-a+crypto` | 265.84 / 363.34 | 114.43 / 135.94 | 209.53 / 333.96 |
+| `armv8-a+crypto+sha3` | 266.06 / 359.43 | 114.36 / 135.98 | 211.06 / 333.82 |
+
+For the Hazard3 RAM images from `scripts/crypto/boards.py`, set zero,
+GNU size reports 8,694 text bytes for ChaCha seal at `rv32imac` and
+8,666 at `rv32imac_zbb_zbkb`. GCM seal takes 9,350 and 9,326 bytes.
+Both images in each pair have 8 bytes of data and 260 bytes of BSS.
+
 ## Check the emitted code
 
 The IR audits below read what the backend receives, so they cannot see

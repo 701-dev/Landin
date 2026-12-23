@@ -251,14 +251,14 @@ program without one receives.
 
 | target | default | other levels | what a higher level selects | tool arguments and assembly directives |
 |---|---|---|---|---|
-| `linux-x86-64` | `x86-64-v3` | `x86-64-v1`, the baseline, `x86-64-v2`, `x86-64-v4` | from v3, the default: AVX2's 32-byte vectors, VEX forms, the fused multiply-add, and BMI2 `shlx`/`shrx`/`sarx` for a variable 32- or 64-bit shift | `-Wa,-march=generic64` with the level's extensions, at every level; `-Wl,-z,x86-64-vN` above the baseline, the default included |
-| `linux-arm64` | `armv8-a` | `armv8.1-a` | LSE `ldadd`/`swp`/`cas`, in the ordering's form, for atomic read-modify-write | `.arch armv8-a` or `.arch armv8.1-a` in the assembly, and `-Wa,-march=` with the level, at every level |
-| `freebsd-x86-64` | `x86-64-v3` | `x86-64-v1`, the baseline, `x86-64-v2`, `x86-64-v4` | as `linux-x86-64` | GNU as with `-Wa,-march=generic64` plus the selected extensions; no loader level note, the entry's check instead (D5155) |
+| `linux-x86-64` | `x86-64-v3` | `x86-64-v1`, the baseline, `x86-64-v2`, `x86-64-v4`, `x86-64-v3-crypto` | from v3, the default: AVX2's 32-byte vectors, VEX forms, the fused multiply-add, and BMI2 `shlx`/`shrx`/`sarx` for a variable 32- or 64-bit shift | `-Wa,-march=generic64` with the level's extensions, at every level; `-Wl,-z,x86-64-vN` above the baseline, the default included |
+| `linux-arm64` | `armv8-a` | `armv8.1-a`, `armv8-a+crypto`, `armv8-a+crypto+sha3` | cryptography (D7579) or, on v8.1, LSE `ldadd`/`swp`/`cas`, in the ordering's form, for atomic read-modify-write | `.arch armv8-a` or `.arch armv8.1-a` in the assembly, and `-Wa,-march=` with the level, at every level |
+| `freebsd-x86-64` | `x86-64-v3` | `x86-64-v1`, the baseline, `x86-64-v2`, `x86-64-v4`, `x86-64-v3-crypto` | as `linux-x86-64` | GNU as with `-Wa,-march=generic64` plus the selected extensions; no loader level note, the entry's check instead (D5155) |
 | `freebsd-arm64` | `armv8-a` | `armv8.1-a` | LSE atomic read-modify-write | `.arch` and Clang `-march=` with the selected level |
-| `linux-rv64` | `rv64gc` | `rv64gc_zba`, `rv64gc_xtheadba`, `rv64gc_zba_xtheadba` | `sh1add`/`sh2add`/`sh3add` or `th.addsl` for indexed addresses | selected ISA string passed to GNU tools with LP64D |
+| `linux-rv64` | `rv64gc` | `rv64gc_zba`, `rv64gc_xtheadba`, `rv64gc_zba_xtheadba`, `rv64gc_zkn`, `rv64gcv_zvkn` | scalar or vector cryptography, or `sh1add`/`sh2add`/`sh3add` or `th.addsl` for indexed addresses | selected ISA string passed to GNU tools with LP64D |
 | `darwin-arm64` | `armv8-a` | `armv8.1-a` | LSE `ldadd`/`swp`/`cas`, in the ordering's form, for atomic read-modify-write | `.arch armv8-a` or `.arch armv8.1-a` in the assembly |
 | `cortex-m0` | `armv6-m` | `armv7-m`, `armv7e-m`, `armv8-m.main` | `sdiv`/`udiv` and `mls` for 32-bit division and remainder, and `smull`/`umull`, with `mul` and `mla` for 64 bits, for products; at `armv8-m.main` also `lda`/`stl` and their byte and halfword forms for acquiring loads and releasing stores | default: `.cpu cortex-m0` in assembly and `-mcpu=cortex-m0` for the assembler and linker; higher levels: `.arch` and `-march=` |
-| `rv32` | `rv32imc` | `rv32imac` | A's `amoswap.w`/`amoadd.w` and `lr.w`/`sc.w` for atomic read-modify-write, which `rv32imc` refuses (D690) | `-march=LEVEL_zicsr_zifencei` and `-mabi=ilp32` for the assembler and linker |
+| `rv32` | `rv32imc` | `rv32imac`, `rv32imac_zbb_zbkb` | rotates on Hazard3 and A's `amoswap.w`/`amoadd.w` and `lr.w`/`sc.w` for atomic read-modify-write, which `rv32imc` refuses (D690) | `-march=LEVEL_zicsr_zifencei` and `-mabi=ilp32` for the assembler and linker |
 | `xtensa` | `xtensa-esp32` | `xtensa-esp32s3` | the other chip's configuration, not a superset: `compiler.feature.salt` and SALT/SALTU in assembly; generated code is the same at both | `xtensa-esp32-elf-gcc` or `xtensa-esp32s3-elf-gcc` with `-mabi=windowed`, and its assembler's `--abi-windowed`, `--auto-litpools`, `--longcalls` and chip configuration |
 | `synthetic-32` | none | none | nothing | none |
 
@@ -267,7 +267,7 @@ FreeBSD and Windows alike; every other family's default is its baseline.
 The x86-64 assembler is held to the level at every level, the baseline's
 plain `-Wa,-march=generic64` included, so an `assembler.block` using a v3
 instruction is refused by the assembler unless the build assumes v3. All
-arm64 targets emit `.arch` at both levels, and Linux arm64 also passes the
+arm64 targets emit `.arch` at every level, and Linux arm64 also passes the
 level to the assembler, so an `assembler.block` using an LSE instruction is
 refused unless the build assumes `armv8.1-a`. The test program holds each
 Linux lane's own assembler to that, below and at the level, and a build that
@@ -278,7 +278,11 @@ directive. The pinned
 GNU assembler does not accept the psABI's `x86-64-v3` spelling as `-march`,
 so the level is spelled `generic64` with its extensions; above the baseline
 the linker's `-z x86-64-vN` writes the level into the executable's GNU
-property note. A libc-linked executable is refused by glibc's loader when
+property note. For `x86-64-v3-crypto` this note says v3. A Linux libc
+build therefore needs the deployer to ensure AES-NI, PCLMULQDQ and SHA
+are present. The static entry checks all three. D7579 gives the feature
+sets for the opt-in levels, including the Linux arm64 levels whose
+entry reads AT_HWCAP. A libc-linked executable is refused by glibc's loader when
 the processor lacks its level; a static Linux executable carries the same
 note, which no loader reads, and `platform/linux`'s entry refuses it instead,
 before `main`, with status 127 and one line on standard error (D284). Linux

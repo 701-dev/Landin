@@ -300,11 +300,11 @@ what each selects.
 
 | family | levels |
 | --- | --- |
-| x86-64 | `x86-64-v3` default; `x86-64-v1` baseline, `x86-64-v2`, `x86-64-v4` |
-| arm64 | `armv8-a`, `armv8.1-a` |
+| x86-64 | `x86-64-v3` default; `x86-64-v1` baseline, `x86-64-v2`, `x86-64-v4`, `x86-64-v3-crypto` |
+| arm64 | `armv8-a`, `armv8.1-a`, Linux also has `armv8-a+crypto` and `armv8-a+crypto+sha3` |
 | M profile | `armv6-m`, `armv7-m`, `armv7e-m`, `armv8-m.main` |
-| RV64 | `rv64gc` baseline; `rv64gc_zba` and `rv64gc_xtheadba` add independent address-generation extensions, and `rv64gc_zba_xtheadba` selects both |
-| RV32 | `rv32imc` baseline; `rv32imac` adds A |
+| RV64 | `rv64gc` baseline; `rv64gc_zba` and `rv64gc_xtheadba` add independent address-generation extensions, and `rv64gc_zba_xtheadba` selects both. `rv64gc_zkn` and `rv64gcv_zvkn` select scalar and vector cryptography |
+| RV32 | `rv32imc` baseline; `rv32imac` adds A, `rv32imac_zbb_zbkb` adds bit operations to it |
 | Xtensa | `xtensa-esp32` default; `xtensa-esp32s3` exposes `compiler.feature.salt`; independent chip configurations |
 
 - A level changes instructions and never layout or ABI: BMI2 shifts at
