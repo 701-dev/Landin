@@ -1,0 +1,48 @@
+import core/net/ethernet
+
+client: ethernet.station = (mac: [2, 0, 0, 0, 0, 1], ip: zeroed, port: 7001)
+server: ethernet.station = (mac: zeroed, ip: [192, 0, 2, 2], port: 7002)
+mut l: ethernet.lease = zeroed
+mut route: ethernet.channel = (local: client, peer: server)
+mut s: ethernet.stream = zeroed
+
+--- One host command per frame. An empty response reports success.
+public step: (op: u8, data: []u8, out: []mut u8) -> (n: usize)
+             ! ethernet.discard | ethernet.full | ethernet.too_large =
+    n = 0
+    if op == 68 then
+        l.transaction = 1234
+        n = try ethernet.solicit(l, client.mac, out)
+        return
+    elsif op == 76 then
+        try ethernet.configure(l, client.mac, data)
+        return
+    end if
+    fail ethernet.discard when l.lifetime == 0
+    route.local.ip = l.address
+    if op == 81 then
+        try ethernet.arp(route, false, out)
+        n = 60
+    elsif op == 65 then
+        query := try ethernet.learn(route, data)
+        if query then
+            try ethernet.arp(route, true, out)
+            n = 60
+        else
+            s = ethernet.dial(route, 0xfffffffe)
+        end if
+    elsif op == 84 then
+        n = try ethernet.transmit(s, out)
+    elsif op == 87 then
+        try ethernet.queue(s, data)
+    elsif op == 82 then
+        n = try ethernet.accept_segment(s, data, out)
+    elsif op == 69 then
+        if ethernet.tick(l, 1) then
+            s = zeroed
+            route.peer = server
+        end if
+    else
+        fail ethernet.discard
+    end if
+end step

@@ -1,0 +1,45 @@
+import core/io
+import hosted/blocking
+import linktest
+
+-- A..P encode one nibble each so the transcript survives text I/O.
+run: (host: blocking.host) -> none ! ... =
+    mut storage: [3100]u8 = zeroed
+    mut lines := io.lines_over(host, io.input(host), storage)
+    mut frame: [1514]u8 = zeroed
+    mut reply: [342]u8 = zeroed
+    mut encoded: [685]u8 = zeroed
+    loop do
+        line := try io.read_line(lines)
+        break when line.at_end
+        b := line.bytes
+        fail io.io_failed when lenof b % 2 == 0 or lenof b > 3029
+        size := lenof b / 2
+        for i in usize(0)..<size do
+            high := b[1 + 2 * i]
+            low := b[2 + 2 * i]
+            fail io.io_failed when high < 65 or high > 80 or low < 65 or low > 80
+            frame[i] = ((high - 65) << 4) | (low - 65)
+        end for
+        n := linktest.step(b[0], frame[0..<size], reply) else (problem)
+            _ = problem
+            try io.write(host, io.out(host), "!\n")
+            continue
+        end
+        for i in usize(0)..<n do
+            encoded[2 * i] = 65 + (reply[i] >> 4)
+            encoded[2 * i + 1] = 65 + (reply[i] & 15)
+        end for
+        encoded[2 * n] = 10
+        try io.write(host, io.out(host), encoded[0..<2 * n + 1])
+    end loop
+end run
+
+public main: () -> (code: i32) =
+    code = 1
+    run(blocking.new()) else (problem)
+        _ = problem
+        return
+    end
+    code = 42
+end main
