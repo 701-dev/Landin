@@ -16,7 +16,7 @@ if [[ ${1:-} == --ops ]]; then
     common+=("$demo/native/ops.c")
     shift
 fi
-resources=$(cd "${1:?supply wgpu/resources or --browser}" && pwd)
+resources=$(cd "${1:?supply [--ops] wgpu/resources or --browser}" && pwd)
 refine compile --library=. --root=. --emit=asm "$demo/native/main.ldn" -o "$tmp/compute.s"
 common+=(-I"$resources" examples/gpu/native/bridge.c "$demo/native/run.c" "$tmp/compute.s")
 if [[ $(uname) == Darwin ]]; then

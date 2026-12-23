@@ -3970,10 +3970,10 @@ including setup, upload and readback alongside repeated device-resident
 calls. Report where the CPU wins as well as any speedups.
 
 Done: [Optional native kernels](examples/gpu/README.md#matrix-products-and-image-resizing)
-matched binary64 references on Metal and Vulkan with maximum absolute
-product error below 0.00001252 and exact pixels. The M1 Pro CPU won
-single calls. With data resident, the larger product and resize took
-1.076 and 0.712 ms against 3.055 and 1.991 ms on the CPU.
+matched binary64 references on Metal and Vulkan (Mesa llvmpipe). Maximum
+absolute product error was below 0.00001252 and pixels matched exactly.
+The M1 Pro CPU won single calls. With data resident, the larger product
+and resize took 1.076 and 0.712 ms against 3.055 and 1.991 ms on the CPU.
 
 ### R33.348 — Direct bindings and interoperability
 

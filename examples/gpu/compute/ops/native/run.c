@@ -104,15 +104,24 @@ int main(void) {
     };
     const uint32_t bad[][8] = {
         {1,3,5,7,0,6,5,5}, {2,1,1,0,1,1,0,1}, {2,2,3,1,1,1,0,2},
+        {1,3,5,7,0,7,4,5}, {1,3,5,7,1,7,5,5}, {2,1,1,1,1,1,1,1},
         {1,32768,1,1,0,1,1,1}, {3,1,1,1,1,1,0,1}
     };
     for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++)
         if (gpu_plan(bad[i], (uint32_t[]){65535,64,UINT32_MAX})) return 2;
     if (gpu_plan(cases[0], (uint32_t[]){1,64,108})) return 2;
+    // The 7 by 13 resize needs two groups of 64 lanes.
+    if (gpu_plan(cases[4], (uint32_t[]){1,64,UINT32_MAX})) return 2;
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++)
         if (!trial(cases[i])) {
             fprintf(stderr, "Failed operation case %u\n", i);
             return 1;
         }
+    uint32_t boundary[] = {1,1,1,1,0,1,1,1, bits(0x1p-126f), bits(0x1p126f), 0};
+    if (!gpu_execute(boundary, 11, 0, NULL) || boundary[10] != bits(1.0f)) {
+        fprintf(stderr, "Smallest normal operand failed\n");
+        return 1;
+    }
+    puts("Smallest normal times 2^126 = 1");
     return 0;
 }

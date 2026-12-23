@@ -1,3 +1,6 @@
+#ifndef LANDIN_GPU_COMPUTE_DISPATCH_H
+#define LANDIN_GPU_COMPUTE_DISPATCH_H
+
 #include <wgpu.h>
 #include <stdio.h>
 #include <string.h>
@@ -69,3 +72,5 @@ static int readback(uintptr_t handle, WGPUDevice dev, WGPUQueue queue,
     wgpuBufferUnmap(staging);
     return 1;
 }
+
+#endif

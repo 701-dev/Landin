@@ -242,7 +242,9 @@ enough X groups for one lane per output cell.
 
 * Multiply M × K by K × N. Store IEEE binary32 bits in each word. Each
   lane accumulates a dot product in binary32 in increasing K order.
-  Use finite values with products and sums in normal range or zero.
+  Each operand, product and partial sum must be a normal binary32
+  number or zero. A device may flush subnormal inputs to zero even
+  when their product would be normal. The caller checks this range.
   Contraction and rounding can change the low bits.
 * Resize w × h to W × H, top row first, one RGBA8 pixel per word.
   As in `core/pixels.resize`, sample the source pixel containing the
@@ -258,7 +260,9 @@ The absolute tolerance is (K + 1) × 2⁻²³ times the sum of absolute products
 The largest observed error was below 0.00001252. A separate binary64 coordinate
 calculation matched every pixel. Cases include a zero inner dimension,
 a 2 × 2 to 1 × 1 tie, a one-pixel source, odd reductions and enlargement.
-The trial also checks refusals for malformed headers and a short binding.
+A separate single call multiplies the smallest positive normal binary32
+number (2⁻¹²⁶) by 2¹²⁶ and requires exactly one. The planner refuses
+malformed headers, a short binding and an excessive group count.
 
 Single observations in milliseconds on the M1 Pro follow. Setup includes
 opening the device, building the pipeline and allocating buffers. Total
