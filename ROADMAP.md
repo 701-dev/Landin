@@ -3932,7 +3932,7 @@ dependencies and that disabling acceleration preserves the software scene.
 
 ### R33.350 — Line breaking and collation
 
-Status: planned
+Status: complete
 Depends on: R33.160
 
 Extend the existing normalization and segmentation support with line
@@ -3940,6 +3940,15 @@ breaking and locale-aware ordering.
 
 Exit evidence: pass pinned conformance cases, compare selected locale
 orderings with an independent implementation and measure table costs.
+
+Done: `strings/unicode` walks optional and mandatory line breaks and
+compares Latin text with Spanish, Swedish and Turkish tailorings. Both
+line APIs pass all 19,346 Unicode 18 cases, including unassigned emoji
+with implicit line class XX. Five locale lists match ICU across 8,444
+pairs. The line trie takes 9,008 bytes and collation adds 67 bytes of
+ranks beside normalization and locale data. SR-2268 retains broader
+CLDR ordering. SR-2337, SR-2746 and SR-4246 retain their renderer,
+firmware selection and documentation findings.
 
 ### R33.360 — Address configuration and reliable streams
 

@@ -128,7 +128,14 @@ TAILORED_CONDITIONS = ("", "After_Soft_Dotted", "More_Above", "After_I",
 #  three scalars.
 TAILORED_WORDS = 15
 
+# LB1 resolves AI, SG, XX, SA and CJ. Keep quote categories, the dotted
+# circle and unassigned pictographs distinct for LB15, LB19, LB28a and LB30b.
+LINE = ("AL AK AP AS B2 BA BB BK CB CL CM CP CR EB EM EX GL H2 H3 HH HL "
+        "HY ID IN IS JL JT JV LF NL NS NU OP PO PR QU RI SP SY VF VI WJ "
+        "ZW ZWJ PI PF DOT PICT ALPICT").split()
+
 MEMBERS = (
+    "LineBreak.txt", "EastAsianWidth.txt", "auxiliary/LineBreakTest.txt",
     "Scripts.txt", "ScriptExtensions.txt", "PropertyValueAliases.txt",
     "UnicodeData.txt", "PropList.txt", "DerivedCoreProperties.txt",
     "DerivedNormalizationProps.txt", "SpecialCasing.txt", "CaseFolding.txt",
@@ -364,6 +371,7 @@ class Database:
             members["auxiliary/WordBreakProperty.txt"], WORD)
         self.sentence = self.classes(
             members["auxiliary/SentenceBreakProperty.txt"], SENTENCE)
+        self.line = self.line_classes(pictographic)
         for scalar in pictographic:
             self.grapheme[scalar] |= PICTOGRAPHIC_GRAPHEME
             self.word[scalar] |= PICTOGRAPHIC_WORD
@@ -372,6 +380,39 @@ class Database:
             if fields[0] == "InCB":
                 for scalar in range(first, last + 1):
                     self.grapheme[scalar] |= CONJUNCT[fields[1]]
+
+    def line_classes(self, pictographic):
+        codes = {name: index for index, name in enumerate(LINE)}
+        values = bytearray(LIMIT)
+        for first, last, fields in records(self.members["LineBreak.txt"]):
+            kind = fields[0]
+            default = {"AI": "AL", "SG": "AL", "XX": "AL",
+                       "CJ": "NS", "SA": "AL"}.get(kind, kind)
+            if default not in codes:
+                raise GeneratorError("an unknown line class %s" % kind)
+            for scalar in range(first, last + 1):
+                category = CATEGORIES[self.category[scalar]][0]
+                value = default
+                if kind == "SA" and category in ("Mn", "Mc"):
+                    value = "CM"
+                elif kind == "QU" and category in ("Pi", "Pf"):
+                    value = category.upper()
+                elif scalar == 0x25CC:
+                    value = "DOT"
+                values[scalar] = codes[value]
+        # An unassigned pictograph may have implicit XX (AL) or explicit
+        # ID. Preserve that distinction for every rule except LB30b.
+        for scalar in pictographic:
+            if self.category[scalar] == CATEGORY_INDEX["Cn"]:
+                kind = LINE[values[scalar]]
+                if kind not in ("ID", "AL"):
+                    raise GeneratorError("unexpected pictograph class " + kind)
+                values[scalar] = codes["PICT" if kind == "ID" else "ALPICT"]
+        for first, last, fields in records(self.members["EastAsianWidth.txt"]):
+            if fields[0] in ("F", "W", "H"):
+                for scalar in range(first, last + 1):
+                    values[scalar] |= 128
+        return list(values)
 
     @staticmethod
     def classes(text, values):
@@ -1053,6 +1094,9 @@ def render(database, version=VERSION, url=URL, sha256=SHA256):
     lines += render_trie("word_code",
                          "Each scalar's word class and Extended_"
                          "Pictographic.", Trie(database.word, 8), "u8")
+    lines += constants("lb", LINE, "Resolved line classes, low seven bits.")
+    lines += render_trie("line_code", "Bit 7 marks East Asian width F, W or H.",
+                         Trie(database.line, 8), "u8")
     lines += constants("sentence", SENTENCE,
                        "The sentence break classes, `sentence_code`'s"
                        " values.")
@@ -1129,6 +1173,7 @@ def sizes(database):
         "case": Trie(numbers, width(len(table))).size + 17 * len(table),
         "grapheme": Trie(database.grapheme, 8).size,
         "word": Trie(database.word, 8).size,
+        "line": Trie(database.line, 8).size,
         "sentence": Trie(database.sentence, 8).size,
     }
     if not (database.soft_dotted and database.tailored

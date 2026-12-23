@@ -6991,8 +6991,38 @@
     "runtime/unicode-category-runs": {
       "mode": "execute"
     },
+    "runtime/unicode-collation": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The locale lists and canonical decomposition tables exceed Cortex-M0's 32 KiB of flash with the code at none/off by 11,707 bytes. Optimized reference builds fit. This image limit is not runtime evidence."
+    },
     "runtime/unicode-graphemes": {
       "mode": "execute"
+    },
+    "runtime/unicode-lines-1": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The line table and this part of LineBreakTest exceed Cortex-M0's 32 KiB of flash with the code at none/off by 58,328 bytes. Even speed/auto exceeds the map by 47,768 bytes. Hosted targets run the whole part. This image limit is not runtime evidence."
+    },
+    "runtime/unicode-lines-2": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The line table and this part of LineBreakTest exceed Cortex-M0's 32 KiB of flash with the code at none/off by 58,332 bytes. Even speed/auto exceeds the map by 47,772 bytes. Hosted targets run the whole part. This image limit is not runtime evidence."
+    },
+    "runtime/unicode-lines-3": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The line table and this part of LineBreakTest exceed Cortex-M0's 32 KiB of flash with the code at none/off by 58,328 bytes. Even speed/auto exceeds the map by 47,768 bytes. Hosted targets run the whole part. This image limit is not runtime evidence."
+    },
+    "runtime/unicode-lines-4": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The line table and this part of LineBreakTest exceed Cortex-M0's 32 KiB of flash with the code at none/off by 58,332 bytes. Even speed/auto exceeds the map by 47,772 bytes. Hosted targets run the whole part. This image limit is not runtime evidence."
+    },
+    "runtime/unicode-lines-5": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The line table and this part of LineBreakTest exceed Cortex-M0's 32 KiB of flash with the code at none/off by 8,168 bytes. Optimized reference builds fit. This image limit is not runtime evidence."
     },
     "runtime/unicode-normalization-canonical": {
       "mode": "execute",
@@ -7024,7 +7054,7 @@
     "runtime/unicode-text-contracts": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "It calls every case mapping, all four normalization forms and every segmentation, so it reads every table of strings/unicode: the image is 94,356 bytes at size/auto, over Cortex-M0's 32 KiB of flash by 61,588, so no profile executes it there. The unicode-* walk and conformance fixtures execute each part on Cortex-M0; this image limit is not runtime evidence."
+      "reason": "The case mappings, normalization forms and segmentation tables together exceed Cortex-M0's 32 KiB of flash at every profile. Smaller Unicode fixtures exercise individual operations; this image limit is not runtime evidence."
     },
     "runtime/unicode-words-1": {
       "mode": "execute",

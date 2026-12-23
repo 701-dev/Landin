@@ -52,6 +52,9 @@ FOLDING = """\
 0049; T; 0131; # LATIN CAPITAL LETTER I
 """
 MEMBERS = {
+    "LineBreak.txt": "0041 ; AI\n0300 ; SA\n3041 ; CJ\n",
+    "EastAsianWidth.txt": "3041 ; W\n",
+    "auxiliary/LineBreakTest.txt": "× 0041 × 0300 ÷ 3041 ÷\n",
     "Scripts.txt": "0041..005A ; Latin\n",
     "ScriptExtensions.txt": "0300 ; Grek Latn\n",
     "PropertyValueAliases.txt": ("sc ; Latn ; Latin\nsc ; Grek ; Greek\n"
@@ -230,6 +233,14 @@ class Small(unittest.TestCase):
         self.assertEqual(ends, [i for i in range(0x4000)
                                 if pairs[i] != pairs[i + 1]])
         self.assertIn(0x3fff, ends)
+
+    def test_line_resolution_and_width(self):
+        db = self.database()
+        code = unicode_tables.LINE.index
+        self.assertEqual(db.line[0x1F600], code("ALPICT"))
+        self.assertEqual(db.line[65], code("AL"))
+        self.assertEqual(db.line[0x300], code("CM"))
+        self.assertEqual(db.line[0x3041], 128 | code("NS"))
 
     def test_the_fixtures_take_their_oracle_from_the_files(self):
         import unicode_fixtures
