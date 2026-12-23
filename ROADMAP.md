@@ -3710,7 +3710,7 @@ Candidate gate run 51233966958 passed.
 
 ### R33.340 — Windows, surfaces and input
 
-Status: planned
+Status: active
 Depends on: R33.150
 
 Present caller-owned software images through optional window and input
