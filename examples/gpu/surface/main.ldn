@@ -17,24 +17,24 @@ extern(c) link(symbol: "frame") frame: (device: usize, width: u32, height: u32, 
     state.scalar = 220
     mut full: [4096]u8 = zeroed
     scene.draw(state, full) else begin return end
+    background: [3]u8 = [18, 26, 42]
     mut tile: [64]u8 = zeroed
     for i in usize(0)..<16 do
         at := ((i / 4 * 8 + 4) * 32 + i % 4 * 8 + 4) * 4
         for k in usize(0)..<3 do
             tile[i * 4 + k] = full[at + k]
+            if full[at + k] <> background[k] then tile[i * 4 + 3] = 128 end if
         end for
-        if full[at] <> 18 then tile[i * 4 + 3] = 128 end if
     end for
     state.view.width = usize(width)
     state.view.height = usize(height)
     state.x = 4 * 256
     state.y = 10 * 256
     scene.draw(state, reference) else begin return end
-    background: [3]u32 = [18, 26, 42]
     for i in usize(0)..<usize(width) * usize(height) do
         for k in usize(0)..<3 do
             at := i * 4 + k
-            reference[at] = u8((u32(reference[at]) * 128 + background[k] * 127 + 127) / 255)
+            reference[at] = u8((u32(reference[at]) * 128 + u32(background[k]) * 127 + 127) / 255)
         end for
     end for
     ok = paint(device, width, height, addr tile[0], addr reference[0])

@@ -16,6 +16,20 @@ uint32_t frame(uintptr_t, uint32_t, uint32_t, uint32_t);
 void gpu_close(uintptr_t);
 
 int main(int argc, char **argv) {
+#ifdef __APPLE__
+    WGPUBackendType backend = WGPUBackendType_Metal;
+#elif defined(_WIN32)
+    WGPUBackendType backend = WGPUBackendType_D3D12;
+#else
+    WGPUBackendType backend = WGPUBackendType_Vulkan;
+#endif
+    if (argc == 2 && !strcmp(argv[1], "vulkan")) backend = WGPUBackendType_Vulkan;
+    else if (argc == 2 && !strcmp(argv[1], "gles")) backend = WGPUBackendType_OpenGLES;
+    else if (argc != 1) {
+        fprintf(stderr, "usage: tile [vulkan|gles]\n");
+        return 2;
+    }
+
     unsigned w = 160, h = 96;
 #ifdef __APPLE__
     @autoreleasepool {
@@ -30,7 +44,6 @@ int main(int argc, char **argv) {
     WGPUSurfaceSourceMetalLayer source = {
         .chain.sType = WGPUSType_SurfaceSourceMetalLayer, .layer = (__bridge void *)layer
     };
-    WGPUBackendType backend = WGPUBackendType_Metal;
 #elif defined(_WIN32)
     // DXGI cannot create this swap chain on a service window station.
     USEROBJECTFLAGS flags;
@@ -47,7 +60,6 @@ int main(int argc, char **argv) {
     WGPUSurfaceSourceWindowsHWND source = {
         .chain.sType = WGPUSType_SurfaceSourceWindowsHWND, .hwnd = window, .hinstance = instance
     };
-    WGPUBackendType backend = WGPUBackendType_D3D12;
 #else
     Display *display = XOpenDisplay(NULL);
     if (!display) {
@@ -60,12 +72,7 @@ int main(int argc, char **argv) {
     WGPUSurfaceSourceXlibWindow source = {
         .chain.sType = WGPUSType_SurfaceSourceXlibWindow, .display = display, .window = window
     };
-    WGPUBackendType backend = WGPUBackendType_Vulkan;
 #endif
-    if (argc == 2 && !strcmp(argv[1], "vulkan")) backend = WGPUBackendType_Vulkan;
-    else if (argc == 2 && !strcmp(argv[1], "gles")) backend = WGPUBackendType_OpenGLES;
-    else if (argc != 1) return 2;
-
     uintptr_t device = surface_open(backend, &source.chain);
     int status = 1;
     if (!device) {

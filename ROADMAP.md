@@ -3844,11 +3844,13 @@ including a resized surface and an offscreen capture. Check clipping,
 blending and texture updates against software with stated tolerances.
 Exercise missing drivers and report software adapters separately.
 
-Done: [The native tile](examples/gpu/README.md#native-surfaces) presented
-and matched software exactly before and after resize and texture update
+Done: [The native tile](examples/gpu/README.md#native-surfaces) checked
+surface acquisition and presentation. Offscreen captures matched software
+exactly before and after resize and texture update
 on Metal (Apple M1 Pro), Vulkan and OpenGL (llvmpipe) and Direct3D 12
 (Microsoft Basic Render Driver). The bridge checks for missing adapters
-before surface creation. The example handles wheel library names and
+before surface creation and releases partial allocations on failure.
+A missing mapped range fails readback. The example handles wheel library names and
 refuses noninteractive Windows sessions. Windows Vulkan was unavailable
 and the FreeBSD sysroot lacked Xlib and wgpu-native.
 

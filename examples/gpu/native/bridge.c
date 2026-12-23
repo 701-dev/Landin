@@ -2,6 +2,7 @@
 // (adapter and device requests complete inline in the pinned implementation).
 #include <wgpu.h>
 #include <stdio.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -15,8 +16,16 @@ typedef struct {
     WGPURenderPipeline pipeline;
     WGPUSurface surface;
     WGPUTextureFormat format;
-    unsigned width, height, pitch, mapped;
+    unsigned width, height, pitch, mapped, configured;
+    atomic_int failed;
 } Context;
+
+// A native device error may accompany a non-null error object.
+static void device_error(WGPUDevice const *device, WGPUErrorType type,
+                         WGPUStringView msg, void *data, void *unused) {
+    atomic_store(&((Context *)data)->failed, 1);
+    fprintf(stderr, "GPU error %d: %.*s\n", type, (int)msg.length, msg.data);
+}
 
 static void adapter_ready(WGPURequestAdapterStatus status, WGPUAdapter adapter,
                           WGPUStringView msg, void *data, void *unused) {
@@ -40,6 +49,7 @@ void gpu_close(uintptr_t handle) {
     if (c->source) wgpuTextureRelease(c->source);
     if (c->pipeline) wgpuRenderPipelineRelease(c->pipeline);
     if (c->queue) wgpuQueueRelease(c->queue);
+    if (c->configured) wgpuSurfaceUnconfigure(c->surface);
     if (c->surface) wgpuSurfaceRelease(c->surface);
     if (c->device) wgpuDeviceRelease(c->device);
     if (c->adapter) wgpuAdapterRelease(c->adapter);
@@ -58,6 +68,7 @@ static uintptr_t open_device(const char *path, WGPUBackendType backend,
     if (!ok || !length) return 0;
     Context *c = calloc(1, sizeof *c);
     if (!c) return 0;
+    atomic_init(&c->failed, 0);
     WGPUInstanceExtras extras = {
         .chain.sType = (WGPUSType)WGPUSType_InstanceExtras,
         .backends = backend == WGPUBackendType_Vulkan ? WGPUInstanceBackend_Vulkan :
@@ -110,17 +121,26 @@ static uintptr_t open_device(const char *path, WGPUBackendType backend,
         wgpuSurfaceCapabilitiesFreeMembers(caps);
         if (!c->format) goto failed;
     }
-    wgpuAdapterRequestDevice(c->adapter, NULL, (WGPURequestDeviceCallbackInfo){
+    WGPUDeviceDescriptor descriptor = {
+        .uncapturedErrorCallbackInfo = {.callback = device_error, .userdata1 = c}
+    };
+    wgpuAdapterRequestDevice(c->adapter, &descriptor, (WGPURequestDeviceCallbackInfo){
         .mode = WGPUCallbackMode_AllowSpontaneous,
         .callback = device_ready, .userdata1 = c
     });
     if (!c->device) goto failed;
     c->queue = wgpuDeviceGetQueue(c->device);
+    if (!c->queue || c->failed) goto failed;
     WGPUShaderSourceWGSL source = {
         .chain.sType = WGPUSType_ShaderSourceWGSL, .code = {code, length}
     };
     WGPUShaderModule shader = wgpuDeviceCreateShaderModule(c->device,
         &(WGPUShaderModuleDescriptor){.nextInChain = &source.chain});
+    if (!shader) goto failed;
+    if (c->failed) {
+        wgpuShaderModuleRelease(shader);
+        goto failed;
+    }
     WGPUBlendState over = {
         .color = {WGPUBlendOperation_Add, WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_OneMinusSrcAlpha},
         .alpha = {WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_OneMinusSrcAlpha}
@@ -140,7 +160,7 @@ static uintptr_t open_device(const char *path, WGPUBackendType backend,
             .fragment = &fragment
         });
     wgpuShaderModuleRelease(shader);
-    if (c->pipeline) return (uintptr_t)c;
+    if (c->pipeline && !c->failed) return (uintptr_t)c;
 failed:
     gpu_close((uintptr_t)c);
     return 0;
@@ -150,7 +170,23 @@ uintptr_t gpu_open(void) {
     return open_device("quad.wgsl", WGPUBackendType_Vulkan, NULL);
 }
 
-static void allocate(Context *c, unsigned w, unsigned h) {
+static void release_target(Context *c) {
+    if (c->mapped) wgpuBufferUnmap(c->staging);
+    c->mapped = 0;
+    if (c->staging) wgpuBufferRelease(c->staging);
+    if (c->target) wgpuTextureRelease(c->target);
+    c->staging = NULL;
+    c->target = NULL;
+}
+
+void gpu_release(uintptr_t handle) {
+    Context *c = (Context *)handle;
+    release_target(c);
+    if (c->source) wgpuTextureRelease(c->source);
+    c->source = NULL;
+}
+
+static int allocate(Context *c, unsigned w, unsigned h) {
     c->width = w;
     c->height = h;
     c->pitch = (w * 4 + 255) & ~255u;
@@ -161,36 +197,51 @@ static void allocate(Context *c, unsigned w, unsigned h) {
     };
     if (c->surface) desc.size = (WGPUExtent3D){4, 4, 1};
     if (!c->source) c->source = wgpuDeviceCreateTexture(c->device, &desc);
+    if (!c->source || c->failed) goto failed;
     desc.size = (WGPUExtent3D){w, h, 1};
     desc.format = c->format;
     desc.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
     c->target = wgpuDeviceCreateTexture(c->device, &desc);
+    if (!c->target || c->failed) goto failed;
     c->staging = wgpuDeviceCreateBuffer(c->device, &(WGPUBufferDescriptor){
         .size = c->pitch * c->height, .usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst
     });
+    if (c->staging && !c->failed) return 1;
+failed:
+    gpu_release((uintptr_t)c);
+    return 0;
 }
 
-void gpu_allocate(uintptr_t handle) {
-    allocate((Context *)handle, 4, 4);
+uint32_t gpu_allocate(uintptr_t handle) {
+    return allocate((Context *)handle, 4, 4);
 }
 
-void gpu_upload(uintptr_t handle, const uint8_t *rgba) {
+uint32_t gpu_upload(uintptr_t handle, const uint8_t *rgba) {
     Context *c = (Context *)handle;
     unsigned side = c->surface ? 4 : 2;
     wgpuQueueWriteTexture(c->queue, &(WGPUTexelCopyTextureInfo){
         .texture = c->source, .aspect = WGPUTextureAspect_All
     }, rgba, side * side * 4, &(WGPUTexelCopyBufferLayout){.bytesPerRow = side * 4, .rowsPerImage = side},
         &(WGPUExtent3D){side, side, 1});
+    return !c->failed;
 }
 
-static void draw(Context *c, WGPUCommandEncoder encoder, WGPUTexture target) {
+static int draw(Context *c, WGPUCommandEncoder encoder, WGPUTexture target) {
+    int ok = 0;
+    WGPUTextureView dst = NULL;
+    WGPUBindGroupLayout layout = NULL;
+    WGPUBindGroup group = NULL;
     WGPUTextureView src = wgpuTextureCreateView(c->source, NULL);
-    WGPUTextureView dst = wgpuTextureCreateView(target, NULL);
-    WGPUBindGroupLayout layout = wgpuRenderPipelineGetBindGroupLayout(c->pipeline, 0);
-    WGPUBindGroup group = wgpuDeviceCreateBindGroup(c->device, &(WGPUBindGroupDescriptor){
+    if (!src || c->failed) goto done;
+    dst = wgpuTextureCreateView(target, NULL);
+    if (!dst || c->failed) goto done;
+    layout = wgpuRenderPipelineGetBindGroupLayout(c->pipeline, 0);
+    if (!layout || c->failed) goto done;
+    group = wgpuDeviceCreateBindGroup(c->device, &(WGPUBindGroupDescriptor){
         .layout = layout, .entryCount = 1,
         .entries = &(WGPUBindGroupEntry){.textureView = src}
     });
+    if (!group || c->failed) goto done;
     WGPURenderPassColorAttachment attachment = {
         .view = dst, .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED,
         .loadOp = WGPULoadOp_Clear, .storeOp = WGPUStoreOp_Store
@@ -198,6 +249,11 @@ static void draw(Context *c, WGPUCommandEncoder encoder, WGPUTexture target) {
     if (c->surface) attachment.clearValue = (WGPUColor){18./255, 26./255, 42./255, 1};
     WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(encoder,
         &(WGPURenderPassDescriptor){.colorAttachmentCount = 1, .colorAttachments = &attachment});
+    if (!pass) goto done;
+    if (c->failed) {
+        wgpuRenderPassEncoderRelease(pass);
+        goto done;
+    }
     wgpuRenderPassEncoderSetPipeline(pass, c->pipeline);
     wgpuRenderPassEncoderSetBindGroup(pass, 0, group, 0, NULL);
     if (c->surface)
@@ -206,28 +262,40 @@ static void draw(Context *c, WGPUCommandEncoder encoder, WGPUTexture target) {
     wgpuRenderPassEncoderDraw(pass, 4, 1, 0, 0);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
-    wgpuBindGroupRelease(group);
-    wgpuBindGroupLayoutRelease(layout);
-    wgpuTextureViewRelease(dst);
-    wgpuTextureViewRelease(src);
+    ok = !c->failed;
+done:
+    if (group) wgpuBindGroupRelease(group);
+    if (layout) wgpuBindGroupLayoutRelease(layout);
+    if (dst) wgpuTextureViewRelease(dst);
+    if (src) wgpuTextureViewRelease(src);
+    return ok;
 }
 
-static void submit(Context *c, WGPUTexture surface) {
+static int submit(Context *c, WGPUTexture surface) {
+    int ok = 0;
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(c->device, NULL);
-    draw(c, encoder, c->target);
-    if (surface) draw(c, encoder, surface);
+    if (!encoder) return 0;
+    if (c->failed || !draw(c, encoder, c->target)) goto done;
+    if (surface && !draw(c, encoder, surface)) goto done;
     wgpuCommandEncoderCopyTextureToBuffer(encoder,
         &(WGPUTexelCopyTextureInfo){.texture = c->target, .aspect = WGPUTextureAspect_All},
         &(WGPUTexelCopyBufferInfo){.buffer = c->staging,
             .layout = {.bytesPerRow = c->pitch, .rowsPerImage = c->height}}, &(WGPUExtent3D){c->width, c->height, 1});
+    if (c->failed) goto done;
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
-    wgpuQueueSubmit(c->queue, 1, &commands);
+    if (!commands) goto done;
+    if (!c->failed) {
+        wgpuQueueSubmit(c->queue, 1, &commands);
+        ok = !c->failed;
+    }
     wgpuCommandBufferRelease(commands);
+done:
     wgpuCommandEncoderRelease(encoder);
+    return ok;
 }
 
-void gpu_submit(uintptr_t handle) {
-    submit((Context *)handle, NULL);
+uint32_t gpu_submit(uintptr_t handle) {
+    return submit((Context *)handle, NULL);
 }
 
 uint32_t gpu_wait(uintptr_t handle) {
@@ -237,28 +305,21 @@ uint32_t gpu_wait(uintptr_t handle) {
         (WGPUBufferMapCallbackInfo){.mode = WGPUCallbackMode_AllowProcessEvents,
                                     .callback = mapped, .userdata1 = c});
     wgpuDevicePoll(c->device, 1, NULL);
-    return c->mapped;
+    return c->mapped && !c->failed;
 }
 
-void gpu_read(uintptr_t handle, uint8_t *rgba) {
+uint32_t gpu_read(uintptr_t handle, uint8_t *rgba) {
     Context *c = (Context *)handle;
+    if (!c->mapped) return 0;
     const uint8_t *bytes = wgpuBufferGetConstMappedRange(c->staging, 0, c->pitch * c->height);
+    if (!bytes || c->failed) {
+        wgpuBufferUnmap(c->staging);
+        c->mapped = 0;
+        return 0;
+    }
     for (unsigned row = 0; row < c->height; ++row)
         memcpy(rgba + row * c->width * 4, bytes + row * c->pitch, c->width * 4);
-}
-
-static void release_target(Context *c) {
-    if (c->mapped) wgpuBufferUnmap(c->staging);
-    c->mapped = 0;
-    wgpuBufferRelease(c->staging);
-    wgpuTextureRelease(c->target);
-}
-
-void gpu_release(uintptr_t handle) {
-    Context *c = (Context *)handle;
-    release_target(c);
-    wgpuTextureRelease(c->source);
-    c->source = NULL;
+    return 1;
 }
 
 // The surface test retains the uploaded texture across resize and renders
@@ -275,22 +336,25 @@ uint32_t paint(uintptr_t handle, uint32_t w, uint32_t h,
         .device = c->device, .format = c->format, .width = w, .height = h,
         .usage = WGPUTextureUsage_RenderAttachment, .presentMode = WGPUPresentMode_Fifo
     });
+    if (c->failed) return 0;
+    c->configured = 1;
     WGPUSurfaceTexture next = {0};
     wgpuSurfaceGetCurrentTexture(c->surface, &next);
-    if (next.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
-        next.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal) {
+    if (!next.texture || c->failed || (next.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
+        next.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)) {
         fprintf(stderr, "surface acquisition failed (%d)\n", next.status);
         if (next.texture) wgpuTextureRelease(next.texture);
         return 0;
     }
-    allocate(c, w, h);
-    gpu_upload(handle, tile);
-    submit(c, next.texture);
+    if (!allocate(c, w, h) || !gpu_upload(handle, tile) || !submit(c, next.texture)) {
+        wgpuTextureRelease(next.texture);
+        release_target(c);
+        return 0;
+    }
     int ok = wgpuSurfacePresent(c->surface) == WGPUStatus_Success;
     wgpuTextureRelease(next.texture);
-    if (gpu_wait(handle)) {
-        uint8_t pixels[256 * 256 * 4];
-        gpu_read(handle, pixels);
+    uint8_t pixels[256 * 256 * 4];
+    if (gpu_wait(handle) && gpu_read(handle, pixels)) {
         int worst = 0;
         for (unsigned i = 0; i < w * h * 4; i++) {
             unsigned j = c->format == WGPUTextureFormat_BGRA8Unorm && !(i & 1) ? i ^ 2 : i;

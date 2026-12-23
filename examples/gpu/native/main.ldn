@@ -3,11 +3,11 @@ import examples/gpu/api
 linker.library("quad")
 extern(c) gpu_open: () -> (handle: usize)
 extern(c) gpu_close: (handle: usize) -> none
-extern(c) gpu_allocate: (handle: usize) -> none
-extern(c) gpu_upload: (handle: usize, data: ptr u8) -> none
-extern(c) gpu_submit: (handle: usize) -> none
+extern(c) gpu_allocate: (handle: usize) -> (success: u32)
+extern(c) gpu_upload: (handle: usize, data: ptr u8) -> (success: u32)
+extern(c) gpu_submit: (handle: usize) -> (success: u32)
 extern(c) gpu_wait: (handle: usize) -> (success: u32)
-extern(c) gpu_read: (handle: usize, into: ptr mut u8) -> none
+extern(c) gpu_read: (handle: usize, into: ptr mut u8) -> (success: u32)
 extern(c) gpu_release: (handle: usize) -> none
 
 native: type = struct
@@ -31,24 +31,24 @@ compute: (self: native) -> (caps: api.compute) =
     caps = zeroed
 end compute
 
-allocate: (self: native) -> none =
-    gpu_allocate(self.handle)
+allocate: (self: native) -> (ok: bool) =
+    ok = gpu_allocate(self.handle) == 1
 end allocate
 
-upload: (self: native, data: []u8) -> none =
-    gpu_upload(self.handle, addr data[0])
+upload: (self: native, data: []u8) -> (ok: bool) =
+    ok = gpu_upload(self.handle, addr data[0]) == 1
 end upload
 
-submit: (self: native) -> none =
-    gpu_submit(self.handle)
+submit: (self: native) -> (ok: bool) =
+    ok = gpu_submit(self.handle) == 1
 end submit
 
 complete: (self: native) -> (ok: bool) =
     ok = gpu_wait(self.handle) == 1
 end complete
 
-read: (self: native, into: []mut u8) -> none =
-    gpu_read(self.handle, addr into[0])
+read: (self: native, into: []mut u8) -> (ok: bool) =
+    ok = gpu_read(self.handle, addr into[0]) == 1
 end read
 
 release: (self: native) -> none =

@@ -40,16 +40,17 @@ device and slot alive through release.
    bytes. The [native test](native/main.ldn) compares every channel with
    the source texel at half the destination coordinates, including RGB
    under zero alpha.
-4. `release` drops both textures and the buffer, including after a failed
-   wait. Loss retires the device. Close it and use a new device and slot
-   to retry. The [fake](fake/main.ldn) checks the sequence of provider
-   calls, including a refused release through another copy and cleanup
-   after loss.
+4. After a successful `acquire`, call `release` once the job completes or
+   reports `lost`. This drops both textures and the buffer. If allocation
+   itself fails, `acquire` returns `lost` after cleaning up partial resources.
+   Skip `release` in that case. Loss retires the device. Close it and use a
+   new device and slot to retry.
 
 The bridge assumes the pinned native implementation completes adapter and
-device requests inline. A failed map counts as loss. Only the fake injects
-loss. The trial uses the native library's default error handling for shader
-validation and allocation failures, which can terminate the process.
+device requests inline. It treats device errors, missing handles, a failed
+map or an unavailable mapped range as loss. The [fake](fake/main.ldn)
+injects failures at allocation, upload, submission, completion and readback
+and checks the order of calls, including release through another copy.
 
 ## Reproduce
 
