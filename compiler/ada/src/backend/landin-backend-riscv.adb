@@ -8861,7 +8861,8 @@ package body Landin.Backend.RiscV is
                      begin
                         Emit ((if Bits = Natural (Width) then "rori "
                                else "roriw ")
-                          & Into & ", " & Source & ", " & Image (Bits - Count));
+                          & Into & ", " & Source & ", "
+                          & Image (Bits - Count));
                      end;
                      Store_Value (Value, Into);
                   end;
