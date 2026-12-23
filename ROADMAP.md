@@ -3821,7 +3821,7 @@ Keep freestanding Wasm and WASI independent of browser imports.
 
 ### R33.345 — Small displays and hardware-assisted transfers
 
-Status: planned
+Status: active
 Depends on: R33.150
 
 Render dirty regions in caller-sized strips to monochrome, grayscale
