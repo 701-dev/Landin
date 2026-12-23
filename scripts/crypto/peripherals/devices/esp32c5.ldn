@@ -1,0 +1,10 @@
+import platform/riscv/crypto
+import core/cryptoport
+chip: u32 = 5
+sha_path: u32 = 2
+aes_path: u32 = 2
+purposes: usize = 0x600b4800
+engine: usize = 0x6008d000
+device: () -> (p: cryptoport.provider) =
+    p = crypto.esp32c5(0x60096000, 0x60089000, 0x60088000, 0x6008a000, 0x6008b000)
+end device

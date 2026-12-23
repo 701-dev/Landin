@@ -1,4 +1,5 @@
 import core/cryptoport
+compiler.assert(compiler.arch == xtensa)
 
 --- Enable the ESP32 engines using DPORT and the three engine bases.
 public esp32: (dport: usize, sha: usize, aes: usize, rsa: usize) -> (p: cryptoport.provider) =

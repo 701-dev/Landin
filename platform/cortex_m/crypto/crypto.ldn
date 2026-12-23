@@ -1,4 +1,5 @@
 import core/cryptoport
+compiler.assert(compiler.arch == cortex_m0)
 
 --- Enable HASH and CRYP on STM32H753. Supply the RCC block and both engines.
 public stm32h753: (rcc: usize, hash: usize, cryp: usize) -> (p: cryptoport.provider) =

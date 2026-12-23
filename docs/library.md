@@ -66,6 +66,7 @@ module's own section follows them, grouped by namespace.
 | Call a system's own interface directly | [platform/posix](../platform/posix), [platform/linux](../platform/linux), [platform/linux/numbers](../platform/linux/numbers), [platform/linux/vdso](../platform/linux/vdso), [platform/kqueue](../platform/kqueue), [platform/libc](../platform/libc), [platform/libc/entry](../platform/libc/entry), [platform/windows](../platform/windows), [platform/windows/sockets](../platform/windows/sockets) |
 | Run under a WebAssembly host | [platform/wasi](../platform/wasi), [platform/browser](../platform/browser) |
 | Name C's scalar types for the target's C ABI | [platform/c](../platform/c) |
+| Select board crypto engines | [core/cryptoport](../core/cryptoport), [platform/cortex_m/crypto](../platform/cortex_m/crypto), [platform/riscv/crypto](../platform/riscv/crypto), [platform/xtensa/crypto](../platform/xtensa/crypto) |
 | Mask interrupts, wait and order memory on a microcontroller | [platform/cortex_m](../platform/cortex_m), [platform/riscv](../platform/riscv), [platform/riscv/hazard3](../platform/riscv/hazard3), [platform/xtensa](../platform/xtensa) |
 | Hand a buffer between the CPU and a device, or set up a serial line | [core/cache](../core/cache), [platform/cortex_m/l1](../platform/cortex_m/l1), [core/line](../core/line) |
 | Ask an x86-64 processor what it supports | [platform/x86_64](../platform/x86_64) |
@@ -4008,6 +4009,39 @@ both clear their working buffers. Clear your own key with `mem.zero_explicit` wh
 finish using it. See the [verification limits](crypto-verification.md#authenticated-encryption).
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-gcm/main.ldn)
+
+The underlying `gcm.encrypt_block(key, input, output)` encrypts one
+16-byte block with a 16-, 24- or 32-byte key. Invalid lengths trap.
+It supplies no authentication. Use `seal` for messages.
+
+## core/cryptoport
+
+Pass a provider first to every operation. Use `cryptoport.portable`
+where no device is available. The [board constructors and physical
+checks](crypto-verification.md#board-peripherals) show which operations
+use each engine. A result of `cryptoport.hardware` or
+`cryptoport.software` says which implementation completed. On
+`cryptoport.refused` or `cryptoport.timeout`, discard the result.
+Reinitialize the device after a timeout. Keep output separate from
+the inputs and clear your own keys when finished.
+
+- `sha256(p, data, digest)` writes 32 bytes.
+- `encrypt(p, key, input, output)` uses the same sizes as
+  `gcm.encrypt_block`. Use a message protocol for encryption.
+- `mac(p, key, data, tag)` writes a 32-byte HMAC-SHA-256 tag.
+  Keys or messages over 64 bytes use the streaming software path.
+- `slot_mac(p, engine, efuse, slot, data, tag)` takes an enabled
+  ESP upstream HMAC engine and eFuse controller base. The owner must
+  supply the SHA, DS and HMAC clocks and select eFuse keys in the C5
+  Key Manager. Only slots 0 through 5 with upstream purpose and messages
+  through 55 bytes are supported. There is no software fallback for a
+  device key. The successful path needs a provisioned test board.
+- `multiply(p, x, y, output)` multiplies two public 16-word integers
+  into 32 words. `point(p, x, y)` checks whether two public eight-word
+  coordinates form an affine P-256 point, returning `refused` for
+  invalid input. Both use least significant 32-bit word first.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-cryptoport/main.ldn)
 
 ## core/curve25519
 
@@ -10075,6 +10109,32 @@ M-profile interrupt masking, waiting and memory barriers.
   lifetime discipline for DMA (direct memory access).
 
 [Executable example](../environments/cortex-m/probes/core-cpu.ldn)
+
+## platform/cortex_m/crypto
+
+Use `stm32h753` with RCC, HASH and CRYP bases or `rp2350` with RESETS
+and SHA256. The RP2350 constructor returns the portable provider if
+reset release times out. [Board checks](crypto-verification.md#board-peripherals)
+run this selection with the shared vectors.
+
+[Executable example](../scripts/crypto/peripherals/devices/stm32h753.ldn)
+
+## platform/riscv/crypto
+
+Use `rp2350` for Hazard3, `esp32c3` with SYSTEM or `esp32c5` with PCR.
+Pass the engine bases in the order shown in the declaration.
+[Board checks](crypto-verification.md#board-peripherals) run this
+selection with the shared vectors.
+
+[Executable example](../scripts/crypto/peripherals/devices/esp32c5.ldn)
+
+## platform/xtensa/crypto
+
+Use `esp32` with DPORT or `esp32s3` with SYSTEM, followed by the SHA,
+AES and RSA bases. [Board checks](crypto-verification.md#board-peripherals)
+run this selection with the shared vectors.
+
+[Executable example](../scripts/crypto/peripherals/devices/esp32s3.ldn)
 
 ## platform/cortex_m/l1
 

@@ -1,0 +1,9 @@
+import core/cryptoport
+chip: u32 = 0
+sha_path: u32 = 1
+aes_path: u32 = 1
+purposes: usize = 0
+engine: usize = 0
+device: () -> (p: cryptoport.provider) =
+    p = cryptoport.portable
+end device

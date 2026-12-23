@@ -1,4 +1,5 @@
 import core/cryptoport
+compiler.assert(compiler.arch == rv32)
 
 --- Release the RP2350 SHA-256 engine. Check that the release completed.
 public rp2350: (resets: usize, sha: usize) -> (p: cryptoport.provider) =

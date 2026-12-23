@@ -90,5 +90,14 @@ main: () -> (status: i32) =
     end if
     status = 803
     return when cryptoport.slot_mac(p, 0, 0, 6, message[0..<3], actual) <> cryptoport.refused
+    --  Test the refusal of an unassigned slot. Never select a provisioned key.
+    if purposes <> 0 then
+        status = 804
+        meta := load(purposes + 0x34)
+        unused := if chip == 5 then (meta >> 22) & 31 else (meta >> 24) & 15 end if
+        return when unused <> 0
+        return when cryptoport.slot_mac(p, engine, purposes, 0, message[0..<3], actual) <> cryptoport.refused
+        return when not mem.equal_constant_time(actual, expected)
+    end if
     status = 0
 end main

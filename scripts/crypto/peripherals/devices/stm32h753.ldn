@@ -1,0 +1,10 @@
+import platform/cortex_m/crypto
+import core/cryptoport
+chip: u32 = 2
+sha_path: u32 = 2
+aes_path: u32 = 2
+purposes: usize = 0
+engine: usize = 0
+device: () -> (p: cryptoport.provider) =
+    p = crypto.stm32h753(0x58024400, 0x48021400, 0x48021000)
+end device

@@ -1225,3 +1225,63 @@ fixture to `x509.verify` with that fixture's trusted root, time and DNS
 name took 456 µs per chain, about 2,195 chains per second. The root is
 the trust anchor. The two signatures checked are the intermediate's and
 the leaf's. This measurement excludes the handshake.
+
+## Board peripherals
+
+The application owns the register blocks exclusively, including the
+shared clock and reset controls. Pass their base addresses to the
+constructor for the board. Do this at startup with the other core and
+interrupt users excluded. In particular, concurrent DPORT reads on the
+original ESP32 require additional synchronization. No provider probes
+for hardware. RP2040 imports no device provider.
+
+| Board | Constructor | SHA-256 and caller-key HMAC | AES-128 block | 512 × 512 product | P-256 point | Dedicated HMAC |
+| --- | --- | --- | --- | --- | --- | --- |
+| RP2040 | `cryptoport.portable` | software | software | software | software | absent |
+| RP2350 Hazard3 | `platform/riscv/crypto.rp2350` | SHA256 | software | software | software | absent |
+| STM32H753 | `platform/cortex_m/crypto.stm32h753` | HASH | CRYP | software | software | absent |
+| ESP32 | `platform/xtensa/crypto.esp32` | SHA | AES | RSA | software | absent |
+| ESP32-S3 | `platform/xtensa/crypto.esp32s3` | SHA | AES | RSA | software | invalid slot refused |
+| ESP32-C3 | `platform/riscv/crypto.esp32c3` | SHA | AES | RSA | software | invalid slot refused |
+| ESP32-C5 | `platform/riscv/crypto.esp32c5` | SHA | AES | RSA | ECC | invalid slot refused |
+
+Every listed path passed on the physical board. The RP2350 Arm
+constructor is also available under `platform/cortex_m/crypto`.
+The [vectors](../scripts/crypto/peripherals/vectors.ldn) check the
+selected path as well as equality with software. SHA-256 covers 0, 3,
+4, 55, 56, 64, 128 and 129 bytes. AES-192 and AES-256 take the software
+path. A short digest, a bad AES key length, a short product, an altered
+P-256 generator point and a short tag must be refused. The integer
+product uses the RSA multiplier alone. Point validation verifies no
+signature.
+
+After success and after a zero polling budget forces failure, the
+[AES check](../scripts/crypto/peripherals/residual.ldn) encrypts zero
+without loading a key or resetting the engine. All five engines gave
+the known zero-key ciphertext. Caller-key HMAC clears both scratch
+buffers and resets SHA. A forced timeout followed by a fresh MAC gave
+the expected tag. These checks do not inspect hidden registers, spills
+or timing leakage. The out-of-range slot 6 is refused before accessing the controller.
+On the three ESP chips with HMAC, slot 0 had no assigned purpose. The
+provider read its purpose metadata, refused it and left the tag intact.
+The check stops if slot 0 is assigned. Neither refusal starts HMAC.
+The dedicated ESP HMAC operation with a provisioned key has no physical
+success evidence. No key was provisioned during these runs.
+
+Build from the checkout root and run only in an authorized rig window.
+The [board tool](../environments/boards/README.md) takes the common
+lock per board. It expects the Pico 2 in its resting Hazard3 mode.
+The following commands use new directories. The timing loader checks
+the returned status, and a single run supplies functional evidence only.
+
+```sh
+python3 scripts/crypto/peripherals.py --refine "$REFINE" --output "$BUNDLE"
+python3 environments/boards/timing.py remote --bundle "$BUNDLE" --output "$RESULTS" --repeat 1 \
+    --board rp2040 --board rp2350_hazard3 --board stm32h753 \
+    --board esp32 --board esp32s3 --board esp32c3 --board esp32c5
+```
+
+The [board sources](../scripts/crypto/peripherals/devices) list the register
+bases. The register layouts follow the [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf),
+[STM32 RM0433](https://www.st.com/resource/en/reference_manual/rm0433-stm32h743-and-stm32h753-arm-cortex-m7-32bit-mcu.pdf)
+and [ESP-IDF chip headers](https://github.com/espressif/esp-idf/tree/v6.0.1/components/soc).
