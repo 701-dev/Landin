@@ -4008,6 +4008,9 @@
     "runtime/library-shared-cbor": {
       "mode": "execute"
     },
+    "runtime/library-shared-cdc": {
+      "mode": "execute"
+    },
     "runtime/library-shared-chacha": {
       "mode": "execute"
     },
@@ -4276,9 +4279,6 @@
       "mode": "execute"
     },
     "runtime/library-shared-url": {
-      "mode": "execute"
-    },
-    "runtime/library-shared-usb": {
       "mode": "execute"
     },
     "runtime/library-shared-uuid": {

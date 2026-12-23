@@ -1,7 +1,7 @@
 -- Pico full-speed CDC loopback, RAM entry only. RP2040 datasheet
 -- sections 2.15, 2.18 and 4.1. The host supplies VBUS throughout.
 import bringup
-import core/usb
+import core/cdc
 import descriptions/rp2040
 import rp2040/clocks
 import rp2040/resets
@@ -9,7 +9,7 @@ import rp2040/resets
 regs: usize = 0x50110000
 ram: usize = 0x50100000
 pll: usize = 0x4002c000
-mut dev: usb.device = zeroed
+mut dev: cdc.device = zeroed
 mut action: u8 = 0
 mut rx_pid: u32 = 0
 mut tx_pid: u32 = 0
@@ -53,15 +53,15 @@ end arm
 
 control: (next: u8, pid: u32) -> none =
     action = next
-    if next == usb.send then
+    if next == cdc.send then
         for i in usize(0)..<dev.count do
             p: ptr mut u8 = ptr(ram + 0x100 + i)
             compiler.volatile_store(p, dev.packet[i])
         end for
         arm(0x80, 0x8000 | pid | u32(dev.count))
-    elsif next == usb.receive then
+    elsif next == cdc.receive then
         arm(0x84, 0x2007)
-    elsif next == usb.acknowledge then
+    elsif next == cdc.acknowledge then
         arm(0x80, 0xa000)
     else
         write(regs + 0x68, 3)
@@ -100,40 +100,40 @@ start: () -> noreturn =
         if (status & 0x80000) <> 0 then
             write(regs + 0x50, 0x80000)
             write(regs, 0)
-            usb.reset(dev)
+            cdc.reset(dev)
             configure()
-            action = usb.stall
+            action = cdc.stall
             write(regs + 0x58, 0xffffffff)
             continue
         end if
         done := read(regs + 0x58)
         if done <> 0 then write(regs + 0x58, done) end if
         if (done & 1) <> 0 then
-            if action == usb.acknowledge then
+            if action == cdc.acknowledge then
                 change := dev.pending
-                usb.complete(dev)
+                cdc.complete(dev)
                 if change == 5 then write(regs, u32(dev.address)) end if
                 if change == 9 then configure() end if
-            elsif action == usb.send then
-                if usb.more(dev) then
-                    control(usb.send, 0)
+            elsif action == cdc.send then
+                if cdc.more(dev) then
+                    control(cdc.send, 0)
                 else
                     arm(0x84, 0x2000)
                 end if
             end if
         end if
-        if (done & 2) <> 0 and action == usb.receive then
+        if (done & 2) <> 0 and action == cdc.receive then
             for i in usize(0)..<7 do
                 p: ptr u8 = ptr(ram + 0x100 + i)
                 dev.packet[i] = compiler.volatile_load(p)
             end for
-            control(usb.line_data(dev, usize(read(ram + 0x84) & 1023)), 0)
+            control(cdc.line_data(dev, usize(read(ram + 0x84) & 1023)), 0)
         end if
         if (status & 0x20000) <> 0 then
             write(regs + 0x50, 0x20000)
             write(ram + 0x80, 0)
             write(ram + 0x84, 0)
-            control(usb.setup(dev, read(ram), read(ram + 4)), 0x2000)
+            control(cdc.setup(dev, read(ram), read(ram + 4)), 0x2000)
         end if
         -- Backpressure: leave OUT unavailable until IN has drained.
         if (done & 32) <> 0 and dev.configuration == 1 then

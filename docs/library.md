@@ -4563,6 +4563,33 @@ alone.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-cache/main.ldn)
 
+## core/cdc
+
+Use `cdc.device` for a full-speed USB serial console. The controller
+owns endpoint buffers. The caller supplies one device with a 64-byte
+control packet. Call `cdc.reset` on bus reset. On SETUP, cancel any
+previous control transfer and pass the two little-endian words to
+`cdc.setup`. Its result selects the next endpoint-zero operation.
+
+* For `cdc.send`, send `count` bytes of `packet` with DATA1. Call
+  `cdc.more` after completion. If it returns true, send the remaining
+  bytes with DATA0. Finish with an empty OUT status packet.
+* For `cdc.receive`, receive the line coding into `packet` and pass
+  the actual length to `cdc.line_data`. Follow its result.
+* For `cdc.acknowledge`, send an empty IN packet. Call `cdc.complete`
+  only after the handshake. Apply the address then. On configuration,
+  restart endpoint toggles at DATA0.
+* For `cdc.stall`, stall until the next SETUP.
+
+Configuration 1 advertises interrupt IN 1 and bulk IN and OUT 2.
+The [Pico console](../environments/boards/rp2040/README.md#usb-console)
+echoes one packet at a time. Line coding and DTR/RTS are stored for the
+application. The example drives no UART and sends no modem notifications.
+The descriptor uses a bench identity. Supply your own assigned identifiers
+before distributing hardware.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-cdc/main.ldn)
+
 ## core/line
 
 Serial line settings: a UART's rate and frame, the divisor its baud-rate generator is set to, and the refusals every driver shares.

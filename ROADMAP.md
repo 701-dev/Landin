@@ -3595,13 +3595,19 @@ Gate 51201697615 and boards 51201710499 passed.
 
 ### R33.260 — USB device support
 
-Status: active
+Status: complete
 Depends on: R33.10
 
 Implement enumeration and a CDC serial device over a controller interface.
 
 Exit evidence: replay control transfers and verify enumeration, traffic
 and reconnect on a board and host.
+
+Done: `core/cdc` handles enumeration and CDC ACM line controls. A replay
+checks interrupted requests and descriptor lengths across the packet
+boundary. The Pico RAM console ends full packets with a zero-length packet
+so longer host reads finish. Linux enumerated it twice across a guarded
+power cycle and echoed 1, 63, 64, 65 and 256 bytes each time.
 
 ### R33.270 — CAN
 

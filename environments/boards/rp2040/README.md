@@ -192,3 +192,45 @@ also interrupts operations partway through. The host checks both
 sectors independently over SWD, including unused space, then compares
 the resident image again. The [record](flash-test/evidence.json)
 gives the image and readback hashes for the measured run.
+
+## USB console
+
+Use a Pico with a data cable on the rig's usual Pico port and the
+quiet resident image in flash. This separate RAM check uses the USB
+controller directly. Leave the Pico 2 on its power-only cable.
+
+Build from the checkout root in the pinned shell with the debug compiler.
+
+```sh
+compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine compile \
+    --root=devices --root=devices/generated --root=compiler/tests/driver \
+    --root=compiler/tests/board/rp2040 --root=. --target=cortex-m0 \
+    --firmware-entry=start --firmware-layout=ram --emit=exe \
+    compiler/tests/board/rp2040/console -o console.elf
+```
+
+Copy the ELF and matching `environments/boards` tree to rigpi. From
+the root of that copy, with the usual rig tools and a new output directory,
+run the following command.
+
+```sh
+python3 environments/boards/rp2040/usb.py console.elf usb-results
+```
+
+The check holds the common lock for both RAM loads and both guarded
+power cycles. It prints the USB address, CDC ACM terminal, descriptor
+bytes and echo digests. It binds the terminal to the Pico's physical
+port. The final cycle returns to the resident image. Follow the board
+guide's USB stop rule on a kernel error.
+
+Linux assigned addresses 45 and 46 in the recorded run. Both reads of
+the descriptor returned the following bytes. Each time, the terminal
+echoed the first 1, 63, 64, 65 and 256 bytes of the sequence 0 through
+255 exactly. The 64-byte case needs a terminating empty packet to
+complete a longer host read.
+
+```text
+1201000202000040feca0140000100000001
+0902430002010080320904000001020201000524001001052401000104240202
+05240600010705810308001009040100020a0000000705020240000007058202400000
+```
