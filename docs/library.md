@@ -7237,7 +7237,7 @@ program's own is a `locale.locale` over a function returning its own
 ### What it leaves out
 
 - Currencies, units, per mille and ordinal plural rules.
-- Full CLDR collation. See [Comparing Latin text](#comparing-latin-text) for the supported orderings.
+- Full CLDR collation. See `strings/unicode` for Latin ordering.
 - A numbering system other than the locale's default.
 
 ### Conformance and size
