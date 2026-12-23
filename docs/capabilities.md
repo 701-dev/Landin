@@ -1325,6 +1325,9 @@ module, and no `core` module is in an import cycle or reaches half of
   keeps a vector on one device across transform and reduction calls.
   The same Landin dispatches run on Metal, Vulkan and browser WebGPU,
   with explicit transfers, queue waits and a separate CPU implementation.
+  [Optional native kernels](../examples/gpu/README.md#matrix-products-and-image-resizing)
+  multiply dense binary32 matrices and resize RGBA8 images on Metal
+  and Vulkan. Both accept padded rows. CPU defaults are unchanged.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
