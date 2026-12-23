@@ -98,27 +98,98 @@ gcm_mix: (x: u32) -> (result: u32) =
     result = x ^ pair ^ ((pair << 16) | (pair >> 16)) ^ gcm_double(pair)
 end gcm_mix
 
-gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
-    for i in usize(0)..<4 do
-        s.block[i] = s.block[i] ^ s.keys[i]
-    end for
-    for round in usize(1)..<(rounds + 1) do
-        --  ShiftRows takes row r from column (i + r) mod 4.
-        a := gcm_subword(s.block[0])
-        b := gcm_subword(s.block[1])
-        c := gcm_subword(s.block[2])
-        d := gcm_subword(s.block[3])
-        s.block[0] = (a & 0xff000000) | (b & 0x00ff0000) | (c & 0xff00) | (d & 0xff)
-        s.block[1] = (b & 0xff000000) | (c & 0x00ff0000) | (d & 0xff00) | (a & 0xff)
-        s.block[2] = (c & 0xff000000) | (d & 0x00ff0000) | (a & 0xff00) | (b & 0xff)
-        s.block[3] = (d & 0xff000000) | (a & 0x00ff0000) | (b & 0xff00) | (c & 0xff)
+fixed if compiler.feature.aesni then
+    --  AES-NI numbers bytes in memory order. Reverse bytes in each
+    --  column on entry to a round and undo that on the way out.
+    gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
+        shuffle: [4]u32 = [0x00010203, 0x04050607, 0x08090a0b, 0x0c0d0e0f]
         for i in usize(0)..<4 do
-            mut column := s.block[i]
-            if round < rounds then column = gcm_mix(column) end if
-            s.block[i] = column ^ s.keys[round * 4 + i]
+            s.block[i] = s.block[i] ^ s.keys[i]
         end for
-    end for
-end gcm_encrypt
+        for round in usize(1)..<rounds do
+            assembler.block("""
+                movdqu ({mask}), %xmm2
+                movdqu ({state}), %xmm0
+                movdqu ({key}), %xmm1
+                pshufb %xmm2, %xmm0
+                pshufb %xmm2, %xmm1
+                aesenc %xmm1, %xmm0
+                pshufb %xmm2, %xmm0
+                movdqu %xmm0, ({state})
+                """, in mask: usize at rax = usize(addr shuffle),
+                in state: usize at rcx = usize(addr s.block),
+                in key: usize at rdx = usize(addr s.keys[round * 4]),
+                out _ at xmm0, out _ at xmm1, out _ at xmm2)
+        end for
+        assembler.block("""
+            movdqu ({mask}), %xmm2
+            movdqu ({state}), %xmm0
+            movdqu ({key}), %xmm1
+            pshufb %xmm2, %xmm0
+            pshufb %xmm2, %xmm1
+            aesenclast %xmm1, %xmm0
+            pshufb %xmm2, %xmm0
+            movdqu %xmm0, ({state})
+            """, in mask: usize at rax = usize(addr shuffle),
+            in state: usize at rcx = usize(addr s.block),
+            in key: usize at rdx = usize(addr s.keys[rounds * 4]),
+            out _ at xmm0, out _ at xmm1, out _ at xmm2)
+    end gcm_encrypt
+elsif compiler.feature.aes then
+    --  AESE applies the round key before substitution. The last
+    --  substitution omits MixColumns and takes a final XOR.
+    gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
+        for round in usize(0)..<(rounds - 1) do
+            assembler.block("""
+                ldr q0, [{state}]
+                ldr q1, [{key}]
+                rev32 v0.16b, v0.16b
+                rev32 v1.16b, v1.16b
+                aese v0.16b, v1.16b
+                aesmc v0.16b, v0.16b
+                rev32 v0.16b, v0.16b
+                str q0, [{state}]
+                """, in state: usize at x0 = usize(addr s.block),
+                in key: usize at x1 = usize(addr s.keys[round * 4]),
+                out _ at v0, out _ at v1)
+        end for
+        assembler.block("""
+            ldr q0, [{state}]
+            ldr q1, [{key}]
+            rev32 v0.16b, v0.16b
+            rev32 v1.16b, v1.16b
+            aese v0.16b, v1.16b
+            rev32 v0.16b, v0.16b
+            ldr q1, [{key}, #16]
+            eor v0.16b, v0.16b, v1.16b
+            str q0, [{state}]
+            """, in state: usize at x0 = usize(addr s.block),
+            in key: usize at x1 = usize(addr s.keys[(rounds - 1) * 4]),
+            out _ at v0, out _ at v1)
+    end gcm_encrypt
+else
+    gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
+        for i in usize(0)..<4 do
+            s.block[i] = s.block[i] ^ s.keys[i]
+        end for
+        for round in usize(1)..<(rounds + 1) do
+            --  ShiftRows takes row r from column (i + r) mod 4.
+            a := gcm_subword(s.block[0])
+            b := gcm_subword(s.block[1])
+            c := gcm_subword(s.block[2])
+            d := gcm_subword(s.block[3])
+            s.block[0] = (a & 0xff000000) | (b & 0x00ff0000) | (c & 0xff00) | (d & 0xff)
+            s.block[1] = (b & 0xff000000) | (c & 0x00ff0000) | (d & 0xff00) | (a & 0xff)
+            s.block[2] = (c & 0xff000000) | (d & 0x00ff0000) | (a & 0xff00) | (b & 0xff)
+            s.block[3] = (d & 0xff000000) | (a & 0x00ff0000) | (b & 0xff00) | (c & 0xff)
+            for i in usize(0)..<4 do
+                mut column := s.block[i]
+                if round < rounds then column = gcm_mix(column) end if
+                s.block[i] = column ^ s.keys[round * 4 + i]
+            end for
+        end for
+    end gcm_encrypt
+end if
 
 gcm_counter: (inout s: gcm_state, rounds: usize, nonce: []u8, value: u32) -> none =
     for i in usize(0)..<3 do
@@ -128,7 +199,8 @@ gcm_counter: (inout s: gcm_state, rounds: usize, nonce: []u8, value: u32) -> non
     gcm_encrypt(s, rounds)
 end gcm_counter
 
-fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+fixed if (compiler.arch == x86_64 or compiler.arch == arm64)
+  and not compiler.feature.aesni and not compiler.feature.aes then
     --  Four counter blocks share eight bit planes. Bit i of byte
     --  (row r, column c) in block b sits at bit 16*(3-r) + 4*c + b
     --  of q[i]. Interleave columns 0 and 2, then 1 and 3, by byte
