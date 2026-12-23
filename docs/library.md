@@ -3342,6 +3342,18 @@ bus-off, retains pending frames and models restart by counting groups
 of eleven recessive bits. A hardware provider must specify its own
 queue retention and overflow behaviour.
 
+The simulated logger expects these transfers in order. The identifiers
+and bytes are hexadecimal. Check both the bus trace and the logger's
+receive queue, since an observer on the wire sees even a rejected frame.
+
+| Sender | Identifier | Byte | Receiver observation |
+| --- | --- | --- | --- |
+| B | 123 | AA | A accepts the arbitration winner |
+| A | 321 | 55 | B accepts the retry |
+| B | 321 | 55 | A filters out the standard frame |
+| B | 00000321 (extended) | 55 | A accepts the extended frame |
+| B | 123 | AA | A receives the pending frame only after B recovers |
+
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-can/main.ldn)
 
 ## core/display

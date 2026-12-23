@@ -1,10 +1,10 @@
---- Identifier, length or filter list outside the supported range.
+--- identifier, length or filter list outside the supported range
 public invalid: atom
---- No space in the transmit queue.
+--- no space in the transmit queue
 public full: atom
---- No received frame available.
+--- no received frame available
 public empty: atom
---- The controller cannot transmit in its present state.
+--- the controller cannot transmit in its present state
 public offline: atom
 
 --- Classical CAN data or remote frame. Remote length requests bytes.
