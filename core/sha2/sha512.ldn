@@ -135,7 +135,7 @@ elsif compiler.feature.zkn then
                 (u32(s.block[at + 2]) << 8) | u32(s.block[at + 3])
             low := (u32(s.block[at + 4]) << 24) | (u32(s.block[at + 5]) << 16) |
                 (u32(s.block[at + 6]) << 8) | u32(s.block[at + 7])
-            words[i] = (u64(high) << 32) | u64(low)
+            words[i & 15] = (u64(high) << 32) | u64(low)
         end for
         mut a: u64 = s.hash[0]
         mut b: u64 = s.hash[1]
@@ -177,8 +177,10 @@ elsif compiler.feature.zkn then
         s.hash[5] = s.hash[5] +% f
         s.hash[6] = s.hash[6] +% g
         s.hash[7] = s.hash[7] +% h
-        schedule: ptr mut [128]u8 = ptr(usize(addr words))
-        mem.zero_explicit(schedule.val[0..<128])
+        for i in usize(0)..<16 do
+            compiler.volatile_store(addr words[i], 0)
+        end for
+        compiler.compiler_barrier()
         s.used = 0
     end compress_512
 else

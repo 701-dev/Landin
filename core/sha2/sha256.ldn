@@ -86,21 +86,31 @@ fixed if compiler.feature.sha then
     --  Carry the sixteen schedule words in four registers. Each group
     --  consumes four words and prepares their replacements for the
     --  next sixteen rounds, rotating the register roles in place.
-    order_256: [8]usize = [5, 4, 1, 0, 7, 6, 3, 2]
     compress_256: (inout s: state_256) -> none =
         --  Only the preceding sixteen schedule words are live.
         mut words: [16]u32 = zeroed
-        for i in usize(0)..<16 do
-            at := i * 4
-            words[i] = (u32(s.block[at]) << 24) |
-                (u32(s.block[at + 1]) << 16) |
-                (u32(s.block[at + 2]) << 8) |
-                       u32(s.block[at + 3])
-        end for
-        mut state: [8]u32 = zeroed
-        for i in usize(0)..<8 do
-            state[i] = s.hash[order_256[i]]
-        end for
+        shuffle: [4]u32 = [0x00010203, 0x04050607, 0x08090a0b, 0x0c0d0e0f]
+        assembler.block("""
+            movdqu ({mask}), %xmm0
+            movdqu ({block}), %xmm1
+            movdqu 16({block}), %xmm2
+            movdqu 32({block}), %xmm3
+            movdqu 48({block}), %xmm4
+            pshufb %xmm0, %xmm1
+            pshufb %xmm0, %xmm2
+            pshufb %xmm0, %xmm3
+            pshufb %xmm0, %xmm4
+            movdqu %xmm1, ({words})
+            movdqu %xmm2, 16({words})
+            movdqu %xmm3, 32({words})
+            movdqu %xmm4, 48({words})
+            """, in mask: usize at rax = usize(addr shuffle),
+                        in words: usize at rcx = usize(addr words),
+                        in block: usize at rdx = usize(addr s.block),
+                        out _ at xmm0, out _ at xmm1, out _ at xmm2, out _ at xmm3, out _ at xmm4)
+        --  Two hardware state registers in low-to-high lane order.
+        mut state: [8]u32 = [s.hash[5], s.hash[4], s.hash[1], s.hash[0],
+                             s.hash[7], s.hash[6], s.hash[3], s.hash[2]]
         for group in usize(0)..<4 do
             assembler.block("""
                 movdqu ({state}), %xmm1
@@ -161,14 +171,39 @@ fixed if compiler.feature.sha then
                             out _ at xmm0, out _ at xmm1, out _ at xmm2, out _ at xmm3,
                             out _ at xmm4, out _ at xmm5, out _ at xmm6)
         end for
-        for i in usize(0)..<8 do
-            at := order_256[i]
-            s.hash[at] = s.hash[at] +% state[i]
-        end for
-        raw_state: ptr mut [32]u8 = ptr(usize(addr state))
-        mem.zero_explicit(raw_state.val[0..<32])
-        schedule: ptr mut [64]u8 = ptr(usize(addr words))
-        mem.zero_explicit(schedule.val[0..<64])
+        s.hash[5] = s.hash[5] +% state[0]
+        s.hash[4] = s.hash[4] +% state[1]
+        s.hash[1] = s.hash[1] +% state[2]
+        s.hash[0] = s.hash[0] +% state[3]
+        s.hash[7] = s.hash[7] +% state[4]
+        s.hash[6] = s.hash[6] +% state[5]
+        s.hash[3] = s.hash[3] +% state[6]
+        s.hash[2] = s.hash[2] +% state[7]
+        compiler.volatile_store(addr state[0], 0)
+        compiler.volatile_store(addr state[1], 0)
+        compiler.volatile_store(addr state[2], 0)
+        compiler.volatile_store(addr state[3], 0)
+        compiler.volatile_store(addr state[4], 0)
+        compiler.volatile_store(addr state[5], 0)
+        compiler.volatile_store(addr state[6], 0)
+        compiler.volatile_store(addr state[7], 0)
+        compiler.volatile_store(addr words[0], 0)
+        compiler.volatile_store(addr words[1], 0)
+        compiler.volatile_store(addr words[2], 0)
+        compiler.volatile_store(addr words[3], 0)
+        compiler.volatile_store(addr words[4], 0)
+        compiler.volatile_store(addr words[5], 0)
+        compiler.volatile_store(addr words[6], 0)
+        compiler.volatile_store(addr words[7], 0)
+        compiler.volatile_store(addr words[8], 0)
+        compiler.volatile_store(addr words[9], 0)
+        compiler.volatile_store(addr words[10], 0)
+        compiler.volatile_store(addr words[11], 0)
+        compiler.volatile_store(addr words[12], 0)
+        compiler.volatile_store(addr words[13], 0)
+        compiler.volatile_store(addr words[14], 0)
+        compiler.volatile_store(addr words[15], 0)
+        compiler.compiler_barrier()
         s.used = 0
     end compress_256
 elsif compiler.feature.zvkn or compiler.feature.sha2 then
@@ -226,10 +261,10 @@ elsif compiler.feature.zkn then
         mut words: [16]u32 = zeroed
         for i in usize(0)..<16 do
             at := i * 4
-            words[i] = (u32(s.block[at]) << 24) |
+            words[i & 15] = (u32(s.block[at]) << 24) |
                 (u32(s.block[at + 1]) << 16) |
                 (u32(s.block[at + 2]) << 8) |
-                       u32(s.block[at + 3])
+                            u32(s.block[at + 3])
         end for
         mut a: u32 = s.hash[0]
         mut b: u32 = s.hash[1]
@@ -271,8 +306,10 @@ elsif compiler.feature.zkn then
         s.hash[5] = s.hash[5] +% f
         s.hash[6] = s.hash[6] +% g
         s.hash[7] = s.hash[7] +% h
-        schedule: ptr mut [64]u8 = ptr(usize(addr words))
-        mem.zero_explicit(schedule.val[0..<64])
+        for i in usize(0)..<16 do
+            compiler.volatile_store(addr words[i], 0)
+        end for
+        compiler.compiler_barrier()
         s.used = 0
     end compress_256
 else

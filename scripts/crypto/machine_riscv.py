@@ -403,10 +403,21 @@ def loops(out, word):
 def block_loop(out, i):
     label = out[i].label
     body = []
+    extra = 0
     for x in out[i + 1:i + 8]:
         if x.label:
             return None
         body.append(x.text.strip())
+        # Long back edge: a zero count skips the scratch load and
+        # jump. Require the exact adjacent continuation and loop label.
+        guard = re.fullmatch(r"beqz (x[0-9]+), (\.L[\w.$]+)", body[-1])
+        j = i + len(body)
+        if (guard and guard[1] != "x26" and j + 3 < len(out)
+                and out[j + 1].text.strip() == f"lla x26, {label}"
+                and out[j + 2].text.strip() == "jr x26" and out[j + 3].label == guard[2]):
+            body[-1] = f"bnez {guard[1]}, {label}"
+            extra = 2
+            break
         if x.text.strip().startswith("bnez"):
             break
     else:
@@ -448,4 +459,4 @@ def block_loop(out, i):
             M.Op("set", dst=counter, extra={"value": M.const(0)})]
     if load and reg(load[2]) != "x0":
         ops.append(M.Op("set", dst=reg(load[2]), extra={"value": M.SEC}))
-    return len(body), ops
+    return len(body) + extra, ops
