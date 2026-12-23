@@ -730,7 +730,7 @@ SETTLED_LOW = 0x800
 UNIFORM = 255
 
 
-def render_runs(name, trie):
+def render_runs(name, trie, minimum=0):
     """TRIE's `_uniform` arrays and NAME_run, which gives the last key of
     the run of keys from KEY on that share KEY's value: it steps over a
     block whose keys all have that value at once, the largest first."""
@@ -739,6 +739,8 @@ def render_runs(name, trie):
              % UNIFORM]
     top = len(trie.shifts)
     for level, values in enumerate(trie.uniform()):
+        if level < minimum:
+            continue
         lines += array("%s_uniform%d" % (name, level), "u8", values)
     low = sum(trie.shifts)
     lines += [
@@ -756,24 +758,27 @@ def render_runs(name, trie):
     indent = "        "
     closes = []
     for level in range(top - 1, -1, -1):
-        lines.append("%sif %s_uniform%d[at] == value then" % (indent, name,
-                                                             level))
-        lines.append("%s    next = (next | %s) + 1" % (indent,
-                                                       hex((1 << span) - 1)))
-        lines.append("%selse" % indent)
+        if level >= minimum:
+            lines.append("%sif %s_uniform%d[at] == value then" % (indent, name,
+                                                                 level))
+            lines.append("%s    next = (next | %s) + 1" % (indent,
+                                                           hex((1 << span) - 1)))
+            lines.append("%selse" % indent)
         shift = trie.shifts[level]
         span -= shift
         part = ("usize(next & %d)" % ((1 << shift) - 1) if span == 0 else
                 "usize((next >> %d) & %d)" % (span, (1 << shift) - 1))
         read = "%s[(at << %d) | %s]" % (stage_name(name, level, top), shift,
                                        part)
-        indent += "    "
+        if level >= minimum:
+            indent += "    "
         if level:
             lines.append("%sat = usize(%s)" % (indent, read))
         else:
             lines.append("%sbreak when u8(%s) <> value" % (indent, read))
             lines.append("%snext = next + 1" % indent)
-        closes.append(indent[:-4] + "end if")
+        if level >= minimum:
+            closes.append(indent[:-4] + "end if")
     lines += list(reversed(closes))
     lines += [
         "        last = next - 1",
@@ -851,10 +856,23 @@ def render_scripts(database):
     """Keep the generated source pages within the library browser's limit."""
     lines = HEADER.format(version=VERSION, url=URL,
                           sha256=SHA256).rstrip("\n").split("\n")
-    lines += render_trie("primary_script", "Script by scalar.",
-                         Trie(database.script, 8), "u8", runs=True)
-    lines += render_trie("extension_set", "Script_Extensions overrides.",
-                         Trie(database.extensions, 8), "u8", runs=True)
+    for name, description, values in (
+            ("primary_script", "Script by scalar.", database.script),
+            ("extension_set", "Script_Extensions overrides.", database.extensions)):
+        trie = Trie(values, 8)
+        lines += render_trie(name, description, trie, "u8")
+        # For long runs above the dense prefix keep only the high stages.
+        lines += render_runs(name, trie, minimum=2)
+    lines += ["", "--  One bit at the end of each run of equal Script and",
+              "--  Script_Extensions in the first 16K scalars."]
+    masks = [0] * 512
+    for i in range(16384):
+        if (database.script[i] != database.script[i + 1] or
+                database.extensions[i] != database.extensions[i + 1]):
+            masks[i >> 5] |= 1 << (i & 31)
+    blocks, index = dedupe(masks, 1)
+    lines += array("script_end_index", unsigned(width(len(blocks))), index)
+    lines += array("script_end_bits", "u32", [b[0] for b in blocks], True)
     # The first N singleton sets give the default Script_Extensions.
     offsets, pool = [0], []
     for group in ([(i + 1,) for i in range(len(database.script_names))]
@@ -908,6 +926,13 @@ def render(database, version=VERSION, url=URL, sha256=SHA256):
                          runs=True)
 
     numbers, table, specials = case_records(database)
+    lines += ["", "--  Direct case records for two-byte UTF-8."]
+    lines += array("case_low", unsigned(width(len(table))), numbers[:2048])
+    lines += ["", "--  Combining Diacritical Marks, class and canonical",
+              "--  decomposition flag (256 when decomposition is needed)."]
+    lines += array("mark_class", "u16", [
+        database.combining[i] if database.decomposed(i, False) == [i] else 256
+        for i in range(0x300, 0x370)])
     lines += render_trie("case_code",
                          "Each scalar's case record, an index of the"
                          " `case_` arrays.",

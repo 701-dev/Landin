@@ -291,6 +291,16 @@ add_orbit: (provider: type is mem.allocator,
             inout set: vec.list(scalar_range), memory: provider,
             source: unicode_source, scalar: u32, inside: scalar_range)
            -> none ! mem.out_of_memory =
+    --  Among ASCII letters only K and S have non-ASCII partners
+    --  (Kelvin sign and long s) in Unicode simple folding.
+    lower: u32 = scalar | 32
+    if regex_kernels and lower >= 97 and lower <= 122 and lower <> 107 and lower <> 115 then
+        partner: u32 = scalar ^ 32
+        if partner < inside.low or partner > inside.high then
+            try add_range(set, memory, partner, partner)
+        end if
+        return
+    end if
     folded: u32 = source.fold(scalar)
     mut found: [8]u32 = zeroed
     mut count: usize = 0

@@ -169,6 +169,7 @@ regex_value: type = struct
     source: unicode_source
     anchored: bool
     captured: usize
+    runs: bool
 end regex_value
 
 --- A match: the text from `begins` to `ends`, positions of the text
@@ -206,8 +207,17 @@ public compile_with: (provider: type is mem.allocator, memory: provider,
               names: vec.new(item: group_name),
               name_bytes: vec.new(item: u8), pike: new_pike_cache(),
               source: settings.unicode, anchored: settings.anchored,
-              captured: 0)
+              captured: 0, runs: false)
     undo release_parts(result, erased)
+    --  At most 31 steps, even allowing the ordinary compiler's holes,
+    --  saves and unanchored prefix, fit in 512 instructions and edges.
+    if regex_kernels and settings.engine == automatic and settings.size_limit >= 512
+      and settings.cache_size > 0 and try compile_runs(result.forward, erased, tree) then
+        result.runs = true
+        result.pike.slot_count = usize(tree.groups) * 2
+        try vec.push_copies(result.pike.found, erased, result.pike.slot_count, unset)
+        return
+    end if
     try compile_program(result.forward, erased, tree, false,
                         settings.size_limit)
     --  The other engines are reached through the options' table, so that
@@ -266,6 +276,7 @@ release_parts: (inout expression: regex_value, memory: any mem.allocator)
     vec.release(expression.names, memory)
     vec.release(expression.name_bytes, memory)
     release_pike_cache(expression.pike, memory)
+    expression.runs = false
     expression.groups = 0
     expression.captured = 0
 end release_parts
@@ -390,6 +401,15 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
     end if
     width: usize = if wanted < expression.pike.slot_count then wanted
                    else expression.pike.slot_count end if
+    if expression.runs then
+        mut read: u64 = 0
+        matched = search_runs(vec.used(expression.forward.insts), bytes, start,
+                              expression.anchored, vec.used(expression.pike.found),
+                              read)
+        expression.scanned += read
+        if matched then expression.captured = width end if
+        return
+    end if
     engines: engine_set = expression.engines
     if expression.anchored and width > 2 and expression.pass_table.usable then
         matched = engines.pass(addr expression.pass_table, expression.source,
@@ -979,3 +999,51 @@ unicode_script_run: (scalar: u32, code: u8, extended: bool)
         held = unicode.script(scalar) == code
     end if
 end unicode_script_run
+
+--  A failed candidate rules out the rest of its first run too. Starting
+--  later in it would find the very same separator and suffix. For any
+--  one step the runs it reads at successive candidates are disjoint.
+search_runs: (steps: []inst, bytes: []u8, start: usize, anchored: bool,
+              slots: []mut usize, inout work: u64) -> (matched: bool) =
+    matched = false
+    first: inst = steps[0]
+    mut at: usize = start
+    while at < lenof bytes do
+        if not anchored then
+            while at < lenof bytes and (bytes[at] < first.low or bytes[at] > first.high) do
+                inc at
+            end while
+        end if
+        begin_at: usize = at
+        mut next: usize = at
+        mut index: usize = 0
+        while index < lenof steps do
+            step: inst = steps[index]
+            run: usize = at
+            while at < lenof bytes and bytes[at] >= step.low and bytes[at] <= step.high do
+                inc at
+            end while
+            break when at == run
+            if index == 0 then next = at end if
+            if step.arg <> 0 then
+                slots[usize(step.arg)] = run
+                slots[usize(step.arg) + 1] = at
+            end if
+            inc index
+            if index == lenof steps then
+                slots[0] = begin_at
+                slots[1] = at
+                work += u64(at - start)
+                matched = true
+                return
+            end if
+            break when at == lenof bytes or bytes[at] <> steps[index].low
+            inc at
+            inc index
+        end while
+        break when anchored or next == lenof bytes
+        work += u64(at - next)
+        at = next
+    end while
+    work += u64(at - start)
+end search_runs
