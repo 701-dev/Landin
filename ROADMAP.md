@@ -3960,13 +3960,19 @@ firmware selection and documentation findings. Gate run 51297489569 passed.
 
 ### R33.360 — Address configuration and reliable streams
 
-Status: active
+Status: complete
 Depends on: R33.250
 
 Add ARP, DHCP and TCP to the embedded provider with explicit buffer limits.
 
 Exit evidence: acquire a lease and exchange a stream with a hosted peer,
 replay lost packets and lease expiry, and measure board RAM and image size.
+
+Done: `core/net/ethernet` acquires a DHCPv4 lease, resolves a neighbour
+with ARP and opens a TCP stream with one 256-byte segment in flight.
+A hosted Python peer checks 53 exchanges including loss, duplicates,
+partial acknowledgements, sequence wrap and expiry. The Pico probe links
+in 11,524 bytes of flash and 2,208 bytes of static RAM before stack.
 
 ### R33 gate
 
