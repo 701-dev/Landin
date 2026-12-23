@@ -3921,7 +3921,7 @@ Gate 51341878197 and boards 51341885506 passed.
 
 ### R33.346 — Portable compute dispatch
 
-Status: planned
+Status: complete
 Depends on: R33.343, R33.344
 
 Expose compute pipelines, storage buffers, workgroup limits and dispatch
@@ -3932,6 +3932,13 @@ implementation. Never silently move a workload between devices.
 Exit evidence: run a vector transform and reduction on a native GPU and
 browser WebGPU. Compare with CPU results for empty and partial groups,
 reject excessive dispatches and distinguish transfer from execution time.
+
+Done: [Windowless compute](examples/gpu/README.md#windowless-compute)
+kept one buffer across two WGSL dispatches. Metal on Apple M1 Pro,
+Vulkan on llvmpipe and Chromium WebGPU on SwiftShader matched the Landin
+CPU path for empty, full and partial groups and rejected excessive work.
+Flushing deferred writes before the first wait separated upload from
+execution and readback.
 
 ### R33.347 — Accelerated numerical and image operations
 

@@ -1,0 +1,50 @@
+-- One storage binding, with the sum followed by the vector.
+public limits: type = struct
+    groups: u32
+    width: u32
+    words: u32
+end limits
+
+public pipeline: type = struct
+    entry: u32
+    width: u32
+end pipeline
+
+public transform: pipeline = (entry: 1, width: 64)
+public reduce: pipeline = (entry: 2, width: 64)
+
+-- One allocation per stream. The host keeps it alive until release.
+public storage: type = struct
+    count: u32
+end storage
+
+public command: type = struct
+    entry: u32
+    groups: u32
+end command
+
+-- Pipeline entries start at one. Transfer and fence commands carry no groups.
+public upload: command = (entry: 4294967295, groups: 0)
+public wait: command = (entry: 4294967294, groups: 0)
+public read: command = (entry: 4294967293, groups: 0)
+
+-- Zero entry means refusal. Zero groups is a successful empty dispatch.
+public dispatch: (caps: limits, kernel: pipeline, buffer: storage) -> (call: command) =
+    call = zeroed
+    count := buffer.count
+    return when kernel.entry == 0 or kernel.entry >= read.entry
+    return when kernel.width == 0 or kernel.width > caps.width or count >= caps.words
+    mut groups := count / kernel.width
+    if count % kernel.width <> 0 then groups = groups + 1 end if
+    return when groups > caps.groups
+    call = (entry: kernel.entry, groups: groups)
+end dispatch
+
+public cpu: (data: []mut u32) -> none =
+    return when lenof data == 0
+    data[0] = 0
+    for i in usize(1)..<lenof data do
+        data[i] = data[i] *% 3 +% 1
+        data[0] = data[0] +% data[i]
+    end for
+end cpu

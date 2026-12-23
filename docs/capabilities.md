@@ -1321,6 +1321,10 @@ module, and no `core` module is in an import cycle or reaches half of
   A clipped tile draws to both a resizable surface and a capture on
   macOS Metal, Linux Vulkan and OpenGL, and Windows Direct3D 12.
   Only the Metal run used hardware acceleration.
+  The [windowless compute example](../examples/gpu/README.md#windowless-compute)
+  keeps a vector on one device across transform and reduction calls.
+  The same Landin dispatches run on Metal, Vulkan and browser WebGPU,
+  with explicit transfers, queue waits and a separate CPU implementation.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.

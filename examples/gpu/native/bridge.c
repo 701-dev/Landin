@@ -58,7 +58,7 @@ void gpu_close(uintptr_t handle) {
 }
 
 static uintptr_t open_device(const char *path, WGPUBackendType backend,
-                             const WGPUChainedStruct *window) {
+                             const WGPUChainedStruct *window, WGPUShaderModule *compute) {
     char code[4096];
     FILE *file = fopen(path, "rb");
     if (!file) return 0;
@@ -141,6 +141,10 @@ static uintptr_t open_device(const char *path, WGPUBackendType backend,
         wgpuShaderModuleRelease(shader);
         goto failed;
     }
+    if (compute) {
+        *compute = shader;
+        return (uintptr_t)c;
+    }
     WGPUBlendState over = {
         .color = {WGPUBlendOperation_Add, WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_OneMinusSrcAlpha},
         .alpha = {WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_OneMinusSrcAlpha}
@@ -167,7 +171,7 @@ failed:
 }
 
 uintptr_t gpu_open(void) {
-    return open_device("quad.wgsl", WGPUBackendType_Vulkan, NULL);
+    return open_device("quad.wgsl", WGPUBackendType_Vulkan, NULL, NULL);
 }
 
 static void release_target(Context *c) {
@@ -325,7 +329,7 @@ uint32_t gpu_read(uintptr_t handle, uint8_t *rgba) {
 // The surface test retains the uploaded texture across resize and renders
 // the same pass to a readable image even on display-only swap chains.
 uintptr_t surface_open(WGPUBackendType backend, const WGPUChainedStruct *window) {
-    return open_device("tile.wgsl", backend, window);
+    return open_device("tile.wgsl", backend, window, NULL);
 }
 
 uint32_t paint(uintptr_t handle, uint32_t w, uint32_t h,
@@ -366,4 +370,20 @@ uint32_t paint(uintptr_t handle, uint32_t w, uint32_t h,
     } else ok = 0;
     release_target(c);
     return ok;
+}
+
+// The caller owns the module and borrows the device and queue until close.
+uintptr_t compute_open(const char *path, WGPUBackendType backend, WGPUDevice *device,
+                       WGPUQueue *queue, WGPUShaderModule *shader) {
+    Context *c = (Context *)open_device(path, backend, NULL, shader);
+    if (!c) return 0;
+    *device = c->device;
+    *queue = c->queue;
+    return (uintptr_t)c;
+}
+
+int compute_wait(uintptr_t handle) {
+    Context *c = (Context *)handle;
+    wgpuDevicePoll(c->device, 1, NULL);
+    return !c->failed;
 }
