@@ -311,11 +311,13 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
             if lenof input - at >= 64 then
                 --  The counted loop over slices lets the backend XOR
                 --  full vectors where the selected level allows it.
-                raw: ptr [64]u8 = ptr(usize(addr v))
-                words := raw.val[0..<64]
-                source := input[at..<at + 64]
-                dest := output[at..<at + 64]
-                for j in usize(0)..<64 do
+                src: ptr [8]u64 = ptr(usize(addr input[at]))
+                dst: ptr mut [8]u64 = ptr(usize(addr output[at]))
+                raw: ptr [8]u64 = ptr(usize(addr v))
+                words := raw.val[0..<8]
+                source := src.val[0..<8]
+                dest := dst.val[0..<8]
+                for j in usize(0)..<8 do
                     dest[j] = source[j] ^ words[j]
                 end for
                 at = at + 64
