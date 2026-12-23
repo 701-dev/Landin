@@ -81,7 +81,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/mem`, `core/msgpack`, `core/net` with its submodule `core/net/ethernet`, `core/panic`, `core/pixels`, `core/png`, `core/pool`, `core/protobuf`, `core/qoi`, `core/random`,
 `core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text` with its submodule
 `core/text/locations`, `core/time`, `core/tls`, `core/toml`,
-`core/tree`, `core/vec`, `core/x509`, `core/yaml`, `core/zip` and `core/zone`. The numerical methods, and the
+`core/tree`, `core/vec`, `core/window`, `core/x509`, `core/yaml`, `core/zip` and `core/zone`. The numerical methods, and the
 complex and fixed-point numbers they use, are freestanding too and are
 available wherever `core` is, under `numeric` (D4340): `numeric/audio`, `numeric/calculus`,
 `numeric/complex`, `numeric/dense`, `numeric/distribution`, `numeric/filter`,

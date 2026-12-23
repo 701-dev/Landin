@@ -187,6 +187,7 @@ it names.
 | --- | --- |
 | projects and packages | [starting a project](docs/starting.md), then [the manual's project commands](docs/refine.md#projects-and-packages) |
 | audio | [Stream PCM WAV](docs/library.md#numericaudio) through filters, resample, mix voices and schedule MIDI |
+| windows | [Present a software image](docs/library.md#corewindow) in an AppKit window or browser canvas, or replay the same input headlessly |
 | images | Read and write [PNG](docs/library.md#corepng), [BMP](docs/library.md#corebmp), [JPEG](docs/library.md#corejpeg) and [QOI](docs/library.md#coreqoi), [crop, resize and convert pixels](docs/library.md#corepixels), and [draw clipped paths, images and masks](docs/library.md#coregraphics) |
 | compression | [ZIP archives](docs/library.md#corezip), [DEFLATE, zlib and gzip](docs/library.md#corecompress) and hosted [Zstandard and LZ4](docs/library.md#hostedframes) with output limits |
 | data formats | readers and writers that the formats share within each one's limits, [`core/data`](docs/library.md#coredata), streaming values or keeping a tree in storage you supply, with [JSON](docs/library.md#corejson), [XML](docs/library.md#coredataxml), [TOML](docs/library.md#coretoml), [CSV](docs/library.md#corecsv), [CBOR](docs/library.md#corecbor), [MessagePack](docs/library.md#coremsgpack) and [YAML block input](docs/library.md#coreyaml), plus [Protocol Buffers wire fields](docs/library.md#coreprotobuf); fixed-width and variable-length (LEB128) integers in [`core/bits`](docs/library.md#corebits) |
