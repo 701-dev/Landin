@@ -2,7 +2,7 @@
 """Exact cycle counts of the cryptography on the boards, over secrets.
 
     python3 scripts/crypto/boards.py build --refine REFINE --output NEW_DIRECTORY
-        [--board BOARD ...] [--sets N] [--seed SEED]
+        [--board BOARD ...] [--sets N] [--seed SEED] [--hazard3-level LEVEL]
     python3 scripts/crypto/boards.py remote --bundle BUNDLE --output NEW_DIRECTORY
         [--board BOARD ...] [--repeat N] [-- board options]
     python3 scripts/crypto/boards.py run --bundle BUNDLE --board BOARD --output NEW_DIRECTORY
