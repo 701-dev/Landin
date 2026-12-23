@@ -909,6 +909,10 @@ def main(argv=None):
         return 0
     rows, failures = matrix(refine, args.target, args.level, args.profile, args.inventory,
                             args.routine, args.jobs, out=lambda line: print(line, flush=True))
+    if not any(count for count, _ in rows.values()):
+        print("no routines selected: check the target, level, inventory and routine filters",
+              file=sys.stderr)
+        return 1
     print(table(rows, args.profile))
     if failures:
         print(f"{failures} routine(s) failed or could not be checked")

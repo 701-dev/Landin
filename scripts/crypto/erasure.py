@@ -3,8 +3,8 @@
 
     python3 scripts/crypto/erasure.py write
     python3 scripts/crypto/erasure.py check
-    python3 scripts/crypto/erasure.py [--refine REFINE] report [--target T ...]
-    python3 scripts/crypto/erasure.py [--refine REFINE] control
+    python3 scripts/crypto/erasure.py [--refine REFINE] report [--target T ...] [--level L | --accelerated]
+    python3 scripts/crypto/erasure.py [--refine REFINE] control [--level L | --accelerated]
 
 Each family below is one runtime fixture, `crypto-erasure-FAMILY`.  Its
 program paints the stack below a probe, calls one public entry with
@@ -50,6 +50,30 @@ TARGETS = ("linux-x86-64", "linux-arm64", "linux-rv64", "darwin-arm64",
            "cortex-m0", "rv32", "xtensa")
 HOSTED = {"linux-x86-64": [], "linux-arm64": ["qemu-aarch64"],
           "linux-rv64": ["qemu-riscv64"]}
+ACCELERATED = (("linux-x86-64", "x86-64-v3-crypto"),
+               ("linux-arm64", "armv8-a+crypto"),
+               ("linux-arm64", "armv8-a+crypto+sha3"),
+               ("linux-rv64", "rv64gc_zkn"),
+               ("linux-rv64", "rv64gcv_zvkn"))
+
+
+def configurations(args):
+    targets = getattr(args, "target", None)
+    if getattr(args, "accelerated", False):
+        return [(t, level) for t, level in ACCELERATED if not targets or t in targets]
+    level = getattr(args, "level", None)
+    if level:
+        if __package__:
+            from .machine_flow import LEVELS
+        else:
+            from machine_flow import LEVELS
+        matches = [t for t in HOSTED if level in LEVELS[t]]
+        if not matches or (targets and set(targets) != set(matches)):
+            raise ValueError(f"{level}: expected a level of the selected hosted Linux target")
+        return [(t, level) for t in matches]
+    return [(t, None) for t in targets or HOSTED]
+
+
 #  A residue is sixteen bytes in a row of a secret: two u64 or four u32
 #  words, more than one spilled scalar.  The report also prints the
 #  eight-byte matches, which a single spilled word makes.
@@ -1270,12 +1294,14 @@ def check(_args):
     return 0
 
 
-def compile_run(refine, source, target, profile, work, library=None):
+def compile_run(refine, source, target, profile, work, library=None, level=None):
     """Compile SOURCE for TARGET at PROFILE and run it; (status, output)."""
     optimize, specialize = profile.split("/")
     exe = Path(work) / f"{source.parent.name}-{target}-{optimize}-{specialize}"
     command = [str(refine), "compile", "-q", "--target", target, "--optimize", optimize,
                "--specialize", specialize, "--root", str(source.parent), "-o", str(exe)]
+    if level:
+        command.append("--level=" + level)
     if library:
         command += ["--library", str(library)]
     built = subprocess.run(command + [str(source)], cwd=ROOT,
@@ -1283,17 +1309,20 @@ def compile_run(refine, source, target, profile, work, library=None):
     if built.returncode != 0:
         raise RuntimeError(f"{source} does not compile for {target} at {profile}:\n"
                            + built.stdout.decode())
-    done = subprocess.run(HOSTED[target] + [str(exe)], stdout=subprocess.PIPE,
+    runner = HOSTED[target]
+    if level and runner:
+        runner = runner + ["-cpu", "max"]
+    done = subprocess.run(runner + [str(exe)], stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=600)
     return done.returncode, done.stdout.decode()
 
 
-def report_rows(refine, family, target, profile, work, library=None):
+def report_rows(refine, family, target, profile, work, library=None, level=None):
     directory = Path(work) / f"report-{family.name}"
     directory.mkdir(exist_ok=True)
     source = directory / "main.ldn"
     source.write_text(generate(family, report=True))
-    status, text = compile_run(refine, source, target, profile, work, library)
+    status, text = compile_run(refine, source, target, profile, work, library, level)
     if status == 3:
         raise RuntimeError(f"{family.name} report on {target} {profile} found more matches "
                            "than it records; the report would be partial")
@@ -1318,13 +1347,14 @@ def report_rows(refine, family, target, profile, work, library=None):
 
 def report(args):
     failed = False
-    print("| family | target | profile | entry | secret | where |")
-    print("|---|---|---|---|---|---|")
+    configs = configurations(args)
+    print("| family | target | level | profile | entry | secret | where |")
+    print("|---|---|---|---|---|---|---|")
     with tempfile.TemporaryDirectory(prefix="landin-erasure-") as work:
         for family in families():
-            for target in args.target or HOSTED:
+            for target, level in configs:
                 for profile in PROFILES:
-                    rows = report_rows(args.refine, family, target, profile, work, ROOT)
+                    rows = report_rows(args.refine, family, target, profile, work, ROOT, level)
                     #  The control counts only as a contiguous copy in the
                     #  region; a floor failure fails whichever entry it is.
                     if not any(r[0] == "control" and r[2].startswith("copy in the region")
@@ -1333,7 +1363,7 @@ def report(args):
                         rows.append(("control", "-", "NOT FOUND"))
                     others = [r for r in rows if r[0] != "control" or r[1] == "-"]
                     for row in rows if args.all else others or [("every entry", "-", "clean")]:
-                        print(f"| {family.name} | {target} | {profile} | " + " | ".join(row) + " |")
+                        print(f"| {family.name} | {target} | {level or 'default'} | {profile} | " + " | ".join(row) + " |")
                     failed = failed or any(target != "linux-rv64" or not r[2].startswith("spilled")
                                            for r in others)
     return 1 if failed else 0
@@ -1359,6 +1389,17 @@ CONTROLS = (
 
 
 def control(args):
+    # The batch runs natively. Cross-level checks explicitly select the
+    # targets whose toolchains and QEMU runners the development shell has.
+    configs = (configurations(args) if getattr(args, "level", None)
+               or getattr(args, "accelerated", False) or getattr(args, "target", None)
+               else [("linux-x86-64", None)])
+    for target, level in configs:
+        control_at(args.refine, target, level)
+    return 0
+
+
+def control_at(refine, target, level):
     found, total = [], 0
     with tempfile.TemporaryDirectory(prefix="landin-erasure-control-") as work:
         for n, (path, line, name, label) in enumerate(CONTROLS):
@@ -1382,7 +1423,7 @@ def control(args):
                               for m in family.imports]
             seen = 0
             for profile in PROFILES:
-                rows = report_rows(args.refine, family, "linux-x86-64", profile, work, library)
+                rows = report_rows(refine, family, target, profile, work, library, level)
                 hits = [r for r in rows if r[0] != "control" and r[1].startswith(label)
                         and r[2].startswith("copy")]
                 seen += bool(hits)
@@ -1395,6 +1436,7 @@ def control(args):
                 raise RuntimeError(f"removing {line.strip()!r} from {path} left nothing "
                                    "the scan found at any profile")
             total += seen
+    print(target, level or "default")
     print("\n".join(found))
     print(f"erasure controls found: {total} of {len(CONTROLS) * len(PROFILES)} profiles, "
           f"each of {len(CONTROLS)} at one at least")
@@ -1413,10 +1455,19 @@ def main(argv=None):
     sub.add_parser("write", help="regenerate the fixtures")
     sub.add_parser("check", help="fail when a fixture differs from the generator's")
     one = sub.add_parser("report", help="print every match on the hosted Linux targets")
-    one.add_argument("--target", action="append", choices=tuple(HOSTED))
     one.add_argument("--all", action="store_true", help="print the control's matches too")
-    sub.add_parser("control", help="remove each named wipe and require the scan to find it")
+    removed = sub.add_parser("control", help="remove each named wipe and require the scan to find it")
+    for command in (one, removed):
+        command.add_argument("--target", action="append", choices=tuple(HOSTED))
+        selection = command.add_mutually_exclusive_group()
+        selection.add_argument("--level", help="compile and run at this hosted CPU level")
+        selection.add_argument("--accelerated", action="store_true", help="all opt-in crypto levels")
     args = parser.parse_args(argv)
+    if getattr(args, "level", None):
+        try:
+            configurations(args)
+        except ValueError as error:
+            parser.error(str(error))
     if args.command in ("report", "control") and args.refine is None:
         import os
         if os.environ.get("LANDIN_BUILD_TAG"):

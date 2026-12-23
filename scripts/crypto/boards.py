@@ -322,6 +322,7 @@ def run_board(args):
     run = common.Run(args.output)
     run.pace = args.pace
     result = dict(format=FORMAT, status='failed', board=board, probe=args.probe,
+                  level=manifest['boards'][board]['level'],
                   repeat=args.repeat, compiler=manifest['compiler'], seed=manifest['seed'], images=[])
     began = time.monotonic()
     lock = common.rig_lock('crypto boards.py %s' % board)
@@ -482,7 +483,7 @@ def judge(args):
                 ok = kind != 'secret'
                 if not ok:
                     problems.append('%s %s depends on the secret: %s' % (board, operation, detail))
-            rows.append(dict(board=board, operation=operation,
+            rows.append(dict(board=board, level=result.get('level'), operation=operation,
                              secrets=sum(len(one['image']['secrets']) for one in found),
                              loads=len(found[0]['counts']), counter=found[0]['image']['counter'],
                              clock=clock, verdict=kind, passed=ok, detail=detail))

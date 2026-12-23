@@ -339,15 +339,19 @@ def decode(line):
         return ops
     if mn in ("vpbroadcastb", "punpcklbw", "pshuflw", "pshufd", "vpbroadcastd",
               "vpbroadcastq", "pxor", "vpxor", "punpcklqdq", "vinserti128"):
-        regs_ = [o for o in operands if o[0] == "reg"]
+        d = operands[-1]
+        # PXOR reads its destination. VPXOR has two explicit sources,
+        # independent of the destination. A memory source never cancels.
+        if mn in ("pxor", "vpxor"):
+            a, b = operands if mn == "pxor" else operands[:-1]
+            if a[0] == "reg" and a == b:
+                return [M.Op("set", dst=d[1], extra={"value": M.const(0)})]
+        # VINSERTI128 still inserts only a 128-bit memory operand.
+        source_bits = d[2] if mn == "vpxor" else 128
         srcs = []
         for o in operands[:-1]:
             if o[0] in ("reg", "mem"):
-                srcs.append(src_value(o, ops, 128, T))
-        d = operands[-1]
-        if mn in ("pxor", "vpxor") and len({o[1] for o in operands if o[0] == "reg"}) == 1:
-            ops.append(M.Op("set", dst=d[1], extra={"value": M.const(0)}))
-            return ops
+                srcs.append(src_value(o, ops, source_bits, T))
         ops.append(M.Op("alu", dst=d[1], srcs=tuple(srcs + ([d[1]] if mn.startswith("p") else [])),
                         detail="vector"))
         return ops
