@@ -212,7 +212,7 @@ public compile_with: (provider: type is mem.allocator, memory: provider,
     --  At most 31 steps, even allowing the ordinary compiler's holes,
     --  saves and unanchored prefix, fit in 512 instructions and edges.
     if regex_kernels and settings.engine == automatic and settings.size_limit >= 512
-      and settings.cache_size > 0 and try compile_runs(result.forward, erased, tree) then
+      and try settings.engines.runs(result.forward, erased, tree) then
         result.runs = true
         result.pike.slot_count = usize(tree.groups) * 2
         try vec.push_copies(result.pike.found, erased, result.pike.slot_count, unset)
@@ -292,17 +292,18 @@ end fallbacks
 --- A measure of the work the pattern's searches have done since it was
 --- compiled: the threads the Pike VM stepped, the bytes the DFAs read and
 --- the instructions their new states reached, and the bytes the
---- prefilter and the one-pass DFA read.  A search's work grows at most
+--- prefilter, the run scanner and the one-pass DFA read.  A search's work grows at most
 --- linearly with the text, which is what the tests hold it to.
 public work: (expression: regex) -> (steps: u64) =
     steps = expression.pike.work + expression.forward_dfa.work
             + expression.backward_dfa.work + expression.scanned
 end work
 
---- Which engines `compile` prepared for the pattern beside the Pike VM:
+--- Which optional engines `compile` prepared for the pattern:
 --- the lazy DFA, whose cache the options' size allowed; the one-pass DFA,
 --- for a one-pass pattern with groups; and the literal prefilter, for a
 --- pattern every match of which begins with one of a few literals.
+--- A direct scan of ASCII runs needs none of these three.
 public prepared: (expression: regex)
                  -> (lazy: bool, one_pass: bool, literals: bool) =
     lazy = expression.forward_dfa.usable
@@ -401,11 +402,11 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
     end if
     width: usize = if wanted < expression.pike.slot_count then wanted
                    else expression.pike.slot_count end if
-    if expression.runs then
+    if regex_kernels and expression.runs then
         mut read: u64 = 0
-        matched = search_runs(vec.used(expression.forward.insts), bytes, start,
-                              expression.anchored, vec.used(expression.pike.found),
-                              read)
+        matched = expression.engines.scan(vec.used(expression.forward.insts), bytes, start,
+                                          expression.anchored, vec.used(expression.pike.found),
+                                          read)
         expression.scanned += read
         if matched then expression.captured = width end if
         return
@@ -742,6 +743,10 @@ end found_span
 --  literals and one-pass table through read-only pointers so a walk
 --  need not copy each of them for each match.
 engine_set: type = struct
+    runs: (inout code: program, memory: any mem.allocator, tree: hir)
+          -> (usable: bool) ! mem.out_of_memory
+    scan: (steps: []inst, bytes: []u8, start: usize, anchored: bool,
+           slots: []mut usize, inout work: u64) -> (matched: bool)
     size_dfa: (memory: any mem.allocator, inout expression: regex_value,
                tree: hir, budget: usize, limit: usize)
               -> none ! build_failure
@@ -765,14 +770,17 @@ engine_set: type = struct
 end engine_set
 
 every_engine: () -> (engines: engine_set) =
-    engines = (size_dfa: erased_size_dfa, one_pass: erased_one_pass,
+    engines = (runs: if regex_kernels then compile_runs else no_runs end if,
+               scan: if regex_kernels then search_runs else no_scan end if,
+               size_dfa: erased_size_dfa, one_pass: erased_one_pass,
                literals: erased_literals, forward: dfa_forward,
                reverse: dfa_reverse, pass: one_pass_search,
                literal: next_literal)
 end every_engine
 
 no_engines: () -> (engines: engine_set) =
-    engines = (size_dfa: no_size_dfa, one_pass: no_one_pass,
+    engines = (runs: no_runs, scan: no_scan,
+               size_dfa: no_size_dfa, one_pass: no_one_pass,
                literals: no_literals, forward: no_forward,
                reverse: no_reverse, pass: no_pass, literal: no_literal)
 end no_engines
@@ -1047,3 +1055,22 @@ search_runs: (steps: []inst, bytes: []u8, start: usize, anchored: bool,
     end while
     work += u64(at - start)
 end search_runs
+
+no_runs: (inout code: program, memory: any mem.allocator, tree: hir)
+         -> (usable: bool) ! mem.out_of_memory =
+    _ = code
+    _ = memory
+    _ = tree
+    usable = false
+end no_runs
+
+no_scan: (steps: []inst, bytes: []u8, start: usize, anchored: bool,
+          slots: []mut usize, inout work: u64) -> (matched: bool) =
+    _ = steps
+    _ = bytes
+    _ = start
+    _ = anchored
+    _ = slots
+    _ = work
+    matched = false
+end no_scan

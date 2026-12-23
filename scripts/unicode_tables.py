@@ -852,6 +852,16 @@ def constants(prefix, values, comment):
     return lines
 
 
+def script_boundaries(database):
+    """Deduplicate 32-scalar masks of joint Script and extension run ends."""
+    masks = [0] * 512
+    for i in range(16384):
+        if (database.script[i] != database.script[i + 1] or
+                database.extensions[i] != database.extensions[i + 1]):
+            masks[i >> 5] |= 1 << (i & 31)
+    return dedupe(masks, 1)
+
+
 def render_scripts(database):
     """Keep the generated source pages within the library browser's limit."""
     lines = HEADER.format(version=VERSION, url=URL,
@@ -865,12 +875,7 @@ def render_scripts(database):
         lines += render_runs(name, trie, minimum=2)
     lines += ["", "--  One bit at the end of each run of equal Script and",
               "--  Script_Extensions in the first 16K scalars."]
-    masks = [0] * 512
-    for i in range(16384):
-        if (database.script[i] != database.script[i + 1] or
-                database.extensions[i] != database.extensions[i + 1]):
-            masks[i >> 5] |= 1 << (i & 31)
-    blocks, index = dedupe(masks, 1)
+    blocks, index = script_boundaries(database)
     lines += array("script_end_index", unsigned(width(len(blocks))), index)
     lines += array("script_end_bits", "u32", [b[0] for b in blocks], True)
     # The first N singleton sets give the default Script_Extensions.
@@ -1133,8 +1138,17 @@ def sizes(database):
     report["soft_dotted"] = 4 * len(database.soft_dotted)
     report["tailored"] = 4 * TAILORED_WORDS * len(database.tailored)
     report["turkic"] = 8 * len(database.fold_turkic)
-    report["script"] = Trie(database.script, 8).size
-    report["extensions"] = Trie(database.extensions, 8).size
+    report["case_low"] = 2048 * width(len(table)) // 8
+    report["mark_class"] = 112 * 2
+    primary = Trie(database.script, 8)
+    extensions = Trie(database.extensions, 8)
+    report["script"] = primary.size
+    report["extensions"] = extensions.size
+    blocks, index = script_boundaries(database)
+    report["script_runs"] = (len(index) * width(len(blocks)) // 8
+                             + len(blocks) * 4
+                             + sum(len(stage) for trie in (primary, extensions)
+                                   for stage in trie.uniform()[2:]))
     report["script_pool"] = (len(database.script_names)
                              + sum(map(len, database.script_sets))
                              + 2 * (len(database.script_names)
