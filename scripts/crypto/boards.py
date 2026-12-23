@@ -164,8 +164,15 @@ def counter_files(board):
     return [str(ROOT / board_timing.COUNTERS / (board + '.ldn')), str(HERE / 'plain.ldn')]
 
 
-def compile_command(refine, board, operation, secrets_file, emit, output):
+def configuration(board, hazard3_level):
     target, level = board_timing.BOARDS[board]
+    if board == 'rp2350_hazard3' and hazard3_level:
+        level = hazard3_level
+    return target, level
+
+
+def compile_command(refine, board, operation, secrets_file, emit, output, hazard3_level=None):
+    target, level = configuration(board, hazard3_level)
     return [str(refine), 'compile', '--library=' + str(ROOT), '--root=' + str(ROOT / 'devices'),
             '--root=' + str(ROOT / 'devices/generated'), str(HERE / 'loop.ldn'),
             str(HERE / (operation + '.ldn')), str(secrets_file), *counter_files(board),
@@ -201,7 +208,7 @@ def build(args):
     host.mkdir(parents=True)
     library = host_library(refine, host)
     for board in args.board or board_timing.BOARDS:
-        target, level = board_timing.BOARDS[board]
+        target, level = configuration(board, args.hazard3_level)
         work = output / 'work' / board
         work.mkdir(parents=True)
         script = []
@@ -217,7 +224,8 @@ def build(args):
                                    or board in board_timing.INSTRUCTION_RAM):
                     derived = work / 'derived.ld'
                     run.command('linker-script-' + board, compile_command(
-                        refine, board, operation, source, 'linker-script', derived), timeout=300)
+                        refine, board, operation, source, 'linker-script', derived, args.hazard3_level),
+                        timeout=300)
                     placed = output / 'scripts' / (board + '.ld')
                     placed.parent.mkdir(parents=True, exist_ok=True)
                     placed.write_text(linker_script(board, derived.read_text()))
@@ -225,7 +233,7 @@ def build(args):
                 stem = '%s-%d' % (operation, index)
                 elf = work / (stem + '.elf')
                 run.command('compile-%s-%s' % (board, stem), [
-                    *compile_command(refine, board, operation, source, 'exe', elf), *script],
+                    *compile_command(refine, board, operation, source, 'exe', elf, args.hazard3_level), *script],
                     timeout=600)
                 common.validate_ram_image(elf, board)
                 why = board_timing.refused(board, elf)
@@ -553,6 +561,8 @@ def main(argv=None):
     common.refine_argument(made, required=True)
     made.add_argument('--output', type=Path, required=True, help='a new directory')
     made.add_argument('--board', choices=board_timing.BOARDS, action='append')
+    made.add_argument('--hazard3-level', choices=('rv32imac', 'rv32imac_zbb_zbkb'),
+                      help='CPU level for rp2350_hazard3 only (default: rv32imac)')
     made.add_argument('--sets', type=int, default=2, help='sets of eight secrets an operation')
     made.add_argument('--seed', default=SEED)
     timed = commands.add_parser('run', help="time one port's images, on the rig host")

@@ -276,7 +276,9 @@ runs only.
 | `armv8-a+crypto` | 265.84 / 363.34 | 114.43 / 135.94 | 209.53 / 333.96 |
 | `armv8-a+crypto+sha3` | 266.06 / 359.43 | 114.36 / 135.98 | 211.06 / 333.82 |
 
-For the Hazard3 RAM images from `scripts/crypto/boards.py`, set zero,
+For the Hazard3 RAM images, run `scripts/crypto/boards.py build` with
+`--board rp2350_hazard3` and once more with
+`--hazard3-level rv32imac_zbb_zbkb` in a second directory. For set zero,
 GNU size reports 8,694 text bytes for ChaCha seal at `rv32imac` and
 8,666 at `rv32imac_zbb_zbkb`. GCM seal takes 9,350 and 9,326 bytes.
 Both images in each pair have 8 bytes of data and 260 bytes of BSS.
