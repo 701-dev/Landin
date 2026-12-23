@@ -22,7 +22,9 @@ uint32_t metal_blit(uintptr_t queue, uintptr_t buffer, size_t start, size_t coun
     id<MTLBuffer> b = (__bridge id)(void *)buffer;
     if (!count || start % 4 || count % 4 || start > b.length || count > b.length - start) return 3;
     @autoreleasepool {
-        id<MTLCommandBuffer> commands = [q commandBuffer];
+        // The slot keeps b alive through the wait. Do not let driver cleanup
+        // extend its lifetime beyond the peer’s final release check.
+        id<MTLCommandBuffer> commands = [q commandBufferWithUnretainedReferences];
         id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
         if (!blit) return 4;
         [blit fillBuffer:b range:NSMakeRange(start, count) value:value];
