@@ -3769,7 +3769,7 @@ Gate run 51084799576 passed.
 
 ### R33.342 — Portable GPU interface and provider trial
 
-Status: planned
+Status: active
 Depends on: R33.150
 Review: required
 
