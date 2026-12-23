@@ -301,9 +301,6 @@ else
 end if
 
 fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
-    lanes: usize = mem.vector_bytes / 8
-    chunks: usize = 64 / mem.vector_bytes
-
     chacha_xor: (key: []u8, nonce: []u8, input: []u8, output: []mut u8) -> none =
         mut v: [16]u32 = zeroed
         mut counter: u32 = 0
@@ -312,13 +309,14 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
             counter = counter + 1
             chacha_block(v, key, nonce, counter)
             if lenof input - at >= 64 then
-                --  A full block occupies two AVX2 registers or four
-                --  NEON or SSE2 registers. Leave short tails bytewise.
-                source: ptr [chunks][lanes]u64 = ptr(usize(addr input[at]))
-                dest: ptr mut [chunks][lanes]u64 = ptr(usize(addr output[at]))
-                words: ptr [chunks][lanes]u64 = ptr(usize(addr v))
-                for j in usize(0)..<chunks do
-                    dest.val[j] = source.val[j] ^ words.val[j]
+                --  The counted loop over slices lets the backend XOR
+                --  full vectors where the selected level allows it.
+                raw: ptr [64]u8 = ptr(usize(addr v))
+                words := raw.val[0..<64]
+                source := input[at..<at + 64]
+                dest := output[at..<at + 64]
+                for j in usize(0)..<64 do
+                    dest[j] = source[j] ^ words[j]
                 end for
                 at = at + 64
             else
