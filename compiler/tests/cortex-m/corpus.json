@@ -6979,7 +6979,25 @@
     "runtime/unicode-category-runs": {
       "mode": "execute"
     },
+    "runtime/unicode-collation": {
+      "mode": "execute"
+    },
     "runtime/unicode-graphemes": {
+      "mode": "execute"
+    },
+    "runtime/unicode-lines-1": {
+      "mode": "execute"
+    },
+    "runtime/unicode-lines-2": {
+      "mode": "execute"
+    },
+    "runtime/unicode-lines-3": {
+      "mode": "execute"
+    },
+    "runtime/unicode-lines-4": {
+      "mode": "execute"
+    },
+    "runtime/unicode-lines-5": {
       "mode": "execute"
     },
     "runtime/unicode-normalization-canonical": {

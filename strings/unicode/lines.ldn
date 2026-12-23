@@ -18,7 +18,7 @@ lb_quote: (k: u8) -> (yes: bool) =
 end lb_quote
 
 lb_letter: (k: u8) -> (yes: bool) =
-    yes = k == lb_al or k == lb_dot or k == lb_hl
+    yes = k == lb_al or k == lb_dot or k == lb_hl or k == lb_alpict
 end lb_letter
 
 lb_ideo: (k: u8) -> (yes: bool) =
@@ -118,8 +118,8 @@ line_joined: (s: line_state, right: line_unit, ahead: line_unit,
     return when b == lb_ex or b == lb_cl or b == lb_cp or b == lb_sy
     return when s.nonspace == lb_op or s.opening
     return when b == lb_pf and (c == lb_sp or c == lb_gl or c == lb_wj
-      or c == lb_cl or lb_quote(c) or c == lb_cp or c == lb_ex or c == lb_is
-      or c == lb_sy or lb_hard(c) or c == lb_zw or c == lb_edge)
+                                or c == lb_cl or lb_quote(c) or c == lb_cp or c == lb_ex or c == lb_is
+                                or c == lb_sy or lb_hard(c) or c == lb_zw or c == lb_edge)
     if b == lb_is then
         yes = a <> lb_sp or c <> lb_nu
         return
@@ -172,7 +172,7 @@ line_joined: (s: line_state, right: line_unit, ahead: line_unit,
     return when (lb_letter(a) or a == lb_nu) and b == lb_op and not right.east
     return when a == lb_cp and not s.left.east and (lb_letter(b) or b == lb_nu)
     return when s.odd and b == lb_ri
-    yes = (a == lb_eb or a == lb_pict) and b == lb_em
+    yes = (a == lb_eb or a == lb_pict or a == lb_alpict) and b == lb_em
 end line_joined
 
 --- The next permitted or mandatory break after a line break opportunity
@@ -192,7 +192,7 @@ public line_end: (source: utf8, at: text.position) -> (after: text.position) =
         if a <> lb_sp then
             s.nonspace = a
             s.opening = a == lb_pi and (lb_hard(p) or p == lb_op or lb_quote(p)
-              or p == lb_gl or p == lb_sp or p == lb_zw or p == lb_edge)
+                                        or p == lb_gl or p == lb_sp or p == lb_zw or p == lb_edge)
         end if
         s.odd = a == lb_ri and not s.odd
         s.closed = s.number and (a == lb_cl or a == lb_cp)

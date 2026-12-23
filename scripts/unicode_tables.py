@@ -132,7 +132,7 @@ TAILORED_WORDS = 15
 # circle and unassigned pictographs distinct for LB15, LB19, LB28a and LB30b.
 LINE = ("AL AK AP AS B2 BA BB BK CB CL CM CP CR EB EM EX GL H2 H3 HH HL "
         "HY ID IN IS JL JT JV LF NL NS NU OP PO PR QU RI SP SY VF VI WJ "
-        "ZW ZWJ PI PF DOT PICT").split()
+        "ZW ZWJ PI PF DOT PICT ALPICT").split()
 
 MEMBERS = (
     "LineBreak.txt", "EastAsianWidth.txt", "auxiliary/LineBreakTest.txt",
@@ -399,9 +399,15 @@ class Database:
                     value = category.upper()
                 elif scalar == 0x25CC:
                     value = "DOT"
-                elif category == "Cn" and scalar in pictographic:
-                    value = "PICT"
                 values[scalar] = codes[value]
+        # An unassigned pictograph may have implicit XX (AL) or explicit
+        # ID. Preserve that distinction for every rule except LB30b.
+        for scalar in pictographic:
+            if self.category[scalar] == CATEGORY_INDEX["Cn"]:
+                kind = LINE[values[scalar]]
+                if kind not in ("ID", "AL"):
+                    raise GeneratorError("unexpected pictograph class " + kind)
+                values[scalar] = codes["PICT" if kind == "ID" else "ALPICT"]
         for first, last, fields in records(self.members["EastAsianWidth.txt"]):
             if fields[0] in ("F", "W", "H"):
                 for scalar in range(first, last + 1):

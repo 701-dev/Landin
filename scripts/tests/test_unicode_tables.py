@@ -226,6 +226,7 @@ class Small(unittest.TestCase):
     def test_line_resolution_and_width(self):
         db = self.database()
         code = unicode_tables.LINE.index
+        self.assertEqual(db.line[0x1F600], code("ALPICT"))
         self.assertEqual(db.line[65], code("AL"))
         self.assertEqual(db.line[0x300], code("CM"))
         self.assertEqual(db.line[0x3041], 128 | code("NS"))
