@@ -195,7 +195,8 @@ def check_refusal(args, images, identity):
     with tempfile.TemporaryDirectory(dir=images) as directory:
         overlay = Path(directory)
         curve = overlay / "core/curve25519"
-        shutil.copytree(ROOT / "core/curve25519", curve)
+        shutil.copytree(ROOT / "core", overlay / "core")
+        (overlay / "platform").symlink_to(ROOT / "platform", target_is_directory=True)
         source = curve / "ed.ldn"
         lines = source.read_text().splitlines(keepends=True)
         starts = [i for i, line in enumerate(lines) if line.startswith("public ed_verify:")]
@@ -203,8 +204,7 @@ def check_refusal(args, images, identity):
         lines.insert(starts[0] + 1, "    verify_calls += 1\n")
         source.write_text("".join(lines) + "\npublic mut verify_calls: usize = 0\n")
         probe = overlay / "refusal"
-        subprocess.run([args.refine, "compile", "--optimize=speed", "--library", ROOT,
-                        "--root", overlay,
+        subprocess.run([args.refine, "compile", "--optimize=speed", "--library", overlay,
                         *([f"--level={args.level}"] if args.level else []),
                         *[f"--option={v}" for v in args.option],
                         PARTS / "refusal.ldn", identity, "-o", probe], check=True)
