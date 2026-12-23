@@ -3568,9 +3568,10 @@ replay loss, reordering and buffer exhaustion with a fake link.
 
 Done: `core/net/ethernet` sends and receives unfragmented IPv4 UDP
 datagrams between two fixed stations. A two-slot fake drops and reorders
-packets and exhausts buffers. The Pico RAM run exchanged Ethernet frames
+packets and exhausts buffers. Pico RAM and boot runs exchanged Ethernet frames
 over UART with an independent hosted peer that checked every reply byte.
 SR-4493 records where a linked worktree looks for remote hosts.
+Gate 51201697615 and boards 51201710499 passed.
 
 ### R33.260 — USB device support
 
