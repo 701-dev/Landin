@@ -283,6 +283,23 @@ GNU size reports 8,694 text bytes for ChaCha seal at `rv32imac` and
 8,666 at `rv32imac_zbb_zbkb`. GCM seal takes 9,350 and 9,326 bytes.
 Both images in each pair have 8 bytes of data and 260 bytes of BSS.
 
+On the same RP2350 Hazard3, the two builds gave these cycles per
+operation at 12 MHz from `mcycle`. Each column used the same compiler,
+seed (`r29.120-boards`) and inputs. The [board procedure](#on-the-boards)
+loaded each of the 16 RAM images three times per level. Each operation
+gave one count across all 16 secrets and all three loads. All checksums
+matched. At both levels the control detected the deliberate 15-cycle
+difference (p = 0.0005). The boot check restored the fixed Hazard3 image.
+
+| Operation | `rv32imac` | `rv32imac_zbb_zbkb` |
+| --- | ---: | ---: |
+| X25519 | 28,359,717 | 28,359,717 |
+| Ed25519 signing | 103,311,278 | 103,311,278 |
+| ChaCha20-Poly1305 seal | 45,443 | 44,163 |
+| ChaCha20-Poly1305 refused open | 33,019 | 32,379 |
+| AES-256-GCM seal | 654,240 | 653,394 |
+| AES-256-GCM refused open | 390,749 | 390,319 |
+
 ## Check the emitted code
 
 The IR audits below read what the backend receives, so they cannot see
