@@ -9,7 +9,7 @@ public stream: type = struct
     window: u16
     pending: usize
     data: [256]u8
-    sent: bool
+    sent: usize
     connected: bool
     eof: bool
     closed: bool
@@ -28,18 +28,19 @@ public queue: (inout s: stream, bytes: []u8) -> none ! discard | full =
     fail discard when not s.connected or s.eof or s.closed or lenof bytes == 0
     fail full when s.pending <> 0 or lenof bytes > 256 or lenof bytes > usize(s.window)
     mem.copy(s.data[0..<lenof bytes], bytes) else none
-    s.sent = false
+    s.sent = 0
     s.pending = lenof bytes
 end queue
 
 --- Emit or repeat the current SYN, pending data, FIN or pure ACK.
---- A 310-byte output always suffices.
+--- A 310-byte output always suffices. At zero window send only an
+--- ACK and retain all pending bytes until the peer reopens the window.
 public transmit: (inout s: stream, frame: []mut u8) -> (count: usize) ! discard | full =
     fail discard when s.closed
-    n := 54 + s.pending
+    size := if s.pending > usize(s.window) then usize(s.window) else s.pending end if
+    n := 54 + size
     count = if n < 60 then usize(60) else n end if
     fail full when lenof frame < count
-    s.sent = true
     header(s.route, frame, n, count, 6)
     write32(frame, 38, s.sequence)
     write32(frame, 42, s.next)
@@ -47,11 +48,15 @@ public transmit: (inout s: stream, frame: []mut u8) -> (count: usize) ! discard 
     frame[47] = 16
     if not s.connected then
         frame[47] = 2
-    elsif s.pending <> 0 then
+        s.sent = 1
+    elsif size <> 0 then
+        -- A narrower retry cannot undo an earlier, longer transmission.
+        if size > s.sent then s.sent = size end if
         frame[47] = 24
-        mem.copy(frame[54..<n], s.data[0..<s.pending]) else none
-    elsif s.eof then
+        mem.copy(frame[54..<n], s.data[0..<size]) else none
+    elsif s.eof and s.pending == 0 and s.window <> 0 then
         frame[47] = 17
+        s.sent = 1
     end if
     put(frame, 48, 256)
     put(frame, 50, transport(frame[0..<n]))
@@ -70,7 +75,7 @@ public accept_segment: (inout s: stream, frame: []u8, into: []mut u8)
     seq := read32(frame, 38)
     ack := read32(frame, 42)
     count = 0
-    fail discard when not s.connected and not s.sent
+    fail discard when not s.connected and s.sent == 0
     if (flags & 4) <> 0 then
         if s.connected then
             fail discard when seq <> s.next
@@ -84,7 +89,7 @@ public accept_segment: (inout s: stream, frame: []u8, into: []mut u8)
     if not s.connected then
         fail discard when (flags & 3) <> 2 or ack <> s.sequence +% 1 or n <> start
         s.connected = true
-        s.sent = false
+        s.sent = 0
         s.sequence = ack
         s.next = seq +% 1
         s.window = word(frame, 48)
@@ -95,31 +100,37 @@ public accept_segment: (inout s: stream, frame: []u8, into: []mut u8)
         fail discard when (flags & 1) <> 0 or seq +% 1 <> s.next or ack <> s.sequence
         return
     end if
-    if seq <> s.next then return end if
+    -- A gap wraps to a distance larger than any segment. An overlap
+    -- ending exactly at next can still carry a new FIN.
+    skip := s.next -% seq
+    if skip > u32(n - start) then return end if
+    if skip <> 0 and skip == u32(n - start) and (flags & 1) == 0 then return end if
     if s.eof then
         fail discard when n <> start or (flags & 1) <> 0
         if s.pending == 0 then
-            s.closed = s.sent and ack == s.sequence +% 1
+            if ack == s.sequence then s.window = word(frame, 48) end if
+            s.closed = s.sent <> 0 and ack == s.sequence +% 1
             return
         end if
     end if
+    -- A stale ACK has no say over either the send queue or its window.
     advance := ack -% s.sequence
-    fail discard when advance <> 0 and not s.sent
-    fail discard when advance > u32(s.pending)
-    count = n - start
+    current := advance < 0x80000000
+    fail discard when current and advance > u32(s.sent)
+    first := start + usize(skip)
+    count = n - first
     fail full when count > 256 or count > lenof into
-    s.window = word(frame, 48)
-    if advance <> 0 then
+    if current then s.window = word(frame, 48) end if
+    if current and advance <> 0 then
         s.sequence = ack
         s.pending -= usize(advance)
-        if s.pending == 0 then s.sent = false end if
+        s.sent -= usize(advance)
         for i in usize(0)..<s.pending do s.data[i] = s.data[i + usize(advance)] end for
     end if
-    mem.copy(into[0..<count], frame[start..<n]) else none
+    mem.copy(into[0..<count], frame[first..<n]) else none
     s.next = s.next +% u32(count)
     if (flags & 1) <> 0 then
         s.eof = true
-        if s.pending == 0 then s.sent = false end if
         s.next = s.next +% 1
     end if
 end accept_segment

@@ -1,3 +1,4 @@
+import core/net/ethernet
 import core/io
 import hosted/blocking
 import linktest
@@ -22,8 +23,13 @@ run: (host: blocking.host) -> none ! ... =
             frame[i] = ((high - 65) << 4) | (low - 65)
         end for
         n := linktest.step(b[0], frame[0..<size], reply) else (problem)
-            _ = problem
-            try io.write(host, io.out(host), "!\n")
+            if problem == ethernet.full then
+                try io.write(host, io.out(host), "!full\n")
+            elsif problem == ethernet.too_large then
+                try io.write(host, io.out(host), "!too_large\n")
+            else
+                try io.write(host, io.out(host), "!discard\n")
+            end if
             continue
         end
         for i in usize(0)..<n do
