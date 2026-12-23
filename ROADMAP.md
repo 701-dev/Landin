@@ -2474,7 +2474,7 @@ hosted comparisons with wolfSSL and paired Hazard3 runs. ChaCha seal
 saved 1,280 cycles and 28 text bytes on Hazard3. Both levels passed the
 timing controls and the fixed boot image was restored. Removed the
 hardware AES-GCM clause of `SR-2756`, which now also holds `SR-4407`'s
-remaining Xtensa shift work.
+remaining Xtensa shift work. Gate run 51449536748 passed.
 
 ### R29.150 — Cryptography and hash peripherals on physical boards
 
@@ -3663,6 +3663,7 @@ Done: `core/ble` selects connectable advertisers and subscribes by
 and stale handles. A [BlueZ software peripheral](compiler/tests/ble/README.md)
 sent notifications before and after disconnect, with a different value
 handle and subscription descriptor on reconnection. No radio was used.
+Gate run 51449536748 passed.
 
 ### R33.290 — Distributed RPC and discovery
 
@@ -3953,7 +3954,7 @@ kept one buffer across two WGSL dispatches. Metal on Apple M1 Pro,
 Vulkan on llvmpipe and Chromium WebGPU on SwiftShader matched the Landin
 CPU path for empty, full and partial groups and rejected excessive work.
 Flushing deferred writes before the first wait separated upload from
-execution and readback.
+execution and readback. Gate run 51449536748 passed.
 
 ### R33.347 — Accelerated numerical and image operations
 
