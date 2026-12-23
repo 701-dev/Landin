@@ -32,6 +32,14 @@ int main(int argc, char **argv) {
     };
     WGPUBackendType backend = WGPUBackendType_Metal;
 #elif defined(_WIN32)
+    // DXGI cannot create this swap chain on a service window station.
+    USEROBJECTFLAGS flags;
+    if (!GetUserObjectInformationA(GetProcessWindowStation(), UOI_FLAGS,
+                                   &flags, sizeof flags, NULL) ||
+        !(flags.dwFlags & WSF_VISIBLE)) {
+        fprintf(stderr, "Run the surface test on an interactive Windows desktop.\n");
+        return 2;
+    }
     HINSTANCE instance = GetModuleHandle(NULL);
     HWND window = CreateWindowA("STATIC", "Tile", WS_POPUP | WS_VISIBLE,
         0, 0, w, h, NULL, NULL, instance, NULL);

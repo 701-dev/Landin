@@ -1308,8 +1308,10 @@ module, and no `core` module is in an import cycle or reaches half of
   pixels. `runtime/library-shared-window` checks clipping and short storage.
   [The window example](../examples/window/README.md) compares both loop
   modes with headless output.
-  The optional [GPU trial](../examples/gpu/README.md) draws and reads back
-  an offscreen textured quad on Linux x86-64 through wgpu-native and Vulkan.
+  The optional [GPU examples](../examples/gpu/README.md) draw and read back
+  an offscreen quad through wgpu-native. A clipped tile draws to both a
+  resizable surface and a capture on macOS Metal, Linux Vulkan and OpenGL,
+  and Windows Direct3D 12. Only the Metal run used hardware acceleration.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
