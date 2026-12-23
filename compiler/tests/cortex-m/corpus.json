@@ -4278,6 +4278,9 @@
     "runtime/library-shared-url": {
       "mode": "execute"
     },
+    "runtime/library-shared-usb": {
+      "mode": "execute"
+    },
     "runtime/library-shared-uuid": {
       "mode": "execute"
     },

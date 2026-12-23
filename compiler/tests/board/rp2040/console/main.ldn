@@ -1,0 +1,160 @@
+-- Pico full-speed CDC loopback, RAM entry only. RP2040 datasheet
+-- sections 2.15, 2.18 and 4.1. The host supplies VBUS throughout.
+import bringup
+import core/usb
+import descriptions/rp2040
+import rp2040/clocks
+import rp2040/resets
+
+regs: usize = 0x50110000
+ram: usize = 0x50100000
+pll: usize = 0x4002c000
+mut dev: usb.device = zeroed
+mut action: u8 = 0
+mut rx_pid: u32 = 0
+mut tx_pid: u32 = 0
+mut terminate: bool = false
+
+read: (address: usize) -> (value: u32) =
+    p: ptr u32 = ptr(address)
+    value = compiler.volatile_load(p)
+end read
+
+write: (address: usize, value: u32) -> none =
+    p: ptr mut u32 = ptr(address)
+    compiler.volatile_store(p, value)
+end write
+
+clock: () -> none =
+    bringup.crystal()
+    held := resets.reset_read(resets.base) | 0x01002000
+    resets.reset_write(resets.base, held)
+    resets.reset_write(resets.base, held & ~u32(0x2000))
+    while (resets.reset_done_read(resets.base) & 0x2000) == 0 do continue end while
+    -- 12 MHz * 40 / 5 / 2. Keep the post-divider powered down until lock.
+    write(pll + 8, 40)
+    write(pll + 4, 12)
+    while (read(pll) & 0x80000000) == 0 do continue end while
+    write(pll + 12, 0x52000)
+    write(pll + 4, 4)
+    write(0x40008054, 0x800)
+    clocks.clk_sys_ctrl_write(clocks.base, 0x21)
+    while clocks.clk_sys_selected_read(clocks.base) <> 2 do continue end while
+    resets.reset_write(resets.base, held & ~u32(0x01002000))
+    while (resets.reset_done_read(resets.base) & 0x01000000) == 0 do continue end while
+end clock
+
+-- Single buffering. Write AVAIL last, after the controller's two clocks.
+arm: (offset: usize, bits: u32) -> none =
+    write(ram + offset, bits)
+    _ = read(ram + offset)
+    write(ram + offset, bits | 0x400)
+end arm
+
+control: (next: u8, pid: u32) -> none =
+    action = next
+    if next == usb.send then
+        for i in usize(0)..<dev.count do
+            p: ptr mut u8 = ptr(ram + 0x100 + i)
+            compiler.volatile_store(p, dev.packet[i])
+        end for
+        arm(0x80, 0x8000 | pid | u32(dev.count))
+    elsif next == usb.receive then
+        arm(0x84, 0x2007)
+    elsif next == usb.acknowledge then
+        arm(0x80, 0xa000)
+    else
+        write(regs + 0x68, 3)
+        write(ram + 0x80, 0x800)
+        write(ram + 0x84, 0x800)
+    end if
+end control
+
+configure: () -> none =
+    write(ram + 8, 0)
+    write(ram + 16, 0)
+    write(ram + 20, 0)
+    write(ram + 0x90, 0)
+    write(ram + 0x94, 0)
+    write(regs + 0x58, 0x30)
+    rx_pid = 0
+    tx_pid = 0
+    terminate = false
+    if dev.configuration == 1 then
+        write(ram + 8, 0xac000180)
+        write(ram + 16, 0xa80001c0)
+        write(ram + 20, 0xa8000200)
+        arm(0x94, 64)
+    end if
+end configure
+
+start: () -> noreturn =
+    clock()
+    for i in usize(0)..<64 do write(ram + 4 * i, 0) end for
+    write(regs + 0x74, 9)
+    write(regs + 0x78, 12)
+    write(regs + 0x40, 1)
+    write(regs + 0x4c, 0x20010000)
+    loop do
+        status := read(regs + 0x50)
+        if (status & 0x80000) <> 0 then
+            write(regs + 0x50, 0x80000)
+            write(regs, 0)
+            usb.reset(dev)
+            configure()
+            action = usb.stall
+            write(regs + 0x58, 0xffffffff)
+            continue
+        end if
+        done := read(regs + 0x58)
+        if done <> 0 then write(regs + 0x58, done) end if
+        if (done & 1) <> 0 then
+            if action == usb.acknowledge then
+                change := dev.pending
+                usb.complete(dev)
+                if change == 5 then write(regs, u32(dev.address)) end if
+                if change == 9 then configure() end if
+            elsif action == usb.send then
+                if usb.more(dev) then
+                    control(usb.send, 0)
+                else
+                    arm(0x84, 0x2000)
+                end if
+            end if
+        end if
+        if (done & 2) <> 0 and action == usb.receive then
+            for i in usize(0)..<7 do
+                p: ptr u8 = ptr(ram + 0x100 + i)
+                dev.packet[i] = compiler.volatile_load(p)
+            end for
+            control(usb.line_data(dev, usize(read(ram + 0x84) & 1023)), 0)
+        end if
+        if (status & 0x20000) <> 0 then
+            write(regs + 0x50, 0x20000)
+            write(ram + 0x80, 0)
+            write(ram + 0x84, 0)
+            control(usb.setup(dev, read(ram), read(ram + 4)), 0x2000)
+        end if
+        -- Backpressure: leave OUT unavailable until IN has drained.
+        if (done & 32) <> 0 and dev.configuration == 1 then
+            n := read(ram + 0x94) & 1023
+            rx_pid = rx_pid ^ 0x2000
+            for i in usize(0)..<16 do
+                write(ram + 0x1c0 + 4 * i, read(ram + 0x200 + 4 * i))
+            end for
+            terminate = n == 64
+            arm(0x90, 0x8000 | tx_pid | n)
+            tx_pid = tx_pid ^ 0x2000
+        end if
+        if (done & 16) <> 0 and dev.configuration == 1 then
+            -- A full packet alone leaves a longer host read pending.
+            if terminate then
+                terminate = false
+                arm(0x90, 0x8000 | tx_pid)
+                tx_pid = tx_pid ^ 0x2000
+            else
+                arm(0x94, rx_pid | 64)
+            end if
+        end if
+    end loop
+end start

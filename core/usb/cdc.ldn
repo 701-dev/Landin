@@ -1,0 +1,141 @@
+-- Full-speed CDC ACM. The controller supplies SETUP as two little-endian
+-- words, cancels the previous EP0 transaction on SETUP, and executes the
+-- returned action. EP0 starts with DATA1 in either direction.
+--- Stall the pipe until SETUP.
+public stall: u8 = 0
+--- Send the prepared IN data packet.
+public send: u8 = 1
+--- Arm OUT to receive line coding.
+public receive: u8 = 2
+--- Send the empty IN status packet.
+public acknowledge: u8 = 3
+
+--- One control pipe. Zero it on bus reset with reset. The controller
+--- copies count bytes from packet for send, receives seven for receive,
+--- sends a zero-length IN for acknowledge, or stalls until the next SETUP.
+public device: type = struct
+    packet: [64]u8
+    count: usize
+    coding: [7]u8
+    lines: u8
+    address: u8
+    configuration: u8
+    pending: u8
+    value: u8
+    tail: usize
+end device
+
+--- Drop any pending transfer and return to the default address.
+public reset: (inout d: device) -> none =
+    d = zeroed
+    d.coding = [0, 194, 1, 0, 0, 0, 8]
+end reset
+
+-- Test identity for the bench. One communications interface with
+-- interrupt IN, one data interface with bulk OUT and IN.
+identity: [18]u8 = [18, 1, 0, 2, 2, 0, 0, 64, 254, 202, 1, 64, 0, 1, 0, 0, 0, 1]
+configuration: [67]u8 = [
+    9, 2, 67, 0, 2, 1, 0, 128, 50,
+    9, 4, 0, 0, 1, 2, 2, 1, 0,
+    5, 36, 0, 16, 1,
+    5, 36, 1, 0, 1,
+    4, 36, 2, 2,
+    5, 36, 6, 0, 1,
+    7, 5, 129, 3, 8, 0, 16,
+    9, 4, 1, 0, 2, 10, 0, 0, 0,
+    7, 5, 2, 2, 64, 0, 0,
+    7, 5, 130, 2, 64, 0, 0]
+
+--- Decode a new SETUP. A short descriptor request ends at wLength.
+public setup: (inout d: device, first: u32, second: u32) -> (action: u8) =
+    d.pending = 0
+    d.tail = 0
+    d.count = 0
+    action = stall
+    request := first & 65535
+    value := first >> 16
+    index := second & 65535
+    size := usize(second >> 16)
+    if request == 0x0680 and index == 0 and size > 0 then
+        if value == 256 then
+            d.count = 18
+            if size < d.count then d.count = size end if
+            for i in usize(0)..<d.count do d.packet[i] = identity[i] end for
+        else
+            return when value <> 512
+            d.count = 64
+            if size < 64 then d.count = size end if
+            for i in usize(0)..<d.count do d.packet[i] = configuration[i] end for
+            if size > 64 then
+                d.tail = size - 64
+                if d.tail > 3 then d.tail = 3 end if
+            end if
+        end if
+        action = send
+    elsif request == 0x0500 and value < 128 and second == 0 and d.configuration == 0 then
+        d.pending = 5
+        d.value = u8(value)
+        action = acknowledge
+    elsif request == 0x0900 and value <= 1 and second == 0 and d.address <> 0 then
+        d.pending = 9
+        d.value = u8(value)
+        action = acknowledge
+    elsif first == 0x0880 and second == 65536 and d.address <> 0 then
+        d.packet[0] = d.configuration
+        d.count = 1
+        action = send
+    elsif first == 128 and second == 131072 then
+        d.packet[0] = 0
+        d.packet[1] = 0
+        d.count = 2
+        action = send
+    elsif d.configuration == 1 and index == 0 then
+        if first == 0x21a1 and size == 7 then
+            for i in usize(0)..<7 do d.packet[i] = d.coding[i] end for
+            d.count = 7
+            action = send
+        elsif first == 0x2021 and size == 7 then
+            d.pending = 32
+            action = receive
+        elsif request == 0x2221 and size == 0 and value < 4 then
+            d.pending = 34
+            d.value = u8(value)
+            action = acknowledge
+        end if
+    end if
+end setup
+
+--- After the first IN packet, send the remaining descriptor bytes as
+--- DATA0 if present. Otherwise arm the OUT status stage.
+public more: (inout d: device) -> (available: bool) =
+    available = d.tail <> 0
+    d.count = d.tail
+    d.tail = 0
+    for i in usize(0)..<d.count do d.packet[i] = configuration[64 + i] end for
+end more
+
+--- Supply the OUT data stage of SET_LINE_CODING in packet.
+public line_data: (inout d: device, count: usize) -> (action: u8) =
+    action = stall
+    if d.pending == 32 and count == 7 then
+        d.pending = 33
+        action = acknowledge
+    else
+        d.pending = 0
+    end if
+end line_data
+
+--- Commit a write only when the controller reports status IN complete.
+--- Apply the new address then, and reset bulk toggles on configuration.
+public complete: (inout d: device) -> none =
+    if d.pending == 5 then d.address = d.value end if
+    if d.pending == 9 then
+        d.configuration = d.value
+        d.lines = 0
+    end if
+    if d.pending == 34 then d.lines = d.value end if
+    if d.pending == 33 then
+        for i in usize(0)..<7 do d.coding[i] = d.packet[i] end for
+    end if
+    d.pending = 0
+end complete

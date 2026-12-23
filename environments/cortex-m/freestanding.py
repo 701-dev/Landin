@@ -26,7 +26,7 @@ MODULES = tuple('core/'+name for name in
                 ('args', 'arena', 'atomic', 'big', 'bits', 'blake3', 'bmp', 'cache', 'cbor', 'chacha', 'cmp', 'compress', 'csv', 'curve25519', 'data', 'date', 'diag', 'fault',
                  'fibre', 'gcm', 'glyphs', 'graphics', 'hkdf', 'hmac', 'io', 'iter', 'jpeg', 'json', 'line', 'log', 'map', 'math', 'mem', 'msgpack', 'net', 'panic',
                  'pixels', 'png', 'pool', 'protobuf', 'qoi', 'random', 'region', 'sha2', 'sha3', 'sort', 'spill', 'test', 'text', 'time', 'tls', 'toml', 'tree',
-                 'vec', 'x509', 'yaml', 'zip', 'zone')) + tuple('numeric/'+name for name in
+                 'usb', 'vec', 'x509', 'yaml', 'zip', 'zone')) + tuple('numeric/'+name for name in
                 ('audio', 'calculus', 'complex', 'dataframe', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'learn', 'ode', 'optimize', 'pde', 'plots', 'polynomial', 'sparse', 'special',
                  'statistics')) + tuple('strings/'+name for name in

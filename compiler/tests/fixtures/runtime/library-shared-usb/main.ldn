@@ -1,0 +1,61 @@
+import core/usb
+
+public main: () -> (code: i32) =
+    mut d: usb.device = zeroed
+    usb.reset(d)
+    code = 1
+    return when usb.setup(d, 0x01000680, 8 << 16) <> usb.send
+    return when d.count <> 8 or d.packet[7] <> 64
+    return when usb.setup(d, 0x00800500, 0) <> usb.stall
+    return when usb.setup(d, 0x00010900, 0) <> usb.stall
+    return when usb.setup(d, 0x00050500, 0) <> usb.acknowledge
+    return when d.address <> 0
+    -- A new setup cancels a write before its status handshake.
+    return when usb.setup(d, 0x01000680, 18 << 16) <> usb.send
+    usb.complete(d)
+    return when d.address <> 0 or d.count <> 18
+    return when usb.setup(d, 0x00070500, 0) <> usb.acknowledge
+    usb.complete(d)
+    return when d.address <> 7
+    code = 2
+    for size in usize(1)..<70 do
+        return when usb.setup(d, 0x02000680, u32(size) << 16) <> usb.send
+        n := d.count
+        return when n > 64 or d.packet[0] <> 9
+        if usb.more(d) then
+            return when n <> 64 or d.packet[0] <> 64
+        end if
+        total := n + d.count
+        if size > 67 then
+            return when total <> 67
+        else
+            return when total <> size
+        end if
+        return when usb.more(d)
+    end for
+    code = 3
+    return when usb.setup(d, 0x21a1, 7 << 16) <> usb.stall
+    return when usb.setup(d, 0x00010900, 0) <> usb.acknowledge
+    usb.complete(d)
+    return when usb.setup(d, 0x0880, 1 << 16) <> usb.send or d.packet[0] <> 1
+    return when usb.setup(d, 0x21a1, 0x70001) <> usb.stall
+    return when usb.setup(d, 0x2021, 6 << 16) <> usb.stall
+    return when usb.setup(d, 0x2021, 7 << 16) <> usb.receive
+    return when usb.line_data(d, 6) <> usb.stall
+    return when usb.setup(d, 0x2021, 7 << 16) <> usb.receive
+    for i in usize(0)..<7 do d.packet[i] = 0 end for
+    d.packet[0] = 128
+    d.packet[1] = 37
+    d.packet[6] = 8
+    return when usb.line_data(d, 7) <> usb.acknowledge or d.coding[0] <> 0
+    usb.complete(d)
+    return when usb.setup(d, 0x21a1, 7 << 16) <> usb.send
+    return when d.count <> 7 or d.packet[0] <> 128 or d.packet[1] <> 37
+    return when usb.setup(d, 0x32221, 0) <> usb.acknowledge
+    usb.complete(d)
+    return when d.lines <> 3
+    usb.reset(d)
+    return when d.address <> 0 or d.configuration <> 0 or d.lines <> 0
+    return when d.coding[0] <> 0 or d.coding[6] <> 8
+    code = 42
+end main
