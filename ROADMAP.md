@@ -3958,7 +3958,7 @@ execution and readback. Gate run 51449536748 passed.
 
 ### R33.347 — Accelerated numerical and image operations
 
-Status: planned
+Status: active
 Depends on: R33.320, R33.346
 
 Offer opt-in GPU paths for a dense matrix product and image resizing.
