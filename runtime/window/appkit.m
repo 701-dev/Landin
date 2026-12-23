@@ -72,6 +72,8 @@ static int32_t fixedPoint(CGFloat n) {
     [center removeObserver:self name:NSWindowDidBecomeKeyNotification object:nil];
     [center removeObserver:self name:NSWindowDidResignKeyNotification object:nil];
     if (!self.window) return;
+    // A layer-hosting view owns its contents across AppKit display passes.
+    if (!self.layer) self.layer = [CALayer layer];
     self.wantsLayer = YES;
     for (NSString *name in @[NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification])
         [center addObserver:self selector:@selector(focusChanged:) name:name object:self.window];

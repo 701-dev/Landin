@@ -45,8 +45,8 @@ public draw: (inout s: model, pixels: []mut u8) -> none ! window.invalid =
     fail window.invalid when h == 0 or w == 0 or w > lenof pixels / 4 / h or s.view.scale <= 0
     scale := i64(s.view.scale)
     cell := (scale * 8 + 255) / 256
-    left := (i64(s.x) + i64(s.dx)) * scale / 65536 - 2 * cell
-    top := (i64(s.y) + i64(s.dy)) * scale / 65536 - 2 * cell
+    left := window.pixel(s.view, s.x, s.dx) - 2 * cell
+    top := window.pixel(s.view, s.y, s.dy) - 2 * cell
     for y in usize(0)..<h do
         for x in usize(0)..<w do
             at := (y * w + x) * 4

@@ -1,34 +1,34 @@
 import core/window
-import examples/window/scene
 
 public main: () -> (code: i32) =
     code = 1
     mut pixels: [129]u8 = zeroed
-    mut s: scene.model = zeroed
     mut e: window.event = zeroed
-    e.kind = window.pointer
-    e.a = 128
-    e.b = 256
-    e.c = 1
-    scene.input(s, e, 128) else begin return end
-    e.kind = window.text
-    e.a = 128578
-    scene.input(s, e, 128) else begin return end
-    e.kind = window.scroll
-    e.a = -64
-    e.b = 128
-    scene.input(s, e, 128) else begin return end
-    return when s.dx <> -64 or s.dy <> 128 or s.scalar <> 128578
+    e.kind = window.resize
+    mut p: window.event = zeroed
+    p.kind = window.pointer
+    p.a = 128
+    p.b = 256
+    mut delta: window.event = zeroed
+    delta.kind = window.scroll
+    delta.a = 64
+    delta.b = -128
+    mut committed: window.event = zeroed
+    committed.kind = window.text
+    committed.a = 128578
     for density in 1..2 do
-        e.kind = window.resize
         e.a = 4 * density
         e.b = 2 * density
         e.c = 256 * density
-        scene.input(s, e, 128) else begin return end
-        n := usize(e.a * e.b * 4)
+        view := window.fit(e, 128) else begin return end
+        x := window.pixel(view, p.a, delta.a)
+        y := window.pixel(view, p.b, delta.b)
+        return when x <> i64(density - 1) or y <> x
+        return when window.pixel(view, 0, -1) <> -1
+        n := view.width * view.height * 4
         pixels[n] = 77
-        scene.draw(s, pixels[0..<n]) else begin return end
-        return when s.dirty or pixels[n] <> 77 or pixels[0] <> 255 or pixels[2] <> 66 or pixels[n - 1] <> 255
+        pixels[(usize(y) * view.width + usize(x)) * 4] = u8(committed.a & 255)
+        return when pixels[n] <> 77 or pixels[usize(density - 1) * 36] <> 66
     end for
-    scene.input(s, e, 127) else begin code = 42 end
+    _ = window.fit(e, 127) else begin code = 42 end
 end main

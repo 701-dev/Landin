@@ -25,6 +25,7 @@ export function adopt(canvas, {input, draw, wake, automatic = true}) {
         }
         if (!width || !height || !batch.length) return;
         const pixels = draw(width, height);
+        if (!pixels) return;
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
         context.putImageData(new ImageData(pixels, width, height), 0, 0);

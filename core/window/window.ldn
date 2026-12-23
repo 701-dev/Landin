@@ -39,3 +39,11 @@ public fit: (change: event, capacity: usize) -> (view: surface) ! invalid =
     view.height = usize(change.b)
     view.scale = change.c
 end fit
+
+--- Convert a fixed-point position plus a scroll delta to backing pixels,
+--- rounding down so points just outside the left or top stay outside.
+public pixel: (view: surface, position: i32, delta: i32) -> (coordinate: i64) =
+    scaled := (i64(position) + i64(delta)) * i64(view.scale)
+    coordinate = scaled / 65536
+    if coordinate * 65536 > scaled then coordinate = coordinate - 1 end if
+end pixel

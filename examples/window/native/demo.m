@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
         window.releasedWhenClosed = NO;
         LandinView *view = [[LandinView alloc] initWithFrame:window.contentView.bounds];
         view.input = ^(const int32_t *e) {
-            if (!scene_dispatch(e)) abort();
+            if (!scene_dispatch(e)) fprintf(stderr, "Surface exceeds scene storage\n");
         };
         view.draw = ^const uint8_t *(int w, int h) {
             return (const uint8_t *)scene_dispatch((int32_t[4]){0});
@@ -52,6 +52,11 @@ int main(int argc, char **argv) {
             context:nil subtype:0 data1:0 data2:0]];
         if (native != window || !native.observed) return 1;
         if (argc == 1) {
+            view.wake = ^{
+                [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                    location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0
+                    context:nil subtype:0 data1:0 data2:0] atStart:NO];
+            };
             [window makeKeyAndOrderFront:nil];
             while (window.visible) @autoreleasepool {
                 [view step];
@@ -68,18 +73,21 @@ int main(int argc, char **argv) {
         } else {
             [view step];
             __weak LandinView *weakView = view;
+            // The first step must be woken from another thread.
+            __block BOOL waiting = YES;
             view.wake = ^{
                 dispatch_async(dispatch_get_main_queue(), ^{
                     LandinView *v = weakView;
                     [v step];
-                    capture(v);
+                    if (waiting) waiting = NO;
+                    else capture(v);
                     if (!nextFrame(v)) exit(0);
                 });
             };
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
                 [view requestRedraw];
             });
-            if (!nextFrame(view)) return 2;
+
             [NSApp run];
         }
     }

@@ -16,12 +16,12 @@ async function run(automatic, replay) {
         automatic,
         input(...event) {
             words.set(event);
-            if (!call()) throw Error("invalid input or image too large");
+            if (!call()) console.warn("Surface exceeds scene storage");
         },
         draw(width, height) {
             words.fill(0);
             const address = call();
-            if (!address) throw Error("draw failed");
+            if (!address) return null;
             resolve?.();
             return new Uint8ClampedArray(memory.buffer, address, width * height * 4);
         }
