@@ -1,0 +1,88 @@
+import core/cryptoport
+import core/mem
+
+main: () -> (status: i32) =
+    p := device()
+    mut message: [129]u8 = zeroed
+    for i in usize(0)..<129 do message[i] = u8(i) end for
+    mut expected: [32]u8 = zeroed
+    mut actual: [32]u8 = zeroed
+    status = 1
+    return when p.kind <> chip
+    lengths: [8]usize = [0, 3, 4, 55, 56, 64, 128, 129]
+    for n in lengths do
+        status = 100+i32(n)
+        return when cryptoport.sha256(cryptoport.portable, message[0..<n], expected) <> cryptoport.software
+        return when cryptoport.sha256(p, message[0..<n], actual) <> sha_path
+        status = 300+i32(n)
+        return when not mem.equal_constant_time(actual, expected)
+    end for
+    status = 500
+    return when cryptoport.sha256(p, message, actual[0..<31]) <> cryptoport.refused
+    for width in usize(2)..<5 do
+        key := message[0..<8*width]
+        status = 510+i32(width)
+        return when cryptoport.encrypt(cryptoport.portable, key, message[32..<48], expected[0..<16]) <> cryptoport.software
+        path := if width == 2 then aes_path else cryptoport.software end if
+        return when cryptoport.encrypt(p, key, message[32..<48], actual[0..<16]) <> path
+        status = 520+i32(width)
+        return when not mem.equal_constant_time(actual[0..<16], expected[0..<16])
+    end for
+    status = 530
+    return when cryptoport.encrypt(p, message, message[0..<16], actual[0..<16]) <> cryptoport.refused
+    if p.aes <> 0 then
+        mut stalled := p
+        stalled.polls = 0
+        status = 540
+        return when cryptoport.encrypt(stalled, message[0..<16], message[32..<48], actual[0..<16]) <> cryptoport.timeout
+    end if
+    mut x: [16]u32 = zeroed
+    mut y: [16]u32 = zeroed
+    mut wide: [32]u32 = zeroed
+    mut reference: [32]u32 = zeroed
+    for i in usize(0)..<16 do
+        x[i] = 0xfffffffe-u32(i)
+        y[i] = 0x12345678+u32(i)
+    end for
+    status = 600
+    return when cryptoport.multiply(p, x, y, wide[0..<31]) <> cryptoport.refused
+    return when cryptoport.multiply(cryptoport.portable, x, y, reference) <> cryptoport.software
+    rsa_path := if chip >= 3 then cryptoport.hardware else cryptoport.software end if
+    status = 601
+    return when cryptoport.multiply(p, x, y, wide) <> rsa_path
+    for i in usize(0)..<32 do
+        status = 610+i32(i)
+        return when wide[i] <> reference[i]
+    end for
+    gx: [8]u32 = [0xd898c296,0xf4a13945,0x2deb33a0,0x77037d81,
+                   0x63a440f2,0xf8bce6e5,0xe12c4247,0x6b17d1f2]
+    mut gy: [8]u32 = [0x37bf51f5,0xcbb64068,0x6b315ece,0x2bce3357,
+                      0x7c0f9e16,0x8ee7eb4a,0xfe1a7f9b,0x4fe342e2]
+    status = 700
+    return when cryptoport.point(cryptoport.portable, gx, gy) <> cryptoport.software
+    ecc_path := if chip == 5 then cryptoport.hardware else cryptoport.software end if
+    status = 701
+    return when cryptoport.point(p, gx, gy) <> ecc_path
+    gy[0] = gy[0] ^ 1
+    status = 702
+    return when cryptoport.point(cryptoport.portable, gx, gy) <> cryptoport.refused
+    return when cryptoport.point(p, gx, gy) <> cryptoport.refused
+    status = 800
+    return when cryptoport.mac(cryptoport.portable, message[0..<32], message[32..<64], expected) <> cryptoport.software
+    return when cryptoport.mac(p, message[0..<32], message[32..<64], actual) <> sha_path
+    return when not mem.equal_constant_time(actual, expected)
+    status = 801
+    return when cryptoport.mac(p, message, message, actual) <> cryptoport.software
+    return when cryptoport.mac(p, message, message, actual[0..<31]) <> cryptoport.refused
+    if p.sha <> 0 then
+        mut stalled := p
+        stalled.polls = 0
+        status = 802
+        return when cryptoport.mac(stalled, message[0..<32], message[32..<64], actual) <> cryptoport.timeout
+        return when cryptoport.mac(p, message[0..<32], message[32..<64], actual) <> sha_path
+        return when not mem.equal_constant_time(actual, expected)
+    end if
+    status = 803
+    return when cryptoport.slot_mac(p, 0, 0, 6, message[0..<3], actual) <> cryptoport.refused
+    status = 0
+end main

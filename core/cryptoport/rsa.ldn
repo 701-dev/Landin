@@ -1,0 +1,50 @@
+--  The RSA accelerator's integer product, for public operands.
+--  Each operand has sixteen little-endian 32-bit limbs.
+public multiply: (p: provider, x: []u32, y: []u32, output: []mut u32) -> (status: u32) =
+    status = refused
+    return when lenof x <> 16 or lenof y <> 16 or lenof output <> 32
+    b := p.rsa
+    if b == 0 then
+        for i in usize(0)..<32 do output[i] = 0 end for
+        for i in usize(0)..<16 do
+            mut carry: u64 = 0
+            for j in usize(0)..<16 do
+                t := u64(x[i])*u64(y[j]) + u64(output[i+j]) + carry
+                output[i+j] = u32(t & 0xffffffff)
+                carry = t >> 32
+            end for
+            output[i+16] = u32(carry)
+        end for
+        status = software
+        return
+    end if
+    status = timeout
+    old := p.kind == classic
+    clean := if old then b+0x818 else b+0x808 end if
+    done := if old then b+0x814 else b+0x818 end if
+    ack := if old then done else b+0x81c end if
+    return when not ready(p, clean, 1, 1)
+    if old then
+        write(b+0x800, 0)
+        write(b+0x80c, 9)
+    else
+        write(b+0x804, 31)
+    end if
+    write(ack, 1)
+    for i in usize(0)..<16 do
+        write(b+0x600+4*i, x[i])
+        write(b+0x200+4*i, 0)
+        write(b+0x240+4*i, y[i])
+    end for
+    write(if old then b+0x810 else b+0x814 end if, 1)
+    if ready(p, done, 1, 1) then
+        write(ack, 1)
+        for i in usize(0)..<32 do output[i] = read(b+0x200+4*i) end for
+        status = hardware
+    end if
+    for i in usize(0)..<16 do
+        write(b+0x600+4*i, 0)
+        write(b+0x200+4*i, 0)
+        write(b+0x240+4*i, 0)
+    end for
+end multiply

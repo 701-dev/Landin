@@ -1,0 +1,56 @@
+--  The caller owns the enabled devices exclusively until the call returns.
+--  Each base names the first register of its block. Zero selects software.
+public provider: type = struct
+    sha: usize
+    aes: usize
+    rsa: usize
+    ecc: usize
+    reset: usize
+    kind: u32
+    polls: usize
+end provider
+
+public portable: provider = zeroed
+public pico: u32 = 1
+public stm: u32 = 2
+public classic: u32 = 3
+public modern: u32 = 4
+public c5: u32 = 5
+
+public software: u32 = 1
+public hardware: u32 = 2
+public refused: u32 = 3
+public timeout: u32 = 4
+
+read: (at: usize) -> (word: u32) =
+    port: ptr u32 = ptr(at)
+    word = compiler.volatile_load(port)
+end read
+
+write: (at: usize, word: u32) -> none =
+    port: ptr mut u32 = ptr(at)
+    compiler.volatile_store(port, word)
+end write
+
+public change: (at: usize, clear: u32, set: u32) -> none =
+    write(at, (read(at) & ~clear) | set)
+end change
+
+ready: (p: provider, at: usize, mask: u32, expected: u32) -> (ok: bool) =
+    ok = true
+    for i in 0..<p.polls do
+        return when (read(at) & mask) == expected
+    end for
+    ok = false
+end ready
+
+pack: (data: []u8, at: usize) -> (word: u32) =
+    word = u32(data[at]) | (u32(data[at+1]) << 8)
+           | (u32(data[at+2]) << 16) | (u32(data[at+3]) << 24)
+end pack
+
+unpack: (data: []mut u8, at: usize, word: u32) -> none =
+    for i in usize(0)..<4 do
+        data[at+i] = u8((word >> u32(8*i)) & 255)
+    end for
+end unpack

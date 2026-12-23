@@ -1,0 +1,96 @@
+import core/bits
+import core/mem
+import core/sha2
+
+--  One padded block on the FIFO or text-register interface.
+compress: (p: provider, block: []u8, first: bool) -> (ok: bool) =
+    b := p.sha
+    ok = false
+    if p.kind == pico then
+        for i in usize(0)..<16 do
+            return when not ready(p, b, 2, 2)
+            write(b+4, pack(block, 4*i))
+        end for
+        ok = ready(p, b, 0x14, 4)
+    else
+        old := p.kind == classic
+        text := if old then b else b+0x80 end if
+        start := if old then b+0x90 else b+0x10 end if
+        for i in usize(0)..<16 do
+            word := pack(block, 4*i)
+            write(text+4*i, if old then bits.reverse_bytes(item: u32, x: word) else word end if)
+        end for
+        write(if first then start else start+4 end if, 1)
+        ok = ready(p, if old then b+0x9c else start+8 end if, 1, 0)
+    end if
+end compress
+
+digest: (p: provider, data: []u8, output: []mut u8, inout block: [64]u8) -> (ok: bool) =
+    b := p.sha
+    ok = false
+    mut result := b+0x40
+    if p.kind == stm then
+        write(b, 0x400a4)
+        for i in usize(0)..<(lenof data / 4) do
+            write(b+4, pack(data, 4*i))
+        end for
+        tail := lenof data & 3
+        if tail <> 0 then
+            for i in 0..<tail do block[i] = data[lenof data-tail+i] end for
+            write(b+4, pack(block, 0))
+        end if
+        write(b+8, u32(tail*8))
+        write(b+8, u32(tail*8) | 256)
+        return when not ready(p, b+0x24, 2, 2)
+        result = b+0x310
+    else
+        if p.kind == pico then
+            write(b, 0x1011)
+            result = b+8
+        elsif p.kind == classic then
+            result = b
+        else
+            write(b, 2)
+        end if
+        mut at: usize = 0
+        while lenof data-at >= 64 do
+            return when not compress(p, data[at..<at+64], at == 0)
+            at += 64
+        end while
+        n := lenof data-at
+        for i in 0..<n do block[i] = data[at+i] end for
+        block[n] = 128
+        if n >= 56 then
+            return when not compress(p, block, at == 0)
+            block = zeroed
+        end if
+        for i in usize(0)..<8 do
+            block[63-i] = u8(((u64(lenof data) << 3) >> u64(8*i)) & 255)
+        end for
+        return when not compress(p, block, lenof data < 56)
+        if p.kind == classic then
+            write(b+0x98, 1)
+            return when not ready(p, b+0x9c, 1, 0)
+        end if
+    end if
+    for i in usize(0)..<8 do
+        word := read(result+4*i)
+        unpack(output, 4*i, if p.kind >= modern then word else bits.reverse_bytes(item: u32, x: word) end if)
+    end for
+    ok = true
+end digest
+
+public sha256: (p: provider, data: []u8, output: []mut u8) -> (status: u32) =
+    status = refused
+    return when lenof output <> 32
+    if p.sha == 0 then
+        mut s := sha2.new_256()
+        sha2.update_256(s, data)
+        sha2.finalize_256(s, output)
+        status = software
+    else
+        mut block: [64]u8 = zeroed
+        status = if digest(p, data, output, block) then hardware else timeout end if
+        mem.zero_explicit(block)
+    end if
+end sha256
