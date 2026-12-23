@@ -1675,7 +1675,7 @@ fixed if compiler.os == linux then
             extensions: u64 = if answered then pair.value else 0 end if
             if has_zvkn then
                 --  COMPAT_HWCAP_ISA_V is bit ('V' - 'A') in AT_HWCAP.
-                (found, hwcap) := auxiliary(16)
+                (found, value: hwcap) := auxiliary(16)
                 if not found or (hwcap & 0x200000) == 0 then
                     words = (extensions: extensions & 0xFFFFFFFFFFFFFFFB)
                     return
