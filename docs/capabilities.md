@@ -1303,6 +1303,11 @@ module, and no `core` module is in an import cycle or reaches half of
   clips, isolated layers, masks and images into straight RGBA8 rows.
   `runtime/graphics` compares full and strip replay with PNG references.
   `runtime/library-shared-graphics` draws a clipped triangle.
+  [`core/window`](library.md#corewindow) describes software surfaces and
+  input events. Optional AppKit and Canvas 2D adapters present caller-owned
+  pixels. `runtime/library-shared-window` checks clipping and short storage.
+  [The window example](../examples/window/README.md) compares both loop
+  modes with headless output.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.

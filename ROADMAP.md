@@ -3710,7 +3710,7 @@ Candidate gate run 51233966958 passed.
 
 ### R33.340 — Windows, surfaces and input
 
-Status: active
+Status: complete
 Depends on: R33.150
 
 Present caller-owned software images through optional window and input
@@ -3743,6 +3743,13 @@ platform's loop on macOS and in the browser, with identical captures.
 Build and run the headless program without any window system or GPU
 library, and show that a portable caller that does not use the native
 seam names no native type.
+
+Done: `core/window` defines events and checks the caller’s RGBA8 storage.
+The AppKit and Canvas providers adopt caller-owned windows and canvases.
+Both expose the native object and leave unhandled messages observable.
+The clipped tile in `examples/window` matched headless pixels at two
+densities in caller and platform loops on macOS and Firefox. The shared
+runtime fixture checks clipping, scalar input and a buffer one byte short.
 
 ### R33.341 — Precomputed glyph sets
 

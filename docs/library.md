@@ -25,6 +25,7 @@ module's own section follows them, grouped by namespace.
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
+| Present pixels and process input | [core/window](../core/window) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
 | Read or write images | [core/png](../core/png), [core/bmp](../core/bmp), [core/jpeg](../core/jpeg), [core/qoi](../core/qoi) |
 | Crop, resize or convert pixels | [core/pixels](../core/pixels) |
@@ -3309,6 +3310,38 @@ short stride or a width, height or first row above 100000000 gives
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-glyphs/main.ldn)
 
 The example compares whole images and one-row strips at two scales.
+
+## core/window
+
+Keep your scene independent of the window system. Pass it a
+`window.event` for each input, then draw into your own contiguous
+straight RGBA8 bytes. Rows start at the top. On `window.resize`, call
+`window.fit(event, lenof pixels)` before drawing. It returns the backing
+width and height in pixels and the scale in units of 1/256 pixel per
+logical point. An empty extent, nonpositive scale or short buffer fails
+with `window.invalid`. Skip presentation until a resize fits.
+Use `window.pixel(view, position, delta)` to add a scroll delta to a pointer
+coordinate and round down to the containing pixel, including negative positions.
+
+The event's `kind` determines its three signed words `a`, `b` and `c`.
+Unused words are zero.
+
+| Kind | Payload in order |
+| --- | --- |
+| `resize` | backing width, height, scale |
+| `pointer` | x and y from top left in 1/256 points, primary button down (1 or 0) |
+| `key` | provider key code, down (1 or 0) |
+| `text` | one committed Unicode scalar |
+| `focus` | gained (1) or lost (0) |
+| `scroll` | horizontal and vertical deltas in 1/256 points, positive right and down |
+| `redraw` | none |
+
+[The clipped tile](../examples/window/README.md) shows how to adopt a
+window or canvas, wake its loop and compare captures without a display.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-window/main.ldn)
+
+The fixture replays a pointer, a text scalar and fractional scroll deltas at two densities.
 
 ## core/graphics
 
