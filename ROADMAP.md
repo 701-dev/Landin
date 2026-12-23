@@ -3971,7 +3971,7 @@ calls. Report where the CPU wins as well as any speedups.
 
 ### R33.348 — Direct bindings and interoperability
 
-Status: planned
+Status: active
 Depends on: R33.343, R33.346
 
 Expose optional platform bindings for a concrete operation outside the
