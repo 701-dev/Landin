@@ -145,3 +145,63 @@ Both sizes matched exactly on each successful path with external WGSL
 Windows Vulkan and Linux with a missing Vulkan driver returned exit 3.
 The FreeBSD x86-64 cross build compiled the Xlib adapter and frame but
 could not link against the base sysroot, which lacks X11 and wgpu-native.
+
+## Windowless compute
+
+The [Landin module](compute/compute.ldn) describes a one-dimensional
+dispatch with a single storage binding. It needs no surface or window.
+Call `compute.cpu` directly for CPU execution. For device execution, open
+one device and keep its queue, buffers and pipelines together. The
+[native runner](compute/native/run.c) requests Metal on macOS and Vulkan
+on Linux. The [browser provider](compute/browser/compute.mjs) takes a
+device from the caller. The examples report the selected adapter, which
+can be software. A failed operation ends the run. Neither provider retries
+on a different device or invokes the CPU implementation for you.
+
+The [trial](compute/trial/trial.ldn) uses the same Landin code in native
+assembly and WebAssembly. Word zero holds the sum, initially zero. The
+remaining words hold the vector. Both [WGSL kernels](compute/vector.wgsl)
+use 64 lanes and guard the final group against the bound array length.
+The first replaces each unsigned word with `3*x + 1`. The second adds the
+results into the sum. Arithmetic wraps modulo 2³².
+
+1. Supply the device's maximum X group count, the smaller of its X width
+   and invocation limits, and the available storage words including the
+   sum. The pipeline entry indexes the host's pipeline table from one.
+   Match its width to the external kernel.
+2. Call `dispatch` with the vector count. A zero entry refuses the request
+   before submission. A valid entry with zero groups skips the kernel,
+   leaving only the sum to transfer.
+3. Issue `upload`, `wait`, both dispatches, `wait` and `read` in order.
+   Each command occupies two words, entry and group count. The two
+   submissions share the same allocation. Queue order makes the transform
+   visible to the reduction. Keep that allocation for further calls until
+   you need a host copy. Readback waits for the staging map before copying.
+   Release the buffer after use. The trial serializes calls and reserves
+   room for 131 elements.
+
+Run from the root with `refine` on PATH. The native command uses the
+platform wheel and driver described above. The browser command needs
+Python 3 and Chromium on PATH and explicitly selects SwiftShader.
+
+```sh
+examples/gpu/compute/run.sh /path/to/wgpu/resources
+examples/gpu/compute/run.sh --browser
+```
+
+All three runs matched the CPU for every element and for sums 0, 4,
+6,304, 6,500 and 26,069 at lengths 0, 1, 64, 65 and 131. Each rejected
+65 elements with a one-group limit, a 63-lane limit or just 65 storage
+words. The browser also refused one group above the device limit.
+
+These are single observations for 131 elements in milliseconds. Upload
+includes flushing queued writes. Execution includes encoding, submission
+and waiting for both dispatches. Readback includes the staging copy and
+map. These host intervals exclude pipeline setup and CPU comparison.
+They measure queue latency as well as device work.
+
+| Adapter | Upload | Execute | Read |
+|---|---:|---:|---:|
+| Apple M1 Pro, Metal | 1.723 | 1.827 | 1.339 |
+| llvmpipe, Vulkan (software) | 0.034 | 0.317 | 0.054 |
+| Chromium SwiftShader, WebGPU (software) | 0.120 | 2.280 | 0.185 |
