@@ -106,7 +106,7 @@ class ClearLengths(unittest.TestCase):
     that declares it, so it covers the binding and nothing beside it."""
 
     #  (file, binding, how many clears of it)
-    CLEARS = [("core/sha3/sha3.ldn", "row", 1), ("core/sha3/sha3.ldn", "s", 1),
+    CLEARS = [("core/sha3/sha3.ldn", "row", 2), ("core/sha3/sha3.ldn", "s", 1),
               ("core/blake3/blake3.ldn", "right", 1), ("core/blake3/blake3.ldn", "top", 1),
               ("core/blake3/blake3.ldn", "next", 1), ("core/blake3/blake3.ldn", "block", 1),
               ("core/blake3/blake3.ldn", "s", 1), ("core/sha2/sha256.ldn", "s", 1),
@@ -187,7 +187,7 @@ class ClearLengths(unittest.TestCase):
         for label, name, text in wrong:
             with self.subTest(label):
                 with self.assertRaises(AssertionError):
-                    self.check(text, label, name, 1)
+                    self.check(text, label, name, 2 if name == "row" else 1)
 
 
 class Report(unittest.TestCase):

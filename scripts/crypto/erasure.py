@@ -1344,8 +1344,8 @@ LIBRARY = ("core", "hosted", "platform", "numeric", "strings")
 #  The wipe each control removes, the family whose scan must find what it
 #  leaves, and the secret it must be found as.
 CONTROLS = (
-    ("core/sha3/sha3.ldn", "    raw: ptr mut [5 * sizeof u64]u8 = ptr(usize(addr row))\n"
-     "    mem.zero_explicit(raw.val[0..<5 * sizeof u64])\n", "sha3",
+    ("core/sha3/sha3.ldn", "        raw: ptr mut [5 * sizeof u64]u8 = ptr(usize(addr row))\n"
+     "        mem.zero_explicit(raw.val[0..<5 * sizeof u64])\n", "sha3",
      "row left by permutation"),
     ("core/blake3/blake3.ldn", "    erase(usize(addr block), sizeof output_block)\n", "blake3",
      "compression"),
@@ -1368,7 +1368,8 @@ def control(args):
                     shutil.copytree(ROOT / part, library / part)
             source = library / path
             text = source.read_text()
-            if text.count(line) != 1:
+            # Both compile-time SHA-3 permutations wipe the same row.
+            if text.count(line) != (2 if name == "sha3" else 1):
                 raise RuntimeError(f"{path} no longer holds the wipe {line.strip()!r}")
             source.write_text(text.replace(line, ""))
             family = next(f for f in families() if f.name == name)
