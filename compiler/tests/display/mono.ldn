@@ -1,0 +1,28 @@
+import core/display
+
+checks: type = struct
+    white: u32
+end checks
+
+colour: (self: checks, x: usize, y: usize) -> (rgb: u32) =
+    rgb = 0
+    if (x + y) % 2 == 0 then rgb = self.white end if
+end colour
+
+checks is display.source (pixel: colour)
+
+mut frame: [1024]u8 = zeroed
+
+public main: () -> (code: i32) =
+    code = 1
+    picture: checks = (white: 0xffffff)
+    dirty: [1]display.rect = [(x: 0, y: 0, width: 128, height: 64)]
+    mut state: display.cursor = zeroed
+    (area: tile, used: size) := display.render(checks, picture, display.mono, dirty, state, frame) else begin return end
+    return when size <> 1024 or tile.height <> 64
+    for i in usize(0)..<1024 do
+        return when frame[i] <> 170 - u8(i / 16 % 2) * 85
+    end for
+    display.complete(state) else begin return end
+    code = 42
+end main

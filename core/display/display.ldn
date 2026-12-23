@@ -1,0 +1,98 @@
+--- Invalid format, rectangle, cursor or insufficient space for one row.
+public invalid: atom
+--- The previous transfer still owns the strip.
+public busy: atom
+
+--- One bit per pixel, high bit first, each row padded with zero bits.
+public mono: u8 = 1
+--- One luminance byte per pixel.
+public gray: u8 = 2
+--- Red high, blue low, high byte first.
+public rgb565: u8 = 3
+
+--- A nonempty rectangle in panel coordinates.
+public rect: type = struct
+    x: usize
+    y: usize
+    width: usize
+    height: usize
+end rect
+
+--- One cursor per buffer. Start zeroed and leave its fields to the renderer.
+public cursor: type = struct
+    index: usize
+    row: usize
+    pending: bool
+end cursor
+
+--- The final opaque pixel at an absolute position, as 0x00RRGGBB.
+public source: type = concept (scene: type)
+    pixel: (self: scene, x: usize, y: usize) -> (rgb: u32)
+end source
+
+--- Release the strip only after the device has stopped reading it.
+public complete: (inout state: cursor) -> none ! invalid =
+    fail invalid when not state.pending
+    state.pending = false
+end complete
+
+--- Paint as many complete rows of the next dirty rectangle as fit.
+--- Submit bytes[0..<used] to the device at area. Zero used means finished.
+public render: (scene: type is source, picture: scene, format: u8,
+                dirty: []rect, inout state: cursor, bytes: []mut u8)
+                -> (area: rect, used: usize) ! invalid | busy =
+    fail busy when state.pending
+    fail invalid when format < mono or format > rgb565 or state.index > lenof dirty
+    area = zeroed
+    used = 0
+    return when state.index == lenof dirty
+    region := dirty[state.index]
+    fail invalid when region.width == 0 or state.row >= region.height
+    maximum: usize = 0 -% 1
+    fail invalid when region.x > maximum - (region.width - 1)
+    fail invalid when region.y > maximum - (region.height - 1)
+    mut stride := region.width
+    if format == mono then
+        stride = (stride - 1) / 8 + 1
+    elsif format == rgb565 then
+        fail invalid when stride > (lenof bytes) / 2
+        stride = stride * 2
+    end if
+    rows := (lenof bytes) / stride
+    fail invalid when rows == 0
+    area = region
+    area.y = region.y + state.row
+    area.height = region.height - state.row
+    if rows < area.height then area.height = rows end if
+    used = stride * area.height
+    for j in usize(0)..<area.height do
+        for i in usize(0)..<area.width do
+            colour := scene.pixel(picture, area.x + i, area.y + j)
+            r := (colour >> 16) & 255
+            g := (colour >> 8) & 255
+            b := colour & 255
+            if format == rgb565 then
+                at := j * stride + 2 * i
+                bytes[at] = u8((r & 248) | (g >> 5))
+                bytes[at + 1] = u8(((g & 28) << 3) | (b >> 3))
+            else
+                light := (299 * r + 587 * g + 114 * b + 500) / 1000
+                if format == gray then
+                    bytes[j * stride + i] = u8(light)
+                else
+                    at := j * stride + i / 8
+                    if i % 8 == 0 then bytes[at] = 0 end if
+                    if light >= 128 then
+                        bytes[at] = bytes[at] | u8(128 >> u32(i % 8))
+                    end if
+                end if
+            end if
+        end for
+    end for
+    state.pending = true
+    state.row = state.row + area.height
+    if state.row == region.height then
+        state.index = state.index + 1
+        state.row = 0
+    end if
+end render
