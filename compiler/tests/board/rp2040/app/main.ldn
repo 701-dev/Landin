@@ -4,10 +4,11 @@
 -- against its physical oracle.  The echo and the indicator are the shared
 -- commands.handle, run by the synthetic application in the emulator too.
 --
--- Four bytes are also commands, after their echo: 0x05 sets IRQ5,
+-- Six bytes are also commands, after their echo: 0x05 sets IRQ5,
 -- USBCTRL_IRQ, pending, which slot 21's handler counts; 0x11 asks for a
 -- telemetry frame; and 0x12 stops reading for 100 ms, so that a burst
--- sent then overruns the ring. 0x13 starts an Ethernet frame.
+-- sent then overruns the ring. 0x13 starts an Ethernet frame. 0x14 and 0x15
+-- send a gray strip through the CPU and DMA respectively.
 import bringup
 import commands
 import core/line
@@ -183,6 +184,7 @@ start: () -> noreturn =
             if byte == 5 then ppb.nvic_ispr_write(ppb.base, 0x20) end if
             if byte == 17 then telemetry(receiver) end if
             if byte == 18 then stall() end if
+            if byte == 20 or byte == 21 then show_strip(byte == 21) end if
         end for
         if n == 64 then continue end if
         saved := cortex_m.disable_interrupts()

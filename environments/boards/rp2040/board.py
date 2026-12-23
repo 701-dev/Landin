@@ -295,6 +295,12 @@ def scenario(console, run, seed, pins=None, mode='boot', vector=None):
             % (after['c'], after['d']))
     send_stream(console, bytes(rng.randrange(0x20, 0x7f) for _ in range(3000)))
     verdicts['udp'] = exchange(console, seed)
+    for command, tag, method in ((20, 'u', 'cpu'), (21, 'v', 'dma')):
+        send_stream(console, bytes([command]))
+        stream = console.wait(lambda s: common.tagged(s, tag), 5, method + ' gray strip')
+        pixels = b'\x02' + tag.encode() + b' p=01234567\x03'
+        require(stream.count(pixels) == 1, 'wrong ' + method + ' gray strip')
+        verdicts['strip_' + method] = common.tagged(stream, tag)[0]['p']
     final = report(console, seen); seen += 1
     require(final['c'] == 3 and final['d'] == 2, 'the last epoch restarted the ring')
     require(final['m'] > after['m'] > high['m'], 'the timer did not advance')
