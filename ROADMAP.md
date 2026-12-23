@@ -1136,7 +1136,7 @@ The conformance fixtures are unchanged. Gate run 51297489569 passed.
 
 ### R22.124 — `core/x509`'s parser and refusals
 
-Status: planned
+Status: complete
 Depends on: R22.120
 Review: required
 
@@ -1152,6 +1152,13 @@ Exit evidence: on x86-64 and arm64, the parser alone within twice
 portable wolfSSL's parse; a malformed certificate refused within 1 µs,
 with the verify count asserted zero; the trust-bundle lookup's multiple
 against OpenSSL's stated; every path and refusal fixture unchanged.
+
+Done: The existing parser took 0.37 times portable wolfSSL's time on
+x86-64 and 0.24 on arm64. Refusal took 0.0525 and 0.0216 µs. The benchmark
+now checks that every truncated prefix of the test leaf triggers
+zero signature checks and the complete path triggers one. The PEM scan took 11.05 and
+6.08 times OpenSSL's preloaded lookup. The library and fixtures are
+unchanged. See [the focused comparison](compiler/tests/measure/library-costs.md#x509-parsing-and-refusals-on-december-23).
 
 ### R22 gate
 
@@ -3856,7 +3863,7 @@ and the FreeBSD sysroot lacked Xlib and wgpu-native.
 
 ### R33.344 — Browser graphics from WebAssembly
 
-Status: planned
+Status: complete
 Depends on: R33.340, R33.342
 
 Connect the browser worker to WebGPU through the host adapter. Provide
@@ -3868,9 +3875,18 @@ Exit evidence: force each path in browser tests and compare captures,
 input and recovery. Reject unavailable compute on the WebGL 2 path.
 Keep freestanding Wasm and WASI independent of browser imports.
 
+Done: [Worker graphics](examples/window/README.md#worker-graphics)
+presents the Landin tile through WebGPU, WebGL 2 or Canvas 2D. Transferring
+an offscreen bitmap fixed transparent WebGPU captures in Chromium.
+All three paths matched the native input replay byte for byte at both
+sizes and after provider replacement on SwiftShader or software. WebGL 2
+refused compute. The local `./examples/window/test.sh --graphics` run also
+checked loss during setup and valid resizes after oversized frames. No CI
+lane runs that option. The freestanding and WASI builds have no browser imports.
+
 ### R33.345 — Small displays and hardware-assisted transfers
 
-Status: planned
+Status: complete
 Depends on: R33.150
 
 Render dirty regions in caller-sized strips to monochrome, grayscale
@@ -3888,6 +3904,17 @@ only the strips that intersect them and reassemble a panel equal to the
 full software image. Compare strip output on all three families with a
 reference and capture a physical board transfer with and without hardware
 assistance. Test reuse before completion and a partial final strip.
+
+Done: `core/display` packs dirty rectangles directly into caller storage
+and refuses reuse until completion. A device can fill or blend a solid
+colour into a packed strip. The fixture checks accepted operations and
+software fallback when the device declines. The [measurements](docs/library.md#coredisplay)
+cover the 5 KiB RGB565 strip and 1 KiB monochrome frame. Both matched
+reference pixels on Cortex-M0, RV32IMAC and Xtensa ESP32. Two rectangles
+updated 19 bytes in four transfers including a short final strip.
+The [RP2040 RAM run](environments/boards/rp2040/ram-record.json) under
+Q-1474 captured the same eight grayscale bytes over UART by CPU and DMA.
+Gate 51341878197 and boards 51341885506 passed.
 
 ### R33.346 — Portable compute dispatch
 
@@ -3970,13 +3997,21 @@ firmware selection and documentation findings. Gate run 51297489569 passed.
 
 ### R33.360 — Address configuration and reliable streams
 
-Status: planned
+Status: complete
 Depends on: R33.250
 
 Add ARP, DHCP and TCP to the embedded provider with explicit buffer limits.
 
 Exit evidence: acquire a lease and exchange a stream with a hosted peer,
 replay lost packets and lease expiry, and measure board RAM and image size.
+
+Done: `core/net/ethernet` acquires a DHCPv4 lease, resolves a neighbour
+with ARP and opens a TCP stream with one 256-byte segment in flight.
+A hosted Python peer checks 78 exchanges including loss, lease expiry,
+shrinking and zero windows, stale ACKs and overlapping retransmissions
+across sequence wrap. The Pico probe links in 11,756 bytes of flash and
+2,212 bytes of static RAM. A separate Armv6-M replay observed 2,872 bytes
+of stack including the harness.
 
 ### R33 gate
 

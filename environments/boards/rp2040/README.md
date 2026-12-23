@@ -86,6 +86,7 @@ host never sends STX or ETX.
 | `b` | for each startup ACK, after peripheral initialization | `r` CHIP_RESET as read first in `start`, `v` VTOR then, `k` CLK_REF_SELECTED |
 | `r` | after GO and a fresh DMA epoch | no fields; application readiness |
 | `n` | after 0x13 and a valid request | the reply frame in wire order, fields `a` through `o`, four bytes each |
+| `u`, `v` | after 0x14, 0x15 respectively | the same 4 by 2 gray strip sent by CPU and DMA channel 1 to UART0, eight raw pixels 0x30 through 0x37 forming the digits of field `p` |
 | `t` | after each 0x11 | `h` bytes handled, `c` ring restarts, `d` DMA completions, `m` timer interrupts, `u` USBCTRL_IRQ entries, `p` the exception number it ran in, `n` DMA channel 0's TRANS_COUNT, `e` bytes consumed in this epoch, `g` the indicator's pad read back, `s` the application's state |
 | `h` | when the application halts | `s` its status |
 

@@ -190,6 +190,29 @@ def application_sizes(args, images, part):
     return sizes
 
 
+def check_refusal(args, images, identity):
+    """Count real signature checks without instrumenting the timed image."""
+    with tempfile.TemporaryDirectory(dir=images) as directory:
+        overlay = Path(directory)
+        curve = overlay / "core/curve25519"
+        shutil.copytree(ROOT / "core", overlay / "core")
+        (overlay / "platform").symlink_to(ROOT / "platform", target_is_directory=True)
+        source = curve / "ed.ldn"
+        lines = source.read_text().splitlines(keepends=True)
+        starts = [i for i, line in enumerate(lines) if line.startswith("public ed_verify:")]
+        require(len(starts) == 1, "expected one ed_verify definition for the refusal counter")
+        lines.insert(starts[0] + 1, "    verify_calls += 1\n")
+        source.write_text("".join(lines) + "\npublic mut verify_calls: usize = 0\n")
+        probe = overlay / "refusal"
+        subprocess.run([args.refine, "compile", "--optimize=speed", "--library", overlay,
+                        *([f"--level={args.level}"] if args.level else []),
+                        *[f"--option={v}" for v in args.option],
+                        PARTS / "refusal.ldn", identity, "-o", probe], check=True)
+        require(subprocess.run([probe]).returncode == 0,
+                "expected malformed and zero signature checks for every truncated leaf,"
+                " then one check for the complete path")
+
+
 def application_images(args, images):
     """Build the three TLS references separately so wolfSSL ABIs never mix."""
     peer = (ROOT / "compiler/tests/tls/peer/peer.ldn").read_text()
@@ -198,7 +221,7 @@ def application_images(args, images):
         line = next(line for line in peer.splitlines()
                     if line.startswith(f"public {field}:"))
         value = line.split(" = ")[1]
-        if field in ("issued", "leaf"):
+        if field in ("issued", "leaf", "root"):
             declarations.append(line)
         if field == "issued":
             header.append(f"#define ISSUED {int(value)}")
@@ -448,6 +471,9 @@ def run_command(args) -> int:
                     landin = drivers["parse"]
                 elif operation in ("tls-aes", "tls-chacha", "tls-small"):
                     landin = drivers["records"]
+            if operation == "x509-malformed":
+                check_refusal(args, images, images / "identity.ldn")
+                print("  truncated leaves: 0 signature checks, complete path: 1", flush=True)
             #  R from Landin's own cost of one rep, so that `OP R` takes
             #  about --seconds; both sides run the same R.
             reps = args.reps or calibrated(landin, operation, args.seconds,

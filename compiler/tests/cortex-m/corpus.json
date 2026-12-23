@@ -2792,6 +2792,13 @@
     "runtime/ethernet": {
       "mode": "execute"
     },
+    "runtime/ethernet-stream": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse",
+      "reason": "The hosted transcript uses standard input. compiler/tests/stream/pico.ldn builds the same link handler for the Pico."
+    },
     "runtime/evaluation-order-is-left-then-right": {
       "mode": "execute"
     },
@@ -4057,6 +4064,9 @@
       "reason": "At none/off the image holding the dot product, the sum of magnitudes, the transposed matrix-vector product, the fused matrix product, packed and unpacked, and the triangular solve is past the 32 KiB profile: 39,224 bytes of flash, over by 6,456, since every step of the product is core/math's software fma at f32 on Cortex-M0 (D5177), which links libgcc's soft double; size/off, size/auto and speed/auto fit and execute it."
     },
     "runtime/library-shared-diag": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-display": {
       "mode": "execute"
     },
     "runtime/library-shared-distribution": {

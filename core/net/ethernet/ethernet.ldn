@@ -52,10 +52,10 @@ checksum: (s: u32) -> (v: u16) =
     v = 65535 - u16((first & 65535) + (first >> 16))
 end checksum
 
-udp: (b: []u8) -> (v: u16) =
-    -- IPv4 pseudo-header followed by the UDP header and data.
-    v = checksum(sum(b[26..<34]) + 17 + u32(lenof b - 34) + sum(b[34..<lenof b]))
-end udp
+transport: (b: []u8) -> (v: u16) =
+    -- IPv4 pseudo-header followed by the transport header and data.
+    v = checksum(sum(b[26..<34]) + u32(b[23]) + u32(lenof b - 34) + sum(b[34..<lenof b]))
+end transport
 
 --- Write one Ethernet II frame without preamble or FCS. Hand the
 --- first count bytes to the link. Keep data separate from frame.
@@ -66,6 +66,29 @@ public send: (c: channel, data: []u8, frame: []mut u8)
     n := lenof data + 42
     count = if n < 60 then usize(60) else n end if
     fail full when lenof frame < count
+    header(c, frame, n, count, 17)
+    put(frame, 38, u16(n - 34))
+    mem.copy(frame[42..<n], data) else none
+    v := transport(frame[0..<n])
+    put(frame, 40, if v == 0 then u16(65535) else v end if)
+end send
+
+--- Check a complete frame including minimum padding, without FCS.
+--- Copy only the UDP data. Failure leaves data untouched. An omitted
+--- IPv4 UDP checksum is accepted. No options or fragments.
+public receive: (c: channel, frame: []u8, data: []mut u8)
+                -> (count: usize) ! full | discard =
+    n := try validate(c, frame, 17)
+    fail discard when usize(word(frame, 38)) <> n - 34
+    if word(frame, 40) <> 0 then
+        fail discard when transport(frame[0..<n]) <> 0
+    end if
+    count = n - 42
+    fail full when count > lenof data
+    mem.copy(data[0..<count], frame[42..<n]) else none
+end receive
+
+header: (c: channel, frame: []mut u8, n: usize, count: usize, protocol: u8) -> none =
     mem.fill(frame[0..<count], u8(0))
     for i in usize(0)..<6 do
         frame[i] = c.peer.mac[i]
@@ -76,7 +99,7 @@ public send: (c: channel, data: []u8, frame: []mut u8)
     put(frame, 16, u16(n - 14))
     put(frame, 20, 0x4000)
     frame[22] = 64
-    frame[23] = 17
+    frame[23] = protocol
     for i in usize(0)..<4 do
         frame[26 + i] = c.local.ip[i]
         frame[30 + i] = c.peer.ip[i]
@@ -84,21 +107,13 @@ public send: (c: channel, data: []u8, frame: []mut u8)
     put(frame, 24, checksum(sum(frame[14..<34])))
     put(frame, 34, c.local.port)
     put(frame, 36, c.peer.port)
-    put(frame, 38, u16(n - 34))
-    mem.copy(frame[42..<n], data) else none
-    v := udp(frame[0..<n])
-    put(frame, 40, if v == 0 then u16(65535) else v end if)
-end send
+end header
 
---- Check a complete frame including minimum padding, without FCS.
---- Copy only the UDP data. Failure leaves data untouched. An omitted
---- IPv4 UDP checksum is accepted. No options or fragments.
-public receive: (c: channel, frame: []u8, data: []mut u8)
-                -> (count: usize) ! full | discard =
+validate: (c: channel, frame: []u8, protocol: u8) -> (n: usize) ! discard =
     fail discard when lenof frame < 60 or lenof frame > 1514
     fail discard when word(frame, 12) <> 0x0800 or frame[14] <> 0x45
     fail discard when (word(frame, 20) & 0xbfff) <> 0
-    fail discard when frame[22] == 0 or frame[23] <> 17
+    fail discard when frame[22] == 0 or frame[23] <> protocol
     fail discard when checksum(sum(frame[14..<34])) <> 0
     for i in usize(0)..<6 do
         fail discard when frame[i] <> c.local.mac[i] or frame[6 + i] <> c.peer.mac[i]
@@ -107,13 +122,6 @@ public receive: (c: channel, frame: []u8, data: []mut u8)
         fail discard when frame[26 + i] <> c.peer.ip[i] or frame[30 + i] <> c.local.ip[i]
     end for
     fail discard when word(frame, 34) <> c.peer.port or word(frame, 36) <> c.local.port
-    n := usize(word(frame, 16)) + 14
+    n = usize(word(frame, 16)) + 14
     fail discard when n < 42 or n > lenof frame or (n < lenof frame and lenof frame > 60)
-    fail discard when usize(word(frame, 38)) <> n - 34
-    if word(frame, 40) <> 0 then
-        fail discard when udp(frame[0..<n]) <> 0
-    end if
-    count = n - 42
-    fail full when count > lenof data
-    mem.copy(data[0..<count], frame[42..<n]) else none
-end receive
+end validate

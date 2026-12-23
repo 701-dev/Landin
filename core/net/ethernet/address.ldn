@@ -1,0 +1,170 @@
+import core/mem
+
+read32: (b: []u8, i: usize) -> (v: u32) =
+    v = (u32(word(b, i)) << 16) | u32(word(b, i + 2))
+end read32
+
+write32: (b: []mut u8, i: usize, v: u32) -> none =
+    put(b, i, u16(v >> 16))
+    put(b, i + 2, u16(v & 65535))
+end write32
+
+--- Zero initialise. A nonzero lifetime in seconds means the address is bound.
+public lease: type = struct
+    address: [4]u8
+    server: [4]u8
+    transaction: u32
+    offered: bool
+    lifetime: u32
+end lease
+
+--- Deduct elapsed whole seconds since the last tick. Drop all channels
+--- using this address when expired is true.
+public tick: (inout l: lease, seconds: u32) -> (expired: bool) =
+    expired = false
+    if l.lifetime == 0 then return end if
+    expired = seconds >= l.lifetime
+    if expired then
+        l = zeroed
+    else
+        l.lifetime -= seconds
+    end if
+end tick
+
+broadcast: station = (mac: [255, 255, 255, 255, 255, 255], ip: [255, 255, 255, 255], port: 67)
+
+--- Broadcast DISCOVER or, after an offer, REQUEST. Repeat on timeout
+--- with the same transaction. Supply 342 bytes of frame space.
+public solicit: (l: lease, mac: [6]u8, frame: []mut u8) -> (count: usize) ! full | discard | too_large =
+    fail discard when l.lifetime <> 0
+    mut b: [300]u8 = zeroed
+    b[0] = 1
+    b[1] = 1
+    b[2] = 6
+    write32(b, 4, l.transaction)
+    b[10] = 128
+    for i in usize(0)..<6 do b[28 + i] = mac[i] end for
+    write32(b, 236, 0x63825363)
+    b[240] = 53
+    b[241] = 1
+    b[242] = 1
+    b[243] = 255
+    if l.offered then
+        b[242] = 3
+        b[243] = 50
+        b[244] = 4
+        b[249] = 54
+        b[250] = 4
+        for i in usize(0)..<4 do
+            b[245 + i] = l.address[i]
+            b[251 + i] = l.server[i]
+        end for
+        b[255] = 255
+    end if
+    client: station = (mac: mac, ip: [0, 0, 0, 0], port: 68)
+    count = try send((local: client, peer: broadcast), b, frame)
+end solicit
+
+--- Accept broadcast replies from a directly attached DHCPv4 server.
+--- A NAK clears the offer. Use a fresh transaction to restart.
+public configure: (inout l: lease, mac: [6]u8, frame: []u8) -> none ! full | discard =
+    fail discard when l.lifetime <> 0 or lenof frame < 286
+    mut c: channel = (local: broadcast, peer: broadcast)
+    c.local.port = 68
+    for i in usize(0)..<6 do c.peer.mac[i] = frame[6 + i] end for
+    for i in usize(0)..<4 do c.peer.ip[i] = frame[26 + i] end for
+    mut b: [548]u8 = zeroed
+    n := try receive(c, frame, b)
+    fail discard when n < 244 or b[0] <> 2 or b[1] <> 1 or b[2] <> 6
+    fail discard when read32(b, 4) <> l.transaction or read32(b, 236) <> 0x63825363
+    for i in usize(0)..<6 do fail discard when mac[i] <> b[28 + i] end for
+    mut kind: u8 = 0
+    mut seconds: u32 = 0
+    mut server: u32 = 0
+    mut at: usize = 240
+    loop do
+        fail discard when at >= n
+        tag := b[at]
+        inc at
+        break when tag == 255
+        if tag == 0 then continue end if
+        fail discard when at >= n
+        size := usize(b[at])
+        inc at
+        fail discard when at + size > n
+        if tag == 53 then
+            fail discard when size <> 1 or kind <> 0 or b[at] == 0
+            kind = b[at]
+        elsif tag == 54 then
+            fail discard when size <> 4 or server <> 0
+            server = read32(b, at)
+            fail discard when server == 0
+        elsif tag == 51 then
+            fail discard when size <> 4 or seconds <> 0
+            seconds = read32(b, at)
+            fail discard when seconds == 0
+        end if
+        at += size
+    end loop
+    fail discard when server <> read32(c.peer.ip, 0) or server == 0
+    if l.offered then
+        fail discard when server <> read32(l.server, 0)
+        if kind == 6 then
+            l = zeroed
+            return
+        end if
+        fail discard when kind <> 5 or seconds == 0 or read32(b, 16) <> read32(l.address, 0)
+        l.lifetime = seconds
+    else
+        fail discard when kind <> 2 or b[16] == 0 or b[16] >= 224
+        l.offered = true
+        l.server = c.peer.ip
+        for i in usize(0)..<4 do l.address[i] = b[16 + i] end for
+    end if
+end configure
+
+--- Broadcast a query or unicast a reply to the supplied peer.
+public arp: (c: channel, reply: bool, frame: []mut u8) -> none ! full =
+    fail full when lenof frame < 60
+    mem.fill(frame[0..<60], u8(0))
+    put(frame, 12, 0x0806)
+    put(frame, 14, 1)
+    put(frame, 16, 0x0800)
+    put(frame, 18, 0x0604)
+    put(frame, 20, if reply then u16(2) else u16(1) end if)
+    for i in usize(0)..<6 do
+        frame[i] = 255
+        if reply then
+            frame[i] = c.peer.mac[i]
+            frame[32 + i] = c.peer.mac[i]
+        end if
+        frame[6 + i] = c.local.mac[i]
+        frame[22 + i] = c.local.mac[i]
+    end for
+    for i in usize(0)..<4 do
+        frame[28 + i] = c.local.ip[i]
+        frame[38 + i] = c.peer.ip[i]
+    end for
+end arp
+
+--- Learn the configured peer's MAC from a query or reply.
+public learn: (inout c: channel, frame: []u8) -> (query: bool) ! discard =
+    fail discard when lenof frame < 60 or lenof frame > 1514
+    fail discard when read32(frame, 12) <> 0x08060001 or read32(frame, 16) <> 0x08000604
+    query = word(frame, 20) == 1
+    fail discard when not query and word(frame, 20) <> 2
+    fail discard when (frame[6] & 1) <> 0
+    fail discard when read32(frame, 28) <> read32(c.peer.ip, 0) or read32(frame, 38) <> read32(c.local.ip, 0)
+    mut direct := true
+    mut all_ones := true
+    mut nonzero := false
+    for i in usize(0)..<6 do
+        fail discard when frame[6 + i] <> frame[22 + i]
+        fail discard when not query and frame[32 + i] <> c.local.mac[i]
+        direct = direct and frame[i] == c.local.mac[i]
+        all_ones = all_ones and frame[i] == 255
+        nonzero = nonzero or frame[6 + i] <> 0
+    end for
+    fail discard when not nonzero or not (direct or (query and all_ones))
+    for i in usize(0)..<6 do c.peer.mac[i] = frame[6 + i] end for
+end learn
