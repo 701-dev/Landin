@@ -1,0 +1,20 @@
+import examples/gpu/metal
+
+extern(c) inspect_buffer: (buffer: usize) -> (matched: u32)
+
+extern(c) link(symbol: "exchange") exchange: (queue: usize, buffer: usize) -> (status: u32) =
+    mut owner: metal.slot = zeroed
+    status = metal.acquire(addr owner, queue, buffer)
+    return when status <> metal.ok
+    status = metal.failed
+    if metal.acquire(addr owner, queue, buffer) == metal.invalid_state and
+        metal.fill(addr owner, 60, 8, 0) == metal.invalid_range and
+        metal.fill(addr owner, 4, 56, 165) == metal.ok and
+        inspect_buffer(metal.borrow(addr owner)) == 1 then
+        status = metal.ok
+    end if
+    if metal.release(addr owner) <> metal.ok or metal.release(addr owner) <> metal.invalid_state or
+        metal.borrow(addr owner) <> 0 or metal.fill(addr owner, 0, 4, 0) <> metal.invalid_state then
+        status = metal.failed
+    end if
+end exchange
