@@ -3846,7 +3846,7 @@ Exercise missing drivers and report software adapters separately.
 
 ### R33.344 — Browser graphics from WebAssembly
 
-Status: planned
+Status: active
 Depends on: R33.340, R33.342
 
 Connect the browser worker to WebGPU through the host adapter. Provide
