@@ -1,0 +1,66 @@
+import core/io
+import core/net
+import core/time
+import hosted/events
+
+--- call deadline expired
+public expired: atom
+--- call cancelled
+public cancelled: atom
+
+--- One token per connected socket, shared only within its event loop.
+public control: type = struct
+    host: events.host
+    socket: io.file
+    deadline: time.instant
+    stopped: bool
+    elapsed: bool
+end control
+
+--- Arm a dedicated connected socket before starting a call.
+public arm: (host: events.host, socket: io.file, deadline: time.instant) -> (c: control from host) =
+    c = (host: host, socket: socket, deadline: deadline, stopped: false, elapsed: false)
+end arm
+
+--- Wake blocked I/O. The owner still closes the socket on return.
+public cancel: (inout c: control) -> none ! io.io_failed =
+    c.stopped = true
+    try net.shutdown(c.host, c.socket, net.both_directions)
+end cancel
+
+check: (inout c: control) -> none ! expired | cancelled =
+    fail cancelled when c.stopped
+    fail expired when c.elapsed or time.now(c.host) >= c.deadline
+end check
+
+adapter: type = struct
+    token: ptr mut control
+end adapter
+
+read: (self: adapter, fd: io.file, into: []mut u8) -> (n: usize) ! io.io_failed =
+    c := self.token
+    fail io.io_failed when c.val.stopped
+    n = events.receive_until(c.val.host, fd, into, c.val.deadline) else (e)
+        if e == net.timed_out then c.val.elapsed = true end if
+        fail io.io_failed
+    end
+end read
+
+write: (self: adapter, fd: io.file, bytes: []u8) -> none ! io.io_failed =
+    c := self.token
+    fail io.io_failed when c.val.stopped
+    events.send_until(c.val.host, fd, bytes, c.val.deadline) else (e)
+        if e == net.timed_out then c.val.elapsed = true end if
+        fail io.io_failed
+    end
+end write
+
+some: (self: adapter, fd: io.file, bytes: []u8) -> (n: usize) ! io.io_failed =
+    n = 0
+    return when lenof bytes == 0
+    try write(self, fd, bytes[0..<1])
+    n = 1
+end some
+
+adapter is io.reader (read: read)
+adapter is io.writer (write: write, write_some: some)

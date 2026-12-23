@@ -141,6 +141,7 @@
     "http2-events",
     "https-events",
     "measure-thread-switches",
+    "rpc-services",
     "thread-creation-and-join-order-writes",
     "thread-creation-and-join-order-writes-libc",
     "thread-join-first-failure",

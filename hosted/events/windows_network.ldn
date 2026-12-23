@@ -257,15 +257,16 @@ fixed if compiler.os == windows then
         fail io.io_failed
     end connection_failure
 
-    events_send: (self: host, connection: io.file, bytes: []u8)
+    send_stream: (self: host, connection: io.file, bytes: []u8, until: u64)
                  -> none ! net.disconnected | net.timed_out | io.io_failed =
         cleared(self)
         socket: windows.handle = system.handle_of(connection)
         mut sent: usize = 0
         while sent < lenof bytes do
+            fail net.timed_out when until <> 0 and reading() >= until
             ended: call_result = try sent_once(self, socket,
                                                bytes[sent..<lenof bytes],
-                                               limit_of(socket, true))
+                                               if until == 0 then limit_of(socket, true) else until end if)
             if ended.code <> 0 then
                 if ended.answer == failed then
                     record(self, ended.code)
@@ -277,17 +278,18 @@ fixed if compiler.os == windows then
               or usize(ended.moved) > lenof bytes - sent
             sent += usize(ended.moved)
         end while
-    end events_send
+    end send_stream
 
-    events_receive: (self: host, connection: io.file, into: []mut u8)
+    receive_stream: (self: host, connection: io.file, into: []mut u8, until: u64)
                     -> (count: usize)
                     ! net.disconnected | net.timed_out | io.io_failed =
         cleared(self)
         count = 0
         return when lenof into == 0
+        fail net.timed_out when until <> 0 and reading() >= until
         socket: windows.handle = system.handle_of(connection)
         ended: call_result = try received_once(self, socket, into,
-                                               limit_of(socket, false))
+                                               if until == 0 then limit_of(socket, false) else until end if)
         if ended.code <> 0 then
             if ended.answer == failed then
                 record(self, ended.code)
@@ -297,7 +299,7 @@ fixed if compiler.os == windows then
         end if
         fail io.io_failed when usize(ended.moved) > lenof into
         count = usize(ended.moved)
-    end events_receive
+    end receive_stream
 
     --  An extension function of Windows Sockets, as `socket_control` gives
     --  its address for `socket`: zero, with the code kept, when it does not.

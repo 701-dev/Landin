@@ -6188,6 +6188,12 @@
     "runtime/rewrite-chain-register-kept": {
       "mode": "execute"
     },
+    "runtime/rpc-services": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/run-environment": {
       "codes": [
         "L0015"

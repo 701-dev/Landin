@@ -220,6 +220,7 @@
       "regex-prefilter-watch",
       "regex-redux-patterns",
       "regex-rust-suite",
+      "rpc-services",
       "run-environment",
       "run-itself-in-directory",
       "run-large-output",

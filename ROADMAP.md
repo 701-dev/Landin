@@ -3624,7 +3624,7 @@ device through disconnect, rediscovery and resubscription.
 
 ### R33.290 — Distributed RPC and discovery
 
-Status: planned
+Status: complete
 Depends on: R33.50, R33.120
 
 Carry typed RPC over HTTP/2 with deadlines and cancellation. Supply
@@ -3632,6 +3632,15 @@ static and DNS service discovery.
 
 Exit evidence: run two servers, change the discovered set, expire a call
 and verify a non-idempotent request is never replayed implicitly.
+
+Done: `hosted/rpc` carries typed unary Protocol Buffers calls on dedicated
+HTTP/2 connections with client deadlines and cancellation. The server
+waits for GOAWAY so closing cannot race the client's final credit update.
+In `runtime/rpc-services` two loopback servers answer through DNS and
+static discovery. Removing one, expiring an increment and cancelling
+another leaves totals of 11 and 27, with neither increment replayed.
+Review added absolute event waits across partial writes, graceful and
+failed GOAWAY cases and a check for oversized resolver results.
 
 ### R33.300 — Tracing and metrics
 

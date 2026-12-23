@@ -1,0 +1,291 @@
+import compiler/tests/tls/peer
+import core/data
+import core/fibre
+import core/io
+import core/net
+import core/protobuf
+import core/time
+import core/tls
+import hosted/events
+import hosted/http2
+import hosted/rpc
+
+increment: type = struct
+    amount: u64
+end increment
+
+receipt: type = struct
+    total: u64
+end receipt
+
+put: (value: u64, dst: []mut u8) -> (n: usize) ! data.full | data.refused =
+    n = 0
+    f: protobuf.field = (number: 1, wire: 0, value: value, payload: "", raw: "")
+    try protobuf.put(dst, n, f)
+end put
+
+get: (src: []u8) -> (value: u64) ! data.refused =
+    mut at: usize = 0
+    f := try protobuf.next(src, at)
+    fail data.refused when f.number <> 1 or f.wire <> 0 or at <> lenof src
+    value = f.value
+end get
+
+encode: (item: increment, dst: []mut u8) -> (n: usize) ! data.full | data.refused =
+    n = try put(item.amount, dst)
+end encode
+
+decode: (src: []u8, inout item: increment) -> none ! data.refused =
+    item.amount = try get(src)
+end decode
+
+reply: (item: receipt, dst: []mut u8) -> (n: usize) ! data.full | data.refused =
+    n = try put(item.total, dst)
+end reply
+
+read_reply: (src: []u8, inout item: receipt) -> none ! data.refused =
+    item.total = try get(src)
+end read_reply
+
+task: type = struct
+    host: events.host
+    listeners: [2]io.file
+    index: usize
+    totals: []mut u64
+    current: ptr mut rpc.control
+end task
+
+apply: (inout state: task, item: increment, inout result: receipt) -> none ! data.refused =
+    state.totals[state.index] += item.amount
+    result.total = state.totals[state.index]
+    if item.amount == 2 then
+        time.sleep(state.host, time.milliseconds(600))
+        fail data.refused
+    elsif item.amount == 3 then
+        rpc.cancel(state.current.val) else (problem) fail data.refused end
+        fail data.refused
+    end if
+end apply
+
+-- Script only the peer that sends a GOAWAY the normal close API cannot
+-- generate. Consume complete frames so no result depends on TLS boundaries.
+fill: (inout keys: tls.stream, link: tls.transport, dst: []mut u8) -> none ! tls.failure =
+    mut at: usize = 0
+    while at < lenof dst do
+        n := try tls.read(keys, link, dst[at..<lenof dst])
+        fail tls.invalid when n == 0
+        at += n
+    end while
+end fill
+
+through: (inout keys: tls.stream, link: tls.transport, kind: u8) -> none ! tls.failure =
+    mut header: [9]u8 = zeroed
+    mut payload: [512]u8 = zeroed
+    loop do
+        try fill(keys, link, header)
+        n := usize(header[1]) * 256 + usize(header[2])
+        fail tls.invalid when header[0] <> 0 or n > lenof payload
+        try fill(keys, link, payload[0..<n])
+        return when header[3] == kind
+    end loop
+end through
+
+draining: (link: tls.transport, entropy: []u8, chain: [][]u8) -> none ! tls.failure =
+    mut keys: tls.stream = zeroed
+    defer tls.wipe(keys)
+    try tls.accept(keys, link, entropy, "h2", chain, peer.seed)
+    mut magic: [24]u8 = zeroed
+    try fill(keys, link, magic)
+    try tls.write(keys, link, [0, 0, 0, 4, 0, 0, 0, 0, 0])
+    try through(keys, link, 0)
+    -- NO_ERROR with last-stream ID 1, followed by stream 1's response.
+    try tls.write(keys, link, [0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])
+    try tls.write(keys, link, [0, 0, 24, 1, 4, 0, 0, 0, 1, 0x88, 15, 16, 20])
+    try tls.write(keys, link, "application/protobuf")
+    try tls.write(keys, link, [0, 0, 2, 0, 1, 0, 0, 0, 1, 8, 42])
+    try through(keys, link, 7)
+end draining
+
+peer_error: (link: tls.transport, entropy: []u8) -> none ! tls.failure =
+    mut keys: tls.stream = zeroed
+    defer tls.wipe(keys)
+    try tls.connect(keys, link, entropy, "h2", peer.root, peer.issued, "localhost")
+    try tls.write(keys, link, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+    try tls.write(keys, link, [0, 0, 0, 4, 0, 0, 0, 0, 0])
+    -- POST, https, literal authority, path and protobuf content type.
+    try tls.write(keys, link, [0, 0, 50, 1, 4, 0, 0, 0, 1, 0x83, 0x87, 1, 9])
+    try tls.write(keys, link, "localhost\x04\x0c/Counter/Add\x0f\x10\x14application/protobuf")
+    try tls.write(keys, link, [0, 0, 2, 0, 1, 0, 0, 0, 1, 8, 0])
+    try through(keys, link, 0)
+    -- PROTOCOL_ERROR after the response must still fail serve.
+    try tls.write(keys, link, [0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+end peer_error
+
+serve: (inout t: task, serial: usize) -> none ! ... =
+    host := t.host
+    socket := try net.accept(host, t.listeners[t.index])
+    defer net.close(host, socket) else none
+    link: tls.transport = (reader: any(addr host), input: socket,
+                           writer: any(addr host), output: socket)
+    mut c: http2.connection = zeroed
+    defer http2.wipe(c)
+    -- Fixed test identity, clock and distinct deterministic handshake inputs.
+    mut entropy: [64]u8 = zeroed
+    entropy[1] = 1
+    entropy[32] = u8(serial + 1)
+    chain: [1][]u8 = [peer.leaf[0..<lenof peer.leaf]]
+    if serial == 5 then
+        try draining(link, entropy, chain)
+        return
+    end if
+    try http2.accept(c, link, entropy, chain, peer.seed)
+    mut input: increment = zeroed
+    mut output: receipt = zeroed
+    mut context := t
+    rpc.serve(c, link, "localhost", "/Counter/Add", context, input, output, decode, apply, reply) else (e)
+        fail io.io_failed when e <> data.refused
+        if serial == 6 then
+            fail io.io_failed when output.total <> 11
+        else
+            fail io.io_failed when input.amount < 2
+        end if
+        return
+    end
+    fail io.io_failed when serial == 6
+end serve
+
+invoke: (inout t: task, target: net.address, serial: usize, amount: u64, expected: u64) -> none ! ... =
+    host := t.host
+    socket := try net.connect(host, target)
+    defer net.close(host, socket) else none
+    link: tls.transport = (reader: any(addr host), input: socket,
+                           writer: any(addr host), output: socket)
+    mut c: http2.connection = zeroed
+    defer http2.wipe(c)
+    mut entropy: [64]u8 = zeroed
+    entropy[2] = u8(serial)
+    entropy[32] = u8(serial)
+    if serial == 6 then
+        try peer_error(link, entropy)
+        return
+    end if
+    try http2.connect(c, link, entropy, peer.root, peer.issued, "localhost")
+    limit := if amount == 2 then time.milliseconds(300) else time.seconds(5) end if
+    t.current.val = rpc.arm(host, socket, time.later(time.now(host), limit))
+    input: increment = (amount: amount)
+    mut output: receipt = zeroed
+    rpc.call(c, t.current, "localhost", "/Counter/Add", input, output, encode, read_reply) else (e)
+        return when amount == 2 and e == rpc.expired
+        return when amount == 3 and e == rpc.cancelled
+        fail io.io_failed
+    end
+    fail io.io_failed when amount <> 1 or output.total <> expected
+end invoke
+
+client: (inout t: task) -> none ! ... =
+    a := try net.local_address(t.host, t.listeners[0])
+    b := try net.local_address(t.host, t.listeners[1])
+    mut s := rpc.empty()
+    try rpc.refresh(t.host, s, "localhost", a.port)
+    mut found := false
+    for i in 0..<s.count do
+        first := try rpc.pick(s)
+        if net.same_address(first, a) then
+            try invoke(t, first, 0, 1, 11)
+            found = true
+            break
+        end if
+    end for
+    fail io.io_failed when not found
+    try invoke(t, a, 5, 1, 42)
+    try invoke(t, a, 6, 0, 0)
+    members: [2]net.address = [a, b]
+    try rpc.replace(s, members)
+    fail io.io_failed when not net.same_address(try rpc.pick(s), a)
+    try invoke(t, try rpc.pick(s), 1, 1, 21)
+    try rpc.replace(s, members[1..<2])
+    try invoke(t, try rpc.pick(s), 2, 2, 0)
+    try invoke(t, try rpc.pick(s), 3, 3, 0)
+    try invoke(t, try rpc.pick(s), 4, 1, 27)
+end client
+
+work: (inout t: task) -> none ! io.io_failed =
+    if t.index == 2 then
+        client(t) else (problem) fail io.io_failed end
+    else
+        count := if t.index == 0 then usize(1) else usize(4) end if
+        for i in 0..<count do
+            serve(t, t.index + i) else begin fail io.io_failed end
+        end for
+        if t.index == 0 then
+            serve(t, 5) else (e) fail io.io_failed end
+            serve(t, 6) else (e) fail io.io_failed end
+        end if
+    end if
+end work
+
+-- Neither socket has a relative timeout. With a small send buffer and a
+-- silent peer the first write progresses, then parks until the deadline.
+mut burst: [1048576]u8 = zeroed
+
+deadlines: (host: events.host) -> none ! ... =
+    listener := try net.listen(host, net.loopback(net.ipv4, 0))
+    defer net.close(host, listener) else none
+    client := try net.connect(host, try net.local_address(host, listener))
+    defer net.close(host, client) else none
+    server := try net.accept(host, listener)
+    defer net.close(host, server) else none
+    try net.set_number(host, client, net.send_buffer, 4096)
+    try net.set_number(host, server, net.receive_buffer, 4096)
+    deadline := time.later(time.now(host), time.milliseconds(100))
+    mut expired := false
+    events.send_until(host, client, burst, deadline) else (e)
+        expired = e == net.timed_out
+    end
+    fail io.io_failed when not expired or time.now(host) < deadline
+    mut byte: [1]u8 = zeroed
+    later := time.later(time.now(host), time.seconds(5))
+    fail io.io_failed when (try events.receive_until(host, server, byte, later)) <> 1
+    -- Reusing the expired budget on the writable reverse direction
+    -- cannot send even one byte. Zero must never mean an unlimited wait.
+    events.send_until(host, server, "x", deadline) else (e)
+        fail io.io_failed when e <> net.timed_out
+        _ = events.receive_until(host, client, byte, time.instant(0)) else (problem)
+            fail io.io_failed when problem <> net.timed_out
+            return
+        end
+    end
+    fail io.io_failed
+end deadlines
+
+mut stacks: [3 * 1048576]u8 = zeroed
+
+run: () -> none ! ... =
+    mut state: events.space = zeroed
+    mut entries: [8]usize = zeroed
+    host := try events.over(state, entries)
+    try deadlines(host)
+    a := try net.listen(host, net.loopback(net.ipv4, 0))
+    defer net.close(host, a) else none
+    b := try net.listen(host, net.loopback(net.ipv4, 0))
+    defer net.close(host, b) else none
+    try net.set_timeouts(host, a, time.seconds(10), time.seconds(10))
+    try net.set_timeouts(host, b, time.seconds(10), time.seconds(10))
+    mut totals: [2]u64 = [10, 20]
+    mut token := rpc.arm(host, a, time.now(host))
+    mut tasks := try fibre.turns_over(failure_type: io.io_failed, runs: any(addr host),
+                                      backing: stacks, count: 3)
+    defer fibre.join(tasks) else none
+    for i in usize(0)..<3 do
+        t: task = (host: host, listeners: [a, b], index: i, totals: totals[0..<2], current: addr token)
+        try fibre.admit(tasks, work, t)
+    end for
+    try fibre.join(tasks)
+    fail io.io_failed when totals[0] <> 11 or totals[1] <> 27
+end run
+
+public main: () -> (code: i32) =
+    code = 1
+    run() else begin return end
+    code = 0
+end main
