@@ -1105,7 +1105,7 @@ open for running the live inventory test in CI. Candidate gate run
 
 ### R22.123 — Regex compile within twice RE2, and Unicode within twice ICU
 
-Status: planned
+Status: active
 Depends on: R22.120
 
 At the last whole-library run compile, captures and the address search
