@@ -3958,7 +3958,7 @@ execution and readback. Gate run 51449536748 passed.
 
 ### R33.347 — Accelerated numerical and image operations
 
-Status: active
+Status: complete
 Depends on: R33.320, R33.346
 
 Offer opt-in GPU paths for a dense matrix product and image resizing.
@@ -3968,6 +3968,12 @@ Exit evidence: compare numerical error and pixels with independent references
 for odd dimensions, padded rows and edge cases. Measure end-to-end costs
 including setup, upload and readback alongside repeated device-resident
 calls. Report where the CPU wins as well as any speedups.
+
+Done: [Optional native kernels](examples/gpu/README.md#matrix-products-and-image-resizing)
+matched binary64 references on Metal and Vulkan with maximum absolute
+product error below 0.00001252 and exact pixels. The M1 Pro CPU won
+single calls. With data resident, the larger product and resize took
+1.076 and 0.712 ms against 3.055 and 1.991 ms on the CPU.
 
 ### R33.348 — Direct bindings and interoperability
 

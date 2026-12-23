@@ -205,3 +205,78 @@ They measure queue latency as well as device work.
 | Apple M1 Pro, Metal | 1.723 | 1.827 | 1.339 |
 | llvmpipe, Vulkan (software) | 0.034 | 0.317 | 0.054 |
 | Chromium SwiftShader, WebGPU (software) | 0.120 | 2.280 | 0.185 |
+
+## Matrix products and image resizing
+
+Keep using the CPU for a single small job. To try the optional native
+kernels, run this from the repository root with the same platform wheel
+and `refine` on PATH as for windowless compute.
+
+```sh
+examples/gpu/compute/run.sh --ops /path/to/wgpu/resources
+```
+
+The [Landin planner](compute/ops/ops.ldn) checks the layout, storage
+capacity and group limits before the [native provider](compute/ops/native/ops.c)
+submits work. To use it with your own data, link the same sources as
+[run.sh](compute/run.sh), replacing the trial's `run.c` with your caller.
+Make [ops.wgsl](compute/ops/ops.wgsl) available in the working directory.
+Call `gpu_execute(data, count, 0, NULL)` and check for a return value of
+one before reading the result. A failure leaves recovery to the caller.
+The provider opens Metal on macOS or Vulkan on Linux for each call.
+
+Supply exactly `count` little-endian 32-bit words. Start with eight
+unsigned words in the order below. Append each array in row-major order,
+including padding after the last row. Initialize the whole buffer before
+upload. The output follows the inputs and only its active cells change.
+
+| Operation | Header | Arrays in order |
+|---|---|---|
+| Product | `1, M, N, K, 0, a, b, c` | M rows of a words, K rows of b words, M rows of c words |
+| Resize | `2, H, W, w, h, a, 0, c` | h rows of a pixels, H rows of c pixels |
+
+Dimensions and strides are at most 32,767. Each stride must cover its
+active row. Dimensions are positive except that K may be zero, giving a
+zero matrix. The device must support the whole binding, 64 lanes and
+enough X groups for one lane per output cell.
+
+* Multiply M × K by K × N. Store IEEE binary32 bits in each word. Each
+  lane accumulates a dot product in binary32 in increasing K order.
+  Use finite values with products and sums in normal range or zero.
+  Contraction and rounding can change the low bits.
+* Resize w × h to W × H, top row first, one RGBA8 pixel per word.
+  As in `core/pixels.resize`, sample the source pixel containing the
+  mapped output centre. Ties go right and down. Copy all four bytes
+  without blending or colour conversion.
+
+### Measurements
+
+On Metal (Apple M1 Pro) and Vulkan (software llvmpipe), the first and
+last results agreed byte for byte, including untouched inputs and padding.
+The trial checks every product cell against a binary64 dot product.
+The absolute tolerance is (K + 1) × 2⁻²³ times the sum of absolute products.
+The largest observed error was below 0.00001252. A separate binary64 coordinate
+calculation matched every pixel. Cases include a zero inner dimension,
+a 2 × 2 to 1 × 1 tie, a one-pixel source, odd reductions and enlargement.
+The trial also checks refusals for malformed headers and a short binding.
+
+Single observations in milliseconds on the M1 Pro follow. Setup includes
+opening the device, building the pipeline and allocating buffers. Total
+runs from setup through the first readback of the entire binding, excluding
+teardown and verification. Driver caches may persist across calls.
+Resident is the mean of ten more submissions with one final wait, using
+the same buffers without transfers. CPU times cover one optimized C
+loop (`clang -O3`, row updates for multiplication), excluding allocation.
+These figures compare the trial implementations, without a tuned BLAS.
+
+| Work | CPU | Setup | Upload | First dispatch | Read | Total | Resident |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 3 × 7 by 7 × 5 | 0.001 | 36.046 | 1.777 | 2.348 | 1.593 | 41.764 | 0.246 |
+| 257 × 255 by 255 × 259 | 3.055 | 1.531 | 1.719 | 3.146 | 1.651 | 8.047 | 1.076 |
+| 11 × 7 to 5 × 3 | <0.001 | 1.293 | 1.548 | 1.617 | 1.542 | 6.000 | 0.212 |
+| 1279 × 719 to 1921 × 1081 | 1.991 | 1.384 | 3.643 | 1.642 | 2.605 | 9.274 | 0.712 |
+
+The CPU won every single call and both small resident comparisons.
+With data already resident, the larger product and resize each took
+about a third of the CPU time per dispatch. On llvmpipe even the larger
+resident product took 7.678 ms against 2.165 ms on its host CPU.
