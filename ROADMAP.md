@@ -1132,7 +1132,7 @@ masks brought all thirteen operations within their targets on both
 hosts. The script arrays shrank by 407 bytes. The Cortex-M0 filter
 links in 15,016 bytes at size/auto. The focused comparisons are in
 [the library costs](compiler/tests/measure/library-costs.md#regex-and-unicode-on-december-23).
-The conformance fixtures are unchanged.
+The conformance fixtures are unchanged. Gate run 51297489569 passed.
 
 ### R22.124 — `core/x509`'s parser and refusals
 
@@ -3679,6 +3679,7 @@ An OpenTelemetry Collector decoded both spans, a counter delta of 7 and
 histogram buckets of 2, 3 and 2. The fixture checks eight labels, a
 single 8192-byte slot, 10,000 refused submissions while occupied and
 loss counts after a missing reply, collector rejection and discard.
+Gate run 51297489569 passed.
 
 ### R33.310 — Archive and compression formats
 
@@ -3774,6 +3775,7 @@ Both expose the native object and leave unhandled messages observable.
 Local runs of `examples/window` matched headless pixels at two densities
 in caller and platform loops on macOS and Firefox. The shared
 runtime fixture checks clipping, scalar input and a buffer one byte short.
+Gate run 51297489569 passed.
 
 ### R33.341 — Precomputed glyph sets
 
@@ -3823,7 +3825,8 @@ while commands are in flight with a fake provider.
 Done: [The offscreen trial](examples/gpu/README.md) selects wgpu-native
 through C with external WGSL. Five Linux x86-64 Vulkan runs on llvmpipe
 matched all 64 RGBA bytes. The Landin fake checks independent capabilities,
-limits, in-flight release and cleanup after device loss.
+limits, in-flight release and cleanup after device loss. Gate run
+51297489569 passed.
 
 ### R33.343 — Native accelerated rendering
 
@@ -3953,7 +3956,7 @@ with implicit line class XX. Five locale lists match ICU across 8,444
 pairs. The line trie takes 9,008 bytes and collation adds 67 bytes of
 ranks beside normalization and locale data. SR-2268 retains broader
 CLDR ordering. SR-2337, SR-2746 and SR-4246 retain their renderer,
-firmware selection and documentation findings.
+firmware selection and documentation findings. Gate run 51297489569 passed.
 
 ### R33.360 — Address configuration and reliable streams
 
