@@ -21,7 +21,9 @@ end lease
 --- Deduct elapsed whole seconds since the last tick. Drop all channels
 --- using this address when expired is true.
 public tick: (inout l: lease, seconds: u32) -> (expired: bool) =
-    expired = l.lifetime <> 0 and seconds >= l.lifetime
+    expired = false
+    if l.lifetime == 0 then return end if
+    expired = seconds >= l.lifetime
     if expired then
         l = zeroed
     else

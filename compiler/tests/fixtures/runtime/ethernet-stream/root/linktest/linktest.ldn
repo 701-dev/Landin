@@ -14,6 +14,12 @@ public step: (op: u8, data: []u8, out: []mut u8) -> (n: usize)
         l.transaction = 1234
         n = try ethernet.solicit(l, client.mac, out)
         return
+    elsif op == 69 then
+        if ethernet.tick(l, 1) then
+            s = zeroed
+            route.peer = server
+        end if
+        return
     elsif op == 76 then
         try ethernet.configure(l, client.mac, data)
         return
@@ -37,11 +43,6 @@ public step: (op: u8, data: []u8, out: []mut u8) -> (n: usize)
         try ethernet.queue(s, data)
     elsif op == 82 then
         n = try ethernet.accept_segment(s, data, out)
-    elsif op == 69 then
-        if ethernet.tick(l, 1) then
-            s = zeroed
-            route.peer = server
-        end if
     else
         fail ethernet.discard
     end if

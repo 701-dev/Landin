@@ -65,6 +65,7 @@ def encode(data):
 
 
 def exchange(step):
+    step("E")
     step("D", want=dhcp(1))
     step("D", want=dhcp(1))  # Lost discover
     step("L", dhcp(2, xid=999), None)
@@ -84,8 +85,11 @@ def exchange(step):
         step("T", want=tcp(True, 4294967294, 0, 2))
     step("R", tcp(False, 100, 4294967295, 18, options=bytes.fromhex("02040218")))
     step("T", want=tcp(True, 4294967295, 101, 16))
+    step("R", tcp(False, 100, 4294967295, 18))
+    step("T", want=tcp(True, 4294967295, 101, 16))
     step("W", bytes(257), None)
     step("W", b"hello")
+    step("R", tcp(False, 101, 4, 16), None)
     step("W", b"busy", None)
     for _ in range(2):  # Lost segment
         step("T", want=tcp(True, 4294967295, 101, 24, b"hello"))
@@ -100,12 +104,18 @@ def exchange(step):
     step("R", packet)  # Lost ACK
     step("T", want=tcp(True, 4, 106, 16))
     step("R", tcp(False, 106, 4, 25, b"!"), b"!")
+    step("R", tcp(False, 108, 5, 16))
     step("T", want=tcp(True, 4, 108, 17))
     step("R", tcp(False, 108, 5, 16))
     step("T", want=None)
     step("A", arp(False, False))
     step("E")
     step("T", want=tcp(True, 4294967294, 0, 2))
+    step("R", tcp(False, 100, 4294967295, 18))
+    step("T", want=tcp(True, 4294967295, 101, 16))
+    step("W", bytes(range(256)))
+    step("T", want=tcp(True, 4294967295, 101, 24, bytes(range(256))))
+    step("R", tcp(False, 101, 255, 24, bytes(range(256))), bytes(range(256)))
     step("E")
     step("T", want=None)
     step("D", want=dhcp(1))

@@ -9,6 +9,7 @@ public stream: type = struct
     window: u16
     pending: usize
     data: [256]u8
+    sent: bool
     connected: bool
     eof: bool
     closed: bool
@@ -27,16 +28,18 @@ public queue: (inout s: stream, bytes: []u8) -> none ! discard | full =
     fail discard when not s.connected or s.eof or s.closed or lenof bytes == 0
     fail full when s.pending <> 0 or lenof bytes > 256 or lenof bytes > usize(s.window)
     mem.copy(s.data[0..<lenof bytes], bytes) else none
+    s.sent = false
     s.pending = lenof bytes
 end queue
 
 --- Emit or repeat the current SYN, pending data, FIN or pure ACK.
 --- A 310-byte output always suffices.
-public transmit: (s: stream, frame: []mut u8) -> (count: usize) ! discard | full =
+public transmit: (inout s: stream, frame: []mut u8) -> (count: usize) ! discard | full =
     fail discard when s.closed
     n := 54 + s.pending
     count = if n < 60 then usize(60) else n end if
     fail full when lenof frame < count
+    s.sent = true
     header(s.route, frame, n, count, 6)
     write32(frame, 38, s.sequence)
     write32(frame, 42, s.next)
@@ -67,6 +70,7 @@ public accept_segment: (inout s: stream, frame: []u8, into: []mut u8)
     seq := read32(frame, 38)
     ack := read32(frame, 42)
     count = 0
+    fail discard when not s.connected and not s.sent
     if (flags & 4) <> 0 then
         if s.connected then
             fail discard when seq <> s.next
@@ -80,21 +84,27 @@ public accept_segment: (inout s: stream, frame: []u8, into: []mut u8)
     if not s.connected then
         fail discard when (flags & 3) <> 2 or ack <> s.sequence +% 1 or n <> start
         s.connected = true
+        s.sent = false
         s.sequence = ack
         s.next = seq +% 1
         s.window = word(frame, 48)
         return
     end if
-    fail discard when (flags & 2) <> 0
+    if (flags & 2) <> 0 then
+        -- A lost final handshake ACK brings the SYN-ACK back.
+        fail discard when (flags & 1) <> 0 or seq +% 1 <> s.next or ack <> s.sequence
+        return
+    end if
     if seq <> s.next then return end if
     if s.eof then
         fail discard when n <> start or (flags & 1) <> 0
         if s.pending == 0 then
-            s.closed = ack == s.sequence +% 1
+            s.closed = s.sent and ack == s.sequence +% 1
             return
         end if
     end if
     advance := ack -% s.sequence
+    fail discard when advance <> 0 and not s.sent
     fail discard when advance > u32(s.pending)
     count = n - start
     fail full when count > 256 or count > lenof into
@@ -102,12 +112,14 @@ public accept_segment: (inout s: stream, frame: []u8, into: []mut u8)
     if advance <> 0 then
         s.sequence = ack
         s.pending -= usize(advance)
+        if s.pending == 0 then s.sent = false end if
         for i in usize(0)..<s.pending do s.data[i] = s.data[i + usize(advance)] end for
     end if
     mem.copy(into[0..<count], frame[start..<n]) else none
     s.next = s.next +% u32(count)
     if (flags & 1) <> 0 then
         s.eof = true
+        if s.pending == 0 then s.sent = false end if
         s.next = s.next +% 1
     end if
 end accept_segment
