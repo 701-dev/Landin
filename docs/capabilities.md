@@ -1962,7 +1962,8 @@ over `core/text`, whose `utf8` they read and write.
   `regex` crate, without backreferences and look-around, with groups,
   walks over every match and replacement from a template. A Pike VM, a
   lazy DFA, a one-pass DFA and a literal prefilter are chosen per
-  pattern, among the engines the options allow: `lean` options link none
+  pattern. With library kernels on x86-64 and arm64, automatic selection
+  can also scan separated runs of ASCII ranges directly. The `lean` options link none
   of Unicode's tables, and `smallest` options the Pike VM alone. A
   program of one pattern and one search is still about 113 KB of Thumb
   code at `size/auto` with `smallest`, past the 32 KiB Cortex-M0

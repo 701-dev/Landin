@@ -212,6 +212,81 @@ final_sigma: (bytes: []u8, at: usize) -> (yes: bool) =
     yes = true
 end final_sigma
 
+--  Default lowercase and folding can share a buffer across scripts.
+--  A special mapping or contextual sigma ends a run before that scalar.
+fixed if compiler.os <> freestanding then
+    mapped_runs: (inout into: text.utf8_builder, source: utf8, kind: usize)
+                 -> none ! mem.out_of_memory =
+        start: usize = text.utf8_length(into)
+        undo text.utf8_truncate(into, start)
+        bytes: []u8 = text.bytes(source)
+        mut run: [256]u8 = zeroed
+        mut fill: usize = 0
+        mut at: usize = 0
+        while at < lenof bytes do
+            if fill > 252 then
+                try put_bytes(into, run[0..<fill])
+                fill = 0
+            end if
+            lead: u8 = bytes[at]
+            if lead < 0x80 then
+                run[fill] = if lead >= 0x41 and lead <= 0x5a then lead + 32
+                            else lead end if
+                inc fill
+                inc at
+                continue
+            end if
+            if lead < 0xe0 then
+                scalar: u32 = (u32(lead & 31) << 6) | u32(bytes[at + 1] & 63)
+                record: usize = usize(case_low[usize(scalar)])
+                if not case_special[record] and scalar <> 0x3a3 then
+                    by: i32 = if kind == lower_kind then case_lower[record]
+                              else case_fold[record] end if
+                    value: u32 = moved(scalar, by)
+                    if value >= 128 and value < 2048 then
+                        run[fill] = u8(0xc0 | (value >> 6))
+                        run[fill + 1] = u8(0x80 | (value & 63))
+                        fill += 2
+                        at += 2
+                        continue
+                    end if
+                end if
+            elsif lead >= 0xea and lead <= 0xed then
+                --  Hangul syllables have no case.
+                value: u32 = (u32(lead & 15) << 12)
+                             | (u32(bytes[at + 1] & 63) << 6)
+                             | u32(bytes[at + 2] & 63)
+                if value >= s_base and value < s_base + s_count then
+                    run[fill] = lead
+                    run[fill + 1] = bytes[at + 1]
+                    run[fill + 2] = bytes[at + 2]
+                    fill += 3
+                    at += 3
+                    continue
+                end if
+            end if
+            if fill > 0 then
+                try put_bytes(into, run[0..<fill])
+                fill = 0
+            end if
+            (scalar, after) := decoded(bytes, at)
+            if kind == lower_kind and scalar == 0x3a3 and final_sigma(bytes, at)
+            then
+                try put(into, 0x3c2)
+            else
+                try append_mapped(into, scalar, kind)
+            end if
+            at = after
+        end while
+        if fill > 0 then try put_bytes(into, run[0..<fill]) end if
+    end mapped_runs
+else
+    mapped_runs: (inout into: text.utf8_builder, source: utf8, kind: usize)
+                 -> none ! mem.out_of_memory =
+        try append_each(into, source, kind, default_mapped)
+    end mapped_runs
+end if
+
 --- Append the uppercase of `source` to `into`: each scalar's full
 --- uppercase mapping, so "straße" gives "STRASSE".  On
 --- `mem.out_of_memory` the builder holds what it held.
@@ -226,7 +301,7 @@ end append_upper
 --- holds what it held.
 public append_lower: (inout into: text.utf8_builder, source: utf8)
                      -> none ! mem.out_of_memory =
-    try append_each(into, source, lower_kind, default_mapped)
+    try mapped_runs(into, source, lower_kind)
 end append_lower
 
 --- Append the case folding of `source` to `into`: each scalar's full
@@ -236,7 +311,7 @@ end append_lower
 --- apart.  On `mem.out_of_memory` the builder holds what it held.
 public append_folded: (inout into: text.utf8_builder, source: utf8)
                       -> none ! mem.out_of_memory =
-    try append_each(into, source, fold_kind, default_mapped)
+    try mapped_runs(into, source, fold_kind)
 end append_folded
 
 --- Append the title case of `source` to `into`: in each word, as

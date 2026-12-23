@@ -287,6 +287,19 @@ literal: (provider: type is mem.allocator, inout p: parser,
           inout tree: hir, memory: provider, scalar: u32)
          -> (node: u32) ! parse_failure =
     if p.flags & flag_insensitive <> 0 then
+        --  ASCII letters except K and S have just two simple partners
+        --  including themselves. Kelvin sign and long s need the full orbit.
+        lower: u32 = scalar | 32
+        if regex_kernels and lower >= 97 and lower <= 122
+          and lower <> 107 and lower <> 115 then
+            fail unicode_unavailable when p.flags & flag_unicode <> 0 and not p.source.present
+            first: usize = vec.length(tree.ranges)
+            fail pattern_too_large when first >= 0x0fff_ffff
+            try add_range(tree.ranges, memory, lower - 32, lower - 32)
+            try add_range(tree.ranges, memory, lower, lower)
+            node = try finish_class(tree, memory, first)
+            return
+        end if
         mut set: vec.list(scalar_range) = vec.new(item: scalar_range)
         defer vec.release(set, memory)
         try add_range(set, memory, scalar, scalar)
@@ -330,13 +343,19 @@ class_node: (provider: type is mem.allocator, inout tree: hir,
     for piece in vec.used(set) do
         try vec.push(tree.ranges, memory, piece)
     end for
+    node = try finish_class(tree, memory, first)
+end class_node
+
+finish_class: (provider: type is mem.allocator, inout tree: hir,
+               memory: provider, first: usize)
+              -> (node: u32) ! mem.out_of_memory | pattern_too_large =
     node = try add_node(tree, memory, node_class, 0, u32(first))
     slot := vec.at(tree.nodes, usize(node)) else (problem)
         _ = problem
         return
     end
-    slot.val.count = u32(vec.length(set))
-end class_node
+    slot.val.count = u32(vec.length(tree.ranges) - first)
+end finish_class
 
 --  `.`: any scalar, less \n unless `s`, and \r too under `R`.
 dot: (provider: type is mem.allocator, inout p: parser, inout tree: hir,
