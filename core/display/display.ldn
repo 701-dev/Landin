@@ -96,3 +96,69 @@ public render: (scene: type is source, picture: scene, format: u8,
         state.row = 0
     end if
 end render
+
+--- A device that can fill or blend a solid colour into a packed strip.
+public painter: type = concept (device: type)
+    --- Return true after all writes complete, or false with bytes untouched.
+    paint: (self: device, format: u8, width: usize, height: usize,
+            rgb: u32, opacity: u8, bytes: []mut u8) -> (handled: bool)
+end painter
+
+mix: (dst: u32, src: u32, alpha: u32) -> (value: u32) =
+    value = (dst * (255 - alpha) + src * alpha + 127) / 255
+end mix
+
+--- Fill at opacity 255, otherwise blend 0x00RRGGBB over existing pixels.
+--- Use before submitting the strip. A declining device leaves the work to software.
+public paint: (device: type is painter, engine: device, format: u8,
+               width: usize, height: usize, rgb: u32, opacity: u8,
+               bytes: []mut u8) -> none ! invalid =
+    fail invalid when format < mono or format > rgb565 or width == 0 or height == 0
+    mut stride := width
+    if format == mono then
+        stride = (width - 1) / 8 + 1
+    elsif format == rgb565 then
+        fail invalid when width > (lenof bytes) / 2
+        stride = width * 2
+    end if
+    fail invalid when height > (lenof bytes) / stride
+    return when opacity == 0
+    size := stride * height
+    return when device.paint(engine, format, width, height, rgb, opacity, bytes[0..<size])
+    r := (rgb >> 16) & 255
+    g := (rgb >> 8) & 255
+    b := rgb & 255
+    a := u32(opacity)
+    if format == rgb565 then
+        for i in usize(0)..<size / 2 do
+            at := 2 * i
+            old := u32(bytes[at]) * 256 + u32(bytes[at + 1])
+            red := mix(old >> 11, r >> 3, a)
+            green := mix((old >> 5) & 63, g >> 2, a)
+            blue := mix(old & 31, b >> 3, a)
+            bytes[at] = u8((red << 3) | (green >> 3))
+            bytes[at + 1] = u8(((green & 7) << 5) | blue)
+        end for
+    else
+        light := (299 * r + 587 * g + 114 * b + 500) / 1000
+        if format == gray then
+            for i in usize(0)..<size do
+                bytes[i] = u8(mix(u32(bytes[i]), light, a))
+            end for
+        else
+            for row in usize(0)..<height do
+                for x in usize(0)..<width do
+                    at := row * stride + x / 8
+                    mask := u8(128 >> u32(x % 8))
+                    mut old: u32 = 0
+                    if (bytes[at] & mask) <> 0 then old = 255 end if
+                    if mix(old, light, a) >= 128 then
+                        bytes[at] = bytes[at] | mask
+                    else
+                        bytes[at] = bytes[at] & (255 - mask)
+                    end if
+                end for
+            end for
+        end if
+    end if
+end paint
