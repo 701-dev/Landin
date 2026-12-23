@@ -1099,7 +1099,7 @@ a tagged value or copying a row. The generic driver fixtures are
 unchanged. Inserts, scans and point selects each took less than 1.07 times
 raw C on both hosts. The Landin heap counted no calls in any workload.
 `compiler/tests/measure/library-costs.md` records the times and linked
-sizes. SR-4543 tracks redundant x86-64 C call moves. SR-4471 remains
+sizes. SR-2543 (merged from SR-4543) tracks redundant x86-64 C call moves. SR-4471 remains
 open for running the live inventory test in CI.
 
 ### R22.123 — Regex compile within twice RE2, and Unicode within twice ICU
