@@ -60,6 +60,7 @@ async function run(automatic, replay) {
 async function probeInput() {
     const canvas = document.querySelector("canvas");
     const events = [];
+    canvas.focus();
     let draws = 0;
     const view = adopt(canvas, {
         automatic: false,
@@ -67,7 +68,7 @@ async function probeInput() {
         draw() { draws++; return null; }
     });
     const editor = view.editor;
-    canvas.focus();
+    if (canvas.tabIndex !== -1 || editor.tabIndex !== 0) throw Error("duplicate tab stop");
     if (document.activeElement !== editor || editor.readOnly) throw Error("editable focus");
     editor.dispatchEvent(new CompositionEvent("compositionstart"));
     editor.value = "draft";
@@ -97,6 +98,20 @@ async function probeInput() {
     await settle();
     if (draws !== before + 1) throw Error("surface not restored");
     view.close();
+    if (canvas.getAttribute("tabindex") !== "0" || editor.isConnected) throw Error("focus cleanup");
+    for (const original of [null, "03"]) {
+        const other = document.createElement("canvas");
+        if (original !== null) other.setAttribute("tabindex", original);
+        document.body.append(other);
+        const adopted = adopt(other, {automatic:false, input() {}, draw() {}});
+        if (other.tabIndex !== -1 || adopted.editor.tabIndex !== Number(original))
+            throw Error("tab order");
+        other.focus();
+        if (document.activeElement !== adopted.editor) throw Error("focus redirect");
+        adopted.close();
+        if (other.getAttribute("tabindex") !== original) throw Error("tabindex restoration");
+        other.remove();
+    }
 }
 
 if (location.search === "?test") {
