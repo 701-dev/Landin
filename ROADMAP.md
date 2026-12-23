@@ -3971,7 +3971,7 @@ calls. Report where the CPU wins as well as any speedups.
 
 ### R33.348 — Direct bindings and interoperability
 
-Status: active
+Status: complete
 Depends on: R33.343, R33.346
 
 Expose optional platform bindings for a concrete operation outside the
@@ -3982,6 +3982,12 @@ handles out of portable callers.
 Exit evidence: exchange a texture or buffer with a native peer, verify
 its contents and release it exactly once. Refuse incompatible devices
 and unsupported sharing. Show the portable example still builds alone.
+
+Done: The optional [Metal binding](examples/gpu/README.md#direct-metal-buffer-exchange)
+retained a native buffer across a synchronous blit on Apple M1 Pro.
+The peer verified all 64 bytes and observed deallocation. The trial refused
+duplicate release, private storage and a simulated device mismatch.
+The portable fake ran separately on Linux without GPU dependencies.
 
 ### R33.349 — Graphics and compute coverage across targets
 

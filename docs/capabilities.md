@@ -1325,6 +1325,9 @@ module, and no `core` module is in an import cycle or reaches half of
   keeps a vector on one device across transform and reduction calls.
   The same Landin dispatches run on Metal, Vulkan and browser WebGPU,
   with explicit transfers, queue waits and a separate CPU implementation.
+  An optional [Metal binding](../examples/gpu/README.md#direct-metal-buffer-exchange)
+  fills a range of a native peer’s shared buffer on the same device and
+  waits for completion before the peer reads it.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
