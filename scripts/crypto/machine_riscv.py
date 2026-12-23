@@ -149,7 +149,7 @@ ZBRANCH = {"beqz": "eq", "bnez": "ne", "bltz": "slt", "bgez": "sge", "blez": "sl
 ALU = {"add": "add", "sub": "sub", "and": "and", "or": "or", "xor": "xor",
        "sll": "shl", "srl": "shr", "sra": "sar"}
 IMM = {"addi": "add", "andi": "and", "ori": "or", "xori": "xor",
-       "slli": "shl", "srli": "shr", "srai": "sar"}
+       "slli": "shl", "srli": "shr", "srai": "sar", "rori": "ror"}
 
 
 def imm(text):

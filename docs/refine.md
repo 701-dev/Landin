@@ -1327,20 +1327,20 @@ target. `refine targets` lists them:
 
 ```text
 $ refine targets
-linux-x86-64: x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4; debug: full
-linux-arm64: armv8-a, armv8.1-a; debug: full
+linux-x86-64: x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, x86-64-v3-crypto; debug: full
+linux-arm64: armv8-a, armv8.1-a, armv8-a+crypto, armv8-a+crypto+sha3; debug: full
 darwin-arm64: armv8-a, armv8.1-a; debug: full
-freebsd-x86-64: x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4; debug: full
+freebsd-x86-64: x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, x86-64-v3-crypto; debug: full
 freebsd-arm64: armv8-a, armv8.1-a; debug: full
-linux-rv64: rv64gc, rv64gc_zba, rv64gc_xtheadba, rv64gc_zba_xtheadba; debug: full
+linux-rv64: rv64gc, rv64gc_zba, rv64gc_xtheadba, rv64gc_zba_xtheadba, rv64gc_zkn, rv64gcv_zvkn; debug: full
 cortex-m0: armv6-m, armv7-m, armv7e-m, armv8-m.main; debug: lines
   cores by level: armv6-m: cortex-m0, cortex-m0plus; armv7-m: cortex-m3; armv7e-m: cortex-m4, cortex-m7; armv8-m.main: cortex-m33
-rv32: rv32imc, rv32imac; debug: lines
+rv32: rv32imc, rv32imac, rv32imac_zbb_zbkb; debug: lines
   cores by level: rv32imc: esp-rv32imc; rv32imac: hazard3, sifive-e31, esp-rv32imac-clic
 synthetic-32 (checking only): ; debug: none
 xtensa: xtensa-esp32, xtensa-esp32s3; debug: lines
   cores by level: xtensa-esp32: xtensa-lx6; xtensa-esp32s3: xtensa-lx7
-windows-x86-64: x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4; debug: full
+windows-x86-64: x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, x86-64-v3-crypto; debug: full
 windows-arm64: armv8-a, armv8.1-a; debug: full
 wasm32: wasm32; debug: none
 wasm32-wasi: wasm32; debug: none

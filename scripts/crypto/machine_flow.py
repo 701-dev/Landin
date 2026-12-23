@@ -39,16 +39,16 @@ FIXTURES = Path("compiler/tests/fixtures/runtime")
 
 # Every CPU level of every target `refine targets` lists, synthetic-32 aside.
 LEVELS = {
-    "linux-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4"),
-    "freebsd-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4"),
-    "windows-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4"),
-    "linux-arm64": ("armv8-a", "armv8.1-a"),
+    "linux-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"),
+    "freebsd-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"),
+    "windows-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"),
+    "linux-arm64": ("armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"),
     "freebsd-arm64": ("armv8-a", "armv8.1-a"),
     "darwin-arm64": ("armv8-a", "armv8.1-a"),
     "windows-arm64": ("armv8-a", "armv8.1-a"),
-    "linux-rv64": ("rv64gc", "rv64gc_zba", "rv64gc_xtheadba", "rv64gc_zba_xtheadba"),
+    "linux-rv64": ("rv64gc", "rv64gc_zba", "rv64gc_xtheadba", "rv64gc_zba_xtheadba", "rv64gc_zkn", "rv64gcv_zvkn"),
     "cortex-m0": ("armv6-m", "armv7-m", "armv7e-m", "armv8-m.main"),
-    "rv32": ("rv32imc", "rv32imac"),
+    "rv32": ("rv32imc", "rv32imac", "rv32imac_zbb_zbkb"),
     "xtensa": ("xtensa-esp32", "xtensa-esp32s3"),
     "wasm32": ("wasm32",),
     "wasm32-wasi": ("wasm32",),
@@ -590,9 +590,9 @@ def check_chacha_xor(level, body):
         if re.search(r"%ymm|\bvpxor\b", body):
             raise M.Refusal(f"{level}: unexpected AVX in ChaCha XOR")
         pattern = r"pxor (%xmm\d+), (%xmm\d+)"
-    elif level in ("x86-64-v3", "x86-64-v4"):
+    elif level in ("x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"):
         pattern = r"vpxor (%ymm\d+), (%ymm\d+), %ymm\d+"
-    elif level in ("armv8-a", "armv8.1-a"):
+    elif level in LEVELS["linux-arm64"]:
         pattern = r"eor v\d+\.16b, (v\d+)\.16b, (v\d+)\.16b"
     else:
         return
