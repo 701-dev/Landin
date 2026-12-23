@@ -4310,6 +4310,7 @@ Status: planned
 Depends on: R37.10
 
 Port resolution, typing, origins, evidence, lowering and verification.
+Take SR-4644, the direct unsigned byte reversal that fails in lowering.
 Keep target layout separate from host layout and preserve fake host tests.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and

@@ -23,7 +23,7 @@ import lane_refine  # noqa: E402
 #  `strings` (D4800).
 EVERYWHERE = ('core/', 'numeric/', 'strings/')
 MODULES = tuple('core/'+name for name in
-                ('args', 'arena', 'atomic', 'big', 'bits', 'blake3', 'ble', 'bmp', 'cache', 'cbor', 'cdc', 'chacha', 'cmp', 'compress', 'csv', 'curve25519', 'data', 'date', 'diag', 'display', 'fault',
+                ('args', 'arena', 'atomic', 'big', 'bits', 'blake3', 'ble', 'bmp', 'cache', 'cbor', 'cdc', 'chacha', 'cmp', 'compress', 'cryptoport', 'csv', 'curve25519', 'data', 'date', 'diag', 'display', 'fault',
                  'fibre', 'gcm', 'glyphs', 'graphics', 'hkdf', 'hmac', 'io', 'iter', 'jpeg', 'json', 'line', 'log', 'map', 'math', 'mem', 'msgpack', 'net', 'panic',
                  'pixels', 'png', 'pool', 'protobuf', 'qoi', 'random', 'region', 'sha2', 'sha3', 'sort', 'spill', 'test', 'text', 'time', 'tls', 'toml', 'tree',
                  'vec', 'window', 'x509', 'yaml', 'zip', 'zone')) + tuple('numeric/'+name for name in

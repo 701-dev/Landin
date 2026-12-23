@@ -4,7 +4,7 @@ import core/cryptoport
 public rp2350: (resets: usize, sha: usize) -> (p: cryptoport.provider) =
     p = zeroed
     cryptoport.change(resets, 0x20000, 0)
-    done: ptr u32 = ptr(resets+8)
+    done: ptr u32 = ptr(resets + 8)
     for i in usize(0)..<100000 do
         if compiler.volatile_load(done) & 0x20000 <> 0 then
             p.sha = sha
@@ -16,33 +16,35 @@ public rp2350: (resets: usize, sha: usize) -> (p: cryptoport.provider) =
     end for
 end rp2350
 
+--- Enable the ESP32-C3 engines using SYSTEM and the three engine bases.
 public esp32c3: (system: usize, sha: usize, aes: usize, rsa: usize) -> (p: cryptoport.provider) =
-    cryptoport.change(system+0x14, 0, 14)
-    cryptoport.change(system+0x38, 1, 0)
-    cryptoport.change(system+0x1c, 0, 14)
-    cryptoport.change(system+0x1c, 62, 0)
+    cryptoport.change(system + 0x14, 0, 14)
+    cryptoport.change(system + 0x38, 1, 0)
+    cryptoport.change(system + 0x1c, 0, 14)
+    cryptoport.change(system + 0x1c, 62, 0)
     p = zeroed
     p.kind = cryptoport.modern
-    p.reset = system+0x1c
+    p.reset = system + 0x1c
     p.sha = sha
     p.aes = aes
     p.rsa = rsa
     p.polls = 100000
 end esp32c3
 
+--- Enable the ESP32-C5 engines using PCR and the four engine bases.
 public esp32c5: (pcr: usize, sha: usize, aes: usize, rsa: usize, ecc: usize) -> (p: cryptoport.provider) =
-    cryptoport.change(pcr+0xd8, 5, 0)
-    cryptoport.change(pcr+0xe0, 5, 0)
+    cryptoport.change(pcr + 0xd8, 5, 0)
+    cryptoport.change(pcr + 0xe0, 5, 0)
     for i in usize(0)..<9 do
         if i <> 3 and i <> 5 then
-            at := pcr+0xcc+4*i
+            at := pcr + 0xcc + 4 * i
             if i < 5 then cryptoport.change(at, 0, 3) end if
             cryptoport.change(at, 2, 0)
         end if
     end for
     p = zeroed
     p.kind = cryptoport.c5
-    p.reset = pcr+0xcc
+    p.reset = pcr + 0xcc
     p.sha = sha
     p.aes = aes
     p.rsa = rsa

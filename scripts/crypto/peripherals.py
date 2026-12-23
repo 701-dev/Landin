@@ -41,6 +41,7 @@ def build(refine, output, board):
                     *(['--level=' + level] if level else []), '--firmware-entry=start',
                     '--firmware-layout=ram', '--optimize=speed', '--emit=exe',
                     ROOT / timing.ENTRY, ROOT / timing.COUNTERS / (board + '.ldn'),
+                    ROOT / 'scripts/crypto/peripherals/residual.ldn',
                     ROOT / 'scripts/crypto/peripherals/vectors.ldn', source, '-o', elf], check=True)
     common.validate_ram_image(elf, board)
     image = dict(digest=timing.loaded_digest(elf), elf_sha256=bundle.sha(elf),

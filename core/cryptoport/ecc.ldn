@@ -1,14 +1,14 @@
 --  Public, canonical P-256 coordinates in little-endian limbs.
 field: type = [8]u32
-prime: field = [0xffffffff,0xffffffff,0xffffffff,0,0,0,1,0xffffffff]
-coefficient: field = [0x27d2604b,0x3bce3c3e,0xcc53b0f6,0x651d06b0,
-                      0x769886bc,0xb3ebbd55,0xaa3a93e7,0x5ac635d8]
+prime: field = [0xffffffff, 0xffffffff, 0xffffffff, 0, 0, 0, 1, 0xffffffff]
+coefficient: field = [0x27d2604b, 0x3bce3c3e, 0xcc53b0f6, 0x651d06b0,
+                      0x769886bc, 0xb3ebbd55, 0xaa3a93e7, 0x5ac635d8]
 
 reduced: (x: field) -> (ok: bool) =
     ok = false
     for i in usize(0)..<8 do
-        ok = x[7-i] < prime[7-i]
-        return when x[7-i] <> prime[7-i]
+        ok = x[7 - i] < prime[7 - i]
+        return when x[7 - i] <> prime[7 - i]
     end for
 end reduced
 
@@ -16,7 +16,7 @@ add: (a: field, b: field) -> (c: field) =
     c = zeroed
     mut carry: u64 = 0
     for i in usize(0)..<8 do
-        sum := u64(a[i])+u64(b[i])+carry
+        sum := u64(a[i]) + u64(b[i]) + carry
         c[i] = u32(sum & 0xffffffff)
         carry = sum >> 32
     end for
@@ -34,7 +34,7 @@ product: (a: field, b: field) -> (c: field) =
     c = zeroed
     for i in usize(0)..<256 do
         c = add(c, c)
-        if b[7-i/32] & (u32(1) << u32(31-i%32)) <> 0 then c = add(c, a) end if
+        if b[7 - i / 32] & (u32(1) << u32(31 - i % 32)) <> 0 then c = add(c, a) end if
     end for
 end product
 
@@ -50,17 +50,17 @@ public point: (p: provider, x: [8]u32, y: [8]u32) -> (status: u32) =
         status = software
         return
     end if
-    for i in usize(0)..<72 do write(b+0x100+4*i, 0) end for
+    for i in usize(0)..<72 do write(b + 0x100 + 4 * i, 0) end for
     for i in usize(0)..<8 do
-        write(b+0x130+4*i, x[i])
-        write(b+0x160+4*i, y[i])
+        write(b + 0x130 + 4 * i, x[i])
+        write(b + 0x160 + 4 * i, y[i])
     end for
-    write(b+0x18, 1)
-    write(b+0x1c, 0x45)
+    write(b + 0x18, 1)
+    write(b + 0x1c, 0x45)
     status = timeout
-    if ready(p, b+12, 1, 1) then
-        status = if read(b+0x1c) & 0x20000000 <> 0 then hardware else refused end if
-        write(b+0x18, 1)
+    if ready(p, b + 12, 1, 1) then
+        status = if read(b + 0x1c) & 0x20000000 <> 0 then hardware else refused end if
+        write(b + 0x18, 1)
     end if
-    for i in usize(0)..<72 do write(b+0x100+4*i, 0) end for
+    for i in usize(0)..<72 do write(b + 0x100 + 4 * i, 0) end for
 end point

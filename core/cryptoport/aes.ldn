@@ -12,42 +12,42 @@ cryp: (p: provider, key: []u8, input: []u8, output: []mut u8) -> (ok: bool) =
     ok = false
     write(b, 0x40a0)
     for i in usize(0)..<4 do
-        write(b+0x30+4*i, bits.reverse_bytes(item: u32, x: pack(key, 4*i)))
+        write(b + 0x30 + 4 * i, bits.reverse_bytes(item: u32, x: pack(key, 4 * i)))
     end for
     write(b, 0x80a0)
     for i in usize(0)..<4 do
-        return when not ready(p, b+4, 2, 2)
-        write(b+8, pack(input, 4*i))
+        return when not ready(p, b + 4, 2, 2)
+        write(b + 8, pack(input, 4 * i))
     end for
-    return when not ready(p, b+4, 4, 4)
-    for i in usize(0)..<4 do unpack(output, 4*i, read(b+12)) end for
+    return when not ready(p, b + 4, 4, 4)
+    for i in usize(0)..<4 do unpack(output, 4 * i, read(b + 12)) end for
     ok = true
 end cryp
 
 esp_aes: (p: provider, key: []u8, input: []u8, output: []mut u8) -> (ok: bool) =
     b := p.aes
     old := p.kind == classic
-    keys := if old then b+16 else b end if
-    text := if old then b+48 else b+32 end if
+    keys := if old then b + 16 else b end if
+    text := if old then b + 48 else b + 32 end if
     if old then
-        write(b+8, 0)
+        write(b + 8, 0)
     else
-        write(b+0x90, 0)
-        write(b+0x40, 0)
+        write(b + 0x90, 0)
+        write(b + 0x40, 0)
     end if
     for i in usize(0)..<4 do
-        write(keys+4*i, pack(key, 4*i))
-        write(text+4*i, pack(input, 4*i))
+        write(keys + 4 * i, pack(key, 4 * i))
+        write(text + 4 * i, pack(input, 4 * i))
     end for
     if old then
         write(b, 1)
-        ok = ready(p, b+4, 1, 1)
+        ok = ready(p, b + 4, 1, 1)
     else
-        write(b+0x48, 1)
-        ok = ready(p, b+0x4c, 3, 0)
+        write(b + 0x48, 1)
+        ok = ready(p, b + 0x4c, 3, 0)
     end if
     if ok then
-        for i in usize(0)..<4 do unpack(output, 4*i, read(b+48+4*i)) end for
+        for i in usize(0)..<4 do unpack(output, 4 * i, read(b + 48 + 4 * i)) end for
     end if
 end esp_aes
 
@@ -65,7 +65,7 @@ public encrypt: (p: provider, key: []u8, input: []u8, output: []mut u8) -> (stat
     ok := if p.kind == stm then cryp(p, key, input, output)
           else esp_aes(p, key, input, output) end if
     reset_aes(p)
-    keys := if p.kind == stm then p.aes+0x20 elsif p.kind == classic then p.aes+16 else p.aes end if
-    for i in usize(0)..<8 do write(keys+4*i, 0) end for
+    keys := if p.kind == stm then p.aes + 0x20 elsif p.kind == classic then p.aes + 16 else p.aes end if
+    for i in usize(0)..<8 do write(keys + 4 * i, 0) end for
     status = if ok then hardware else timeout end if
 end encrypt

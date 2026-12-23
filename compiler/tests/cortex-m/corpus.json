@@ -4033,6 +4033,9 @@
     "runtime/library-shared-compress": {
       "mode": "execute"
     },
+    "runtime/library-shared-cryptoport": {
+      "mode": "execute"
+    },
     "runtime/library-shared-csv": {
       "mode": "execute"
     },
