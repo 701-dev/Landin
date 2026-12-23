@@ -60,11 +60,11 @@
   },
   "x86-64-v1/none-all/library-crypto": {
    "sections": {
-    ".text": 848048,
-    ".rdata": 10944,
+    ".text": 970446,
+    ".rdata": 11336,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4764,
+    ".pdata": 5196,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -300,11 +300,11 @@
   },
   "x86-64-v1/none-auto/library-crypto": {
    "sections": {
-    ".text": 848048,
-    ".rdata": 10944,
+    ".text": 970446,
+    ".rdata": 11336,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4764,
+    ".pdata": 5196,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -540,11 +540,11 @@
   },
   "x86-64-v1/none-off/library-crypto": {
    "sections": {
-    ".text": 848721,
-    ".rdata": 10944,
+    ".text": 971119,
+    ".rdata": 11336,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4764,
+    ".pdata": 5196,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -780,11 +780,11 @@
   },
   "x86-64-v1/size-all/library-crypto": {
    "sections": {
-    ".text": 214047,
-    ".rdata": 10808,
+    ".text": 240673,
+    ".rdata": 11208,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4764,
+    ".pdata": 5196,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -1020,11 +1020,11 @@
   },
   "x86-64-v1/size-auto/library-crypto": {
    "sections": {
-    ".text": 214047,
-    ".rdata": 10808,
+    ".text": 240673,
+    ".rdata": 11208,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4764,
+    ".pdata": 5196,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -1260,11 +1260,11 @@
   },
   "x86-64-v1/size-off/library-crypto": {
    "sections": {
-    ".text": 214722,
-    ".rdata": 10808,
+    ".text": 241348,
+    ".rdata": 11208,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4764,
+    ".pdata": 5196,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -1500,11 +1500,11 @@
   },
   "x86-64-v1/speed-all/library-crypto": {
    "sections": {
-    ".text": 312710,
-    ".rdata": 10808,
+    ".text": 348870,
+    ".rdata": 11208,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4764,
+    ".pdata": 5196,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -1740,11 +1740,11 @@
   },
   "x86-64-v1/speed-auto/library-crypto": {
    "sections": {
-    ".text": 312710,
-    ".rdata": 10808,
+    ".text": 348870,
+    ".rdata": 11208,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4764,
+    ".pdata": 5196,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -1980,11 +1980,11 @@
   },
   "x86-64-v1/speed-off/library-crypto": {
    "sections": {
-    ".text": 312326,
-    ".rdata": 10808,
+    ".text": 348486,
+    ".rdata": 11208,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4764,
+    ".pdata": 5196,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -2220,11 +2220,11 @@
   },
   "x86-64-v2/none-all/library-crypto": {
    "sections": {
-    ".text": 852979,
-    ".rdata": 11216,
+    ".text": 975377,
+    ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4872,
+    ".pdata": 5304,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -2460,11 +2460,11 @@
   },
   "x86-64-v2/none-auto/library-crypto": {
    "sections": {
-    ".text": 852979,
-    ".rdata": 11216,
+    ".text": 975377,
+    ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4872,
+    ".pdata": 5304,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -2700,11 +2700,11 @@
   },
   "x86-64-v2/none-off/library-crypto": {
    "sections": {
-    ".text": 853652,
-    ".rdata": 11216,
+    ".text": 976050,
+    ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4872,
+    ".pdata": 5304,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -2940,11 +2940,11 @@
   },
   "x86-64-v2/size-all/library-crypto": {
    "sections": {
-    ".text": 215962,
-    ".rdata": 11088,
+    ".text": 242588,
+    ".rdata": 11488,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4872,
+    ".pdata": 5304,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -3180,11 +3180,11 @@
   },
   "x86-64-v2/size-auto/library-crypto": {
    "sections": {
-    ".text": 215962,
-    ".rdata": 11088,
+    ".text": 242588,
+    ".rdata": 11488,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4872,
+    ".pdata": 5304,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -3420,11 +3420,11 @@
   },
   "x86-64-v2/size-off/library-crypto": {
    "sections": {
-    ".text": 216637,
-    ".rdata": 11088,
+    ".text": 243263,
+    ".rdata": 11488,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4872,
+    ".pdata": 5304,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -3660,11 +3660,11 @@
   },
   "x86-64-v2/speed-all/library-crypto": {
    "sections": {
-    ".text": 314886,
-    ".rdata": 11088,
+    ".text": 354502,
+    ".rdata": 11488,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4872,
+    ".pdata": 5304,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -3900,11 +3900,11 @@
   },
   "x86-64-v2/speed-auto/library-crypto": {
    "sections": {
-    ".text": 314886,
-    ".rdata": 11088,
+    ".text": 354502,
+    ".rdata": 11488,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4872,
+    ".pdata": 5304,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -4140,11 +4140,11 @@
   },
   "x86-64-v2/speed-off/library-crypto": {
    "sections": {
-    ".text": 314502,
-    ".rdata": 11088,
+    ".text": 354118,
+    ".rdata": 11488,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4872,
+    ".pdata": 5304,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -4322,6 +4322,2166 @@
     ".reloc": 80
    }
   },
+  "x86-64-v3-crypto/none-all/binary-trees": {
+   "sections": {
+    ".text": 158642,
+    ".rdata": 4032,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1992,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/none-all/fannkuch-redux": {
+   "sections": {
+    ".text": 116095,
+    ".rdata": 2700,
+    ".buildid": 81,
+    ".data": 152,
+    ".pdata": 1260,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/none-all/fasta": {
+   "sections": {
+    ".text": 73422,
+    ".rdata": 2772,
+    ".buildid": 81,
+    ".data": 168,
+    ".pdata": 972,
+    ".tls": 8,
+    ".reloc": 28
+   }
+  },
+  "x86-64-v3-crypto/none-all/fibre": {
+   "sections": {
+    ".text": 141346,
+    ".rdata": 3320,
+    ".buildid": 81,
+    ".data": 16560,
+    ".pdata": 1536,
+    ".tls": 16,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/none-all/k-nucleotide": {
+   "sections": {
+    ".text": 351087,
+    ".rdata": 6284,
+    ".buildid": 81,
+    ".data": 444,
+    ".pdata": 3528,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 52
+   }
+  },
+  "x86-64-v3-crypto/none-all/library-crypto": {
+   "sections": {
+    ".text": 920636,
+    ".rdata": 11688,
+    ".buildid": 81,
+    ".data": 748,
+    ".pdata": 5292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3-crypto/none-all/library-data": {
+   "sections": {
+    ".text": 688071,
+    ".rdata": 10008,
+    ".buildid": 81,
+    ".data": 860,
+    ".pdata": 7200,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3-crypto/none-all/library-linalg": {
+   "sections": {
+    ".text": 2015710,
+    ".rdata": 12600,
+    ".buildid": 81,
+    ".data": 700,
+    ".pdata": 9588,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v3-crypto/none-all/library-methods": {
+   "sections": {
+    ".text": 1996368,
+    ".rdata": 21492,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 9624,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v3-crypto/none-all/library-numbers": {
+   "sections": {
+    ".text": 1001783,
+    ".rdata": 16320,
+    ".buildid": 81,
+    ".data": 6882832,
+    ".pdata": 7140,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v3-crypto/none-all/library-text": {
+   "sections": {
+    ".text": 1562745,
+    ".rdata": 157816,
+    ".buildid": 81,
+    ".data": 13052,
+    ".pdata": 12516,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 1556
+   }
+  },
+  "x86-64-v3-crypto/none-all/library-wire": {
+   "sections": {
+    ".text": 1453012,
+    ".rdata": 26992,
+    ".buildid": 81,
+    ".data": 1388,
+    ".pdata": 9840,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 172
+   }
+  },
+  "x86-64-v3-crypto/none-all/mandelbrot": {
+   "sections": {
+    ".text": 159868,
+    ".rdata": 3832,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2004,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/none-all/n-body": {
+   "sections": {
+    ".text": 213942,
+    ".rdata": 4524,
+    ".buildid": 81,
+    ".data": 136,
+    ".pdata": 1848,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 36
+   }
+  },
+  "x86-64-v3-crypto/none-all/pidigits": {
+   "sections": {
+    ".text": 362275,
+    ".rdata": 4664,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2844,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/none-all/regex-redux": {
+   "sections": {
+    ".text": 915145,
+    ".rdata": 62780,
+    ".buildid": 81,
+    ".data": 11484,
+    ".pdata": 8016,
+    ".tls": 8,
+    ".reloc": 1364
+   }
+  },
+  "x86-64-v3-crypto/none-all/reverse-complement": {
+   "sections": {
+    ".text": 124840,
+    ".rdata": 3620,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1620,
+    ".tls": 8,
+    ".reloc": 44
+   }
+  },
+  "x86-64-v3-crypto/none-all/script-table-default": {
+   "sections": {
+    ".text": 786259,
+    ".rdata": 60424,
+    ".buildid": 81,
+    ".data": 11048,
+    ".pdata": 6864,
+    ".reloc": 1292
+   }
+  },
+  "x86-64-v3-crypto/none-all/script-table-lean": {
+   "sections": {
+    ".text": 747677,
+    ".rdata": 7648,
+    ".buildid": 81,
+    ".data": 2568,
+    ".pdata": 6492,
+    ".reloc": 216
+   }
+  },
+  "x86-64-v3-crypto/none-all/spectral-norm": {
+   "sections": {
+    ".text": 255619,
+    ".rdata": 5784,
+    ".buildid": 81,
+    ".data": 396,
+    ".pdata": 2712,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/none-all/thread": {
+   "sections": {
+    ".text": 162702,
+    ".rdata": 3968,
+    ".buildid": 81,
+    ".data": 147632,
+    ".pdata": 1884,
+    ".tls": 16,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/none-auto/binary-trees": {
+   "sections": {
+    ".text": 158642,
+    ".rdata": 4032,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1992,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/none-auto/fannkuch-redux": {
+   "sections": {
+    ".text": 116095,
+    ".rdata": 2700,
+    ".buildid": 81,
+    ".data": 152,
+    ".pdata": 1260,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/none-auto/fasta": {
+   "sections": {
+    ".text": 73422,
+    ".rdata": 2772,
+    ".buildid": 81,
+    ".data": 168,
+    ".pdata": 972,
+    ".tls": 8,
+    ".reloc": 28
+   }
+  },
+  "x86-64-v3-crypto/none-auto/fibre": {
+   "sections": {
+    ".text": 141346,
+    ".rdata": 3320,
+    ".buildid": 81,
+    ".data": 16560,
+    ".pdata": 1536,
+    ".tls": 16,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/none-auto/k-nucleotide": {
+   "sections": {
+    ".text": 351924,
+    ".rdata": 6284,
+    ".buildid": 81,
+    ".data": 444,
+    ".pdata": 3528,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 52
+   }
+  },
+  "x86-64-v3-crypto/none-auto/library-crypto": {
+   "sections": {
+    ".text": 920636,
+    ".rdata": 11688,
+    ".buildid": 81,
+    ".data": 748,
+    ".pdata": 5292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3-crypto/none-auto/library-data": {
+   "sections": {
+    ".text": 692908,
+    ".rdata": 10008,
+    ".buildid": 81,
+    ".data": 860,
+    ".pdata": 7200,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v3-crypto/none-auto/library-linalg": {
+   "sections": {
+    ".text": 2021671,
+    ".rdata": 12600,
+    ".buildid": 81,
+    ".data": 700,
+    ".pdata": 9588,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 96
+   }
+  },
+  "x86-64-v3-crypto/none-auto/library-methods": {
+   "sections": {
+    ".text": 2001090,
+    ".rdata": 21492,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 9624,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 104
+   }
+  },
+  "x86-64-v3-crypto/none-auto/library-numbers": {
+   "sections": {
+    ".text": 1009242,
+    ".rdata": 16320,
+    ".buildid": 81,
+    ".data": 6882832,
+    ".pdata": 7140,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v3-crypto/none-auto/library-text": {
+   "sections": {
+    ".text": 1563681,
+    ".rdata": 157816,
+    ".buildid": 81,
+    ".data": 13052,
+    ".pdata": 12516,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 1556
+   }
+  },
+  "x86-64-v3-crypto/none-auto/library-wire": {
+   "sections": {
+    ".text": 1456142,
+    ".rdata": 26992,
+    ".buildid": 81,
+    ".data": 1388,
+    ".pdata": 9840,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 304
+   }
+  },
+  "x86-64-v3-crypto/none-auto/mandelbrot": {
+   "sections": {
+    ".text": 159868,
+    ".rdata": 3832,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2004,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/none-auto/n-body": {
+   "sections": {
+    ".text": 213942,
+    ".rdata": 4524,
+    ".buildid": 81,
+    ".data": 136,
+    ".pdata": 1848,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 36
+   }
+  },
+  "x86-64-v3-crypto/none-auto/pidigits": {
+   "sections": {
+    ".text": 362275,
+    ".rdata": 4664,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2844,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/none-auto/regex-redux": {
+   "sections": {
+    ".text": 915145,
+    ".rdata": 62780,
+    ".buildid": 81,
+    ".data": 11484,
+    ".pdata": 8016,
+    ".tls": 8,
+    ".reloc": 1364
+   }
+  },
+  "x86-64-v3-crypto/none-auto/reverse-complement": {
+   "sections": {
+    ".text": 124840,
+    ".rdata": 3620,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1620,
+    ".tls": 8,
+    ".reloc": 44
+   }
+  },
+  "x86-64-v3-crypto/none-auto/script-table-default": {
+   "sections": {
+    ".text": 786259,
+    ".rdata": 60424,
+    ".buildid": 81,
+    ".data": 11048,
+    ".pdata": 6864,
+    ".reloc": 1292
+   }
+  },
+  "x86-64-v3-crypto/none-auto/script-table-lean": {
+   "sections": {
+    ".text": 747677,
+    ".rdata": 7648,
+    ".buildid": 81,
+    ".data": 2568,
+    ".pdata": 6492,
+    ".reloc": 216
+   }
+  },
+  "x86-64-v3-crypto/none-auto/spectral-norm": {
+   "sections": {
+    ".text": 255619,
+    ".rdata": 5784,
+    ".buildid": 81,
+    ".data": 396,
+    ".pdata": 2712,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/none-auto/thread": {
+   "sections": {
+    ".text": 162702,
+    ".rdata": 3968,
+    ".buildid": 81,
+    ".data": 147632,
+    ".pdata": 1884,
+    ".tls": 16,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/none-off/binary-trees": {
+   "sections": {
+    ".text": 159158,
+    ".rdata": 4032,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1992,
+    ".tls": 8,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/none-off/fannkuch-redux": {
+   "sections": {
+    ".text": 116262,
+    ".rdata": 2700,
+    ".buildid": 81,
+    ".data": 152,
+    ".pdata": 1260,
+    ".tls": 8,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/none-off/fasta": {
+   "sections": {
+    ".text": 73818,
+    ".rdata": 2772,
+    ".buildid": 81,
+    ".data": 168,
+    ".pdata": 972,
+    ".tls": 8,
+    ".reloc": 52
+   }
+  },
+  "x86-64-v3-crypto/none-off/fibre": {
+   "sections": {
+    ".text": 141529,
+    ".rdata": 3320,
+    ".buildid": 81,
+    ".data": 16560,
+    ".pdata": 1536,
+    ".tls": 16,
+    ".reloc": 72
+   }
+  },
+  "x86-64-v3-crypto/none-off/k-nucleotide": {
+   "sections": {
+    ".text": 353096,
+    ".rdata": 6284,
+    ".buildid": 81,
+    ".data": 444,
+    ".pdata": 3528,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 84
+   }
+  },
+  "x86-64-v3-crypto/none-off/library-crypto": {
+   "sections": {
+    ".text": 921309,
+    ".rdata": 11688,
+    ".buildid": 81,
+    ".data": 748,
+    ".pdata": 5292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v3-crypto/none-off/library-data": {
+   "sections": {
+    ".text": 693581,
+    ".rdata": 10008,
+    ".buildid": 81,
+    ".data": 860,
+    ".pdata": 7200,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v3-crypto/none-off/library-linalg": {
+   "sections": {
+    ".text": 2025693,
+    ".rdata": 12600,
+    ".buildid": 81,
+    ".data": 700,
+    ".pdata": 9588,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 140
+   }
+  },
+  "x86-64-v3-crypto/none-off/library-methods": {
+   "sections": {
+    ".text": 2013093,
+    ".rdata": 21492,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 9624,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v3-crypto/none-off/library-numbers": {
+   "sections": {
+    ".text": 1018314,
+    ".rdata": 16320,
+    ".buildid": 81,
+    ".data": 6882832,
+    ".pdata": 7140,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 192
+   }
+  },
+  "x86-64-v3-crypto/none-off/library-text": {
+   "sections": {
+    ".text": 1564877,
+    ".rdata": 157816,
+    ".buildid": 81,
+    ".data": 13052,
+    ".pdata": 12516,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 1588
+   }
+  },
+  "x86-64-v3-crypto/none-off/library-wire": {
+   "sections": {
+    ".text": 1456782,
+    ".rdata": 26992,
+    ".buildid": 81,
+    ".data": 1388,
+    ".pdata": 9840,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 324
+   }
+  },
+  "x86-64-v3-crypto/none-off/mandelbrot": {
+   "sections": {
+    ".text": 160555,
+    ".rdata": 3832,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2004,
+    ".tls": 8,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/none-off/n-body": {
+   "sections": {
+    ".text": 214322,
+    ".rdata": 4524,
+    ".buildid": 81,
+    ".data": 136,
+    ".pdata": 1848,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/none-off/pidigits": {
+   "sections": {
+    ".text": 363431,
+    ".rdata": 4664,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2844,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 64
+   }
+  },
+  "x86-64-v3-crypto/none-off/regex-redux": {
+   "sections": {
+    ".text": 915898,
+    ".rdata": 62780,
+    ".buildid": 81,
+    ".data": 11484,
+    ".pdata": 8016,
+    ".tls": 8,
+    ".reloc": 1388
+   }
+  },
+  "x86-64-v3-crypto/none-off/reverse-complement": {
+   "sections": {
+    ".text": 125582,
+    ".rdata": 3620,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1620,
+    ".tls": 8,
+    ".reloc": 64
+   }
+  },
+  "x86-64-v3-crypto/none-off/script-table-default": {
+   "sections": {
+    ".text": 786460,
+    ".rdata": 60424,
+    ".buildid": 81,
+    ".data": 11048,
+    ".pdata": 6864,
+    ".reloc": 1296
+   }
+  },
+  "x86-64-v3-crypto/none-off/script-table-lean": {
+   "sections": {
+    ".text": 747846,
+    ".rdata": 7648,
+    ".buildid": 81,
+    ".data": 2568,
+    ".pdata": 6492,
+    ".reloc": 220
+   }
+  },
+  "x86-64-v3-crypto/none-off/spectral-norm": {
+   "sections": {
+    ".text": 256324,
+    ".rdata": 5784,
+    ".buildid": 81,
+    ".data": 396,
+    ".pdata": 2712,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 68
+   }
+  },
+  "x86-64-v3-crypto/none-off/thread": {
+   "sections": {
+    ".text": 163075,
+    ".rdata": 3968,
+    ".buildid": 81,
+    ".data": 147632,
+    ".pdata": 1884,
+    ".tls": 16,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v3-crypto/size-all/binary-trees": {
+   "sections": {
+    ".text": 44327,
+    ".rdata": 3984,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1992,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/size-all/fannkuch-redux": {
+   "sections": {
+    ".text": 31807,
+    ".rdata": 2652,
+    ".buildid": 81,
+    ".data": 152,
+    ".pdata": 1260,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/size-all/fasta": {
+   "sections": {
+    ".text": 21818,
+    ".rdata": 2724,
+    ".buildid": 81,
+    ".data": 168,
+    ".pdata": 972,
+    ".tls": 8,
+    ".reloc": 28
+   }
+  },
+  "x86-64-v3-crypto/size-all/fibre": {
+   "sections": {
+    ".text": 43478,
+    ".rdata": 3280,
+    ".buildid": 81,
+    ".data": 16560,
+    ".pdata": 1536,
+    ".tls": 16,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/size-all/k-nucleotide": {
+   "sections": {
+    ".text": 95969,
+    ".rdata": 6228,
+    ".buildid": 81,
+    ".data": 444,
+    ".pdata": 3516,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 52
+   }
+  },
+  "x86-64-v3-crypto/size-all/library-crypto": {
+   "sections": {
+    ".text": 239341,
+    ".rdata": 11560,
+    ".buildid": 81,
+    ".data": 748,
+    ".pdata": 5292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3-crypto/size-all/library-data": {
+   "sections": {
+    ".text": 184294,
+    ".rdata": 9984,
+    ".buildid": 81,
+    ".data": 860,
+    ".pdata": 7032,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3-crypto/size-all/library-linalg": {
+   "sections": {
+    ".text": 579718,
+    ".rdata": 12800,
+    ".buildid": 81,
+    ".data": 700,
+    ".pdata": 9540,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v3-crypto/size-all/library-methods": {
+   "sections": {
+    ".text": 543294,
+    ".rdata": 24108,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 9552,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v3-crypto/size-all/library-numbers": {
+   "sections": {
+    ".text": 281229,
+    ".rdata": 17664,
+    ".buildid": 81,
+    ".data": 6882832,
+    ".pdata": 7104,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v3-crypto/size-all/library-text": {
+   "sections": {
+    ".text": 422929,
+    ".rdata": 157600,
+    ".buildid": 81,
+    ".data": 13052,
+    ".pdata": 12324,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 1556
+   }
+  },
+  "x86-64-v3-crypto/size-all/library-wire": {
+   "sections": {
+    ".text": 352080,
+    ".rdata": 26824,
+    ".buildid": 81,
+    ".data": 1388,
+    ".pdata": 9720,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 172
+   }
+  },
+  "x86-64-v3-crypto/size-all/mandelbrot": {
+   "sections": {
+    ".text": 44009,
+    ".rdata": 3816,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2004,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/size-all/n-body": {
+   "sections": {
+    ".text": 55680,
+    ".rdata": 4500,
+    ".buildid": 81,
+    ".data": 136,
+    ".pdata": 1848,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 36
+   }
+  },
+  "x86-64-v3-crypto/size-all/pidigits": {
+   "sections": {
+    ".text": 94783,
+    ".rdata": 4616,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2844,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/size-all/regex-redux": {
+   "sections": {
+    ".text": 251655,
+    ".rdata": 62620,
+    ".buildid": 81,
+    ".data": 11484,
+    ".pdata": 7896,
+    ".tls": 8,
+    ".reloc": 1364
+   }
+  },
+  "x86-64-v3-crypto/size-all/reverse-complement": {
+   "sections": {
+    ".text": 36372,
+    ".rdata": 3588,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1620,
+    ".tls": 8,
+    ".reloc": 44
+   }
+  },
+  "x86-64-v3-crypto/size-all/script-table-default": {
+   "sections": {
+    ".text": 214668,
+    ".rdata": 60320,
+    ".buildid": 81,
+    ".data": 11048,
+    ".pdata": 6744,
+    ".reloc": 1292
+   }
+  },
+  "x86-64-v3-crypto/size-all/script-table-lean": {
+   "sections": {
+    ".text": 205969,
+    ".rdata": 7544,
+    ".buildid": 81,
+    ".data": 2568,
+    ".pdata": 6372,
+    ".reloc": 216
+   }
+  },
+  "x86-64-v3-crypto/size-all/spectral-norm": {
+   "sections": {
+    ".text": 68042,
+    ".rdata": 5696,
+    ".buildid": 81,
+    ".data": 396,
+    ".pdata": 2712,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/size-all/thread": {
+   "sections": {
+    ".text": 50668,
+    ".rdata": 3928,
+    ".buildid": 81,
+    ".data": 147632,
+    ".pdata": 1884,
+    ".tls": 16,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/size-auto/binary-trees": {
+   "sections": {
+    ".text": 44327,
+    ".rdata": 3984,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1992,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/size-auto/fannkuch-redux": {
+   "sections": {
+    ".text": 31807,
+    ".rdata": 2652,
+    ".buildid": 81,
+    ".data": 152,
+    ".pdata": 1260,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/size-auto/fasta": {
+   "sections": {
+    ".text": 21818,
+    ".rdata": 2724,
+    ".buildid": 81,
+    ".data": 168,
+    ".pdata": 972,
+    ".tls": 8,
+    ".reloc": 28
+   }
+  },
+  "x86-64-v3-crypto/size-auto/fibre": {
+   "sections": {
+    ".text": 43478,
+    ".rdata": 3280,
+    ".buildid": 81,
+    ".data": 16560,
+    ".pdata": 1536,
+    ".tls": 16,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/size-auto/k-nucleotide": {
+   "sections": {
+    ".text": 96779,
+    ".rdata": 6228,
+    ".buildid": 81,
+    ".data": 444,
+    ".pdata": 3516,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 52
+   }
+  },
+  "x86-64-v3-crypto/size-auto/library-crypto": {
+   "sections": {
+    ".text": 239341,
+    ".rdata": 11560,
+    ".buildid": 81,
+    ".data": 748,
+    ".pdata": 5292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3-crypto/size-auto/library-data": {
+   "sections": {
+    ".text": 189167,
+    ".rdata": 9984,
+    ".buildid": 81,
+    ".data": 860,
+    ".pdata": 7032,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v3-crypto/size-auto/library-linalg": {
+   "sections": {
+    ".text": 584334,
+    ".rdata": 12800,
+    ".buildid": 81,
+    ".data": 700,
+    ".pdata": 9540,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 96
+   }
+  },
+  "x86-64-v3-crypto/size-auto/library-methods": {
+   "sections": {
+    ".text": 546504,
+    ".rdata": 24116,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 9564,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 104
+   }
+  },
+  "x86-64-v3-crypto/size-auto/library-numbers": {
+   "sections": {
+    ".text": 286660,
+    ".rdata": 17664,
+    ".buildid": 81,
+    ".data": 6882832,
+    ".pdata": 7104,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 128
+   }
+  },
+  "x86-64-v3-crypto/size-auto/library-text": {
+   "sections": {
+    ".text": 423805,
+    ".rdata": 157600,
+    ".buildid": 81,
+    ".data": 13052,
+    ".pdata": 12324,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 1556
+   }
+  },
+  "x86-64-v3-crypto/size-auto/library-wire": {
+   "sections": {
+    ".text": 348794,
+    ".rdata": 26792,
+    ".buildid": 81,
+    ".data": 1388,
+    ".pdata": 9672,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 304
+   }
+  },
+  "x86-64-v3-crypto/size-auto/mandelbrot": {
+   "sections": {
+    ".text": 44009,
+    ".rdata": 3816,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2004,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/size-auto/n-body": {
+   "sections": {
+    ".text": 55680,
+    ".rdata": 4500,
+    ".buildid": 81,
+    ".data": 136,
+    ".pdata": 1848,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 36
+   }
+  },
+  "x86-64-v3-crypto/size-auto/pidigits": {
+   "sections": {
+    ".text": 94783,
+    ".rdata": 4616,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2844,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/size-auto/regex-redux": {
+   "sections": {
+    ".text": 251655,
+    ".rdata": 62620,
+    ".buildid": 81,
+    ".data": 11484,
+    ".pdata": 7896,
+    ".tls": 8,
+    ".reloc": 1364
+   }
+  },
+  "x86-64-v3-crypto/size-auto/reverse-complement": {
+   "sections": {
+    ".text": 36372,
+    ".rdata": 3588,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1620,
+    ".tls": 8,
+    ".reloc": 44
+   }
+  },
+  "x86-64-v3-crypto/size-auto/script-table-default": {
+   "sections": {
+    ".text": 214668,
+    ".rdata": 60320,
+    ".buildid": 81,
+    ".data": 11048,
+    ".pdata": 6744,
+    ".reloc": 1292
+   }
+  },
+  "x86-64-v3-crypto/size-auto/script-table-lean": {
+   "sections": {
+    ".text": 205969,
+    ".rdata": 7544,
+    ".buildid": 81,
+    ".data": 2568,
+    ".pdata": 6372,
+    ".reloc": 216
+   }
+  },
+  "x86-64-v3-crypto/size-auto/spectral-norm": {
+   "sections": {
+    ".text": 68042,
+    ".rdata": 5696,
+    ".buildid": 81,
+    ".data": 396,
+    ".pdata": 2712,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/size-auto/thread": {
+   "sections": {
+    ".text": 50668,
+    ".rdata": 3928,
+    ".buildid": 81,
+    ".data": 147632,
+    ".pdata": 1884,
+    ".tls": 16,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/size-off/binary-trees": {
+   "sections": {
+    ".text": 44839,
+    ".rdata": 3984,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1992,
+    ".tls": 8,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/size-off/fannkuch-redux": {
+   "sections": {
+    ".text": 31957,
+    ".rdata": 2652,
+    ".buildid": 81,
+    ".data": 152,
+    ".pdata": 1260,
+    ".tls": 8,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/size-off/fasta": {
+   "sections": {
+    ".text": 22145,
+    ".rdata": 2724,
+    ".buildid": 81,
+    ".data": 168,
+    ".pdata": 972,
+    ".tls": 8,
+    ".reloc": 52
+   }
+  },
+  "x86-64-v3-crypto/size-off/fibre": {
+   "sections": {
+    ".text": 43631,
+    ".rdata": 3280,
+    ".buildid": 81,
+    ".data": 16560,
+    ".pdata": 1536,
+    ".tls": 16,
+    ".reloc": 72
+   }
+  },
+  "x86-64-v3-crypto/size-off/k-nucleotide": {
+   "sections": {
+    ".text": 98091,
+    ".rdata": 6228,
+    ".buildid": 81,
+    ".data": 444,
+    ".pdata": 3516,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 84
+   }
+  },
+  "x86-64-v3-crypto/size-off/library-crypto": {
+   "sections": {
+    ".text": 240016,
+    ".rdata": 11560,
+    ".buildid": 81,
+    ".data": 748,
+    ".pdata": 5292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v3-crypto/size-off/library-data": {
+   "sections": {
+    ".text": 189784,
+    ".rdata": 9984,
+    ".buildid": 81,
+    ".data": 860,
+    ".pdata": 7032,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v3-crypto/size-off/library-linalg": {
+   "sections": {
+    ".text": 587240,
+    ".rdata": 12800,
+    ".buildid": 81,
+    ".data": 700,
+    ".pdata": 9540,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 140
+   }
+  },
+  "x86-64-v3-crypto/size-off/library-methods": {
+   "sections": {
+    ".text": 554685,
+    ".rdata": 24108,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 9552,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v3-crypto/size-off/library-numbers": {
+   "sections": {
+    ".text": 294455,
+    ".rdata": 17664,
+    ".buildid": 81,
+    ".data": 6882832,
+    ".pdata": 7104,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 192
+   }
+  },
+  "x86-64-v3-crypto/size-off/library-text": {
+   "sections": {
+    ".text": 424979,
+    ".rdata": 157600,
+    ".buildid": 81,
+    ".data": 13052,
+    ".pdata": 12324,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 1588
+   }
+  },
+  "x86-64-v3-crypto/size-off/library-wire": {
+   "sections": {
+    ".text": 349380,
+    ".rdata": 26792,
+    ".buildid": 81,
+    ".data": 1388,
+    ".pdata": 9672,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 324
+   }
+  },
+  "x86-64-v3-crypto/size-off/mandelbrot": {
+   "sections": {
+    ".text": 44643,
+    ".rdata": 3816,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2004,
+    ".tls": 8,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/size-off/n-body": {
+   "sections": {
+    ".text": 56019,
+    ".rdata": 4500,
+    ".buildid": 81,
+    ".data": 136,
+    ".pdata": 1848,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/size-off/pidigits": {
+   "sections": {
+    ".text": 95867,
+    ".rdata": 4616,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2844,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 64
+   }
+  },
+  "x86-64-v3-crypto/size-off/regex-redux": {
+   "sections": {
+    ".text": 252369,
+    ".rdata": 62620,
+    ".buildid": 81,
+    ".data": 11484,
+    ".pdata": 7896,
+    ".tls": 8,
+    ".reloc": 1388
+   }
+  },
+  "x86-64-v3-crypto/size-off/reverse-complement": {
+   "sections": {
+    ".text": 37056,
+    ".rdata": 3588,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1620,
+    ".tls": 8,
+    ".reloc": 64
+   }
+  },
+  "x86-64-v3-crypto/size-off/script-table-default": {
+   "sections": {
+    ".text": 214876,
+    ".rdata": 60320,
+    ".buildid": 81,
+    ".data": 11048,
+    ".pdata": 6744,
+    ".reloc": 1296
+   }
+  },
+  "x86-64-v3-crypto/size-off/script-table-lean": {
+   "sections": {
+    ".text": 206155,
+    ".rdata": 7544,
+    ".buildid": 81,
+    ".data": 2568,
+    ".pdata": 6372,
+    ".reloc": 220
+   }
+  },
+  "x86-64-v3-crypto/size-off/spectral-norm": {
+   "sections": {
+    ".text": 68669,
+    ".rdata": 5696,
+    ".buildid": 81,
+    ".data": 396,
+    ".pdata": 2712,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 68
+   }
+  },
+  "x86-64-v3-crypto/size-off/thread": {
+   "sections": {
+    ".text": 51035,
+    ".rdata": 3928,
+    ".buildid": 81,
+    ".data": 147632,
+    ".pdata": 1884,
+    ".tls": 16,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v3-crypto/speed-all/binary-trees": {
+   "sections": {
+    ".text": 67566,
+    ".rdata": 3984,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1992,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/speed-all/fannkuch-redux": {
+   "sections": {
+    ".text": 44257,
+    ".rdata": 2652,
+    ".buildid": 81,
+    ".data": 152,
+    ".pdata": 1260,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/speed-all/fasta": {
+   "sections": {
+    ".text": 32040,
+    ".rdata": 2724,
+    ".buildid": 81,
+    ".data": 168,
+    ".pdata": 972,
+    ".tls": 8,
+    ".reloc": 28
+   }
+  },
+  "x86-64-v3-crypto/speed-all/fibre": {
+   "sections": {
+    ".text": 57632,
+    ".rdata": 3248,
+    ".buildid": 81,
+    ".data": 16560,
+    ".pdata": 1536,
+    ".tls": 16,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/speed-all/k-nucleotide": {
+   "sections": {
+    ".text": 145469,
+    ".rdata": 6220,
+    ".buildid": 81,
+    ".data": 444,
+    ".pdata": 3504,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 52
+   }
+  },
+  "x86-64-v3-crypto/speed-all/library-crypto": {
+   "sections": {
+    ".text": 351238,
+    ".rdata": 11560,
+    ".buildid": 81,
+    ".data": 748,
+    ".pdata": 5292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3-crypto/speed-all/library-data": {
+   "sections": {
+    ".text": 270305,
+    ".rdata": 9864,
+    ".buildid": 81,
+    ".data": 860,
+    ".pdata": 6852,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3-crypto/speed-all/library-linalg": {
+   "sections": {
+    ".text": 923737,
+    ".rdata": 12776,
+    ".buildid": 81,
+    ".data": 700,
+    ".pdata": 9444,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v3-crypto/speed-all/library-methods": {
+   "sections": {
+    ".text": 771402,
+    ".rdata": 24516,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 9552,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v3-crypto/speed-all/library-numbers": {
+   "sections": {
+    ".text": 414406,
+    ".rdata": 17688,
+    ".buildid": 81,
+    ".data": 6882832,
+    ".pdata": 7092,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v3-crypto/speed-all/library-text": {
+   "sections": {
+    ".text": 695375,
+    ".rdata": 157376,
+    ".buildid": 81,
+    ".data": 13052,
+    ".pdata": 11988,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 1556
+   }
+  },
+  "x86-64-v3-crypto/speed-all/library-wire": {
+   "sections": {
+    ".text": 546246,
+    ".rdata": 26760,
+    ".buildid": 81,
+    ".data": 1388,
+    ".pdata": 9624,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 172
+   }
+  },
+  "x86-64-v3-crypto/speed-all/mandelbrot": {
+   "sections": {
+    ".text": 66374,
+    ".rdata": 3816,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2004,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/speed-all/n-body": {
+   "sections": {
+    ".text": 81346,
+    ".rdata": 4724,
+    ".buildid": 81,
+    ".data": 136,
+    ".pdata": 1848,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 36
+   }
+  },
+  "x86-64-v3-crypto/speed-all/pidigits": {
+   "sections": {
+    ".text": 155464,
+    ".rdata": 4616,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2844,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/speed-all/regex-redux": {
+   "sections": {
+    ".text": 410236,
+    ".rdata": 62476,
+    ".buildid": 81,
+    ".data": 11484,
+    ".pdata": 7680,
+    ".tls": 8,
+    ".reloc": 1364
+   }
+  },
+  "x86-64-v3-crypto/speed-all/reverse-complement": {
+   "sections": {
+    ".text": 56505,
+    ".rdata": 3588,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1620,
+    ".tls": 8,
+    ".reloc": 44
+   }
+  },
+  "x86-64-v3-crypto/speed-all/script-table-default": {
+   "sections": {
+    ".text": 357215,
+    ".rdata": 60176,
+    ".buildid": 81,
+    ".data": 11048,
+    ".pdata": 6528,
+    ".reloc": 1292
+   }
+  },
+  "x86-64-v3-crypto/speed-all/script-table-lean": {
+   "sections": {
+    ".text": 339295,
+    ".rdata": 7400,
+    ".buildid": 81,
+    ".data": 2568,
+    ".pdata": 6156,
+    ".reloc": 216
+   }
+  },
+  "x86-64-v3-crypto/speed-all/spectral-norm": {
+   "sections": {
+    ".text": 107162,
+    ".rdata": 5696,
+    ".buildid": 81,
+    ".data": 396,
+    ".pdata": 2712,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/speed-all/thread": {
+   "sections": {
+    ".text": 67416,
+    ".rdata": 3904,
+    ".buildid": 81,
+    ".data": 147632,
+    ".pdata": 1884,
+    ".tls": 16,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/binary-trees": {
+   "sections": {
+    ".text": 67566,
+    ".rdata": 3984,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1992,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/fannkuch-redux": {
+   "sections": {
+    ".text": 44257,
+    ".rdata": 2652,
+    ".buildid": 81,
+    ".data": 152,
+    ".pdata": 1260,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/fasta": {
+   "sections": {
+    ".text": 32040,
+    ".rdata": 2724,
+    ".buildid": 81,
+    ".data": 168,
+    ".pdata": 972,
+    ".tls": 8,
+    ".reloc": 28
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/fibre": {
+   "sections": {
+    ".text": 57632,
+    ".rdata": 3248,
+    ".buildid": 81,
+    ".data": 16560,
+    ".pdata": 1536,
+    ".tls": 16,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/k-nucleotide": {
+   "sections": {
+    ".text": 145469,
+    ".rdata": 6220,
+    ".buildid": 81,
+    ".data": 444,
+    ".pdata": 3504,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 52
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/library-crypto": {
+   "sections": {
+    ".text": 351238,
+    ".rdata": 11560,
+    ".buildid": 81,
+    ".data": 748,
+    ".pdata": 5292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/library-data": {
+   "sections": {
+    ".text": 270305,
+    ".rdata": 9864,
+    ".buildid": 81,
+    ".data": 860,
+    ".pdata": 6852,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 100
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/library-linalg": {
+   "sections": {
+    ".text": 923737,
+    ".rdata": 12776,
+    ".buildid": 81,
+    ".data": 700,
+    ".pdata": 9444,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 80
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/library-methods": {
+   "sections": {
+    ".text": 771402,
+    ".rdata": 24516,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 9552,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 88
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/library-numbers": {
+   "sections": {
+    ".text": 414406,
+    ".rdata": 17688,
+    ".buildid": 81,
+    ".data": 6882832,
+    ".pdata": 7092,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 76
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/library-text": {
+   "sections": {
+    ".text": 695375,
+    ".rdata": 157376,
+    ".buildid": 81,
+    ".data": 13052,
+    ".pdata": 11988,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 1556
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/library-wire": {
+   "sections": {
+    ".text": 546246,
+    ".rdata": 26760,
+    ".buildid": 81,
+    ".data": 1388,
+    ".pdata": 9624,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 172
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/mandelbrot": {
+   "sections": {
+    ".text": 66374,
+    ".rdata": 3816,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2004,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/n-body": {
+   "sections": {
+    ".text": 81346,
+    ".rdata": 4724,
+    ".buildid": 81,
+    ".data": 136,
+    ".pdata": 1848,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 36
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/pidigits": {
+   "sections": {
+    ".text": 155464,
+    ".rdata": 4616,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2844,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/regex-redux": {
+   "sections": {
+    ".text": 410236,
+    ".rdata": 62476,
+    ".buildid": 81,
+    ".data": 11484,
+    ".pdata": 7680,
+    ".tls": 8,
+    ".reloc": 1364
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/reverse-complement": {
+   "sections": {
+    ".text": 56505,
+    ".rdata": 3588,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1620,
+    ".tls": 8,
+    ".reloc": 44
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/script-table-default": {
+   "sections": {
+    ".text": 357215,
+    ".rdata": 60176,
+    ".buildid": 81,
+    ".data": 11048,
+    ".pdata": 6528,
+    ".reloc": 1292
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/script-table-lean": {
+   "sections": {
+    ".text": 339295,
+    ".rdata": 7400,
+    ".buildid": 81,
+    ".data": 2568,
+    ".pdata": 6156,
+    ".reloc": 216
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/spectral-norm": {
+   "sections": {
+    ".text": 107162,
+    ".rdata": 5696,
+    ".buildid": 81,
+    ".data": 396,
+    ".pdata": 2712,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 40
+   }
+  },
+  "x86-64-v3-crypto/speed-auto/thread": {
+   "sections": {
+    ".text": 67416,
+    ".rdata": 3904,
+    ".buildid": 81,
+    ".data": 147632,
+    ".pdata": 1884,
+    ".tls": 16,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/speed-off/binary-trees": {
+   "sections": {
+    ".text": 66286,
+    ".rdata": 3984,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1992,
+    ".tls": 8,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/speed-off/fannkuch-redux": {
+   "sections": {
+    ".text": 43617,
+    ".rdata": 2652,
+    ".buildid": 81,
+    ".data": 152,
+    ".pdata": 1260,
+    ".tls": 8,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/speed-off/fasta": {
+   "sections": {
+    ".text": 30888,
+    ".rdata": 2724,
+    ".buildid": 81,
+    ".data": 168,
+    ".pdata": 972,
+    ".tls": 8,
+    ".reloc": 52
+   }
+  },
+  "x86-64-v3-crypto/speed-off/fibre": {
+   "sections": {
+    ".text": 56992,
+    ".rdata": 3248,
+    ".buildid": 81,
+    ".data": 16560,
+    ".pdata": 1536,
+    ".tls": 16,
+    ".reloc": 72
+   }
+  },
+  "x86-64-v3-crypto/speed-off/k-nucleotide": {
+   "sections": {
+    ".text": 146429,
+    ".rdata": 6220,
+    ".buildid": 81,
+    ".data": 444,
+    ".pdata": 3504,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 84
+   }
+  },
+  "x86-64-v3-crypto/speed-off/library-crypto": {
+   "sections": {
+    ".text": 350854,
+    ".rdata": 11560,
+    ".buildid": 81,
+    ".data": 748,
+    ".pdata": 5292,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 132
+   }
+  },
+  "x86-64-v3-crypto/speed-off/library-data": {
+   "sections": {
+    ".text": 273185,
+    ".rdata": 9864,
+    ".buildid": 81,
+    ".data": 860,
+    ".pdata": 6852,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 164
+   }
+  },
+  "x86-64-v3-crypto/speed-off/library-linalg": {
+   "sections": {
+    ".text": 929049,
+    ".rdata": 12776,
+    ".buildid": 81,
+    ".data": 700,
+    ".pdata": 9444,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 140
+   }
+  },
+  "x86-64-v3-crypto/speed-off/library-methods": {
+   "sections": {
+    ".text": 788298,
+    ".rdata": 24500,
+    ".buildid": 81,
+    ".data": 71567920,
+    ".pdata": 9552,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 180
+   }
+  },
+  "x86-64-v3-crypto/speed-off/library-numbers": {
+   "sections": {
+    ".text": 434182,
+    ".rdata": 17696,
+    ".buildid": 81,
+    ".data": 6882832,
+    ".pdata": 7104,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 192
+   }
+  },
+  "x86-64-v3-crypto/speed-off/library-text": {
+   "sections": {
+    ".text": 694031,
+    ".rdata": 157376,
+    ".buildid": 81,
+    ".data": 13052,
+    ".pdata": 11988,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 1588
+   }
+  },
+  "x86-64-v3-crypto/speed-off/library-wire": {
+   "sections": {
+    ".text": 537734,
+    ".rdata": 26728,
+    ".buildid": 81,
+    ".data": 1388,
+    ".pdata": 9576,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 324
+   }
+  },
+  "x86-64-v3-crypto/speed-off/mandelbrot": {
+   "sections": {
+    ".text": 64742,
+    ".rdata": 3816,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2004,
+    ".tls": 8,
+    ".reloc": 60
+   }
+  },
+  "x86-64-v3-crypto/speed-off/n-body": {
+   "sections": {
+    ".text": 80834,
+    ".rdata": 4724,
+    ".buildid": 81,
+    ".data": 136,
+    ".pdata": 1848,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 56
+   }
+  },
+  "x86-64-v3-crypto/speed-off/pidigits": {
+   "sections": {
+    ".text": 155208,
+    ".rdata": 4616,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 2844,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 64
+   }
+  },
+  "x86-64-v3-crypto/speed-off/regex-redux": {
+   "sections": {
+    ".text": 408700,
+    ".rdata": 62476,
+    ".buildid": 81,
+    ".data": 11484,
+    ".pdata": 7680,
+    ".tls": 8,
+    ".reloc": 1388
+   }
+  },
+  "x86-64-v3-crypto/speed-off/reverse-complement": {
+   "sections": {
+    ".text": 54905,
+    ".rdata": 3588,
+    ".buildid": 81,
+    ".data": 412,
+    ".pdata": 1620,
+    ".tls": 8,
+    ".reloc": 64
+   }
+  },
+  "x86-64-v3-crypto/speed-off/script-table-default": {
+   "sections": {
+    ".text": 356767,
+    ".rdata": 60176,
+    ".buildid": 81,
+    ".data": 11048,
+    ".pdata": 6528,
+    ".reloc": 1296
+   }
+  },
+  "x86-64-v3-crypto/speed-off/script-table-lean": {
+   "sections": {
+    ".text": 338783,
+    ".rdata": 7400,
+    ".buildid": 81,
+    ".data": 2568,
+    ".pdata": 6156,
+    ".reloc": 220
+   }
+  },
+  "x86-64-v3-crypto/speed-off/spectral-norm": {
+   "sections": {
+    ".text": 105626,
+    ".rdata": 5696,
+    ".buildid": 81,
+    ".data": 396,
+    ".pdata": 2712,
+    ".landin": 64,
+    ".tls": 8,
+    ".reloc": 68
+   }
+  },
+  "x86-64-v3-crypto/speed-off/thread": {
+   "sections": {
+    ".text": 67160,
+    ".rdata": 3904,
+    ".buildid": 81,
+    ".data": 147632,
+    ".pdata": 1884,
+    ".tls": 16,
+    ".reloc": 80
+   }
+  },
   "x86-64-v3/none-all/binary-trees": {
    "sections": {
     ".text": 157845,
@@ -4380,11 +6540,11 @@
   },
   "x86-64-v3/none-all/library-crypto": {
    "sections": {
-    ".text": 852726,
-    ".rdata": 11288,
+    ".text": 974742,
+    ".rdata": 11680,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4884,
+    ".pdata": 5316,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -4620,11 +6780,11 @@
   },
   "x86-64-v3/none-auto/library-crypto": {
    "sections": {
-    ".text": 852726,
-    ".rdata": 11288,
+    ".text": 974742,
+    ".rdata": 11680,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4884,
+    ".pdata": 5316,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -4860,11 +7020,11 @@
   },
   "x86-64-v3/none-off/library-crypto": {
    "sections": {
-    ".text": 853399,
-    ".rdata": 11288,
+    ".text": 975415,
+    ".rdata": 11680,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4884,
+    ".pdata": 5316,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -5100,11 +7260,11 @@
   },
   "x86-64-v3/size-all/library-crypto": {
    "sections": {
-    ".text": 216643,
-    ".rdata": 11152,
+    ".text": 243272,
+    ".rdata": 11552,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4884,
+    ".pdata": 5316,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -5340,11 +7500,11 @@
   },
   "x86-64-v3/size-auto/library-crypto": {
    "sections": {
-    ".text": 216643,
-    ".rdata": 11152,
+    ".text": 243272,
+    ".rdata": 11552,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4884,
+    ".pdata": 5316,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -5580,11 +7740,11 @@
   },
   "x86-64-v3/size-off/library-crypto": {
    "sections": {
-    ".text": 217318,
-    ".rdata": 11152,
+    ".text": 243947,
+    ".rdata": 11552,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4884,
+    ".pdata": 5316,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -5820,11 +7980,11 @@
   },
   "x86-64-v3/speed-all/library-crypto": {
    "sections": {
-    ".text": 315590,
-    ".rdata": 11152,
+    ".text": 355526,
+    ".rdata": 11552,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4884,
+    ".pdata": 5316,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -6060,11 +8220,11 @@
   },
   "x86-64-v3/speed-auto/library-crypto": {
    "sections": {
-    ".text": 315590,
-    ".rdata": 11152,
+    ".text": 355526,
+    ".rdata": 11552,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4884,
+    ".pdata": 5316,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -6300,11 +8460,11 @@
   },
   "x86-64-v3/speed-off/library-crypto": {
    "sections": {
-    ".text": 315206,
-    ".rdata": 11152,
+    ".text": 355142,
+    ".rdata": 11552,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4884,
+    ".pdata": 5316,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -6540,11 +8700,11 @@
   },
   "x86-64-v4/none-all/library-crypto": {
    "sections": {
-    ".text": 854135,
-    ".rdata": 11352,
+    ".text": 976151,
+    ".rdata": 11744,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4896,
+    ".pdata": 5328,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -6780,11 +8940,11 @@
   },
   "x86-64-v4/none-auto/library-crypto": {
    "sections": {
-    ".text": 854135,
-    ".rdata": 11352,
+    ".text": 976151,
+    ".rdata": 11744,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4896,
+    ".pdata": 5328,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -7020,11 +9180,11 @@
   },
   "x86-64-v4/none-off/library-crypto": {
    "sections": {
-    ".text": 854808,
-    ".rdata": 11352,
+    ".text": 976824,
+    ".rdata": 11744,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4896,
+    ".pdata": 5328,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -7260,11 +9420,11 @@
   },
   "x86-64-v4/size-all/library-crypto": {
    "sections": {
-    ".text": 217026,
-    ".rdata": 11216,
+    ".text": 243655,
+    ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4896,
+    ".pdata": 5328,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -7500,11 +9660,11 @@
   },
   "x86-64-v4/size-auto/library-crypto": {
    "sections": {
-    ".text": 217026,
-    ".rdata": 11216,
+    ".text": 243655,
+    ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4896,
+    ".pdata": 5328,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -7740,11 +9900,11 @@
   },
   "x86-64-v4/size-off/library-crypto": {
    "sections": {
-    ".text": 217701,
-    ".rdata": 11216,
+    ".text": 244330,
+    ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4896,
+    ".pdata": 5328,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -7980,11 +10140,11 @@
   },
   "x86-64-v4/speed-all/library-crypto": {
    "sections": {
-    ".text": 316166,
-    ".rdata": 11216,
+    ".text": 356102,
+    ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4896,
+    ".pdata": 5328,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -8220,11 +10380,11 @@
   },
   "x86-64-v4/speed-auto/library-crypto": {
    "sections": {
-    ".text": 316166,
-    ".rdata": 11216,
+    ".text": 356102,
+    ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4896,
+    ".pdata": 5328,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -8460,11 +10620,11 @@
   },
   "x86-64-v4/speed-off/library-crypto": {
    "sections": {
-    ".text": 315782,
-    ".rdata": 11216,
+    ".text": 355718,
+    ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 4896,
+    ".pdata": 5328,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
