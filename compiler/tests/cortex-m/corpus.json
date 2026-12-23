@@ -4005,6 +4005,9 @@
     "runtime/library-shared-calculus": {
       "mode": "execute"
     },
+    "runtime/library-shared-can": {
+      "mode": "execute"
+    },
     "runtime/library-shared-cbor": {
       "mode": "execute"
     },

@@ -25,6 +25,7 @@ module's own section follows them, grouped by namespace.
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
+| Exchange Classical CAN frames | [core/can](../core/can) |
 | Update a small display in strips | [core/display](../core/display) |
 | Present pixels and process input | [core/window](../core/window) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
@@ -3311,6 +3312,37 @@ short stride or a width, height or first row above 100000000 gives
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-glyphs/main.ldn)
 
 The example compares whole images and one-row strips at two scales.
+
+## core/can
+
+Implement `can.controller` on a device handle. The driver owns the queues,
+bit timing, error confinement and restart sequence. Call `can.send` with
+an 11-bit identifier or set `extended` for 29 bits. Set `length` to the
+number of data bytes, zero through eight. For a remote frame set `remote`
+and give the requested length. Ignore the data bytes on a remote frame.
+
+A successful send queues a copy. Arbitration can delay delivery.
+`can.wins` compares the leading eleven bits first. On equal prefixes
+the standard frame wins, even a standard remote request. Within a format,
+a data frame wins over a remote request with the same identifier.
+Neither wins a tie. Avoid concurrent sends with identical arbitration
+fields and different data.
+
+Pass `can.configure` a slice of filters. Each compares only the bits
+set in its mask and requires the same identifier format. Either data or
+remote frames can match. Any matching filter admits the frame. An empty
+list accepts everything. Filtering affects delivery to `can.receive`,
+which reports `can.empty` when the queue is empty.
+
+Check `can.state` after `can.offline`. Request `can.restart` from
+`can.bus_off` and wait for the device to report participation again.
+A passive controller can still send. The example uses eight transmit
+slots, sixteen receive slots and four filters per node. It injects
+bus-off, retains pending frames and models restart by counting groups
+of eleven recessive bits. A hardware provider must specify its own
+queue retention and overflow behaviour.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-can/main.ldn)
 
 ## core/display
 
