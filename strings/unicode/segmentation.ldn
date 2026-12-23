@@ -14,7 +14,7 @@ public segment: type = struct
 end segment
 
 --  Where the piece that begins at a boundary of a text ends: one of
---  `grapheme_end`, `word_end` and `sentence_end`.  A walk holds the one it
+--  `grapheme_end`, `word_end` `sentence_end` and `line_end`. A walk holds the one it
 --  segments by rather than naming its unit, so that an image links only
 --  the tables of the units its walks use (D2617).
 boundary: type = (source: utf8, at: text.position) -> (after: text.position)
@@ -25,7 +25,7 @@ segments_value: type = struct
 end segments_value
 
 --- A text's segments, one unit at a time, for `for` to walk: what
---- `graphemes`, `words` and `sentences` give.  Each item is a `segment`,
+--- `graphemes`, `words`, `sentences` and `line_pieces` give. Each item is a `segment`,
 --- in order, and together they cover the text.
 public segments: type = segments_value
 

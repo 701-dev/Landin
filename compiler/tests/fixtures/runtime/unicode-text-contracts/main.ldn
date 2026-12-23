@@ -156,5 +156,18 @@ public main: () -> (code: i32) =
         inc pieces
     end for
     return when pieces <> 3
+    source: utf8 = "a b\r\nc"
+    soft: text.position = unicode.line_end(source, text.start(source))
+    hard: text.position = unicode.line_end(source, soft)
+    last: text.position = unicode.line_end(source, hard)
+    return when text.offset(soft) <> 2 or unicode.mandatory_break(source, soft)
+    return when text.offset(hard) <> 5 or not unicode.mandatory_break(source, hard)
+    return when not unicode.mandatory_break(source, last)
+    return when text.offset(unicode.line_end(source, last)) <> 6
+    return when unicode.mandatory_break("", text.start(""))
+    for piece in unicode.line_pieces("") do
+        _ = piece
+        return
+    end for
     code = 42
 end main

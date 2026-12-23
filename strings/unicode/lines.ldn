@@ -205,3 +205,15 @@ public line_end: (source: utf8, at: text.position) -> (after: text.position) =
     end while
     after = text.from_offset(bytes, s.left.ends)
 end line_end
+
+--- Whether the opportunity at `at` ends a line even when more text
+--- would fit. The end of a nonempty text is always mandatory (LB3).
+public mandatory_break: (source: utf8, at: text.position) -> (yes: bool) =
+    offset: usize = text.offset(at)
+    yes = false
+    return when offset == 0
+    yes = true
+    return when text.utf8_at_end(source, at)
+    prior: line_unit = line_prior(text.bytes(source), offset)
+    yes = lb_hard(prior.kind)
+end mandatory_break
