@@ -309,10 +309,14 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
             counter = counter + 1
             chacha_block(v, key, nonce, counter)
             if lenof input - at >= 64 then
-                source: ptr [8]u64 = ptr(usize(addr input[at]))
-                dest: ptr mut [8]u64 = ptr(usize(addr output[at]))
-                words: ptr [8]u64 = ptr(usize(addr v))
-                for j in usize(0)..<8 do
+                --  A full block occupies two AVX2 registers or four
+                --  NEON or SSE2 registers. Leave short tails bytewise.
+                lanes: usize = mem.vector_bytes / 8
+                chunks: usize = 64 / mem.vector_bytes
+                source: ptr [chunks][lanes]u64 = ptr(usize(addr input[at]))
+                dest: ptr mut [chunks][lanes]u64 = ptr(usize(addr output[at]))
+                words: ptr [chunks][lanes]u64 = ptr(usize(addr v))
+                for j in usize(0)..<chunks do
                     dest.val[j] = source.val[j] ^ words.val[j]
                 end for
                 at = at + 64
