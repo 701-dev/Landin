@@ -8462,6 +8462,56 @@ Two loopback servers keep independent counters. After one leaves the
 list, the client times out on one increment and cancels another. The
 next receipt includes each increment exactly once.
 
+## hosted/telemetry
+
+Pass a trace context with each call. To start a trace, supply
+`telemetry.extract` with a version 00 W3C traceparent containing fresh
+nonzero trace and span IDs in lowercase hex. The caller chooses the IDs
+and flags. Forward the 55 bytes in `context.header` as the traceparent.
+At the receiver, validate those bytes with `telemetry.extract`, then
+call `telemetry.child` with that result and a fresh 16-digit span ID.
+The child keeps the trace ID and flags and records the caller's span
+ID as its parent. Decide which spans to record in the application.
+`telemetry.emit` adds `trace_id` and `span_id` to a message sent through
+a `core/log` handler.
+
+Start each producer with a zeroed `telemetry.exporter`. Submit a
+completed `span`, a monotonic `counter` increment through 2⁶³ − 1 or a
+`histogram` of bucket counts. Use positive Unix nanoseconds for the
+start and end. Metrics describe deltas over nonempty, nonoverlapping
+intervals. Give the histogram up to 16 strictly increasing unsigned
+32-bit upper bounds, inclusive, and one count per bucket including the
+last open-ended bucket. Counts must sum without overflowing `u64`.
+
+Names are nonempty and take up to 96 UTF-8 bytes. Metric names start
+with an ASCII letter and continue with ASCII letters, digits or
+`_.-/`. Each record takes up to eight distinct labels with keys of
+1–32 bytes and values of up to 96 bytes, both UTF-8. Choose a bounded
+set of label values to limit the number of series at the collector.
+
+The exporter copies one record into 8192 bytes and keeps no series
+table. While it waits, further submissions fail with `busy` and leave
+the first record intact. On connection failure, keep it or call
+`telemetry.discard`. For a connected collector socket `fd`, call
+`telemetry.flush(q, host, fd, fd, "localhost:4318")` with the actual
+authority. Use a dedicated stream with a suitable timeout and close
+it after the call. The synchronous POST sends OTLP JSON to
+`/v1/traces` or `/v1/metrics`. An HTTP 200 response must acknowledge
+the record within a 2048-byte head and 1024-byte JSON body.
+A failed flush clears the slot because the collector may already
+have received the record. The saturating `dropped` count includes
+invalid submissions, overflow of the slot, explicit discards and
+unconfirmed deliveries.
+
+[Executable example](../compiler/tests/fixtures/runtime/telemetry/main.ldn)
+
+The parent passes its header to a child process and checks the
+returned log and span against the caller's IDs. The default run uses
+memory streams. To see the same trace and both metrics, enable an
+OpenTelemetry Collector's OTLP HTTP receiver on loopback port 4318
+with trace and metric pipelines and run the compiled example with
+the argument `collector`. Success exits with 42.
+
 ## hosted/disk
 
 Use a regular file for `core/io/kv`. Create it with

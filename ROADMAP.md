@@ -3664,7 +3664,7 @@ gate run 51233966958 passed.
 
 ### R33.300 — Tracing and metrics
 
-Status: planned
+Status: complete
 Depends on: R33.290
 
 Propagate trace context across calls, correlate structured logs and
@@ -3672,6 +3672,13 @@ export counters, histograms and spans to an OpenTelemetry collector.
 
 Exit evidence: reconstruct a multi-process call and check label limits,
 loss accounting and bounded storage during collector downtime.
+
+Done: `hosted/telemetry` propagates traceparent and correlates structured
+logs. In `runtime/telemetry` a child process reports its caller's span ID.
+An OpenTelemetry Collector decoded both spans, a counter delta of 7 and
+histogram buckets of 2, 3 and 2. The fixture checks eight labels, a
+single 8192-byte slot, 10,000 refused submissions while occupied and
+loss counts after a missing reply, collector rejection and discard.
 
 ### R33.310 — Archive and compression formats
 

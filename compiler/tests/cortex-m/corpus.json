@@ -6725,6 +6725,12 @@
     "runtime/target-hosted-system-facts": {
       "mode": "execute"
     },
+    "runtime/telemetry": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/text-conversion-invalid-traps": {
       "mode": "execute"
     },
