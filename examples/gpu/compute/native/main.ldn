@@ -1,0 +1,10 @@
+import examples/gpu/compute/trial
+
+extern(c) link(symbol: "compute_prepare") prepare: (words: ptr mut [12]u32) -> (address: usize) =
+    address = trial.prepare(words.val)
+end prepare
+
+extern(c) link(symbol: "compute_matches") matches: (count: u32) -> (ok: u32) =
+    ok = 0
+    if trial.matches(count) then ok = 1 end if
+end matches
