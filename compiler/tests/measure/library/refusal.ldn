@@ -1,0 +1,19 @@
+import core/curve25519
+import core/x509
+
+-- Run outside the timer with a counting copy of core/curve25519.
+public main: () -> (code: i32) =
+    code = 1
+    for n in usize(0)..<lenof leaf do
+        mut rejected := false
+        _ = x509.verify([leaf[0..<n]], root, issued, x509.server, "localhost") else (e)
+            rejected = e == x509.malformed
+            ""
+        end
+        return when not rejected or curve25519.verify_calls <> 0
+    end for
+    -- A complete path must exercise the same counter.
+    _ = x509.verify([leaf[0..<lenof leaf]], root, issued, x509.server, "localhost") else begin return end
+    return when curve25519.verify_calls <> 1
+    code = 0
+end main

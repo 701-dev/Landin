@@ -1136,7 +1136,7 @@ The conformance fixtures are unchanged. Gate run 51297489569 passed.
 
 ### R22.124 — `core/x509`'s parser and refusals
 
-Status: planned
+Status: complete
 Depends on: R22.120
 Review: required
 
@@ -1152,6 +1152,13 @@ Exit evidence: on x86-64 and arm64, the parser alone within twice
 portable wolfSSL's parse; a malformed certificate refused within 1 µs,
 with the verify count asserted zero; the trust-bundle lookup's multiple
 against OpenSSL's stated; every path and refusal fixture unchanged.
+
+Done: The existing parser took 0.37 times portable wolfSSL's time on
+x86-64 and 0.24 on arm64. Refusal took 0.0525 and 0.0216 µs. The benchmark
+now checks that every truncated prefix of the test leaf triggers
+zero signature checks and the complete path triggers one. The PEM scan took 11.05 and
+6.08 times OpenSSL's preloaded lookup. The library and fixtures are
+unchanged. See [the focused comparison](compiler/tests/measure/library-costs.md#x509-parsing-and-refusals-on-december-23).
 
 ### R22 gate
 
