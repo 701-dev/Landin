@@ -76,7 +76,7 @@ Open:
 
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
-| [Q-1504 — Which isolated two-node CAN bus may we use?](questions/Q-1504.md) | Run software checks only and leave the physical comparison open. | Hardware access and the two-node evidence needed to close R33.270. |
+| [Q-1504 — Which isolated two-node CAN bus may we use?](questions/Q-1504.md) | Keep the authorization for the isolated pair and leave the bus untouched until the setup is identified. | The physical comparison needed to close R33.270. |
 
 Answered:
 
