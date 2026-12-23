@@ -1704,7 +1704,7 @@ fixed if compiler.os == linux then
 
         --  Hold the processor to this level before `main` runs.
         fixed if compiler.feature.zba or compiler.feature.zkn
-                 or compiler.feature.zvkn then
+          or compiler.feature.zvkn then
             check_level: () -> none =
                 hold_level()
             end check_level
@@ -1714,8 +1714,8 @@ fixed if compiler.os == linux then
         end if
 
         --  The kernel reports the component extensions of each suite.
-        zkn_mask: u64 = 0x3F00  --  Zbkb, Zbkc, Zbkx, Zknd, Zkne, Zknh.
-        zvkn_mask: u64 = 0x4A80000  --  Zvkb, Zvkned, Zvknhb, Zvkt.
+        zkn_mask: u64 = 0x3F00 --  Zbkb, Zbkc, Zbkx, Zknd, Zkne, Zknh.
+        zvkn_mask: u64 = 0x4A80000 --  Zvkb, Zvkned, Zvknhb, Zvkt.
 
         --- The first feature of this executable's level that `words`
         --- lacks, by the name `compiler.feature` gives it, or "" when

@@ -276,7 +276,7 @@ package body Landin.Tests.Targets_Suite is
                   and then Capabilities.Memory_Access
                     (RV32, IMAC, Op, Width)))
             and then Capabilities.Levels_Admitting
-              (RV32, Atomic_Add, Byte_4) = "rv32imac"
+              (RV32, Atomic_Add, Byte_4) = "rv32imac, rv32imac_zbb_zbkb"
             and then Capabilities.Memory_Access_At_Some_Level
               (RV32, Atomic_Add, Byte_4)
             and then not Capabilities.Memory_Access_At_Some_Level

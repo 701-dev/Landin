@@ -17,7 +17,7 @@ error[L0344]: rv32 at rv32imc has no atomic read-modify-write, so a cell has no 
   |
 * | public add: (item: type is exchangeable, at: ptr mut cell(item), value: item)
   |                            ^^^^^^^^^^^^ the cell's constraint
-  = note: D500: while one context alone writes the cell, atomic.sole_add is a relaxed load and a release store; where several write it, update plain storage inside platform/riscv's critical section, disable_interrupts to restore_interrupts; D690: a build at rv32imac has them
+  = note: D500: while one context alone writes the cell, atomic.sole_add is a relaxed load and a release store; where several write it, update plain storage inside platform/riscv's critical section, disable_interrupts to restore_interrupts; D690: a build at rv32imac, rv32imac_zbb_zbkb has them
 error[L0344]: rv32 at rv32imc has no atomic read-modify-write, so a cell has no exchange, add or compare_exchange there
   --> ../tests/fixtures/negative/atomic-read-modify-write-rv32imc/main.ldn:13:9
    |
@@ -27,7 +27,7 @@ error[L0344]: rv32 at rv32imc has no atomic read-modify-write, so a cell has no 
   |
 * | public exchange: (item: type is exchangeable, at: ptr mut cell(item),
   |                                 ^^^^^^^^^^^^ the cell's constraint
-  = note: D500: while one context alone writes the cell, atomic.sole_add is a relaxed load and a release store; where several write it, update plain storage inside platform/riscv's critical section, disable_interrupts to restore_interrupts; D690: a build at rv32imac has them
+  = note: D500: while one context alone writes the cell, atomic.sole_add is a relaxed load and a release store; where several write it, update plain storage inside platform/riscv's critical section, disable_interrupts to restore_interrupts; D690: a build at rv32imac, rv32imac_zbb_zbkb has them
 error[L0344]: rv32 at rv32imc has no atomic read-modify-write, so a cell has no exchange, add or compare_exchange there
   --> ../tests/fixtures/negative/atomic-read-modify-write-rv32imc/main.ldn:14:9
    |
@@ -37,7 +37,7 @@ error[L0344]: rv32 at rv32imc has no atomic read-modify-write, so a cell has no 
   |
 * | public add_relaxed: (item: type is exchangeable, at: ptr mut cell(item),
   |                                    ^^^^^^^^^^^^ the cell's constraint
-  = note: D500: while one context alone writes the cell, atomic.sole_add is a relaxed load and a release store; where several write it, update plain storage inside platform/riscv's critical section, disable_interrupts to restore_interrupts; D690: a build at rv32imac has them
+  = note: D500: while one context alone writes the cell, atomic.sole_add is a relaxed load and a release store; where several write it, update plain storage inside platform/riscv's critical section, disable_interrupts to restore_interrupts; D690: a build at rv32imac, rv32imac_zbb_zbkb has them
 error[L0344]: rv32 at rv32imc has no atomic read-modify-write, so a cell has no exchange, add or compare_exchange there
   --> ../tests/fixtures/negative/atomic-read-modify-write-rv32imc/main.ldn:15:16
    |
@@ -47,4 +47,4 @@ error[L0344]: rv32 at rv32imc has no atomic read-modify-write, so a cell has no 
   |
 * | public compare_exchange: (item: type is exchangeable, at: ptr mut cell(item),
   |                                         ^^^^^^^^^^^^ the cell's constraint
-  = note: D500: while one context alone writes the cell, atomic.sole_add is a relaxed load and a release store; where several write it, update plain storage inside platform/riscv's critical section, disable_interrupts to restore_interrupts; D690: a build at rv32imac has them
+  = note: D500: while one context alone writes the cell, atomic.sole_add is a relaxed load and a release store; where several write it, update plain storage inside platform/riscv's critical section, disable_interrupts to restore_interrupts; D690: a build at rv32imac, rv32imac_zbb_zbkb has them

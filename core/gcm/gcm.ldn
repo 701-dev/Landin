@@ -117,9 +117,9 @@ fixed if compiler.feature.aesni then
                 pshufb %xmm2, %xmm0
                 movdqu %xmm0, ({state})
                 """, in mask: usize at rax = usize(addr shuffle),
-                in state: usize at rcx = usize(addr s.block),
-                in key: usize at rdx = usize(addr s.keys[round * 4]),
-                out _ at xmm0, out _ at xmm1, out _ at xmm2)
+                            in state: usize at rcx = usize(addr s.block),
+                            in key: usize at rdx = usize(addr s.keys[round * 4]),
+                            out _ at xmm0, out _ at xmm1, out _ at xmm2)
         end for
         assembler.block("""
             movdqu ({mask}), %xmm2
@@ -131,9 +131,9 @@ fixed if compiler.feature.aesni then
             pshufb %xmm2, %xmm0
             movdqu %xmm0, ({state})
             """, in mask: usize at rax = usize(addr shuffle),
-            in state: usize at rcx = usize(addr s.block),
-            in key: usize at rdx = usize(addr s.keys[rounds * 4]),
-            out _ at xmm0, out _ at xmm1, out _ at xmm2)
+                        in state: usize at rcx = usize(addr s.block),
+                        in key: usize at rdx = usize(addr s.keys[rounds * 4]),
+                        out _ at xmm0, out _ at xmm1, out _ at xmm2)
     end gcm_encrypt
 elsif compiler.feature.aes then
     --  AESE applies the round key before substitution. The last
@@ -150,8 +150,8 @@ elsif compiler.feature.aes then
                 rev32 v0.16b, v0.16b
                 str q0, [{state}]
                 """, in state: usize at x0 = usize(addr s.block),
-                in key: usize at x1 = usize(addr s.keys[round * 4]),
-                out _ at v0, out _ at v1)
+                            in key: usize at x1 = usize(addr s.keys[round * 4]),
+                            out _ at v0, out _ at v1)
         end for
         assembler.block("""
             ldr q0, [{state}]
@@ -164,8 +164,8 @@ elsif compiler.feature.aes then
             eor v0.16b, v0.16b, v1.16b
             str q0, [{state}]
             """, in state: usize at x0 = usize(addr s.block),
-            in key: usize at x1 = usize(addr s.keys[(rounds - 1) * 4]),
-            out _ at v0, out _ at v1)
+                        in key: usize at x1 = usize(addr s.keys[(rounds - 1) * 4]),
+                        out _ at v0, out _ at v1)
     end gcm_encrypt
 else
     gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
@@ -568,7 +568,7 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
                 pclmulqdq $0, %xmm1, %xmm0
                 movq %xmm0, {result}
                 """, in x: u64 at rax = x, in y: u64 at rcx = y,
-                out result: u64 at rdx, out _ at xmm0, out _ at xmm1)
+                                  out result: u64 at rdx, out _ at xmm0, out _ at xmm1)
         end gcm_clmul
     elsif compiler.feature.pmull then
         gcm_clmul: (x: u64, y: u64) -> (low: u64) =
@@ -578,7 +578,7 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
                 pmull v0.1q, v0.1d, v1.1d
                 fmov {result}, d0
                 """, in x: u64 at x0 = x, in y: u64 at x1 = y,
-                out result: u64 at x2, out _ at v0, out _ at v1)
+                                  out result: u64 at x2, out _ at v0, out _ at v1)
         end gcm_clmul
     end if
 

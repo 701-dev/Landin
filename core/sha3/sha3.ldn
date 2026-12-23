@@ -71,45 +71,102 @@ rotations: [24]u32 = [
     1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14,
     27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44]
 
-permute: (inout a: [25]u64) -> none =
-    mut row: [5]u64 = zeroed
-    for rc in round_constants do
-        --  Theta mixes each column with its neighbours' parities.
-        for x in 0..<lenof row do
-            row[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20]
-        end for
-        for x in 0..<lenof row do
-            right := row[(x + 1) % 5]
-            delta := row[(x + 4) % 5] ^ ((right << 1) | (right >> 63))
+fixed if compiler.feature.sha3 then
+    permute: (inout a: [25]u64) -> none =
+        mut row: [5]u64 = zeroed
+        for rc in round_constants do
+            --  Theta mixes each column with its neighbours' parities.
+            --  Two adjacent parities at a time. The fifth column
+            --  has no partner and the final row ends at lane 24.
+            for pair in usize(0)..<2 do
+                x := pair * 2
+                assembler.block("""
+                    ldr q0, [{base}]
+                    ldur q1, [{base}, #40]
+                    ldr q2, [{base}, #80]
+                    ldur q3, [{base}, #120]
+                    ldr q4, [{base}, #160]
+                    eor3 v0.16b, v0.16b, v1.16b, v2.16b
+                    eor3 v0.16b, v0.16b, v3.16b, v4.16b
+                    str q0, [{dest}]
+                    """, in base: usize at x0 = usize(addr a[x]),
+                                in dest: usize at x1 = usize(addr row[x]),
+                                out _ at v0, out _ at v1, out _ at v2, out _ at v3, out _ at v4)
+            end for
+            row[4] = a[4] ^ a[9] ^ a[14] ^ a[19] ^ a[24]
+            for x in 0..<lenof row do
+                right := row[(x + 1) % 5]
+                delta := row[(x + 4) % 5] ^ ((right << 1) | (right >> 63))
+                for y in 0..<lenof row do
+                    a[x + 5 * y] = a[x + 5 * y] ^ delta
+                end for
+            end for
+            --  Rho and pi rotate and move each lane in place.
+            mut carry: u64 = a[1]
+            for i in 0..<lenof rotations do
+                target := destinations[i]
+                saved := a[target]
+                shift := u64(rotations[i])
+                a[target] = (carry << shift) | (carry >> (64 - shift))
+                carry = saved
+            end for
+            --  Chi reads the original row throughout.
             for y in 0..<lenof row do
-                a[x + 5 * y] = a[x + 5 * y] ^ delta
+                for x in 0..<lenof row do
+                    row[x] = a[x + 5 * y]
+                end for
+                for x in 0..<lenof row do
+                    a[x + 5 * y] = row[x] ^ (~row[(x + 1) % 5] & row[(x + 2) % 5])
+                end for
             end for
+            --  Iota.
+            a[0] = a[0] ^ rc
         end for
-        --  Rho and pi rotate and move each lane in place.
-        mut carry: u64 = a[1]
-        for i in 0..<lenof rotations do
-            target := destinations[i]
-            saved := a[target]
-            shift := u64(rotations[i])
-            a[target] = (carry << shift) | (carry >> (64 - shift))
-            carry = saved
-        end for
-        --  Chi reads the original row throughout.
-        for y in 0..<lenof row do
+        --  Row holds five lanes of the last round's state, as secret as the sponge.
+        raw: ptr mut [5 * sizeof u64]u8 = ptr(usize(addr row))
+        mem.zero_explicit(raw.val[0..<5 * sizeof u64])
+    end permute
+else
+    permute: (inout a: [25]u64) -> none =
+        mut row: [5]u64 = zeroed
+        for rc in round_constants do
+            --  Theta mixes each column with its neighbours' parities.
             for x in 0..<lenof row do
-                row[x] = a[x + 5 * y]
+                row[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20]
             end for
             for x in 0..<lenof row do
-                a[x + 5 * y] = row[x] ^ (~row[(x + 1) % 5] & row[(x + 2) % 5])
+                right := row[(x + 1) % 5]
+                delta := row[(x + 4) % 5] ^ ((right << 1) | (right >> 63))
+                for y in 0..<lenof row do
+                    a[x + 5 * y] = a[x + 5 * y] ^ delta
+                end for
             end for
+            --  Rho and pi rotate and move each lane in place.
+            mut carry: u64 = a[1]
+            for i in 0..<lenof rotations do
+                target := destinations[i]
+                saved := a[target]
+                shift := u64(rotations[i])
+                a[target] = (carry << shift) | (carry >> (64 - shift))
+                carry = saved
+            end for
+            --  Chi reads the original row throughout.
+            for y in 0..<lenof row do
+                for x in 0..<lenof row do
+                    row[x] = a[x + 5 * y]
+                end for
+                for x in 0..<lenof row do
+                    a[x + 5 * y] = row[x] ^ (~row[(x + 1) % 5] & row[(x + 2) % 5])
+                end for
+            end for
+            --  Iota.
+            a[0] = a[0] ^ rc
         end for
-        --  Iota.
-        a[0] = a[0] ^ rc
-    end for
-    --  Row holds five lanes of the last round's state, as secret as the sponge.
-    raw: ptr mut [5 * sizeof u64]u8 = ptr(usize(addr row))
-    mem.zero_explicit(raw.val[0..<5 * sizeof u64])
-end permute
+        --  Row holds five lanes of the last round's state, as secret as the sponge.
+        raw: ptr mut [5 * sizeof u64]u8 = ptr(usize(addr row))
+        mem.zero_explicit(raw.val[0..<5 * sizeof u64])
+    end permute
+end if
 
 --  Clear size bytes from base with mem.zero_explicit. The caller names a
 --  binding it owns and that binding's whole size.

@@ -7,6 +7,7 @@ else:
     import machine as M
 
 GPR = tuple(f"x{i}" for i in range(32))
+VEC = ("v8", "v10", "v12")
 FPR = tuple(f"f{i}" for i in range(32))
 NAMES = {"zero": "x0", "ra": "x1", "sp": "x2", "gp": "x3", "tp": "x4",
          "t0": "x5", "t1": "x6", "t2": "x7", "s0": "x8", "fp": "x8", "s1": "x9",
@@ -18,11 +19,11 @@ CALLEE_SAVED = ("x8", "x9", *(f"x{i}" for i in range(18, 28)))
 
 def abi(word):
     return M.ABI(
-        registers=(*GPR, *FPR),
+        registers=(*GPR, *FPR, *VEC),
         args=tuple(f"x{i}" for i in range(10, 18)),
         results=("x10", "x11"),
         caller_saved=("x1", "x5", "x6", "x7", *(f"x{i}" for i in range(10, 18)),
-                      "x28", "x29", "x30", "x31", *FPR),
+                      "x28", "x29", "x30", "x31", *FPR, *VEC),
         sp="x2",
         zero=("x0",),
         noreturn=frozenset({".Llandin_trap_report"}),
@@ -201,6 +202,24 @@ def decode(line, word):
     bits = 8 * word
     w32 = word == 8 and mn.endswith("w") and mn not in ("sw", "lw", "fsw", "flw")
     base_mn = mn[:-1] if w32 else mn
+
+    if re.fullmatch(r"sha(?:256|512)(?:sum|sig)[01]", mn):
+        ops.append(M.Op("alu", dst=T, srcs=(read(texts[1]),), detail="vector"))
+        write(texts[0], ops, T)
+        return ops
+    if line in ("vsetivli zero, 4, e32, m1, ta, ma", "vsetivli zero, 4, e64, m2, ta, ma"):
+        return [M.Op("nop")]
+    vector = re.fullmatch(r"v([ls])e(32|64)\.v", mn)
+    if vector and texts[0] in VEC and len(texts) == 2:
+        width = 4 * (int(vector[2]) // 8)
+        addr = memory(texts[1])
+        if vector[1] == "l":
+            return [M.Op("load", dst=texts[0], addr=addr, width=width)]
+        return [M.Op("store", srcs=(texts[0],), addr=addr, width=width)]
+    if mn in ("vsha2cl.vv", "vsha2ch.vv") and len(texts) == 3 and set(texts) == set(VEC):
+        return [M.Op("alu", dst=texts[0], srcs=tuple(texts), detail="vector")]
+    if mn == "vmv.v.i" and texts[0] in VEC and texts[1:] == ["0"]:
+        return [M.Op("set", dst=texts[0], extra={"value": M.const(0)})]
 
     if mn in ("ret",) or (mn == "jr" and reg(texts[0]) == "x1"):
         return [M.Op("ret")]

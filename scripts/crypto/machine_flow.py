@@ -624,6 +624,14 @@ def check_source(refine, source, names, target, level, profile, work, inventory)
             for op in required:
                 if not re.search(rf"^\s*{op}\s", body, re.M):
                     raise M.Refusal(f"{level}: {name} lacks {op}")
+        if name.startswith("core.sha2.four_"):
+            required = (("vsha2cl.vv", "vsha2ch.vv") if level == "rv64gcv_zvkn"
+                        else ("sha256rnds2",) if level.startswith("x86") else ("sha256h", "sha256h2"))
+            for op in required:
+                if not re.search(rf"^\s*{re.escape(op)}\s", body, re.M):
+                    raise M.Refusal(f"{level}: {name} lacks {op}")
+        if name == "core.sha3.permute" and level == "armv8-a+crypto+sha3" and "eor3 " not in body:
+            raise M.Refusal(f"{level}: missing SHA-3 parity instruction")
         if name == "core.chacha.chacha_xor" and profile == "speed/auto":
             check_chacha_xor(level, body)
         try:
@@ -709,6 +717,10 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                 selected = names
                 if config[0] not in GCM_TARGETS:
                     selected = tuple(n for n in names if n not in wide_names)
+                if config[1] != "rv64gcv_zvkn":
+                    selected = tuple(n for n in selected if n != "core.sha2.four_512")
+                    if config[1] not in AES_LEVELS:
+                        selected = tuple(n for n in selected if n != "core.sha2.four_256")
                 if config[1] in AES_LEVELS:
                     selected = tuple(n for n in selected if n not in {
                         "core.gcm.gcm_mix", "core.gcm.gcm_spread", "core.gcm.gcm_transpose",

@@ -132,15 +132,6 @@ fixed if compiler.arch == x86_64 then
                else "" end if
     end missing_v3
 
-    --  The v3 crypto level adds leaf 1's AES-NI and PCLMULQDQ and leaf
-    --  7 subleaf 0's SHA.
-    missing_v3_crypto: (words: cpu_words) -> (name: []u8) =
-        name = if (words.standard_ecx & 0x02000000) == 0 then "aesni"
-               elsif (words.standard_ecx & 0x00000002) == 0 then "pclmulqdq"
-               elsif (words.structured_ebx & 0x20000000) == 0 then "sha"
-               else "" end if
-    end missing_v3_crypto
-
     --  x86-64-v4's, then the AVX-512 state: XCR0's opmask and upper
     --  ZMM bits beside SSE and AVX.
     missing_v4: (words: cpu_words) -> (name: []u8) =
@@ -173,17 +164,20 @@ fixed if compiler.arch == x86_64 then
             return when lenof name <> 0
             name = missing_v4(words)
         end missing_feature
-    elsif compiler.feature.avx then
-        has_crypto: bool = compiler.feature.aesni
+    elsif compiler.feature.aesni then
+        --  The v3 crypto level adds leaf 1's AES-NI and PCLMULQDQ and leaf
+        --  7 subleaf 0's SHA.
+        missing_v3_crypto: (words: cpu_words) -> (name: []u8) =
+            name = if (words.standard_ecx & 0x02000000) == 0 then "aesni"
+                   elsif (words.standard_ecx & 0x00000002) == 0 then "pclmulqdq"
+                   elsif (words.structured_ebx & 0x20000000) == 0 then "sha"
+                   else "" end if
+        end missing_v3_crypto
 
         --- The level this executable was built for.
         public level:
             () -> (name: []u8) =
-            if has_crypto then
-                name = "x86-64-v3-crypto"
-            else
-                name = "x86-64-v3"
-            end if
+            name = "x86-64-v3-crypto"
         end level
 
         --- The first feature of this executable's level that `words`
@@ -194,10 +188,24 @@ fixed if compiler.arch == x86_64 then
             name = missing_v2(words)
             return when lenof name <> 0
             name = missing_v3(words)
-            if has_crypto then
-                return when lenof name <> 0
-                name = missing_v3_crypto(words)
-            end if
+            return when lenof name <> 0
+            name = missing_v3_crypto(words)
+        end missing_feature
+    elsif compiler.feature.avx then
+        --- The level this executable was built for.
+        public level:
+            () -> (name: []u8) =
+            name = "x86-64-v3"
+        end level
+
+        --- The first feature of this executable's level that `words`
+        --- lacks, by the name `compiler.feature` gives it, or "" when
+        --- the level is all there.
+        public missing_feature:
+            (words: cpu_words) -> (name: []u8) =
+            name = missing_v2(words)
+            return when lenof name <> 0
+            name = missing_v3(words)
         end missing_feature
     elsif compiler.feature.popcnt then
         --- The level this executable was built for.

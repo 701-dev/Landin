@@ -578,9 +578,9 @@ def decode(line, darwin=False):
             ops.append(M.Op("select", dst=T, srcs=(a, T1)))
         write(texts[0], ops, T)
         return ops
-    if mn == "aese":
+    if mn in ("aese", "sha256h", "sha256h2"):
         return [M.Op("alu", dst=read(texts[0]), srcs=tuple(map(read, texts)), detail="vector")]
-    if mn in ("rev32", "aesmc", "pmull", "dup", "umov", "fmov", "cmeq", "umaxv", "movi"):
+    if mn in ("eor3", "rev32", "aesmc", "pmull", "dup", "umov", "fmov", "cmeq", "umaxv", "movi"):
         srcs = [read(t) for t in texts[1:] if reg(t) is not None]
         ops.append(M.Op("alu", dst=T, srcs=tuple(srcs), detail="vector"))
         write(texts[0], ops, T)

@@ -308,6 +308,11 @@ def decode(line):
     stem, suffix = base(mn)
     bits = mnemonic_width(mn, operands)
 
+    if mn == "sha256rnds2":
+        if len(operands) != 3 or any(o[0] != "reg" for o in operands):
+            raise M.Refusal(line)
+        return [M.Op("alu", dst=operands[-1][1],
+                     srcs=tuple(o[1] for o in operands), detail="vector")]
     if mn in ("aesenc", "aesenclast", "pshufb", "pclmulqdq"):
         source, dest = operands[-2:]
         if source[0] != "reg" or dest[0] != "reg":
