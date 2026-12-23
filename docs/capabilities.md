@@ -1902,9 +1902,8 @@ over `core/text`, whose `utf8` they read and write.
   Spanish, Swedish and Turkish tailorings and a common order elsewhere.
   It is written in Landin and allocates nothing: a routine
   that writes appends to a `text.utf8_builder`, whole or not at all.
-  Unicode's normalization and break conformance files pass on every
-  hosted target, and
-  firmware checks a sample of the scalars. An image links only the
+  Hosted fixtures run Unicode's full normalization and break conformance
+  files. Firmware checks a sample of the scalars. An image links only the
   tables its routines reach, which stay in flash; NFKC and NFKD alone do
   not fit Cortex-M0's 32 KiB profile. The Latin profile covers selected
   locale rules, leaving full Unicode collation outside its scope.
