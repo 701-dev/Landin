@@ -64,3 +64,41 @@ use `wake` to schedule your own step. The painter returns a
 `Uint8ClampedArray` of exactly four bytes per backing pixel or null to
 skip the frame. Transfer `port` to a Worker and post a message to request
 a redraw. Call `close()` to detach the provider.
+
+## Worker graphics
+
+Run `./examples/window/test.sh --graphics` with Python 3 and Chromium
+on PATH. The test uses SwiftShader and a temporary loopback server.
+It forces WebGPU, WebGL 2 and Canvas 2D in turn. Each receives the
+same [input replay](replay.txt), including the change from 40 × 30
+to 96 × 64. The test compares every displayed byte with the native
+scene, destroys the WebGPU device, loses the WebGL context and
+simulates a Canvas 2D loss event. Each replacement must repaint the
+last frame before receiving further input. The test also denies the
+APIs in order to check automatic selection.
+
+To try the interactive [Worker page](browser/graphics.html), serve
+the following directory with the [browser target's isolation
+headers](../../docs/refine.md#browser-webassembly) and open
+`graphics.html` on localhost or HTTPS.
+
+```sh
+mkdir -p web
+refine compile --library=. --root=. --target=wasm32-browser examples/window/browser/main.ldn -o web/worker.wasm
+cp examples/window/browser/graphics.html runtime/window/canvas.mjs runtime/browser/*.mjs runtime/browser/window.wgsl web/
+```
+
+Await [connect](../../runtime/browser/graphics.mjs) with the module
+bytes and canvas. It tries WebGPU, WebGL 2 and software in order.
+Pass `{path: 'webgl2'}`, `{path: 'webgpu'}` or `{path: 'software'}`
+to require one. The optional `onReady` callback receives the provider
+on setup and replacement. Call `compute()` to borrow the current
+WebGPU device. It throws `NotSupportedError` on the other paths and
+during recovery.
+
+Pass a batch of four-word events to `frame(events)` and await it
+before sending another. The Worker runs the Landin scene and transfers
+a snapshot of its opaque RGBA8 pixels. The GPU paths draw a textured
+quad at pixel size. All three copy to the caller's 2D canvas.
+An invalid extent returns false and discards the saved frame. Await
+`close()` to release the provider and stop the Worker.
