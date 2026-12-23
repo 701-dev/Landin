@@ -2478,7 +2478,7 @@ remaining Xtensa shift work. Gate run 51449536748 passed.
 
 ### R29.150 — Cryptography and hash peripherals on physical boards
 
-Status: planned
+Status: active
 Depends on: R29.140
 Review: required
 
