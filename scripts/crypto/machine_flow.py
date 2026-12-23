@@ -25,12 +25,12 @@ import tempfile
 
 if __package__:
     from . import machine as M
-    from .aead_flow import KERNELS as AEAD_KERNELS, PROFILES
+    from .aead_flow import KERNELS as AEAD_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM, WIDE_TARGETS
     from .curve_flow import KERNELS as CURVE_KERNELS
     from .hash_flow import SCALAR_SECRETS
 else:
     import machine as M
-    from aead_flow import KERNELS as AEAD_KERNELS, PROFILES
+    from aead_flow import KERNELS as AEAD_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM, WIDE_TARGETS
     from curve_flow import KERNELS as CURVE_KERNELS
     from hash_flow import SCALAR_SECRETS
 
@@ -66,10 +66,10 @@ HASH = {
 }
 AEAD = {
     FIXTURES / "library-shared-chacha/main.ldn": tuple(
-        "core.chacha." + k for k in (*AEAD_KERNELS["chacha"], "seal", "open")) + (
+        "core.chacha." + k for k in (*AEAD_KERNELS["chacha"], "chacha_rounds", "seal", "open")) + (
         "core.mem.equal_constant_time",),
     FIXTURES / "library-shared-gcm/main.ldn": tuple(
-        "core.gcm." + k for k in (*AEAD_KERNELS["gcm"], "seal", "open")),
+        "core.gcm." + k for k in (*AEAD_KERNELS["gcm"], *WIDE_GCM, "seal", "open")),
 }
 CURVE = {
     Path("scripts/crypto/curve.ldn"): (
@@ -668,6 +668,7 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
     inventories = inventories or list(INVENTORIES)
     records = read_records() if records is None else records
     inventory = set(n for sources in INVENTORIES.values() for ns in sources.values() for n in ns)
+    wide_names = {"core.gcm." + n for n in WIDE_GCM}
     work_items = []
     for inv in inventories:
         for source, names in INVENTORIES[inv].items():
@@ -676,7 +677,14 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                 if not names:
                     continue
             for config in configurations(targets, levels, profiles):
-                work_items.append((inv, source, names, config, inventory))
+                selected = names
+                if config[0] not in GCM_TARGETS:
+                    selected = tuple(n for n in names if n not in wide_names)
+                omit = ("core.chacha.chacha_quarter" if config[0] in WIDE_TARGETS
+                        else "core.chacha.chacha_rounds")
+                selected = tuple(n for n in selected if n != omit)
+                if selected:
+                    work_items.append((inv, source, selected, config, inventory))
     failures = 0
     rows = {key: [0, 0] for key in configurations(targets, levels, profiles)}
     import os

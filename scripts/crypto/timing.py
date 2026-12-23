@@ -147,37 +147,39 @@ def poly_r(key, nonce):
     return r & 0x0ffffffc0ffffffc0ffffffc0fffffff
 
 
-def poly_accumulator(r, blocks):
+def poly_accumulator(r, blocks, bits=26):
     """The accumulator core/chacha's poly_finish compares with 2^130 - 5,
-    after its three carry passes: poly_block's 13-bit limbs, followed
+    after its three carry passes: poly_block's 26- or 13-bit limbs, followed
     exactly.  BLOCKS are the padded 16-byte blocks, the length block last."""
-    factors = [((r >> (13 * i)) & 8191) for i in range(10)]
-    h = [0] * 10
+    digits = 130 // bits
+    mask = (1 << bits) - 1
+    factors = [((r >> (bits * i)) & mask) for i in range(digits)]
+    h = [0] * digits
     for block in blocks:
         value = int.from_bytes(block, "little") | (1 << 128)
-        limbs = [(value >> (13 * i)) & 8191 for i in range(10)]
+        limbs = [(value >> (bits * i)) & mask for i in range(digits)]
         carry = 0
-        for i in range(10):
+        for i in range(digits):
             total = h[i] + limbs[i] + carry
-            h[i], carry = total & 8191, total >> 13
+            h[i], carry = total & mask, total >> bits
         h[0] += carry * 5
-        d, carry = [0] * 10, 0
-        for i in range(10):
+        d, carry = [0] * digits, 0
+        for i in range(digits):
             total = carry
-            for j in range(10):
-                f = factors[i - j] if j <= i else factors[10 + i - j] * 5
+            for j in range(digits):
+                f = factors[i - j] if j <= i else factors[digits + i - j] * 5
                 total += h[j] * f
-            assert total < 2**32, "a column passed 32 bits"
-            d[i], carry = total & 8191, total >> 13
+            assert total < 1 << (64 if bits == 26 else 32), "a column overflowed"
+            d[i], carry = total & mask, total >> bits
         h = d
         h[0] += carry * 5
     carry = 0
     for _ in range(3):
-        for i in range(10):
+        for i in range(digits):
             total = h[i] + carry
-            h[i], carry = total & 8191, total >> 13
+            h[i], carry = total & mask, total >> bits
         carry *= 5
-    return sum(limb << (13 * i) for i, limb in enumerate(h))
+    return sum(limb << (bits * i) for i, limb in enumerate(h))
 
 
 def mac_blocks(ciphertext):

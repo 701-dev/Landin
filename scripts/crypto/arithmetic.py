@@ -11,11 +11,11 @@ L = 2**252 + 27742317777372353535851937790883648493
 def sources(core=CORE):
     """Pin the exact routines compiled below, including types and loop bounds."""
     chacha = (core / "chacha/chacha.ldn").read_text()
-    start = chacha.index("poly_state: type")
+    start = chacha.index("unaligned_words: bool")
     poly = chacha[start:chacha.index("end poly_finish\n", start) + len("end poly_finish\n")]
     scalar = (core / "curve25519/scalar.ldn").read_text()
     for name, body, digest in (
-        ("Poly1305", poly, "85415b0afe6ea39c3dbbb520364c5cfd2735638f175a46ee053895daff441d47"),
+        ("Poly1305", poly, "f4568b69106b570d896bffa91a25e824a3ee7f5e4512c924168ff120861f73a4"),
         ("Ed25519", scalar, "f83a0dad8e46d0af1a5b339ae80e9570946f1acfe8dceb0d51982087cc3e1161"),
     ):
         if hashlib.sha256(body.encode()).hexdigest() != digest:
@@ -27,15 +27,15 @@ def sources(core=CORE):
 # disjoint, fixed-size buffers. A zero block count exercises finish alone.
 CALLERS = """
 public extern(c) test_poly: (
-    h: ptr mut [10]u32, v: ptr [16]u32, data: ptr [1024]u8,
+    h: ptr mut [poly_digits]u32, v: ptr [16]u32, data: ptr [1024]u8,
     count: u32, tag: ptr mut [16]u8) -> none =
     mut s: poly_state = zeroed
     poly_init(s, v)
-    for i in usize(0)..<10 do
+    for i in usize(0)..<poly_digits do
         s.h[i] = h.val[i]
     end for
     poly_feed(s, data.val[0..<usize(count) * 16])
-    for i in usize(0)..<10 do
+    for i in usize(0)..<poly_digits do
         h.val[i] = s.h[i]
     end for
     poly_finish(s, v, tag.val[0..<16])
@@ -72,7 +72,7 @@ def integer(data):
     return int.from_bytes(data.raw, "little")
 
 
-def compiled(lib):
+def compiled(lib, bits):
     ptr = ctypes.c_void_p
     lib.test_poly.argtypes = [ptr, ptr, ptr, ctypes.c_uint32, ptr]
     lib.test_poly.restype = None
@@ -96,16 +96,17 @@ def compiled(lib):
         lib.test_reduce(buffer(x, 64), out)
         check(f"reduce {x}", integer(out), x % L)
 
+    radix, count = 1 << bits, 130 // bits
     full = 2**128 - 1
-    states = [0, 1, P-1, P, P+1, P+4, P+5, P+5+50*8192]
+    states = [0, 1, P-1, P, P+1, P+4, P+5, P+5+50*radix]
     cases = [(x, 0, pad, []) for x in states for pad in (0, full)]
     cases += [(x, key, full, blocks) for x in states for key in (0, 1, full)
               for blocks in ([full], [0, 1, full], [full]*64)]
     for x, key, pad, blocks in cases:
-        digits = [(x >> (13*i)) & 8191 for i in range(10)]
+        digits = [(x >> (bits*i)) & (radix-1) for i in range(count)]
         if x >= 2**130:
-            digits = [x - (2**130 - 8192)] + [8191]*9
-        h = (ctypes.c_uint32 * 10)(*digits)
+            digits = [x - (2**130 - radix)] + [radix-1]*(count-1)
+        h = (ctypes.c_uint32 * count)(*digits)
         data = b"".join(b.to_bytes(16, "little") for b in blocks)
         tag = buffer(0, 16)
         lib.test_poly(h, buffer(key + (pad << 128), 64),
@@ -113,22 +114,32 @@ def compiled(lib):
         acc = x
         for b in blocks:
             acc = ((acc + b + 2**128) * (key & 0x0ffffffc0ffffffc0ffffffc0fffffff)) % P
-        check(f"block {x,key,len(blocks)}", sum(d << (13*i) for i, d in enumerate(h)) % P,
+        check(f"block {x,key,len(blocks)}", sum(d << (bits*i) for i, d in enumerate(h)) % P,
               acc % P)
-        if h[0] >= 52*8192 or max(h[1:]) >= 8192:
+        if h[0] >= 52*radix or max(h[1:]) >= radix:
             raise ValueError(f"loose limb bound exceeded: {list(h)}")
         check(f"tag {x,key,pad,len(blocks)}", integer(tag), (acc % P + pad) & full)
     # Exercise the third pass independently of the block invariant.
     # This represents 2*2^130-1. The first carry adds five to 2^130-1,
     # leaving four and another carry. Only the third pass gives nine.
-    h = (ctypes.c_uint32 * 10)(*([8191]*9 + [16383]))
+    h = (ctypes.c_uint32 * count)(*([radix-1]*(count-1) + [2*radix-1]))
     tag = buffer(0, 16)
     lib.test_poly(h, buffer(0, 64), buffer(0, 1024), 0, tag)
     check("extended finish", integer(tag), (2**131-1) % P)
-    return f"{len(cases)+1} Poly1305, {len(products)} scalar products, {len(reductions)} reductions"
+    return f"{len(cases)+1} Poly1305 radix 2^{bits}, {len(products)} scalar products, {len(reductions)} reductions"
 
 
 def oracle(args, candidate):
-    path = Path(args.work) / "arithmetic.ldn"
-    path.write_text("\n".join((*reversed(sources()), CALLERS)))
-    return compiled(ctypes.CDLL(str(candidate(args, path).resolve())))
+    poly, scalar = sources()
+    results = []
+    for bits, width in ((13, 32), (26, 64)):
+        # Compile the native version verbatim. Exercise the other set
+        # of declarations on this host by selecting just its two arms.
+        body = poly
+        if width != ctypes.sizeof(ctypes.c_void_p) * 8:
+            body = body.replace("fixed if compiler.word_size == 64 then",
+                                f"fixed if {width} == 64 then")
+        path = Path(args.work) / f"arithmetic{bits}.ldn"
+        path.write_text("\n".join((scalar, body, CALLERS)))
+        results.append(compiled(ctypes.CDLL(str(candidate(args, path).resolve())), bits))
+    return "; ".join(results)

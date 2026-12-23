@@ -148,6 +148,15 @@ def hash_flow_check(args):
     return f"{HASH_KERNELS} hash and KDF kernels at speed on {len(counts)} targets, {sum(counts.values())} audits"
 
 
+def complete_aead(counts, keys, common, what):
+    # Independent counts keep a dropped kernel from shrinking the contract.
+    for wide in (False, True):
+        def selected(key):
+            return key[0].endswith(("x86-64", "arm64")) == wide
+        complete({k: v for k, v in counts.items() if selected(k)},
+                 [k for k in keys if selected(k)], common + (4 if wide else 0), what)
+
+
 def aead_flow_check(args):
     coverage(TARGETS, PROFILES)
     items = [(t, p, a) for t in TARGETS for p in PROFILES for a in aead_flow.KERNELS]
@@ -157,9 +166,9 @@ def aead_flow_check(args):
     total = {}
     for (target, profile, _), count in counts:
         total[target, profile] = total.get((target, profile), 0) + count
-    complete(total, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
-             AEAD_KERNELS, "AEAD kernels and wrappers")
-    return (f"{AEAD_KERNELS - 4} AEAD and comparison kernels and 4 wrappers on {len(TARGETS)} targets "
+    complete_aead(total, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
+                  AEAD_KERNELS, "AEAD kernels and wrappers")
+    return (f"{AEAD_KERNELS - 4} shared and 4 x86-64/arm64 AEAD and comparison kernels and 4 wrappers on {len(TARGETS)} targets "
             f"by {len(PROFILES)} profiles, "
             f"{sum(total.values())} audits")
 
@@ -202,10 +211,10 @@ def machine_check(args, levels):
     print(machine_flow.table(rows, EXPECTED_PROFILES), flush=True)
     keys = [(t, l, p) for t, ls in levels.items() for l in ls for p in EXPECTED_PROFILES]
     counts = {key: rows.get(key, [0, 0])[0] for key in keys if key in rows}
-    complete(counts, keys, MACHINE_ROUTINES, "emitted-code routines")
+    complete_aead(counts, keys, MACHINE_ROUTINES, "emitted-code routines")
     if failures:
         raise ValueError(f"{failures} routine(s) failed or could not be checked")
-    return (f"{MACHINE_ROUTINES} routines on {len(levels)} targets at "
+    return (f"{MACHINE_ROUTINES} shared and 4 x86-64/arm64 routines on {len(levels)} targets at "
             f"{sum(len(v) for v in levels.values())} levels by {len(EXPECTED_PROFILES)} profiles, "
             f"{sum(counts.values())} checks")
 
@@ -305,7 +314,7 @@ def field_proof(args):
 def prove_arithmetic(args):
     groups = arithmetic_proof.models()
     record, refuted = prove(args, groups)
-    if len(groups) != 18 or len(record) != 54 or set(refuted) != {
+    if len(groups) != 22 or len(record) != 74 or set(refuted) != {
         "poly bounds / 14-bit digits",
         "poly finish / lost first carry within loose bound",
         "poly finish / dropped third pass",

@@ -76,7 +76,7 @@ class Arithmetic(unittest.TestCase):
         for name in ("arithmetic-proof", "arithmetic-oracle"):
             self.assertIn(name, evidence.BATCH)
         groups = evidence.arithmetic_proof.models()
-        self.assertEqual(len(dict(groups)), 18)
+        self.assertEqual(len(dict(groups)), 22)
         self.assertEqual({o.name for _, m in groups for o in m.obligations
                           if o.expected == "sat"},
                          {"14-bit digits", "lost first carry within loose bound",
@@ -93,6 +93,8 @@ class Arithmetic(unittest.TestCase):
             arithmetic.sources(core)
             for path, old, new in ((paths[0], "*% 5", "*% 4"),
                                    (paths[0], "..<3 do", "..<2 do"),
+                                   (paths[0], "poly_bits: u32 = 26", "poly_bits: u32 = 25"),
+                                   (paths[0], "s.factors[8]", "s.factors[7]"),
                                    (paths[1], "237,", "236,"),
                                    (paths[1], "..<512", "..<511")):
                 with self.subTest(path=path, old=old):
@@ -133,6 +135,15 @@ class Coverage(unittest.TestCase):
         counts[keys[-1]] = 21
         with self.assertRaisesRegex(ValueError, "expected 22 per combination"):
             evidence.complete(counts, keys, 22, "AEAD")
+
+    def test_aead_counts_follow_the_target(self):
+        counts = {("linux-rv64", "size/off"): 28, ("linux-arm64", "size/off"): 32, ("rv32", "size/off"): 28,
+                  ("wasm32", "speed/auto"): 28}
+        evidence.complete_aead(counts, counts, 28, "AEAD")
+        for key in counts:
+            wrong = {**counts, key: 28 if counts[key] == 32 else 32}
+            with self.assertRaisesRegex(ValueError, "per combination"):
+                evidence.complete_aead(wrong, counts, 28, "AEAD")
 
     def test_each_check_refuses_a_shrunken_matrix(self):
         args = SimpleNamespace(refine=Path("/nonexistent/refine"), jobs=1, work=None)

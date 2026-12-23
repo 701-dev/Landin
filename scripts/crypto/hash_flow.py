@@ -31,6 +31,9 @@ KERNELS = {
 # slots are only debug information. Validate the entire signature when it
 # carries secret scalars so a changed calling convention cannot drop one.
 SCALAR_SECRETS = {
+    "gcm_spread": (("u32",), (1,)),
+    "gcm_shiftrows": (("u64",), (1,)),
+    "gcm_reverse": (("u64",), (1,)),
     "gcm_double": (("u32",), (1,)),
     "gcm_multiply": (("u32", "u32"), (1, 2)),
     "gcm_square": (("u32",), (1,)),
@@ -150,6 +153,13 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
                 break
             refs.update(new)
         for param in refs:
+            # Constant element indices use PLACE_ADDRESS, with an explicit
+            # path in annotated IR. Like a dynamic index into a parameter,
+            # this cannot address a local scalar.
+            for value in re.findall(
+                    rf"^    (\d+) PLACE_ADDRESS usize storage address slot {param} "
+                    r"field \d+ nested \d+$", body, re.M):
+                indexed.update(slot for slot, defs in stores.items() if defs == [value])
             for value in re.findall(
                     rf"^    (\d+) STORAGE_ADDRESS usize storage address slot {param} "
                     r"(?:field \d+ )?<- \d+(?: unchecked)?$", body, re.M):

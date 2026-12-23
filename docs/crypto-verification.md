@@ -58,11 +58,11 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | Check | What it runs | When |
 |---|---|---|
 | `hash-flow` | `hash_flow.py`: ten hash and KDF kernels at `speed` on the eleven native targets | every batch |
-| `aead-flow` | `aead_flow.py`: 24 AEAD and comparison audits and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
+| `aead-flow` | `aead_flow.py`: 24 AEAD and comparison audits, four more on x86-64 and arm64, and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
 | `curve-flow` | `curve_flow.py`: 36 curve and helper routines on eleven targets by four profiles | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
-| `machine-flow` | `machine_flow.py`: the 71 routines of the three inventories in the emitted code of fourteen targets at each one's first CPU level by four profiles | every batch |
+| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 75 routines on x86-64 and arm64 and 71 elsewhere | every batch |
 | `field-proof` | `field.py`'s thirteen groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
@@ -70,7 +70,7 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | `wycheproof` | the eight Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
 | `erasure-fixtures` | `erasure.py check`: the twelve stack-scan fixtures are what the generator writes | every batch |
 | `erasure-control` | `erasure.py control`: with the Keccak row's or any of the four BLAKE3 output blocks' clear removed, the scan finds the copy | every batch |
-| `machine-matrix` | `machine_flow.py`: the 71 routines at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
+| `machine-matrix` | `machine_flow.py`: the same inventories at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
 | `seeded` | Split updates, AEADs and curves against wolfSSL, unkeyed BLAKE3 against its vectors and a SHA-256 padding control | the nightly schedule, a full dispatch and `Gate: complete` |
 | `million` | RFC 7748's million-step chain, checked against wolfSSL every 10,000 steps | the nightly schedule, a full dispatch and `Gate: complete` |
@@ -143,9 +143,11 @@ For each column the input plus incoming carry equals the output digit
 plus the radix times the outgoing carry. Weighting by digit position
 cancels the internal carries. A borrow counts as a negative carry.
 
-* Poly1305 starts each block with limb zero below 52 × 8192 and the
-  other nine below 8192. Adding the block and folding the top carry
-  leaves every limb at most 8196. The last product column has no factors
+* Poly1305 uses radix B = 2¹³ on 32-bit targets and B = 2²⁶ on
+  64-bit targets. Each block starts with limb zero below 52 × B and
+  the remaining limbs below B. Adding the block and folding the top
+  carry leaves every limb at most B + 4. Each product column fits
+  in 32 or 57 bits respectively. The last product column has no factors
   of five, so its folded carry restores the starting bound. This proves
   the block step for any number of blocks. Finish reduces modulo
   2¹³⁰ − 5 before adding the pad modulo 2¹²⁸.
@@ -169,7 +171,8 @@ directly with 2¹³¹ − 1 to exercise the third pass outside that bound.
 `scripts/crypto/arithmetic.py` pins the Poly1305 section and the scalar
 file by digest, including comments. Review any change against the models
 before updating a digest. The oracle compiles those same routines with
-test callers at `speed` and compares intermediate and final results at
+test callers at `speed`. It selects each Poly1305 width in turn on the
+host by fixing the word-size condition and compares intermediate and final results at
 the moduli, on maximal digits and across long carry chains. The source
 match and examples leave the translation into solver formulas and the
 compiler outside the proof.
@@ -250,7 +253,8 @@ a branch the backend makes on its own, such as Cortex-M0 and Xtensa
 turning a comparison into a truth value. `scripts/crypto/machine_flow.py`
 reads what the backend emits: the assembly file on the eleven native
 targets and the module on the three WebAssembly targets. It checks the
-71 routines of the hash, AEAD and curve inventories at every CPU level
+hash, AEAD and curve inventories (75 routines on x86-64 and arm64,
+71 elsewhere) at every CPU level
 `refine targets` lists, by the four profiles none/off, size/off,
 size/auto and speed/auto, and prints the matrix.
 
@@ -517,7 +521,7 @@ paints the stack below a probe, calls one entry and copies the painted
 region to static storage with a loop that makes no call. Then it
 searches the copy and the state the entry returned for 16 bytes in a row
 of any secret. The secrets are the key or message, the clamped scalar,
-AES round keys, the GHASH key and counter blocks, ChaCha20 keystream
+AES round keys in both layouts, the GHASH key and counter blocks, ChaCha20 keystream
 blocks and the Poly1305 key, the SHA-2 and BLAKE3 chaining words, the
 Keccak lanes and rows, and the Ed25519 expanded seed and nonce, in the
 byte order the library keeps them in. Python reference code computes
@@ -542,8 +546,8 @@ constructors `sha2.new_256`,
 unless the scan finds that copy in the region. A
 program also fails if an entry reaches the bottom 64 bytes of the
 painted region, which it would otherwise leave unsearched. The region is
-16 KiB on 64-bit targets (32 KiB for the curve entries, to cover the
-unoptimized wide products) and 3,584 or 3,712 bytes on 32-bit ones. Every
+16 KiB on 64-bit targets (32 KiB for GCM and the curve entries, to cover
+the unoptimized bitsliced rounds and wide products) and 3,584 or 3,712 bytes on 32-bit ones. Every
 hosted and firmware lane runs the twelve programs at the four standard
 profiles, with one exception: at none/off, Ed25519 signing alone already
 needs nearly all of an RV32 lane's 32 KiB, so `crypto-erasure-ed25519-sign`
@@ -852,12 +856,22 @@ bit. Only success starts decryption. Any overlap between a writable
 slice and another argument traps. Keep inputs stable throughout the
 call. Neither operation prevents replay.
 
-ChaCha20 reads its starting words again after the rounds. Poly1305
-uses ten 13-bit limbs so products fit in 32 bits. A wide product can
-call a helper that branches on its operands on Cortex-M0. AES computes
-the substitution in four byte lanes with field arithmetic, including
-in the key schedule. A linear map squares each byte in the field.
-One key expansion serves all blocks of a seal or open call. GHASH uses a fixed sequence of shifts and masks.
+ChaCha20 reads its starting words again after the rounds. On 64-bit
+targets it interleaves pairs of quarter rounds. Poly1305 uses five
+26-bit limbs there and ten 13-bit limbs on narrower machines, where a
+wide product can call a helper that branches on its operands.
+
+AES expands the key once per call. The key schedule and single-block
+path substitute four bytes together with field arithmetic. On x86-64
+and arm64 the counter loop transposes four blocks into eight bit planes
+and applies the Boyar–Peralta S-box circuit to all 64 bytes together.
+GHASH multiplies full blocks in three pairs of half products, spacing
+bits four places apart to keep carries out of the selected bits.
+The last partial block and the length block use the bit loop, as do
+all blocks elsewhere. RV64 keeps the scalar path because its backend
+does not clear the frame on return. A trial of the parallel GHASH
+loop left a 16-byte copy of the hash key in that frame at `speed`.
+
 No [CPU level](targets.md) currently guarantees AES-NI or the Arm
 Crypto extension, so every level uses the portable code. The modules
 wipe the working blocks, Poly1305 state, temporary tag and expanded
@@ -882,9 +896,11 @@ cc -shared "$work/aead.s" -o "$work/aead.so"
 python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" --wycheproof "$vectors"
 ```
 
-The IR check covers 22 kernels and both uses of the shared comparison
+The IR check covers 22 kernels, four additional GCM helpers on x86-64
+and arm64 and both uses of the shared comparison
 on eleven targets at the default level with none/off, size/off, size/auto and speed/auto. It shares the hash
-checker’s rules and checks the five AES scalar signatures. It treats
+checker’s rules and checks the secret scalar signatures, including
+the three extra word operations on x86-64 and arm64. It treats
 word results as secret, including calls inside key expansion. A store
 through an indexed reference to caller state cannot alias a local scalar.
 The checker follows single-definition copies of that reference and
@@ -1025,6 +1041,47 @@ the signing and exchange paths. X25519 releases a single status bit
 after combining every byte. The module explicitly erases the clamped
 scalar, expanded seed, private scalar buffers, working points and
 field scratch. The limits on registers and compiler spills still apply.
+
+## Portable record throughput
+
+These are median microseconds per operation at `speed` on an AMD EPYC
+7302 and an Arm Cortex-X925. The [crypto driver](../compiler/tests/fixtures/runtime/measure-library-crypto/main.ldn)
+seals or opens 64 KiB with 64 bytes of associated data. The reference
+is BearSSL 0.6 with portable ChaCha20 and Poly1305 or AES `ct64` and
+`ghash_ctmul64` ([D6917](decisions/D6917.md)).
+
+| Operation | x86-64 | BearSSL | arm64 | BearSSL |
+|---|---:|---:|---:|---:|
+| ChaCha20-Poly1305 seal | 352.01 | 221.55 | 162.25 | 122.30 |
+| ChaCha20-Poly1305 open | 352.72 | 219.23 | 162.32 | 122.21 |
+| AES-128-GCM seal | 1,374.55 | 833.97 | 696.91 | 362.85 |
+| AES-128-GCM open | 1,363.06 | 836.21 | 696.78 | 368.28 |
+
+The [record driver](../compiler/tests/measure/library/records.ldn)
+sends and receives a 16 KiB payload. Its raw pair calls `protect` and
+`unprotect` with the same five header bytes, inner type, traffic keys
+and sequence numbers. Both paths check every output byte. Dividing
+raw time by stream time gives the fraction of throughput retained.
+
+| Suite | x86-64 raw | TLS | Retained | arm64 raw | TLS | Retained |
+|---|---:|---:|---:|---:|---:|---:|
+| ChaCha20-Poly1305 | 189.25 | 198.52 | 95.3% | 89.55 | 91.25 | 98.1% |
+| AES-128-GCM | 797.73 | 818.25 | 97.5% | 377.27 | 379.73 | 99.4% |
+
+Run the images built by `scripts/library_costs.py run --part crypto`
+with an operation name and repetition count. Pair `tls-chacha` with
+`raw-chacha` and `tls-aes` with `raw-aes` on `landin-records`.
+Each sample subtracts a zero-repetition run and divides elapsed time
+by repetitions. The x86-64 measurements alternate order over 15 pairs.
+The arm64 measurements take seven samples per operation. Each host
+uses one pinned CPU. Host load varied, particularly on x86-64.
+
+On both hosts `tls-memory` reported 99,744 bytes for two streams,
+49,872 bytes per connection. The record path uses the stream buffers
+and local storage, with no allocator. The x86-64 memory call counts
+also stayed at zero per record. These figures exclude transport buffers
+and handshake stack space. [D7418](decisions/D7418.md) records the
+suite choice.
 
 ## Portable performance
 

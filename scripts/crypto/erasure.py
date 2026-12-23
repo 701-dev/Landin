@@ -354,7 +354,9 @@ def poly_secrets(block):
     value = int.from_bytes(bytes(r), "little")
     limbs = [(value >> (13 * i)) & 8191 for i in range(10)]
     factors = [limbs[i + 1] * 5 for i in range(9)] + limbs
-    return [bytes(r), block[16:32], words32(factors)]
+    wide = [(value >> (26 * i)) & 0x3ffffff for i in range(5)]
+    return [bytes(r), block[16:32], words32(factors),
+            words32([5 * limb for limb in wide[1:]] + wide)]
 
 
 def aes_tables():
@@ -417,13 +419,37 @@ assert aes_encrypt(*aes_expand(bytes(range(16))), bytes.fromhex(
     "00112233445566778899aabbccddeeff")).hex() == "69c4e0d86a7b0430d8cdb78070b4c55a"
 
 
+def aes_planes(key):
+    """Round keys 1 onward, four copies of each column in bit planes."""
+    schedule, rounds = aes_expand(key)
+    planes = []
+    for r in range(1, rounds + 1):
+        block = schedule[16 * r:16 * (r + 1)]
+        for bit in range(8):
+            planes.append(sum(15 << (16 * (3 - row) + 4 * col)
+                              for col in range(4) for row in range(4)
+                              if block[4 * col + row] & (1 << bit)))
+    return words64(planes)
+
+
 def gcm_secrets(key, nonce, length):
     schedule, rounds = aes_expand(key)
     h = aes_encrypt(schedule, rounds, bytes(16))
-    found = [be_words32(schedule), be_words64(h)]
-    for counter in range(1, 2 + -(-length // 16)):
-        found.append(be_words32(aes_encrypt(schedule, rounds,
-                                            nonce + counter.to_bytes(4, "big"))))
+    found = [("key", key), ("round keys", be_words32(schedule)), ("hash key", be_words64(h)),
+             ("bitsliced round keys", aes_planes(key))]
+    # Counter 1 masks the tag. The four-block loop starts at 2 and
+    # encrypts all four lanes even when the last group is short.
+    blocks = [aes_encrypt(schedule, rounds, nonce + (counter & M32).to_bytes(4, "big"))
+              for counter in range(1, 2 + 4 * ((length + 63) // 64))]
+    found += [(f"counter block {i}", be_words32(block))
+              for i, block in enumerate(blocks[:1 + (length + 15) // 16], start=1)]
+    for start in range(1, len(blocks), 4):
+        # After transposition q[0..3] pair columns 0 and 2, q[4..7]
+        # pair 1 and 3. Each little-endian word starts with row 3.
+        group = blocks[start:start + 4]
+        q = bytes(block[col + row + offset] for col in (0, 4) for block in group
+                  for row in (3, 2, 1, 0) for offset in (0, 8))
+        found.append((f"interleaved counters {start + 1} to {start + 4}", q))
     return found
 
 
@@ -762,11 +788,9 @@ def aead_families():
     gkey, gnonce = secret("gcm key", 32), secret("gcm nonce", 12)
     chacha = [("key", key)] + [(f"keystream block {c}", chacha_block(key, nonce, c))
                                for c in range(3)]
-    chacha += list(zip(("clamped r", "s", "radix 2^13 factors"),
+    chacha += list(zip(("clamped r", "s", "radix 2^13 factors", "radix 2^26 factors"),
                        poly_secrets(chacha_block(key, nonce, 0))))
-    found = gcm_secrets(gkey, gnonce, 100)
-    gcm = [("key", gkey), ("round keys", found[0]), ("hash key", found[1])]
-    gcm += [(f"counter block {i}", b) for i, b in enumerate(found[2:], start=1)]
+    gcm = gcm_secrets(gkey, gnonce, len(plain))
     common = (literal("aad", aad), literal("plain", plain),
               "mut sealed: [100]u8 = zeroed\nmut opened: [100]u8 = zeroed\n"
               "mut tag: [16]u8 = zeroed\nmut forged: [16]u8 = zeroed\n")
@@ -796,7 +820,7 @@ def aead_families():
                   gcm, None, gdecl, gi),
             Entry("gcm.open refusing a tag",
                   seal_g + forge + open_g.format(tag="forged", want="false"),
-                  gcm, None, gdecl, gi)]),
+                  gcm, None, gdecl, gi)], depth64=32768),
     ]
 
 
@@ -1300,7 +1324,7 @@ def report(args):
         for family in families():
             for target in args.target or HOSTED:
                 for profile in PROFILES:
-                    rows = report_rows(args.refine, family, target, profile, work)
+                    rows = report_rows(args.refine, family, target, profile, work, ROOT)
                     #  The control counts only as a contiguous copy in the
                     #  region; a floor failure fails whichever entry it is.
                     if not any(r[0] == "control" and r[2].startswith("copy in the region")

@@ -1,4 +1,4 @@
---  AES (FIPS 197) and GCM (SP 800-38D). The AES state uses one
+--  AES (FIPS 197) and GCM (SP 800-38D). The scalar AES state uses one
 --  big-endian word per column. All four bytes of a word go through
 --  the S-box together, including during key expansion.
 import core/mem
@@ -128,18 +128,328 @@ gcm_counter: (inout s: gcm_state, rounds: usize, nonce: []u8, value: u32) -> non
     gcm_encrypt(s, rounds)
 end gcm_counter
 
-gcm_crypt: (inout s: gcm_state, rounds: usize, nonce: []u8,
-            input: []u8, output: []mut u8) -> none =
-    mut counter: u32 = 1
-    for i in 0..<lenof input do
-        if i & 15 == 0 then
-            counter = counter + 1
-            gcm_counter(s, rounds, nonce, counter)
-        end if
-        shift := u32(3 - (i & 3)) << 3
-        output[i] = input[i] ^ u8((s.block[(i >> 2) & 3] >> shift) & 255)
-    end for
-end gcm_crypt
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+    --  Four counter blocks share eight bit planes. Bit i of byte
+    --  (row r, column c) in block b sits at bit 16*(3-r) + 4*c + b
+    --  of q[i]. Interleave columns 0 and 2, then 1 and 3, by byte
+    --  before transposing. The column words are big-endian.
+    gcm_spread: (column: u32) -> (word: u64) =
+        x := u64(column)
+        halves := (x | (x << 16)) & 0x0000ffff0000ffff
+        word = (halves | (halves << 8)) & 0x00ff00ff00ff00ff
+    end gcm_spread
+
+    --  Exchange the three bits of the plane index with the low three
+    --  bits of the bit index. This is its own inverse.
+    gcm_transpose: (inout q: [8]u64) -> none =
+        for i in usize(0)..<4 do
+            a := q[2 * i]
+            b := q[2 * i + 1]
+            t := ((a >> 1) ^ b) & 0x5555555555555555
+            q[2 * i] = a ^ (t << 1)
+            q[2 * i + 1] = b ^ t
+        end for
+        for i in usize(0)..<4 do
+            j := i + (i & 2)
+            a := q[j]
+            b := q[j + 2]
+            t := ((a >> 2) ^ b) & 0x3333333333333333
+            q[j] = a ^ (t << 2)
+            q[j + 2] = b ^ t
+        end for
+        for i in usize(0)..<4 do
+            a := q[i]
+            b := q[i + 4]
+            t := ((a >> 4) ^ b) & 0x0f0f0f0f0f0f0f0f
+            q[i] = a ^ (t << 4)
+            q[i + 4] = b ^ t
+        end for
+    end gcm_transpose
+
+    --  Rotate row r right by r nibbles inside its own 16 bits.
+    gcm_shiftrows: (x: u64) -> (row: u64) =
+        --  Swap adjacent nibbles in odd rows. Then exchange nibbles
+        --  two columns apart in row 1 (odd columns), 2 (all) and 3 (even).
+        adjacent := (x ^ (x >> 4)) & 0x00000f0f00000f0f
+        y := x ^ adjacent ^ (adjacent << 4)
+        opposite := (y ^ (y >> 8)) & 0x000000f000ff000f
+        row = y ^ opposite ^ (opposite << 8)
+    end gcm_shiftrows
+
+    gcm_crypt: (inout s: gcm_state, rounds: usize, nonce: []u8,
+                input: []u8, output: []mut u8) -> none =
+        return when lenof input == 0
+        mut q: [8]u64 = zeroed
+        mut keys: [112]u64 = zeroed
+        --  Transpose each round key once, replicated over four blocks.
+        for round in usize(1)..<(rounds + 1) do
+            at := round * 4
+            a := gcm_spread(s.keys[at]) | (gcm_spread(s.keys[at + 2]) << 8)
+            b := gcm_spread(s.keys[at + 1]) | (gcm_spread(s.keys[at + 3]) << 8)
+            for i in usize(0)..<4 do
+                q[i] = a
+                q[i + 4] = b
+            end for
+            gcm_transpose(q)
+            for i in usize(0)..<8 do
+                keys[(round - 1) * 8 + i] = q[i]
+            end for
+        end for
+
+        --  Apply round key zero before transposition. Only the last
+        --  column varies between blocks. The length check ensures that
+        --  only unused lanes in the last group can wrap the counter.
+        lo := gcm_spread(gcm_word(nonce, 0) ^ s.keys[0])
+              | (gcm_spread(gcm_word(nonce, 8) ^ s.keys[2]) << 8)
+        hi := gcm_spread(gcm_word(nonce, 4) ^ s.keys[1])
+        mut counter: u32 = 2
+        mut start: usize = 0
+        while start < lenof input do
+            for i in usize(0)..<4 do
+                q[i] = lo
+                q[i + 4] = hi | (gcm_spread(counter ^ s.keys[3]) << 8)
+                counter = counter +% 1
+            end for
+            gcm_transpose(q)
+            --  Keep the circuit in this loop so the compiler erases
+            --  its temporary words once per message.
+            for round in usize(1)..<(rounds + 1) do
+                --  Boyar and Peralta's AES S-box circuit (32 AND gates). Its
+                --  input and output wires are numbered from the most significant
+                --  bit, so x0 comes from q[7] and s0 goes back there.
+                x0 := q[7]
+                x1 := q[6]
+                x2 := q[5]
+                x3 := q[4]
+                x4 := q[3]
+                x5 := q[2]
+                x6 := q[1]
+                x7 := q[0]
+
+                y14 := x3 ^ x5
+                y13 := x0 ^ x6
+                y9 := x0 ^ x3
+                y8 := x0 ^ x5
+                t0 := x1 ^ x2
+                y1 := t0 ^ x7
+                y4 := y1 ^ x3
+                y12 := y13 ^ y14
+                y2 := y1 ^ x0
+                y5 := y1 ^ x6
+                y3 := y5 ^ y8
+                t1 := x4 ^ y12
+                y15 := t1 ^ x5
+                y20 := t1 ^ x1
+                y6 := y15 ^ x7
+                y10 := y15 ^ t0
+                y11 := y20 ^ y9
+                y7 := x7 ^ y11
+                y17 := y10 ^ y11
+                y19 := y10 ^ y8
+                y16 := t0 ^ y11
+                y21 := y13 ^ y16
+                y18 := x0 ^ y16
+
+                t2 := y12 & y15
+                t3 := y3 & y6
+                t4 := t3 ^ t2
+                t5 := y4 & x7
+                t6 := t5 ^ t2
+                t7 := y13 & y16
+                t8 := y5 & y1
+                t9 := t8 ^ t7
+                t10 := y2 & y7
+                t11 := t10 ^ t7
+                t12 := y9 & y11
+                t13 := y14 & y17
+                t14 := t13 ^ t12
+                t15 := y8 & y10
+                t16 := t15 ^ t12
+                t17 := t4 ^ t14
+                t18 := t6 ^ t16
+                t19 := t9 ^ t14
+                t20 := t11 ^ t16
+                t21 := t17 ^ y20
+                t22 := t18 ^ y19
+                t23 := t19 ^ y21
+                t24 := t20 ^ y18
+                t25 := t21 ^ t22
+                t26 := t21 & t23
+                t27 := t24 ^ t26
+                t28 := t25 & t27
+                t29 := t28 ^ t22
+                t30 := t23 ^ t24
+                t31 := t22 ^ t26
+                t32 := t31 & t30
+                t33 := t32 ^ t24
+                t34 := t23 ^ t33
+                t35 := t27 ^ t33
+                t36 := t24 & t35
+                t37 := t36 ^ t34
+                t38 := t27 ^ t36
+                t39 := t29 & t38
+                t40 := t25 ^ t39
+                t41 := t40 ^ t37
+                t42 := t29 ^ t33
+                t43 := t29 ^ t40
+                t44 := t33 ^ t37
+                t45 := t42 ^ t41
+
+                z0 := t44 & y15
+                z1 := t37 & y6
+                z2 := t33 & x7
+                z3 := t43 & y16
+                z4 := t40 & y1
+                z5 := t29 & y7
+                z6 := t42 & y11
+                z7 := t45 & y17
+                z8 := t41 & y10
+                z9 := t44 & y12
+                z10 := t37 & y3
+                z11 := t33 & y4
+                z12 := t43 & y13
+                z13 := t40 & y5
+                z14 := t29 & y2
+                z15 := t42 & y9
+                z16 := t45 & y14
+                z17 := t41 & y8
+
+                t46 := z15 ^ z16
+                t47 := z10 ^ z11
+                t48 := z5 ^ z13
+                t49 := z9 ^ z10
+                t50 := z2 ^ z12
+                t51 := z2 ^ z5
+                t52 := z7 ^ z8
+                t53 := z0 ^ z3
+                t54 := z6 ^ z7
+                t55 := z16 ^ z17
+                t56 := z12 ^ t48
+                t57 := t50 ^ t53
+                t58 := z4 ^ t46
+                t59 := z3 ^ t54
+                t60 := t46 ^ t57
+                t61 := z14 ^ t57
+                t62 := t52 ^ t58
+                t63 := t49 ^ t58
+                t64 := z4 ^ t59
+                t65 := t61 ^ t62
+                t66 := z1 ^ t63
+                s0 := t59 ^ t63
+                s3 := t53 ^ t66
+                s6 := t56 ^ ~t62
+                s7 := t48 ^ ~t60
+                t67 := t64 ^ t65
+                q[7] = s0
+                q[6] = t64 ^ ~s3
+                q[5] = t55 ^ ~t67
+                q[4] = s3
+                q[3] = t51 ^ t66
+                q[2] = t47 ^ t65
+                q[1] = s6
+                q[0] = s7
+
+                for i in usize(0)..<8 do
+                    q[i] = gcm_shiftrows(q[i])
+                end for
+                if round < rounds then
+                    --  As in gcm_mix, p is the XOR with the next row. Multiplying p by
+                    --  x shifts its planes up one, folding plane 7 into planes 0,1,3,4.
+                    a0 := q[0]
+                    a1 := q[1]
+                    a2 := q[2]
+                    a3 := q[3]
+                    a4 := q[4]
+                    a5 := q[5]
+                    a6 := q[6]
+                    a7 := q[7]
+                    p0 := a0 ^ ((a0 << 16) | (a0 >> 48))
+                    p1 := a1 ^ ((a1 << 16) | (a1 >> 48))
+                    p2 := a2 ^ ((a2 << 16) | (a2 >> 48))
+                    p3 := a3 ^ ((a3 << 16) | (a3 >> 48))
+                    p4 := a4 ^ ((a4 << 16) | (a4 >> 48))
+                    p5 := a5 ^ ((a5 << 16) | (a5 >> 48))
+                    p6 := a6 ^ ((a6 << 16) | (a6 >> 48))
+                    p7 := a7 ^ ((a7 << 16) | (a7 >> 48))
+                    q[0] = a0 ^ p0 ^ ((p0 << 32) | (p0 >> 32)) ^ p7
+                    q[1] = a1 ^ p1 ^ ((p1 << 32) | (p1 >> 32)) ^ p0 ^ p7
+                    q[2] = a2 ^ p2 ^ ((p2 << 32) | (p2 >> 32)) ^ p1
+                    q[3] = a3 ^ p3 ^ ((p3 << 32) | (p3 >> 32)) ^ p2 ^ p7
+                    q[4] = a4 ^ p4 ^ ((p4 << 32) | (p4 >> 32)) ^ p3 ^ p7
+                    q[5] = a5 ^ p5 ^ ((p5 << 32) | (p5 >> 32)) ^ p4
+                    q[6] = a6 ^ p6 ^ ((p6 << 32) | (p6 >> 32)) ^ p5
+                    q[7] = a7 ^ p7 ^ ((p7 << 32) | (p7 >> 32)) ^ p6
+                end if
+                unchecked begin
+                    --  Round is 1..14, so all eight words lie in keys.
+                    at := (round - 1) << 3
+                    q[0] = q[0] ^ keys[at]
+                    q[1] = q[1] ^ keys[at + 1]
+                    q[2] = q[2] ^ keys[at + 2]
+                    q[3] = q[3] ^ keys[at + 3]
+                    q[4] = q[4] ^ keys[at + 4]
+                    q[5] = q[5] ^ keys[at + 5]
+                    q[6] = q[6] ^ keys[at + 6]
+                    q[7] = q[7] ^ keys[at + 7]
+                end unchecked
+            end for
+            gcm_transpose(q)
+            if lenof input - start >= 64 then
+                unchecked begin
+                    --  Input and output have the same length. Each
+                    --  block fits and all lanes are in q[0..<8].
+                    for i in usize(0)..<4 do
+                        at := start + (i << 4)
+                        a := q[i]
+                        b := q[i + 4]
+                        output[at] = input[at] ^ u8((a >> 48) & 255)
+                        output[at + 1] = input[at + 1] ^ u8((a >> 32) & 255)
+                        output[at + 2] = input[at + 2] ^ u8((a >> 16) & 255)
+                        output[at + 3] = input[at + 3] ^ u8(a & 255)
+                        output[at + 4] = input[at + 4] ^ u8((b >> 48) & 255)
+                        output[at + 5] = input[at + 5] ^ u8((b >> 32) & 255)
+                        output[at + 6] = input[at + 6] ^ u8((b >> 16) & 255)
+                        output[at + 7] = input[at + 7] ^ u8(b & 255)
+                        output[at + 8] = input[at + 8] ^ u8((a >> 56) & 255)
+                        output[at + 9] = input[at + 9] ^ u8((a >> 40) & 255)
+                        output[at + 10] = input[at + 10] ^ u8((a >> 24) & 255)
+                        output[at + 11] = input[at + 11] ^ u8((a >> 8) & 255)
+                        output[at + 12] = input[at + 12] ^ u8((b >> 56) & 255)
+                        output[at + 13] = input[at + 13] ^ u8((b >> 40) & 255)
+                        output[at + 14] = input[at + 14] ^ u8((b >> 24) & 255)
+                        output[at + 15] = input[at + 15] ^ u8((b >> 8) & 255)
+                    end for
+                end unchecked
+                start += 64
+            else
+                count := lenof input - start
+                for i in 0..<count do
+                    word := q[(i >> 4) + (i & 4)]
+                    shift := u64(((3 - (i & 3)) << 4) + (i & 8))
+                    output[start + i] = input[start + i] ^ u8((word >> shift) & 255)
+                end for
+                start += count
+            end if
+        end while
+        raw_q: ptr mut [8 * sizeof u64]u8 = ptr(usize(addr q))
+        raw_keys: ptr mut [112 * sizeof u64]u8 = ptr(usize(addr keys))
+        mem.zero_explicit(raw_q.val[0..<8 * sizeof u64])
+        mem.zero_explicit(raw_keys.val[0..<112 * sizeof u64])
+    end gcm_crypt
+else
+    gcm_crypt: (inout s: gcm_state, rounds: usize, nonce: []u8,
+                input: []u8, output: []mut u8) -> none =
+        mut counter: u32 = 1
+        for i in 0..<lenof input do
+            if i & 15 == 0 then
+                counter = counter + 1
+                gcm_counter(s, rounds, nonce, counter)
+            end if
+            shift := u32(3 - (i & 3)) << 3
+            output[i] = input[i] ^ u8((s.block[(i >> 2) & 3] >> shift) & 255)
+        end for
+    end gcm_crypt
+end if
 
 --  GHASH represents the constant term at the high bit of the first
 --  word. A right shift multiplies by x, reducing by x^128 + x^7 + x^2 + x + 1.
@@ -164,16 +474,105 @@ gcm_product: (inout s: gcm_state) -> none =
     s.sum[1] = b
 end gcm_product
 
---  XOR only the available bytes, implicitly padding the tail with zero.
-gcm_absorb: (inout s: gcm_state, data: []u8) -> none =
-    for i in 0..<lenof data do
-        at := (i >> 3) & 1
-        shift := u64(7 - (i & 7)) << 3
-        s.sum[at] = s.sum[at] ^ (u64(data[i]) << shift)
-        if i & 15 == 15 then gcm_product(s) end if
-    end for
-    if lenof data & 15 <> 0 then gcm_product(s) end if
-end gcm_absorb
+--  Use Karatsuba only where the backend clears the frame holding H.
+--  Keep the bit loop for the final length block and partial blocks.
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+    gcm_reverse: (x: u64) -> (result: u64) =
+        a := ((x & 0x5555555555555555) << 1) | ((x >> 1) & 0x5555555555555555)
+        b := ((a & 0x3333333333333333) << 2) | ((a >> 2) & 0x3333333333333333)
+        c := ((b & 0x0f0f0f0f0f0f0f0f) << 4) | ((b >> 4) & 0x0f0f0f0f0f0f0f0f)
+        d := ((c & 0x00ff00ff00ff00ff) << 8) | ((c >> 8) & 0x00ff00ff00ff00ff)
+        e := ((d & 0x0000ffff0000ffff) << 16) | ((d >> 16) & 0x0000ffff0000ffff)
+        result = (e << 32) | (e >> 32)
+    end gcm_reverse
+
+    gcm_absorb: (inout s: gcm_state, data: []u8) -> none =
+        c := s.h[0]
+        d := s.h[1]
+        rc := gcm_reverse(c)
+        rd := gcm_reverse(d)
+        h: [6]u64 = [c, d, c ^ d, rc, rd, rc ^ rd]
+        mut y0: [6]u64 = zeroed
+        mut y1: [6]u64 = zeroed
+        mut y2: [6]u64 = zeroed
+        mut y3: [6]u64 = zeroed
+        for j in usize(0)..<6 do
+            y0[j] = h[j] & 0x1111111111111111
+            y1[j] = h[j] & 0x2222222222222222
+            y2[j] = h[j] & 0x4444444444444444
+            y3[j] = h[j] & 0x8888888888888888
+        end for
+        mut p: [6]u64 = zeroed
+        mut at: usize = 0
+        while lenof data - at >= 16 do
+            mut a := s.sum[0]
+            mut b := s.sum[1]
+            a = a ^ (u64(data[at]) << 56) ^ (u64(data[at + 1]) << 48)
+                ^ (u64(data[at + 2]) << 40) ^ (u64(data[at + 3]) << 32)
+                ^ (u64(data[at + 4]) << 24) ^ (u64(data[at + 5]) << 16)
+                ^ (u64(data[at + 6]) << 8) ^ u64(data[at + 7])
+            b = b ^ (u64(data[at + 8]) << 56) ^ (u64(data[at + 9]) << 48)
+                ^ (u64(data[at + 10]) << 40) ^ (u64(data[at + 11]) << 32)
+                ^ (u64(data[at + 12]) << 24) ^ (u64(data[at + 13]) << 16)
+                ^ (u64(data[at + 14]) << 8) ^ u64(data[at + 15])
+            --  Karatsuba gives the cross term as (a+b)(c+d) + ac + bd.
+            --  In GHASH order the low half of each carryless product
+            --  gives degrees 63..126. Get degrees 0..63 by reversing
+            --  both operands and the result, then discard the overlap.
+            ra := gcm_reverse(a)
+            rb := gcm_reverse(b)
+            words: [6]u64 = [a, b, a ^ b, ra, rb, ra ^ rb]
+            --  Each ordinary multiply uses every fourth bit, leaving
+            --  three bits for carries. A column can reach 16 terms only
+            --  at bit 60 or above, where the fourth carry bit falls
+            --  outside the word. Keep the parity of each column.
+            for j in usize(0)..<6 do
+                x := words[j]
+                x0 := x & 0x1111111111111111
+                x1 := x & 0x2222222222222222
+                x2 := x & 0x4444444444444444
+                x3 := x & 0x8888888888888888
+                z0 := (x0 *% y0[j]) ^ (x1 *% y3[j]) ^ (x2 *% y2[j]) ^ (x3 *% y1[j])
+                z1 := (x0 *% y1[j]) ^ (x1 *% y0[j]) ^ (x2 *% y3[j]) ^ (x3 *% y2[j])
+                z2 := (x0 *% y2[j]) ^ (x1 *% y1[j]) ^ (x2 *% y0[j]) ^ (x3 *% y3[j])
+                z3 := (x0 *% y3[j]) ^ (x1 *% y2[j]) ^ (x2 *% y1[j]) ^ (x3 *% y0[j])
+                p[j] = (z0 & 0x1111111111111111) | (z1 & 0x2222222222222222)
+                       | (z2 & 0x4444444444444444) | (z3 & 0x8888888888888888)
+            end for
+            ac := p[0] << 1
+            bd := p[1] << 1
+            cross := (p[2] << 1) ^ ac ^ bd
+            rac := gcm_reverse(p[3])
+            rbd := gcm_reverse(p[4])
+            rcross := gcm_reverse(p[5] ^ p[3] ^ p[4])
+            --  Fold degrees 192..255, then 128..191, using
+            --  x^128 = 1 + x + x^2 + x^7. Multiplying by x shifts right.
+            high := cross ^ rbd ^ (bd << 63) ^ (bd << 62) ^ (bd << 57)
+            s.sum[0] = rac ^ high ^ (high >> 1) ^ (high >> 2) ^ (high >> 7)
+            s.sum[1] = ac ^ rcross ^ bd ^ (bd >> 1) ^ (bd >> 2) ^ (bd >> 7)
+                       ^ (high << 63) ^ (high << 62) ^ (high << 57)
+            at += 16
+        end while
+        --  Pad the last partial block with zero.
+        for i in at..<lenof data do
+            word := (i >> 3) & 1
+            shift := u64(7 - (i & 7)) << 3
+            s.sum[word] = s.sum[word] ^ (u64(data[i]) << shift)
+        end for
+        if lenof data & 15 <> 0 then gcm_product(s) end if
+    end gcm_absorb
+else
+    --  XOR only the available bytes, implicitly padding the tail with zero.
+    gcm_absorb: (inout s: gcm_state, data: []u8) -> none =
+        for i in 0..<lenof data do
+            at := (i >> 3) & 1
+            shift := u64(7 - (i & 7)) << 3
+            s.sum[at] = s.sum[at] ^ (u64(data[i]) << shift)
+            if i & 15 == 15 then gcm_product(s) end if
+        end for
+        if lenof data & 15 <> 0 then gcm_product(s) end if
+    end gcm_absorb
+end if
 
 gcm_authenticate: (inout s: gcm_state, rounds: usize, nonce: []u8,
                    aad: []u8, ciphertext: []u8) -> none =

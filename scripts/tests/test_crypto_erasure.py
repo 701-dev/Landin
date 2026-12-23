@@ -39,6 +39,25 @@ class References(unittest.TestCase):
         # Two chunks: sixteen blocks, then two, then the root parent.
         self.assertEqual(len(erasure.blake3(bytes(1100), 32)[0]), 16 + 2 + 1)
 
+    def test_gcm_interleaved_counters_include_unused_final_lanes(self):
+        key = erasure.secret("gcm key", 32)
+        nonce = erasure.secret("gcm nonce", 12)
+        schedule, rounds = erasure.aes_expand(key)
+        family = next(f for f in erasure.aead_families() if f.name == "gcm")
+        # A 100-byte payload consumes counters 2 through 8. The last
+        # group also stores counter 9, even though no output uses it.
+        for first in (2, 6):
+            expected = b"".join(erasure.aes_encrypt(schedule, rounds, nonce + i.to_bytes(4, "big"))
+                                for i in range(first, first + 4))
+            for entry in family.entries:
+                pattern = dict(entry.patterns)[f"interleaved counters {first} to {first + 3}"]
+                self.assertEqual(len(pattern), 64)
+                # Read q as gcm_crypt does when consuming a partial group.
+                words = [int.from_bytes(pattern[i:i + 8], "little") for i in range(0, 64, 8)]
+                actual = bytes((words[(i >> 4) + (i & 4)] >> (16 * (3 - (i & 3)) + (i & 8))) & 255
+                               for i in range(64))
+                self.assertEqual(actual, expected, entry.name)
+
     def test_hmac_patterns_carry_every_chaining_state_and_label(self):
         key, message = erasure.secret("k", 32), erasure.secret("m", 150)
         found, tag = erasure.hmac_secrets(key, message, False)
@@ -92,6 +111,7 @@ class ClearLengths(unittest.TestCase):
               ("core/blake3/blake3.ldn", "next", 1), ("core/blake3/blake3.ldn", "block", 1),
               ("core/blake3/blake3.ldn", "s", 1), ("core/sha2/sha256.ldn", "s", 1),
               ("core/sha2/sha512.ldn", "s", 1), ("core/gcm/gcm.ldn", "s", 1),
+              ("core/gcm/gcm.ldn", "q", 1), ("core/gcm/gcm.ldn", "keys", 1),
               ("core/chacha/chacha.ldn", "s", 1), ("core/curve25519/ed.ldn", "p", 1),
               ("core/curve25519/x.ldn", "s", 1)]
 
@@ -117,8 +137,10 @@ class ClearLengths(unittest.TestCase):
             if not erase and not view:
                 continue
             start = max(j for j in range(i + 1)
-                        if re.match(r"^(public )?\w+: \(", lines[j]))
-            end = next(j for j in range(i, len(lines)) if re.match(r"^end \w+", lines[j]))
+                        if re.match(r"^ *(public )?\w+: \(", lines[j]))
+            routine_name = lines[start].split(":")[0].split()[-1]
+            end = next(j for j in range(i, len(lines))
+                       if lines[j].strip() == "end " + routine_name)
             routine = "\n".join(lines[start:end])
             declared = re.search(rf"(?:mut |inout |\()?\b{name}: ([\w.\[\]]+)", routine)
             if erase:
@@ -157,6 +179,8 @@ class ClearLengths(unittest.TestCase):
             ("sha3", "row", sha3.replace("raw.val[0..<5 * sizeof u64]",
                                          "raw.val[0..<4 * sizeof u64]")),
             ("sha3", "row", sha3.replace("ptr mut [5 * sizeof u64]u8", "ptr mut [6 * sizeof u64]u8")),
+            ("gcm", "keys", gcm.replace("raw_keys.val[0..<112 * sizeof u64]",
+                                        "raw_keys.val[0..<111 * sizeof u64]")),
             ("gcm", "s", gcm.replace("bytes[0..<sizeof gcm_state]",
                                      "bytes[0..<sizeof gcm_state - 8]")),
         ]
@@ -173,9 +197,12 @@ class Report(unittest.TestCase):
         family = erasure.Family("only", "Only", [erasure.Entry("e", "", [])])
         args = types.SimpleNamespace(refine=None, target=[target], all=False)
         with mock.patch.object(erasure, "families", return_value=[family]), \
-                mock.patch.object(erasure, "report_rows", return_value=rows), \
+                mock.patch.object(erasure, "report_rows", return_value=rows) as scan, \
                 mock.patch("sys.stdout"):
-            return erasure.report(args)
+            status = erasure.report(args)
+            for profile in erasure.PROFILES:
+                scan.assert_any_call(args.refine, family, target, profile, mock.ANY, erasure.ROOT)
+            return status
 
     def test_a_copy_passes(self):
         self.assertEqual(self.run_report(

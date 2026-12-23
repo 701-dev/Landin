@@ -2504,7 +2504,7 @@ passed.
 
 ### R29.170 — Portable ChaCha20-Poly1305 and AES-GCM at BearSSL's class
 
-Status: planned
+Status: complete
 Depends on: R22.120
 Review: required
 
@@ -2522,6 +2522,16 @@ throughput, with zero allocations a record and memory a connection
 within the stated budget; every check of `R29.50` to `R29.120` passing
 on the changed code; the streams' suite preference reconsidered and
 recorded as a decision once AES-128-GCM meets its target.
+
+Done: [Portable record throughput](docs/crypto-verification.md#portable-record-throughput)
+on x86-64 and arm64 put ChaCha20-Poly1305 within 1.61 times BearSSL’s
+time and AES-128-GCM within 1.93 times. TLS retained at least 95.3%
+of raw throughput with no allocation per record and 49,872 bytes per
+connection. ChaCha stays first (D7418). The GCM scan now covers the
+larger unoptimized frame, and the erasure report checks this tree even
+with another tree’s compiler. WebAssembly keeps the byte loop. Batch
+and scheduled crypto checks and three timing seeds on both hosts
+passed. Board images built for the batch’s physical runs.
 
 ### R29 gate
 
