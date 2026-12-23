@@ -3921,7 +3921,7 @@ Gate 51341878197 and boards 51341885506 passed.
 
 ### R33.346 — Portable compute dispatch
 
-Status: planned
+Status: active
 Depends on: R33.343, R33.344
 
 Expose compute pipelines, storage buffers, workgroup limits and dispatch
