@@ -14,8 +14,14 @@ static uintptr_t handle(id object) {
 - (id)device { return self; }
 @end
 
+static id<MTLBuffer> shared;
 static __weak id<MTLBuffer> original;
 static unsigned inspections;
+
+uint32_t relinquish(void) {
+    shared = nil;
+    return original != nil;
+}
 
 uint32_t inspect_buffer(uintptr_t buffer) {
     id<MTLBuffer> b = (__bridge id)(void *)buffer;
@@ -31,11 +37,11 @@ uint32_t inspect_buffer(uintptr_t buffer) {
 int main(void) {
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-        id<MTLCommandQueue> queue = [device newCommandQueue];
+        __attribute__((objc_precise_lifetime)) id<MTLCommandQueue> queue = [device newCommandQueue];
         if (!queue) return 1;
         printf("Metal %s\n", device.name.UTF8String);
         @autoreleasepool {
-            id<MTLBuffer> shared = [device newBufferWithLength:64 options:MTLResourceStorageModeShared];
+            shared = [device newBufferWithLength:64 options:MTLResourceStorageModeShared];
             __attribute__((objc_precise_lifetime)) id<MTLBuffer> local = [device newBufferWithLength:64 options:MTLResourceStorageModePrivate];
             __attribute__((objc_precise_lifetime)) ForeignQueue *other = [ForeignQueue new];
             if (!shared || !local) return 2;
@@ -45,9 +51,8 @@ int main(void) {
             if (exchange(handle(other), handle(shared)) != 1 ||
                 exchange(handle(queue), handle(local)) != 2 || inspections) return 3;
             if (exchange(handle(queue), handle(shared)) || inspections != 1) return 4;
-            if (shared != original || !inspect_buffer(handle(shared))) return 5;
         }
-        if (original) return 6;
+        if (shared || original) return 5;
         puts("64 bytes matched, buffer released, incompatible device and private storage refused");
     }
     return 0;

@@ -20,7 +20,7 @@ uint32_t metal_blit(uintptr_t queue, uintptr_t buffer, size_t start, size_t coun
                     uint8_t value) {
     id<MTLCommandQueue> q = (__bridge id)(void *)queue;
     id<MTLBuffer> b = (__bridge id)(void *)buffer;
-    if (!count || start > b.length || count > b.length - start) return 3;
+    if (!count || start % 4 || count % 4 || start > b.length || count > b.length - start) return 3;
     @autoreleasepool {
         id<MTLCommandBuffer> commands = [q commandBuffer];
         id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
