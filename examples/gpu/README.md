@@ -60,6 +60,8 @@ and a driver. Extract the Linux x86-64 wheel for Python package
 `wgpu==0.28.1` (SHA-256
 `1ec39c34d0f13a6687a4c4ba3f6fbba07f791cb6746ed6bfad0b118ff2f7d0f3`).
 It supplies wgpu-native 27.0.2.0. No Python bindings run in the test.
+The runner enters `examples/gpu/native/` before launching the executable,
+which opens `quad.wgsl` relative to its working directory.
 
 ```sh
 python3 -m zipfile -e wgpu-0.28.1-py3-none-manylinux_2_28_x86_64.whl /tmp/quad-deps

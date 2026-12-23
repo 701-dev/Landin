@@ -5,14 +5,15 @@ refine run --root=. --library=. examples/gpu/fake/main.ldn
 echo 'fake provider passed'
 if [[ $# == 0 ]]; then exit 0; fi
 
-resources=$(realpath "$1")
+resources=$(realpath -- "$1")
 out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
+out=$(realpath -- "$out")
+trap 'rm -rf -- "$out"' EXIT
 gcc -Wall -Werror -fPIC -shared -I"$resources" examples/gpu/native/bridge.c \
     -L"$resources" -lwgpu_native-release -o "$out/libquad.so"
 export LD_LIBRARY_PATH="$out:$resources${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 refine compile --root=. --link=libc -L "$out" examples/gpu/native/main.ldn -o "$out/quad"
-cd examples/gpu/native
+cd ./examples/gpu/native
 MESA_SHADER_CACHE_DISABLE=true python3 - "$out/quad" <<'PY'
 import os
 import sys
