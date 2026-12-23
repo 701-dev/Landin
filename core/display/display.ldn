@@ -109,7 +109,7 @@ mix: (dst: u32, src: u32, alpha: u32) -> (value: u32) =
 end mix
 
 --- Fill at opacity 255, otherwise blend 0x00RRGGBB over existing pixels.
---- Use before submitting the strip. A declining device leaves the work to software.
+--- Paint before submission. Software takes over if the device declines.
 public paint: (device: type is painter, engine: device, format: u8,
                width: usize, height: usize, rgb: u32, opacity: u8,
                bytes: []mut u8) -> none ! invalid =

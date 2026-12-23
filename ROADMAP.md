@@ -3841,7 +3841,9 @@ reference and capture a physical board transfer with and without hardware
 assistance. Test reuse before completion and a partial final strip.
 
 Done: `core/display` packs dirty rectangles directly into caller storage
-and refuses reuse until completion. The [measurements](docs/library.md#coredisplay)
+and refuses reuse until completion. A device can fill or blend a solid
+colour into a packed strip. The fixture checks accepted operations and
+software fallback when the device declines. The [measurements](docs/library.md#coredisplay)
 cover the 5 KiB RGB565 strip and 1 KiB monochrome frame. Both matched
 reference pixels on Cortex-M0, RV32IMAC and Xtensa ESP32. Two rectangles
 updated 19 bytes in four transfers including a short final strip.

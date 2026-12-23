@@ -3340,10 +3340,31 @@ green and blue with weights 0.299, 0.587 and 0.114 to a byte.
 `display.mono` sets a bit for gray values of 128 or more. Each row
 starts at the high bit of a new byte. Ignore padding at the right edge.
 
+Before submitting a strip, call
+`display.paint(engine, format, area.width, area.height, rgb, opacity, bytes)`
+to fill it or blend a solid colour over it. Use `0x00RRGGBB` and an
+opacity from 0 (leave unchanged) to 255 (fill). Never paint while a
+transfer is reading this buffer. The operation checks that the strip
+fits and passes only its bytes to the device.
+
+Implement `display.painter` on the device. Its `paint` method returns
+true when the result is ready for use, including any cache maintenance.
+To decline an operation, leave the bytes untouched and return false.
+Software then performs the operation. Both paths must round
+`(old * (255 - opacity) + new * opacity) / 255` to the nearest integer
+per channel. For RGB565, truncate the source to 5, 6 and 5 bits before
+mixing. For gray and monochrome, use the luminance above. Expand
+monochrome destination bits to 0 or 255, threshold the result at 128
+and preserve row padding.
+
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-display/main.ldn)
 
-The example updates two rectangles on a simulated panel. Two standalone programs check every output
-byte against a reference. These measurements include the checker on
+The example updates two rectangles on a simulated panel. A gray device
+accepts fills and one blend weight. The example checks those results
+against software and exercises fallback for both other formats.
+
+Two standalone programs check every output byte against a reference.
+These measurements include the checker on
 the Cortex-M0 reference at none/off. Total RAM counts static bytes plus
 observed stack use. The linker reserves 4,096 stack bytes in each image.
 
@@ -3351,6 +3372,19 @@ observed stack use. The linker reserves 4,096 stack bytes in each image.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | [320 by 240 RGB565 in eight-row strips](../compiler/tests/display/rgb.ldn) | 5,120 | 5,140 | 1,000 | 6,140 | 5,828 | 153,600 |
 | [128 by 64 monochrome in one frame](../compiler/tests/display/mono.ldn) | 1,024 | 1,044 | 912 | 1,956 | 5,220 | 1,024 |
+
+To reproduce the comparisons from the repository root, set `REFINE` to
+the compiler and `TOOLS` to the installed embedded tool directory.
+Each program should return 42 on each target.
+
+```sh
+out=$(mktemp -d)
+set -- --refine "$REFINE" --tools "$TOOLS" --root . --profile none-off \
+    --program compiler/tests/display/rgb.ldn --program compiler/tests/display/mono.ldn
+python3 environments/cortex-m/backend_corpus.py "$@" --output "$out/arm-rv" \
+    --level armv6-m --level rv32imac
+python3 environments/xtensa/corpus.py "$@" --output "$out/xtensa" --chip esp32
+```
 
 ## core/graphics
 

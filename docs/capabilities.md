@@ -1305,8 +1305,10 @@ module, and no `core` module is in an import cycle or reaches half of
   `runtime/library-shared-graphics` draws a clipped triangle.
   [`core/display`](library.md#coredisplay) packs dirty rectangles into
   caller-sized monochrome, grayscale or RGB565 strips. The caller releases
-  each strip after transfer. `runtime/library-shared-display` checks early
-  reuse and compares the updated panel with a full redraw.
+  each strip after transfer. A device can fill or blend a solid colour
+  into the strip, with software fallback for declined operations.
+  `runtime/library-shared-display` checks both paths and early
+  reuse. It compares the updated panel with a full redraw.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
