@@ -174,10 +174,12 @@ fixed if compiler.arch == x86_64 then
             name = missing_v4(words)
         end missing_feature
     elsif compiler.feature.avx then
+        has_crypto: bool = compiler.feature.aesni
+
         --- The level this executable was built for.
         public level:
             () -> (name: []u8) =
-            fixed if compiler.feature.aesni then
+            if has_crypto then
                 name = "x86-64-v3-crypto"
             else
                 name = "x86-64-v3"
@@ -192,7 +194,7 @@ fixed if compiler.arch == x86_64 then
             name = missing_v2(words)
             return when lenof name <> 0
             name = missing_v3(words)
-            fixed if compiler.feature.aesni then
+            if has_crypto then
                 return when lenof name <> 0
                 name = missing_v3_crypto(words)
             end if

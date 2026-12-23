@@ -120,6 +120,26 @@ same: (left: []u8, right: []u8) -> (equal: bool) =
     equal = true
 end same
 
+fixed if compiler.arch == x86_64 and compiler.feature.aesni then
+    crypto_checks: () -> (ok: bool) =
+        --  All v3 features and state, removing one crypto feature
+        --  at a time from the two CPUID leaves.
+        mut words: linux.cpu_words = everything
+        ok = false
+        words.standard_ecx = 0xFDFFFFFF
+        return when not same(linux.missing_feature(words), "aesni")
+        words.standard_ecx = 0xFFFFFFFD
+        return when not same(linux.missing_feature(words), "pclmulqdq")
+        words.standard_ecx = 0xFFFFFFFF
+        words.structured_ebx = 0xDFFFFFFF
+        ok = same(linux.missing_feature(words), "sha")
+    end crypto_checks
+else
+    crypto_checks: () -> (ok: bool) =
+        ok = true
+    end crypto_checks
+end if
+
 --  The level changes code in this same program: an atomic add is one LSE
 --  instruction at armv8.1-a and an exclusive-monitor loop below it, which
 --  is what the harness holds an arm64 level's image to.
@@ -138,21 +158,8 @@ public main: () -> (code: i32) =
     return when not same(linux.missing_feature(second), after_second)
     code = 5
     return when not same(linux.missing_feature(stateless), without_state)
-    fixed if compiler.arch == x86_64 then
-        fixed if compiler.feature.aesni then
-            --  All v3 features and state, removing one crypto feature
-            --  at a time from the two CPUID leaves.
-            mut words: linux.cpu_words = everything
-            code = 7
-            words.standard_ecx = 0xFDFFFFFF
-            return when not same(linux.missing_feature(words), "aesni")
-            words.standard_ecx = 0xFFFFFFFD
-            return when not same(linux.missing_feature(words), "pclmulqdq")
-            words.standard_ecx = 0xFFFFFFFF
-            words.structured_ebx = 0xDFFFFFFF
-            return when not same(linux.missing_feature(words), "sha")
-        end if
-    end if
+    code = 7
+    return when not crypto_checks()
     --  This processor has the level, or the entry would not have run
     --  `main`.
     code = 6

@@ -1588,14 +1588,18 @@ fixed if compiler.os == linux then
             words = (hwcap: if found then value else 0 end if)
         end read_cpu_words
 
+        has_lse: bool = compiler.feature.lse
+        has_aes: bool = compiler.feature.aes
+        has_sha3: bool = compiler.feature.sha3
+
         --- The level this executable was built for.
         public level:
             () -> (name: []u8) =
-            fixed if compiler.feature.lse then
+            if has_lse then
                 name = "armv8.1-a"
-            elsif compiler.feature.sha3 then
+            elsif has_sha3 then
                 name = "armv8-a+crypto+sha3"
-            elsif compiler.feature.aes then
+            elsif has_aes then
                 name = "armv8-a+crypto"
             else
                 name = "armv8-a"
@@ -1603,30 +1607,33 @@ fixed if compiler.os == linux then
         end level
 
         --  Hold the processor to this level before `main` runs.
-        check_level: () -> none =
-            fixed if compiler.feature.lse or compiler.feature.aes then
+        fixed if compiler.feature.lse or compiler.feature.aes then
+            check_level: () -> none =
                 hold_level()
-            end if
-        end check_level
+            end check_level
+        else
+            check_level: () -> none =
+            end check_level
+        end if
 
         --- The first feature of this executable's level that `words`
         --- lacks, by the name `compiler.feature` gives it, or "" when
         --- the level is all there.
         public missing_feature:
             (words: cpu_words) -> (name: []u8) =
-            fixed if compiler.feature.lse then
+            if has_lse then
                 hwcap: u64 = words.hwcap
                 name = if (hwcap & 0x100) == 0 then "lse"
                        elsif (hwcap & 0x80) == 0 then "crc32"
                        elsif (hwcap & 0x1000) == 0 then "rdm"
                        else "" end if
-            elsif compiler.feature.aes then
+            elsif has_aes then
                 hwcap: u64 = words.hwcap
                 name = if (hwcap & 0x08) == 0 then "aes"
                        elsif (hwcap & 0x10) == 0 then "pmull"
                        elsif (hwcap & 0x40) == 0 then "sha2"
                        else "" end if
-                fixed if compiler.feature.sha3 then
+                if has_sha3 then
                     return when lenof name <> 0
                     name = if (hwcap & 0x200000) == 0 then "sha512"
                            elsif (hwcap & 0x020000) == 0 then "sha3"
@@ -1653,6 +1660,11 @@ fixed if compiler.os == linux then
             value: u64
         end probe_pair
 
+        has_zvkn: bool = compiler.feature.zvkn
+        has_zkn: bool = compiler.feature.zkn
+        has_zba: bool = compiler.feature.zba
+        has_xtheadba: bool = compiler.feature.xtheadba
+
         --- The words this processor gives.
         public read_cpu_words:
             () -> (words: cpu_words) =
@@ -1661,7 +1673,7 @@ fixed if compiler.os == linux then
                                       i64(usize(addr pair)), 1, 0, 0, 0, 0)
             answered: bool = result == 0 and pair.key == 4
             extensions: u64 = if answered then pair.value else 0 end if
-            fixed if compiler.feature.zvkn then
+            if has_zvkn then
                 --  COMPAT_HWCAP_ISA_V is bit ('V' - 'A') in AT_HWCAP.
                 (found, hwcap) := auxiliary(16)
                 if not found or (hwcap & 0x200000) == 0 then
@@ -1675,15 +1687,15 @@ fixed if compiler.os == linux then
         --- The level this executable was built for.
         public level:
             () -> (name: []u8) =
-            fixed if compiler.feature.zvkn then
+            if has_zvkn then
                 name = "rv64gcv_zvkn"
-            elsif compiler.feature.zkn then
+            elsif has_zkn then
                 name = "rv64gc_zkn"
-            elsif compiler.feature.zba and compiler.feature.xtheadba then
+            elsif has_zba and has_xtheadba then
                 name = "rv64gc_zba_xtheadba"
-            elsif compiler.feature.zba then
+            elsif has_zba then
                 name = "rv64gc_zba"
-            elsif compiler.feature.xtheadba then
+            elsif has_xtheadba then
                 name = "rv64gc_xtheadba"
             else
                 name = "rv64gc"
@@ -1691,12 +1703,15 @@ fixed if compiler.os == linux then
         end level
 
         --  Hold the processor to this level before `main` runs.
-        check_level: () -> none =
-            fixed if compiler.feature.zba or compiler.feature.zkn
-                     or compiler.feature.zvkn then
+        fixed if compiler.feature.zba or compiler.feature.zkn
+                 or compiler.feature.zvkn then
+            check_level: () -> none =
                 hold_level()
-            end if
-        end check_level
+            end check_level
+        else
+            check_level: () -> none =
+            end check_level
+        end if
 
         --  The kernel reports the component extensions of each suite.
         zkn_mask: u64 = 0x3F00  --  Zbkb, Zbkc, Zbkx, Zknd, Zkne, Zknh.
@@ -1707,15 +1722,15 @@ fixed if compiler.os == linux then
         --- the level is all there.
         public missing_feature:
             (words: cpu_words) -> (name: []u8) =
-            fixed if compiler.feature.zvkn then
+            if has_zvkn then
                 extensions: u64 = words.extensions
                 name = if (extensions & 0x4) == 0 then "v"
                        elsif (extensions & zvkn_mask) <> zvkn_mask then "zvkn"
                        else "" end if
-            elsif compiler.feature.zkn then
+            elsif has_zkn then
                 name = if (words.extensions & zkn_mask) <> zkn_mask then "zkn"
                        else "" end if
-            elsif compiler.feature.zba then
+            elsif has_zba then
                 name = if (words.extensions & 0x8) == 0 then "zba"
                        else "" end if
             else
