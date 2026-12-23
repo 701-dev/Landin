@@ -4733,15 +4733,20 @@ alone.
 
 To monitor a Bluetooth LE peripheral, start a scan with your controller.
 Pass each legacy HCI LE Advertising Report event to `ble.scan` with the
-16-bit service UUID. Zero means no match. Otherwise the returned offset
-points to the address type and the next six bytes hold the address in
-controller order. If the controller already separates reports, use
+16-bit service UUID. For malformed events or no match, `ble.scan` returns
+zero. Otherwise the offset points to the address type and the next six
+bytes hold the address in controller order. If the controller already
+separates reports, use
 `ble.advertises` on the advertising data and check connectability yourself.
+A 16-bit UUID list must contain at least one UUID. A zero length ends
+the advertising data. The parser ignores any bytes after it as padding.
 
 Connect through the controller. Give each connection a separate
 `ble.client` and call `ble.discover` with the service and characteristic
 UUIDs. Send the first `count` bytes of `request` on the ATT bearer.
 Feed complete responses and notifications to `ble.receive` in order.
+Handle server-initiated ATT requests such as Exchange MTU in the caller.
+Keep them out of `ble.receive`, which expects a response or notification.
 
 * On `ble.send`, send the new request. Discovery walks characteristic
   declarations and descriptors, then writes the client configuration.

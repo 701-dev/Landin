@@ -66,5 +66,52 @@ public main: () -> (code: i32) =
     ble.discover(c, 0x180d, 0x2a37)
     refusal: [5]u8 = [1, 6, 1, 0, 10]
     return when ble.receive(c, refusal) <> ble.failed
+    code = 5
+    -- Declarations at 12 and 15 leave just handle 14 for the first CCCD.
+    service = [7, 11, 0, 18, 0]
+    mut page: [16]u8 = [9, 7, 12, 0, 16, 13, 0, 55, 42, 15, 0, 16, 16, 0, 55, 42]
+    ble.discover(c, 0x180d, 0x2a37)
+    return when ble.receive(c, service) <> ble.send
+    return when ble.receive(c, page) <> ble.send
+    return when c.request[0] <> 4 or c.request[1] <> 14 or c.request[3] <> 14 or c.request[4] <> 0
+    descriptor = [5, 1, 17, 0, 2, 41]
+    return when ble.receive(c, descriptor) <> ble.failed or c.count <> 0
+    -- A valid first match cannot hide a repeated declaration later in the page.
+    page[9] = 12
+    ble.discover(c, 0x180d, 0x2a37)
+    return when ble.receive(c, service) <> ble.send
+    return when ble.receive(c, page) <> ble.failed or c.count <> 0
+    code = 6
+    page[9] = 15
+    descriptor[2] = 14
+    ble.discover(c, 0x180d, 0x2a37)
+    return when ble.receive(c, service) <> ble.send
+    return when ble.receive(c, page) <> ble.send
+    return when ble.receive(c, descriptor) <> ble.send or c.request[1] <> 14
+    bad_ack: [2]u8 = [19, 0]
+    return when ble.receive(c, bad_ack) <> ble.failed or c.count <> 0
+    return when ble.receive(c, old) <> ble.ignore
+    code = 7
+    service[1] = 0
+    ble.discover(c, 0x180d, 0x2a37)
+    return when ble.receive(c, service) <> ble.failed
+    service[1] = 19
+    ble.discover(c, 0x180d, 0x2a37)
+    return when ble.receive(c, service) <> ble.failed
+    -- The last descriptor is not a CCCD. Never wrap the next query to zero.
+    service = [7, 252, 255, 255, 255]
+    declaration = [9, 7, 253, 255, 16, 254, 255, 55, 42]
+    descriptor = [5, 1, 255, 255, 1, 41]
+    ble.discover(c, 0x180d, 0x2a37)
+    return when ble.receive(c, service) <> ble.send
+    return when ble.receive(c, declaration) <> ble.send
+    return when c.request[1] <> 255 or c.request[2] <> 255
+    return when ble.receive(c, descriptor) <> ble.failed or c.count <> 0
+    code = 8
+    empty_list: [6]u8 = [3, 3, 13, 24, 1, 2]
+    return when ble.advertises(empty_list, 0x180d)
+    padded: [9]u8 = [3, 3, 13, 24, 0, 3, 3, 15, 24]
+    return when not ble.advertises(padded, 0x180d)
+    return when ble.advertises(padded, 0x180f)
     code = 42
 end main

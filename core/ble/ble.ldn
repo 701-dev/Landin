@@ -7,6 +7,7 @@ end word
 
 --- Match a 16-bit service in complete or incomplete UUID lists or
 --- service data. Pass the advertising data of one controller report.
+--- A zero length ends the list. Ignore all padding after it.
 public advertises: (data: []u8, service: u16) -> (found: bool) =
     found = false
     mut i := usize(0)
@@ -22,7 +23,7 @@ public advertises: (data: []u8, service: u16) -> (found: bool) =
         kind := data[i]
         i += 1
         if kind == 2 or kind == 3 then
-            if (stop - i) % 2 <> 0 then
+            if size == 1 or (stop - i) % 2 <> 0 then
                 found = false
                 return
             end if
@@ -105,6 +106,8 @@ page: (inout c: client, p: []u8) -> (action: u8) =
         return when width <> 7 and width <> 21
     end if
     return when lenof p == 2 or (lenof p - 2) % width <> 0
+    mut selected := u16(0)
+    mut limit := c.last
     mut previous := c.first - 1
     mut i := usize(2)
     while i < lenof p do
@@ -127,15 +130,23 @@ page: (inout c: client, p: []u8) -> (action: u8) =
             value := word(p, i + 3)
             return when value <= h or value > c.last
             previous = value
-            if width == 7 and (p[i + 2] & 16) <> 0 and word(p, i + 5) == c.target then
-                return when value == c.last
-                c.handle = value
-                action = query(c, value + 1, true)
-                return
+            -- Keep validating against the service end even after the
+            -- next declaration has fixed the selected descriptor range.
+            if selected <> 0 then
+                if limit == c.last then limit = h - 1 end if
+            elsif width == 7 and (p[i + 2] & 16) <> 0 and word(p, i + 5) == c.target then
+                selected = value
             end if
         end if
         i += width
     end while
+    if selected <> 0 then
+        return when selected >= limit
+        c.handle = selected
+        c.last = limit
+        action = query(c, selected + 1, true)
+        return
+    end if
     return when previous == c.last
     action = query(c, previous + 1, descriptors)
 end page
@@ -174,7 +185,8 @@ end receive
 
 --- Find the first connectable peer advertising service in a legacy
 --- HCI LE Advertising Report event (event code first, no H4 prefix).
---- Return the address-type offset followed by six address bytes, or zero.
+--- Return the address-type offset followed by six address bytes.
+--- Return zero for malformed event framing or no match.
 public scan: (event: []u8, service: u16) -> (offset: usize) =
     offset = 0
     return when lenof event < 4 or event[0] <> 62 or usize(event[1]) <> lenof event - 2 or event[2] <> 2
