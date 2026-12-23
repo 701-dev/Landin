@@ -151,8 +151,9 @@ public line_data: (inout d: device, count: usize) -> (action: u8) =
     end if
 end line_data
 
---- Commit a write only when the controller reports status IN complete.
---- Apply the new address then, and reset bulk toggles on configuration.
+--- Commit a write before arming status IN, except SET_ADDRESS (pending
+--- 5), which takes effect after status IN completes. Quiesce affected
+--- endpoints before committing configuration or halt changes.
 public complete: (inout d: device) -> none =
     if d.pending == 1 then
         d.halted = d.halted & ~u32(d.value)

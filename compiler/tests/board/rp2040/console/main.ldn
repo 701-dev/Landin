@@ -52,7 +52,14 @@ arm: (offset: usize, bits: u32) -> none =
     write(ram + offset, bits | 0x400)
 end arm
 
+-- A new SETUP or bus reset owns EP0, including while EP_ABORT runs.
+superseded: () -> (yes: bool) =
+    yes = (read(regs + 0x50) & 0xa0000) <> 0
+end superseded
+
 control: (next: u8, pid: u32) -> none =
+    action = cdc.stall
+    return when superseded()
     action = next
     if next == cdc.send then
         for i in usize(0)..<dev.count do
@@ -63,6 +70,9 @@ control: (next: u8, pid: u32) -> none =
     elsif next == cdc.receive then
         arm(0x84, 0x2007)
     elsif next == cdc.acknowledge then
+        -- Endpoint changes already ran in restart. Commit line settings
+        -- here. Only SET_ADDRESS waits for status IN completion.
+        if dev.pending <> 0 and dev.pending <> 5 then cdc.complete(dev) end if
         arm(0x80, 0xa000)
     else
         write(regs + 0x68, 3)
@@ -120,14 +130,15 @@ bulk: () -> none =
     submit(32, 0x94, not echo_pending, 64)
 end bulk
 
--- Called on reset or completed configuration/feature writes. Drain
--- completions that arrived during abort too. Only a feature change keeps
--- the old transfer, including a queued echo on a halted IN endpoint.
+-- Quiesce before status IN. Drain completions that arrived during
+-- abort too. A feature change or superseding SETUP preserves traffic,
+-- including a queued echo on a halted IN endpoint.
 restart: (change: u8, done: u32) -> none =
     revoke(pipes)
     late := read(regs + 0x58) & pipes
     write(regs + 0x58, late)
-    if change == 1 or change == 3 then
+    cancelled := change <> 0 and superseded()
+    if cancelled or change == 1 or change == 3 then
         retire(done | late)
     else
         echo_pending = false
@@ -136,7 +147,7 @@ restart: (change: u8, done: u32) -> none =
     end if
     if change == 0 then
         cdc.reset(dev)
-    else
+    elsif not cancelled then
         cdc.complete(dev)
     end if
     if dev.configuration == 1 then
@@ -184,16 +195,11 @@ start: () -> noreturn =
             done = done | (read(regs + 0x58) & 3)
         end if
         if done <> 0 then write(regs + 0x58, done) end if
-        -- A completed status write still takes effect before the next
-        -- SETUP. A superseded data stage must never submit another packet.
+        -- Even a simultaneous SETUP follows the completed address change.
         if (done & 1) <> 0 and action == cdc.acknowledge then
-            change := dev.pending
-            if change == 9 or change == 1 or change == 3 then
-                restart(change, done)
-                done = done & ~pipes
-            else
+            if dev.pending == 5 then
                 cdc.complete(dev)
-                if change == 5 then write(regs, u32(dev.address)) end if
+                write(regs, u32(dev.address))
             end if
             action = cdc.stall
         end if
@@ -201,7 +207,13 @@ start: () -> noreturn =
             write(regs + 0x50, 0x20000)
             write(ram + 0x80, 0)
             write(ram + 0x84, 0)
-            control(cdc.setup(dev, read(ram), read(ram + 4)), 0x2000)
+            next := cdc.setup(dev, read(ram), read(ram + 4))
+            change := dev.pending
+            if change == 9 or change == 1 or change == 3 then
+                restart(change, done)
+                done = done & ~pipes
+            end if
+            control(next, 0x2000)
         elsif (done & 1) <> 0 and action == cdc.send then
             if cdc.more(dev) then
                 control(cdc.send, 0)

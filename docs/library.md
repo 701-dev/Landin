@@ -4576,9 +4576,10 @@ previous control transfer and pass the two little-endian words to
   bytes with DATA0. Finish with an empty OUT status packet.
 * For `cdc.receive`, receive the line coding into `packet` and pass
   the actual length to `cdc.line_data`. Follow its result.
-* For `cdc.acknowledge`, send an empty IN packet. Call `cdc.complete`
-  only after the handshake. Apply the address then. On configuration,
-  restart endpoint toggles at DATA0.
+* For `cdc.acknowledge`, quiesce any affected endpoints, call
+  `cdc.complete` and apply the changes before arming the empty IN
+  packet. Only SET_ADDRESS (`pending == 5`) waits until the handshake
+  completes. Call `cdc.complete` and set the address then.
 * For `cdc.stall`, stall until the next SETUP.
 
 Configuration 1 advertises interrupt IN 1 and bulk IN and OUT 2.
