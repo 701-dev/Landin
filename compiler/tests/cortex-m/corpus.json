@@ -7195,6 +7195,9 @@
     "runtime/vector-lanes-in-registers": {
       "mode": "execute"
     },
+    "runtime/vector-masked": {
+      "mode": "execute"
+    },
     "runtime/vector-routines-each": {
       "mode": "execute",
       "profile_limit": "selected-image",
