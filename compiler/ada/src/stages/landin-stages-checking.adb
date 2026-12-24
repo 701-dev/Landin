@@ -75,6 +75,7 @@ package body Landin.Stages.Checking is
    use type Landin.Types.Reference_View;
    use type Landin.Types.Folded;
    use type Landin.Types.Magnitude;
+   use type Landin.Types.Pattern;
    use type Landin.Checking.Progress;
    use type Landin.Checking.Actual_Kind;
    use type Landin.Checking.Actual_Type_Form;
@@ -1266,6 +1267,17 @@ package body Landin.Stages.Checking is
         is (Ada.Strings.Fixed.Trim
               (Ty.Folded'Image (Value), Ada.Strings.Both));
 
+      function Written (Value : Ty.Integer_Value) return String
+        is ((if Value.Negative then "-" else "")
+            & Ada.Strings.Fixed.Trim
+                (Ty.Pattern'Image (Value.Absolute), Ada.Strings.Both));
+
+      function Holds_Integer
+        (Value : Ty.Integer_Value; Item : Ty.Integer_Name) return Boolean
+        is (Ty.Fits_Width
+              (Value.Absolute, Ty.Width (Item, Facts), Ty.Is_Signed (Item),
+               Value.Negative));
+
       ------------------------------------------------------------
       --  Forward declarations
       ------------------------------------------------------------
@@ -1384,7 +1396,8 @@ package body Landin.Stages.Checking is
       begin
          case Shape.Kind is
             when Landin.Checking.Scalar_Field =>
-               return Shape.Atoms = Landin.Checking.No_Atom_Set
+               return not Ty.Is_Wide (Shape.Element)
+                 and then Shape.Atoms = Landin.Checking.No_Atom_Set
                  and then (Shape.Signature = Landin.Checking.No_Signature
                    or else C_Callback_Allowed (Shape.Signature));
             when Landin.Checking.Reference_Field =>
@@ -1471,7 +1484,7 @@ package body Landin.Stages.Checking is
          end if;
          case Part.Kind is
             when Ty.Scalar_Name =>
-               return True;
+               return not Ty.Is_Wide (Part.Kind);
             when Ty.Pointer_Value =>
                return Landin.Checking.Holds (Types.all, Part.Reference)
                  and then Landin.Checking.Descriptor_Of
@@ -4843,8 +4856,7 @@ package body Landin.Stages.Checking is
       function Scalar_Measure
         (Measure : Syn.Node_Kind; Held : Ty.Scalar_Name) return Ty.Folded
       is (if Measure = Syn.Align_Of
-          then Ty.Folded (Landin.Targets.Alignment_Of
-            (Facts, Ty.Storage_Size (Held, Facts)))
+          then Ty.Folded (Landin.Checking.Scalar_Alignment (Held, Facts))
           else Ty.Folded (Landin.Targets.Bytes
             (Ty.Storage_Size (Held, Facts))));
 
@@ -14867,6 +14879,27 @@ package body Landin.Stages.Checking is
       --  A literal's value, and whether the type holds it
       ------------------------------------------------------------
 
+      procedure Refuse_Wide_Conversion
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id; From, Into : Ty.Type_Kind);
+
+      procedure Refuse_Wide_Conversion
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id; From, Into : Ty.Type_Kind) is
+      begin
+         Bad.Report
+           (Item    => Bad.Type_Mismatch,
+            Source  => Syn.Source_Of (Of_Tree),
+            Where   => Syn.Where (Of_Tree, Node),
+            Message => "no direct conversion from " & Shown (From)
+                       & " to " & Shown (Into),
+            Note    =>
+              (if Ty.Pointer_Value in From | Into
+               then "[0470]: convert the address through `usize`"
+               else "[0310]: convert through an integer of at most 64 bits"
+                    & " that holds the value"),
+            Into    => Found);
+         Landin.Checking.Refuse (Types.all, Of_Tree, Node);
+      end Refuse_Wide_Conversion;
+
       procedure Check_Literal
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
@@ -14879,7 +14912,7 @@ package body Landin.Stages.Checking is
            Source (Context, Syn.Source_Of (Of_Tree));
          Text  : constant String :=
            Landin.Source.Slice (Snap, Syn.Digit_Span (Of_Tree, Node));
-         Value      : Ty.Magnitude;
+         Value      : Ty.Pattern;
          Overflowed : Boolean;
       begin
          --  [1890]: a bool has no arithmetic, so a number is never one.
@@ -14903,10 +14936,11 @@ package body Landin.Stages.Checking is
             return;
          end if;
 
-         Ty.Evaluate (Text, Syn.Base (Of_Tree, Node), Value, Overflowed);
+         Ty.Evaluate_Wide (Text, Syn.Base (Of_Tree, Node), Value, Overflowed);
 
          if Overflowed
-           or else not Ty.Fits (Value, Wanted, Facts, Negated)
+           or else not Ty.Fits_Width
+             (Value, Ty.Width (Wanted, Facts), Ty.Is_Signed (Wanted), Negated)
          then
             Landin.Checking.Refuse (Types.all, Of_Tree, Node);
             declare
@@ -15991,7 +16025,7 @@ package body Landin.Stages.Checking is
                   return Ty.Bool;
                elsif Of_Kind in Syn.Bitwise_And | Syn.Bitwise_Xor
                                 | Syn.Bitwise_Or
-                 and then Base in Ty.U8 .. Ty.U64 | Ty.Usize
+                 and then Base in Ty.U8 .. Ty.U128 | Ty.Usize
                then
                   if Syn.Kind (Of_Tree, Site) /= Syn.Assignment then
                      Landin.Checking.Note_Nominal
@@ -16972,7 +17006,8 @@ package body Landin.Stages.Checking is
                   end if;
                   if Got /= Ty.Ill_Typed
                     and then not
-                      (Got in Ty.Scalar_Name | Ty.Pointer_Value
+                      ((Got in Ty.Scalar_Name and then not Ty.Is_Wide (Got))
+                       or else Got = Ty.Pointer_Value
                        or else (Got = Ty.Function_Value
                          and then C_Callback_Allowed
                            (Landin.Checking.Signature_Of
@@ -30165,7 +30200,13 @@ package body Landin.Stages.Checking is
                            return Kept (Ty.Ill_Typed);
                         end if;
 
-                        if Got in Ty.Float_Name then
+                        if Ty.Is_Wide (Conversion)
+                          and then Got in Ty.Float_Name | Ty.Pointer_Value
+                        then
+                           Refuse_Wide_Conversion
+                             (Of_Tree, Node, Got, Conversion);
+                           return Kept (Ty.Ill_Typed);
+                        elsif Got in Ty.Float_Name then
                            declare
                               Bits       : Ty.Magnitude;
                               From       : Ty.Type_Kind;
@@ -30308,7 +30349,11 @@ package body Landin.Stages.Checking is
                            return Kept (Ty.Ill_Typed);
                         end if;
 
-                        if Got in Ty.Float_Name then
+                        if Ty.Is_Wide (Got) then
+                           Refuse_Wide_Conversion
+                             (Of_Tree, Node, Got, Conversion);
+                           return Kept (Ty.Ill_Typed);
+                        elsif Got in Ty.Float_Name then
                            declare
                               Bits       : Ty.Magnitude;
                               From       : Ty.Type_Kind;
@@ -31148,7 +31193,7 @@ package body Landin.Stages.Checking is
                     and then Syn.Kind (Of_Tree, Node) = Syn.Complement
                     and then Distinct_Equality_Base
                       (Of_Tree, Syn.Operand_Of (Of_Tree, Node))
-                        in Ty.U8 .. Ty.U64 | Ty.Usize
+                        in Ty.U8 .. Ty.U128 | Ty.Usize
                   then
                      Landin.Checking.Note_Nominal
                        (Types.all, Of_Tree, Node,
@@ -38122,7 +38167,11 @@ package body Landin.Stages.Checking is
                         Landin.Checking.Refuse (Types.all, Of_Tree, Node);
                         return;
                      end if;
-                     if Got not in Ty.Integer_Name then
+                     if Ty.Is_Wide (Got) then
+                        Refuse_Wide_Conversion
+                          (Of_Tree, Node, Got, Ty.Pointer_Value);
+                        return;
+                     elsif Got not in Ty.Integer_Name then
                         Bad.Report
                           (Item    => Bad.Type_Mismatch,
                            Source  => Syn.Source_Of (Of_Tree),
@@ -41076,7 +41125,7 @@ package body Landin.Stages.Checking is
                Where   => Syn.Where (Of_Tree, Met.Node),
                Message => (if Image then "this image value works out to "
                            else "this works out to ")
-                          & Written (Met.Value) & ", and no "
+                          & Folder.Refusal_Image (Met) & ", and no "
                           & Shown (Met.Into) & " holds it",
                Note    => (if Image
                            then "D24/D34/D66/D132: every module image"
@@ -41100,6 +41149,7 @@ package body Landin.Stages.Checking is
       is
          Value      : constant Syn.Node_Id := Syn.Value_Of (Of_Tree, Node);
          Wanted     : Ty.Type_Kind;
+         Integer_Result : Ty.Integer_Value;
          Held       : Ty.Folded;
          Known      : Boolean;
          Overflowed : Boolean;
@@ -41127,7 +41177,7 @@ package body Landin.Stages.Checking is
          procedure Check_Image_Scalar
            (Each : Syn.Node_Id; Element : Ty.Scalar_Name)
          is
-            Element_Held      : Ty.Folded;
+            Element_Held      : Ty.Integer_Value;
             Element_Known     : Boolean;
             Element_Overflowed : Boolean;
          begin
@@ -41175,8 +41225,9 @@ package body Landin.Stages.Checking is
               and then Landin.Checking.Type_Of
                          (Types.all, Of_Tree, Each) /= Ty.Ill_Typed
             then
-               Fold (Of_Tree, Each, 0, Element_Held,
-                     Element_Known, Element_Overflowed);
+               Folder.Fold_Wide
+                 (Of_Tree, Each, 0, Element_Held,
+                  Element_Known, Element_Overflowed);
 
                if Element_Overflowed
                  and then Narrow_Refusal_Reported
@@ -41198,8 +41249,9 @@ package body Landin.Stages.Checking is
                   Landin.Checking.Refuse (Types.all, Of_Tree, Each);
                elsif Element_Known
                  and then (if Element = Ty.Bool
-                           then Element_Held not in 0 | 1
-                           else not Ty.Holds (Element_Held, Element, Facts))
+                           then Element_Held.Negative
+                             or else Element_Held.Absolute > 1
+                           else not Holds_Integer (Element_Held, Element))
                then
                   Bad.Report
                     (Item    => Bad.Literal_Out_Of_Range,
@@ -41630,7 +41682,8 @@ package body Landin.Stages.Checking is
             return;
          end if;
 
-         Fold (Of_Tree, Value, 0, Held, Known, Overflowed);
+         Folder.Fold_Wide
+           (Of_Tree, Value, 0, Integer_Result, Known, Overflowed);
 
          --  A literal on its own is already checked where its context gave
          --  it a type, so this only speaks about a fold the checker has
@@ -41660,12 +41713,13 @@ package body Landin.Stages.Checking is
                           & " the compiler's widest kernel value is refused",
                Into    => Found);
             Landin.Checking.Refuse (Types.all, Of_Tree, Value);
-         elsif Known and then not Ty.Holds (Held, Wanted, Facts) then
+         elsif Known and then not Holds_Integer (Integer_Result, Wanted) then
             Bad.Report
               (Item    => Bad.Literal_Out_Of_Range,
                Source  => Syn.Source_Of (Of_Tree),
                Where   => Syn.Where (Of_Tree, Value),
-               Message => "this works out to " & Written (Held)
+               Message => "this works out to "
+                          & Written (Integer_Result)
                           & ", and no " & Shown (Wanted) & " holds it",
                Note    => "[1940]: a module value has no moment in which"
                           & " to trap, so a fold no type holds is refused",
@@ -41688,16 +41742,16 @@ package body Landin.Stages.Checking is
       procedure Known_Literal
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
-         Value   : out Ty.Folded;
+         Value   : out Ty.Integer_Value;
          Known   : out Boolean);
 
       procedure Known_Literal
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
-         Value   : out Ty.Folded;
+         Value   : out Ty.Integer_Value;
          Known   : out Boolean) is
       begin
-         Value := 0;
+         Value := (0, False);
          Known := False;
 
          if Node = Syn.No_Node
@@ -41714,34 +41768,24 @@ package body Landin.Stages.Checking is
                   Text : constant String :=
                     Landin.Source.Slice
                       (Snap, Syn.Digit_Span (Of_Tree, Node));
-                  Held       : Ty.Magnitude;
                   Overflowed : Boolean;
                begin
-                  Ty.Evaluate
-                    (Text, Syn.Base (Of_Tree, Node), Held, Overflowed);
-
-                  if not Overflowed then
-                     Value := Ty.Folded (Held);
-                     Known := True;
-                  end if;
+                  Ty.Evaluate_Wide
+                    (Text, Syn.Base (Of_Tree, Node), Value.Absolute,
+                     Overflowed);
+                  Known := not Overflowed;
                end;
 
             when Syn.Character_Literal =>
-               Value := Ty.Folded (Character_Value (Of_Tree, Node));
+               Value.Absolute := Ty.Pattern (Character_Value (Of_Tree, Node));
                Known := True;
 
             when Syn.Negation =>
-               declare
-                  Under : Ty.Folded;
-               begin
-                  Known_Literal
-                    (Of_Tree, Syn.Operand_Of (Of_Tree, Node),
-                     Under, Known);
-
-                  if Known then
-                     Value := -Under;
-                  end if;
-               end;
+               Known_Literal
+                 (Of_Tree, Syn.Operand_Of (Of_Tree, Node), Value, Known);
+               if Known and then Value.Absolute /= 0 then
+                  Value.Negative := not Value.Negative;
+               end if;
 
             when others =>
                null;
@@ -41872,7 +41916,7 @@ package body Landin.Stages.Checking is
          Whole_Fold : Boolean;
          Evaluated  : Boolean := True)
       is
-         Amount : Ty.Folded;
+         Amount : Ty.Integer_Value;
          Known  : Boolean;
          Operation : Syn.Node_Kind := Syn.Assignment;
       begin
@@ -41938,7 +41982,7 @@ package body Landin.Stages.Checking is
                Scalar : constant Ty.Type_Kind :=
                  Landin.Checking.Type_Of (Types.all, Of_Tree, Value_Node);
                Overflowed, Mask_Known, Mask_Overflowed : Boolean;
-               Mask : Ty.Folded;
+               Image, Mask : Ty.Folded;
                Contract : Landin.Packed.Register_Contract;
                Policy : constant String :=
                  Landin.Configuration.Compiler_Member
@@ -41946,11 +41990,11 @@ package body Landin.Stages.Checking is
                     Syn.Nth_Argument (Of_Tree, Node, 4));
             begin
                if Scalar in Ty.U8 .. Ty.U64 then
-                  Fold (Of_Tree, Value_Node, 0, Amount, Known, Overflowed);
+                  Fold (Of_Tree, Value_Node, 0, Image, Known, Overflowed);
                   Fold (Of_Tree, Mask_Node, 0, Mask,
                         Mask_Known, Mask_Overflowed);
                   if Known and then Mask_Known and then not Overflowed
-                    and then not Mask_Overflowed and then Amount >= 0
+                    and then not Mask_Overflowed and then Image >= 0
                     and then Mask >= 0
                   then
                      Contract.Bits := Positive (Ty.Width (Scalar, Facts));
@@ -41960,7 +42004,7 @@ package body Landin.Stages.Checking is
                         elsif Policy = "write_one" then Landin.Packed.Write_One
                         else Landin.Packed.Preserve);
                      if not Landin.Packed.Legal_Write
-                       (Contract, Landin.Packed.Image (Amount))
+                       (Contract, Landin.Packed.Image (Image))
                      then
                         Bad.Report
                           (Item => Bad.Register_Reserved_Bits,
@@ -42133,7 +42177,8 @@ package body Landin.Stages.Checking is
                declare
                   Ignored_Overflow : Boolean;
                begin
-                  Fold (Of_Tree, Right, 0, Amount, Known, Ignored_Overflow);
+                  Folder.Fold_Wide
+                    (Of_Tree, Right, 0, Amount, Known, Ignored_Overflow);
                   --  Check_Module_Fold has already reported an overflowing
                   --  divisor or shift amount; nothing further to say here.
                   if Ignored_Overflow then
@@ -42150,7 +42195,7 @@ package body Landin.Stages.Checking is
 
             case Operation is
                when Syn.Divide | Syn.Remainder =>
-                  if Amount /= 0 then
+                  if Amount.Absolute /= 0 then
                      return;
                   end if;
 
@@ -42166,7 +42211,7 @@ package body Landin.Stages.Checking is
                      Into    => Found);
 
                when others =>
-                  if Amount >= 0 then
+                  if not Amount.Negative then
                      return;
                   end if;
 
