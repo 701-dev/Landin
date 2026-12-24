@@ -336,8 +336,9 @@ class Pictures(unittest.TestCase):
 
     def test_http_refusals_and_network_errors_are_refused_cleanly(self):
         import urllib.error
-        for error in (urllib.error.HTTPError(self.URL, 404, "Not Found", {}, None),
-                      urllib.error.URLError("name resolution failed"),
+        refused = urllib.error.HTTPError(self.URL, 404, "Not Found", {}, io.BytesIO())
+        self.addCleanup(refused.close)
+        for error in (refused, urllib.error.URLError("name resolution failed"),
                       TimeoutError("timed out"), http.client.IncompleteRead(b"")):
             with self.subTest(error=type(error).__name__), \
                     mock.patch.object(benchmarks.urllib.request, "urlopen", side_effect=error):

@@ -868,46 +868,50 @@ all steps. SQLite manages its own memory outside these counters.
 ## Images, 2026-12-24
 
 The images part of `scripts/library_costs.py`, new in this run, timed
-`core/qoi`, `core/png` and `core/jpeg` on the tree of `7ecd20eb9`. It ran
+`core/qoi`, `core/png` and `core/jpeg` on the tree of `086802f9f`. It ran
 on core 9 of the Cortex-X925 workstation, five runs a side, with the
 debug compiler building at `speed`. The machine built the compiler in a
-temporary Git repository, recorded as `2d90b813`. The run is the
+temporary Git repository, recorded as `ab1f3c88`. The run is the
 [images run](library-runs/2026-12-24-images-arm64/report.md). The
-workstation's 1-minute load was 1.64 before and 1.18 after. An earlier
-run of the tree of `bd2f76756`, whose programs are the same, gave every
-time within 4.5% of these. No x86-64 run was made.
+workstation's 1-minute load was 1.80 before and 1.23 after. Two earlier
+runs, of `bd2f76756` and `7ecd20eb9`, before review changes that made
+every rep's output observed, gave every time within 4.5% of these. No
+x86-64 run was made.
 
 The inputs are four photographs of the Kodak suite, three of 768 by 512
 pixels and one of 512 by 768. Each rep converts all four, 1,572,864
 pixels. The run made the 56 inputs, and their SHA-256s equal those of the
-same inputs made on x86-64. All 13 primary and 18 alternate comparisons
-agreed, and every program's check of its last rep's whole output passed.
-Each cell gives microseconds per rep, megapixels per second, and Landin's
-multiple of that time.
+same inputs made on x86-64. Of the 31 timed pairs, the 19 decoding and
+QOI encoding pairs agreed: equal checksums for QOI and PNG, and both
+errors within the bound for JPEG. The 12 PNG and JPEG encoding pairs are
+not compared, since encoders' output differs by design. Instead every
+encoder's output passed its round-trip check, as did every program's
+check of its last rep's whole output. Each cell gives microseconds per
+rep, megapixels per second, and Landin's multiple of that time.
 
 | QOI | Landin | qoi.h |
 |---|---:|---:|
-| decode RGB | 8,998 (175) | 5,068 (310) 1.78× |
-| decode RGBA | 9,295 (169) | 4,819 (326) 1.93× |
-| encode RGB | 21,761 (72) | 7,830 (201) 2.78× |
-| encode RGBA | 22,310 (71) | 8,071 (195) 2.76× |
+| decode RGB | 9,028 (174) | 5,096 (309) 1.77× |
+| decode RGBA | 9,339 (168) | 4,904 (321) 1.90× |
+| encode RGB | 21,538 (73) | 7,956 (198) 2.71× |
+| encode RGBA | 22,125 (71) | 8,291 (190) 2.67× |
 
 | PNG | Landin | libspng 0.7.4 | libpng 1.6.58 | stb_image(_write) |
 |---|---:|---:|---:|---:|
-| decode gray | 38,847 (40) | 10,012 (157) 3.88× | 9,300 (169) 4.18× | 12,030 (131) 3.23× |
-| decode RGB | 108,876 (14) | 18,569 (85) 5.86× | 18,300 (86) 5.95× | 27,688 (57) 3.93× |
-| decode RGBA | 128,535 (12) | 22,488 (70) 5.72× | 22,062 (71) 5.83× | 31,828 (49) 4.04× |
-| encode gray | 36,249 (43) | 22,979 (68) 1.58× | 22,104 (71) 1.64× | 51,157 (31) 0.71× |
-| encode RGB | 101,817 (15) | 54,509 (29) 1.87× | 54,590 (29) 1.87× | 125,837 (12) 0.81× |
-| encode RGBA | 128,215 (12) | 68,958 (23) 1.86× | 68,670 (23) 1.87× | 156,119 (10) 0.82× |
+| decode gray | 38,780 (41) | 9,763 (161) 3.97× | 9,255 (170) 4.19× | 12,087 (130) 3.21× |
+| decode RGB | 109,098 (14) | 18,519 (85) 5.89× | 18,674 (84) 5.84× | 27,657 (57) 3.94× |
+| decode RGBA | 128,811 (12) | 22,218 (71) 5.80× | 22,559 (70) 5.71× | 32,201 (49) 4.00× |
+| encode gray | 35,722 (44) | 22,893 (69) 1.56× | 22,134 (71) 1.61× | 51,198 (31) 0.70× |
+| encode RGB | 102,682 (15) | 55,021 (29) 1.87× | 54,996 (29) 1.87× | 124,590 (13) 0.82× |
+| encode RGBA | 128,507 (12) | 69,158 (23) 1.86× | 68,787 (23) 1.87× | 156,416 (10) 0.82× |
 
 | JPEG | Landin | libjpeg-turbo 3.1.4.1, no SIMD | with SIMD | stb_image(_write) |
 |---|---:|---:|---:|---:|
-| decode 4:4:4 | 125,880 (12) | 9,329 (169) 13.49× | 5,467 (288) 23.02× | 11,527 (136) 10.92× |
-| decode 4:2:0 | 85,319 (18) | 6,279 (251) 13.59× | 4,174 (377) 20.44× | 9,095 (173) 9.38× |
-| encode 4:4:4 | 136,589 (12) | 14,848 (106) 9.20× | 8,000 (197) 17.07× | 45,560 (35) 3.00× |
+| decode 4:4:4 | 127,001 (12) | 9,221 (171) 13.77× | 5,340 (295) 23.78× | 11,355 (139) 11.18× |
+| decode 4:2:0 | 85,582 (18) | 6,298 (250) 13.59× | 4,084 (385) 20.95× | 8,860 (178) 9.66× |
+| encode 4:4:4 | 137,220 (11) | 15,053 (104) 9.12× | 8,215 (191) 16.70× | 45,322 (35) 3.03× |
 
-The part's geometric mean over its 13 primary ratios is 3.77×.
+The part's geometric mean over its 13 primary ratios is 3.76×.
 
 The four images' encoded bytes:
 
