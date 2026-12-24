@@ -1249,7 +1249,7 @@ cross-read and refusal fixtures unchanged.
 
 ### R22.126 — Curve25519 on 32-bit targets: field, squaring and verification
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
