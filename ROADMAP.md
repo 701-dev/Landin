@@ -1280,7 +1280,7 @@ stated.
 
 ### R22.127 — `strings/regex` literal prefilters for UTF-8 and case-folded text
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
