@@ -4081,7 +4081,7 @@ ABI rules remain unchanged. Gate run 51476949448 passed.
 
 ### R34.20 — Wide integers
 
-Status: planned
+Status: active
 Depends on: R34.10
 
 Add `u128` and `i128` with literal, conversion, arithmetic and layout rules.
