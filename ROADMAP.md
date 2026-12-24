@@ -4077,7 +4077,7 @@ seven candidate rule sets with existing callers, alternatives and migration
 risks. The [executable examples](roadmap/inputs/language-cases.py) check
 accepted and refused inputs for each. Fifteen existing fixtures pin the
 current behavior. SR-2268 stays open for localized output. Language and
-ABI rules remain unchanged.
+ABI rules remain unchanged. Gate run 51476949448 passed.
 
 ### R34.20 — Wide integers
 
