@@ -807,7 +807,15 @@ package body Landin.Syntax.Parser is
                Public_At : Landin.Source.Span;
                Shareable : Boolean := True) return Node_Id;
             function Parse_Condition return Node_Id;
-            function Parse_Destructuring return Node_Id;
+            type Pattern_Context is
+              (Binding_Head, Binding_Field, Match_Field);
+            function Parse_Destructuring
+              (Context : Pattern_Context := Binding_Head) return Node_Id;
+            function Parse_Payload_Pattern return Node_Id;
+            procedure Parse_Payload_Patterns
+              (At_Case  : Landin.Source.Span;
+               Bindings : in out Slot_Vectors.Vector;
+               Nested   : Boolean);
             function Parse_Function
               (Exported  : Boolean;
                Public_At : Landin.Source.Span;
@@ -1387,44 +1395,22 @@ package body Landin.Syntax.Parser is
                return False;
             end Begins_Argument_Type;
 
-            --  [0990]'s destructuring binding is the only statement that
-            --  begins with `(`.  Its contents are labels and optional local
-            --  names, never expressions, and the `:=` after the balanced
-            --  list distinguishes it from every parenthesized value.
+            --  [0990]: the token after the balanced field list decides
+            --  whether it opens a binding.  Leave the contents to the
+            --  parser, including any number of nested field lists.
             function Starts_Destructuring
               (Closed_By : Tok.Token_Kind := Tok.Colon_Equal) return Boolean
             is
-               Step : Tok.Token_Index := 1;
+               Closing : Natural;
             begin
                if Peek /= Tok.Left_Paren then
                   return False;
                end if;
-
-               loop
-                  if Ahead (Step) = Tok.Underscore then
-                     Step := Step + 1;
-                  elsif Ahead (Step) = Tok.Identifier then
-                     Step := Step + 1;
-                     if Ahead (Step) = Tok.Colon then
-                        Step := Step + 1;
-                        if Ahead (Step) not in Tok.Identifier | Tok.Underscore
-                        then
-                           return False;
-                        end if;
-                        Step := Step + 1;
-                     end if;
-                  else
-                     return False;
-                  end if;
-
-                  if Ahead (Step) = Tok.Comma then
-                     Step := Step + 1;
-                  elsif Ahead (Step) = Tok.Right_Paren then
-                     return Ahead (Step + 1) = Closed_By;
-                  else
-                     return False;
-                  end if;
-               end loop;
+               Prepare_Lookahead;
+               Closing := Lookahead (Index).Closing;
+               return Closing /= 0 and then Closing < Natural (Wall)
+                 and then Ahead (Tok.Token_Index (Closing + 1) - Index)
+                   = Closed_By;
             end Starts_Destructuring;
 
             function After_Selectors return Tok.Token_Kind is
@@ -2833,21 +2819,8 @@ package body Landin.Syntax.Parser is
             --  by `:=`, begins a destructuring binding.  Read as a call of
             --  the line above it could never derive, because a call is no
             --  place and nothing assigns one.
-            function Opens_Destructuring return Boolean is
-            begin
-               if Peek /= Tok.Left_Paren or else not Begins_Line (Index) then
-                  return False;
-               end if;
-               Prepare_Lookahead;
-               declare
-                  Closing : constant Natural := Lookahead (Index).Closing;
-               begin
-                  return Closing /= 0
-                    and then Closing < Natural (Last)
-                    and then Tok.Kind (From, Tok.Token_Index (Closing + 1))
-                      = Tok.Colon_Equal;
-               end;
-            end Opens_Destructuring;
+            function Opens_Destructuring return Boolean
+              is (Begins_Line (Index) and then Starts_Destructuring);
 
             procedure Note_Line_Fact
               (Node : Node_Id;
@@ -8260,16 +8233,23 @@ package body Landin.Syntax.Parser is
                end;
             end Parse_Condition;
 
-            --  destructuring_binding ::= "(" destructured_field
-            --    ("," destructured_field)* ")" ":=" expression [0990]
-            --  destructured_field ::= identifier (":" (identifier | "_"))?
-            --                       | "_"
-            function Parse_Destructuring return Node_Id is
+            --  A field pattern can occur at the head of a binding, or
+            --  nested in either another field pattern or a case payload.
+            --  Only the head has an expression of its own.
+            function Parse_Destructuring
+              (Context : Pattern_Context := Binding_Head) return Node_Id
+            is
                Start  : constant Landin.Source.Span := Here;
                Fields : Slot_Vectors.Vector;
                Value  : Node_Id := No_Node;
                Kept   : Boolean;
             begin
+               if Too_Deep (Start) then
+                  return (if Context = Binding_Head
+                          then Add (Error_Statement, Start)
+                          else No_Node);
+               end if;
+               Depth := Depth + 1;
                Advance;
                loop
                   if Peek = Tok.Underscore then
@@ -8289,37 +8269,71 @@ package body Landin.Syntax.Parser is
                         Field_Name : constant Landin.Source.Names.Name_Id :=
                           Named_Here;
                         Local : Node_Id := No_Node;
-                        Local_Name : Landin.Source.Names.Name_Id := Field_Name;
-                        Local_At : Landin.Source.Span := At_Field;
                      begin
                         Advance;
-                        if Peek = Tok.Colon then
+                        if Peek /= Tok.Colon then
+                           Local := Add
+                             (Of_Kind  => (if Context = Match_Field
+                                           then Match_Binding
+                                           else Destructured_Name),
+                              At_Token => At_Field,
+                              Named    => Field_Name);
+                        else
                            Advance;
                            if Peek = Tok.Underscore then
                               Advance;
-                              Local_Name := Landin.Source.Names.No_Name;
+                           elsif Context = Match_Field then
+                              Local := Parse_Payload_Pattern;
+                           elsif Peek = Tok.Left_Paren then
+                              Local := Parse_Destructuring (Binding_Field);
+                           elsif Peek = Tok.Identifier
+                             and then Ahead (1) in Tok.Left_Paren | Tok.Dot
+                           then
+                              --  Keep the Landin form through D261:
+                              --  deleting the case name would leave a
+                              --  field pattern on a variant part.
+                              Complain
+                                (Item    => Syn.Name_Expected,
+                                 Where   => Here,
+                                 Message => "Landin writes case tests in"
+                                            & " `match` arms",
+                                 Note    => "[1820]: a binding cannot test"
+                                            & " a case. Use `match` to"
+                                            & " handle each possible case");
+                              Advance;
+                              while Peek = Tok.Dot loop
+                                 Advance;
+                                 exit when Peek /= Tok.Identifier;
+                                 Advance;
+                              end loop;
+                              if Peek = Tok.Left_Paren then
+                                 Advance;
+                                 Resync_Parentheses;
+                              end if;
                            elsif Peek = Tok.Identifier then
-                              Local_At := Here;
-                              Local_Name := Named_Here;
+                              Local := Add
+                                (Of_Kind  => Destructured_Name,
+                                 At_Token => Here,
+                                 Named    => Named_Here);
+                              Advance;
+                           elsif Peek in Tok.Reserved_Word then
+                              Complain
+                                (Item    => Syn.Name_Expected,
+                                 Where   => Here,
+                                 Message => Keyword_As_Name,
+                                 Note    => Longer_Spelling);
                               Advance;
                            else
                               Complain
                                 (Item    => Syn.Name_Expected,
                                  Where   => Here,
-                                 Message => "a renamed result field needs a"
-                                            & " local name or `_`",
-                                 Note    => "[0990]: binding is by result"
-                                            & " name, optionally renamed");
-                              Local_Name := Landin.Source.Names.No_Name;
+                                 Message => "a field needs a name, a nested"
+                                            & " field pattern or `_`",
+                                 Note    => "[0990]: bind a field by name"
+                                            & " or select its fields as in"
+                                            & " `point: (x, y)`");
+                              Resync (List_Anchor);
                            end if;
-                        end if;
-
-                        if Local_Name /= Landin.Source.Names.No_Name then
-                           Local := Add
-                             (Of_Kind  => Destructured_Name,
-                              At_Token => Local_At,
-                              Extent   => Local_At,
-                              Named    => Local_Name);
                         end if;
                         Fields.Append
                           (Add
@@ -8333,10 +8347,9 @@ package body Landin.Syntax.Parser is
                      Complain
                        (Item    => Syn.Name_Expected,
                         Where   => Here,
-                        Message => "a result binding names a returned field"
+                        Message => "a field pattern names a field"
                                    & " or writes `_`",
-                        Note    => "[0990]: result destructuring binds by"
-                                   & " name, never by position");
+                        Note    => "[0990]: select fields by name");
                      Resync (List_Anchor);
                      exit;
                   end if;
@@ -8347,22 +8360,22 @@ package body Landin.Syntax.Parser is
 
                Kept := Expect
                  (Wanted  => Tok.Right_Paren,
-                  Message => "a result binding closes its names with `)`",
-                  Note    => "[0990]: a result binding names the returned"
-                             & " fields it keeps in parentheses, `_` for the"
-                             & " rest, then `:=` and the call",
+                  Message => "a field pattern closes with `)`",
+                  Note    => "[0990]: write the selected fields in"
+                             & " parentheses",
                   Related => Start,
                   Because => "opened here");
                pragma Unreferenced (Kept);
+               Depth := Depth - 1;
 
-               if Expect
-                 (Wanted  => Tok.Colon_Equal,
-                  Message => "a result binding reads its value after `:=`",
-                  Note    => "[0990]: a result binding names the returned"
-                             & " fields it keeps in parentheses, `_` for the"
-                             & " rest, then `:=` and the call",
-                  Related => Start,
-                  Because => "this result binding")
+               if Context = Binding_Head
+                 and then Expect
+                   (Wanted  => Tok.Colon_Equal,
+                    Message => "a binding reads its value after `:=`",
+                    Note    => "[0990]: follow the field pattern with"
+                               & " `:=` and the source value",
+                    Related => Start,
+                    Because => "this field pattern")
                then
                   Value := Parse_Expression;
                end if;
@@ -8377,6 +8390,104 @@ package body Landin.Syntax.Parser is
                      Children => Head & To_List (Fields));
                end;
             end Parse_Destructuring;
+
+            --  A bare payload name binds.  Parentheses after a name
+            --  distinguish a case test, even when it has no payload.
+            function Parse_Payload_Pattern return Node_Id is
+               Start : constant Landin.Source.Span := Here;
+               Mode  : Parameter_Convention := Implicit_In;
+               Leaf  : Node_Id;
+            begin
+               if Peek = Tok.Left_Paren then
+                  return Parse_Destructuring (Match_Field);
+               elsif Peek = Tok.Identifier
+                 and then Ahead (1) in Tok.Left_Paren | Tok.Dot
+               then
+                  declare
+                     Label : constant Node_Id :=
+                       Parse_Qualified_Reference (Name_Reference);
+                     Bindings : Slot_Vectors.Vector;
+                  begin
+                     if Peek = Tok.Left_Paren then
+                        Parse_Payload_Patterns
+                          (Start, Bindings, Nested => True);
+                     else
+                        Complain
+                          (Item    => Syn.Token_Expected,
+                           Where   => After_Previous,
+                           Message => "a nested case needs parentheses",
+                           Note    => "[1210]: write `case_name()` for a"
+                                      & " case with no payload");
+                     end if;
+                     return Add
+                       (Of_Kind  => Match_Arm,
+                        At_Token => Start,
+                        Extent   => Join (Start, After_Previous),
+                        Children => [Label, No_Node] & To_List (Bindings));
+                  end;
+               elsif Peek = Tok.Kw_Inout then
+                  Mode := Inout_Convention;
+                  Advance;
+               elsif Peek = Tok.Kw_Sink then
+                  Mode := Sink_Convention;
+                  Advance;
+               end if;
+
+               if Peek /= Tok.Identifier then
+                  Complain
+                    (Item    => Syn.Name_Expected,
+                     Where   => Here,
+                     Message => "a payload binding needs a name",
+                     Note    => "[1220]: bind a payload by name, with"
+                                & " `inout` before one the arm writes and"
+                                & " `sink` before one it consumes");
+                  Resync (List_Anchor);
+                  return No_Node;
+               end if;
+               Leaf := Add
+                 (Of_Kind    => Match_Binding,
+                  At_Token   => Here,
+                  Named      => Named_Here,
+                  Mutable    => Mode = Inout_Convention,
+                  Convention => Mode);
+               Advance;
+               return Leaf;
+            end Parse_Payload_Pattern;
+
+            procedure Parse_Payload_Patterns
+              (At_Case  : Landin.Source.Span;
+               Bindings : in out Slot_Vectors.Vector;
+               Nested   : Boolean)
+            is
+               Pattern : Node_Id;
+               Kept    : Boolean;
+            begin
+               if Too_Deep (At_Case) then
+                  return;
+               end if;
+               Depth := Depth + 1;
+               Advance;
+               if not Nested or else Peek /= Tok.Right_Paren then
+                  loop
+                     Pattern := Parse_Payload_Pattern;
+                     exit when Pattern = No_Node;
+                     Bindings.Append (Pattern);
+                     exit when Peek /= Tok.Comma;
+                     Advance;
+                  end loop;
+               end if;
+               Kept := Expect
+                 (Wanted  => Tok.Right_Paren,
+                  Message => "payload bindings end with `)`",
+                  Note    => "D78: an arm binds its case's payload"
+                             & " by position in parentheses, a name"
+                             & " for each field, `inout` before one"
+                             & " it writes",
+                  Related => At_Case,
+                  Because => "this match arm");
+               pragma Unreferenced (Kept);
+               Depth := Depth - 1;
+            end Parse_Payload_Patterns;
 
             ------------------------------------------------------------
             --  Functions                                        [1800]
@@ -12160,6 +12271,8 @@ package body Landin.Syntax.Parser is
                            | Tok.Kw_Unchecked | Tok.Kw_Try
                   then
                      return True;
+                  elsif Starts_Destructuring then
+                     return True;
                   elsif Peek = Tok.Underscore then
                      return Ahead (1) = Tok.Equal;
                   elsif Peek /= Tok.Identifier then
@@ -12374,68 +12487,8 @@ package body Landin.Syntax.Parser is
                      end if;
 
                      if Peek = Tok.Left_Paren then
-                        Advance;
-                        loop
-                           declare
-                              Mutable : Boolean := False;
-                              Convention : Parameter_Convention :=
-                                Implicit_In;
-                              At_Name : Landin.Source.Span;
-                              Bound   : Landin.Source.Names.Name_Id;
-                           begin
-                              --  [1220]: a pattern binding carries a
-                              --  convention; D433 admits `sink` beside
-                              --  `inout`.
-                              if Peek = Tok.Kw_Inout then
-                                 Mutable := True;
-                                 Convention := Inout_Convention;
-                                 Advance;
-                              elsif Peek = Tok.Kw_Sink then
-                                 Convention := Sink_Convention;
-                                 Advance;
-                              end if;
-
-                              if Peek /= Tok.Identifier then
-                                 Complain
-                                   (Item    => Syn.Name_Expected,
-                                    Where   => Here,
-                                    Message => "a payload binding needs a"
-                                               & " name",
-                                    Note    => "D78: an arm binds its case's"
-                                               & " payload by position in"
-                                               & " parentheses, a name for"
-                                               & " each field, `inout`"
-                                               & " before one it writes"
-                                               & " and `sink` before one it"
-                                               & " consumes");
-                                 Resync (List_Anchor);
-                                 exit;
-                              end if;
-
-                              At_Name := Here;
-                              Bound := Named_Here;
-                              Advance;
-                              Bindings.Append
-                                (Add (Of_Kind  => Match_Binding,
-                                      At_Token => At_Name,
-                                      Named    => Bound,
-                                      Mutable  => Mutable,
-                                      Convention => Convention));
-                           end;
-
-                           exit when Peek /= Tok.Comma;
-                           Advance;
-                        end loop;
-
-                        Kept := Expect
-                          (Wanted  => Tok.Right_Paren,
-                           Message => "payload bindings end with `)`",
-                           Note    => "D78: an arm binds its case's payload"
-                                      & " by position in parentheses, a name"
-                                      & " for each field, `inout` before one"
-                                      & " it writes",
-                           Related => At_Case,
-                           Because => "this match arm");
+                        Parse_Payload_Patterns
+                          (At_Case, Bindings, Nested => False);
                      end if;
 
                      Kept := Expect
@@ -12460,6 +12513,7 @@ package body Landin.Syntax.Parser is
                                   | Tok.Kw_Break | Tok.Kw_Continue
                                   | Tok.Kw_Unchecked
                                   | Tok.Kw_Loop | Tok.Kw_While | Tok.Kw_For
+                          or else Starts_Destructuring
                           or else
                             (Peek = Tok.Kw_Try and then Ahead (1) = Tok.Kw_For)
                           or else
@@ -12928,6 +12982,31 @@ package body Landin.Syntax.Parser is
 
             function Parse_Primary return Node_Id is
                At_Item : constant Landin.Source.Span := Here;
+               --  [1210] may take a variant part of a computed struct.
+               Match_Root : constant Boolean :=
+                 Index > 1 and then Tok.Kind (From, Index - 1) = Tok.Kw_Match;
+
+               function Call_Subject (Called : Node_Id) return Node_Id;
+               function Call_Subject (Called : Node_Id) return Node_Id is
+               begin
+                  Refuse_Any_Index;
+                  if Match_Root and then Peek = Tok.Dot
+                    and then Ahead (1) = Tok.Identifier
+                  then
+                     Advance;
+                     declare
+                        Part : constant Node_Id :=
+                          Add (Member_Selection, Here,
+                               Extent => Join (At_Item, Here),
+                               Children => [Called], Named => Named_Here);
+                     begin
+                        Advance;
+                        return Part;
+                     end;
+                  end if;
+                  Refuse_Selection_Of_A_Call;
+                  return Called;
+               end Call_Subject;
             begin
                if Starts_Written_Conversion then
                   return Parse_Written_Conversion;
@@ -13732,11 +13811,6 @@ package body Landin.Syntax.Parser is
                   begin
                      Advance;
 
-                     --  A call is its own production [1820] and nothing
-                     --  selects from one, so only the index is refused
-                     --  here: routing a call through the selection loop
-                     --  would make `size().x` derive where the grammar
-                     --  spells no rule for it.
                      if Peek = Tok.Left_Paren and then not Opens_Destructuring
                      then
                         declare
@@ -13748,9 +13822,7 @@ package body Landin.Syntax.Parser is
                            if Leads then
                               Note_Line_Fact (Called, Continues_Line, Opener);
                            end if;
-                           Refuse_Any_Index;
-                           Refuse_Selection_Of_A_Call;
-                           return Called;
+                           return Call_Subject (Called);
                         end;
                      end if;
 
@@ -13796,12 +13868,7 @@ package body Landin.Syntax.Parser is
                                     Note_Line_Fact
                                       (Called, Continues_Line, Opener);
                                  end if;
-                                 --  A qualified call is a call as much as
-                                 --  `g()` is: nothing indexes or selects
-                                 --  from its result.
-                                 Refuse_Any_Index;
-                                 Refuse_Selection_Of_A_Call;
-                                 return Called;
+                                 return Call_Subject (Called);
                               end;
                            end if;
                            return Selected;

@@ -1,0 +1,6 @@
+representation: type = struct
+    count: i32
+end representation
+
+--- A value whose fields are private to this module.
+public value: type = representation

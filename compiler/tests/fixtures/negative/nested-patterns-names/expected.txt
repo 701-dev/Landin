@@ -1,0 +1,10 @@
+error[L0200]: `a` is declared twice in one scope
+  --> ../tests/fixtures/negative/nested-patterns-names/main.ldn:23:36
+   |
+23 |         branch((kind: left((x: a), a))): _ = a
+   |                                    ^
+  --> ../tests/fixtures/negative/nested-patterns-names/main.ldn:23:32
+   |
+23 |         branch((kind: left((x: a), a))): _ = a
+   |                                ^ the declaration that keeps the name
+  = note: [1850]: only an inner scope may shadow an outer name, and these are one scope

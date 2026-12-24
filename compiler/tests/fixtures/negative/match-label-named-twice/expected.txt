@@ -8,7 +8,7 @@ error[L0311]: this atom is matched twice
 17 |         north, south, north: n = 1
    |         ^^^^^ first matched here
   = note: [0640]: an exhaustive match names each atom at most once
-error[L0311]: this variant case is matched twice
+error[L0311]: this match covers `dot` twice
   --> ../tests/fixtures/negative/match-label-named-twice/program.ldn:25:9
    |
 25 |         dot: n = 1
@@ -17,4 +17,4 @@ error[L0311]: this variant case is matched twice
    |
 23 |         point, dot: n = 0
    |                ^^^ first matched here
-  = note: D77: an exhaustive match names each case exactly once
+  = note: D7739: each case path must match exactly one arm

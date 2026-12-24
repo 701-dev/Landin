@@ -4185,13 +4185,25 @@ frame escape and a writable view of immutable input. Candidate gate run
 
 ### R34.70 — Destructuring and matching
 
-Status: planned
+Status: complete
 Depends on: R34.10
 
 Extend existing field bindings and variant matches to nested patterns.
 
 Exit evidence: check single evaluation, exhaustive coverage, redundant
 arms, payload mutation and consumption on each control-flow path.
+
+Done: D7739 extends field bindings and case arms to nested patterns. The
+fixtures check one evaluation, copies of mutable results, disjoint and
+exhaustive tag paths, payload writes and consumption on each path. They
+distinguish independent siblings from live aliases and preserve D134's
+computed copy. A second match of the same subject cannot replace a live
+element's array or hide a frame address written through another name.
+The same writes through a slice or pointer are still missed, as before
+(SR-1278). An immutable named result is bound without a copy. Repeated
+fields and names are refused, and a binding that tests a case is sent to
+`match`. A result binding named `from` now gets the keyword diagnostic
+and a usable name (SR-3849).
 
 ### R34.80 — Variants and optional values
 

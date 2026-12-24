@@ -944,7 +944,9 @@ put back when a rename fails, `--check`
   about 22 bytes of Cortex-M0 code an atom of the set (D4218-D4221).
 - **Matching and places.** A match's `_ (rest):` arm binds the atoms no
   other arm named, and `ptr (sink p):` consumes the matched place.
-  Destructured results are local places, and an assignment on every edge
+  Field bindings can take apart nested structs. Variant arms can test
+  inner tags and bind writable leaves, with overlap and missing paths
+  checked across arms (D7739). Destructured results are local places, and an assignment on every edge
   leaving a loop holds after it. An `inout` payload binding needs a
   writable matched value (D1085), and a loop may replace a variant beside
   the match that reads its payload (D1112). A whole array parameter or

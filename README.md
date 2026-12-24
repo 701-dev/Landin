@@ -317,11 +317,11 @@ run records and what CI checks for each target.
 
 ### Language, library and tooling
 
-- **The enabled language:** integers through 128 bits, functions, aggregates and variants, declared
-  failures with `else` and `try`, `defer` and `undo`, generics and concepts
-  with static or `any` dispatch, local origin and escape checks, directory
-  modules, atomics, volatile access and packed register images, and
-  stackful fibres on every native target.
+- **The enabled language:** integers through 128 bits, functions, aggregates,
+  nested field and variant patterns, declared failures with `else` and `try`,
+  `defer` and `undo`, generics and concepts with static or `any` dispatch, local
+  origin and escape checks, directory modules, atomics, volatile access and
+  packed register images, and stackful fibres on every native target.
 - **The library,** in five namespaces: `core`, `strings`, `numeric`,
   `hosted` and `platform`. The table under this list says what they hold.
 - **The C boundary:** each native hosted target's C application binary
@@ -377,7 +377,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R34.20 — Wide integers (planned).**
+**Next roadmap item: R34.40 — Fixed point and decimal (planned).**
 
 ## Questions, bugs and ideas
 

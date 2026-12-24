@@ -2742,27 +2742,25 @@ package body Landin.Stages.Checking.Flow is
                              Syn.Nth_Match_Arm (Of_Tree, Node, Arm);
                            Branch : Assigned_Set := Incoming;
                            Branch_Edges : Edge_Facts;
+
+                           procedure Bind (Leaf : Syn.Node_Id);
+
+                           procedure Bind (Leaf : Syn.Node_Id) is
+                              Id : constant Res.Declaration_Id :=
+                                Declaration_At (Syn.Source_Of (Of_Tree), Leaf);
+                           begin
+                              Reset_Binding (Of_Tree, Leaf, Branch);
+                              if Syn.Convention_Of (Of_Tree, Leaf)
+                                   = Syn.Sink_Convention
+                                and then Id /= Res.No_Declaration
+                              then
+                                 Sink_Subjects.Include
+                                   (Id, Syn.Match_Subject (Of_Tree, Node));
+                              end if;
+                           end Bind;
                         begin
-                           for Position in
-                             1 .. Syn.Match_Binding_Count (Of_Tree, This)
-                           loop
-                              declare
-                                 Binding : constant Syn.Node_Id :=
-                                   Syn.Nth_Match_Binding
-                                     (Of_Tree, This, Position);
-                                 Id : constant Res.Declaration_Id :=
-                                   Declaration_At
-                                     (Syn.Source_Of (Of_Tree), Binding);
-                              begin
-                                 if Syn.Convention_Of (Of_Tree, Binding)
-                                      = Syn.Sink_Convention
-                                   and then Id /= Res.No_Declaration
-                                 then
-                                    Sink_Subjects.Include
-                                      (Id, Syn.Match_Subject (Of_Tree, Node));
-                                 end if;
-                              end;
-                           end loop;
+                           Syn.For_Each_Pattern_Binding
+                             (Of_Tree, This, Bind'Access);
                            Flow_Block
                              (Of_Tree, Syn.Body_Of (Of_Tree, This),
                               Result, Syn.Origin (Of_Tree, Node),
@@ -3637,25 +3635,20 @@ package body Landin.Stages.Checking.Flow is
                      end;
 
                   when Syn.Destructuring_Binding =>
-                     Flow_Expression
-                       (Of_Tree, Syn.Destructured_Value (Of_Tree, Item),
-                        Result, State, Step, Initializer_Source);
-                     for Position in
-                       1 .. Syn.Destructured_Field_Count (Of_Tree, Item)
-                     loop
-                        declare
-                           Field : constant Syn.Node_Id :=
-                             Syn.Nth_Destructured_Field
-                               (Of_Tree, Item, Position);
+                     declare
+                        procedure Reset (Leaf : Syn.Node_Id);
+
+                        procedure Reset (Leaf : Syn.Node_Id) is
                         begin
-                           for Slot in 1 .. Syn.Slot_Count (Of_Tree, Field)
-                           loop
-                              Reset_Binding
-                                (Of_Tree, Syn.Slot (Of_Tree, Field, Slot),
-                                 State);
-                           end loop;
-                        end;
-                     end loop;
+                           Reset_Binding (Of_Tree, Leaf, State);
+                        end Reset;
+                     begin
+                        Flow_Expression
+                          (Of_Tree, Syn.Destructured_Value (Of_Tree, Item),
+                           Result, State, Step, Initializer_Source);
+                        Syn.For_Each_Pattern_Binding
+                          (Of_Tree, Item, Reset'Access);
+                     end;
 
                   when Syn.Assignment =>
                      if Landin.Checking.Type_Of
