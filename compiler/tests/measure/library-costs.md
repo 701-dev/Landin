@@ -163,6 +163,74 @@ bytes of flash out of 32,768, including startup and vectors. This
 measures a direct property filter. The regex image pair above includes
 the pattern compiler.
 
+## Regex against the Rust crate and rebar's rows, 2026-12-24
+
+The regex part of `scripts/library_costs.py`, new in this run, timed
+`strings/regex` on the tree of `c47b92fb6` against the Rust `regex` crate
+1.13.2 (rustc 1.97.1), RE2 2025-11-05 and PCRE2 10.47 with its JIT off
+and on. It ran on core 9 of the Cortex-X925 workstation, five runs a
+side, with the debug compiler building at `speed`. The machine built the
+compiler in a temporary Git repository, recorded as `171d7ef1`. The run
+is the [regex run](library-runs/2026-12-24-regex-arm64/report.md). The
+workstation's 1-minute load was 1.16 before and 1.25 after. An earlier
+run of `1f4b2aea2` was stopped unfinished when review changed the
+programs. No x86-64 run was made.
+
+All 76 pairs agreed exactly, at the small size before timing and at the
+stated one. Each search's checksum holds every match's place, and the
+replacement's holds its last rep's whole text. Times are microseconds per
+rep. Every haystack is about one mebibyte, so 1,000 µs is about
+1,050 MB/s. Each multiple is Landin's time over the reference's. The
+part's mean, the primary one, is against Rust alone.
+
+| Operation | Landin µs | Rust µs | × Rust | × RE2 | × PCRE2 | × PCRE2 JIT |
+|---|---:|---:|---:|---:|---:|---:|
+| `regex-compile` | 15.2 | 86.3 | 0.18 | 1.84 | 9.42 | 1.30 |
+| `regex-variants` | 15,456 | 2,817 | 5.49 | 1.26 | 0.10 | 0.39 |
+| `regex-ip` | 1,274 | 718 | 1.78 | 0.48 | 0.39 | 1.73 |
+| `regex-captures` | 1,670 | 2,418 | 0.69 | 0.39 | 0.17 | 1.56 |
+| `regex-level` | 1,078 | 356 | 3.03 | 1.08 | 1.83 | 7.20 |
+| `regex-replace` | 4,333 | 4,440 | 0.98 | 0.43 | 1.16 | 2.28 |
+| `regex-script` | 3,173 | 2,183 | 1.45 | 1.16 | 0.30 | 1.10 |
+| `rebar-literal-en` | 58.8 | 30 | 1.96 | 1.31 | 0.79 | 2.42 |
+| `rebar-literal-casei-en` | 2,048 | 107 | 19.20 | 1.48 | 1.35 | 2.51 |
+| `rebar-literal-ru` | 1,707 | 30.9 | 55.29 | 0.84 | 0.38 | 58.43 |
+| `rebar-literal-casei-ru` | 1,725 | 97.5 | 17.70 | 1.26 | 0.24 | 67.83 |
+| `rebar-alternation-en` | 652 | 102 | 6.42 | 0.46 | 0.91 | 0.75 |
+| `rebar-alternation-casei-en` | 1,779 | 363 | 4.90 | 1.25 | 0.30 | 1.11 |
+| `rebar-alternation-ru` | 1,746 | 117 | 14.89 | 1.25 | 0.15 | 2.21 |
+| `rebar-alternation-casei-ru` | 1,760 | 459 | 3.84 | 1.25 | 0.09 | 0.57 |
+| `rebar-words-en` | 20,820 | 8,033 | 2.59 | 1.09 | 2.37 | 4.94 |
+| `rebar-words-ru` | 131,903 | 48,126 | 2.74 | 10.05 | 14.02 | 31.78 |
+| `rebar-letters-ru` | 4,247 | 2,748 | 1.55 | 1.12 | 0.52 | 1.68 |
+| `rebar-capture-en` | 1,796 | 135 | 13.26 | 1.26 | 1.15 | 3.38 |
+| geometric mean | | | 3.65 | 1.11 | 0.65 | 2.89 |
+
+Landin compiles the four log patterns in 15.2 µs, 0.18 of the Rust
+crate's time. Rust is fastest wherever a literal can be searched for
+first. Landin takes about 1,700 µs over the Russian prose for the plain
+literal, the case-insensitive literal and both alternations alike. It
+takes 2,048 µs for its case-insensitive English literal and 58.8 µs for
+the plain one. Rust takes 31 µs for the Russian literal and
+107 µs for the English case-insensitive one. The 55.29 and 19.20
+multiples are the largest of the part. `rebar-capture-en`, 13.26×, has
+the surnames as a literal suffix. Against RE2 the part's mean is 1.11×
+and only `rebar-words-ru` is far off, 10.05×. RE2 there matches a class
+of letters, marks, digits and connectors and needs no `\b`. PCRE2's
+interpreter is slower than Landin on 12 of the 19 operations.
+
+The size programs compile and match one ASCII pattern. The figures are
+allocated bytes, `.text` in parentheses. Rust's programs link the C
+library dynamically, so their figures leave it out. Landin's include
+everything.
+
+| measurement | arm64 |
+|---|---:|
+| Landin, lean options | 233,412 (227,916) |
+| Landin, default options | 299,564 (236,900) |
+| Rust `regex`, `default-features = false` and `std` | 536,998 (385,672) |
+| Rust `regex`, default features | 1,341,486 (619,880) |
+
 ## Earlier leading costs and whose they are
 
 The operations at the head of the 2026-12-19 list, with what pays each

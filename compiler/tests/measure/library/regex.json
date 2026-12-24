@@ -52,7 +52,7 @@
     {
      "name": "regex-compile@pcre2",
      "program": "c",
-     "reference": "PCRE2 10.47 pcre2_compile (PCRE2_UTF | PCRE2_UCP), its JIT off (the interpreter): the fair comparison",
+     "reference": "PCRE2 10.47 pcre2_compile (PCRE2_UTF), its JIT off (the interpreter): the fair comparison",
      "compare": "exact"
     },
     {
