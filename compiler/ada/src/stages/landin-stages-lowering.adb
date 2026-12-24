@@ -11172,6 +11172,22 @@ package body Landin.Stages.Lowering is
                                    (Landin.Checking.Atom_Set_Of
                                       (Types.all, Means))
                                  else IR.No_Atom_Set));
+                        elsif Held = Ty.Atom_Value
+                          and then Alias_Path (Alias)'Length > 0
+                        then
+                           --  As for an explicit member selection, carry
+                           --  the atom set on the reached scalar address.
+                           --  An address slot or a whole array has no
+                           --  aggregate field run to supply it to a load.
+                           declare
+                              Address : constant IR.Storage :=
+                                Addressed_Storage
+                                  (Lower_Stored_Place (Of_Tree, Node, Scope),
+                                   Neutral_Value_Shape (Of_Tree, Node), Site);
+                           begin
+                              return IR.Emit_Load_Indirect
+                                (Unit.all, Filling, Address.Address, Site);
+                           end;
                         end if;
                         case Alias.Source.Kind is
                            when IR.Module_Datum =>
