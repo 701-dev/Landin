@@ -3914,7 +3914,14 @@ package body Landin.Stages.Checking.References is
                     Right (Right.Last_Index - Offset + 1);
                   I, J : Ty.Magnitude;
                begin
-                  if L.Which /= R.Which
+                  if L.Which /= 0 and then R.Which /= 0
+                    and then L.Which /= R.Which
+                  then
+                     --  Two cases of one variant are never live together,
+                     --  and the live case cannot be replaced while it is
+                     --  held, so the other case's arm cannot run on it.
+                     return True;
+                  elsif L.Which /= R.Which
                     or else (L.Which = 0 and then
                                (Syn.Kind (Tree, L.Node) = Syn.Match_Arm
                                 or else Syn.Kind (Tree, R.Node)
@@ -4062,6 +4069,9 @@ package body Landin.Stages.Checking.References is
             --  can be placed above or beside the live case. Paths from
             --  different places keep the base check of the subject.
             Comparable : Boolean := False;
+            --  How many steps below the shared place the store lies. Only
+            --  what lies below it, past a tested case, can be replaced.
+            Depth : Natural := 0;
          begin
             if Direct /= 0 and then Root /= Syn.No_Node then
                declare
@@ -4071,6 +4081,7 @@ package body Landin.Stages.Checking.References is
                begin
                   Comparable :=
                     Base /= Syn.No_Node and then Same_Path (Root, Base);
+                  Depth := Natural (Written.Last_Index);
                   if Comparable and then Separate_Paths (Written, Held) then
                      return False;
                   end if;
@@ -4082,25 +4093,40 @@ package body Landin.Stages.Checking.References is
             --  A second match can name and replace a struct that this
             --  arm only inspected. Check the owners of the fields above
             --  each tested case, then the original subject expression.
-            for Step of Held loop
-               if Step.Which /= 0 then
-                  Below_Case := True;
-               elsif Below_Case and then Whole_Array then
-                  --  A whole array store replaces every element, even
-                  --  when a different match supplied the array name.
-                  --  Paths from different places stay with the base check.
-                  if Comparable
-                    and then Step.Position = 0
-                    and then Syn.Kind (Tree, Step.Node) = Syn.Element_Index
+            for Index in Held.First_Index .. Held.Last_Index loop
+               declare
+                  Step : constant Pattern_Step := Held (Index);
+                  --  The step's depth below the shared place; a field or
+                  --  case step names its owner, one step further up.
+                  Level : constant Natural :=
+                    Natural (Held.Last_Index - Index + 1);
+                  Owner : constant Natural :=
+                    (if Syn.Kind (Tree, Step.Node) = Syn.Element_Index
+                     then Level else Level - 1);
+               begin
+                  if Step.Which /= 0 then
+                     if Owner >= Depth then
+                        Below_Case := True;
+                     end if;
+                  elsif Below_Case and then Whole_Array then
+                     --  A whole array store replaces every element, even
+                     --  when a different match supplied the array name.
+                     --  Paths from different places stay with the base check.
+                     if Comparable
+                       and then Step.Position = 0
+                       and then Syn.Kind (Tree, Step.Node) = Syn.Element_Index
+                       and then Level > Depth
+                     then
+                        return True;
+                     end if;
+                  elsif Below_Case and then Comparable
+                    and then Owner >= Depth
+                    and then Nominal = Landin.Checking.Nominal_Of
+                      (Types.all, Tree, Step.Node)
                   then
                      return True;
                   end if;
-               elsif Below_Case and then Comparable
-                 and then Nominal = Landin.Checking.Nominal_Of
-                   (Types.all, Tree, Step.Node)
-               then
-                  return True;
-               end if;
+               end;
             end loop;
          end;
          if Whole_Array then

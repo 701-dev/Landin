@@ -323,6 +323,59 @@ indexed: (i: usize) -> (n: i32) =
     n = score(rows[i])
 end indexed
 
+holder: type = struct
+    n: i32
+    arr: [2]i32
+end holder
+
+bin: type = struct
+    tag: variant held: (h: holder) | loose: (pair: [2]i32) end tag
+end bin
+
+inside_the_payload: (inout bins: [2]bin) -> (code: i32) =
+    code = 1
+    match bins[0].tag
+        loose: code = 2
+        held(h): begin
+            match bins[0].tag
+                loose: code = 3
+                held(inout again): again.arr = zeroed
+            end match
+            code = h.n
+        end
+    end match
+end inside_the_payload
+
+the_payload_itself: (inout bins: [2]bin) -> (code: i32) =
+    code = 1
+    match bins[1].tag
+        held: code = 2
+        loose(pair): begin
+            match bins[1].tag
+                held: code = 3
+                loose(inout again): again = [42, 0]
+            end match
+            code = pair[0]
+        end
+    end match
+end the_payload_itself
+
+the_other_case: (inout bins: [2]bin, i: usize, j: usize) -> (code: i32) =
+    code = 1
+    match bins[i].tag
+        loose: code = 2
+        held(h): begin
+            match bins[j].tag
+                held: code = 3
+                loose(inout pair): pair = zeroed
+            end match
+            code = h.n
+        end
+    end match
+end the_other_case
+
+mut bins: [2]bin = [(tag: held(h: holder(n: 42, arr: [1, 2]))), (tag: loose(pair: [7, 7]))]
+
 public main: () -> (code: i32) =
     mut t: tree = make()
     match t.tag
@@ -369,7 +422,10 @@ public main: () -> (code: i32) =
     if sibling_by_address(shelved) <> 42 or apart_in_a_view(shelves) <> 42 then
         code = 0
     end if
-    if upper_by_address(stacked) <> 42 then
+    if upper_by_address(stacked) <> 42 or inside_the_payload(bins) <> 42 then
+        code = 0
+    end if
+    if the_payload_itself(bins) <> 42 or the_other_case(bins, 0, 1) <> 42 then
         code = 0
     end if
     if atom_field() <> 42 or siblings() <> 42 or indexed(1) <> 6 then
