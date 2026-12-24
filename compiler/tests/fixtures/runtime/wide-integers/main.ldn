@@ -1,3 +1,6 @@
+compiler.assert(sizeof u128 == 16 and alignof u128 == alignof u64)
+compiler.assert(sizeof i128 == 16 and alignof i128 == alignof u64)
+
 maximum: u128 = 340282366920938463463374607431768211455
 minimum: i128 = -170141183460469231731687303715884105728
 wrapped: u128 = maximum +% 1
