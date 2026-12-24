@@ -454,7 +454,7 @@ class LibraryDocumentation(unittest.TestCase):
 
     INPUTS = ["core", "hosted", "platform", "numeric", "strings", "docs/library.md", "docs/site",
               "compiler/tests", "environments/cortex-m/probes",
-              "examples"]
+              "scripts/crypto/peripherals/devices", "examples"]
 
     def test_the_real_library_is_documented(self):
         self.assertEqual(checked(checker.check_library_documentation,

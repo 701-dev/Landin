@@ -10,6 +10,8 @@ sys.path.insert(0, str(ROOT / 'environments/boards'))
 import timing
 import bundle
 import common
+sys.path.append(str(ROOT / 'scripts'))
+import lane_refine  # noqa: E402
 
 DEVICES = ('rp2040', 'rp2350_hazard3', 'stm32h753', 'esp32', 'esp32s3', 'esp32c3', 'esp32c5')
 
@@ -38,7 +40,7 @@ def build(refine, output, board):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--refine', type=Path, required=True)
+    lane_refine.argument(parser)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--board', choices=(*DEVICES, 'rp2350'), action='append')
     args = parser.parse_args()
