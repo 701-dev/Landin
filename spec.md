@@ -1875,9 +1875,10 @@ is not a value the compiler holds, and it is refused as the construct it is rath
 than as a type error [1830]. A compiler fact the build holds [1500] is known as
 well: a module image may read a bool or integer fact, or an atom fact compared
 with one of its atoms, as the value configuration found. Ordinary integer `+`,
-`-`, `*`, `/` and `%` in a module image fold in the signed range from `-(2**64 -
-1)` through `2**64 - 1`, independently of the host and destination width. Every
-intermediate must fit that fold range; the final image must fit its declared or
+`-`, `*`, `/` and `%` in a module image fold with a sign and a magnitude of
+at most `2**128 - 1` for operations on `u128` or `i128`, and `2**64 - 1` for
+all narrower operations, independently of the host. Every intermediate must
+fit that fold range. The final image must fit its declared or
 inferred integer type. Thus a module binding `value: u8 = 200 + 100 - 100` holds
 200 even though its intermediate 300 does not fit u8. Its individually written
 literals still need their ordinary type context. A fold beyond the kernel range or
@@ -1934,7 +1935,7 @@ false for a bool. The assigned-before-use rule [0080] [1910] does not apply at
 module level. So 'mut counter: u32' is module state a function updates, and
 reading it before anything writes it reads zero rather than being refused.
 
-Decisions: D136, D162, D167, D175, D202, D224, D302, D437.
+Decisions: D136, D162, D167, D175, D202, D224, D302, D437, D7659.
 
 ### [1970] The first hosted path has one entry shape
 

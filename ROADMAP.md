@@ -4081,13 +4081,20 @@ ABI rules remain unchanged. Gate run 51476949448 passed.
 
 ### R34.20 — Wide integers
 
-Status: active
+Status: complete
 Depends on: R34.10
 
 Add `u128` and `i128` with literal, conversion, arithmetic and layout rules.
 
 Exit evidence: compare boundary arithmetic with arbitrary precision,
 check overflow diagnostics and test ABI support or explicit refusal per target.
+
+Done: D7659 adds contextual 128-bit integers with checked conversions,
+arithmetic and internal calls. Boundary products and quotients agree with
+arbitrary precision. Fixtures check overflow, narrowing and the C boundary.
+Compile-time alignment now agrees with stored values. Trimming trailing blank
+lines in grammar blocks restored room for rules without rewrapping prose
+(`SR-3916`).
 
 ### R34.30 — Reduced precision
 

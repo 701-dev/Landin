@@ -274,7 +274,8 @@ class Inventory(unittest.TestCase):
             self.assertIn(expected, wording)
         self.assertEqual({how for _, how in wording},
                          {"boundary", "withdrawn", "transferred"})
-        self.assertEqual(len(self.inputs["refusals"]), 19)
+        self.assertNotIn(("0150", "transferred"), wording)
+        self.assertEqual(len(self.inputs["refusals"]), 18)
 
     def test_a_standing_the_body_does_not_write_is_unreadable(self):
         #  The table says what a refusal is and the Report body writes the
