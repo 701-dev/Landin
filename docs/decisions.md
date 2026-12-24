@@ -285,6 +285,7 @@ them.
 | [D435](decisions/D435.md) | A module array's elements may be selected-case images |
 | [D2175](decisions/D2175.md) | An atom set naming one member twice is warned about |
 | [D2179](decisions/D2179.md) | The refusals say how a union of atom sets is split |
+| [D7739](decisions/D7739.md) | Follow named fields and positional payloads in one pattern |
 
 ## LIFETIME, ESCAPE AND ALLOCATION
 

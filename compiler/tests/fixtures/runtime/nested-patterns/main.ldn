@@ -1,0 +1,75 @@
+point: type = struct
+    x: i32
+    y: i32
+end point
+
+child: type = struct
+    kind: variant
+        left: (at: point, weight: i32) |
+        right
+    end kind
+end child
+
+tree: type = struct
+    tag: variant
+        leaf |
+        branch: (node: child)
+    end tag
+end tree
+
+mut calls: i32 = 0
+
+make: () -> (value: tree) =
+    calls += 1
+    value.tag = branch(node: child(kind: left(at: point(x: 1, y: 2), weight: 3)))
+end make
+
+consume: (sink x: i32) -> none =
+end consume
+
+score: (value: tree) -> (n: i32) =
+    n = 0
+    mut spare: i32 = 9
+    match value.tag
+        leaf: n = 1
+        branch((kind: left((x: a, y: b), w))): begin
+            consume(spare)
+            spare = a + b + w
+        end
+        branch((kind: right())): begin
+            consume(spare)
+            spare = 8
+        end
+    end match
+    n += spare
+end score
+
+coordinates: () -> (at: point, weight: i32) =
+    at = (x: 2, y: 3)
+    weight = 5
+end coordinates
+
+public main: () -> (code: i32) =
+    mut t: tree = make()
+    match t.tag
+        leaf: _ = 0
+        branch((kind: left((x: inout a), w))): a += w
+        branch((kind: right())): _ = 0
+    end match
+    code = score(t)
+    t.tag = branch(node: child(kind: right))
+    code += score(t)
+    t.tag = leaf
+    code += score(t)
+    match make().tag
+        leaf: code = 0
+        branch((kind: left((x, y), w))): code += x + y + w
+        branch((kind: right())): code = 0
+    end match
+    mut pair: point = (x: 7, y: 9)
+    (x: saved) := pair
+    pair.x = 0
+    code += saved + calls
+    (at: (x: first, y: second), weight) := coordinates()
+    code += first + second - weight
+end main

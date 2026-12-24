@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: nested fields copy once and case paths test tags before updating the selected payload
+constructs: 0420, 0680, 0910, 0990, 1210, 1220, 1910
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

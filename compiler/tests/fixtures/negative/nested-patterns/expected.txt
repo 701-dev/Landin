@@ -1,0 +1,66 @@
+error[L0312]: this match has no arm for `branch.right`
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:24:11
+   |
+24 |     match t.tag
+   |           ^^^^^
+  = note: cover every nested case path
+error[L0311]: this variant case is matched twice
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:34:9
+   |
+34 |         branch((kind: right())): _ = 1
+   |         ^^^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:33:9
+   |
+33 |         branch(whole): _ = whole
+   |         ^^^^^^ first matched here
+  = note: D77: an exhaustive match names each case exactly once
+error[L0333]: this field is selected twice
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:41:35
+   |
+41 |         branch((kind: left((x: a, x: b), w))): _ = a
+   |                                   ^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:41:28
+   |
+41 |         branch((kind: left((x: a, x: b), w))): _ = a
+   |                            ^^^^^^^^^^^^ this pattern
+  = note: select distinct addressable fields by name and bind each case's payload in declaration order
+error[L0303]: this `inout` binding would write the matched value, which may not be written
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:49:38
+   |
+49 |         branch((kind: left((x: inout a), w))): a += w
+   |                                      ^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:47:11
+   |
+47 |     match t.tag
+   |           ^ the matched value, which is read-only here
+  = note: [1900]/D1085: an `inout` payload binding needs what an assignment to the payload needs: a mutable binding, a named return, an `inout` parameter or a `mut` reference; bind it without `inout` to read it
+error[L0302]: this place was consumed by `sink` and has not been assigned again
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:64:9
+   |
+64 |     _ = spare
+   |         ^^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:62:34
+   |
+62 |         branch((kind: right())): consume(spare)
+   |                                  ^^^^^^^^^^^^^^ consumed here
+  = note: [0910]: a sunk place is dead until assignment
+error[L0315]: this may replace a variant while its payload storage is still in use
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:71:13
+   |
+71 |             t.tag = leaf
+   |             ^^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:70:29
+   |
+70 |         branch((kind: left((x), w))): begin
+   |                             ^ the live payload alias or derived view
+  = note: D78/D85: payload aliases refer to the selected case's storage
+error[L0315]: this may replace a variant while its payload storage is still in use
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:84:37
+   |
+84 |                 branch(inout node): node.kind = right
+   |                                     ^^^^^^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:81:29
+   |
+81 |         branch((kind: left((x), w))): begin
+   |                             ^ the live payload alias or derived view
+  = note: D78/D85: payload aliases refer to the selected case's storage

@@ -837,13 +837,11 @@ a module binding are ordinary fields of the selected value. An index or slice
 selection [0570] binds the same way and for the same reason, and takes what a
 selection named: `a[i]`, `a.b[i]` and `a[lower..<upper]` are all written there.
 The two range spellings are retained separately so inclusive and half-open upper
-bounds are checked before an address is formed. Neither form derives from a call,
-because nothing selects from one and nothing indexes one either; [1830] refuses
-both as a recorded boundary and names the route, a name bound to the result. A `[`
+bounds are checked before an address is formed. Outside [1810]'s match subject,
+neither form derives from a call. Bind its result before selecting or indexing. A `[`
 that begins a line after a call or a parenthesis therefore cannot continue it, and
 begins what follows. A call may consume that complete selection as its callee,
-which is how a function-valued field is called; the call itself still cannot be
-selected or indexed. A conversion's callee is a name or a written type [0310]. A
+which is how a function-valued field is called; the same restriction applies to its result. A conversion's callee is a name or a written type [0310]. A
 written conversion remains one primary, so its result has that same restriction on
 selection, indexing and another call. Named conversions still use the ordinary
 call production. A written conversion's type is [1790]'s type syntax, with its
@@ -1075,7 +1073,23 @@ match [1210] is an exhaustive tag selection over a variant part [0680] or an
 exhaustive atom-set selection [0640]; [1870] gives the pointer union's. A variant
 subject is one directly selected variant part and each case arm carries one
 statement or one expression; a bare `begin` block makes a multi-statement arm. A
-case arm may bind the case's payload fields by position. An `if`, a `match`, and a
+case arm may bind the case's payload fields by position.
+
+A variant subject may also select a part directly from a call, as in
+`match make().kind`. Evaluate the subject once, retaining a computed
+struct in a temporary. Test tags from the outside in before binding any
+names. A payload pattern selects all positions or omits them all. A field
+list selects by name as in [0990]. A nested case always takes parentheses,
+empty to ignore its payload. Each reachable combination of tags must match
+exactly one arm. A name or an omitted field imposes no tag test, so an arm
+for a whole case overlaps every more specific arm for that case. No variant
+takes a wildcard arm. All leaves share the arm's scope. Each `inout` leaf
+requires writable storage and updates it in place. Every enclosing case
+must survive the leaf's last use [1910]. D433's `sink` remains confined to
+the pointer union's `ptr` binding. Consumption in an arm applies on every
+path from that arm until the place is assigned again.
+
+An `if`, a `match`, and a
 bare `begin` block retain their statement forms and also occupy expression
 positions under [1820]. Used as a statement, one takes no value from its branches,
 so a branch, an `elsif` or `else` arm, a `match` arm or the block itself, that
@@ -1234,13 +1248,17 @@ if          ::= "if" condition "then" block
                 ("elsif" condition "then" block)*
                 ("else" block)?
                 "end" "if"
-match       ::= "match" expression match_arm+ "end" "match"
+match       ::= "match" match_subject match_arm+ "end" "match"
+match_subject ::= expression | indexed "(" (arguments | labeled_arguments)? ")" "." identifier
 match_arm   ::= (match_label | "_")
                 ("(" match_binding ("," match_binding)* ")")?
                 ":" (statement | expression)
               | match_label ("," match_label)+ ":" (statement | expression)
 match_label ::= declaration_reference | "ptr"
 match_binding ::= ("inout" | "sink")? identifier
+                | "(" match_field ("," match_field)* ")"
+                | declaration_reference "(" (match_binding ("," match_binding)*)? ")"
+match_field ::= identifier (":" (match_binding | "_"))? | "_"
 unchecked   ::= "unchecked" "begin" block "end" "unchecked"
 bare_block  ::= "begin" block "end"
 labeled_block ::= identifier ":" "begin" block "end" identifier
@@ -1249,7 +1267,7 @@ place       ::= indexed
 ```
 
 Decisions: D77, D78, D159, D160, D165, D178, D179, D180, D181, D182, D183, D184,
-D187, D199, D225, D234, D244, D430, D1651, D1652, D2048. Diagnostics: L0348.
+D187, D199, D225, D234, D244, D430, D1651, D1652, D2048, D7739. Diagnostics: L0348.
 
 ### [1900] What may be written, and what may not
 
@@ -1430,7 +1448,8 @@ value_statement ::= binding | destructuring_binding | assignment
                   | if | match | bare_block | labeled_block
 destructuring_binding ::= "(" destructured_field
                           ("," destructured_field)* ")" ":=" expression
-destructured_field ::= identifier (":" (identifier | "_"))? | "_"
+destructured_field ::= identifier (":" (identifier | "_" | field_pattern))? | "_"
+field_pattern ::= "(" destructured_field ("," destructured_field)* ")"
 
 ```
 
@@ -1509,7 +1528,10 @@ a function.
 A whole multiple result may initialize an inferred local, be selected by field, be
 assigned to a mutable inferred local of the same named structural shape, or cross
 a control-expression join. A destructuring binding evaluates its source once and
-selects fields by return name in any written order. A bare name binds a local of
+selects fields by name in any written order. Its source may also be an ordinary
+struct, copied once. A selected struct can itself be taken apart by name.
+Each list selects visible, addressable fields at most once. All local names
+in the pattern must differ. A binding cannot test a case. A bare name binds a local of
 the same name; `field: local` renames it; `field: _` ignores that field; and one
 bare `_` explicitly ignores every unbound field. Unmentioned fields are also
 ignored, as [0990]'s one-field example requires. An unknown or repeated field and

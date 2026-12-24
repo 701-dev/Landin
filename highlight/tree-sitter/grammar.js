@@ -570,7 +570,9 @@ module.exports = grammar({
     ),
     destructured_field: $ => choice(
       '_',
-      seq(field('name', $._declaration_name), optional(seq(':', choice($.identifier, '_')))),
+      seq(field('name', $._declaration_name), optional(seq(':', choice(
+        $.identifier, '_', seq('(', commaSep1($.destructured_field), ')'),
+      )))),
     ),
     assignment_statement: $ => prec.right(100, seq(
       field('left', $.place),
@@ -594,7 +596,10 @@ module.exports = grammar({
       'end', 'if',
     ))),
     match_expression: $ => prec.dynamic(4, seq(
-      'match', field('value', $._expression), repeat1($.match_arm), 'end', 'match',
+      'match', field('value', choice(
+        $._expression,
+        seq($.indexed_expression, '(', optional(choice($.arguments, $.labeled_arguments)), ')', '.', $.identifier),
+      )), repeat1($.match_arm), 'end', 'match',
     )),
     // D405: an arm names one case, which may bind its payload, or several
     // without bindings; `_` is never one of several.
@@ -606,7 +611,14 @@ module.exports = grammar({
       )),
       ':', field('body', choice($._statement, $._expression)),
     ),
-    match_binding: $ => seq(optional(choice('inout', 'sink')), field('name', $._declaration_name)),
+    match_binding: $ => choice(
+      seq(optional(choice('inout', 'sink')), field('name', $._declaration_name)),
+      seq('(', commaSep1($.pattern_field), ')'),
+      seq($.declaration_reference, '(', optional(commaSep1($.match_binding)), ')'),
+    ),
+    pattern_field: $ => choice(
+      '_', seq($._declaration_name, optional(seq(':', choice('_', $.match_binding)))),
+    ),
     bare_block: $ => prec.dynamic(4, seq('begin', optional($.block), 'end')),
     // D234: a labelled bare block is left by a `break` naming it.
     labeled_block: $ => prec.dynamic(4, seq(

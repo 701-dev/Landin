@@ -8309,6 +8309,13 @@ package body Landin.Syntax.Parser is
                                  At_Token => Here,
                                  Named    => Named_Here);
                               Advance;
+                           elsif Peek in Tok.Reserved_Word then
+                              Complain
+                                (Item    => Syn.Name_Expected,
+                                 Where   => Here,
+                                 Message => Keyword_As_Name,
+                                 Note    => Longer_Spelling);
+                              Advance;
                            else
                               Complain
                                 (Item    => Syn.Name_Expected,
@@ -12968,6 +12975,31 @@ package body Landin.Syntax.Parser is
 
             function Parse_Primary return Node_Id is
                At_Item : constant Landin.Source.Span := Here;
+               --  [1210] may take a variant part of a computed struct.
+               Match_Root : constant Boolean :=
+                 Index > 1 and then Tok.Kind (From, Index - 1) = Tok.Kw_Match;
+
+               function Call_Subject (Called : Node_Id) return Node_Id;
+               function Call_Subject (Called : Node_Id) return Node_Id is
+               begin
+                  Refuse_Any_Index;
+                  if Match_Root and then Peek = Tok.Dot
+                    and then Ahead (1) = Tok.Identifier
+                  then
+                     Advance;
+                     declare
+                        Part : constant Node_Id :=
+                          Add (Member_Selection, Here,
+                               Extent => Join (At_Item, Here),
+                               Children => [Called], Named => Named_Here);
+                     begin
+                        Advance;
+                        return Part;
+                     end;
+                  end if;
+                  Refuse_Selection_Of_A_Call;
+                  return Called;
+               end Call_Subject;
             begin
                if Starts_Written_Conversion then
                   return Parse_Written_Conversion;
@@ -13772,11 +13804,6 @@ package body Landin.Syntax.Parser is
                   begin
                      Advance;
 
-                     --  A call is its own production [1820] and nothing
-                     --  selects from one, so only the index is refused
-                     --  here: routing a call through the selection loop
-                     --  would make `size().x` derive where the grammar
-                     --  spells no rule for it.
                      if Peek = Tok.Left_Paren and then not Opens_Destructuring
                      then
                         declare
@@ -13788,9 +13815,7 @@ package body Landin.Syntax.Parser is
                            if Leads then
                               Note_Line_Fact (Called, Continues_Line, Opener);
                            end if;
-                           Refuse_Any_Index;
-                           Refuse_Selection_Of_A_Call;
-                           return Called;
+                           return Call_Subject (Called);
                         end;
                      end if;
 
@@ -13836,12 +13861,7 @@ package body Landin.Syntax.Parser is
                                     Note_Line_Fact
                                       (Called, Continues_Line, Opener);
                                  end if;
-                                 --  A qualified call is a call as much as
-                                 --  `g()` is: nothing indexes or selects
-                                 --  from its result.
-                                 Refuse_Any_Index;
-                                 Refuse_Selection_Of_A_Call;
-                                 return Called;
+                                 return Call_Subject (Called);
                               end;
                            end if;
                            return Selected;

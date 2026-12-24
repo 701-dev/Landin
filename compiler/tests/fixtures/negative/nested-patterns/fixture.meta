@@ -1,0 +1,9 @@
+class: negative
+summary: nested case coverage and payload aliases respect both enclosing tags and each consumed path
+program: main.ldn
+codes: L0312, L0311, L0333, L0303, L0302, L0315, L0315
+constructs: 0910, 0990, 1210, 1220, 1910
+targets: linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
+expect: expected.txt
+args: ../tests/fixtures/negative/nested-patterns/main.ldn
+status: 1

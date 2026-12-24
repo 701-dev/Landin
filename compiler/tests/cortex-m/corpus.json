@@ -4959,6 +4959,9 @@
     "runtime/negative-right-shift-traps": {
       "mode": "execute"
     },
+    "runtime/nested-patterns": {
+      "mode": "execute"
+    },
     "runtime/nested-scalar-array-stores": {
       "mode": "execute"
     },

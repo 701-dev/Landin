@@ -946,6 +946,11 @@ The call runs once. When you take the result apart, you can pick names in
 any order, leave some out, or rename one after `:`. `_` says that you ignore
 the rest on purpose.
 
+You can take a struct apart this way too. If `coordinates()` returns a
+point named `at` and a weight, `(at: (x: a, y: b), weight) := coordinates()`
+gives you three locals, `a`, `b` and `weight`. They hold copies. To choose
+between cases, use `match` [1210].
+
 A whole result can also be the value of an `if`, `match` or block when every
 branch gives the same names and types.
 
@@ -2316,6 +2321,23 @@ end area_and_corners
   that share what an arm runs are listed on that arm.
 - A number has no identity to name, so you compare it with `if` and
   `elsif` instead of matching it.
+
+An arm can look inside a payload. Here a branch holds a node whose
+`kind` is either `left` with a point and a weight, or `right`:
+
+```landin
+match t.tag
+    leaf: _ = 0
+    branch((kind: left((x: inout a), w))): a += w
+    branch((kind: right())): _ = 0
+end match
+```
+
+The two branch arms cover different cases. Replacing either with
+`branch(node)` would cover both and overlap the other arm. The write
+updates the point in `t`. Both tags must stay put until the last use of
+`a`. For a read, you can also match `make().tag` directly. The call runs
+once, even if several arms inspect its result.
 
 ### [1220] Writing into a matched payload
 
