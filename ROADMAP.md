@@ -4122,7 +4122,7 @@ test partial vectors and inspect generated instructions and code size.
 
 ### R34.60 — Strided multidimensional views
 
-Status: planned
+Status: active
 Depends on: R34.10
 
 Generalize slices to checked shapes and strides while preserving origins
