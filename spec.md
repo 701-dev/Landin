@@ -475,7 +475,13 @@ selects the target's C record rules, `layout(c, packed)` C's byte-packed record
 and `layout(packed)` a register image of bits [0750] [0730]. In a variant part
 [0680], selecting a bare case writes only its tag, and selecting a case with
 fields zeroes that case's fields and then writes those given; the bytes of
-inactive cases and of padding are unspecified afterwards [0690]. A struct
+inactive cases and of padding are unspecified afterwards [0690]. An optional value
+is a struct template with a variant part, one bare case and one case carrying the
+value; it takes no keyword, shorthand or built-in type, and an instance is laid
+out exactly as the same struct written without formals, tag first, at every depth
+of nesting. No case borrows a bit of its payload, so a present value is never
+confused with an absent one, and an optional pointer [0480] held as the payload
+keeps its own word beside the tag. A struct
 literal's trailing `of v` fills every field the literal did not name: a fill other
 than `zeroed` needs an omitted field and one exact type for all of them, and is
 evaluated once, after the named values [0720].
@@ -573,7 +579,7 @@ text_name     ::= "utf8" | "utf16" | "cstring"
 ```
 
 Decisions: D74, D135, D136, D137, D145, D147, D189, D216, D438, D1260, D1321,
-D1340, D1656, D1663. Diagnostics: L0338.
+D1340, D1656, D1663, D7880. Diagnostics: L0338.
 
 ### [1795] Type aliases and declared identities
 
@@ -587,7 +593,15 @@ parameter, result or payload list, never a type declaration, so `(` after `type 
 begins a function type and nothing has to look past its `)` to tell the two apart.
 Without formals its identity is this declaration's empty-actual instance. With
 formals, each fully applied normalized actual tuple is a distinct instance of this
-declaration; an alias of either keeps that same identity. Every alias chain has to
+declaration; an alias of either keeps that same identity. No instance holds itself
+by value, through any number of fields, payloads, array elements and templates. An
+instance may hold another instance of its own template by value when that instance
+is part of its own actuals, as `optional(optional(i64))` holds `optional(i64)`: the
+inner one is smaller, so the nesting ends. A template whose body reaches an
+application of itself by value, directly or through another template's field,
+payload or array element, is refused, since every instance would need another;
+an application in a function type or a phantom actual lays out nothing and
+stays allowed. Every alias chain has to
 reach a scalar type, atom set, fixed array, function type or struct body. A chain
 that comes back to an alias in the chain reaches no type and is refused at that
 declaration. A declared type name is an ordinary declared name, so one declaration
@@ -653,7 +667,7 @@ variant_case     ::= identifier (":" "(" payload_field
 payload_field    ::= identifiers ":" declared_type
 ```
 
-Decisions: D15, D137, D1657, D1661. Diagnostics: L0696.
+Decisions: D15, D137, D1657, D1661, D7879. Diagnostics: L0313, L0696.
 
 ### [1870] The kernel's types, and what each of them holds
 

@@ -1,0 +1,6 @@
+class: negative
+summary: D7879 still refuses a template whose body nests a larger instance of itself through another template, although an instance held in its own actuals may nest
+constructs: 0670, 0710, 1350, 1795
+program: program.ldn
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+codes: L0313

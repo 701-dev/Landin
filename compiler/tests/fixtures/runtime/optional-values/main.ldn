@@ -1,0 +1,172 @@
+import core/iter
+import hosted/sql
+
+--  D7880: an optional value is a generic struct with a variant part.
+--  runtime/optional-layout compares its layout with the struct by hand.
+optional: type (item: type) = struct
+    state: variant
+        absent |
+        some: (value: item)
+    end state
+end optional
+
+--  A driver with three rows: NULL, zero, then a busy database.
+fake: type = struct
+    rows: i32
+end fake
+
+prepare: (self: fake, source: []u8) -> (s: sql.statement) ! sql.failure =
+    s = (handle: 1, owner: 1, started: false, row: false)
+end prepare
+
+bind: (self: fake, inout s: sql.statement, position: usize,
+       item: sql.value, bytes: []u8) -> none ! sql.failure =
+end bind
+
+step: (self: fake, inout s: sql.statement) -> (row: bool) ! sql.failure =
+    fail sql.busy when s.handle == 3
+    row = i32(s.handle) <= self.rows
+    s.row = row
+    s.started = true
+end step
+
+column: (self: fake, s: sql.statement, index: usize, into: []mut u8)
+        -> (item: sql.value) ! sql.failure =
+    item = (tag: sql.integer, number: 0, fraction: 0.0, size: 0)
+    if s.handle == 1 then
+        item.tag = sql.missing
+    end if
+end column
+
+finish: (self: fake, inout s: sql.statement) -> none ! sql.failure =
+end finish
+
+transact: (self: fake, change: sql.action) -> none ! sql.failure =
+end transact
+
+active: (self: fake) -> (yes: bool) =
+    yes = false
+end active
+
+fake is sql.driver
+    (prepare: prepare, bind: bind, step: step, column: column,
+     finish: finish, transact: transact, active: active)
+
+--  The end of the rows is absent, a NULL column is some absent, a number
+--  is some some number, and a failed step stays a declared error.
+pull: (provider: type is sql.driver, db: provider, inout s: sql.statement)
+      -> (cell: optional(optional(i64))) ! sql.failure =
+    row := try provider.step(db, s)
+    cell.state = absent
+    if row then
+        mut buffer: [1]u8 = [of 0]
+        item := try provider.column(db, s, 0, buffer)
+        if item.tag == sql.missing then
+            cell.state = some(value: (state: absent))
+        else
+            cell.state = some(value: (state: some(value: item.number)))
+        end if
+    end if
+end pull
+
+--  1 for the end, 2 for NULL, 10 + n for a number.
+classify: (cell: optional(optional(i64))) -> (n: i64) =
+    match cell.state
+        absent: n = 1
+        some((state: absent())): n = 2
+        some((state: some(v))): n = 10 + v
+    end match
+end classify
+
+--  Each step takes the next row of the fake; handle counts the steps.
+read_rows: () -> (code: i64) ! sql.failure =
+    db: fake = (rows: 2)
+    mut s := try prepare(db, "select")
+    code = 0
+    cell := try pull(db, s)
+    code = code * 100 + classify(cell)
+    s.handle += 1
+    second := try pull(db, s)
+    code = code * 100 + classify(second)
+    s.handle = 5
+    third := try pull(db, s)
+    code = code * 100 + classify(third)
+end read_rows
+
+busy_row: () -> (code: i32) =
+    db: fake = (rows: 4)
+    mut s: sql.statement = (handle: 3, owner: 1, started: false, row: false)
+    code = 0
+    cell := pull(db, s) else begin
+        code = 7
+        return
+    end
+    code = i32(classify(cell))
+end busy_row
+
+--  [0480]'s optional pointer is one word with zero for its atom.  Wrapped
+--  in `optional`, an absent item and a present item holding that atom are
+--  apart.
+none_found: atom
+maybe_ptr: type = none_found | ptr mut i32
+
+mut target: i32 = 5
+
+--  Which items point at `target`; the others hold the atom.
+slots: type = struct
+    present: [3]bool
+end slots
+
+slots_first: (s: ptr slots) -> (c: usize) = c = 0 end slots_first
+slots_end: (s: ptr slots, c: usize) -> (yes: bool) =
+    yes = c == 3
+end slots_end
+slots_item: (s: ptr slots, c: usize) -> (v: maybe_ptr) =
+    v = none_found
+    if s.val.present[c] then
+        v = addr target
+    end if
+end slots_item
+slots_next: (s: ptr slots, c: usize) -> (c2: usize) =
+    c2 = c + 1
+end slots_next
+
+slots is iter.iterable
+    (cur: usize, item_type: maybe_ptr,
+     first: slots_first, at_end: slots_end, item: slots_item, next: slots_next)
+
+--  A pull adapter over the iterable's four entries.
+next_slot: (s: ptr slots, inout c: usize) -> (got: optional(maybe_ptr)) =
+    got.state = absent
+    if not slots_end(s, c) then
+        got.state = some(value: slots_item(s, c))
+        c = slots_next(s, c)
+    end if
+end next_slot
+
+walk_slots: () -> (code: i32) =
+    held: slots = (present: [false, true, false])
+    mut c := slots_first(addr held)
+    code = 0
+    loop do
+        got := next_slot(addr held, c)
+        match got.state
+            absent: begin
+                code = code * 10 + 1
+                break
+            end
+            some(m): match m
+                none_found: code = code * 10 + 2
+                ptr (p): code = code * 10 + p.val
+            end match
+        end match
+    end loop
+end walk_slots
+
+public main: () -> (code: i32) =
+    code = 1
+    rows := read_rows() else 0
+    if rows == 21001 and busy_row() == 7 and walk_slots() == 2521 then
+        code = 42
+    end if
+end main

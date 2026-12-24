@@ -3,7 +3,7 @@ error[L0312]: this match has no arm for `branch.right`
    |
 27 |     match t.tag
    |           ^^^^^
-  = note: cover every nested case path
+  = note: [1210]: each `.` steps into a case's payload; add an arm whose nested pattern names this path
 error[L0311]: this match covers `branch.right` twice
   --> ../tests/fixtures/negative/nested-patterns/main.ldn:37:9
    |

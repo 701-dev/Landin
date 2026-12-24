@@ -5298,6 +5298,15 @@
     "runtime/option-names-stay-in-their-module": {
       "mode": "execute"
     },
+    "runtime/optional-layout": {
+      "mode": "execute"
+    },
+    "runtime/optional-values": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/panic-require-reports-its-caller": {
       "mode": "execute"
     },

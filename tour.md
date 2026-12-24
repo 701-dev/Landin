@@ -4091,6 +4091,40 @@ An alias may be generic too, including a union of atom sets. An alias
 never makes a new type: `missing | ptr t` keeps the one-word optional
 pointer of [0480].
 
+A value that may be missing, of any type, is a generic struct with a
+variant part ([0680]). There is no keyword or shorthand for it: a module
+writes the template once and chooses its case names.
+
+```landin
+optional: type (item: type) = struct
+    state: variant
+        absent |
+        some: (value: item)
+    end state
+end optional
+```
+
+Nesting keeps the levels apart. Reading a database column, the end of
+the rows can be `absent`, a row whose column is NULL `some` holding
+`absent`, and a row holding a number `some` holding `some`. A match
+names each path with a nested pattern ([1210]), and leaving one out is
+refused:
+
+```landin
+column_value: (cell: optional(optional(i64))) -> (n: i64) =
+    match cell.state
+        absent: n = -1
+        some((state: absent())): n = 0
+        some((state: some(v))): n = v
+    end match
+end column_value
+```
+
+Each level costs its tag and the payload's alignment, laid out as the
+struct written by hand. No bit of the payload is borrowed, so wrapping
+[0480]'s optional pointer adds a word and keeps an absent item apart
+from a present one holding the atom.
+
 The fine print:
 
 - The compiler checks a generic type's template even if nothing applies
@@ -4099,7 +4133,9 @@ The fine print:
   ([1290]).
 - An unused or phantom parameter still distinguishes instances.
 - A struct may not contain itself by value, even through another
-  template.
+  template. An instance may hold a smaller instance of its own template
+  that its arguments supply, as `optional(optional(i64))` holds
+  `optional(i64)`.
 
 ### [1250] A conformance for a generic type
 

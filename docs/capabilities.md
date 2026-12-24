@@ -992,7 +992,10 @@ put back when a rename fails, `--check`
   with that conversion's checks (D1100). A routine's error set may be one of
   its type formals, `! failure_type`, which a call deduces from an argument
   as any formal and which a function type or a struct's field may write too
-  (D4278). Concepts carry a
+  (D4278). An instance may hold a smaller instance of its own template
+  from its actuals, so an optional value written as a generic struct with
+  a variant part nests, `optional(optional(i64))`, laid out as the struct
+  written by hand at every depth (D7879, D7880). Concepts carry a
   whole-program record of their conformances. Generic calls pass only the evidence
   their checked bodies use; direct and `any C` dispatch share table storage
   only when their layouts and entries match, and an `any C` call no

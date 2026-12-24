@@ -1119,7 +1119,9 @@ union case, keep one label and delete the other (D405).
 
 A match leaves a case unnamed [1210]. For a variant part, add an arm naming
 each missing case. For an atom set or pointer union, name the missing cases
-or put a `_:` arm last to cover them.
+or put a `_:` arm last to cover them. A nested path such as `some.absent` is
+the case `absent` inside the payload of `some` (D7739): add an arm whose
+pattern tests it, as `some((state: absent()))`.
 
 ```landin
 north: atom
@@ -1136,7 +1138,9 @@ end f
 ### L0313
 
 A struct holds itself by value, so its layout could never be finite (D137).
-Hold it through a pointer.
+Hold it through a pointer. An instance may still hold a smaller instance of
+its own template that its actuals supply, as `optional(optional(i64))` holds
+`optional(i64)` (D7879).
 
 ```landin
 node: type = struct
