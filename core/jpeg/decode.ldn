@@ -56,13 +56,15 @@ huffman: (inout t: tables, data: []u8, s: segment) -> none ! invalid =
 end huffman
 
 component: type = struct
-    dc: usize
-    ac: usize
-    quant: usize
+    dc_id: usize
+    ac_id: usize
+    quant: [64]i32
 end component
 
 scan: type = struct
     parts: [3]component
+    dc_off: [2]usize
+    ac_off: [2]usize
     across: usize
     down: usize
     interval: usize
@@ -106,11 +108,19 @@ parameters: (data: []u8, info: image) -> (result: scan) ! invalid | unsupported 
                 fail unsupported when data[field] <> data[part]
                 id := usize(data[field + 1])
                 fail invalid when id / 16 > 1 or id % 16 > 1
-                dc := t.dc[id / 16]
-                ac := t.ac[id % 16]
+                dc_id := id / 16
+                ac_id := id % 16
+                dc := t.dc[dc_id]
+                ac := t.ac[ac_id]
                 q := t.quant[usize(data[part + 2])]
                 fail invalid when dc == 0 or ac == 0 or q == 0
-                result.parts[c] = (dc: dc, ac: ac, quant: q)
+                result.dc_off[dc_id] = dc
+                result.ac_off[ac_id] = ac
+                result.parts[c].dc_id = dc_id
+                result.parts[c].ac_id = ac_id
+                for k in usize(0)..<64 do
+                    result.parts[c].quant[k] = i32(data[q + k])
+                end for
             end for
             return
         elsif s.kind == 0xee and s.stop - s.start >= 12 then
@@ -124,89 +134,276 @@ parameters: (data: []u8, info: image) -> (result: scan) ! invalid | unsupported 
     end loop
 end parameters
 
+-- 9-bit lookahead table: entry packs (length << 8) | symbol; 0 means
+-- length > 9 or no code. maxcode/valoffset/vals handle lengths 10..16.
+huff_table: type = struct
+    fast: [512]u16
+    maxcode: [17]i32
+    valoffset: [17]i32
+    vals: [256]u8
+end huff_table
+
+build_huff: (data: []u8, offset: usize) -> (h: huff_table) =
+    h = zeroed
+    mut code: usize = 0
+    mut idx: usize = 0
+    for length in usize(1)..<17 do
+        count := usize(data[offset + length - 1])
+        if count == 0 then
+            h.maxcode[length] = -1
+        else
+            h.valoffset[length] = i32(idx) - i32(code)
+            for j in usize(0)..<count do
+                _ = j
+                sym := data[offset + 16 + idx]
+                h.vals[idx] = sym
+                if length <= 9 then
+                    shift := 9 - length
+                    entry := u16((length << 8) | usize(sym))
+                    base := code << shift
+                    reps := usize(1) << shift
+                    for k in usize(0)..<reps do h.fast[base + k] = entry end for
+                end if
+                inc code
+                inc idx
+            end for
+            h.maxcode[length] = i32(code - 1)
+        end if
+        code = code << 1
+    end for
+end build_huff
+
 reader: type = struct
     at: usize
-    bits: usize
+    bits: u64
     left: usize
 end reader
 
-take: (inout r: reader, data: []u8, width: usize) -> (value: usize) ! invalid =
-    while r.left < width do
-        fail invalid when r.at == lenof data
-        byte := usize(data[r.at])
-        inc r.at
-        if byte == 255 then
-            fail invalid when r.at == lenof data or data[r.at] <> 0
+-- Pull entropy bytes until at least 57 bits are buffered, stopping before
+-- any unstuffed 0xff marker so boundary() sees it untouched.
+refill: (inout r: reader, data: []u8) -> none =
+    n := lenof data
+    while r.left <= 56 and r.at < n do
+        b := data[r.at]
+        if b == 255 then
+            break when r.at + 1 >= n or data[r.at + 1] <> 0
+            r.bits = (r.bits << 8) | 255
+            r.left += 8
+            r.at += 2
+        else
+            r.bits = (r.bits << 8) | u64(b)
+            r.left += 8
             inc r.at
         end if
-        r.bits = r.bits * 256 + byte
-        r.left += 8
     end while
-    r.left -= width
-    value = r.bits >> r.left
-    r.bits = r.bits & ((usize(1) << r.left) - 1)
-end take
+end refill
 
 boundary: (inout r: reader, data: []u8, expected: u8) -> none ! invalid =
-    fail invalid when r.bits <> (usize(1) << r.left) - 1
+    fail invalid when r.left >= 8
+    if r.left > 0 then
+        mask := (u64(1) << u64(r.left)) - 1
+        fail invalid when (r.bits & mask) <> mask
+    end if
     r.bits = 0
     r.left = 0
     fail invalid when try marker(data, r.at) <> expected
 end boundary
 
-symbol: (inout r: reader, data: []u8, table: usize) -> (v: usize) ! invalid =
-    mut offset: usize = 0
-    mut index := table + 16
-    for i in table..<table + 16 do
-        bit := try take(r, data, 1)
-        offset = offset * 2 + bit
-        count := usize(data[i])
-        if offset < count then
-            v = usize(data[index + offset])
+symbol_slow: (inout r: reader, data: []u8, h: ptr huff_table) -> (v: usize) ! invalid =
+    mut code: i32 = 0
+    for length in usize(1)..<17 do
+        if r.left == 0 then
+            refill(r, data)
+            fail invalid when r.left == 0
+        end if
+        dec r.left
+        bit := i32((r.bits >> u64(r.left)) & 1)
+        code = (code << 1) | bit
+        if code <= h.val.maxcode[length] then
+            v = usize(h.val.vals[usize(code + h.val.valoffset[length])])
             return
         end if
-        offset -= count
-        index += count
     end for
     fail invalid
-end symbol
+end symbol_slow
 
+decode_symbol: (inout r: reader, data: []u8, h: ptr huff_table) -> (v: usize) ! invalid =
+    if r.left < 16 then refill(r, data) end if
+    if r.left >= 9 then
+        entry := h.val.fast[usize((r.bits >> u64(r.left - 9)) & 511)]
+        if entry <> 0 then
+            r.left -= usize(entry >> 8)
+            v = usize(entry & 255)
+            return
+        end if
+    end if
+    v = try symbol_slow(r, data, h)
+end decode_symbol
+
+-- Read WIDTH bits (1..11) and sign-extend JPEG's magnitude coding.
 amplitude: (inout r: reader, data: []u8, width: usize) -> (v: i32) ! invalid =
-    bits := try take(r, data, width)
-    size := usize(1) << width
+    if r.left < width then
+        refill(r, data)
+        fail invalid when r.left < width
+    end if
+    r.left -= width
+    bits := usize((r.bits >> u64(r.left)) & ((u64(1) << u64(width)) - 1))
+    half := usize(1) << (width - 1)
     v = i32(bits)
-    if bits < size / 2 then v -= i32(size - 1) end if
+    if bits < half then v -= i32((half << 1) - 1) end if
 end amplitude
 
-expand: (inout r: reader, data: []u8, part: component, inout prior: i32, block: []mut i32)
+expand: (inout r: reader, data: []u8, dc_tab: ptr huff_table, ac_tab: ptr huff_table,
+         quant: ptr [64]i32, inout prior: i32, inout block: [64]i32, out: []mut u8)
         -> none ! invalid =
-    width := try symbol(r, data, part.dc)
-    prior += try amplitude(r, data, width)
+    width := try decode_symbol(r, data, dc_tab)
+    if width > 0 then prior += try amplitude(r, data, width) end if
     fail invalid when prior < -1024 or prior > 1023
-    block[0] = prior * i32(data[part.quant])
-    for i in usize(1)..<64 do block[i] = 0 end for
+    dc_coef := prior *% quant.val[0]
+    -- Peek first AC symbol; if EOB, the block is flat and skips IDCT.
+    first := try decode_symbol(r, data, ac_tab)
+    if first == 0 then
+        dc_val := clamp(((dc_coef +% 4) >> 3) +% 128)
+        for i in usize(0)..<64 do out[i] = dc_val end for
+        return
+    end if
+    block = zeroed
+    block[0] = dc_coef
     mut k: usize = 1
-    while k < 64 do
-        pair := try symbol(r, data, part.ac)
-        break when pair == 0
-        k += pair / 16
+    mut pair := first
+    mut bits := r.bits
+    mut left := r.left
+    loop do
+        k += pair >> 4
         fail invalid when k >= 64
-        -- ZRL has width zero and advances by sixteen places.
-        v := try amplitude(r, data, pair % 16)
-        block[zigzag[k]] = v * i32(data[part.quant + k])
+        s := pair & 15
+        if s > 0 then
+            if left < s then
+                r.bits = bits
+                r.left = left
+                refill(r, data)
+                bits = r.bits
+                left = r.left
+                fail invalid when left < s
+            end if
+            left -= s
+            raw := usize((bits >> u64(left)) & ((u64(1) << u64(s)) - 1))
+            half := usize(1) << (s - 1)
+            mut v := i32(raw)
+            if raw < half then v -= i32((half << 1) - 1) end if
+            block[zigzag[k]] = v *% quant.val[k]
+        end if
         inc k
-    end while
-    transform(block, true)
+        break when k >= 64
+        if left < 25 then
+            r.bits = bits
+            r.left = left
+            refill(r, data)
+            bits = r.bits
+            left = r.left
+        end if
+        if left >= 9 then
+            entry := ac_tab.val.fast[usize((bits >> u64(left - 9)) & 511)]
+            if entry <> 0 then
+                left -= usize(entry >> 8)
+                pair = usize(entry & 255)
+            else
+                r.bits = bits
+                r.left = left
+                pair = try symbol_slow(r, data, ac_tab)
+                bits = r.bits
+                left = r.left
+            end if
+        else
+            r.bits = bits
+            r.left = left
+            pair = try symbol_slow(r, data, ac_tab)
+            bits = r.bits
+            left = r.left
+        end if
+        break when pair == 0
+    end loop
+    r.bits = bits
+    r.left = left
+    idct(addr block, out)
 end expand
 
-rgb: (pixels: []mut u8, at: usize) -> none =
-    y := i32(pixels[at])
-    cb := i64(pixels[at + 1]) - 128
-    cr := i64(pixels[at + 2]) - 128
-    pixels[at] = clamp(y + rounded(91881 * cr, 65536))
-    pixels[at + 1] = clamp(y - rounded(22554 * cb + 46802 * cr, 65536))
-    pixels[at + 2] = clamp(y + rounded(116130 * cb, 65536))
-end rgb
+write_mcu_444: (y_buf: ptr [256]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
+                pixels: []mut u8, stride: usize, px: usize, py: usize) -> none =
+    for dy in usize(0)..<8 do
+        mut at := (py + dy) * stride + px * 3
+        src := dy * 8
+        for dx in usize(0)..<8 do
+            y := i32(y_buf.val[src + dx])
+            cb := i32(cb_buf.val[src + dx]) -% 128
+            cr := i32(cr_buf.val[src + dx]) -% 128
+            pixels[at] = clamp(y +% ((91881 *% cr +% 32768) >> 16))
+            pixels[at + 1] = clamp(y +% ((32768 -% 22554 *% cb -% 46802 *% cr) >> 16))
+            pixels[at + 2] = clamp(y +% ((116130 *% cb +% 32768) >> 16))
+            at += 3
+        end for
+    end for
+end write_mcu_444
+
+write_mcu_420: (y_buf: ptr [256]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
+                pixels: []mut u8, stride: usize, px: usize, py: usize) -> none =
+    for by in usize(0)..<2 do
+        for bx in usize(0)..<2 do
+            yb := (by * 2 + bx) * 64
+            base_off := (py + by * 8) * stride + (px + bx * 8) * 3
+            for dy in usize(0)..<8 do
+                mut at := base_off + dy * stride
+                y_off := yb + dy * 8
+                c_off := (by * 4 + (dy >> 1)) * 8 + bx * 4
+                for cx in usize(0)..<4 do
+                    cb := i32(cb_buf.val[c_off + cx]) -% 128
+                    cr := i32(cr_buf.val[c_off + cx]) -% 128
+                    rr := (91881 *% cr +% 32768) >> 16
+                    gg := (32768 -% 22554 *% cb -% 46802 *% cr) >> 16
+                    bb := (116130 *% cb +% 32768) >> 16
+                    y0 := i32(y_buf.val[y_off + cx * 2])
+                    pixels[at] = clamp(y0 +% rr)
+                    pixels[at + 1] = clamp(y0 +% gg)
+                    pixels[at + 2] = clamp(y0 +% bb)
+                    y1 := i32(y_buf.val[y_off + cx * 2 + 1])
+                    pixels[at + 3] = clamp(y1 +% rr)
+                    pixels[at + 4] = clamp(y1 +% gg)
+                    pixels[at + 5] = clamp(y1 +% bb)
+                    at += 6
+                end for
+            end for
+        end for
+    end for
+end write_mcu_420
+
+write_mcu_color_edge: (y_buf: ptr [256]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
+                       pixels: []mut u8, stride: usize, info: image,
+                       across: usize, down: usize, px: usize, py: usize) -> none =
+    for by in usize(0)..<down do
+        for bx in usize(0)..<across do
+            yb := (by * across + bx) * 64
+            for dy in usize(0)..<8 do
+                y_pos := py + by * 8 + dy
+                break when y_pos >= info.height
+                row := y_pos * stride
+                cy := (by * 8 + dy) / down
+                for dx in usize(0)..<8 do
+                    x_pos := px + bx * 8 + dx
+                    break when x_pos >= info.width
+                    cx := (bx * 8 + dx) / across
+                    y := i32(y_buf.val[yb + dy * 8 + dx])
+                    c_idx := cy * 8 + cx
+                    cb := i32(cb_buf.val[c_idx]) -% 128
+                    cr := i32(cr_buf.val[c_idx]) -% 128
+                    at := row + x_pos * 3
+                    pixels[at] = clamp(y +% ((91881 *% cr +% 32768) >> 16))
+                    pixels[at + 1] = clamp(y +% ((32768 -% 22554 *% cb -% 46802 *% cr) >> 16))
+                    pixels[at + 2] = clamp(y +% ((116130 *% cb +% 32768) >> 16))
+                end for
+            end for
+        end for
+    end for
+end write_mcu_color_edge
 
 --- Decode one 8-bit baseline scan to separate strided storage. Color
 --- accepts 1x1, 2x1, 1x2 or 2x2 luma with 1x1 chroma, expanded by nearest
@@ -215,15 +412,28 @@ public decode: (data: []u8, pixels: []mut u8, stride: usize) -> none ! invalid |
     info := try header(data)
     try layout(info, stride, lenof pixels)
     scan_info := try parameters(data, info)
+    mut dc_tabs: [2]huff_table = zeroed
+    mut ac_tabs: [2]huff_table = zeroed
+    for i in usize(0)..<2 do
+        if scan_info.dc_off[i] <> 0 then dc_tabs[i] = build_huff(data, scan_info.dc_off[i]) end if
+        if scan_info.ac_off[i] <> 0 then ac_tabs[i] = build_huff(data, scan_info.ac_off[i]) end if
+    end for
     mut r: reader = (at: scan_info.start, bits: 0, left: 0)
     mut prior: [3]i32 = zeroed
     mut block: [64]i32 = zeroed
+    mut y_buf: [256]u8 = zeroed
+    mut cb_buf: [64]u8 = zeroed
+    mut cr_buf: [64]u8 = zeroed
     mut restart: usize = 0
     mut count: usize = 0
-    width := scan_info.across * 8
-    height := scan_info.down * 8
+    across := scan_info.across
+    down := scan_info.down
+    width := across * 8
+    height := down * 8
     for my in usize(0)..<(info.height + height - 1) / height do
+        py := my * height
         for mx in usize(0)..<(info.width + width - 1) / width do
+            px := mx * width
             if scan_info.interval > 0 and count == scan_info.interval then
                 try boundary(r, data, u8(0xd0 + restart))
                 restart = (restart + 1) % 8
@@ -231,31 +441,52 @@ public decode: (data: []u8, pixels: []mut u8, stride: usize) -> none ! invalid |
                 count = 0
             end if
             inc count
-            -- Stage the components in the destination until Cr arrives.
-            for c in usize(0)..<info.channels do
-                mut sx := scan_info.across
-                mut sy := scan_info.down
-                if c == 0 then
-                    sx = 1
-                    sy = 1
-                end if
-                for by in usize(0)..<scan_info.down / sy do
-                    for bx in usize(0)..<scan_info.across / sx do
-                        try expand(r, data, scan_info.parts[c], prior[c], block)
-                        for dy in usize(0)..<8 * sy do
-                            y := my * height + by * 8 + dy
-                            break when y >= info.height
-                            for dx in usize(0)..<8 * sx do
-                                x := mx * width + bx * 8 + dx
-                                break when x >= info.width
-                                at := y * stride + x * info.channels
-                                pixels[at + c] = clamp(block[dy / sy * 8 + dx / sx] + 128)
-                                if c == 2 then rgb(pixels, at) end if
-                            end for
-                        end for
+            if info.channels == 1 then
+                try expand(r, data, addr dc_tabs[scan_info.parts[0].dc_id],
+                           addr ac_tabs[scan_info.parts[0].ac_id], addr scan_info.parts[0].quant,
+                           prior[0], block, y_buf[0..<64])
+                for dy in usize(0)..<8 do
+                    y_pos := py + dy
+                    break when y_pos >= info.height
+                    row := y_pos * stride + px
+                    src := dy * 8
+                    for dx in usize(0)..<8 do
+                        break when px + dx >= info.width
+                        pixels[row + dx] = y_buf[src + dx]
                     end for
                 end for
-            end for
+            else
+                mut yb: usize = 0
+                for by in usize(0)..<down do
+                    _ = by
+                    for bx in usize(0)..<across do
+                        _ = bx
+                        try expand(r, data, addr dc_tabs[scan_info.parts[0].dc_id],
+                                   addr ac_tabs[scan_info.parts[0].ac_id], addr scan_info.parts[0].quant,
+                                   prior[0], block, y_buf[yb..<yb + 64])
+                        yb += 64
+                    end for
+                end for
+                try expand(r, data, addr dc_tabs[scan_info.parts[1].dc_id],
+                           addr ac_tabs[scan_info.parts[1].ac_id], addr scan_info.parts[1].quant,
+                           prior[1], block, cb_buf)
+                try expand(r, data, addr dc_tabs[scan_info.parts[2].dc_id],
+                           addr ac_tabs[scan_info.parts[2].ac_id], addr scan_info.parts[2].quant,
+                           prior[2], block, cr_buf)
+                if py + height <= info.height and px + width <= info.width then
+                    if across == 1 and down == 1 then
+                        write_mcu_444(addr y_buf, addr cb_buf, addr cr_buf, pixels, stride, px, py)
+                    elsif across == 2 and down == 2 then
+                        write_mcu_420(addr y_buf, addr cb_buf, addr cr_buf, pixels, stride, px, py)
+                    else
+                        write_mcu_color_edge(addr y_buf, addr cb_buf, addr cr_buf, pixels, stride, info,
+                                             across, down, px, py)
+                    end if
+                else
+                    write_mcu_color_edge(addr y_buf, addr cb_buf, addr cr_buf, pixels, stride, info,
+                                         across, down, px, py)
+                end if
+            end if
         end for
     end for
     try boundary(r, data, 0xd9)

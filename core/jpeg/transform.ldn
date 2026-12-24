@@ -39,56 +39,254 @@ zigzag: [64]usize = [
     53, 60, 61, 54, 47, 55, 62, 63
 ]
 
--- Orthonormal DCT-II matrix in Q16. Row k is cos((2x+1)k*pi/16)/2,
--- with an additional factor of 1/sqrt(2) for the constant row.
-basis: [64]i64 = [
-    23170, 23170, 23170, 23170, 23170, 23170, 23170, 23170,
-    32138, 27246, 18205, 6393, -6393, -18205, -27246, -32138,
-    30274, 12540, -12540, -30274, -30274, -12540, 12540, 30274,
-    27246, -6393, -32138, -18205, 18205, 32138, 6393, -27246,
-    23170, -23170, -23170, 23170, 23170, -23170, -23170, 23170,
-    18205, -32138, 6393, 27246, -27246, -6393, 32138, -18205,
-    12540, -30274, 30274, -12540, -12540, 30274, -30274, 12540,
-    6393, -18205, 27246, -32138, 32138, -27246, 18205, -6393
-]
+-- Loeffler-Ligtenberg-Moschytz / IJG JDCT_ISLOW constants in Q13.
+fix_0_298: i32 = 2446
+fix_0_390: i32 = 3196
+fix_0_541: i32 = 4433
+fix_0_765: i32 = 6270
+fix_0_899: i32 = 7373
+fix_1_175: i32 = 9633
+fix_1_501: i32 = 12299
+fix_1_847: i32 = 15137
+fix_1_961: i32 = 16069
+fix_2_053: i32 = 16819
+fix_2_562: i32 = 20995
+fix_3_072: i32 = 25172
 
-rounded: (value: i64, scale: i64) -> (v: i32) =
-    if value < 0 then v = -i32((-value + scale / 2) / scale)
-    else v = i32((value + scale / 2) / scale)
+-- Rounded divide by 2^shift for quantized FDCT outputs (quant_step = 2).
+q2_shift: (value: i32, shift: i32, half: i32) -> (v: i32) =
+    if value < 0 then v = -(((-value) +% half) >> shift)
+    else v = (value +% half) >> shift
     end if
-end rounded
+end q2_shift
 
--- Two separable passes. Even malformed dequantized coefficients are
--- bounded by 1024*255, so 64 products of two Q16 weights fit in i64.
-transform: (block: []mut i32, inverse: bool) -> none =
-    mut tmp: [64]i64 = zeroed
-    mut scale: i64 = 4294967296
-    if not inverse then scale *= i64(quant_step) end if
-    for j in usize(0)..<8 do
-        for k in usize(0)..<8 do
-            mut index := j * 8 + k
-            if inverse then index = k * 8 + j end if
-            for y in usize(0)..<8 do
-                tmp[y * 8 + j] += i64(block[y * 8 + k]) * basis[index]
-            end for
-        end for
+-- 32-bit integer inverse DCT (IJG JDCT_ISLOW, CONST_BITS = 13, PASS1_BITS = 2).
+-- Writes level-shifted, clamped 8-bit samples into OUT[0..<64].
+-- Wrapping arithmetic avoids per-operation overflow traps and keeps
+-- malformed high-magnitude coefficients from trapping.
+idct: (block: ptr [64]i32, out: []mut u8) -> none =
+    mut ws: [64]i32 = zeroed
+    -- Pass 1: columns.
+    for c in usize(0)..<8 do
+        c0 := block.val[c]
+        c1 := block.val[8 + c]
+        c2 := block.val[16 + c]
+        c3 := block.val[24 + c]
+        c4 := block.val[32 + c]
+        c5 := block.val[40 + c]
+        c6 := block.val[48 + c]
+        c7 := block.val[56 + c]
+        if (c1 | c2 | c3 | c4 | c5 | c6 | c7) == 0 then
+            dc := c0 << 2
+            ws[c] = dc
+            ws[8 + c] = dc
+            ws[16 + c] = dc
+            ws[24 + c] = dc
+            ws[32 + c] = dc
+            ws[40 + c] = dc
+            ws[48 + c] = dc
+            ws[56 + c] = dc
+        else
+            -- Even part.
+            z1 := (c2 +% c6) *% fix_0_541
+            tmp2 := z1 -% c6 *% fix_1_847
+            tmp3 := z1 +% c2 *% fix_0_765
+            tmp0 := (c0 +% c4) << 13
+            tmp1 := (c0 -% c4) << 13
+            tmp10 := tmp0 +% tmp3
+            tmp13 := tmp0 -% tmp3
+            tmp11 := tmp1 +% tmp2
+            tmp12 := tmp1 -% tmp2
+            -- Odd part.
+            o1 := c7 +% c1
+            o2 := c5 +% c3
+            o3 := c7 +% c3
+            o4 := c5 +% c1
+            o5 := (o3 +% o4) *% fix_1_175
+            t0 := c7 *% fix_0_298
+            t1 := c5 *% fix_2_053
+            t2 := c3 *% fix_3_072
+            t3 := c1 *% fix_1_501
+            m1 := o1 *% (-fix_0_899)
+            m2 := o2 *% (-fix_2_562)
+            m3 := o3 *% (-fix_1_961) +% o5
+            m4 := o4 *% (-fix_0_390) +% o5
+            s0 := t0 +% m1 +% m3
+            s1 := t1 +% m2 +% m4
+            s2 := t2 +% m2 +% m3
+            s3 := t3 +% m1 +% m4
+            ws[c] = (tmp10 +% s3 +% 1024) >> 11
+            ws[56 + c] = (tmp10 -% s3 +% 1024) >> 11
+            ws[8 + c] = (tmp11 +% s2 +% 1024) >> 11
+            ws[48 + c] = (tmp11 -% s2 +% 1024) >> 11
+            ws[16 + c] = (tmp12 +% s1 +% 1024) >> 11
+            ws[40 + c] = (tmp12 -% s1 +% 1024) >> 11
+            ws[24 + c] = (tmp13 +% s0 +% 1024) >> 11
+            ws[32 + c] = (tmp13 -% s0 +% 1024) >> 11
+        end if
     end for
-    for y in usize(0)..<8 do
-        for x in usize(0)..<8 do
-            mut sum: i64 = 0
-            for k in usize(0)..<8 do
-                mut index := y * 8 + k
-                if inverse then index = k * 8 + y end if
-                sum += tmp[k * 8 + x] * basis[index]
-            end for
-            block[y * 8 + x] = rounded(sum, scale)
-        end for
+    -- Pass 2: rows, level-shifted by +128 and clamped to 0..255.
+    for r in usize(0)..<8 do
+        base := r * 8
+        r0 := ws[base]
+        r1 := ws[base + 1]
+        r2 := ws[base + 2]
+        r3 := ws[base + 3]
+        r4 := ws[base + 4]
+        r5 := ws[base + 5]
+        r6 := ws[base + 6]
+        r7 := ws[base + 7]
+        if (r1 | r2 | r3 | r4 | r5 | r6 | r7) == 0 then
+            dc := clamp(((r0 +% 16) >> 5) +% 128)
+            out[base] = dc
+            out[base + 1] = dc
+            out[base + 2] = dc
+            out[base + 3] = dc
+            out[base + 4] = dc
+            out[base + 5] = dc
+            out[base + 6] = dc
+            out[base + 7] = dc
+        else
+            z1 := (r2 +% r6) *% fix_0_541
+            tmp2 := z1 -% r6 *% fix_1_847
+            tmp3 := z1 +% r2 *% fix_0_765
+            tmp0 := (r0 +% r4) << 13
+            tmp1 := (r0 -% r4) << 13
+            tmp10 := tmp0 +% tmp3
+            tmp13 := tmp0 -% tmp3
+            tmp11 := tmp1 +% tmp2
+            tmp12 := tmp1 -% tmp2
+            o1 := r7 +% r1
+            o2 := r5 +% r3
+            o3 := r7 +% r3
+            o4 := r5 +% r1
+            o5 := (o3 +% o4) *% fix_1_175
+            t0 := r7 *% fix_0_298
+            t1 := r5 *% fix_2_053
+            t2 := r3 *% fix_3_072
+            t3 := r1 *% fix_1_501
+            m1 := o1 *% (-fix_0_899)
+            m2 := o2 *% (-fix_2_562)
+            m3 := o3 *% (-fix_1_961) +% o5
+            m4 := o4 *% (-fix_0_390) +% o5
+            s0 := t0 +% m1 +% m3
+            s1 := t1 +% m2 +% m4
+            s2 := t2 +% m2 +% m3
+            s3 := t3 +% m1 +% m4
+            -- 128 << 18 = 33554432; + 131072 for rounding before >> 18.
+            bias: i32 = 33685504
+            out[base] = clamp((tmp10 +% s3 +% bias) >> 18)
+            out[base + 7] = clamp((tmp10 -% s3 +% bias) >> 18)
+            out[base + 1] = clamp((tmp11 +% s2 +% bias) >> 18)
+            out[base + 6] = clamp((tmp11 -% s2 +% bias) >> 18)
+            out[base + 2] = clamp((tmp12 +% s1 +% bias) >> 18)
+            out[base + 5] = clamp((tmp12 -% s1 +% bias) >> 18)
+            out[base + 3] = clamp((tmp13 +% s0 +% bias) >> 18)
+            out[base + 4] = clamp((tmp13 -% s0 +% bias) >> 18)
+        end if
     end for
-end transform
+end idct
+
+-- 32-bit integer forward DCT (IJG JDCT_ISLOW, CONST_BITS = 13, PASS1_BITS = 2),
+-- with uniform quantization by quant_step = 2 folded into pass 2.
+fdct: (block: []mut i32) -> none =
+    mut ws: [64]i32 = zeroed
+    -- Pass 1: rows.
+    for r in usize(0)..<8 do
+        base := r * 8
+        s0 := block[base]
+        s1 := block[base + 1]
+        s2 := block[base + 2]
+        s3 := block[base + 3]
+        s4 := block[base + 4]
+        s5 := block[base + 5]
+        s6 := block[base + 6]
+        s7 := block[base + 7]
+        tmp0 := s0 +% s7
+        tmp7 := s0 -% s7
+        tmp1 := s1 +% s6
+        tmp6 := s1 -% s6
+        tmp2 := s2 +% s5
+        tmp5 := s2 -% s5
+        tmp3 := s3 +% s4
+        tmp4 := s3 -% s4
+        tmp10 := tmp0 +% tmp3
+        tmp13 := tmp0 -% tmp3
+        tmp11 := tmp1 +% tmp2
+        tmp12 := tmp1 -% tmp2
+        ws[base] = (tmp10 +% tmp11) << 2
+        ws[base + 4] = (tmp10 -% tmp11) << 2
+        z1 := (tmp12 +% tmp13) *% fix_0_541
+        ws[base + 2] = (z1 +% tmp13 *% fix_0_765 +% 1024) >> 11
+        ws[base + 6] = (z1 -% tmp12 *% fix_1_847 +% 1024) >> 11
+        o1 := tmp4 +% tmp7
+        o2 := tmp5 +% tmp6
+        o3 := tmp4 +% tmp6
+        o4 := tmp5 +% tmp7
+        o5 := (o3 +% o4) *% fix_1_175
+        t4 := tmp4 *% fix_0_298
+        t5 := tmp5 *% fix_2_053
+        t6 := tmp6 *% fix_3_072
+        t7 := tmp7 *% fix_1_501
+        m1 := o1 *% (-fix_0_899)
+        m2 := o2 *% (-fix_2_562)
+        m3 := o3 *% (-fix_1_961) +% o5
+        m4 := o4 *% (-fix_0_390) +% o5
+        ws[base + 7] = (t4 +% m1 +% m3 +% 1024) >> 11
+        ws[base + 5] = (t5 +% m2 +% m4 +% 1024) >> 11
+        ws[base + 3] = (t6 +% m2 +% m3 +% 1024) >> 11
+        ws[base + 1] = (t7 +% m1 +% m4 +% 1024) >> 11
+    end for
+    -- Pass 2: columns, divided by 8 * quant_step = 16.
+    for c in usize(0)..<8 do
+        s0 := ws[c]
+        s1 := ws[8 + c]
+        s2 := ws[16 + c]
+        s3 := ws[24 + c]
+        s4 := ws[32 + c]
+        s5 := ws[40 + c]
+        s6 := ws[48 + c]
+        s7 := ws[56 + c]
+        tmp0 := s0 +% s7
+        tmp7 := s0 -% s7
+        tmp1 := s1 +% s6
+        tmp6 := s1 -% s6
+        tmp2 := s2 +% s5
+        tmp5 := s2 -% s5
+        tmp3 := s3 +% s4
+        tmp4 := s3 -% s4
+        tmp10 := tmp0 +% tmp3
+        tmp13 := tmp0 -% tmp3
+        tmp11 := tmp1 +% tmp2
+        tmp12 := tmp1 -% tmp2
+        block[c] = q2_shift(tmp10 +% tmp11, 6, 32)
+        block[32 + c] = q2_shift(tmp10 -% tmp11, 6, 32)
+        z1 := (tmp12 +% tmp13) *% fix_0_541
+        block[16 + c] = q2_shift(z1 +% tmp13 *% fix_0_765, 19, 262144)
+        block[48 + c] = q2_shift(z1 -% tmp12 *% fix_1_847, 19, 262144)
+        o1 := tmp4 +% tmp7
+        o2 := tmp5 +% tmp6
+        o3 := tmp4 +% tmp6
+        o4 := tmp5 +% tmp7
+        o5 := (o3 +% o4) *% fix_1_175
+        t4 := tmp4 *% fix_0_298
+        t5 := tmp5 *% fix_2_053
+        t6 := tmp6 *% fix_3_072
+        t7 := tmp7 *% fix_1_501
+        m1 := o1 *% (-fix_0_899)
+        m2 := o2 *% (-fix_2_562)
+        m3 := o3 *% (-fix_1_961) +% o5
+        m4 := o4 *% (-fix_0_390) +% o5
+        block[56 + c] = q2_shift(t4 +% m1 +% m3, 19, 262144)
+        block[40 + c] = q2_shift(t5 +% m2 +% m4, 19, 262144)
+        block[24 + c] = q2_shift(t6 +% m2 +% m3, 19, 262144)
+        block[8 + c] = q2_shift(t7 +% m1 +% m4, 19, 262144)
+    end for
+end fdct
 
 clamp: (sample: i32) -> (v: u8) =
-    if sample < 0 then v = 0
-    elsif sample > 255 then v = 255
-    else v = u8(sample)
+    if (sample & -256) == 0 then v = u8(sample)
+    elsif sample < 0 then v = 0
+    else v = 255
     end if
 end clamp

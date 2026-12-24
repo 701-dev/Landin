@@ -11,9 +11,9 @@ png-encode-rgb 1882
 png-encode-rgb-checksum 6662417063815669925
 png-encode-rgba 3441
 png-encode-rgba-checksum 11656468145106579974
-jpeg-decode-444 1240
+jpeg-decode-444 1301
 jpeg-decode-444-checksum 6762303758853450877
 jpeg-decode-420 0
 jpeg-decode-420-checksum 14082155563650945099
-jpeg-encode-444 3648
-jpeg-encode-444-checksum 1072947567277976732
+jpeg-encode-444 2803
+jpeg-encode-444-checksum 10117830398853466533
