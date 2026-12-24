@@ -4221,7 +4221,7 @@ and a usable name (SR-3849). Candidate gate run 51577887338 passed.
 
 ### R34.80 — Variants and optional values
 
-Status: planned
+Status: active
 Depends on: R34.70
 
 Express optional values with generic variants and matching. Decide
