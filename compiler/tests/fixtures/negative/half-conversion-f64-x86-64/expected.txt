@@ -1,0 +1,6 @@
+error[L0710]: linux-x86-64 has no instruction narrowing an f64 to a binary16 at this level, so it has no compiler.narrow_half for one
+  --> ../tests/fixtures/negative/half-conversion-f64-x86-64/main.ldn:5:12
+  |
+5 |     word = compiler.narrow_half(x)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^
+  = note: D7981: call reduced.half from numeric/reduced, which converts on every target and computes it where the float unit cannot
