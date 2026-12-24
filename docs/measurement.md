@@ -540,6 +540,9 @@ kernels with `reduce_each` against plain loops at 4,117, 65,557 and
 read of a 1024 by 1024 `f64` matrix against a C loop over a raw pointer
 with strides read from volatile storage. A part's `variants` build the same
 reference again: `clang` uses the environment's Clang and `o3` adds `-O3`.
+The Clang build leaves out the reduced conversions, which it is never
+asked for, because Clang 19 on arm64 with SVE stops in instruction
+selection on the vectorised bfloat16 narrowing loop.
 An operation's `second_reference` may list several references, each naming
 the variant that answers `OP@NAME`. `u128-multiply-wide-u64` uses the data
 part's `bits-multiply-wide-u64` inputs and, at its small size of one rep,
