@@ -25,10 +25,17 @@ reference: (raw: u32, unit: f32, hidden: u32, limit: u32) -> (word: u32) =
     word = bits(if raw >= 32768 then -value else value end if)
 end reference
 
+fixed if compiler.os == freestanding then
+    stride: u32 = 257
+else
+    stride: u32 = 1
+end if
+
 public main: () -> (code: i32) =
     code = 1
     return when sizeof reduced.f16 <> 2 or sizeof reduced.bf16 <> 2
-    for i in u32(0)..65535 do
+    mut i: u32 = 0
+    while i <= 65535 do
         raw := u16(i)
         a := reduced.f16(raw)
         b := reduced.bf16(raw)
@@ -39,8 +46,13 @@ public main: () -> (code: i32) =
         return when bits(y) <> reference(i, 0x1.0p-133, 128, 255)
         return when u16(reduced.half(f64(x))) <> (if x <> x then 0x7e00 else raw end if)
         return when u16(reduced.bfloat(f64(y))) <> (if y <> y then 0x7fc0 else raw end if)
-    end for
+        i += stride
+    end while
     code = 2
+    return when bits(reduced.widen(reduced.f16(1))) <> 0x33800000
+    return when bits(reduced.widen_b(reduced.bf16(1))) <> 0x10000
+    return when u16(reduced.half(0x1.0p-24)) <> 1
+    return when u16(reduced.bfloat(0x1.0p-133)) <> 1
     return when u16(reduced.half(-f64.nan)) <> 0x7e00
     return when u16(reduced.bfloat(-f64.nan)) <> 0x7fc0
     return when u16(reduced.half(0x1.002p0)) <> 0x3c00

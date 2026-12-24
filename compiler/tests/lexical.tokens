@@ -117474,6 +117474,59 @@ file negative/recursive-module-image-nominal-mismatch/program.ldn tokens 50
   188 189 :
   190 195 wrong
   195 196 )
+file negative/reduced-arithmetic/main.ldn tokens 52
+  0 6 import
+  7 14 numeric
+  14 15 /
+  15 22 reduced
+  24 30 public
+  31 35 main
+  35 36 :
+  37 38 (
+  38 39 )
+  40 42 ->
+  43 44 (
+  44 48 code
+  48 49 :
+  50 53 i32
+  53 54 )
+  55 56 =
+  61 62 a
+  63 65 :=
+  66 73 reduced
+  73 74 .
+  74 77 f16
+  77 78 (
+  78 79 0
+  79 80 )
+  85 86 b
+  87 89 :=
+  90 97 reduced
+  97 98 .
+  98 102 bf16
+  102 103 (
+  103 104 0
+  104 105 )
+  110 111 _
+  112 113 =
+  114 115 a
+  116 117 +
+  118 119 a
+  124 125 _
+  126 127 =
+  128 129 b
+  130 131 +
+  132 133 b
+  138 139 _
+  140 141 =
+  142 143 a
+  144 145 +
+  146 147 b
+  152 156 code
+  157 158 =
+  159 160 0
+  161 164 end
+  165 169 main
 file negative/reference-expression-body-permission/main.ldn tokens 22
   0 3 bad
   3 4 :

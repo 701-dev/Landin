@@ -6170,6 +6170,15 @@
     "runtime/recursive-module-images-are-laid-out-and-distinct": {
       "mode": "execute"
     },
+    "runtime/reduced-bf16-overflow": {
+      "mode": "execute"
+    },
+    "runtime/reduced-f16-overflow": {
+      "mode": "execute"
+    },
+    "runtime/reduced-precision": {
+      "mode": "execute"
+    },
     "runtime/reference-array-scalar-index": {
       "mode": "execute"
     },
