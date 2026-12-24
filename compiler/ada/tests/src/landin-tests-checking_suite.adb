@@ -16007,8 +16007,71 @@ package body Landin.Tests.Checking_Suite is
          & "f: () -> (n: u32) = n = make(item: pair) end f", 0);
    end Ordinary_Diagnostic_Context;
 
+   procedure Wide_Arithmetic (Item : in out Landin.Testing.Context);
+
+   procedure Wide_Arithmetic (Item : in out Landin.Testing.Context) is
+      package Ty renames Landin.Types;
+      use type Ty.Pattern;
+      use type Ty.Integer_Value;
+      use type Ty.Arithmetic_Status;
+      Top : constant Ty.Pattern := Ty.Pattern'Last;
+      Sign : constant Ty.Pattern := 2 ** 127;
+      Word : constant Ty.Pattern := 2 ** 64 - 1;
+      Value : Ty.Pattern;
+      Too_Big : Boolean;
+      Answer : Ty.Integer_Value;
+      Status : Ty.Arithmetic_Status;
+   begin
+      Ty.Evaluate_Wide
+        ("340282366920938463463374607431768211455",
+         Landin.Tokens.Decimal, Value, Too_Big);
+      Landin.Testing.Check
+        (Item, not Too_Big and then Value = Top
+           and then Ty.Fits_Width (Value, 128, False, False)
+           and then not Ty.Fits_Width (Value, 64, False, False),
+         "the unsigned maximum fits only at full width");
+      Ty.Evaluate_Wide
+        ("340282366920938463463374607431768211456",
+         Landin.Tokens.Decimal, Value, Too_Big);
+      Landin.Testing.Check
+        (Item, Too_Big and then Value = 0, "one past the unsigned limit");
+      Ty.Evaluate_Wide
+        ("8000_0000_0000_0000_0000_0000_0000_0000",
+         Landin.Tokens.Hexadecimal, Value, Too_Big);
+      Landin.Testing.Check
+        (Item, not Too_Big and then Value = Sign
+           and then Ty.Fits_Width (Value, 128, True, True)
+           and then not Ty.Fits_Width (Value, 128, True, False)
+           and then not Ty.Fits_Width (Value + 1, 128, True, True),
+         "the signed minimum fits after applying its sign");
+      Ty.Calculate
+        ((Word, False), (Word, False), Ty.Multiply, Answer, Status);
+      Landin.Testing.Check
+        (Item, Status = Ty.Exact and then Answer =
+           (340282366920938463426481119284349108225, False),
+         "the square retains both halves");
+      Ty.Calculate ((Top, False), (1, False), Ty.Add, Answer, Status);
+      Landin.Testing.Check
+        (Item, Status = Ty.Overflow, "the checked sum cannot wrap");
+      Ty.Calculate ((Top, False), (2, False), Ty.Multiply, Answer, Status);
+      Landin.Testing.Check
+        (Item, Status = Ty.Overflow, "the checked product cannot wrap");
+      Ty.Calculate ((Sign, True), (1, True), Ty.Divide, Answer, Status);
+      Landin.Testing.Check
+        (Item, Status = Ty.Exact and then Answer = (Sign, False)
+           and then not Ty.Fits_Width
+             (Answer.Absolute, 128, True, Answer.Negative),
+         "minimum divided by minus one exceeds the signed range");
+      Ty.Calculate ((Sign, True), (1, True), Ty.Remainder, Answer, Status);
+      Landin.Testing.Check
+        (Item, Status = Ty.Exact and then Answer = (0, False),
+         "the remainder is zero even when the quotient overflows");
+   end Wide_Arithmetic;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
+      Landin.Testing.Register
+        (Into, "checking", "wide integer arithmetic", Wide_Arithmetic'Access);
       Landin.Testing.Register
         (Into, "checking", "ordinary diagnostic context",
          Ordinary_Diagnostic_Context'Access);

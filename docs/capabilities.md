@@ -894,6 +894,10 @@ put back when a rename fails, `--check`
 
 ## The language
 
+- **Wide integers.** `u128` and `i128` support literals, checked and
+  wrapping arithmetic and explicit integer conversions. Both occupy 16
+  bytes aligned like `u64` and pass by value within Landin only (D7659).
+
 - **Forms.** Functions, aggregates and variants, block-valued control flow,
   lexical `defer` and failure-only `undo`, declared errors, failure-only
   helpers (`-> noreturn ! errors`) that can end a value-owing recovery, every loop and

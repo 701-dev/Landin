@@ -2380,6 +2380,16 @@ package Landin.Checking is
           Post => Array_Length (Into, Id) = Length
                   and then Array_Element (Into, Id) = Element;
 
+   --  A wide integer occupies two target u64 words. Its size must not
+   --  give it the stricter alignment of a 16-byte machine scalar.
+   function Scalar_Alignment
+     (Item : Landin.Types.Scalar_Name;
+      Facts : Landin.Targets.Target_Facts) return Landin.Targets.Byte_Alignment
+     is (Landin.Targets.Alignment_Of
+           (Facts, Landin.Types.Storage_Size
+              ((if Landin.Types.Is_Wide (Item) then Landin.Types.U64
+                else Item), Facts)));
+
    --  How much room one takes and how it must be aligned.  [0520] says an
    --  array is a value and [0750] lays its elements out end to end, so
    --  this is the element's own size repeated and the element's own

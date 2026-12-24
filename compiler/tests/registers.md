@@ -74,7 +74,7 @@ with every named refusal and the wording of its [1830] note.
 | `[0120]` | executed | all | none | none | matrix evidence; a named refusal records the `type` source-form boundary |
 | `[0130]` | executed | all | none | none | matrix evidence |
 | `[0140]` | executed | all | none | none | matrix evidence |
-| `[0150]` | executed | all | none | Language evolution | The enabled widths are matrix evidence. D237 transfers u128 and i128 to Language evolution, triggered by a program that needs 128-bit arithmetic, and the checker's named refusal says so. Arbitrary packed widths are D228's, admitted only in packed fields [0730]. |
+| `[0150]` | executed | all | none | none | D7659 adds 128-bit integers to the ordinary widths. Arbitrary packed widths are admitted only in packed fields [0730]. |
 | `[0160]` | executed | all | none | none | matrix evidence |
 | `[0170]` | executed | all | none | Language evolution | f32 and f64 are matrix evidence. D237 transfers f16 to Language evolution, triggered by a program that needs binary16 values, and the checker's named refusal says so. |
 | `[0180]` | executed | all | none | none | matrix evidence |

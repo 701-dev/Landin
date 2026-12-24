@@ -3,6 +3,6 @@ summary: D237's named refusal holds where a refused width is written as [0700]'s
 expect: expected.txt
 targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 args: ../tests/fixtures/negative/refused-width-conversion/main.ldn
-codes: L0304, L0304, L0304
+codes: L0304
 status: 1
 constructs: 0150, 0170, 0700, 1830

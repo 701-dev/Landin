@@ -16,16 +16,47 @@ package body Landin.Stages.Folding is
    use type Syn.Node_Kind;
    use type Ty.Folded;
    use type Ty.Type_Kind;
+   use type Ty.Integer_Value;
+   use type Ty.Pattern;
+
+   subtype Number is Ty.Integer_Value;
+   subtype Pattern is Ty.Pattern;
+
+   Zero : constant Number := (0, False);
+   One  : constant Number := (1, False);
+
+   function Widen (Value : Ty.Folded) return Number
+     is ((Pattern (abs Value), Value < 0));
+
+   function Fits_Folded (Value : Number) return Boolean
+     is (Value.Absolute <= Pattern (Ty.Folded'Last));
+
+   function Narrow (Value : Number) return Ty.Folded
+     is (if Value.Negative then -Ty.Folded (Value.Absolute)
+         else Ty.Folded (Value.Absolute));
+
+   function Holds (Value : Number; Kind : Ty.Integer_Name) return Boolean
+     is (Ty.Fits_Width
+           (Value.Absolute, Ty.Width (Kind, Facts), Ty.Is_Signed (Kind),
+            Value.Negative));
+
+   function Less (A, B : Number) return Boolean
+     is (if A.Negative /= B.Negative then A.Negative
+         elsif A.Negative then A.Absolute > B.Absolute
+         else A.Absolute < B.Absolute);
+
+   function Truth (Value : Boolean) return Number
+     is (if Value then One else Zero);
 
    package Known_Values is new Ada.Containers.Ordered_Maps
-     (Key_Type => Res.Declaration_Id, Element_Type => Ty.Folded);
+     (Key_Type => Res.Declaration_Id, Element_Type => Number);
 
    procedure Fold
      (Cache      : in out Known_Values.Map;
       Of_Tree    : Syn.Tree;
       Node       : Syn.Node_Id;
       Depth      : Natural;
-      Value      : out Ty.Folded;
+      Value      : out Number;
       Known      : out Boolean;
       Overflowed : out Boolean);
 
@@ -41,7 +72,7 @@ package body Landin.Stages.Folding is
    --  fold meets no cycle and so reports nothing: walking it again would
    --  only find the same outcome, one nested call per link.
    type Outcome is record
-      Value      : Ty.Folded := 0;
+      Value      : Number := Zero;
       Known      : Boolean := False;
       Overflowed : Boolean := False;
       Unfinished : Boolean := False;
@@ -57,16 +88,23 @@ package body Landin.Stages.Folding is
 
    function Last_Refusal return Narrow_Refusal is (Refused);
 
+   function Refusal_Image (Item : Narrow_Refusal) return String is
+      Digits_Image : constant String := Pattern'Image (Item.Value.Absolute);
+   begin
+      return (if Item.Value.Negative then "-" else "")
+        & Digits_Image (Digits_Image'First + 1 .. Digits_Image'Last);
+   end Refusal_Image;
+
    procedure Refuse_Narrow
      (Of_Tree : Syn.Tree;
       Node    : Syn.Node_Id;
-      Value   : Ty.Folded;
+      Value   : Number;
       Into    : Ty.Type_Kind);
 
    procedure Refuse_Narrow
      (Of_Tree : Syn.Tree;
       Node    : Syn.Node_Id;
-      Value   : Ty.Folded;
+      Value   : Number;
       Into    : Ty.Type_Kind) is
    begin
       if Refused.Node = Syn.No_Node then
@@ -82,11 +120,9 @@ package body Landin.Stages.Folding is
    --  shifts answer at the operand type's own width, as two's-complement
    --  patterns: `u8 = 255 +% 1` is 0 and every other size wraps the same
    --  way.  These helpers keep every answer inside the type's range.
-   type Pattern is mod 2 ** 64;
-
    function Mask
      (V : Pattern; Bits : Landin.Targets.Bit_Width) return Pattern
-     is (if Bits >= 64 then V
+     is (if Bits >= 128 then V
          else V and (2 ** Natural (Bits) - 1));
 
    function Is_Neg_Pattern
@@ -94,17 +130,15 @@ package body Landin.Stages.Folding is
      is ((V and 2 ** (Natural (Bits) - 1)) /= 0);
 
    function To_Pattern
-     (V : Ty.Folded; Bits : Landin.Targets.Bit_Width) return Pattern
-     is (if V < 0
-         then Mask (0 - Pattern (-V), Bits)
-         else Mask (Pattern (V), Bits));
+     (V : Number; Bits : Landin.Targets.Bit_Width) return Pattern
+     is (Mask ((if V.Negative then 0 - V.Absolute else V.Absolute), Bits));
 
    function As_Number
      (V : Pattern; Bits : Landin.Targets.Bit_Width;
-      Signed : Boolean) return Ty.Folded
+      Signed : Boolean) return Number
      is (if Signed and then Is_Neg_Pattern (V, Bits)
-         then -Ty.Folded (Mask (0 - V, Bits))
-         else Ty.Folded (V));
+         then (Mask (0 - V, Bits), True)
+         else (V, False));
 
    function Fold_Width
      (Kind : Ty.Scalar_Name) return Landin.Targets.Bit_Width
@@ -157,56 +191,37 @@ package body Landin.Stages.Folding is
    --  rather than divides -- [1950] owns that refusal -- and is not an
    --  overflow.
    procedure Combine
-     (Left, Right : Ty.Folded;
+     (Left, Right : Number;
       Of_Kind     : Syn.Node_Kind;
-      Answer      : out Ty.Folded;
+      Answer      : out Number;
       Fits        : out Boolean;
       Overflows   : out Boolean);
 
    procedure Combine
-     (Left, Right : Ty.Folded;
+     (Left, Right : Number;
       Of_Kind     : Syn.Node_Kind;
-      Answer      : out Ty.Folded;
+      Answer      : out Number;
       Fits        : out Boolean;
-      Overflows   : out Boolean) is
+      Overflows   : out Boolean)
+   is
+      use type Ty.Arithmetic_Status;
+      Operation : Ty.Arithmetic;
+      Status : Ty.Arithmetic_Status;
    begin
-      Answer    := 0;
-      Fits      := True;
+      Answer := Zero;
+      Fits := False;
       Overflows := False;
-
       case Of_Kind is
-         when Syn.Add =>
-            Fits := (if Right > 0
-                     then Left <= Ty.Folded'Last - Right
-                     else Left >= Ty.Folded'First - Right);
-            Overflows := not Fits;
-         when Syn.Subtract =>
-            Fits := (if Right > 0
-                     then Left >= Ty.Folded'First + Right
-                     else Left <= Ty.Folded'Last + Right);
-            Overflows := not Fits;
-         when Syn.Multiply =>
-            Fits := Left = 0
-                    or else abs Right <= Ty.Folded'Last / abs Left;
-            Overflows := not Fits;
-         when Syn.Divide | Syn.Remainder =>
-            Fits := Right /= 0;
-         when others =>
-            Fits := True;
+         when Syn.Add       => Operation := Ty.Add;
+         when Syn.Subtract  => Operation := Ty.Subtract;
+         when Syn.Multiply  => Operation := Ty.Multiply;
+         when Syn.Divide    => Operation := Ty.Divide;
+         when Syn.Remainder => Operation := Ty.Remainder;
+         when others        => return;
       end case;
-
-      if not Fits then
-         return;
-      end if;
-
-      case Of_Kind is
-         when Syn.Add      => Answer := Left + Right;
-         when Syn.Subtract => Answer := Left - Right;
-         when Syn.Multiply => Answer := Left * Right;
-         when Syn.Divide   => Answer := Left / Right;
-         when Syn.Remainder => Answer := Left rem Right;
-         when others       => Fits := False;
-      end case;
+      Ty.Calculate (Left, Right, Operation, Answer, Status);
+      Overflows := Status = Ty.Overflow;
+      Fits := Status = Ty.Exact;
    end Combine;
 
    procedure Fold
@@ -214,7 +229,7 @@ package body Landin.Stages.Folding is
       Of_Tree    : Syn.Tree;
       Node       : Syn.Node_Id;
       Depth      : Natural;
-      Value      : out Ty.Folded;
+      Value      : out Number;
       Known      : out Boolean;
       Overflowed : out Boolean)
    is
@@ -222,10 +237,10 @@ package body Landin.Stages.Folding is
       --  cannot be produced without walking through the overflowing
       --  subtree, and the outermost caller is the one that speaks.
       procedure Operand
-        (Item : Syn.Node_Id; Got : out Ty.Folded; Sure : out Boolean);
+        (Item : Syn.Node_Id; Got : out Number; Sure : out Boolean);
 
       procedure Operand
-        (Item : Syn.Node_Id; Got : out Ty.Folded; Sure : out Boolean)
+        (Item : Syn.Node_Id; Got : out Number; Sure : out Boolean)
       is
          Blew : Boolean;
       begin
@@ -252,8 +267,8 @@ package body Landin.Stages.Folding is
          if Res.Sort_Of (Meanings.all, Means) = Res.Module_Atom then
             --  Static images retain a neutral declaration identity;
             --  the target backend alone assigns its runtime code.
-            Value := (if Held = Ty.Pointer_Value then 0
-                      else Ty.Folded (Means));
+            Value := (if Held = Ty.Pointer_Value then Zero
+                      else (Pattern (Means), False));
             Known := True;
          elsif Res.Sort_Of (Meanings.all, Means) = Res.Module_Binding
            and then Reads_Run_Time
@@ -299,7 +314,7 @@ package body Landin.Stages.Folding is
                begin
                   Read_Unfinished := False;
                   if Their_Value = Syn.No_Node then
-                     Value := 0;
+                     Value := Zero;
                      Known := True;
                   elsif Enter (Means) then
                      Fold (Cache, Their_Tree.all, Their_Value,
@@ -324,7 +339,7 @@ package body Landin.Stages.Folding is
       end Bound_Value;
 
    begin
-      Value      := 0;
+      Value      := Zero;
       Known      := False;
       Overflowed := False;
 
@@ -349,8 +364,9 @@ package body Landin.Stages.Folding is
       is
          when Landin.Configuration.Bool_Fact
             | Landin.Configuration.Integer_Fact =>
-            Value := Landin.Configuration.Fact_Value
-              (Settings.all, Syn.Source_Of (Of_Tree), Node);
+            Value := Widen
+              (Landin.Configuration.Fact_Value
+                 (Settings.all, Syn.Source_Of (Of_Tree), Node));
             Known := True;
             return;
          when Landin.Configuration.Refused_Fact =>
@@ -366,17 +382,10 @@ package body Landin.Stages.Folding is
                  Snapshot_Of (Syn.Source_Of (Of_Tree));
                Text : constant String :=
                  Landin.Source.Slice (Snap, Syn.Digit_Span (Of_Tree, Node));
-               Magnitude : Ty.Magnitude;
-               Overflow  : Boolean;
             begin
-               Ty.Evaluate
-                 (Text, Syn.Base (Of_Tree, Node), Magnitude, Overflow);
-               if Overflow then
-                  Overflowed := True;
-               else
-                  Value := Ty.Folded (Magnitude);
-                  Known := True;
-               end if;
+               Ty.Evaluate_Wide
+                 (Text, Syn.Base (Of_Tree, Node), Value.Absolute, Overflowed);
+               Known := not Overflowed;
             end;
 
          when Syn.Float_Literal =>
@@ -394,33 +403,33 @@ package body Landin.Stages.Folding is
                   if Overflow then
                      Overflowed := True;
                   else
-                     Value := Ty.Folded (Bits);
+                     Value := (Pattern (Bits), False);
                      Known := True;
                   end if;
                end;
             end if;
 
          when Syn.Character_Literal =>
-            Value := Ty.Folded (Character_Value (Of_Tree, Node));
+            Value := (Pattern (Character_Value (Of_Tree, Node)), False);
             Known := True;
 
          when Syn.True_Literal =>
-            Value := 1;
+            Value := One;
             Known := True;
 
          when Syn.False_Literal =>
-            Value := 0;
+            Value := Zero;
             Known := True;
 
          when Syn.Zeroed_Literal =>
             --  D66's labelled scalar `zeroed` is its field type's zero, and
             --  a float's zero is the all-zero pattern as well.
-            Value := 0;
+            Value := Zero;
             Known := True;
 
          when Syn.Member_Selection =>
             if Float_Special_Type (Of_Tree, Node) in Ty.Float_Name then
-               Value := Ty.Folded (Float_Special_Bits (Of_Tree, Node));
+               Value := (Pattern (Float_Special_Bits (Of_Tree, Node)), False);
                Known := True;
             elsif Res.Verdict_Of (Meanings.all, Of_Tree, Node) = Res.Bound
             then
@@ -435,16 +444,21 @@ package body Landin.Stages.Folding is
 
          when Syn.Negation =>
             declare
-               Under : Ty.Folded;
+               Under : Number;
             begin
                Operand (Syn.Operand_Of (Of_Tree, Node), Under, Known);
                if Known then
                   if Held in Ty.Float_Name then
-                     Value := Ty.Folded
+                     if not Fits_Folded (Under) then
+                        Known := False;
+                        return;
+                     end if;
+                     Value.Absolute := Pattern
                        (Ty.Negated_Float
-                          (Ty.Magnitude (Under), Ty.Float_Name (Held)));
+                          (Ty.Magnitude (Under.Absolute), Held));
                   else
-                     Value := -Under;
+                     Value := (Under.Absolute,
+                               Under.Absolute /= 0 and not Under.Negative);
                   end if;
                end if;
             end;
@@ -460,7 +474,7 @@ package body Landin.Stages.Folding is
                        Syn.Nth_Argument (Of_Tree, Node, 1);
                      From : constant Ty.Type_Kind :=
                        Type_At (Of_Tree, Argument);
-                     Given : Ty.Folded;
+                     Given : Number;
                      Sure  : Boolean;
                      Blew  : Boolean := False;
                   begin
@@ -471,54 +485,55 @@ package body Landin.Stages.Folding is
                      --  [0310]/D1090: a conversion takes only a value its
                      --  target holds, wherever in a fold it stands; D224's
                      --  wider range is ordinary arithmetic's alone.
-                     if Target = Ty.Bool then
-                        if From in Ty.Float_Name then
-                           Ty.Convert_Float_To_Bool
-                             (Ty.Magnitude (Given), Ty.Float_Name (From),
-                              Value, Blew);
-                        else
-                           Value := Given;
-                           if Given not in 0 .. 1 then
-                              Blew := True;
-                              Refuse_Narrow (Of_Tree, Node, Given, Ty.Bool);
-                           end if;
+                     if From in Ty.Float_Name then
+                        if not Fits_Folded (Given) then
+                           return;
                         end if;
-                     elsif Target in Ty.Integer_Name then
-                        if From in Ty.Float_Name then
-                           Ty.Convert_Float_To_Integer
-                             (Ty.Magnitude (Given), Ty.Float_Name (From),
-                              Ty.Integer_Name (Target), Facts, Value, Blew);
-                        else
-                           Value := Given;
-                           if not Ty.Holds
-                             (Given, Ty.Integer_Name (Target), Facts)
-                           then
-                              Blew := True;
-                              Refuse_Narrow (Of_Tree, Node, Given, Target);
-                           end if;
-                        end if;
-                     elsif Target in Ty.Float_Name then
-                        if From = Ty.Bool then
-                           --  A bool the checker refused is not one.
-                           if Given not in 0 .. 1 then
+                        declare
+                           Bits : constant Ty.Magnitude :=
+                             Ty.Magnitude (Given.Absolute);
+                           Result : Ty.Folded;
+                           Converted : Ty.Magnitude;
+                        begin
+                           if Target = Ty.Bool then
+                              Ty.Convert_Float_To_Bool
+                                (Bits, From, Result, Blew);
+                              Value := Widen (Result);
+                           elsif Target in Ty.Integer_Name then
+                              if Ty.Is_Wide (Target) then
+                                 return;
+                              end if;
+                              Ty.Convert_Float_To_Integer
+                                (Bits, From, Target, Facts, Result, Blew);
+                              Value := Widen (Result);
+                           elsif Target in Ty.Float_Name then
+                              Ty.Convert_Float_Width
+                                (Bits, From, Target, Converted, Blew);
+                              Value := (Pattern (Converted), False);
+                           else
                               return;
                            end if;
-                           Value := Ty.Folded
+                        end;
+                     elsif Target in Ty.Integer_Name | Ty.Bool then
+                        Value := Given;
+                        Blew := (if Target = Ty.Bool
+                                 then Given not in Zero | One
+                                 else not Holds (Given, Target));
+                        if Blew then
+                           Refuse_Narrow (Of_Tree, Node, Given, Target);
+                        end if;
+                     elsif Target in Ty.Float_Name then
+                        if From = Ty.Bool and then Given in Zero | One then
+                           Value.Absolute := Pattern
                              (Ty.Convert_Bool_To_Float
-                                (Given, Ty.Float_Name (Target)));
-                        elsif From in Ty.Integer_Name then
-                           Value := Ty.Folded
+                                (Narrow (Given), Target));
+                        elsif From in Ty.Integer_Name
+                          and then not Ty.Is_Wide (From)
+                          and then Fits_Folded (Given)
+                        then
+                           Value.Absolute := Pattern
                              (Ty.Convert_Integer_To_Float
-                                (Given, Ty.Float_Name (Target)));
-                        elsif From in Ty.Float_Name then
-                           declare
-                              Converted : Ty.Magnitude;
-                           begin
-                              Ty.Convert_Float_Width
-                                (Ty.Magnitude (Given), Ty.Float_Name (From),
-                                 Ty.Float_Name (Target), Converted, Blew);
-                              Value := Ty.Folded (Converted);
-                           end;
+                                (Narrow (Given), Target));
                         else
                            return;
                         end if;
@@ -543,7 +558,7 @@ package body Landin.Stages.Folding is
             | Syn.Remainder =>
             declare
                Op : constant Syn.Node_Kind := Syn.Kind (Of_Tree, Node);
-               Left, Right : Ty.Folded;
+               Left, Right : Number;
                Left_Known, Right_Known : Boolean;
                Fits, Overflows : Boolean;
             begin
@@ -553,12 +568,15 @@ package body Landin.Stages.Folding is
                   return;
                end if;
                if Held in Ty.Float_Name then
-                  if Op = Syn.Remainder then
+                  if Op = Syn.Remainder
+                    or else not (Fits_Folded (Left) and Fits_Folded (Right))
+                  then
                      return;
                   end if;
-                  Value := Ty.Folded
+                  Value.Absolute := Pattern
                     (Ty.Float_Arithmetic_Result
-                       (Ty.Magnitude (Left), Ty.Magnitude (Right),
+                       (Ty.Magnitude (Left.Absolute),
+                        Ty.Magnitude (Right.Absolute),
                         Ty.Float_Name (Held),
                         (case Op is
                             when Syn.Add      => Ty.Float_Add,
@@ -568,8 +586,12 @@ package body Landin.Stages.Folding is
                   Known := True;
                else
                   Combine (Left, Right, Op, Value, Fits, Overflows);
-                  Known := Fits;
-                  Overflowed := Overflows;
+                  --  D224 keeps the original symmetric folding range
+                  --  for ordinary operations on the narrower types.
+                  Overflowed := Overflows or else
+                    (Fits and then not Ty.Is_Wide (Held)
+                     and then not Fits_Folded (Value));
+                  Known := Fits and then not Overflowed;
                end if;
             end;
 
@@ -580,7 +602,7 @@ package body Landin.Stages.Folding is
             declare
                Op : constant Syn.Node_Kind := Syn.Kind (Of_Tree, Node);
                Carried : constant Ty.Type_Kind := Carrier_At (Of_Tree, Node);
-               Left, Right : Ty.Folded;
+               Left, Right : Number;
                Left_Known, Right_Known : Boolean;
             begin
                Operand (Syn.Left_Of (Of_Tree, Node), Left, Left_Known);
@@ -591,7 +613,7 @@ package body Landin.Stages.Folding is
                if Overflowed
                  or else not (Left_Known and Right_Known)
                  or else Carried not in Ty.Scalar_Name
-                 or else (Right < 0
+                 or else (Right.Negative
                           and then Op in Syn.Shift_Left | Syn.Shift_Right)
                then
                   return;
@@ -601,15 +623,13 @@ package body Landin.Stages.Folding is
                --  and masking it would hand on a value nobody wrote.  A
                --  shift's amount is a count, held to [0320]'s own rule.
                if Carried in Ty.Integer_Name then
-                  if not Ty.Holds (Left, Ty.Integer_Name (Carried), Facts)
-                  then
+                  if not Holds (Left, Carried) then
                      Overflowed := True;
                      Refuse_Narrow
                        (Of_Tree, Syn.Left_Of (Of_Tree, Node), Left, Carried);
                      return;
                   elsif Op not in Syn.Shift_Left | Syn.Shift_Right
-                    and then not Ty.Holds
-                      (Right, Ty.Integer_Name (Carried), Facts)
+                    and then not Holds (Right, Carried)
                   then
                      Overflowed := True;
                      Refuse_Narrow
@@ -627,7 +647,11 @@ package body Landin.Stages.Folding is
                   RP : constant Pattern := To_Pattern (Right, Bits);
                   Exhausted : constant Boolean :=
                     Op in Syn.Shift_Left | Syn.Shift_Right
-                      and then Right >= Ty.Folded (Bits);
+                      and then Right.Absolute >= Pattern (Bits);
+                  Count : constant Natural :=
+                    (if not Exhausted
+                       and then Op in Syn.Shift_Left | Syn.Shift_Right
+                     then Natural (Right.Absolute) else 0);
                   Answer : Pattern := 0;
                begin
                   case Op is
@@ -646,18 +670,18 @@ package body Landin.Stages.Folding is
                      when Syn.Shift_Left =>
                         Answer :=
                           (if Exhausted then 0
-                           else Mask (LP * 2 ** Natural (Right), Bits));
+                           else Mask (LP * 2 ** Count, Bits));
                      when Syn.Shift_Right =>
                         --  [0320]: signed `>>` keeps the sign and unsigned
                         --  fills with zeros, as the backend does.
                         Answer :=
                           (if Exhausted then 0
-                           elsif Signed and then Left < 0
+                           elsif Signed and then Left.Negative
                            then Mask
                                   (not (Mask (not LP, Bits)
-                                        / 2 ** Natural (Right)),
+                                        / 2 ** Count),
                                    Bits)
-                           else Mask (LP / 2 ** Natural (Right), Bits));
+                           else Mask (LP / 2 ** Count, Bits));
                      when others =>
                         raise Landin.Compiler_Defect
                           with "unreachable width-op fold";
@@ -670,14 +694,13 @@ package body Landin.Stages.Folding is
          when Syn.Complement =>
             declare
                Carried : constant Ty.Type_Kind := Carrier_At (Of_Tree, Node);
-               Under : Ty.Folded;
+               Under : Number;
                Sure  : Boolean;
             begin
                Operand (Syn.Operand_Of (Of_Tree, Node), Under, Sure);
                if Sure
                  and then Carried in Ty.Integer_Name
-                 and then not Ty.Holds
-                   (Under, Ty.Integer_Name (Carried), Facts)
+                 and then not Holds (Under, Carried)
                then
                   --  D1090: as the two-operand operators above.
                   Overflowed := True;
@@ -698,12 +721,12 @@ package body Landin.Stages.Folding is
 
          when Syn.Logical_Not =>
             declare
-               Under : Ty.Folded;
+               Under : Number;
                Sure  : Boolean;
             begin
                Operand (Syn.Operand_Of (Of_Tree, Node), Under, Sure);
                if Sure then
-                  Value := 1 - Under;
+                  Value := Truth (Under = Zero);
                   Known := True;
                end if;
             end;
@@ -711,15 +734,15 @@ package body Landin.Stages.Folding is
          when Syn.Logical_And | Syn.Logical_Or =>
             declare
                Op : constant Syn.Node_Kind := Syn.Kind (Of_Tree, Node);
-               Left, Right : Ty.Folded;
+               Left, Right : Number;
                Left_Known, Right_Known : Boolean;
             begin
                Operand (Syn.Left_Of (Of_Tree, Node), Left, Left_Known);
                if Overflowed or else not Left_Known then
                   return;
                end if;
-               if (Op = Syn.Logical_And and then Left = 0)
-                 or else (Op = Syn.Logical_Or and then Left = 1)
+               if (Op = Syn.Logical_And and then Left = Zero)
+                 or else (Op = Syn.Logical_Or and then Left = One)
                then
                   Value := Left;
                   Known := True;
@@ -739,7 +762,7 @@ package body Landin.Stages.Folding is
                Op : constant Syn.Node_Kind := Syn.Kind (Of_Tree, Node);
                Left_Node : constant Syn.Node_Id := Syn.Left_Of (Of_Tree, Node);
                Sides : constant Ty.Type_Kind := Type_At (Of_Tree, Left_Node);
-               Left, Right : Ty.Folded;
+               Left, Right : Number;
                Left_Known, Right_Known : Boolean;
             begin
                Operand (Left_Node, Left, Left_Known);
@@ -748,35 +771,29 @@ package body Landin.Stages.Folding is
                   return;
                end if;
                if Sides in Ty.Float_Name then
-                  Value := Ty.Folded
-                    (Boolean'Pos
-                       (Ty.Float_Comparison_Result
-                          (Ty.Magnitude (Left), Ty.Magnitude (Right),
-                           Ty.Float_Name (Sides),
-                           (case Op is
-                               when Syn.Equal_To      => Ty.Float_Equal,
-                               when Syn.Not_Equal_To  => Ty.Float_Not_Equal,
-                               when Syn.Less_Than     => Ty.Float_Less,
-                               when Syn.Less_Or_Equal =>
-                                 Ty.Float_Less_Or_Equal,
-                               when Syn.Greater_Than  => Ty.Float_Greater,
-                               when others =>
-                                 Ty.Float_Greater_Or_Equal))));
+                  if not (Fits_Folded (Left) and Fits_Folded (Right)) then
+                     return;
+                  end if;
+                  Value := Truth
+                    (Ty.Float_Comparison_Result
+                       (Ty.Magnitude (Left.Absolute),
+                        Ty.Magnitude (Right.Absolute), Sides,
+                        (case Op is
+                            when Syn.Equal_To      => Ty.Float_Equal,
+                            when Syn.Not_Equal_To  => Ty.Float_Not_Equal,
+                            when Syn.Less_Than     => Ty.Float_Less,
+                            when Syn.Less_Or_Equal => Ty.Float_Less_Or_Equal,
+                            when Syn.Greater_Than  => Ty.Float_Greater,
+                            when others => Ty.Float_Greater_Or_Equal)));
                else
-                  Value :=
+                  Value := Truth
                     (case Op is
-                        when Syn.Equal_To =>
-                          (if Left = Right then 1 else 0),
-                        when Syn.Not_Equal_To =>
-                          (if Left /= Right then 1 else 0),
-                        when Syn.Less_Than =>
-                          (if Left < Right then 1 else 0),
-                        when Syn.Less_Or_Equal =>
-                          (if Left <= Right then 1 else 0),
-                        when Syn.Greater_Than =>
-                          (if Left > Right then 1 else 0),
-                        when others =>
-                          (if Left >= Right then 1 else 0));
+                        when Syn.Equal_To      => Left = Right,
+                        when Syn.Not_Equal_To  => Left /= Right,
+                        when Syn.Less_Than     => Less (Left, Right),
+                        when Syn.Less_Or_Equal => not Less (Right, Left),
+                        when Syn.Greater_Than  => Less (Right, Left),
+                        when others            => not Less (Left, Right));
                end if;
                Known := True;
             end;
@@ -801,17 +818,17 @@ package body Landin.Stages.Folding is
                         then Ty.Scalar_Name (Measured)
                         elsif Measured = Ty.Atom_Value then Ty.U32
                         else Ty.Usize);
-                     Words : constant Ty.Folded :=
+                     Words : constant Pattern :=
                        (if Measured in Ty.Slice_Value | Ty.Any_Value
                         then 2 else 1);
                      Size : constant Landin.Targets.Scalar_Size :=
                        Ty.Storage_Size (Carrier, Facts);
                   begin
-                     Value :=
+                     Value.Absolute :=
                        (if Sizing
-                        then Ty.Folded (Landin.Targets.Bytes (Size)) * Words
-                        else Ty.Folded
-                               (Landin.Targets.Alignment_Of (Facts, Size)));
+                        then Pattern (Landin.Targets.Bytes (Size)) * Words
+                        else Pattern
+                          (Landin.Checking.Scalar_Alignment (Carrier, Facts)));
                      Known := True;
                   end;
                elsif Measured = Ty.Fixed_Array then
@@ -821,8 +838,9 @@ package body Landin.Stages.Folding is
                   begin
                      Landin.Checking.Array_Type_Extent
                        (Types.all, Of_Tree, Asked, Facts, Size, Alignment);
-                     Value := (if Sizing then Ty.Folded (Size)
-                               else Ty.Folded (Alignment));
+                     Value.Absolute :=
+                       (if Sizing then Pattern (Size)
+                        else Pattern (Alignment));
                      Known := True;
                   end;
                elsif Measured = Ty.Aggregate then
@@ -834,7 +852,7 @@ package body Landin.Stages.Folding is
                        and then Landin.Checking.Has_Layout
                                   (Types.all, Declared)
                      then
-                        Value := Ty.Folded
+                        Value.Absolute := Pattern
                           (if Sizing
                            then Landin.Checking.Layout_Size
                                   (Types.all, Declared)
@@ -859,7 +877,7 @@ package body Landin.Stages.Folding is
                   Sure := False;
                end if;
                if Sure then
-                  Value := Ty.Folded (Offset);
+                  Value.Absolute := Pattern (Offset);
                   Known := True;
                end if;
             end;
@@ -871,7 +889,8 @@ package body Landin.Stages.Folding is
                Asked : constant Syn.Node_Id := Syn.Operand_Of (Of_Tree, Node);
             begin
                if Syn.Kind (Of_Tree, Asked) = Syn.Array_Literal then
-                  Value := Ty.Folded (Syn.Element_Count (Of_Tree, Asked));
+                  Value.Absolute :=
+                    Pattern (Syn.Element_Count (Of_Tree, Asked));
                   Known := True;
                elsif Syn.Kind (Of_Tree, Asked) = Syn.Name_Reference
                  and then Res.Verdict_Of (Meanings.all, Of_Tree, Asked)
@@ -884,7 +903,7 @@ package body Landin.Stages.Folding is
                      if Landin.Checking.Type_Of (Types.all, Named)
                           = Ty.Fixed_Array
                      then
-                        Value := Ty.Folded
+                        Value.Absolute := Pattern
                           (Landin.Checking.Array_Length (Types.all, Named));
                         Known := True;
                      end if;
@@ -1000,7 +1019,7 @@ package body Landin.Stages.Folding is
                                 Res.Node_Of (Meanings.all, Done.Means));
                            Final : constant Boolean :=
                              Global_View and then Is_Final (Done.Means);
-                           Value : Ty.Folded;
+                           Value : Number;
                            Known, Overflowed : Boolean;
                         begin
                            if Their_Value = Syn.No_Node then
@@ -1073,11 +1092,11 @@ package body Landin.Stages.Folding is
       end loop;
    end Fold_Dependencies;
 
-   procedure Fold
+   procedure Fold_Wide
      (Of_Tree    : Syn.Tree;
       Node       : Syn.Node_Id;
       Depth      : Natural;
-      Value      : out Ty.Folded;
+      Value      : out Number;
       Known      : out Boolean;
       Overflowed : out Boolean)
    is
@@ -1094,6 +1113,28 @@ package body Landin.Stages.Folding is
       Fold_Dependencies (Cache, Of_Tree, Node);
       Read_Unfinished := False;
       Fold (Cache, Of_Tree, Node, Depth, Value, Known, Overflowed);
+   end Fold_Wide;
+
+   procedure Fold
+     (Of_Tree    : Syn.Tree;
+      Node       : Syn.Node_Id;
+      Depth      : Natural;
+      Value      : out Ty.Folded;
+      Known      : out Boolean;
+      Overflowed : out Boolean)
+   is
+      Full : Number;
+   begin
+      Fold_Wide (Of_Tree, Node, Depth, Full, Known, Overflowed);
+      Value := 0;
+      if Known then
+         if Fits_Folded (Full) then
+            Value := Narrow (Full);
+         else
+            Known := False;
+            Overflowed := True;
+         end if;
+      end if;
    end Fold;
 
 end Landin.Stages.Folding;

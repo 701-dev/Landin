@@ -7241,6 +7241,18 @@
     "runtime/whole-arrays-copy-between-storage": {
       "mode": "execute"
     },
+    "runtime/wide-integer-narrow-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-overflow-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-product-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integers": {
+      "mode": "execute"
+    },
     "runtime/wide-shifts-by-constants": {
       "mode": "execute"
     },
