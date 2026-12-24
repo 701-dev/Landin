@@ -104,8 +104,9 @@ end check_mask
 --- Read source[at + i] for each true lane. False lanes have the zero
 --- image of the element type and never read the slice. An active lane
 --- outside the slice reports out_of_bounds.
-public load_masked: (item: type, fixed n: usize, source: []item, at: usize,
-                     mask: [n]bool) -> (result: [n]item) ! out_of_bounds =
+public load_masked: (item: type is zeroable, fixed n: usize,
+                     source: []item, at: usize, mask: [n]bool)
+                    -> (result: [n]item) ! out_of_bounds =
     try check_mask(n: n, mask: mask, at: at, length: lenof source)
     result = zeroed
     for i in 0..<n do

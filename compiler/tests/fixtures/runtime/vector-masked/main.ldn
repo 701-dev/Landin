@@ -10,7 +10,8 @@ bounds: () -> (ok: bool) =
     mut data: [4]u8 = [8, 4, 5, 9]
     mask: [4]bool = [true, true, false, false]
     bad: [4]bool = [true, true, true, false]
-    tail := mem.load_masked(item: u8, n: 4, source: data[1..<3], at: 0, mask: mask) else begin return end
+    tail := mem.load_masked(item: u8, n: 4, source: data[1..<3], at: 0,
+                            mask: mask) else begin return end
     return when tail[0] <> 4 or tail[1] <> 5 or tail[2] <> 0 or tail[3] <> 0
     mut refused := false
     _ = mem.load_masked(item: u8, n: 4, source: data[1..<3], at: 0, mask: bad) else (problem)
@@ -19,16 +20,24 @@ bounds: () -> (ok: bool) =
     end
     return when not refused
     refused = false
-    mem.store_masked(item: u8, n: 4, into: data[1..<3], at: 0, mask: bad, value: tail +% u8(1)) else (problem)
+    mem.store_masked(item: u8, n: 4, into: data[1..<3], at: 0, mask: bad,
+                     value: tail +% u8(1)) else (problem)
         refused = problem == mem.out_of_bounds
     end
     return when not refused or data[1] <> 4 or data[2] <> 5
     sparse: [4]bool = [true, false, true, false]
-    mem.store_masked(item: u8, n: 4, into: data[0..<4], at: 0, mask: sparse, value: tail) else begin return end
+    mem.store_masked(item: u8, n: 4, into: data[0..<4], at: 0, mask: sparse,
+                     value: tail) else begin return end
     return when data[0] <> 4 or data[1] <> 4 or data[2] <> 0 or data[3] <> 9
     empty: [4]bool = zeroed
-    zero := mem.load_masked(item: u8, n: 4, source: data[0..<0], at: usize(0) -% 1, mask: empty) else begin return end
-    ok = zero[0] == 0 and zero[3] == 0
+    zero := mem.load_masked(item: u8, n: 4, source: data[0..<0], at: usize(0) -% 1,
+                            mask: empty) else begin return end
+    return when zero[0] <> 0 or zero[3] <> 0
+    late: [4]bool = [false, true, false, false]
+    mem.store_masked(item: u8, n: 4, into: data[0..<4], at: usize(0) -% 1,
+                     mask: late, value: tail) else (problem)
+        ok = problem == mem.out_of_bounds and data[0] == 4
+    end
 end bounds
 
 -- Offset both rows by one element. Compare every tail length, including
@@ -45,10 +54,14 @@ kernels: (pixels: []u8, samples: []f32, count: usize) -> (ok: bool) =
     for i in usize(0)..<8 do
         audible[i] = i < count
     end for
-    row := mem.load_masked(item: u8, n: 32, source: pixels, at: 1, mask: active) else begin return end
-    block := mem.load_masked(item: f32, n: 8, source: samples, at: 1, mask: audible) else begin return end
-    mem.store_masked(item: u8, n: 32, into: image[0..<32], at: 0, mask: active, value: u8(255) -% row) else begin return end
-    mem.store_masked(item: f32, n: 8, into: audio[0..<8], at: 0, mask: audible, value: block * f32(0.5)) else begin return end
+    row := mem.load_masked(item: u8, n: 32, source: pixels, at: 1,
+                           mask: active) else begin return end
+    block := mem.load_masked(item: f32, n: 8, source: samples, at: 1,
+                             mask: audible) else begin return end
+    mem.store_masked(item: u8, n: 32, into: image[0..<32], at: 0, mask: active,
+                     value: u8(255) -% row) else begin return end
+    mem.store_masked(item: f32, n: 8, into: audio[0..<8], at: 0, mask: audible,
+                     value: block * f32(0.5)) else begin return end
     for i in usize(0)..<32 do
         if i < count then
             return when image[i] <> 255 - pixels[i + 1]
@@ -70,9 +83,10 @@ public main: () -> (code: i32) =
     code = 1
     return when not bounds()
     code = 2
-    -- Adding the seed last or pairing the first two elements loses 1.
+    -- Adding the seed last or pairing the first two elements changes the sum.
     terms: [3]f32 = [-33554432.0, 1.0, 2.0]
-    return when mem.reduce_each(item: f32, n: 3, value: terms, seed: f32(33554432.0), combine: add) <> 3.0
+    return when mem.reduce_each(item: f32, n: 3, value: terms,
+                                seed: f32(33554432.0), combine: add) <> 3.0
     code = 3
     mut pixels: [33]u8 = zeroed
     mut samples: [33]f32 = zeroed
