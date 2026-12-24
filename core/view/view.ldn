@@ -1,0 +1,157 @@
+-- Strides count elements. Bounds do not imply distinct locations, even
+-- within one view. Use independent destinations for bulk writes.
+--- Invalid geometry, axis or coordinate, including offset overflow.
+public invalid: atom
+
+layout: type (fixed rank: usize) = struct
+    base: usize
+    shape: [rank]usize
+    strides: [rank]isize
+end layout
+
+-- Both extremes move monotonically. Compare each span with the space
+-- remaining on its side before multiplying. Even the most negative
+-- stride has a magnitude representable in usize.
+validate: (fixed rank: usize, grid: layout(rank), length: usize) -> none ! invalid =
+    largest: usize = (0 -% 1) >> 1
+    fail invalid when grid.base > largest or grid.base > length
+    for axis in 0..<rank do
+        return when grid.shape[axis] == 0
+    end for
+    fail invalid when grid.base == length
+    mut below := grid.base
+    mut above := length - 1 - grid.base
+    if above > largest - grid.base then above = largest - grid.base end if
+    for axis in 0..<rank do
+        steps := grid.shape[axis] - 1
+        stride := grid.strides[axis]
+        if stride < 0 then
+            down := usize(0 - (stride + 1)) + 1
+            fail invalid when steps > below / down
+            below = below - steps * down
+        elsif stride > 0 then
+            up := usize(stride)
+            fail invalid when steps > above / up
+            above = above - steps * up
+        end if
+    end for
+end validate
+
+-- Every partial sum is itself an in-bounds point, with the remaining
+-- coordinates zero. Skip broadcast axes even for coordinates above isize.
+offset: (fixed rank: usize, grid: layout(rank), point: [rank]usize)
+        -> (index: usize) ! invalid =
+    for axis in 0..<rank do
+        fail invalid when point[axis] >= grid.shape[axis]
+    end for
+    mut position := isize(grid.base)
+    for axis in 0..<rank do
+        if grid.strides[axis] <> 0 then
+            position = position + isize(point[axis]) * grid.strides[axis]
+        end if
+    end for
+    index = usize(position)
+end offset
+
+swapped: (fixed rank: usize, grid: layout(rank), a: usize, b: usize)
+         -> (result: layout(rank)) ! invalid =
+    fail invalid when a >= rank or b >= rank
+    result = grid
+    result.shape[a] = grid.shape[b]
+    result.shape[b] = grid.shape[a]
+    result.strides[a] = grid.strides[b]
+    result.strides[b] = grid.strides[a]
+end swapped
+
+cropped: (fixed rank: usize, grid: layout(rank), first: [rank]usize,
+          shape: [rank]usize, length: usize) -> (result: layout(rank)) ! invalid =
+    mut empty := false
+    for axis in 0..<rank do
+        fail invalid when first[axis] > grid.shape[axis]
+        fail invalid when shape[axis] > grid.shape[axis] - first[axis]
+        if shape[axis] == 0 then empty = true end if
+    end for
+    result = grid
+    result.shape = shape
+    -- An empty crop has no first element. Keep the parent's valid base.
+    if not empty then result.base = try offset(grid, first) end if
+    try validate(result, length)
+end cropped
+
+read_value: type (item: type, fixed rank: usize) = struct
+    values: []item
+    grid: layout(rank)
+end read_value
+
+--- A read-only view of caller storage with two words per axis.
+public read: type (item: type, fixed rank: usize) = read_value(item, rank)
+
+--- Check the full index range. An empty axis permits a one-past base.
+public over: (item: type, fixed rank: usize, values: []item,
+              base: usize, shape: [rank]usize, strides: [rank]isize)
+             -> (result: read(item, rank) from values) ! invalid =
+    grid: layout(rank) = (base: base, shape: shape, strides: strides)
+    try validate(grid, lenof values)
+    result = (values: values, grid: grid)
+end over
+
+--- Exchange two axes without moving elements.
+public transpose: (item: type, fixed rank: usize, source: read(item, rank),
+                   a: usize, b: usize) -> (result: read(item, rank) from source) ! invalid =
+    result = source
+    result.grid = try swapped(source.grid, a, b)
+end transpose
+
+--- Keep the box beginning at first with the given extents.
+public crop: (item: type, fixed rank: usize, source: read(item, rank),
+              first: [rank]usize, shape: [rank]usize)
+             -> (result: read(item, rank) from source) ! invalid =
+    result = source
+    result.grid = try cropped(source.grid, first, shape, lenof source.values)
+end crop
+
+--- Read one element after checking every coordinate.
+public get: (item: type, fixed rank: usize, source: read(item, rank), point: [rank]usize)
+            -> (result: item from source) ! invalid =
+    index := try offset(source.grid, point)
+    result = source.values[index]
+end get
+
+writable_value: type (item: type, fixed rank: usize) = struct
+    values: []mut item
+    grid: layout(rank)
+end writable_value
+
+--- A writable view of caller storage with two words per axis.
+public writable: type (item: type, fixed rank: usize) = writable_value(item, rank)
+
+--- Check the full index range. An empty axis permits a one-past base.
+public writable_over: (item: type, fixed rank: usize, values: []mut item,
+                       base: usize, shape: [rank]usize, strides: [rank]isize)
+                      -> (result: writable(item, rank) from values) ! invalid =
+    grid: layout(rank) = (base: base, shape: shape, strides: strides)
+    try validate(grid, lenof values)
+    result = (values: values, grid: grid)
+end writable_over
+
+--- Exchange two axes without moving elements.
+public transpose_writable: (item: type, fixed rank: usize, source: writable(item, rank),
+                            a: usize, b: usize) -> (result: writable(item, rank) from source) ! invalid =
+    result = source
+    result.grid = try swapped(source.grid, a, b)
+end transpose_writable
+
+--- Keep the box beginning at first with the given extents.
+public crop_writable: (item: type, fixed rank: usize, source: writable(item, rank),
+                       first: [rank]usize, shape: [rank]usize)
+                      -> (result: writable(item, rank) from source) ! invalid =
+    result = source
+    result.grid = try cropped(source.grid, first, shape, lenof source.values)
+end crop_writable
+
+--- Lend a writable element after checking every coordinate.
+public at: (item: type, fixed rank: usize, source: writable(item, rank), point: [rank]usize)
+           -> (result: ptr mut item from source) ! invalid =
+    index := try offset(source.grid, point)
+    result = addr source.values[index]
+end at
