@@ -4091,7 +4091,7 @@ check overflow diagnostics and test ABI support or explicit refusal per target.
 
 ### R34.30 — Reduced precision
 
-Status: planned
+Status: active
 Depends on: R34.10
 
 Define `f16` and `bf16` storage, rounding, promotion and arithmetic.
