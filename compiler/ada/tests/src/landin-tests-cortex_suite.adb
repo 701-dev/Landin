@@ -6,6 +6,7 @@ with Landin.Backend.Cortex_M;
 with Landin.Backend.Toolchain;
 with Landin.Build_Reports;
 with Landin.Build_Reports.Firmware;
+with Landin.Checking;
 with Landin.Configuration;
 with Landin.Diagnostics;
 with Landin.Driver;
@@ -1397,9 +1398,18 @@ package body Landin.Tests.Cortex_Suite is
             Size : constant T.Scalar_Size := Ty.Storage_Size (Kind,
                                                             T.Cortex_M);
          begin
-            Row (Ty.Spelling (Kind),
-                 [T.Byte_Count (T.Bytes (Size)),
-                  T.Byte_Count (T.Alignment_Of (T.Cortex_M, Size))]);
+            --  D7659: wide integers have Landin layout but no C probe.
+            if Ty.Is_Wide (Kind) then
+               Landin.Testing.Check
+                 (Item, T.Bytes (Size) = 16
+                  and then Landin.Checking.Scalar_Alignment (Kind, T.Cortex_M)
+                    = T.Alignment_Of (T.Cortex_M, T.Byte_8),
+                  "wide integers occupy two aligned words");
+            else
+               Row (Ty.Spelling (Kind),
+                    [T.Byte_Count (T.Bytes (Size)),
+                     T.Byte_Count (T.Alignment_Of (T.Cortex_M, Size))]);
+            end if;
             Landin.Testing.Check
               (Item, Size = Ty.Storage_Size (Kind, T.Synthetic_32),
                "scalar storage agrees with synthetic-32");
@@ -1551,7 +1561,7 @@ package body Landin.Tests.Cortex_Suite is
          and then not T.Capabilities.C_Variadic_Calls (T.Xtensa),
          "compiler.c_aapcs32 names AAPCS32; RV32 and Xtensa also admit"
          & " fixed C signatures and records");
-      for Kind in Ty.Scalar_Name loop
+      for Kind in Ty.Scalar_Name when not Ty.Is_Wide (Kind) loop
          C := ABI.Classify (Unit, Part (Kind), T.Cortex_M, ABI.External_C);
          Landin.Testing.Check
            (Item, (if Kind in Ty.I8 | Ty.I16 then C.Extend = ABI.Sign_Extend

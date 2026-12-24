@@ -8,6 +8,7 @@ with Landin.Backend.C_ABI;
 with Landin.Backend.AAPCS64_ABI;
 with Landin.Backend.RiscV_ABI;
 with Landin.Backend.Toolchain;
+with Landin.Checking;
 with Landin.Configuration;
 with Landin.IR;
 with Landin.Memory;
@@ -929,7 +930,8 @@ package body Landin.Tests.Targets_Suite is
                              else 1)), 6)
                   & Padded (Trimmed (Positive'Image (Bytes (Size))), 7)
                   & Trimmed
-                      (Byte_Alignment'Image (Alignment_Of (Facts, Size)))
+                      (Byte_Alignment'Image
+                         (Landin.Checking.Scalar_Alignment (Named, Facts)))
                   & LF);
             end;
          end loop;
