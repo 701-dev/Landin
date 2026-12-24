@@ -4255,7 +4255,7 @@ SQL interfaces keep their entries. Candidate gate 51626925903.
 
 ### R34.90 — Recheck the library callers
 
-Status: planned
+Status: active
 Depends on: R33, R34.20, R34.30, R34.40, R34.50, R34.60, R34.80
 
 Compare the complete library corpus with the language designs. Measure
