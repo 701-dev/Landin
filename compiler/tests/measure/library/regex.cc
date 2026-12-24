@@ -356,12 +356,26 @@ static void pcre_check_utf(const std::string &s) {
     pcre2_code_free(re);
 }
 
+// One search from AT; false when there is no further match.  Any other
+// failure, such as the JIT's stack running out, ends the program, so a
+// walk never stops early and still sums as if it had finished.
+static bool pcre_next(pcre2_code *re, pcre2_match_data *md, const std::string &s,
+                      PCRE2_SIZE at) {
+    int rc = pcre2_match(re, (PCRE2_SPTR)s.data(), s.size(), at, PCRE2_NO_UTF_CHECK, md,
+                         nullptr);
+    if (rc == PCRE2_ERROR_NOMATCH) return false;
+    if (rc <= 0) {
+        fprintf(stderr, "regex-ref-c: pcre2_match failed: %d\n", rc);
+        exit(1);
+    }
+    return true;
+}
+
 static sums pcre_matches(pcre2_code *re, pcre2_match_data *md, const std::string &s) {
     sums found;
     PCRE2_SIZE at = 0;
     PCRE2_SIZE *ov = pcre2_get_ovector_pointer(md);
-    while (pcre2_match(re, (PCRE2_SPTR)s.data(), s.size(), at, PCRE2_NO_UTF_CHECK, md,
-                       nullptr) > 0) {
+    while (pcre_next(re, md, s, at)) {
         found.count++;
         found.first += ov[0];
         found.second += ov[1];
@@ -401,8 +415,7 @@ static u64 pcre_run(int index, size_t size, size_t reps, bool jit) {
         } else if (walk_of(index) == capturing) {
             PCRE2_SIZE at = 0;
             sums found;
-            while (pcre2_match(re, (PCRE2_SPTR)s.data(), s.size(), at, PCRE2_NO_UTF_CHECK, md,
-                               nullptr) > 0) {
+            while (pcre_next(re, md, s, at)) {
                 found.count++;
                 found.first += (u64)ov[2] + (u64)ov[3];
                 found.second += (u64)ov[4] + (u64)ov[5];

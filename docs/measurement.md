@@ -598,12 +598,12 @@ with its JIT on answer the same operations from `regex.cc` as `OP@re2`,
 `OP@pcre2` and `OP@pcre2-jit`. The interpreter is the fair comparison of
 one matcher with another, and the JIT is the ceiling. The part's
 geometric mean is Landin's against Rust's alone. It has the text part's
-seven regex operations on the same inputs, and a portable subset of
-rebar's curated rows, the Rust crate's own benchmark harness, with its
-patterns and Unicode settings. These are the literal and literal
-alternation rows in English and Russian, case-sensitive and not, the
-`all-english` and `all-russian` words, `letters-ru`'s `\p{L}{8,13}`, and
-a two-group capture walk. They run on a mebibyte of English or Russian
+seven regex operations on the same inputs, eleven of the curated rows of
+rebar, the Rust crate's own benchmark harness, with their patterns and
+Unicode settings, and a two-group capture walk of its own. The rebar rows
+are the literal and literal alternation rows in English and Russian,
+case-sensitive and not, the `all-english` and `all-russian` words, and
+`letters-ru`'s `\p{L}{8,13}`. They run on a mebibyte of English or Russian
 prose made by splitmix64, not on rebar's OpenSubtitles samples. A name
 from rebar's patterns comes up about once in 256 tokens. Rust and
 `strings/regex` take the English rows with Unicode off, `(?-u)`, as rebar
@@ -615,9 +615,10 @@ each rep's whole result. For a search that is the count of matches and
 the sums of where they begin and end; for a capture walk, each group's.
 For a replacement it is the text's length and every sixteenth byte, and
 the last rep's every byte. The four engines must agree exactly at the
-small size and at the stated one. The part's Landin program lives beside
-the SQL driver's, outside the gate's fixtures, so no size baseline moves
-with it. Its run also records the bytes of `regex_size.rs`, the Rust
+small size and at the stated one; a run checks each reference program's
+small-size lines against Landin's oracle before it times anything. The
+part's Landin program lives beside the SQL driver's, outside the gate's
+fixtures, so no size baseline moves with it. Its run also records the bytes of `regex_size.rs`, the Rust
 counterpart of the script size program, built at opt-level `s` with
 link-time optimization and `panic = "abort"`, with the crate's default
 features and with `default-features = false` and `std` alone. The Rust

@@ -30,8 +30,9 @@
   }
  },
  "size_program": "regex_size.rs",
+ "small_agree": true,
  "checksum": "FNV-1a 64 over each rep's whole result, each number as its eight bytes, lowest first: of a search, the count of matches, the sum of where they begin and the sum of where they end; of a walk with captures, the count and each group's sum of where it begins and ends; of regex-variants, that for each of the nine patterns in turn; of regex-compile, each pattern's capturing groups; of regex-replace, the count of replacements and the text's length and every sixteenth byte, and in the last rep every byte of the text",
- "rebar": "the portable subset of rebar's curated patterns (github.com/BurntSushi/rebar, benchmarks/definitions/curated): its literal, alternation, word, bounded Unicode class and capture rows, over prose made here rather than rebar's OpenSubtitles haystacks",
+ "rebar": "eleven rows of rebar's curated set (github.com/BurntSushi/rebar, benchmarks/definitions/curated: 01-literal, 02-literal-alternate, 08-words, 10-bounded-repeat) with their patterns and Unicode settings, and one capture walk of this part's own, over prose made here rather than rebar's OpenSubtitles haystacks",
  "operations": [
   {
    "name": "regex-compile",
@@ -127,9 +128,9 @@
    "name": "regex-captures",
    "module": "strings/regex",
    "routine": "regex.next_match with groups, regex.group",
-   "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends",
+   "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, folding where each group begins and ends",
    "small": "8 KiB",
-   "reference": "Rust regex 1.13.2 Regex::captures_read_at with CaptureLocations made once, in a loop",
+   "reference": "Rust regex 1.13.2 Regex::captures_read_at with CaptureLocations made once before the reps, in a loop",
    "compare": "exact",
    "second_reference": [
     {
@@ -247,7 +248,7 @@
    "name": "rebar-literal-en",
    "module": "strings/regex",
    "routine": "regex.matches",
-   "stated": "count the matches of 'Sherlock Holmes' in the English prose of 1 MiB (1,048,576 bytes, then to the end of a group of four tokens): words from 64, a name one token in 256 ('Sherlock Holmes', 'John Watson', 'Irene Adler', 'Inspector Lestrade', 'Professor Moriarty', the first in capitals and in lower case, 'Mrs Hudson'), a number one in 16; seed 0x5e71",
+   "stated": "count the matches of '(?-u)Sherlock Holmes' in the English prose of 1 MiB (1,048,576 bytes, then to the end of a group of four tokens): words from 64, a name one token in 256 ('Sherlock Holmes', 'John Watson', 'Irene Adler', 'Inspector Lestrade', 'Professor Moriarty', the first in capitals and in lower case, 'Mrs Hudson'), a number one in 16; seed 0x5e71",
    "small": "8 KiB",
    "rebar": "curated/01-literal sherlock-en",
    "reference": "Rust regex 1.13.2 Regex::find_iter, counted",
@@ -271,7 +272,8 @@
      "reference": "PCRE2 10.47 pcre2_match, in a loop, with its JIT: the ceiling",
      "compare": "exact"
     }
-   ]
+   ],
+   "note": "rebar runs the English rows with Unicode off, which (?-u) asks of Rust and strings/regex; RE2 and PCRE2 have no such flag, and a plain literal means the same either way"
   },
   {
    "name": "rebar-literal-casei-en",
@@ -368,7 +370,7 @@
    "name": "rebar-alternation-en",
    "module": "strings/regex",
    "routine": "regex.matches",
-   "stated": "count the matches of 'Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty' in the English prose of 1 MiB (1,048,576 bytes, then to the end of a group of four tokens): words from 64, a name one token in 256 ('Sherlock Holmes', 'John Watson', 'Irene Adler', 'Inspector Lestrade', 'Professor Moriarty', the first in capitals and in lower case, 'Mrs Hudson'), a number one in 16; seed 0x5e71",
+   "stated": "count the matches of '(?-u)Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty' in the English prose of 1 MiB (1,048,576 bytes, then to the end of a group of four tokens): words from 64, a name one token in 256 ('Sherlock Holmes', 'John Watson', 'Irene Adler', 'Inspector Lestrade', 'Professor Moriarty', the first in capitals and in lower case, 'Mrs Hudson'), a number one in 16; seed 0x5e71",
    "small": "8 KiB",
    "rebar": "curated/02-literal-alternate sherlock-en",
    "reference": "Rust regex 1.13.2 Regex::find_iter, counted",
@@ -392,7 +394,8 @@
      "reference": "PCRE2 10.47 pcre2_match, in a loop, with its JIT: the ceiling",
      "compare": "exact"
     }
-   ]
+   ],
+   "note": "rebar runs the English rows with Unicode off, which (?-u) asks of Rust and strings/regex; RE2 and PCRE2 have no such flag, and a plain literal means the same either way"
   },
   {
    "name": "rebar-alternation-casei-en",
@@ -581,10 +584,10 @@
    "name": "rebar-capture-en",
    "module": "strings/regex",
    "routine": "regex.next_match with groups, regex.group",
-   "stated": "walk '(?-u)([A-Z][a-z]+)\\s+(Holmes|Watson|Adler|Lestrade|Moriarty)' in the English prose of 1 MiB (1,048,576 bytes, then to the end of a group of four tokens): words from 64, a name one token in 256 ('Sherlock Holmes', 'John Watson', 'Irene Adler', 'Inspector Lestrade', 'Professor Moriarty', the first in capitals and in lower case, 'Mrs Hudson'), a number one in 16; seed 0x5e71, summing where group 1 begins and group 2 ends",
+   "stated": "walk '(?-u)([A-Z][a-z]+)\\s+(Holmes|Watson|Adler|Lestrade|Moriarty)' in the English prose of 1 MiB (1,048,576 bytes, then to the end of a group of four tokens): words from 64, a name one token in 256 ('Sherlock Holmes', 'John Watson', 'Irene Adler', 'Inspector Lestrade', 'Professor Moriarty', the first in capitals and in lower case, 'Mrs Hudson'), a number one in 16; seed 0x5e71, folding where each group begins and ends",
    "small": "8 KiB",
-   "rebar": "a capture row in the manner of curated/11-unstructured-to-json",
-   "reference": "Rust regex 1.13.2 Regex::captures_read_at with CaptureLocations made once, in a loop",
+   "rebar": "none: a two-group capture walk in the manner of curated/11-unstructured-to-json, not one of rebar's rows",
+   "reference": "Rust regex 1.13.2 Regex::captures_read_at with CaptureLocations made once before the reps, in a loop",
    "compare": "exact",
    "second_reference": [
     {

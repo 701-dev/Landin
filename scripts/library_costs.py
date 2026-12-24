@@ -244,6 +244,37 @@ def second_references(op: dict) -> list[dict]:
     return [found] if isinstance(found, dict) else list(found)
 
 
+def small_disagreements(part: dict, landin: str, outputs: list[str]) -> list[str]:
+    """Where the reference programs' runs at the small size, OUTPUTS, do not
+    print exactly Landin's line, LANDIN, for each operation an `exact`
+    comparison names: a line missing, printed twice or with another
+    result.  A part asks for this with `small_agree`."""
+    mine = {}
+    for line in landin.splitlines():
+        name, _, value = line.partition(" ")
+        mine[name] = value.strip()
+    theirs: dict[str, list[str]] = {}
+    for output in outputs:
+        for line in output.splitlines():
+            name, _, value = line.partition(" ")
+            theirs.setdefault(name, []).append(value.strip())
+    found = []
+    for op in part["operations"]:
+        compared = [(op["name"], op.get("compare", "none"))]
+        compared += [(second["name"], second.get("compare", "none"))
+                     for second in second_references(op)]
+        for asked, rule in compared:
+            if rule != "exact":
+                continue
+            values = theirs.get(asked, [])
+            if len(values) != 1:
+                found.append(f"{asked}: {len(values)} lines at the small size")
+            elif values[0] != mine.get(op["name"]):
+                found.append(f"{asked}: {values[0]} at the small size, Landin"
+                             f" {mine.get(op['name'])}")
+    return found
+
+
 def rust_sizes(part: dict, images: Path) -> dict:
     """The bytes of PART's Rust size program, with the crates' default
     features and without them, each run once first."""
@@ -544,6 +575,14 @@ def run_command(args) -> int:
                 entry["compressed_bytes"] = lengths
         main_image, main_reference = landin, reference
         further = further_references(part, images, args.cc, args.cxx)
+        if part.get("small_agree"):
+            #  Every reference at the small size, against the oracle Landin
+            #  just matched, so a slip in one program's small input shows.
+            outputs = [run(image, [], args.core, scratch, env)[1]
+                       for image in (reference, *further.values())]
+            wrong = small_disagreements(part, checked, outputs)
+            require(not wrong, "the references differ from Landin at the small size:\n"
+                    + "\n".join(wrong))
         if further:
             entry["further_references"] = {
                 label: identity([args.cxx if spec.get("language") == "c++" else args.cc,
@@ -696,6 +735,11 @@ def part_means(runs):
     return "\n".join(rows)
 
 
+def cell(text) -> str:
+    """TEXT in a Markdown table cell: a pattern's alternation `|` escaped."""
+    return (text or "").replace("|", "\\|")
+
+
 def report(runs: list[dict]) -> str:
     """Each part's operations ranked by their multiple of the reference's
     time on the first run, the other runs' multiples beside it."""
@@ -715,9 +759,9 @@ def report(runs: list[dict]) -> str:
             multiples.append("—" if not found or found["ratio"] is None
                              else f"{found['ratio']:.2f}")
         reference = figure["reference_run"]
-        lines.append(f"| {name} | `{operation}` | {figure['stated'] or ''} |"
+        lines.append(f"| {name} | `{operation}` | {cell(figure['stated'])} |"
                      f" {microseconds(figure['landin']['per_rep'])} |"
-                     f" {figure['reference'] or ''} |"
+                     f" {cell(figure['reference'])} |"
                      f" {'—' if reference is None else microseconds(reference['per_rep'])} |"
                      + "".join(f" {m} |" for m in multiples))
     hosts = "\n".join(f"- {r['host']['cpu']}, {r['host']['system']}, core {r['core']},"

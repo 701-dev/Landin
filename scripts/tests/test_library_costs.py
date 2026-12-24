@@ -286,8 +286,12 @@ class RegexPart(unittest.TestCase):
         self.assertEqual([op["name"] for op in shared],
                          ["regex-compile", "regex-variants", "regex-ip", "regex-captures",
                           "regex-level", "regex-replace", "regex-script"])
+        def search(stated):
+            # The input, without what a walk folds of it.
+            return stated.split(", summing")[0].split(", folding")[0]
         for op in shared:
-            self.assertEqual(op["stated"], text[op["name"]]["stated"], op["name"])
+            self.assertEqual(search(op["stated"]), search(text[op["name"]]["stated"]),
+                             op["name"])
             self.assertEqual(op["module"], "strings/regex")
 
     def test_landin_and_rust_search_the_same_patterns(self):
@@ -359,43 +363,84 @@ class FurtherReferences(unittest.TestCase):
         self.assertEqual(compiler, "rustc 1; regex 1.13.2")
         self.assertIn('name = "regex"\nversion = "1.13.2"', seen["lock"])
 
-    def test_a_second_reference_runs_the_program_it_names(self):
-        part = {"part": "p", "fixture": "runtime/x",
-                "reference": {"source": "p.rs", "language": "rust", "env": {}},
-                "references": {"c": {"source": "p.cc", "language": "c++"}},
-                "operations": [{"name": "op", "compare": "exact", "reference": "rust",
-                                "second_reference": [{"name": "op@c", "program": "c",
-                                                      "compare": "exact", "reference": "c"}]}]}
+    def test_references_must_agree_with_landin_at_the_small_size(self):
+        part = {"operations": [
+            {"name": "a", "compare": "exact",
+             "second_reference": [{"name": "a@c", "compare": "exact"},
+                                  {"name": "a@d", "compare": "none"}]},
+            {"name": "b", "compare": "exact"}]}
+        landin = "a 1\nb 2\n"
+        self.assertEqual(library_costs.small_disagreements(
+            part, landin, ["a 1\nb 2\n", "a@c 1\n"]), [])
+        self.assertEqual(library_costs.small_disagreements(
+            part, landin, ["a 1\nb 3\n", "a@c 1\na@c 1\n"]),
+            ["a@c: 2 lines at the small size", "b: 3 at the small size, Landin 2"])
+        self.assertEqual(library_costs.small_disagreements(part, landin, ["a 1\n"]),
+                         ["a@c: 0 lines at the small size", "b: 0 lines at the small size"])
+
+    def test_a_pattern_alternation_stays_in_its_table_cell(self):
+        figure = {"stated": "count 'a|b'", "reference": "x|y", "ratio": 2.0,
+                  "landin": {"per_rep": 1e-3}, "reference_run": {"per_rep": 5e-4}}
+        run = {"host": {"cpu": "cpu", "system": "Linux"}, "core": 3, "runs": 5,
+               "refine": "refine", "parts": {"regex": {"operations": {"op": figure}}}}
+        row = next(line for line in library_costs.report([run]).splitlines()
+                   if line.startswith("| regex | `op`"))
+        self.assertIn("count 'a\\|b'", row)
+        self.assertEqual(row.replace("\\|", "").count("|"), 8)
+
+    PART = {"part": "p", "fixture": "runtime/x", "small_agree": True,
+            "reference": {"source": "p.rs", "language": "rust", "env": {}},
+            "references": {"c": {"source": "p.cc", "language": "c++"}},
+            "operations": [{"name": "op", "compare": "exact", "reference": "rust",
+                            "second_reference": [{"name": "op@c", "program": "c",
+                                                  "compare": "exact", "reference": "c"}]}]}
+
+    def run_part(self, small: dict, out: str) -> tuple[list, int]:
+        """run_command over PART, every program printing SMALL[its image's
+        name] when run without arguments; what it timed and its status."""
         timed = []
 
         def cost(image, operation, reps, runs, core, scratch, env=None, files=()):
             timed.append((image.name, operation))
             return 2.0, 1.0, f"{operation} 7\n", {}
+
+        def run(image, arguments, *rest, **named):
+            return 0.0, small[image.name] if not arguments else ""
         args = mock.Mock(only=[], reps=3, runs=1, seconds=0.3, core=None, no_calls=True,
-                         level=None, option=[], cc="gcc", cxx="g++", part=["p"])
+                         level=None, option=[], cc="gcc", cxx="g++", part=["p"], output=out)
+        meta = mock.Mock(run_expected=mock.Mock(return_value=None))
+        with mock.patch.object(library_costs, "parts", return_value=[self.PART]), \
+                mock.patch.object(library_costs, "host",
+                                  return_value={"cpu": "c", "system": "s"}), \
+                mock.patch.object(library_costs, "identity", return_value="cc 1"), \
+                mock.patch.object(library_costs, "built_from", return_value=None), \
+                mock.patch.object(library_costs, "build_landin",
+                                  side_effect=lambda r, p, o, *a: o / "landin"), \
+                mock.patch.object(library_costs, "build_reference",
+                                  side_effect=lambda p, o, *a: (o / ("ref-" + p["part"]),
+                                                                "x")), \
+                mock.patch.object(library_costs.fixture_meta, "read", return_value=meta), \
+                mock.patch.object(library_costs, "run", run), \
+                mock.patch.object(library_costs, "image_size", return_value={}), \
+                mock.patch.object(library_costs, "cost", cost), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return timed, library_costs.run_command(args)
+
+    def test_a_second_reference_runs_the_program_it_names(self):
+        small = {"landin": "op 5\n", "ref-p": "op 5\n", "ref-p-c": "op@c 5\n"}
         with tempfile.TemporaryDirectory() as out:
-            args.output = out
-            meta = mock.Mock(run_expected=mock.Mock(return_value=None))
-            with mock.patch.object(library_costs, "parts", return_value=[part]), \
-                    mock.patch.object(library_costs, "host",
-                                      return_value={"cpu": "c", "system": "s"}), \
-                    mock.patch.object(library_costs, "identity", return_value="cc 1"), \
-                    mock.patch.object(library_costs, "built_from", return_value=None), \
-                    mock.patch.object(library_costs, "build_landin",
-                                      side_effect=lambda r, p, o, *a: o / "landin"), \
-                    mock.patch.object(library_costs, "build_reference",
-                                      side_effect=lambda p, o, *a: (o / ("ref-" + p["part"]),
-                                                                    "x")), \
-                    mock.patch.object(library_costs.fixture_meta, "read", return_value=meta), \
-                    mock.patch.object(library_costs, "run", return_value=(0.0, "")), \
-                    mock.patch.object(library_costs, "image_size", return_value={}), \
-                    mock.patch.object(library_costs, "cost", cost), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(library_costs.run_command(args), 0)
+            timed, status = self.run_part(small, out)
             results = json.loads((Path(out) / "results.json").read_text())
+        self.assertEqual(status, 0)
         self.assertEqual(timed, [("landin", "op"), ("ref-p", "op"), ("ref-p-c", "op@c")])
         self.assertEqual(results["parts"]["p"]["operations"]["op@c"]["agree"], True)
         self.assertEqual(results["parts"]["p"]["further_references"], {"c": "cc 1"})
+
+    def test_a_reference_wrong_only_at_the_small_size_stops_the_run(self):
+        small = {"landin": "op 5\n", "ref-p": "op 5\n", "ref-p-c": "op@c 6\n"}
+        with tempfile.TemporaryDirectory() as out:
+            with self.assertRaisesRegex(library_costs.Failure, "op@c: 6 at the small size"):
+                self.run_part(small, out)
 
 
 if __name__ == "__main__":

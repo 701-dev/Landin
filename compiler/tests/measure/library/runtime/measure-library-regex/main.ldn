@@ -339,6 +339,9 @@ regex_log: (memory: memory_of, size: usize, reps: usize, which: usize)
     defer regex.release(compiled, memory)
     mut out := text.growing(any(addr memory))
     defer text.release(out)
+    --  Room for the replaced log, made before the repetitions as the
+    --  references make theirs: every replacement is shorter than its match.
+    _ = try text.spare_bytes(out, text.length(log))
     for rep in usize(0)..<reps do
         _ = rep
         if which == 1 then
@@ -429,9 +432,9 @@ end make_prose
 --- each searches the Russian prose.  As rebar runs them, the English rows
 --- have Unicode off, `(?-u)`, and the Russian rows on.
 rebar_patterns: [11]utf8 = [
-    "Sherlock Holmes", "(?i-u)Sherlock Holmes", "Шерлок Холмс",
+    "(?-u)Sherlock Holmes", "(?i-u)Sherlock Holmes", "Шерлок Холмс",
     "(?i)Шерлок Холмс",
-    "Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty",
+    "(?-u)Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty",
     "(?i-u)Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty",
     "Шерлок Холмс|Джон Уотсон|Ирен Адлер|инспектор Лестрейд|профессор Мориарти",
     "(?i)Шерлок Холмс|Джон Уотсон|Ирен Адлер|инспектор Лестрейд|профессор Мориарти",

@@ -14,7 +14,7 @@
 // match's place or the replaced text, as the Landin program does, so no
 // repetition can be hoisted out of the loop or skip its work.
 
-use regex::Regex;
+use regex::{CaptureLocations, Regex};
 use std::hint::black_box;
 
 const TEXT_STATED: usize = 1048576;
@@ -234,11 +234,11 @@ const LOG_PATTERNS: [&str; 4] = [
 ];
 // As rebar runs them, the English rows have Unicode off and the Russian on.
 const REBAR_PATTERNS: [&str; 11] = [
-    "Sherlock Holmes",
+    "(?-u)Sherlock Holmes",
     "(?i-u)Sherlock Holmes",
     "Шерлок Холмс",
     "(?i)Шерлок Холмс",
-    "Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty",
+    "(?-u)Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty",
     "(?i-u)Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty",
     "Шерлок Холмс|Джон Уотсон|Ирен Адлер|инспектор Лестрейд|профессор Мориарти",
     "(?i)Шерлок Холмс|Джон Уотсон|Ирен Адлер|инспектор Лестрейд|профессор Мориарти",
@@ -296,15 +296,14 @@ fn regex_variants(size: usize, reps: usize) -> u64 {
 
 // Fold every match of RE, a pattern of two groups, in HAYSTACK: how many
 // there are, and for each group the sum of where it begins and where it
-// ends; the capture slots are made once before the walk.
-fn fold_captures(h: &mut u64, re: &Regex, haystack: &str) {
+// ends, into the capture slots LOCATIONS the caller made once.
+fn fold_captures(h: &mut u64, re: &Regex, locations: &mut CaptureLocations, haystack: &str) {
     let re = black_box(re);
     let haystack = black_box(haystack);
-    let mut locations = re.capture_locations();
     let mut at = 0;
     let (mut count, mut first_sum, mut second_sum) = (0u64, 0u64, 0u64);
     while at <= haystack.len() {
-        let Some(found) = re.captures_read_at(&mut locations, haystack, at) else { break };
+        let Some(found) = re.captures_read_at(locations, haystack, at) else { break };
         let (Some((b1, e1)), Some((b2, e2))) = (locations.get(1), locations.get(2)) else {
             break;
         };
@@ -321,11 +320,12 @@ fn fold_captures(h: &mut u64, re: &Regex, haystack: &str) {
 fn regex_log(size: usize, reps: usize, which: usize) -> u64 {
     let log = make_log(size);
     let re = compile(LOG_PATTERNS[which]);
+    let mut locations = re.capture_locations();
     let mut out = String::with_capacity(log.len());
     let mut h = FNV_BASIS;
     for rep in 0..reps {
         if which == 1 {
-            fold_captures(&mut h, &re, &log);
+            fold_captures(&mut h, &re, &mut locations, &log);
         } else if which == 3 {
             // Into a buffer made once, as replace_all writes it, counting
             // the replacements on the way.
@@ -378,9 +378,10 @@ fn rebar_count(size: usize, reps: usize, which: usize) -> u64 {
 fn rebar_capture(size: usize, reps: usize) -> u64 {
     let prose = make_prose(size, false);
     let re = compile(CAPTURE_PATTERN);
+    let mut locations = re.capture_locations();
     let mut h = FNV_BASIS;
     for _ in 0..reps {
-        fold_captures(&mut h, &re, &prose);
+        fold_captures(&mut h, &re, &mut locations, &prose);
     }
     h
 }
