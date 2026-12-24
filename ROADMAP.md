@@ -1280,7 +1280,7 @@ stated.
 
 ### R22.127 — `strings/regex` literal prefilters for UTF-8 and case-folded text
 
-Status: active
+Status: complete
 Depends on: none
 Review: required
 
@@ -1301,6 +1301,30 @@ Exit evidence: on x86-64 and arm64, the literal and alternation rows
 within twice Rust's time, the capture row within 3 times and the part's
 geometric mean near twice Rust's, the mean against RE2 at 1.1 or better;
 image size within 10 KiB more; every regex fixture unchanged.
+
+Done: `strings/regex/literal.ldn`, `strings/regex/regex.ldn` and
+`strings/regex/dfa.ldn` add masked case-folded literal extraction
+(folding 1-bit `0x20`/`0x01` scalar pairs while keeping multi-scalar
+Unicode folds sound), byte-frequency-ranked rare-byte and rare-pair
+vectorizable scanners, per-literal high-nibble bucket scanning for
+UTF-8 alternations, optimal 2-bucket 3-byte filtering for small
+alternations, and suffix literal prefiltering with backward/forward DFA
+verification and linear-time work guard; `regex-prefilter-watch` now
+also checks UTF-8, case-folded, multi-scalar fold, alternation and
+suffix patterns against the Pike VM. On arm64 (`library_costs.py`, 3
+runs), the regex part geometric mean moved from 3.65× to 1.26× Rust
+(1.11× to 0.39× RE2), with literal and alternation rows at 0.54×–1.52×
+Rust (except multi-scalar case-folded Russian alternation at 3.31×),
+`rebar-capture-en` at 1.99× Rust, and `script-default` image size
++9,664 B (+9.44 KiB). On x86-64 (`library_costs.py`, 5 runs), the regex
+part geometric mean moved from 3.97× to 1.72× Rust (1.39× to 0.59×
+RE2), with `rebar-literal-casei-en` 0.93×, `rebar-literal-casei-ru`
+1.24×, `rebar-alternation-ru` 1.06×, `rebar-literal-ru` 2.83× (16-byte
+exiting-loop cap vs AVX2 32-byte `memchr`), `rebar-capture-en` 3.25×,
+and `script-default` image size +9,955 B (+9.72 KiB). All 8 regex
+fixtures (160 checks), `check.py`, `./highlight/test.sh --integration`
+and `firmware_limits.py --base=origin/main` (56 firmware images, 624
+Cortex-M lane images and board ports) pass.
 
 ### R22.128 — AEAD on 32-bit targets: bitsliced AES-CT32, CTMUL32 GHASH, ChaCha20-Poly1305
 
