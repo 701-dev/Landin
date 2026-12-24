@@ -39,7 +39,7 @@ class Parts(unittest.TestCase):
         found = library_costs.parts([])
         self.assertEqual(sorted(part["part"] for part in found),
                          ["corpora", "crypto", "data", "images", "linalg", "methods", "numbers",
-                          "sql", "text", "wire"])
+                          "numerics", "sql", "text", "wire"])
         for part in found:
             fixture = library_costs.FIXTURES / part["fixture"]
             self.assertTrue((fixture / "fixture.meta").is_file(), part["part"])
@@ -51,6 +51,14 @@ class Parts(unittest.TestCase):
             names = [op["name"] for op in part["operations"]]
             names += [second["name"] for op in part["operations"]
                       for second in library_costs.second_references(op)]
+            variants = reference.get("variants", {})
+            for op in part["operations"]:
+                for second in library_costs.second_references(op):
+                    self.assertTrue(second["name"].startswith(op["name"] + "@"))
+                    if "variant" in second:
+                        self.assertIn(second["variant"], variants)
+                if "against" in op:
+                    self.assertIn(op["against"], [o["name"] for o in part["operations"]])
             self.assertEqual(len(names), len(set(names)), part["part"])
             for op in part["operations"]:
                 self.assertRegex(op["name"], r"^[a-z0-9]+(-[a-z0-9]+)*(@[a-z0-9]+)?$")
@@ -113,9 +121,11 @@ class Parts(unittest.TestCase):
     def test_self_contained_parts_are_hosted_workloads_timed_at_all_1(self):
         hosted = {one["name"]: one for one in json.loads(WORKLOADS.read_text())["hosted"]}
         for part in library_costs.parts([]):
-            if part["part"] == "sql":
-                # SQLite needs a native shared library on the measuring host.
-                self.assertEqual(part["reference"]["nix"], ["sqlite"])
+            if part["fixture"].startswith("../measure/"):
+                # Kept out of the gate's fixture tree: SQLite needs a native
+                # shared library on the measuring host, and the numerics
+                # part is timed only against C, so no baseline holds it.
+                self.assertNotIn(f"library-{part['part']}", hosted)
                 continue
             if "corpora" in part or "pictures" in part:
                 # Files fetched by hash, or inputs made from them, which the
@@ -245,6 +255,56 @@ class Report(unittest.TestCase):
                                        ["library_kernels=false"])
         self.assertIn("--level=x86-64-v3", seen["command"])
         self.assertIn("--option=library_kernels=false", seen["command"])
+
+
+class Variants(unittest.TestCase):
+    def test_a_variant_builds_the_same_source_with_its_compiler_and_flags(self):
+        seen = []
+
+        def compile_(command, **_):
+            seen.append(command)
+            return subprocess.CompletedProcess(command, 0, "", "")
+        part = {"part": "numerics", "reference": {
+            "source": "numerics.c", "flags": ["-ffp-contract=off"],
+            "variants": {"clang": {"compiler": "clang"}, "o3": {"flags": ["-O3"]}}}}
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(library_costs.subprocess, "run", compile_), \
+                mock.patch.object(library_costs, "identity", return_value="cc 1"):
+            plain, _ = library_costs.build_reference(part, Path(out), "gcc", "g++")
+            clang, _ = library_costs.build_reference(part, Path(out), "gcc", "g++",
+                                                     ("clang", {"compiler": "clang"}))
+            o3, _ = library_costs.build_reference(part, Path(out), "gcc", "g++",
+                                                  ("o3", {"flags": ["-O3"]}))
+        self.assertEqual([plain.name, clang.name, o3.name],
+                         ["reference-numerics", "reference-numerics@clang",
+                          "reference-numerics@o3"])
+        self.assertEqual([command[0] for command in seen], ["gcc", "clang", "gcc"])
+        #  -O3 comes after the common -O2, so it is the level the compiler takes.
+        self.assertLess(seen[2].index("-O2"), seen[2].index("-O3"))
+        self.assertIn("-ffp-contract=off", seen[1])
+
+    def test_second_references_are_one_or_a_list(self):
+        self.assertEqual(library_costs.second_references({}), [])
+        self.assertEqual(library_costs.second_references({"second_reference": {"name": "a@b"}}),
+                         [{"name": "a@b"}])
+        self.assertEqual(len(library_costs.second_references(
+            {"second_reference": [{"name": "a@b"}, {"name": "a@c"}]})), 2)
+
+    def test_the_report_divides_landin_by_landin_for_against(self):
+        def op(landin, against=None):
+            found = {"stated": "s", "reference": "r", "landin": {"per_rep": landin},
+                     "reference_run": {"per_rep": 1.0}, "ratio": landin}
+            if against:
+                found["against"] = against
+            return found
+        run = {"host": {"cpu": "cpu", "system": "Linux"}, "core": 9, "runs": 5,
+               "refine": "refine", "parts": {"numerics": {"operations": {
+                   "view-crop-read": op(3.0, "slice-crop-read"),
+                   "slice-crop-read": op(2.0)}}}}
+        text = library_costs.report([run])
+        self.assertIn("| numerics | `view-crop-read` | `slice-crop-read` | 1.50 |", text)
+        del run["parts"]["numerics"]["operations"]["view-crop-read"]["against"]
+        self.assertNotIn("Landin against Landin", library_costs.report([run]))
 
 
 class SystemCosts(unittest.TestCase):

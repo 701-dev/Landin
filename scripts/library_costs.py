@@ -27,10 +27,15 @@ chosen once, from Landin's own first runs, so that `OP R` takes about
 that two trees, before and after a change, are timed at one R); their lines must agree by the
 operation's `compare`: `exact`, `relative E`, `bound N` where each is an
 error against a third result and must be at most N, or `none` where the two
-compute different things by design.  A part with `pictures` has its
-reference program make the operations' inputs from images PART.json's
-`files` pin by URL and SHA-256 (`PROGRAM prepare IMAGE DIR STEM`); an
-operation's `files` name them, one group an image, passed after `OP REPS`.
+compute different things by design.  An operation's `second_reference`,
+one or a list, is answered as `OP@NAME`, by the reference or by the image
+of the reference's `variants` entry it names (the same source built with
+another compiler or further flags); its `against` names another of its
+part's operations, whose Landin time the report divides its own by.  A part
+with `pictures` has its reference program make the operations' inputs from
+images PART.json's `files` pin by URL and SHA-256 (`PROGRAM prepare IMAGE
+DIR STEM`); an operation's `files` name them, one group an image, passed
+after `OP REPS`.
 
     library_costs.py run --refine PATH --core N --output DIR [--part P ...] [--only OP ...] [--reps R]
                          [--level LEVEL] [--option NAME=VALUE ...]
@@ -158,7 +163,12 @@ def reference_environment(attributes: list[str]) -> tuple[list[str], dict]:
     return flags, env
 
 
-def build_reference(part: dict, out: Path, cc: str, cxx: str) -> tuple[Path, str]:
+def build_reference(part: dict, out: Path, cc: str, cxx: str,
+                    variant: tuple[str, dict] | None = None) -> tuple[Path, str]:
+    """The part's reference program, or with VARIANT, a (name, description)
+    pair from its `variants`, the same source built again with the
+    variant's `compiler` (a command, such as clang, for a C reference) and
+    its `flags` after the part's own."""
     spec = part["reference"]
     source = PARTS / spec["source"]
     require(source.is_file(), f"{source} is missing")
@@ -167,12 +177,14 @@ def build_reference(part: dict, out: Path, cc: str, cxx: str) -> tuple[Path, str
         require(extra.is_file(), f"{extra} is missing")
     attributes = list(spec.get("nix", []))
     compiler = cxx if spec.get("language") == "c++" else cc
+    name, extra = variant or (None, {})
+    compiler = extra.get("compiler", compiler)
     flags, env = reference_environment(attributes)
     #  A header from outside nixpkgs, such as klib's khash.h, is the file
     #  benchmarks.json pins by URL and SHA-256.
     flags += [f"-I{fetched_file(name).parent}" for name in spec.get("files", [])]
-    image = out / f"reference-{part['part']}"
-    command = [compiler, *FLAGS, *spec.get("flags", []),
+    image = out / (f"reference-{part['part']}" + (f"@{name}" if name else ""))
+    command = [compiler, *FLAGS, *spec.get("flags", []), *extra.get("flags", []),
                str(source), *[str(p) for p in extra_sources], *flags,
                "-o", str(image), *spec.get("link", []), "-lm"]
     done = subprocess.run(command, capture_output=True, text=True, env=env)
@@ -324,18 +336,20 @@ def operation_files(op: dict, corpora: dict) -> list[str]:
     return [str(plain)] + ([str(stream)] if op.get("stream") else [])
 
 
-def second_references(op: dict) -> list[dict]:
-    """An operation's further references: one, or a list of them."""
-    found = op.get("second_reference", [])
-    return [found] if isinstance(found, dict) else list(found)
-
-
 # --- running -----------------------------------------------------------------
 
 #  What the system did for the last `run`: the user and system seconds and
 #  the page faults of the run's process, read from the children's resource
 #  usage around it, which counts the process `taskset` becomes.
 last_usage: dict = {}
+
+
+def second_references(op: dict) -> list[dict]:
+    """An operation's further references: `second_reference`, one or a
+    list, each answered by the reference program, or by the image of the
+    variant it names, as `OP@NAME`."""
+    found = op.get("second_reference", [])
+    return [found] if isinstance(found, dict) else list(found)
 
 
 def run(image: Path, arguments: list[str], core: int | str | None, scratch: Path,
@@ -565,6 +579,10 @@ def run_command(args) -> int:
         print(f"{name}: building", flush=True)
         landin = build_landin(args.refine, part, images, args.level, args.option)
         reference, compiler = build_reference(part, images, args.cc, args.cxx)
+        variants = {}
+        for label, description in part["reference"].get("variants", {}).items():
+            variants[label] = build_reference(part, images, args.cc, args.cxx,
+                                              (label, description))
         env = {**os.environ, "LC_ALL": "C", **part["reference"].get("env", {})}
         fixture = FIXTURES / part["fixture"]
         meta = fixture_meta.read(fixture)
@@ -574,6 +592,8 @@ def run_command(args) -> int:
                 f"{landin.name}'s output differs from its fixture's oracle")
         entry = {"fixture": part["fixture"], "reference": part["reference"]["source"],
                  "compiler": compiler, "image": image_size(landin), "operations": {}}
+        if variants:
+            entry["variant_compilers"] = {label: found[1] for label, found in variants.items()}
         corpora, recorded = corpus_inputs(part, images)
         if recorded:
             entry["corpora"] = recorded
@@ -641,14 +661,15 @@ def run_command(args) -> int:
                                              args.core, scratch, files=files)
             #  An operation may have a second reference, PCRE2 beside RE2,
             #  which the reference program answers as `OP@NAME`.
-            compared = [(operation, op.get("reference"), op.get("compare", "none"))]
+            compared = [(operation, op.get("reference"), op.get("compare", "none"), None)]
             for second in second_references(op):
                 compared.append((second["name"], second.get("reference"),
-                                 second.get("compare", "none")))
+                                 second.get("compare", "none"), second.get("variant")))
             if op.get("application"):
-                compared.extend([(operation + "@wolfssl", "wolfSSL dispatched", "exact"),
-                                 (operation + "@openssl", "OpenSSL", "exact")])
-            for asked, described, rule in compared:
+                compared.extend([(operation + "@wolfssl", "wolfSSL dispatched", "exact", None),
+                                 (operation + "@openssl", "OpenSSL", "exact", None)])
+            for asked, described, rule, variant in compared:
+                reference = main_reference if variant is None else variants[variant][0]
                 if op.get("application"):
                     reference = refs[asked.partition("@")[2] or "portable"]
                 full, empty, output, system = cost(reference, asked, reps, args.runs,
@@ -668,6 +689,8 @@ def run_command(args) -> int:
                     "reference": described, "reps": reps, "landin": mine,
                     "reference_run": None if no_reference else theirs,
                     "agree": agreed, "ratio": None if ratio is None else round(ratio, 4)}
+                if op.get("against") and asked == operation:
+                    entry["operations"][asked]["against"] = op["against"]
                 print(f"  {asked}: {reps} reps, Landin {mine['per_rep'] * 1e6:.2f} us"
                       + ("" if ratio is None else
                          f", reference {theirs['per_rep'] * 1e6:.2f} us,"
@@ -779,7 +802,35 @@ def report(runs: list[dict]) -> str:
             "Written by `scripts/library_costs.py report`. A multiple is Landin's"
             " time for one operation over the reference's, on one core.\n\n"
             f"{hosts}\n\nGeometric means of positive primary ratios by part\n\n"
-            + part_means(runs) + "\n\n" + "\n".join(lines) + "\n" + system_report(first, ranked))
+            + part_means(runs) + "\n\n" + "\n".join(lines) + "\n"
+            + landin_report(runs) + system_report(first, ranked))
+
+
+def landin_report(runs: list[dict]) -> str:
+    """Each operation that names another of its part's as `against`:
+    Landin's time for it over Landin's for the other, such as a strided
+    view's read over the same read of a plain slice.  Empty when none."""
+    lines = []
+    for name, part in runs[0]["parts"].items():
+        for operation, figure in part["operations"].items():
+            other = figure.get("against")
+            if not other:
+                continue
+            cells = []
+            for run in runs:
+                found = run["parts"].get(name, {}).get("operations", {})
+                mine, theirs = found.get(operation), found.get(other)
+                cells.append("—" if not mine or not theirs
+                             or theirs["landin"]["per_rep"] <= 0
+                             else f"{mine['landin']['per_rep'] / theirs['landin']['per_rep']:.2f}")
+            lines.append(f"| {name} | `{operation}` | `{other}` | " + " | ".join(cells) + " |")
+    if not lines:
+        return ""
+    return ("\n## Landin against Landin\n\n"
+            "Landin's time for an operation over Landin's for another of its part's"
+            " on the same inputs.\n\n"
+            "| part | operation | against |" + "".join(f" × ({r['host']['cpu']}) |" for r in runs)
+            + "\n|---|---|---|" + "---:|" * len(runs) + "\n" + "\n".join(lines) + "\n")
 
 
 def per_rep(value) -> str:

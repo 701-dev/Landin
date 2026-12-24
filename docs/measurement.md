@@ -528,6 +528,40 @@ built with `-O2 -march=native` and held to one thread (D4059); D6917
 names the wire and crypto parts' references, with portable C libraries
 beside accelerated ones for crypto.
 
+The numerics part, selected with `--part numerics`, measures R34's
+machine numbers against C written with GCC's built-in types:
+`u128` and `i128` products, quotients by 64- and 128-bit divisors,
+remainders and a carried sum against `unsigned __int128` and `__int128`;
+`numeric/reduced`'s conversions between `f32` and `f16` or `bf16` against
+`_Float16` and `__bf16`, on normal values and on mixed sets that include
+ties, subnormals, NaNs and infinities; `core/mem`'s masked image and audio
+kernels with `reduce_each` against plain loops at 4,117, 65,557 and
+1,048,597 elements; and `core/view`'s transpose copy, crop and reversed
+read of a 1024 by 1024 `f64` matrix against a C loop over a raw pointer
+with strides read from volatile storage. A part's `variants` build the same
+reference again: `clang` uses the environment's Clang and `o3` adds `-O3`.
+The Clang build leaves out the reduced conversions, which it is never
+asked for, because Clang 19 on arm64 with SVE stops in instruction
+selection on the vectorised bfloat16 narrowing loop.
+An operation's `second_reference` may list several references, each naming
+the variant that answers `OP@NAME`. `u128-multiply-wide-u64` uses the data
+part's `bits-multiply-wide-u64` inputs and, at its small size of one rep,
+returns the same checksum.
+Each `view-` operation has a `slice-` counterpart that runs the same loop
+over the plain slice. An operation's `against` names another operation in
+its part, and the report's "Landin against Landin" table gives the Landin
+time ratio. This yields the `u128`-over-`core/bits` multiple and the
+overhead of each view relative to its slice.
+
+Each rep changes its inputs by mixing in the rep number, changing a level
+or gain, or alternating between two inputs. Before the next rep writes, it
+reads back everything it wrote. A narrowed or widened NaN is
+folded as the canonical quiet NaN. `numeric/reduced` canonicalizes NaNs,
+while C keeps their payloads. The C reference is built with
+`-ffp-contract=off`. Its program lives under
+`compiler/tests/measure/library/runtime/`, outside the gate's fixture tree,
+so no baseline holds it.
+
 The native comparison reports compression, Unicode scripts, X.509, TLS
 and SQL separately so their ratios leave the earlier means unchanged.
 Select them with `--part wire`, `--part text`, `--part crypto` or
