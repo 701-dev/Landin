@@ -3999,7 +3999,7 @@ Gate run 51464198453 passed.
 
 ### R33.349 — Graphics and compute coverage across targets
 
-Status: active
+Status: complete
 Depends on: R33.341, R33.344, R33.345, R33.347, R33.348
 
 Publish a matrix per target and provider. Include Linux x86-64, arm64
@@ -4014,6 +4014,15 @@ memory and timing reports. Run deterministic software and fake-provider
 checks in CI. Require hardware results for each claimed accelerated path.
 Verify that ordinary compiler, library and firmware builds acquire no GPU
 dependencies and that disabling acceleration preserves the software scene.
+
+Done: The [provider matrix](examples/gpu/README.md#graphics-and-compute-coverage)
+records five compilation probes on fourteen targets. The gate now checks
+the fake, headless replay, three browser drawing paths and SwiftShader
+compute. Disabling both GPU APIs preserved the tile. The previously
+ungated Metal peer runs on Darwin when a device is present and matched
+all 64 bytes on an M1 Pro. Both display images ran on all three emulated
+firmware families without GPU libraries. Gate job durations from run
+51317836685 replace stale estimates (`SR-4306`).
 
 ### R33.350 — Line breaking and collation
 
