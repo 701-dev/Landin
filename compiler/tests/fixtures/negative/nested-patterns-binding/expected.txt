@@ -1,10 +1,9 @@
-error[L0100]: `left` does not belong here
+error[L0100]: Landin writes case tests in `match` arms
   --> ../tests/fixtures/negative/nested-patterns-binding/main.ldn:2:12
   |
 2 |     (kind: left(x)) := fetch()
   |            ^^^^
-  = note: written as `(kind: (x)) := fetch()` the line parses
-  = help (guess): remove `left`
+  = note: [1820]: a binding cannot test a case. Use `match` to handle each possible case
 error[L0100]: `from` is a keyword, and no keyword is available as a name
   --> ../tests/fixtures/negative/nested-patterns-binding/main.ldn:6:26
   |
