@@ -117527,7 +117527,7 @@ file negative/reduced-arithmetic/main.ldn tokens 52
   159 160 0
   161 164 end
   165 169 main
-file negative/reduced-known-overflow/main.ldn tokens 43
+file negative/reduced-known-overflow/main.ldn tokens 64
   0 6 import
   7 14 numeric
   14 15 /
@@ -117566,11 +117566,32 @@ file negative/reduced-known-overflow/main.ldn tokens 43
   135 136 -
   136 141 limit
   141 142 )
-  147 151 code
-  152 153 =
-  154 155 0
-  156 159 end
-  160 164 main
+  147 148 _
+  149 150 =
+  151 158 reduced
+  158 159 .
+  159 163 half
+  163 164 (
+  164 165 x
+  165 166 :
+  167 168 -
+  168 175 65520.0
+  175 176 )
+  181 182 _
+  183 184 =
+  185 192 reduced
+  192 193 .
+  193 199 bfloat
+  199 200 (
+  200 201 x
+  201 202 :
+  203 208 limit
+  208 209 )
+  214 218 code
+  219 220 =
+  221 222 0
+  223 226 end
+  227 231 main
 file negative/reference-expression-body-permission/main.ldn tokens 22
   0 3 bad
   3 4 :

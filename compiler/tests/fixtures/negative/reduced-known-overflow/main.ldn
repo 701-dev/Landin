@@ -5,5 +5,7 @@ limit: f64 = 0x1.ffp127
 public main: () -> (code: i32) =
     _ = reduced.half(65520.0)
     _ = reduced.bfloat(-limit)
+    _ = reduced.half(x: -65520.0)
+    _ = reduced.bfloat(x: limit)
     code = 0
 end main

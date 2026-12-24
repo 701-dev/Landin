@@ -17802,8 +17802,12 @@ package body Landin.Stages.Checking is
             declare
                Decl : constant Res.Declaration_Id :=
                  Res.Bound_To (Meanings.all, Of_Tree, Callee);
-               Arg : constant Syn.Node_Id :=
+               Raw : constant Syn.Node_Id :=
                  Syn.Nth_Argument (Of_Tree, Node, 1);
+               Arg : constant Syn.Node_Id :=
+                 (if Syn.Kind (Of_Tree, Raw) = Syn.Call_Argument
+                  then Syn.Expression_Projection (Of_Tree, Raw)
+                  else Raw);
             begin
                if Res.Sort_Of (Meanings.all, Decl) = Res.Module_Function
                  and then Landin.Checking.Type_Of (Types.all, Of_Tree, Arg)
