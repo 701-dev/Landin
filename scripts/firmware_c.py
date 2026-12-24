@@ -69,6 +69,7 @@ HERE = ROOT / "compiler/tests/measure/firmware-c"
 CORTEX = ROOT / "environments/cortex-m"
 sys.path.insert(0, str(ROOT / "scripts"))
 import download  # noqa: E402
+import lane_refine  # noqa: E402
 
 #  The words both sides leave, and the status that says every call
 #  reported success.
@@ -1018,7 +1019,7 @@ def parser() -> argparse.ArgumentParser:
     fetching.add_argument("--library", action="append", default=[])
     fetching.set_defaults(run=command_fetch)
     running = commands.add_parser("run", help="build, run and count every image")
-    running.add_argument("--refine", required=True)
+    lane_refine.argument(running)
     running.add_argument("--tools", required=True,
                          help="the Cortex-M lanes' tool installation")
     running.add_argument("--output", required=True)
