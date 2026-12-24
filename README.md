@@ -317,7 +317,7 @@ run records and what CI checks for each target.
 
 ### Language, library and tooling
 
-- **The enabled language:** functions, aggregates and variants, declared
+- **The enabled language:** integers through 128 bits, functions, aggregates and variants, declared
   failures with `else` and `try`, `defer` and `undo`, generics and concepts
   with static or `any` dispatch, local origin and escape checks, directory
   modules, atomics, volatile access and packed register images, and

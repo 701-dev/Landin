@@ -302,7 +302,7 @@ work that decided it.
   withdrawn as well, and its note names the explicit operations that replace it
   [0850].
 - A transferred form is one a successor roadmap owns, and the note names the
-  successor. u128, i128 [0150] and f16 [0170] name their transfer to Language
+  successor. f16 [0170] names its transfer to Language
   evolution.
 
 An import alias, `import a/b as c` [1430], binds the alias and not the path's
@@ -502,7 +502,7 @@ A binding gives a name, a type and a value, in that order, and is immutable
 makes a binding that may be assigned again [0060]. A binding with no value must be
 assigned before it is read [0080]. A binding, a field and an atom declaration name
 one thing each; the shared form, several names of one type, is left to parameter,
-named-return and payload lists [0100]. The types are the thirteen scalar names,
+named-return and payload lists [0100]. The types are the fifteen scalar names,
 atom sets, fixed arrays, pointers, slices, `any C` [1370], function types with
 their complete declared error sets, and what [1795] declares from them: aliases,
 named ordinary structs and named variant-bearing structs [0680]. `mut` in a
@@ -571,8 +571,8 @@ any_type      ::= "any" concept_reference
 type_application ::= declaration_reference "(" type_argument
                      ("," type_argument)* ")"
 type_argument ::= type | expression
-scalar_name   ::= "u8" | "u16" | "u32" | "u64"
-                | "i8" | "i16" | "i32" | "i64"
+scalar_name   ::= "u8" | "u16" | "u32" | "u64" | "u128"
+                | "i8" | "i16" | "i32" | "i64" | "i128"
                 | "usize" | "isize" | "f32" | "f64" | "bool"
 text_name     ::= "utf8" | "utf16" | "cstring"
 
@@ -669,8 +669,8 @@ target's pointer width [0160], and `bool` has two values [0180]. Each type holds
 
 | type | what it holds |
 | --- | --- |
-| `u8` `u16` `u32` `u64` | every unsigned value of that many bits |
-| `i8` `i16` `i32` `i64` | every signed one, two's complement |
+| `u8` `u16` `u32` `u64` `u128` | every unsigned value of that many bits |
+| `i8` `i16` `i32` `i64` `i128` | every signed one, two's complement |
 | `usize` `isize` | the same pair, at the target's pointer width [0160] |
 | `f32` `f64` | IEEE 754 binary32 and binary64 values, including signed zero, infinities and NaNs [0170] [0240] |
 | `bool` | false and true [0180] |
@@ -681,12 +681,16 @@ target's pointer width [0160], and `bool` has two values [0180]. Each type holds
 | `cstring` | a distinct immutable `ptr u8` view of NUL-terminated bytes with no length; a literal's bytes are validated UTF-8, a foreign boundary's promise only accessible backing through the first NUL [0600] |
 | an atom union | exactly the declaration identities in its flattened set [0630] [0640] |
 
-Each of the thirteen scalar names is its own type. `usize` is not `u64` on a
+Each of the fifteen scalar names is its own type. `usize` is not `u64` on a
 target whose pointer is eight bytes wide, and `sizeof usize == 8` [1510] asks what
 a target does without making two names one type. f32 and f64 are neither integers
-nor one another. u128 and i128 [0150] and f16 [0170] are not in this version: they
-are transferred to the Language evolution successor, and the three spellings are
-refused by name [1830]. The packed widths are enabled only in packed-field
+nor one another. The spelling f16 [0170] is refused by name [1830].
+The 128-bit integers [0150] take 16 bytes in target byte order with the alignment
+of `u64`. The usual literal and arithmetic rules apply, including the signed
+minimum after negation, checked overflow and explicit wrapping modulo 2¹²⁸.
+Conversions to and from other integers check the destination range [0310].
+Direct conversions between these widths and floats or pointers are refused.
+Neither width can cross a C boundary by value or occur by value in a C layout. The packed widths are enabled only in packed-field
 positions [0730]. They are representations within an image, not new ordinary
 scalar or ABI types: reading such a field gives the smallest enabled unsigned
 scalar that holds its width, so a `u1` field reads as a `u8` of 0 or 1 and is not
@@ -728,7 +732,7 @@ variant-bearing structs hold the fields their nominal declaration gives them
 parameter and result signature [0870] [1000]. The signature, not the address,
 decides which values may be stored together and how a call is checked.
 
-Decisions: D162, D189, D228, D237, D429, D1659. Diagnostics: L0311, L0312, L0333,
+Decisions: D162, D189, D228, D237, D429, D1659, D7659. Diagnostics: L0311, L0312, L0333,
 L0335, L0338, L0696.
 
 ### [1880] Where a literal's type comes from, and what a context is
