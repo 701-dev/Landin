@@ -1,5 +1,5 @@
 class: negative
-summary: D237's named refusal holds where a refused width is written as [0700]'s conversion, not only where it is written as a type
+summary: Wide integer conversions are accepted and the bare f16 conversion points to reduced.half
 expect: expected.txt
 targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 args: ../tests/fixtures/negative/refused-width-conversion/main.ldn

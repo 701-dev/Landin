@@ -979,6 +979,47 @@ package body Landin.Tests.Newcomer_Suite is
       end;
    end A_Root_Holding_The_Library_Is_Told;
 
+   procedure Replacement_Keeps_Full_Precision
+     (Item : in out Landin.Testing.Context);
+
+   procedure Replacement_Keeps_Full_Precision
+     (Item : in out Landin.Testing.Context)
+   is
+      Host  : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+   begin
+      Host.Add_Directory ("lib");
+      Host.Add_Directory ("lib/numeric");
+      Host.Add_Directory ("lib/numeric/reduced");
+      Host.Add_File
+        ("lib/numeric/reduced/reduced.ldn",
+         "public sample: type = struct" & LF
+         & "    value: f64" & LF
+         & "end sample" & LF
+         & "public half: (x: f64) -> (result: sample) =" & LF
+         & "    result = (value: x)" & LF
+         & "end half" & LF
+         & "public bfloat: (x: f64) -> (result: sample) =" & LF
+         & "    result = (value: x)" & LF
+         & "end bfloat" & LF);
+      Host.Add_File
+        ("main.ldn", "import numeric/reduced as r" & LF
+         & "public main: () -> (code: i32) =" & LF
+         & "    _ = r.half(65520.0)" & LF
+         & "    _ = r.bfloat(x: 0x1.ffp127)" & LF
+         & "    code = 0" & LF
+         & "end main" & LF);
+      declare
+         Result : constant Landin.Driver.Outcome := Run
+           (["--target=linux-x86-64", "--library=lib", "main.ldn"],
+            Host, Tools);
+      begin
+         Landin.Testing.Check_Equal
+           (Item, Result.Status, Landin.Driver.Status_Success,
+            "a struct result need not narrow its input: " & Report (Result));
+      end;
+   end Replacement_Keeps_Full_Precision;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
       Landin.Testing.Register
@@ -1020,6 +1061,9 @@ package body Landin.Tests.Newcomer_Suite is
       Landin.Testing.Register
         (Into, "driver", "a misspelt namespace is offered the library",
          A_Misspelt_Namespace_Is_Offered_The_Library'Access);
+      Landin.Testing.Register
+        (Into, "driver", "replacement keeps full precision",
+         Replacement_Keeps_Full_Precision'Access);
       Landin.Testing.Register
         (Into, "driver", "a root holding the library is told",
          A_Root_Holding_The_Library_Is_Told'Access);

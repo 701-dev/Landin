@@ -1,5 +1,5 @@
 class: negative
-summary: Only f16 still names its transfer to Language evolution, in the rendered report
+summary: The wide integers are builtin types and the f16 refusal points to numeric/reduced storage
 expect: expected.txt
 targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 args: ../tests/fixtures/negative/refused-widths-name-their-owner/main.ldn

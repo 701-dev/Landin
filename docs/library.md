@@ -55,6 +55,7 @@ module's own section follows them, grouped by namespace.
 | Compute an elementary or a special function | [core/math](../core/math), [numeric/special](../numeric/special) |
 | Compute with integers and rationals of any size | [core/big](../core/big), [core/big/limbs](../core/big/limbs) |
 | Draw random numbers, from a seed or from a distribution | [core/random](../core/random), [numeric/distribution](../numeric/distribution) |
+| Store binary16 or bfloat16 samples | [numeric/reduced](../numeric/reduced) |
 | Compute with complex numbers, or with Q15 and Q31 fractions | [numeric/complex](../numeric/complex), [numeric/fractional](../numeric/fractional) |
 | Solve linear systems, or work with vectors, matrices and rotations | [numeric/dense](../numeric/dense), [numeric/sparse](../numeric/sparse), [numeric/geometry](../numeric/geometry) |
 | Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
@@ -5835,6 +5836,39 @@ Nothing is ported: each scheme is written from the method its doc comment
 names.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-pde/main.ldn)
+
+## numeric/reduced
+
+Store 256 samples in 512 bytes with either `reduced.f16` (binary16) or
+`reduced.bf16` (bfloat16). Binary16 keeps ten fraction bits. Bfloat16
+keeps seven and has the exponent range of normal `f32` values.
+
+```landin
+import numeric/reduced
+
+add: (a: reduced.f16, b: reduced.f16) -> (sum: reduced.f16) =
+    total := reduced.widen(a) + reduced.widen(b)
+    sum = reduced.half(f64(total))
+end add
+```
+
+For bfloat16 use `reduced.widen_b` and `reduced.bfloat`. Both narrowing
+routines take `f64`, so pass a double directly. Rounding to `f32` first
+can change which side of a tie it falls on. Ties go to the even result.
+Direct calls reject known finite overflow. Other finite overflows trap
+at magnitude 65520 for binary16 or `0x1.ffp127`
+for bfloat16. Zeros keep their signs and infinities stay infinite.
+
+For a module constant, write the bits, for example
+`one: reduced.f16 = reduced.f16(0x3c00)`. Both types are distinct over
+`u16`. Copies and conversion back to `u16` preserve every bit. Comparisons
+use unsigned encoding order, so widen first for numeric comparisons.
+Numeric conversions give a positive quiet NaN for any NaN (D7679).
+
+The [native comparison](../compiler/tests/reduced/README.md) checks rounding
+against GCC’s two reduced formats.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-reduced/main.ldn)
 
 ## numeric/fractional
 

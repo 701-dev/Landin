@@ -10260,6 +10260,8 @@ package body Landin.Stages.Checking is
                            Message =>
                              (if Bad."=" (Named, Bad.Arena_Handle)
                               then "the builtin `arena` type is withdrawn"
+                              elsif Bad."=" (Named, Bad.Float_16)
+                              then "`f16` is not a builtin type"
                               else "`" & Spelled_Here
                                    & "` is not in this version of the"
                                    & " language"),
@@ -17869,6 +17871,71 @@ package body Landin.Stages.Checking is
                   Check_Contextual_Value
                     (Of_Tree, Recovery_Body, Expected, Result_Site,
                      "the successful call result");
+               end if;
+            end;
+         end if;
+
+         --  D7679: a direct numeric/reduced conversion has the same
+         --  finite-overflow rule as a narrowing scalar conversion.
+         --  Follow import aliases to the declaration. A replacement
+         --  library may return a plain struct that retains all 64 bits.
+         if Written_Count = 1 and then Total_Parameters = 1
+           and then Result.Kind = Ty.Aggregate
+           and then Result.Nominal /= Landin.Checking.No_Nominal_Type
+           and then Landin.Checking.Is_Distinct (Types.all, Result.Nominal)
+           and then Syn.Kind (Of_Tree, Callee)
+             in Syn.Name_Reference | Syn.Member_Selection
+           and then Res.Verdict_Of (Meanings.all, Of_Tree, Callee) = Res.Bound
+         then
+            declare
+               Decl : constant Res.Declaration_Id :=
+                 Res.Bound_To (Meanings.all, Of_Tree, Callee);
+               Raw : constant Syn.Node_Id :=
+                 Syn.Nth_Argument (Of_Tree, Node, 1);
+               Arg : constant Syn.Node_Id :=
+                 (if Syn.Kind (Of_Tree, Raw) = Syn.Call_Argument
+                  then Syn.Expression_Projection (Of_Tree, Raw)
+                  else Raw);
+            begin
+               if Res.Sort_Of (Meanings.all, Decl) = Res.Module_Function
+                 and then Landin.Checking.Type_Of (Types.all, Of_Tree, Arg)
+                   = Ty.F64
+                 and then Module_Path (Res.Source_Of (Meanings.all, Decl))
+                   = "numeric/reduced"
+               then
+                  declare
+                     Name : constant String :=
+                       Spelled (Res.Name_Of (Meanings.all, Decl));
+                     --  Midpoints at 65520 and 0x1.ffp127 respectively.
+                     Limit : constant Ty.Magnitude :=
+                       (if Name = "half" then 16#40EF_FE00_0000_0000#
+                        elsif Name = "bfloat" then 16#47EF_F000_0000_0000#
+                        else 0);
+                     Bits : Ty.Magnitude;
+                     Kind : Ty.Type_Kind;
+                     Known, Overflowed : Boolean;
+                  begin
+                     if Limit /= 0 then
+                        Fold_Float
+                          (Of_Tree, Arg, Bits, Kind, Known, Overflowed);
+                        if Known and then not Overflowed
+                          and then (Bits mod 2 ** 63)
+                            in Limit .. 16#7FEF_FFFF_FFFF_FFFF#
+                        then
+                           Bad.Report
+                             (Item    => Bad.Literal_Out_Of_Range,
+                              Source  => Syn.Source_Of (Of_Tree),
+                              Where   => Syn.Where (Of_Tree, Arg),
+                              Message => "this finite value rounds to infinity"
+                                & " in " & (if Name = "half" then "f16"
+                                            else "bf16"),
+                              Note    => "D7679: keep the wider value or"
+                                & " reduce its magnitude before narrowing",
+                              Into    => Found);
+                           return Ty.Ill_Typed;
+                        end if;
+                     end if;
+                  end;
                end if;
             end;
          end if;
@@ -28573,6 +28640,8 @@ package body Landin.Stages.Checking is
                                    (if Bad."=" (Named, Bad.Arena_Handle)
                                     then "the builtin `arena` type is"
                                          & " withdrawn"
+                                    elsif Bad."=" (Named, Bad.Float_16)
+                                    then "`f16` is not a builtin type"
                                     else "`" & Bad.Spelling (Named)
                                          & "` is not in this version of"
                                          & " the language"),

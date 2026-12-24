@@ -81,11 +81,8 @@ package Landin.Diagnostics.Checking is
    --  may stand there, whether one names a type the kernel lacks is a
    --  question about what it resolved to.
    --
-   --  D190: [1790]'s scalar rule spells thirteen names and has never
-   --  spelled u128, i128 or f16, so their refusal is the specification's
-   --  and not a schedule's, and the specification records it.
-   --  Narrow_Float_Type is narrow and not Float: f32 and f64 have been
-   --  implemented since D162 and this row is only f16.
+   --  D7659 enables the wide integer names. D7679 keeps binary16
+   --  storage in numeric/reduced, so bare f16 still needs a diagnostic.
    type Refused_Use is
      (Narrow_Float_Type,
       --  [0670] declares one.  Contextual storage, copies, zero images,
@@ -193,10 +190,8 @@ private
    --  promises says.
    function Standing (Item : Refused_Use) return Refusal_Standing
      is (case Item is
-            --  D237 transfers f16 to the Language evolution
-            --  successor, whose trigger is a program that needs them.
-            --  [0150] and [0170] are otherwise enabled.
-            when Narrow_Float_Type  => Transferred,
+            --  D7679 provides binary16 storage through numeric/reduced.
+            when Narrow_Float_Type => Recorded_Boundary,
             --  D630 records a float assembly operand on a profile without
             --  float registers as that profile's boundary: there is no
             --  register to place it at.

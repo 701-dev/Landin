@@ -4233,6 +4233,9 @@
     "runtime/library-shared-random": {
       "mode": "execute"
     },
+    "runtime/library-shared-reduced": {
+      "mode": "execute"
+    },
     "runtime/library-shared-regex": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -6171,6 +6174,15 @@
       "mode": "execute"
     },
     "runtime/recursive-module-images-are-laid-out-and-distinct": {
+      "mode": "execute"
+    },
+    "runtime/reduced-bf16-overflow": {
+      "mode": "execute"
+    },
+    "runtime/reduced-f16-overflow": {
+      "mode": "execute"
+    },
+    "runtime/reduced-precision": {
       "mode": "execute"
     },
     "runtime/reference-array-scalar-index": {

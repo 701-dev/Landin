@@ -1,7 +1,8 @@
-error[L0304]: `f16` is not in this version of the language
+error[L0304]: `f16` is not a builtin type
   --> ../tests/fixtures/negative/refused-width-conversion/main.ldn:4:9
   |
 4 |     _ = f16(y)
   |         ^^^
   = note: the tour describes it at [0170]
-  = note: this is transferred to Language evolution
+  = note: this is a recorded source-form boundary
+  = note: import numeric/reduced and use `reduced.f16` for storage or `reduced.half(x)` to convert an f64

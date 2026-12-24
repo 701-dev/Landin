@@ -399,9 +399,9 @@ images ([0730]):
 
 The float types are `f32` and `f64`. There is no `f80`.
 
-There is no `f16` yet either: neither baseline x86-64 nor Cortex-M0 has a
-half-precision instruction. It is planned (Language evolution, in
-[the roadmap](ROADMAP.md)).
+For two-byte samples, import `numeric/reduced` and use `reduced.f16`
+or `reduced.bf16`. These storage types require explicit conversion for
+arithmetic [0240].
 
 ### [0180] Booleans
 
@@ -489,8 +489,15 @@ quiet_nan: f64 = f64.nan
 neg_nan: f64 = -f64.nan
 ```
 
-Constant folding keeps a literal's sign. The sign of a NaN that arithmetic
-produces is not specified.
+Constant folding keeps a literal's sign. Module arithmetic produces a positive
+quiet NaN for an invalid operation. At run time the target chooses the sign
+and payload.
+
+For two-byte storage, import `numeric/reduced`. Widen before doing arithmetic,
+then round once when you store the result. For example, with two values of
+type `reduced.f16`, write `reduced.half(f64(reduced.widen(a) + reduced.widen(b)))`.
+Use `reduced.widen_b` and `reduced.bfloat` for `reduced.bf16`. Direct calls
+reject known finite overflow. Other finite overflows trap.
 
 ### [0250] Character literals
 

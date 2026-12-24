@@ -954,6 +954,9 @@ the checker knows what the form means. The report names the specific rule;
 its two notes give the tour paragraph and the form's standing, and a third,
 where the checker knows one, the form to write instead (D761).
 
+For binary16 storage [0170], import `numeric/reduced`. Write `reduced.f16`
+for the type and `reduced.half(x)` to convert an `f64`.
+
 For a variant [0680]-[0690] (D75/D76/D241), its part belongs to the
 enclosing struct and has no standalone value. Match the part to inspect its
 case, or copy the whole struct. To change the part, write one of its cases

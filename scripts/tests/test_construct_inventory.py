@@ -230,22 +230,22 @@ class Inventory(unittest.TestCase):
                      "[0010] does not explain its boundary refusal")
 
     def test_a_transfer_names_its_successor(self):
-        #  The later transfers: the tour names each successor, and a
-        #  refusal that says it transfers a form needs the row to hand it
-        #  over.
+        #  Keep the owner check independent of which scalar names are
+        #  built in. The deferred collection layout still has a successor.
         def unmark(paragraphs):
-            paragraphs["0170"] = paragraphs["0170"].replace(
+            paragraphs["0620"] = paragraphs["0620"].replace(
                 "Language evolution", "a later roadmap")
         self.refused(self.problems(paragraphs=unmark),
-                     "[0170] hands work to Language evolution")
+                     "[0620] hands work to Language evolution")
 
-        row = self.row("0170")
-        self.refused(self.problems({row: row.replace(
-            "| Language evolution |", "| none |")}),
-            "[0170]'s refusal transfers it and the row hands work to no"
-            " successor")
+        #  A stale transfer note for binary16 would now lack an owner.
+        def transfer(refusals):
+            refusals.append(("0170", "transferred", "table", "Probe"))
+        self.refused(self.problems(refusals=transfer),
+                     "[0170]'s refusal transfers it and the row hands work"
+                     " to no successor")
 
-        row = self.row("0170")
+        row = self.row("0620")
         self.refused(self.problems({row: row.replace(
             "| Language evolution |", "| Somebody |")}),
             "unknown owner")
@@ -268,12 +268,12 @@ class Inventory(unittest.TestCase):
                          ("0120", "boundary"),
                          ("0820", "withdrawn"),
                          ("0850", "withdrawn"),
-                         ("0170", "transferred"),
+                         ("0170", "boundary"),
                          ("1350", "boundary"),
                          ("1630", "boundary")):
             self.assertIn(expected, wording)
         self.assertEqual({how for _, how in wording},
-                         {"boundary", "withdrawn", "transferred"})
+                         {"boundary", "withdrawn"})
         self.assertNotIn(("0150", "transferred"), wording)
         self.assertEqual(len(self.inputs["refusals"]), 18)
 

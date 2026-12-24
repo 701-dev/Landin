@@ -19,7 +19,7 @@
 #  disposition column explains every row.
 #  206 constructs, 201 with fixture evidence, 5 with none.
 #  States: 197 executed, 4 compiled, 2 transferred, 3 advisory.
-#  5 rows name an open owner; 0 have target gaps.
+#  4 rows name an open owner; 0 have target gaps.
 #
 #  id | in | evidence | linux-x86-64 | linux-arm64 | darwin-arm64 | freebsd-x86-64 | freebsd-arm64 | linux-rv64 | cortex-m0 | refusals | state | targets | gaps | owner | title
 0010 | tour | accepted emitted executed | executed | executed | executed | executed | executed | executed | executed | - | executed | all | none | none | Line comments
@@ -38,7 +38,7 @@
 0140 | tour | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | - | executed | all | none | none | Shadowing
 0150 | tour | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | - | executed | all | none | none | Integer types
 0160 | tour | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | - | executed | all | none | none | Pointer-sized integers
-0170 | tour | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | transferred | executed | all | none | Language evolution | Floating point
+0170 | tour | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | boundary | executed | all | none | none | Floating point
 0180 | tour | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | - | executed | all | none | none | Booleans
 0190 | tour | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | - | executed | all | none | none | Integer literals take their type from where they are used
 0200 | tour | accepted emitted executed refused | executed | executed | executed | executed | executed | executed | executed | - | executed | all | none | none | With no context, an integer is an `i32`

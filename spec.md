@@ -287,6 +287,7 @@ work that decided it.
   inline structs require a named type declaration, and a labelled construction
   starts with a labelled field. The constrained compositions and the shapes that
   the decisions listed below leave outside their constructs are of this kind.
+  Bare f16 [0170] is another such boundary. Its note points to `numeric/reduced`.
 - A withdrawn form is one the language no longer has, and the note says it is
   withdrawn and names what replaces it. The lexical `arena` block and the builtin
   `arena` type are withdrawn [0820], and both notes name the ordinary allocator
@@ -297,7 +298,7 @@ work that decided it.
   withdrawn as well, and its note names the explicit operations that replace it
   [0850].
 - A transferred form is one a successor roadmap owns, and the note names the
-  successor. The refusal of f16 [0170] names Language evolution.
+  successor.
 
 An import alias, `import a/b as c` [1430], binds the alias and not the path's
 final segment; [1840] gives its scope. A selected import, `import a/b (c, d)`, is
@@ -676,7 +677,8 @@ target's pointer width [0160], and `bool` has two values [0180]. Each type holds
 Each of the fifteen scalar names is its own type. `usize` is not `u64` on a
 target whose pointer is eight bytes wide, and `sizeof usize == 8` [1510] asks what
 a target does without making two names one type. f32 and f64 are neither integers
-nor one another. The spelling f16 [0170] is refused by name [1830].
+nor one another. Bare f16 [0170] is refused by name [1830]. The module
+`numeric/reduced` supplies f16 and bf16 as distinct u16 types [0650].
 Both 128-bit types occupy 16 bytes in target byte order aligned like `u64`.
 The ordinary literal, arithmetic and integer conversion rules apply [0150].
 Direct conversions to or from floats and pointers are refused, as is passing
@@ -768,8 +770,8 @@ with no context the float defaults to f32. The decimal spelling rounds once to t
 contextual IEEE format. A finite spelling that would round to infinity is refused
 rather than silently becoming the named special value [0240]. The named values
 `f32.infinity`, `f64.infinity`, `f32.nan` and `f64.nan` have the type written before
-the dot rather than taking one from context. Each width has one canonical quiet NaN
-pattern; unary minus changes only its sign bit, as it does for infinity. With no
+the dot. Named and folded arithmetic NaNs are canonical positive quiet NaNs.
+Targets choose arithmetic NaN bits at runtime. Unary minus flips the sign. With no
 surrounding context, the first written answer of a control expression supplies its
 scalar type, fixed-array element and extent, or nominal aggregate body; every other
 answer must have that same complete shape. An untyped numeric first answer of an `if`
@@ -792,11 +794,11 @@ nested signature parts. A literal whose value the type does not hold is refused
 value that check reads, which is what makes 'i8 = -128' the smallest i8 rather than
 128 refused and then negated. Nothing else is folded: 'u8 = 200 + 100' is two literals
 a u8 holds and a sum it does not, which traps [0300] rather than being refused here.
-This literal-range rule does not suppress [1975]'s separate refusal of a known null
-pointer construction, whose closed expression is folded before testing its
-target-width value.
+Separately, [1975] refuses a known null after folding at target width. Direct
+calls to `numeric/reduced` functions `half` and `bfloat` refuse known finite
+values rounding to infinity. Otherwise finite overflow there traps.
 
-Decisions: D161, D162, D164, D167, D181, D219, D243, D419, D6303. Diagnostics: L0300.
+Decisions: D161, D162, D164, D167, D181, D219, D243, D419, D6303, D7679. Diagnostics: L0300.
 
 ## 5. EXPRESSIONS AND OPERATORS
 
