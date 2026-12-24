@@ -1348,7 +1348,7 @@ bytes within 1.1 times at the same quantizer; pixel error against
 
 ### R22.130 — `core/mem` masked full-block fast path and `core/view` incremental iteration
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
