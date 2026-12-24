@@ -869,9 +869,10 @@ all steps. SQLite manages its own memory outside these counters.
 
 The [run of 2026-12-24](firmware-c-runs/2026-12-24/report.md) built
 every workload of `compiler/tests/measure/firmware-c/` twice. The
-Landin image came from the debug compiler at `03e9334a`, at
-`size/auto`. The C image came from the lanes' pinned GCC 16.1 at `-Os`
-with section garbage collection
+Landin image came from the debug compiler built at `38fd037b`, at
+`size/auto`; its compiler and library sources are `03e9334a`'s. The C
+image came from the lanes' pinned GCC 16.1 at `-Os` with section
+garbage collection
 ([Firmware against C](../../../docs/measurement.md#firmware-against-c),
 D7859). All 50 images returned their status and the digest of the
 published or generated output. Flash and instructions are given less
