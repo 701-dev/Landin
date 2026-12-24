@@ -2498,14 +2498,17 @@ requires no peripheral and that the providers clear key material on
 completion and failure.
 
 Done: [Explicit providers](docs/crypto-verification.md#board-peripherals)
-cover the listed engines, and RP2040 stays portable. Every selected
-path passed the shared vectors on all seven rig boards under the rig
-lock, including refusals, fallback, timeouts and key clearing. Q-1509
-required a provisioned key, and under Q-1510 the RFC 4231 test key was
-burned into `BLOCK_KEY5` of the rig's ESP32-S3, C3 and C5 after a
-`--virt` dry run. Their dedicated HMAC engines matched the RFC tag and
-software through slot 5, and the unassigned slot 0 was still refused.
-SR-4644 waits for R37.20, and SR-4645 for R37.30.
+cover the listed engines, and RP2040 stays portable. All seven rig
+boards returned 0 under the rig lock, as the
+[run record](scripts/crypto/peripherals/results.json) lists by image
+digest and operation path. The checks cover refusals, fallback, forced
+timeouts with recovery, cleared keys and results. Q-1509 required a
+provisioned key. Under Q-1510 the RFC 4231 test key was burned into
+`BLOCK_KEY5` of the rig's ESP32-S3, C3 and C5 after a `--virt` dry run.
+Their dedicated HMAC engines matched the RFC tag and software through
+slot 5, and refused slot 0. The run stays outside the board gate,
+because other rigs lack the key. SR-4644 waits for R37.20, and SR-4645
+for R37.30.
 
 ### R29.160 — Curve25519 in wider limbs
 

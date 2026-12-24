@@ -1260,7 +1260,10 @@ After success and after a zero polling budget forces failure, the
 without loading a key or resetting the engine. All five engines gave
 the known zero-key ciphertext. Caller-key HMAC clears both scratch
 buffers and resets SHA. A forced timeout followed by a fresh MAC gave
-the expected tag. These checks do not inspect hidden registers, spills
+the expected tag. Forced timeouts of SHA-256, the integer product and
+the C5's point check each reset their engine, and the next call gave
+the right answer. On the C5 every reset waits for the engine's PCR
+ready bit. These checks do not inspect hidden registers, spills
 or timing leakage. The out-of-range slot 6 is refused before accessing the controller.
 On the three ESP chips with HMAC, slot 0 had no assigned purpose. The
 provider read its purpose metadata, refused it and left the tag intact.
@@ -1271,10 +1274,21 @@ On these three chips `BLOCK_KEY5` holds a public test key with purpose
 RFC 4231 test case 1's key padded as HMAC pads it. The dedicated HMAC
 engine read it through slot 5 and gave the RFC tag for "Hi There". It
 also gave the software tag for messages of 0, 32 and 55 bytes. A
-56-byte message was refused. The board selections enable the DS and
-HMAC clocks, and on the C5 they select the eFuse key in the Key
-Manager. The key is not read-protected. A board without it fails
-these vectors at status 805.
+56-byte message was refused, as was a tag overlapping the data. A
+zero polling budget forced a timeout. Metadata in RAM that claimed
+slot 0 for `HMAC_UP` passed the provider's check, and the engine itself
+then reported an error. Both failures left the tag intact, and the next
+call gave the RFC tag. The result registers read zero after every
+call. The board selections enable the DS and HMAC clocks, and on the C5
+they select the eFuse key in the Key Manager. The key is not
+read-protected. A board without it fails these vectors at status 805.
+
+The provider leaves upstream mode by writing bit 0 of
+`HMAC_SET_RESULT_FINISH`, as the C5's register description gives.
+ESP-IDF's driver writes 2 on all three chips. A hand-written probe on
+the S3 and C5 wrote bit 0 alone after a calculation. The result
+registers then read zero, and after a reset of SHA alone the next
+calculation gave the RFC tag.
 
 With the maintainer's authorization, the key was burned once on each
 rig board, after a `--virt` dry run and under the rig lock. It changed
@@ -1301,6 +1315,13 @@ python3 environments/boards/timing.py remote --bundle "$BUNDLE" --output "$RESUL
     --board rp2040 --board rp2350_hazard3 --board stm32h753 \
     --board esp32 --board esp32s3 --board esp32c3 --board esp32c5
 ```
+
+The [run record](../scripts/crypto/peripherals/results.json) names each
+board's image digest, its result and the path of each operation for the
+run of the committed sources. The vectors stay outside the board gate.
+They need the test key in the rig boards' `BLOCK_KEY5`, which another
+rig lacks, and they check functions rather than the fixed images the
+gate keeps.
 
 The [board sources](../scripts/crypto/peripherals/devices) list the register
 bases. The register layouts follow the [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf),

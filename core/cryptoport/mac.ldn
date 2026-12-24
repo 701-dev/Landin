@@ -1,17 +1,21 @@
 import core/hmac
 import core/mem
 
---  Reset the SHA engine after the keyed operation, including a timeout.
-reset_sha: (p: provider) -> none =
+--  Reset the SHA engine after an operation, including a timeout.
+--  False when the reset did not complete.
+reset_sha: (p: provider) -> (ok: bool) =
     if p.kind == pico then
         change(p.reset, 0, 0x20000)
         change(p.reset, 0x20000, 0)
-        _ = ready(p, p.reset + 8, 0x20000, 0x20000)
+        ok = false
+        for i in usize(0)..<100000 do
+            ok = read(p.reset + 8) & 0x20000 <> 0
+            return when ok
+        end for
     else
         at := if p.kind == c5 then p.reset + 4 else p.reset end if
         mask := if p.kind == stm then u32(32) elsif p.kind == modern then u32(4) else u32(2) end if
-        change(at, 0, mask)
-        change(at, mask, 0)
+        ok = pulse(p, at, mask)
     end if
 end reset_sha
 
@@ -40,7 +44,7 @@ public mac: (p: provider, key: []u8, data: []u8, tag: []mut u8) -> (status: u32)
     end if
     mem.zero_explicit(inner)
     mem.zero_explicit(pad)
-    reset_sha(p)
+    if not reset_sha(p) then status = timeout end if
 end mac
 
 --  One upstream HMAC block. The board owner supplies an enabled engine
@@ -83,11 +87,13 @@ public slot_mac: (p: provider, engine: usize, efuse: usize, slot: u32,
     shift := if slot < 2 then 32 - (2 - slot) * width else (slot - 2) * width end if
     at := if slot < 2 then efuse + 0x34 else efuse + 0x38 end if
     return when ((read(at) >> shift) & ((u32(1) << width) - 1)) <> 8
+    return when mem.overlaps(tag, data)
     status = upstream(p, engine, slot, data, tag)
-    write(engine + 0x5c, 2)
+    --  HMAC_SET_RESULT_END, bit 0: leave upstream mode and clear the result.
+    write(engine + 0x5c, 1)
     reset := if p.kind == c5 then p.reset + 0x1c else p.reset end if
     mask := if p.kind == c5 then u32(2) else u32(32) end if
-    change(reset, 0, mask)
-    change(reset, mask, 0)
-    reset_sha(p)
+    hmac := pulse(p, reset, mask)
+    sha := reset_sha(p)
+    if not hmac or not sha then status = timeout end if
 end slot_mac

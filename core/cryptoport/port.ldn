@@ -56,6 +56,20 @@ ready: (p: provider, at: usize, mask: u32, expected: u32) -> (ok: bool) =
     ok = false
 end ready
 
+--  Pulse an engine's reset bit. The C5's PCR register reports the
+--  engine ready again in bit 2. The wait does not use the caller's
+--  polling budget, so a forced timeout still leaves the engine reset.
+pulse: (p: provider, at: usize, mask: u32) -> (ok: bool) =
+    change(at, 0, mask)
+    change(at, mask, 0)
+    ok = true
+    return when p.kind <> c5
+    for i in usize(0)..<100000 do
+        return when read(at) & 4 <> 0
+    end for
+    ok = false
+end pulse
+
 pack: (data: []u8, at: usize) -> (word: u32) =
     word = u32(data[at]) | (u32(data[at + 1]) << 8)
            | (u32(data[at + 2]) << 16) | (u32(data[at + 3]) << 24)

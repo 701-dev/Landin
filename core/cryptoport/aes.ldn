@@ -1,10 +1,9 @@
 import core/bits
 import core/gcm
 
-reset_aes: (p: provider) -> none =
+reset_aes: (p: provider) -> (ok: bool) =
     mask := if p.kind == stm then u32(16) elsif p.kind == classic then u32(1) else u32(2) end if
-    change(p.reset, 0, mask)
-    change(p.reset, mask, 0)
+    ok = pulse(p, p.reset, mask)
 end reset_aes
 
 cryp: (p: provider, key: []u8, input: []u8, output: []mut u8) -> (ok: bool) =
@@ -61,11 +60,10 @@ public encrypt: (p: provider, key: []u8, input: []u8, output: []mut u8) -> (stat
         status = software
         return
     end if
-    reset_aes(p)
-    ok := if p.kind == stm then cryp(p, key, input, output)
-          else esp_aes(p, key, input, output) end if
-    reset_aes(p)
+    ok := reset_aes(p) and (if p.kind == stm then cryp(p, key, input, output)
+                            else esp_aes(p, key, input, output) end if)
+    clean := reset_aes(p)
     keys := if p.kind == stm then p.aes + 0x20 elsif p.kind == classic then p.aes + 16 else p.aes end if
     for i in usize(0)..<8 do write(keys + 4 * i, 0) end for
-    status = if ok then hardware else timeout end if
+    status = if ok and clean then hardware else timeout end if
 end encrypt

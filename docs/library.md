@@ -4022,8 +4022,16 @@ checks](crypto-verification.md#board-peripherals) show which operations
 use each engine. A result of `cryptoport.hardware` or
 `cryptoport.software` says which implementation completed. On
 `cryptoport.refused` or `cryptoport.timeout`, discard the result.
-Reinitialize the device after a timeout. Keep output separate from
-the inputs and clear your own keys when finished.
+After a timeout the provider has already reset the stalled engine and
+cleared its own scratch storage. A reset that does not complete also
+gives `timeout`. Keep output separate from the inputs and clear your
+own keys when finished.
+
+A provider holds plain register base addresses rather than typed
+register capabilities. Passing it to an operation passes the authority
+over those blocks, so only their owner should build one. The RP2350
+constructors return `cryptoport.portable` when the engine's reset
+release times out. Test `p.sha <> 0` to see whether you got the engine.
 
 - `sha256(p, data, digest)` writes 32 bytes.
 - `encrypt(p, key, input, output)` uses the same sizes as
@@ -4034,8 +4042,8 @@ the inputs and clear your own keys when finished.
   ESP upstream HMAC engine and eFuse controller base. The owner must
   supply the SHA, DS and HMAC clocks and select eFuse keys in the C5
   Key Manager. Only slots 0 through 5 with upstream purpose and messages
-  through 55 bytes are supported. There is no software fallback for a
-  device key. The [board checks](crypto-verification.md#board-peripherals)
+  through 55 bytes are supported. The tag must not overlap the data.
+  There is no software fallback for a device key. The [board checks](crypto-verification.md#board-peripherals)
   show a public test key in slot 5.
 - `multiply(p, x, y, output)` multiplies two public 16-word integers
   into 32 words. `point(p, x, y)` checks whether two public eight-word
@@ -10115,7 +10123,7 @@ M-profile interrupt masking, waiting and memory barriers.
 
 Use `stm32h753` with RCC, HASH and CRYP bases or `rp2350` with RESETS
 and SHA256. The RP2350 constructor returns the portable provider if
-reset release times out. [Board checks](crypto-verification.md#board-peripherals)
+reset release times out, so test `p.sha <> 0` for the engine. [Board checks](crypto-verification.md#board-peripherals)
 run this selection with the shared vectors.
 
 [Executable example](../scripts/crypto/peripherals/devices/stm32h753.ldn)

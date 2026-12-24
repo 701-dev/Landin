@@ -93,5 +93,7 @@ public sha256: (p: provider, data: []u8, output: []mut u8) -> (status: u32) =
         mut block: [64]u8 = zeroed
         status = if digest(p, data, output, block) then hardware else timeout end if
         mem.zero_explicit(block)
+        --  Leave a stalled engine reset. Its partial digest is discarded.
+        if status == timeout then _ = reset_sha(p) end if
     end if
 end sha256

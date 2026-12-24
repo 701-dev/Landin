@@ -61,6 +61,9 @@ public point: (p: provider, x: [8]u32, y: [8]u32) -> (status: u32) =
     if ready(p, b + 12, 1, 1) then
         status = if read(b + 0x1c) & 0x20000000 <> 0 then hardware else refused end if
         write(b + 0x18, 1)
+    else
+        --  Leave a stalled engine reset before clearing its memory.
+        _ = pulse(p, p.reset + 0x10, 2)
     end if
     for i in usize(0)..<72 do write(b + 0x100 + 4 * i, 0) end for
 end point

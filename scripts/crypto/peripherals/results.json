@@ -1,0 +1,141 @@
+{
+  "description": "One run of scripts/crypto/peripherals.py's images through environments/boards/timing.py remote --repeat 1 on the maintainer's rig under the rig lock. Returned 0 means every check of vectors.ldn passed: the selected path of each operation, equality with software, every refusal, the forced timeouts and recovery, the AES residual-key check and, where slot_mac is HMAC slot 5, the dedicated HMAC with the public RFC 4231 key in BLOCK_KEY5. image_digest is the timing tool's digest of the loaded bytes; a rebuild of the committed sources gives the same digests.",
+  "date": "2026-12-24",
+  "compiler_sha256": "ba74a41c50772e229c824d5d48a0653516e56fab250bda4b299d7b5fd5c947c2",
+  "repeat": 1,
+  "boards": [
+    {
+      "board": "rp2040",
+      "name": "RP2040",
+      "target": "cortex-m0",
+      "level": null,
+      "image_digest": "e311cd20cd10ce8e5cd93c089d38509d20f505577988cacaae0158bc5974771b",
+      "elf_sha256": "6937c1f6a27245923d6360a3fc0c7508a66bf8e465d5f8b56ae4c8124da4b3bf",
+      "placement": "text:sram,data:sram,stack:sram",
+      "returned": 0,
+      "result": "passed",
+      "paths": {
+        "sha256": "software",
+        "mac": "software",
+        "aes128": "software",
+        "multiply": "software",
+        "point": "software",
+        "slot_mac": "absent"
+      }
+    },
+    {
+      "board": "rp2350_hazard3",
+      "name": "RP2350 Hazard3",
+      "target": "rv32",
+      "level": "rv32imac",
+      "image_digest": "c68e939cccc94f87974b5e8ddf62994e85cf73ee23139d9616fdfa9f07e75893",
+      "elf_sha256": "428c30d2d0aa3ccd206f57c64541099727cf6a00ae45780a352e69dcff84487a",
+      "placement": "text:sram,data:sram,stack:sram",
+      "returned": 0,
+      "result": "passed",
+      "paths": {
+        "sha256": "SHA256",
+        "mac": "SHA256",
+        "aes128": "software",
+        "multiply": "software",
+        "point": "software",
+        "slot_mac": "absent"
+      }
+    },
+    {
+      "board": "stm32h753",
+      "name": "STM32H753",
+      "target": "cortex-m0",
+      "level": "armv7e-m",
+      "image_digest": "2552d021f95e06b93b5f0c052541ba119dd372a2c607d392ce11df527e056d09",
+      "elf_sha256": "32dffa4abe0cb1b2acc767a82129be01a5f6f2d6debb130c5230b580198a8b10",
+      "placement": "text:axi-sram,data:axi-sram,stack:axi-sram",
+      "returned": 0,
+      "result": "passed",
+      "paths": {
+        "sha256": "HASH",
+        "mac": "HASH",
+        "aes128": "CRYP",
+        "multiply": "software",
+        "point": "software",
+        "slot_mac": "absent"
+      }
+    },
+    {
+      "board": "esp32",
+      "name": "ESP32",
+      "target": "xtensa",
+      "level": "xtensa-esp32",
+      "image_digest": "a8249df4c2cfb926545e446589b7fb0cc8dc70fe728f73ae5ff1efc2620099f8",
+      "elf_sha256": "03c6d214864fc6dc40f90e125fb8f4f998db309ca39120fb6f9d872d675b6276",
+      "placement": "text:iram0,data:dram0,stack:dram0",
+      "returned": 0,
+      "result": "passed",
+      "paths": {
+        "sha256": "SHA",
+        "mac": "SHA",
+        "aes128": "AES",
+        "multiply": "RSA",
+        "point": "software",
+        "slot_mac": "absent"
+      }
+    },
+    {
+      "board": "esp32s3",
+      "name": "ESP32-S3",
+      "target": "xtensa",
+      "level": "xtensa-esp32s3",
+      "image_digest": "0789d83050c0c98f9b177abb38525c9d3d81983fce643a617bdb0b2e12b9acf1",
+      "elf_sha256": "57f042331b273613150d02b48fd8f3d950d61b466c61995ce8e715354f3c49d0",
+      "placement": "text:iram,data:dram,stack:dram",
+      "returned": 0,
+      "result": "passed",
+      "paths": {
+        "sha256": "SHA",
+        "mac": "SHA",
+        "aes128": "AES",
+        "multiply": "RSA",
+        "point": "software",
+        "slot_mac": "HMAC slot 5"
+      }
+    },
+    {
+      "board": "esp32c3",
+      "name": "ESP32-C3",
+      "target": "rv32",
+      "level": "rv32imc",
+      "image_digest": "1b190825ace81cfbc01a8cc15d0f64ac5a9e260de1d6d4e97540591269a8a010",
+      "elf_sha256": "d475b357ab651fe9cb91dcf5bf5210d51c0ddb58d3aa88c7a90bd03e569ef19e",
+      "placement": "text:iram,data:dram,stack:dram",
+      "returned": 0,
+      "result": "passed",
+      "paths": {
+        "sha256": "SHA",
+        "mac": "SHA",
+        "aes128": "AES",
+        "multiply": "RSA",
+        "point": "software",
+        "slot_mac": "HMAC slot 5"
+      }
+    },
+    {
+      "board": "esp32c5",
+      "name": "ESP32-C5",
+      "target": "rv32",
+      "level": "rv32imac",
+      "image_digest": "f3d3d36f8f4f987227ec8be00288bcbd8cf6d92e7dd131685a2cbeb1321008ea",
+      "elf_sha256": "1ffc816e8da9f9a3b8920fc03a8da218a2a6bf1257e714535b44d187f7524fd0",
+      "placement": "text:hp-sram,data:hp-sram,stack:hp-sram",
+      "returned": 0,
+      "result": "passed",
+      "paths": {
+        "sha256": "SHA",
+        "mac": "SHA",
+        "aes128": "AES",
+        "multiply": "RSA",
+        "point": "ECC",
+        "slot_mac": "HMAC slot 5"
+      }
+    }
+  ]
+}
