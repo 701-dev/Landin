@@ -44,13 +44,19 @@ is
    function Equal (A, B : Word) return Word
      is (Convert (Test (IR.Equal_To, A, B), Ty.U64));
    function Less (A, B : Pair) return Word
-     is (Either (Less (A.Hi, B.Hi),
-                 Both (Equal (A.Hi, B.Hi), Less (A.Lo, B.Lo))));
+     is (declare
+            Smaller : constant Word := Less (A.Hi, B.Hi);
+            Same : constant Word := Equal (A.Hi, B.Hi);
+            Tie_Break : constant Word := Less (A.Lo, B.Lo);
+         begin Either (Smaller, Both (Same, Tie_Break)));
    function Nonzero (A : Word) return Word is (Less (N (0), A));
    function Different (A, B : Pair) return Word
-     is (Either (Flip (A.Hi, B.Hi), Flip (A.Lo, B.Lo)));
+     is (declare
+            Hi : constant Word := Flip (A.Hi, B.Hi);
+         begin Either (Hi, Flip (A.Lo, B.Lo)));
    function Scalar (A : Word) return Pair is ((A, IR.No_Value));
-   function Zero return Pair is ((N (0), N (0)));
+   function Repeat_Word (Value : Word) return Pair is ((Value, Value));
+   function Zero return Pair is (Repeat_Word (N (0)));
 
    --  A check is retained for its trap even when its value is unused.
    --  The caller omits only the checks [1120] makes removable.
@@ -69,19 +75,23 @@ is
    function Sum (A, B : Pair; Subtract : Boolean) return Pair is
       Lo : constant Word :=
         (if Subtract then Minus (A.Lo, B.Lo) else Plus (A.Lo, B.Lo));
+      Hi : constant Word :=
+        (if Subtract then Minus (A.Hi, B.Hi) else Plus (A.Hi, B.Hi));
    begin
       if Subtract then
-         return (Lo, Minus (Minus (A.Hi, B.Hi), Less (A.Lo, B.Lo)));
+         return (Lo, Minus (Hi, Less (A.Lo, B.Lo)));
       end if;
-      return (Lo, Plus (Plus (A.Hi, B.Hi), Less (Lo, A.Lo)));
+      return (Lo, Plus (Hi, Less (Lo, A.Lo)));
    end Sum;
 
    function Negate_If (A : Pair; Bit : Word) return Pair;
 
    function Negate_If (A : Pair; Bit : Word) return Pair is
       M : constant Word := Mask (Bit);
+      Lo : constant Word := Flip (A.Lo, M);
+      Hi : constant Word := Flip (A.Hi, M);
    begin
-      return Sum ((Flip (A.Lo, M), Flip (A.Hi, M)), (Bit, N (0)), False);
+      return Sum ((Lo, Hi), (Bit, N (0)), False);
    end Negate_If;
 
    function Add (A, B : Pair) return Pair;
@@ -94,10 +104,13 @@ is
          if Signed then
             --  Addition can overflow only for equal signs, subtraction
             --  only for opposite signs. The answer then changes sign.
-            Require_Zero
-              (Top (Both (Flip (A.Hi, Result.Hi),
-                          (if Sub then Flip (A.Hi, B.Hi)
-                           else Flip (B.Hi, Result.Hi)))));
+            declare
+               Changed : constant Word := Flip (A.Hi, Result.Hi);
+               Other : constant Word :=
+                 (if Sub then Flip (A.Hi, B.Hi) else Flip (B.Hi, Result.Hi));
+            begin
+               Require_Zero (Top (Both (Changed, Other)));
+            end;
          else
             Require_Zero (if Sub then Less (A, B) else Less (Result, A));
          end if;
@@ -110,9 +123,10 @@ is
    function Compare return Word is
       A : Pair := Left;
       B : Pair := Right;
+      Z : constant Word := N (0);
    begin
       if Op in IR.Equal_To | IR.Not_Equal_To then
-         return Test (Op, Different (A, B), N (0));
+         return Test (Op, Different (A, B), Z);
       end if;
       if Signed then
          A.Hi := Flip (A.Hi, N (2 ** 63));
@@ -122,7 +136,7 @@ is
         ((if Op in IR.Less_Than | IR.Greater_Than then IR.Not_Equal_To
           else IR.Equal_To),
          (if Op in IR.Less_Than | IR.Greater_Or_Equal then Less (A, B)
-          else Less (A => B, B => A)), N (0));
+          else Less (A => B, B => A)), Z);
    end Compare;
 
    function Shift return Pair;
@@ -137,24 +151,30 @@ is
       Keep : constant Word := Mask (Equal (Right.Hi, N (0)));
       A : constant Word := Both (Left.Lo, Keep);
       B : constant Word := Both (Left.Hi, Keep);
-      Fill : Word;
+      Lo, Hi, Fill, In_Range, Cross : Word;
    begin
       if Signed then
          Require_Zero (Sign (Right));
       end if;
       if Op = IR.Shift_Left then
-         return (Shl (A, K),
-                 Either (Shl (B, K), Either (Shr (A, Back), Shl (A, Past))));
+         Lo := Shl (A, K);
+         Hi := Shl (B, K);
+         Cross := Shr (A, Back);
+         Hi := Either (Hi, Either (Cross, Shl (A, Past)));
+      else
+         Fill := (if Signed then Mask (Top (B)) else N (0));
+         In_Range := Mask (Less (K, N (128)));
+         Lo := Shr (A, K);
+         Lo := Either (Lo, Shl (B, Back));
+         Lo := Either (Lo, Shr (B, Past));
+         Lo := Either (Lo, Shl (Fill, Minus (N (128), K)));
+         Lo := Both (Lo, In_Range);
+         Hi := Shr (B, K);
+         Hi := Either (Hi, Shl (Fill, Back));
+         Hi := Either (Hi, Both (Fill, Mask (Less (N (63), K))));
+         Hi := Both (Hi, In_Range);
       end if;
-      Fill := (if Signed then Mask (Top (B)) else N (0));
-      return
-        (Either (Either (Shr (A, K), Shl (B, Back)),
-                 Either (Shr (B, Past),
-                         Both (Shl (Fill, Minus (N (128), K)),
-                               Mask (Less (K, N (128)))))),
-         Both (Either (Either (Shr (B, K), Shl (Fill, Back)),
-                      Both (Fill, Mask (Less (N (63), K)))),
-               Mask (Less (K, N (128)))));
+      return (Lo, Hi);
    end Shift;
 
    --  Combine four 32-bit partial products. The first middle sum has
@@ -171,11 +191,16 @@ is
       U : constant Word := Upper (A);
       V : constant Word := Upper (B);
       Base : constant Word := Times (X, Y);
-      First : constant Word := Plus (Times (U, Y), Upper (Base));
-      Last : constant Word := Plus (Times (X, V), Bottom (First));
+      Cross_1 : constant Word := Times (U, Y);
+      First : constant Word := Plus (Cross_1, Upper (Base));
+      Cross_2 : constant Word := Times (X, V);
+      Last : constant Word := Plus (Cross_2, Bottom (First));
+      Lower : constant Word := Bottom (Base);
+      Lo : constant Word := Either (Lower, Shl (Last, N (32)));
+      Carry : constant Word := Upper (First);
+      Carries : constant Word := Plus (Carry, Upper (Last));
    begin
-      return (Either (Bottom (Base), Shl (Last, N (32))),
-              Plus (Times (U, V), Plus (Upper (First), Upper (Last))));
+      return (Lo, Plus (Times (U, V), Carries));
    end Product;
 
    function Multiply return Pair;
@@ -185,22 +210,26 @@ is
       A : Pair := Left;
       B : Pair := Right;
       Negative : Word := IR.No_Value;
-      Result : Pair;
+      Result, Limit : Pair;
+      First_Sign, Second_Sign, Upper_Nonzero : Word;
    begin
       if Signed and then Check then
-         Negative := Flip (Sign (A), Sign (B));
-         A := Negate_If (A, Sign (A));
-         B := Negate_If (B, Sign (B));
+         First_Sign := Sign (A);
+         Second_Sign := Sign (B);
+         Negative := Flip (First_Sign, Second_Sign);
+         A := Negate_If (A, First_Sign);
+         B := Negate_If (B, Second_Sign);
       end if;
       Result := Product (A.Lo, B.Lo);
       if not Check then
-         Result.Hi := Plus
-           (Result.Hi, Plus (Times (A.Lo, B.Hi), Times (A.Hi, B.Lo)));
+         Result.Hi := Plus (Result.Hi, Times (A.Lo, B.Hi));
+         Result.Hi := Plus (Result.Hi, Times (A.Hi, B.Lo));
          return Result;
       end if;
       --  The high-high term must vanish, and neither cross product
       --  nor either addition may carry past bit 127.
-      Require_Zero (Both (Nonzero (A.Hi), Nonzero (B.Hi)));
+      Upper_Nonzero := Nonzero (A.Hi);
+      Require_Zero (Both (Upper_Nonzero, Nonzero (B.Hi)));
       for First in Boolean loop
          declare
             Cross : constant Pair :=
@@ -213,9 +242,9 @@ is
       end loop;
       if Signed then
          --  A negative product may reach exactly 2**127.
-         Require_Zero
-           (Less ((Minus (Negative, N (1)),
-                   Plus (N (2 ** 63 - 1), Negative)), Result));
+         Limit.Lo := Minus (Negative, N (1));
+         Limit.Hi := Plus (N (2 ** 63 - 1), Negative);
+         Require_Zero (Less (Limit, Result));
          Result := Negate_If (Result, Negative);
       end if;
       return Result;
@@ -235,8 +264,20 @@ is
          IR.Emit_Store (Unit.all, Filling, Id, Value, Site);
       end Save;
 
-      Q_Lo, Q_Hi, R_Lo, R_Hi, D_Lo, D_Hi, Count, Negative :
-        constant IR.Slot_Id := Slot;
+      function Read (Lo, Hi : IR.Slot_Id) return Pair
+        is (declare
+               Lower : constant Word := Read (Lo);
+               Upper : constant Word := Read (Hi);
+            begin (Lower, Upper));
+
+      Q_Lo : constant IR.Slot_Id := Slot;
+      Q_Hi : constant IR.Slot_Id := Slot;
+      R_Lo : constant IR.Slot_Id := Slot;
+      R_Hi : constant IR.Slot_Id := Slot;
+      D_Lo : constant IR.Slot_Id := Slot;
+      D_Hi : constant IR.Slot_Id := Slot;
+      Count : constant IR.Slot_Id := Slot;
+      Negative : constant IR.Slot_Id := Slot;
       Step : constant IR.Block_Id := IR.Add_Block
         (Unit.all, Filling, Scope, Site);
       Done : constant IR.Block_Id := IR.Add_Block
@@ -244,21 +285,31 @@ is
       Q : Pair := Left;
       D : Pair := Right;
       R : Pair;
-      Take, M, Next : Word;
+      Take, M, Next, One, Carry, Old : Word;
+      Z : constant Word := N (0);
    begin
-      Require_Zero (Equal (Either (D.Lo, D.Hi), N (0)));
+      Require_Zero (Equal (Either (D.Lo, D.Hi), Z));
       if Signed then
-         if Op = IR.Divide then
-            Require_Zero
-              (Equal (Either
-                 (Different (Q, (N (0), N (2 ** 63))),
-                  Different (D, (N (Ty.Magnitude'Last),
-                                 N (Ty.Magnitude'Last)))), N (0)));
-         end if;
-         Save (Negative, (if Op = IR.Divide then Flip (Sign (Q), Sign (D))
-                          else Sign (Q)));
-         Q := Negate_If (Q, Sign (Q));
-         D := Negate_If (D, Sign (D));
+         declare
+            Q_Sign : constant Word := Sign (Q);
+            D_Sign : constant Word := Sign (D);
+         begin
+            if Op = IR.Divide then
+               declare
+                  Not_Min : constant Word := Different (Q, (Z, N (2 ** 63)));
+                  Minus_One : constant Pair :=
+                    Repeat_Word (N (Ty.Magnitude'Last));
+               begin
+                  Require_Zero
+                    (Equal (Either (Not_Min, Different (D, Minus_One)), Z));
+               end;
+               Save (Negative, Flip (Q_Sign, D_Sign));
+            else
+               Save (Negative, Q_Sign);
+            end if;
+            Q := Negate_If (Q, Q_Sign);
+            D := Negate_If (D, D_Sign);
+         end;
       end if;
       Save (Q_Lo, Q.Lo);
       Save (Q_Hi, Q.Hi);
@@ -275,19 +326,26 @@ is
       --  brings down its next bit and replaces it at the other end with
       --  a quotient bit. The prefix seen so far fits in 128 bits, hence
       --  the partial remainder fits even before subtraction.
-      Q := (Read (Q_Lo), Read (Q_Hi));
-      R := (Read (R_Lo), Read (R_Hi));
-      D := (Read (D_Lo), Read (D_Hi));
-      R := (Either (Shl (R.Lo, N (1)), Top (Q.Hi)),
-            Either (Shl (R.Hi, N (1)), Top (R.Lo)));
-      Take := Flip (Less (R, D), N (1));
+      Q := Read (Q_Lo, Q_Hi);
+      R := Read (R_Lo, R_Hi);
+      D := Read (D_Lo, D_Hi);
+      One := N (1);
+      Carry := Top (R.Lo);
+      R.Hi := Either (Shl (R.Hi, One), Carry);
+      Carry := Top (Q.Hi);
+      R.Lo := Either (Shl (R.Lo, One), Carry);
+      Take := Flip (Less (R, D), One);
       M := Mask (Take);
-      R := Sum (R, (Both (D.Lo, M), Both (D.Hi, M)), True);
+      D.Lo := Both (D.Lo, M);
+      D.Hi := Both (D.Hi, M);
+      R := Sum (R, D, True);
       Save (R_Lo, R.Lo);
       Save (R_Hi, R.Hi);
-      Save (Q_Lo, Either (Shl (Q.Lo, N (1)), Take));
-      Save (Q_Hi, Either (Shl (Q.Hi, N (1)), Top (Q.Lo)));
-      Next := Minus (Read (Count), N (1));
+      Save (Q_Lo, Either (Shl (Q.Lo, One), Take));
+      Carry := Top (Q.Lo);
+      Save (Q_Hi, Either (Shl (Q.Hi, One), Carry));
+      Old := Read (Count);
+      Next := Minus (Old, One);
       Save (Count, Next);
       IR.Emit_Branch
         (Unit.all, Filling, Test (IR.Not_Equal_To, Next, N (0)),
@@ -295,8 +353,8 @@ is
       IR.Leave_Block (Unit.all, Filling);
       IR.Enter (Unit.all, Filling, Done);
       Current := Done;
-      Q := (if Op = IR.Divide then (Read (Q_Lo), Read (Q_Hi))
-            else (Read (R_Lo), Read (R_Hi)));
+      Q := (if Op = IR.Divide then Read (Q_Lo, Q_Hi)
+            else Read (R_Lo, R_Hi));
       return (if Signed then Negate_If (Q, Read (Negative)) else Q);
    end Divide;
 
@@ -320,8 +378,9 @@ is
               (Unit.all, Filling, IR.Bitwise_And, X, IR.Emit_Number
                  (Unit.all, Filling, Ty.I64, 2 ** 63 - 1, False, Site),
                Ty.I64, Site);
-            return (Either (Convert (X, Ty.U64), Shl (Sign_Bit, N (63))),
-                    Mask (Sign_Bit));
+            X := Convert (X, Ty.U64);
+            X := Either (X, Shl (Sign_Bit, N (63)));
+            return (X, Mask (Sign_Bit));
          elsif Source in Ty.Integer_Name and then Ty.Is_Signed (Source)
            and then not Checked
          then
@@ -330,7 +389,8 @@ is
             X := Convert (X, Ty.U64);
             return (X, Mask (Top (X)));
          end if;
-         return (Convert (X, Ty.U64), N (0));
+         X := Convert (X, Ty.U64);
+         return (X, N (0));
       elsif Ty.Is_Wide (Target) then
          if Checked and then Target /= Source then
             Require_Zero (Top (Hi));
@@ -348,9 +408,9 @@ is
          --  range unsigned magnitude. The last conversion checks any
          --  additional narrowing to the destination width.
          Sign_Bit := Convert (Top (X), Ty.I64);
+         X := Convert (Both (X, N (2 ** 63 - 1)), Ty.I64);
          X := IR.Emit_Binary
-           (Unit.all, Filling, IR.Wrapping_Add,
-            Convert (Both (X, N (2 ** 63 - 1)), Ty.I64),
+           (Unit.all, Filling, IR.Wrapping_Add, X,
             IR.Emit_Binary
               (Unit.all, Filling, IR.Wrapping_Multiply, Sign_Bit,
                IR.Emit_Number
@@ -382,11 +442,18 @@ begin
       when IR.Shift_Left | IR.Shift_Right =>
          return Shift;
       when IR.Bitwise_And | IR.Bitwise_Or | IR.Bitwise_Xor =>
-         return (Binary (Op, Left.Lo, Right.Lo),
-                 Binary (Op, Left.Hi, Right.Hi));
+         declare
+            Lo : constant Word := Binary (Op, Left.Lo, Right.Lo);
+         begin
+            return (Lo, Binary (Op, Left.Hi, Right.Hi));
+         end;
       when IR.Complement =>
-         return (Flip (Left.Lo, N (Ty.Magnitude'Last)),
-                 Flip (Left.Hi, N (Ty.Magnitude'Last)));
+         declare
+            All_Ones : constant Word := N (Ty.Magnitude'Last);
+            Lo : constant Word := Flip (Left.Lo, All_Ones);
+         begin
+            return (Lo, Flip (Left.Hi, All_Ones));
+         end;
       when others =>
          raise Landin.Compiler_Defect with "unexpected wide operator";
    end case;
