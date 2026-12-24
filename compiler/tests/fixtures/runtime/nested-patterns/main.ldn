@@ -49,6 +49,82 @@ coordinates: () -> (at: point, weight: i32) =
     weight = 5
 end coordinates
 
+red: atom
+blue: atom
+colour: type = red | blue
+
+paint: type = struct
+    shade: colour
+end paint
+
+item: type = struct
+    tag: variant
+        blank |
+        painted: (p: paint)
+    end tag
+end item
+
+read: (inout obj: item) -> (n: i32) =
+    n = 0
+    match obj.tag
+        blank: n = 1
+        painted((shade: inout s)): begin
+            s = red
+            match s
+                red: n = 42
+                blue: n = 2
+            end match
+        end
+    end match
+end read
+
+atom_field: () -> (code: i32) =
+    mut obj: item = (tag: painted(p: paint(shade: blue)))
+    code = read(obj)
+end atom_field
+
+side: type = struct
+    kind: variant
+        empty |
+        full: (n: i32)
+    end kind
+end side
+
+duo: type = struct
+    tag: variant
+        alone |
+        both: (a: side, b: side)
+    end tag
+end duo
+
+siblings: () -> (code: i32) =
+    mut t: duo = (tag: both(a: side(kind: full(n: 42)), b: side(kind: full(n: 2))))
+    code = 1
+    match t.tag
+        alone: code = 2
+        both((kind: empty()), other): code = 3
+        both((kind: full(n)), other): begin
+            match t.tag
+                alone: code = 4
+                both(first, inout second): second.kind = empty
+            end match
+            code = n
+        end
+    end match
+end siblings
+
+mut rows: [2]tree = zeroed
+
+indexed: (i: usize) -> (n: i32) =
+    rows[i].tag = branch(node: child(kind: left(at: point(x: 1, y: 2), weight: 3)))
+    match rows[i].tag
+        leaf: _ = 0
+        branch((kind: left((x: inout a), w))): a += w
+        branch((kind: right())): _ = 0
+    end match
+    n = score(rows[i])
+end indexed
+
 public main: () -> (code: i32) =
     mut t: tree = make()
     match t.tag
@@ -72,4 +148,7 @@ public main: () -> (code: i32) =
     code += saved + calls
     (at: (x: first, y: second), weight) := coordinates()
     code += first + second - weight
+    if atom_field() <> 42 or siblings() <> 42 or indexed(1) <> 9 then
+        code = 0
+    end if
 end main

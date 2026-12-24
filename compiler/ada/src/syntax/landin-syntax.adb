@@ -1005,6 +1005,23 @@ package body Landin.Syntax is
       Walk (Pattern);
    end For_Each_Pattern_Binding;
 
+   function Has_Inout_Payload (Of_Tree : Tree; Id : Node_Id) return Boolean
+   is
+      Writable : Boolean := False;
+      procedure Inspect (Leaf : Node_Id);
+      procedure Inspect (Leaf : Node_Id) is
+      begin
+         Writable := Writable or else Is_Mutable (Of_Tree, Leaf);
+      end Inspect;
+   begin
+      for I in 1 .. Match_Arm_Count (Of_Tree, Id) loop
+         For_Each_Pattern_Binding
+           (Of_Tree, Nth_Match_Arm (Of_Tree, Id, I), Inspect'Access);
+         exit when Writable;
+      end loop;
+      return Writable;
+   end Has_Inout_Payload;
+
    function Callee_Of (Of_Tree : Tree; Id : Node_Id) return Node_Id
      is (Slot (Of_Tree, Id, 1));
 

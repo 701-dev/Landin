@@ -823,29 +823,18 @@ comparisons [0350] and the logical words `and`, `or` and `not` [0340]. The gramm
 below lists the levels tightest first, from the unary operators to `or`, so the
 bitwise operators bind tighter than the comparisons and those tighter than the
 logical words. Every binary level is left associative. Comparison takes at most
-one operator, so 'a < b < c' is not a sentence of this grammar. A selection is the
-ordinary member-selection syntax [0420]. The grammar retains every selected name
-without deciding whether it denotes a struct field or the `val` pointee of a
-pointer [0430]; that classification belongs to checking. It binds tighter than
-every operator because it is part of naming a thing rather than an operation on
-one, and it is left to right, so 'a.b.c' selects from what 'a.b' named. Module
-resolution uses that same retained selection for a qualified declaration
-reference. When its first name is this file's imported namespace, the first
-selected name is public module lookup and the namespace produces no runtime value.
-Otherwise the selection is the ordinary runtime form above. Later selections from
-a module binding are ordinary fields of the selected value. An index or slice
-selection [0570] binds the same way and for the same reason, and takes what a
-selection named: `a[i]`, `a.b[i]` and `a[lower..<upper]` are all written there.
-The two range spellings are retained separately so inclusive and half-open upper
-bounds are checked before an address is formed. Outside [1810]'s match subject,
-neither form derives from a call. Bind its result before selecting or indexing. A `[`
-that begins a line after a call or a parenthesis therefore cannot continue it, and
-begins what follows. A call may consume that complete selection as its callee,
-which is how a function-valued field is called; the same restriction applies to its result. A conversion's callee is a name or a written type [0310]. A
-written conversion remains one primary, so its result has that same restriction on
-selection, indexing and another call. Named conversions still use the ordinary
-call production. A written conversion's type is [1790]'s type syntax, with its
-final argument list supplying exactly one value rather than type arguments. Range
+one operator, so 'a < b < c' is not a sentence of this grammar. Selection [0420]
+binds tighter than every operator and runs left to right. Checking distinguishes
+a struct field from a pointer's `val` [0430]. An imported namespace as the first
+name makes the first selection public module lookup, with no runtime namespace
+value. Further selections from a module binding are ordinary field selections.
+Indexing and slicing [0570] bind like selection. Check inclusive or half-open
+bounds before forming an address. Only [1810]'s match subject can select from
+a call. No index follows a call, and a line beginning with `[` after a call
+or parenthesis starts a new construct. A selected function field can be called.
+A conversion [0310] uses a name or written type. Named conversions use ordinary
+call syntax. A written conversion is one primary using [1790]'s type syntax
+with one final value argument, and admits no further call, selection or index. Range
 selection also applies to the exact `utf8` and `utf16` identities [0600]. Both
 bounds are exact `usize` code-unit offsets. They must name scalar boundaries; the
 half-open upper bound may equal the code-unit length, while the inclusive upper
@@ -1069,38 +1058,22 @@ and discards any successful result, whatever its shape. `defer` and `undo` each
 register one call when their statement is reached and evaluate the callee and
 arguments only on applicable exits from the lexical block [1100] [1110]. They are
 statements rather than expressions and so cannot supply a block's final value. A
-match [1210] is an exhaustive tag selection over a variant part [0680] or an
-exhaustive atom-set selection [0640]; [1870] gives the pointer union's. A variant
-subject is one directly selected variant part and each case arm carries one
-statement or one expression; a bare `begin` block makes a multi-statement arm. A
-case arm may bind the case's payload fields by position.
-
-A variant subject may also select a part directly from a call, as in
-`match make().kind`. Evaluate the subject once, retaining a computed
-struct in a temporary. Test tags from the outside in before binding any
-names. A payload pattern selects all positions or omits them all. A field
-list selects by name as in [0990]. A nested case always takes parentheses,
-empty to ignore its payload. Each reachable combination of tags must match
-exactly one arm. A name or an omitted field imposes no tag test, so an arm
-for a whole case overlaps every more specific arm for that case. No variant
-takes a wildcard arm. All leaves share the arm's scope. Each `inout` leaf
-requires writable storage and updates it in place. Every enclosing case
-must survive the leaf's last use [1910]. D433's `sink` remains confined to
-the pointer union's `ptr` binding. Consumption in an arm applies on every
-path from that arm until the place is assigned again.
-
-An `if`, a `match`, and a
-bare `begin` block retain their statement forms and also occupy expression
-positions under [1820]. Used as a statement, one takes no value from its branches,
-so a branch, an `elsif` or `else` arm, a `match` arm or the block itself, that
-ends with a value is refused, as a call standing alone that hands one back is:
-nothing would take the value, and [1020] drops none by omission. The refusal names
-the two routes, a branch written as a statement and, where the value followed a
-call's `else` that divided an `if` [1820], the recovery parenthesised or bound. A
-place is [1820]'s indexed selection, so a binding, a field of a struct, or an
-enabled array element is written and stepped exactly as the binding holding it is.
-What may be written is [1900]'s and not this rule's: a field is writable when the
-binding it belongs to is.
+match [1210] exhausts an atom set [0640], pointer union [1870] or directly
+selected variant part [0680]. Evaluate the subject once, retaining a computed
+struct as in `match make().kind` in a temporary. Each reachable tag path must
+select exactly one arm. Test outer tags before inner tags and bind only after
+success. No variant wildcard is allowed. Bind all payload positions or omit
+them all. Nested cases require parentheses, empty to ignore the payload.
+Field lists select by name [0990]. Leaves share one arm scope and alias the
+selected storage [1220]. An `inout` leaf requires writable storage. If the
+subject is an array element, capture its address once for a writable pattern. Every
+enclosing case must stay live through the last use [1910]. Only a pointer
+union's `ptr` binding admits `sink`. An arm takes one statement or expression.
+An `if`, `match` or bare `begin` block may yield a value [1820]. In statement
+position no branch may end in an unused value [1020]. The refusal suggests
+a statement or, for a call's ambiguous `else`, binding or enclosing the recovery
+in parentheses. A place is an indexed selection [1820]. A field or enabled
+array element takes the write and step permissions of its binding [1900].
 
 A compound assignment [0390] reads the selected place, applies the corresponding
 [1820] binary operator to that value and the right-hand expression, then writes
@@ -1525,18 +1498,14 @@ plus the ordered result types, are. The labels do remain the field names of a
 multiple-result value at its static call site. A binding of any other type is not
 a function.
 
-A whole multiple result may initialize an inferred local, be selected by field, be
-assigned to a mutable inferred local of the same named structural shape, or cross
-a control-expression join. A destructuring binding evaluates its source once and
-selects fields by name in any written order. Its source may also be an ordinary
-struct, copied once. A selected struct can itself be taken apart by name.
-Each list selects visible, addressable fields at most once. All local names
-in the pattern must differ. A binding cannot test a case. A bare name binds a local of
-the same name; `field: local` renames it; `field: _` ignores that field; and one
-bare `_` explicitly ignores every unbound field. Unmentioned fields are also
-ignored, as [0990]'s one-field example requires. An unknown or repeated field and
-two locals with one name are refused by the ordinary field and scope rules. The
-anonymous shape is not a nominal struct type and has no type spelling of its own.
+A multiple result can initialize an inferred local, supply a selected field,
+be assigned to a mutable inferred local of the same named shape or cross a
+control-expression join. Its anonymous shape has no nominal type spelling.
+Destructuring [0990] evaluates a multiple result or ordinary struct once and
+copies by name in any order. Each list selects distinct visible, addressable
+fields. A name binds itself, `field: local` renames it and `field: (x, y)`
+recurses. Local names must differ. Omitted fields, `field: _` and one bare
+`_` for all remaining fields ignore values. A binding cannot test a case.
 A scalar type name in front of `(` remains [0700]'s explicit conversion. The
 enabled reference slice admits the two directions [0470] requires: an integer type
 applied to a pointer checks that the address fits, and `ptr(integer)` takes its

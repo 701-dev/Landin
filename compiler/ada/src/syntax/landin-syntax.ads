@@ -1450,6 +1450,10 @@ package Landin.Syntax is
                    in Match_Arm | Destructuring_Binding
                       | Match_Binding | Destructured_Name;
 
+   function Has_Inout_Payload (Of_Tree : Tree; Id : Node_Id) return Boolean
+     with Pre => Contains (Of_Tree, Id)
+                 and then Kind (Of_Tree, Id) = Match_Statement;
+
    --  [1080]: the value-producing expression on a Block's fallthrough
    --  edge.  No_Node means the block has statements only; it is valid for
    --  an expression arm only when every reachable edge returns first.
