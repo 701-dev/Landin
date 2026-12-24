@@ -101,7 +101,6 @@ call is no place and that reading could never derive.
 ```landin-grammar
 space       ::= " " | "\t" | line_end | comment
 line_end    ::= "\n" | "\r\n" | "\r"
-
 ```
 
 ### [1760] Identifiers are lower case, and no identifier is a keyword
@@ -135,7 +134,6 @@ keyword     ::= "addr" | "alignof" | "and" | "any" | "atom" | "begin"
               | "ptr" | "public" | "return" | "sink" | "sizeof" | "struct"
               | "then" | "true" | "try" | "type" | "unchecked" | "undo"
               | "uninit" | "when" | "while" | "zeroed"
-
 ```
 
 Decisions: D225.
@@ -205,7 +203,6 @@ binary      ::= "0b" binary_digit ((binary_digit | "_")* binary_digit)?
 hex_digit   ::= digit | "a" ... "f" | "A" ... "F"
 octal_digit ::= "0" ... "7"
 binary_digit ::= "0" | "1"
-
 ```
 
 Decisions: D27, D28, D29, D30, D39, D40, D41, D42, D43, D49, D57, D58, D59, D62,
@@ -232,7 +229,6 @@ block_item    ::= block_comment
                 | any byte that begins neither "--(" nor ")--"
 doc_comment   ::= "---" (any byte except line_end)*
 line_comment  ::= "--" (any byte except line_end)*
-
 ```
 
 ## 2. GRAMMAR
@@ -273,7 +269,6 @@ fixed_conditional ::= "fixed" "if" expression "then" declaration*
                       ("else" declaration*)? "end" "if"
 atom_declaration ::= identifier ":" "atom"
 identifiers ::= identifier ("," identifier)*
-
 ```
 
 Decisions: D202.
@@ -574,7 +569,6 @@ scalar_name   ::= "u8" | "u16" | "u32" | "u64" | "u128"
                 | "i8" | "i16" | "i32" | "i64" | "i128"
                 | "usize" | "isize" | "f32" | "f64" | "bool"
 text_name     ::= "utf8" | "utf16" | "cstring"
-
 ```
 
 Decisions: D74, D135, D136, D137, D145, D147, D189, D216, D438, D1260, D1321,
@@ -656,7 +650,6 @@ variant_part     ::= identifier ":" "variant" variant_case
 variant_case     ::= identifier (":" "(" payload_field
                      ("," payload_field)* ")")?
 payload_field    ::= identifiers ":" declared_type
-
 ```
 
 Decisions: D15, D137, D1657, D1661. Diagnostics: L0696.
@@ -942,7 +935,6 @@ comparison  ::= alternation (("==" | "<>" | "<" | "<=" | ">" | ">=")
                              alternation)?
 logical_and ::= comparison ("and" comparison)*
 expression  ::= logical_and ("or" logical_and)*
-
 ```
 
 Decisions: D31, D64, D65, D66, D67, D68, D69, D70, D71, D72, D124, D125, D183,
@@ -1246,7 +1238,6 @@ unchecked   ::= "unchecked" "begin" block "end" "unchecked"
 bare_block  ::= "begin" block "end"
 labeled_block ::= identifier ":" "begin" block "end" identifier
 place       ::= indexed
-
 ```
 
 Decisions: D77, D78, D159, D160, D165, D178, D179, D180, D181, D182, D183, D184,
@@ -1432,7 +1423,6 @@ value_statement ::= binding | destructuring_binding | assignment
 destructuring_binding ::= "(" destructured_field
                           ("," destructured_field)* ")" ":=" expression
 destructured_field ::= identifier (":" (identifier | "_"))? | "_"
-
 ```
 
 Decisions: D138, D140, D431, D445, D455, D1369, D1654, D1655, D6304.
