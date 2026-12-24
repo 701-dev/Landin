@@ -195,12 +195,17 @@ is
       First : constant Word := Plus (Cross_1, Upper (Base));
       Cross_2 : constant Word := Times (X, V);
       Last : constant Word := Plus (Cross_2, Bottom (First));
-      Lower : constant Word := Bottom (Base);
-      Lo : constant Word := Either (Lower, Shl (Last, N (32)));
       Carry : constant Word := Upper (First);
       Carries : constant Word := Plus (Carry, Upper (Last));
+      Hi : constant Word := Plus (Times (U, V), Carries);
+      --  The low word is the wrapping u64 product, one instruction on a
+      --  64-bit target; the partial products remain for the high word,
+      --  which simplification forms as one high multiply where the
+      --  target has it (D4820).  Made after it, so that x86-64 takes the
+      --  low half that multiply leaves (D5340, D7883).
+      Lo : constant Word := Times (A, B);
    begin
-      return (Lo, Plus (Times (U, V), Carries));
+      return (Lo, Hi);
    end Product;
 
    function Multiply return Pair;

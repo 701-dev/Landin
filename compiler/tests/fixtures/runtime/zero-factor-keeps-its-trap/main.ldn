@@ -1,0 +1,14 @@
+--  D7882: a zero factor or mask gives zero without removing the operand's
+--  own check.  The product of two words read from module storage overflows
+--  u64, so the checked multiply traps before its zero mask and zero factor
+--  are applied.
+
+mut left: u64 = 0x923456789abcdef1
+mut right: u64 = 0xfedcba9876543210
+
+public main: () -> (code: i32) =
+    code = 42
+    if ((left * right) & 0) * 0 <> 0 then
+        code = 1
+    end if
+end main

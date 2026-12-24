@@ -9680,7 +9680,17 @@ package body Landin.Backend.X86_64 is
                   begin
                      --  D5340: the low half the last high product's
                      --  multiply left in %rax, when its registers are these.
+                     --  Only operands in general registers can be: a
+                     --  constant, such as the zero upper word of a 128-bit
+                     --  product of widened u64 factors, has no location to
+                     --  compare (D7881).
                      if Low_In_Rax and then Held = Landin.Targets.Byte_8
+                       and then Allocation_Plan.Value
+                                  (Positive (Operand (1))).Kind
+                                = Allocation.GP
+                       and then Allocation_Plan.Value
+                                  (Positive (Operand (2))).Kind
+                                = Allocation.GP
                        and then
                          ((Value_Operand (Operand (1))
                              = Unbounded.To_String (Low_Left)

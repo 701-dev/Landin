@@ -262,7 +262,7 @@ alongside the serial phases. The register is one file a row under `roadmap/regis
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Current roadmap work: R34.90 — Recheck the library callers.**
+**Next roadmap item: R36.10 — Replace one compiler stage experimentally (planned).**
 
 ## Versions
 

@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: a u128 product of widened u64 words, wrapping and checked, and u128 and i128 shifts by constant amounts at each edge: the product compiles at size and speed on x86-64 and each constant shift moves words (D7881, D7883)
+program: main.ldn
+status: 42
+constructs: 0150, 0290, 0300
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64

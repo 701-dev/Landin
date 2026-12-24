@@ -4255,7 +4255,7 @@ SQL interfaces keep their entries. Candidate gate 51626925903.
 
 ### R34.90 — Recheck the library callers
 
-Status: active
+Status: complete
 Depends on: R33, R34.20, R34.30, R34.40, R34.50, R34.60, R34.80
 
 Compare the complete library corpus with the language designs. Measure
@@ -4263,6 +4263,18 @@ changes in copying, allocation and image size on hosted and small targets.
 
 Exit evidence: retain before and after results and regression fixtures
 for each adopted change. Record rejected alternatives with their evidence.
+
+Done: The [caller measurements](roadmap/inputs/library-recheck.md)
+compile four trials both ways and screen the rest of the corpus by
+reading. A `u128` product of two words stopped x86-64 emission and took
+twice the pair's instructions. D7881 to D7883 fix the crash and fold known
+words, so the product now beats `bits.multiply_wide` on every target, and
+the linked `numeric/scaled` image at size shrinks by 5.0% on Cortex-M0,
+5.6% on RV32 and 18.0% on x86-64. D7885 keeps the limbs, float digits,
+dense tails and found flags: each measured trial grew images with no copy
+or allocation saved, and the screened callers share their shape. CBOR keeps
+NaN payloads (D7884). `SR-4715` takes the x86-64 carry and
+`SR-3849` the misleading L0201 after a two-line call's `else`.
 
 ### R34 gate
 

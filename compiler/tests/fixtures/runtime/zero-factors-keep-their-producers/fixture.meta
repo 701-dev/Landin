@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: a zero factor or mask and a full mask on u64 and u128 give their value and still call the operand they drop (D7882)
+program: main.ldn
+status: 42
+constructs: 0150, 0290, 0300, 0330
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64

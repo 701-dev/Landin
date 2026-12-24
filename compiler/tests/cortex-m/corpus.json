@@ -1262,6 +1262,9 @@
     "runtime/codec-bmp": {
       "mode": "execute"
     },
+    "runtime/cbor-half-nan-payload": {
+      "mode": "execute"
+    },
     "runtime/codec-cbor": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -6414,10 +6417,6 @@
     "runtime/scaled-q15-ties": {
       "mode": "execute",
       "lanes": {
-        "mps2-an505": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off ARMv8-M's needs FLASH 33208 of this lane's 32 KiB, over by 440."
-        },
         "sifive-e": {
           "mode": "limit",
           "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37696 of this lane's 32 KiB, over by 4928."
@@ -7340,6 +7339,25 @@
     "runtime/wide-integers": {
       "mode": "execute"
     },
+    "runtime/wide-products-by-constants": {
+      "mode": "execute"
+    },
+    "runtime/wide-products-of-widened-words": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 40128 of this lane's 32 KiB, over by 7360."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 40384 of this lane's 32 KiB, over by 7616."
+        }
+      }
+    },
+    "runtime/wide-shift-counts-past-the-width": {
+      "mode": "execute"
+    },
     "runtime/wide-shifts-by-constants": {
       "mode": "execute"
     },
@@ -7519,6 +7537,12 @@
         "L0015"
       ],
       "mode": "refuse"
+    },
+    "runtime/zero-factor-keeps-its-trap": {
+      "mode": "execute"
+    },
+    "runtime/zero-factors-keep-their-producers": {
+      "mode": "execute"
     },
     "runtime/zeroed-aggregate-carrier-order": {
       "mode": "execute"
