@@ -169,7 +169,12 @@ public main: () -> (code: i32) =
     mut result := coordinates(42)
     (at: (x: old)) := result
     result = coordinates(7)
+    settled := coordinates(11)
+    (weight: heavy, at: (y: low, x: kept)) := settled
     if old <> 42 or result.at.x <> 7 or indexed_siblings(pairs, 1) <> 42 then
+        code = 0
+    end if
+    if kept <> 11 or low <> 3 or heavy <> 5 or settled.at.x <> 11 then
         code = 0
     end if
     if atom_field() <> 42 or siblings() <> 42 or indexed(1) <> 6 then

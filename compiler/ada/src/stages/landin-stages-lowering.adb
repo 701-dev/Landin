@@ -16642,33 +16642,58 @@ package body Landin.Stages.Lowering is
                         Shape : constant Landin.Checking.Signature_Id :=
                           Landin.Checking.Result_Shape_Of
                             (Types.all, Of_Tree, Value);
-                        Temporary : constant IR.Slot_Id :=
-                          Add_Value_Temporary (Of_Tree, Value);
+                        Named : constant Boolean :=
+                          Shape /= Landin.Checking.No_Signature
+                          and then Syn.Kind (Of_Tree, Value)
+                            = Syn.Name_Reference;
+                        Means : constant Res.Declaration_Id :=
+                          (if Named
+                           then Res.Bound_To (Meanings.all, Of_Tree, Value)
+                           else Res.No_Declaration);
+                        --  A plain binding without `mut` is never written
+                        --  again, so its leaves can read its own slot.
+                        Unchanging : constant Boolean :=
+                          Named
+                          and then Res.Sort_Of (Meanings.all, Means)
+                            = Res.Local_Binding
+                          and then not Aliases (Declared (Means)).Active
+                          and then Syn.Kind
+                            (Tree_For (Res.Source_Of (Meanings.all, Means))
+                               .all,
+                             Res.Node_Of (Meanings.all, Means)) = Syn.Binding
+                          and then not Syn.Is_Mutable
+                            (Tree_For (Res.Source_Of (Meanings.all, Means))
+                               .all,
+                             Res.Node_Of (Meanings.all, Means));
                         Location : Stored_Place;
                      begin
-                        --  Even a named multiple result may be reassigned.
-                        --  Bind the leaves to a snapshot of the value.
-                        Location.Place :=
-                          (Kind => IR.Frame_Slot, Slot => Temporary);
-                        if Shape /= Landin.Checking.No_Signature
-                          and then Syn.Kind (Of_Tree, Value)
-                            = Syn.Name_Reference
-                        then
-                           declare
-                              Source : constant IR.Storage :=
-                                Storage_For (Of_Tree, Value);
-                           begin
-                              for Field in
-                                1 .. Landin.Checking.Signature_Result_Count
-                                  (Types.all, Shape)
-                              loop
-                                 Copy_Result_Field
-                                   (Shape, Source, Location.Place, Field);
-                              end loop;
-                           end;
+                        if Unchanging then
+                           Location.Place := Storage_For (Of_Tree, Value);
                         else
-                           Lower_Stored_Expression
-                             (Of_Tree, Value, Scope, Temporary);
+                           --  A `mut` multiple result may be reassigned
+                           --  while the leaves live, and a call result
+                           --  needs storage. Bind them to a snapshot.
+                           Location.Place :=
+                             (Kind => IR.Frame_Slot,
+                              Slot => Add_Value_Temporary (Of_Tree, Value));
+                           if Named then
+                              declare
+                                 Source : constant IR.Storage :=
+                                   Storage_For (Of_Tree, Value);
+                              begin
+                                 for Field in
+                                   1 .. Landin.Checking.Signature_Result_Count
+                                     (Types.all, Shape)
+                                 loop
+                                    Copy_Result_Field
+                                      (Shape, Source, Location.Place, Field);
+                                 end loop;
+                              end;
+                           else
+                              Lower_Stored_Expression
+                                (Of_Tree, Value, Scope,
+                                 Location.Place.Slot);
+                           end if;
                         end if;
                         if Current /= IR.No_Block then
                            Bind_Pattern (Of_Tree, Stmt, Location);
