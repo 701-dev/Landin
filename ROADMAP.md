@@ -4221,7 +4221,7 @@ and a usable name (SR-3849). Candidate gate run 51577887338 passed.
 
 ### R34.80 — Variants and optional values
 
-Status: active
+Status: complete
 Depends on: R34.70
 
 Express optional values with generic variants and matching. Decide
@@ -4229,6 +4229,19 @@ where shorthand improves on explicit cases and existing optional pointers.
 
 Exit evidence: distinguish nested absence, null pointers and declared
 errors in SQL rows and iterators. Pin layout and missing-case diagnostics.
+
+Done: D7880 writes an optional value as a generic struct with a variant
+part and adds no keyword, shorthand, built-in type or borrowed payload
+bit. The fixtures pull SQL rows from a fake driver: the end is absent, a
+NULL column is some absent, zero is some some zero, and a busy step stays
+a declared error. An iterator's adapter keeps an absent item apart from a
+present optional pointer holding its atom. Instances are laid out as the
+structs written by hand at three depths on every target. A match
+omitting `some((state: absent()))` is refused, and L0312's note and
+explanation now say how to read the dotted path. D137 refused every
+nested optional; D7879 accepts an instance from an expanding instance's
+own actuals and still refuses a body that grows itself. The iterable and
+SQL interfaces keep their entries.
 
 ### R34.90 — Recheck the library callers
 

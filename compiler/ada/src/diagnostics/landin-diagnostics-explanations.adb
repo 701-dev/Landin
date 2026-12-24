@@ -910,10 +910,16 @@ package body Landin.Diagnostics.Explanations is
                "A match leaves a case unnamed [1210]. For a variant part"
                & ", add an arm naming each missing case. For an atom set o"
                & "r pointer union, name the missing cases or put a `_:` ar"
-               & "m last to cover them.",
+               & "m last to cover them. A nested path such as `some.absent"
+               & "` is the case `absent` inside the payload of `some` (D77"
+               & "39): add an arm whose pattern tests it, as `some((state:"
+               & " absent()))`.",
             when Catalogue.Recursive_Nominal_Value =>
                "A struct holds itself by value, so its layout could neve"
-               & "r be finite (D137). Hold it through a pointer.",
+               & "r be finite (D137). Hold it through a pointer. An instan"
+               & "ce may still hold a smaller instance of its own template"
+               & " that its actuals supply, as `optional(optional(i64))` h"
+               & "olds `optional(i64)` (D7879).",
             when Catalogue.Reference_Escapes =>
                "Retaining a reference requires both storage that remains"
                & " live and permission from its origin [0770] [0780]. A re"

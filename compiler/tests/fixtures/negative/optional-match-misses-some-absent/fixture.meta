@@ -1,0 +1,9 @@
+class: negative
+summary: D7880 refuses a match over two levels of optional that omits the present-but-absent path and names it
+constructs: 0680, 0690, 1210, 1350
+program: program.ldn
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+codes: L0312
+expect: expected.txt
+args: ../tests/fixtures/negative/optional-match-misses-some-absent/program.ldn
+status: 1

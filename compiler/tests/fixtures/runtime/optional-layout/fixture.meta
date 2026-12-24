@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: D7879 and D7880 lay out nested instances of a generic optional struct exactly as the structs written by hand, at three depths, inside a holder and beside an optional pointer, on every target
+program: main.ldn
+status: 42
+constructs: 0480, 0520, 0680, 0690, 1350, 1795
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

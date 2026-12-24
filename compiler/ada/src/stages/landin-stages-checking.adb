@@ -623,11 +623,193 @@ package body Landin.Stages.Checking is
       Symbolic_Actuals : Formal_Actual_Vectors.Vector;
       Symbolic_Layouts : Symbolic_Layout_Vectors.Vector;
 
+      --  The struct instances whose fields are being laid out, innermost
+      --  last, each with its template's struct and its actuals (D7879).
+      --  A by-value use of another instance of a template being expanded
+      --  is a cycle unless that instance is part of an expanding
+      --  instance's own actuals: `optional(optional(i64))` lays out
+      --  `optional(i64)` inside it, a smaller term, so the nesting ends.
+      type Expansion_Frame is record
+         Source      : Landin.Source.Source_Id := Landin.Source.No_Source;
+         Struct_Node : Syn.Node_Id := Syn.No_Node;
+         First       : Natural := 0;
+         Count       : Natural := 0;
+      end record;
+
+      package Expansion_Frame_Vectors is new Ada.Containers.Vectors
+        (Index_Type => Positive, Element_Type => Expansion_Frame);
+
+      Expansion_Frames  : Expansion_Frame_Vectors.Vector;
+      Expansion_Actuals : Formal_Actual_Vectors.Vector;
+
+      --  What one Held_By_Expanding_Actuals search has visited: actuals may
+      --  share an instance many times over, and each is walked once.
+      package Nominal_Id_Vectors is new Ada.Containers.Vectors
+        (Index_Type   => Positive,
+         Element_Type => Landin.Checking.Nominal_Type_Id);
+      package Symbolic_Id_Vectors is new Ada.Containers.Vectors
+        (Index_Type => Positive, Element_Type => Symbolic_Layout_Id);
+
+      Visited_Nominals : Nominal_Id_Vectors.Vector;
+      Visited_Symbolic : Symbolic_Id_Vectors.Vector;
+
+      --  The symbolic struct layouts already validated, by identity, so a
+      --  template nesting `pair(pair(...(t)))` validates each level once
+      --  rather than once for every field that holds it.
+      package Validated_Vectors is new Ada.Containers.Vectors
+        (Index_Type => Positive, Element_Type => Boolean);
+
+      Validated_Symbolic : Validated_Vectors.Vector;
+
       ------------------------------------------------------------
 
       function Tree_For (Id : Landin.Source.Source_Id)
         return not null access constant Syn.Tree
         is (Syn.Forest.Tree_Of (Trees.all, Id));
+
+      --  Whether Sought is Holder or one of the instances its actuals hold
+      --  by value, at any depth.
+      function Instance_Holds
+        (Holder, Sought : Landin.Checking.Nominal_Type_Id) return Boolean;
+
+      function Instance_Holds
+        (Holder, Sought : Landin.Checking.Nominal_Type_Id) return Boolean
+      is
+      begin
+         if Holder = Sought then
+            return True;
+         elsif Visited_Nominals.Contains (Holder) then
+            return False;
+         end if;
+         Visited_Nominals.Append (Holder);
+         for Index in 1 .. Landin.Checking.Instance_Actual_Count
+           (Types.all, Holder)
+         loop
+            declare
+               Key : constant Landin.Checking.Actual_Key :=
+                 Landin.Checking.Nth_Instance_Actual
+                   (Types.all, Holder, Index);
+            begin
+               if Landin.Checking.Actual_Kind_Of (Key)
+                    = Landin.Checking.Type_Actual_Kind
+               then
+                  case Landin.Checking.Type_Form_Of (Key) is
+                     when Landin.Checking.Nominal_Actual_Type =>
+                        if Instance_Holds
+                          (Landin.Checking.Nominal_Of (Types.all, Key),
+                           Sought)
+                        then
+                           return True;
+                        end if;
+                     when Landin.Checking.Fixed_Array_Actual_Type =>
+                        if Landin.Checking.Array_Element_Form_Of
+                             (Types.all, Key)
+                               = Landin.Checking.Nominal_Array_Element
+                          and then Instance_Holds
+                            (Landin.Checking.Array_Nominal_Element_Of
+                               (Types.all, Key),
+                             Sought)
+                        then
+                           return True;
+                        end if;
+                     when others =>
+                        null;
+                  end case;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Instance_Holds;
+
+      --  Whether an actual's descriptor holds the sought instance, concrete
+      --  or symbolic, by value at any depth.
+      function Descriptor_Holds
+        (Value           : Type_Descriptor;
+         Sought_Nominal  : Landin.Checking.Nominal_Type_Id;
+         Sought_Symbolic : Symbolic_Layout_Id) return Boolean;
+
+      function Descriptor_Holds
+        (Value           : Type_Descriptor;
+         Sought_Nominal  : Landin.Checking.Nominal_Type_Id;
+         Sought_Symbolic : Symbolic_Layout_Id) return Boolean
+      is
+      begin
+         if Value.Symbolic /= No_Symbolic_Layout then
+            if Value.Symbolic = Sought_Symbolic then
+               return True;
+            elsif Visited_Symbolic.Contains (Value.Symbolic) then
+               return False;
+            end if;
+            Visited_Symbolic.Append (Value.Symbolic);
+            declare
+               Layout : constant Symbolic_Layout :=
+                 Symbolic_Layouts (Positive (Value.Symbolic));
+            begin
+               if Layout.Kind = Symbolic_Array_Layout then
+                  return Descriptor_Holds
+                    (Layout.Element, Sought_Nominal, Sought_Symbolic);
+               end if;
+               for Index in Layout.First .. Layout.First + Layout.Count - 1
+               loop
+                  if Descriptor_Holds
+                    (Symbolic_Actuals (Index).Value,
+                     Sought_Nominal, Sought_Symbolic)
+                  then
+                     return True;
+                  end if;
+               end loop;
+               return False;
+            end;
+         end if;
+         if Sought_Nominal = Landin.Checking.No_Nominal_Type then
+            return False;
+         end if;
+         case Value.Kind is
+            when Ty.Aggregate =>
+               return Value.Nominal /= Landin.Checking.No_Nominal_Type
+                 and then Instance_Holds (Value.Nominal, Sought_Nominal);
+            when Ty.Fixed_Array =>
+               return Value.Element_Nominal /= Landin.Checking.No_Nominal_Type
+                 and then Instance_Holds
+                   (Value.Element_Nominal, Sought_Nominal);
+            when others =>
+               return False;
+         end case;
+      end Descriptor_Holds;
+
+      --  Whether an expansion of the struct template in progress holds the
+      --  sought instance in its actuals, so laying it out nests a smaller
+      --  instance rather than repeating a cycle (D7879).
+      function Held_By_Expanding_Actuals
+        (Source          : Landin.Source.Source_Id;
+         Struct_Node     : Syn.Node_Id;
+         Sought_Nominal  : Landin.Checking.Nominal_Type_Id;
+         Sought_Symbolic : Symbolic_Layout_Id) return Boolean;
+
+      function Held_By_Expanding_Actuals
+        (Source          : Landin.Source.Source_Id;
+         Struct_Node     : Syn.Node_Id;
+         Sought_Nominal  : Landin.Checking.Nominal_Type_Id;
+         Sought_Symbolic : Symbolic_Layout_Id) return Boolean
+      is
+      begin
+         Visited_Nominals.Clear;
+         Visited_Symbolic.Clear;
+         for Frame of Expansion_Frames loop
+            if Frame.Source = Source and then Frame.Struct_Node = Struct_Node
+            then
+               for Index in Frame.First .. Frame.First + Frame.Count - 1 loop
+                  if Descriptor_Holds
+                    (Expansion_Actuals (Index).Value,
+                     Sought_Nominal, Sought_Symbolic)
+                  then
+                     return True;
+                  end if;
+               end loop;
+            end if;
+         end loop;
+         return False;
+      end Held_By_Expanding_Actuals;
 
       function Template_Declaration
         (Nominal : Landin.Checking.Nominal_Type_Id)
@@ -6045,7 +6227,11 @@ package body Landin.Stages.Checking is
                return;
             elsif Landin.Checking.Instance_State_Of (Types.all, Instance)
                  = Landin.Checking.Instance_Building
-              or else Was_Expanding
+              or else
+                (Was_Expanding
+                 and then not Held_By_Expanding_Actuals
+                   (Syn.Source_Of (Template_Tree.all), Struct_Node,
+                    Instance, No_Symbolic_Layout))
             then
                Report_Recursion (Template_Tree.all, Struct_Node);
                Valid := False;
@@ -6139,7 +6325,18 @@ package body Landin.Stages.Checking is
                  (Syn.Kind (Template_Tree.all, Struct_Node)
                  in Syn.Struct_Body | Syn.Distinct_Body);
 
-               if Was_Expanding then
+               if Natural (Id) <= Natural (Validated_Symbolic.Length)
+                 and then Validated_Symbolic (Positive (Id))
+               then
+                  Valid := True;
+                  return;
+               end if;
+
+               if Was_Expanding
+                 and then not Held_By_Expanding_Actuals
+                   (Syn.Source_Of (Template_Tree.all), Struct_Node,
+                    Landin.Checking.No_Nominal_Type, Id)
+               then
                   Report_Recursion (Template_Tree.all, Struct_Node);
                   Valid := False;
                   return;
@@ -6157,6 +6354,13 @@ package body Landin.Stages.Checking is
                   Landin.Provenance.No_Origin, Valid);
                Generic_Expansion (Positive (Layout.Template)) :=
                  Was_Expanding;
+               if Valid then
+                  while Natural (Validated_Symbolic.Length) < Natural (Id)
+                  loop
+                     Validated_Symbolic.Append (False);
+                  end loop;
+                  Validated_Symbolic (Positive (Id)) := True;
+               end if;
             end;
          end Ensure_Symbolic;
 
@@ -7976,7 +8180,15 @@ package body Landin.Stages.Checking is
          end;
       end Build_Struct_Instance;
 
-      procedure Build_Nominal_Instance
+      procedure Build_Unframed_Instance
+        (Of_Tree     : Syn.Tree;
+         Struct_Node : Syn.Node_Id;
+         Instance    : Landin.Checking.Nominal_Type_Id;
+         Actuals     : Formal_Actual_Array;
+         Application : Landin.Provenance.Origin;
+         Valid       : out Boolean);
+
+      procedure Build_Unframed_Instance
         (Of_Tree     : Syn.Tree;
          Struct_Node : Syn.Node_Id;
          Instance    : Landin.Checking.Nominal_Type_Id;
@@ -8026,6 +8238,38 @@ package body Landin.Stages.Checking is
                  (Instance, Application, First_Report);
             end if;
          end;
+      end Build_Unframed_Instance;
+
+      procedure Build_Nominal_Instance
+        (Of_Tree     : Syn.Tree;
+         Struct_Node : Syn.Node_Id;
+         Instance    : Landin.Checking.Nominal_Type_Id;
+         Actuals     : Formal_Actual_Array;
+         Application : Landin.Provenance.Origin;
+         Valid       : out Boolean)
+      is
+         Actuals_Before : constant Natural :=
+           Natural (Expansion_Actuals.Length);
+      begin
+         for Actual of Actuals loop
+            Expansion_Actuals.Append (Actual);
+         end loop;
+         Expansion_Frames.Append
+           (Expansion_Frame'
+              (Source      => Syn.Source_Of (Of_Tree),
+               Struct_Node => Struct_Node,
+               First       => Actuals_Before + 1,
+               Count       => Actuals'Length));
+         Build_Unframed_Instance
+           (Of_Tree, Struct_Node, Instance, Actuals, Application, Valid);
+         Expansion_Frames.Delete_Last;
+         Expansion_Actuals.Set_Length
+           (Ada.Containers.Count_Type (Actuals_Before));
+      exception
+         when others =>
+            Expansion_Frames.Clear;
+            Expansion_Actuals.Clear;
+            raise;
       end Build_Nominal_Instance;
 
       procedure Validate_Template (Id : Res.Declaration_Id) is
@@ -35692,7 +35936,9 @@ package body Landin.Stages.Checking is
                               Where => Syn.Where (Of_Tree, Subject),
                               Message => "this match has no arm for `"
                                 & Gap & "`",
-                              Note => "cover every nested case path",
+                              Note => "[1210]: each `.` steps into a case's"
+                                & " payload; add an arm whose nested"
+                                & " pattern names this path",
                               Into => Found);
                         end if;
                      end;

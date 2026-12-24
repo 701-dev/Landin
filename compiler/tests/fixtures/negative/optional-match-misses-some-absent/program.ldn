@@ -1,0 +1,14 @@
+optional: type (item: type) = struct
+    state: variant
+        absent |
+        some: (value: item)
+    end state
+end optional
+
+--  A present row whose column is NULL has no arm.
+classify: (cell: optional(optional(i64))) -> (n: i64) =
+    match cell.state
+        absent: n = 1
+        some((state: some(v))): n = 10 + v
+    end match
+end classify

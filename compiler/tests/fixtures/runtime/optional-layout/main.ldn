@@ -1,0 +1,116 @@
+--  D7880: an optional value is a generic struct with a variant part.  It
+--  takes no keyword, no shorthand and no payload bit: `optional(t)` is laid
+--  out as the struct written out by hand, at every depth.
+optional: type (item: type) = struct
+    state: variant
+        absent |
+        some: (value: item)
+    end state
+end optional
+
+--  The two levels written out by hand, to compare layouts with.
+inner_by_hand: type = struct
+    state: variant
+        inner_absent |
+        inner_some: (value: i64)
+    end state
+end inner_by_hand
+
+outer_by_hand: type = struct
+    state: variant
+        outer_absent |
+        outer_some: (value: inner_by_hand)
+    end state
+end outer_by_hand
+
+--  Three levels over u16, by hand.
+u16_1: type = struct
+    state: variant
+        u16_1_absent |
+        u16_1_some: (value: u16)
+    end state
+end u16_1
+
+u16_2: type = struct
+    state: variant
+        u16_2_absent |
+        u16_2_some: (value: u16_1)
+    end state
+end u16_2
+
+u16_3: type = struct
+    tag: variant
+        u16_3_absent |
+        u16_3_some: (value: u16_2)
+    end tag
+end u16_3
+
+--  A template that holds the nested instance with its own formal, checked
+--  before any application (D7879).
+row: type (t: type) = struct
+    first: optional(optional(t))
+    rest: [2]optional(t)
+end row
+
+--  Each level of a nested instance is checked once (D7879): forty levels
+--  in an unused template, and forty shared levels in a phantom actual,
+--  check in linear time.
+pair: type (t: type) = struct
+    left: t
+    right: t
+end pair
+
+two: type (a: type, b: type) = struct
+    x: u8
+end two
+
+dup: type (t: type) = two(t, t)
+
+box: type (unused: type, value_type: type) = struct
+    value: value_type
+end box
+
+deep: type (t: type) = struct
+    value: pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(pair(t))))))))))))))))))))))))))))))))))))))))
+end deep
+
+shared: box(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(dup(u8)))))))))))))))))))))))))))))))))))))))), box(u8, i64))
+
+none_found: atom
+maybe_ptr: type = none_found | ptr mut i32
+
+holder: type = struct
+    before: u8
+    cell: optional(optional(i64))
+    after: u8
+end holder
+
+by_hand: type = struct
+    before: u8
+    cell: outer_by_hand
+    after: u8
+end by_hand
+
+layout_agrees: () -> (yes: bool) =
+    yes = sizeof optional(optional(i64)) == sizeof outer_by_hand
+          and alignof optional(optional(i64)) == alignof outer_by_hand
+          and sizeof optional(i64) == sizeof inner_by_hand
+          and offsetof holder.cell == offsetof by_hand.cell
+          and offsetof holder.after == offsetof by_hand.after
+          and sizeof holder == sizeof by_hand
+          and sizeof maybe_ptr == sizeof usize
+          and sizeof optional(maybe_ptr) == 2 * sizeof usize
+          and sizeof optional(optional(optional(u16))) == sizeof u16_3
+          and alignof optional(optional(optional(u16))) == alignof u16_3
+          and sizeof optional(optional(optional(u16))) == 8
+          and sizeof box(u8, box(u8, i64)) == sizeof i64
+          and sizeof pair(pair(pair(u8))) == 8
+          and sizeof row(i64) == sizeof outer_by_hand + 2 * sizeof inner_by_hand
+end layout_agrees
+
+public main: () -> (code: i32) =
+    code = 1
+    if layout_agrees() then
+        code = 42
+    end if
+end main

@@ -1,0 +1,14 @@
+holder: type (item: type) = struct
+    value: item
+end holder
+
+pair: type (item: type) = struct
+    left: item
+    right: item
+end pair
+
+--  The nested instance comes from the body, not from the actuals, so
+--  each application would need a larger one.
+grow: type (item: type) = struct
+    next: holder(grow(pair(item)))
+end grow

@@ -1,0 +1,6 @@
+error[L0312]: this match has no arm for `some.absent`
+  --> ../tests/fixtures/negative/optional-match-misses-some-absent/program.ldn:10:11
+   |
+10 |     match cell.state
+   |           ^^^^^^^^^^
+  = note: [1210]: each `.` steps into a case's payload; add an arm whose nested pattern names this path

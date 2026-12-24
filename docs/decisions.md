@@ -288,6 +288,7 @@ them.
 | [D2175](decisions/D2175.md) | An atom set naming one member twice is warned about |
 | [D2179](decisions/D2179.md) | The refusals say how a union of atom sets is split |
 | [D7739](decisions/D7739.md) | Follow named fields and positional payloads in one pattern |
+| [D7880](decisions/D7880.md) | An optional value is a generic struct with a variant part |
 
 ## LIFETIME, ESCAPE AND ALLOCATION
 
@@ -461,6 +462,7 @@ call deduces, and the erased pair behind `any`.
 | [D1368](decisions/D1368.md) | A report made in an instance names it |
 | [D6508](decisions/D6508.md) | An evidence call whose argument has its own `try` is specialized as a call without one is |
 | [D6957](decisions/D6957.md) | A specialized instance drops the tables nothing in it reads |
+| [D7879](decisions/D7879.md) | An instance may nest a smaller instance of its own template |
 
 ## MODULES AND COMPILE TIME
 
