@@ -1113,7 +1113,7 @@ module, and no `core` module is in an import cycle or reaches half of
 `core` through its imports, which `check.py` holds (D5060).
 
 - **Memory and containers.** Raw memory, vectors, inline-prefix spill lists,
-  maps, trees, and sorting by ordering evidence or by a comparison given a
+  maps, trees, strided multidimensional views over slices, and sorting by ordering evidence or by a comparison given a
   context. A pool grows a block within its slot. Containers share
   construction and release names, and vectors, spill lists and maps lend
   writable slots with `at` alongside copying `get`. Maps use 16-byte
