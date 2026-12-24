@@ -459,9 +459,10 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
       and (earliest or expression.literals.suffix_safe) then
         mut place: usize = start
         mut rev_work: u64 = 0
+        may_stop: bool = expression.engine <> literal_prefilter
         loop do
             (at: ls, length: ll, stopped: sa) := engines.literal(
-                addr expression.literals, watch, bytes, place, true)
+                addr expression.literals, watch, bytes, place, may_stop)
             return when ls > lenof bytes
             mut le: usize = 0
             unchecked begin

@@ -1884,3 +1884,4 @@ because writing the text layer is what forced them.
 | [D7197](decisions/D7197.md) | The cryptography's timing is judged against a declared plan on two hosts, and counted exactly on the boards |
 | [D7297](decisions/D7297.md) | Crypto routines clear their frames on ordinary return |
 | [D7418](decisions/D7418.md) | TLS streams continue to prefer ChaCha20-Poly1305 |
+| [D7961](decisions/D7961.md) | `strings/regex` ranks literal bytes, masks 1-bit case folds, and prefilters suffixes |

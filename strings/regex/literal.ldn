@@ -95,11 +95,6 @@ reset_literals: (provider: type is mem.allocator, inout set: literal_set,
     set.suffix_safe = false
 end reset_literals
 
-pos_rank: (val: u8, mask: u8) -> (rank: usize) =
-    rank = usize(byte_rank[usize(val)])
-    if mask <> 0 then rank += usize(byte_rank[usize(val & ~mask)]) end if
-end pos_rank
-
 pop32: (x: u32) -> (bits: usize) =
     mut v: u32 = x
     bits = 0
@@ -153,12 +148,7 @@ choose_strategy: (inout set: literal_set) -> none =
     set.per_lit = false
     set.scanner = scan_first_table
     set.off1 = 0
-    set.off2 = 0
-    set.max_off = 0
-    set.b0_v = 0
     set.b0_m = 0
-    set.b1_v = 0
-    set.b1_m = 0
     ends: []u32 = vec.used(set.ends)
     held: []u8 = vec.used(set.bytes)
     count: usize = lenof ends
@@ -173,7 +163,10 @@ choose_strategy: (inout set: literal_set) -> none =
             mut rank2: usize = unset
             mut pos: usize = 0
             while pos < lenof held do
-                r: usize = pos_rank(held[pos], held[pos + 1])
+                bv: u8 = held[pos]
+                bm: u8 = held[pos + 1]
+                mut r: usize = usize(byte_rank[usize(bv)])
+                if bm <> 0 then r += usize(byte_rank[usize(bv & ~bm)]) end if
                 if r < rank1 then
                     rank2 = rank1
                     r2 = r1
@@ -308,6 +301,7 @@ prefix_cats: (tree: ptr hir, index: u32, stop: u32) -> (packed: u32) =
         if node.kind == node_capture then
             packed = prefix_cats(tree, node.child, nothing)
         elsif node.kind == node_repeat then
+            return when node.high == 0
             sub: u32 = prefix_cats(tree, node.child, nothing)
             return when sub == 0
             sf: u32 = (sub >> 8) & 7
@@ -324,7 +318,8 @@ prefix_cats: (tree: ptr hir, index: u32, stop: u32) -> (packed: u32) =
                 sub: u32 = prefix_cats(tree, at, nothing)
                 return when sub == 0
                 sf: u32 = (sub >> 8) & 7
-                if ne == 0 then fb = fb | sf else rb = rb | sf end if
+                if fb <> 0 then rb = rb | sf end if
+                if ne == 0 then fb = fb | sf end if
                 rb = rb | (sub & 7)
                 ne = ne | (sub & 0x8000)
                 at = nodes[usize(at)].sibling
@@ -334,17 +329,23 @@ prefix_cats: (tree: ptr hir, index: u32, stop: u32) -> (packed: u32) =
           and node.count > 0) then
             ranges: []scalar_range = vec.used(tree.val.ranges)
             mut c: u32 = 0
+            is_lit: bool = node.kind == node_literal
             mut at: usize = usize(node.child)
-            end_r: usize = if node.kind == node_literal then at + 1
+            end_r: usize = if is_lit then at + 1
                            else at + usize(node.count) end if
             while at < end_r do
-                lo: u32 = if node.kind == node_literal then node.value
-                          else ranges[at].low end if
-                hi: u32 = if node.kind == node_literal then node.value
-                          else ranges[at].high end if
+                mut lo: u32 = node.value
+                mut hi: u32 = node.value
+                if not is_lit then
+                    lo = ranges[at].low
+                    hi = ranges[at].high
+                end if
                 return when hi >= 0x80
-                c = c | (if lo >= 0x41 and hi <= 0x5a then 1
-                         elsif lo >= 0x61 and hi <= 0x7a then 2 else 4 end if)
+                if lo <= 0x5a and hi >= 0x41 then c = c | 1 end if
+                if lo <= 0x7a and hi >= 0x61 then c = c | 2 end if
+                if lo < 0x41 or hi > 0x7a or (lo <= 0x60 and hi >= 0x5b) then
+                    c = c | 4
+                end if
                 inc at
             end while
             packed = 0x18000 | (c << 8)
@@ -357,23 +358,39 @@ extract_suffix_literals: (provider: type is mem.allocator,
                          -> none ! mem.out_of_memory =
     nodes: []hir_node = vec.used(tree.nodes)
     mut root: u32 = tree.root
+    mut first_tail: u32 = nothing
     mut last: u32 = nothing
     unchecked begin
         while nodes[usize(root)].kind == node_capture do
             root = nodes[usize(root)].child
         end while
         return when nodes[usize(root)].kind <> node_concat
-        mut at: u32 = nodes[usize(root)].child
+        first_child: u32 = nodes[usize(root)].child
+        return when first_child == nothing
+        mut at: u32 = nodes[usize(first_child)].sibling
         while at <> nothing do
+            if nodes[usize(at)].kind == node_literal then
+                if first_tail == nothing then first_tail = at end if
+            else
+                first_tail = nothing
+            end if
             last = at
             at = nodes[usize(at)].sibling
         end while
-        return when last == nothing or last == nodes[usize(root)].child
+        return when last == nothing
     end unchecked
+    start_at: u32 = if first_tail <> nothing then first_tail else last end if
     try reset_literals(set, memory)
-    _ = try literals_of(set, memory, tree, last)
+    mut cur: u32 = start_at
+    while cur <> nothing do
+        if not try literals_of(set, memory, tree, cur) then
+            set.exact = false
+            break
+        end if
+        unchecked begin cur = nodes[usize(cur)].sibling end unchecked
+    end while
     return when not set.exact
-    p: u32 = prefix_cats(addr tree, root, last)
+    p: u32 = prefix_cats(addr tree, root, start_at)
     set.exact = false
     set.suffix = true
     set.suffix_safe = (p & 0x18000) == 0x18000
@@ -445,14 +462,6 @@ copy_extended: (provider: type is mem.allocator, inout target: literal_set,
     for b in extra do try vec.push(target.bytes, memory, b) end for
     try vec.push(target.ends, memory, u32(vec.length(target.bytes)))
 end copy_extended
-
-reserve_literals: (provider: type is mem.allocator,
-                   inout target: literal_set, memory: provider, count: usize)
-                  -> none ! mem.out_of_memory =
-    try vec.reserve(target.bytes, memory,
-                    vec.length(target.bytes) + count * literal_length_limit * 2)
-    try vec.reserve(target.ends, memory, vec.length(target.ends) + count)
-end reserve_literals
 
 take_literals: (provider: type is mem.allocator, inout set: literal_set,
                 memory: provider, escaping inout next: literal_set)
@@ -541,7 +550,6 @@ cross_class: (provider: type is mem.allocator, inout set: literal_set,
     if fold_len > 0 and coupled then set.exact = false end if
     mut next: literal_set = new_literal_set()
     defer release_literal_set(next, memory)
-    try reserve_literals(next, memory, cur_count * branches)
     mut pairs: [8]u8 = zeroed
     start_k: usize = if fold_len > 0 then 2 else 0 end if
     mut begins: usize = 0
@@ -616,8 +624,6 @@ cross_alternate: (provider: type is mem.allocator, inout set: literal_set,
     end if
     mut next: literal_set = new_literal_set()
     defer release_literal_set(next, memory)
-    try reserve_literals(next, memory,
-                         literal_count(branches) * literal_count(set))
     b_ends: []u32 = vec.used(branches.ends)
     b_bytes: []u8 = vec.used(branches.bytes)
     s_ends: []u32 = vec.used(set.ends)

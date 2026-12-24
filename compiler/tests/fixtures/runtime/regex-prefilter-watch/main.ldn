@@ -26,7 +26,7 @@ patterns: [8]utf8 = [
     "a[ct]g+t", "(?:ag|ta)c+", "ac[gt]*a|tg", "t(?:ca|ga)\\b"
 ]
 
-utf8_patterns: [10]utf8 = [
+utf8_patterns: [14]utf8 = [
     "Шерлок Холмс",
     "(?i)Шерлок Холмс",
     "(?i)Sherlock Holmes",
@@ -36,10 +36,14 @@ utf8_patterns: [10]utf8 = [
     "(?i)Шерлок Холмс|Джон Уотсон|Ирен Адлер|инспектор Лестрейд|профессор Мориарти",
     "(?-u)([A-Z][a-z]+)\\s+(Holmes|Watson|Adler|Lestrade|Moriarty)",
     "(?i)доктор",
-    "(?i)kelvin|street"
+    "(?i)kelvin|street",
+    "[A-Z](?:[A-z]1q)?(1|2)",
+    "[A-Z]?[A-Z](1|2)",
+    "[A-Z][A-Za-z]+(1|2)",
+    "[A-Z][a-z]+needle"
 ]
 
-utf8_haystack: utf8 = "и в не он на я что тот быть с а весь это как она по но они Шерлок Холмс и Джон Уотсон и Ирен Адлер и инспектор Лестрейд и профессор Мориарти и шерлок холмс и ᲁжон уотсон и ᲂн и ᲁоктор и дᲂктор и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и Sherlock Holmes and He London Street It Baker The John Watson and Irene Adler and Inspector Lestrade and Professor Moriarty and sherlock holmes and Kelvin and ſtreet."
+utf8_haystack: utf8 = "и в не он на я что тот быть с а весь это как она по но они Шерлок Холмс и Джон Уотсон и Ирен Адлер и инспектор Лестрейд и профессор Мориарти и шерлок холмс и ᲁжон уотсон и ᲂн и ᲁоктор и дᲂктор и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и Sherlock Holmes and He London Street It Baker The John Watson and Irene Adler and Inspector Lestrade and Professor Moriarty and sherlock holmes and Kelvin and ſtreet. AB1q2 AA1B2 ABc1D2 Abcneedle."
 
 bases: []u8 = "acgt"
 
@@ -116,6 +120,51 @@ check: (provider: type is mem.allocator, memory: provider, haystack: utf8,
     ok = agree(reference, other, haystack)
 end check
 
+--  Compare full matches and capture groups 1..2 against the Pike VM.
+check_captures: (provider: type is mem.allocator, memory: provider,
+                 haystack: utf8, pattern: utf8, which: regex.engine)
+                -> (ok: bool) =
+    ok = false
+    mut reference := regex.compile_with(
+        memory, pattern,
+        regex.with_engine(regex.defaults(), regex.pike_vm)) else begin
+            return
+        end
+    defer regex.release(reference, memory)
+    mut other := regex.compile_with(
+        memory, pattern,
+        regex.with_engine(regex.defaults(), which)) else begin
+            return
+        end
+    defer regex.release(other, memory)
+    mut r_at := regex.walk_start()
+    mut o_at := regex.walk_start()
+    loop do
+        r_m := regex.next_match(reference, haystack, r_at, true) else begin
+            _ = regex.next_match(other, haystack, o_at, true) else begin
+                ok = true
+                return
+            end
+            return
+        end
+        o_m := regex.next_match(other, haystack, o_at, true) else begin
+            return
+        end
+        return when text.offset(r_m.begins) <> text.offset(o_m.begins)
+          or text.offset(r_m.ends) <> text.offset(o_m.ends)
+        for g in usize(1)..<3 do
+            rg := regex.group(reference, g) else begin
+                return
+            end
+            og := regex.group(other, g) else begin
+                return
+            end
+            return when text.offset(rg.begins) <> text.offset(og.begins)
+              or text.offset(rg.ends) <> text.offset(og.ends)
+        end for
+    end loop
+end check_captures
+
 public main: () -> (code: i32) =
     code = 1
     memory := heap.new()
@@ -143,7 +192,41 @@ public main: () -> (code: i32) =
     for pattern in utf8_patterns do
         return when not check(memory, utf8_haystack, pattern, regex.automatic)
     end for
+    return when not check(memory, "AB1q2", "[A-Z](?:[A-z]1q)?(1|2)",
+                          regex.automatic)
     return when not check(memory, utf8_haystack, utf8_patterns[0],
                           regex.literal_prefilter)
+    return when not check_captures(memory, utf8_haystack, utf8_patterns[7],
+                                   regex.automatic)
+    return when not check_captures(memory, utf8_haystack, utf8_patterns[7],
+                                   regex.literal_prefilter)
+    --  Repeated failed reverse searches over a suffix pattern trip the
+    --  reverse-work guard and fall back to the forward DFA with the same
+    --  match as the Pike VM.
+    mut rev_buf: [2048]u8 = zeroed
+    mut pos: usize = 0
+    for rep in usize(0)..<20 do
+        _ = rep
+        for j in usize(0)..<80 do
+            rev_buf[pos] = u8('a')
+            inc pos
+            _ = j
+        end for
+        rev_buf[pos] = u8(' ')
+        inc pos
+        for b in text.bytes("Holmes") do
+            rev_buf[pos] = b
+            inc pos
+        end for
+    end for
+    for b in text.bytes("John Holmes") do
+        rev_buf[pos] = b
+        inc pos
+    end for
+    rev_haystack := text.from_bytes(rev_buf[0..<pos]) else begin
+        return
+    end
+    return when not check(memory, rev_haystack, utf8_patterns[7],
+                          regex.automatic)
     code = 42
 end main
