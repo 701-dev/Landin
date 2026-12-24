@@ -4140,7 +4140,7 @@ addition. At speed on x86-64, v1 and v2 used scalar subtraction and
 
 ### R34.60 — Strided multidimensional views
 
-Status: planned
+Status: complete
 Depends on: R34.10
 
 Generalize slices to checked shapes and strides while preserving origins
@@ -4148,6 +4148,12 @@ and write permissions.
 
 Exit evidence: transpose and crop without copying, check negative strides
 and empty axes, and refuse escaping views and overflowing offsets.
+
+Done: `core/view` checks signed element strides and fixed-rank shapes
+over ordinary slices. The shared fixture transposes two and three axes,
+reads a reversed crop, writes through a cropped transpose and checks
+empty axes, zero strides and overflow. `negative/core-view` rejects a
+frame escape and a writable view of immutable input.
 
 ### R34.70 — Destructuring and matching
 

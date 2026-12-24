@@ -351,7 +351,7 @@ What the library's namespaces hold:
 
 | namespace | what it holds |
 | --- | --- |
-| `core`: memory and text | allocators, containers, text, I/O, command-line arguments parsed against a table with their help, and floats written and read as text, with a template's placeholders taking a subset of Rust's format specification |
+| `core`: memory and text | allocators, containers, strided multidimensional views, text, I/O, command-line arguments parsed against a table with their help, and floats written and read as text, with a template's placeholders taking a subset of Rust's format specification |
 | `core`: data and time | readers and writers the formats share, streaming values or keeping a tree in storage you supply, with JSON, XML, CBOR, MessagePack, TOML and CSV, whose rows are lists of text; YAML block input and Protocol Buffers wire fields; PNG, BMP, JPEG and QOI images, ZIP archives, streaming DEFLATE, zlib and gzip; structured logging; time, and dates with their ISO 8601 and RFC 3339 text and time zones from IANA database files you supply or POSIX rules |
 | `core`: systems and security | networking including freestanding ARP, DHCPv4, UDP and single-connection TCP over Ethernet, Bluetooth LE discovery and GATT notifications, USB CDC serial control transfers, serial line settings, random numbers, atomic cells, bit operations and byte order; SHA-2, SHA-3, SHAKE, BLAKE3, HMAC, HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519, written in Landin. Each `core` provider, the value through which a program reaches the host's I/O, time or other services, has a fake for testing. |
 | `core`: numbers | the elementary mathematical functions, and integers and rationals of any size |
