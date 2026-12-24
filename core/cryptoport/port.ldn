@@ -62,13 +62,17 @@ end ready
 pulse: (p: provider, at: usize, mask: u32) -> (ok: bool) =
     change(at, 0, mask)
     change(at, mask, 0)
+    ok = p.kind <> c5 or settled(at, 4, 4)
+end pulse
+
+--  Wait for a cleanup condition with a fixed budget of its own.
+settled: (at: usize, mask: u32, expected: u32) -> (ok: bool) =
     ok = true
-    return when p.kind <> c5
     for i in usize(0)..<100000 do
-        return when read(at) & 4 <> 0
+        return when (read(at) & mask) == expected
     end for
     ok = false
-end pulse
+end settled
 
 pack: (data: []u8, at: usize) -> (word: u32) =
     word = u32(data[at]) | (u32(data[at + 1]) << 8)

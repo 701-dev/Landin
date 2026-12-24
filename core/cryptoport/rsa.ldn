@@ -43,16 +43,19 @@ public multiply: (p: provider, x: []u32, y: []u32, output: []mut u32) -> (status
             status = hardware
         end if
     end if
-    --  Leave a stalled engine reset before clearing its memory.
+    --  Reset a stalled engine. Clear its memory only once it is ready,
+    --  with a budget independent of the caller's polling budget.
+    mut usable := status == hardware
     if status == timeout then
         at := if p.kind == c5 then p.reset + 8 else p.reset end if
         mask := if p.kind == classic then u32(4) elsif p.kind == modern then u32(8) else u32(2) end if
-        _ = pulse(p, at, mask)
-        _ = ready(p, clean, 1, 1)
+        usable = pulse(p, at, mask) and settled(clean, 1, 1)
     end if
-    for i in usize(0)..<16 do
-        write(b + 0x600 + 4 * i, 0)
-        write(b + 0x200 + 4 * i, 0)
-        write(b + 0x240 + 4 * i, 0)
-    end for
+    if usable then
+        for i in usize(0)..<16 do
+            write(b + 0x600 + 4 * i, 0)
+            write(b + 0x200 + 4 * i, 0)
+            write(b + 0x240 + 4 * i, 0)
+        end for
+    end if
 end multiply

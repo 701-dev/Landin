@@ -4022,9 +4022,12 @@ checks](crypto-verification.md#board-peripherals) show which operations
 use each engine. A result of `cryptoport.hardware` or
 `cryptoport.software` says which implementation completed. On
 `cryptoport.refused` or `cryptoport.timeout`, discard the result.
-After a timeout the provider has already reset the stalled engine and
-cleared its own scratch storage. A reset that does not complete also
-gives `timeout`. Keep output separate from the inputs and clear your
+After a timeout the provider clears its own scratch storage and tries
+to reset the stalled engine, but that reset can itself time out, so a
+timeout does not confirm recovery. Reinitialize the device with its
+board constructor before using the provider again. A reset that does
+not complete after an otherwise successful operation also gives
+`timeout`. Keep output separate from the inputs and clear your
 own keys when finished.
 
 A provider holds plain register base addresses rather than typed
