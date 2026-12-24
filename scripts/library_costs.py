@@ -25,8 +25,12 @@ interleaved, so neither setup nor process start is charged to it.  R is
 chosen once, from Landin's own first runs, so that `OP R` takes about
 --seconds, and both sides run the same R (`--reps R` fixes it instead, so
 that two trees, before and after a change, are timed at one R); their lines must agree by the
-operation's `compare`: `exact`, `relative E`, or `none` where the two
-compute different things by design.
+operation's `compare`: `exact`, `relative E`, `bound N` where each is an
+error against a third result and must be at most N, or `none` where the two
+compute different things by design.  A part with `pictures` has its
+reference program make the operations' inputs from images PART.json's
+`files` pin by URL and SHA-256 (`PROGRAM prepare IMAGE DIR STEM`); an
+operation's `files` name them, one group an image, passed after `OP REPS`.
 
     library_costs.py run --refine PATH --core N --output DIR [--part P ...] [--only OP ...] [--reps R]
                          [--level LEVEL] [--option NAME=VALUE ...]
@@ -58,6 +62,7 @@ import argparse
 import bz2
 from decimal import Decimal, InvalidOperation
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -80,6 +85,7 @@ import fixture_meta  # noqa: E402
 import lane_refine  # noqa: E402
 import refine_revision  # noqa: E402
 from benchmarks import digest_of, fetched_file, host, identity, image_size, nix_paths  # noqa: E402
+import benchmarks  # noqa: E402
 from measure import median  # noqa: E402
 
 RUN_LIMIT = 600
@@ -417,6 +423,10 @@ def agree(rule: str, landin: str, reference: str) -> bool | None:
         except InvalidOperation:
             return False
     kind, _, bound = rule.partition(" ")
+    if kind == "bound":
+        #  Both results within the bound: errors against a third decoding,
+        #  which differ between decoders by design.
+        return Decimal(landin) <= Decimal(bound) and Decimal(reference) <= Decimal(bound)
     require(kind == "relative", f"unknown comparison {rule!r}")
     a, b = float(landin), float(reference)
     if a == b:
@@ -466,6 +476,66 @@ def calibrated(image, operation, seconds, core, scratch, files: list[str] = ()) 
         if spent >= seconds / 10 or reps >= 10_000_000:
             return max(1, min(10_000_000, math.ceil(reps * seconds / max(spent, 1e-9))))
         reps = min(10_000_000, reps * min(100, max(2, math.ceil(seconds / 10 / max(spent, 1e-9)))))
+
+
+# --- pictures ----------------------------------------------------------------
+
+def picture_inputs(part: dict, reference: Path, images: Path) -> tuple[Path | None, dict]:
+    """The directory of the inputs PART's reference program makes of each
+    picture, a file PART.json's `files` pin by URL and SHA-256, and what the
+    run records of them: every made file's SHA-256.  The program runs with
+    libjpeg-turbo's SIMD off, and its 8-bit RGB pixels must be the pinned
+    ones, so every host times the same inputs."""
+    pictures = part.get("pictures", {})
+    if not pictures:
+        return None, {}
+    made = images / f"{part['part']}-inputs"
+    shutil.rmtree(made, ignore_errors=True)
+    made.mkdir()
+    for stem, pin in pictures.items():
+        try:
+            source = fetched_file(pin["file"], PARTS / f"{part['part']}.json")
+        except benchmarks.Failure as refused:
+            #  A refused download is this run's failure, reported as one.
+            raise Failure(str(refused)) from None
+        except (OSError, http.client.HTTPException) as failed:
+            #  An HTTP refusal (urllib's HTTPError), a network error or a
+            #  timeout, all OSErrors but a broken response.
+            url = part["files"][pin["file"]]["url"]
+            raise Failure(f"could not fetch {url}: {failed}") from None
+        done = subprocess.run([str(reference), "prepare", str(source), str(made), stem],
+                              capture_output=True, text=True,
+                              env={**os.environ, "LC_ALL": "C", "JSIMD_FORCENONE": "1"})
+        require(done.returncode == 0, f"{reference.name} prepare {stem}: {done.stderr[-400:]}")
+        rgb = made / f"{stem}-rgb.raw"
+        found = digest_of(rgb)
+        require(found == pin["rgb_sha256"], f"{source} decodes to pixels of SHA-256 {found},"
+                f" not the pinned {pin['rgb_sha256']}")
+    recorded = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in sorted(made.iterdir())}
+    return made, recorded
+
+
+def image_files(op: dict, part: dict, pictures: Path | None) -> list[str]:
+    """The paths an operation's programs take after `OP REPS`: its `files`,
+    one group a picture in PART.json's order, each `{stem}` the picture's
+    name, in the directory `picture_inputs` made."""
+    if "files" not in op:
+        return []
+    require(pictures is not None, f"{op['name']} names files but its part has no pictures")
+    return [str(pictures / pattern.format(stem=stem)) for stem in part["pictures"]
+            for pattern in op["files"]]
+
+
+def libraries(part: dict) -> list[str]:
+    """The nixpkgs packages, by name and version, PART's reference links."""
+    found = set()
+    for path in nix_paths(list(part["reference"].get("nix", []))):
+        name = path.name.split("-", 1)[1]
+        for output in ("-bin", "-dev", "-doc", "-man", "-out"):
+            name = name.removesuffix(output)
+        found.add(name)
+    return sorted(found)
 
 
 APPLICATION_GROUPS = {
@@ -528,6 +598,10 @@ def run_command(args) -> int:
                         key, value = line.split()
                         lengths[label + "-" + key] = int(value)
                 entry["compressed_bytes"] = lengths
+        pictures, made = picture_inputs(part, reference, images)
+        if made:
+            entry["inputs"] = made
+            entry["libraries"] = libraries(part)
         main_image, main_reference = landin, reference
         applications = None
         for op in part["operations"]:
@@ -554,7 +628,7 @@ def run_command(args) -> int:
                 print("  truncated leaves: 0 signature checks, complete path: 1", flush=True)
             #  R from Landin's own cost of one rep, so that `OP R` takes
             #  about --seconds; both sides run the same R.
-            files = operation_files(op, corpora)
+            files = operation_files(op, corpora) + image_files(op, part, pictures)
             reps = args.reps or calibrated(landin, operation, args.seconds,
                                            args.core, scratch, files)
             full, empty, output, system = cost(landin, operation, reps, args.runs,

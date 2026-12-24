@@ -993,6 +993,92 @@ are in the run's report.
   images are 2.4 and 3.0 times larger. cJSON also builds the
   document's tree while it validates.
 
+## Images, 2026-12-24
+
+The images part of `scripts/library_costs.py`, new in this run, timed
+`core/qoi`, `core/png` and `core/jpeg` on the tree of `086802f9f`. It ran
+on core 9 of the Cortex-X925 workstation, five runs a side, with the
+debug compiler building at `speed`. The machine built the compiler in a
+temporary Git repository, recorded as `ab1f3c88`. The run is the
+[images run](library-runs/2026-12-24-images-arm64/report.md). The
+workstation's 1-minute load was 1.80 before and 1.23 after. Two earlier
+runs, of `bd2f76756` and `7ecd20eb9`, before review changes that made
+every rep's output observed, gave every time within 4.5% of these. No
+x86-64 run was made.
+
+The inputs are four photographs of the Kodak suite, three of 768 by 512
+pixels and one of 512 by 768. Each rep converts all four, 1,572,864
+pixels. The run made the 56 inputs, and their SHA-256s equal those of the
+same inputs made on x86-64. Of the 31 timed pairs, the 19 decoding and
+QOI encoding pairs agreed: equal checksums for QOI and PNG, and both
+errors within the bound for JPEG. The 12 PNG and JPEG encoding pairs are
+not compared, since encoders' output differs by design. Instead every
+encoder's output passed its round-trip check, as did every program's
+check of its last rep's whole output. Each cell gives microseconds per
+rep, megapixels per second, and Landin's multiple of that time.
+
+| QOI | Landin | qoi.h |
+|---|---:|---:|
+| decode RGB | 9,028 (174) | 5,096 (309) 1.77× |
+| decode RGBA | 9,339 (168) | 4,904 (321) 1.90× |
+| encode RGB | 21,538 (73) | 7,956 (198) 2.71× |
+| encode RGBA | 22,125 (71) | 8,291 (190) 2.67× |
+
+| PNG | Landin | libspng 0.7.4 | libpng 1.6.58 | stb_image(_write) |
+|---|---:|---:|---:|---:|
+| decode gray | 38,780 (41) | 9,763 (161) 3.97× | 9,255 (170) 4.19× | 12,087 (130) 3.21× |
+| decode RGB | 109,098 (14) | 18,519 (85) 5.89× | 18,674 (84) 5.84× | 27,657 (57) 3.94× |
+| decode RGBA | 128,811 (12) | 22,218 (71) 5.80× | 22,559 (70) 5.71× | 32,201 (49) 4.00× |
+| encode gray | 35,722 (44) | 22,893 (69) 1.56× | 22,134 (71) 1.61× | 51,198 (31) 0.70× |
+| encode RGB | 102,682 (15) | 55,021 (29) 1.87× | 54,996 (29) 1.87× | 124,590 (13) 0.82× |
+| encode RGBA | 128,507 (12) | 69,158 (23) 1.86× | 68,787 (23) 1.87× | 156,416 (10) 0.82× |
+
+| JPEG | Landin | libjpeg-turbo 3.1.4.1, no SIMD | with SIMD | stb_image(_write) |
+|---|---:|---:|---:|---:|
+| decode 4:4:4 | 127,001 (12) | 9,221 (171) 13.77× | 5,340 (295) 23.78× | 11,355 (139) 11.18× |
+| decode 4:2:0 | 85,582 (18) | 6,298 (250) 13.59× | 4,084 (385) 20.95× | 8,860 (178) 9.66× |
+| encode 4:4:4 | 137,220 (11) | 15,053 (104) 9.12× | 8,215 (191) 16.70× | 45,322 (35) 3.03× |
+
+The part's geometric mean over its 13 primary ratios is 3.76×.
+
+The four images' encoded bytes:
+
+| Encoder | gray PNG | RGB PNG | RGBA PNG | JPEG 4:4:4 |
+|---|---:|---:|---:|---:|
+| Landin | 1,497,863 | 3,999,857 | 4,877,096 | 2,286,230 |
+| libspng and libpng, level 1 `Z_FIXED`; libjpeg-turbo, quantizer 2 | 1,455,073 | 3,800,469 | 4,478,841 | 1,382,993 |
+| stb_image_write, level 1; quality 100 | 1,463,684 | 3,776,204 | 4,493,937 | 1,964,042 |
+
+The JPEG decoders' largest mean squared error against libjpeg-turbo's
+`JDCT_ISLOW` decoding is 0.048 (4:4:4) and 0.057 (4:2:0) for Landin, 0
+for libjpeg-turbo with or without SIMD, and 0.015 and 0.109 for
+stb_image against the smooth decoding.
+
+Where the time goes, from the code; nothing here was profiled:
+
+- QOI is a probe of the code the compiler emits, R16's. Both sides do the
+  same work, and qoi.h also allocates its output on every call, where
+  Landin writes into the caller's buffer. The survey's target is 1.2×
+  qoi.h.
+- PNG decoding first copies every IDAT body into one buffer. It then
+  inflates with `core/compress`, whose decoder is 2.75 to 4.08 times
+  zlib's on the Silesia files. It unfilters a byte at a time, choosing the
+  filter's predictor for each byte, and checks each chunk's CRC a bit at
+  a time. These are R22's.
+- PNG encoding pays the same bitwise CRC over its single IDAT beside
+  fixed-code deflate. Its output is 3 to 9% longer than zlib's
+  `Z_FIXED` at level 1. stb_image_write's own deflate is slower than
+  both.
+- JPEG decoding and encoding transform each block with the full 8 by 8
+  matrix in 64-bit products: 1,024 multiplications a block, where
+  `JDCT_ISLOW`'s separable passes need under a fifth as many. Each
+  Huffman symbol is decoded a bit at a time, with no lookup table, and
+  color is converted a pixel at a time with 64-bit products. The
+  encoder writes core/jpeg's uniform quantizer of 2 with its own fixed
+  Huffman tables, so its output is 1.65 times libjpeg-turbo's with the
+  same quantizer and the standard tables. These are R22's. The survey's
+  target is 2× libjpeg-turbo without SIMD.
+
 ## Stretch targets for the application libraries, 2026-12-22
 
 The roadmap's items for compression, SQLite, script properties, X.509

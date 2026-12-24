@@ -573,6 +573,57 @@ The hosted size lane also measures both script variants at every
 level and profile. The sizes include the whole linked programs. Their differences include
 any code and tables the options bring in.
 
+The images part, `--part images`, times `core/qoi`, `core/png` and
+`core/jpeg` within what they accept: QOI whole, 8-bit non-interlaced
+gray, RGB and RGBA PNG, and baseline JPEG, decoded at 4:4:4 and 4:2:0 and
+encoded at 4:4:4. The inputs are four photographs of the Kodak suite.
+They are not in the repository: `images.json` pins each by URL and
+SHA-256, and also pins the SHA-256 of its decoded 8-bit RGB pixels. The
+run fetches them into the input cache. The reference program's `prepare`
+command then makes each operation's inputs with libjpeg-turbo's SIMD
+off: a gray image (BT.601 luma), an RGBA image whose alpha falls in steps
+from the centre, qoi.h's QOI and libpng's default PNG of each, and
+libjpeg-turbo's quality 90 JPEGs at 4:4:4 and 4:2:0 with their accurate
+integer (`JDCT_ISLOW`) decodings. The run records every made file's
+SHA-256, so two hosts can be shown to have timed the same inputs. An
+operation's `files` name the inputs it takes, one group an image, after
+`OP REPS`; the part has no `all` and no workload, and its fixture lives
+beside the SQL driver's. Each rep converts all four images. Before the
+reps, each program converts them once, so `OP 0` reads and checks as
+`OP R` does.
+
+After the last rep, each program checks that rep's whole output. QOI and
+PNG decoding must give the pixel file exactly. QOI encoding must equal
+qoi.h's file byte for byte and decode back. PNG encoding must decode back
+exactly, by libpng, or by `core/png` for Landin. JPEG decoding must lie
+within PSNR 40 dB (a mean squared error of at most 6.502) of
+libjpeg-turbo's `JDCT_ISLOW` decoding: the one with chroma replicated,
+which is what `core/jpeg` does, or for stb_image the smooth one. JPEG
+encoding must decode back within PSNR 40 dB of its input. A failed check
+exits nonzero, which fails the run. QOI and PNG decoding and QOI
+encoding fold every rep's output into a checksum that must agree. JPEG
+decoding prints the largest error, which the comparison `bound 6502`
+holds on both sides. PNG and JPEG encoding print the bytes written, which
+differ by design and are not compared; each encoder's output must pass
+its round trip instead. These three also print a line `OP-checksum`
+with the checksum over every rep's output, so every rep's work is
+observed. Before the last rep each program overwrites every output
+buffer, so the check reads only what that rep wrote.
+
+qoi.h is QOI's reference. libspng is the primary PNG reference, with
+libpng and stb_image or stb_image_write as `OP@libpng` and `OP@stb`. PNG
+encoding asks each for what `core/png` writes: filter none and zlib level
+1 with fixed codes (`Z_FIXED`). stb_image_write has no fixed-code switch,
+so it uses its own deflate at level 1. libjpeg-turbo is the primary JPEG
+reference with its SIMD off, through `JSIMD_FORCENONE=1`, the run-time
+form of `-DWITH_SIMD=0`. It decodes with `JDCT_ISLOW` and chroma
+replicated, as `core/jpeg` does. `OP@simd` is the same library on the
+CPU's kernels. `OP@stb` is stb_image, with smooth upsampling and its SSE2
+or NEON kernels, or stb_image_write at quality 100. JPEG encoding gives
+libjpeg-turbo `core/jpeg`'s uniform quantizer of 2 in both tables at
+4:4:4, with the standard Huffman tables. Every reference comes from
+nixpkgs at `flake.lock`'s revision.
+
 The TLS and X.509 comparisons build portable and dispatched wolfSSL as
 separate executables, plus OpenSSL. Use `--wolfssl-flake PATH` to test a
 local flake providing both `wolfssl-portable` and `wolfssl`. The programs
