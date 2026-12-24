@@ -11756,11 +11756,8 @@ package body Landin.Stages.Lowering is
       begin
          pragma Assert (Shape.Kind = Landin.Checking.Variant_Field);
 
-         if Referenced
-           or else (Computed and then Syn.Has_Inout_Payload (Of_Tree, Node))
-         then
-            --  A writable element needs its checked address even when
-            --  it belongs to a local fixed array with a computed index.
+         if Referenced then
+            --  An inout, pointer or slice subject names existing storage.
             --  Capture its shaped address once, not a copy of its bytes:
             --  payload writes and returned views must reach the caller.
             Location := Lower_Stored_Place (Of_Tree, Holder, Scope);

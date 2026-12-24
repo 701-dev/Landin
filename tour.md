@@ -2390,8 +2390,8 @@ The rules for the bindings:
 - A scalar copied out of a binding keeps no borrow of the payload.
 - Matching a computed value matches a temporary copy, so replacing the
   original does not change what the arm sees.
-  With an `inout` binding on an array element, the index runs once and
-  the write reaches the original element.
+  This includes a computed index into a value array. Through an `inout`
+  array parameter the write reaches the original element.
 - Assigning a new case selects its tag before evaluating the new payload,
   so the payload's initializer cannot use an alias of the old one. When
   constructing a whole containing value, save the scalars you need first.

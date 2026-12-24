@@ -6102,11 +6102,8 @@ package body Landin.Stages.Checking.References is
                     Syn.Kind (Tree, Subject_Node) = Syn.Member_Selection
                       and then Has_Reference_Storage
                         (Tree, Syn.Target_Of (Tree, Subject_Node));
-                  Writable : constant Boolean :=
-                    Syn.Has_Inout_Payload (Tree, Node);
                   Copied : constant Boolean :=
-                    not Writable
-                      and then Match_Subject_Is_Copied (Tree, Subject_Node);
+                    Match_Subject_Is_Copied (Tree, Subject_Node);
                   Subject_Storage : constant Reference_Fact :=
                     (if Copied
                      then (Frame => True, Frame_Anonymous => True,
@@ -6162,10 +6159,7 @@ package body Landin.Stages.Checking.References is
                               Bound.Value.Presence := Unknown_Value;
                               Set_Origin (Local, Bound);
                               Aliases.Include (Local, Subject_Storage);
-                              Runtime_Alias_Of (Local) :=
-                                Referenced_Subject or else
-                                  (Writable and then Match_Subject_Is_Copied
-                                     (Tree, Subject_Node));
+                              Runtime_Alias_Of (Local) := Referenced_Subject;
                               Pattern_Arm_Of (Local) := This;
                               if Copied then
                                  Pattern_Subject_Of (Local) := Syn.No_Node;

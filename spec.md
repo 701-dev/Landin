@@ -1065,8 +1065,8 @@ select exactly one arm. Test outer tags before inner tags and bind only after
 success. No variant wildcard is allowed. Bind all payload positions or omit
 them all. Nested cases require parentheses, empty to ignore the payload.
 Field lists select by name [0990]. Leaves share one arm scope and alias the
-selected storage [1220]. An `inout` leaf requires writable storage. If the
-subject is an array element, capture its address once for a writable pattern. Every
+selected storage [1220]. An `inout` leaf requires writable storage. A computed
+index into a value array selects a temporary copy even for an `inout` leaf. Every
 enclosing case must stay live through the last use [1910]. Only a pointer
 union's `ptr` binding admits `sink`. An arm takes one statement or expression.
 An `if`, `match` or bare `begin` block may yield a value [1820]. In statement

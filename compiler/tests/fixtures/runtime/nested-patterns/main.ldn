@@ -115,14 +115,14 @@ end siblings
 
 mut pairs: [2]duo = zeroed
 
-indexed_siblings: (i: usize) -> (code: i32) =
-    pairs[i] = (tag: both(a: side(kind: full(n: 42)), b: side(kind: full(n: 2))))
+indexed_siblings: (inout data: [2]duo, i: usize) -> (code: i32) =
+    data[i] = (tag: both(a: side(kind: full(n: 42)), b: side(kind: full(n: 2))))
     code = 1
-    match pairs[i].tag
+    match data[i].tag
         alone: code = 2
         both((kind: empty()), other): code = 3
         both((kind: full(inout n)), other): begin
-            match pairs[i].tag
+            match data[i].tag
                 alone: code = 4
                 both(first, inout second): second.kind = empty
             end match
@@ -169,10 +169,10 @@ public main: () -> (code: i32) =
     mut result := coordinates(42)
     (at: (x: old)) := result
     result = coordinates(7)
-    if old <> 42 or result.at.x <> 7 or indexed_siblings(1) <> 42 then
+    if old <> 42 or result.at.x <> 7 or indexed_siblings(pairs, 1) <> 42 then
         code = 0
     end if
-    if atom_field() <> 42 or siblings() <> 42 or indexed(1) <> 9 then
+    if atom_field() <> 42 or siblings() <> 42 or indexed(1) <> 6 then
         code = 0
     end if
 end main
