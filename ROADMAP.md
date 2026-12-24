@@ -1326,7 +1326,7 @@ where they move.
 
 ### R22.129 — `core/jpeg` transforms, Huffman and colour
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
