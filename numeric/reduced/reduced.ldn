@@ -112,10 +112,11 @@ to_word: (x: f32) -> (word: u32) =
     word = view.val
 end to_word
 
--- The float unit rounds once and gives a finite overflow an infinity,
--- which is refused as encode refuses it, and a NaN becomes the positive
--- quiet one, as encode makes it.  F16C narrows only an f32, so an f64 is given it
--- only when it is exactly one and could not overflow.  A bfloat16 rounds
+-- The float unit rounds once.  A result it gives as an infinity or a
+-- NaN is made again by encode, which refuses a finite overflow and gives
+-- a NaN as the positive quiet one.  F16C narrows only an f32, so an f64
+-- is given it only when it is exactly one and could not overflow.  A
+-- bfloat16 rounds
 -- from such an f32's bits: below 0x1.ffp127 in magnitude adding just
 -- under half its last place, plus the kept low bit for a tie, carries
 -- into the kept half exactly when the value rounds up, and never into
@@ -124,9 +125,8 @@ fixed if compiler.arch == arm64 then
     --- Round directly to binary16, nearest even. Finite overflow traps.
     public half: (x: f64) -> (value: f16) =
         word: u16 = compiler.narrow_half(x)
-        panic.require((word & 0x7fff) <> 0x7c00 or x == f64.infinity
-                      or x == -f64.infinity)
-        value = f16(if x <> x then 0x7e00 else word end if)
+        value = f16(if (word & 0x7c00) == 0x7c00 then encode(x, 1008, 10, 0x7c00)
+                    else word end if)
     end half
 elsif compiler.arch == x86_64 and compiler.feature.f16c then
     --- Round directly to binary16, nearest even. Finite overflow traps.
