@@ -50,6 +50,7 @@ kernel has.
 | [D219](decisions/D219.md) | Either integer range endpoint supplies literal context |
 | [D237](decisions/D237.md) | u128, i128 and f16 leave this slice for Language evolution |
 | [D245](decisions/D245.md) | A number ends where its spelling ends |
+| [D7659](decisions/D7659.md) | Wide integers use the ordinary integer rules and internal calls |
 | [D7679](decisions/D7679.md) | Reduced precision is a storage choice |
 
 ## OPERATORS, CONVERSIONS AND TRAPS

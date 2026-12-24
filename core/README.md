@@ -82,7 +82,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/mem`, `core/msgpack`, `core/net` with its submodule `core/net/ethernet`, `core/panic`, `core/pixels`, `core/png`, `core/pool`, `core/protobuf`, `core/qoi`, `core/random`,
 `core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text` with its submodule
 `core/text/locations`, `core/time`, `core/tls`, `core/toml`,
-`core/tree`, `core/vec`, `core/window`, `core/x509`, `core/yaml`, `core/zip` and `core/zone`. The numerical methods, and the
+`core/tree`, `core/vec`, `core/view`, `core/window`, `core/x509`, `core/yaml`, `core/zip` and `core/zone`. The numerical methods, and the
 complex and fixed-point numbers they use, are freestanding too and are
 available wherever `core` is, under `numeric` (D4340): `numeric/audio`, `numeric/calculus`,
 `numeric/complex`, `numeric/dense`, `numeric/distribution`, `numeric/filter`,
@@ -471,6 +471,7 @@ allocator is hidden in a container or selected implicitly by the target.
 |---|---|
 | `core/mem` | `allocator` with `alloc`/`grow`/`resize`/`free` taking the handle by value, `allocate`/`resize`/`release`, `relocate` for a provider that resizes by moving, the `aligned_offset` a bump provider advances with, typed `storage`, `allocate_item`/`release_item` and byte buffers. Byte storage can release its initialized prefix in one typed transition before disposal. Requests and capacities use target `usize`. Raw backing and its lifetime belong to the caller. |
 | `core/arena` | The caller-backed monotonic `arena` over an `arena.space`, made by `over` or `over_unchecked`, with `length` and `release`. Its state, its backing and their lifetime belong to the caller. A program that imports no provider, `core/arena`'s or another, still builds: an erased allocator call no conformance answers is a trap no value reaches (D377). |
+| `core/view` | Checked multidimensional views over a slice. Axis swaps and crops share storage and preserve write permission. |
 | `core/vec` | `list`, `new`, `reserve`, `push`/`pop`, initialized views, length/capacity and `release`. Operations receive an allocator explicitly. Growth asks the provider to `resize` the list's block, which grows it in place or moves it; a list without a block allocates one. A refused growth leaves the list as it was. |
 | `core/pool` | A provider handle over a caller's `pool.space`, its bytes and initialized slot metadata. A stack of free indices reuses the most recently freed slot in constant time (D5537); exact frees find their slot by address. A growth or a resize keeps a block in its slot to any extent the slot holds, so a list over a pool grows in place until its slot is full (`runtime/core-pool-grow`, 7.9 KB at size/auto, and `runtime/core-pool-list-grows`, 12.8 KB) (D386). No backing allocation or fallback heap. |
 | `core/sort` | Introsort, heapsort on firmware, and selection sort by `cmp.ordered` evidence, and `sort_by`, the same sort by a comparison given a context, with no allocation; `runtime/core-sort-context`, which sorts records into a shared pool of names with `cmp.compare`, is 5.5 KB at size/auto (D387). |

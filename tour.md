@@ -368,11 +368,20 @@ Two declarations of one name in the same scope are an error (spec [1850]).
 
 ### [0150] Integer types
 
-The integer types are `u8`, `u16`, `u32` and `u64`, and the signed `i8`,
-`i16`, `i32` and `i64`.
+The fixed-width integers are `u8`, `u16`, `u32`, `u64` and `u128`, and
+the signed `i8`, `i16`, `i32`, `i64` and `i128`.
 
-128-bit integers are not in Landin yet. They are planned, for when a
-program needs them (Language evolution, in [the roadmap](ROADMAP.md)).
+To keep every bit of a product, widen the factors before multiplying.
+Converting the result would be too late if the multiplication overflowed.
+
+```landin
+product: (x: u64, y: u64) -> (full: u128) =
+    full = u128(x) * u128(y)
+end product
+```
+
+Both 128-bit types occupy 16 bytes aligned like a `u64`. Use them in
+Landin calls. C signatures and C record layouts exclude them by value.
 
 Odd widths such as `u4` or `u12` exist only as fields of packed register
 images ([0730]):
@@ -621,6 +630,8 @@ the value, like a call.
 
 - If the value is known at compile time, an impossible conversion is a
   compile error; otherwise it traps at run time.
+- For a 128-bit integer, a conversion to or from a float or pointer
+  needs an intermediate integer of at most 64 bits.
 - A float converts to an integer by truncating toward zero.
 - An integer converts to a float by rounding, and that never traps.
 

@@ -16,6 +16,7 @@ module's own section follows them, grouped by namespace.
 | Serve several things at once on one thread, or wait for a signal | [hosted/events](../hosted/events), [core/fibre](../core/fibre), [core/io/signal](../core/io/signal), [core/fibre/stacks](../core/fibre/stacks) |
 | Run work on several threads | [hosted/thread](../hosted/thread), [hosted/thread/lock](../hosted/thread/lock), [hosted/workers](../hosted/workers), [core/atomic](../core/atomic) |
 | Allocate memory, from the process heap or from storage you give | [core/mem](../core/mem), [hosted/heap](../hosted/heap), [core/arena](../core/arena), [core/pool](../core/pool), [core/region](../core/region), [core/zone](../core/zone) |
+| Crop, reverse or transpose a slice without copying | [core/view](../core/view) |
 | Keep values in a list, a map or a tree | [core/vec](../core/vec), [core/spill](../core/spill), [core/map](../core/map), [core/tree](../core/tree) |
 | Compare, hash, sort and walk values | [core/cmp](../core/cmp), [core/sort](../core/sort), [core/iter](../core/iter) |
 | Search, split, build and format text, and parse numbers from it | [core/text](../core/text) |
@@ -538,6 +539,8 @@ Memory providers and typed storage: the foundation for allocation, initialized p
 | `mem.equal_constant_time(a, b)` | Compare every byte when the public lengths agree. Different lengths return false. |
 | `mem.copy`, `mem.fill`, `mem.find` | Copy, set and search byte blocks. |
 | `mem.load_each`, `mem.store_each` | Read `n` elements of a slice from an index as one `[n]item` array, and write one back. |
+| `mem.load_masked`, `mem.store_masked` | Read or write just the lanes selected by an `[n]bool` mask. |
+| `mem.reduce_each` | Combine a seed with each lane in order. |
 | `mem.vector_bytes` | How many bytes of an array one vector register holds at the level the program is built for. |
 
 Supply storage explicitly, through `allocator` evidence. A provider is a
@@ -593,6 +596,21 @@ target they are the loops they mean. `--option=library_kernels=false`
 builds them, and every kernel the library writes for the level, such as
 `numeric/dense`'s product, from their element-by-element Landin form, with
 the same results.
+
+For the last two samples of a four-lane block, pass
+`[true, true, false, false]` to `load_masked`. The first two lanes
+come from `source[at]` and `source[at + 1]`. The others are zero, even
+if the slice ends there. The element type must be `zeroable`. A store
+with the same mask leaves the last two positions untouched. Both calls
+need only element alignment and report `mem.out_of_bounds` if any
+selected index lies outside the slice. The store checks them all before
+writing. An all-false mask accesses nothing, even on an empty slice.
+
+`reduce_each` visits **every** lane, including any zeros from a masked
+load. It calls `combine(seed, value[0])`, then combines that result with
+`value[1]`, and so on. This preserves intermediate integer checks and
+floating-point rounding. The [image and audio example](../compiler/tests/fixtures/runtime/vector-masked/main.ldn)
+compares masked tails with scalar loops and shows why the seed goes first.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-mem/main.ldn)
 
@@ -716,6 +734,30 @@ the arena's own.
   growth in place gives none and is counted by `growths`.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fault/main.ldn)
+
+## core/view
+
+Read a slice as a grid with `view.over`. Give it the backing slice, the
+index of the first element, and two arrays of the same fixed length.
+The shape gives each axis's extent in `usize`. The strides give the
+distance in elements for a step along each axis in `isize`. For two rows
+of three elements, use base 0, shape `[2, 3]` and strides `[3, 1]`.
+To walk the same rows backwards, start at 2 and use `[3, -1]`.
+
+`view.get` checks each coordinate before reading. `view.transpose` swaps
+two axes numbered from zero. `view.crop` takes the first coordinates and
+the new shape. Both share the original storage. For writable storage use
+`view.writable_over`, `view.transpose_writable` and `view.crop_writable`.
+Write through the pointer returned by `view.at`. Keep the backing slice
+alive. Different coordinates can name the same element, as they do with
+a zero stride. Use independent destinations for bulk writes.
+
+Each operation reports `view.invalid` for invalid geometry or indices.
+All reachable indices must fit in `isize` and lie inside the slice.
+If any extent is zero, the base must still fit in `isize` and may be one
+past the end. No address is formed. An empty crop keeps the parent base.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-view/main.ldn)
 
 ## core/vec
 

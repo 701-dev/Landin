@@ -5418,7 +5418,7 @@ def check_refused_constructs(full_run):
     to be a word the tour writes and not one the grammar already spells,
     and every construct it cites has to exist.
 
-    The thirteen scalar names get the same treatment from the other side.
+    The fifteen scalar names get the same treatment from the other side.
     They are ordinary declared names the kernel predeclares [1760], not
     keywords, so nothing in the scanner holds them to `type`; this does.
     """

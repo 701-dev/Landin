@@ -4303,6 +4303,9 @@
     "runtime/library-shared-vec": {
       "mode": "execute"
     },
+    "runtime/library-shared-view": {
+      "mode": "execute"
+    },
     "runtime/library-shared-window": {
       "mode": "execute"
     },
@@ -7207,6 +7210,9 @@
     "runtime/vector-lanes-in-registers": {
       "mode": "execute"
     },
+    "runtime/vector-masked": {
+      "mode": "execute"
+    },
     "runtime/vector-routines-each": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -7245,6 +7251,18 @@
       "mode": "execute"
     },
     "runtime/whole-arrays-copy-between-storage": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-narrow-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-overflow-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-product-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integers": {
       "mode": "execute"
     },
     "runtime/wide-shifts-by-constants": {

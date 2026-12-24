@@ -296,15 +296,15 @@ package body Landin.Stages.Configuration is
                   end;
                when Ty.Scalar_Name =>
                   declare
+                     Scalar : constant Ty.Scalar_Name :=
+                       Landin.Checking.Type_Of (Types.all, Of_Tree, Asked);
                      Size : constant Landin.Targets.Scalar_Size :=
-                       Ty.Storage_Size
-                         (Landin.Checking.Type_Of (Types.all, Of_Tree, Asked),
-                          Target (Context));
+                       Ty.Storage_Size (Scalar, Target (Context));
                   begin
                      return (Kind => Number, Integer_Value =>
                        (if Sizing then Ty.Folded (Landin.Targets.Bytes (Size))
-                        else Ty.Folded (Landin.Targets.Alignment_Of
-                          (Target (Context), Size))));
+                        else Ty.Folded (Landin.Checking.Scalar_Alignment
+                          (Scalar, Target (Context)))));
                   end;
                when Ty.Pointer_Value | Ty.Function_Value | Ty.Slice_Value
                   | Ty.Any_Value | Ty.Atom_Value =>
@@ -875,8 +875,8 @@ package body Landin.Stages.Configuration is
                   return (Kind => Number, Integer_Value =>
                     (if Kind = Syn.Size_Of then
                         Ty.Folded (Landin.Targets.Bytes (Size))
-                     else Ty.Folded (Landin.Targets.Alignment_Of
-                       (Target (Context), Size))));
+                     else Ty.Folded (Landin.Checking.Scalar_Alignment
+                       (Kind_Of_Type, Target (Context)))));
                end;
             when Syn.Negation =>
                Left := Evaluate (Of_Tree, Syn.Operand_Of (Of_Tree, Node));

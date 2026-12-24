@@ -81,14 +81,10 @@ package Landin.Diagnostics.Checking is
    --  may stand there, whether one names a type the kernel lacks is a
    --  question about what it resolved to.
    --
-   --  D190: [1790]'s scalar rule spells thirteen names and has never
-   --  spelled u128, i128 or f16, so their refusal is the specification's
-   --  and not a schedule's, and the specification records it.
-   --  Narrow_Float_Type is narrow and not Float: f32 and f64 have been
-   --  implemented since D162 and this row is only f16.
+   --  D7659 enables the wide integer names. D7679 keeps binary16
+   --  storage in numeric/reduced, so bare f16 still needs a diagnostic.
    type Refused_Use is
-     (Wide_Integer_Type,
-      Narrow_Float_Type,
+     (Narrow_Float_Type,
       --  [0670] declares one.  Contextual storage, copies, zero images,
       --  labelled literals and constructions are admitted; what is left is the
       --  form's recorded boundary: an untyped literal with no destination, a
@@ -133,7 +129,6 @@ package Landin.Diagnostics.Checking is
    function Construct (Item : Refused_Use)
      return Landin.Tokens.Construct_Reference
      is (case Item is
-            when Wide_Integer_Type  => "[0150]",
             when Narrow_Float_Type  => "[0170]",
             when Struct_Value       => "[0670]",
             when Variant_Value      => "[0680]",
@@ -154,19 +149,15 @@ package Landin.Diagnostics.Checking is
    --  whether `arena` is the withdrawn builtin spelling is a question
    --  about what it resolved to and not about the bytes.
    type Refused_Type_Name is
-     (Wide_Unsigned, Wide_Signed, Float_16, Arena_Handle);
+     (Float_16, Arena_Handle);
 
    function Spelling (Item : Refused_Type_Name) return String
      is (case Item is
-            when Wide_Unsigned => "u128",
-            when Wide_Signed   => "i128",
             when Float_16      => "f16",
             when Arena_Handle  => "arena");
 
    function Refusal (Item : Refused_Type_Name) return Refused_Use
      is (case Item is
-            when Wide_Unsigned
-               | Wide_Signed   => Wide_Integer_Type,
             when Float_16      => Narrow_Float_Type,
             when Arena_Handle  => Arena_Region);
 
@@ -199,7 +190,6 @@ private
    --  promises says.
    function Standing (Item : Refused_Use) return Refusal_Standing
      is (case Item is
-            when Wide_Integer_Type => Transferred,
             --  D7679 provides binary16 storage through numeric/reduced.
             when Narrow_Float_Type => Recorded_Boundary,
             --  D630 records a float assembly operand on a profile without

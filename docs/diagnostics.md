@@ -2000,8 +2000,8 @@ end first
 
 ### L0692
 
-A declaration takes the name of one of the sixteen predeclared types, the
-thirteen scalars and `utf8`, `utf16` and `cstring` (D1342). The program is
+A declaration takes the name of one of the eighteen predeclared types, the
+fifteen scalars and `utf8`, `utf16` and `cstring` (D1342). The program is
 accepted: the names are not reserved, and the nearest declaration of a
 spelling is what a type position names [1790], so every type position the
 declaration reaches names it, and the predeclared type is out of reach

@@ -89,3 +89,52 @@ public store_each: (item: type, fixed n: usize, into: []mut item, at: usize,
                     value: [n]item) -> none =
     store_whole(item: item, n: n, into: into, at: at, value: value)
 end store_each
+
+--  Check offsets before forming any address. An empty mask needs no
+--  valid base, even at the largest usize.
+check_mask: (fixed n: usize, mask: [n]bool, at: usize, length: usize)
+            -> none ! out_of_bounds =
+    for i in 0..<n do
+        if mask[i] then
+            fail out_of_bounds when at >= length or i >= length - at
+        end if
+    end for
+end check_mask
+
+--- Read source[at + i] for each true lane. False lanes have the zero
+--- image of the element type and never read the slice. An active lane
+--- outside the slice reports out_of_bounds.
+public load_masked: (item: type is zeroable, fixed n: usize,
+                     source: []item, at: usize, mask: [n]bool)
+                    -> (result: [n]item) ! out_of_bounds =
+    try check_mask(n: n, mask: mask, at: at, length: lenof source)
+    result = zeroed
+    for i in 0..<n do
+        if mask[i] then
+            result[i] = source[at + i]
+        end if
+    end for
+end load_masked
+
+--- Write value[i] to into[at + i] for each true lane only. If any active
+--- lane falls outside the slice, report out_of_bounds before writing.
+public store_masked: (item: type, fixed n: usize, into: []mut item, at: usize,
+                      mask: [n]bool, value: [n]item) -> none ! out_of_bounds =
+    try check_mask(n: n, mask: mask, at: at, length: lenof into)
+    for i in 0..<n do
+        if mask[i] then
+            into[at + i] = value[i]
+        end if
+    end for
+end store_masked
+
+--- Starting with seed, combine the running result with each element
+--- in increasing index order. Each call keeps its own scalar checks.
+public reduce_each: (item: type, fixed n: usize, value: [n]item, seed: item,
+                     combine: (left: item, right: item) -> (result: item))
+                    -> (result: item) =
+    result = seed
+    for i in 0..<n do
+        result = combine(result, value[i])
+    end for
+end reduce_each

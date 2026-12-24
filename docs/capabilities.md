@@ -344,6 +344,10 @@ what each selects.
   sum, can still divide several steps at once on x86-64. In spectral-norm
   the compiler packs the divisors in pairs, divides and multiplies on
   lanes, then adds the products in their original order (D6160).
+- For partial vectors, `core/mem` takes an `[n]bool` mask alongside the
+  fixed array. `load_masked` zeroes inactive lanes and `store_masked`
+  leaves them untouched. Both check every active index before transfer.
+  `reduce_each` folds all lanes from a caller-supplied seed in index order.
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).
@@ -890,6 +894,10 @@ put back when a rename fails, `--check`
 
 ## The language
 
+- **Wide integers.** `u128` and `i128` support literals, checked and
+  wrapping arithmetic and explicit integer conversions. Both occupy 16
+  bytes aligned like `u64` and pass by value within Landin only (D7659).
+
 - **Forms.** Functions, aggregates and variants, block-valued control flow,
   lexical `defer` and failure-only `undo`, declared errors, failure-only
   helpers (`-> noreturn ! errors`) that can end a value-owing recovery, every loop and
@@ -1113,7 +1121,7 @@ module, and no `core` module is in an import cycle or reaches half of
 `core` through its imports, which `check.py` holds (D5060).
 
 - **Memory and containers.** Raw memory, vectors, inline-prefix spill lists,
-  maps, trees, and sorting by ordering evidence or by a comparison given a
+  maps, trees, strided multidimensional views over slices, and sorting by ordering evidence or by a comparison given a
   context. A pool grows a block within its slot. Containers share
   construction and release names, and vectors, spill lists and maps lend
   writable slots with `at` alongside copying `get`. Maps use 16-byte
@@ -1316,6 +1324,8 @@ module, and no `core` module is in an import cycle or reaches half of
   modes with headless output. Its [Worker adapter](../examples/window/README.md#worker-graphics)
   draws opaque RGBA8 frames with WebGPU or WebGL 2, falls back to
   Canvas 2D and repaints after context loss. Only WebGPU exposes compute.
+  The [coverage matrix](../examples/gpu/README.md#graphics-and-compute-coverage)
+  separates compilation, software runs and physical acceleration by target.
   The optional [GPU examples](../examples/gpu/README.md) draw and read back
   an offscreen textured quad on Linux x86-64 through wgpu-native and Vulkan.
   A clipped tile draws to both a resizable surface and a capture on
