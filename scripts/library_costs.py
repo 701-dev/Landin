@@ -14,7 +14,11 @@ compared.  Both programs take the same arguments:
     PROGRAM OP REPS       operation OP, REPS times at its stated size
     PROGRAM all REPS      every operation, REPS times each
 
-and print one line `OP RESULT` per operation.  An operation's cost is
+and print one line `OP RESULT` per operation.  An operation with a
+`corpus` works on a file, which PART.json's `files` and `corpora` pin by URL
+and SHA-256 and which is passed by path after `OP REPS`, followed for a
+`stream` operation by the raw DEFLATE stream this run writes of it with
+Python's zlib at level 6; such a part has no `all`.  An operation's cost is
 (time of `OP R` - time of `OP 0`) / R, each the median of --runs runs of
 a fresh copy of the image pinned to one core, the two programs' runs
 interleaved, so neither setup nor process start is charged to it.  R is
@@ -51,7 +55,9 @@ from nix and the toolchains it names.
 from __future__ import annotations
 
 import argparse
+import bz2
 from decimal import Decimal, InvalidOperation
+import hashlib
 import json
 import math
 import os
@@ -62,6 +68,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 MEASURE = ROOT / "compiler/tests/measure"
@@ -72,7 +79,7 @@ sys.path.insert(0, str(ROOT / "compiler/tests"))
 import fixture_meta  # noqa: E402
 import lane_refine  # noqa: E402
 import refine_revision  # noqa: E402
-from benchmarks import fetched_file, host, identity, image_size, nix_paths  # noqa: E402
+from benchmarks import digest_of, fetched_file, host, identity, image_size, nix_paths  # noqa: E402
 from measure import median  # noqa: E402
 
 RUN_LIMIT = 600
@@ -261,6 +268,62 @@ def application_images(args, images):
     return drivers, refs
 
 
+# --- corpora -----------------------------------------------------------------
+
+#  The level zlib's default compression uses, at which each decoding
+#  operation's stream is made: what a decoder meets most.
+STREAM_LEVEL = 6
+
+
+def corpus_file(part: dict, name: str) -> Path:
+    """Corpus NAME of PART, fetched by the URL and SHA-256 of the part's
+    `files`, bzip2-decompressed beside it and checked by its own SHA-256."""
+    pin = part["corpora"][name]
+    packed = fetched_file(pin["file"], PARTS / f"{part['part']}.json")
+    plain = packed.parent / name
+    if not plain.exists() or digest_of(plain) != pin["sha256"]:
+        data = bz2.decompress(packed.read_bytes())
+        found = hashlib.sha256(data).hexdigest()
+        require(found == pin["sha256"], f"{packed} decompresses to SHA-256 {found},"
+                f" not the pinned {pin['sha256']}")
+        plain.write_bytes(data)
+    require(plain.stat().st_size == pin["bytes"], f"{plain} is not {pin['bytes']} bytes")
+    return plain
+
+
+def corpus_inputs(part: dict, images: Path) -> tuple[dict, dict]:
+    """Each corpus's file and the raw DEFLATE stream zlib makes of it at
+    STREAM_LEVEL, written for this run, by name; and what the run records
+    of them."""
+    files, recorded = {}, {}
+    for name in part.get("corpora", {}):
+        plain = corpus_file(part, name)
+        squeeze = zlib.compressobj(STREAM_LEVEL, zlib.DEFLATED, -15)
+        data = squeeze.compress(plain.read_bytes()) + squeeze.flush()
+        stream = images / f"{name}.deflate"
+        stream.write_bytes(data)
+        files[name] = (plain, stream)
+        recorded[name] = {"bytes": plain.stat().st_size, "sha256": part["corpora"][name]["sha256"],
+                          "stream_bytes": len(data),
+                          "stream_sha256": hashlib.sha256(data).hexdigest(),
+                          "stream": f"Python zlib {zlib.ZLIB_RUNTIME_VERSION} level {STREAM_LEVEL}, raw"}
+    return files, recorded
+
+
+def operation_files(op: dict, corpora: dict) -> list[str]:
+    """The paths an operation's programs take after `OP REPS`."""
+    if "corpus" not in op:
+        return []
+    plain, stream = corpora[op["corpus"]]
+    return [str(plain)] + ([str(stream)] if op.get("stream") else [])
+
+
+def second_references(op: dict) -> list[dict]:
+    """An operation's further references: one, or a list of them."""
+    found = op.get("second_reference", [])
+    return [found] if isinstance(found, dict) else list(found)
+
+
 # --- running -----------------------------------------------------------------
 
 #  What the system did for the last `run`: the user and system seconds and
@@ -313,13 +376,14 @@ def strace_program() -> str:
     return str(found[0])
 
 
-def memory_calls(strace, image, operation, reps, core, scratch, env=None) -> dict:
+def memory_calls(strace, image, operation, reps, core, scratch, env=None,
+                 files: list[str] = ()) -> dict:
     """Each of MEMORY_CALLS' count in `OP REPS` less that in `OP 0`, over
     REPS: what one rep asks of the system."""
     counts = []
     for count in (reps, 0):
         report = Path(tempfile.mkdtemp(dir=scratch)) / "strace.txt"
-        run(image, [operation, str(count)], core, scratch, env,
+        run(image, [operation, str(count), *files], core, scratch, env,
             [strace, "-f", "-qq", "--seccomp-bpf", "-c", "-U", "calls,name",
              "-e", "trace=" + ",".join(MEMORY_CALLS), "-o", str(report)])
         found = dict.fromkeys(MEMORY_CALLS, 0)
@@ -360,7 +424,7 @@ def agree(rule: str, landin: str, reference: str) -> bool | None:
     return abs(a - b) <= float(bound) * max(abs(a), abs(b))
 
 
-def cost(image, operation, reps, runs, core, scratch, env=None):
+def cost(image, operation, reps, runs, core, scratch, env=None, files: list[str] = ()):
     """Median seconds of `OP REPS` and of `OP 0`, the output of the last, and
     what the system did a rep (`system_share`)."""
     full, empty = [], []
@@ -369,7 +433,7 @@ def cost(image, operation, reps, runs, core, scratch, env=None):
     for index in range(runs):
         order = ((reps, full), (0, empty)) if index % 2 == 0 else ((0, empty), (reps, full))
         for count, into in order:
-            seconds, text = run(image, [operation, str(count)], core, scratch, env)
+            seconds, text = run(image, [operation, str(count), *files], core, scratch, env)
             into.append(seconds)
             usage[count].append(dict(last_usage))
             if count == reps:
@@ -389,7 +453,7 @@ def system_share(usage: dict, reps: int) -> dict:
             "system_share": None if spent <= 0 else round(max(0.0, system) / spent, 4)}
 
 
-def calibrated(image, operation, seconds, core, scratch) -> int:
+def calibrated(image, operation, seconds, core, scratch, files: list[str] = ()) -> int:
     """R such that `OP R` takes about SECONDS more than `OP 0`.  A rep
     whose cost is within the noise of the operation's setup is repeated
     more until the difference is a tenth of SECONDS, so that R is never
@@ -397,7 +461,7 @@ def calibrated(image, operation, seconds, core, scratch) -> int:
     0.3 s once made one rep look free and R three million)."""
     reps = 1
     while True:
-        full, empty, _, _ = cost(image, operation, reps, 1, core, scratch)
+        full, empty, _, _ = cost(image, operation, reps, 1, core, scratch, files=files)
         spent = full - empty
         if spent >= seconds / 10 or reps >= 10_000_000:
             return max(1, min(10_000_000, math.ceil(reps * seconds / max(spent, 1e-9))))
@@ -440,6 +504,20 @@ def run_command(args) -> int:
                 f"{landin.name}'s output differs from its fixture's oracle")
         entry = {"fixture": part["fixture"], "reference": part["reference"]["source"],
                  "compiler": compiler, "image": image_size(landin), "operations": {}}
+        corpora, recorded = corpus_inputs(part, images)
+        if recorded:
+            entry["corpora"] = recorded
+            #  Each encoder's length for each file, Landin's fixed codes
+            #  beside the references' levels.
+            entry["compressed_bytes"] = {}
+            for corpus, (plain, _) in corpora.items():
+                lengths = {}
+                for image in (landin, reference):
+                    output = subprocess.check_output([image, "deflate-size", str(plain)], text=True)
+                    for line in output.splitlines():
+                        key, value = line.split()
+                        lengths[key] = int(value)
+                entry["compressed_bytes"][corpus] = lengths
         if name in ("wire", "text") and not args.only:
             entry["sizes"] = application_sizes(args, images, name)
             if name == "wire":
@@ -476,21 +554,21 @@ def run_command(args) -> int:
                 print("  truncated leaves: 0 signature checks, complete path: 1", flush=True)
             #  R from Landin's own cost of one rep, so that `OP R` takes
             #  about --seconds; both sides run the same R.
+            files = operation_files(op, corpora)
             reps = args.reps or calibrated(landin, operation, args.seconds,
-                                           args.core, scratch)
+                                           args.core, scratch, files)
             full, empty, output, system = cost(landin, operation, reps, args.runs,
-                                               args.core, scratch)
+                                               args.core, scratch, files=files)
             mine = {"seconds": round(full, 6), "setup": round(empty, 6),
                     "per_rep": (full - empty) / reps,
                     "result": result_of(output, operation), **system}
             if strace:
                 mine["calls"] = memory_calls(strace, landin, operation, reps,
-                                             args.core, scratch)
+                                             args.core, scratch, files=files)
             #  An operation may have a second reference, PCRE2 beside RE2,
             #  which the reference program answers as `OP@NAME`.
             compared = [(operation, op.get("reference"), op.get("compare", "none"))]
-            if "second_reference" in op:
-                second = op["second_reference"]
+            for second in second_references(op):
                 compared.append((second["name"], second.get("reference"),
                                  second.get("compare", "none")))
             if op.get("application"):
@@ -500,13 +578,13 @@ def run_command(args) -> int:
                 if op.get("application"):
                     reference = refs[asked.partition("@")[2] or "portable"]
                 full, empty, output, system = cost(reference, asked, reps, args.runs,
-                                                   args.core, scratch, env)
+                                                   args.core, scratch, env, files)
                 theirs = {"seconds": round(full, 6), "setup": round(empty, 6),
                           "per_rep": (full - empty) / reps,
                           "result": result_of(output, asked), **system}
                 if strace and theirs["result"] != "-":
                     theirs["calls"] = memory_calls(strace, reference, asked, reps,
-                                                   args.core, scratch, env)
+                                                   args.core, scratch, env, files)
                 agreed = agree(rule, mine["result"], theirs["result"])
                 no_reference = theirs["result"] == "-"
                 ratio = (None if no_reference or theirs["per_rep"] <= 0

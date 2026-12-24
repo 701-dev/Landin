@@ -32,7 +32,8 @@ class Parts(unittest.TestCase):
     def test_each_part_names_its_fixture_reference_and_operations(self):
         found = library_costs.parts([])
         self.assertEqual(sorted(part["part"] for part in found),
-                         ["crypto", "data", "linalg", "methods", "numbers", "sql", "text", "wire"])
+                         ["corpora", "crypto", "data", "linalg", "methods", "numbers", "sql", "text",
+                          "wire"])
         for part in found:
             fixture = library_costs.FIXTURES / part["fixture"]
             self.assertTrue((fixture / "fixture.meta").is_file(), part["part"])
@@ -42,18 +43,44 @@ class Parts(unittest.TestCase):
                 self.assertTrue((library_costs.PARTS / extra).is_file())
             self.assertIn(reference.get("language", "c"), ("c", "c++"))
             names = [op["name"] for op in part["operations"]]
-            names += [op["second_reference"]["name"] for op in part["operations"]
-                      if "second_reference" in op]
+            names += [second["name"] for op in part["operations"]
+                      for second in library_costs.second_references(op)]
             self.assertEqual(len(names), len(set(names)), part["part"])
             for op in part["operations"]:
                 self.assertRegex(op["name"], r"^[a-z0-9]+(-[a-z0-9]+)*(@[a-z0-9]+)?$")
-                for rule in [op.get("compare", "none")] + (
-                        [op["second_reference"].get("compare", "none")]
-                        if "second_reference" in op else []):
+                for rule in [op.get("compare", "none")] + [
+                        second.get("compare", "none")
+                        for second in library_costs.second_references(op)]:
                     self.assertRegex(rule, r"^(exact|none|relative [0-9.e+-]+)$",
                                      op["name"])
                 self.assertTrue(op.get("stated"), op["name"])
                 self.assertTrue(op.get("reference"), op["name"])
+                for second in library_costs.second_references(op):
+                    self.assertTrue(second["name"].startswith(op["name"] + "@"), second)
+                    self.assertTrue(second.get("reference"), second["name"])
+                if "corpus" in op:
+                    self.assertIn(op["corpus"], part["corpora"], op["name"])
+
+    def test_each_corpus_is_pinned_before_and_after_decompression(self):
+        for part in library_costs.parts([]):
+            for name, pin in part.get("corpora", {}).items():
+                fetched = part["files"][pin["file"]]
+                self.assertTrue(fetched["url"].startswith("https://"), name)
+                for digest in (fetched["sha256"], pin["sha256"]):
+                    self.assertRegex(digest, r"^[0-9a-f]{64}$", name)
+                self.assertGreater(pin["bytes"], 0, name)
+
+    def test_operation_files_follow_the_operation(self):
+        corpora = {"text": (Path("/c/text"), Path("/run/text.deflate"))}
+        self.assertEqual(library_costs.operation_files({"name": "a"}, corpora), [])
+        self.assertEqual(library_costs.operation_files({"corpus": "text"}, corpora),
+                         ["/c/text"])
+        self.assertEqual(library_costs.operation_files(
+            {"corpus": "text", "stream": True}, corpora),
+            ["/c/text", "/run/text.deflate"])
+        self.assertEqual(library_costs.second_references({}), [])
+        self.assertEqual(library_costs.second_references({"second_reference": {"name": "a@b"}}),
+                         [{"name": "a@b"}])
 
     def test_self_contained_parts_are_hosted_workloads_timed_at_all_1(self):
         hosted = {one["name"]: one for one in json.loads(WORKLOADS.read_text())["hosted"]}
@@ -61,6 +88,10 @@ class Parts(unittest.TestCase):
             if part["part"] == "sql":
                 # SQLite needs a native shared library on the measuring host.
                 self.assertEqual(part["reference"]["nix"], ["sqlite"])
+                continue
+            if "corpora" in part:
+                # Files fetched by hash, which the workload sets do not hold.
+                self.assertTrue(part["fixture"].startswith("../measure/library/runtime/"))
                 continue
             workload = hosted[f"library-{part['part']}"]
             self.assertEqual(workload["fixture"], part["fixture"])

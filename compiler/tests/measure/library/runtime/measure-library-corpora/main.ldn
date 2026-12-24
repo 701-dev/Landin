@@ -1,0 +1,217 @@
+--  The library's compression measured on files people compress: three
+--  files of the Silesia corpus, which scripts/library_costs.py fetches by
+--  URL and SHA-256 (compiler/tests/measure/library/corpora.json) and
+--  passes by path.  compiler/tests/measure/library/corpora.c computes the
+--  same operations with zlib, zlib-ng, libdeflate and miniz.
+--
+--  With no argument each operation runs once over an 8 KiB text of words
+--  made here, the oracle.  `OP REPS PLAIN` encodes the file PLAIN REPS
+--  times; `OP REPS PLAIN STREAM` decodes the raw DEFLATE file STREAM REPS
+--  times and checks that it gives PLAIN; `deflate-size PLAIN` prints the
+--  fixed encoder's length for PLAIN.  Each line is the operation's name and
+--  a 64-bit FNV-1a checksum over every rep's result.  REPS may be 0, which
+--  reads the files and checks one round trip, so a script can take the
+--  difference.
+
+import core/cmp
+import core/compress
+import core/io
+import core/mem
+import core/text
+import core/vec
+import hosted/blocking
+import hosted/heap
+
+memory_of: type = heap.heap
+
+bad_operation: atom
+
+names: [6][]u8 = ["inflate-dickens", "inflate-xml", "inflate-x-ray",
+                  "deflate-dickens", "deflate-xml", "deflate-x-ray"]
+
+fnv_offset: u64 = 0xcbf29ce484222325
+
+--- splitmix64's step.
+mix: (inout state: u64) -> (value: u64) =
+    state = state +% 0x9e3779b97f4a7c15
+    mut z: u64 = state
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    value = z ^ (z >> 31)
+end mix
+
+--- FNV-1a 64 over a u64, low byte first.
+fold_u64: (inout hash: u64, word: u64) -> none =
+    for k in u64(0)..<8 do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 0x100000001b3
+    end for
+end fold_u64
+
+--- FNV-1a 64 over length then every 4096th byte.
+fold_sparse: (inout hash: u64, bytes: []u8) -> none =
+    fold_u64(hash, u64(lenof bytes))
+    mut i: usize = 0
+    while i < lenof bytes do
+        hash = (hash ^ u64(bytes[i])) *% 0x100000001b3
+        i += 4096
+    end while
+end fold_sparse
+
+same: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = cmp.compare(left, right) == cmp.equal
+end same
+
+zero_bytes: (memory: memory_of, count: usize)
+            -> (buf: vec.list(u8)) ! mem.out_of_memory =
+    buf = vec.new(item: u8)
+    try vec.push_copies(buf, memory, count, 0)
+end zero_bytes
+
+words: [16]utf8 = ["the", "of", "and", "to", "a", "in", "that", "was",
+                   "he", "his", "it", "with", "had", "for", "as", "said"]
+
+--  At least `size` bytes of words, each followed by a space or, one time
+--  in eight, a line feed.
+make_text: (inout into: text.builder, size: usize) -> none ! mem.out_of_memory =
+    mut state: u64 = 0xc0
+    while text.length(into) < size do
+        r: u64 = mix(state)
+        try text.append_text(into, words[usize(r & 15)])
+        try text.append_byte(into, if (r >> 4) & 7 == 0 then u8('\n') else u8(' ') end if)
+    end while
+end make_text
+
+--  The file at PATH, whole.
+read_file: (host: blocking.host, memory: memory_of, path: text.os_string)
+           -> (buf: vec.list(u8)) ! ... =
+    opened: io.file = try io.open_read(host, path)
+    defer io.close(host, opened) else none
+    found: io.status = try io.status_of_file(host, opened)
+    size := usize(found.size)
+    buf = try zero_bytes(memory, size)
+    bytes := vec.used(buf)
+    mut at: usize = 0
+    while at < size do
+        got: usize = try io.read(host, opened, bytes[at..<size])
+        fail bad_operation when got == 0
+        at += got
+    end while
+end read_file
+
+pack: (plain: []u8, encoded: []mut u8) -> (n: usize) ! ... =
+    mut state: io.memory_space = zeroed
+    host := io.memory_over(state, [], [], plain, encoded, [])
+    try compress.encode(host, host, compress.raw, io.input(host), io.out(host),
+                        lenof encoded)
+    n = state.output_used
+end pack
+
+unpack: (encoded: []u8, output: []mut u8, history: []mut u8) -> (n: usize) ! ... =
+    mut state: io.memory_space = zeroed
+    host := io.memory_over(state, [], [], encoded, output, [])
+    try compress.decode(host, host, compress.raw, io.input(host), io.out(host),
+                        history, lenof output)
+    n = state.output_used
+end unpack
+
+--  Operation WHICH: 0..2 decode, 3..5 encode.  SMALL takes the made
+--  text, and otherwise the files the arguments from the third name.
+run: (host: blocking.host, memory: memory_of, which: usize, small: bool,
+      reps: usize) -> (result: u64) ! ... =
+    mut plain_buf := vec.new(item: u8)
+    defer vec.release(plain_buf, memory)
+    if small then
+        mut storage: [8208]u8 = zeroed
+        mut builder := text.over(storage)
+        try make_text(builder, 8192)
+        try vec.append_bytes(plain_buf, memory, text.used(builder))
+    else
+        plain_buf = try read_file(host, memory, try io.argument(host, 2))
+    end if
+    plain := vec.used(plain_buf)
+    mut encoded_buf := try zero_bytes(memory, (lenof plain) * 2 + 64)
+    defer vec.release(encoded_buf, memory)
+    encoded := vec.used(encoded_buf)
+    mut decoded_buf := try zero_bytes(memory, lenof plain)
+    defer vec.release(decoded_buf, memory)
+    output := vec.used(decoded_buf)
+    mut history: [32768]u8 = zeroed
+    mut n: usize = 0
+    if which < 3 then
+        if small then
+            n = try pack(plain, encoded)
+        else
+            mut stream_buf := try read_file(host, memory, try io.argument(host, 3))
+            defer vec.release(stream_buf, memory)
+            stream := vec.used(stream_buf)
+            fail bad_operation when lenof stream > lenof encoded
+            for i in usize(0)..<lenof stream do encoded[i] = stream[i] end for
+            n = lenof stream
+        end if
+    end if
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        if which < 3 then
+            written := try unpack(encoded[0..<n], output, history)
+            fold_sparse(result, output[0..<written])
+        else
+            n = try pack(plain, encoded)
+            fold_u64(result, u64(lenof plain))
+        end if
+    end for
+    --  The last stream decodes to PLAIN, when REPS is 0 too.
+    if which >= 3 then n = try pack(plain, encoded) end if
+    written := try unpack(encoded[0..<n], output, history)
+    fail bad_operation when not same(output[0..<written], plain)
+end run
+
+report: (host: blocking.host, name: []u8, checksum: u64)
+        -> none ! io.io_failed | mem.out_of_memory | text.invalid_format =
+    mut storage: [128]u8 = zeroed
+    mut line := text.over(storage)
+    try text.format(line, "{} {}\n", [any(addr name), any(addr checksum)])
+    try io.write(host, io.out(host), text.used(line))
+end report
+
+measure: (host: blocking.host) -> none ! ... =
+    memory := heap.new()
+    asked := io.argument(host, 0) else (problem)
+        _ = problem
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(host, memory, which, true, 1))
+        end for
+        return
+    end
+    operation: []u8 = text.os_string_bytes(asked)
+    if same(operation, "deflate-size") then
+        mut plain_buf := try read_file(host, memory, try io.argument(host, 1))
+        defer vec.release(plain_buf, memory)
+        plain := vec.used(plain_buf)
+        mut encoded_buf := try zero_bytes(memory, (lenof plain) * 2 + 64)
+        defer vec.release(encoded_buf, memory)
+        n: usize = try pack(plain, vec.used(encoded_buf))
+        try report(host, "landin-fixed", u64(n))
+        return
+    end if
+    reps: usize = try text.parse_usize(text.os_string_bytes(try io.argument(host, 1)))
+    for which in usize(0)..<lenof names do
+        if same(operation, names[which]) then
+            try report(host, names[which], try run(host, memory, which, false, reps))
+            return
+        end if
+    end for
+    fail bad_operation
+end measure
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    measure(host) else (problem)
+        _ = problem
+        io.write(host, io.err(host),
+                 "usage: measure-library-corpora [OP REPS PLAIN [STREAM] | deflate-size PLAIN]\n") else none
+        return
+    end
+    code = 0
+end main
