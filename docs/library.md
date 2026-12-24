@@ -5823,6 +5823,9 @@ For a module constant, write the bits, for example
 use unsigned encoding order, so widen first for numeric comparisons.
 Numeric conversions give a positive quiet NaN for any NaN (D7679).
 
+The [native comparison](../compiler/tests/reduced/README.md) checks rounding
+against GCC’s two reduced formats.
+
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-reduced/main.ldn)
 
 ## numeric/fractional
