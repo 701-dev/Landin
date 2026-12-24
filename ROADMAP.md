@@ -4022,7 +4022,9 @@ compute. Disabling both GPU APIs preserved the tile. The previously
 ungated Metal peer runs on Darwin when a device is present and matched
 all 64 bytes on an M1 Pro. Both display images ran on all three emulated
 firmware families without GPU libraries. Gate job durations from run
-51317836685 replace stale estimates (`SR-4306`).
+51317836685 replace stale estimates (`SR-4306`). The RPC fixture now
+keeps one deadline across sends when Windows accepts a whole burst.
+Candidate gate run 51495204202 passed.
 
 ### R33.350 — Line breaking and collation
 
