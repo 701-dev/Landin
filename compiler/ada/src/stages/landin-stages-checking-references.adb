@@ -112,6 +112,17 @@ package body Landin.Stages.Checking.References is
    package Place_Maps is new Ada.Containers.Ordered_Maps
      (Key_Type => Place_Key, Element_Type => Positive);
 
+   --  A field of a struct or a payload position of a particular case.
+   --  A zero position is an index, compared only when known.
+   type Pattern_Step is record
+      Which, Position : Natural;
+      --  The arm, owning struct, or index expression, respectively.
+      Node : Syn.Node_Id;
+   end record;
+
+   package Pattern_Paths is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Pattern_Step);
+
    --  An answer about a nominal type, by its position.
    package Answer_Maps is new Ada.Containers.Ordered_Maps
      (Key_Type => Positive, Element_Type => Boolean);
@@ -3782,109 +3793,224 @@ package body Landin.Stages.Checking.References is
             return False;
          end Replaces;
 
+         --  Two matches of one subject can name different children.
+         --  Recover the path from an alias to its subject, innermost step
+         --  first, including any earlier match that supplied the subject.
+         function Alias_Path
+           (Local : Local_Id; Path : in out Pattern_Paths.Vector)
+            return Syn.Node_Id;
+
+         function Place_Path
+           (From : Syn.Node_Id; Path : in out Pattern_Paths.Vector)
+            return Syn.Node_Id;
+
+         function Place_Path
+           (From : Syn.Node_Id; Path : in out Pattern_Paths.Vector)
+            return Syn.Node_Id
+         is
+            Base : constant Natural := Inline_Local (Tree, From);
+            Current : Syn.Node_Id := From;
+         begin
+            --  Stop at a reference boundary: the descriptor's storage
+            --  says nothing about which part of the pointee was selected.
+            if Base = 0 then
+               return From;
+            end if;
+            while Syn.Kind (Tree, Current)
+              in Syn.Member_Selection | Syn.Element_Index
+            loop
+               if Syn.Kind (Tree, Current) = Syn.Element_Index then
+                  Path.Append (Pattern_Step'(0, 0, Current));
+               else
+                  Path.Append
+                    (Pattern_Step'
+                       (0, Landin.Checking.Field_Index
+                             (Types.all, Tree, Current),
+                        Syn.Target_Of (Tree, Current)));
+               end if;
+               Current := Syn.Target_Of (Tree, Current);
+            end loop;
+            if Pattern_Subject_Of (Base) /= Syn.No_Node then
+               return Alias_Path (Base, Path);
+            end if;
+            return Current;
+         end Place_Path;
+
+         function Alias_Path
+           (Local : Local_Id; Path : in out Pattern_Paths.Vector)
+            return Syn.Node_Id
+         is
+            Leaf : constant Syn.Node_Id :=
+              Res.Node_Of (Meanings.all, Global (Local));
+
+            function Find (Part : Syn.Node_Id) return Boolean;
+
+            function Find (Part : Syn.Node_Id) return Boolean is
+            begin
+               case Syn.Kind (Tree, Part) is
+                  when Syn.Match_Binding =>
+                     return Part = Leaf;
+                  when Syn.Match_Arm =>
+                     for Pos in 1 .. Syn.Match_Binding_Count (Tree, Part) loop
+                        if Find (Syn.Nth_Match_Binding (Tree, Part, Pos)) then
+                           Path.Append
+                             (Pattern_Step'
+                                (Landin.Checking.Field_Index
+                                   (Types.all, Tree,
+                                    Syn.Match_Pattern (Tree, Part)),
+                                 Pos, Part));
+                           return True;
+                        end if;
+                     end loop;
+                  when Syn.Destructuring_Binding =>
+                     for Pos in 1 .. Syn.Destructured_Field_Count (Tree, Part)
+                     loop
+                        declare
+                           Field : constant Syn.Node_Id :=
+                             Syn.Nth_Destructured_Field (Tree, Part, Pos);
+                        begin
+                           if Syn.Kind (Tree, Field) = Syn.Destructured_Field
+                             and then Syn.Destructured_Local (Tree, Field)
+                               /= Syn.No_Node
+                             and then Find
+                               (Syn.Destructured_Local (Tree, Field))
+                           then
+                              Path.Append
+                                (Pattern_Step'
+                                   (0, Landin.Checking.Field_Index
+                                         (Types.all, Tree, Field), Part));
+                              return True;
+                           end if;
+                        end;
+                     end loop;
+                  when others =>
+                     null;
+               end case;
+               return False;
+            end Find;
+         begin
+            if Find (Pattern_Arm_Of (Local)) then
+               return Place_Path (Pattern_Subject_Of (Local), Path);
+            end if;
+            return Syn.No_Node;
+         end Alias_Path;
+
+         function Separate_Paths
+           (Left, Right : Pattern_Paths.Vector) return Boolean;
+
+         function Separate_Paths
+           (Left, Right : Pattern_Paths.Vector) return Boolean is
+         begin
+            for Offset in 1 .. Natural'Min (Left.Last_Index, Right.Last_Index)
+            loop
+               declare
+                  L : constant Pattern_Step :=
+                    Left (Left.Last_Index - Offset + 1);
+                  R : constant Pattern_Step :=
+                    Right (Right.Last_Index - Offset + 1);
+                  I, J : Ty.Magnitude;
+               begin
+                  if L.Which /= R.Which
+                    or else (L.Which = 0 and then
+                               (Syn.Kind (Tree, L.Node) = Syn.Match_Arm
+                                or else Syn.Kind (Tree, R.Node)
+                                  = Syn.Match_Arm))
+                  then
+                     --  Different or unknown cases can share bytes.
+                     return False;
+                  elsif L.Position = 0 or else R.Position = 0 then
+                     if Syn.Kind (Tree, L.Node) /= Syn.Element_Index
+                       or else Syn.Kind (Tree, R.Node) /= Syn.Element_Index
+                       or else not Known_Index (Syn.Index_Of (Tree, L.Node), I)
+                       or else not Known_Index (Syn.Index_Of (Tree, R.Node), J)
+                     then
+                        return False;
+                     elsif I /= J then
+                        return True;
+                     end if;
+                  elsif L.Position /= R.Position then
+                     return True;
+                  end if;
+               end;
+            end loop;
+            return False;
+         end Separate_Paths;
+
          function Replaces_Aliased_Storage (Pattern : Local_Id)
            return Boolean
          is
             Direct : constant Natural := Inline_Local (Tree, Place);
-            Same_Root : Boolean := False;
+            Retag : constant Boolean :=
+              Syn.Kind (Tree, Place) = Syn.Member_Selection
+                and then Landin.Checking.Type_Of (Types.all, Tree, Place)
+                  = Ty.Not_Typed
+                and then Landin.Checking.Field_Index (Types.all, Tree, Place)
+                  > 0;
+            Nominal : constant Landin.Checking.Nominal_Type_Id :=
+              Landin.Checking.Nominal_Of (Types.all, Tree, Place);
+            Current : Syn.Node_Id := Pattern_Subject_Of (Pattern);
          begin
-            if Root_Declaration (Tree, Place)
-              = Root_Declaration (Tree, Pattern_Subject_Of (Pattern))
+            if (not Retag and then Nominal = Landin.Checking.No_Nominal_Type)
+              or else Root_Declaration (Tree, Place)
+                = Root_Declaration (Tree, Current)
+              or else (Direct /= 0
+                       and then Pattern_Arm_Of (Direct)
+                         = Pattern_Arm_Of (Pattern))
+              or else not Meets
+                (Storage.Derives, Alias_Storage (Pattern).Derives)
             then
                return False;
             end if;
-            --  The leaves of one pattern occupy separate positions.
-            --  A write within any one of them cannot change a tag this
-            --  pattern tested. A dereference may still reach such a tag.
-            if Direct /= 0
-              and then Pattern_Arm_Of (Direct) = Pattern_Arm_Of (Pattern)
-            then
-               return False;
-            end if;
-            Same_Root :=
-              Meets (Storage.Derives, Alias_Storage (Pattern).Derives);
-            if not Same_Root then
-               return False;
-            end if;
-            --  Known address aliases share backing roots. A contextual
-            --  variant write or containing aggregate replacement through
-            --  one can invalidate aliases reached through another.
-            if Syn.Kind (Tree, Place) = Syn.Member_Selection
-              and then Landin.Checking.Type_Of (Types.all, Tree, Place)
-                = Ty.Not_Typed
-              and then Landin.Checking.Field_Index (Types.all, Tree, Place)
-                > 0
-            then
-               return True;
-            end if;
+
             declare
-               Nominal : constant Landin.Checking.Nominal_Type_Id :=
-                 Landin.Checking.Nominal_Of (Types.all, Tree, Place);
-               Current : Syn.Node_Id := Pattern_Subject_Of (Pattern);
-
-               --  A second match can name and replace a struct that this
-               --  arm only inspected. The subject expression stops at the
-               --  outer tag, so follow the pattern to the leaf as well.
-               function Replaces_Inner_Case
-                 (Part : Syn.Node_Id; In_Struct, In_Case : Boolean)
-                  return Boolean;
-
-               function Replaces_Inner_Case
-                 (Part : Syn.Node_Id; In_Struct, In_Case : Boolean)
-                  return Boolean is
-               begin
-                  if Part = Syn.No_Node then
-                     return False;
-                  end if;
-                  case Syn.Kind (Tree, Part) is
-                     when Syn.Match_Binding =>
-                        return In_Case
-                          and then Part = Res.Node_Of
-                            (Meanings.all, Global (Pattern));
-                     when Syn.Match_Arm =>
-                        return
-                          (for some Pos in 1 .. Syn.Match_Binding_Count
-                             (Tree, Part)
-                           => Replaces_Inner_Case
-                             (Syn.Nth_Match_Binding (Tree, Part, Pos),
-                              In_Struct, In_Struct));
-                     when Syn.Destructuring_Binding =>
-                        return
-                          (for some Pos in 1 .. Syn.Destructured_Field_Count
-                             (Tree, Part)
-                           => Replaces_Inner_Case
-                             (Syn.Nth_Destructured_Field (Tree, Part, Pos),
-                              In_Struct or else Nominal =
-                                Landin.Checking.Nominal_Of
-                                  (Types.all, Tree, Part),
-                              In_Case));
-                     when Syn.Destructured_Field =>
-                        return Replaces_Inner_Case
-                          (Syn.Destructured_Local (Tree, Part),
-                           In_Struct, In_Case);
-                     when others =>
-                        return False;
-                  end case;
-               end Replaces_Inner_Case;
+               Held : Pattern_Paths.Vector;
+               Root : constant Syn.Node_Id := Alias_Path (Pattern, Held);
+               Below_Case : Boolean := False;
             begin
-               while Current /= Syn.No_Node loop
-                  if Nominal /= Landin.Checking.No_Nominal_Type
+               if Direct /= 0 and then Root /= Syn.No_Node then
+                  declare
+                     Written : Pattern_Paths.Vector;
+                     Base : constant Syn.Node_Id :=
+                       Place_Path (Place, Written);
+                  begin
+                     if Base /= Syn.No_Node and then Same_Path (Root, Base)
+                       and then Separate_Paths (Written, Held)
+                     then
+                        return False;
+                     end if;
+                  end;
+               end if;
+               if Retag then
+                  return True;
+               end if;
+               --  A second match can name and replace a struct that this
+               --  arm only inspected. Check the owners of the fields above
+               --  each tested case, then the original subject expression.
+               for Step of Held loop
+                  if Step.Which /= 0 then
+                     Below_Case := True;
+                  elsif Below_Case
                     and then Nominal = Landin.Checking.Nominal_Of
-                      (Types.all, Tree, Current)
+                      (Types.all, Tree, Step.Node)
                   then
                      return True;
                   end if;
-                  exit when Syn.Kind (Tree, Current)
-                    not in Syn.Member_Selection | Syn.Element_Index;
-                  Current := Syn.Target_Of (Tree, Current);
-                  exit when Landin.Checking.Type_Of
-                    (Types.all, Tree, Current)
-                      in Ty.Pointer_Value | Ty.Slice_Value;
                end loop;
-               return Nominal /= Landin.Checking.No_Nominal_Type
-                 and then Replaces_Inner_Case
-                   (Pattern_Arm_Of (Pattern), False, False);
             end;
+            while Current /= Syn.No_Node loop
+               if Nominal = Landin.Checking.Nominal_Of
+                 (Types.all, Tree, Current)
+               then
+                  return True;
+               end if;
+               exit when Syn.Kind (Tree, Current)
+                 not in Syn.Member_Selection | Syn.Element_Index;
+               Current := Syn.Target_Of (Tree, Current);
+               exit when Landin.Checking.Type_Of
+                 (Types.all, Tree, Current)
+                   in Ty.Pointer_Value | Ty.Slice_Value;
+            end loop;
+            return False;
          end Replaces_Aliased_Storage;
 
          function Disjoint_Frame_Storage (Pattern : Local_Id)
