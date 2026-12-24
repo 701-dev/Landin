@@ -1,0 +1,31 @@
+import core/cryptoport
+compiler.assert(compiler.arch == cortex_m0)
+
+--- Enable HASH and CRYP on STM32H753. Supply the RCC block and both engines.
+public stm32h753: (rcc: usize, hash: usize, cryp: usize) -> (p: cryptoport.provider) =
+    cryptoport.change(rcc + 0xdc, 0, 0x30)
+    cryptoport.change(rcc + 0x84, 0, 0x30)
+    cryptoport.change(rcc + 0x84, 0x30, 0)
+    p = zeroed
+    p.sha = hash
+    p.aes = cryp
+    p.reset = rcc + 0x84
+    p.kind = cryptoport.stm
+    p.polls = 100000
+end stm32h753
+
+--- Release the RP2350 SHA-256 engine. Check that the release completed.
+public rp2350: (resets: usize, sha: usize) -> (p: cryptoport.provider) =
+    p = zeroed
+    cryptoport.change(resets, 0x20000, 0)
+    done: ptr u32 = ptr(resets + 8)
+    for i in usize(0)..<100000 do
+        if compiler.volatile_load(done) & 0x20000 <> 0 then
+            p.sha = sha
+            p.kind = cryptoport.pico
+            p.reset = resets
+            p.polls = 100000
+            return
+        end if
+    end for
+end rp2350

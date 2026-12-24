@@ -1,0 +1,7 @@
+class: negative
+summary: Cents do not add to mills, a binary scale does not compare with a decimal one, and an instance does not convert to another by assignment.
+program: main.ldn
+root: ../../../../..
+codes: L0340, L0340, L0301
+constructs: 0670, 1300, 1520
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
