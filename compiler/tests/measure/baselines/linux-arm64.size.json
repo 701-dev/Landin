@@ -710,7 +710,7 @@
   "armv8-a+crypto+sha3/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 228952,
+    ".text": 228916,
     ".rodata": 7054,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -928,7 +928,7 @@
   "armv8-a+crypto+sha3/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 228952,
+    ".text": 228916,
     ".rodata": 7054,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -1147,7 +1147,7 @@
   "armv8-a+crypto+sha3/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 229968,
+    ".text": 229932,
     ".rodata": 7054,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -1365,7 +1365,7 @@
   "armv8-a+crypto+sha3/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 241352,
+    ".text": 241320,
     ".rodata": 7054,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -1387,7 +1387,7 @@
   "armv8-a+crypto+sha3/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 689552,
+    ".text": 687504,
     ".rodata": 4377,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -1398,7 +1398,7 @@
   "armv8-a+crypto+sha3/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 545764,
+    ".text": 545028,
     ".rodata": 13790,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -1583,7 +1583,7 @@
   "armv8-a+crypto+sha3/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 241352,
+    ".text": 241320,
     ".rodata": 7054,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -1605,7 +1605,7 @@
   "armv8-a+crypto+sha3/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 689552,
+    ".text": 687504,
     ".rodata": 4377,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -1616,7 +1616,7 @@
   "armv8-a+crypto+sha3/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 545764,
+    ".text": 545028,
     ".rodata": 13790,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -1802,7 +1802,7 @@
   "armv8-a+crypto+sha3/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 242676,
+    ".text": 242644,
     ".rodata": 7054,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -1824,7 +1824,7 @@
   "armv8-a+crypto+sha3/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 703220,
+    ".text": 701076,
     ".rodata": 4377,
     ".tbss": 4,
     ".data.rel.ro": 1208,
@@ -1835,7 +1835,7 @@
   "armv8-a+crypto+sha3/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 560912,
+    ".text": 560144,
     ".rodata": 13790,
     ".tbss": 4,
     ".data.rel.ro": 1064,
@@ -2675,7 +2675,7 @@
   "armv8-a+crypto/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 228240,
+    ".text": 228204,
     ".rodata": 7038,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -2893,7 +2893,7 @@
   "armv8-a+crypto/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 228240,
+    ".text": 228204,
     ".rodata": 7038,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -3112,7 +3112,7 @@
   "armv8-a+crypto/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 229256,
+    ".text": 229220,
     ".rodata": 7038,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -3330,7 +3330,7 @@
   "armv8-a+crypto/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 240392,
+    ".text": 240360,
     ".rodata": 7038,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -3352,7 +3352,7 @@
   "armv8-a+crypto/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 689424,
+    ".text": 687376,
     ".rodata": 4361,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -3363,7 +3363,7 @@
   "armv8-a+crypto/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 545636,
+    ".text": 544900,
     ".rodata": 13774,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -3548,7 +3548,7 @@
   "armv8-a+crypto/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 240392,
+    ".text": 240360,
     ".rodata": 7038,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -3570,7 +3570,7 @@
   "armv8-a+crypto/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 689424,
+    ".text": 687376,
     ".rodata": 4361,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -3581,7 +3581,7 @@
   "armv8-a+crypto/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 545636,
+    ".text": 544900,
     ".rodata": 13774,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -3767,7 +3767,7 @@
   "armv8-a+crypto/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 241716,
+    ".text": 241684,
     ".rodata": 7038,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -3789,7 +3789,7 @@
   "armv8-a+crypto/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 703092,
+    ".text": 700948,
     ".rodata": 4361,
     ".tbss": 4,
     ".data.rel.ro": 1208,
@@ -3800,7 +3800,7 @@
   "armv8-a+crypto/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 560784,
+    ".text": 560016,
     ".rodata": 13774,
     ".tbss": 4,
     ".data.rel.ro": 1064,
@@ -4640,7 +4640,7 @@
   "armv8-a/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 234216,
+    ".text": 234180,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -4858,7 +4858,7 @@
   "armv8-a/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 234216,
+    ".text": 234180,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -5077,7 +5077,7 @@
   "armv8-a/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 235232,
+    ".text": 235196,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -5295,7 +5295,7 @@
   "armv8-a/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 244964,
+    ".text": 244932,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -5317,7 +5317,7 @@
   "armv8-a/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 687344,
+    ".text": 685296,
     ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -5328,7 +5328,7 @@
   "armv8-a/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 543300,
+    ".text": 542564,
     ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -5513,7 +5513,7 @@
   "armv8-a/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 244964,
+    ".text": 244932,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -5535,7 +5535,7 @@
   "armv8-a/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 687344,
+    ".text": 685296,
     ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -5546,7 +5546,7 @@
   "armv8-a/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 543300,
+    ".text": 542564,
     ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -5732,7 +5732,7 @@
   "armv8-a/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 246288,
+    ".text": 246256,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -5754,7 +5754,7 @@
   "armv8-a/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 701012,
+    ".text": 698868,
     ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 1208,
@@ -5765,7 +5765,7 @@
   "armv8-a/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 558448,
+    ".text": 557680,
     ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 1064,
@@ -6605,7 +6605,7 @@
   "armv8.1-a/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 235300,
+    ".text": 235264,
     ".rodata": 6970,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -6823,7 +6823,7 @@
   "armv8.1-a/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 235300,
+    ".text": 235264,
     ".rodata": 6970,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -7042,7 +7042,7 @@
   "armv8.1-a/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 236316,
+    ".text": 236280,
     ".rodata": 6970,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -7260,7 +7260,7 @@
   "armv8.1-a/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 246716,
+    ".text": 246684,
     ".rodata": 6970,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -7282,7 +7282,7 @@
   "armv8.1-a/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 689124,
+    ".text": 687076,
     ".rodata": 4353,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -7293,7 +7293,7 @@
   "armv8.1-a/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 545604,
+    ".text": 544868,
     ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -7478,7 +7478,7 @@
   "armv8.1-a/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 246716,
+    ".text": 246684,
     ".rodata": 6970,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -7500,7 +7500,7 @@
   "armv8.1-a/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 689124,
+    ".text": 687076,
     ".rodata": 4353,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -7511,7 +7511,7 @@
   "armv8.1-a/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 545604,
+    ".text": 544868,
     ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -7697,7 +7697,7 @@
   "armv8.1-a/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 248276,
+    ".text": 248244,
     ".rodata": 6970,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -7719,7 +7719,7 @@
   "armv8.1-a/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 703028,
+    ".text": 700884,
     ".rodata": 4353,
     ".tbss": 4,
     ".data.rel.ro": 1208,
@@ -7730,7 +7730,7 @@
   "armv8.1-a/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 560752,
+    ".text": 559984,
     ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 1064,

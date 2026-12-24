@@ -780,7 +780,7 @@
   },
   "armv8-a/size-all/library-crypto": {
    "sections": {
-    ".text": 261296,
+    ".text": 261260,
     ".rdata": 12864,
     ".buildid": 81,
     ".data": 748,
@@ -1020,7 +1020,7 @@
   },
   "armv8-a/size-auto/library-crypto": {
    "sections": {
-    ".text": 261296,
+    ".text": 261260,
     ".rdata": 12864,
     ".buildid": 81,
     ".data": 748,
@@ -1260,7 +1260,7 @@
   },
   "armv8-a/size-off/library-crypto": {
    "sections": {
-    ".text": 261944,
+    ".text": 261908,
     ".rdata": 12864,
     ".buildid": 81,
     ".data": 748,
@@ -1455,7 +1455,7 @@
   },
   "armv8-a/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 36940,
+    ".text": 36928,
     ".rdata": 2588,
     ".buildid": 81,
     ".data": 152,
@@ -1500,7 +1500,7 @@
   },
   "armv8-a/speed-all/library-crypto": {
    "sections": {
-    ".text": 307312,
+    ".text": 307272,
     ".rdata": 12864,
     ".buildid": 81,
     ".data": 748,
@@ -1524,7 +1524,7 @@
   },
   "armv8-a/speed-all/library-linalg": {
    "sections": {
-    ".text": 778804,
+    ".text": 776828,
     ".rdata": 15084,
     ".buildid": 81,
     ".data": 700,
@@ -1536,7 +1536,7 @@
   },
   "armv8-a/speed-all/library-methods": {
    "sections": {
-    ".text": 619244,
+    ".text": 618488,
     ".rdata": 23992,
     ".buildid": 81,
     ".data": 71567920,
@@ -1695,7 +1695,7 @@
   },
   "armv8-a/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 36940,
+    ".text": 36928,
     ".rdata": 2588,
     ".buildid": 81,
     ".data": 152,
@@ -1740,7 +1740,7 @@
   },
   "armv8-a/speed-auto/library-crypto": {
    "sections": {
-    ".text": 307312,
+    ".text": 307272,
     ".rdata": 12864,
     ".buildid": 81,
     ".data": 748,
@@ -1764,7 +1764,7 @@
   },
   "armv8-a/speed-auto/library-linalg": {
    "sections": {
-    ".text": 778804,
+    ".text": 776828,
     ".rdata": 15084,
     ".buildid": 81,
     ".data": 700,
@@ -1776,7 +1776,7 @@
   },
   "armv8-a/speed-auto/library-methods": {
    "sections": {
-    ".text": 619244,
+    ".text": 618488,
     ".rdata": 23992,
     ".buildid": 81,
     ".data": 71567920,
@@ -1935,7 +1935,7 @@
   },
   "armv8-a/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 36388,
+    ".text": 36376,
     ".rdata": 2588,
     ".buildid": 81,
     ".data": 152,
@@ -1980,7 +1980,7 @@
   },
   "armv8-a/speed-off/library-crypto": {
    "sections": {
-    ".text": 305924,
+    ".text": 305884,
     ".rdata": 12864,
     ".buildid": 81,
     ".data": 748,
@@ -2004,7 +2004,7 @@
   },
   "armv8-a/speed-off/library-linalg": {
    "sections": {
-    ".text": 790840,
+    ".text": 788764,
     ".rdata": 15084,
     ".buildid": 81,
     ".data": 700,
@@ -2016,7 +2016,7 @@
   },
   "armv8-a/speed-off/library-methods": {
    "sections": {
-    ".text": 634852,
+    ".text": 634096,
     ".rdata": 23992,
     ".buildid": 81,
     ".data": 71567920,
@@ -2940,7 +2940,7 @@
   },
   "armv8.1-a/size-all/library-crypto": {
    "sections": {
-    ".text": 262700,
+    ".text": 262664,
     ".rdata": 13156,
     ".buildid": 81,
     ".data": 764,
@@ -3180,7 +3180,7 @@
   },
   "armv8.1-a/size-auto/library-crypto": {
    "sections": {
-    ".text": 262700,
+    ".text": 262664,
     ".rdata": 13156,
     ".buildid": 81,
     ".data": 764,
@@ -3420,7 +3420,7 @@
   },
   "armv8.1-a/size-off/library-crypto": {
    "sections": {
-    ".text": 263348,
+    ".text": 263312,
     ".rdata": 13156,
     ".buildid": 81,
     ".data": 764,
@@ -3615,7 +3615,7 @@
   },
   "armv8.1-a/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 38484,
+    ".text": 38472,
     ".rdata": 2888,
     ".buildid": 81,
     ".data": 168,
@@ -3660,7 +3660,7 @@
   },
   "armv8.1-a/speed-all/library-crypto": {
    "sections": {
-    ".text": 308572,
+    ".text": 308532,
     ".rdata": 13156,
     ".buildid": 81,
     ".data": 764,
@@ -3684,7 +3684,7 @@
   },
   "armv8.1-a/speed-all/library-linalg": {
    "sections": {
-    ".text": 780064,
+    ".text": 778088,
     ".rdata": 15384,
     ".buildid": 81,
     ".data": 716,
@@ -3696,7 +3696,7 @@
   },
   "armv8.1-a/speed-all/library-methods": {
    "sections": {
-    ".text": 620788,
+    ".text": 620032,
     ".rdata": 24268,
     ".buildid": 81,
     ".data": 71567936,
@@ -3855,7 +3855,7 @@
   },
   "armv8.1-a/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 38484,
+    ".text": 38472,
     ".rdata": 2888,
     ".buildid": 81,
     ".data": 168,
@@ -3900,7 +3900,7 @@
   },
   "armv8.1-a/speed-auto/library-crypto": {
    "sections": {
-    ".text": 308572,
+    ".text": 308532,
     ".rdata": 13156,
     ".buildid": 81,
     ".data": 764,
@@ -3924,7 +3924,7 @@
   },
   "armv8.1-a/speed-auto/library-linalg": {
    "sections": {
-    ".text": 780064,
+    ".text": 778088,
     ".rdata": 15384,
     ".buildid": 81,
     ".data": 716,
@@ -3936,7 +3936,7 @@
   },
   "armv8.1-a/speed-auto/library-methods": {
    "sections": {
-    ".text": 620788,
+    ".text": 620032,
     ".rdata": 24268,
     ".buildid": 81,
     ".data": 71567936,
@@ -4095,7 +4095,7 @@
   },
   "armv8.1-a/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 37932,
+    ".text": 37920,
     ".rdata": 2888,
     ".buildid": 81,
     ".data": 168,
@@ -4140,7 +4140,7 @@
   },
   "armv8.1-a/speed-off/library-crypto": {
    "sections": {
-    ".text": 307436,
+    ".text": 307396,
     ".rdata": 13156,
     ".buildid": 81,
     ".data": 764,
@@ -4164,7 +4164,7 @@
   },
   "armv8.1-a/speed-off/library-linalg": {
    "sections": {
-    ".text": 792352,
+    ".text": 790276,
     ".rdata": 15384,
     ".buildid": 81,
     ".data": 716,
@@ -4176,7 +4176,7 @@
   },
   "armv8.1-a/speed-off/library-methods": {
    "sections": {
-    ".text": 636396,
+    ".text": 635640,
     ".rdata": 24268,
     ".buildid": 81,
     ".data": 71567936,

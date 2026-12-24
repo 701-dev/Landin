@@ -780,7 +780,7 @@
   },
   "x86-64-v1/size-all/library-crypto": {
    "sections": {
-    ".text": 240673,
+    ".text": 240650,
     ".rdata": 11208,
     ".buildid": 81,
     ".data": 748,
@@ -1020,7 +1020,7 @@
   },
   "x86-64-v1/size-auto/library-crypto": {
    "sections": {
-    ".text": 240673,
+    ".text": 240650,
     ".rdata": 11208,
     ".buildid": 81,
     ".data": 748,
@@ -1260,7 +1260,7 @@
   },
   "x86-64-v1/size-off/library-crypto": {
    "sections": {
-    ".text": 241348,
+    ".text": 241325,
     ".rdata": 11208,
     ".buildid": 81,
     ".data": 748,
@@ -1524,7 +1524,7 @@
   },
   "x86-64-v1/speed-all/library-linalg": {
    "sections": {
-    ".text": 939097,
+    ".text": 937945,
     ".rdata": 12600,
     ".buildid": 81,
     ".data": 700,
@@ -1536,7 +1536,7 @@
   },
   "x86-64-v1/speed-all/library-methods": {
    "sections": {
-    ".text": 814239,
+    ".text": 813855,
     ".rdata": 24292,
     ".buildid": 81,
     ".data": 71567920,
@@ -1764,7 +1764,7 @@
   },
   "x86-64-v1/speed-auto/library-linalg": {
    "sections": {
-    ".text": 939097,
+    ".text": 937945,
     ".rdata": 12600,
     ".buildid": 81,
     ".data": 700,
@@ -1776,7 +1776,7 @@
   },
   "x86-64-v1/speed-auto/library-methods": {
    "sections": {
-    ".text": 814239,
+    ".text": 813855,
     ".rdata": 24292,
     ".buildid": 81,
     ".data": 71567920,
@@ -2004,7 +2004,7 @@
   },
   "x86-64-v1/speed-off/library-linalg": {
    "sections": {
-    ".text": 943129,
+    ".text": 941977,
     ".rdata": 12600,
     ".buildid": 81,
     ".data": 700,
@@ -2016,7 +2016,7 @@
   },
   "x86-64-v1/speed-off/library-methods": {
    "sections": {
-    ".text": 823775,
+    ".text": 823391,
     ".rdata": 24276,
     ".buildid": 81,
     ".data": 71567920,
@@ -2940,7 +2940,7 @@
   },
   "x86-64-v2/size-all/library-crypto": {
    "sections": {
-    ".text": 242588,
+    ".text": 242565,
     ".rdata": 11488,
     ".buildid": 81,
     ".data": 748,
@@ -3180,7 +3180,7 @@
   },
   "x86-64-v2/size-auto/library-crypto": {
    "sections": {
-    ".text": 242588,
+    ".text": 242565,
     ".rdata": 11488,
     ".buildid": 81,
     ".data": 748,
@@ -3420,7 +3420,7 @@
   },
   "x86-64-v2/size-off/library-crypto": {
    "sections": {
-    ".text": 243263,
+    ".text": 243240,
     ".rdata": 11488,
     ".buildid": 81,
     ".data": 748,
@@ -3684,7 +3684,7 @@
   },
   "x86-64-v2/speed-all/library-linalg": {
    "sections": {
-    ".text": 941209,
+    ".text": 940057,
     ".rdata": 12872,
     ".buildid": 81,
     ".data": 700,
@@ -3696,7 +3696,7 @@
   },
   "x86-64-v2/speed-all/library-methods": {
    "sections": {
-    ".text": 816464,
+    ".text": 816080,
     ".rdata": 24564,
     ".buildid": 81,
     ".data": 71567920,
@@ -3924,7 +3924,7 @@
   },
   "x86-64-v2/speed-auto/library-linalg": {
    "sections": {
-    ".text": 941209,
+    ".text": 940057,
     ".rdata": 12872,
     ".buildid": 81,
     ".data": 700,
@@ -3936,7 +3936,7 @@
   },
   "x86-64-v2/speed-auto/library-methods": {
    "sections": {
-    ".text": 816464,
+    ".text": 816080,
     ".rdata": 24564,
     ".buildid": 81,
     ".data": 71567920,
@@ -4164,7 +4164,7 @@
   },
   "x86-64-v2/speed-off/library-linalg": {
    "sections": {
-    ".text": 945305,
+    ".text": 944153,
     ".rdata": 12872,
     ".buildid": 81,
     ".data": 700,
@@ -4176,7 +4176,7 @@
   },
   "x86-64-v2/speed-off/library-methods": {
    "sections": {
-    ".text": 826064,
+    ".text": 825616,
     ".rdata": 24548,
     ".buildid": 81,
     ".data": 71567920,
@@ -5100,7 +5100,7 @@
   },
   "x86-64-v3-crypto/size-all/library-crypto": {
    "sections": {
-    ".text": 239341,
+    ".text": 239318,
     ".rdata": 11560,
     ".buildid": 81,
     ".data": 748,
@@ -5340,7 +5340,7 @@
   },
   "x86-64-v3-crypto/size-auto/library-crypto": {
    "sections": {
-    ".text": 239341,
+    ".text": 239318,
     ".rdata": 11560,
     ".buildid": 81,
     ".data": 748,
@@ -5580,7 +5580,7 @@
   },
   "x86-64-v3-crypto/size-off/library-crypto": {
    "sections": {
-    ".text": 240016,
+    ".text": 239993,
     ".rdata": 11560,
     ".buildid": 81,
     ".data": 748,
@@ -5844,7 +5844,7 @@
   },
   "x86-64-v3-crypto/speed-all/library-linalg": {
    "sections": {
-    ".text": 923737,
+    ".text": 922841,
     ".rdata": 12776,
     ".buildid": 81,
     ".data": 700,
@@ -5856,7 +5856,7 @@
   },
   "x86-64-v3-crypto/speed-all/library-methods": {
    "sections": {
-    ".text": 771402,
+    ".text": 770954,
     ".rdata": 24516,
     ".buildid": 81,
     ".data": 71567920,
@@ -6084,7 +6084,7 @@
   },
   "x86-64-v3-crypto/speed-auto/library-linalg": {
    "sections": {
-    ".text": 923737,
+    ".text": 922841,
     ".rdata": 12776,
     ".buildid": 81,
     ".data": 700,
@@ -6096,7 +6096,7 @@
   },
   "x86-64-v3-crypto/speed-auto/library-methods": {
    "sections": {
-    ".text": 771402,
+    ".text": 770954,
     ".rdata": 24516,
     ".buildid": 81,
     ".data": 71567920,
@@ -6324,7 +6324,7 @@
   },
   "x86-64-v3-crypto/speed-off/library-linalg": {
    "sections": {
-    ".text": 929049,
+    ".text": 927961,
     ".rdata": 12776,
     ".buildid": 81,
     ".data": 700,
@@ -6336,7 +6336,7 @@
   },
   "x86-64-v3-crypto/speed-off/library-methods": {
    "sections": {
-    ".text": 788298,
+    ".text": 787914,
     ".rdata": 24500,
     ".buildid": 81,
     ".data": 71567920,
@@ -7260,7 +7260,7 @@
   },
   "x86-64-v3/size-all/library-crypto": {
    "sections": {
-    ".text": 243272,
+    ".text": 243249,
     ".rdata": 11552,
     ".buildid": 81,
     ".data": 748,
@@ -7500,7 +7500,7 @@
   },
   "x86-64-v3/size-auto/library-crypto": {
    "sections": {
-    ".text": 243272,
+    ".text": 243249,
     ".rdata": 11552,
     ".buildid": 81,
     ".data": 748,
@@ -7740,7 +7740,7 @@
   },
   "x86-64-v3/size-off/library-crypto": {
    "sections": {
-    ".text": 243947,
+    ".text": 243924,
     ".rdata": 11552,
     ".buildid": 81,
     ".data": 748,
@@ -8004,7 +8004,7 @@
   },
   "x86-64-v3/speed-all/library-linalg": {
    "sections": {
-    ".text": 922969,
+    ".text": 922073,
     ".rdata": 12736,
     ".buildid": 81,
     ".data": 700,
@@ -8016,7 +8016,7 @@
   },
   "x86-64-v3/speed-all/library-methods": {
    "sections": {
-    ".text": 770627,
+    ".text": 770179,
     ".rdata": 24476,
     ".buildid": 81,
     ".data": 71567920,
@@ -8244,7 +8244,7 @@
   },
   "x86-64-v3/speed-auto/library-linalg": {
    "sections": {
-    ".text": 922969,
+    ".text": 922073,
     ".rdata": 12736,
     ".buildid": 81,
     ".data": 700,
@@ -8256,7 +8256,7 @@
   },
   "x86-64-v3/speed-auto/library-methods": {
    "sections": {
-    ".text": 770627,
+    ".text": 770179,
     ".rdata": 24476,
     ".buildid": 81,
     ".data": 71567920,
@@ -8484,7 +8484,7 @@
   },
   "x86-64-v3/speed-off/library-linalg": {
    "sections": {
-    ".text": 928281,
+    ".text": 927193,
     ".rdata": 12736,
     ".buildid": 81,
     ".data": 700,
@@ -8496,7 +8496,7 @@
   },
   "x86-64-v3/speed-off/library-methods": {
    "sections": {
-    ".text": 787507,
+    ".text": 787123,
     ".rdata": 24460,
     ".buildid": 81,
     ".data": 71567920,
@@ -9420,7 +9420,7 @@
   },
   "x86-64-v4/size-all/library-crypto": {
    "sections": {
-    ".text": 243655,
+    ".text": 243632,
     ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
@@ -9660,7 +9660,7 @@
   },
   "x86-64-v4/size-auto/library-crypto": {
    "sections": {
-    ".text": 243655,
+    ".text": 243632,
     ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
@@ -9900,7 +9900,7 @@
   },
   "x86-64-v4/size-off/library-crypto": {
    "sections": {
-    ".text": 244330,
+    ".text": 244307,
     ".rdata": 11616,
     ".buildid": 81,
     ".data": 748,
@@ -10164,7 +10164,7 @@
   },
   "x86-64-v4/speed-all/library-linalg": {
    "sections": {
-    ".text": 923545,
+    ".text": 922649,
     ".rdata": 12800,
     ".buildid": 81,
     ".data": 700,
@@ -10176,7 +10176,7 @@
   },
   "x86-64-v4/speed-all/library-methods": {
    "sections": {
-    ".text": 771210,
+    ".text": 770762,
     ".rdata": 24540,
     ".buildid": 81,
     ".data": 71567920,
@@ -10404,7 +10404,7 @@
   },
   "x86-64-v4/speed-auto/library-linalg": {
    "sections": {
-    ".text": 923545,
+    ".text": 922649,
     ".rdata": 12800,
     ".buildid": 81,
     ".data": 700,
@@ -10416,7 +10416,7 @@
   },
   "x86-64-v4/speed-auto/library-methods": {
    "sections": {
-    ".text": 771210,
+    ".text": 770762,
     ".rdata": 24540,
     ".buildid": 81,
     ".data": 71567920,
@@ -10644,7 +10644,7 @@
   },
   "x86-64-v4/speed-off/library-linalg": {
    "sections": {
-    ".text": 928857,
+    ".text": 927769,
     ".rdata": 12800,
     ".buildid": 81,
     ".data": 700,
@@ -10656,7 +10656,7 @@
   },
   "x86-64-v4/speed-off/library-methods": {
    "sections": {
-    ".text": 788106,
+    ".text": 787722,
     ".rdata": 24524,
     ".buildid": 81,
     ".data": 71567920,

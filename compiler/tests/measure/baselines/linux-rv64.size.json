@@ -846,7 +846,7 @@
   "rv64gc/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 197148,
+    ".text": 197108,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -1106,7 +1106,7 @@
   "rv64gc/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 197148,
+    ".text": 197108,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -1367,7 +1367,7 @@
   "rv64gc/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 198028,
+    ".text": 197988,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -1578,7 +1578,7 @@
   },
   "rv64gc/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 26320,
+    ".text": 26304,
     ".rodata": 1557,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -1627,7 +1627,7 @@
   "rv64gc/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 216956,
+    ".text": 216924,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -1653,7 +1653,7 @@
   "rv64gc/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 687116,
+    ".text": 686632,
     ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -1666,7 +1666,7 @@
   "rv64gc/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 520140,
+    ".text": 519640,
     ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -1838,7 +1838,7 @@
   },
   "rv64gc/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 26320,
+    ".text": 26304,
     ".rodata": 1557,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -1887,7 +1887,7 @@
   "rv64gc/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 216956,
+    ".text": 216924,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -1913,7 +1913,7 @@
   "rv64gc/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 687116,
+    ".text": 686632,
     ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -1926,7 +1926,7 @@
   "rv64gc/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 520140,
+    ".text": 519640,
     ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -2098,7 +2098,7 @@
   },
   "rv64gc/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 26740,
+    ".text": 26724,
     ".rodata": 1557,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -2148,7 +2148,7 @@
   "rv64gc/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 218244,
+    ".text": 218212,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -2174,7 +2174,7 @@
   "rv64gc/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 696012,
+    ".text": 695492,
     ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 1208,
@@ -2187,7 +2187,7 @@
   "rv64gc/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 527136,
+    ".text": 526628,
     ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 1064,
@@ -3189,7 +3189,7 @@
   "rv64gc_xtheadba/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 196380,
+    ".text": 196344,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -3449,7 +3449,7 @@
   "rv64gc_xtheadba/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 196380,
+    ".text": 196344,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -3710,7 +3710,7 @@
   "rv64gc_xtheadba/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 197260,
+    ".text": 197224,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -3921,7 +3921,7 @@
   },
   "rv64gc_xtheadba/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 26252,
+    ".text": 26236,
     ".rodata": 1557,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -3970,7 +3970,7 @@
   "rv64gc_xtheadba/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 216016,
+    ".text": 215988,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -3996,7 +3996,7 @@
   "rv64gc_xtheadba/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 679764,
+    ".text": 679284,
     ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -4009,7 +4009,7 @@
   "rv64gc_xtheadba/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 515100,
+    ".text": 514592,
     ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -4181,7 +4181,7 @@
   },
   "rv64gc_xtheadba/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 26252,
+    ".text": 26236,
     ".rodata": 1557,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -4230,7 +4230,7 @@
   "rv64gc_xtheadba/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 216016,
+    ".text": 215988,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -4256,7 +4256,7 @@
   "rv64gc_xtheadba/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 679764,
+    ".text": 679284,
     ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -4269,7 +4269,7 @@
   "rv64gc_xtheadba/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 515100,
+    ".text": 514592,
     ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -4441,7 +4441,7 @@
   },
   "rv64gc_xtheadba/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 26672,
+    ".text": 26656,
     ".rodata": 1557,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -4491,7 +4491,7 @@
   "rv64gc_xtheadba/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 217304,
+    ".text": 217276,
     ".rodata": 6842,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -4517,7 +4517,7 @@
   "rv64gc_xtheadba/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 688636,
+    ".text": 688112,
     ".rodata": 4229,
     ".tbss": 4,
     ".data.rel.ro": 1208,
@@ -4530,7 +4530,7 @@
   "rv64gc_xtheadba/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 522080,
+    ".text": 521572,
     ".rodata": 13638,
     ".tbss": 4,
     ".data.rel.ro": 1064,
@@ -5532,7 +5532,7 @@
   "rv64gc_zba/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 197460,
+    ".text": 197424,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -5792,7 +5792,7 @@
   "rv64gc_zba/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 197460,
+    ".text": 197424,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -6053,7 +6053,7 @@
   "rv64gc_zba/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 198340,
+    ".text": 198304,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -6264,7 +6264,7 @@
   },
   "rv64gc_zba/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 28412,
+    ".text": 28396,
     ".rodata": 1673,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -6313,7 +6313,7 @@
   "rv64gc_zba/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 218176,
+    ".text": 218148,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -6339,7 +6339,7 @@
   "rv64gc_zba/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 681924,
+    ".text": 681444,
     ".rodata": 4345,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -6352,7 +6352,7 @@
   "rv64gc_zba/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 517248,
+    ".text": 516740,
     ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -6524,7 +6524,7 @@
   },
   "rv64gc_zba/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 28412,
+    ".text": 28396,
     ".rodata": 1673,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -6573,7 +6573,7 @@
   "rv64gc_zba/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 218176,
+    ".text": 218148,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -6599,7 +6599,7 @@
   "rv64gc_zba/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 681924,
+    ".text": 681444,
     ".rodata": 4345,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -6612,7 +6612,7 @@
   "rv64gc_zba/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 517248,
+    ".text": 516740,
     ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -6784,7 +6784,7 @@
   },
   "rv64gc_zba/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 28832,
+    ".text": 28816,
     ".rodata": 1673,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -6834,7 +6834,7 @@
   "rv64gc_zba/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 219464,
+    ".text": 219436,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -6860,7 +6860,7 @@
   "rv64gc_zba/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 690792,
+    ".text": 690268,
     ".rodata": 4345,
     ".tbss": 4,
     ".data.rel.ro": 1208,
@@ -6873,7 +6873,7 @@
   "rv64gc_zba/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 524232,
+    ".text": 523724,
     ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 1064,
@@ -7875,7 +7875,7 @@
   "rv64gc_zba_xtheadba/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 197460,
+    ".text": 197424,
     ".rodata": 6966,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -8135,7 +8135,7 @@
   "rv64gc_zba_xtheadba/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 197460,
+    ".text": 197424,
     ".rodata": 6966,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -8396,7 +8396,7 @@
   "rv64gc_zba_xtheadba/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 198340,
+    ".text": 198304,
     ".rodata": 6966,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -8607,7 +8607,7 @@
   },
   "rv64gc_zba_xtheadba/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 28412,
+    ".text": 28396,
     ".rodata": 1685,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -8656,7 +8656,7 @@
   "rv64gc_zba_xtheadba/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 218176,
+    ".text": 218148,
     ".rodata": 6966,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -8682,7 +8682,7 @@
   "rv64gc_zba_xtheadba/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 681924,
+    ".text": 681444,
     ".rodata": 4353,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -8695,7 +8695,7 @@
   "rv64gc_zba_xtheadba/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 517248,
+    ".text": 516740,
     ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -8867,7 +8867,7 @@
   },
   "rv64gc_zba_xtheadba/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 28412,
+    ".text": 28396,
     ".rodata": 1685,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -8916,7 +8916,7 @@
   "rv64gc_zba_xtheadba/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 218176,
+    ".text": 218148,
     ".rodata": 6966,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -8942,7 +8942,7 @@
   "rv64gc_zba_xtheadba/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 681924,
+    ".text": 681444,
     ".rodata": 4353,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -8955,7 +8955,7 @@
   "rv64gc_zba_xtheadba/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 517248,
+    ".text": 516740,
     ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -9127,7 +9127,7 @@
   },
   "rv64gc_zba_xtheadba/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 28832,
+    ".text": 28816,
     ".rodata": 1685,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -9177,7 +9177,7 @@
   "rv64gc_zba_xtheadba/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 219464,
+    ".text": 219436,
     ".rodata": 6966,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -9203,7 +9203,7 @@
   "rv64gc_zba_xtheadba/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 690792,
+    ".text": 690268,
     ".rodata": 4353,
     ".tbss": 4,
     ".data.rel.ro": 1208,
@@ -9216,7 +9216,7 @@
   "rv64gc_zba_xtheadba/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 524232,
+    ".text": 523724,
     ".rodata": 13766,
     ".tbss": 4,
     ".data.rel.ro": 1064,
@@ -10218,7 +10218,7 @@
   "rv64gc_zkn/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 201928,
+    ".text": 201888,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -10478,7 +10478,7 @@
   "rv64gc_zkn/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 201928,
+    ".text": 201888,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -10739,7 +10739,7 @@
   "rv64gc_zkn/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 202808,
+    ".text": 202768,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -10950,7 +10950,7 @@
   },
   "rv64gc_zkn/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 28488,
+    ".text": 28472,
     ".rodata": 1673,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -10999,7 +10999,7 @@
   "rv64gc_zkn/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 222972,
+    ".text": 222940,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -11025,7 +11025,7 @@
   "rv64gc_zkn/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 689284,
+    ".text": 688800,
     ".rodata": 4345,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -11038,7 +11038,7 @@
   "rv64gc_zkn/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 522308,
+    ".text": 521808,
     ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -11210,7 +11210,7 @@
   },
   "rv64gc_zkn/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 28488,
+    ".text": 28472,
     ".rodata": 1673,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -11259,7 +11259,7 @@
   "rv64gc_zkn/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 222972,
+    ".text": 222940,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -11285,7 +11285,7 @@
   "rv64gc_zkn/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 689284,
+    ".text": 688800,
     ".rodata": 4345,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -11298,7 +11298,7 @@
   "rv64gc_zkn/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 522308,
+    ".text": 521808,
     ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -11470,7 +11470,7 @@
   },
   "rv64gc_zkn/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 28908,
+    ".text": 28892,
     ".rodata": 1673,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -11520,7 +11520,7 @@
   "rv64gc_zkn/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 224260,
+    ".text": 224228,
     ".rodata": 6958,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -11546,7 +11546,7 @@
   "rv64gc_zkn/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 698180,
+    ".text": 697660,
     ".rodata": 4345,
     ".tbss": 4,
     ".data.rel.ro": 1208,
@@ -11559,7 +11559,7 @@
   "rv64gc_zkn/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 529304,
+    ".text": 528796,
     ".rodata": 13758,
     ".tbss": 4,
     ".data.rel.ro": 1064,
@@ -12561,7 +12561,7 @@
   "rv64gcv_zvkn/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 199144,
+    ".text": 199104,
     ".rodata": 7090,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -12821,7 +12821,7 @@
   "rv64gcv_zvkn/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 199144,
+    ".text": 199104,
     ".rodata": 7090,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -13082,7 +13082,7 @@
   "rv64gcv_zvkn/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 200024,
+    ".text": 199984,
     ".rodata": 7090,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -13293,7 +13293,7 @@
   },
   "rv64gcv_zvkn/speed-all/fannkuch-redux": {
    "sections": {
-    ".text": 28904,
+    ".text": 28888,
     ".rodata": 1681,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -13342,7 +13342,7 @@
   "rv64gcv_zvkn/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 220076,
+    ".text": 220044,
     ".rodata": 7090,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -13368,7 +13368,7 @@
   "rv64gcv_zvkn/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 689408,
+    ".text": 688924,
     ".rodata": 4349,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -13381,7 +13381,7 @@
   "rv64gcv_zvkn/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 522724,
+    ".text": 522224,
     ".rodata": 13762,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -13553,7 +13553,7 @@
   },
   "rv64gcv_zvkn/speed-auto/fannkuch-redux": {
    "sections": {
-    ".text": 28904,
+    ".text": 28888,
     ".rodata": 1681,
     ".tbss": 4,
     ".data.rel.ro": 96,
@@ -13602,7 +13602,7 @@
   "rv64gcv_zvkn/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 220076,
+    ".text": 220044,
     ".rodata": 7090,
     ".tbss": 4,
     ".data.rel.ro": 392,
@@ -13628,7 +13628,7 @@
   "rv64gcv_zvkn/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 689408,
+    ".text": 688924,
     ".rodata": 4349,
     ".tbss": 4,
     ".data.rel.ro": 120,
@@ -13641,7 +13641,7 @@
   "rv64gcv_zvkn/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 522724,
+    ".text": 522224,
     ".rodata": 13762,
     ".tbss": 4,
     ".data.rel.ro": 72,
@@ -13813,7 +13813,7 @@
   },
   "rv64gcv_zvkn/speed-off/fannkuch-redux": {
    "sections": {
-    ".text": 29324,
+    ".text": 29308,
     ".rodata": 1681,
     ".tbss": 4,
     ".data.rel.ro": 192,
@@ -13863,7 +13863,7 @@
   "rv64gcv_zvkn/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 221364,
+    ".text": 221332,
     ".rodata": 7090,
     ".tbss": 4,
     ".data.rel.ro": 584,
@@ -13889,7 +13889,7 @@
   "rv64gcv_zvkn/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 698304,
+    ".text": 697784,
     ".rodata": 4349,
     ".tbss": 4,
     ".data.rel.ro": 1208,
@@ -13902,7 +13902,7 @@
   "rv64gcv_zvkn/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 529720,
+    ".text": 529212,
     ".rodata": 13762,
     ".tbss": 4,
     ".data.rel.ro": 1064,
