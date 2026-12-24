@@ -2508,7 +2508,7 @@ provisioned key. Under Q-1510 the RFC 4231 test key was burned into
 Their dedicated HMAC engines matched the RFC tag and software through
 slot 5, and refused slot 0. The run stays outside the board gate,
 because other rigs lack the key. SR-4644 waits for R37.20, and SR-4645
-for R37.30.
+for R37.30. Candidate gate run 51577887338 passed.
 
 ### R29.160 — Curve25519 in wider limbs
 
@@ -3668,7 +3668,8 @@ A's filter rejects, and recovery from an injected bus-off with the
 pending frame held. It passed on Linux, on Darwin arm64 and in 28
 firmware images. The maintainer closed the item on this software
 evidence (Q-1504). No CAN bench exists, so SR-4634 holds the physical
-two-node comparison until one is wired on rigpi.
+two-node comparison until one is wired on rigpi. Candidate gate run
+51577887338 passed.
 
 ### R33.280 — Bluetooth
 
@@ -4216,7 +4217,7 @@ The same writes through a slice or pointer are still missed, as before
 (SR-1278). An immutable named result is bound without a copy. Repeated
 fields and names are refused, and a binding that tests a case is sent to
 `match`. A result binding named `from` now gets the keyword diagnostic
-and a usable name (SR-3849).
+and a usable name (SR-3849). Candidate gate run 51577887338 passed.
 
 ### R34.80 — Variants and optional values
 
