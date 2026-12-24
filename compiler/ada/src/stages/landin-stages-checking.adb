@@ -29707,6 +29707,133 @@ package body Landin.Stages.Checking is
                      return Kept (Got);
                   end;
                end if;
+
+               --  D7981: the float unit's conversion between binary16's
+               --  bits, a `u16`, and an `f32`, or to them from an `f32` or
+               --  `f64`, on a target whose unit has the instruction for
+               --  that pair at this level.
+               if Landin.Configuration.Half_Conversion_Call
+                 (Spellings.all, Of_Tree, Node)
+               then
+                  declare
+                     Widens : constant Boolean :=
+                       Landin.Configuration.Compiler_Member
+                         (Spellings.all, Of_Tree,
+                          Syn.Callee_Of (Of_Tree, Node)) = "widen_half";
+                     Name : constant String :=
+                       (if Widens then "compiler.widen_half"
+                        else "compiler.narrow_half");
+                  begin
+                     if Syn.Argument_Count (Of_Tree, Node) /= 1 then
+                        Bad.Report
+                          (Item    => Bad.Call_Argument_Match,
+                           Source  => Syn.Source_Of (Of_Tree),
+                           Where   => Syn.Where (Of_Tree, Node),
+                           Message => "this call gives "
+                                      & Counted (Syn.Argument_Count
+                                                   (Of_Tree, Node),
+                                                 "argument")
+                                      & " and " & Name & " takes one",
+                           Note    => "D7981: " & Name & " takes one"
+                                      & " argument, the "
+                                      & (if Widens
+                                         then "u16 of a binary16's bits"
+                                         else "f32 or f64 to round")
+                                      & " it converts",
+                           Related => Syn.Origin
+                             (Of_Tree, Syn.Callee_Of (Of_Tree, Node)),
+                           Because => "this builtin",
+                           Into    => Found);
+                        return Kept (Ty.Ill_Typed);
+                     elsif Syn.Recovery_Of (Of_Tree, Node) /= Syn.No_Node
+                     then
+                        Bad.Report
+                          (Item    => Bad.Error_Contract_Violated,
+                           Source  => Syn.Source_Of (Of_Tree),
+                           Where   => Syn.Where
+                             (Of_Tree, Syn.Recovery_Of (Of_Tree, Node)),
+                           Message => "this call cannot fail, so it has no"
+                                      & " error for `else` to handle",
+                           Note    => "[1030]: call-site `else` handles"
+                                      & " only the declared error channel",
+                           Related => Syn.Origin (Of_Tree, Node),
+                           Because => "a value too large becomes an"
+                                      & " infinity, not an error",
+                           Into    => Found);
+                        return Kept (Ty.Ill_Typed);
+                     end if;
+                     declare
+                        Value : constant Syn.Node_Id :=
+                          Syn.Nth_Argument (Of_Tree, Node, 1);
+                        Got : constant Ty.Type_Kind :=
+                          Synthesise (Of_Tree, Value);
+                        Board : constant Landin.Targets.Firmware.Profile :=
+                          Landin.Configuration.Profile
+                            (Configurations (Context).all);
+                     begin
+                        if Got = Ty.Ill_Typed then
+                           return Kept (Ty.Ill_Typed);
+                        elsif (if Widens then Got /= Ty.U16
+                               else Got not in Ty.Float_Name)
+                        then
+                           Bad.Report
+                             (Item    => Bad.Type_Mismatch,
+                              Source  => Syn.Source_Of (Of_Tree),
+                              Where   => Syn.Where (Of_Tree, Value),
+                              Message => Name & " takes "
+                                         & (if Widens
+                                            then "a u16, the bits of a"
+                                                 & " binary16"
+                                            else "an f32 or an f64"),
+                              Note    => "D7981: convert it first, as in "
+                                         & (if Widens
+                                            then "compiler.widen_half"
+                                                 & "(u16(h))"
+                                            else "compiler.narrow_half"
+                                                 & "(f32(n))"),
+                              Related => Syn.Origin
+                                (Of_Tree, Syn.Callee_Of (Of_Tree, Node)),
+                              Because => "this builtin",
+                              Into    => Found);
+                           Landin.Checking.Refuse
+                             (Types.all, Of_Tree, Node);
+                           return Kept (Ty.Ill_Typed);
+                        elsif not Landin.Targets.Capabilities.Half_Conversion
+                          (Facts, Level (Context), Board.Float,
+                           (if Widens then Landin.Targets.Byte_4
+                            else Ty.Storage_Size (Got, Facts)))
+                        then
+                           Bad.Report
+                             (Item    => Bad.Half_Conversion_Unavailable,
+                              Source  => Syn.Source_Of (Of_Tree),
+                              Where   => Syn.Where (Of_Tree, Node),
+                              Message => Landin.Targets.Name (Facts)
+                                         & " has no instruction "
+                                         & (if Widens
+                                            then "widening a binary16"
+                                            else "narrowing an "
+                                                 & (if Got = Ty.F32
+                                                    then "f32"
+                                                    else "f64")
+                                                 & " to a binary16")
+                                         & " at this level, so it has no "
+                                         & Name & " for one",
+                              Note    => "D7981: call reduced."
+                                         & (if Widens then "widen"
+                                            else "half")
+                                         & " from numeric/reduced, which"
+                                         & " converts on every target and"
+                                         & " computes it where the float"
+                                         & " unit cannot",
+                              Into    => Found);
+                           Landin.Checking.Refuse
+                             (Types.all, Of_Tree, Node);
+                           return Kept (Ty.Ill_Typed);
+                        end if;
+                        return Kept (if Widens then Ty.F32 else Ty.U16);
+                     end;
+                  end;
+               end if;
                declare
                   use all type Landin.Memory.Operation;
                   use type Landin.Memory.Ordering;

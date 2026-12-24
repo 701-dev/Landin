@@ -65,6 +65,21 @@ package Landin.Targets.Capabilities is
       return Boolean
      with Pre => Landin.Targets.Levels.Belongs_To (Level, Facts);
 
+   --  D7981: whether `compiler.widen_half` and `compiler.narrow_half`
+   --  between binary16 and a float Width bytes wide are one instruction of
+   --  the target's float unit at Level: arm64's `fcvt`, from and to an
+   --  `f32` or an `f64`, and x86-64's F16C `vcvtph2ps` and `vcvtps2ph` at a
+   --  level with it (x86-64-v3), to and from an `f32` only, since rounding
+   --  an `f64` through an `f32` would round twice.  Every other target
+   --  converts in `numeric/reduced`: Cortex-M, whose half-precision
+   --  instructions would change its firmware images, RISC-V without Zfh,
+   --  Xtensa, WebAssembly and synthetic-32.
+   function Half_Conversion
+     (Facts : Target_Facts; Level : Landin.Targets.Levels.Feature_Level;
+      Unit : Landin.Targets.Firmware.Float_Unit; Width : Scalar_Size)
+      return Boolean
+     with Pre => Landin.Targets.Levels.Belongs_To (Level, Facts);
+
    --  The critical section a program without an atomic access uses
    --  instead, as a refusal names it (D500, D690): the firmware platform
    --  module's, which masks the core's interrupts.  "" on a target with

@@ -2246,6 +2246,9 @@ package body Landin.Backend.Wasm is
                      Arg (1);
                      Op (if Wide then 16#7D# else 16#6B#);
                   end if;
+               when Half_Conversion =>
+                  --  D7981: checking refuses the builtins on wasm32.
+                  raise Compiler_Defect with "a binary16 conversion on wasm32";
                when Square_Root =>
                   Arg (1);
                   Op (if Kind = F32 then 16#91# else 16#9F#);

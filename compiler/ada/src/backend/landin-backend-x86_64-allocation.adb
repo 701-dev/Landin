@@ -2549,7 +2549,7 @@ package body Landin.Backend.X86_64.Allocation is
                    | Landin.IR.Multiply | Landin.IR.Divide
                    | Landin.IR.Square_Root | Landin.IR.Extract_Lane
                    | Landin.IR.Fused_Multiply_Add | Landin.IR.Bit_Cast
-                   | Landin.IR.Negation
+                   | Landin.IR.Negation | Landin.IR.Half_Conversion
                    | Landin.IR.Conversion | Landin.IR.Call
                    | Landin.IR.Indirect_Call);
             end;
@@ -2589,7 +2589,7 @@ package body Landin.Backend.X86_64.Allocation is
                      if Op not in Landin.IR.Store | Landin.IR.Leave
                        | Landin.IR.Add | Landin.IR.Subtract
                        | Landin.IR.Multiply | Landin.IR.Divide
-                       | Landin.IR.Square_Root
+                       | Landin.IR.Square_Root | Landin.IR.Half_Conversion
                        | Landin.IR.Fused_Multiply_Add | Landin.IR.Bit_Cast
                        | Landin.IR.Negation
                        | Landin.IR.Equal_To | Landin.IR.Not_Equal_To

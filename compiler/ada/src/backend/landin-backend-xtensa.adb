@@ -3942,6 +3942,10 @@ package body Landin.Backend.Xtensa is
                   --  D5140: checking refuses the builtin here too.
                   raise Compiler_Defect
                     with "a fused multiply-add on Xtensa, which has none";
+               when Landin.IR.Half_Conversion =>
+                  --  D7981: checking refuses the builtins here too.
+                  raise Compiler_Defect
+                    with "a binary16 conversion on Xtensa, which has none";
                when Landin.IR.Bit_Cast =>
                   --  D5141: Landin.IR.Bit_Casts forms none for Xtensa.
                   raise Compiler_Defect
