@@ -341,6 +341,13 @@ class Pictures(unittest.TestCase):
         with self.assertRaisesRegex(library_costs.Failure, "decodes to pixels"):
             self.inputs()
 
+    def test_libraries_name_packages_not_outputs(self):
+        paths = [Path("/nix/store/abc-libjpeg-turbo-3.1.4.1-bin"),
+                 Path("/nix/store/def-libjpeg-turbo-3.1.4.1-man"), Path("/nix/store/0-zlib-1.3.2")]
+        with mock.patch.object(library_costs, "nix_paths", return_value=paths):
+            self.assertEqual(library_costs.libraries({"reference": {"nix": ["a"]}}),
+                             ["libjpeg-turbo-3.1.4.1", "zlib-1.3.2"])
+
     def test_a_part_without_pictures_makes_nothing(self):
         self.assertEqual(library_costs.picture_inputs({"part": "x"}, Path("/r"), self.root),
                          (None, {}))

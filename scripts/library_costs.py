@@ -467,8 +467,13 @@ def second_references(op: dict) -> list[dict]:
 
 def libraries(part: dict) -> list[str]:
     """The nixpkgs packages, by name and version, PART's reference links."""
-    return sorted({path.name.split("-", 1)[1] for path in
-                   nix_paths(list(part["reference"].get("nix", [])))})
+    found = set()
+    for path in nix_paths(list(part["reference"].get("nix", []))):
+        name = path.name.split("-", 1)[1]
+        for output in ("-bin", "-dev", "-doc", "-man", "-out"):
+            name = name.removesuffix(output)
+        found.add(name)
+    return sorted(found)
 
 
 APPLICATION_GROUPS = {
