@@ -1,0 +1,7 @@
+bad: () -> none =
+    (kind: left(x)) := fetch()
+end bad
+
+reserved: () -> none =
+    (fraction: f, power: from) := split()
+end reserved

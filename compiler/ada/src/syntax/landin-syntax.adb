@@ -842,7 +842,7 @@ package body Landin.Syntax is
    function Run_Binds (Of_Tree : Tree; Id : Node_Id) return Boolean
      is (Run_Length (Of_Tree, Id) > 0
          and then Kind (Of_Tree, Nth_Item (Of_Tree, Id, 1))
-                    = Match_Binding);
+                    in Match_Binding | Match_Arm | Destructuring_Binding);
 
    function Match_Label_Count (Of_Tree : Tree; Id : Node_Id) return Positive
      is (if Run_Binds (Of_Tree, Id) then 1
@@ -953,6 +953,57 @@ package body Landin.Syntax is
 
    function Destructured_Local (Of_Tree : Tree; Id : Node_Id) return Node_Id
      is (Slot (Of_Tree, Id, 1));
+
+   procedure For_Each_Pattern_Binding
+     (Of_Tree     : Tree;
+      Pattern     : Node_Id;
+      Visit       : not null access procedure (Leaf : Node_Id);
+      Visit_Label : access procedure (Label : Node_Id) := null)
+   is
+      procedure Walk (Item : Node_Id);
+
+      procedure Walk (Item : Node_Id) is
+      begin
+         case Kind (Of_Tree, Item) is
+            when Match_Arm =>
+               if Visit_Label /= null then
+                  for Index in 1 .. Match_Label_Count (Of_Tree, Item) loop
+                     Visit_Label (Nth_Match_Label (Of_Tree, Item, Index));
+                  end loop;
+               end if;
+               for Index in 1 .. Match_Binding_Count (Of_Tree, Item) loop
+                  Walk (Nth_Match_Binding (Of_Tree, Item, Index));
+               end loop;
+
+            when Destructuring_Binding =>
+               for Index in 1 .. Destructured_Field_Count (Of_Tree, Item) loop
+                  declare
+                     Field : constant Node_Id :=
+                       Nth_Destructured_Field (Of_Tree, Item, Index);
+                  begin
+                     if Kind (Of_Tree, Field) = Destructured_Field then
+                        declare
+                           Local : constant Node_Id :=
+                             Destructured_Local (Of_Tree, Field);
+                        begin
+                           if Local /= No_Node then
+                              Walk (Local);
+                           end if;
+                        end;
+                     end if;
+                  end;
+               end loop;
+
+            when Match_Binding | Destructured_Name =>
+               Visit (Item);
+
+            when others =>
+               raise Program_Error;
+         end case;
+      end Walk;
+   begin
+      Walk (Pattern);
+   end For_Each_Pattern_Binding;
 
    function Callee_Of (Of_Tree : Tree; Id : Node_Id) return Node_Id
      is (Slot (Of_Tree, Id, 1));

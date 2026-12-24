@@ -1539,6 +1539,38 @@ package body Landin.Stages.Resolution is
          end if;
       end Resolve_Labeled_Application;
 
+      --  A pattern introduces all its leaves in one scope, so a repeated
+      --  name collides even across different nested cases.  No binding in
+      --  an arm can shadow a case label within that pattern.
+      procedure Declare_Pattern
+        (Of_Tree : Syn.Tree;
+         Pattern : Syn.Node_Id;
+         Inside  : Landin.Resolution.Scope_Id;
+         Outer   : Landin.Resolution.Scope_Id);
+
+      procedure Declare_Pattern
+        (Of_Tree : Syn.Tree;
+         Pattern : Syn.Node_Id;
+         Inside  : Landin.Resolution.Scope_Id;
+         Outer   : Landin.Resolution.Scope_Id)
+      is
+         procedure Bind (Leaf : Syn.Node_Id);
+         procedure Resolve_Label (Label : Syn.Node_Id);
+
+         procedure Bind (Leaf : Syn.Node_Id) is
+         begin
+            Declare_One (Of_Tree, Leaf, Inside, Resolve_Declared => False);
+         end Bind;
+
+         procedure Resolve_Label (Label : Syn.Node_Id) is
+         begin
+            Resolve (Of_Tree, Label, Outer);
+         end Resolve_Label;
+      begin
+         Syn.For_Each_Pattern_Binding
+           (Of_Tree, Pattern, Bind'Access, Resolve_Label'Access);
+      end Declare_Pattern;
+
       --  D1260: a scalar or text type reference is looked up as any name
       --  is, so the nearest declaration of its spelling is what it names,
       --  a function or a binding included, and the checker refuses one
@@ -1836,25 +1868,9 @@ package body Landin.Stages.Resolution is
                        Landin.Resolution.Open_Scope
                          (Meanings.all, Landin.Resolution.Block, Inside);
                   begin
-                     for Label in 1 .. Syn.Match_Label_Count (Of_Tree, This)
-                     loop
-                        Resolve
-                          (Of_Tree, Syn.Nth_Match_Label (Of_Tree, This, Label),
-                           Inside);
-                     end loop;
                      Landin.Resolution.Record_Scope
                        (Meanings.all, Of_Tree, Runs, Arm_Scope);
-
-                     for Binding in
-                       1 .. Syn.Match_Binding_Count (Of_Tree, This)
-                     loop
-                        Declare_One
-                          (Of_Tree,
-                           Syn.Nth_Match_Binding
-                             (Of_Tree, This, Binding),
-                           Arm_Scope);
-                     end loop;
-
+                     Declare_Pattern (Of_Tree, This, Arm_Scope, Inside);
                      Walk_Block (Of_Tree, Runs, Arm_Scope);
                   end;
                end loop;
@@ -2416,27 +2432,7 @@ package body Landin.Stages.Resolution is
                      Resolve
                        (Of_Tree, Syn.Destructured_Value (Of_Tree, Item),
                         Inside);
-                     for Position in
-                       1 .. Syn.Destructured_Field_Count (Of_Tree, Item)
-                     loop
-                        declare
-                           Field : constant Syn.Node_Id :=
-                             Syn.Nth_Destructured_Field
-                               (Of_Tree, Item, Position);
-                        begin
-                           if Syn.Kind (Of_Tree, Field)
-                                = Syn.Destructured_Field
-                             and then Syn.Destructured_Local
-                               (Of_Tree, Field) /= Syn.No_Node
-                           then
-                              Declare_One
-                                (Of_Tree,
-                                 Syn.Destructured_Local (Of_Tree, Field),
-                                 Inside,
-                                 Resolve_Declared => False);
-                           end if;
-                        end;
-                     end loop;
+                     Declare_Pattern (Of_Tree, Item, Inside, Inside);
 
                   when others =>
                      Resolve (Of_Tree, Item, Inside);

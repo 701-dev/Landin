@@ -1110,9 +1110,10 @@ For a case declared as `pair: (first: u8, second: bool)`, the construction
 
 ### L0311
 
-A match names one case twice [1210]: a variant case, an atom of a set or a
-pointer union's case, twice in one arm or once in each of two (D405). Keep
-one label and delete the other.
+Two patterns cover the same case path [1210]. A variant case may occur
+in several arms when their nested tests are disjoint (D7739). Narrow the
+broader pattern or remove the redundant arm. For a repeated atom or pointer
+union case, keep one label and delete the other (D405).
 
 ### L0312
 

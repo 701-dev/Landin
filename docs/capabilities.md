@@ -944,7 +944,9 @@ put back when a rename fails, `--check`
   about 22 bytes of Cortex-M0 code an atom of the set (D4218-D4221).
 - **Matching and places.** A match's `_ (rest):` arm binds the atoms no
   other arm named, and `ptr (sink p):` consumes the matched place.
-  Destructured results are local places, and an assignment on every edge
+  Field bindings can take apart nested structs. Variant arms can test
+  inner tags and bind writable leaves, with overlap and missing paths
+  checked across arms (D7739). Destructured results are local places, and an assignment on every edge
   leaving a loop holds after it. An `inout` payload binding needs a
   writable matched value (D1085), and a loop may replace a variant beside
   the match that reads its payload (D1112). A whole array parameter or
@@ -1446,6 +1448,12 @@ module, and no `core` module is in an import cycle or reaches half of
   copies of it (on RV32, Ed25519 signing at none/off is a recorded lane
   limit). See the [examples](library.md#coresha2)
   and [verification limits](crypto-verification.md).
+- **Board cryptography.** [Explicit providers](library.md#corecryptoport)
+  select SHA-256, caller-key HMAC-SHA-256, AES block encryption, integer
+  multiplication and P-256 point checks. The [physical results](crypto-verification.md#board-peripherals)
+  identify the hardware and fallback paths. On the ESP32-S3, C3 and C5
+  they include the dedicated HMAC engine with a public test key in
+  eFuse.
 - **TLS streams.** [core/tls](library.md#coretls) connects and accepts
   server-authenticated TLS 1.3 over caller-supplied readers and writers.
   Both roles require fresh entropy and one agreed ALPN protocol. The
@@ -1522,6 +1530,7 @@ providers are `core/io/fake`'s, each named for what it fakes.
 | [HTTP/2](library.md#hostedhttp2), in `hosted/http2` | TLS negotiation, HPACK, eight concurrent streams and per-stream and connection flow control | both roles against hyper-h2, stalled streams and malformed frames |
 | [HTTPS](library.md#hostedhttps), in `hosted/https` | HTTP/1.1 over TLS 1.3, DNS name verification, one origin per client connection and sequential reuse | blocking and event providers against OpenSSL and GnuTLS |
 | [HTTP/1.1](library.md#hostedhttp), in `hosted/http` | client and server on connected streams, pipelining, keep-alive, fixed-length, chunked and close-delimited bodies, bounded heads, strict framing checks, method and path routing, streaming multipart uploads, WebSocket server upgrades and bounded server-sent events | `io.memory` with short reads and writes, [streaming fixture](../compiler/tests/fixtures/runtime/http-socket/main.ldn) for frame checks and enqueue during flush, [Firefox peer](../compiler/tests/http/browser.py) for fragmentation, controls and event replay |
+| Classical CAN, in [`core/can`](library.md#corecan) | A device concept for standard and extended frames, acceptance filters, controller state and restart. | Two simulated nodes exercise arbitration, retry, filtering and recovery after injected bus-off. Physical bus comparison remains open. |
 | Bluetooth LE, in [`core/ble`](library.md#coreble) | Scan legacy advertising reports and subscribe to a characteristic by 16-bit UUID over a supplied ATT bearer. | Controller replay and a [BlueZ software peer](../compiler/tests/ble/README.md) exercise disconnect and resubscription with changed handles. |
 | USB serial, in `core/cdc` | Full-speed enumeration, configuration and CDC ACM line controls. A [Pico RAM console](../environments/boards/rp2040/README.md#usb-console) echoes bulk packets on Linux across a reconnect. | Control replay covers truncated descriptors, interrupted writes, invalid requests and bus reset. |
 | freestanding Ethernet, in `core/net/ethernet` | One pair of stations sends and receives UDP over unfragmented IPv4 in caller-owned Ethernet II frames. ARP resolves a neighbour, DHCPv4 acquires a lease and an active TCP opener retains one segment of up to 256 bytes. | The Pico exchanges UDP frames over UART. A hosted peer checks lease expiry, stream retransmission, duplicate delivery and sequence wrap. |

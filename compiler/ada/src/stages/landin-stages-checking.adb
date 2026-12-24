@@ -19173,6 +19173,35 @@ package body Landin.Stages.Checking is
            (Syn.Source_Of (Of_Tree), Syn.Anchor (Of_Tree, Where), Offered);
       end Fields_Near;
 
+      procedure Report_Unknown_Field
+        (Of_Tree : Syn.Tree;
+         Node    : Syn.Node_Id;
+         Wrote   : Landin.Checking.Nominal_Type_Id;
+         Shape   : Landin.Checking.Signature_Id :=
+           Landin.Checking.No_Signature);
+
+      procedure Report_Unknown_Field
+        (Of_Tree : Syn.Tree;
+         Node    : Syn.Node_Id;
+         Wrote   : Landin.Checking.Nominal_Type_Id;
+         Shape   : Landin.Checking.Signature_Id :=
+           Landin.Checking.No_Signature) is
+      begin
+         Bad.Report
+           (Item    => Bad.Unresolved_Field,
+            Source  => Syn.Source_Of (Of_Tree),
+            Where   => Syn.Anchor (Of_Tree, Node),
+            Message => "this struct has no field called `"
+                       & Spelled (Syn.Name (Of_Tree, Node))
+                       & "`",
+            Note    => "[0750]: a struct has the fields it"
+                       & " was declared with, and no others",
+            Fixes   => Fields_Near
+              (Of_Tree, Node, Syn.Name (Of_Tree, Node),
+               Wrote => Wrote, Shape => Shape),
+            Into    => Found);
+      end Report_Unknown_Field;
+
       function Result_Field_At
         (Shape : Landin.Checking.Signature_Id;
          Named : Landin.Source.Names.Name_Id) return Natural
@@ -26784,15 +26813,11 @@ package body Landin.Stages.Checking is
          declare
             From : constant Syn.Node_Id := Syn.Target_Of (Of_Tree, Node);
          begin
-            --  D126: the variant part may sit below however many
-            --  selections [0420] composed, so what this asks is whether
-            --  the chain starts at a bound name and not how long it is.
-            if not Chain_Starts_At_A_Name (Of_Tree, From) then
-               return False;
-            end if;
-
             declare
-               Held : constant Ty.Type_Kind := Selected_From (Of_Tree, From);
+               Held : constant Ty.Type_Kind :=
+                 (if Chain_Starts_At_A_Name (Of_Tree, From)
+                  then Selected_From (Of_Tree, From)
+                  else Synthesise (Of_Tree, From));
             begin
                if Held /= Ty.Aggregate then
                   return False;
@@ -26806,6 +26831,8 @@ package body Landin.Stages.Checking is
                      else Field_At (Wrote, Syn.Name (Of_Tree, Node)));
                begin
                   if Which = 0
+                    or else Representation_Is_Private
+                      (Wrote, Syn.Source_Of (Of_Tree))
                     or else not Landin.Checking.Has_Layout (Types.all, Wrote)
                     or else Landin.Checking.Field_Kind_Of
                       (Types.all, Wrote, Which)
@@ -28354,19 +28381,7 @@ package body Landin.Stages.Checking is
                      end if;
 
                      if Which = 0 then
-                        Bad.Report
-                          (Item    => Bad.Unresolved_Field,
-                           Source  => Syn.Source_Of (Of_Tree),
-                           Where   => Syn.Anchor (Of_Tree, Node),
-                           Message => "this struct has no field called `"
-                                      & Spelled (Syn.Name (Of_Tree, Node))
-                                      & "`",
-                           Note    => "[0750]: a struct has the fields it"
-                                      & " was declared with, and no others",
-                           Fixes   => Fields_Near
-                             (Of_Tree, Node, Syn.Name (Of_Tree, Node),
-                              Wrote => Wrote, Shape => Shape),
-                           Into    => Found);
+                        Report_Unknown_Field (Of_Tree, Node, Wrote, Shape);
                         return Kept (Ty.Ill_Typed);
                      end if;
 
@@ -34121,6 +34136,361 @@ package body Landin.Stages.Checking is
          end if;
       end Check_Array_Repetition;
 
+      --  A row constrains just the tags it names. Paths are sequences
+      --  of payload and field numbers, independent of local spellings
+      --  and the written order of fields.
+      package Paths renames Ada.Strings.Unbounded;
+      type Tag_Test is record
+         Path : Paths.Unbounded_String;
+         Owner : Landin.Checking.Nominal_Type_Id;
+         Field, Which : Positive;
+         Label : Syn.Node_Id;
+      end record;
+      package Tag_Lists is new Ada.Containers.Vectors (Positive, Tag_Test);
+
+      procedure Reject_Leaves (Of_Tree : Syn.Tree; Pattern : Syn.Node_Id);
+
+      procedure Reject_Leaves (Of_Tree : Syn.Tree; Pattern : Syn.Node_Id) is
+         procedure Reject (Leaf : Syn.Node_Id);
+         procedure Reject (Leaf : Syn.Node_Id) is
+            Id : constant Res.Declaration_Id :=
+              Declaration_At (Syn.Source_Of (Of_Tree), Leaf);
+         begin
+            Landin.Checking.Settle (Types.all, Id, Ty.Ill_Typed);
+            Landin.Checking.Refuse (Types.all, Of_Tree, Leaf);
+         end Reject;
+      begin
+         Syn.For_Each_Pattern_Binding (Of_Tree, Pattern, Reject'Access);
+      end Reject_Leaves;
+
+      function Contains_Leaf
+        (Tree : Syn.Tree; Pattern, Leaf : Syn.Node_Id) return Boolean;
+
+      function Contains_Leaf
+        (Tree : Syn.Tree; Pattern, Leaf : Syn.Node_Id) return Boolean
+      is
+         Seen : Boolean := False;
+         procedure Look (Item : Syn.Node_Id);
+         procedure Look (Item : Syn.Node_Id) is
+         begin
+            Seen := Seen or else Item = Leaf;
+         end Look;
+      begin
+         Syn.For_Each_Pattern_Binding (Tree, Pattern, Look'Access);
+         return Seen;
+      end Contains_Leaf;
+
+      procedure Bind_Pattern
+        (Of_Tree : Syn.Tree;
+         Binding : Syn.Node_Id;
+         Shape : Landin.Checking.Field_Shape;
+         Tests : in out Tag_Lists.Vector;
+         Path : String;
+         Context : Syn.Node_Id;
+         Context_Label : String;
+         Owner : Landin.Checking.Nominal_Type_Id :=
+           Landin.Checking.No_Nominal_Type;
+         Field : Natural := 0);
+
+      procedure Bind_Pattern
+        (Of_Tree : Syn.Tree;
+         Binding : Syn.Node_Id;
+         Shape : Landin.Checking.Field_Shape;
+         Tests : in out Tag_Lists.Vector;
+         Path : String;
+         Context : Syn.Node_Id;
+         Context_Label : String;
+         Owner : Landin.Checking.Nominal_Type_Id :=
+           Landin.Checking.No_Nominal_Type;
+         Field : Natural := 0)
+      is
+         package C renames Landin.Checking;
+         procedure Error (Site : Syn.Node_Id; Message : String);
+         procedure Error (Site : Syn.Node_Id; Message : String) is
+         begin
+            Bad.Report
+              (Item => Bad.Match_Arm_Form,
+               Source => Syn.Source_Of (Of_Tree),
+               Where => Syn.Where (Of_Tree, Site),
+               Message => Message,
+               Note => "select distinct addressable fields by name and"
+                 & " bind each case's payload in declaration order",
+               --  A refusal of the whole pattern names what encloses
+               --  it, never the refused span a second time (D1251).
+               Related => Syn.Origin
+                 (Of_Tree, (if Site = Binding then Context else Binding)),
+               Because =>
+                 (if Site = Binding then Context_Label else "this pattern"),
+               Into => Found);
+         end Error;
+      begin
+         if Syn.Kind (Of_Tree, Binding) = Syn.Destructuring_Binding then
+            if Shape.Kind /= C.Aggregate_Field
+              or else Shape.Nominal = C.No_Nominal_Type
+              or else not C.Has_Layout (Types.all, Shape.Nominal)
+            then
+               Error (Binding, "a field pattern needs a struct");
+               Reject_Leaves (Of_Tree, Binding);
+               return;
+            elsif Representation_Is_Private
+              (Shape.Nominal, Syn.Source_Of (Of_Tree))
+            then
+               Error (Binding, "this struct's fields are private to"
+                      & " its module");
+               Reject_Leaves (Of_Tree, Binding);
+               return;
+            elsif C.Layout_Of (Types.all, Shape.Nominal)
+              = Landin.Layouts.C_Packed
+            then
+               Error (Binding, "a field pattern cannot bind fields of"
+                      & " a `layout(c, packed)` struct");
+               Reject_Leaves (Of_Tree, Binding);
+               return;
+            end if;
+            C.Note_Nominal (Types.all, Of_Tree, Binding, Shape.Nominal);
+            declare
+               Seen : array
+                 (0 .. C.Layout_Field_Count (Types.all, Shape.Nominal))
+                 of Boolean := [others => False];
+            begin
+               for I in 1 .. Syn.Destructured_Field_Count (Of_Tree, Binding)
+               loop
+                  declare
+                     F : constant Syn.Node_Id :=
+                       Syn.Nth_Destructured_Field (Of_Tree, Binding, I);
+                     Ignore : constant Boolean :=
+                       Syn.Kind (Of_Tree, F) = Syn.Result_Wildcard;
+                     Local : constant Syn.Node_Id :=
+                       (if Ignore then Syn.No_Node
+                        else Syn.Destructured_Local (Of_Tree, F));
+                     Index : constant Natural :=
+                       (if Ignore then 0
+                        else Field_At (Shape.Nominal, Syn.Name (Of_Tree, F)));
+                  begin
+                     if not Ignore and then Index = 0 then
+                        Report_Unknown_Field (Of_Tree, F, Shape.Nominal);
+                     elsif Seen (Index) then
+                        Error (F, "this field is selected twice");
+                     else
+                        Seen (Index) := True;
+                        if not Ignore then
+                           C.Note_Field (Types.all, Of_Tree, F, Index);
+                           if Local /= Syn.No_Node then
+                              Bind_Pattern
+                                (Of_Tree, Local,
+                                 C.Field_Shape_Of
+                                   (Types.all, Shape.Nominal, Index),
+                                 Tests, Path & Index'Image,
+                                 Binding, "the enclosing pattern",
+                                 Shape.Nominal, Index);
+                           end if;
+                        end if;
+                        goto Next_Field;
+                     end if;
+                     if Local /= Syn.No_Node then
+                        Reject_Leaves (Of_Tree, Local);
+                     end if;
+                     <<Next_Field>>
+                  end;
+               end loop;
+            end;
+         elsif Syn.Kind (Of_Tree, Binding) = Syn.Match_Arm
+           and then Shape.Kind = C.Variant_Field
+         then
+            declare
+               Label : constant Syn.Node_Id :=
+                 Syn.Match_Pattern (Of_Tree, Binding);
+               Decl : constant Res.Declaration_Id :=
+                 Template_Declaration (Owner);
+               Tree : constant not null access constant Syn.Tree :=
+                 Tree_For (Res.Source_Of (Meanings.all, Decl));
+               Part : constant Syn.Node_Id :=
+                 Syn.Nth_Field
+                   (Tree.all, Syn.Declared_Type
+                      (Tree.all, Res.Node_Of (Meanings.all, Decl)), Field);
+               Given : constant Natural :=
+                 Syn.Match_Binding_Count (Of_Tree, Binding);
+            begin
+               if Res.Verdict_Of (Meanings.all, Of_Tree, Label) = Res.Bound
+               then
+                  declare
+                     Id : constant Res.Declaration_Id :=
+                       Res.Bound_To (Meanings.all, Of_Tree, Label);
+                  begin
+                     for K in 1 .. Shape.Cases loop
+                        if Res.Source_Of (Meanings.all, Id)
+                          = Syn.Source_Of (Tree.all)
+                          and then Res.Node_Of (Meanings.all, Id)
+                            = Syn.Nth_Case (Tree.all, Part, K)
+                        then
+                           declare
+                              Expected : constant Natural :=
+                                C.Variant_Case_Field_Count
+                                  (Types.all, Owner, Field, K);
+                           begin
+                              if Given /= 0 and then Given /= Expected then
+                                 Error
+                                   (Label, "this case has" & Expected'Image
+                                    & " payload fields, but the pattern"
+                                    & " binds" & Given'Image);
+                                 Reject_Leaves (Of_Tree, Binding);
+                                 return;
+                              end if;
+                           end;
+                           C.Note (Types.all, Of_Tree, Label, Ty.Not_Typed);
+                           C.Note_Field (Types.all, Of_Tree, Label, K);
+                           Tests.Append
+                             (Tag_Test'(Paths.To_Unbounded_String (Path),
+                                        Owner, Field, K, Label));
+                           for P in 1 .. Given loop
+                              Bind_Pattern
+                                (Of_Tree,
+                                 Syn.Nth_Match_Binding (Of_Tree, Binding, P),
+                                 C.Nth_Variant_Case_Field
+                                   (Types.all, Owner, Field, K, P),
+                                 Tests, Path & K'Image & P'Image,
+                                 Binding, "the enclosing pattern");
+                           end loop;
+                           return;
+                        end if;
+                     end loop;
+                  end;
+               end if;
+               Error (Label, "this case does not belong to field `"
+                      & Spelled (Syn.Name (Tree.all, Part)) & "`");
+               Reject_Leaves (Of_Tree, Binding);
+            end;
+         elsif Syn.Kind (Of_Tree, Binding) = Syn.Match_Arm
+           or else Shape.Kind = C.Variant_Field
+           or else Shape.Packing.Bits /= 0
+         then
+            Error
+              (Binding,
+               (if Shape.Kind = C.Variant_Field
+                then "use `match` to test a case of this variant field"
+                elsif Syn.Kind (Of_Tree, Binding) = Syn.Match_Arm
+                then "a case pattern needs a variant field"
+                else "a packed bit field has no address to bind"));
+            Reject_Leaves (Of_Tree, Binding);
+         else
+            declare
+               Id : constant Res.Declaration_Id :=
+                 Declaration_At (Syn.Source_Of (Of_Tree), Binding);
+            begin
+               case Shape.Kind is
+                  when Landin.Checking.Scalar_Field =>
+                     if Shape.Atoms /=
+                          Landin.Checking.No_Atom_Set
+                     then
+                        Landin.Checking.Settle
+                          (Types.all, Id, Ty.Atom_Value);
+                        Landin.Checking.Note
+                          (Types.all, Of_Tree, Binding,
+                           Ty.Atom_Value);
+                        Landin.Checking.Note_Atom_Set
+                          (Types.all, Id, Shape.Atoms);
+                        Landin.Checking.Note_Atom_Set
+                          (Types.all, Of_Tree, Binding,
+                           Shape.Atoms);
+                     elsif Shape.Signature /=
+                          Landin.Checking.No_Signature
+                     then
+                        Landin.Checking.Settle
+                          (Types.all, Id,
+                           Ty.Function_Value);
+                        Landin.Checking.Note
+                          (Types.all, Of_Tree, Binding,
+                           Ty.Function_Value);
+                        Landin.Checking.Note_Signature
+                          (Types.all, Id, Shape.Signature);
+                        Landin.Checking.Note_Signature
+                          (Types.all, Of_Tree, Binding,
+                           Shape.Signature);
+                     else
+                        Landin.Checking.Settle
+                          (Types.all, Id, Shape.Element);
+                        Landin.Checking.Note
+                          (Types.all, Of_Tree, Binding,
+                           Shape.Element);
+                     end if;
+
+                  when Landin.Checking.Reference_Field =>
+                     declare
+                        Descriptor : constant
+                          Landin.Checking
+                            .Reference_Descriptor :=
+                              Landin.Checking.Descriptor_Of
+                                (Types.all, Shape.Reference);
+                        Kind : constant Ty.Type_Kind :=
+                          Descriptor.Kind;
+                     begin
+                        Landin.Checking.Settle
+                          (Types.all, Id, Kind);
+                        Landin.Checking.Note
+                          (Types.all, Of_Tree, Binding,
+                           Kind);
+                        Landin.Checking.Note_Reference
+                          (Types.all, Id, Shape.Reference);
+                        Landin.Checking.Note_Reference
+                          (Types.all, Of_Tree, Binding,
+                           Shape.Reference);
+                        if Kind = Ty.Any_Value then
+                           Landin.Checking.Note_Any_Concept
+                             (Types.all, Id,
+                              Descriptor.Concept);
+                           Landin.Checking.Note_Any_Concept
+                             (Types.all, Of_Tree, Binding,
+                              Descriptor.Concept);
+                        end if;
+                     end;
+                  when Landin.Checking.Fixed_Array_Field =>
+                     Landin.Checking.Settle
+                       (Types.all, Id, Ty.Fixed_Array);
+                     Landin.Checking.Note
+                       (Types.all, Of_Tree, Binding,
+                        Ty.Fixed_Array);
+                     declare
+                        Item : constant Type_Descriptor :=
+                          Shape_Descriptor (Shape);
+                     begin
+                        Landin.Checking.Note_Array
+                          (Types.all, Id,
+                           Item.Length, Item.Element,
+                           Shape => Item.Element_Shape);
+                        Landin.Checking
+                          .Note_Array_Element_Nominal
+                            (Types.all, Id,
+                             Item.Element_Nominal);
+                        Note_Array_Shape
+                          (Of_Tree, Binding, Shape);
+                     end;
+
+                  when Landin.Checking.Aggregate_Field =>
+                     --  D120: the alias names the whole
+                     --  payload struct, so it carries
+                     --  [0710]'s identity and its fields
+                     --  are reached as any struct's are.
+                     Landin.Checking.Settle
+                       (Types.all, Id, Ty.Aggregate);
+                     Landin.Checking.Note_Nominal
+                       (Types.all, Id,
+                        Shape.Nominal);
+                     Landin.Checking.Note
+                       (Types.all, Of_Tree, Binding,
+                        Ty.Aggregate);
+                     Landin.Checking.Note_Nominal
+                       (Types.all, Of_Tree, Binding,
+                        Shape.Nominal);
+
+                  when Landin.Checking.Variant_Field =>
+                     raise Landin.Compiler_Defect with
+                       "a variant payload reached a"
+                       & " match binding";
+               end case;
+            end;
+         end if;
+      end Bind_Pattern;
+
       --  D77: matching is contextual to one directly selected variant
       --  part.  Case identity comes from resolution, while declaration
       --  order supplies the tag number shared with D76 and lowering.
@@ -34259,17 +34629,7 @@ package body Landin.Stages.Checking is
 
          procedure Refuse_Bindings (Arm : Syn.Node_Id) is
          begin
-            for Position in 1 .. Syn.Match_Binding_Count (Of_Tree, Arm)
-            loop
-               declare
-                  Binding : constant Syn.Node_Id :=
-                    Syn.Nth_Match_Binding (Of_Tree, Arm, Position);
-                  Id : constant Res.Declaration_Id := Binding_Id (Binding);
-               begin
-                  Landin.Checking.Settle (Types.all, Id, Ty.Ill_Typed);
-                  Landin.Checking.Refuse (Types.all, Of_Tree, Binding);
-               end;
-            end loop;
+            Reject_Leaves (Of_Tree, Arm);
          end Refuse_Bindings;
       begin
          --  Header diagnostics and binding descriptors are produced once
@@ -34371,7 +34731,13 @@ package body Landin.Stages.Checking is
                            Saw_Present := Pattern;
                            Landin.Checking.Note
                              (Types.all, Of_Tree, Pattern, Ty.Not_Typed);
-                           if Syn.Match_Binding_Count (Of_Tree, Arm) > 1 then
+                           if Syn.Match_Binding_Count (Of_Tree, Arm) > 1
+                             or else
+                               (Syn.Match_Binding_Count (Of_Tree, Arm) = 1
+                                and then Syn.Kind
+                                  (Of_Tree, Syn.Nth_Match_Binding
+                                     (Of_Tree, Arm, 1)) /= Syn.Match_Binding)
+                           then
                               Bad.Report
                                 (Item    => Bad.Match_Arm_Form,
                                  Source  => Syn.Source_Of (Of_Tree),
@@ -34597,6 +34963,7 @@ package body Landin.Stages.Checking is
                   Count : Natural := 0;
                begin
                   if Syn.Match_Binding_Count (Of_Tree, Arm) > 1
+                    or else Syn.Kind (Of_Tree, Binding) /= Syn.Match_Binding
                     or else Syn.Convention_Of (Of_Tree, Binding)
                       /= Syn.Implicit_In
                   then
@@ -34963,6 +35330,117 @@ package body Landin.Stages.Checking is
               (Body_Tree.all, Part);
             type Node_List is array (Positive range <>) of Syn.Node_Id;
             First : Node_List (1 .. Count) := [others => Syn.No_Node];
+            type Row is record
+               Label : Syn.Node_Id;
+               Outer : Positive;
+               Tests : Tag_Lists.Vector;
+            end record;
+            package Rows is new Ada.Containers.Vectors (Positive, Row);
+            Matrix : Rows.Vector;
+
+            function Overlaps (A, B : Row) return Boolean;
+            function Overlaps (A, B : Row) return Boolean is
+               use type Paths.Unbounded_String;
+            begin
+               for X of A.Tests loop
+                  for Y of B.Tests loop
+                     if X.Path = Y.Path and then X.Which /= Y.Which then
+                        return False;
+                     end if;
+                  end loop;
+               end loop;
+               return True;
+            end Overlaps;
+
+            --  Both rows match the union of their tag constraints.
+            --  A broad arm may come first or last, so include tests
+            --  unique to either arm in the path we report.
+            function Overlap_Path (A, B : Row) return String;
+            function Overlap_Path (A, B : Row) return String is
+               use type Paths.Unbounded_String;
+               Path : Paths.Unbounded_String := Paths.To_Unbounded_String
+                 (Spelled (Syn.Name (Of_Tree, A.Label)));
+            begin
+               for X of A.Tests loop
+                  Paths.Append (Path, "." & Spelled
+                    (Syn.Name (Of_Tree, X.Label)));
+               end loop;
+               for Y of B.Tests loop
+                  if (for all X of A.Tests => X.Path /= Y.Path) then
+                     Paths.Append (Path, "." & Spelled
+                       (Syn.Name (Of_Tree, Y.Label)));
+                  end if;
+               end loop;
+               return Paths.To_String (Path);
+            end Overlap_Path;
+
+            --  Split only on a tag actually tested by a remaining row.
+            --  An unconstrained row covers the entire remaining product.
+            function Missing_Path
+              (Active : Rows.Vector; Prefix : String) return String;
+            function Missing_Path
+              (Active : Rows.Vector; Prefix : String) return String
+            is
+               use type Paths.Unbounded_String;
+            begin
+               if Active.Is_Empty then
+                  return Prefix;
+               end if;
+               for R of Active loop
+                  if R.Tests.Is_Empty then
+                     return "";
+                  end if;
+               end loop;
+               declare
+                  Test : constant Tag_Test :=
+                    Active.First_Element.Tests.First_Element;
+                  Decl : constant Res.Declaration_Id :=
+                    Template_Declaration (Test.Owner);
+                  Tree : constant not null access constant Syn.Tree :=
+                    Tree_For (Res.Source_Of (Meanings.all, Decl));
+                  Tag : constant Syn.Node_Id :=
+                    Syn.Nth_Field
+                      (Tree.all, Syn.Declared_Type
+                         (Tree.all, Res.Node_Of (Meanings.all, Decl)),
+                       Test.Field);
+               begin
+                  for K in 1 .. Syn.Case_Count (Tree.all, Tag) loop
+                     declare
+                        Next : Rows.Vector;
+                     begin
+                        for R of Active loop
+                           declare
+                              Copy : Row := R;
+                              Keep : Boolean := True;
+                           begin
+                              for I in 1 .. R.Tests.Last_Index loop
+                                 if R.Tests (I).Path = Test.Path then
+                                    Keep := R.Tests (I).Which = K;
+                                    Copy.Tests.Delete (I);
+                                    exit;
+                                 end if;
+                              end loop;
+                              if Keep then
+                                 Next.Append (Copy);
+                              end if;
+                           end;
+                        end loop;
+                        declare
+                           Gap : constant String :=
+                             Missing_Path
+                               (Next, Prefix & "." & Spelled
+                                  (Syn.Name (Tree.all, Syn.Nth_Case
+                                     (Tree.all, Tag, K))));
+                        begin
+                           if Gap /= "" then
+                              return Gap;
+                           end if;
+                        end;
+                     end;
+                  end loop;
+               end;
+               return "";
+            end Missing_Path;
             --  D77 takes no `_` arm on a variant part; the first one
             --  written is refused once, naming the cases it was to cover,
             --  and the missing-case reports it stands for are not made.
@@ -35050,22 +35528,10 @@ package body Landin.Stages.Checking is
                      Landin.Checking.Refuse
                        (Types.all, Of_Tree, Pattern);
                      Refuse_Bindings (Arm);
-                  elsif First (Which) /= Syn.No_Node then
-                     Bad.Report
-                       (Item    => Bad.Variant_Case_Named_Twice,
-                        Source  => Syn.Source_Of (Of_Tree),
-                        Where   => Syn.Where (Of_Tree, Pattern),
-                        Message => "this variant case is matched twice",
-                        Note    => "D77: an exhaustive match names each"
-                                   & " case exactly once",
-                        Related => Syn.Origin (Of_Tree, First (Which)),
-                        Because => "first matched here",
-                        Into    => Found);
-                     Landin.Checking.Refuse
-                       (Types.all, Of_Tree, Pattern);
-                     Refuse_Bindings (Arm);
                   else
-                     First (Which) := Pattern;
+                     if First (Which) = Syn.No_Node then
+                        First (Which) := Pattern;
+                     end if;
                      Landin.Checking.Note
                        (Types.all, Of_Tree, Pattern, Ty.Not_Typed);
                      Landin.Checking.Note_Field
@@ -35077,6 +35543,8 @@ package body Landin.Stages.Checking is
                             (Types.all, Wrote, Field, Which);
                         Given : constant Natural :=
                           Syn.Match_Binding_Count (Of_Tree, Arm);
+                        Current : Row :=
+                          (Pattern, Which, Tag_Lists.Empty_Vector);
                      begin
                         if Given /= 0 and then Given /= Expected then
                            Bad.Report
@@ -35099,129 +35567,44 @@ package body Landin.Stages.Checking is
                                  Binding : constant Syn.Node_Id :=
                                    Syn.Nth_Match_Binding
                                      (Of_Tree, Arm, Payload);
-                                 Id : constant Res.Declaration_Id :=
-                                   Binding_Id (Binding);
-                                 Shape : constant
-                                   Landin.Checking.Field_Shape :=
-                                     Landin.Checking.Nth_Variant_Case_Field
-                                       (Types.all, Wrote, Field, Which,
-                                        Payload);
                               begin
-                                 Refuse_Sink_Binding (Binding);
-                                 Refuse_Read_Only_Subject (Binding);
-                                 case Shape.Kind is
-                                    when Landin.Checking.Scalar_Field =>
-                                       if Shape.Atoms /=
-                                            Landin.Checking.No_Atom_Set
-                                       then
-                                          Landin.Checking.Settle
-                                            (Types.all, Id, Ty.Atom_Value);
-                                          Landin.Checking.Note
-                                            (Types.all, Of_Tree, Binding,
-                                             Ty.Atom_Value);
-                                          Landin.Checking.Note_Atom_Set
-                                            (Types.all, Id, Shape.Atoms);
-                                          Landin.Checking.Note_Atom_Set
-                                            (Types.all, Of_Tree, Binding,
-                                             Shape.Atoms);
-                                       elsif Shape.Signature /=
-                                            Landin.Checking.No_Signature
-                                       then
-                                          Landin.Checking.Settle
-                                            (Types.all, Id,
-                                             Ty.Function_Value);
-                                          Landin.Checking.Note
-                                            (Types.all, Of_Tree, Binding,
-                                             Ty.Function_Value);
-                                          Landin.Checking.Note_Signature
-                                            (Types.all, Id, Shape.Signature);
-                                          Landin.Checking.Note_Signature
-                                            (Types.all, Of_Tree, Binding,
-                                             Shape.Signature);
-                                       else
-                                          Landin.Checking.Settle
-                                            (Types.all, Id, Shape.Element);
-                                          Landin.Checking.Note
-                                            (Types.all, Of_Tree, Binding,
-                                             Shape.Element);
-                                       end if;
-
-                                    when Landin.Checking.Reference_Field =>
-                                       declare
-                                          Descriptor : constant
-                                            Landin.Checking
-                                              .Reference_Descriptor :=
-                                                Landin.Checking.Descriptor_Of
-                                                  (Types.all, Shape.Reference);
-                                          Kind : constant Ty.Type_Kind :=
-                                            Descriptor.Kind;
-                                       begin
-                                          Landin.Checking.Settle
-                                            (Types.all, Id, Kind);
-                                          Landin.Checking.Note
-                                            (Types.all, Of_Tree, Binding,
-                                             Kind);
-                                          Landin.Checking.Note_Reference
-                                            (Types.all, Id, Shape.Reference);
-                                          Landin.Checking.Note_Reference
-                                            (Types.all, Of_Tree, Binding,
-                                             Shape.Reference);
-                                          if Kind = Ty.Any_Value then
-                                             Landin.Checking.Note_Any_Concept
-                                               (Types.all, Id,
-                                                Descriptor.Concept);
-                                             Landin.Checking.Note_Any_Concept
-                                               (Types.all, Of_Tree, Binding,
-                                                Descriptor.Concept);
-                                          end if;
-                                       end;
-                                    when Landin.Checking.Fixed_Array_Field =>
-                                       Landin.Checking.Settle
-                                         (Types.all, Id, Ty.Fixed_Array);
-                                       Landin.Checking.Note
-                                         (Types.all, Of_Tree, Binding,
-                                          Ty.Fixed_Array);
-                                       declare
-                                          Item : constant Type_Descriptor :=
-                                            Shape_Descriptor (Shape);
-                                       begin
-                                          Landin.Checking.Note_Array
-                                            (Types.all, Id,
-                                             Item.Length, Item.Element,
-                                             Shape => Item.Element_Shape);
-                                          Landin.Checking
-                                            .Note_Array_Element_Nominal
-                                              (Types.all, Id,
-                                               Item.Element_Nominal);
-                                          Note_Array_Shape
-                                            (Of_Tree, Binding, Shape);
-                                       end;
-
-                                    when Landin.Checking.Aggregate_Field =>
-                                       --  D120: the alias names the whole
-                                       --  payload struct, so it carries
-                                       --  [0710]'s identity and its fields
-                                       --  are reached as any struct's are.
-                                       Landin.Checking.Settle
-                                         (Types.all, Id, Ty.Aggregate);
-                                       Landin.Checking.Note_Nominal
-                                         (Types.all, Id,
-                                          Shape.Nominal);
-                                       Landin.Checking.Note
-                                         (Types.all, Of_Tree, Binding,
-                                          Ty.Aggregate);
-                                       Landin.Checking.Note_Nominal
-                                         (Types.all, Of_Tree, Binding,
-                                          Shape.Nominal);
-
-                                    when Landin.Checking.Variant_Field =>
-                                       raise Landin.Compiler_Defect with
-                                         "a variant payload reached a"
-                                         & " match binding";
-                                 end case;
+                                 Syn.For_Each_Pattern_Binding
+                                   (Of_Tree, Binding,
+                                    Refuse_Sink_Binding'Access);
+                                 Syn.For_Each_Pattern_Binding
+                                   (Of_Tree, Binding,
+                                    Refuse_Read_Only_Subject'Access);
+                                 Bind_Pattern
+                                   (Of_Tree, Binding,
+                                    Landin.Checking.Nth_Variant_Case_Field
+                                      (Types.all, Wrote, Field, Which,
+                                       Payload),
+                                    Current.Tests, Payload'Image,
+                                    Subject, "the matched variant part");
                               end;
                            end loop;
                         end if;
+                        for Earlier of Matrix loop
+                           if Earlier.Outer = Which
+                             and then Overlaps (Earlier, Current)
+                           then
+                              Bad.Report
+                                (Item => Bad.Variant_Case_Named_Twice,
+                                 Source => Syn.Source_Of (Of_Tree),
+                                 Where => Syn.Where (Of_Tree, Pattern),
+                                 Message => "this match covers `"
+                                   & Overlap_Path (Earlier, Current)
+                                   & "` twice",
+                                 Note => "D7739: each case path must match"
+                                   & " exactly one arm",
+                                 Related => Syn.Origin
+                                   (Of_Tree, Earlier.Label),
+                                 Because => "first matched here",
+                                 Into => Found);
+                              exit;
+                           end if;
+                        end loop;
+                        Matrix.Append (Current);
                      end;
                   end if;
 
@@ -35287,6 +35670,32 @@ package body Landin.Stages.Checking is
                         Note    => "D77: matching a variant part is"
                                    & " exhaustive",
                         Into    => Found);
+                  end;
+               else
+                  declare
+                     Active : Rows.Vector;
+                  begin
+                     for R of Matrix loop
+                        if R.Outer = Which then
+                           Active.Append (R);
+                        end if;
+                     end loop;
+                     declare
+                        Gap : constant String :=
+                          Missing_Path (Active, Spelled
+                            (Syn.Name (Of_Tree, First (Which))));
+                     begin
+                        if Gap /= "" then
+                           Bad.Report
+                             (Item => Bad.Variant_Case_Not_Matched,
+                              Source => Syn.Source_Of (Of_Tree),
+                              Where => Syn.Where (Of_Tree, Subject),
+                              Message => "this match has no arm for `"
+                                & Gap & "`",
+                              Note => "cover every nested case path",
+                              Into => Found);
+                        end if;
+                     end;
                   end;
                end if;
             end loop;
@@ -35961,7 +36370,7 @@ package body Landin.Stages.Checking is
                   Value : constant Syn.Node_Id :=
                     Syn.Destructured_Value (Of_Tree, Node);
                   Got : constant Ty.Type_Kind :=
-                       Synthesise (Of_Tree, Value);
+                       Selected_From (Of_Tree, Value);
                   Shape : constant Landin.Checking.Signature_Id :=
                     Landin.Checking.Result_Shape_Of
                       (Types.all, Of_Tree, Value);
@@ -35975,8 +36384,20 @@ package body Landin.Stages.Checking is
                begin
                   if Got = Ty.Ill_Typed then
                      null;
+                  elsif Got = Ty.Aggregate
+                    and then Shape = Landin.Checking.No_Signature
+                  then
+                     declare
+                        Tests : Tag_Lists.Vector;
+                     begin
+                        Bind_Pattern
+                          (Of_Tree, Node,
+                           (Kind => Landin.Checking.Aggregate_Field,
+                            Nominal => Landin.Checking.Nominal_Of
+                              (Types.all, Of_Tree, Value), others => <>),
+                           Tests, "", Value, "the destructured value");
+                     end;
                   elsif Got /= Ty.Aggregate
-                    or else Shape = Landin.Checking.No_Signature
                   then
                      Bad.Report
                        (Item    => Bad.Result_Use,
@@ -36076,21 +36497,9 @@ package body Landin.Stages.Checking is
                                     if Syn.Destructured_Local
                                       (Of_Tree, Field) /= Syn.No_Node
                                     then
-                                       declare
-                                          Local : constant Syn.Node_Id :=
-                                            Syn.Destructured_Local
-                                              (Of_Tree, Field);
-                                          Id : constant Res.Declaration_Id :=
-                                            Declaration_At
-                                              (Syn.Source_Of (Of_Tree), Local);
-                                       begin
-                                          --  The duplicate owns the report.
-                                          --  A partial descriptor here would
-                                          --  make an early match treat this
-                                          --  local as a valid reference.
-                                          Landin.Checking.Settle
-                                            (Types.all, Id, Ty.Ill_Typed);
-                                       end;
+                                       Reject_Leaves
+                                         (Of_Tree, Syn.Destructured_Local
+                                            (Of_Tree, Field));
                                     end if;
                                  else
                                     Seen (Which) := True;
@@ -36112,6 +36521,22 @@ package body Landin.Stages.Checking is
                                                 .Nth_Signature_Result
                                                   (Types.all, Shape, Which);
                                        begin
+                                          if Syn.Kind (Of_Tree, Local)
+                                            = Syn.Destructuring_Binding
+                                          then
+                                             declare
+                                                Tests : Tag_Lists.Vector;
+                                             begin
+                                                Bind_Pattern
+                                                  (Of_Tree, Local,
+                                                   Descriptor_Shape
+                                                     (Part_Descriptor (Part)),
+                                                   Tests, "", Field,
+                                                   "the result field it"
+                                                   & " destructures");
+                                             end;
+                                             goto Bound_Result;
+                                          end if;
                                           Landin.Checking.Settle
                                             (Types.all, Id, Part.Kind);
                                           Landin.Checking.Note
@@ -36181,6 +36606,7 @@ package body Landin.Stages.Checking is
                                              when others =>
                                                 null;
                                           end case;
+                                          <<Bound_Result>>
                                        end;
                                     end if;
                                  end if;
@@ -39707,34 +40133,21 @@ package body Landin.Stages.Checking is
             loop
                if Syn.Kind (Of_Tree.all, Candidate)
                  = Syn.Destructuring_Binding
+                 and then Syn.Destructured_Value (Of_Tree.all, Candidate)
+                   /= Syn.No_Node
+                 and then Contains_Leaf (Of_Tree.all, Candidate, Node)
                then
-                  for Position in
-                    1 .. Syn.Destructured_Field_Count (Of_Tree.all, Candidate)
-                  loop
-                     declare
-                        Field : constant Syn.Node_Id :=
-                          Syn.Nth_Destructured_Field
-                            (Of_Tree.all, Candidate, Position);
-                     begin
-                        if Syn.Kind (Of_Tree.all, Field)
-                             = Syn.Destructured_Field
-                          and then Syn.Destructured_Local
-                            (Of_Tree.all, Field) = Node
-                        then
-                           Check_Statement
-                             (Of_Tree.all, Candidate, Ty.No_Value);
-                           if Landin.Checking.State_Of (Types.all, Id)
-                             /= Landin.Checking.Settled
-                           then
-                              --  A refused source or missing result label
-                              --  already owns the diagnostic.
-                              Landin.Checking.Settle
-                                (Types.all, Id, Ty.Ill_Typed);
-                           end if;
-                           return;
-                        end if;
-                     end;
-                  end loop;
+                  Check_Statement
+                    (Of_Tree.all, Candidate, Ty.No_Value);
+                  if Landin.Checking.State_Of (Types.all, Id)
+                    /= Landin.Checking.Settled
+                  then
+                     --  A refused source or missing result label
+                     --  already owns the diagnostic.
+                     Landin.Checking.Settle
+                       (Types.all, Id, Ty.Ill_Typed);
+                  end if;
+                  return;
                end if;
             end loop;
             raise Landin.Compiler_Defect with
@@ -39757,12 +40170,7 @@ package body Landin.Stages.Checking is
                         Arm : constant Syn.Node_Id :=
                           Syn.Nth_Match_Arm (Of_Tree.all, Candidate, Position);
                      begin
-                        for Binding in
-                          1 .. Syn.Match_Binding_Count (Of_Tree.all, Arm)
-                        loop
-                           if Syn.Nth_Match_Binding
-                                (Of_Tree.all, Arm, Binding) = Node
-                           then
+                        if Contains_Leaf (Of_Tree.all, Arm, Node) then
                               Check_Match
                                 (Of_Tree.all, Candidate, Ty.No_Value,
                                  Discover_Only => True);
@@ -39775,8 +40183,7 @@ package body Landin.Stages.Checking is
                                    (Types.all, Id, Ty.Ill_Typed);
                               end if;
                               return;
-                           end if;
-                        end loop;
+                        end if;
                      end;
                   end loop;
                end if;

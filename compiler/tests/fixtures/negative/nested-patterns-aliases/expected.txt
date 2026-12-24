@@ -1,0 +1,20 @@
+error[L0315]: this may replace a variant while its payload storage is still in use
+  --> ../tests/fixtures/negative/nested-patterns-aliases/main.ldn:18:46
+   |
+18 |                     filled(inout b, unused): b = zeroed
+   |                                              ^
+  --> ../tests/fixtures/negative/nested-patterns-aliases/main.ldn:15:18
+   |
+15 |             full(n): begin
+   |                  ^ the live payload alias or derived view
+  = note: D78/D85: payload aliases refer to the selected case's storage
+error[L0314]: this returned reference still has frame origin
+  --> ../tests/fixtures/negative/nested-patterns-aliases/main.ldn:48:22
+   |
+48 |             result = first
+   |                      ^^^^^
+  --> ../tests/fixtures/negative/nested-patterns-aliases/main.ldn:38:5
+   |
+38 |     local: i32 = 7
+   |     ^^^^^^^^^^^^^^ the shorter-lived reference source
+  = note: [0770]/[0780]: frame references cannot escape and a retained parameter is declared `escaping`; return a view of caller-supplied storage and declare the result `from` that parameter
