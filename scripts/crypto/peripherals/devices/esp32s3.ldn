@@ -7,4 +7,6 @@ purposes: usize = 0x60007000
 engine: usize = 0x6003e000
 device: () -> (p: cryptoport.provider) =
     p = crypto.esp32s3(0x600c0000, 0x6003b000, 0x6003a000, 0x6003c000)
+    --  The dedicated HMAC also needs the DS and HMAC clocks.
+    cryptoport.change(0x600c001c, 0, 48)
 end device

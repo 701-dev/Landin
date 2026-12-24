@@ -1433,7 +1433,9 @@ module, and no `core` module is in an import cycle or reaches half of
 - **Board cryptography.** [Explicit providers](library.md#corecryptoport)
   select SHA-256, caller-key HMAC-SHA-256, AES block encryption, integer
   multiplication and P-256 point checks. The [physical results](crypto-verification.md#board-peripherals)
-  identify the hardware and fallback paths and the limit on device keys.
+  identify the hardware and fallback paths. On the ESP32-S3, C3 and C5
+  they include the dedicated HMAC engine with a public test key in
+  eFuse.
 - **TLS streams.** [core/tls](library.md#coretls) connects and accepts
   server-authenticated TLS 1.3 over caller-supplied readers and writers.
   Both roles require fresh entropy and one agreed ALPN protocol. The

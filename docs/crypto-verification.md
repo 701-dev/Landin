@@ -1241,9 +1241,9 @@ for hardware. RP2040 imports no device provider.
 | RP2350 Hazard3 | `platform/riscv/crypto.rp2350` | SHA256 | software | software | software | absent |
 | STM32H753 | `platform/cortex_m/crypto.stm32h753` | HASH | CRYP | software | software | absent |
 | ESP32 | `platform/xtensa/crypto.esp32` | SHA | AES | RSA | software | absent |
-| ESP32-S3 | `platform/xtensa/crypto.esp32s3` | SHA | AES | RSA | software | invalid slot refused |
-| ESP32-C3 | `platform/riscv/crypto.esp32c3` | SHA | AES | RSA | software | invalid slot refused |
-| ESP32-C5 | `platform/riscv/crypto.esp32c5` | SHA | AES | RSA | ECC | invalid slot refused |
+| ESP32-S3 | `platform/xtensa/crypto.esp32s3` | SHA | AES | RSA | software | HMAC, key slot 5 |
+| ESP32-C3 | `platform/riscv/crypto.esp32c3` | SHA | AES | RSA | software | HMAC, key slot 5 |
+| ESP32-C5 | `platform/riscv/crypto.esp32c5` | SHA | AES | RSA | ECC | HMAC, key slot 5 |
 
 Every listed path passed on the physical board. The RP2350 Arm
 constructor is also available under `platform/cortex_m/crypto`.
@@ -1265,8 +1265,29 @@ or timing leakage. The out-of-range slot 6 is refused before accessing the contr
 On the three ESP chips with HMAC, slot 0 had no assigned purpose. The
 provider read its purpose metadata, refused it and left the tag intact.
 The check stops if slot 0 is assigned. Neither refusal starts HMAC.
-The dedicated ESP HMAC operation with a provisioned key has no physical
-success evidence. No key was provisioned during these runs.
+
+On these three chips `BLOCK_KEY5` holds a public test key with purpose
+`HMAC_UP`: twenty `0x0b` bytes followed by twelve zero bytes, which is
+RFC 4231 test case 1's key padded as HMAC pads it. The dedicated HMAC
+engine read it through slot 5 and gave the RFC tag for "Hi There". It
+also gave the software tag for messages of 0, 32 and 55 bytes. A
+56-byte message was refused. The board selections enable the DS and
+HMAC clocks, and on the C5 they select the eFuse key in the Key
+Manager. The key is not read-protected. A board without it fails
+these vectors at status 805.
+
+With the maintainer's authorization, the key was burned once on each
+rig board, after a `--virt` dry run and under the rig lock. It changed
+only `BLOCK_KEY5`, `KEY_PURPOSE_5` and their two write-disable bits:
+
+```sh
+espefuse --chip esp32s3 -p PORT burn-key BLOCK_KEY5 key.bin HMAC_UP --no-read-protect
+```
+
+Afterwards espefuse leaves the chip in its download mode. From there
+the ESP32-C5's SRAM run never reaches its stop. Reset the chip onto
+its fixed image first, for example with
+`esptool --chip esp32c5 -p PORT --after hard-reset read-mac`.
 
 Build from the checkout root and run only in an authorized rig window.
 The [board tool](../environments/boards/README.md) takes the common

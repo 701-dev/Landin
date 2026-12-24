@@ -7,4 +7,11 @@ purposes: usize = 0x600b4800
 engine: usize = 0x6008d000
 device: () -> (p: cryptoport.provider) =
     p = crypto.esp32c5(0x60096000, 0x60089000, 0x60088000, 0x6008a000, 0x6008b000)
+    --  The dedicated HMAC also needs the DS and HMAC clocks. Power up and
+    --  clock the Key Manager, then select the eFuse key for HMAC.
+    cryptoport.change(0x600960e4, 0, 1)
+    cryptoport.change(0x600960e8, 0, 1)
+    cryptoport.change(0x60096168, 4, 2)
+    cryptoport.change(0x60096164, 2, 1)
+    cryptoport.change(0x60087018, 0, 4)
 end device

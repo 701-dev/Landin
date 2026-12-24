@@ -4035,7 +4035,8 @@ the inputs and clear your own keys when finished.
   supply the SHA, DS and HMAC clocks and select eFuse keys in the C5
   Key Manager. Only slots 0 through 5 with upstream purpose and messages
   through 55 bytes are supported. There is no software fallback for a
-  device key. The successful path needs a provisioned test board.
+  device key. The [board checks](crypto-verification.md#board-peripherals)
+  show a public test key in slot 5.
 - `multiply(p, x, y, output)` multiplies two public 16-word integers
   into 32 words. `point(p, x, y)` checks whether two public eight-word
   coordinates form an affine P-256 point, returning `refused` for
