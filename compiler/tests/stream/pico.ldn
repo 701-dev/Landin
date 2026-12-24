@@ -1,0 +1,16 @@
+import descriptions/rp2040
+import linktest
+
+-- A debugger supplies one command and its bytes before entering start.
+mut op: u8 = 0
+mut length: usize = 0
+mut frame: [1514]u8 = zeroed
+mut reply: [342]u8 = zeroed
+start: () -> none =
+    if length > 1514 then return end if
+    length = linktest.step(op, frame[0..<length], reply) else (problem)
+        _ = problem
+        length = 0
+        return
+    end
+end start

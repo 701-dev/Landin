@@ -29,17 +29,18 @@ failed: u8 = 5
 retired: u8 = 6
 
 -- Backends borrow the slices for one call. Allocate the two textures and
--- readback buffer together. Completion returns false on terminal loss.
+-- readback buffer together. A failed allocation leaves no resources.
+-- After acquisition the caller must release even on terminal loss.
 public device: type = concept (provider: type)
     owner: (self: provider) -> (slot: ptr mut job from self)
     draw_limits: (self: provider) -> (caps: drawing)
     present_limits: (self: provider) -> (caps: presentation)
     compute_limits: (self: provider) -> (caps: compute)
-    allocate: (self: provider) -> none
-    upload: (self: provider, data: []u8) -> none
-    submit: (self: provider) -> none
+    allocate: (self: provider) -> (ok: bool)
+    upload: (self: provider, data: []u8) -> (ok: bool)
+    submit: (self: provider) -> (ok: bool)
     complete: (self: provider) -> (ok: bool)
-    read: (self: provider, into: []mut u8) -> none
+    read: (self: provider, into: []mut u8) -> (ok: bool)
     release: (self: provider) -> none
 end device
 
@@ -61,7 +62,11 @@ public acquire: (p: type is device, dev: p) -> (status: u8) =
     return when not caps.rgba8
     status = limit
     return when caps.max_side < 4 or caps.max_buffer < 1024
-    p.allocate(dev)
+    if not p.allocate(dev) then
+        j.val.phase = retired
+        status = lost
+        return
+    end if
     j.val.phase = allocated
     status = ok
 end acquire
@@ -75,7 +80,11 @@ public upload: (p: type is device, dev: p, data: []u8) -> (status: u8) =
     status = invalid
     return when j.val.phase <> allocated and j.val.phase <> uploaded
     return when lenof data <> 16
-    p.upload(dev, data)
+    if not p.upload(dev, data) then
+        j.val.phase = failed
+        status = lost
+        return
+    end if
     j.val.phase = uploaded
     status = ok
 end upload
@@ -88,7 +97,11 @@ public submit: (p: type is device, dev: p) -> (status: u8) =
     return when j.val.phase == pending
     status = invalid
     return when j.val.phase <> uploaded
-    p.submit(dev)
+    if not p.submit(dev) then
+        j.val.phase = failed
+        status = lost
+        return
+    end if
     j.val.phase = pending
     status = ok
 end submit
@@ -116,7 +129,11 @@ public read: (p: type is device, dev: p, into: []mut u8) -> (status: u8) =
     return when j.val.phase == pending
     status = invalid
     return when j.val.phase <> ready or lenof into <> 64
-    p.read(dev, into)
+    if not p.read(dev, into) then
+        j.val.phase = failed
+        status = lost
+        return
+    end if
     status = ok
 end read
 

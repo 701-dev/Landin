@@ -300,11 +300,11 @@ what each selects.
 
 | family | levels |
 | --- | --- |
-| x86-64 | `x86-64-v3` default; `x86-64-v1` baseline, `x86-64-v2`, `x86-64-v4` |
-| arm64 | `armv8-a`, `armv8.1-a` |
+| x86-64 | `x86-64-v3` default; `x86-64-v1` baseline, `x86-64-v2`, `x86-64-v4`, `x86-64-v3-crypto` |
+| arm64 | `armv8-a`, `armv8.1-a`, Linux also has `armv8-a+crypto` and `armv8-a+crypto+sha3` |
 | M profile | `armv6-m`, `armv7-m`, `armv7e-m`, `armv8-m.main` |
-| RV64 | `rv64gc` baseline; `rv64gc_zba` and `rv64gc_xtheadba` add independent address-generation extensions, and `rv64gc_zba_xtheadba` selects both |
-| RV32 | `rv32imc` baseline; `rv32imac` adds A |
+| RV64 | `rv64gc` baseline; `rv64gc_zba` and `rv64gc_xtheadba` add independent address-generation extensions, and `rv64gc_zba_xtheadba` selects both. `rv64gc_zkn` and `rv64gcv_zvkn` select scalar and vector cryptography |
+| RV32 | `rv32imc` baseline; `rv32imac` adds A, `rv32imac_zbb_zbkb` adds bit operations to it |
 | Xtensa | `xtensa-esp32` default; `xtensa-esp32s3` exposes `compiler.feature.salt`; independent chip configurations |
 
 - A level changes instructions and never layout or ABI: BMI2 shifts at
@@ -1313,9 +1313,26 @@ module, and no `core` module is in an import cycle or reaches half of
   input events. Optional AppKit and Canvas 2D adapters present caller-owned
   pixels. `runtime/library-shared-window` checks clipping and short storage.
   [The window example](../examples/window/README.md) compares both loop
-  modes with headless output.
-  The optional [GPU trial](../examples/gpu/README.md) draws and reads back
+  modes with headless output. Its [Worker adapter](../examples/window/README.md#worker-graphics)
+  draws opaque RGBA8 frames with WebGPU or WebGL 2, falls back to
+  Canvas 2D and repaints after context loss. Only WebGPU exposes compute.
+  The [coverage matrix](../examples/gpu/README.md#graphics-and-compute-coverage)
+  separates compilation, software runs and physical acceleration by target.
+  The optional [GPU examples](../examples/gpu/README.md) draw and read back
   an offscreen textured quad on Linux x86-64 through wgpu-native and Vulkan.
+  A clipped tile draws to both a resizable surface and a capture on
+  macOS Metal, Linux Vulkan and OpenGL, and Windows Direct3D 12.
+  Only the Metal run used hardware acceleration.
+  The [windowless compute example](../examples/gpu/README.md#windowless-compute)
+  keeps a vector on one device across transform and reduction calls.
+  The same Landin dispatches run on Metal, Vulkan and browser WebGPU,
+  with explicit transfers, queue waits and a separate CPU implementation.
+  [Optional native kernels](../examples/gpu/README.md#matrix-products-and-image-resizing)
+  multiply dense binary32 matrices and resize RGBA8 images on Metal
+  and Vulkan. Both accept padded rows. CPU defaults are unchanged.
+  An optional [Metal binding](../examples/gpu/README.md#direct-metal-buffer-exchange)
+  fills a range of a native peer’s shared buffer on the same device and
+  waits for completion before the peer reads it.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
@@ -1498,8 +1515,9 @@ providers are `core/io/fake`'s, each named for what it fakes.
 | [HTTPS](library.md#hostedhttps), in `hosted/https` | HTTP/1.1 over TLS 1.3, DNS name verification, one origin per client connection and sequential reuse | blocking and event providers against OpenSSL and GnuTLS |
 | [HTTP/1.1](library.md#hostedhttp), in `hosted/http` | client and server on connected streams, pipelining, keep-alive, fixed-length, chunked and close-delimited bodies, bounded heads, strict framing checks, method and path routing, streaming multipart uploads, WebSocket server upgrades and bounded server-sent events | `io.memory` with short reads and writes, [streaming fixture](../compiler/tests/fixtures/runtime/http-socket/main.ldn) for frame checks and enqueue during flush, [Firefox peer](../compiler/tests/http/browser.py) for fragmentation, controls and event replay |
 | Classical CAN, in [`core/can`](library.md#corecan) | A device concept for standard and extended frames, acceptance filters, controller state and restart. | Two simulated nodes exercise arbitration, retry, filtering and recovery after injected bus-off. Physical bus comparison remains open. |
+| Bluetooth LE, in [`core/ble`](library.md#coreble) | Scan legacy advertising reports and subscribe to a characteristic by 16-bit UUID over a supplied ATT bearer. | Controller replay and a [BlueZ software peer](../compiler/tests/ble/README.md) exercise disconnect and resubscription with changed handles. |
 | USB serial, in `core/cdc` | Full-speed enumeration, configuration and CDC ACM line controls. A [Pico RAM console](../environments/boards/rp2040/README.md#usb-console) echoes bulk packets on Linux across a reconnect. | Control replay covers truncated descriptors, interrupted writes, invalid requests and bus reset. |
-| freestanding datagrams, in `core/net/ethernet` | One pair of stations sends and receives UDP over unfragmented IPv4 in caller-owned Ethernet II frames. The Pico exchanges frames with a hosted peer over UART. | A two-slot link drops and reorders packets and exhausts the buffers. |
+| freestanding Ethernet, in `core/net/ethernet` | One pair of stations sends and receives UDP over unfragmented IPv4 in caller-owned Ethernet II frames. ARP resolves a neighbour, DHCPv4 acquires a lease and an active TCP opener retains one segment of up to 256 bytes. | The Pico exchanges UDP frames over UART. A hosted peer checks lease expiry, stream retransmission, duplicate delivery and sequence wrap. |
 | network, in `core/net` | TCP and UDP over IPv4 and IPv6 that listen, accept, connect, send and receive, blocking the thread over `hosted/blocking` and letting other fibres run over `hosted/events`; address values read from and written to their text, an IPv6 address's zone among it, `fe80::1%eth0`, which the hosted providers turn into the interface's number and back (D581); time limits whose passing is an atom, a connection's own among them (D580); a connection read and written as a file, a line reader and a buffered writer among them; a host name resolved to its addresses by the system's resolver, or from `/etc/hosts` and the name servers of `/etc/resolv.conf` by a static Linux program itself (D3075), and a connection by name that tries each address in turn (D3076); socket options set and read back, address and port reuse, keepalive and its spans, buffer sizes, broadcast, IPv6 only, hop limits and linger among them, with multicast groups joined and left (D3074); Unix-domain sockets at a path, streams on every hosted system and datagrams on all but Windows (D3077) | `fake.network`, loopback addresses in the caller's buffers, with names from a hosts file's text, options kept and read back, Unix-domain paths and multicast groups (D3078), whose calls take turns where they would wait when it is given a `fibre.turns`, beside a `fake.clock` whose sleepers it waits for (D483, D493) |
 | file system | opening with options, appending and exclusive creation among them, and a directory opened as a file refused as `io.is_a_directory`; renaming that replaces a taken name in one step; a status of size, kind, modification time, a read-only flag and whether a file is executable (D2535); read-only files, synchronizing, truncation, reading and writing at an offset; temporary files created exclusively under names drawn from entropy; the working directory's path | `fake.volume`, over the caller's nodes |
 | terminals | detection and size, plus [hosted/lineedit](library.md#hostedlineedit) for interactive UTF-8 editing, searchable history and Tab completion on native hosts | `fake.terminals` for detection and size, a POSIX pseudo-terminal for editing |

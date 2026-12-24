@@ -96,7 +96,7 @@ package Landin.Targets.Firmware is
    function Level_Name (Core : Core_Kind) return String;
    --  D543: whether a build at LEVEL runs on CORE: the core's own level or
    --  one it holds, armv6-m on every Arm core, armv7-m on every Thumb-2
-   --  one, and rv32imc on every RISC-V one.
+   --  one, rv32imc on every RISC-V one, and rv32imac_zbb_zbkb on Hazard3.
    function Executes (Core : Core_Kind; Level : String) return Boolean;
    --  The levels Executes admits for CORE, as a note lists them.
    function Lower_Levels (Core : Core_Kind) return String;

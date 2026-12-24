@@ -7,6 +7,7 @@ else:
     import machine as M
 
 GPR = tuple(f"x{i}" for i in range(32))
+VEC = ("v8", "v10", "v12")
 FPR = tuple(f"f{i}" for i in range(32))
 NAMES = {"zero": "x0", "ra": "x1", "sp": "x2", "gp": "x3", "tp": "x4",
          "t0": "x5", "t1": "x6", "t2": "x7", "s0": "x8", "fp": "x8", "s1": "x9",
@@ -18,11 +19,11 @@ CALLEE_SAVED = ("x8", "x9", *(f"x{i}" for i in range(18, 28)))
 
 def abi(word):
     return M.ABI(
-        registers=(*GPR, *FPR),
+        registers=(*GPR, *FPR, *VEC),
         args=tuple(f"x{i}" for i in range(10, 18)),
         results=("x10", "x11"),
         caller_saved=("x1", "x5", "x6", "x7", *(f"x{i}" for i in range(10, 18)),
-                      "x28", "x29", "x30", "x31", *FPR),
+                      "x28", "x29", "x30", "x31", *FPR, *VEC),
         sp="x2",
         zero=("x0",),
         noreturn=frozenset({".Llandin_trap_report"}),
@@ -119,16 +120,34 @@ class Target:
 
     def decode(self, body, symbols):
         out = []
+        sew = None
         for raw in body.splitlines():
             line = M.strip_comment(raw, ("#",)).strip()
             if not line:
                 continue
             m = re.fullmatch(r"([\w.$]+):", line)
             if m:
+                sew = None
                 out.append(M.Instruction(line, [], label=m[1]))
                 continue
             if line.startswith("."):
                 continue
+            # A long direct branch loads a local label into the reserved
+            # scratch and jumps through it. Nothing can enter between them.
+            if line == "jr x26" and out:
+                direct = re.fullmatch(r"lla x26, (\.L[\w.$]+)", out[-1].text.strip())
+                if direct:
+                    out.append(M.Instruction(raw, [M.Op("jump", target=direct[1])]))
+                    continue
+            # The fixed-width access model below applies only inside a
+            # straight-line group with a matching four-element setup.
+            if line.startswith("vsetivli "):
+                sew = "32" if "e32" in line else "64"
+            elif line.startswith("v"):
+                if not sew or (line.startswith(("vle", "vse")) and line[3:5] != sew):
+                    raise M.Refusal(f"unknown vector length or element width: {line}")
+            else:
+                sew = None
             out.append(M.Instruction(raw, decode(line, self.word)))
         return loops(out, self.word)
 
@@ -149,7 +168,7 @@ ZBRANCH = {"beqz": "eq", "bnez": "ne", "bltz": "slt", "bgez": "sge", "blez": "sl
 ALU = {"add": "add", "sub": "sub", "and": "and", "or": "or", "xor": "xor",
        "sll": "shl", "srl": "shr", "sra": "sar"}
 IMM = {"addi": "add", "andi": "and", "ori": "or", "xori": "xor",
-       "slli": "shl", "srli": "shr", "srai": "sar"}
+       "slli": "shl", "srli": "shr", "srai": "sar", "rori": "ror"}
 
 
 def imm(text):
@@ -201,6 +220,24 @@ def decode(line, word):
     bits = 8 * word
     w32 = word == 8 and mn.endswith("w") and mn not in ("sw", "lw", "fsw", "flw")
     base_mn = mn[:-1] if w32 else mn
+
+    if re.fullmatch(r"sha(?:256|512)(?:sum|sig)[01]", mn):
+        ops.append(M.Op("alu", dst=T, srcs=(read(texts[1]),), detail="vector"))
+        write(texts[0], ops, T)
+        return ops
+    if line in ("vsetivli zero, 4, e32, m1, ta, ma", "vsetivli zero, 4, e64, m2, ta, ma"):
+        return [M.Op("nop")]
+    vector = re.fullmatch(r"v([ls])e(32|64)\.v", mn)
+    if vector and texts[0] in VEC and len(texts) == 2:
+        width = 4 * (int(vector[2]) // 8)
+        addr = memory(texts[1])
+        if vector[1] == "l":
+            return [M.Op("load", dst=texts[0], addr=addr, width=width)]
+        return [M.Op("store", srcs=(texts[0],), addr=addr, width=width)]
+    if mn in ("vsha2cl.vv", "vsha2ch.vv") and len(texts) == 3 and set(texts) == set(VEC):
+        return [M.Op("alu", dst=texts[0], srcs=tuple(texts), detail="vector")]
+    if mn == "vmv.v.i" and texts[0] in VEC and texts[1:] == ["0"]:
+        return [M.Op("set", dst=texts[0], extra={"value": M.const(0)})]
 
     if mn in ("ret",) or (mn == "jr" and reg(texts[0]) == "x1"):
         return [M.Op("ret")]
@@ -377,10 +414,21 @@ def loops(out, word):
 def block_loop(out, i):
     label = out[i].label
     body = []
+    extra = 0
     for x in out[i + 1:i + 8]:
         if x.label:
             return None
         body.append(x.text.strip())
+        # Long back edge: a zero count skips the scratch load and
+        # jump. Require the exact adjacent continuation and loop label.
+        guard = re.fullmatch(r"beqz (x[0-9]+), (\.L[\w.$]+)", body[-1])
+        j = i + len(body)
+        if (guard and guard[1] != "x26" and j + 3 < len(out)
+                and out[j + 1].text.strip() == f"lla x26, {label}"
+                and out[j + 2].text.strip() == "jr x26" and out[j + 3].label == guard[2]):
+            body[-1] = f"bnez {guard[1]}, {label}"
+            extra = 2
+            break
         if x.text.strip().startswith("bnez"):
             break
     else:
@@ -422,4 +470,4 @@ def block_loop(out, i):
             M.Op("set", dst=counter, extra={"value": M.const(0)})]
     if load and reg(load[2]) != "x0":
         ops.append(M.Op("set", dst=reg(load[2]), extra={"value": M.SEC}))
-    return len(body), ops
+    return len(body) + extra, ops

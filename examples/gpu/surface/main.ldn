@@ -1,0 +1,41 @@
+import examples/window/scene
+
+extern(c) paint: (device: usize, width: u32, height: u32, tile: ptr u8, reference: ptr u8) -> (ok: u32)
+
+mut reference: [262144]u8 = zeroed
+
+-- Sample the centres of the sixteen cells without clipping. Draw the same
+-- tile at the top left for the independent, clipped software reference.
+extern(c) link(symbol: "frame") frame: (device: usize, width: u32, height: u32, update: u32) -> (ok: u32) =
+    ok = 0
+    return when width == 0 or width > 256 or height == 0 or height > 256
+    mut state: scene.model = zeroed
+    state.view = (width: 32, height: 32, scale: 256)
+    state.x = 4096
+    state.y = 4096
+    state.pressed = update <> 0
+    state.scalar = 220
+    mut full: [4096]u8 = zeroed
+    scene.draw(state, full) else begin return end
+    background: [3]u8 = [18, 26, 42]
+    mut tile: [64]u8 = zeroed
+    for i in usize(0)..<16 do
+        at := ((i / 4 * 8 + 4) * 32 + i % 4 * 8 + 4) * 4
+        for k in usize(0)..<3 do
+            tile[i * 4 + k] = full[at + k]
+            if full[at + k] <> background[k] then tile[i * 4 + 3] = 128 end if
+        end for
+    end for
+    state.view.width = usize(width)
+    state.view.height = usize(height)
+    state.x = 4 * 256
+    state.y = 10 * 256
+    scene.draw(state, reference) else begin return end
+    for i in usize(0)..<usize(width) * usize(height) do
+        for k in usize(0)..<3 do
+            at := i * 4 + k
+            reference[at] = u8((u32(reference[at]) * 128 + u32(background[k]) * 127 + 127) / 255)
+        end for
+    end for
+    ok = paint(device, width, height, addr tile[0], addr reference[0])
+end frame

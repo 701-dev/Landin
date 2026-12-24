@@ -1,0 +1,138 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Worker tile</title>
+<style>body {margin:0} canvas {display:block;width:100vw;height:100vh;touch-action:none}</style>
+<canvas tabindex="0"></canvas>
+<script type="module">
+import {connect} from './graphics.mjs';
+import {adopt} from './canvas.mjs';
+
+async function test(bytes) {
+    const replay = (await (await fetch('replay.txt')).text()).trim().split('\n')
+        .map(row => row.split(' ').map(Number));
+    const captures = [];
+    for (const path of ['webgpu', 'webgl2', 'software']) {
+        const canvas = document.createElement('canvas');
+        const capture = () => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        let provider, recovered;
+        const view = await connect(bytes, canvas, {path, onReady(next) {
+            provider = next;
+            recovered?.();
+        }});
+        if (provider.name !== path) throw Error('wrong provider');
+        if (path === 'webgpu') {
+            if (view.compute() !== provider.device) throw Error('wrong device');
+        } else {
+            try { view.compute(); throw Error('compute accepted'); }
+            catch (e) { if (e.name !== 'NotSupportedError') throw e; }
+        }
+        for (const invalid of [Array(1), [[1, 40, , 256]], Object.assign([], {bad: () => {}})]) {
+            try { await view.frame(invalid); throw Error('accepted invalid batch'); }
+            catch (e) {
+                if (!(e instanceof TypeError) && e.name !== 'DataCloneError') throw e;
+            }
+        }
+        let batch = [];
+        for (const event of replay) {
+            if (event[0]) { batch.push(event); continue; }
+            const resize = batch.find(e => e[0] === 1);
+            if (!await view.frame(batch)) throw Error('missing frame');
+            batch = [];
+            const before = capture();
+            captures.push(before);
+            if (path !== 'software') {
+                const wide = provider.maxSide + 1;
+                if (wide > 4194304 || await view.frame([[1, wide, 1, 256]]))
+                    throw Error(path + ' oversized frame');
+                if (canvas.width !== resize[1] || canvas.height !== resize[2])
+                    throw Error('resized output on refusal');
+                if (provider.canvas.width !== canvas.width || !capture().every((v, i) => v === before[i]))
+                    throw Error('changed surface on refusal');
+                if (!await view.frame([resize]))
+                    throw Error('resize after refusal');
+            }
+            const old = provider;
+            const recovery = new Promise(resolve => recovered = resolve);
+            canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+            if (path === 'webgpu') provider.device.destroy();
+            else if (path === 'webgl2') provider.gl.getExtension('WEBGL_lose_context').loseContext();
+            else provider.canvas.dispatchEvent(new Event('contextlost'));
+            await recovery;
+            if (provider === old || provider.name !== path ||
+                !capture().every((byte, i) => byte === before[i])) throw Error(path + ' recovery');
+            if (await view.frame([[1, 0, 0, 256]])) throw Error('stale frame');
+        }
+        await view.close();
+    }
+    // Resolve lost before the pipeline promise settles. The device must
+    // never reach onReady, even if pipeline creation itself succeeds.
+    const request = GPUAdapter.prototype.requestDevice;
+    try {
+        GPUAdapter.prototype.requestDevice = async function(...args) {
+            const device = await request.apply(this, args);
+            Object.defineProperty(device, 'lost', {value: Promise.resolve()});
+            return device;
+        };
+        const view = await connect(bytes, document.createElement('canvas'), {
+            onReady(provider) {
+                if (provider.name !== 'webgl2') throw Error('published lost device');
+            },
+        });
+        await view.close();
+    } finally { GPUAdapter.prototype.requestDevice = request; }
+
+    // Deny each API at acquisition, leaving automatic selection enabled.
+    Object.defineProperty(navigator, 'gpu', {value: undefined, configurable: true});
+    const get = HTMLCanvasElement.prototype.getContext;
+    try {
+        for (const expected of ['webgl2', 'software']) {
+            if (expected === 'software') HTMLCanvasElement.prototype.getContext = function(name, ...args) {
+                return name === 'webgl2' ? null : get.call(this, name, ...args);
+            };
+            let selected;
+            const canvas = document.createElement('canvas');
+            const view = await connect(bytes, canvas, {
+                onReady: provider => selected = provider.name,
+            });
+            if (selected !== expected) throw Error('automatic selection: ' + selected);
+            if (!await view.frame(replay.slice(0, replay.findIndex(e => !e[0]))))
+                throw Error('missing automatic frame');
+            const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+            if (pixels.length !== captures[0].length || !pixels.every((v, i) => v === captures[0][i]))
+                throw Error(expected + ' automatic capture');
+            await view.close();
+        }
+    } finally {
+        delete navigator.gpu;
+        HTMLCanvasElement.prototype.getContext = get;
+    }
+    return new Blob(captures);
+}
+
+async function start() {
+    const bytes = await (await fetch('worker.wasm')).arrayBuffer();
+    if (location.search === '?test') return test(bytes);
+    const canvas = document.querySelector('canvas');
+    const view = await connect(bytes, canvas);
+    let events = [], busy = false, closed = false;
+    async function draw() {
+        if (busy) return;
+        busy = true;
+        try {
+            while (events.length) await view.frame(events.splice(0));
+        } catch (error) {
+            if (!closed) console.error(error);
+        } finally { busy = false; }
+    }
+    const input = adopt(canvas, {
+        input(...event) { events.push(event); },
+        draw() { draw(); return null; },
+    });
+    addEventListener('pagehide', () => { closed = true; input.close(); view.close().catch(console.error); }, {once: true});
+}
+if (location.search === '?test') {
+    let body;
+    try { body = await start(); } catch (e) { body = String(e) + '\n' + e.stack; }
+    await fetch('/result', {method: 'POST', body});
+} else await start();
+</script>

@@ -2792,6 +2792,13 @@
     "runtime/ethernet": {
       "mode": "execute"
     },
+    "runtime/ethernet-stream": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse",
+      "reason": "The hosted transcript uses standard input. compiler/tests/stream/pico.ldn builds the same link handler for the Pico."
+    },
     "runtime/evaluation-order-is-left-then-right": {
       "mode": "execute"
     },
@@ -3994,6 +4001,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-blake3": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-ble": {
       "mode": "execute"
     },
     "runtime/library-shared-bmp": {

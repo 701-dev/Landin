@@ -19,7 +19,7 @@ function request(message) {
     });
 }
 
-function boot({module, memory, stdin, inputState, epoch}) {
+function boot({module, memory, stdin, inputState, epoch, surface}) {
     supply = bytes => { stdin = bytes; };
     const waiting = new Map();
     const dispatch = new MessageChannel();
@@ -165,7 +165,8 @@ function boot({module, memory, stdin, inputState, epoch}) {
     launch = ({prepared, tls}) => {
         if (prepared === null) {
             exports.init();
-            Promise.resolve(main()).then(done, fatal);
+            if (surface) serve(surface, main, memory).then(done, fatal);
+            else Promise.resolve(main()).then(done, fatal);
         } else {
             if (tls.recycled)
                 new Uint8Array(memory.buffer, tls.base, exports.tls_size.value >>> 0).fill(0);
@@ -193,3 +194,38 @@ port.onmessage = ({data}) => {
         }
     } catch (error) { fatal(error); }
 };
+
+// The window bridge's first entry returns its four-word event slot.
+// Serialize batches even when an entry suspends. Never lend shared Wasm
+// storage to the presenter, which can still be drawing during the next call.
+async function serve(surface, main, memory) {
+    const offset = (await main()) >>> 0;
+    let width = 0, height = 0;
+    async function dispatch(event) {
+        new Int32Array(memory.buffer, offset, 4).set(event);
+        return (await main()) >>> 0;
+    }
+    return new Promise((resolve, reject) => {
+        let tail = Promise.resolve();
+        surface.onmessage = ({data}) => {
+            tail = tail.then(async () => {
+                if (data === null) {
+                    surface.close();
+                    resolve(0);
+                    return;
+                }
+                for (const event of data) {
+                    const ok = await dispatch(event);
+                    if (event[0] === 1) {
+                        width = ok ? event[1] : 0;
+                        height = ok ? event[2] : 0;
+                    } else if (!ok) throw Error('invalid window input');
+                }
+                const address = width && height && await dispatch([0, 0, 0, 0]);
+                if (!address) return surface.postMessage(null);
+                const pixels = new Uint8ClampedArray(memory.buffer, address, width * height * 4).slice();
+                surface.postMessage({width, height, pixels}, [pixels.buffer]);
+            }).catch(reject);
+        };
+    });
+}

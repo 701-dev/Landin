@@ -106,7 +106,7 @@ class ClearLengths(unittest.TestCase):
     that declares it, so it covers the binding and nothing beside it."""
 
     #  (file, binding, how many clears of it)
-    CLEARS = [("core/sha3/sha3.ldn", "row", 1), ("core/sha3/sha3.ldn", "s", 1),
+    CLEARS = [("core/sha3/sha3.ldn", "row", 2), ("core/sha3/sha3.ldn", "s", 1),
               ("core/blake3/blake3.ldn", "right", 1), ("core/blake3/blake3.ldn", "top", 1),
               ("core/blake3/blake3.ldn", "next", 1), ("core/blake3/blake3.ldn", "block", 1),
               ("core/blake3/blake3.ldn", "s", 1), ("core/sha2/sha256.ldn", "s", 1),
@@ -187,7 +187,7 @@ class ClearLengths(unittest.TestCase):
         for label, name, text in wrong:
             with self.subTest(label):
                 with self.assertRaises(AssertionError):
-                    self.check(text, label, name, 1)
+                    self.check(text, label, name, 2 if name == "row" else 1)
 
 
 class Report(unittest.TestCase):
@@ -201,8 +201,38 @@ class Report(unittest.TestCase):
                 mock.patch("sys.stdout"):
             status = erasure.report(args)
             for profile in erasure.PROFILES:
-                scan.assert_any_call(args.refine, family, target, profile, mock.ANY, erasure.ROOT)
+                scan.assert_any_call(args.refine, family, target, profile, mock.ANY, erasure.ROOT, None)
             return status
+
+    def test_explicit_level_reaches_compiler_and_runner(self):
+        for target, level in erasure.ACCELERATED:
+            args = types.SimpleNamespace(target=None, level=level)
+            self.assertEqual(erasure.configurations(args), [(target, level)])
+            with self.subTest(level=level), mock.patch.object(erasure.subprocess, "run") as call:
+                call.return_value = types.SimpleNamespace(returncode=0, stdout=b"")
+                erasure.compile_run("refine", Path("test/main.ldn"), target, "speed/auto",
+                                    ".", level=level)
+                compile_cmd, runner = [c.args[0] for c in call.call_args_list]
+                self.assertIn("--level=" + level, compile_cmd)
+                self.assertIn(target, compile_cmd)
+                if target != "linux-x86-64":
+                    self.assertEqual(runner[:3], erasure.HOSTED[target] + ["-cpu", "max"])
+        with self.assertRaises(ValueError):
+            erasure.configurations(types.SimpleNamespace(target=["linux-rv64"], level="armv8-a"))
+
+    def test_empty_level_is_rejected(self):
+        for command in ("report", "control"):
+            with self.subTest(command=command), mock.patch("sys.stderr") as err, \
+                    self.assertRaises(SystemExit) as exit_status:
+                erasure.main(["--refine", sys.executable, command, "--level="])
+            self.assertEqual(exit_status.exception.code, 2)
+            self.assertIn("--level requires a nonempty CPU level", str(err.write.call_args_list))
+
+    def test_accelerated_controls_include_arm_sha3(self):
+        with mock.patch.object(erasure, "control_at") as check:
+            erasure.main(["--refine", sys.executable, "control", "--accelerated"])
+            self.assertEqual([c.args[1:] for c in check.call_args_list], list(erasure.ACCELERATED))
+            self.assertIn(("linux-arm64", "armv8-a+crypto+sha3"), erasure.ACCELERATED)
 
     def test_a_copy_passes(self):
         self.assertEqual(self.run_report(

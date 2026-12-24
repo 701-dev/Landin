@@ -1,4 +1,4 @@
-error[L0344]: memory operation unavailable at rv32imc; a build at rv32imac admits it
+error[L0344]: memory operation unavailable at rv32imc; a build at rv32imac, rv32imac_zbb_zbkb admits it
   --> ../tests/fixtures/negative/atomic-builtin-rv32imc/program.ldn:4:9
   |
 4 |     _ = compiler.atomic_add(p, 1, compiler.relaxed)

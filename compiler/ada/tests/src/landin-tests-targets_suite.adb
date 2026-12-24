@@ -17,6 +17,7 @@ with Landin.Targets.Assembly;
 with Landin.Targets.Capabilities;
 with Landin.Targets.Firmware;
 with Landin.Targets.Levels;
+with Landin.Targets.RiscV_ISA;
 with Landin.Targets.Selection;
 with Landin.Types;
 with Landin.Packed;
@@ -275,7 +276,7 @@ package body Landin.Tests.Targets_Suite is
                   and then Capabilities.Memory_Access
                     (RV32, IMAC, Op, Width)))
             and then Capabilities.Levels_Admitting
-              (RV32, Atomic_Add, Byte_4) = "rv32imac"
+              (RV32, Atomic_Add, Byte_4) = "rv32imac, rv32imac_zbb_zbkb"
             and then Capabilities.Memory_Access_At_Some_Level
               (RV32, Atomic_Add, Byte_4)
             and then not Capabilities.Memory_Access_At_Some_Level
@@ -466,8 +467,12 @@ package body Landin.Tests.Targets_Suite is
      (Item : in out Landin.Testing.Context)
    is
       package L renames Landin.Targets.Levels;
+      package ISA renames Landin.Targets.RiscV_ISA;
       use type L.Feature;
       use type L.Feature_Level;
+      use type L.Level_List;
+      RiscV_Levels : constant L.Level_List :=
+        L.Family_Levels (RV32) & L.Family_Levels (Linux_RV64);
 
       function At_Level (Facts : Target_Facts; Name : String)
         return L.Feature_Level is (L.Level_Named (Facts, Name));
@@ -518,11 +523,11 @@ package body Landin.Tests.Targets_Suite is
 
       Landin.Testing.Check_Equal
         (Item, L.Levels_Of (Linux_X86_64),
-         "x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4",
-         "x86-64 selects the four psABI levels");
+         "x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4, x86-64-v3-crypto",
+         "x86-64 selects the four psABI levels and the crypto level");
       Landin.Testing.Check_Equal
         (Item, L.Levels_Of (Darwin_Arm64), "armv8-a, armv8.1-a",
-         "arm64 selects Armv8.0-A and Armv8.1-A");
+         "Darwin arm64 selects Armv8.0-A and Armv8.1-A");
       Landin.Testing.Check_Equal
         (Item, L.Levels_Of (Cortex_M),
          "armv6-m, armv7-m, armv7e-m, armv8-m.main",
@@ -551,6 +556,21 @@ package body Landin.Tests.Targets_Suite is
          & " avx512dq avx512vl",
          "x86-64-v4 adds the psABI's v4 list");
       Landin.Testing.Check_Equal
+        (Item, Holds (Linux_X86_64, "x86-64-v3-crypto"),
+         Holds (Linux_X86_64, "x86-64-v3") & " aesni pclmulqdq sha",
+         "x86-64-v3-crypto adds three features to x86-64-v3");
+      declare
+         Crypto : constant L.Feature_Level :=
+           At_Level (Linux_X86_64, "x86-64-v3-crypto");
+      begin
+         Landin.Testing.Check
+           (Item, L.Belongs_To (Crypto, FreeBSD_X86_64)
+             and then L.Belongs_To (Crypto, Windows_X86_64)
+             and then L.Vector_Bytes (Crypto) = 32
+             and then L.Multiplies_Lanes (Crypto, 4),
+            "x86-64 crypto keeps v3 vector capabilities on all hosts");
+      end;
+      Landin.Testing.Check_Equal
         (Item, Holds (Darwin_Arm64, "armv8-a"), "",
          "Armv8.0-A holds no level feature");
       Landin.Testing.Check_Equal
@@ -559,6 +579,11 @@ package body Landin.Tests.Targets_Suite is
       Landin.Testing.Check_Equal
         (Item, L.Name (L.Default_Level (Linux_RV64)), "rv64gc",
          "RV64 defaults to GC under LP64D");
+      Landin.Testing.Check_Equal
+        (Item, L.Levels_Of (Linux_RV64),
+         "rv64gc, rv64gc_zba, rv64gc_xtheadba, rv64gc_zba_xtheadba, "
+         & "rv64gc_zkn, rv64gcv_zvkn",
+         "RV64 places crypto levels after its address-extension levels");
       Landin.Testing.Check_Equal
         (Item, Holds (Linux_RV64, "rv64gc"), "i m a f d c zicsr zifencei",
          "G expands into its actual independent extensions");
@@ -573,6 +598,14 @@ package body Landin.Tests.Targets_Suite is
         (Item, Holds (Linux_RV64, "rv64gc_zba_xtheadba"),
          "i m a f d c zicsr zifencei zba xtheadba",
          "standard and vendor address extensions combine freely");
+      Landin.Testing.Check_Equal
+        (Item, Holds (Linux_RV64, "rv64gc_zkn"),
+         "i m a f d c zicsr zifencei zkn zbkb",
+         "rv64gc_zkn adds scalar crypto to GC");
+      Landin.Testing.Check_Equal
+        (Item, Holds (Linux_RV64, "rv64gcv_zvkn"),
+         "i m a f d c zicsr zifencei v zvkn",
+         "rv64gcv_zvkn adds vector crypto to GC");
       Landin.Testing.Check
         (Item, not L.Is_Level_Of (Linux_RV64, "rv64g")
            and then not L.Is_Level_Of (Linux_RV64, "rv64gc_zbb")
@@ -580,29 +613,62 @@ package body Landin.Tests.Targets_Suite is
            and then not L.Has
              (L.Default_Level (Linux_X86_64), L.Xtheadba),
          "unknown ISA strings and foreign extension facts are refused");
-      --  A family is the architecture's, so both arm64 descriptions select
-      --  the same levels with the same features and default.
+      --  Linux arm64 adds two crypto levels to the common arm64 levels.
       Landin.Testing.Check
-        (Item, L.Levels_Of (Linux_Arm64) = L.Levels_Of (Darwin_Arm64)
-         and then L.Name (L.Default_Level (Linux_Arm64)) = "armv8-a"
+        (Item, L.Name (L.Default_Level (Linux_Arm64)) = "armv8-a"
          and then Holds (Linux_Arm64, "armv8.1-a")
                     = Holds (Darwin_Arm64, "armv8.1-a")
          and then L.Belongs_To
                     (L.Level_Named (Darwin_Arm64, "armv8.1-a"), Linux_Arm64),
-         "both arm64 descriptions share one level family");
+         "Linux and Darwin arm64 share the base levels and default");
+      Landin.Testing.Check_Equal
+        (Item, L.Levels_Of (Linux_Arm64),
+         "armv8-a, armv8.1-a, armv8-a+crypto, armv8-a+crypto+sha3",
+         "Linux arm64 selects two additional crypto levels");
+      Landin.Testing.Check_Equal
+        (Item, Holds (Linux_Arm64, "armv8-a+crypto"), "aes pmull sha2",
+         "armv8-a+crypto adds AES, PMULL and SHA-2 to Armv8.0-A");
+      Landin.Testing.Check_Equal
+        (Item, Holds (Linux_Arm64, "armv8-a+crypto+sha3"),
+         "aes pmull sha2 sha512 sha3",
+         "armv8-a+crypto+sha3 adds SHA-512 and SHA-3");
+      for Level of L.Family_Levels (Linux_Arm64) loop
+         if L.Has (Level, L.Aes) then
+            Landin.Testing.Check
+              (Item, not L.Belongs_To (Level, Darwin_Arm64)
+                and then not L.Belongs_To (Level, FreeBSD_Arm64)
+                and then not L.Belongs_To (Level, Windows_Arm64)
+                and then L.Vector_Bytes (Level) = 16
+                and then L.Multiplies_Lanes (Level, 1),
+               "arm64 crypto levels keep NEON and belong to Linux");
+         end if;
+      end loop;
       --  D660: RV32's microcontroller levels, rv32imc below rv32imac.
       Landin.Testing.Check_Equal
         (Item, L.Name (L.Default_Level (RV32)), "rv32imc",
          "RV32 defaults to rv32imc, which every RV32 core executes");
       Landin.Testing.Check_Equal
-        (Item, L.Levels_Of (RV32), "rv32imc, rv32imac",
-         "RV32 selects rv32imc and rv32imac");
+        (Item, L.Levels_Of (RV32), "rv32imc, rv32imac, rv32imac_zbb_zbkb",
+         "RV32 also selects rv32imac with the Hazard3 bit extensions");
       Landin.Testing.Check_Equal
         (Item, Holds (RV32, "rv32imc"), "i m c zicsr zifencei",
          "rv32imc has no A, F or D");
       Landin.Testing.Check_Equal
         (Item, Holds (RV32, "rv32imac"), "i m a c zicsr zifencei",
          "rv32imac adds A alone");
+      Landin.Testing.Check_Equal
+        (Item, Holds (RV32, "rv32imac_zbb_zbkb"),
+         "i m a c zicsr zifencei zbkb zbb",
+         "the Hazard3 ISA adds Zbb and Zbkb to rv32imac");
+      for Level of RiscV_Levels loop
+         declare
+            Name : constant String := L.Name (Level);
+         begin
+            Landin.Testing.Check_Equal
+              (Item, ISA.Name (ISA.Named (Name)), Name,
+               "the RISC-V ISA model preserves " & Name);
+         end;
+      end loop;
       Landin.Testing.Check
         (Item, not L.Is_Level_Of (RV32, "rv64gc")
            and then not L.Is_Level_Of (RV32, "armv6-m")
@@ -2644,10 +2710,8 @@ package body Landin.Tests.Targets_Suite is
          end;
       end loop;
 
-      --  The library names every hosted Linux family's levels, and checks
-      --  the features each one adds in D255's order.  A level a module
-      --  names by calling another's, as platform/linux's x86-64 `level`
-      --  calls platform/x86_64's, is counted where it is spelt.
+      --  Every hosted Linux level has a library name. The entry
+      --  checks cover the CPU features the kernel or processor reports.
       declare
          X86 : constant String := Unbounded.To_String (X86_Text);
          Windows : constant String := Unbounded.To_String (Windows_Text);
@@ -2664,38 +2728,53 @@ package body Landin.Tests.Targets_Suite is
             else Between (Library, LF & "    else" & LF
                                    & "        --- What the kernel says",
                           "end missing_feature", Section));
-         Named_Levels : Natural := 0;
+
+         use type L.Level_List;
+         Hosted_Levels : constant L.Level_List :=
+           L.Family_Levels (Linux_X86_64)
+           & L.Family_Levels (Linux_Arm64) & L.Family_Levels (Linux_RV64);
+         Assignment : constant String := "name = """;
          From : Natural := Library'First;
+         Named : Unbounded.Unbounded_String :=
+           Unbounded.To_Unbounded_String (" ");
       begin
          loop
             From := Ada.Strings.Fixed.Index (Library, "public level:", From);
             exit when From = 0;
-            if Ada.Strings.Fixed.Index
-                 (Between (Library, "public level:", "end level", From),
-                  "name = """) = 0
-            then
-               goto Next_Level;
-            end if;
             declare
-               Spelled : constant String := Named_Features
-                 (Between (Library, "name = """, [1 => LF], From));
-               Row : constant Natural := Find (Spelled);
+               Body_Text : constant String :=
+                 Between (Library, "public level:", "end level", From);
+               At_Name : Natural := Body_Text'First;
             begin
-               Named_Levels := Named_Levels + 1;
-               Landin.Testing.Check
-                 (Item, Row /= 0
-                    and then Rows (Row).Family /= "M profile"
-                    and then Rows (Row).Family /= "RV32"
-                    and then Rows (Row).Family /= "Xtensa",
-                  "platform/linux's level " & Spelled
-                  & " is a hosted level of D255's table");
+               loop
+                  At_Name := Ada.Strings.Fixed.Index
+                    (Body_Text, Assignment, At_Name);
+                  exit when At_Name = 0;
+                  declare
+                     Spelled : constant String := Named_Features
+                       (Between (Body_Text, Assignment, [1 => LF], At_Name));
+                  begin
+                     Landin.Testing.Check
+                       (Item, (for some Level of Hosted_Levels =>
+                                 L.Name (Level) = Spelled)
+                         and then Ada.Strings.Fixed.Index
+                           (Unbounded.To_String (Named),
+                            " " & Spelled & " ") = 0,
+                        "the library names " & Spelled & " once");
+                     Unbounded.Append (Named, Spelled & " ");
+                  end;
+                  At_Name := At_Name + Assignment'Length;
+               end loop;
             end;
-            <<Next_Level>>
             From := From + 1;
          end loop;
-         Landin.Testing.Check_Equal
-           (Item, Named_Levels, 10,
-            "platform/linux names every x86-64, arm64 and RV64 level");
+         for Level of Hosted_Levels loop
+            Landin.Testing.Check
+              (Item, Ada.Strings.Fixed.Index
+                 (Unbounded.To_String (Named),
+                  " " & L.Name (Level) & " ") /= 0,
+               "the Linux entry names " & L.Name (Level));
+         end loop;
          for Version in 2 .. 4 loop
             declare
                Image : constant String := Trimmed (Natural'Image (Version));
@@ -2711,10 +2790,17 @@ package body Landin.Tests.Targets_Suite is
          end loop;
          Landin.Testing.Check_Equal
            (Item, Named_Features
+              (Between (X86, "missing_v3_crypto: (",
+                        "end missing_v3_crypto")),
+            "aesni pclmulqdq sha",
+            "platform/x86_64 checks the three features added to v3");
+         Landin.Testing.Check_Equal
+           (Item, Named_Features
               (Between (Arm64, "public missing_feature:",
                         "end missing_feature")),
-            Added ("armv8.1-a"),
-            "platform/linux checks armv8.1-a's features in D255's order");
+            Added ("armv8.1-a") & " aes pmull sha2 sha512 sha3",
+            "platform/linux checks the Armv8.1-A and crypto features"
+            & " in each level's order");
          --  D2477: Windows reports no RDM, so its check stops short of it.
          Landin.Testing.Check_Equal
            (Item,
@@ -2727,16 +2813,14 @@ package body Landin.Tests.Targets_Suite is
             Added ("armv8.1-a"),
             "platform/windows checks armv8.1-a's features in D255's order,"
             & " all but RDM");
-         Landin.Testing.Check
-           (Item, Riscv /= ""
-              and then Named_Features
-                (Riscv (Ada.Strings.Fixed.Index
-                          (Riscv & "public missing_feature:",
-                           "public missing_feature:") .. Riscv'Last)) = "zba"
-              and then Ada.Strings.Fixed.Index
-                (Added ("rv64gc_zba") & " ", "zba ") /= 0,
-            "platform/linux checks RV64's zba, a D255 feature, and no"
-            & " vendor extension the kernel cannot report");
+         Landin.Testing.Check_Equal
+           (Item, Named_Features
+              (Riscv (Ada.Strings.Fixed.Index
+                        (Riscv & "public missing_feature:",
+                         "public missing_feature:") .. Riscv'Last)),
+            "v zvkn zkn " & Added ("rv64gc_zba"),
+            "platform/linux checks the RV64 crypto suites and standard"
+            & " address extension");
       end;
    end Levels_Agree_With_D255;
 

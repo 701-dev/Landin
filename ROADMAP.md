@@ -1136,7 +1136,7 @@ The conformance fixtures are unchanged. Gate run 51297489569 passed.
 
 ### R22.124 — `core/x509`'s parser and refusals
 
-Status: planned
+Status: complete
 Depends on: R22.120
 Review: required
 
@@ -1152,6 +1152,14 @@ Exit evidence: on x86-64 and arm64, the parser alone within twice
 portable wolfSSL's parse; a malformed certificate refused within 1 µs,
 with the verify count asserted zero; the trust-bundle lookup's multiple
 against OpenSSL's stated; every path and refusal fixture unchanged.
+
+Done: The existing parser took 0.37 times portable wolfSSL's time on
+x86-64 and 0.24 on arm64. Refusal took 0.0525 and 0.0216 µs. The benchmark
+now checks that every truncated prefix of the test leaf triggers
+zero signature checks and the complete path triggers one. The PEM scan took 11.05 and
+6.08 times OpenSSL's preloaded lookup. The library and fixtures are
+unchanged. See [the focused comparison](compiler/tests/measure/library-costs.md#x509-parsing-and-refusals-on-december-23).
+Gate run 51380810551 passed.
 
 ### R22 gate
 
@@ -2143,7 +2151,7 @@ crypto fixtures passed on both chips. A changed body invalidating its
 record is a unit test, as are the four soundness gaps the first review
 found and the item closed: a carry chain's carry, a conditional
 increment's range, an arithmetic shift's sign and two disclosures that
-read alike. Rows SR-4306, SR-4307. Batch 58 gate `50568182271` (72 jobs)
+read alike. Rows `SR-4306`, SR-4307. Batch 58 gate `50568182271` (72 jobs)
 and boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R29.70 — Misuse refused at the call
@@ -2390,7 +2398,7 @@ also showed that Xtensa decided comparison values, wide borrows among
 them, with a branch, so AES-GCM and signing depended on the secret on
 the ESP32 and the ESP32-S3. This item made the selector compute them
 without a branch. R29.60 made the same change (D6998), and the merge
-kept R29.60's form. `SR-4407` holds Xtensa's constant-amount wide shifts.
+kept R29.60's form. `SR-2756` now holds `SR-4407`'s Xtensa constant-amount wide shifts.
 
 ### R29.130 — Portable speed, behind the checks
 
@@ -2435,7 +2443,7 @@ jobs).
 
 ### R29.140 — Cryptography and hashing with CPU instructions
 
-Status: planned
+Status: complete
 Depends on: R29.130
 Review: required
 
@@ -2458,6 +2466,15 @@ its instructions. Run the same vectors, differential comparisons,
 secret-flow, erasure and timing checks on both paths. Record throughput
 by level and against wolfSSL on both hosted architectures, and cycles
 and image size on RV32. Remove the hardware AES-GCM clause of `SR-2756`.
+
+Done: D7579 adds opt-in CPU levels without changing defaults. The
+[instruction checks and measurements](docs/crypto-verification.md#cpu-levels-and-throughput)
+cover AES-GCM, SHA-2, SHA-3 and ChaCha, including 12,568 machine checks,
+hosted comparisons with wolfSSL and paired Hazard3 runs. ChaCha seal
+saved 1,280 cycles and 28 text bytes on Hazard3. Both levels passed the
+timing controls and the fixed boot image was restored. Removed the
+hardware AES-GCM clause of `SR-2756`, which now also holds `SR-4407`'s
+remaining Xtensa shift work. Gate run 51449536748 passed.
 
 ### R29.150 — Cryptography and hash peripherals on physical boards
 
@@ -3632,7 +3649,7 @@ filtering and recovery after bus-off.
 
 ### R33.280 — Bluetooth
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Support Bluetooth Low Energy discovery and GATT notifications through
@@ -3640,6 +3657,13 @@ a supplied controller.
 
 Exit evidence: replay controller events and interoperate with a second
 device through disconnect, rediscovery and resubscription.
+
+Done: `core/ble` selects connectable advertisers and subscribes by
+16-bit UUID. Controller replay covers malformed reports, paged discovery
+and stale handles. A [BlueZ software peripheral](compiler/tests/ble/README.md)
+sent notifications before and after disconnect, with a different value
+handle and subscription descriptor on reconnection. No radio was used.
+Gate run 51449536748 passed.
 
 ### R33.290 — Distributed RPC and discovery
 
@@ -3830,7 +3854,7 @@ limits, in-flight release and cleanup after device loss. Gate run
 
 ### R33.343 — Native accelerated rendering
 
-Status: planned
+Status: complete
 Depends on: R33.340, R33.342
 
 Implement the selected provider for surfaces and offscreen images.
@@ -3844,9 +3868,20 @@ including a resized surface and an offscreen capture. Check clipping,
 blending and texture updates against software with stated tolerances.
 Exercise missing drivers and report software adapters separately.
 
+Done: [The native tile](examples/gpu/README.md#native-surfaces) checked
+surface acquisition and presentation. Offscreen captures matched software
+exactly before and after resize and texture update
+on Metal (Apple M1 Pro), Vulkan and OpenGL (llvmpipe) and Direct3D 12
+(Microsoft Basic Render Driver). The bridge checks for missing adapters
+before surface creation and releases partial allocations on failure.
+A missing mapped range fails readback. The example handles wheel library names and
+refuses noninteractive Windows sessions. Windows Vulkan was unavailable
+and the FreeBSD sysroot lacked Xlib and wgpu-native. Gate run 51380810551
+passed.
+
 ### R33.344 — Browser graphics from WebAssembly
 
-Status: planned
+Status: complete
 Depends on: R33.340, R33.342
 
 Connect the browser worker to WebGPU through the host adapter. Provide
@@ -3857,6 +3892,16 @@ resize and context loss without blocking the browser event loop.
 Exit evidence: force each path in browser tests and compare captures,
 input and recovery. Reject unavailable compute on the WebGL 2 path.
 Keep freestanding Wasm and WASI independent of browser imports.
+
+Done: [Worker graphics](examples/window/README.md#worker-graphics)
+presents the Landin tile through WebGPU, WebGL 2 or Canvas 2D. Transferring
+an offscreen bitmap fixed transparent WebGPU captures in Chromium.
+All three paths matched the native input replay byte for byte at both
+sizes and after provider replacement on SwiftShader or software. WebGL 2
+refused compute. The local `./examples/window/test.sh --graphics` run also
+checked loss during setup and valid resizes after oversized frames. No CI
+lane runs that option. The freestanding and WASI builds have no browser imports.
+Gate run 51380810551 passed.
 
 ### R33.345 — Small displays and hardware-assisted transfers
 
@@ -3892,7 +3937,7 @@ Gate 51341878197 and boards 51341885506 passed.
 
 ### R33.346 — Portable compute dispatch
 
-Status: planned
+Status: complete
 Depends on: R33.343, R33.344
 
 Expose compute pipelines, storage buffers, workgroup limits and dispatch
@@ -3904,9 +3949,16 @@ Exit evidence: run a vector transform and reduction on a native GPU and
 browser WebGPU. Compare with CPU results for empty and partial groups,
 reject excessive dispatches and distinguish transfer from execution time.
 
+Done: [Windowless compute](examples/gpu/README.md#windowless-compute)
+kept one buffer across two WGSL dispatches. Metal on Apple M1 Pro,
+Vulkan on llvmpipe and Chromium WebGPU on SwiftShader matched the Landin
+CPU path for empty, full and partial groups and rejected excessive work.
+Flushing deferred writes before the first wait separated upload from
+execution and readback. Gate run 51449536748 passed.
+
 ### R33.347 — Accelerated numerical and image operations
 
-Status: planned
+Status: complete
 Depends on: R33.320, R33.346
 
 Offer opt-in GPU paths for a dense matrix product and image resizing.
@@ -3917,9 +3969,16 @@ for odd dimensions, padded rows and edge cases. Measure end-to-end costs
 including setup, upload and readback alongside repeated device-resident
 calls. Report where the CPU wins as well as any speedups.
 
+Done: [Optional native kernels](examples/gpu/README.md#matrix-products-and-image-resizing)
+matched binary64 references on Metal and Vulkan (Mesa llvmpipe). Maximum
+absolute product error was below 0.00001252 and pixels matched exactly.
+The M1 Pro CPU won single calls. With data resident, the larger product
+and resize took 1.076 and 0.712 ms against 3.055 and 1.991 ms on the CPU.
+Gate run 51464198453 passed.
+
 ### R33.348 — Direct bindings and interoperability
 
-Status: planned
+Status: complete
 Depends on: R33.343, R33.346
 
 Expose optional platform bindings for a concrete operation outside the
@@ -3931,9 +3990,16 @@ Exit evidence: exchange a texture or buffer with a native peer, verify
 its contents and release it exactly once. Refuse incompatible devices
 and unsupported sharing. Show the portable example still builds alone.
 
+Done: The optional [Metal binding](examples/gpu/README.md#direct-metal-buffer-exchange)
+retained a native buffer across a synchronous blit on Apple M1 Pro.
+The peer verified all 64 bytes and observed deallocation. The trial refused
+duplicate release, private storage and a simulated device mismatch.
+The portable fake ran separately on Linux without GPU dependencies.
+Gate run 51464198453 passed.
+
 ### R33.349 — Graphics and compute coverage across targets
 
-Status: planned
+Status: complete
 Depends on: R33.341, R33.344, R33.345, R33.347, R33.348
 
 Publish a matrix per target and provider. Include Linux x86-64, arm64
@@ -3948,6 +4014,17 @@ memory and timing reports. Run deterministic software and fake-provider
 checks in CI. Require hardware results for each claimed accelerated path.
 Verify that ordinary compiler, library and firmware builds acquire no GPU
 dependencies and that disabling acceleration preserves the software scene.
+
+Done: The [provider matrix](examples/gpu/README.md#graphics-and-compute-coverage)
+records five compilation probes on fourteen targets. The gate now checks
+the fake, headless replay, three browser drawing paths and SwiftShader
+compute. Disabling both GPU APIs preserved the tile. The previously
+ungated Metal peer runs on Darwin when a device is present and matched
+all 64 bytes on an M1 Pro. Both display images ran on all three emulated
+firmware families without GPU libraries. Gate job durations from run
+51317836685 replace stale estimates (`SR-4306`). The RPC fixture now
+keeps one deadline across sends when Windows accepts a whole burst.
+Candidate gate run 51495204202 passed.
 
 ### R33.350 — Line breaking and collation
 
@@ -3971,13 +4048,21 @@ firmware selection and documentation findings. Gate run 51297489569 passed.
 
 ### R33.360 — Address configuration and reliable streams
 
-Status: planned
+Status: complete
 Depends on: R33.250
 
 Add ARP, DHCP and TCP to the embedded provider with explicit buffer limits.
 
 Exit evidence: acquire a lease and exchange a stream with a hosted peer,
 replay lost packets and lease expiry, and measure board RAM and image size.
+
+Done: `core/net/ethernet` acquires a DHCPv4 lease, resolves a neighbour
+with ARP and opens a TCP stream with one 256-byte segment in flight.
+A hosted Python peer checks 78 exchanges including loss, lease expiry,
+shrinking and zero windows, stale ACKs and overlapping retransmissions
+across sequence wrap. The Pico probe links in 11,756 bytes of flash and
+2,212 bytes of static RAM. A separate Armv6-M replay observed 2,872 bytes
+of stack including the harness. Gate run 51380810551 passed.
 
 ### R33 gate
 
@@ -3989,7 +4074,7 @@ language friction. Verify optional dependencies stay out of unused builds.
 
 ### R34.10 — Compare language and library designs
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Start with available callers while R33 continues. Compare each proposal
@@ -3997,6 +4082,13 @@ with existing forms and revisit retained decisions against concrete costs.
 
 Exit evidence: record candidate rules, alternatives, compatibility risks
 and runnable acceptance and refusal cases for each feature family.
+
+Done: The [design comparison](roadmap/inputs/language-design.md) pairs
+seven candidate rule sets with existing callers, alternatives and migration
+risks. The [executable examples](roadmap/inputs/language-cases.py) check
+accepted and refused inputs for each. Fifteen existing fixtures pin the
+current behavior. SR-2268 stays open for localized output. Language and
+ABI rules remain unchanged. Gate run 51476949448 passed.
 
 ### R34.20 — Wide integers
 

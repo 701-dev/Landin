@@ -121,9 +121,10 @@ package body Landin.Targets.Firmware is
    --  ARMv7E-M and ARMv8-M Mainline each hold all of ARMv7-M, and neither
    --  holds the other: Armv8-M's DSP instructions are an optional extension
    --  of the core, so a cortex-m33 is not assumed to have them.
-   --  rv32imac holds all of rv32imc.
+   --  rv32imac holds all of rv32imc. Hazard3 also admits Zbb and Zbkb.
    function Executes (Core : Core_Kind; Level : String) return Boolean is
      (Level = Level_Name (Core)
+      or else (Core = Hazard3 and then Level = "rv32imac_zbb_zbkb")
       or else (if Core in Xtensa_Core then False
                elsif Core in RISC_V_Core
                then Level = "rv32imc"
@@ -138,8 +139,8 @@ package body Landin.Targets.Firmware is
         when Cortex_M4 | Cortex_M7 => "armv7e-m, armv7-m or armv6-m",
         when Cortex_M33 => "armv8-m.main, armv7-m or armv6-m",
         when ESP_RV32IMC => "rv32imc alone",
-        when Hazard3 | SiFive_E31 | ESP_RV32IMAC_CLIC =>
-           "rv32imac or rv32imc",
+        when Hazard3 => "rv32imac_zbb_zbkb, rv32imac or rv32imc",
+        when SiFive_E31 | ESP_RV32IMAC_CLIC => "rv32imac or rv32imc",
         when Xtensa_LX6 => "xtensa-esp32 alone",
         when Xtensa_LX7 => "xtensa-esp32s3 alone");
 

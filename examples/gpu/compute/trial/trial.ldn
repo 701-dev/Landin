@@ -1,0 +1,38 @@
+import examples/gpu/compute
+
+mut data: [132]u32 = zeroed
+mut expected: [132]u32 = zeroed
+
+-- Host supplies count and device limits. Return the storage address and
+-- replace the input with six (entry, groups) commands.
+public prepare: (words: []mut u32) -> (address: usize) =
+    address = 0
+    return when lenof words < 12
+    n := words[0]
+    caps: compute.limits = (groups: words[1], width: words[2], words: words[3])
+    buffer: compute.storage = (count: n)
+    first := compute.dispatch(caps, compute.transform, buffer)
+    last := compute.dispatch(caps, compute.reduce, buffer)
+    return when first.entry == 0 or last.entry == 0 or n >= 132
+    commands: [6]compute.command = [compute.upload, compute.wait, first, last, compute.wait, compute.read]
+    for i in usize(0)..<6 do
+        words[i * 2] = commands[i].entry
+        words[i * 2 + 1] = commands[i].groups
+    end for
+    data[0] = 0
+    for i in usize(1)..<usize(n) + 1 do
+        data[i] = u32(i)
+    end for
+    expected = data
+    compute.cpu(expected[0..<usize(n) + 1])
+    address = usize(addr data[0])
+end prepare
+
+public matches: (count: u32) -> (ok: bool) =
+    ok = false
+    return when count >= 132
+    for i in usize(0)..<usize(count) + 1 do
+        return when data[i] <> expected[i]
+    end for
+    ok = true
+end matches

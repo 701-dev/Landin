@@ -65,6 +65,7 @@
       "directory-through-file",
       "environment-variables",
       "environment-variables-libc",
+      "ethernet-stream",
       "events-blocking-pipe-two-writers",
       "events-blocking-pipe-write",
       "events-blocking-socket-write-refused",

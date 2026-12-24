@@ -27,7 +27,7 @@ function collect(chunks) {
 
 export async function run(bytes, {
     input = new Uint8Array(), timeoutMs, maxWorkers = Infinity,
-    admitWorker = () => true, onStdout, onStderr,
+    admitWorker = () => true, onStdout, onStderr, graphics,
 } = {}) {
     if (!WorkerClass) throw Error('wasm32-browser requires Workers');
     if (!node && !globalThis.crossOriginIsolated)
@@ -128,7 +128,9 @@ export async function run(bytes, {
             worker.onerror = checked(event => fail(Error(event.message || 'Worker failed')));
             worker.onmessageerror = checked(() => fail(Error('invalid Worker message')));
         }
-        worker.postMessage({kind: 'boot', module, memory, stdin, inputState, epoch});
+        const surface = id === 0 ? graphics : undefined;
+        worker.postMessage({kind: 'boot', module, memory, stdin, inputState, epoch, surface},
+                           surface ? [surface] : []);
     }
 
     function ready(record, size) {

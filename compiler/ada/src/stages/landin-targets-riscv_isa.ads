@@ -6,7 +6,9 @@
 --  No ordering between ISA strings is defined.
 package Landin.Targets.RiscV_ISA is
 
-   type Extension is (I, M, A, F, D, C, Zicsr, Zifencei, Zba, Xtheadba);
+   type Extension is
+     (I, M, A, F, D, C, Zicsr, Zifencei, Zba, Xtheadba,
+      Zkn, Zbkb, V, Zvkn, Zbb);
    type Instruction_Set is private;
 
    --  The width of the integer registers, which the string's prefix names.

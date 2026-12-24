@@ -444,9 +444,33 @@ package body Landin.IR.Simplification is
      (Into : in out Unit;
       Facts : Landin.Targets.Target_Facts;
       Objective : Landin.Optimization.Objective;
+      Keep_Locals : Boolean := False) is
+   begin
+      Run_On_Verified
+        (Into, Facts, Landin.Targets.Levels.Default_Level (Facts),
+         Objective, Keep_Locals);
+   end Run_On_Verified;
+
+   procedure Run_On_Verified
+     (Into : in out Unit;
+      Facts : Landin.Targets.Target_Facts;
+      Level : Landin.Targets.Levels.Feature_Level;
+      Objective : Landin.Optimization.Objective;
       Keep_Locals : Boolean := False)
    is
       use type Landin.Source.Names.Name_Id;
+      package Levels renames Landin.Targets.Levels;
+      Arch : constant Landin.Targets.Architecture :=
+        Landin.Targets.Architecture_Of (Facts);
+      Selects_Rotate : constant Boolean :=
+        (case Arch is
+           when Landin.Targets.X86_64 | Landin.Targets.Arm64
+              | Landin.Targets.Cortex_M0 => True,
+           when Landin.Targets.RV32 | Landin.Targets.RV64 =>
+              Levels.Has (Level, Levels.Zbb)
+              or else Levels.Has (Level, Levels.Zbkb)
+              or else Levels.Has (Level, Levels.Zkn),
+           when others => False);
 
       --  [0370]'s answer from the target facts a backend measures with,
       --  through the same neutral layout.
@@ -1162,9 +1186,7 @@ package body Landin.IR.Simplification is
             Width : Natural;
             Left, Right, Turned : Value_Id;
          begin
-            if Landin.Targets.Architecture_Of (Facts)
-                 not in Landin.Targets.X86_64 | Landin.Targets.Arm64
-                   | Landin.Targets.Cortex_M0
+            if not Selects_Rotate
               or else Code.Op not in Bitwise_Or | Bitwise_Xor | Wrapping_Add
               or else not Plain (Code) or else Code.Args /= 2
               or else Code.Result not in Landin.Types.Integer_Name
@@ -1175,7 +1197,9 @@ package body Landin.IR.Simplification is
             end if;
             Width := Natural (Landin.Types.Width
               (Landin.Types.Integer_Name (Code.Result), Facts));
-            if Width not in 32 | 64 then
+            if Width not in 32 | 64
+              or else (Arch in Landin.Targets.RV32 and then Width = 64)
+            then
                return;
             end if;
             Left := Operand (Code, 1);

@@ -1,0 +1,9 @@
+import examples/gpu/compute
+import examples/gpu/compute/ops
+
+extern(c) link(symbol: "gpu_plan") plan: (header: ptr [8]u32, limits: ptr mut [3]u32) -> (groups: u32) =
+    caps: compute.limits = (groups: limits.val[0], width: limits.val[1], words: limits.val[2])
+    (call: call, words: words) := ops.plan(caps, header.val)
+    limits.val[2] = words
+    groups = call.groups
+end plan

@@ -2489,7 +2489,7 @@ changes is `invalid_zone`.
 ## core/net/ethernet
 
 Use an `ethernet.channel` for two stations on one link. Set each
-station's MAC and IPv4 bytes in wire order and its UDP port as a number.
+station's MAC and IPv4 bytes in wire order and its port as a number.
 The caller supplies the link and all storage. No address discovery,
 routing, fragmentation or retransmission runs in the background.
 
@@ -2503,6 +2503,63 @@ buffer. It checks both stations, lengths, the IPv4 header checksum and
 any nonzero UDP checksum before copying. Use only the returned payload
 length, which can be zero. Drop a frame on `discard`. On `full` the
 output is untouched, so the caller can retry with more space.
+
+For DHCPv4, zero a `lease`, choose a fresh `transaction` and call
+`solicit` with the station MAC and 342 bytes of frame space. Pass the
+server's broadcast OFFER to `configure`, then repeat the pair for
+REQUEST and ACK. Retry `solicit` on timeout. A NAK clears the offer.
+This client accepts up to 548 bytes of DHCP payload from a server on
+this link. It uses no relay or option overload. While `lifetime` is
+positive, use `address` as the local IP. Call `tick` with elapsed
+seconds. On expiry drop the associated connections and start discovery
+again. There is no automatic renewal.
+
+Set the peer IP and call `arp` with `false` to send a 60-byte query.
+Pass the reply to `learn` to fill the peer MAC. If `learn` returns
+true, the peer asked about our address. Answer with `arp` and `true`.
+
+For a TCP active open, call `dial` with the channel and a fresh initial
+sequence number. Call `transmit` for the SYN and again for the ACK after
+`accept_segment` processes the SYN-ACK. Supply 310 bytes for outbound
+frames and 256 bytes for received data, separate from the input frame.
+Queue one chunk of 1 to 256 bytes within the peer window with `queue`,
+then `transmit`. Each retry sends only the prefix that fits the current
+window. At zero window, `transmit` sends a pure ACK and holds the data
+and FIN until the peer advertises space. The caller handles timeouts,
+backoff and a retry limit. If a window update is lost, the caller may
+reach that limit and have to abandon the connection.
+
+Pass incoming segments to `accept_segment`. Consume exactly the returned
+bytes. On an overlapping retransmission the result contains just the
+new suffix. A stale ACK leaves the send queue and window unchanged
+while new data and FIN still advance the receive sequence.
+Send a response to data, duplicates and FIN, even when no new
+bytes arrived. An ordinary pure ACK needs no reply. Wait for `pending`
+to reach zero before queuing more. This small client expects a peer
+that closes first. After `eof`, finish outstanding data and transmit the
+FIN until `closed`. A reset also sets `closed`. Use a fresh port for a
+new connection. The client has no listener, reassembly queue, window
+scaling or congestion window growth.
+
+The [hosted peer](../compiler/tests/stream/peer.py) drives the same
+[handler](../compiler/tests/fixtures/runtime/ethernet-stream/root/linktest/linktest.ldn)
+as the [Pico size probe](../compiler/tests/stream/pico.ldn). From the
+repository root, run the exchange and measure the linked image with
+
+```sh
+f=compiler/tests/fixtures/runtime/ethernet-stream
+refine compile --library=. --root="$f/root" "$f/main.ldn" -o /tmp/stream-host
+python3 compiler/tests/stream/peer.py /tmp/stream-host
+refine compile --library=. --root="$f/root" --root=devices --target=cortex-m0 --firmware-entry=start compiler/tests/stream/pico.ldn -o /tmp/stream-pico
+arm-eabi-size /tmp/stream-pico
+```
+
+The measured RP2040 build used 11,756 bytes of flash and 2,212 bytes of
+static RAM, including the 1,514-byte input and 342-byte output buffers.
+The RAM figure excludes the stack and device drivers. A separate
+Armv6-M emulator run with the 78 exchanges embedded in the image
+used 2,872 bytes of stack at the size/auto profile. That observation
+includes the replay harness and gives no upper bound for a board driver.
 
 [Executable example](../compiler/tests/fixtures/runtime/ethernet/main.ldn)
 
@@ -4715,6 +4772,42 @@ The Cortex-M7's provider is `platform/cortex_m/l1`, on a cached profile
 alone.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-cache/main.ldn)
+
+## core/ble
+
+To monitor a Bluetooth LE peripheral, start a scan with your controller.
+Pass each legacy HCI LE Advertising Report event to `ble.scan` with the
+16-bit service UUID. For malformed events or no match, `ble.scan` returns
+zero. Otherwise the offset points to the address type and the next six
+bytes hold the address in controller order. If the controller already
+separates reports, use
+`ble.advertises` on the advertising data and check connectability yourself.
+A 16-bit UUID list must contain at least one UUID. A zero length ends
+the advertising data. The parser ignores any bytes after it as padding.
+
+Connect through the controller. Give each connection a separate
+`ble.client` and call `ble.discover` with the service and characteristic
+UUIDs. Send the first `count` bytes of `request` on the ATT bearer.
+Feed complete responses and notifications to `ble.receive` in order.
+Handle server-initiated ATT requests such as Exchange MTU in the caller.
+Keep them out of `ble.receive`, which expects a response or notification.
+
+* On `ble.send`, send the new request. Discovery walks characteristic
+  declarations and descriptors, then writes the client configuration.
+* On `ble.ready`, the peer has acknowledged the subscription.
+* On `ble.changed`, read the value from byte offset three to the end of
+  the incoming packet. Copy it before releasing the controller buffer.
+* On `ble.ignore`, keep waiting. On `ble.failed`, close the connection.
+
+Use one outstanding request per bearer and an ATT MTU of at most 247.
+The controller owns scanning, connections, security and packet assembly.
+The caller owns timeouts, peer selection and any queue. On timeout or
+disconnect, discard pending packets for that connection, call
+`ble.disconnect` and start discovery afresh after connecting. Handles
+can change even for the same peer. The [BlueZ test](../compiler/tests/ble/README.md)
+shows this with the Heart Rate service.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-ble/main.ldn)
 
 ## core/cdc
 

@@ -25,3 +25,25 @@ if [[ ${1:-} == --browser ]]; then
     test_script=$PWD/$demo/browser/test.py
     (cd "$tmp" && python3 "$test_script" reference)
 fi
+
+if [[ ${1:-} == --graphics ]]; then
+    # Anchor every provider to the same two known frames, even if the
+    # native and Wasm renderers regress together.
+    python3 - "$tmp/reference" <<'PYTHON'
+import hashlib
+from pathlib import Path
+import sys
+
+digest = hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest()
+if digest != "2e62e7af8ef4686d2d6955517342cc9f0ce184f05c948c3f458b8fc8287410f8":
+    sys.exit(f"unexpected headless replay SHA-256 {digest}")
+PYTHON
+    refine compile --library=. --root=. --target=wasm32-browser "$demo/browser/main.ldn" -o "$tmp/worker.wasm"
+    cp "$demo/browser/graphics.html" "$demo/replay.txt" runtime/window/canvas.mjs \
+        runtime/browser/{host,worker,graphics}.mjs runtime/browser/window.wgsl "$tmp"
+    if [[ -n ${LANDIN_CAPTURE_DIR:-} && $LANDIN_CAPTURE_DIR != /* ]]; then
+        export LANDIN_CAPTURE_DIR="$PWD/$LANDIN_CAPTURE_DIR"
+    fi
+    test_script=$PWD/$demo/browser/graphics.py
+    (cd "$tmp" && python3 "$test_script")
+fi

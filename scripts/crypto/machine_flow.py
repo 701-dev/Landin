@@ -39,16 +39,16 @@ FIXTURES = Path("compiler/tests/fixtures/runtime")
 
 # Every CPU level of every target `refine targets` lists, synthetic-32 aside.
 LEVELS = {
-    "linux-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4"),
-    "freebsd-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4"),
-    "windows-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4"),
-    "linux-arm64": ("armv8-a", "armv8.1-a"),
+    "linux-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"),
+    "freebsd-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"),
+    "windows-x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"),
+    "linux-arm64": ("armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"),
     "freebsd-arm64": ("armv8-a", "armv8.1-a"),
     "darwin-arm64": ("armv8-a", "armv8.1-a"),
     "windows-arm64": ("armv8-a", "armv8.1-a"),
-    "linux-rv64": ("rv64gc", "rv64gc_zba", "rv64gc_xtheadba", "rv64gc_zba_xtheadba"),
+    "linux-rv64": ("rv64gc", "rv64gc_zba", "rv64gc_xtheadba", "rv64gc_zba_xtheadba", "rv64gc_zkn", "rv64gcv_zvkn"),
     "cortex-m0": ("armv6-m", "armv7-m", "armv7e-m", "armv8-m.main"),
-    "rv32": ("rv32imc", "rv32imac"),
+    "rv32": ("rv32imc", "rv32imac", "rv32imac_zbb_zbkb"),
     "xtensa": ("xtensa-esp32", "xtensa-esp32s3"),
     "wasm32": ("wasm32",),
     "wasm32-wasi": ("wasm32",),
@@ -58,9 +58,9 @@ LEVELS = {
 # The three inventories by source, and the wrappers each source holds.
 HASH = {
     FIXTURES / "library-shared-hkdf/main.ldn": (
-        "core.sha2.compress_256", "core.hmac.init_256", "core.hkdf.finalize_256"),
+        "core.sha2.four_256", "core.sha2.compress_256", "core.hmac.init_256", "core.hkdf.finalize_256"),
     FIXTURES / "crypto-hkdf-512/main.ldn": (
-        "core.sha2.compress_512", "core.hmac.init_512", "core.hkdf.finalize_512"),
+        "core.sha2.four_512", "core.sha2.compress_512", "core.hmac.init_512", "core.hkdf.finalize_512"),
     FIXTURES / "library-shared-sha3/main.ldn": ("core.sha3.permute", "core.sha3.absorb"),
     FIXTURES / "library-shared-blake3/main.ldn": ("core.blake3.mix", "core.blake3.compress"),
 }
@@ -69,7 +69,7 @@ AEAD = {
         "core.chacha." + k for k in (*AEAD_KERNELS["chacha"], "chacha_rounds", "seal", "open")) + (
         "core.mem.equal_constant_time",),
     FIXTURES / "library-shared-gcm/main.ldn": tuple(
-        "core.gcm." + k for k in (*AEAD_KERNELS["gcm"], *WIDE_GCM, "seal", "open")),
+        "core.gcm." + k for k in (*AEAD_KERNELS["gcm"], *WIDE_GCM, "gcm_clmul", "seal", "open")),
 }
 CURVE = {
     Path("scripts/crypto/curve.ldn"): (
@@ -584,9 +584,50 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+AES_LEVELS = {"x86-64-v3-crypto", "armv8-a+crypto", "armv8-a+crypto+sha3"}
+
+
+def check_chacha_xor(level, body):
+    """Distinguish a full-block XOR from register clearing at return."""
+    if level in ("x86-64-v1", "x86-64-v2"):
+        if re.search(r"%ymm|\bvpxor\b", body):
+            raise M.Refusal(f"{level}: unexpected AVX in ChaCha XOR")
+        pattern = r"pxor (%xmm\d+), (%xmm\d+)"
+    elif level in ("x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"):
+        pattern = r"vpxor (%ymm\d+), (%ymm\d+), %ymm\d+"
+    elif level in LEVELS["linux-arm64"]:
+        pattern = r"eor v\d+\.16b, (v\d+)\.16b, (v\d+)\.16b"
+    else:
+        return
+    if not any(a != b for a, b in re.findall(r"\b" + pattern, body)):
+        raise M.Refusal(f"{level}: missing full-block ChaCha vector XOR")
+
+
+def check_level(level, code):
+    """Check optional instructions even in helpers outside the inventory."""
+    if not isinstance(code, str):
+        return
+    allowed = {
+        "aesenc|aesenclast|pclmulqdq|sha256rnds2|sha256msg[12]": {"x86-64-v3-crypto"},
+        "aese|aesmc|pmull": {"armv8-a+crypto", "armv8-a+crypto+sha3"},
+        "sha256h2?": {"armv8-a+crypto", "armv8-a+crypto+sha3"},
+        "eor3": {"armv8-a+crypto+sha3"},
+        "sha(256|512)(sum|sig)[01]": {"rv64gc_zkn"},
+        r"vsha2c[lh]\.vv|vsetivli": {"rv64gcv_zvkn"},
+        "roriw?": {"rv64gc_zkn", "rv32imac_zbb_zbkb"},
+    }
+    instructions = set(re.findall(r"^[ \t]*([a-z][\w.]*)[ \t]", code, re.M))
+    for pattern, levels in allowed.items():
+        if level not in levels:
+            for op in instructions:
+                if re.fullmatch(pattern, op):
+                    raise M.Refusal(f"{level}: unexpected {op}")
+
+
 def check_source(refine, source, names, target, level, profile, work, inventory):
     """Check NAMES in SOURCE's code for one configuration: name -> (digest, findings)."""
     dump, code = compile_source(refine, source_for(source, target), target, level, profile, work)
+    check_level(level, code)
     isa = isa_for(target)
     word = isa.ABI.word
     routines_, _, _ = routines(dump)
@@ -597,6 +638,36 @@ def check_source(refine, source, names, target, level, profile, work, inventory)
         if name not in routines_:
             raise M.Refusal(f"{target} {level} {profile}: no routine {name}")
         body = isa.function(code, symbols, name)
+        if name in ("core.gcm.gcm_encrypt", "core.gcm.gcm_clmul") and level in AES_LEVELS:
+            if name == "core.gcm.gcm_encrypt":
+                required = ("aesenc", "aesenclast") if level.startswith("x86") else ("aese", "aesmc")
+            else:
+                required = ("pclmulqdq",) if level.startswith("x86") else ("pmull",)
+            for op in required:
+                if not re.search(rf"^\s*{op}\s", body, re.M):
+                    raise M.Refusal(f"{level}: {name} lacks {op}")
+        if name == "core.chacha.chacha_quarter" and level == "rv32imac_zbb_zbkb" and profile == "speed/auto":
+            if not re.search(r"^\s*rori\s", body, re.M):
+                raise M.Refusal(f"{level}: missing quarter-round rotate")
+        if name.startswith("core.sha2.compress_") and level == "rv64gc_zkn":
+            for part in ("sig0", "sig1", "sum0", "sum1"):
+                op = "sha" + name[-3:] + part
+                if not re.search(rf"^\s*{op}\s", body, re.M):
+                    raise M.Refusal(f"{level}: {name} lacks {op}")
+        if name == "core.sha2.compress_256" and level == "x86-64-v3-crypto":
+            for op in ("sha256rnds2", "sha256msg1", "sha256msg2"):
+                if not re.search(rf"^\s*{op}\s", body, re.M):
+                    raise M.Refusal(f"{level}: {name} lacks {op}")
+        if name.startswith("core.sha2.four_"):
+            required = (("vsha2cl.vv", "vsha2ch.vv") if level == "rv64gcv_zvkn"
+                        else ("sha256h", "sha256h2"))
+            for op in required:
+                if not re.search(rf"^\s*{re.escape(op)}\s", body, re.M):
+                    raise M.Refusal(f"{level}: {name} lacks {op}")
+        if name == "core.sha3.permute" and level == "armv8-a+crypto+sha3" and "eor3 " not in body:
+            raise M.Refusal(f"{level}: missing SHA-3 parity instruction")
+        if name == "core.chacha.chacha_xor" and profile == "speed/auto":
+            check_chacha_xor(level, body)
         try:
             findings = check_routine(routines_[name], body, isa, word, routines_, inventory,
                                      policy, symbols)
@@ -680,6 +751,16 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                 selected = names
                 if config[0] not in GCM_TARGETS:
                     selected = tuple(n for n in names if n not in wide_names)
+                if config[1] != "rv64gcv_zvkn":
+                    selected = tuple(n for n in selected if n != "core.sha2.four_512")
+                    if config[1] not in ("armv8-a+crypto", "armv8-a+crypto+sha3"):
+                        selected = tuple(n for n in selected if n != "core.sha2.four_256")
+                if config[1] in AES_LEVELS:
+                    selected = tuple(n for n in selected if n not in {
+                        "core.gcm.gcm_mix", "core.gcm.gcm_spread", "core.gcm.gcm_transpose",
+                        "core.gcm.gcm_shiftrows"})
+                else:
+                    selected = tuple(n for n in selected if n != "core.gcm.gcm_clmul")
                 omit = ("core.chacha.chacha_quarter" if config[0] in WIDE_TARGETS
                         else "core.chacha.chacha_rounds")
                 selected = tuple(n for n in selected if n != omit)
@@ -828,6 +909,10 @@ def main(argv=None):
         return 0
     rows, failures = matrix(refine, args.target, args.level, args.profile, args.inventory,
                             args.routine, args.jobs, out=lambda line: print(line, flush=True))
+    if not any(count for count, _ in rows.values()):
+        print("no routines selected: check the target, level, inventory and routine filters",
+              file=sys.stderr)
+        return 1
     print(table(rows, args.profile))
     if failures:
         print(f"{failures} routine(s) failed or could not be checked")

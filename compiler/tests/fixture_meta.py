@@ -66,12 +66,13 @@ TARGETS = described_targets()
 #  family's, so a fixture naming an arm64 level is never built at it on
 #  RV64.  `fixture-meta.cases` holds both readers to the same selection.
 FAMILIES = {
-    "x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4"),
+    "x86-64": ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"),
     "arm64": ("armv8-a", "armv8.1-a"),
+    "linux-arm64": ("armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"),
     "rv64": ("rv64gc", "rv64gc_zba", "rv64gc_xtheadba",
-             "rv64gc_zba_xtheadba"),
+             "rv64gc_zba_xtheadba", "rv64gc_zkn", "rv64gcv_zvkn"),
     "m-profile": ("armv6-m", "armv7-m", "armv7e-m", "armv8-m.main"),
-    "rv32": ("rv32imc", "rv32imac"),
+    "rv32": ("rv32imc", "rv32imac", "rv32imac_zbb_zbkb"),
     "xtensa": ("xtensa-esp32", "xtensa-esp32s3"),
     "wasm32": ("wasm32",),
     "none": (),
@@ -79,7 +80,7 @@ FAMILIES = {
 FAMILY_OF = {
     "linux-x86-64": "x86-64", "freebsd-x86-64": "x86-64",
     "windows-x86-64": "x86-64", "windows-arm64": "arm64",
-    "linux-arm64": "arm64", "darwin-arm64": "arm64",
+    "linux-arm64": "linux-arm64", "darwin-arm64": "arm64",
     "freebsd-arm64": "arm64", "linux-rv64": "rv64",
     "cortex-m0": "m-profile", "rv32": "rv32", "synthetic-32": "none",
     "xtensa": "xtensa", "wasm32": "wasm32", "wasm32-wasi": "wasm32",

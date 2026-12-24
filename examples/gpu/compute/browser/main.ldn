@@ -1,0 +1,16 @@
+import examples/gpu/compute/trial
+
+mut words: [12]u32 = zeroed
+mut started: bool = false
+
+public main: () -> (code: i32) =
+    if not started then
+        started = true
+        code = i32(usize(addr words[0]))
+    elsif words[3] == 0 then
+        code = 0
+        if trial.matches(words[0]) then code = 1 end if
+    else
+        code = i32(trial.prepare(words))
+    end if
+end main

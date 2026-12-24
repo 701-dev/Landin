@@ -211,12 +211,21 @@ def machine_check(args, levels):
     print(machine_flow.table(rows, EXPECTED_PROFILES), flush=True)
     keys = [(t, l, p) for t, ls in levels.items() for l in ls for p in EXPECTED_PROFILES]
     counts = {key: rows.get(key, [0, 0])[0] for key in keys if key in rows}
-    complete_aead(counts, keys, MACHINE_ROUTINES, "emitted-code routines")
+    # AES replaces four portable helpers with one carryless product.
+    # SHA adds a four-round helper for SHA-256, and on Zvkn for SHA-512.
+    x86 = [k for k in keys if k[1] == "x86-64-v3-crypto"]
+    complete({k: counts.pop(k) for k in x86 if k in counts}, x86,
+             MACHINE_ROUTINES + 1, "x86 hardware crypto routines")
+    special = [k for k in keys if k[1] in ("armv8-a+crypto", "armv8-a+crypto+sha3", "rv64gcv_zvkn")]
+    complete({k: counts.pop(k) for k in special if k in counts}, special,
+             MACHINE_ROUTINES + 2, "hardware crypto routines")
+    complete_aead(counts, [k for k in keys if k not in special and k not in x86],
+                  MACHINE_ROUTINES, "emitted-code routines")
     if failures:
         raise ValueError(f"{failures} routine(s) failed or could not be checked")
     return (f"{MACHINE_ROUTINES} shared and 4 x86-64/arm64 routines on {len(levels)} targets at "
             f"{sum(len(v) for v in levels.values())} levels by {len(EXPECTED_PROFILES)} profiles, "
-            f"{sum(counts.values())} checks")
+            f"{sum(row[0] for row in rows.values())} checks")
 
 
 def machine_flow_check(args):

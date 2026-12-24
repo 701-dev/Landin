@@ -41,6 +41,9 @@ package body Landin.Backend.Toolchain is
             Ada.Strings.Unbounded.Append (Result, "+" & Gas_Spelling (Each));
          end if;
       end loop;
+      if Levels.Has (Level, Levels.Aesni) then
+         Ada.Strings.Unbounded.Append (Result, "+aes+pclmul+sha");
+      end if;
       return Ada.Strings.Unbounded.To_String (Result);
    end X86_Assembler_Architecture;
 
@@ -921,7 +924,11 @@ package body Landin.Backend.Toolchain is
            and then Landin.Targets.Capabilities.Hosted_System_Of (Facts)
              = Landin.Targets.Capabilities.Linux
          then
-            Landin.Platform.Add (List, "-Wl,-z," & Levels.Name (Level));
+            --  GNU properties encode psABI levels only. The static
+            --  entry checks the additional CPUID bits separately.
+            Landin.Platform.Add
+              (List, "-Wl,-z," & (if Levels.Has (Level, Levels.Aesni)
+                                  then "x86-64-v3" else Levels.Name (Level)));
          end if;
       elsif Landin.Targets.Capabilities.Backend_For (Facts)
         = Landin.Targets.Capabilities.RV64_ELF

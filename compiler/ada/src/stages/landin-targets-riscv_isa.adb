@@ -2,33 +2,43 @@ package body Landin.Targets.RiscV_ISA is
 
    function Is_Supported (Name : String) return Boolean
      is (Name in "rv64gc" | "rv64gc_zba" | "rv64gc_xtheadba"
-               | "rv64gc_zba_xtheadba" | "rv32imc" | "rv32imac");
+               | "rv64gc_zba_xtheadba" | "rv64gc_zkn" | "rv64gcv_zvkn"
+               | "rv32imc" | "rv32imac" | "rv32imac_zbb_zbkb");
 
    function Named (Name : String) return Instruction_Set is
    begin
       if not Is_Supported (Name) then
          raise Compiler_Defect with "unsupported RISC-V ISA string";
-      elsif Name in "rv32imc" | "rv32imac" then
+      elsif Name in "rv32imc" | "rv32imac" | "rv32imac_zbb_zbkb" then
          return (Register_Width => XLEN_32,
                  Extensions =>
                    [I | M | C | Zicsr | Zifencei => True,
-                    A => Name = "rv32imac",
-                    F | D | Zba | Xtheadba => False]);
+                    A => Name /= "rv32imc",
+                    Zbb | Zbkb => Name = "rv32imac_zbb_zbkb",
+                    others => False]);
       end if;
       return (Register_Width => XLEN_64,
               Extensions =>
                 [I .. Zifencei => True,
                  Zba => Name in "rv64gc_zba" | "rv64gc_zba_xtheadba",
                  Xtheadba => Name in "rv64gc_xtheadba"
-                                  | "rv64gc_zba_xtheadba"]);
+                                  | "rv64gc_zba_xtheadba",
+                 Zkn | Zbkb => Name = "rv64gc_zkn",
+                 V | Zvkn => Name = "rv64gcv_zvkn",
+                 Zbb => False]);
    end Named;
 
    function Name (ISA : Instruction_Set) return String
      is (case ISA.Register_Width is
             when XLEN_32 =>
-              "rv32im" & (if ISA.Extensions (A) then "a" else "") & "c",
+              "rv32im" & (if ISA.Extensions (A) then "a" else "") & "c"
+              & (if ISA.Extensions (Zbb) then "_zbb" else "")
+              & (if ISA.Extensions (Zbkb) then "_zbkb" else ""),
             when XLEN_64 =>
-              "rv64gc" & (if ISA.Extensions (Zba) then "_zba" else "")
+              "rv64gc" & (if ISA.Extensions (V) then "v" else "")
+              & (if ISA.Extensions (Zba) then "_zba" else "")
+              & (if ISA.Extensions (Zkn) then "_zkn" else "")
+              & (if ISA.Extensions (Zvkn) then "_zvkn" else "")
               & (if ISA.Extensions (Xtheadba) then "_xtheadba" else ""));
 
    function Width (ISA : Instruction_Set) return XLEN

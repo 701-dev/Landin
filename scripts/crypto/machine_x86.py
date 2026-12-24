@@ -305,8 +305,27 @@ def decode(line):
         return [M.Op("alu", dst="rax", srcs=("rax",), detail="sext")]
 
     operands = [operand(t) for t in texts]
+    # Branches and calls handled above may name labels. In a data operand
+    # a bare symbol denotes absolute memory, which we do not model.
+    if any(o[0] == "label" for o in operands):
+        raise M.Refusal(f"unsupported bare memory operand in {line}")
     stem, suffix = base(mn)
     bits = mnemonic_width(mn, operands)
+
+    if mn == "sha256rnds2":
+        if len(operands) != 3 or any(o[0] != "reg" for o in operands):
+            raise M.Refusal(line)
+        return [M.Op("alu", dst=operands[-1][1],
+                     srcs=tuple(o[1] for o in operands), detail="vector")]
+    if mn == "palignr":
+        if len(operands) != 3 or operands[0][0] != "imm":
+            raise M.Refusal(line)
+        operands = operands[1:]
+    if mn in ("palignr", "paddd", "sha256msg1", "sha256msg2", "aesenc", "aesenclast", "pshufb", "pclmulqdq"):
+        source, dest = operands[-2:]
+        if source[0] != "reg" or dest[0] != "reg":
+            raise M.Refusal(line)
+        return [M.Op("alu", dst=dest[1], srcs=(dest[1], source[1]), detail="vector")]
 
     # Vector moves and the few vector operations a fill uses.
     if mn in ("vmovdqu", "movdqu", "vmovupd", "movupd", "vmovdqa", "movdqa", "vmovups",
@@ -324,15 +343,19 @@ def decode(line):
         return ops
     if mn in ("vpbroadcastb", "punpcklbw", "pshuflw", "pshufd", "vpbroadcastd",
               "vpbroadcastq", "pxor", "vpxor", "punpcklqdq", "vinserti128"):
-        regs_ = [o for o in operands if o[0] == "reg"]
+        d = operands[-1]
+        # PXOR reads its destination. VPXOR has two explicit sources,
+        # independent of the destination. A memory source never cancels.
+        if mn in ("pxor", "vpxor"):
+            a, b = operands if mn == "pxor" else operands[:-1]
+            if a[0] == "reg" and a == b:
+                return [M.Op("set", dst=d[1], extra={"value": M.const(0)})]
+        # VINSERTI128 still inserts only a 128-bit memory operand.
+        source_bits = d[2] if mn == "vpxor" else 128
         srcs = []
         for o in operands[:-1]:
             if o[0] in ("reg", "mem"):
-                srcs.append(src_value(o, ops, 128, T))
-        d = operands[-1]
-        if mn in ("pxor", "vpxor") and len({o[1] for o in operands if o[0] == "reg"}) == 1:
-            ops.append(M.Op("set", dst=d[1], extra={"value": M.const(0)}))
-            return ops
+                srcs.append(src_value(o, ops, source_bits, T))
         ops.append(M.Op("alu", dst=d[1], srcs=tuple(srcs + ([d[1]] if mn.startswith("p") else [])),
                         detail="vector"))
         return ops

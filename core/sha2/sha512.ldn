@@ -59,69 +59,195 @@ public new_512: () -> (s: state_512) =
     s.hash = initial_512
 end new_512
 
-compress_512: (inout s: state_512) -> none =
-    --  Only the preceding sixteen schedule words are live.
-    mut words: [16]u64 = zeroed
-    for i in usize(0)..<16 do
-        at := i * 8
-        high := (u32(s.block[at]) << 24) | (u32(s.block[at + 1]) << 16) |
-            (u32(s.block[at + 2]) << 8) | u32(s.block[at + 3])
-        low := (u32(s.block[at + 4]) << 24) | (u32(s.block[at + 5]) << 16) |
-            (u32(s.block[at + 6]) << 8) | u32(s.block[at + 7])
-        words[i] = (u64(high) << 32) | u64(low)
-    end for
-    mut a: u64 = s.hash[0]
-    mut b: u64 = s.hash[1]
-    mut c: u64 = s.hash[2]
-    mut d: u64 = s.hash[3]
-    mut e: u64 = s.hash[4]
-    mut f: u64 = s.hash[5]
-    mut g: u64 = s.hash[6]
-    mut h: u64 = s.hash[7]
-    for i in usize(0)..<80 do
-        j: usize = i & 15
-        if i >= 16 then
-            x: u64 = words[(i - 15) & 15]
-            y: u64 = words[(i - 2) & 15]
-            small0: u64 = ((x >> 1) | (x << 63))
-                          ^ ((x >> 8) | (x << 56))
-                          ^ (x >> 7)
-            small1: u64 = ((y >> 19) | (y << 45))
-                          ^ ((y >> 61) | (y << 3))
-                          ^ (y >> 6)
-            words[j] = words[j] +% small0 +% words[(i - 7) & 15] +% small1
-        end if
-        big0: u64 = ((a >> 28) | (a << 36))
-                    ^ ((a >> 34) | (a << 30))
-                    ^ ((a >> 39) | (a << 25))
-        big1: u64 = ((e >> 14) | (e << 50))
-                    ^ ((e >> 18) | (e << 46))
-                    ^ ((e >> 41) | (e << 23))
-        choose: u64 = g ^ (e & (f ^ g))
-        majority: u64 = (a & b) ^ (c & (a ^ b))
-        t1: u64 = h +% big1 +% choose +% rounds_512[i] +% words[j]
-        t2: u64 = big0 +% majority
-        h = g
-        g = f
-        f = e
-        e = d +% t1
-        d = c
-        c = b
-        b = a
-        a = t1 +% t2
-    end for
-    s.hash[0] = s.hash[0] +% a
-    s.hash[1] = s.hash[1] +% b
-    s.hash[2] = s.hash[2] +% c
-    s.hash[3] = s.hash[3] +% d
-    s.hash[4] = s.hash[4] +% e
-    s.hash[5] = s.hash[5] +% f
-    s.hash[6] = s.hash[6] +% g
-    s.hash[7] = s.hash[7] +% h
-    schedule: ptr mut [128]u8 = ptr(usize(addr words))
-    mem.zero_explicit(schedule.val[0..<128])
-    s.used = 0
-end compress_512
+fixed if compiler.feature.zvkn then
+    four_512: (inout state: [8]u64, inout wk: [4]u64) -> none =
+        assembler.block("""
+            vsetivli zero, 4, e64, m2, ta, ma
+            vle64.v v8, ({first})
+            vle64.v v10, ({second})
+            vle64.v v12, ({words})
+            vsha2cl.vv v10, v8, v12
+            vsha2ch.vv v8, v10, v12
+            vse64.v v8, ({first})
+            vse64.v v10, ({second})
+            vmv.v.i v8, 0
+            vmv.v.i v10, 0
+            vmv.v.i v12, 0
+            """, in first: usize at x10 = usize(addr state[0]),
+                        in second: usize at x11 = usize(addr state[4]),
+                        in words: usize at x12 = usize(addr wk))
+    end four_512
+end if
+
+fixed if compiler.feature.zvkn then
+    order_512: [8]usize = [5, 4, 1, 0, 7, 6, 3, 2]
+    compress_512: (inout s: state_512) -> none =
+        --  Only the preceding sixteen schedule words are live.
+        mut words: [16]u64 = zeroed
+        for i in usize(0)..<16 do
+            at := i * 8
+            high := (u32(s.block[at]) << 24) | (u32(s.block[at + 1]) << 16) |
+                (u32(s.block[at + 2]) << 8) | u32(s.block[at + 3])
+            low := (u32(s.block[at + 4]) << 24) | (u32(s.block[at + 5]) << 16) |
+                (u32(s.block[at + 6]) << 8) | u32(s.block[at + 7])
+            words[i] = (u64(high) << 32) | u64(low)
+        end for
+        mut state: [8]u64 = zeroed
+        mut wk: [4]u64 = zeroed
+        for i in usize(0)..<8 do
+            state[i] = s.hash[order_512[i]]
+        end for
+        for i in usize(0)..<80 do
+            j: usize = i & 15
+            if i >= 16 then
+                x: u64 = words[(i - 15) & 15]
+                y: u64 = words[(i - 2) & 15]
+                small0: u64 = ((x >> 1) | (x << 63))
+                              ^ ((x >> 8) | (x << 56))
+                              ^ (x >> 7)
+                small1: u64 = ((y >> 19) | (y << 45))
+                              ^ ((y >> 61) | (y << 3))
+                              ^ (y >> 6)
+                words[j] = words[j] +% small0 +% words[(i - 7) & 15] +% small1
+            end if
+            wk[i & 3] = rounds_512[i] +% words[j]
+            if i & 3 == 3 then four_512(state, wk) end if
+        end for
+        for i in usize(0)..<8 do
+            at := order_512[i]
+            s.hash[at] = s.hash[at] +% state[i]
+        end for
+        raw_state: ptr mut [64]u8 = ptr(usize(addr state))
+        raw_wk: ptr mut [32]u8 = ptr(usize(addr wk))
+        mem.zero_explicit(raw_state.val[0..<64])
+        mem.zero_explicit(raw_wk.val[0..<32])
+        schedule: ptr mut [128]u8 = ptr(usize(addr words))
+        mem.zero_explicit(schedule.val[0..<128])
+        s.used = 0
+    end compress_512
+elsif compiler.feature.zkn then
+    compress_512: (inout s: state_512) -> none =
+        --  Only the preceding sixteen schedule words are live.
+        mut words: [16]u64 = zeroed
+        for i in usize(0)..<16 do
+            at := i * 8
+            high := (u32(s.block[at]) << 24) | (u32(s.block[at + 1]) << 16) |
+                (u32(s.block[at + 2]) << 8) | u32(s.block[at + 3])
+            low := (u32(s.block[at + 4]) << 24) | (u32(s.block[at + 5]) << 16) |
+                (u32(s.block[at + 6]) << 8) | u32(s.block[at + 7])
+            words[i & 15] = (u64(high) << 32) | u64(low)
+        end for
+        mut a: u64 = s.hash[0]
+        mut b: u64 = s.hash[1]
+        mut c: u64 = s.hash[2]
+        mut d: u64 = s.hash[3]
+        mut e: u64 = s.hash[4]
+        mut f: u64 = s.hash[5]
+        mut g: u64 = s.hash[6]
+        mut h: u64 = s.hash[7]
+        for i in usize(0)..<80 do
+            j: usize = i & 15
+            if i >= 16 then
+                x: u64 = words[(i - 15) & 15]
+                y: u64 = words[(i - 2) & 15]
+                small0: u64 = assembler.block("sha512sig0 {v}, {v}", inout v: u64 at x10 = x)
+                small1: u64 = assembler.block("sha512sig1 {v}, {v}", inout v: u64 at x10 = y)
+                words[j] = words[j] +% small0 +% words[(i - 7) & 15] +% small1
+            end if
+            big0: u64 = assembler.block("sha512sum0 {v}, {v}", inout v: u64 at x10 = a)
+            big1: u64 = assembler.block("sha512sum1 {v}, {v}", inout v: u64 at x10 = e)
+            choose: u64 = g ^ (e & (f ^ g))
+            majority: u64 = (a & b) ^ (c & (a ^ b))
+            t1: u64 = h +% big1 +% choose +% rounds_512[i] +% words[j]
+            t2: u64 = big0 +% majority
+            h = g
+            g = f
+            f = e
+            e = d +% t1
+            d = c
+            c = b
+            b = a
+            a = t1 +% t2
+        end for
+        s.hash[0] = s.hash[0] +% a
+        s.hash[1] = s.hash[1] +% b
+        s.hash[2] = s.hash[2] +% c
+        s.hash[3] = s.hash[3] +% d
+        s.hash[4] = s.hash[4] +% e
+        s.hash[5] = s.hash[5] +% f
+        s.hash[6] = s.hash[6] +% g
+        s.hash[7] = s.hash[7] +% h
+        for i in usize(0)..<16 do
+            compiler.volatile_store(addr words[i], 0)
+        end for
+        compiler.compiler_barrier()
+        s.used = 0
+    end compress_512
+else
+    compress_512: (inout s: state_512) -> none =
+        --  Only the preceding sixteen schedule words are live.
+        mut words: [16]u64 = zeroed
+        for i in usize(0)..<16 do
+            at := i * 8
+            high := (u32(s.block[at]) << 24) | (u32(s.block[at + 1]) << 16) |
+                (u32(s.block[at + 2]) << 8) | u32(s.block[at + 3])
+            low := (u32(s.block[at + 4]) << 24) | (u32(s.block[at + 5]) << 16) |
+                (u32(s.block[at + 6]) << 8) | u32(s.block[at + 7])
+            words[i] = (u64(high) << 32) | u64(low)
+        end for
+        mut a: u64 = s.hash[0]
+        mut b: u64 = s.hash[1]
+        mut c: u64 = s.hash[2]
+        mut d: u64 = s.hash[3]
+        mut e: u64 = s.hash[4]
+        mut f: u64 = s.hash[5]
+        mut g: u64 = s.hash[6]
+        mut h: u64 = s.hash[7]
+        for i in usize(0)..<80 do
+            j: usize = i & 15
+            if i >= 16 then
+                x: u64 = words[(i - 15) & 15]
+                y: u64 = words[(i - 2) & 15]
+                small0: u64 = ((x >> 1) | (x << 63))
+                              ^ ((x >> 8) | (x << 56))
+                              ^ (x >> 7)
+                small1: u64 = ((y >> 19) | (y << 45))
+                              ^ ((y >> 61) | (y << 3))
+                              ^ (y >> 6)
+                words[j] = words[j] +% small0 +% words[(i - 7) & 15] +% small1
+            end if
+            big0: u64 = ((a >> 28) | (a << 36))
+                        ^ ((a >> 34) | (a << 30))
+                        ^ ((a >> 39) | (a << 25))
+            big1: u64 = ((e >> 14) | (e << 50))
+                        ^ ((e >> 18) | (e << 46))
+                        ^ ((e >> 41) | (e << 23))
+            choose: u64 = g ^ (e & (f ^ g))
+            majority: u64 = (a & b) ^ (c & (a ^ b))
+            t1: u64 = h +% big1 +% choose +% rounds_512[i] +% words[j]
+            t2: u64 = big0 +% majority
+            h = g
+            g = f
+            f = e
+            e = d +% t1
+            d = c
+            c = b
+            b = a
+            a = t1 +% t2
+        end for
+        s.hash[0] = s.hash[0] +% a
+        s.hash[1] = s.hash[1] +% b
+        s.hash[2] = s.hash[2] +% c
+        s.hash[3] = s.hash[3] +% d
+        s.hash[4] = s.hash[4] +% e
+        s.hash[5] = s.hash[5] +% f
+        s.hash[6] = s.hash[6] +% g
+        s.hash[7] = s.hash[7] +% h
+        schedule: ptr mut [128]u8 = ptr(usize(addr words))
+        mem.zero_explicit(schedule.val[0..<128])
+        s.used = 0
+    end compress_512
+end if
 
 --- Append bytes. The message length is public and must stay below
 --- 2^125 bytes. An empty slice leaves the state unchanged.

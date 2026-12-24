@@ -33,6 +33,7 @@ KERNELS = {
 SCALAR_SECRETS = {
     "gcm_spread": (("u32",), (1,)),
     "gcm_shiftrows": (("u64",), (1,)),
+    "gcm_clmul": (("u64", "u64"), (1, 2)),
     "gcm_reverse": (("u64",), (1,)),
     "gcm_double": (("u32",), (1,)),
     "gcm_multiply": (("u32", "u32"), (1, 2)),
@@ -252,6 +253,11 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
                     disclosure is not None or name in (*signatures, "gcm_word")):
                 # The caller marks the whole result secret.
                 continue
+            elif name == "chacha_xor" and re.fullmatch(
+                    r"    \d+ LANEWISE array lanes [24] u64 BITWISE_XOR <- \d+ \d+", line):
+                # Full blocks use two or four independent word XORs.
+                # Mark the entire vector secret, as for scalar XOR.
+                pass
             elif name in products and (
                     (op == "WRAPPING_MULTIPLY" and " WRAPPING_MULTIPLY u32 " in line)
                     or (op in ("WRAPPING_MULTIPLY", "MULTIPLY_HIGH")

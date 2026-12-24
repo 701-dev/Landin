@@ -131,10 +131,9 @@ class FixtureMetaTest(unittest.TestCase):
             '  (case Index is when 1 => "not-a-name");\n'), ("a-b", "c"))
 
     def test_the_families_are_the_compilers(self):
-        #  Landin.Targets.Levels' families, each a single level or a range of
-        #  Level_Id in order, the first its baseline, as the compiler
-        #  spells them, and each default fixture_meta's; which family a
-        #  target has is fixture-meta.cases'.
+        #  Compare the compiler's ordered levels and defaults with the
+        #  fixture reader. Arm64 names the shared levels explicitly and
+        #  admits the full subtype only on Linux.
         spec = (LEVELS.with_suffix(".ads")).read_text()
         body = (LEVELS.with_suffix(".adb")).read_text()
         ids = [one.strip() for one in re.search(
@@ -159,14 +158,27 @@ class FixtureMetaTest(unittest.TestCase):
                           in fixture_meta.FAMILIES.items()
                           if levels and family != "x86-64"})
         families = []
-        for subtype in re.findall(r"Id in (\w+)", in_family):
-            first, last = ranges[subtype]
-            members = ids[ids.index(first):ids.index(last) + 1]
-            self.assertIn("=> %s," % first, defaults, subtype)
-            families.append(tuple(spelled[one] for one in members))
+        for choice in re.findall(r"Id in (\w+(?:\s*\|\s*\w+)*)", in_family):
+            if choice in ranges:
+                first, last = ranges[choice]
+                members = ids[ids.index(first):ids.index(last) + 1]
+            else:
+                members = re.split(r"\s*\|\s*", choice)
+            self.assertIn("=> %s," % members[0], defaults, choice)
+            levels = tuple(spelled[one] for one in members)
+            if choice == "Arm64_Level":
+                self.assertEqual(fixture_meta.FAMILIES["linux-arm64"], levels)
+            elif members[0] == "Armv8_A":
+                self.assertEqual(fixture_meta.FAMILIES["arm64"], levels)
+            families.append(levels)
         for level in re.findall(r"Id = (\w+)", in_family):
             self.assertIn("=> %s," % level, defaults, level)
             families.append((spelled[level],))
+        self.assertRegex(in_family, r"Id in Arm64_Level\s+and then Facts = Linux_Arm64")
+        for target in fixture_meta.TARGETS:
+            if target.endswith("-arm64"):
+                family = "linux-arm64" if target == "linux-arm64" else "arm64"
+                self.assertEqual(fixture_meta.FAMILY_OF[target], family, target)
         self.assertGreaterEqual(len(families), 5)
         self.assertEqual(sorted(families),
                          sorted(levels for levels
