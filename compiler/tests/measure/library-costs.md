@@ -838,13 +838,17 @@ on the Cortex-M0 and SiFive E emulators. The decoder image exceeded
 ## Compression on the Silesia corpus, 2026-12-24
 
 The corpora part of `scripts/library_costs.py` timed the tree of
-`ba569a753` on core 9 of the Cortex-X925 workstation, five runs a side,
-with the debug compiler building at `speed`. Every result agreed with
-its reference. The runs are the
+`7c1c423ed` on core 9 of the Cortex-X925 workstation, five runs a side,
+with the debug compiler building at `speed`. The wire part's compression
+operations ran on the tree of `ba569a753`, whose wire programs are the
+same. Every decoded result agreed with its reference. Every stream
+decoded back to its file, each checked whole by the decoder it was timed
+with. The runs are the
 [corpora run](library-runs/2026-12-24-corpora-arm64/report.md) and the
 [compression run](library-runs/2026-12-24-compression-arm64/report.md). The workstation's
-1-minute load stayed between 1.55 and 1.91 and its 15-minute load near 4,
-so absolute times may carry some of its other users' work. No x86-64
+1-minute load stayed between 1.14 and 1.91 across the two runs and its
+15-minute load between 2.6 and 4, so absolute times may carry some of
+its other users' work. No x86-64
 pair was run. The earlier x86-64 figures came from a shared machine,
 and none of these is a dedicated machine's.
 
@@ -854,20 +858,20 @@ file: 3,871,628, 687,991 and 6,045,111 bytes.
 
 | Decode | Landin | zlib 1.3.2 | zlib-ng 2.3.3 | libdeflate 1.25 | miniz 3.1.2 |
 |---|---:|---:|---:|---:|---:|
-| `dickens` | 57,996 (176) | 19,641 (519) | 11,800 (864) | 8,197 (1,243) | 19,242 (530) |
-| `xml` | 11,012 (485) | 4,008 (1,334) | 2,410 (2,218) | 1,526 (3,503) | 3,967 (1,347) |
-| `x-ray` | 103,975 (82) | 25,312 (335) | 18,256 (464) | 13,895 (610) | 21,608 (392) |
+| `dickens` | 57,705 (177) | 19,709 (517) | 11,950 (853) | 8,170 (1,248) | 19,357 (527) |
+| `xml` | 11,028 (485) | 4,017 (1,331) | 2,416 (2,212) | 1,524 (3,507) | 3,969 (1,347) |
+| `x-ray` | 104,209 (81) | 25,538 (332) | 18,554 (457) | 13,791 (614) | 22,074 (384) |
 
 | Fixed-code encode | Landin | zlib level 1 `Z_FIXED` | miniz level 1 `MZ_FIXED` |
 |---|---:|---:|---:|
-| `dickens` | 83,951 (121) | 75,517 (135) | 77,808 (131) |
-| `xml` | 20,280 (264) | 16,139 (331) | 22,195 (241) |
-| `x-ray` | 64,337 (132) | 98,817 (86) | 94,176 (90) |
+| `dickens` | 84,339 (121) | 75,765 (135) | 78,054 (131) |
+| `xml` | 19,945 (268) | 16,145 (331) | 22,253 (240) |
+| `x-ray` | 64,406 (132) | 99,314 (85) | 94,809 (89) |
 
-Decoding takes 2.75 to 4.11 times zlib's time and 2.78 to 4.81 times
+Decoding takes 2.75 to 4.08 times zlib's time and 2.78 to 4.72 times
 miniz's. The gap is widest on `x-ray`, whose stream compresses least, to
 71% of the file. On the server log's fixed codes it is 2.20 times
-zlib's. The fixed encoder is within 1.26 times zlib's on every file. It
+zlib's. The fixed encoder is within 1.24 times zlib's on every file. It
 is faster on `x-ray`, where its output is 5% longer than zlib's.
 
 Each file's encoded length in bytes:
