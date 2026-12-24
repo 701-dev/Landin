@@ -4482,6 +4482,7 @@ dense tails and found flags: each measured trial grew images with no copy
 or allocation saved, and the screened callers share their shape. CBOR keeps
 NaN payloads (D7884). `SR-4715` takes the x86-64 carry and
 `SR-3849` the misleading L0201 after a two-line call's `else`.
+Candidate gate 51676983630.
 
 ### R34 gate
 
