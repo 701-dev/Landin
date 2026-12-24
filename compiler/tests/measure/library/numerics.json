@@ -11,7 +11,10 @@
   ],
   "variants": {
    "clang": {
-    "compiler": "clang"
+    "compiler": "clang",
+    "flags": [
+     "-DNUMERICS_NO_REDUCED"
+    ]
    },
    "o3": {
     "flags": [
@@ -19,7 +22,7 @@
     ]
    }
   },
-  "note": "each variant is the same source built again: `clang` with the environment's Clang in place of GCC, `o3` with -O3 after -O2; an operation's second references name theirs"
+  "note": "each variant is the same source built again: `clang` with the environment's Clang in place of GCC, `o3` with -O3 after -O2; an operation's second references name theirs. The Clang build leaves out the reduced conversions (-DNUMERICS_NO_REDUCED), which it is never asked for: Clang 19 on arm64 with SVE stops in instruction selection on the vectorised bfloat16 narrowing loop"
  },
  "inputs": "splitmix64 from a seed of each operation's own, its place in the program's order counting from one, unless an operation says otherwise; every rep's inputs differ from the last rep's and every rep's output is read back before the next rep writes",
  "operations": [

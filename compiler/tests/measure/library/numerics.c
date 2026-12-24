@@ -43,7 +43,7 @@ static void fold_wide(u64 *hash, u128 word) {
 }
 
 static uint32_t f32_bits(float x) { uint32_t w; memcpy(&w, &x, 4); return w; }
-static float f32_of(uint32_t w) { float x; memcpy(&x, &w, 4); return x; }
+static __attribute__((unused)) float f32_of(uint32_t w) { float x; memcpy(&x, &w, 4); return x; }
 static u64 f64_bits(double x) { u64 w; memcpy(&w, &x, 8); return w; }
 
 static void *take(size_t bytes) {
@@ -189,6 +189,11 @@ static u64 u128_add_carry(size_t n, size_t reps) {
 
 // --- reduced precision ------------------------------------------------------
 
+// The Clang variant, built with NUMERICS_NO_REDUCED, is asked only for
+// the 128-bit operations: Clang 19 on arm64 with SVE stops with "Cannot
+// select ... nxv4bf16 = fp_round" when it vectorises the bfloat16 loop.
+#ifndef NUMERICS_NO_REDUCED
+
 static u64 widened_bits(float x) {
     uint32_t raw = f32_bits(x);
     return (raw & 0x7fffffff) > 0x7f800000 ? 0x7fc00000 : raw;
@@ -324,6 +329,8 @@ static u64 reduced_narrow(u64 seed, size_t n, size_t reps, int bfloat, int mixed
     free(plain); free(flipped); free(out);
     return result;
 }
+
+#endif
 
 // --- masked lanes: the same kernels as plain loops --------------------------
 
@@ -466,10 +473,16 @@ static u64 run(size_t which, int small, size_t reps) {
     if (which <= 9) return i128_quotients(seed, scalar, reps, which == 9);
     if (which == 10) return u128_add_carry(scalar, reps);
     if (which <= 18) {
+#ifdef NUMERICS_NO_REDUCED
+        (void)reals;
+        fputs("built without the reduced conversions\n", stderr);
+        exit(1);
+#else
         size_t kind = which - 11;
         int bfloat = kind % 2 == 1, mixed = kind >= 4;
         return kind % 4 < 2 ? reduced_widen(seed, reals, reps, bfloat, mixed)
                             : reduced_narrow(seed, reals, reps, bfloat, mixed);
+#endif
     }
     if (which <= 24) {
         static const size_t sizes[3] = {4117, 65557, 1048597};
