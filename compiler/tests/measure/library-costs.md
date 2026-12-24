@@ -892,11 +892,14 @@ level 6. Coming within 1.25 times level 1 needs dynamic Huffman codes in
 the encoder.
 
 The same session reran the wire part's six compression operations on
-the same tree. The figures match the December 22 arm64 column above
-within 2%. Landin took 5,974, 5,376, 176, 2.14, 2,082 and 118 µs for
+the same tree. Landin took 5,974, 5,376, 176, 2.14, 2,082 and 118 µs for
 `deflate-encode`, `deflate-decode`, `deflate-stored`, `gzip-small`,
-`crc32` and `adler32`. zlib took 5,124, 2,443, 63.6, 0.804, 144 and
-271 µs.
+`crc32` and `adler32`, against 6,111, 5,390, 175, 2.13, 2,078 and 119
+µs in the December 22 arm64 column above. That is within 1% except
+`deflate-encode`, 2.2% faster. zlib took 5,124, 2,443, 63.6, 0.804, 144
+and 271 µs, against 5,099, 2,437, 63.8, 0.803, 152 and 271. That is
+within 0.5% except `crc32`, 5.3% faster. The multiples moved by at most
+6%: `crc32` from 13.7 to 14.4 and `deflate-encode` from 1.20 to 1.17.
 
 ## SQLite integer reads, 2026-12-23
 

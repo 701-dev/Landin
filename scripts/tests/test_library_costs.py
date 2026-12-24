@@ -1,6 +1,10 @@
 """library_costs.py's part descriptions, its comparisons and its ranked list."""
 
+import bz2
+import hashlib
+import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -10,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import benchmarks  # noqa: E402
 import library_costs  # noqa: E402
 
 WORKLOADS = library_costs.MEASURE / "workloads.json"
@@ -81,6 +86,15 @@ class Parts(unittest.TestCase):
         self.assertEqual(library_costs.second_references({}), [])
         self.assertEqual(library_costs.second_references({"second_reference": {"name": "a@b"}}),
                          [{"name": "a@b"}])
+
+    def test_a_list_of_second_references_expands_in_order(self):
+        listed = [{"name": "a@x"}, {"name": "a@y"}, {"name": "a@z"}]
+        self.assertEqual(library_costs.second_references({"second_reference": listed}), listed)
+        corpora = library_costs.parts(["corpora"])[0]
+        inflate = next(op for op in corpora["operations"] if op["name"] == "inflate-xml")
+        self.assertEqual([second["name"] for second in library_costs.second_references(inflate)],
+                         ["inflate-xml@zlibng", "inflate-xml@libdeflate", "inflate-xml@miniz"])
+
 
     def test_self_contained_parts_are_hosted_workloads_timed_at_all_1(self):
         hosted = {one["name"]: one for one in json.loads(WORKLOADS.read_text())["hosted"]}
@@ -253,6 +267,72 @@ class SystemCosts(unittest.TestCase):
                       text)
         del landin["faults"], landin["calls"]
         self.assertNotIn("What the system does", library_costs.report([run]))
+
+class Corpora(unittest.TestCase):
+    """corpus_file and the fetch beneath it, offline: a URL the test
+    answers, a cache in a temporary directory."""
+
+    PLAIN = b"the of and to a in that was\n" * 64
+    URL = "https://example.invalid/corpus/text.bz2"
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.packed = bz2.compress(self.PLAIN)
+        self.part = {
+            "part": "testpart",
+            "files": {"text.bz2": {"url": self.URL,
+                                   "sha256": hashlib.sha256(self.packed).hexdigest()}},
+            "corpora": {"text": {"file": "text.bz2", "bytes": len(self.PLAIN),
+                                 "sha256": hashlib.sha256(self.PLAIN).hexdigest()}}}
+        (self.root / "testpart.json").write_text(json.dumps(self.part))
+        self.fetches = []
+        patches = [mock.patch.object(library_costs, "PARTS", self.root),
+                   mock.patch.dict(os.environ, {"LANDIN_INPUTS": str(self.root / "inputs")}),
+                   mock.patch.object(benchmarks.urllib.request, "urlopen", self.answer)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.served = self.packed
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def answer(self, url, timeout=None):
+        self.fetches.append(url)
+        return io.BytesIO(self.served)
+
+    def test_fetches_decompresses_and_then_reuses_the_cache(self):
+        plain = library_costs.corpus_file(self.part, "text")
+        self.assertEqual(plain.read_bytes(), self.PLAIN)
+        self.assertEqual(library_costs.corpus_file(self.part, "text"), plain)
+        self.assertEqual(self.fetches, [self.URL])
+
+    def test_a_corrupted_cached_download_is_fetched_again(self):
+        packed = library_costs.corpus_file(self.part, "text").parent / "text.bz2"
+        packed.write_bytes(b"not what was pinned")
+        (packed.parent / "text").unlink()
+        self.assertEqual(library_costs.corpus_file(self.part, "text").read_bytes(), self.PLAIN)
+        self.assertEqual(self.fetches, [self.URL, self.URL])
+
+    def test_a_corrupted_cached_file_is_decompressed_again(self):
+        plain = library_costs.corpus_file(self.part, "text")
+        plain.write_bytes(b"x" * len(self.PLAIN))
+        self.assertEqual(library_costs.corpus_file(self.part, "text").read_bytes(), self.PLAIN)
+        self.assertEqual(self.fetches, [self.URL])
+
+    def test_a_download_that_differs_from_its_pin_is_refused(self):
+        self.served = bz2.compress(b"something else")
+        with self.assertRaises(benchmarks.Failure):
+            library_costs.corpus_file(self.part, "text")
+
+    def test_a_file_whose_decompression_differs_from_its_pin_is_refused(self):
+        self.part["corpora"]["text"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(library_costs.Failure, "decompresses to SHA-256"):
+            library_costs.corpus_file(self.part, "text")
+        #  Nothing unchecked is left where the next run would take it.
+        self.assertFalse((self.root / "inputs/benchmarks/files"
+                          / self.part["files"]["text.bz2"]["sha256"] / "text").exists())
 
 
 if __name__ == "__main__":

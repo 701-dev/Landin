@@ -9,8 +9,11 @@
 --  times; `OP REPS PLAIN STREAM` decodes the raw DEFLATE file STREAM REPS
 --  times and checks that it gives PLAIN; `deflate-size PLAIN` prints the
 --  fixed encoder's length for PLAIN.  Each line is the operation's name and
---  a 64-bit FNV-1a checksum over every rep's result.  REPS may be 0, which
---  reads the files and checks one round trip, so a script can take the
+--  a 64-bit FNV-1a checksum over every rep's result: the decoded length and
+--  every 4096th byte, or the encoded length, which differs from the C
+--  encoders' by design; each operation also checks that its stream decodes
+--  to PLAIN.  REPS may be 0, which reads the files, encodes once for an
+--  encoding operation and checks the stream, so a script can take the
 --  difference.
 
 import core/cmp
@@ -149,6 +152,9 @@ run: (host: blocking.host, memory: memory_of, which: usize, small: bool,
             n = lenof stream
         end if
     end if
+    --  An encoding operation encodes once before its reps, so that `OP 0`
+    --  checks a stream as `OP R` does and their difference is R encodings.
+    if which >= 3 then n = try pack(plain, encoded) end if
     result = fnv_offset
     for rep in usize(0)..<reps do
         _ = rep
@@ -157,11 +163,11 @@ run: (host: blocking.host, memory: memory_of, which: usize, small: bool,
             fold_sparse(result, output[0..<written])
         else
             n = try pack(plain, encoded)
-            fold_u64(result, u64(lenof plain))
+            fold_u64(result, u64(n))
         end if
     end for
-    --  The last stream decodes to PLAIN, when REPS is 0 too.
-    if which >= 3 then n = try pack(plain, encoded) end if
+    --  The whole check, when REPS is 0 too: the stream, for an encoding
+    --  operation the one its last rep made, decodes to PLAIN.
     written := try unpack(encoded[0..<n], output, history)
     fail bad_operation when not same(output[0..<written], plain)
 end run

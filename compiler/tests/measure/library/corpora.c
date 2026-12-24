@@ -128,6 +128,15 @@ static size_t libdeflate_pack(const uint8_t *in, size_t n, uint8_t *out, size_t 
     return written;
 }
 
+/* Decode with the decoder LIBRARY names, "" for zlib. */
+static size_t unpack(const char *library, const uint8_t *in, size_t n, uint8_t *out,
+                     size_t room) {
+    if (!*library) return zlib_unpack(in, n, out, room);
+    if (!strcmp(library, "zlibng")) return ng_unpack(in, n, out, room);
+    if (!strcmp(library, "libdeflate")) return libdeflate_unpack(in, n, out, room);
+    return miniz_unpack(in, n, out, room);
+}
+
 static const char *NAMES[] = {"inflate-dickens", "inflate-xml", "inflate-x-ray",
                               "deflate-dickens", "deflate-xml", "deflate-x-ray"};
 enum { COUNT = sizeof NAMES / sizeof NAMES[0] };
@@ -154,28 +163,28 @@ static uint64_t run(int which, const char *library, size_t reps,
             n = zlib_pack(plain, length, encoded, room, 6, Z_DEFAULT_STRATEGY);
         }
     }
+    /* An encoding operation encodes once before its reps, so that `OP 0`
+     * checks a stream as `OP R` does and their difference is R encodings. */
+    if (which >= 3)
+        n = miniz ? miniz_pack(plain, length, encoded, room)
+                  : zlib_pack(plain, length, encoded, room, 1, Z_FIXED);
     uint64_t hash = FNV_OFFSET;
     for (size_t rep = 0; rep < reps; rep++) {
         if (which < 3) {
-            size_t written;
-            if (!*library) written = zlib_unpack(encoded, n, output, length);
-            else if (!strcmp(library, "zlibng")) written = ng_unpack(encoded, n, output, length);
-            else if (!strcmp(library, "libdeflate"))
-                written = libdeflate_unpack(encoded, n, output, length);
-            else written = miniz_unpack(encoded, n, output, length);
+            size_t written = unpack(library, encoded, n, output, length);
             fold_sparse(&hash, output, written);
         } else {
             n = miniz ? miniz_pack(plain, length, encoded, room)
                       : zlib_pack(plain, length, encoded, room, 1, Z_FIXED);
-            fold_u64(&hash, length);
+            fold_u64(&hash, n);
         }
     }
-    /* The last stream decodes to PLAIN, when REPS is 0 too. */
-    if (which >= 3)
-        n = miniz ? miniz_pack(plain, length, encoded, room)
-                  : zlib_pack(plain, length, encoded, room, 1, Z_FIXED);
-    if (zlib_unpack(encoded, n, output, length) != length || memcmp(output, plain, length))
-        die("the round trip differs");
+    /* The whole check, when REPS is 0 too: the decoder the operation
+     * names decodes the stream to PLAIN, and zlib decodes the last
+     * encoding, the one the last rep made, to PLAIN. */
+    size_t written = which < 3 ? unpack(library, encoded, n, output, length)
+                               : zlib_unpack(encoded, n, output, length);
+    if (written != length || memcmp(output, plain, length)) die("the round trip differs");
     free(plain);
     free(encoded);
     free(output);

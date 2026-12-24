@@ -24,7 +24,7 @@
   "env": {}
  },
  "inputs": "three files of the Silesia corpus, fetched by URL and checked by SHA-256 before and after bzip2 decompression; each inflate operation decodes the raw DEFLATE stream Python's zlib makes of its file at level 6, which the run writes and records; the oracle uses an 8 KiB text of words drawn by splitmix64 from seed 0xc0",
- "checksum": "FNV-1a 64 over each rep's result: the encoded file's length, or the decoded length and every 4096th byte",
+ "checksum": "FNV-1a 64 over each rep's result: the decoded length and every 4096th byte, which every decoder must give alike, or the encoded length, which differs between encoders by design; each program also checks, after the last rep and when REPS is 0, that the operation's decoder decodes the stream to the file, and for an encoding operation that zlib, or Landin's decoder for Landin, decodes the last rep's output to the file, and exits nonzero otherwise",
  "files": {
   "dickens.bz2": {
    "url": "https://sun.aei.polsl.pl/~sdeor/corpus/dickens.bz2",
@@ -113,12 +113,12 @@
    "module": "core/compress",
    "routine": "compress.encode",
    "corpus": "dickens",
-   "stated": "encode Silesia dickens (10,192,446 bytes) to raw fixed Huffman DEFLATE, check the last round trip",
+   "stated": "encode Silesia dickens (10,192,446 bytes) to raw fixed Huffman DEFLATE, check that the last rep's output decodes to it",
    "small": "8 KiB of words",
    "reference": "zlib 1.3.2 deflateInit2 level 1 Z_FIXED",
-   "compare": "exact",
+   "compare": "none",
    "second_reference": [
-    {"name": "deflate-dickens@miniz", "reference": "miniz 3.1.2 tdefl_compress_mem_to_mem level 1 MZ_FIXED", "compare": "exact"}
+    {"name": "deflate-dickens@miniz", "reference": "miniz 3.1.2 tdefl_compress_mem_to_mem level 1 MZ_FIXED", "compare": "none"}
    ]
   },
   {
@@ -126,12 +126,12 @@
    "module": "core/compress",
    "routine": "compress.encode",
    "corpus": "xml",
-   "stated": "encode Silesia xml (5,345,280 bytes) to raw fixed Huffman DEFLATE, check the last round trip",
+   "stated": "encode Silesia xml (5,345,280 bytes) to raw fixed Huffman DEFLATE, check that the last rep's output decodes to it",
    "small": "8 KiB of words",
    "reference": "zlib 1.3.2 deflateInit2 level 1 Z_FIXED",
-   "compare": "exact",
+   "compare": "none",
    "second_reference": [
-    {"name": "deflate-xml@miniz", "reference": "miniz 3.1.2 tdefl_compress_mem_to_mem level 1 MZ_FIXED", "compare": "exact"}
+    {"name": "deflate-xml@miniz", "reference": "miniz 3.1.2 tdefl_compress_mem_to_mem level 1 MZ_FIXED", "compare": "none"}
    ]
   },
   {
@@ -139,12 +139,12 @@
    "module": "core/compress",
    "routine": "compress.encode",
    "corpus": "x-ray",
-   "stated": "encode Silesia x-ray (8,474,240 bytes) to raw fixed Huffman DEFLATE, check the last round trip",
+   "stated": "encode Silesia x-ray (8,474,240 bytes) to raw fixed Huffman DEFLATE, check that the last rep's output decodes to it",
    "small": "8 KiB of words",
    "reference": "zlib 1.3.2 deflateInit2 level 1 Z_FIXED",
-   "compare": "exact",
+   "compare": "none",
    "second_reference": [
-    {"name": "deflate-x-ray@miniz", "reference": "miniz 3.1.2 tdefl_compress_mem_to_mem level 1 MZ_FIXED", "compare": "exact"}
+    {"name": "deflate-x-ray@miniz", "reference": "miniz 3.1.2 tdefl_compress_mem_to_mem level 1 MZ_FIXED", "compare": "none"}
    ]
   }
  ]

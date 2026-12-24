@@ -554,8 +554,16 @@ and libdeflate, both dispatching to the CPU's kernels, and miniz's
 `tinfl` are further references, named `OP@zlibng`, `OP@libdeflate` and
 `OP@miniz`. Each `deflate-` operation encodes the file with fixed Huffman
 codes, against zlib's level 1 with `Z_FIXED` and miniz's `tdefl` at
-level 1 with `MZ_FIXED`. The run records each file's encoded length
-under Landin's fixed codes and under every reference and level.
+level 1 with `MZ_FIXED`. An encoding's checksum folds each rep's
+encoded length, which differs between encoders by design, so its
+results are not compared. After the last rep, and in `OP 0` after the
+one encoding made before the reps, zlib decodes the output to the file,
+or Landin's decoder for Landin. A decoding operation folds the decoded
+length and every 4096th byte, which must agree. After the last rep the
+decoder it names decodes the whole stream once more and checks every
+byte against the file. A program whose check fails exits nonzero, which
+fails the run. The run records each file's encoded length under
+Landin's fixed codes and under every reference and level.
 
 The wire run records the log's compressed length for Landin, zlib at
 level 1 with fixed codes and zlib's default. Separate native programs
