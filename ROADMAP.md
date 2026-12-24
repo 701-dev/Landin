@@ -4133,7 +4133,7 @@ and empty axes, and refuse escaping views and overflowing offsets.
 
 ### R34.70 — Destructuring and matching
 
-Status: planned
+Status: active
 Depends on: R34.10
 
 Extend existing field bindings and variant matches to nested patterns.
