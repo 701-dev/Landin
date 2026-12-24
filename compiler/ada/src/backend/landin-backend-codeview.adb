@@ -438,10 +438,12 @@ package body Landin.Backend.Codeview is
             when Landin.Types.U16 => 16#73#,
             when Landin.Types.U32 => 16#75#,
             when Landin.Types.U64 | Landin.Types.Usize => 16#77#,
+            when Landin.Types.U128 => 16#79#,
             when Landin.Types.I8 => 16#68#,
             when Landin.Types.I16 => 16#72#,
             when Landin.Types.I32 => 16#74#,
             when Landin.Types.I64 | Landin.Types.Isize => 16#76#,
+            when Landin.Types.I128 => 16#78#,
             when Landin.Types.F32 => 16#40#,
             when Landin.Types.F64 => 16#41#,
             when Landin.Types.Bool => 16#30#);
