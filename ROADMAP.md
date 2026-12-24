@@ -3639,13 +3639,23 @@ Gate 51258966726 and boards 51258973252 passed.
 
 ### R33.270 — CAN
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Expose CAN frames, filters and controller state through a device provider.
 
 Exit evidence: compare simulated and two-node bus traces for arbitration,
 filtering and recovery after bus-off.
+
+Done: [`core/can`](docs/library.md#corecan) exposes Classical CAN
+standard and extended frames, acceptance filters, controller state and
+restart through a device provider. `runtime/library-shared-can` runs two
+simulated nodes through simultaneous first attempts and retry, a frame
+A's filter rejects, and recovery from an injected bus-off with the
+pending frame held. It passed on Linux, on Darwin arm64 and in 28
+firmware images. The maintainer closed the item on this software
+evidence (Q-1504). No CAN bench exists, so SR-4634 holds the physical
+two-node comparison until one is wired on rigpi.
 
 ### R33.280 — Bluetooth
 

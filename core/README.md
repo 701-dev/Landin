@@ -74,7 +74,7 @@ and nothing else.
 ## Availability inventory
 
 The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
-`core/big` with its submodule `core/big/limbs`, `core/bits`, `core/blake3`, `core/bmp`, `core/cache`,
+`core/big` with its submodule `core/big/limbs`, `core/bits`, `core/blake3`, `core/bmp`, `core/cache`, `core/can`,
 `core/cbor`, `core/chacha`, `core/cmp`, `core/compress`, `core/csv`, `core/curve25519`, `core/data` with its submodule `core/data/xml`, `core/date` with its submodule `core/date/tz`, `core/diag`, `core/display`,
 `core/fault`, `core/fibre` with its submodule
 `core/fibre/stacks`, `core/gcm`, `core/glyphs`, `core/graphics`, `core/hkdf`, `core/hmac`, `core/io` with its submodules `core/io/kv`, `core/io/fake` and
