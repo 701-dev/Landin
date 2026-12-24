@@ -4237,7 +4237,17 @@
       "mode": "execute"
     },
     "runtime/library-shared-scaled": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34630 of this lane's 32 KiB, over by 1862."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34886 of this lane's 32 KiB, over by 2118."
+        }
+      }
     },
     "runtime/library-shared-regex": {
       "mode": "execute",
@@ -6384,7 +6394,21 @@
       "reason": "128-bit products and quotients expand in place on ARMv6-M: at none/off the image takes 46,060 bytes of flash, over the 32 KiB profile by 13,292. size/off, size/auto and speed/auto fit, 24,276 bytes at size/auto, and execute."
     },
     "runtime/scaled-q15-ties": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off ARMv8-M's needs FLASH 33208 of this lane's 32 KiB, over by 440."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37696 of this lane's 32 KiB, over by 4928."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 38192 of this lane's 32 KiB, over by 5424."
+        }
+      }
     },
     "runtime/scaled-unsupported-scale": {
       "mode": "execute"
