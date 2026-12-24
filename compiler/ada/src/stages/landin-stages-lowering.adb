@@ -4883,6 +4883,18 @@ package body Landin.Stages.Lowering is
                   (Types.all, Of_Tree, Node)
                     = Landin.Checking.No_Nominal_Type)));
 
+      function Load_Wide
+        (Slot : IR.Slot_Id; Site : Landin.Provenance.Origin)
+         return Wide_Value
+        is (declare
+               Lo : constant IR.Value_Id := IR.Emit_Load_Slot_Field
+                 (Unit.all, Filling, Slot, IR.Part_Position (Low_Index),
+                  Ty.U64, Site);
+               Hi : constant IR.Value_Id := IR.Emit_Load_Slot_Field
+                 (Unit.all, Filling, Slot, IR.Part_Position (High_Index),
+                  Ty.U64, Site);
+            begin (Lo, Hi));
+
       function Compute_Wide
         (Of_Tree : Syn.Tree;
          Node : Syn.Node_Id;
@@ -4918,16 +4930,6 @@ package body Landin.Stages.Lowering is
                   Hi : constant IR.Value_Id := IR.Emit_Number
                     (Unit.all, Filling, Ty.U64,
                      Ty.Magnitude (Bits / 2 ** 64), False, Site);
-               begin (Lo, Hi));
-
-         function Read_Back (Slot : IR.Slot_Id) return Wide_Value
-           is (declare
-                  Lo : constant IR.Value_Id := IR.Emit_Load_Slot_Field
-                    (Unit.all, Filling, Slot, IR.Part_Position (Low_Index),
-                     Ty.U64, Site);
-                  Hi : constant IR.Value_Id := IR.Emit_Load_Slot_Field
-                    (Unit.all, Filling, Slot, IR.Part_Position (High_Index),
-                     Ty.U64, Site);
                begin (Lo, Hi));
 
          function Snapshot (Operand : Syn.Node_Id) return IR.Slot_Id;
@@ -4994,7 +4996,7 @@ package body Landin.Stages.Lowering is
                      if Current = IR.No_Block then
                         return IR.No_Value;
                      end if;
-                     Left := Read_Back (Saved);
+                     Left := Load_Wide (Saved, Site);
                   else
                      Left.Lo := Lower_Expression (Of_Tree, Value, Scope);
                      if Current = IR.No_Block then
@@ -5009,7 +5011,7 @@ package body Landin.Stages.Lowering is
                if Current = IR.No_Block then
                   return IR.No_Value;
                end if;
-               Left := Read_Back (Saved);
+               Left := Load_Wide (Saved, Site);
             else
                --  No IR value can cross a block. Retain the old bytes
                --  before evaluating a right operand which can call out,
@@ -5045,10 +5047,10 @@ package body Landin.Stages.Lowering is
                      if Current = IR.No_Block then
                         return IR.No_Value;
                      end if;
-                     Right := Read_Back (Other);
+                     Right := Load_Wide (Other, Site);
                   end;
                end if;
-               Left := Read_Back (Saved);
+               Left := Load_Wide (Saved, Site);
             end if;
             Answer := Operate
               (Unit, Filling, Current, Scope, Site, Op, Left, Right,
@@ -10856,19 +10858,9 @@ package body Landin.Stages.Lowering is
                               return IR.Emit_Number
                                 (Unit.all, Filling, Result, 1, False, Site);
                            end if;
-                           if Shape.Reference
-                                /= Landin.Checking.No_Reference
-                           then
-                              Element := Reference_Words (Shape.Reference);
-                           elsif Shape.Nominal
-                                   /= Landin.Checking.No_Nominal_Type
-                           then
-                              Element := Measure_Nominal (Shape.Nominal);
-                           else
-                              Element := IR.Emit_Measurement
-                                (Unit.all, Filling, Of_Code,
-                                 Shape.Element, Result, Site);
-                           end if;
+                           Element := Measure_Shape
+                             (Landin.Checking.Array_Field_Element
+                                (Types.all, Shape));
                            if Of_Code = IR.Measure_Align then
                               return Element;
                            end if;
@@ -12706,11 +12698,36 @@ package body Landin.Stages.Lowering is
             then Slot_For (Of_Tree, Index_Node, Index_Id)
             else IR.No_Slot);
          Range_Type : constant Ty.Integer_Name :=
-           (if Is_Range
-            then Ty.Integer_Name
-              (Scalar_At (Of_Tree, Syn.Traversal_Lower (Of_Tree, Node)))
+           (if Is_Range then
+               Operand_Type (Of_Tree, Syn.Traversal_Lower (Of_Tree, Node))
             else Ty.I32);
          Upper_Slot : IR.Slot_Id := IR.No_Slot;
+
+         function Range_Test (Op : IR.Opcode) return IR.Value_Id;
+
+         function Range_Test (Op : IR.Opcode) return IR.Value_Id is
+         begin
+            if Ty.Is_Wide (Range_Type) then
+               declare
+                  A : constant Wide_Value := Load_Wide (Element_Slot, Site);
+                  B : constant Wide_Value := Load_Wide (Upper_Slot, Site);
+               begin
+                  return Operate
+                    (Unit, Filling, Current, Scope, Site, Op, A, B,
+                     Range_Type, Ty.Bool).Lo;
+               end;
+            end if;
+            declare
+               A : constant IR.Value_Id :=
+                 IR.Emit_Load (Unit.all, Filling, Element_Slot, Site);
+               B : constant IR.Value_Id :=
+                 IR.Emit_Load (Unit.all, Filling, Upper_Slot, Site);
+            begin
+               return IR.Emit_Binary
+                 (Unit.all, Filling, Op, A, B, Ty.Bool, Site);
+            end;
+         end Range_Test;
+
          --  The collection form's hidden state: where the storage starts,
          --  how many elements it holds, which one the body is at, and the
          --  address the element alias reads and writes through.  The
@@ -13807,33 +13824,49 @@ package body Landin.Stages.Lowering is
          end if;
 
          if Is_Range then
-            declare
-               Lower : constant IR.Value_Id :=
-                 Lower_Expression
-                   (Of_Tree, Syn.Traversal_Lower (Of_Tree, Node), Scope);
-               Upper : IR.Value_Id;
-            begin
+            if Ty.Is_Wide (Range_Type) then
+               Lower_Stored_Expression
+                 (Of_Tree, Syn.Traversal_Lower (Of_Tree, Node), Scope,
+                  Element_Slot);
                if Current = IR.No_Block then
                   return;
                end if;
-               IR.Emit_Store
-                 (Unit.all, Filling, Element_Slot, Lower, Site);
-               Upper := Lower_Expression
-                 (Of_Tree, Syn.Traversal_Upper (Of_Tree, Node), Scope);
+               Upper_Slot := Shaped_Temporary (Wide_Shape, Site);
+               Lower_Stored_Expression
+                 (Of_Tree, Syn.Traversal_Upper (Of_Tree, Node), Scope,
+                  Upper_Slot);
                if Current = IR.No_Block then
                   return;
                end if;
-               Upper_Slot := IR.Add_Slot
-                 (Unit.all, Filling, Range_Type, Res.No_Declaration, Site);
-               IR.Emit_Store
-                 (Unit.all, Filling, Upper_Slot, Upper, Site);
-               if Index_Slot /= IR.No_Slot then
+            else
+               declare
+                  Lower : constant IR.Value_Id :=
+                    Lower_Expression
+                      (Of_Tree, Syn.Traversal_Lower (Of_Tree, Node), Scope);
+                  Upper : IR.Value_Id;
+               begin
+                  if Current = IR.No_Block then
+                     return;
+                  end if;
                   IR.Emit_Store
-                    (Unit.all, Filling, Index_Slot,
-                     IR.Emit_Number
-                       (Unit.all, Filling, Ty.Usize, 0, False, Site), Site);
-               end if;
-            end;
+                    (Unit.all, Filling, Element_Slot, Lower, Site);
+                  Upper := Lower_Expression
+                    (Of_Tree, Syn.Traversal_Upper (Of_Tree, Node), Scope);
+                  if Current = IR.No_Block then
+                     return;
+                  end if;
+                  Upper_Slot := IR.Add_Slot
+                    (Unit.all, Filling, Range_Type, Res.No_Declaration, Site);
+                  IR.Emit_Store
+                    (Unit.all, Filling, Upper_Slot, Upper, Site);
+               end;
+            end if;
+            if Index_Slot /= IR.No_Slot then
+               IR.Emit_Store
+                 (Unit.all, Filling, Index_Slot,
+                  IR.Emit_Number
+                    (Unit.all, Filling, Ty.Usize, 0, False, Site), Site);
+            end if;
          end if;
 
          Head := Fresh (Of_Tree, Node, Scope);
@@ -13962,17 +13995,9 @@ package body Landin.Stages.Lowering is
             end;
          elsif Is_For then
             declare
-               Current_Value : constant IR.Value_Id :=
-                 IR.Emit_Load
-                   (Unit.all, Filling, Element_Slot, Site);
-               Last_Value : constant IR.Value_Id :=
-                 IR.Emit_Load (Unit.all, Filling, Upper_Slot, Site);
-               Test : constant IR.Value_Id :=
-                 IR.Emit_Binary
-                   (Unit.all, Filling,
-                    (if Syn.Traversal_Is_Inclusive (Of_Tree, Node)
-                     then IR.Less_Or_Equal else IR.Less_Than),
-                    Current_Value, Last_Value, Ty.Bool, Site);
+               Test : constant IR.Value_Id := Range_Test
+                 (if Syn.Traversal_Is_Inclusive (Of_Tree, Node)
+                  then IR.Less_Or_Equal else IR.Less_Than);
             begin
                IR.Emit_Branch
                  (Unit.all, Filling, Test, Body_Block, Natural_Exit, Site);
@@ -14134,16 +14159,8 @@ package body Landin.Stages.Lowering is
             Open (Step_Block);
             if Syn.Traversal_Is_Inclusive (Of_Tree, Node) then
                declare
-                  Current_Value : constant IR.Value_Id :=
-                    IR.Emit_Load
-                      (Unit.all, Filling, Element_Slot, Site);
-                  Last_Value : constant IR.Value_Id :=
-                    IR.Emit_Load
-                      (Unit.all, Filling, Upper_Slot, Site);
                   Finished : constant IR.Value_Id :=
-                    IR.Emit_Binary
-                      (Unit.all, Filling, IR.Equal_To,
-                       Current_Value, Last_Value, Ty.Bool, Site);
+                    Range_Test (IR.Equal_To);
                begin
                   IR.Emit_Branch
                     (Unit.all, Filling, Finished, Natural_Exit,
@@ -14154,39 +14171,59 @@ package body Landin.Stages.Lowering is
                Open (Increment_Block);
             end if;
 
-            declare
-               Current_Value : constant IR.Value_Id :=
-                 IR.Emit_Load
-                   (Unit.all, Filling, Element_Slot, Site);
-               One : constant IR.Value_Id :=
-                 IR.Emit_Number
-                   (Unit.all, Filling, Range_Type, 1, False, Site);
-               Next_Value : constant IR.Value_Id :=
-                 IR.Emit_Binary
-                   (Unit.all, Filling, IR.Add,
-                    Current_Value, One, Range_Type, Site);
-            begin
-               IR.Emit_Store
-                 (Unit.all, Filling, Element_Slot, Next_Value, Site);
-               if Index_Slot /= IR.No_Slot then
-                  declare
-                     Current_Index : constant IR.Value_Id :=
-                       IR.Emit_Load
-                         (Unit.all, Filling, Index_Slot, Site);
-                     Index_One : constant IR.Value_Id :=
-                       IR.Emit_Number
-                         (Unit.all, Filling, Ty.Usize, 1, False, Site);
-                     Next_Index : constant IR.Value_Id :=
-                       IR.Emit_Binary
-                         (Unit.all, Filling, IR.Add,
-                          Current_Index, Index_One, Ty.Usize, Site);
-                  begin
-                     IR.Emit_Store
-                       (Unit.all, Filling, Index_Slot, Next_Index, Site);
-                  end;
-               end if;
-               Close_With_Jump (Head, Site);
-            end;
+            if Ty.Is_Wide (Range_Type) then
+               declare
+                  A : constant Wide_Value := Load_Wide (Element_Slot, Site);
+                  One : constant IR.Value_Id := IR.Emit_Number
+                    (Unit.all, Filling, Ty.U64, 1, False, Site);
+                  Zero : constant IR.Value_Id := IR.Emit_Number
+                    (Unit.all, Filling, Ty.U64, 0, False, Site);
+                  Next : constant Wide_Value := Operate
+                    (Unit, Filling, Current, Scope, Site, IR.Add, A,
+                     (One, Zero), Range_Type, Range_Type);
+               begin
+                  IR.Emit_Store_Slot_Field
+                    (Unit.all, Filling, Element_Slot,
+                     IR.Part_Position (Low_Index), Next.Lo, Site);
+                  IR.Emit_Store_Slot_Field
+                    (Unit.all, Filling, Element_Slot,
+                     IR.Part_Position (High_Index), Next.Hi, Site);
+               end;
+            else
+               declare
+                  Current_Value : constant IR.Value_Id :=
+                    IR.Emit_Load
+                      (Unit.all, Filling, Element_Slot, Site);
+                  One : constant IR.Value_Id :=
+                    IR.Emit_Number
+                      (Unit.all, Filling, Range_Type, 1, False, Site);
+                  Next_Value : constant IR.Value_Id :=
+                    IR.Emit_Binary
+                      (Unit.all, Filling, IR.Add,
+                       Current_Value, One, Range_Type, Site);
+               begin
+                  IR.Emit_Store
+                    (Unit.all, Filling, Element_Slot, Next_Value, Site);
+               end;
+            end if;
+            if Index_Slot /= IR.No_Slot then
+               declare
+                  Current_Index : constant IR.Value_Id :=
+                    IR.Emit_Load
+                      (Unit.all, Filling, Index_Slot, Site);
+                  Index_One : constant IR.Value_Id :=
+                    IR.Emit_Number
+                      (Unit.all, Filling, Ty.Usize, 1, False, Site);
+                  Next_Index : constant IR.Value_Id :=
+                    IR.Emit_Binary
+                      (Unit.all, Filling, IR.Add,
+                       Current_Index, Index_One, Ty.Usize, Site);
+               begin
+                  IR.Emit_Store
+                    (Unit.all, Filling, Index_Slot, Next_Index, Site);
+               end;
+            end if;
+            Close_With_Jump (Head, Site);
          end if;
 
          IR.Set_Loop_Depth (Unit.all, Filling, Enclosing_Depth);
