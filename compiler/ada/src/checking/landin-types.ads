@@ -283,6 +283,41 @@ package Landin.Types is
      with Pre => Width (Item, Facts)
                  <= Landin.Targets.Bit_Width (Widest);
 
+   --  A bit pattern, independent of signedness. The signed minimum
+   --  has no positive signed counterpart, so literal and conversion
+   --  checks take the sign separately, before forming the pattern.
+   type Pattern is mod 2 ** 128;
+   subtype Integer_Width is Landin.Targets.Bit_Width range 1 .. 128;
+
+   function Fits_Width
+     (Value   : Pattern;
+      Bits    : Integer_Width;
+      Signed  : Boolean;
+      Negated : Boolean) return Boolean;
+
+   --  Ordinary folds may need either sign of the largest unsigned
+   --  literal until their context is known. Keep that extra sign out
+   --  of the pattern. Zero results always have Negative = False.
+   type Integer_Value is record
+      Absolute : Pattern;
+      Negative : Boolean;
+   end record;
+
+   type Arithmetic is (Add, Subtract, Multiply, Divide, Remainder);
+   type Arithmetic_Status is (Exact, Overflow, Zero_Divisor);
+
+   procedure Calculate
+     (Left, Right : Integer_Value;
+      Operation   : Arithmetic;
+      Result      : out Integer_Value;
+      Status      : out Arithmetic_Status);
+
+   procedure Evaluate_Wide
+     (Text       : String;
+      Base       : Landin.Tokens.Integer_Base;
+      Value      : out Pattern;
+      Overflowed : out Boolean);
+
    --  The value of an integer literal's digits [1770], separators and all
    --  [0220].  Overflowed is an answer and not an exception because it is
    --  foreseeable: 18446744073709551616 is something a program can be

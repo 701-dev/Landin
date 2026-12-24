@@ -82,11 +82,12 @@ package body Landin.Stages.Folding is
    --  shifts answer at the operand type's own width, as two's-complement
    --  patterns: `u8 = 255 +% 1` is 0 and every other size wraps the same
    --  way.  These helpers keep every answer inside the type's range.
-   type Pattern is mod 2 ** 64;
+   subtype Pattern is Ty.Pattern;
+   use type Ty.Pattern;
 
    function Mask
      (V : Pattern; Bits : Landin.Targets.Bit_Width) return Pattern
-     is (if Bits >= 64 then V
+     is (if Bits >= 128 then V
          else V and (2 ** Natural (Bits) - 1));
 
    function Is_Neg_Pattern
@@ -168,45 +169,36 @@ package body Landin.Stages.Folding is
       Of_Kind     : Syn.Node_Kind;
       Answer      : out Ty.Folded;
       Fits        : out Boolean;
-      Overflows   : out Boolean) is
+      Overflows   : out Boolean)
+   is
+      use type Ty.Arithmetic_Status;
+      Operation : Ty.Arithmetic;
+      Result : Ty.Integer_Value;
+      Status : Ty.Arithmetic_Status;
    begin
-      Answer    := 0;
-      Fits      := True;
+      Answer := 0;
+      Fits := False;
       Overflows := False;
-
       case Of_Kind is
-         when Syn.Add =>
-            Fits := (if Right > 0
-                     then Left <= Ty.Folded'Last - Right
-                     else Left >= Ty.Folded'First - Right);
-            Overflows := not Fits;
-         when Syn.Subtract =>
-            Fits := (if Right > 0
-                     then Left >= Ty.Folded'First + Right
-                     else Left <= Ty.Folded'Last + Right);
-            Overflows := not Fits;
-         when Syn.Multiply =>
-            Fits := Left = 0
-                    or else abs Right <= Ty.Folded'Last / abs Left;
-            Overflows := not Fits;
-         when Syn.Divide | Syn.Remainder =>
-            Fits := Right /= 0;
-         when others =>
-            Fits := True;
+         when Syn.Add       => Operation := Ty.Add;
+         when Syn.Subtract  => Operation := Ty.Subtract;
+         when Syn.Multiply  => Operation := Ty.Multiply;
+         when Syn.Divide    => Operation := Ty.Divide;
+         when Syn.Remainder => Operation := Ty.Remainder;
+         when others        => return;
       end case;
-
-      if not Fits then
-         return;
+      Ty.Calculate
+        ((Pattern (abs Left), Left < 0), (Pattern (abs Right), Right < 0),
+         Operation, Result, Status);
+      Overflows := Status = Ty.Overflow
+        or else Result.Absolute > Pattern (Ty.Folded'Last);
+      Fits := Status = Ty.Exact and then not Overflows;
+      if Fits then
+         Answer := Ty.Folded (Result.Absolute);
+         if Result.Negative then
+            Answer := -Answer;
+         end if;
       end if;
-
-      case Of_Kind is
-         when Syn.Add      => Answer := Left + Right;
-         when Syn.Subtract => Answer := Left - Right;
-         when Syn.Multiply => Answer := Left * Right;
-         when Syn.Divide   => Answer := Left / Right;
-         when Syn.Remainder => Answer := Left rem Right;
-         when others       => Fits := False;
-      end case;
    end Combine;
 
    procedure Fold

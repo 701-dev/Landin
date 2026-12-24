@@ -45,50 +45,35 @@ package body Landin.Types is
    --  Fits  --
    ------------
 
+   function Fits_Width
+     (Value   : Pattern;
+      Bits    : Integer_Width;
+      Signed  : Boolean;
+      Negated : Boolean) return Boolean
+   is
+      Sign : constant Pattern := 2 ** (Natural (Bits) - 1);
+   begin
+      if Signed then
+         return (if Negated then Value <= Sign else Value < Sign);
+      elsif Negated then
+         return Value = 0;
+      else
+         return Bits = 128 or else Value < 2 * Sign;
+      end if;
+   end Fits_Width;
+
    function Fits
      (Value   : Magnitude;
       Item    : Integer_Name;
       Facts   : Landin.Targets.Target_Facts;
-      Negated : Boolean) return Boolean
-   is
-      Signed : constant Boolean := Is_Signed (Item);
-      Bits   : Bit_Count;
-      Usable : Bit_Count;
-      Bound  : Magnitude := 0;
+      Negated : Boolean) return Boolean is
    begin
-      --  In every build mode, not only where assertions are on: this is
-      --  the rule Landin.Targets.Align_Up keeps for the same reason.  A
-      --  target wider than Widest is a description this package cannot
-      --  answer for, and answering anyway is how a 128-bit usize would
-      --  quietly become a 64-bit one.
       if Width (Item, Facts) > Landin.Targets.Bit_Width (Widest) then
          raise Compiler_Defect with
            "a target wider than Landin.Types.Widest";
       end if;
-
-      Bits := Bit_Count (Width (Item, Facts));
-      Usable := (if Signed then Bits - 1 else Bits);
-
-      --  2 ** Usable - 1 built one bit at a time, because forming
-      --  2 ** Usable directly is one past Magnitude'Last when Usable is
-      --  64, which is exactly the u64 case this has to answer.
-      for Unused in 1 .. Usable loop
-         Bound := Bound * 2 + 1;
-      end loop;
-
-      if not Negated then
-         return Value <= Bound;
-      end if;
-
-      --  A negated literal is no unsigned type's value, except zero:
-      --  [0300] says overflow traps, and -1 in a u8 is not a u8 at all.
-      if not Signed then
-         return Value = 0;
-      end if;
-
-      --  One further than the positive bound, which is what makes -128 an
-      --  i8 and 128 not one.
-      return Value <= Bound + 1;
+      return Fits_Width
+        (Pattern (Value), Width (Item, Facts), Is_Signed (Item), Negated);
    end Fits;
 
    -------------
@@ -141,17 +126,59 @@ package body Landin.Types is
       return 2 ** Bits - 1;
    end Highest;
 
-   ----------------
-   --  Evaluate  --
-   ----------------
+   procedure Calculate
+     (Left, Right : Integer_Value;
+      Operation   : Arithmetic;
+      Result      : out Integer_Value;
+      Status      : out Arithmetic_Status)
+   is
+      A : constant Pattern := Left.Absolute;
+      B : constant Pattern := Right.Absolute;
+      Different : constant Boolean := Left.Negative /= Right.Negative;
+   begin
+      Result := (0, False);
+      Status := Overflow;
+      case Operation is
+         when Add | Subtract =>
+            if Different = (Operation = Subtract) then
+               if A > Pattern'Last - B then
+                  return;
+               end if;
+               Result := (A + B, Left.Negative);
+            elsif A >= B then
+               Result := (A - B, Left.Negative);
+            else
+               Result := (B - A, not Left.Negative);
+            end if;
+         when Multiply =>
+            if B /= 0 and then A > Pattern'Last / B then
+               return;
+            end if;
+            Result := (A * B, Different);
+         when Divide | Remainder =>
+            if B = 0 then
+               Status := Zero_Divisor;
+               return;
+            end if;
+            if Operation = Divide then
+               Result := (A / B, Different);
+            else
+               Result := (A rem B, Left.Negative);
+            end if;
+      end case;
+      if Result.Absolute = 0 then
+         Result.Negative := False;
+      end if;
+      Status := Exact;
+   end Calculate;
 
-   procedure Evaluate
+   procedure Evaluate_Wide
      (Text       : String;
       Base       : Landin.Tokens.Integer_Base;
-      Value      : out Magnitude;
+      Value      : out Pattern;
       Overflowed : out Boolean)
    is
-      Scale : constant Magnitude := Radix (Base);
+      Scale : constant Pattern := Pattern (Radix (Base));
    begin
       Value := 0;
       Overflowed := False;
@@ -161,19 +188,19 @@ package body Landin.Types is
          --  scan accepted it.
          if Byte /= '_' then
             declare
-               Digit : Magnitude;
+               Digit : Pattern;
             begin
                case Byte is
                   when '0' .. '9' =>
-                     Digit := Magnitude
+                     Digit := Pattern
                        (Character'Pos (Byte) - Character'Pos ('0'));
 
                   when 'a' .. 'f' =>
-                     Digit := Magnitude
+                     Digit := Pattern
                        (Character'Pos (Byte) - Character'Pos ('a') + 10);
 
                   when 'A' .. 'F' =>
-                     Digit := Magnitude
+                     Digit := Pattern
                        (Character'Pos (Byte) - Character'Pos ('A') + 10);
 
                   when others =>
@@ -189,7 +216,7 @@ package body Landin.Types is
                --  Guarded rather than caught.  [0950] says to check what
                --  can be foreseen, and a literal too wide for any enabled
                --  type is entirely in the bytes being looked at.
-               if Value > (Magnitude'Last - Digit) / Scale then
+               if Value > (Pattern'Last - Digit) / Scale then
                   Value := 0;
                   Overflowed := True;
                   return;
@@ -199,6 +226,19 @@ package body Landin.Types is
             end;
          end if;
       end loop;
+   end Evaluate_Wide;
+
+   procedure Evaluate
+     (Text       : String;
+      Base       : Landin.Tokens.Integer_Base;
+      Value      : out Magnitude;
+      Overflowed : out Boolean)
+   is
+      Full : Pattern;
+   begin
+      Evaluate_Wide (Text, Base, Full, Overflowed);
+      Overflowed := Overflowed or else Full > Pattern (Magnitude'Last);
+      Value := (if Overflowed then 0 else Magnitude (Full));
    end Evaluate;
 
    --------------------
