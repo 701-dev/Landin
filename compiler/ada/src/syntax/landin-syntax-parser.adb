@@ -8287,12 +8287,17 @@ package body Landin.Syntax.Parser is
                            elsif Peek = Tok.Identifier
                              and then Ahead (1) in Tok.Left_Paren | Tok.Dot
                            then
+                              --  Keep the Landin form through D261:
+                              --  deleting the case name would leave a
+                              --  field pattern on a variant part.
                               Complain
                                 (Item    => Syn.Name_Expected,
                                  Where   => Here,
-                                 Message => "a binding cannot test a case",
-                                 Note    => "[1210]: use `match` to handle"
-                                            & " each possible case");
+                                 Message => "Landin writes case tests in"
+                                            & " `match` arms",
+                                 Note    => "[1820]: a binding cannot test"
+                                            & " a case. Use `match` to"
+                                            & " handle each possible case");
                               Advance;
                               while Peek = Tok.Dot loop
                                  Advance;

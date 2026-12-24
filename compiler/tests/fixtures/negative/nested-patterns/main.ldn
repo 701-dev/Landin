@@ -1,6 +1,9 @@
+import hidden
+
 point: type = struct
     x: i32
     y: i32
+    height: i32
 end point
 
 child: type = struct
@@ -88,3 +91,61 @@ inner: (inout t: tree) -> none =
         branch((kind: right())): _ = 1
     end match
 end inner
+
+arity: (t: tree) -> none =
+    match t.tag
+        leaf: _ = 0
+        branch((kind: left(p))): _ = p
+    end match
+end arity
+
+wrong_case: (t: tree) -> none =
+    match t.tag
+        leaf: _ = 0
+        branch((kind: leaf())): _ = 1
+    end match
+end wrong_case
+
+misspelled: (t: tree) -> none =
+    match t.tag
+        leaf: _ = 0
+        branch((kind: left((heigt: h), w))): _ = h
+        branch((kind: right())): _ = 1
+    end match
+end misspelled
+
+sunk: (t: tree) -> none =
+    match t.tag
+        leaf: _ = 0
+        branch((kind: left((x: sink a), w))): _ = a
+        branch((kind: right())): _ = 1
+    end match
+end sunk
+
+bits: type = layout(packed) struct
+    enable: bool at 0
+end bits
+
+wire: type = layout(c, packed) struct
+    mark: u8
+    value: u32
+end wire
+
+inaccessible: (opaque: hidden.value, flags: bits, packet: wire) -> none =
+    (count) := opaque
+    (enable) := flags
+    (value) := packet
+end inaccessible
+
+wrong_shape: (node: child, p: point) -> none =
+    (kind) := node
+    (x: (part)) := p
+end wrong_shape
+
+scalar_case: (t: tree) -> none =
+    match t.tag
+        leaf: _ = 0
+        branch((kind: left((x: right()), w))): _ = w
+        branch((kind: right())): _ = 1
+    end match
+end scalar_case

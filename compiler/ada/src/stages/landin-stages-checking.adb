@@ -19022,6 +19022,35 @@ package body Landin.Stages.Checking is
            (Syn.Source_Of (Of_Tree), Syn.Anchor (Of_Tree, Where), Offered);
       end Fields_Near;
 
+      procedure Report_Unknown_Field
+        (Of_Tree : Syn.Tree;
+         Node    : Syn.Node_Id;
+         Wrote   : Landin.Checking.Nominal_Type_Id;
+         Shape   : Landin.Checking.Signature_Id :=
+           Landin.Checking.No_Signature);
+
+      procedure Report_Unknown_Field
+        (Of_Tree : Syn.Tree;
+         Node    : Syn.Node_Id;
+         Wrote   : Landin.Checking.Nominal_Type_Id;
+         Shape   : Landin.Checking.Signature_Id :=
+           Landin.Checking.No_Signature) is
+      begin
+         Bad.Report
+           (Item    => Bad.Unresolved_Field,
+            Source  => Syn.Source_Of (Of_Tree),
+            Where   => Syn.Anchor (Of_Tree, Node),
+            Message => "this struct has no field called `"
+                       & Spelled (Syn.Name (Of_Tree, Node))
+                       & "`",
+            Note    => "[0750]: a struct has the fields it"
+                       & " was declared with, and no others",
+            Fixes   => Fields_Near
+              (Of_Tree, Node, Syn.Name (Of_Tree, Node),
+               Wrote => Wrote, Shape => Shape),
+            Into    => Found);
+      end Report_Unknown_Field;
+
       function Result_Field_At
         (Shape : Landin.Checking.Signature_Id;
          Named : Landin.Source.Names.Name_Id) return Natural
@@ -28201,19 +28230,7 @@ package body Landin.Stages.Checking is
                      end if;
 
                      if Which = 0 then
-                        Bad.Report
-                          (Item    => Bad.Unresolved_Field,
-                           Source  => Syn.Source_Of (Of_Tree),
-                           Where   => Syn.Anchor (Of_Tree, Node),
-                           Message => "this struct has no field called `"
-                                      & Spelled (Syn.Name (Of_Tree, Node))
-                                      & "`",
-                           Note    => "[0750]: a struct has the fields it"
-                                      & " was declared with, and no others",
-                           Fixes   => Fields_Near
-                             (Of_Tree, Node, Syn.Name (Of_Tree, Node),
-                              Wrote => Wrote, Shape => Shape),
-                           Into    => Found);
+                        Report_Unknown_Field (Of_Tree, Node, Wrote, Shape);
                         return Kept (Ty.Ill_Typed);
                      end if;
 
@@ -33964,6 +33981,7 @@ package body Landin.Stages.Checking is
          Path : Paths.Unbounded_String;
          Owner : Landin.Checking.Nominal_Type_Id;
          Field, Which : Positive;
+         Label : Syn.Node_Id;
       end record;
       package Tag_Lists is new Ada.Containers.Vectors (Positive, Tag_Test);
 
@@ -34038,13 +34056,22 @@ package body Landin.Stages.Checking is
             if Shape.Kind /= C.Aggregate_Field
               or else Shape.Nominal = C.No_Nominal_Type
               or else not C.Has_Layout (Types.all, Shape.Nominal)
-              or else Representation_Is_Private
-                (Shape.Nominal, Syn.Source_Of (Of_Tree))
-              or else C.Layout_Of (Types.all, Shape.Nominal)
-                = Landin.Layouts.C_Packed
             then
-               Error (Binding, "a field pattern needs a visible struct"
-                      & " with addressable fields");
+               Error (Binding, "a field pattern needs a struct");
+               Reject_Leaves (Of_Tree, Binding);
+               return;
+            elsif Representation_Is_Private
+              (Shape.Nominal, Syn.Source_Of (Of_Tree))
+            then
+               Error (Binding, "this struct's fields are private to"
+                      & " its module");
+               Reject_Leaves (Of_Tree, Binding);
+               return;
+            elsif C.Layout_Of (Types.all, Shape.Nominal)
+              = Landin.Layouts.C_Packed
+            then
+               Error (Binding, "a field pattern cannot bind fields of"
+                      & " a `layout(c, packed)` struct");
                Reject_Leaves (Of_Tree, Binding);
                return;
             end if;
@@ -34069,7 +34096,7 @@ package body Landin.Stages.Checking is
                         else Field_At (Shape.Nominal, Syn.Name (Of_Tree, F)));
                   begin
                      if not Ignore and then Index = 0 then
-                        Error (F, "this struct has no such field");
+                        Report_Unknown_Field (Of_Tree, F, Shape.Nominal);
                      elsif Seen (Index) then
                         Error (F, "this field is selected twice");
                      else
@@ -34123,19 +34150,25 @@ package body Landin.Stages.Checking is
                           and then Res.Node_Of (Meanings.all, Id)
                             = Syn.Nth_Case (Tree.all, Part, K)
                         then
-                           if Given /= 0 and then Given /=
-                             C.Variant_Case_Field_Count
-                               (Types.all, Owner, Field, K)
-                           then
-                              Error (Label, "wrong nested payload count");
-                              Reject_Leaves (Of_Tree, Binding);
-                              return;
-                           end if;
+                           declare
+                              Expected : constant Natural :=
+                                C.Variant_Case_Field_Count
+                                  (Types.all, Owner, Field, K);
+                           begin
+                              if Given /= 0 and then Given /= Expected then
+                                 Error
+                                   (Label, "this case has" & Expected'Image
+                                    & " payload fields, but the pattern"
+                                    & " binds" & Given'Image);
+                                 Reject_Leaves (Of_Tree, Binding);
+                                 return;
+                              end if;
+                           end;
                            C.Note (Types.all, Of_Tree, Label, Ty.Not_Typed);
                            C.Note_Field (Types.all, Of_Tree, Label, K);
                            Tests.Append
                              (Tag_Test'(Paths.To_Unbounded_String (Path),
-                                        Owner, Field, K));
+                                        Owner, Field, K, Label));
                            for P in 1 .. Given loop
                               Bind_Pattern
                                 (Of_Tree,
@@ -34149,15 +34182,21 @@ package body Landin.Stages.Checking is
                      end loop;
                   end;
                end if;
-               Error (Label, "this case does not belong to this field");
+               Error (Label, "this case does not belong to field `"
+                      & Spelled (Syn.Name (Tree.all, Part)) & "`");
                Reject_Leaves (Of_Tree, Binding);
             end;
          elsif Syn.Kind (Of_Tree, Binding) = Syn.Match_Arm
            or else Shape.Kind = C.Variant_Field
            or else Shape.Packing.Bits /= 0
          then
-            Error (Binding, "a variant field needs a case pattern and"
-                   & " a bound value needs an addressable field");
+            Error
+              (Binding,
+               (if Shape.Kind = C.Variant_Field
+                then "use `match` to test a case of this variant field"
+                elsif Syn.Kind (Of_Tree, Binding) = Syn.Match_Arm
+                then "a case pattern needs a variant field"
+                else "a packed bit field has no address to bind"));
             Reject_Leaves (Of_Tree, Binding);
          else
             declare
@@ -35139,6 +35178,28 @@ package body Landin.Stages.Checking is
                return True;
             end Overlaps;
 
+            --  Both rows match the union of their tag constraints.
+            --  A broad arm may come first or last, so include tests
+            --  unique to either arm in the path we report.
+            function Overlap_Path (A, B : Row) return String;
+            function Overlap_Path (A, B : Row) return String is
+               use type Paths.Unbounded_String;
+               Path : Paths.Unbounded_String := Paths.To_Unbounded_String
+                 (Spelled (Syn.Name (Of_Tree, A.Label)));
+            begin
+               for X of A.Tests loop
+                  Paths.Append (Path, "." & Spelled
+                    (Syn.Name (Of_Tree, X.Label)));
+               end loop;
+               for Y of B.Tests loop
+                  if (for all X of A.Tests => X.Path /= Y.Path) then
+                     Paths.Append (Path, "." & Spelled
+                       (Syn.Name (Of_Tree, Y.Label)));
+                  end if;
+               end loop;
+               return Paths.To_String (Path);
+            end Overlap_Path;
+
             --  Split only on a tag actually tested by a remaining row.
             --  An unconstrained row covers the entire remaining product.
             function Missing_Path
@@ -35356,10 +35417,11 @@ package body Landin.Stages.Checking is
                                 (Item => Bad.Variant_Case_Named_Twice,
                                  Source => Syn.Source_Of (Of_Tree),
                                  Where => Syn.Where (Of_Tree, Pattern),
-                                 Message => "this variant case is matched"
-                                   & " twice",
-                                 Note => "D77: an exhaustive match names"
-                                   & " each case exactly once",
+                                 Message => "this match covers `"
+                                   & Overlap_Path (Earlier, Current)
+                                   & "` twice",
+                                 Note => "D7739: each case path must match"
+                                   & " exactly one arm",
                                  Related => Syn.Origin
                                    (Of_Tree, Earlier.Label),
                                  Because => "first matched here",
