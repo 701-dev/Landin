@@ -207,13 +207,14 @@ part's mean, the primary one, is against Rust alone.
 | geometric mean | | | 3.65 | 1.11 | 0.65 | 2.89 |
 
 Landin compiles the four log patterns in 15.2 µs, 0.18 of the Rust
-crate's time. Rust is fastest wherever a literal can be searched for
-first. Landin takes about 1,700 µs over the Russian prose for the plain
+crate's time. Landin is furthest behind wherever a literal can be
+searched for first, where Rust and PCRE2's JIT are quickest. Landin takes about 1,700 µs over the Russian prose for the plain
 literal, the case-insensitive literal and both alternations alike. It
 takes 2,048 µs for its case-insensitive English literal and 58.8 µs for
 the plain one. Rust takes 31 µs for the Russian literal and
 107 µs for the English case-insensitive one. The 55.29 and 19.20
-multiples are the largest of the part. `rebar-capture-en`, 13.26×, has
+multiples are the largest against Rust; against PCRE2's JIT the Russian
+literals reach 58.43 and 67.83. `rebar-capture-en`, 13.26×, has
 the surnames as a literal suffix. Against RE2 the part's mean is 1.11×
 and only `rebar-words-ru` is far off, 10.05×. RE2 there matches a class
 of letters, marks, digits and connectors and needs no `\b`. PCRE2's
