@@ -28,14 +28,18 @@ that two trees, before and after a change, are timed at one R); their lines must
 operation's `compare`: `exact`, `relative E`, `bound N` where each is an
 error against a third result and must be at most N, or `none` where the two
 compute different things by design.  An operation's `second_reference`,
-one or a list, is answered as `OP@NAME`, by the reference or by the image
+one or a list, is answered as `OP@NAME`, by the reference, by the image
 of the reference's `variants` entry it names (the same source built with
-another compiler or further flags); its `against` names another of its
-part's operations, whose Landin time the report divides its own by.  A part
-with `pictures` has its reference program make the operations' inputs from
-images PART.json's `files` pin by URL and SHA-256 (`PROGRAM prepare IMAGE
-DIR STEM`); an operation's `files` name them, one group an image, passed
-after `OP REPS`.
+another compiler or further flags), or by the further program of the
+part's `references` it names as its `program` (the regex part times the
+Rust regex crate first, then RE2 and PCRE2 from a C++ program); its
+`against` names another of its part's operations, whose Landin time the
+report divides its own by.  A reference in Rust (`"language": "rust"`) is
+built by cargo from the part's pinned Cargo.lock, with nixpkgs' rustc and
+cargo.  A part with `pictures` has its reference program make the
+operations' inputs from images PART.json's `files` pin by URL and SHA-256
+(`PROGRAM prepare IMAGE DIR STEM`); an operation's `files` name them, one
+group an image, passed after `OP REPS`.
 
     library_costs.py run --refine PATH --core N --output DIR [--part P ...] [--only OP ...] [--reps R]
                          [--level LEVEL] [--option NAME=VALUE ...]
@@ -89,7 +93,7 @@ sys.path.insert(0, str(ROOT / "compiler/tests"))
 import fixture_meta  # noqa: E402
 import lane_refine  # noqa: E402
 import refine_revision  # noqa: E402
-from benchmarks import digest_of, fetched_file, host, identity, image_size, nix_paths  # noqa: E402
+from benchmarks import cache_dir, digest_of, fetched_file, host, identity, image_size, nix_paths  # noqa: E402
 import benchmarks  # noqa: E402
 from measure import median  # noqa: E402
 
@@ -172,6 +176,8 @@ def build_reference(part: dict, out: Path, cc: str, cxx: str,
     spec = part["reference"]
     source = PARTS / spec["source"]
     require(source.is_file(), f"{source} is missing")
+    if spec.get("language") == "rust":
+        return build_cargo(spec, source, out / f"reference-{part['part']}")
     extra_sources = [PARTS / name for name in spec.get("sources", [])]
     for extra in extra_sources:
         require(extra.is_file(), f"{extra} is missing")
@@ -192,10 +198,126 @@ def build_reference(part: dict, out: Path, cc: str, cxx: str,
     return image, identity([compiler, "--version"], env)
 
 
+# --- references in Rust ------------------------------------------------------
+
+#  The release profile of a timed Rust reference, and of a size one: what
+#  --optimize=speed and --optimize=size ask of refine.
+CARGO_SPEED = 'opt-level = 3\ncodegen-units = 1\n'
+CARGO_SIZE = 'opt-level = "s"\ncodegen-units = 1\nlto = true\npanic = "abort"\n'
+
+
+def cargo_manifest(spec: dict, profile: str, default_features: bool = True) -> str:
+    """The Cargo.toml of a reference crate: SPEC's `cargo` crates at their
+    exact versions, without their default features but `std` unless
+    DEFAULT_FEATURES."""
+    lines = []
+    for name, version in sorted(spec["cargo"].items()):
+        lines.append(f'{name} = "={version}"' if default_features else
+                     f'{name} = {{ version = "={version}", default-features = false,'
+                     f' features = ["std"] }}')
+    return ('[package]\nname = "program"\nversion = "0.0.0"\nedition = "2021"\n\n'
+            "[dependencies]\n" + "\n".join(lines) + "\n\n[profile.release]\n" + profile)
+
+
+def cargo_environment(spec: dict) -> dict:
+    """nixpkgs' rustc and cargo first on the PATH, the crates cached where
+    benchmarks.py keeps them, and code for this CPU, as -march=native."""
+    bins = [path / "bin" for path in nix_paths(list(spec.get("nix", ["rustc", "cargo"])))
+            if (path / "bin").is_dir()]
+    env = {**os.environ, "LC_ALL": "C", "CARGO_HOME": str(cache_dir() / "cargo"),
+           "RUSTFLAGS": "-C target-cpu=native"}
+    env["PATH"] = os.pathsep.join([str(path) for path in bins] + [env.get("PATH", "")])
+    return env
+
+
+def build_cargo(spec: dict, source: Path, image: Path, profile: str = CARGO_SPEED,
+                default_features: bool = True) -> tuple[Path, str]:
+    """Build SOURCE as a crate with SPEC's crates from its pinned `lock`,
+    which cargo checks the crates' checksums by and may not change, into
+    IMAGE; and the compiler and crates it was built with."""
+    lock = PARTS / spec["lock"]
+    require(lock.is_file(), f"{lock} is missing: a Rust reference is built from its"
+            " pinned Cargo.lock")
+    crate = image.parent / f"{image.name}-crate"
+    shutil.rmtree(crate, ignore_errors=True)
+    (crate / "src").mkdir(parents=True)
+    shutil.copy2(source, crate / "src/main.rs")
+    shutil.copy2(lock, crate / "Cargo.lock")
+    (crate / "Cargo.toml").write_text(cargo_manifest(spec, profile, default_features))
+    env = cargo_environment(spec)
+    command = ["cargo", "build", "-q", "--release", "--locked",
+               "--manifest-path", str(crate / "Cargo.toml"),
+               "--target-dir", str(crate / "target")]
+    done = subprocess.run(command, capture_output=True, text=True, env=env)
+    require(done.returncode == 0, f"{' '.join(command)}\n{done.stdout}{done.stderr}")
+    shutil.copy2(crate / "target/release/program", image)
+    crates = ", ".join(f"{name} {version}" for name, version in sorted(spec["cargo"].items()))
+    return image, f"{identity(['rustc', '--version'], env)}; {crates}"
+
+
+def further_references(part: dict, out: Path, cc: str, cxx: str) -> dict:
+    """The images of PART's further reference programs, by name."""
+    return {name: build_reference(dict(part=f"{part['part']}-{name}", reference=spec),
+                                  out, cc, cxx)[0]
+            for name, spec in part.get("references", {}).items()}
+
+
+def second_references(op: dict) -> list[dict]:
+    """An operation's further references: `second_reference`, one or a
+    list, each answered by the reference program, by the image of the
+    variant it names, or by the further program it names, as `OP@NAME`."""
+    found = op.get("second_reference", [])
+    return [found] if isinstance(found, dict) else list(found)
+
+
+def small_disagreements(part: dict, landin: str, outputs: list[str]) -> list[str]:
+    """Where the reference programs' runs at the small size, OUTPUTS, do not
+    print exactly Landin's line, LANDIN, for each operation an `exact`
+    comparison names: a line missing, printed twice or with another
+    result.  A part asks for this with `small_agree`."""
+    mine = {}
+    for line in landin.splitlines():
+        name, _, value = line.partition(" ")
+        mine[name] = value.strip()
+    theirs: dict[str, list[str]] = {}
+    for output in outputs:
+        for line in output.splitlines():
+            name, _, value = line.partition(" ")
+            theirs.setdefault(name, []).append(value.strip())
+    found = []
+    for op in part["operations"]:
+        compared = [(op["name"], op.get("compare", "none"))]
+        compared += [(second["name"], second.get("compare", "none"))
+                     for second in second_references(op)]
+        for asked, rule in compared:
+            if rule != "exact":
+                continue
+            values = theirs.get(asked, [])
+            if len(values) != 1:
+                found.append(f"{asked}: {len(values)} lines at the small size")
+            elif values[0] != mine.get(op["name"]):
+                found.append(f"{asked}: {values[0]} at the small size, Landin"
+                             f" {mine.get(op['name'])}")
+    return found
+
+
+def rust_sizes(part: dict, images: Path) -> dict:
+    """The bytes of PART's Rust size program, with the crates' default
+    features and without them, each run once first."""
+    spec = part["reference"]
+    sizes = {}
+    for label, default_features in (("rust-lean", False), ("rust-default", True)):
+        image, _ = build_cargo(spec, PARTS / part["size_program"], images / f"reference-{label}",
+                               CARGO_SIZE, default_features)
+        subprocess.run([image], check=True)
+        sizes[label] = image_size(image)
+    return sizes
+
+
 def application_sizes(args, images, part):
     """Native size-only pairs. Execute each before counting allocated bytes."""
     sizes = {}
-    if part == "text":
+    if part in ("text", "regex"):
         builds = [("script-lean", "script_size.ldn", ["--option=lean=true"]),
                   ("script-default", "script_size.ldn", [])]
     else:
@@ -342,14 +464,6 @@ def operation_files(op: dict, corpora: dict) -> list[str]:
 #  the page faults of the run's process, read from the children's resource
 #  usage around it, which counts the process `taskset` becomes.
 last_usage: dict = {}
-
-
-def second_references(op: dict) -> list[dict]:
-    """An operation's further references: `second_reference`, one or a
-    list, each answered by the reference program, or by the image of the
-    variant it names, as `OP@NAME`."""
-    found = op.get("second_reference", [])
-    return [found] if isinstance(found, dict) else list(found)
 
 
 def run(image: Path, arguments: list[str], core: int | str | None, scratch: Path,
@@ -608,8 +722,10 @@ def run_command(args) -> int:
                         key, value = line.split()
                         lengths[key] = int(value)
                 entry["compressed_bytes"][corpus] = lengths
-        if name in ("wire", "text") and not args.only:
+        if name in ("wire", "text", "regex") and not args.only:
             entry["sizes"] = application_sizes(args, images, name)
+            if "size_program" in part:
+                entry["sizes"].update(rust_sizes(part, images))
             if name == "wire":
                 lengths = {}
                 for label, image in (("landin", landin), ("zlib", reference)):
@@ -623,6 +739,20 @@ def run_command(args) -> int:
             entry["inputs"] = made
             entry["libraries"] = libraries(part)
         main_image, main_reference = landin, reference
+        further = further_references(part, images, args.cc, args.cxx)
+        if part.get("small_agree"):
+            #  Every reference at the small size, against the oracle Landin
+            #  just matched, so a slip in one program's small input shows.
+            outputs = [run(image, [], args.core, scratch, env)[1]
+                       for image in (reference, *further.values())]
+            wrong = small_disagreements(part, checked, outputs)
+            require(not wrong, "the references differ from Landin at the small size:\n"
+                    + "\n".join(wrong))
+        if further:
+            entry["further_references"] = {
+                label: identity([args.cxx if spec.get("language") == "c++" else args.cc,
+                                 "--version"], env)
+                for label, spec in part["references"].items()}
         applications = None
         for op in part["operations"]:
             operation = op["name"]
@@ -661,15 +791,22 @@ def run_command(args) -> int:
                                              args.core, scratch, files=files)
             #  An operation may have a second reference, PCRE2 beside RE2,
             #  which the reference program answers as `OP@NAME`.
-            compared = [(operation, op.get("reference"), op.get("compare", "none"), None)]
+            #  A further reference may be another program of the part's.
+            compared = [(operation, op.get("reference"), op.get("compare", "none"), None, None)]
             for second in second_references(op):
                 compared.append((second["name"], second.get("reference"),
-                                 second.get("compare", "none"), second.get("variant")))
+                                 second.get("compare", "none"), second.get("program"),
+                                 second.get("variant")))
             if op.get("application"):
-                compared.extend([(operation + "@wolfssl", "wolfSSL dispatched", "exact", None),
-                                 (operation + "@openssl", "OpenSSL", "exact", None)])
-            for asked, described, rule, variant in compared:
-                reference = main_reference if variant is None else variants[variant][0]
+                compared.extend([(operation + "@wolfssl", "wolfSSL dispatched", "exact", None, None),
+                                 (operation + "@openssl", "OpenSSL", "exact", None, None)])
+            for asked, described, rule, program, variant in compared:
+                if program:
+                    reference = further[program]
+                elif variant is not None:
+                    reference = variants[variant][0]
+                else:
+                    reference = main_reference
                 if op.get("application"):
                     reference = refs[asked.partition("@")[2] or "portable"]
                 full, empty, output, system = cost(reference, asked, reps, args.runs,
@@ -772,6 +909,11 @@ def part_means(runs):
     return "\n".join(rows)
 
 
+def cell(text) -> str:
+    """TEXT in a Markdown table cell: a pattern's alternation `|` escaped."""
+    return (text or "").replace("|", "\\|")
+
+
 def report(runs: list[dict]) -> str:
     """Each part's operations ranked by their multiple of the reference's
     time on the first run, the other runs' multiples beside it."""
@@ -791,9 +933,9 @@ def report(runs: list[dict]) -> str:
             multiples.append("—" if not found or found["ratio"] is None
                              else f"{found['ratio']:.2f}")
         reference = figure["reference_run"]
-        lines.append(f"| {name} | `{operation}` | {figure['stated'] or ''} |"
+        lines.append(f"| {name} | `{operation}` | {cell(figure['stated'])} |"
                      f" {microseconds(figure['landin']['per_rep'])} |"
-                     f" {figure['reference'] or ''} |"
+                     f" {cell(figure['reference'])} |"
                      f" {'—' if reference is None else microseconds(reference['per_rep'])} |"
                      + "".join(f" {m} |" for m in multiples))
     hosts = "\n".join(f"- {r['host']['cpu']}, {r['host']['system']}, core {r['core']},"
