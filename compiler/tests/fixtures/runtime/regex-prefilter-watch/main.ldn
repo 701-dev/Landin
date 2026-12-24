@@ -26,6 +26,21 @@ patterns: [8]utf8 = [
     "a[ct]g+t", "(?:ag|ta)c+", "ac[gt]*a|tg", "t(?:ca|ga)\\b"
 ]
 
+utf8_patterns: [10]utf8 = [
+    "Шерлок Холмс",
+    "(?i)Шерлок Холмс",
+    "(?i)Sherlock Holmes",
+    "(?-u)Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty",
+    "(?i-u)Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty",
+    "Шерлок Холмс|Джон Уотсон|Ирен Адлер|инспектор Лестрейд|профессор Мориарти",
+    "(?i)Шерлок Холмс|Джон Уотсон|Ирен Адлер|инспектор Лестрейд|профессор Мориарти",
+    "(?-u)([A-Z][a-z]+)\\s+(Holmes|Watson|Adler|Lestrade|Moriarty)",
+    "(?i)доктор",
+    "(?i)kelvin|street"
+]
+
+utf8_haystack: utf8 = "и в не он на я что тот быть с а весь это как она по но они Шерлок Холмс и Джон Уотсон и Ирен Адлер и инспектор Лестрейд и профессор Мориарти и шерлок холмс и ᲁжон уотсон и ᲂн и ᲁоктор и дᲂктор и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и и Sherlock Holmes and He London Street It Baker The John Watson and Irene Adler and Inspector Lestrade and Professor Moriarty and sherlock holmes and Kelvin and ſtreet."
+
 bases: []u8 = "acgt"
 
 --  Every match of `expression` in `haystack`, as begin and end pairs, into
@@ -62,6 +77,10 @@ agree: (inout reference: regex.regex, inout other: regex.regex,
     bytes: []u8 = text.bytes(haystack)
     mut offset: usize = 0
     while offset < lenof bytes do
+        while offset < lenof bytes and (bytes[offset] & 0xc0) == 0x80 do
+            inc offset
+        end while
+        break when offset >= lenof bytes
         place: text.position = text.from_offset(bytes, offset)
         expected := regex.find_at(reference, haystack, place) else begin
             _ = regex.find_at(other, haystack, place) else begin
@@ -121,5 +140,10 @@ public main: () -> (code: i32) =
         return when not check(memory, haystack, patterns[0],
                               regex.literal_prefilter)
     end for
+    for pattern in utf8_patterns do
+        return when not check(memory, utf8_haystack, pattern, regex.automatic)
+    end for
+    return when not check(memory, utf8_haystack, utf8_patterns[0],
+                          regex.literal_prefilter)
     code = 42
 end main

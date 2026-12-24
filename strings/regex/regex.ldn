@@ -420,11 +420,12 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
         if matched then expression.captured = width end if
         return
     end if
-    --  A pattern that is its literals is searched for them alone, the
+    --  A pattern that is its prefix literals is searched for them alone, the
     --  first found being the match, until the watch finds them stopping
     --  at nearly every byte; the DFA then searches from where they
     --  stopped, unless the caller chose the prefilter.
     if expression.literals.usable and expression.literals.exact
+      and not expression.literals.suffix
       and not expression.anchored and width <= 2 and not watch.inert then
         may_stop: bool = expression.engine <> literal_prefilter
                          and expression.forward_dfa.usable
@@ -448,15 +449,70 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
             return
         end if
     end if
-    if expression.engine <> pike_vm then
+    mut matched_span: bool = false
+    mut match_begins: usize = start
+    mut match_ends: usize = start
+    if expression.literals.usable and expression.literals.suffix
+      and not expression.anchored and not watch.inert
+      and expression.engine <> pike_vm
+      and expression.forward_dfa.usable and expression.backward_dfa.usable
+      and (earliest or expression.literals.suffix_safe) then
+        mut place: usize = start
+        mut rev_work: u64 = 0
+        loop do
+            (at: ls, length: ll, stopped: sa) := engines.literal(
+                addr expression.literals, watch, bytes, place, true)
+            return when ls > lenof bytes
+            mut le: usize = 0
+            unchecked begin
+                expression.scanned += u64(ls - place) + 1
+                le = ls + ll
+            end unchecked
+            break when sa
+            bw: u64 = expression.backward_dfa.work
+            (outcome: back, begins: b) := engines.reverse(
+                expression.backward_dfa, addr expression.backward, bytes,
+                le, start)
+            unchecked begin
+                rev_work += expression.backward_dfa.work - bw
+            end unchecked
+            break when back == dfa_gave_up
+            if back == dfa_found then
+                if earliest or width == 0 then
+                    matched = true
+                    return
+                end if
+                (outcome: ah, ends: e) := engines.forward(
+                    expression.forward_dfa, addr expression.forward,
+                    addr expression.literals, watch, bytes, b, true, false)
+                break when ah <> dfa_found
+                matched_span = true
+                match_begins = b
+                match_ends = e
+                break
+            end if
+            mut too_much: bool = false
+            unchecked begin
+                too_much = rev_work > u64(le - start) * 2 + 1024
+                place = ls + 1
+            end unchecked
+            if too_much then
+                watch.inert = true
+                break
+            end if
+        end loop
+    end if
+    if not matched_span and expression.engine <> pike_vm then
         (outcome: ahead, ends: ends) := engines.forward(
             expression.forward_dfa, addr expression.forward,
             addr expression.literals, watch, bytes, start,
             expression.anchored, earliest)
         return when ahead == dfa_none
         if ahead == dfa_found then
-            matched = true
-            return when earliest or width == 0
+            if earliest or width == 0 then
+                matched = true
+                return
+            end if
             mut begins: usize = start
             mut behind: u8 = dfa_found
             if not expression.anchored then
@@ -467,30 +523,35 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
                 begins = found_begins
             end if
             if behind == dfa_found then
-                if width <= 2 then
-                    found: []mut usize = vec.used(expression.pike.found)
-                    found[0] = begins
-                    found[1] = ends
-                    expression.captured = 2
-                    return
-                end if
-                if expression.pass_table.usable then
-                    matched = engines.pass(addr expression.pass_table,
-                                           expression.source, bytes,
-                                           begins, ends,
-                                           vec.used(expression.pike.found),
-                                           width)
-                    expression.scanned += u64(ends - begins) + 1
-                else
-                    matched = pike_search(expression.pike, expression.forward,
-                                          expression.source, bytes, begins,
-                                          ends, true, false, width)
-                end if
-                if matched then expression.captured = width end if
-                return
+                matched_span = true
+                match_begins = begins
+                match_ends = ends
             end if
         end if
-        inc expression.fallbacks
+        if not matched_span then inc expression.fallbacks end if
+    end if
+    if matched_span then
+        matched = true
+        if width <= 2 then
+            found: []mut usize = vec.used(expression.pike.found)
+            found[0] = match_begins
+            found[1] = match_ends
+            expression.captured = 2
+            return
+        end if
+        if expression.pass_table.usable then
+            matched = engines.pass(addr expression.pass_table,
+                                   expression.source, bytes,
+                                   match_begins, match_ends,
+                                   vec.used(expression.pike.found), width)
+            expression.scanned += u64(match_ends - match_begins) + 1
+        else
+            matched = pike_search(expression.pike, expression.forward,
+                                  expression.source, bytes, match_begins,
+                                  match_ends, true, false, width)
+        end if
+        if matched then expression.captured = width end if
+        return
     end if
     matched = pike_search(expression.pike, expression.forward,
                           expression.source, bytes, start, lenof bytes,
