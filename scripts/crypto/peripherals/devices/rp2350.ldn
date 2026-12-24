@@ -1,0 +1,10 @@
+import platform/cortex_m/crypto
+import core/cryptoport
+chip: u32 = 1
+sha_path: u32 = 2
+aes_path: u32 = 1
+purposes: usize = 0
+engine: usize = 0
+device: () -> (p: cryptoport.provider) =
+    p = crypto.rp2350(0x40020000, 0x400f8000)
+end device

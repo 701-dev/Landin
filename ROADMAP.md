@@ -2478,7 +2478,7 @@ remaining Xtensa shift work. Gate run 51449536748 passed.
 
 ### R29.150 — Cryptography and hash peripherals on physical boards
 
-Status: planned
+Status: complete
 Depends on: R29.140
 Review: required
 
@@ -2496,6 +2496,19 @@ peripheral and operation with each result, including refused inputs.
 Check that unsupported operations use the portable path, that RP2040
 requires no peripheral and that the providers clear key material on
 completion and failure.
+
+Done: [Explicit providers](docs/crypto-verification.md#board-peripherals)
+cover the listed engines, and RP2040 stays portable. All seven rig
+boards returned 0 under the rig lock, as the
+[run record](scripts/crypto/peripherals/results.json) lists by image
+digest and operation path. The checks cover refusals, fallback, forced
+timeouts with recovery, cleared keys and results. Q-1509 required a
+provisioned key. Under Q-1510 the RFC 4231 test key was burned into
+`BLOCK_KEY5` of the rig's ESP32-S3, C3 and C5 after a `--virt` dry run.
+Their dedicated HMAC engines matched the RFC tag and software through
+slot 5, and refused slot 0. The run stays outside the board gate,
+because other rigs lack the key. SR-4644 waits for R37.20, and SR-4645
+for R37.30.
 
 ### R29.160 — Curve25519 in wider limbs
 
@@ -4395,6 +4408,7 @@ Status: planned
 Depends on: R37.10
 
 Port resolution, typing, origins, evidence, lowering and verification.
+Take SR-4644, the direct unsigned byte reversal that fails in lowering.
 Keep target layout separate from host layout and preserve fake host tests.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
@@ -4407,7 +4421,8 @@ Depends on: R37.20
 
 Port optimization, all emitters, linking, the driver, project and editor
 commands. Preserve each supported host and target, including WebAssembly,
-debuggers and board tests. Make the independent fixture suite runnable
+debuggers and board tests. Take SR-4645, an ESP board left in download
+mode that the SRAM helper runs instead of refusing. Make the independent fixture suite runnable
 against either compiler. Account for Ada-only internal tests, fake host
 cases and IR oracles before retiring any tests. Compare process cancellation,
 file publication and child environments. Carry the performance baselines.

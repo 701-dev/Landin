@@ -1,0 +1,10 @@
+import platform/xtensa/crypto
+import core/cryptoport
+chip: u32 = 3
+sha_path: u32 = 2
+aes_path: u32 = 2
+purposes: usize = 0
+engine: usize = 0
+device: () -> (p: cryptoport.provider) =
+    p = crypto.esp32(0x3ff00000, 0x3ff03000, 0x3ff01000, 0x3ff02000)
+end device

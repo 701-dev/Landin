@@ -1,0 +1,16 @@
+import core/cryptoport
+import core/mem
+
+public main: () -> (code: i32) =
+    key: [16]u8 = zeroed
+    input: [16]u8 = zeroed
+    expected: [16]u8 = [0x66, 0xe9, 0x4b, 0xd4, 0xef, 0x8a, 0x2c, 0x3b,
+                        0x88, 0x4c, 0xfa, 0x59, 0xca, 0x34, 0x2b, 0x2e]
+    mut output: [16]u8 = zeroed
+    code = 1
+    return when cryptoport.encrypt(cryptoport.portable, key, input, output) <> cryptoport.software
+    return when not mem.equal_constant_time(output, expected)
+    return when cryptoport.encrypt(cryptoport.portable, key[0..<15], input, output) <> cryptoport.refused
+    return when not mem.equal_constant_time(output, expected)
+    code = 42
+end main

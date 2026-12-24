@@ -1,0 +1,86 @@
+--  The caller owns the enabled devices exclusively until the call returns.
+--  Each base names the first register of its block. Zero selects software.
+--- Register bases and polling budget. Use a platform constructor or portable.
+public provider: type = struct
+    sha: usize
+    aes: usize
+    rsa: usize
+    ecc: usize
+    reset: usize
+    kind: u32
+    polls: usize
+end provider
+
+--- No hardware authority. Every supported operation uses software.
+public portable: provider = zeroed
+--- RP2350 SHA-256.
+public pico: u32 = 1
+--- STM32H753 HASH and CRYP.
+public stm: u32 = 2
+--- Original ESP32 engine layout.
+public classic: u32 = 3
+--- ESP32-S3 and ESP32-C3 engine layout.
+public modern: u32 = 4
+--- ESP32-C5 engine layout.
+public c5: u32 = 5
+
+--- The software operation completed.
+public software: u32 = 1
+--- The hardware operation completed.
+public hardware: u32 = 2
+--- Unsupported or invalid input, including a rejected point.
+public refused: u32 = 3
+--- A peripheral missed its polling budget. Discard its result.
+public timeout: u32 = 4
+
+read: (at: usize) -> (word: u32) =
+    port: ptr u32 = ptr(at)
+    word = compiler.volatile_load(port)
+end read
+
+write: (at: usize, word: u32) -> none =
+    port: ptr mut u32 = ptr(at)
+    compiler.volatile_store(port, word)
+end write
+
+--- Clear and set bits in an exclusively owned, read-write control register.
+public change: (at: usize, clear: u32, set: u32) -> none =
+    write(at, (read(at) & ~clear) | set)
+end change
+
+ready: (p: provider, at: usize, mask: u32, expected: u32) -> (ok: bool) =
+    ok = true
+    for i in 0..<p.polls do
+        return when (read(at) & mask) == expected
+    end for
+    ok = false
+end ready
+
+--  Pulse an engine's reset bit. The C5's PCR register reports the
+--  engine ready again in bit 2. The wait does not use the caller's
+--  polling budget, so a forced timeout still leaves the engine reset.
+pulse: (p: provider, at: usize, mask: u32) -> (ok: bool) =
+    change(at, 0, mask)
+    change(at, mask, 0)
+    ok = p.kind <> c5 or settled(at, 4, 4)
+end pulse
+
+--  Wait for a cleanup condition with a fixed budget of its own.
+settled: (at: usize, mask: u32, expected: u32) -> (ok: bool) =
+    ok = true
+    for i in usize(0)..<100000 do
+        return when (read(at) & mask) == expected
+    end for
+    ok = false
+end settled
+
+pack: (data: []u8, at: usize) -> (word: u32) =
+    word = u32(data[at]) | (u32(data[at + 1]) << 8)
+           | (u32(data[at + 2]) << 16) | (u32(data[at + 3]) << 24)
+end pack
+
+unpack: (data: []mut u8, at: usize, word: u32) -> none =
+    for i in usize(0)..<4 do
+        data[at + i] = u8((word >> u32(8 * i)) & 255)
+    end for
+end unpack
