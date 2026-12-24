@@ -480,8 +480,14 @@ quiet_nan: f64 = f64.nan
 neg_nan: f64 = -f64.nan
 ```
 
-Constant folding keeps a literal's sign. The sign of a NaN that arithmetic
-produces is not specified.
+Constant folding keeps a literal's sign. Module arithmetic produces a positive
+quiet NaN for an invalid operation. At run time the target chooses the sign
+and payload.
+
+For two-byte storage, import `numeric/reduced`. Widen before doing arithmetic,
+then round once when you store the result. For example, with two values of
+type `reduced.f16`, write `reduced.half(f64(reduced.widen(a) + reduced.widen(b)))`.
+Use `reduced.widen_b` and `reduced.bfloat` for `reduced.bf16`.
 
 ### [0250] Character literals
 

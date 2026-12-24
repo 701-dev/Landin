@@ -87,7 +87,7 @@ available wherever `core` is, under `numeric` (D4340): `numeric/audio`, `numeric
 `numeric/complex`, `numeric/dense`, `numeric/distribution`, `numeric/filter`,
 `numeric/fourier`, `numeric/fractional`, `numeric/geometry`,
 `numeric/interpolation`, `numeric/learn`, `numeric/ode`, `numeric/optimize`,
-`numeric/pde`, `numeric/polynomial`, `numeric/sparse`, `numeric/special` and
+`numeric/pde`, `numeric/polynomial`, `numeric/reduced`, `numeric/sparse`, `numeric/special` and
 `numeric/statistics`. Base64, hexadecimal, UUIDs, URI references, Unicode,
 the character encodings, the locales and
 regular expressions are freestanding as well and available wherever `core`

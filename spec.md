@@ -774,8 +774,9 @@ with no context the float defaults to f32. The decimal spelling rounds once to t
 contextual IEEE format. A finite spelling that would round to infinity is refused
 rather than silently becoming the named special value [0240]. The named values
 `f32.infinity`, `f64.infinity`, `f32.nan` and `f64.nan` have the type written before
-the dot rather than taking one from context. Each width has one canonical quiet NaN
-pattern; unary minus changes only its sign bit, as it does for infinity. With no
+the dot. Named and folded arithmetic NaNs are canonical positive quiet NaNs.
+Unary minus flips only the sign bit. The target chooses the sign and payload
+of runtime arithmetic NaNs. With no
 surrounding context, the first written answer of a control expression supplies its
 scalar type, fixed-array element and extent, or nominal aggregate body; every other
 answer must have that same complete shape. An untyped numeric first answer of an `if`
@@ -802,7 +803,7 @@ This literal-range rule does not suppress [1975]'s separate refusal of a known n
 pointer construction, whose closed expression is folded before testing its
 target-width value.
 
-Decisions: D161, D162, D164, D167, D181, D219, D243, D419, D6303. Diagnostics: L0300.
+Decisions: D161, D162, D164, D167, D181, D219, D243, D419, D6303, D7679. Diagnostics: L0300.
 
 ## 5. EXPRESSIONS AND OPERATORS
 

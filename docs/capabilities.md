@@ -1553,6 +1553,9 @@ buffer, as `core`'s is.
   at `f32` these three round the `f64` result once. On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
   at `f32`; the larger functions pass 32 KiB and run on the Cortex-M7
   emulator lane instead.
+- **Reduced precision.** `numeric/reduced` stores binary16 and bfloat16 in
+  distinct two-byte types. Widen explicitly to compute in `f32` and round
+  once from `f64` when storing a result (D7679).
 - **Fixed point.** `numeric/fractional` has the Q15 and Q31 fractions
   firmware signal processing uses on a core without a float unit,
   `fractional.q15` and `fractional.q31`, distinct integers whose routines

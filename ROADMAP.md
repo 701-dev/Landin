@@ -4091,13 +4091,20 @@ check overflow diagnostics and test ABI support or explicit refusal per target.
 
 ### R34.30 — Reduced precision
 
-Status: active
+Status: complete
 Depends on: R34.10
 
 Define `f16` and `bf16` storage, rounding, promotion and arithmetic.
 
 Exit evidence: check every encoding against reference conversions and
 compare native and software paths at ties, subnormals and NaNs.
+
+Done: D7679 defines distinct two-byte storage in `numeric/reduced` and
+explicit widening for arithmetic. Hosted tests check every encoding of both
+formats. Cortex-M0 checks a sample and the same rounding boundaries. The
+reference now refuses finite bfloat16 overflow and avoids double rounding.
+Retired `SR-1895` by distinguishing target arithmetic NaNs from canonical
+module results and storage conversions.
 
 ### R34.40 — Fixed point and decimal
 
