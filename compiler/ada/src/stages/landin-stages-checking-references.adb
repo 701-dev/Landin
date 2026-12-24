@@ -3919,13 +3919,16 @@ package body Landin.Stages.Checking.References is
                      --  Different or unknown cases can share bytes.
                      return False;
                   elsif L.Position = 0 or else R.Position = 0 then
+                     --  If the indices may coincide, continue comparing
+                     --  fields within that shared element.
                      if Syn.Kind (Tree, L.Node) /= Syn.Element_Index
                        or else Syn.Kind (Tree, R.Node) /= Syn.Element_Index
-                       or else not Known_Index (Syn.Index_Of (Tree, L.Node), I)
-                       or else not Known_Index (Syn.Index_Of (Tree, R.Node), J)
                      then
                         return False;
-                     elsif I /= J then
+                     elsif Known_Index (Syn.Index_Of (Tree, L.Node), I)
+                       and then Known_Index (Syn.Index_Of (Tree, R.Node), J)
+                       and then I /= J
+                     then
                         return True;
                      end if;
                   elsif L.Position /= R.Position then

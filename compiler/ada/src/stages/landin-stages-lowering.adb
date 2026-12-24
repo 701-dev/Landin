@@ -16642,27 +16642,36 @@ package body Landin.Stages.Lowering is
                      declare
                         Value : constant Syn.Node_Id :=
                           Syn.Destructured_Value (Of_Tree, Stmt);
+                        Shape : constant Landin.Checking.Signature_Id :=
+                          Landin.Checking.Result_Shape_Of
+                            (Types.all, Of_Tree, Value);
+                        Temporary : constant IR.Slot_Id :=
+                          Add_Value_Temporary (Of_Tree, Value);
                         Location : Stored_Place;
                      begin
-                        --  A plain struct pattern takes a value, even
-                        --  from a name.  The locals share that one copy,
-                        --  independent of subsequent writes to the source.
-                        if Landin.Checking.Nominal_Of
-                             (Types.all, Of_Tree, Value)
-                               /= Landin.Checking.No_Nominal_Type
+                        --  Even a named multiple result may be reassigned.
+                        --  Bind the leaves to a snapshot of the value.
+                        Location.Place :=
+                          (Kind => IR.Frame_Slot, Slot => Temporary);
+                        if Shape /= Landin.Checking.No_Signature
+                          and then Syn.Kind (Of_Tree, Value)
+                            = Syn.Name_Reference
                         then
                            declare
-                              Temporary : constant IR.Slot_Id :=
-                                Add_Value_Temporary (Of_Tree, Value);
+                              Source : constant IR.Storage :=
+                                Storage_For (Of_Tree, Value);
                            begin
-                              Lower_Stored_Expression
-                                (Of_Tree, Value, Scope, Temporary);
-                              Location.Place :=
-                                (Kind => IR.Frame_Slot, Slot => Temporary);
+                              for Field in
+                                1 .. Landin.Checking.Signature_Result_Count
+                                  (Types.all, Shape)
+                              loop
+                                 Copy_Result_Field
+                                   (Shape, Source, Location.Place, Field);
+                              end loop;
                            end;
                         else
-                           Location :=
-                             Lower_Stored_Place (Of_Tree, Value, Scope);
+                           Lower_Stored_Expression
+                             (Of_Tree, Value, Scope, Temporary);
                         end if;
                         if Current /= IR.No_Block then
                            Bind_Pattern (Of_Tree, Stmt, Location);
