@@ -1473,7 +1473,7 @@ package body Landin.Stages.Checking.References is
       --  a search through every local's bit made a routine of N locals
       --  and N stores cost N squared.
       Has_Pattern_Subject : Local_Number_Sets.Set;
-      Pattern_Block_Of : array (Local_Id) of Syn.Node_Id :=
+      Pattern_Arm_Of : array (Local_Id) of Syn.Node_Id :=
         [others => Syn.No_Node];
       Falls_Through : Boolean := True;
       --  D6304: the call a `try` propagates from, whose failure edge the
@@ -1498,8 +1498,10 @@ package body Landin.Stages.Checking.References is
       function Runtime_Alias (Id : Res.Declaration_Id) return Boolean
         is (Local_Of (Id) /= 0 and then Runtime_Alias_Of (Local_Of (Id)));
       function Pattern_Block (Id : Res.Declaration_Id) return Syn.Node_Id
-        is (if Local_Of (Id) = 0 then Syn.No_Node
-            else Pattern_Block_Of (Local_Of (Id)));
+        is (if Local_Of (Id) = 0
+              or else Pattern_Arm_Of (Local_Of (Id)) = Syn.No_Node
+            then Syn.No_Node
+            else Syn.Body_Of (Of_Tree, Pattern_Arm_Of (Local_Of (Id))));
       function Parameter_Of (Id : Res.Declaration_Id) return Natural
         is (if Local_Of (Id) = 0 then 0
             else Parameter_Of_Local (Local_Of (Id)));
@@ -2249,7 +2251,9 @@ package body Landin.Stages.Checking.References is
             end if;
             Where := Syn.Target_Of (Tree, Where);
          end loop;
-         return False;
+         --  A call or other computed struct at the root also lives in
+         --  a temporary. Its payload cannot lend storage out of the frame.
+         return Syn.Kind (Tree, Where) /= Syn.Name_Reference;
       end Match_Subject_Is_Copied;
 
       function Call_Signature
@@ -3015,15 +3019,15 @@ package body Landin.Stages.Checking.References is
              /= Landin.Checking.Field_Index (Types.all, Tree, Right_Parts);
       end Views_Another_Field;
 
-      --  D1369: the local whose place `addr` names, when the operand is
+      --  The local whose storage the place names, when the place is
       --  rooted in one by fields and fixed indexes alone, or zero.
-      function Pointee_Local (Tree : Syn.Tree; Node : Syn.Node_Id)
+      function Inline_Local (Tree : Syn.Tree; Node : Syn.Node_Id)
         return Natural;
 
-      function Pointee_Local (Tree : Syn.Tree; Node : Syn.Node_Id)
+      function Inline_Local (Tree : Syn.Tree; Node : Syn.Node_Id)
         return Natural
       is
-         Current : Syn.Node_Id := Syn.Operand_Of (Tree, Node);
+         Current : Syn.Node_Id := Node;
       begin
          while Syn.Kind (Tree, Current)
            in Syn.Member_Selection | Syn.Element_Index
@@ -3039,7 +3043,11 @@ package body Landin.Stages.Checking.References is
             return Local_Of (Res.Bound_To (Meanings.all, Tree, Current));
          end if;
          return 0;
-      end Pointee_Local;
+      end Inline_Local;
+
+      --  D1369: the local whose place `addr` names.
+      function Pointee_Local (Tree : Syn.Tree; Node : Syn.Node_Id)
+        return Natural is (Inline_Local (Tree, Syn.Operand_Of (Tree, Node)));
 
       procedure Hold_View
         (Tree : Syn.Tree; Node : Syn.Node_Id; Fact : Reference_Fact) is
@@ -3258,6 +3266,32 @@ package body Landin.Stages.Checking.References is
                      --  A declaration starts a new lifetime on a loop
                      --  back edge. Later reads use that new value.
                      Result.Falls := False;
+                  end if;
+
+               when Syn.Destructuring_Binding =>
+                  if Reads_In (Syn.Destructured_Value (Of_Tree, Node), Since)
+                  then
+                     return Reading;
+                  end if;
+                  --  As for a single binding, the next iteration reads the
+                  --  newly declared leaf, not the one being checked.
+                  if Borrower /= Res.No_Declaration
+                    and then Res.Sort_Of (Meanings.all, Borrower)
+                      = Res.Result_Binding
+                  then
+                     declare
+                        procedure Check_Leaf (Leaf : Syn.Node_Id);
+
+                        procedure Check_Leaf (Leaf : Syn.Node_Id) is
+                        begin
+                           if Declaration_At (Of_Tree, Leaf) = Borrower then
+                              Result.Falls := False;
+                           end if;
+                        end Check_Leaf;
+                     begin
+                        Syn.For_Each_Pattern_Binding
+                          (Of_Tree, Node, Check_Leaf'Access);
+                     end;
                   end if;
 
                when Syn.Assignment =>
@@ -3751,10 +3785,19 @@ package body Landin.Stages.Checking.References is
          function Replaces_Aliased_Storage (Pattern : Local_Id)
            return Boolean
          is
+            Direct : constant Natural := Inline_Local (Tree, Place);
             Same_Root : Boolean := False;
          begin
             if Root_Declaration (Tree, Place)
               = Root_Declaration (Tree, Pattern_Subject_Of (Pattern))
+            then
+               return False;
+            end if;
+            --  The leaves of one pattern occupy separate positions.
+            --  A write within any one of them cannot change a tag this
+            --  pattern tested. A dereference may still reach such a tag.
+            if Direct /= 0
+              and then Pattern_Arm_Of (Direct) = Pattern_Arm_Of (Pattern)
             then
                return False;
             end if;
@@ -3778,6 +3821,51 @@ package body Landin.Stages.Checking.References is
                Nominal : constant Landin.Checking.Nominal_Type_Id :=
                  Landin.Checking.Nominal_Of (Types.all, Tree, Place);
                Current : Syn.Node_Id := Pattern_Subject_Of (Pattern);
+
+               --  A second match can name and replace a struct that this
+               --  arm only inspected. The subject expression stops at the
+               --  outer tag, so follow the pattern to the leaf as well.
+               function Replaces_Inner_Case
+                 (Part : Syn.Node_Id; In_Struct, In_Case : Boolean)
+                  return Boolean;
+
+               function Replaces_Inner_Case
+                 (Part : Syn.Node_Id; In_Struct, In_Case : Boolean)
+                  return Boolean is
+               begin
+                  if Part = Syn.No_Node then
+                     return False;
+                  end if;
+                  case Syn.Kind (Tree, Part) is
+                     when Syn.Match_Binding =>
+                        return In_Case
+                          and then Part = Res.Node_Of
+                            (Meanings.all, Global (Pattern));
+                     when Syn.Match_Arm =>
+                        return
+                          (for some Pos in 1 .. Syn.Match_Binding_Count
+                             (Tree, Part)
+                           => Replaces_Inner_Case
+                             (Syn.Nth_Match_Binding (Tree, Part, Pos),
+                              In_Struct, In_Struct));
+                     when Syn.Destructuring_Binding =>
+                        return
+                          (for some Pos in 1 .. Syn.Destructured_Field_Count
+                             (Tree, Part)
+                           => Replaces_Inner_Case
+                             (Syn.Nth_Destructured_Field (Tree, Part, Pos),
+                              In_Struct or else Nominal =
+                                Landin.Checking.Nominal_Of
+                                  (Types.all, Tree, Part),
+                              In_Case));
+                     when Syn.Destructured_Field =>
+                        return Replaces_Inner_Case
+                          (Syn.Destructured_Local (Tree, Part),
+                           In_Struct, In_Case);
+                     when others =>
+                        return False;
+                  end case;
+               end Replaces_Inner_Case;
             begin
                while Current /= Syn.No_Node loop
                   if Nominal /= Landin.Checking.No_Nominal_Type
@@ -3793,8 +3881,10 @@ package body Landin.Stages.Checking.References is
                     (Types.all, Tree, Current)
                       in Ty.Pointer_Value | Ty.Slice_Value;
                end loop;
+               return Nominal /= Landin.Checking.No_Nominal_Type
+                 and then Replaces_Inner_Case
+                   (Pattern_Arm_Of (Pattern), False, False);
             end;
-            return False;
          end Replaces_Aliased_Storage;
 
          function Disjoint_Frame_Storage (Pattern : Local_Id)
@@ -5739,8 +5829,13 @@ package body Landin.Stages.Checking.References is
 
             when Syn.Destructuring_Binding =>
                declare
-                  Value : constant Origin_Fact :=
-                    Fact_Of (Tree, Syn.Destructured_Value (Tree, Node));
+                  Source_Node : constant Syn.Node_Id :=
+                    Syn.Destructured_Value (Tree, Node);
+                  Value : constant Origin_Fact := Fact_Of (Tree, Source_Node);
+                  Multiple : constant Boolean :=
+                    Landin.Checking.Result_Shape_Of
+                      (Types.all, Tree, Source_Node)
+                    /= Landin.Checking.No_Signature;
                begin
                   for Position in
                     1 .. Syn.Destructured_Field_Count (Tree, Node)
@@ -5750,27 +5845,39 @@ package body Landin.Stages.Checking.References is
                           Syn.Nth_Destructured_Field (Tree, Node, Position);
                         Which : constant Natural :=
                           Landin.Checking.Field_Index (Types.all, Tree, Field);
+                        --  Only the outer result has positional origins.
+                        --  A struct's fields carry its union of origins,
+                        --  just as a chain of field selections does.
+                        Part : constant Origin_Fact :=
+                          (if Multiple and then Which > 0
+                           then Nth_Result (Value, Which)
+                           else Value);
+
+                        procedure Bind (Leaf : Syn.Node_Id);
+
+                        procedure Bind (Leaf : Syn.Node_Id) is
+                           Id : constant Res.Declaration_Id :=
+                             Declaration_At (Tree, Leaf);
+                        begin
+                           if Id /= Res.No_Declaration
+                             and then Local_Of (Id) /= 0
+                           then
+                              Forget_Earlier (Local_Of (Id));
+                              Set_Origin
+                                (Local_Of (Id),
+                                 (if Has_References (Id) then Part
+                                  else No_Origin));
+                           end if;
+                        end Bind;
                      begin
-                        for Slot in 1 .. Syn.Slot_Count (Tree, Field) loop
-                           declare
-                              Id : constant Res.Declaration_Id :=
-                                Declaration_At
-                                  (Tree, Syn.Slot (Tree, Field, Slot));
-                           begin
-                              if Id /= Res.No_Declaration
-                                and then Local_Of (Id) /= 0
-                              then
-                                 Forget_Earlier (Local_Of (Id));
-                                 Set_Origin
-                                   (Local_Of (Id),
-                                    (if not Has_References (Id)
-                                     then No_Origin
-                                     elsif Which > 0
-                                     then Nth_Result (Value, Which)
-                                     else Value));
-                              end if;
-                           end;
-                        end loop;
+                        if Syn.Kind (Tree, Field) = Syn.Destructured_Field
+                          and then Syn.Destructured_Local (Tree, Field)
+                            /= Syn.No_Node
+                        then
+                           Syn.For_Each_Pattern_Binding
+                             (Tree, Syn.Destructured_Local (Tree, Field),
+                              Bind'Access);
+                        end if;
                      end;
                   end loop;
                end;
@@ -5866,8 +5973,10 @@ package body Landin.Stages.Checking.References is
                     Syn.Kind (Tree, Subject_Node) = Syn.Member_Selection
                       and then Has_Reference_Storage
                         (Tree, Syn.Target_Of (Tree, Subject_Node));
+                  Copied : constant Boolean :=
+                    Match_Subject_Is_Copied (Tree, Subject_Node);
                   Subject_Storage : constant Reference_Fact :=
-                    (if Match_Subject_Is_Copied (Tree, Subject_Node)
+                    (if Copied
                      then (Frame => True, Frame_Anonymous => True,
                            others => <>)
                      else Subject_Value.Storage);
@@ -5897,6 +6006,41 @@ package body Landin.Stages.Checking.References is
                      declare
                         This : constant Syn.Node_Id :=
                           Syn.Nth_Match_Arm (Tree, Node, Arm);
+
+                        --  D85/D121: each leaf aliases the same backing
+                        --  place, even under further case tests. Its value
+                        --  keeps origins only if it can carry references.
+                        procedure Bind (Leaf : Syn.Node_Id);
+
+                        procedure Bind (Leaf : Syn.Node_Id) is
+                           Id : constant Res.Declaration_Id :=
+                             Declaration_At (Tree, Leaf);
+                        begin
+                           if Id = Res.No_Declaration
+                             or else Local_Of (Id) = 0
+                           then
+                              return;
+                           end if;
+                           declare
+                              Local : constant Local_Id := Local_Of (Id);
+                              Bound : Origin_Fact :=
+                                (if Has_References (Id) then Subject_Value
+                                 else No_Origin);
+                           begin
+                              Bound.Value.Presence := Unknown_Value;
+                              Set_Origin (Local, Bound);
+                              Aliases.Include (Local, Subject_Storage);
+                              Runtime_Alias_Of (Local) := Referenced_Subject;
+                              Pattern_Arm_Of (Local) := This;
+                              if Copied then
+                                 Pattern_Subject_Of (Local) := Syn.No_Node;
+                                 Has_Pattern_Subject.Exclude (Local);
+                              else
+                                 Pattern_Subject_Of (Local) := Subject_Node;
+                                 Has_Pattern_Subject.Include (Local);
+                              end if;
+                           end;
+                        end Bind;
                      begin
                         Origins := Before;
                         Falls_Through := True;
@@ -5916,53 +6060,8 @@ package body Landin.Stages.Checking.References is
                            --  subject's present sibling has tracked sources.
                            Set_Origin (Local_Of (Subject_Id), Empty_Origin);
                         end if;
-                        --  D85/D121: a binding's value keeps subject origins
-                        --  only when it can carry references. Its storage
-                        --  separately follows the actual match place or the
-                        --  independent temporary selected above.
-                        for Position in
-                          1 .. Syn.Match_Binding_Count (Tree, This)
-                        loop
-                           declare
-                              Id : constant Res.Declaration_Id :=
-                                Declaration_At
-                                  (Tree, Syn.Nth_Match_Binding
-                                           (Tree, This, Position));
-                           begin
-                              if Id /= Res.No_Declaration
-                                and then Local_Of (Id) /= 0
-                              then
-                                 declare
-                                    Bound : Origin_Fact :=
-                                      (if Has_References (Id)
-                                       then Subject_Value
-                                       else No_Origin);
-                                 begin
-                                    Bound.Value.Presence := Unknown_Value;
-                                    Set_Origin (Local_Of (Id), Bound);
-                                 end;
-                                 Aliases.Include
-                                   (Local_Of (Id), Subject_Storage);
-                                 Runtime_Alias_Of (Local_Of (Id)) :=
-                                   Referenced_Subject;
-                                 Pattern_Subject_Of (Local_Of (Id)) :=
-                                   (if Match_Subject_Is_Copied
-                                         (Tree, Subject_Node)
-                                    then Syn.No_Node else Subject_Node);
-                                 if Pattern_Subject_Of (Local_Of (Id))
-                                   /= Syn.No_Node
-                                 then
-                                    Has_Pattern_Subject.Include
-                                      (Local_Of (Id));
-                                 else
-                                    Has_Pattern_Subject.Exclude
-                                      (Local_Of (Id));
-                                 end if;
-                                 Pattern_Block_Of (Local_Of (Id)) :=
-                                   Syn.Body_Of (Tree, This);
-                              end if;
-                           end;
-                        end loop;
+                        Syn.For_Each_Pattern_Binding
+                          (Tree, This, Bind'Access);
                      end;
                      Process_Block
                        (Tree, Syn.Body_Of
