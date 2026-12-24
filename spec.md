@@ -775,8 +775,7 @@ contextual IEEE format. A finite spelling that would round to infinity is refuse
 rather than silently becoming the named special value [0240]. The named values
 `f32.infinity`, `f64.infinity`, `f32.nan` and `f64.nan` have the type written before
 the dot. Named and folded arithmetic NaNs are canonical positive quiet NaNs.
-Unary minus flips only the sign bit. The target chooses the sign and payload
-of runtime arithmetic NaNs. With no
+Targets choose runtime arithmetic NaN bits. Unary minus flips only the sign. With no
 surrounding context, the first written answer of a control expression supplies its
 scalar type, fixed-array element and extent, or nominal aggregate body; every other
 answer must have that same complete shape. An untyped numeric first answer of an `if`

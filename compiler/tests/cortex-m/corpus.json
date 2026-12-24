@@ -4233,6 +4233,9 @@
     "runtime/library-shared-random": {
       "mode": "execute"
     },
+    "runtime/library-shared-reduced": {
+      "mode": "execute"
+    },
     "runtime/library-shared-regex": {
       "mode": "execute",
       "profile_limit": "selected-image",
