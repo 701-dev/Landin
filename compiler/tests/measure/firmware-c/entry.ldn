@@ -1,0 +1,20 @@
+--  The firmware entry every Landin image of the firmware-against-C
+--  comparison is linked with (scripts/firmware_c.py).  The program's own
+--  `main` does the work and returns 42 when every call it made reported
+--  success; it leaves `bench_digest`, the FNV-1a hash of what it
+--  computed, which the harness reads beside `bench_status` once the
+--  entry has returned and holds to the digest the C image left.
+mut bench_status: i32 = -1
+mut bench_digest: u32 = 0
+
+--  FNV-1a over BYTES, continuing from HASH: 2166136261 starts it.
+fnv: (hash: u32, bytes: []u8) -> (next: u32) =
+    next = hash
+    for byte in bytes do
+        next = (next ^ u32(byte)) *% 16777619
+    end for
+end fnv
+
+start: () -> none =
+    bench_status = main()
+end start

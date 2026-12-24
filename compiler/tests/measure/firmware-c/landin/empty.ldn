@@ -1,0 +1,6 @@
+--  Startup alone: what every image of the comparison shares, measured so
+--  that it can be subtracted from each.
+public main: () -> (code: i32) =
+    bench_digest = fnv(2166136261, [])
+    code = 42
+end main
