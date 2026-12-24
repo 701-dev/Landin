@@ -629,7 +629,7 @@ move; every other size and time baseline held.
 
 ### R16.104 — Hardware `f16`/`bf16` conversions, scalar and in loops
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
