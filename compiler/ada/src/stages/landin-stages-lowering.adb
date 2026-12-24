@@ -986,20 +986,17 @@ package body Landin.Stages.Lowering is
         (Instance : Landin.Checking.Routine_Instance_Id)
          return IR.Signature_Id;
 
-      --  D78's arm bindings are aliases into the selected payload, not
-      --  copied frame locals.  The declaration identity is arm-local; the
-      --  source storage and three source-order identities remain target
-      --  neutral until the backend derives an offset.
-      --  D126: the variant part the arm matched may sit below the name,
-      --  so the alias keeps the base field and the subject node the run
-      --  down to it is read from.  A node and not a stored run, because a
-      --  run is unconstrained and an alias lives inside one arm of one
-      --  match in one tree.
+      --  D78's arm bindings are aliases into the selected payload.  The
+      --  IR source alias already retains the whole path, including any
+      --  nested pattern steps.  Keep its index rather than reconstructing
+      --  the path from a subject expression that ends at the outer tag.
+      --  Which and Payload_Field name a final direct payload selection
+      --  for the operations which take that step separately.
       type Payload_Alias is record
          Active        : Boolean := False;
          Source        : IR.Storage;
          Field         : Natural := 0;
-         Subject       : Syn.Node_Id := Syn.No_Node;
+         Path          : Natural := 0;
          Which         : Natural := 0;
          Payload_Field : Natural := 0;
       end record;
@@ -3383,41 +3380,40 @@ package body Landin.Stages.Lowering is
          return Chain_Base (Of_Tree, Node);
       end Rooted_Base;
 
-      --  The run that reaches the variant part an alias names, from its
-      --  base field.  Empty when the part is the base field itself.
-      --  D127: the alias recorded the promoted base, so the run it kept
-      --  is the promoted one -- the same two answers, taken together.
-      function Alias_Steps
-        (Of_Tree : Syn.Tree; Alias : Payload_Alias)
-         return IR.Path_Step_Array
-        is (if Alias.Subject = Syn.No_Node then IR.No_Path_Steps
-            else Leaf_Steps
-              (Rooted_Base (Of_Tree, Alias.Subject),
-               Rooted_Steps (Of_Tree, Alias.Subject)));
+      function Alias_Path (Alias : Payload_Alias) return IR.Path_Step_Array
+        is (if Alias.Path = 0 then IR.No_Path_Steps
+            else IR.Source_Alias_Path (Unit.all, Filling, Alias.Path));
 
-      --  Element operations accept either a complete nested path or the
-      --  legacy direct variant selectors, never both.  Keep a direct payload
-      --  compact only when no selection continues below it; otherwise the
-      --  complete path must include both the payload and its child run.
-      function Alias_Element_Steps
-        (Of_Tree : Syn.Tree; Alias : Payload_Alias;
-         Below   : IR.Path_Step_Array) return IR.Path_Step_Array;
+      function Variant_Steps (Alias : Payload_Alias)
+        return IR.Path_Step_Array;
 
-      function Alias_Element_Steps
-        (Of_Tree : Syn.Tree; Alias : Payload_Alias;
-         Below   : IR.Path_Step_Array) return IR.Path_Step_Array
+      function Variant_Steps (Alias : Payload_Alias)
+        return IR.Path_Step_Array
       is
-         Steps : constant IR.Path_Step_Array := Alias_Steps (Of_Tree, Alias);
+         Steps : constant IR.Path_Step_Array := Alias_Path (Alias);
       begin
-         if Alias.Which = 0 then
-            return Steps & Below;
-         elsif Steps'Length = 0 and then Below'Length = 0 then
+         pragma Assert (Alias.Which /= 0 and then Steps'Length > 0);
+         return Steps (Steps'First .. Steps'Last - 1);
+      end Variant_Steps;
+
+      --  Element operations take a complete nested path, except for a
+      --  direct payload with no selections above or below it.
+      function Alias_Element_Steps
+        (Alias : Payload_Alias; Below : IR.Path_Step_Array)
+         return IR.Path_Step_Array;
+
+      function Alias_Element_Steps
+        (Alias : Payload_Alias; Below : IR.Path_Step_Array)
+         return IR.Path_Step_Array
+      is
+         Steps : constant IR.Path_Step_Array := Alias_Path (Alias);
+      begin
+         if Alias.Which /= 0 and then Steps'Length = 1
+           and then Below'Length = 0
+         then
             return IR.No_Path_Steps;
-         else
-            return Payload_Steps
-              (Steps, Positive (Alias.Which), Positive (Alias.Payload_Field))
-              & Below;
          end if;
+         return Steps & Below;
       end Alias_Element_Steps;
 
       function Rooted_Steps
@@ -3435,13 +3431,7 @@ package body Landin.Stages.Lowering is
                Alias : Payload_Alias renames Aliases
                  (Declared (Res.Bound_To (Meanings.all, Of_Tree, Root)));
             begin
-               if Alias.Which = 0 then
-                  return Chain_All_Steps (Of_Tree, Node);
-               end if;
-               return Payload_Steps
-                 (Alias_Steps (Of_Tree, Alias), Positive (Alias.Which),
-                  Positive (Alias.Payload_Field))
-                 & Chain_All_Steps (Of_Tree, Node);
+               return Alias_Path (Alias) & Chain_All_Steps (Of_Tree, Node);
             end;
          end if;
          return Chain_Steps (Of_Tree, Node);
@@ -3582,25 +3572,6 @@ package body Landin.Stages.Lowering is
 
          case Syn.Kind (Of_Tree, Node) is
             when Syn.Name_Reference =>
-               declare
-                  Means : constant Res.Declaration_Id :=
-                    Res.Bound_To (Meanings.all, Of_Tree, Node);
-                  Alias : Payload_Alias renames Aliases (Declared (Means));
-               begin
-                  --  An address names the payload leaf, not its containing
-                  --  variant part, for scalar and aggregate aliases alike.
-                  if Alias.Active and then Alias.Which /= 0 then
-                     Result.Place := Alias.Source;
-                     Result.Base := Alias.Field;
-                     for Step of Payload_Steps
-                       (Alias_Steps (Of_Tree, Alias),
-                        Positive (Alias.Which), Positive (Alias.Payload_Field))
-                     loop
-                        Result.Steps.Append (Step);
-                     end loop;
-                     return Result;
-                  end if;
-               end;
                Result.Place := Rooted_Storage (Of_Tree, Node);
                Result.Base := Rooted_Base (Of_Tree, Node);
                for Step of Rooted_Steps (Of_Tree, Node) loop
@@ -3777,6 +3748,21 @@ package body Landin.Stages.Lowering is
                         Base  => 0,
                         Steps => Stored_Path_Vectors.Empty_Vector);
                   end;
+               end;
+
+            when Syn.Call | Syn.Labeled_Application | Syn.Try_Expression
+               | Syn.If_Statement | Syn.Match_Statement | Syn.Bare_Block
+               | Syn.Loop_Statement | Syn.While_Statement | Syn.For_Statement
+               | Syn.Struct_Literal | Syn.Zeroed_Literal =>
+               --  A computed pattern source lives for all the selections
+               --  below it, including tests in later arms.
+               declare
+                  Temporary : constant IR.Slot_Id :=
+                    Add_Value_Temporary (Of_Tree, Node);
+               begin
+                  Lower_Stored_Expression (Of_Tree, Node, Scope, Temporary);
+                  Result.Place := (Kind => IR.Frame_Slot, Slot => Temporary);
+                  return Result;
                end;
 
             when others =>
@@ -11138,8 +11124,7 @@ package body Landin.Stages.Lowering is
                           Aliases (Declared (Means));
                         Element_Path : constant IR.Path_Step_Array :=
                           Alias_Element_Steps
-                            (Of_Tree, Alias,
-                             Chain_All_Steps (Of_Tree, From));
+                            (Alias, Chain_All_Steps (Of_Tree, From));
                         Index : constant IR.Value_Id :=
                           Lower_Expression
                             (Of_Tree, Syn.Index_Of (Of_Tree, Node), Scope);
@@ -11180,19 +11165,12 @@ package body Landin.Stages.Lowering is
                            when IR.Runtime_Address =>
                               declare
                                  Address : constant IR.Value_Id :=
-                                   (if Alias.Which = 0 then
-                                       IR.Emit_Storage_Address
-                                         (Unit.all, Filling, Alias.Source,
-                                          Site, Index => Index)
-                                    else
-                                       IR.Emit_Storage_Address
-                                         (Unit.all, Filling, Alias.Source,
-                                          Site, Field => Alias.Field,
-                                          Nested => Payload_Steps
-                                            (Alias_Steps (Of_Tree, Alias),
-                                             Positive (Alias.Which),
-                                             Positive (Alias.Payload_Field)),
-                                          Index => Index));
+                                   IR.Emit_Storage_Address
+                                     (Unit.all, Filling, Alias.Source,
+                                      Site, Field => Alias.Field,
+                                      Nested => Alias_Path (Alias)
+                                        & Chain_All_Steps (Of_Tree, From),
+                                      Index => Index);
                               begin
                                  return IR.Emit_Load_Indirect
                                    (Unit.all, Filling, Address,
@@ -11555,7 +11533,7 @@ package body Landin.Stages.Lowering is
                              (Unit.all, Filling, Alias.Source,
                               Positive (Alias.Field), Positive (Alias.Which),
                               Positive (Alias.Payload_Field), Carrier, Site,
-                              Nested => Alias_Steps (Of_Tree, Alias),
+                              Nested => Variant_Steps (Alias),
                               Signature => Signature,
                               Atoms =>
                                 (if Held = Ty.Atom_Value
@@ -11563,26 +11541,46 @@ package body Landin.Stages.Lowering is
                                    (Landin.Checking.Atom_Set_Of
                                       (Types.all, Means))
                                  else IR.No_Atom_Set));
+                        elsif Held = Ty.Atom_Value
+                          and then Alias_Path (Alias)'Length > 0
+                        then
+                           --  As for an explicit member selection, carry
+                           --  the atom set on the reached scalar address.
+                           --  An address slot or a whole array has no
+                           --  aggregate field run to supply it to a load.
+                           declare
+                              Address : constant IR.Storage :=
+                                Addressed_Storage
+                                  (Lower_Stored_Place (Of_Tree, Node, Scope),
+                                   Neutral_Value_Shape (Of_Tree, Node), Site);
+                           begin
+                              return IR.Emit_Load_Indirect
+                                (Unit.all, Filling, Address.Address, Site);
+                           end;
                         end if;
                         case Alias.Source.Kind is
                            when IR.Module_Datum =>
                               return IR.Emit_Load_Field
                                 (Unit.all, Filling, Alias.Source.Datum,
                                  IR.Part_Position (Alias.Field), Carrier,
-                                 Site, Signature => Signature);
+                                 Site, Nested => Alias_Path (Alias),
+                                 Signature => Signature);
                            when IR.Frame_Slot =>
                               return IR.Emit_Load_Slot_Field
                                 (Unit.all, Filling, Alias.Source.Slot,
                                  IR.Part_Position (Alias.Field), Carrier,
-                                 Site, Signature => Signature);
+                                 Site, Nested => Alias_Path (Alias),
+                                 Signature => Signature);
                            when IR.Runtime_Address =>
                               --  D160: a traversal element aliases one
                               --  element of runtime storage, so the value
                               --  is read through the address it keeps.
                               if Alias.Field /= 0 then
-                                 raise Landin.Compiler_Defect with
-                                   "a runtime aggregate alias reached"
-                                   & " direct scalar lowering";
+                                 return IR.Emit_Load_Slot_Field
+                                   (Unit.all, Filling, Alias.Source.Address,
+                                    IR.Part_Position (Alias.Field), Carrier,
+                                    Site, Nested => Alias_Path (Alias),
+                                    Signature => Signature);
                               end if;
                               return IR.Emit_Load_Indirect
                                 (Unit.all, Filling,
@@ -11891,6 +11889,184 @@ package body Landin.Stages.Lowering is
          end if;
       end Lower_If;
 
+      --  Use one walk for the tests and again for the bindings.  In
+      --  testing mode Pending starts with the outer comparison.  Each
+      --  nested tag is read only after the previous test succeeds, and
+      --  returns its own comparison for the next branch.  Until all tests
+      --  succeed, the arm's scope and its aliases are out of reach.
+      procedure Walk_Pattern
+        (Of_Tree  : Syn.Tree;
+         Pattern  : Syn.Node_Id;
+         Location : Stored_Place;
+         Pending  : in out IR.Value_Id;
+         Scope    : Res.Scope_Id := Res.No_Scope;
+         Failure  : IR.Block_Id := IR.No_Block);
+
+      procedure Walk_Pattern
+        (Of_Tree  : Syn.Tree;
+         Pattern  : Syn.Node_Id;
+         Location : Stored_Place;
+         Pending  : in out IR.Value_Id;
+         Scope    : Res.Scope_Id := Res.No_Scope;
+         Failure  : IR.Block_Id := IR.No_Block)
+      is
+         Testing : constant Boolean := Failure /= IR.No_Block;
+         In_Arm : constant Boolean :=
+           Syn.Kind (Of_Tree, Pattern) = Syn.Match_Arm;
+
+         function Case_Number (Part : Syn.Node_Id) return Positive
+           is (Landin.Checking.Field_Index
+                 (Types.all, Of_Tree, Syn.Match_Pattern (Of_Tree, Part)));
+
+         procedure Test_Tag
+           (Parent, Part : Syn.Node_Id;
+            Field, Base  : Positive;
+            Steps        : IR.Path_Step_Array);
+
+         procedure Walk
+           (Part    : Syn.Node_Id;
+            Base    : Natural;
+            Steps   : IR.Path_Step_Array;
+            Which   : Natural := 0;
+            Payload : Natural := 0);
+
+         procedure Test_Tag
+           (Parent, Part : Syn.Node_Id;
+            Field, Base  : Positive;
+            Steps        : IR.Path_Step_Array)
+         is
+            Site : constant Landin.Provenance.Origin :=
+              Site_Of (Of_Tree, Part);
+            Nominal : constant Landin.Checking.Nominal_Type_Id :=
+              Landin.Checking.Nominal_Of (Types.all, Of_Tree, Parent);
+            Kind : constant Ty.Integer_Name :=
+              Landin.Checking.Field_Shape_Of
+                (Types.all, Nominal, Field).Element;
+            Success : constant IR.Block_Id := Fresh (Of_Tree, Part, Scope);
+         begin
+            IR.Emit_Branch
+              (Unit.all, Filling, Pending, Success, Failure, Site);
+            IR.Leave_Block (Unit.all, Filling);
+            Current := IR.No_Block;
+            Open (Success);
+            declare
+               Tag : constant IR.Value_Id :=
+                 IR.Emit_Variant_Tag_Load
+                   (Unit.all, Filling, Location.Place, Base, Kind, Site,
+                    Nested => Steps);
+               Wanted : constant IR.Value_Id :=
+                 IR.Emit_Number
+                   (Unit.all, Filling, Kind,
+                    Ty.Magnitude (Case_Number (Part) - 1), False, Site);
+            begin
+               Pending := IR.Emit_Binary
+                 (Unit.all, Filling, IR.Equal_To, Tag, Wanted, Ty.Bool, Site);
+            end;
+         end Test_Tag;
+
+         procedure Walk
+           (Part    : Syn.Node_Id;
+            Base    : Natural;
+            Steps   : IR.Path_Step_Array;
+            Which   : Natural := 0;
+            Payload : Natural := 0)
+         is
+         begin
+            case Syn.Kind (Of_Tree, Part) is
+               when Syn.Match_Arm =>
+                  for Index in 1 .. Syn.Match_Binding_Count (Of_Tree, Part)
+                  loop
+                     Walk (Syn.Nth_Match_Binding (Of_Tree, Part, Index),
+                           Base, Payload_Steps
+                             (Steps, Case_Number (Part), Index),
+                           Case_Number (Part), Index);
+                  end loop;
+
+               when Syn.Destructuring_Binding =>
+                  for Index in
+                    1 .. Syn.Destructured_Field_Count (Of_Tree, Part)
+                  loop
+                     declare
+                        Item : constant Syn.Node_Id :=
+                          Syn.Nth_Destructured_Field (Of_Tree, Part, Index);
+                        Local : constant Syn.Node_Id :=
+                          (if Syn.Kind (Of_Tree, Item) = Syn.Destructured_Field
+                           then Syn.Destructured_Local (Of_Tree, Item)
+                           else Syn.No_Node);
+                     begin
+                        if Local /= Syn.No_Node then
+                           declare
+                              Field : constant Positive :=
+                                Landin.Checking.Field_Index
+                                  (Types.all, Of_Tree, Item);
+                              Child : constant Natural :=
+                                Descended_Base (Base, Steps, Field);
+                              Path : constant IR.Path_Step_Array :=
+                                Descended_Steps (Base, Steps, Field);
+                           begin
+                              if Testing
+                                and then Syn.Kind (Of_Tree, Local)
+                                  = Syn.Match_Arm
+                              then
+                                 Test_Tag (Part, Local, Field, Child, Path);
+                              end if;
+                              Walk (Local, Child, Path);
+                           end;
+                        end if;
+                     end;
+                  end loop;
+
+               when Syn.Destructured_Name | Syn.Match_Binding =>
+                  if not Testing then
+                     declare
+                        Id : constant Res.Declaration_Id :=
+                          Declaration_At (Syn.Source_Of (Of_Tree), Part);
+                        Field : constant Natural :=
+                          Natural (Leaf_Base (Base, Steps));
+                     begin
+                        IR.Note_Source_Alias
+                          (Unit.all, Filling,
+                           (Binding => Id,
+                            Site => Site_Of
+                              (Of_Tree, (if In_Arm then Part else Pattern)),
+                            Place => Location.Place, Field => Field,
+                            Initialized_On_Entry => In_Arm),
+                           Leaf_Steps (Base, Steps));
+                        Aliases (Declared (Id)) :=
+                          (Active        => True,
+                           Source        => Location.Place,
+                           Field         => Field,
+                           Path          => IR.Source_Alias_Count
+                             (Unit.all, Filling),
+                           Which         => Which,
+                           Payload_Field => Payload);
+                     end;
+                  end if;
+
+               when others =>
+                  raise Landin.Compiler_Defect with
+                    "a checked pattern has an unexpected child";
+            end case;
+         end Walk;
+      begin
+         Walk (Pattern, Location.Base, Stored_Steps (Location));
+      end Walk_Pattern;
+
+      procedure Bind_Pattern
+        (Of_Tree  : Syn.Tree;
+         Pattern  : Syn.Node_Id;
+         Location : Stored_Place);
+
+      procedure Bind_Pattern
+        (Of_Tree  : Syn.Tree;
+         Pattern  : Syn.Node_Id;
+         Location : Stored_Place)
+      is
+         Unused : IR.Value_Id := IR.No_Value;
+      begin
+         Walk_Pattern (Of_Tree, Pattern, Location, Unused);
+      end Bind_Pattern;
+
       ------------------------------------------------------------
       --  D77: an exhaustive unfolded-variant tag match
       ------------------------------------------------------------
@@ -11922,7 +12098,6 @@ package body Landin.Stages.Lowering is
          Computed : constant Boolean :=
            Has_Computed_Index (Of_Tree, Holder);
          Location : Stored_Place;
-         Alias_Subject : Syn.Node_Id := Subject;
          Shape : constant Landin.Checking.Field_Shape :=
            Landin.Checking.Field_Shape_Of (Types.all, Wrote, Field);
          Tag_Type : constant Ty.Integer_Name :=
@@ -11937,39 +12112,7 @@ package body Landin.Stages.Lowering is
          Taken     : IR.Block_Id := IR.No_Block;
          Taken_Arm : Syn.Node_Id := Syn.No_Node;
 
-         procedure Bind (Arm : Syn.Node_Id);
          procedure Close_To_Merge;
-
-         procedure Bind (Arm : Syn.Node_Id) is
-            Which : constant Positive := Positive
-              (Landin.Checking.Field_Index
-                 (Types.all, Of_Tree, Syn.Match_Pattern (Of_Tree, Arm)));
-         begin
-            for Payload in 1 .. Syn.Match_Binding_Count (Of_Tree, Arm)
-            loop
-               declare
-                  Binding : constant Syn.Node_Id :=
-                    Syn.Nth_Match_Binding (Of_Tree, Arm, Payload);
-                  Id : constant Res.Declaration_Id :=
-                    Declaration_At (Syn.Source_Of (Of_Tree), Binding);
-               begin
-                  Aliases (Declared (Id)) :=
-                    (Active        => True,
-                     Source        => Location.Place,
-                     Field         => Location.Base,
-                     Subject       => Alias_Subject,
-                     Which         => Which,
-                     Payload_Field => Payload);
-                  IR.Note_Source_Alias
-                    (Unit.all, Filling,
-                     (Binding => Id, Site => Site_Of (Of_Tree, Binding),
-                      Place => Location.Place, Field => Location.Base,
-                      Initialized_On_Entry => True),
-                     Payload_Steps
-                       (Stored_Steps (Location), Which, Payload));
-               end;
-            end loop;
-         end Bind;
 
          procedure Close_To_Merge is
          begin
@@ -11994,7 +12137,6 @@ package body Landin.Stages.Lowering is
               (Location, Neutral_Body (Wrote), Site);
             Location.Base := Field;
             Location.Steps.Clear;
-            Alias_Subject := Syn.No_Node;
          elsif Computed then
             --  D134's computed value subject keeps its independent copy.
             Location := Lower_Stored_Place (Of_Tree, Holder, Scope);
@@ -12031,21 +12173,18 @@ package body Landin.Stages.Lowering is
                Location.Place := Temp_Storage;
                Location.Base := Field;
                Location.Steps.Clear;
-               Alias_Subject := Syn.No_Node;
             end;
          else
-            declare
-               Reached : constant Natural :=
-                 Rooted_Base (Of_Tree, Subject);
-               Walked : constant IR.Path_Step_Array :=
-                 Rooted_Steps (Of_Tree, Subject);
-            begin
-               Location.Place := Rooted_Storage (Of_Tree, Subject);
-               Location.Base := Natural (Leaf_Base (Reached, Walked));
-               for Step of Leaf_Steps (Reached, Walked) loop
-                  Location.Steps.Append (Step);
-               end loop;
-            end;
+            Location := Lower_Stored_Place (Of_Tree, Subject, Scope);
+            if Current = IR.No_Block then
+               return;
+            end if;
+            if Location.Base = 0 then
+               --  A known index of whole array storage supplies the
+               --  positive base the variant operations require.
+               Location.Base := Natural (Location.Steps.First_Element.Field);
+               Location.Steps.Delete_First;
+            end if;
          end if;
 
          --  The selected storage is read exactly once.  A scalar slot is
@@ -12090,11 +12229,15 @@ package body Landin.Stages.Lowering is
                                 Syn.Nth_Label (Of_Tree, Node, Position)) - 1),
                           Negated => False,
                           Site    => Site);
-                     Test : constant IR.Value_Id :=
+                     Test : IR.Value_Id :=
                        IR.Emit_Binary
                          (Unit.all, Filling, IR.Equal_To,
                           Tag, Wanted, Ty.Bool, Site);
                   begin
+                     if Syn.Match_Binding_Count (Of_Tree, Arm) > 0 then
+                        Walk_Pattern
+                          (Of_Tree, Arm, Location, Test, Scope, Next);
+                     end if;
                      IR.Emit_Branch
                        (Unit.all, Filling, Test, Taken, Next, Site);
                      IR.Leave_Block (Unit.all, Filling);
@@ -12102,7 +12245,7 @@ package body Landin.Stages.Lowering is
 
                      if Syn.Ends_Arm (Of_Tree, Node, Position) then
                         Open (Taken);
-                        Bind (Arm);
+                        Bind_Pattern (Of_Tree, Arm, Location);
                         Lower_Statements
                           (Of_Tree, Runs, Inside, Result, Destination,
                            Destination_Field, Destination_Path);
@@ -12114,11 +12257,11 @@ package body Landin.Stages.Lowering is
                      Open (Next);
                   end;
                else
-                  --  Exhaustiveness makes the final arm the only remaining
-                  --  tag; it still gets its own lexical block.
+                  --  Exhaustiveness leaves only this path, including any
+                  --  inner cases.  It still gets its own lexical block.
                   Close_With_Jump (Taken, Site);
                   Open (Taken);
-                  Bind (Arm);
+                  Bind_Pattern (Of_Tree, Arm, Location);
                   Lower_Statements
                     (Of_Tree, Runs, Inside, Result, Destination,
                      Destination_Field, Destination_Path);
@@ -13682,7 +13825,7 @@ package body Landin.Stages.Lowering is
                   Source        => (Kind => IR.Runtime_Address,
                                     Address => Address_Slot),
                   Field         => 0,
-                  Subject       => Syn.No_Node,
+                  Path          => 0,
                   Which         => 0,
                   Payload_Field => 0);
                IR.Note_Source_Alias
@@ -15144,8 +15287,7 @@ package body Landin.Stages.Lowering is
                           Aliases (Declared (Means));
                         Element_Path : constant IR.Path_Step_Array :=
                           Alias_Element_Steps
-                            (Of_Tree, Alias,
-                             Chain_All_Steps (Of_Tree, From));
+                            (Alias, Chain_All_Steps (Of_Tree, From));
                      begin
                         if not Alias.Active then
                            raise Landin.Compiler_Defect with
@@ -15261,8 +15403,7 @@ package body Landin.Stages.Lowering is
                           Aliases (Declared (Means));
                         Element_Path : constant IR.Path_Step_Array :=
                           Alias_Element_Steps
-                            (Of_Tree, Alias,
-                             Chain_All_Steps (Of_Tree, Selected));
+                            (Alias, Chain_All_Steps (Of_Tree, Selected));
                      begin
                         if not Alias.Active then
                            raise Landin.Compiler_Defect with
@@ -15294,7 +15435,9 @@ package body Landin.Stages.Lowering is
                                        Address : constant IR.Value_Id :=
                                          IR.Emit_Storage_Address
                                            (Unit.all, Filling, Alias.Source,
-                                            Site, Index => Index);
+                                            Site, Field => Alias.Field,
+                                            Nested => Element_Path,
+                                            Index => Index);
                                     begin
                                        IR.Emit_Store_Indirect
                                          (Unit.all, Filling, Address, Value,
@@ -15308,13 +15451,13 @@ package body Landin.Stages.Lowering is
                                       (Unit.all, Filling,
                                        Alias.Source.Datum,
                                        IR.Part_Position (Alias.Field),
-                                       Value, Site);
+                                       Value, Site, Nested => Element_Path);
                                  when IR.Frame_Slot =>
                                     IR.Emit_Store_Slot_Field
                                       (Unit.all, Filling,
                                        Alias.Source.Slot,
                                        IR.Part_Position (Alias.Field),
-                                       Value, Site);
+                                       Value, Site, Nested => Element_Path);
                                  when IR.Runtime_Address =>
                                     --  D160: written through the address
                                     --  a traversal element keeps.
@@ -15370,11 +15513,9 @@ package body Landin.Stages.Lowering is
                                       IR.Emit_Storage_Address
                                         (Unit.all, Filling, Alias.Source,
                                          Site, Field => Alias.Field,
-                                         Nested => Payload_Steps
-                                           (Alias_Steps (Of_Tree, Alias),
-                                            Positive (Alias.Which),
-                                            Positive
-                                              (Alias.Payload_Field)),
+                                         Nested => Alias_Path (Alias)
+                                           & Chain_All_Steps
+                                             (Of_Tree, Selected),
                                          Index => Index);
                                  begin
                                     IR.Emit_Store_Indirect
@@ -15388,7 +15529,7 @@ package body Landin.Stages.Lowering is
                               Positive (Alias.Field),
                               Positive (Alias.Which),
                               Positive (Alias.Payload_Field), Value, Site,
-                              Nested => Alias_Steps (Of_Tree, Alias));
+                              Nested => Variant_Steps (Alias));
                         end if;
                         return;
                      end;
@@ -16930,74 +17071,64 @@ package body Landin.Stages.Lowering is
                      declare
                         Value : constant Syn.Node_Id :=
                           Syn.Destructured_Value (Of_Tree, Stmt);
-                        Source : IR.Storage;
-                        Temporary : IR.Slot_Id := IR.No_Slot;
+                        Shape : constant Landin.Checking.Signature_Id :=
+                          Landin.Checking.Result_Shape_Of
+                            (Types.all, Of_Tree, Value);
+                        Named : constant Boolean :=
+                          Shape /= Landin.Checking.No_Signature
+                          and then Syn.Kind (Of_Tree, Value)
+                            = Syn.Name_Reference;
+                        Means : constant Res.Declaration_Id :=
+                          (if Named
+                           then Res.Bound_To (Meanings.all, Of_Tree, Value)
+                           else Res.No_Declaration);
+                        --  A plain binding without `mut` is never written
+                        --  again, so its leaves can read its own slot.
+                        Unchanging : constant Boolean :=
+                          Named
+                          and then Res.Sort_Of (Meanings.all, Means)
+                            = Res.Local_Binding
+                          and then not Aliases (Declared (Means)).Active
+                          and then Syn.Kind
+                            (Tree_For (Res.Source_Of (Meanings.all, Means))
+                               .all,
+                             Res.Node_Of (Meanings.all, Means)) = Syn.Binding
+                          and then not Syn.Is_Mutable
+                            (Tree_For (Res.Source_Of (Meanings.all, Means))
+                               .all,
+                             Res.Node_Of (Meanings.all, Means));
+                        Location : Stored_Place;
                      begin
-                        if Syn.Kind (Of_Tree, Value)
-                             in Syn.Call | Syn.Labeled_Application
-                          | Syn.Try_Expression | Syn.If_Statement
-                          | Syn.Match_Statement | Syn.Bare_Block
-                          | Syn.Loop_Statement | Syn.While_Statement
-                          | Syn.For_Statement
-                        then
-                           Temporary := Add_Value_Temporary (Of_Tree, Value);
-                           Lower_Stored_Expression
-                             (Of_Tree, Value, Scope, Temporary);
-                           Source :=
-                             (Kind => IR.Frame_Slot, Slot => Temporary);
-                        elsif Syn.Kind (Of_Tree, Value) = Syn.Name_Reference
-                        then
-                           Source := Storage_For (Of_Tree, Value);
+                        if Unchanging then
+                           Location.Place := Storage_For (Of_Tree, Value);
                         else
-                           raise Landin.Compiler_Defect with
-                             "a checked result destructure has no storage";
-                        end if;
-
-                        if Current /= IR.No_Block then
-                           for Position in
-                             1 .. Syn.Destructured_Field_Count
-                                    (Of_Tree, Stmt)
-                           loop
+                           --  A `mut` multiple result may be reassigned
+                           --  while the leaves live, and a call result
+                           --  needs storage. Bind them to a snapshot.
+                           Location.Place :=
+                             (Kind => IR.Frame_Slot,
+                              Slot => Add_Value_Temporary (Of_Tree, Value));
+                           if Named then
                               declare
-                                 Field : constant Syn.Node_Id :=
-                                   Syn.Nth_Destructured_Field
-                                     (Of_Tree, Stmt, Position);
+                                 Source : constant IR.Storage :=
+                                   Storage_For (Of_Tree, Value);
                               begin
-                                 if Syn.Kind (Of_Tree, Field)
-                                      = Syn.Destructured_Field
-                                   and then Syn.Destructured_Local
-                                     (Of_Tree, Field) /= Syn.No_Node
-                                 then
-                                    declare
-                                       Local : constant Syn.Node_Id :=
-                                         Syn.Destructured_Local
-                                           (Of_Tree, Field);
-                                       Id : constant Res.Declaration_Id :=
-                                         Declaration_At
-                                           (Syn.Source_Of (Of_Tree), Local);
-                                    begin
-                                       Aliases (Declared (Id)) :=
-                                         (Active        => True,
-                                          Source        => Source,
-                                          Field         =>
-                                            Landin.Checking.Field_Index
-                                              (Types.all, Of_Tree, Field),
-                                          Subject       => Syn.No_Node,
-                                          Which         => 0,
-                                          Payload_Field => 0);
-                                       IR.Note_Source_Alias
-                                         (Unit.all, Filling,
-                                          (Binding => Id,
-                                           Site => Site_Of (Of_Tree, Stmt),
-                                           Place => Source,
-                                           Field => Aliases
-                                             (Declared (Id)).Field,
-                                           Initialized_On_Entry => False),
-                                          IR.No_Path_Steps);
-                                    end;
-                                 end if;
+                                 for Field in
+                                   1 .. Landin.Checking.Signature_Result_Count
+                                     (Types.all, Shape)
+                                 loop
+                                    Copy_Result_Field
+                                      (Shape, Source, Location.Place, Field);
+                                 end loop;
                               end;
-                           end loop;
+                           else
+                              Lower_Stored_Expression
+                                (Of_Tree, Value, Scope,
+                                 Location.Place.Slot);
+                           end if;
+                        end if;
+                        if Current /= IR.No_Block then
+                           Bind_Pattern (Of_Tree, Stmt, Location);
                         end if;
                      end;
 
@@ -17549,7 +17680,7 @@ package body Landin.Stages.Lowering is
                     (Active        => True,
                      Source        => (Kind => IR.Frame_Slot, Slot => Result),
                      Field         => Which,
-                     Subject       => Syn.No_Node,
+                     Path          => 0,
                      Which         => 0,
                      Payload_Field => 0);
                   IR.Note_Source_Alias

@@ -1,0 +1,813 @@
+{
+ "schema": 1,
+ "date": "2026-12-24",
+ "commit": "f9666acc770d3d2fe6bb6ca4ff9fd50179d72bd9",
+ "refine": "refine dev (38fd037b)",
+ "optimize": "size",
+ "specialize": "auto",
+ "c_flags": [
+  "-Os",
+  "-ffunction-sections",
+  "-fdata-sections",
+  "-std=gnu11",
+  "-DNDEBUG",
+  "-g",
+  "-nostdlib",
+  "-Wl,--gc-sections"
+ ],
+ "reference_flash": 32768,
+ "toolchains": {
+  "cortex-m0": "arm-eabi-gcc (701-dev nix-packages) 16.1.0",
+  "rv32": "riscv64-elf-gcc (701-dev nix-packages) 16.1.0"
+ },
+ "machines": {
+  "cortex-m0": "microbit",
+  "rv32": "sifive_e"
+ },
+ "levels": {
+  "cortex-m0": "armv6-m",
+  "rv32": "rv32imac"
+ },
+ "references": {
+  "bearssl": {
+   "version": "0.6",
+   "url": "https://bearssl.org/bearssl-0.6.tar.gz",
+   "sha256": "6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14"
+  },
+  "cjson": {
+   "version": "1.7.18",
+   "url": "https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.18.tar.gz",
+   "sha256": "3aa806844a03442c00769b83e99970be70fbef03735ff898f4811dd03b9f5ee5"
+  },
+  "miniz": {
+   "version": "3.0.2",
+   "url": "https://github.com/richgel999/miniz/archive/refs/tags/3.0.2.tar.gz",
+   "sha256": "c4b4c25a4eb81883448ff8924e6dba95c800094a198dc9ce66a292ac2ef8e018"
+  },
+  "monocypher": {
+   "version": "4.0.2",
+   "url": "https://monocypher.org/download/monocypher-4.0.2.tar.gz",
+   "sha256": "38d07179738c0c90677dba3ceb7a7b8496bcfea758ba1a53e803fed30ae0879c"
+  },
+  "nanopb": {
+   "version": "0.4.9.1",
+   "url": "https://github.com/nanopb/nanopb/archive/refs/tags/0.4.9.1.tar.gz",
+   "sha256": "4575944a468718ef25f05eb01d994364650b581563089a9841986bb1e460eac3"
+  },
+  "qoi": {
+   "version": "ffb2d2cb74a1 (2026-09-27)",
+   "url": "https://github.com/phoboslab/qoi/archive/ffb2d2cb74a1de60819b21b939f7209aa53e91c1.tar.gz",
+   "sha256": "3f1b2df41d4fecdc25a18c2f6a2add3182601a2182245d67da6aeb575e3a7724"
+  },
+  "uzlib": {
+   "version": "2.9.5",
+   "url": "https://github.com/pfalcon/uzlib/archive/refs/tags/v2.9.5.tar.gz",
+   "sha256": "ba333343837d1daf7a0d4d253a8a6a614dedf1569712e0183201ea4a677551d6"
+  }
+ },
+ "startup": {
+  "cortex-m0": {
+   "landin": {
+    "flash": 572,
+    "instructions": 160,
+    "status": 42,
+    "digest": 2166136261,
+    "build_report_flash": 572
+   },
+   "c": {
+    "flash": 180,
+    "instructions": 34,
+    "status": 42,
+    "digest": 2166136261,
+    "toolchain_flash": 0
+   }
+  },
+  "rv32": {
+   "landin": {
+    "flash": 636,
+    "instructions": 236,
+    "status": 42,
+    "digest": 2166136261,
+    "build_report_flash": 636
+   },
+   "c": {
+    "flash": 160,
+    "instructions": 46,
+    "status": 42,
+    "digest": 2166136261,
+    "toolchain_flash": 0
+   }
+  }
+ },
+ "workloads": [
+  {
+   "name": "x25519",
+   "tier": "T2",
+   "what": "X25519, RFC 7748 5.2 vector 1",
+   "digest": 1694374216,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 5520,
+      "instructions": 47782260,
+      "status": 42,
+      "digest": 1694374216,
+      "build_report_flash": 5524,
+      "flash_net": 4948,
+      "instructions_net": 47782100,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "monocypher": {
+       "flash": 8596,
+       "instructions": 10527388,
+       "status": 42,
+       "digest": 1694374216,
+       "toolchain_flash": 224,
+       "flash_net": 8416,
+       "instructions_net": 10527354,
+       "fits_reference_flash": true,
+       "flash_ratio": 0.588,
+       "instructions_ratio": 4.539,
+       "reference": "Monocypher 4.0.2 `crypto_x25519`"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 6852,
+      "instructions": 33030062,
+      "status": 42,
+      "digest": 1694374216,
+      "build_report_flash": 6852,
+      "flash_net": 6216,
+      "instructions_net": 33029826,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "monocypher": {
+       "flash": 8404,
+       "instructions": 2224837,
+       "status": 42,
+       "digest": 1694374216,
+       "toolchain_flash": 404,
+       "flash_net": 8244,
+       "instructions_net": 2224791,
+       "fits_reference_flash": true,
+       "flash_ratio": 0.754,
+       "instructions_ratio": 14.846,
+       "reference": "Monocypher 4.0.2 `crypto_x25519`"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "ed25519-sign",
+   "tier": "T2",
+   "what": "Ed25519 key pair and signature, RFC 8032 TEST 2",
+   "digest": 3063056796,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 12900,
+      "instructions": 173924769,
+      "status": 42,
+      "digest": 3063056796,
+      "build_report_flash": 12900,
+      "flash_net": 12328,
+      "instructions_net": 173924609,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "monocypher": {
+       "flash": 14312,
+       "instructions": 8685240,
+       "status": 42,
+       "digest": 3063056796,
+       "toolchain_flash": 428,
+       "flash_net": 14132,
+       "instructions_net": 8685206,
+       "fits_reference_flash": true,
+       "flash_ratio": 0.872,
+       "instructions_ratio": 20.025,
+       "reference": "Monocypher 4.0.2 `crypto_ed25519_key_pair` + `_sign`"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 16708,
+      "instructions": 121151489,
+      "status": 42,
+      "digest": 3063056796,
+      "build_report_flash": 16708,
+      "flash_net": 16072,
+      "instructions_net": 121151253,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "monocypher": {
+       "flash": 14720,
+       "instructions": 2063266,
+       "status": 42,
+       "digest": 3063056796,
+       "toolchain_flash": 444,
+       "flash_net": 14560,
+       "instructions_net": 2063220,
+       "fits_reference_flash": true,
+       "flash_ratio": 1.104,
+       "instructions_ratio": 58.72,
+       "reference": "Monocypher 4.0.2 `crypto_ed25519_key_pair` + `_sign`"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "ed25519-verify",
+   "tier": "T2",
+   "what": "Ed25519 verification, accepted and refused, RFC 8032 TEST 2",
+   "digest": 3950255460,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 13412,
+      "instructions": 505470698,
+      "status": 42,
+      "digest": 3950255460,
+      "build_report_flash": 13412,
+      "flash_net": 12840,
+      "instructions_net": 505470538,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "monocypher": {
+       "flash": 14584,
+       "instructions": 16648871,
+       "status": 42,
+       "digest": 3950255460,
+       "toolchain_flash": 428,
+       "flash_net": 14404,
+       "instructions_net": 16648837,
+       "fits_reference_flash": true,
+       "flash_ratio": 0.891,
+       "instructions_ratio": 30.361,
+       "reference": "Monocypher 4.0.2 `crypto_ed25519_check`"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 17580,
+      "instructions": 350159466,
+      "status": 42,
+      "digest": 3950255460,
+      "build_report_flash": 17580,
+      "flash_net": 16944,
+      "instructions_net": 350159230,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "monocypher": {
+       "flash": 14760,
+       "instructions": 3408327,
+       "status": 42,
+       "digest": 3950255460,
+       "toolchain_flash": 444,
+       "flash_net": 14600,
+       "instructions_net": 3408281,
+       "fits_reference_flash": true,
+       "flash_ratio": 1.161,
+       "instructions_ratio": 102.738,
+       "reference": "Monocypher 4.0.2 `crypto_ed25519_check`"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "chacha-poly",
+   "tier": "T2",
+   "what": "ChaCha20-Poly1305 seal and open, 114 bytes, RFC 8439 2.8.2",
+   "digest": 4065253074,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 7312,
+      "instructions": 267456,
+      "status": 42,
+      "digest": 4065253074,
+      "build_report_flash": 7316,
+      "flash_net": 6740,
+      "instructions_net": 267296,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "monocypher": {
+       "flash": 3552,
+       "instructions": 45301,
+       "status": 42,
+       "digest": 4065253074,
+       "toolchain_flash": 260,
+       "flash_net": 3372,
+       "instructions_net": 45267,
+       "fits_reference_flash": true,
+       "flash_ratio": 1.999,
+       "instructions_ratio": 5.905,
+       "reference": "Monocypher 4.0.2 IETF AEAD"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 8864,
+      "instructions": 167684,
+      "status": 42,
+      "digest": 4065253074,
+      "build_report_flash": 8868,
+      "flash_net": 8228,
+      "instructions_net": 167448,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "monocypher": {
+       "flash": 3904,
+       "instructions": 29321,
+       "status": 42,
+       "digest": 4065253074,
+       "toolchain_flash": 236,
+       "flash_net": 3744,
+       "instructions_net": 29275,
+       "fits_reference_flash": true,
+       "flash_ratio": 2.198,
+       "instructions_ratio": 5.72,
+       "reference": "Monocypher 4.0.2 IETF AEAD"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "sha256",
+   "tier": "T2",
+   "what": "SHA-256 over 1 KiB",
+   "digest": 922671560,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 4480,
+      "instructions": 328610,
+      "status": 42,
+      "digest": 922671560,
+      "build_report_flash": 4484,
+      "flash_net": 3908,
+      "instructions_net": 328450,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "bearssl": {
+       "flash": 2392,
+       "instructions": 100562,
+       "status": 42,
+       "digest": 922671560,
+       "toolchain_flash": 324,
+       "flash_net": 2212,
+       "instructions_net": 100528,
+       "fits_reference_flash": true,
+       "flash_ratio": 1.767,
+       "instructions_ratio": 3.267,
+       "reference": "BearSSL 0.6 `br_sha256`"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 5104,
+      "instructions": 196680,
+      "status": 42,
+      "digest": 922671560,
+      "build_report_flash": 5108,
+      "flash_net": 4468,
+      "instructions_net": 196444,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "bearssl": {
+       "flash": 2820,
+       "instructions": 79551,
+       "status": 42,
+       "digest": 922671560,
+       "toolchain_flash": 404,
+       "flash_net": 2660,
+       "instructions_net": 79505,
+       "fits_reference_flash": true,
+       "flash_ratio": 1.68,
+       "instructions_ratio": 2.471,
+       "reference": "BearSSL 0.6 `br_sha256`"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "aes-gcm",
+   "tier": "T2",
+   "what": "AES-128-GCM seal and open, 51 bytes with 48 of AAD, NIST CAVS 14",
+   "digest": 2611630800,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 7991,
+      "instructions": 2267100,
+      "status": 42,
+      "digest": 2611630800,
+      "build_report_flash": 7996,
+      "flash_net": 7419,
+      "instructions_net": 2266940,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "bearssl": {
+       "flash": 5044,
+       "instructions": 126606,
+       "status": 42,
+       "digest": 2611630800,
+       "toolchain_flash": 324,
+       "flash_net": 4864,
+       "instructions_net": 126572,
+       "fits_reference_flash": true,
+       "flash_ratio": 1.525,
+       "instructions_ratio": 17.91,
+       "reference": "BearSSL 0.6 `aes_ct` + `ghash_ctmul32`"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 9341,
+      "instructions": 1605076,
+      "status": 42,
+      "digest": 2611630800,
+      "build_report_flash": 9348,
+      "flash_net": 8705,
+      "instructions_net": 1604840,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "bearssl": {
+       "flash": 6232,
+       "instructions": 92897,
+       "status": 42,
+       "digest": 2611630800,
+       "toolchain_flash": 404,
+       "flash_net": 6072,
+       "instructions_net": 92851,
+       "fits_reference_flash": true,
+       "flash_ratio": 1.434,
+       "instructions_ratio": 17.284,
+       "reference": "BearSSL 0.6 `aes_ct` + `ghash_ctmul32`"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "inflate",
+   "tier": "T1",
+   "what": "zlib decode, 771 bytes to 2400",
+   "digest": 2860982818,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 16752,
+      "instructions": 1034317,
+      "status": 42,
+      "digest": 2860982818,
+      "build_report_flash": 16756,
+      "flash_net": 16180,
+      "instructions_net": 1034157,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "miniz": {
+       "flash": 5900,
+       "instructions": 152300,
+       "status": 42,
+       "digest": 2860982818,
+       "toolchain_flash": 624,
+       "flash_net": 5720,
+       "instructions_net": 152266,
+       "fits_reference_flash": true,
+       "flash_ratio": 2.829,
+       "instructions_ratio": 6.792,
+       "reference": "miniz 3.0.2 `tinfl`"
+      },
+      "uzlib": {
+       "flash": 3516,
+       "instructions": 311913,
+       "status": 42,
+       "digest": 2860982818,
+       "toolchain_flash": 424,
+       "flash_net": 3336,
+       "instructions_net": 311879,
+       "fits_reference_flash": true,
+       "flash_ratio": 4.85,
+       "instructions_ratio": 3.316,
+       "reference": "uzlib 2.9.5"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 16873,
+      "instructions": 660824,
+      "status": 42,
+      "digest": 2860982818,
+      "build_report_flash": 16880,
+      "flash_net": 16237,
+      "instructions_net": 660588,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "miniz": {
+       "flash": 5888,
+       "instructions": 117809,
+       "status": 42,
+       "digest": 2860982818,
+       "toolchain_flash": 404,
+       "flash_net": 5728,
+       "instructions_net": 117763,
+       "fits_reference_flash": true,
+       "flash_ratio": 2.835,
+       "instructions_ratio": 5.609,
+       "reference": "miniz 3.0.2 `tinfl`"
+      },
+      "uzlib": {
+       "flash": 3668,
+       "instructions": 331298,
+       "status": 42,
+       "digest": 2860982818,
+       "toolchain_flash": 168,
+       "flash_net": 3508,
+       "instructions_net": 331252,
+       "fits_reference_flash": true,
+       "flash_ratio": 4.629,
+       "instructions_ratio": 1.994,
+       "reference": "uzlib 2.9.5"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "qoi-decode",
+   "tier": "T5",
+   "what": "QOI decode, 32x16 RGBA",
+   "digest": 4048095395,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 4970,
+      "instructions": 281077,
+      "status": 42,
+      "digest": 4048095395,
+      "build_report_flash": 4972,
+      "flash_net": 4398,
+      "instructions_net": 280917,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "qoi": {
+       "flash": 2548,
+       "instructions": 43763,
+       "status": 42,
+       "digest": 4048095395,
+       "toolchain_flash": 424,
+       "flash_net": 2368,
+       "instructions_net": 43729,
+       "fits_reference_flash": true,
+       "flash_ratio": 1.857,
+       "instructions_ratio": 6.424,
+       "reference": "`qoi.h` ffb2d2cb74a1"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 5130,
+      "instructions": 131050,
+      "status": 42,
+      "digest": 4048095395,
+      "build_report_flash": 5132,
+      "flash_net": 4494,
+      "instructions_net": 130814,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "qoi": {
+       "flash": 2496,
+       "instructions": 33287,
+       "status": 42,
+       "digest": 4048095395,
+       "toolchain_flash": 168,
+       "flash_net": 2336,
+       "instructions_net": 33241,
+       "fits_reference_flash": true,
+       "flash_ratio": 1.924,
+       "instructions_ratio": 3.935,
+       "reference": "`qoi.h` ffb2d2cb74a1"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "json-validate",
+   "tier": "T3",
+   "what": "JSON validation of a 1,400-byte document, accepted and a cut copy refused",
+   "digest": 67918732,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 9327,
+      "instructions": 471875,
+      "status": 42,
+      "digest": 67918732,
+      "build_report_flash": 9332,
+      "flash_net": 8755,
+      "instructions_net": 471715,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "cjson": {
+       "flash": 40552,
+       "instructions": 190846,
+       "status": 42,
+       "digest": 67918732,
+       "toolchain_flash": 36780,
+       "flash_net": 40372,
+       "instructions_net": 190812,
+       "fits_reference_flash": false,
+       "flash_ratio": 0.217,
+       "instructions_ratio": 2.472,
+       "reference": "cJSON 1.7.18 parse (builds the tree)"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 8801,
+      "instructions": 275447,
+      "status": 42,
+      "digest": 67918732,
+      "build_report_flash": 8804,
+      "flash_net": 8165,
+      "instructions_net": 275211,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "cjson": {
+       "flash": 43224,
+       "instructions": 145593,
+       "status": 42,
+       "digest": 67918732,
+       "toolchain_flash": 38711,
+       "flash_net": 43064,
+       "instructions_net": 145547,
+       "fits_reference_flash": false,
+       "flash_ratio": 0.19,
+       "instructions_ratio": 1.891,
+       "reference": "cJSON 1.7.18 parse (builds the tree)"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "json-read",
+   "tier": "T3",
+   "what": "JSON read of one nested field",
+   "digest": 182778065,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 12012,
+      "instructions": 240736,
+      "status": 42,
+      "digest": 182778065,
+      "build_report_flash": 12012,
+      "flash_net": 11440,
+      "instructions_net": 240576,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "cjson": {
+       "flash": 40920,
+       "instructions": 102029,
+       "status": 42,
+       "digest": 182778065,
+       "toolchain_flash": 36916,
+       "flash_net": 40740,
+       "instructions_net": 101995,
+       "fits_reference_flash": false,
+       "flash_ratio": 0.281,
+       "instructions_ratio": 2.359,
+       "reference": "cJSON 1.7.18 parse and lookup"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 12372,
+      "instructions": 141208,
+      "status": 42,
+      "digest": 182778065,
+      "build_report_flash": 12372,
+      "flash_net": 11736,
+      "instructions_net": 140972,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "cjson": {
+       "flash": 43784,
+       "instructions": 78282,
+       "status": 42,
+       "digest": 182778065,
+       "toolchain_flash": 38997,
+       "flash_net": 43624,
+       "instructions_net": 78236,
+       "fits_reference_flash": false,
+       "flash_ratio": 0.269,
+       "instructions_ratio": 1.802,
+       "reference": "cJSON 1.7.18 parse and lookup"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "protobuf-relay",
+   "tier": "T3",
+   "what": "protobuf walk and relay of a 1,027-byte message",
+   "digest": 1956157843,
+   "targets": {
+    "cortex-m0": {
+     "landin": {
+      "flash": 6219,
+      "instructions": 282328,
+      "status": 42,
+      "digest": 1956157843,
+      "build_report_flash": 6220,
+      "flash_net": 5647,
+      "instructions_net": 282168,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "nanopb": {
+       "flash": 2672,
+       "instructions": 92960,
+       "status": 42,
+       "digest": 1956157843,
+       "toolchain_flash": 224,
+       "flash_net": 2492,
+       "instructions_net": 92926,
+       "fits_reference_flash": true,
+       "flash_ratio": 2.266,
+       "instructions_ratio": 3.036,
+       "reference": "nanopb 0.4.9.1 tag-level decode and encode"
+      }
+     }
+    },
+    "rv32": {
+     "landin": {
+      "flash": 7585,
+      "instructions": 283208,
+      "status": 42,
+      "digest": 1956157843,
+      "build_report_flash": 7588,
+      "flash_net": 6949,
+      "instructions_net": 282972,
+      "fits_reference_flash": true
+     },
+     "references": {
+      "nanopb": {
+       "flash": 2884,
+       "instructions": 84433,
+       "status": 42,
+       "digest": 1956157843,
+       "toolchain_flash": 276,
+       "flash_net": 2724,
+       "instructions_net": 84387,
+       "fits_reference_flash": true,
+       "flash_ratio": 2.551,
+       "instructions_ratio": 3.353,
+       "reference": "nanopb 0.4.9.1 tag-level decode and encode"
+      }
+     }
+    }
+   }
+  }
+ ],
+ "failures": {}
+}

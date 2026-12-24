@@ -1,0 +1,52 @@
+import core/cryptoport
+
+store: (at: usize, value: u32) -> none =
+    port: ptr mut u32 = ptr(at)
+    compiler.volatile_store(port, value)
+end store
+
+load: (at: usize) -> (value: u32) =
+    port: ptr u32 = ptr(at)
+    value = compiler.volatile_load(port)
+end load
+
+--  Without a reset or key write, encrypt zero. FIPS AES with the zero
+--  key gives 66e94bd4ef8a2c3b884cfa59ca342b2e.
+cleared: (p: cryptoport.provider) -> (ok: bool) =
+    b := p.aes
+    stm := p.kind == cryptoport.stm
+    old := p.kind == cryptoport.classic
+    mut state := b + 0x4c
+    mut mask: u32 = 3
+    mut idle: u32 = 0
+    if stm then
+
+        store(b, 0x80a0)
+        for i in usize(0)..<4 do store(b + 8, 0) end for
+        state = b + 4
+        mask = 4
+        idle = 4
+    elsif old then
+        store(b + 8, 0)
+        for i in usize(0)..<4 do store(b + 48 + 4 * i, 0) end for
+        store(b, 1)
+        state = b + 4
+        mask = 1
+        idle = 1
+    else
+        store(b + 0x40, 0)
+        for i in usize(0)..<4 do store(b + 32 + 4 * i, 0) end for
+        store(b + 0x48, 1)
+    end if
+    expected: [4]u32 = [0xd44be966, 0x3b2c8aef, 0x59fa4c88, 0x2e2b34ca]
+    ok = false
+    for attempt in 0..<p.polls do
+        if load(state) & mask == idle then
+            for i in usize(0)..<4 do
+                return when load(if stm then b + 12 else b + 48 + 4 * i end if) <> expected[i]
+            end for
+            ok = true
+            return
+        end if
+    end for
+end cleared

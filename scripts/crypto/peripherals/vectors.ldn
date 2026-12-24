@@ -1,0 +1,197 @@
+import core/cryptoport
+import core/mem
+
+--  The dedicated HMAC's result registers read zero.
+clear_result: () -> (ok: bool) =
+    ok = false
+    for i in usize(0)..<8 do
+        return when load(engine + 0xc0 + 4 * i) <> 0
+    end for
+    ok = true
+end clear_result
+
+main: () -> (status: i32) =
+    p := device()
+    mut message: [129]u8 = zeroed
+    for i in usize(0)..<129 do message[i] = u8(i) end for
+    mut expected: [32]u8 = zeroed
+    mut actual: [32]u8 = zeroed
+    status = 1
+    return when p.kind <> chip
+    lengths: [8]usize = [0, 3, 4, 55, 56, 64, 128, 129]
+    for n in lengths do
+        status = 100 + i32(n)
+        return when cryptoport.sha256(cryptoport.portable, message[0..<n], expected) <> cryptoport.software
+        return when cryptoport.sha256(p, message[0..<n], actual) <> sha_path
+        status = 300 + i32(n)
+        return when not mem.equal_constant_time(actual, expected)
+    end for
+    status = 500
+    return when cryptoport.sha256(p, message, actual[0..<31]) <> cryptoport.refused
+    if p.sha <> 0 then
+        mut stalled := p
+        stalled.polls = 0
+        status = 503
+        return when cryptoport.sha256(stalled, message, actual) <> cryptoport.timeout
+        return when cryptoport.sha256(cryptoport.portable, message, expected) <> cryptoport.software
+        return when cryptoport.sha256(p, message, actual) <> sha_path
+        return when not mem.equal_constant_time(actual, expected)
+    end if
+    for width in usize(2)..<5 do
+        key := message[0..<8 * width]
+        status = 510 + i32(width)
+        return when cryptoport.encrypt(cryptoport.portable, key, message[32..<48], expected[0..<16]) <> cryptoport.software
+        path := if width == 2 then aes_path else cryptoport.software end if
+        return when cryptoport.encrypt(p, key, message[32..<48], actual[0..<16]) <> path
+        status = 520 + i32(width)
+        return when not mem.equal_constant_time(actual[0..<16], expected[0..<16])
+        if width == 2 and p.aes <> 0 then
+            status = 525
+            return when not cleared(p)
+        end if
+    end for
+    status = 530
+    return when cryptoport.encrypt(p, message, message[0..<16], actual[0..<16]) <> cryptoport.refused
+    if p.aes <> 0 then
+        mut stalled := p
+        stalled.polls = 0
+        status = 540
+        return when cryptoport.encrypt(stalled, message[0..<16], message[32..<48], actual[0..<16]) <> cryptoport.timeout
+        status = 541
+        return when not cleared(p)
+    end if
+    mut x: [16]u32 = zeroed
+    mut y: [16]u32 = zeroed
+    mut wide: [32]u32 = zeroed
+    mut reference: [32]u32 = zeroed
+    for i in usize(0)..<16 do
+        x[i] = 0xfffffffe - u32(i)
+        y[i] = 0x12345678 + u32(i)
+    end for
+    status = 600
+    return when cryptoport.multiply(p, x, y, wide[0..<31]) <> cryptoport.refused
+    return when cryptoport.multiply(cryptoport.portable, x, y, reference) <> cryptoport.software
+    rsa_path := if chip >= 3 then cryptoport.hardware else cryptoport.software end if
+    status = 601
+    return when cryptoport.multiply(p, x, y, wide) <> rsa_path
+    for i in usize(0)..<32 do
+        status = 610 + i32(i)
+        return when wide[i] <> reference[i]
+    end for
+    if p.rsa <> 0 then
+        mut stalled := p
+        stalled.polls = 0
+        status = 650
+        return when cryptoport.multiply(stalled, x, y, wide) <> cryptoport.timeout
+        wide = zeroed
+        return when cryptoport.multiply(p, x, y, wide) <> rsa_path
+        for i in usize(0)..<32 do
+            status = 660 + i32(i)
+            return when wide[i] <> reference[i]
+        end for
+    end if
+    gx: [8]u32 = [0xd898c296, 0xf4a13945, 0x2deb33a0, 0x77037d81,
+                  0x63a440f2, 0xf8bce6e5, 0xe12c4247, 0x6b17d1f2]
+    mut gy: [8]u32 = [0x37bf51f5, 0xcbb64068, 0x6b315ece, 0x2bce3357,
+                      0x7c0f9e16, 0x8ee7eb4a, 0xfe1a7f9b, 0x4fe342e2]
+    status = 700
+    return when cryptoport.point(cryptoport.portable, gx, gy) <> cryptoport.software
+    ecc_path := if chip == 5 then cryptoport.hardware else cryptoport.software end if
+    status = 701
+    return when cryptoport.point(p, gx, gy) <> ecc_path
+    gy[0] = gy[0] ^ 1
+    status = 702
+    return when cryptoport.point(cryptoport.portable, gx, gy) <> cryptoport.refused
+    return when cryptoport.point(p, gx, gy) <> cryptoport.refused
+    gy[0] = gy[0] ^ 1
+    if p.ecc <> 0 then
+        mut stalled := p
+        stalled.polls = 0
+        status = 703
+        return when cryptoport.point(stalled, gx, gy) <> cryptoport.timeout
+        return when cryptoport.point(p, gx, gy) <> ecc_path
+    end if
+    status = 800
+    return when cryptoport.mac(cryptoport.portable, message[0..<32], message[32..<64], expected) <> cryptoport.software
+    return when cryptoport.mac(p, message[0..<32], message[32..<64], actual) <> sha_path
+    return when not mem.equal_constant_time(actual, expected)
+    status = 801
+    return when cryptoport.mac(p, message, message, actual) <> cryptoport.software
+    return when cryptoport.mac(p, message, message, actual[0..<31]) <> cryptoport.refused
+    if p.sha <> 0 then
+        mut stalled := p
+        stalled.polls = 0
+        status = 802
+        return when cryptoport.mac(stalled, message[0..<32], message[32..<64], actual) <> cryptoport.timeout
+        return when cryptoport.mac(p, message[0..<32], message[32..<64], actual) <> sha_path
+        return when not mem.equal_constant_time(actual, expected)
+    end if
+    status = 803
+    return when cryptoport.slot_mac(p, 0, 0, 6, message[0..<3], actual) <> cryptoport.refused
+    --  Test the refusal of an unassigned slot. Never select a provisioned key.
+    if purposes <> 0 then
+        status = 804
+        meta := load(purposes + 0x34)
+        unused := if chip == 5 then (meta >> 22) & 31 else (meta >> 24) & 15 end if
+        return when unused <> 0
+        return when cryptoport.slot_mac(p, engine, purposes, 0, message[0..<3], actual) <> cryptoport.refused
+        return when not mem.equal_constant_time(actual, expected)
+        --  BLOCK_KEY5 holds the public RFC 4231 case 1 key, twenty 0x0b
+        --  bytes padded with zeros, with purpose HMAC_UP.
+        mut key: [32]u8 = zeroed
+        for i in usize(0)..<20 do key[i] = 0x0b end for
+        there: [8]u8 = [0x48, 0x69, 0x20, 0x54, 0x68, 0x65, 0x72, 0x65]
+        rfc: [32]u8 = [0xb0, 0x34, 0x4c, 0x61, 0xd8, 0xdb, 0x38, 0x53,
+                       0x5c, 0xa8, 0xaf, 0xce, 0xaf, 0x0b, 0xf1, 0x2b,
+                       0x88, 0x1d, 0xc2, 0x00, 0xc9, 0x83, 0x3d, 0xa7,
+                       0x26, 0xe9, 0x37, 0x6c, 0x2e, 0x32, 0xcf, 0xf7]
+        status = 805
+        return when cryptoport.mac(cryptoport.portable, key[0..<20], there, expected) <> cryptoport.software
+        return when not mem.equal_constant_time(expected, rfc)
+        return when cryptoport.slot_mac(p, engine, purposes, 5, there, actual) <> cryptoport.hardware
+        status = 806
+        return when not mem.equal_constant_time(actual, rfc)
+        return when not clear_result()
+        sizes: [3]usize = [0, 32, 55]
+        for n in sizes do
+            status = 810 + i32(n)
+            return when cryptoport.mac(cryptoport.portable, key, message[0..<n], expected) <> cryptoport.software
+            return when cryptoport.slot_mac(p, engine, purposes, 5, message[0..<n], actual) <> cryptoport.hardware
+            status = 870 + i32(n)
+            return when not mem.equal_constant_time(actual, expected)
+            return when not clear_result()
+        end for
+        status = 807
+        return when cryptoport.slot_mac(p, engine, purposes, 5, message[0..<56], actual) <> cryptoport.refused
+        status = 808
+        return when cryptoport.slot_mac(p, engine, purposes, 5, actual[0..<8], actual) <> cryptoport.refused
+        --  A forced timeout, then the engine reporting an error, each
+        --  followed by a fresh tag. The tag is untouched on failure and
+        --  the result registers are clear after every call.
+        mut stalled := p
+        stalled.polls = 0
+        expected = actual
+        status = 820
+        return when cryptoport.slot_mac(stalled, engine, purposes, 5, there, actual) <> cryptoport.timeout
+        return when not mem.equal_constant_time(actual, expected)
+        return when not clear_result()
+        status = 821
+        return when cryptoport.slot_mac(p, engine, purposes, 5, there, actual) <> cryptoport.hardware
+        return when not mem.equal_constant_time(actual, rfc)
+        return when not clear_result()
+        --  Metadata that claims slot 0 for HMAC_UP passes the provider's
+        --  check. The engine reads the real, unassigned purpose.
+        mut fake: [16]u32 = zeroed
+        fake[13] = if chip == 5 then u32(8) << 22 else u32(8) << 24 end if
+        actual = expected
+        status = 830
+        return when cryptoport.slot_mac(p, engine, usize(addr fake[0]), 0, there, actual) <> cryptoport.refused
+        return when not mem.equal_constant_time(actual, expected)
+        return when not clear_result()
+        status = 831
+        return when cryptoport.slot_mac(p, engine, purposes, 5, there, actual) <> cryptoport.hardware
+        return when not mem.equal_constant_time(actual, rfc)
+        return when not clear_result()
+    end if
+    status = 0
+end main

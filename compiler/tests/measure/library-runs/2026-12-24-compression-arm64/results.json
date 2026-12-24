@@ -1,0 +1,253 @@
+{
+ "schema": 1,
+ "host": {
+  "cpu": "unknown",
+  "system": "Linux 6.17.0-1031-nvidia",
+  "cores": 20
+ },
+ "core": 9,
+ "refine": "refine dev (ee0a0a4a)",
+ "built_from": {
+  "revision": "ee0a0a4aa0a23c47f5e739cf39a8358929df4449",
+  "source_digest": "6277537bab8068dc5491aa32371599a71f538bb6f8af93130bef8081b90e72dc",
+  "dirty": false
+ },
+ "level": "default",
+ "options": [],
+ "runs": 5,
+ "seconds": 0.3,
+ "parts": {
+  "compression": {
+   "fixture": "runtime/measure-library-wire",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "operations": {
+    "deflate-encode": {
+     "module": "core/compress",
+     "stated": "encode the 1 MiB server log to raw fixed Huffman DEFLATE, check the last round trip",
+     "reference": "zlib deflateInit2 level 1 Z_FIXED",
+     "reps": 50,
+     "landin": {
+      "seconds": 0.339579,
+      "setup": 0.040861,
+      "per_rep": 0.005974359777756035,
+      "result": "18308226610481515941",
+      "faults": -0.02,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.268283,
+      "setup": 0.012086,
+      "per_rep": 0.005123932501301169,
+      "result": "18308226610481515941",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.166
+    },
+    "deflate-decode": {
+     "module": "core/compress",
+     "stated": "decode the 1 MiB server log from raw fixed Huffman DEFLATE",
+     "reference": "zlib inflate raw",
+     "reps": 55,
+     "landin": {
+      "seconds": 0.339249,
+      "setup": 0.043588,
+      "per_rep": 0.005375655054707419,
+      "result": "8196168443511393314",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.146661,
+      "setup": 0.012276,
+      "per_rep": 0.002443349691615863,
+      "result": "8196168443511393314",
+      "faults": 0.0,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.2001
+    },
+    "deflate-stored": {
+     "module": "core/compress",
+     "stated": "decode a 1 MiB server log in stored DEFLATE blocks of up to 65,535 bytes",
+     "reference": "zlib inflate raw",
+     "reps": 1680,
+     "landin": {
+      "seconds": 0.328123,
+      "setup": 0.032858,
+      "per_rep": 0.00017575298275222025,
+      "result": "14719771951059422933",
+      "faults": 0.0,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.112377,
+      "setup": 0.005453,
+      "per_rep": 6.36453464505307e-05,
+      "result": "14719771951059422933",
+      "faults": -0.001,
+      "system_share": 0.0102,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": -0.001,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.7614
+    },
+    "gzip-small": {
+     "module": "core/compress",
+     "stated": "decode one gzip member holding at least 256 bytes of whole server-log lines",
+     "reference": "zlib inflate gzip",
+     "reps": 140257,
+     "landin": {
+      "seconds": 0.300625,
+      "setup": 0.00109,
+      "per_rep": 2.135611536549147e-06,
+      "result": "7001507979867051131",
+      "faults": 0.0,
+      "system_share": 0.0011,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.114517,
+      "setup": 0.001692,
+      "per_rep": 8.044181125208671e-07,
+      "result": "7001507979867051131",
+      "faults": 0.0,
+      "system_share": 0.0026,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.6549
+    },
+    "crc32": {
+     "module": "core/compress",
+     "stated": "CRC-32 over the 1 MiB server log",
+     "reference": "zlib crc32",
+     "reps": 145,
+     "landin": {
+      "seconds": 0.312512,
+      "setup": 0.010685,
+      "per_rep": 0.002081560839674082,
+      "result": "17244851174104246194",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.025228,
+      "setup": 0.004309,
+      "per_rep": 0.00014426560654979328,
+      "result": "17244851174104246194",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 14.4287
+    },
+    "adler32": {
+     "module": "core/compress",
+     "stated": "Adler-32 over the 1 MiB server log",
+     "reference": "zlib adler32",
+     "reps": 2548,
+     "landin": {
+      "seconds": 0.31193,
+      "setup": 0.010531,
+      "per_rep": 0.00011828831441589343,
+      "result": "11492252675496963077",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.696,
+      "setup": 0.004546,
+      "per_rep": 0.0002713712989359954,
+      "result": "11492252675496963077",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.4359
+    }
+   }
+  },
+  "wire": {
+   "fixture": "runtime/measure-library-wire",
+   "reference": "wire.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 447546,
+    "text": 427368
+   },
+   "operations": {}
+  }
+ }
+}

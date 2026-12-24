@@ -26,6 +26,7 @@ module's own section follows them, grouped by namespace.
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
+| Exchange Classical CAN frames | [core/can](../core/can) |
 | Update a small display in strips | [core/display](../core/display) |
 | Present pixels and process input | [core/window](../core/window) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
@@ -56,6 +57,7 @@ module's own section follows them, grouped by namespace.
 | Compute with integers and rationals of any size | [core/big](../core/big), [core/big/limbs](../core/big/limbs) |
 | Draw random numbers, from a seed or from a distribution | [core/random](../core/random), [numeric/distribution](../numeric/distribution) |
 | Store binary16 or bfloat16 samples | [numeric/reduced](../numeric/reduced) |
+| Count money or a calibrated reading at a fixed decimal or binary scale | [numeric/scaled](../numeric/scaled) |
 | Compute with complex numbers, or with Q15 and Q31 fractions | [numeric/complex](../numeric/complex), [numeric/fractional](../numeric/fractional) |
 | Solve linear systems, or work with vectors, matrices and rotations | [numeric/dense](../numeric/dense), [numeric/sparse](../numeric/sparse), [numeric/geometry](../numeric/geometry) |
 | Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
@@ -68,6 +70,7 @@ module's own section follows them, grouped by namespace.
 | Call a system's own interface directly | [platform/posix](../platform/posix), [platform/linux](../platform/linux), [platform/linux/numbers](../platform/linux/numbers), [platform/linux/vdso](../platform/linux/vdso), [platform/kqueue](../platform/kqueue), [platform/libc](../platform/libc), [platform/libc/entry](../platform/libc/entry), [platform/windows](../platform/windows), [platform/windows/sockets](../platform/windows/sockets) |
 | Run under a WebAssembly host | [platform/wasi](../platform/wasi), [platform/browser](../platform/browser) |
 | Name C's scalar types for the target's C ABI | [platform/c](../platform/c) |
+| Select board crypto engines | [core/cryptoport](../core/cryptoport), [platform/cortex_m/crypto](../platform/cortex_m/crypto), [platform/riscv/crypto](../platform/riscv/crypto), [platform/xtensa/crypto](../platform/xtensa/crypto) |
 | Mask interrupts, wait and order memory on a microcontroller | [platform/cortex_m](../platform/cortex_m), [platform/riscv](../platform/riscv), [platform/riscv/hazard3](../platform/riscv/hazard3), [platform/xtensa](../platform/xtensa) |
 | Hand a buffer between the CPU and a device, or set up a serial line | [core/cache](../core/cache), [platform/cortex_m/l1](../platform/cortex_m/l1), [core/line](../core/line) |
 | Ask an x86-64 processor what it supports | [platform/x86_64](../platform/x86_64) |
@@ -3412,6 +3415,49 @@ short stride or a width, height or first row above 100000000 gives
 
 The example compares whole images and one-row strips at two scales.
 
+## core/can
+
+Implement `can.controller` on a device handle. The driver owns the queues,
+bit timing, error confinement and restart sequence. Call `can.send` with
+an 11-bit identifier or set `extended` for 29 bits. Set `length` to the
+number of data bytes, zero through eight. For a remote frame set `remote`
+and give the requested length. Ignore the data bytes on a remote frame.
+
+A successful send queues a copy. Arbitration can delay delivery.
+`can.wins` compares the leading eleven bits first. On equal prefixes
+the standard frame wins, even a standard remote request. Within a format,
+a data frame wins over a remote request with the same identifier.
+Neither wins a tie. Avoid concurrent sends with identical arbitration
+fields and different data.
+
+Pass `can.configure` a slice of filters. Each compares only the bits
+set in its mask and requires the same identifier format. Either data or
+remote frames can match. Any matching filter admits the frame. An empty
+list accepts everything. Filtering affects delivery to `can.receive`,
+which reports `can.empty` when the queue is empty.
+
+Check `can.state` after `can.offline`. Request `can.restart` from
+`can.bus_off` and wait for the device to report participation again.
+A passive controller can still send. The example uses eight transmit
+slots, sixteen receive slots and four filters per node. It injects
+bus-off, retains pending frames and models restart by counting groups
+of eleven recessive bits. A hardware provider must specify its own
+queue retention and overflow behaviour.
+
+The simulated logger expects these transfers in order. The identifiers
+and bytes are hexadecimal. Check both the bus trace and the logger's
+receive queue, since an observer on the wire sees even a rejected frame.
+
+| Sender | Identifier | Byte | Receiver observation |
+| --- | --- | --- | --- |
+| B | 123 | AA | A accepts the arbitration winner |
+| A | 321 | 55 | B accepts the retry |
+| B | 321 | 55 | A filters out the standard frame |
+| B | 00000321 (extended) | 55 | A accepts the extended frame |
+| B | 123 | AA | A receives the pending frame only after B recovers |
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-can/main.ldn)
+
 ## core/display
 
 Use a zeroed `display.cursor` and a byte buffer large enough for at
@@ -4051,6 +4097,51 @@ both clear their working buffers. Clear your own key with `mem.zero_explicit` wh
 finish using it. See the [verification limits](crypto-verification.md#authenticated-encryption).
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-gcm/main.ldn)
+
+The underlying `gcm.encrypt_block(key, input, output)` encrypts one
+16-byte block with a 16-, 24- or 32-byte key. Invalid lengths trap.
+It supplies no authentication. Use `seal` for messages.
+
+## core/cryptoport
+
+Pass a provider first to every operation. Use `cryptoport.portable`
+where no device is available. The [board constructors and physical
+checks](crypto-verification.md#board-peripherals) show which operations
+use each engine. A result of `cryptoport.hardware` or
+`cryptoport.software` says which implementation completed. On
+`cryptoport.refused` or `cryptoport.timeout`, discard the result.
+After a timeout the provider clears its own scratch storage and tries
+to reset the stalled engine, but that reset can itself time out, so a
+timeout does not confirm recovery. Reinitialize the device with its
+board constructor before using the provider again. A reset that does
+not complete after an otherwise successful operation also gives
+`timeout`. Keep output separate from the inputs and clear your
+own keys when finished.
+
+A provider holds plain register base addresses rather than typed
+register capabilities. Passing it to an operation passes the authority
+over those blocks, so only their owner should build one. The RP2350
+constructors return `cryptoport.portable` when the engine's reset
+release times out. Test `p.sha <> 0` to see whether you got the engine.
+
+- `sha256(p, data, digest)` writes 32 bytes.
+- `encrypt(p, key, input, output)` uses the same sizes as
+  `gcm.encrypt_block`. Use a message protocol for encryption.
+- `mac(p, key, data, tag)` writes a 32-byte HMAC-SHA-256 tag.
+  Keys or messages over 64 bytes use the streaming software path.
+- `slot_mac(p, engine, efuse, slot, data, tag)` takes an enabled
+  ESP upstream HMAC engine and eFuse controller base. The owner must
+  supply the SHA, DS and HMAC clocks and select eFuse keys in the C5
+  Key Manager. Only slots 0 through 5 with upstream purpose and messages
+  through 55 bytes are supported. The tag must not overlap the data.
+  There is no software fallback for a device key. The [board checks](crypto-verification.md#board-peripherals)
+  show a public test key in slot 5.
+- `multiply(p, x, y, output)` multiplies two public 16-word integers
+  into 32 words. `point(p, x, y)` checks whether two public eight-word
+  coordinates form an affine P-256 point, returning `refused` for
+  invalid input. Both use least significant 32-bit word first.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-cryptoport/main.ldn)
 
 ## core/curve25519
 
@@ -5869,6 +5960,57 @@ The [native comparison](../compiler/tests/reduced/README.md) checks rounding
 against GCC’s two reduced formats.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-reduced/main.ldn)
+
+## numeric/scaled
+
+Count money in cents or a sensor reading in sixteenths with
+`scaled.number(radix, digits)`. It holds 64-bit signed `units`, and its
+value is `units` divided by `radix` to the power `digits`. The radix is 2
+or 10. `digits` goes up to 62 in radix 2 and 18 in radix 10. Any other
+scale stops the program at its first operation.
+
+```landin
+import numeric/scaled
+
+cents: type = scaled.number(10, 2)
+rate: type = scaled.number(10, 4)
+
+with_tax: (net: cents, tax: rate) -> (gross: cents) ! scaled.overflow =
+    mut levy: cents = (units: 0)
+    try scaled.multiply(net, tax, scaled.half_even, levy)
+    gross = try scaled.add(net, levy)
+end with_tax
+```
+
+The scale is part of the type. `add`, `subtract`, `less` and `equal` take
+two values of one scale, so cents plus mills is a compile error. A binary
+scale never meets a decimal one either. `negate` and `add_saturating`
+keep the scale too. The type conforms to `cmp.ordered` and
+`cmp.equatable`.
+
+`multiply`, `divide` and `rescale` change the scale. You name the
+destination with an `inout` value of the scale you want and give a
+rounding mode. Each computes the exact product or quotient in `i128` and
+rounds it once. `whole` stores a count of whole units. `ratio` rounds a
+fraction of two `i64`s. A zero divisor stops the program, as `/` does.
+
+The modes are `floor`, `ceiling`, `toward_zero`, `away_from_zero`,
+`half_even`, `half_away` and `half_ceiling`. No default is chosen for you.
+For 1.005 in cents, `half_even` gives 100 and `half_away` 101. For -1.5
+units, `half_even` gives -2 and `half_ceiling` -1. `numeric/fractional`
+rounds its Q15 and Q31 products like `half_ceiling`. Pick `half_even` for
+nearest-even calibration.
+
+Two limits raise `scaled.overflow`. The rounded result must fit the
+destination's 64-bit units. Before rounding, the exact product, or a
+numerator widened to the destination's scale, must fit `i128`. On failure
+the destination keeps its old value (D7759).
+
+The 128-bit arithmetic is large on a 32-bit core without a divide
+instruction. On Cortex-M0 one multiply and one add link about 17 KB at
+`--optimize=size`.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-scaled/main.ldn)
 
 ## numeric/fractional
 
@@ -10151,6 +10293,32 @@ M-profile interrupt masking, waiting and memory barriers.
   lifetime discipline for DMA (direct memory access).
 
 [Executable example](../environments/cortex-m/probes/core-cpu.ldn)
+
+## platform/cortex_m/crypto
+
+Use `stm32h753` with RCC, HASH and CRYP bases or `rp2350` with RESETS
+and SHA256. The RP2350 constructor returns the portable provider if
+reset release times out, so test `p.sha <> 0` for the engine. [Board checks](crypto-verification.md#board-peripherals)
+run this selection with the shared vectors.
+
+[Executable example](../scripts/crypto/peripherals/devices/stm32h753.ldn)
+
+## platform/riscv/crypto
+
+Use `rp2350` for Hazard3, `esp32c3` with SYSTEM or `esp32c5` with PCR.
+Pass the engine bases in the order shown in the declaration.
+[Board checks](crypto-verification.md#board-peripherals) run this
+selection with the shared vectors.
+
+[Executable example](../scripts/crypto/peripherals/devices/esp32c5.ldn)
+
+## platform/xtensa/crypto
+
+Use `esp32` with DPORT or `esp32s3` with SYSTEM, followed by the SHA,
+AES and RSA bases. [Board checks](crypto-verification.md#board-peripherals)
+run this selection with the shared vectors.
+
+[Executable example](../scripts/crypto/peripherals/devices/esp32s3.ldn)
 
 ## platform/cortex_m/l1
 

@@ -1,0 +1,99 @@
+import core/hmac
+import core/mem
+
+--  Reset the SHA engine after an operation, including a timeout.
+--  False when the reset did not complete.
+reset_sha: (p: provider) -> (ok: bool) =
+    if p.kind == pico then
+        change(p.reset, 0, 0x20000)
+        change(p.reset, 0x20000, 0)
+        ok = false
+        for i in usize(0)..<100000 do
+            ok = read(p.reset + 8) & 0x20000 <> 0
+            return when ok
+        end for
+    else
+        at := if p.kind == c5 then p.reset + 4 else p.reset end if
+        mask := if p.kind == stm then u32(32) elsif p.kind == modern then u32(4) else u32(2) end if
+        ok = pulse(p, at, mask)
+    end if
+end reset_sha
+
+--- RFC 2104 with a caller-supplied key. Keep tag separate from both inputs.
+public mac: (p: provider, key: []u8, data: []u8, tag: []mut u8) -> (status: u32) =
+    status = refused
+    return when lenof tag <> 32 or mem.overlaps(tag, key) or mem.overlaps(tag, data)
+    if p.sha == 0 or lenof key > 64 or lenof data > 64 then
+        mut s: hmac.state_256 = zeroed
+        hmac.init_256(s, key)
+        hmac.update_256(s, data)
+        hmac.finalize_256(s, tag)
+        status = software
+        return
+    end if
+    mut pad: [128]u8 = zeroed
+    mut inner: [32]u8 = zeroed
+    for byte, i in key do pad[i] = byte end for
+    for i in usize(0)..<64 do pad[i] = pad[i] ^ 0x36 end for
+    for byte, i in data do pad[64 + i] = byte end for
+    status = sha256(p, pad[0..<64 + lenof data], inner)
+    if status == hardware then
+        for i in usize(0)..<64 do pad[i] = pad[i] ^ 0x6a end for
+        for byte, i in inner do pad[64 + i] = byte end for
+        status = sha256(p, pad[0..<96], tag)
+    end if
+    mem.zero_explicit(inner)
+    mem.zero_explicit(pad)
+    if not reset_sha(p) then status = timeout end if
+end mac
+
+--  One upstream HMAC block. The board owner supplies an enabled engine
+--  configured for eFuse keys, including the Key Manager selector on C5.
+upstream: (p: provider, b: usize, slot: u32, data: []u8, tag: []mut u8) -> (status: u32) =
+    status = timeout
+    return when not ready(p, b + 0x6c, 1, 0)
+    write(b + 0x40, 1)
+    return when not ready(p, b + 0x6c, 1, 0)
+    write(b + 0x44, 8)
+    write(b + 0x48, slot)
+    write(b + 0x4c, 1)
+    return when not ready(p, b + 0x6c, 1, 0)
+    if read(b + 0x68) <> 0 then
+        status = refused
+        return
+    end if
+    mut block: [64]u8 = zeroed
+    for byte, i in data do block[i] = byte end for
+    block[lenof data] = 128
+    block[62] = u8(2 + lenof data / 32)
+    block[63] = u8((lenof data * 8) & 255)
+    for i in usize(0)..<16 do write(b + 0x80 + 4 * i, pack(block, 4 * i)) end for
+    mem.zero_explicit(block)
+    write(b + 0x50, 1)
+    return when not ready(p, b + 0x6c, 1, 0)
+    write(b + 0xf4, 1)
+    return when not ready(p, b + 0x6c, 1, 0)
+    for i in usize(0)..<8 do unpack(tag, 4 * i, read(b + 0xc0 + 4 * i)) end for
+    status = hardware
+end upstream
+
+--- Opaque keys cannot fall back to software. Check only purpose metadata
+--- before requesting a slot. No key bytes pass through the CPU.
+public slot_mac: (p: provider, engine: usize, efuse: usize, slot: u32,
+                  data: []u8, tag: []mut u8) -> (status: u32) =
+    status = refused
+    return when p.kind < modern or slot >= 6 or lenof data > 55 or lenof tag <> 32
+    width := if p.kind == c5 then u32(5) else u32(4) end if
+    shift := if slot < 2 then 32 - (2 - slot) * width else (slot - 2) * width end if
+    at := if slot < 2 then efuse + 0x34 else efuse + 0x38 end if
+    return when ((read(at) >> shift) & ((u32(1) << width) - 1)) <> 8
+    return when mem.overlaps(tag, data)
+    status = upstream(p, engine, slot, data, tag)
+    --  HMAC_SET_RESULT_END, bit 0: leave upstream mode and clear the result.
+    write(engine + 0x5c, 1)
+    reset := if p.kind == c5 then p.reset + 0x1c else p.reset end if
+    mask := if p.kind == c5 then u32(2) else u32(32) end if
+    hmac := pulse(p, reset, mask)
+    sha := reset_sha(p)
+    if not hmac or not sha then status = timeout end if
+end slot_mac

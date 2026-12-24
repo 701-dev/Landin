@@ -1,0 +1,208 @@
+{
+ "schema": 1,
+ "comment": "Each workload of scripts/firmware_c.py: its Landin sources (with entry.ldn), its C driver per reference library under c/, and the FNV-1a digest both sides' output must have, computed from the published test vectors or the generated inputs (scripts/tests/test_firmware_c.py checks each).",
+ "workloads": [
+  {
+   "name": "empty",
+   "tier": "-",
+   "what": "startup alone, subtracted from each side",
+   "digest": 2166136261,
+   "landin": [
+    "landin/empty.ldn"
+   ],
+   "c": [
+    {
+     "library": null,
+     "driver": "empty.c",
+     "what": "startup"
+    }
+   ]
+  },
+  {
+   "name": "x25519",
+   "tier": "T2",
+   "what": "X25519, RFC 7748 5.2 vector 1",
+   "digest": 1694374216,
+   "landin": [
+    "landin/x25519.ldn"
+   ],
+   "c": [
+    {
+     "library": "monocypher",
+     "driver": "x25519.c",
+     "what": "Monocypher 4.0.2 `crypto_x25519`"
+    }
+   ]
+  },
+  {
+   "name": "ed25519-sign",
+   "tier": "T2",
+   "what": "Ed25519 key pair and signature, RFC 8032 TEST 2",
+   "digest": 3063056796,
+   "landin": [
+    "landin/ed25519-sign.ldn"
+   ],
+   "c": [
+    {
+     "library": "monocypher",
+     "driver": "ed25519-sign.c",
+     "what": "Monocypher 4.0.2 `crypto_ed25519_key_pair` + `_sign`"
+    }
+   ]
+  },
+  {
+   "name": "ed25519-verify",
+   "tier": "T2",
+   "what": "Ed25519 verification, accepted and refused, RFC 8032 TEST 2",
+   "digest": 3950255460,
+   "landin": [
+    "landin/ed25519-verify.ldn"
+   ],
+   "c": [
+    {
+     "library": "monocypher",
+     "driver": "ed25519-verify.c",
+     "what": "Monocypher 4.0.2 `crypto_ed25519_check`"
+    }
+   ]
+  },
+  {
+   "name": "chacha-poly",
+   "tier": "T2",
+   "what": "ChaCha20-Poly1305 seal and open, 114 bytes, RFC 8439 2.8.2",
+   "digest": 4065253074,
+   "landin": [
+    "landin/chacha-poly.ldn"
+   ],
+   "c": [
+    {
+     "library": "monocypher",
+     "driver": "chacha-poly.c",
+     "what": "Monocypher 4.0.2 IETF AEAD"
+    }
+   ]
+  },
+  {
+   "name": "sha256",
+   "tier": "T2",
+   "what": "SHA-256 over 1 KiB",
+   "digest": 922671560,
+   "landin": [
+    "landin/sha256.ldn"
+   ],
+   "c": [
+    {
+     "library": "bearssl",
+     "driver": "sha256.c",
+     "what": "BearSSL 0.6 `br_sha256`"
+    }
+   ]
+  },
+  {
+   "name": "aes-gcm",
+   "tier": "T2",
+   "what": "AES-128-GCM seal and open, 51 bytes with 48 of AAD, NIST CAVS 14",
+   "digest": 2611630800,
+   "landin": [
+    "landin/aes-gcm.ldn"
+   ],
+   "c": [
+    {
+     "library": "bearssl",
+     "driver": "aes-gcm.c",
+     "what": "BearSSL 0.6 `aes_ct` + `ghash_ctmul32`"
+    }
+   ]
+  },
+  {
+   "name": "inflate",
+   "tier": "T1",
+   "what": "zlib decode, 771 bytes to 2400",
+   "digest": 2860982818,
+   "landin": [
+    "landin/inflate.ldn",
+    "landin/data/deflated.ldn"
+   ],
+   "c": [
+    {
+     "library": "miniz",
+     "driver": "inflate-miniz.c",
+     "what": "miniz 3.0.2 `tinfl`"
+    },
+    {
+     "library": "uzlib",
+     "driver": "inflate-uzlib.c",
+     "what": "uzlib 2.9.5"
+    }
+   ]
+  },
+  {
+   "name": "qoi-decode",
+   "tier": "T5",
+   "what": "QOI decode, 32x16 RGBA",
+   "digest": 4048095395,
+   "landin": [
+    "landin/qoi-decode.ldn",
+    "landin/data/qoi_image.ldn"
+   ],
+   "c": [
+    {
+     "library": "qoi",
+     "driver": "qoi-decode.c",
+     "what": "`qoi.h` ffb2d2cb74a1"
+    }
+   ]
+  },
+  {
+   "name": "json-validate",
+   "tier": "T3",
+   "what": "JSON validation of a 1,400-byte document, accepted and a cut copy refused",
+   "digest": 67918732,
+   "landin": [
+    "landin/json-validate.ldn",
+    "landin/data/document.ldn"
+   ],
+   "c": [
+    {
+     "library": "cjson",
+     "driver": "json-validate.c",
+     "what": "cJSON 1.7.18 parse (builds the tree)"
+    }
+   ]
+  },
+  {
+   "name": "json-read",
+   "tier": "T3",
+   "what": "JSON read of one nested field",
+   "digest": 182778065,
+   "landin": [
+    "landin/json-read.ldn",
+    "landin/data/document.ldn"
+   ],
+   "c": [
+    {
+     "library": "cjson",
+     "driver": "json-read.c",
+     "what": "cJSON 1.7.18 parse and lookup"
+    }
+   ]
+  },
+  {
+   "name": "protobuf-relay",
+   "tier": "T3",
+   "what": "protobuf walk and relay of a 1,027-byte message",
+   "digest": 1956157843,
+   "landin": [
+    "landin/protobuf-relay.ldn",
+    "landin/data/message.ldn"
+   ],
+   "c": [
+    {
+     "library": "nanopb",
+     "driver": "protobuf-relay.c",
+     "what": "nanopb 0.4.9.1 tag-level decode and encode"
+    }
+   ]
+  }
+ ]
+}

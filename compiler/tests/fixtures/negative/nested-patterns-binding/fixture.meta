@@ -1,0 +1,9 @@
+class: negative
+summary: bindings cannot test tags or bind keywords
+program: main.ldn
+codes: L0100, L0100
+constructs: 0910, 0990, 1210, 1220, 1910
+targets: linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
+expect: expected.txt
+args: ../tests/fixtures/negative/nested-patterns-binding/main.ldn
+status: 1

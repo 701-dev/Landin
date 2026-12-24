@@ -1,0 +1,84 @@
+cell: type = struct
+    kind: variant full: (n: i32) | empty end kind
+end cell
+
+tray: type = struct
+    tag: variant filled: (cells: [1]cell, spare: [1]cell) | vacant end tag
+end tray
+
+replace: (inout t: tray) -> (result: i32) =
+    result = 0
+    match t.tag
+        vacant: begin end
+        filled(a, other): match a[0].kind
+            empty: begin end
+            full(n): begin
+                match t.tag
+                    vacant: begin end
+                    filled(inout b, unused): b = zeroed
+                end match
+                result = n
+            end
+        end match
+    end match
+end replace
+
+anchor: i32 = 0
+
+holder: type = struct
+    p: ptr i32
+    q: ptr i32
+end holder
+
+box: type = struct
+    tag: variant some: (item: holder) | absent end tag
+end box
+
+escape: () -> (result: ptr i32) =
+    local: i32 = 7
+    mut value: box = (tag: some(item: holder(p: addr anchor, q: addr anchor)))
+    result = addr anchor
+    match value.tag
+        absent: begin end
+        some((p: first)): begin
+            match value.tag
+                absent: begin end
+                some((p: inout second)): second = addr local
+            end match
+            result = first
+        end
+    end match
+end escape
+
+array_sibling: (inout t: tray) -> (result: i32) =
+    result = 0
+    match t.tag
+        vacant: begin end
+        filled(a, other): match a[0].kind
+            empty: begin end
+            full(n): begin
+                match t.tag
+                    vacant: begin end
+                    filled(unused, inout b): b = zeroed
+                end match
+                result = n
+            end
+        end match
+    end match
+end array_sibling
+
+pointer_sibling: () -> (result: ptr i32) =
+    local: i32 = 7
+    mut value: box = (tag: some(item: holder(p: addr anchor, q: addr anchor)))
+    result = addr anchor
+    match value.tag
+        absent: begin end
+        some((p: first)): begin
+            match value.tag
+                absent: begin end
+                some((q: inout second)): second = addr local
+            end match
+            result = first
+        end
+    end match
+end pointer_sibling

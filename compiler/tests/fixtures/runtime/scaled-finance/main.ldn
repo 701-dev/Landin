@@ -1,0 +1,150 @@
+import core/cmp
+import numeric/scaled
+
+cents: type = scaled.number(10, 2)
+mills: type = scaled.number(10, 3)
+rate: type = scaled.number(10, 4)
+quantity: type = scaled.number(10, 0)
+fine: type = scaled.number(10, 18)
+monthly_rate: type = scaled.number(10, 5)
+
+modes: [7]scaled.rounding = [scaled.floor, scaled.ceiling, scaled.toward_zero,
+                             scaled.away_from_zero, scaled.half_even, scaled.half_away,
+                             scaled.half_ceiling]
+
+-- Independent reference: n / d (d > 0) from its floor and the doubled
+-- remainder, rather than the library's truncated quotient.
+reference: (n: i64, d: i64, mode: scaled.rounding) -> (result: i64) =
+    mut low := n / d
+    if n - low * d < 0 then low -= 1 end if
+    rest := n - low * d
+    high := low + 1
+    result = low
+    return when rest == 0
+    twice := rest * 2
+    if mode == scaled.floor then
+        result = low
+    elsif mode == scaled.ceiling then
+        result = high
+    elsif mode == scaled.toward_zero then
+        result = if low >= 0 then low else high end if
+    elsif mode == scaled.away_from_zero then
+        result = if low >= 0 then high else low end if
+    elsif twice < d then
+        result = low
+    elsif twice > d then
+        result = high
+    elsif mode == scaled.half_even then
+        result = if low & 1 == 0 then low else high end if
+    elsif mode == scaled.half_away then
+        result = if low >= 0 then high else low end if
+    else
+        result = high
+    end if
+end reference
+
+-- A line's net and its tax, the tax rounded once from the exact product.
+line: (price: cents, count: quantity, tax: rate, mode: scaled.rounding)
+      -> (net: cents, levy: cents) ! scaled.overflow =
+    net = (units: 0)
+    levy = (units: 0)
+    try scaled.multiply(price, count, mode, net)
+    try scaled.multiply(net, tax, mode, levy)
+end line
+
+fixed if compiler.os == freestanding then
+    lines: u64 = 40
+else
+    lines: u64 = 4000
+end if
+
+check_invoices: () -> (ok: bool) ! scaled.overflow =
+    ok = false
+    taxes: [3]i64 = [825, 1900, -250]
+    mut seed: u64 = 12345
+    for i in u64(0)..<lines do
+        seed = seed *% 6364136223846793005 +% 1442695040888963407
+        price: cents = (units: i64(seed >> 40) - 4000000)
+        count: quantity = (units: i64((seed >> 20) & 1023))
+        for t in usize(0)..<3 do
+            tax: rate = (units: taxes[t])
+            for m in usize(0)..<7 do
+                (net, levy) := try line(price, count, tax, modes[m])
+                exact := price.units * count.units
+                return when net.units <> exact
+                return when levy.units <> reference(exact * taxes[t], 10000, modes[m])
+            end for
+        end for
+    end for
+    ok = true
+end check_invoices
+
+-- Monthly interest at 4.5% a year, 0.375% a month, rounded to the cent
+-- each month.
+compound: (principal: cents, months: u32, mode: scaled.rounding)
+          -> (balance: cents) ! scaled.overflow =
+    monthly: monthly_rate = (units: 375)
+    balance = principal
+    mut interest: cents = (units: 0)
+    for month in u32(0)..<months do
+        try scaled.multiply(balance, monthly, mode, interest)
+        balance = try scaled.add(balance, interest)
+    end for
+end compound
+
+check_interest: () -> (ok: bool) ! scaled.overflow =
+    ok = false
+    for m in usize(0)..<7 do
+        balance := try compound((units: 100000000), 120, modes[m])
+        mut expected: i64 = 100000000
+        for month in 0..<120 do
+            expected = expected + reference(expected * 375, 100000, modes[m])
+        end for
+        return when balance.units <> expected
+    end for
+    ok = true
+end check_interest
+
+-- The larger of two values of any ordered type.
+larger: (t: type is cmp.ordered, a: t, b: t) -> (result: t) =
+    result = if t.less(a, b) then b else a end if
+end larger
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := check_invoices() else false
+    return when not ok
+    code = 2
+    ok2 := check_interest() else false
+    return when not ok2
+    code = 3
+    -- 1.005 is 100.5 cents.
+    exact: mills = (units: 1005)
+    mut c: cents = (units: 0)
+    scaled.rescale(exact, scaled.half_even, c) else begin return end
+    return when c.units <> 100
+    scaled.rescale(exact, scaled.half_away, c) else begin return end
+    return when c.units <> 101
+    code = 4
+    -- Split 100.00 three ways and price one of three units in mills.
+    hundred: cents = (units: 10000)
+    three: quantity = (units: 3)
+    scaled.divide(hundred, three, scaled.half_even, c) else begin return end
+    return when c.units <> 3333
+    mut m: mills = (units: 0)
+    scaled.divide(hundred, three, scaled.ceiling, m) else begin return end
+    return when m.units <> 33334
+    scaled.divide(hundred, quantity(units: -3), scaled.floor, m) else begin return end
+    return when m.units <> -33334
+    scaled.ratio(2, 3, scaled.half_even, m) else begin return end
+    return when m.units <> 667
+    code = 5
+    a: cents = (units: 125)
+    b: cents = (units: 25)
+    sum := scaled.add(a, b) else b
+    return when sum.units <> 150
+    return when not scaled.less(b, a) or scaled.less(a, b) or not scaled.equal(sum, sum)
+    big := larger(a, b)
+    return when big.units <> 125
+    code = 42
+end main

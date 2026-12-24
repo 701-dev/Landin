@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: core/compress encodes and decodes three Silesia corpus files, which scripts/library_costs.py fetches and passes by path; with no argument each of its six operations runs once over 8 KiB of words and prints one checksum a line; compiler/tests/measure/library/corpora.c computes the decoding lines the same, while its encoders' lengths differ by design
+constructs: 0670, 0710
+program: main.ldn
+root: ../../../../../..
+run_expect: output.txt
+status: 0
+stream: output
+targets: linux-x86-64, linux-arm64

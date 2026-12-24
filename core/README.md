@@ -74,8 +74,8 @@ and nothing else.
 ## Availability inventory
 
 The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
-`core/big` with its submodule `core/big/limbs`, `core/bits`, `core/blake3`, `core/bmp`, `core/cache`,
-`core/cbor`, `core/chacha`, `core/cmp`, `core/compress`, `core/csv`, `core/curve25519`, `core/data` with its submodule `core/data/xml`, `core/date` with its submodule `core/date/tz`, `core/diag`, `core/display`,
+`core/big` with its submodule `core/big/limbs`, `core/bits`, `core/blake3`, `core/bmp`, `core/cache`, `core/can`,
+`core/cbor`, `core/chacha`, `core/cmp`, `core/compress`, `core/cryptoport`, `core/csv`, `core/curve25519`, `core/data` with its submodule `core/data/xml`, `core/date` with its submodule `core/date/tz`, `core/diag`, `core/display`,
 `core/fault`, `core/fibre` with its submodule
 `core/fibre/stacks`, `core/gcm`, `core/glyphs`, `core/graphics`, `core/hkdf`, `core/hmac`, `core/io` with its submodules `core/io/kv`, `core/io/fake` and
 `core/io/signal`, `core/iter`, `core/jpeg`, `core/json`, `core/line`, `core/log`, `core/map`, `core/math`,
@@ -88,7 +88,7 @@ available wherever `core` is, under `numeric` (D4340): `numeric/audio`, `numeric
 `numeric/complex`, `numeric/dense`, `numeric/distribution`, `numeric/filter`,
 `numeric/fourier`, `numeric/fractional`, `numeric/geometry`,
 `numeric/interpolation`, `numeric/learn`, `numeric/ode`, `numeric/optimize`,
-`numeric/pde`, `numeric/polynomial`, `numeric/reduced`, `numeric/sparse`, `numeric/special` and
+`numeric/pde`, `numeric/polynomial`, `numeric/reduced`, `numeric/scaled`, `numeric/sparse`, `numeric/special` and
 `numeric/statistics`. Base64, hexadecimal, UUIDs, URI references, Unicode,
 the character encodings, the locales and
 regular expressions are freestanding as well and available wherever `core`

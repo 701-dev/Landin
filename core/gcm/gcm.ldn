@@ -809,3 +809,21 @@ public open: (key: []u8, nonce: []u8, aad: []u8, input: []u8,
     if ok then gcm_crypt(s, rounds, nonce, input, output) end if
     gcm_wipe(s)
 end open
+
+--- Encrypt one AES block. This primitive supplies no authentication.
+--- Use seal for messages. The key must be 16, 24 or 32 bytes.
+public encrypt_block: (key: []u8, input: []u8, output: []mut u8) -> none =
+    panic.require(lenof key == 16 or lenof key == 24 or lenof key == 32)
+    panic.require(lenof input == 16 and lenof output == 16)
+    mut s: gcm_state = zeroed
+    rounds := lenof key / 4 + 6
+    gcm_expand(s, key, rounds)
+    for i in usize(0)..<4 do
+        s.block[i] = gcm_word(input, 4 * i)
+    end for
+    gcm_encrypt(s, rounds)
+    for i in usize(0)..<16 do
+        output[i] = u8((s.block[i >> 2] >> u32(24 - 8 * (i & 3))) & 255)
+    end for
+    gcm_wipe(s)
+end encrypt_block

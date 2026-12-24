@@ -116,9 +116,9 @@ package Landin.Syntax is
       Concept_Declaration,
       Conformance_Declaration,
       Binding,
-      --  [0990]'s by-name local binding of selected fields from one
-      --  anonymous result aggregate.  Its fixed slot is the source value;
-      --  its trailing run contains Destructured_Field or Result_Wildcard.
+      --  A named field pattern.  Its fixed slot is the source value at
+      --  the head of a binding and No_Node in a nested pattern.  Its
+      --  trailing run contains Destructured_Field or Result_Wildcard.
       Destructuring_Binding,
       --  Statements [1810].  Binding is one of these too, because [1810]
       --  uses [1790]'s rule unchanged and only [1740] may put `public` on
@@ -387,6 +387,8 @@ package Landin.Syntax is
       Return_Source,
       If_Arm,
       Fixed_Arm,
+      --  A nested variant pattern uses Match_Arm with no body.  Each
+      --  positional payload pattern may itself be a field or case pattern.
       Match_Arm,
       Match_Binding,
       --  D189's `ptr` arm head.  [0480]'s one-atom pointer union has two
@@ -394,8 +396,8 @@ package Landin.Syntax is
       --  node kind rather than a Name_Reference: the reserved word is not
       --  a case name and resolution has nothing to bind it to.
       Pointer_Case,
-      --  One named selection in a destructuring binding, carrying the
-      --  source result label as its own name and a Destructured_Name child.
+      --  One named selection, carrying the field label as its own name
+      --  and a leaf, nested pattern or No_Node (for `field: _`) as child.
       --  Result_Wildcard is [0990]'s `_`, and Return_List holds [0920]'s
       --  ordered one-or-more Named_Return nodes.
       Destructured_Field,
@@ -1083,14 +1085,16 @@ package Landin.Syntax is
    --  What a function, branch, match arm or bare block runs.  A Block for a
    --  statement body, and
    --  the expression itself for [1800]'s expression form -- two different
-   --  things that this deliberately does not flatten into one.  An arm's is
-   --  always a Block.
+   --  things that this deliberately does not flatten into one.  An arm's
+   --  body is a Block.  A nested case pattern returns No_Node.
    function Body_Of (Of_Tree : Tree; Id : Node_Id) return Node_Id
      with Pre  => Contains (Of_Tree, Id)
                   and then Kind (Of_Tree, Id)
                            in Function_Declaration
                               | If_Arm | Match_Arm | Bare_Block,
-          Post => Contains (Of_Tree, Body_Of'Result);
+          Post => Contains (Of_Tree, Body_Of'Result)
+                  or else (Kind (Of_Tree, Id) = Match_Arm
+                           and then Body_Of'Result = No_Node);
 
    --  `returns` [1800].  No_Node is `-> none`; otherwise this is a
    --  Return_List whose trailing run is [0920]'s ordered named returns.  A
@@ -1395,7 +1399,7 @@ package Landin.Syntax is
                   and then Index <= Match_Binding_Count (Of_Tree, Id),
           Post => Contains (Of_Tree, Nth_Match_Binding'Result)
                   and then Kind (Of_Tree, Nth_Match_Binding'Result)
-                           = Match_Binding;
+                    in Match_Binding | Destructuring_Binding | Match_Arm;
 
    function Statement_Count (Of_Tree : Tree; Id : Node_Id) return Natural
      with Pre => Contains (Of_Tree, Id)
@@ -1408,12 +1412,13 @@ package Landin.Syntax is
                   and then Index <= Statement_Count (Of_Tree, Id),
           Post => Contains (Of_Tree, Nth_Statement'Result);
 
-   --  [0990]'s destructuring binding.  Each named field has one local child;
-   --  a Result_Wildcard has none and explicitly ignores every unbound field.
+   --  Only the outer binding has a source expression.  Nested patterns
+   --  select from their parent and return No_Node here.
    function Destructured_Value (Of_Tree : Tree; Id : Node_Id) return Node_Id
      with Pre  => Contains (Of_Tree, Id)
                   and then Kind (Of_Tree, Id) = Destructuring_Binding,
-          Post => Contains (Of_Tree, Destructured_Value'Result);
+          Post => Destructured_Value'Result = No_Node
+                  or else Contains (Of_Tree, Destructured_Value'Result);
 
    function Destructured_Field_Count
      (Of_Tree : Tree; Id : Node_Id) return Natural
@@ -1432,6 +1437,18 @@ package Landin.Syntax is
    function Destructured_Local (Of_Tree : Tree; Id : Node_Id) return Node_Id
      with Pre => Contains (Of_Tree, Id)
                  and then Kind (Of_Tree, Id) = Destructured_Field;
+
+   --  The names a pattern declares, in source order.  A resolver can
+   --  also visit case labels, which belong to the enclosing scope.
+   procedure For_Each_Pattern_Binding
+     (Of_Tree     : Tree;
+      Pattern     : Node_Id;
+      Visit       : not null access procedure (Leaf : Node_Id);
+      Visit_Label : access procedure (Label : Node_Id) := null)
+     with Pre => Contains (Of_Tree, Pattern)
+                 and then Kind (Of_Tree, Pattern)
+                   in Match_Arm | Destructuring_Binding
+                      | Match_Binding | Destructured_Name;
 
    --  [1080]: the value-producing expression on a Block's fallthrough
    --  edge.  No_Node means the block has statements only; it is valid for

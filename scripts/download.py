@@ -6,9 +6,12 @@ server that answers 408, 429 or 5xx, or a connection that drops, is asked
 again a bounded number of times, and anything else, 404 among them, ends
 at once.  The failure names the archive, its URL, the HTTP status and the
 attempts made, so an upstream outage is told from a broken pin without
-reading the caller.  A hash mismatch is the caller's to refuse and is
+reading the caller.  A response that ends before its stated length,
+which http.client reports as IncompleteRead rather than as an OSError,
+is such a dropped connection.  A hash mismatch is the caller's to refuse and is
 never retried: the bytes arrived, and they are not the pinned ones.
 """
+import http.client
 import time
 import urllib.error
 import urllib.request
@@ -48,7 +51,9 @@ def download(url, name, consume, *, opener=None, timeout=60, attempts=ATTEMPTS,
         try:
             with opener(url, timeout=timeout) as response:
                 return consume(response)
-        except OSError as error:
+        except (OSError, http.client.HTTPException) as error:
+            #  A response cut short, http.client's IncompleteRead, is no
+            #  OSError but is a dropped connection all the same.
             status = status_of(error)
             if status is not None:
                 #  An HTTPError is the refused response, still open.

@@ -1,0 +1,9 @@
+class: negative
+summary: repeated matches retain live array elements and track writes to shared pointer fields
+program: main.ldn
+codes: L0315, L0314
+constructs: 0520, 0770, 0780, 1210, 1220, 1910
+targets: linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
+expect: expected.txt
+args: ../tests/fixtures/negative/nested-patterns-aliases/main.ldn
+status: 1

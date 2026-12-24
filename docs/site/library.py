@@ -491,11 +491,15 @@ def overviews(root, modules):
             raise ValueError(f'{module}: missing executable example')
         path = example[1]
         target = root / path
-        # A fixture, the Cortex-M probe, or a board's application, the only
-        # program a profile-scoped provider such as platform/cortex_m/l1
-        # runs in (D972).
+        # Board-only providers run in an application or a physical probe.
+        probe = {
+            'platform/cortex_m/crypto': 'stm32h753',
+            'platform/riscv/crypto': 'esp32c5',
+            'platform/xtensa/crypto': 'esp32s3',
+        }.get(module)
+        crypto_probe = probe and path == f'scripts/crypto/peripherals/devices/{probe}.ldn'
         board_app = path.startswith('compiler/tests/board/') and path.endswith('/app/main.ldn')
-        if not (path.startswith('compiler/tests/fixtures/') or board_app
+        if not (path.startswith('compiler/tests/fixtures/') or board_app or crypto_probe
                 or path == 'environments/cortex-m/probes/core-cpu.ldn') or not target.is_file():
             raise ValueError(f'{module}: invalid example {path}')
         if path.startswith('compiler/tests/fixtures/') and not target.with_name('fixture.meta').is_file():
