@@ -34023,6 +34023,8 @@ package body Landin.Stages.Checking is
          Shape : Landin.Checking.Field_Shape;
          Tests : in out Tag_Lists.Vector;
          Path : String;
+         Context : Syn.Node_Id;
+         Context_Label : String;
          Owner : Landin.Checking.Nominal_Type_Id :=
            Landin.Checking.No_Nominal_Type;
          Field : Natural := 0);
@@ -34033,6 +34035,8 @@ package body Landin.Stages.Checking is
          Shape : Landin.Checking.Field_Shape;
          Tests : in out Tag_Lists.Vector;
          Path : String;
+         Context : Syn.Node_Id;
+         Context_Label : String;
          Owner : Landin.Checking.Nominal_Type_Id :=
            Landin.Checking.No_Nominal_Type;
          Field : Natural := 0)
@@ -34048,8 +34052,13 @@ package body Landin.Stages.Checking is
                Message => Message,
                Note => "select distinct addressable fields by name and"
                  & " bind each case's payload in declaration order",
-               Related => Syn.Origin (Of_Tree, Binding),
-               Because => "this pattern", Into => Found);
+               --  A refusal of the whole pattern names what encloses
+               --  it, never the refused span a second time (D1251).
+               Related => Syn.Origin
+                 (Of_Tree, (if Site = Binding then Context else Binding)),
+               Because =>
+                 (if Site = Binding then Context_Label else "this pattern"),
+               Into => Found);
          end Error;
       begin
          if Syn.Kind (Of_Tree, Binding) = Syn.Destructuring_Binding then
@@ -34109,6 +34118,7 @@ package body Landin.Stages.Checking is
                                  C.Field_Shape_Of
                                    (Types.all, Shape.Nominal, Index),
                                  Tests, Path & Index'Image,
+                                 Binding, "the enclosing pattern",
                                  Shape.Nominal, Index);
                            end if;
                         end if;
@@ -34175,7 +34185,8 @@ package body Landin.Stages.Checking is
                                  Syn.Nth_Match_Binding (Of_Tree, Binding, P),
                                  C.Nth_Variant_Case_Field
                                    (Types.all, Owner, Field, K, P),
-                                 Tests, Path & K'Image & P'Image);
+                                 Tests, Path & K'Image & P'Image,
+                                 Binding, "the enclosing pattern");
                            end loop;
                            return;
                         end if;
@@ -35405,7 +35416,8 @@ package body Landin.Stages.Checking is
                                     Landin.Checking.Nth_Variant_Case_Field
                                       (Types.all, Wrote, Field, Which,
                                        Payload),
-                                    Current.Tests, Payload'Image);
+                                    Current.Tests, Payload'Image,
+                                    Subject, "the matched variant part");
                               end;
                            end loop;
                         end if;
@@ -36220,7 +36232,7 @@ package body Landin.Stages.Checking is
                            (Kind => Landin.Checking.Aggregate_Field,
                             Nominal => Landin.Checking.Nominal_Of
                               (Types.all, Of_Tree, Value), others => <>),
-                           Tests, "");
+                           Tests, "", Value, "the destructured value");
                      end;
                   elsif Got /= Ty.Aggregate
                   then
@@ -36356,7 +36368,9 @@ package body Landin.Stages.Checking is
                                                   (Of_Tree, Local,
                                                    Descriptor_Shape
                                                      (Part_Descriptor (Part)),
-                                                   Tests, "");
+                                                   Tests, "", Field,
+                                                   "the result field it"
+                                                   & " destructures");
                                              end;
                                              goto Bound_Result;
                                           end if;

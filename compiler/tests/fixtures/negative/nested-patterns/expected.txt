@@ -105,35 +105,59 @@ error[L0333]: this struct's fields are private to its module
   --> ../tests/fixtures/negative/nested-patterns/main.ldn:135:5
     |
 135 |     (count) := opaque
-    |     ^^^^^^^^^^^^^^^^^ this pattern
+    |     ^^^^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:135:16
+    |
+135 |     (count) := opaque
+    |                ^^^^^^ the destructured value
   = note: select distinct addressable fields by name and bind each case's payload in declaration order
 error[L0333]: a packed bit field has no address to bind
   --> ../tests/fixtures/negative/nested-patterns/main.ldn:136:6
     |
 136 |     (enable) := flags
-    |      ^^^^^^ this pattern
+    |      ^^^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:136:5
+    |
+136 |     (enable) := flags
+    |     ^^^^^^^^^^^^^^^^^ the enclosing pattern
   = note: select distinct addressable fields by name and bind each case's payload in declaration order
 error[L0333]: a field pattern cannot bind fields of a `layout(c, packed)` struct
   --> ../tests/fixtures/negative/nested-patterns/main.ldn:137:5
     |
 137 |     (value) := packet
-    |     ^^^^^^^^^^^^^^^^^ this pattern
+    |     ^^^^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:137:16
+    |
+137 |     (value) := packet
+    |                ^^^^^^ the destructured value
   = note: select distinct addressable fields by name and bind each case's payload in declaration order
 error[L0333]: use `match` to test a case of this variant field
   --> ../tests/fixtures/negative/nested-patterns/main.ldn:141:6
     |
 141 |     (kind) := node
-    |      ^^^^ this pattern
+    |      ^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:141:5
+    |
+141 |     (kind) := node
+    |     ^^^^^^^^^^^^^^ the enclosing pattern
   = note: select distinct addressable fields by name and bind each case's payload in declaration order
 error[L0333]: a field pattern needs a struct
   --> ../tests/fixtures/negative/nested-patterns/main.ldn:142:9
     |
 142 |     (x: (part)) := p
-    |         ^^^^^^ this pattern
+    |         ^^^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:142:5
+    |
+142 |     (x: (part)) := p
+    |     ^^^^^^^^^^^^^^^^ the enclosing pattern
   = note: select distinct addressable fields by name and bind each case's payload in declaration order
 error[L0333]: a case pattern needs a variant field
   --> ../tests/fixtures/negative/nested-patterns/main.ldn:148:32
     |
 148 |         branch((kind: left((x: right()), w))): _ = w
-    |                                ^^^^^^^ this pattern
+    |                                ^^^^^^^
+  --> ../tests/fixtures/negative/nested-patterns/main.ldn:148:28
+    |
+148 |         branch((kind: left((x: right()), w))): _ = w
+    |                            ^^^^^^^^^^^^ the enclosing pattern
   = note: select distinct addressable fields by name and bind each case's payload in declaration order
