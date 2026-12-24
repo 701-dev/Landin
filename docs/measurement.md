@@ -537,6 +537,26 @@ The point and scan setup includes populating the table. The SQL driver
 lives under `compiler/tests/measure/library/runtime/` because the other
 hosted targets need no SQLite installation.
 
+The corpora part, `--part corpora`, times `core/compress` on three files
+of the Silesia corpus: `dickens` (English prose), `xml` and `x-ray` (a
+16-bit medical image). The files carry no licence that lets the
+repository hold them. `corpora.json` therefore pins each by URL and
+SHA-256, and the run fetches it into the input cache, decompresses it
+from bzip2 and checks the result's SHA-256. Each program takes the files
+by path after `OP REPS`, so this part has no `all` and no workload. Its
+fixture lives beside the SQL driver's, under
+`compiler/tests/measure/library/runtime/`. With no argument it runs over
+8 KiB of words made in the program. Each `inflate-` operation decodes the
+raw DEFLATE stream that Python's zlib makes of the file at level 6, the
+default most streams are written at. The run writes this stream and
+records its length and SHA-256. zlib is the primary reference. zlib-ng
+and libdeflate, both dispatching to the CPU's kernels, and miniz's
+`tinfl` are further references, named `OP@zlibng`, `OP@libdeflate` and
+`OP@miniz`. Each `deflate-` operation encodes the file with fixed Huffman
+codes, against zlib's level 1 with `Z_FIXED` and miniz's `tdefl` at
+level 1 with `MZ_FIXED`. The run records each file's encoded length
+under Landin's fixed codes and under every reference and level.
+
 The wire run records the log's compressed length for Landin, zlib at
 level 1 with fixed codes and zlib's default. Separate native programs
 round-trip the same message through Landin and static miniz. The text

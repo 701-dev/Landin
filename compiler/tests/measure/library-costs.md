@@ -835,6 +835,69 @@ on the Cortex-M0 and SiFive E emulators. The decoder image exceeded
 | Cortex-M0 | 16508 | 13728 | 3368 | 9856 | 7632 | 2672 |
 | RV32IMAC | 16548 | 13828 | 3524 | 9944 | 7784 | 2684 |
 
+## Compression on the Silesia corpus, 2026-12-24
+
+The corpora part of `scripts/library_costs.py` timed the tree of
+`ba569a753` on core 9 of the Cortex-X925 workstation, five runs a side,
+with the debug compiler building at `speed`. Every result agreed with
+its reference. The runs are the
+[corpora run](library-runs/2026-12-24-corpora-arm64/report.md) and the
+[compression run](library-runs/2026-12-24-compression-arm64/report.md). The workstation's
+1-minute load stayed between 1.55 and 1.91 and its 15-minute load near 4,
+so absolute times may carry some of its other users' work. No x86-64
+pair was run. The earlier x86-64 figures came from a shared machine,
+and none of these is a dedicated machine's.
+
+Each cell gives microseconds per operation and megabytes per second of
+the file's own size. The decoders take zlib's level-6 stream of each
+file: 3,871,628, 687,991 and 6,045,111 bytes.
+
+| Decode | Landin | zlib 1.3.2 | zlib-ng 2.3.3 | libdeflate 1.25 | miniz 3.1.2 |
+|---|---:|---:|---:|---:|---:|
+| `dickens` | 57,996 (176) | 19,641 (519) | 11,800 (864) | 8,197 (1,243) | 19,242 (530) |
+| `xml` | 11,012 (485) | 4,008 (1,334) | 2,410 (2,218) | 1,526 (3,503) | 3,967 (1,347) |
+| `x-ray` | 103,975 (82) | 25,312 (335) | 18,256 (464) | 13,895 (610) | 21,608 (392) |
+
+| Fixed-code encode | Landin | zlib level 1 `Z_FIXED` | miniz level 1 `MZ_FIXED` |
+|---|---:|---:|---:|
+| `dickens` | 83,951 (121) | 75,517 (135) | 77,808 (131) |
+| `xml` | 20,280 (264) | 16,139 (331) | 22,195 (241) |
+| `x-ray` | 64,337 (132) | 98,817 (86) | 94,176 (90) |
+
+Decoding takes 2.75 to 4.11 times zlib's time and 2.78 to 4.81 times
+miniz's. The gap is widest on `x-ray`, whose stream compresses least, to
+71% of the file. On the server log's fixed codes it is 2.20 times
+zlib's. The fixed encoder is within 1.26 times zlib's on every file. It
+is faster on `x-ray`, where its output is 5% longer than zlib's.
+
+Each file's encoded length in bytes:
+
+| Encoder | `dickens` | `xml` | `x-ray` |
+|---|---:|---:|---:|
+| Landin, fixed codes | 6,991,740 | 1,414,576 | 7,759,274 |
+| zlib level 1 `Z_FIXED` | 5,877,663 | 1,143,454 | 7,366,548 |
+| miniz level 1 `MZ_FIXED` | 6,368,967 | 1,524,230 | 7,374,937 |
+| zlib level 1 | 4,585,612 | 965,242 | 6,033,926 |
+| zlib level 6 | 3,871,628 | 687,991 | 6,045,111 |
+| zlib level 9 | 3,854,729 | 658,899 | 6,045,032 |
+| zlib-ng level 1 | 6,023,619 | 1,183,173 | 7,872,339 |
+| zlib-ng level 6 | 3,895,405 | 681,859 | 6,281,064 |
+| libdeflate level 1 | 4,217,525 | 887,708 | 6,293,390 |
+| libdeflate level 6 | 3,859,436 | 684,405 | 5,998,438 |
+| libdeflate level 12 | 3,679,105 | 629,349 | 5,747,146 |
+
+Landin's fixed output is 1.05 to 1.24 times zlib's fixed level 1. It is
+1.29 to 1.52 times zlib's default level 1, and 1.28 to 2.06 times its
+level 6. Coming within 1.25 times level 1 needs dynamic Huffman codes in
+the encoder.
+
+The same session reran the wire part's six compression operations on
+the same tree. The figures match the December 22 arm64 column above
+within 2%. Landin took 5,974, 5,376, 176, 2.14, 2,082 and 118 µs for
+`deflate-encode`, `deflate-decode`, `deflate-stored`, `gzip-small`,
+`crc32` and `adler32`. zlib took 5,124, 2,443, 63.6, 0.804, 144 and
+271 µs.
+
 ## SQLite integer reads, 2026-12-23
 
 The SQL part of `scripts/library_costs.py run --part sql --core 9`
