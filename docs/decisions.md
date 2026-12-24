@@ -1212,6 +1212,8 @@ contract an optimization has to keep.
 | [D7277](decisions/D7277.md) | Scalar loop state in a result or an inout record |
 | [D7579](decisions/D7579.md) | Cryptographic instructions require explicit CPU levels |
 | [D7859](decisions/D7859.md) | Firmware images are compared with C built by the lanes' own GCC, each side less its own startup, by QEMU's instruction count |
+| [D7941](decisions/D7941.md) | RV32 forms a u32 pair's high product as one mulhu |
+| [D7945](decisions/D7945.md) | An RV32 lane may hold a row's optimized flash ceiling at `speed` alone |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 
@@ -1884,3 +1886,6 @@ because writing the text layer is what forced them.
 | [D7197](decisions/D7197.md) | The cryptography's timing is judged against a declared plan on two hosts, and counted exactly on the boards |
 | [D7297](decisions/D7297.md) | Crypto routines clear their frames on ordinary return |
 | [D7418](decisions/D7418.md) | TLS streams continue to prefer ChaCha20-Poly1305 |
+| [D7942](decisions/D7942.md) | Ed25519 verification is cofactorless with the challenge reduced modulo L |
+| [D7943](decisions/D7943.md) | The 32-bit Curve25519 field keeps digits weakly reduced and unrolls its rows |
+| [D7944](decisions/D7944.md) | Firmware signing takes a signed four-tooth comb |

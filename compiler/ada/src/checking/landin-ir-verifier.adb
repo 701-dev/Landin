@@ -7818,13 +7818,15 @@ package body Landin.IR.Verifier is
                                             or else Is_Negated
                                               (Of_Unit, Id, R)))
                                       --  D4820: two u64 operands and a
-                                      --  u64 result.
+                                      --  u64 result; D7941: or all u32.
                                       or else
                                         (Op = Multiply_High
                                          and then
-                                           (Operand_Kind /= Landin.Types.U64
+                                           (Operand_Kind not in
+                                              Landin.Types.U64
+                                              | Landin.Types.U32
                                             or else Result_Of (Of_Unit, Id, V)
-                                              /= Landin.Types.U64))
+                                              /= Operand_Kind))
                                     then
                                        return
                                          (Kind => Result_Disagrees,

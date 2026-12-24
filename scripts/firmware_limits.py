@@ -606,10 +606,13 @@ def judge(rows, verdicts):
                             % (name, optimize, specialize, place, level, what))
         over = [r for r in results if r[3] == "over"]
         limit = row.get("optimized_flash_limit")
+        #  A lane entry may hold the ceiling at speed alone (D7945).
+        held = ("speed",) if row.get("lanes", {}).get(place, {}).get(
+            "optimized_flash") == "speed" else ("size", "speed")
         if limit and not place.startswith("xtensa-"):
             for result in results:
                 level, opt, spec, state, what = result
-                if opt != "none" and (state == "over" or flash_used(result) > limit):
+                if opt in held and (state == "over" or flash_used(result) > limit):
                     findings.append("%s %s/%s on %s (%s): optimized image must fit in"
                                     " %d bytes of flash (%s)"
                                     % (name, opt, spec, place, level, limit, what))

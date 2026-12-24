@@ -80,8 +80,9 @@ class VectorTests(unittest.TestCase):
 class ParameterTests(unittest.TestCase):
     def test_fixed_alternatives(self):
         name = "core.curve25519.fe_sq"
-        self.assertEqual(F.source_params(name, 4), [("dst", True, None), ("a", False, 4)])
-        self.assertEqual(F.source_params(name, 8), [("dst", True, None), ("a", False, 8)])
+        for word in (4, 8):
+            self.assertEqual(F.source_params(name, word),
+                             [("w", True, None), ("dst", True, None), ("a", False, None)])
         with patch.object(Path, "read_text", return_value=(
                 "    fe_sq: (a: []u32) -> none\n    fe_sq: (a: []mut u32) -> none")):
             with self.assertRaisesRegex(M.Refusal, "parameter lists differ"):
@@ -133,6 +134,36 @@ b.ne .L1
         self.assertEqual(stores(code), 2)
         self.assertEqual(stores(code.replace("subs x15, x15, #1", "subs x15, x15, #2")), 1)
 
+    def test_copy_arms_fold(self):
+        code = """orr x11, x9, x10
+tst x11, #7
+b.ne .L5_bytes
+movz x11, #2
+.L5_words:
+ldr x12, [x10], #8
+str x12, [x9], #8
+subs x11, x11, #1
+b.ne .L5_words
+movz x11, #0
+b .L5_tail
+.L5_bytes:
+movz x11, #16
+.L5_tail:
+cbz x11, .L5_end
+.L5:
+ldrb w12, [x10], #1
+strb w12, [x9], #1
+subs x11, x11, #1
+b.ne .L5
+.L5_end:
+"""
+        decode = F.isa_for("linux-arm64").decode
+        def folded(body):
+            return any(not ins.ops and not ins.label and ins.text.strip() == "b.ne .L5_bytes"
+                       for ins in decode(body, {}))
+        self.assertTrue(folded(code))
+        # Arms that copy different lengths stay apart.
+        self.assertFalse(folded(code.replace("movz x11, #16", "movz x11, #24")))
 
     def test_branch_on_a_secret(self):
         code = "\tcmpl $1, %edi\n\tjne .L1\n\tmovl $7, %eax\n.L1:\n\tret\n"

@@ -736,16 +736,18 @@ Begin each lane limit reason with `D698: `, as the inventory test requires.
 An execute row can set `optimized_flash_limit` to a positive byte count.
 At `size` and `speed` the Cortex-M and RV32 corpus lanes then require a
 successful execution within that many loaded flash bytes, even on a larger
-map. A recorded limit can still cover `none/off`. The local
+map. A recorded limit can still cover `none/off`. A lane's `limit` entry
+can add `"optimized_flash": "speed"` to hold the ceiling at `speed` alone,
+its reason giving what `size` overruns. The local
 `scripts/firmware_limits.py` checks the same ceiling when building images.
 The [X.509 and TLS measurements](../../docs/measurement.md#certificate-verification-and-tls-on-firmware)
 show what fits on each map.
 
 The `runtime/crypto-corpus` fixture combines all the primitives in one
 image. When it exceeds a constrained map the lane retains the limit
-and must also pass the same oracle on the same emulator with 128 KiB of
+and must also pass the same oracle on the same emulator with 256 KiB of
 text and 16 KiB of RAM, including an 8 KiB stack. On the ESP32-C3 the
-data alias starts at `0x3fca0000`, past those 128 KiB. The lane derives
+data alias starts at `0x3fcc0000`, past those 256 KiB. The lane derives
 a separate linker script and records this execution under `replay` in
 the program's `result.json`. The measurement image never runs.
 

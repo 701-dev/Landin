@@ -26,12 +26,12 @@ import tempfile
 if __package__:
     from . import machine as M
     from .aead_flow import KERNELS as AEAD_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM, WIDE_TARGETS
-    from .curve_flow import KERNELS as CURVE_KERNELS
+    from .curve_flow import ALL_KERNELS as CURVE_KERNELS, FREESTANDING, NARROW, RV32
     from .hash_flow import SCALAR_SECRETS
 else:
     import machine as M
     from aead_flow import KERNELS as AEAD_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM, WIDE_TARGETS
-    from curve_flow import KERNELS as CURVE_KERNELS
+    from curve_flow import ALL_KERNELS as CURVE_KERNELS, FREESTANDING, NARROW, RV32
     from hash_flow import SCALAR_SECRETS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -507,6 +507,13 @@ def entry_state(r, isa, word, public_inputs):
                     return M.pointer(data)
                 if lo == hi == word and w == word:
                     return M.V(num=(0, M.INF))
+                if 0 <= lo and hi + w <= 2 * word:
+                    # A copy loop reads the descriptor at an offset it
+                    # does not resolve: the address or the length, both
+                    # public, or a byte of one.
+                    if w == word and hi <= word:
+                        return M.join(M.pointer(data), M.V(num=(0, M.INF)))
+                    return M.V(num=(0, M.INF))
                 return M.SEC
             regions[name] = M.Region(name, desc, writable=False, extent=2 * word)
             values.append(M.pointer(name))
@@ -695,6 +702,14 @@ def configurations(targets, levels, profiles):
                 yield target, level, profile
 
 
+# The curve's 32-bit routines: the narrow field path's carry, fold and
+# squaring rows, and the comb's recoding and table select, exist only on the
+# targets whose word is 32 bits.
+CURVE_NARROW_TARGETS = ("cortex-m0", "rv32", "xtensa")
+CURVE_NARROW = {"core.curve25519." + k for k in (*NARROW, *FREESTANDING)}
+CURVE_RV32 = {"core.curve25519." + k for k in RV32}
+
+
 # Reviewed records: a routine the check cannot clear may pass only on a
 # record of its reviewed body, `target level profile routine digest`, one a
 # line.  A changed body no longer matches its record and fails; a record
@@ -764,6 +779,10 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                 omit = ("core.chacha.chacha_quarter" if config[0] in WIDE_TARGETS
                         else "core.chacha.chacha_rounds")
                 selected = tuple(n for n in selected if n != omit)
+                if config[0] not in CURVE_NARROW_TARGETS:
+                    selected = tuple(n for n in selected if n not in CURVE_NARROW)
+                if config[0] != "rv32":
+                    selected = tuple(n for n in selected if n not in CURVE_RV32)
                 if selected:
                     work_items.append((inv, source, selected, config, inventory))
     failures = 0
