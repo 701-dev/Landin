@@ -1343,6 +1343,13 @@
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
     },
+    "runtime/compiler-half-conversion": {
+      "codes": [
+        "L0710"
+      ],
+      "mode": "refuse",
+      "reason": "No Cortex-M, RV32 or Xtensa float unit converts binary16 here, so compiler.widen_half and compiler.narrow_half are refused there (D7981); reduced-precision runs numeric/reduced on them"
+    },
     "runtime/compiler-square-root": {
       "codes": [
         "L0698"

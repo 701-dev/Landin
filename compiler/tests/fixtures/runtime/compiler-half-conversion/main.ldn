@@ -62,13 +62,13 @@ public main: () -> (code: i32) =
     code = 2
     for i in usize(0)..<12 do
         return when u32(narrow(from_bits_f32(narrowed[i][0])))
-                    <> narrowed[i][1]
+          <> narrowed[i][1]
     end for
     code = 3
     -- 1 + 2^-11 + 2^-32 is above the tie, so it rounds up once; through
     -- an f32 it would round to the tie and then to even.
     return when narrow_wide(from_bits_f64(0x3ff0020000100000))
-                <> (if on_arm then 0x3c01 else 0x3c00 end if)
+      <> (if on_arm then 0x3c01 else 0x3c00 end if)
     return when narrow_wide(65504.0) <> 0x7bff
     code = 42
 end main
