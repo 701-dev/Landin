@@ -3999,7 +3999,7 @@ Gate run 51464198453 passed.
 
 ### R33.349 — Graphics and compute coverage across targets
 
-Status: planned
+Status: active
 Depends on: R33.341, R33.344, R33.345, R33.347, R33.348
 
 Publish a matrix per target and provider. Include Linux x86-64, arm64
