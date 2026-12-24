@@ -8,7 +8,7 @@ repository = "https://github.com/701-dev/Landin"
 
 [grammars.landin]
 repository = "https://github.com/701-dev/Landin"
-rev = "a502ec1082b4c58086121357c004280be6a7173e"
+rev = "f33a884940af775995193fb2bb15ee33b579406a"
 path = "highlight/tree-sitter"
 
 [language_servers.refine]
