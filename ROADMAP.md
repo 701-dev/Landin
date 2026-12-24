@@ -4063,7 +4063,7 @@ language friction. Verify optional dependencies stay out of unused builds.
 
 ### R34.10 — Compare language and library designs
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Start with available callers while R33 continues. Compare each proposal
@@ -4071,6 +4071,13 @@ with existing forms and revisit retained decisions against concrete costs.
 
 Exit evidence: record candidate rules, alternatives, compatibility risks
 and runnable acceptance and refusal cases for each feature family.
+
+Done: The [design comparison](roadmap/inputs/language-design.md) pairs
+seven candidate rule sets with existing callers, alternatives and migration
+risks. The [executable examples](roadmap/inputs/language-cases.py) check
+accepted and refused inputs for each. Fifteen existing fixtures pin the
+current behavior. SR-2268 stays open for localized output. Language and
+ABI rules remain unchanged.
 
 ### R34.20 — Wide integers
 
