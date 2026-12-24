@@ -1822,8 +1822,8 @@ package body Landin.Diagnostics.Explanations is
                & "allow=L0684` suppresses the warning; `--deny=L0684` make"
                & "s it an invocation error.",
             when Catalogue.Predeclared_Type_Name_Taken =>
-               "A declaration takes the name of one of the sixteen prede"
-               & "clared types, the thirteen scalars and `utf8`, `utf16` a"
+               "A declaration takes the name of one of the eighteen pred"
+               & "eclared types, the fifteen scalars and `utf8`, `utf16` a"
                & "nd `cstring` (D1342). The program is accepted: the names"
                & " are not reserved, and the nearest declaration of a spel"
                & "ling is what a type position names [1790], so every type"

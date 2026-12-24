@@ -508,7 +508,7 @@ pointer is one target pointer-width carrier and a slice is its non-null base plu
 a `usize` length. Neither has an all-zero value [0540]. A function type is written
 with [1800]'s signature syntax. Its parameter and return names describe positions
 and declare nothing; only a function declaration opens [1840]'s signature scope. A
-type position holds a name either way. The language predeclares the thirteen
+type position holds a name either way. The language predeclares the fifteen
 scalar names and the three text-view names; the grammar spells these out because a
 program need not declare them itself. They are in no scope of [1840] and [1760]
 does not reserve them, so a program may declare the same spelling. A type position
@@ -1519,8 +1519,8 @@ truncating toward zero, and an integer to a float by rounding, which never traps
 [0310]. A bool converts to integer zero or one and to positive floating zero or
 one, and never fails; bool applied to an integer answers false for zero and true
 for one, and applied to a float false for either signed zero and true for exactly
-positive one, and every other value is impossible. The transferred integer widths
-remain refused [1830].
+positive one, and every other value is impossible. The 128-bit integers exclude
+direct pointer and float conversions [1870].
 
 Decisions: D138, D168, D169, D170, D171, D172, D173, D174, D176, D192, D221, D372,
 D419, D1364, D6305.

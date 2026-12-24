@@ -206,11 +206,8 @@ package Landin.Types is
    --  What a literal says
    ------------------------------------------------------------------
 
-   --  The magnitude of an integer literal.  Every literal the grammar
-   --  spells is non-negative -- `integer ::= decimal | hex | octal |
-   --  binary` [1770], and `-` is a unary operator [1820] and not part of
-   --  the literal -- so the widest value that ever has to be held is the
-   --  largest an enabled type can hold, which is u64's.
+   --  One word of an integer literal. Pattern holds both words of a
+   --  wide literal. The unary minus is a separate operator [1820].
    --
    --  The bound is written out for exactly the reason
    --  Landin.Targets.Byte_Count's is: it comes from the language and not
@@ -222,7 +219,7 @@ package Landin.Types is
    type Magnitude is range 0 .. 2 ** 64 - 1;
 
    --  A count of significant bits.  Not Natural, for Byte_Count's reason
-   --  again, and bounded by the widest type the kernel has.  Landin.Targets
+   --  again, and bounded by one word of a wide integer.  Landin.Targets
    --  lets a Bit_Width reach 1024, so a target whose pointer is wider than
    --  this is a description this package cannot answer for -- and it says
    --  so by contract rather than by wrapping.
@@ -246,15 +243,10 @@ package Landin.Types is
       Negated : Boolean) return Boolean
      with Pre => Width (Item, Facts) <= 128;
 
-   --  A value a module-level fold can hold, signed and symmetric about
-   --  zero at the width of the widest enabled type.  [1940] needs it and
-   --  Magnitude cannot serve: `x: i32 = 1 - 2` is negative, and Magnitude
-   --  is unsigned because a *literal* never is.
-   --
-   --  The bound is written out for Magnitude's reason.  It comes from u64,
-   --  the widest type the kernel enables, and from the negation of it, so
-   --  a host that cannot represent it fails to build rather than silently
-   --  truncating.  A host width leaking in would be Long_Long_Integer.
+   --  The symmetric module folding range for operations up to 64 bits
+   --  [1940]. Integer_Value holds the sign and both words for wider
+   --  operations. The sign matters even for unsigned literal operands
+   --  in an expression such as `x: i32 = 1 - 2`.
    type Folded is range -(2 ** 64 - 1) .. 2 ** 64 - 1;
 
    --  A run of Folded values, in source order.  Used to carry an array
