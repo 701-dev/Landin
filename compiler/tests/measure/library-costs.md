@@ -835,6 +835,76 @@ on the Cortex-M0 and SiFive E emulators. The decoder image exceeded
 | Cortex-M0 | 16508 | 13728 | 3368 | 9856 | 7632 | 2672 |
 | RV32IMAC | 16548 | 13828 | 3524 | 9944 | 7784 | 2684 |
 
+## Compression on the Silesia corpus, 2026-12-24
+
+The corpora part of `scripts/library_costs.py` timed the tree of
+`7c1c423ed` on core 9 of the Cortex-X925 workstation, five runs a side,
+with the debug compiler building at `speed`. The wire part's compression
+operations ran on the tree of `ba569a753`, whose wire programs are the
+same. Every decoded result agreed with its reference. Every stream
+decoded back to its file, each checked whole by the decoder it was timed
+with. The runs are the
+[corpora run](library-runs/2026-12-24-corpora-arm64/report.md) and the
+[compression run](library-runs/2026-12-24-compression-arm64/report.md). The workstation's
+1-minute load stayed between 1.14 and 1.91 across the two runs and its
+15-minute load between 2.6 and 4, so absolute times may carry some of
+its other users' work. No x86-64
+pair was run. The earlier x86-64 figures came from a shared machine,
+and none of these is a dedicated machine's.
+
+Each cell gives microseconds per operation and megabytes per second of
+the file's own size. The decoders take zlib's level-6 stream of each
+file: 3,871,628, 687,991 and 6,045,111 bytes.
+
+| Decode | Landin | zlib 1.3.2 | zlib-ng 2.3.3 | libdeflate 1.25 | miniz 3.1.2 |
+|---|---:|---:|---:|---:|---:|
+| `dickens` | 57,705 (177) | 19,709 (517) | 11,950 (853) | 8,170 (1,248) | 19,357 (527) |
+| `xml` | 11,028 (485) | 4,017 (1,331) | 2,416 (2,212) | 1,524 (3,507) | 3,969 (1,347) |
+| `x-ray` | 104,209 (81) | 25,538 (332) | 18,554 (457) | 13,791 (614) | 22,074 (384) |
+
+| Fixed-code encode | Landin | zlib level 1 `Z_FIXED` | miniz level 1 `MZ_FIXED` |
+|---|---:|---:|---:|
+| `dickens` | 84,339 (121) | 75,765 (135) | 78,054 (131) |
+| `xml` | 19,945 (268) | 16,145 (331) | 22,253 (240) |
+| `x-ray` | 64,406 (132) | 99,314 (85) | 94,809 (89) |
+
+Decoding takes 2.75 to 4.08 times zlib's time and 2.78 to 4.72 times
+miniz's. The gap is widest on `x-ray`, whose stream compresses least, to
+71% of the file. On the server log's fixed codes it is 2.20 times
+zlib's. The fixed encoder is within 1.24 times zlib's on every file. It
+is faster on `x-ray`, where its output is 5% longer than zlib's.
+
+Each file's encoded length in bytes:
+
+| Encoder | `dickens` | `xml` | `x-ray` |
+|---|---:|---:|---:|
+| Landin, fixed codes | 6,991,740 | 1,414,576 | 7,759,274 |
+| zlib level 1 `Z_FIXED` | 5,877,663 | 1,143,454 | 7,366,548 |
+| miniz level 1 `MZ_FIXED` | 6,368,967 | 1,524,230 | 7,374,937 |
+| zlib level 1 | 4,585,612 | 965,242 | 6,033,926 |
+| zlib level 6 | 3,871,628 | 687,991 | 6,045,111 |
+| zlib level 9 | 3,854,729 | 658,899 | 6,045,032 |
+| zlib-ng level 1 | 6,023,619 | 1,183,173 | 7,872,339 |
+| zlib-ng level 6 | 3,895,405 | 681,859 | 6,281,064 |
+| libdeflate level 1 | 4,217,525 | 887,708 | 6,293,390 |
+| libdeflate level 6 | 3,859,436 | 684,405 | 5,998,438 |
+| libdeflate level 12 | 3,679,105 | 629,349 | 5,747,146 |
+
+Landin's fixed output is 1.05 to 1.24 times zlib's fixed level 1. It is
+1.29 to 1.52 times zlib's default level 1, and 1.28 to 2.06 times its
+level 6. Coming within 1.25 times level 1 needs dynamic Huffman codes in
+the encoder.
+
+The same session reran the wire part's six compression operations on
+the same tree. Landin took 5,974, 5,376, 176, 2.14, 2,082 and 118 µs for
+`deflate-encode`, `deflate-decode`, `deflate-stored`, `gzip-small`,
+`crc32` and `adler32`, against 6,111, 5,390, 175, 2.13, 2,078 and 119
+µs in the December 22 arm64 column above. That is within 1% except
+`deflate-encode`, 2.2% faster. zlib took 5,124, 2,443, 63.6, 0.804, 144
+and 271 µs, against 5,099, 2,437, 63.8, 0.803, 152 and 271. That is
+within 0.5% except `crc32`, 5.3% faster. The multiples moved by at most
+6%: `crc32` from 13.7 to 14.4 and `deflate-encode` from 1.20 to 1.17.
+
 ## SQLite integer reads, 2026-12-23
 
 The SQL part of `scripts/library_costs.py run --part sql --core 9`
