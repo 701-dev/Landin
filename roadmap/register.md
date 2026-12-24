@@ -76,7 +76,7 @@ Open:
 
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
-| [Q-1509 — What HMAC evidence should the shared ESP boards supply?](questions/Q-1509.md) | Use only public vectors and refusal checks. Leave all persistent key storage unchanged. | Whether the item can close without the dedicated HMAC comparison on provisioned boards. |
+| [Q-1510 — Which ESP boards receive the public HMAC test key?](questions/Q-1510.md) | No eFuse is burned, and R29.150 stays blocked with its comparisons and refusals committed. | The dedicated HMAC comparison and the close of R29.150. |
 
 Answered:
 
@@ -232,3 +232,4 @@ Answered:
 - [Q-1474 — May the display test use the RP2040 rig port?](questions/Q-1474.md)
 - [Q-1499 — Which CPU levels may select cryptographic instructions?](questions/Q-1499.md)
 - [Q-1500 — May the Hazard3 crypto timings use the shared rig?](questions/Q-1500.md)
+- [Q-1509 — What HMAC evidence should the shared ESP boards supply?](questions/Q-1509.md)
