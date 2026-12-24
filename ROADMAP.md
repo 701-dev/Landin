@@ -1304,7 +1304,7 @@ image size within 10 KiB more; every regex fixture unchanged.
 
 ### R22.128 — AEAD on 32-bit targets: bitsliced AES-CT32, CTMUL32 GHASH, ChaCha20-Poly1305
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
