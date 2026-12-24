@@ -597,6 +597,63 @@ include all three Cortex-M maps, the M0 verifier's observed stack peaks
 and the 67,844-byte M33 TLS client link. SR-2746 retains the broader
 image selection and reporting issues. Gate run 51084799576 passed.
 
+### R16.103 — 128-bit arithmetic fast and out of line, on every target
+
+Status: planned
+Depends on: none
+Review: required
+
+Every `u128` and `i128` quotient and remainder is a branchless
+128-iteration restoring loop that the lowering emits inline at each site,
+its values in frame slots, with no short path for a zero high word or a
+64-bit divisor; on arm64 it takes 84 to 166 times libgcc's time, and on
+32-bit targets each 64-bit step expands again, which is `SR-4715`'s
+flash. The product builds every 64-by-64 product from four 32-bit partial
+products and relies on the simplifier to recognise a high multiply,
+which the 9.4-times wide product suggests it does not. The product emits
+the high multiply directly on x86-64, arm64 and RV64; the divide becomes
+one shared routine a program, with a 64-by-64 path when both high words
+are zero, a 128-by-64 path and normalized long division otherwise, called
+out of line on every target, and on 32-bit targets the 128-bit multiply is
+shared too. `SR-4735`'s lowering refusal of an `i128` assignment from a
+narrower word is fixed with its fixtures. No constant-time caller may
+rely on the old divide's accidental timing.
+
+Exit evidence: on arm64 and x86-64, division and remainder within twice
+libgcc's time, the wrapped and wide products within 1.5 times GCC's and
+the checked `i128` product within 3 times; `SR-4735`'s fixtures passing;
+on Cortex-M0, `quotient`'s flash halved or better and the three
+`scaled-*` fixtures back on `cortex-m0` at `none/off`, `SR-4715`'s
+limits removed and the row closed; board records re-recorded where they
+move; every other size and time baseline held.
+
+### R16.104 — Hardware `f16`/`bf16` conversions, scalar and in loops
+
+Status: planned
+Depends on: none
+Review: required
+
+`numeric/reduced` widens `f16` by an integer decode with a normalizing
+loop for subnormals and narrows through an encode from `f64`, so
+narrowing takes 24.6 times and widening 5.0 times GCC's time on arm64,
+and `bf16` 1.7 to 2.3 times. The compiler gains a conversion between
+`f16` and `f32`, and from `f64` where the instruction set has one: arm64
+`fcvt`, with `fcvtl`/`fcvtn` in vector loops, and x86-64-v3's F16C
+`vcvtph2ps`/`vcvtps2ph`. Cortex-M0, RV32, RV64GC without Zfh and
+x86-64-v1/v2 keep the software path. A widened NaN takes the hardware's
+quieted value with its payload rather than the canonical positive quiet
+NaN, as the maintainer approved, and the decision is recorded in
+`spec.md`; narrowing still refuses an overflow the hardware would turn
+into an infinity, and on x86-64 only a source known to be a widened
+`f32` avoids double rounding. In the library, `bf16` narrows from `f32`
+directly and its widening loops vectorize as shifts.
+
+Exit evidence: the NaN decision in `spec.md`'s register with a fixture
+that pins it; on arm64 and x86-64-v3, narrowing within twice GCC's time
+and widening within 1.5 times, scalar and in a vector loop; the software
+path's results unchanged on the targets that keep it; firmware sizes
+unchanged and every other baseline held.
+
 ### R16 gate
 
 Standing invariant: every supported target, CPU feature level and
@@ -1160,6 +1217,156 @@ zero signature checks and the complete path triggers one. The PEM scan took 11.0
 6.08 times OpenSSL's preloaded lookup. The library and fixtures are
 unchanged. See [the focused comparison](compiler/tests/measure/library-costs.md#x509-parsing-and-refusals-on-december-23).
 Gate run 51380810551 passed.
+
+### R22.125 — `core/compress` dynamic-block inflate, CRC-32 and stored blocks; PNG's CRC
+
+Status: planned
+Depends on: none
+Review: required
+
+`core/compress`'s only fast loop is for fixed codes. Every dynamic block,
+which is every real zlib stream, decodes a symbol at a time through an
+8-bit primary table, a refill a byte at a time through results, a
+bit-by-bit walk for codes longer than 8 bits and byte-at-a-time match
+copies, so inflate takes 2.75 to 4.08 times zlib's time on the Silesia
+files and 7 times libdeflate's. CRC-32 is one table read a byte, 14.4
+times zlib's time; stored blocks are copied twice through the window; and
+`core/png` keeps its own bitwise CRC rather than calling
+`compress.crc32`. A dynamic-block loop takes a 64-bit bit buffer, an
+11-bit primary table with subtables, length and distance in one table
+read and word-wise match copies with an overlap case. CRC-32 is sliced
+eight bytes at a time, and Arm's CRC32 instructions and x86-64's
+carry-less folding go behind the library's CPU-level selection. Stored
+blocks copy straight to the sink when the window allows. PNG calls
+`compress.crc32`, unfilters a row at a time and copies no IDAT body when
+there is only one. Firmware keeps its small tables.
+
+Exit evidence: on x86-64 and arm64, inflate within twice zlib's time on
+the Silesia files, `crc32` within twice zlib's portably and within 1.2
+times with the instructions, stored blocks within 1.5 times and PNG
+decode within 2.5 times libspng's; firmware decoder flash not grown; the
+cross-read and refusal fixtures unchanged.
+
+### R22.126 — Curve25519 on 32-bit targets: field, squaring and verification
+
+Status: planned
+Depends on: none
+Review: required
+
+On Cortex-M0 and RV32, Ed25519 verification takes 30.4 and 102.7 times
+Monocypher's instructions, signing 20.0 and 58.7 times and X25519 4.5 and
+14.9 times, while flash is already within Monocypher's. The 32-bit field
+multiply splits every limb into 13-bit halves, 400 multiplies a field
+product, accumulates through an array and wipes its scratch on every
+call; squaring is a multiply, and addition and subtraction reduce after
+every operation. Firmware verification runs a constant-time 512-bit
+ladder for `[k]A` beside a 256-bit one for `[S]B`. The field takes `u64`
+accumulators of 32-bit limb products, keeping 16-bit halves on the M0
+only where a product needs them, a dedicated squaring, lazy carries and
+one wipe a scalar multiplication. Verification, whose inputs are public,
+becomes a variable-time double-scalar multiplication with `k` reduced
+mod L, as the maintainer approved; the result differs only for a
+mixed-order public key, and that cofactor rule is recorded in
+`spec.md`'s register. Signing on firmware takes a small comb within the
+flash budget. `SR-4736` can follow once `R16.103` has landed.
+
+Exit evidence: the cofactor decision in `spec.md`'s register with a
+mixed-order key fixture; on Cortex-M0 and RV32, verification within 5 and
+8 times Monocypher's instructions, signing within 4 and 6 times and
+X25519 within 2 and 3 times, flash within 1.3 times Monocypher's per
+primitive; signing and X25519 reviewed as constant-time; board records
+re-recorded where they move; the hosted figures measured again and
+stated.
+
+### R22.127 — `strings/regex` literal prefilters for UTF-8 and case-folded text
+
+Status: planned
+Depends on: none
+Review: required
+
+The regex prefilter skips to a literal's first byte. Every Cyrillic
+letter starts with one of two bytes and `(?i)` gives the first byte two
+cases, so on Russian and case-insensitive text the prefilter stops at
+nearly every other byte, gives way, and the search runs at the DFA's
+speed: 55.3 times Rust's time on a Russian literal, 17.7 to 19.2 on
+case-insensitive ones and 13.3 on a pattern with only a literal suffix.
+The prefilter takes each literal's rarest byte or pair by a byte
+frequency rank, searches for it with the existing vector scanner and
+verifies at its offset; a case-insensitive set uses a rare position with
+two or three variant bytes, and a small literal set packed-pair matching
+on the existing vector types. An inner or suffix literal is found first
+and the existing backward DFA runs to the match start.
+
+Exit evidence: on x86-64 and arm64, the literal and alternation rows
+within twice Rust's time, the capture row within 3 times and the part's
+geometric mean near twice Rust's, the mean against RE2 at 1.1 or better;
+image size within 10 KiB more; every regex fixture unchanged.
+
+### R22.128 — AEAD on 32-bit targets: bitsliced AES-CT32, CTMUL32 GHASH, ChaCha20-Poly1305
+
+Status: planned
+Depends on: none
+Review: required
+
+Off x86-64 and arm64, `core/gcm` computes each S-box by inversion and
+multiplies GHASH a bit at a time, so AES-GCM takes 17.9 times BearSSL's
+`aes_ct` instructions on Cortex-M0 and 17.3 times on RV32;
+ChaCha20-Poly1305 takes 5.9 and 5.7 times Monocypher's instructions and
+twice its flash. The bitsliced 64-bit path is ported to 32-bit planes,
+two blocks at a time, and GHASH takes a constant-time 32-bit
+multiplication. ChaCha20-Poly1305 is profiled on the M0, then keeps the
+ChaCha state in scalars and uses 26-bit Poly1305 limbs with 32-by-32-bit
+products. Hosted targets are unaffected.
+
+Exit evidence: on Cortex-M0 and RV32, AES-GCM within 2.5 times BearSSL's
+instructions and 1.3 times its flash, ChaCha20-Poly1305 within 2.5 times
+Monocypher's instructions and 1.3 times its flash; both reviewed as
+constant-time; the AEAD fixtures unchanged and board records re-recorded
+where they move.
+
+### R22.129 — `core/jpeg` transforms, Huffman and colour
+
+Status: planned
+Depends on: none
+Review: required
+
+JPEG decoding takes 13.6 to 13.8 times libjpeg-turbo's time without
+SIMD, and encoding 9.1 times with output 1.65 times as large at the same
+quantizer. The separable transform passes still multiply the full 8-by-8
+basis in `i64`, 1,024 multiplications a block; Huffman codes decode a bit
+at a time without a lookahead table; colour converts a pixel at a time
+in 64-bit products; and the encoder uses its own fixed Huffman tables.
+The item takes an integer IDCT and FDCT in 32-bit arithmetic, a 9-bit
+Huffman lookahead table, colour conversion through 16-bit fixed-point
+tables and the standard Huffman tables in the encoder. `R22.125` feeds
+PNG; this item keeps to JPEG.
+
+Exit evidence: on x86-64 and arm64, decoding within 3 times
+libjpeg-turbo's time without SIMD and encoding within 3 times, encoded
+bytes within 1.1 times at the same quantizer; pixel error against
+`JDCT_ISLOW` within the bounds the fixtures check today.
+
+### R22.130 — `core/mem` masked full-block fast path and `core/view` incremental iteration
+
+Status: planned
+Depends on: none
+Review: required
+
+`core/mem`'s `load_masked` and `store_masked` check the mask a lane at a
+time and then load or store a lane at a time, even for a block wholly
+inside the slice, and `core/view`'s `get` checks every coordinate and
+multiplies every stride for every element; masked kernels take 11.2 to
+13.5 times GCC's time at `-O2` and views 4.4 to 6.4 times the same loop
+on a slice. A block wholly in range takes one range check and a plain
+load or store, and the view's iteration helpers advance row offsets
+incrementally. The compiler's half, hoisting invariant checks, reducing
+strides and lowering a lane select to a blend, waits for what this
+leaves.
+
+Exit evidence: on x86-64 and arm64, the masked kernels within 3 times
+GCC's `-O2` time and views within twice a slice's; a fixture for a
+partial block at each slice edge; every view and masked fixture
+unchanged.
 
 ### R22 gate
 
