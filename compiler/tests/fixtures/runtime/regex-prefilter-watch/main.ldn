@@ -194,39 +194,48 @@ public main: () -> (code: i32) =
     end for
     return when not check(memory, "AB1q2", "[A-Z](?:[A-z]1q)?(1|2)",
                           regex.automatic)
+    return when not check(memory, "xABzw", "[A-Z](xABz|Bzw|z)",
+                          regex.automatic)
+    return when not check(memory, "xABzw", "[A-Z](xABz|Bzw|z)",
+                          regex.literal_prefilter)
+    return when not check(memory, "xABz", "[A-Z](xABz|z)", regex.automatic)
+    return when not check(memory, "xABz", "[A-Z](xABz|z)",
+                          regex.literal_prefilter)
     return when not check(memory, utf8_haystack, utf8_patterns[0],
                           regex.literal_prefilter)
     return when not check_captures(memory, utf8_haystack, utf8_patterns[7],
                                    regex.automatic)
     return when not check_captures(memory, utf8_haystack, utf8_patterns[7],
                                    regex.literal_prefilter)
-    --  Repeated failed reverse searches over a suffix pattern trip the
-    --  reverse-work guard and fall back to the forward DFA with the same
-    --  match as the Pike VM.
-    mut rev_buf: [2048]u8 = zeroed
-    mut pos: usize = 0
-    for rep in usize(0)..<20 do
-        _ = rep
-        for j in usize(0)..<80 do
-            rev_buf[pos] = u8('a')
-            inc pos
-            _ = j
-        end for
-        rev_buf[pos] = u8(' ')
-        inc pos
-        for b in text.bytes("Holmes") do
-            rev_buf[pos] = b
-            inc pos
-        end for
+    --  Overlapping failed reverse searches over a suffix pattern trip the
+    --  reverse-work guard and fall back to the forward DFA with linear work
+    --  and the same match as the Pike VM.
+    mut rev_buf: [303]u8 = zeroed
+    for j in usize(0)..<300 do
+        rev_buf[j] = u8('a')
     end for
-    for b in text.bytes("John Holmes") do
-        rev_buf[pos] = b
-        inc pos
-    end for
-    rev_haystack := text.from_bytes(rev_buf[0..<pos]) else begin
+    rev_buf[300] = u8('A')
+    rev_buf[301] = u8('a')
+    rev_buf[302] = u8('a')
+    rev_haystack := text.from_bytes(rev_buf) else begin
         return
     end
-    return when not check(memory, rev_haystack, utf8_patterns[7],
+    return when not check(memory, rev_haystack, "[A-Z][a-z]+a",
                           regex.automatic)
+    return when not check(memory, rev_haystack, "[A-Z][a-z]+a",
+                          regex.literal_prefilter)
+    mut guarded := regex.compile_with(
+        memory, "[A-Z][a-z]+a",
+        regex.with_engine(regex.defaults(), regex.literal_prefilter))
+        else begin
+            return
+        end
+    defer regex.release(guarded, memory)
+    found_rev := regex.find(guarded, rev_haystack) else begin
+        return
+    end
+    return when text.offset(found_rev.begins) <> 300
+      or text.offset(found_rev.ends) <> 303
+      or regex.work(guarded) > 8000
     code = 42
 end main

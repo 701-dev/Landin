@@ -478,7 +478,7 @@ search: (inout expression: regex, inout watch: prefilter_watch, bytes: []u8,
                 rev_work += expression.backward_dfa.work - bw
             end unchecked
             break when back == dfa_gave_up
-            if back == dfa_found then
+            if back == dfa_found and (earliest or width == 0 or b < ls) then
                 if earliest or width == 0 then
                     matched = true
                     return

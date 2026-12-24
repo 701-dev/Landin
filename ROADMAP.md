@@ -1314,19 +1314,21 @@ linear-time reverse-work guard and D2834's `literal_prefilter` watch
 rule (D7961); `regex-prefilter-watch` checks UTF-8, case-folded,
 multi-scalar fold, alternation, competing-start, overlapping-prefix,
 capture-slot, forced-suffix and reverse-work-guard patterns against the
-Pike VM. On arm64 (`library_costs.py`, 3 runs), the regex part
-geometric mean moved from 3.65× to 1.26× Rust (1.11× to 0.39× RE2),
-with 7 of 8 literal/alternation rows at 0.54×–1.52× Rust
-(`rebar-alternation-casei-ru` 3.31×), `rebar-capture-en` at 1.99× Rust,
-and `script-default` +9,664 B (+9.44 KiB). On x86-64 (`library_costs.py`,
-5 runs), the part geometric mean moved from 3.97× to 1.72× Rust (1.39×
-to 0.59× RE2), with `rebar-literal-casei-en` 0.93×,
+Pike VM. On arm64 (`library_costs.py`, 3 runs, measured before the compile-time
+and suffix-boundary review fixes, which leave the runtime scanners
+unchanged), the regex part geometric mean moved from 3.65× to 1.26×
+Rust (1.11× to 0.39× RE2), with 7 of 8 literal/alternation rows at
+0.54×–1.52× Rust (`rebar-alternation-casei-ru` 3.31×),
+`rebar-capture-en` at 1.99× Rust, and `script-default` +9,664 B
+(+9.44 KiB). On x86-64 (`library_costs.py`, 5 runs, same pre-review
+scanners), the part geometric mean moved from 3.97× to 1.72× Rust
+(1.39× to 0.59× RE2), with `rebar-literal-casei-en` 0.93×,
 `rebar-literal-casei-ru` 1.24× and `rebar-alternation-ru` 1.06×, while
 five AVX2-bounded rows exceed 2× (`rebar-literal-en` 3.96×,
 `rebar-literal-ru` 2.83×, `rebar-alternation-en` 2.38×,
 `rebar-alternation-casei-en` 2.99×, `rebar-alternation-casei-ru` 2.35×)
 and `rebar-capture-en` is 3.25× against 3×; x86-64 `script-default`
-allocated delta is +9,464 B (+9.24 KiB) after review cleanup. Proceeding
+allocated delta re-measured on the final tree is +9,503 B (+9.28 KiB). Proceeding
 on [Q-1531](roadmap/questions/Q-1531.md) option 1 with remaining AVX2
 exiting-loop (`D5159`), nibble-table alternation and inner-literal gaps
 recorded in [SR-4817](roadmap/register/SR-4817.md). All
