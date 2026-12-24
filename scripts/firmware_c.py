@@ -326,29 +326,50 @@ def toolchain_share(text: str) -> int:
     return total
 
 
+def archive_key(tools: Path, target: str, reference: dict) -> str:
+    """What a reference's static archive is built from: its pin, its
+    sources, include directories and definitions, the target's and every
+    compilation's flags and the compiler, so that a change to any of them
+    builds the archive again rather than reusing one built otherwise."""
+    spec = TARGETS[target]
+    inputs = {key: reference.get(key) for key in ("sha256", "sources", "include", "defines")}
+    inputs.update(flags=spec["flags"], c_flags=C_FLAGS, gcc=str(tools / spec["gcc"]),
+                  version=tool_version([tools / spec["gcc"], "--version"]))
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def library_archive(tools: Path, target: str, name: str, reference: dict, source: Path,
                     out: Path) -> Path:
     """Reference NAME's sources compiled for TARGET into one static
-    archive, so that each image links only the sections it uses."""
+    archive, so that each image links only the sections it uses.  The
+    archive's directory is named by archive_key, and it is built in a
+    directory of its own and renamed into place whole, so an interrupted
+    build leaves nothing a later run takes for an archive.  The run builds
+    each target's archives once, before any image (command_run)."""
     spec = TARGETS[target]
-    where = out / "libraries" / target / name
+    parent = out / "libraries" / target
+    where = parent / f"{name}-{archive_key(tools, target, reference)}"
     archive = where / f"lib{name}.a"
-    if archive.exists():
+    if archive.is_file():
         return archive
-    where.mkdir(parents=True, exist_ok=True)
-    gcc = tools / spec["gcc"]
-    objects = []
-    sources = [one for pattern in reference["sources"] for one in expand(source, pattern)]
-    flags = library_flags(reference, source)
-    for index, one in enumerate(sources):
-        obj = where / f"{index:03d}-{one.stem}.o"
-        run([gcc, *spec["flags"], *C_FLAGS, *flags, "-c", one, "-o", obj],
-            what=f"{name} for {target}")
-        objects.append(obj)
-    ar = gcc.with_name(gcc.name.replace("-gcc", "-ar"))
-    partial = archive.with_suffix(".part")
-    run([ar, "rcs", partial, *objects], what=f"{name} archive for {target}")
-    partial.replace(archive)
+    parent.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix=f".{name}-", dir=parent))
+    try:
+        gcc = tools / spec["gcc"]
+        objects = []
+        sources = [one for pattern in reference["sources"] for one in expand(source, pattern)]
+        flags = library_flags(reference, source)
+        for index, one in enumerate(sources):
+            obj = scratch / f"{index:03d}-{one.stem}.o"
+            run([gcc, *spec["flags"], *C_FLAGS, *flags, "-c", one, "-o", obj],
+                what=f"{name} for {target}")
+            objects.append(obj)
+        ar = gcc.with_name(gcc.name.replace("-gcc", "-ar"))
+        run([ar, "rcs", scratch / archive.name, *objects], what=f"{name} archive for {target}")
+        shutil.rmtree(where, ignore_errors=True)
+        scratch.replace(where)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
     return archive
 
 
@@ -358,7 +379,9 @@ def library_flags(reference: dict, source: Path) -> list[str]:
 
 
 def build_c(tools: Path, target: str, workload: dict, choice: dict, sources: dict,
-            out: Path) -> Path:
+            out: Path, archives: dict) -> Path:
+    """The C image of WORKLOAD's CHOICE, linked with the reference's
+    archive from ARCHIVES, by (target, library), as command_run built it."""
     spec = TARGETS[target]
     image = out / "images" / f"{workload['name']}-{choice['library'] or 'none'}-c-{target}"
     image.parent.mkdir(parents=True, exist_ok=True)
@@ -368,7 +391,9 @@ def build_c(tools: Path, target: str, workload: dict, choice: dict, sources: dic
         name = choice["library"]
         reference = references()[name]
         if reference["sources"]:
-            linked = [library_archive(tools, target, name, reference, sources[name], out)]
+            built = archives.get((target, name))
+            require(isinstance(built, Path), f"{name} for {target} was not built: {built}")
+            linked = [built]
         flags = library_flags(reference, sources[name])
     run([tools / spec["gcc"], *spec["flags"], *C_FLAGS, *flags, *C_LINK,
          f"-Wl,-Map={image}.map", "-T", HERE / "c" / spec["script"], HERE / "c" / spec["start"], HERE / "c/bench.c",
@@ -607,6 +632,20 @@ def command_run(args) -> int:
     known = references()
     sources = {name: fetch(name, known[name], cache) for name in libraries}
     figures, failures, details = {}, {}, {}
+    #  Each reference's archive for each target once, before any image:
+    #  images of one reference sharing a build would race on its files.
+    pairs = sorted({(target, c["library"]) for w in chosen for c in w["c"]
+                    for target in args.target
+                    if c["library"] and known[c["library"]]["sources"]})
+    archives = {}
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        built = {pool.submit(library_archive, tools, target, name, known[name],
+                             sources[name], out): (target, name) for target, name in pairs}
+        for future in concurrent.futures.as_completed(built):
+            try:
+                archives[built[future]] = future.result()
+            except Failure as error:
+                archives[built[future]] = str(error).splitlines()[0]
 
     def one(unit):
         workload, target, side, choice = unit
@@ -618,7 +657,7 @@ def command_run(args) -> int:
                                          Path(args.library) if args.library else None)
             stop = LANDIN_STOP
         else:
-            image, report = build_c(tools, target, workload, choice, sources, out), {}
+            image, report = build_c(tools, target, workload, choice, sources, out, archives), {}
             stop = C_STOP
         work = out / "runs" / image.name
         figure = measured(tools, target, image, stop, work, workload["digest"], what)
@@ -718,9 +757,10 @@ def report(result: dict) -> str:
                                  f" | not measured: {problem} | | | | | | |")
                     continue
                 over = "" if mine["fits_reference_flash"] else " (over 32 KiB)"
+                theirs_over = "" if theirs["fits_reference_flash"] else " (over 32 KiB)"
                 lines.append(
                     f"| {row['tier']} | `{row['name']}` | {theirs['reference']}"
-                    f" | {cell(mine['flash_net'])}{over} | {cell(theirs['flash_net'])}"
+                    f" | {cell(mine['flash_net'])}{over} | {cell(theirs['flash_net'])}{theirs_over}"
                     f" | {cell(theirs.get('toolchain_flash'))} | {cell(theirs['flash_ratio'])} | {cell(mine['instructions_net'])}"
                     f" | {cell(theirs['instructions_net'])} | {cell(theirs['instructions_ratio'])} |")
         lines.append("")

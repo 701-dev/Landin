@@ -6,6 +6,7 @@
  *  ships no libnosys, so these stand in for it; an image that calls none
  *  links none of them. */
 #include <errno.h>
+#include <stdint.h>
 #include <sys/stat.h>
 
 #undef errno
@@ -19,17 +20,27 @@ int _read(int file, char *buffer, int size) { (void)file; (void)buffer; (void)si
 int _write(int file, const char *buffer, int size) { (void)file; (void)buffer; (void)size; errno = EBADF; return -1; }
 
 extern char __heap_start[], __stack_top[];
-static char *heap_end = __heap_start;
+static uintptr_t heap_end;
 
+/*  Addresses as integers: the heap's bounds come from two linker
+ *  symbols, and pointers into distinct objects may not be compared or
+ *  subtracted.  The heap neither shrinks below its start nor grows into
+ *  the 2 KiB below the stack's top. */
 void *_sbrk(int increment)
 {
-    char *previous = heap_end;
-    if (increment > __stack_top - 2048 - heap_end) {
+    uintptr_t start = (uintptr_t)__heap_start;
+    uintptr_t limit = (uintptr_t)__stack_top - 2048;
+    if (heap_end == 0)
+        heap_end = start;
+    uintptr_t previous = heap_end;
+    uintptr_t change = (uintptr_t)(intptr_t)increment;
+    if (increment >= 0 ? previous > limit || change > limit - previous
+                       : 0u - change > previous - start) {
         errno = ENOMEM;
         return (void *)-1;
     }
-    heap_end += increment;
-    return previous;
+    heap_end = previous + change;
+    return (void *)previous;
 }
 
 int _kill(int pid, int signal) { (void)pid; (void)signal; errno = EINVAL; return -1; }

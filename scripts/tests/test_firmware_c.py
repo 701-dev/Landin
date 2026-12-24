@@ -1,6 +1,7 @@
 """firmware_c.py's fetching, its startup subtraction, its report and its inputs."""
 
 import hashlib
+import http.client
 import io
 import json
 import struct
@@ -9,6 +10,7 @@ import tarfile
 import tempfile
 import unittest
 import urllib.error
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -114,6 +116,20 @@ class Fetching(unittest.TestCase):
         self.assertIn("lib", str(raised.exception))
         self.assertFalse(any((self.cache / "downloads").iterdir()))
 
+    def test_a_response_cut_short_fails_cleanly_and_keeps_no_partial_file(self):
+        class Short(Response):
+            def read(self, *args):
+                raise http.client.IncompleteRead(b"x", 10)
+
+        def opener(url, timeout=None):
+            return Short(GOOD)
+        with self.assertRaises(firmware_c.Failure) as raised:
+            firmware_c.fetch("lib", reference(), self.cache, opener, sleep=lambda _: None)
+        self.assertIn("IncompleteRead", str(raised.exception))
+        self.assertEqual(list((self.cache / "downloads").iterdir()), [])
+        root = firmware_c.fetch("lib", reference(), self.cache, opener_of(GOOD))
+        self.assertTrue((root / "src/lib.c").is_file())
+
     def test_a_transient_failure_is_retried(self):
         opener = opener_of(http_error(503), GOOD)
         firmware_c.fetch("lib", reference(), self.cache, opener, sleep=lambda _: None)
@@ -207,6 +223,41 @@ class Subtraction(unittest.TestCase):
             firmware_c.count = original
 
 
+class Archives(unittest.TestCase):
+    def test_an_archive_is_built_once_and_again_when_what_builds_it_changes(self):
+        out = Path(tempfile.mkdtemp())
+        source = out / "src"
+        source.mkdir()
+        (source / "a.c").write_text("int a;\n")
+        commands = []
+
+        def run(command, cwd=None, what=""):
+            commands.append(command)
+            Path(command[command.index("-o") + 1] if "-o" in command
+                 else command[2]).write_bytes(b"x")
+        lib = reference(sources=["a.c"], include=[])
+        with mock.patch.object(firmware_c, "run", run), \
+                mock.patch.object(firmware_c, "tool_version", lambda command: "gcc 1"):
+            first = firmware_c.library_archive(out, "rv32", "lib", lib, source, out)
+            again = firmware_c.library_archive(out, "rv32", "lib", lib, source, out)
+            self.assertEqual((first, len(commands)), (again, 2))
+            other = firmware_c.library_archive(out, "rv32", "lib", {**lib, "defines": ["X"]},
+                                               source, out)
+        self.assertNotEqual(other.parent, first.parent)
+        self.assertEqual(len(commands), 4)
+        self.assertEqual(sorted(p.name for p in (out / "libraries/rv32").iterdir()),
+                         sorted([first.parent.name, other.parent.name]))
+
+    def test_a_c_image_needs_its_archive_built_beforehand(self):
+        choice = {"library": "bearssl", "driver": "sha256.c", "what": "BearSSL"}
+        with mock.patch.object(firmware_c, "run", lambda *a, **k: None):
+            with self.assertRaises(firmware_c.Failure) as raised:
+                firmware_c.build_c(Path("/tools"), "rv32", {"name": "sha256"}, choice,
+                                   {"bearssl": Path("/src")}, Path(tempfile.mkdtemp()),
+                                   {("rv32", "bearssl"): "bearssl for rv32 failed: x"})
+        self.assertIn("was not built: bearssl for rv32 failed", str(raised.exception))
+
+
 def elf(segments) -> bytes:
     """A 32-bit little-endian ELF header with SEGMENTS, (type, filesz, memsz)."""
     header = bytearray(52)
@@ -283,6 +334,11 @@ class Report(unittest.TestCase):
         self.assertIn("| T2 | `hash` | One 1.0 | 4,000 | 2,000 | 300 | 2.00 | 10,000 | 5,000"
                       " | 2.00 |", text)
         self.assertIn("| T2 | `hash` | Two 2.0 | not measured: did not link |", text)
+        over = result()
+        over["workloads"][0]["targets"]["rv32"]["references"]["two"] = firmware_c.net(
+            figure(40100, 2040), figure(100, 40)) | {"reference": "Two 2.0", "flash_ratio": 0.1,
+                                                     "instructions_ratio": 5.0}
+        self.assertIn("| Two 2.0 | 4,000 | 40,000 (over 32 KiB) |", firmware_c.report(over))
         self.assertIn("- hash rv32 c two: did not link", text)
 
     def test_report_writes_the_markdown_again_from_results(self):
