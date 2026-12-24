@@ -1,6 +1,7 @@
 """library_costs.py's part descriptions, its comparisons and its ranked list."""
 
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -255,9 +256,6 @@ class SystemCosts(unittest.TestCase):
         self.assertNotIn("What the system does", library_costs.report([run]))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class Pictures(unittest.TestCase):
     """picture_inputs and the fetch beneath it, offline: a URL the test
@@ -336,6 +334,17 @@ class Pictures(unittest.TestCase):
         self.assertEqual(kept.read_bytes(), self.IMAGE)
         self.assertEqual(self.prepared, [self.IMAGE, self.IMAGE])
 
+    def test_http_refusals_and_network_errors_are_refused_cleanly(self):
+        import urllib.error
+        for error in (urllib.error.HTTPError(self.URL, 404, "Not Found", {}, None),
+                      urllib.error.URLError("name resolution failed"),
+                      TimeoutError("timed out"), http.client.IncompleteRead(b"")):
+            with self.subTest(error=type(error).__name__), \
+                    mock.patch.object(benchmarks.urllib.request, "urlopen", side_effect=error):
+                with self.assertRaisesRegex(library_costs.Failure, "could not fetch " + self.URL):
+                    self.inputs()
+        self.assertEqual(self.prepared, [])
+
     def test_pixels_unlike_their_pin_are_refused(self):
         self.pixels = self.pixels[:-1] + b"\xff"
         with self.assertRaisesRegex(library_costs.Failure, "decodes to pixels"):
@@ -353,3 +362,7 @@ class Pictures(unittest.TestCase):
                          (None, {}))
         with self.assertRaises(library_costs.Failure):
             library_costs.image_files({"name": "y", "files": ["{stem}"]}, {}, None)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -33,7 +33,10 @@
  * encoding; the last rep's total encoded bytes for PNG and JPEG encoding,
  * which differ between encoders by design; and the largest mean squared
  * error of the last rep against the check, in thousandths, for JPEG
- * decoding.
+ * decoding.  Those three also print `OP-checksum` and the checksum over
+ * every rep's output, so no rep's work goes unobserved.  Before the last
+ * rep every output buffer is overwritten, so the check reads only what
+ * that rep wrote.
  */
 
 #include <setjmp.h>
@@ -195,7 +198,8 @@ static const int png_colors[5] = {0, PNG_COLOR_TYPE_GRAY, PNG_COLOR_TYPE_GRAY_AL
 static int libpng_decode(const uint8_t *data, size_t n, picture *out, int prepare) {
     png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
     png_infop info = png_create_info_struct(png);
-    png_bytep *rows = NULL;
+    /* Assigned after setjmp and freed after a longjmp: volatile (C11 7.13.2.1). */
+    png_bytep *volatile rows = NULL;
     if (setjmp(png_jmpbuf(png))) {
         png_destroy_read_struct(&png, &info, NULL);
         free(rows);
@@ -311,6 +315,8 @@ static int turbo_decode(const uint8_t *data, size_t n, picture *out, int fancy) 
     if (!decoder_made) {
         decoder.err = jpeg_std_error(&decoder_trap.base);
         decoder_trap.base.error_exit = jpeg_fail;
+        /* The handler jumps, so its target exists before the first call. */
+        if (setjmp(decoder_trap.back)) die("libjpeg-turbo could not make a decompressor");
         jpeg_create_decompress(&decoder);
         decoder_made = 1;
     }
@@ -347,6 +353,7 @@ static void turbo_encode(const picture *p, buffer *out, int quality, int sample)
     if (!encoder_made) {
         encoder.err = jpeg_std_error(&encoder_trap.base);
         encoder_trap.base.error_exit = jpeg_fail;
+        if (setjmp(encoder_trap.back)) die("libjpeg-turbo could not make a compressor");
         jpeg_create_compress(&encoder);
         encoder_made = 1;
     }
@@ -456,7 +463,7 @@ static void step(int which, enum coder coder, work *w, uint64_t *hash) {
         } else {
             ok = turbo_decode(w->encoded, w->encoded_n, &w->got, 0);
         }
-        if (ok && kind == PNG_DECODE)
+        if (ok)
             fold_sparse(hash, coder == STB ? w->made : w->got.pixels, picture_size(&w->got), 4096);
     } else {
         w->out.used = 0;
@@ -477,7 +484,7 @@ static void step(int which, enum coder coder, work *w, uint64_t *hash) {
             turbo_encode(&w->plain, &w->out, 0, 1);
         }
         ok = w->out.used > 0;
-        fold_u64(hash, w->out.used);
+        if (ok) fold_sparse(hash, w->out.data, w->out.used, 4096);
     }
     if (!ok) die("a library refused an input");
 }
@@ -529,7 +536,8 @@ static picture blank(const picture *like) {
     return p;
 }
 
-static uint64_t run(int which, enum coder coder, long reps, char **files, int count) {
+static uint64_t run(int which, enum coder coder, long reps, char **files, int count,
+                    uint64_t *checksum) {
     enum kind kind = operations[which].kind;
     size_t group = group_size(kind);
     if (count == 0 || count % group != 0) die("wrong number of files");
@@ -550,12 +558,15 @@ static uint64_t run(int which, enum coder coder, long reps, char **files, int co
         w->got = blank(&w->plain);
     }
     uint64_t hash = FNV_OFFSET, ignored = FNV_OFFSET;
+    *checksum = 0;
     for (size_t i = 0; i < images; i++) step(which, coder, &ws[i], &ignored);
     for (long rep = 0; rep < reps; rep++) {
         /* The output the check reads is the last rep's own. */
         if (rep == reps - 1)
-            for (size_t i = 0; i < images; i++)
+            for (size_t i = 0; i < images; i++) {
                 memset(ws[i].got.pixels, 0xa5, picture_size(&ws[i].got));
+                if (ws[i].out.data) memset(ws[i].out.data, 0xa5, ws[i].out.room);
+            }
         for (size_t i = 0; i < images; i++) step(which, coder, &ws[i], &hash);
     }
     uint64_t figure = 0;
@@ -573,6 +584,7 @@ static uint64_t run(int which, enum coder coder, long reps, char **files, int co
         free(ws[i].made);
     }
     free(ws);
+    *checksum = hash;
     if (kind == PNG_ENCODE || kind == JPEG_ENCODE || kind == JPEG_DECODE) return figure;
     return hash;
 }
@@ -709,9 +721,11 @@ static void oracle(void) {
         step((int)which, which < 4 ? QOIH : kind == PNG_DECODE || kind == PNG_ENCODE ? SPNG : TURBO,
              &w, &hash);
         uint64_t figure = check((int)which, kind == JPEG_DECODE ? TURBO : SPNG, &w);
+        int figured = kind == PNG_ENCODE || kind == JPEG_ENCODE || kind == JPEG_DECODE;
         printf("%s %llu\n", operations[which].name,
-               (unsigned long long)(kind == PNG_ENCODE || kind == JPEG_ENCODE
-                                    || kind == JPEG_DECODE ? figure : hash));
+               (unsigned long long)(figured ? figure : hash));
+        if (figured)
+            printf("%s-checksum %llu\n", operations[which].name, (unsigned long long)hash);
         free(w.encoded);
         free(w.plain.pixels);
         free(w.fancy.pixels);
@@ -721,6 +735,13 @@ static void oracle(void) {
     }
 }
 
+static void clear_simd_settings(void) {
+    static const char *names[] = {"JSIMD_FORCENONE", "JSIMD_FORCENEON", "JSIMD_FORCESSE2",
+                                  "JSIMD_FORCEAVX2", "JSIMD_NOHUFFENC", "JSIMD_FASTLD3",
+                                  "JSIMD_FASTST3"};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) unsetenv(names[i]);
+}
+
 int main(int argc, char **argv) {
     if (argc == 1) {
         oracle();
@@ -728,6 +749,8 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[1], "prepare") == 0) {
         if (argc != 5) die("usage: images prepare KODAK.png DIR STEM");
+        clear_simd_settings();
+        setenv("JSIMD_FORCENONE", "1", 1);
         return prepare(argv[2], argv[3], argv[4]);
     }
     if (argc < 3) die("usage: images OP REPS FILE...");
@@ -752,7 +775,9 @@ int main(int argc, char **argv) {
     } else {
         die("no such reference");
     }
-    /* libjpeg-turbo reads this once, at its first call. */
+    /* libjpeg-turbo reads these once, at its first call: no inherited
+     * setting may choose its kernels, and the primary line runs its C. */
+    clear_simd_settings();
     if (coder == TURBO) setenv("JSIMD_FORCENONE", "1", 1);
     if (kind >= PNG_ENCODE) {
         stbi_write_png_compression_level = 1;
@@ -760,7 +785,10 @@ int main(int argc, char **argv) {
     }
     long reps = strtol(argv[2], NULL, 10);
     if (reps < 0) die("bad REPS");
-    uint64_t result = run(which, coder, reps, argv + 3, argc - 3);
+    uint64_t checksum;
+    uint64_t result = run(which, coder, reps, argv + 3, argc - 3, &checksum);
     printf("%s %llu\n", argv[1], (unsigned long long)result);
+    if (kind == PNG_ENCODE || kind >= JPEG_DECODE)
+        printf("%s-checksum %llu\n", argv[1], (unsigned long long)checksum);
     return 0;
 }

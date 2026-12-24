@@ -22,7 +22,7 @@
   "env": {}
  },
  "inputs": "four images of the Kodak suite, fetched by URL and checked by SHA-256 before and, as 8-bit RGB pixels, after decoding; the reference program, with libjpeg-turbo's SIMD off, makes of each a gray (BT.601 luma) and an RGBA (alpha falling in steps from the centre) image, qoi.h's QOI and libpng's default PNG of each, libjpeg-turbo's quality 90 4:4:4 and 4:2:0 JPEGs and their JDCT_ISLOW decodings, all recorded by SHA-256; the oracle uses a 37 by 23 image of ramps with a noisy band",
- "checksum": "FNV-1a 64 over every rep's output, its length and every 4096th byte, for QOI and PNG decoding and QOI encoding; otherwise a figure of the last rep, which the operation names; each program checks the last rep's whole output after the reps and exits nonzero when it is wrong",
+ "checksum": "FNV-1a 64 over every rep's output, its length and every 4096th byte, printed as the result for QOI and PNG decoding and QOI encoding; otherwise the result is a figure of the last rep, which the operation names, and the checksum follows on a line `OP-checksum`; before the last rep every output buffer is overwritten, and each program checks the last rep's whole output after the reps and exits nonzero when it is wrong",
  "files": {
   "kodim01.png": {
    "url": "https://r0k.us/graphics/kodak/kodak/kodim01.png",

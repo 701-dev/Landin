@@ -26,7 +26,10 @@
 --  decoding, QOI encoding), the last rep's total encoded bytes (PNG and
 --  JPEG encoding, which differ from the C encoders' by design), or the
 --  largest mean squared error of the last rep against its pixel file in
---  thousandths (JPEG decoding).
+--  thousandths (JPEG decoding); those three also print `OP-checksum` and
+--  the checksum over every rep's output, so no rep's work goes
+--  unobserved.  Before the last rep every output buffer is overwritten,
+--  so the check reads only what that rep wrote.
 
 import core/cmp
 import core/io
@@ -280,7 +283,7 @@ end zero_bytes
 --  Operation WHICH, REPS times over every image; SMALL takes the made
 --  image, and otherwise the files the arguments from the third name.
 run: (host: blocking.host, memory: memory_of, which: usize, small: bool,
-      reps: usize) -> (result: u64) ! ... =
+      reps: usize, inout checksum: u64) -> (result: u64) ! ... =
     kind := kinds[which]
     mut set: images = zeroed
     set.channels = channels_of[which]
@@ -355,11 +358,11 @@ run: (host: blocking.host, memory: memory_of, which: usize, small: bool,
                                out_all[out_at[k]..<out_at[k] + size * 5 + 4096], work)
     end for
     result = fnv_offset
-    mut ignored: u64 = fnv_offset
     for rep in usize(0)..<reps do
         --  The output the check reads is the last rep's own.
         if rep == reps - 1 then
             for i in usize(0)..<lenof got_all do got_all[i] = 0xa5 end for
+            for i in usize(0)..<lenof out_all do out_all[i] = 0xa5 end for
         end if
         for k in usize(0)..<set.count do
             size := size_of(set, k)
@@ -368,12 +371,10 @@ run: (host: blocking.host, memory: memory_of, which: usize, small: bool,
                                    encoded[set.encoded_at[k]..<set.encoded_at[k] + set.encoded_n[k]],
                                    plain[set.plain_at[k]..<set.plain_at[k] + size], got,
                                    out_all[out_at[k]..<out_at[k] + size * 5 + 4096], work)
-            if kind == 0 or kind == 2 then
+            if kind == 0 or kind == 2 or kind == 4 then
                 fold_sparse(result, got)
-            elsif kind == 1 then
-                fold_sparse(result, out_all[out_at[k]..<out_at[k] + out_n[k]])
             else
-                fold_u64(ignored, u64(out_n[k]))
+                fold_sparse(result, out_all[out_at[k]..<out_at[k] + out_n[k]])
             end if
         end for
     end for
@@ -391,14 +392,15 @@ run: (host: blocking.host, memory: memory_of, which: usize, small: bool,
             figure += found
         end if
     end for
+    checksum = result
     if kind >= 3 then result = figure end if
 end run
 
-report: (host: blocking.host, name: []u8, checksum: u64)
+report: (host: blocking.host, name: []u8, suffix: []u8, checksum: u64)
         -> none ! io.io_failed | mem.out_of_memory | text.invalid_format =
     mut storage: [128]u8 = zeroed
     mut line := text.over(storage)
-    try text.format(line, "{} {}\n", [any(addr name), any(addr checksum)])
+    try text.format(line, "{}{} {}\n", [any(addr name), any(addr suffix), any(addr checksum)])
     try io.write(host, io.out(host), text.used(line))
 end report
 
@@ -407,7 +409,9 @@ measure: (host: blocking.host) -> none ! ... =
     asked := io.argument(host, 0) else (problem)
         _ = problem
         for which in usize(0)..<lenof names do
-            try report(host, names[which], try run(host, memory, which, true, 1))
+            mut checksum: u64 = 0
+            try report(host, names[which], "", try run(host, memory, which, true, 1, checksum))
+            if kinds[which] >= 3 then try report(host, names[which], "-checksum", checksum) end if
         end for
         return
     end
@@ -415,7 +419,9 @@ measure: (host: blocking.host) -> none ! ... =
     reps: usize = try text.parse_usize(text.os_string_bytes(try io.argument(host, 1)))
     for which in usize(0)..<lenof names do
         if same(operation, names[which]) then
-            try report(host, names[which], try run(host, memory, which, false, reps))
+            mut checksum: u64 = 0
+            try report(host, names[which], "", try run(host, memory, which, false, reps, checksum))
+            if kinds[which] >= 3 then try report(host, names[which], "-checksum", checksum) end if
             return
         end if
     end for

@@ -576,7 +576,11 @@ exits nonzero, which fails the run. QOI and PNG decoding and QOI
 encoding fold every rep's output into a checksum that must agree. JPEG
 decoding prints the largest error, which the comparison `bound 6502`
 holds on both sides. PNG and JPEG encoding print the bytes written, which
-differ by design and are not compared.
+differ by design and are not compared; each encoder's output must pass
+its round trip instead. These three also print a line `OP-checksum`
+with the checksum over every rep's output, so every rep's work is
+observed. Before the last rep each program overwrites every output
+buffer, so the check reads only what that rep wrote.
 
 qoi.h is QOI's reference. libspng is the primary PNG reference, with
 libpng and stb_image or stb_image_write as `OP@libpng` and `OP@stb`. PNG

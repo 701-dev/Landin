@@ -57,6 +57,7 @@ from __future__ import annotations
 import argparse
 from decimal import Decimal, InvalidOperation
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -435,6 +436,11 @@ def picture_inputs(part: dict, reference: Path, images: Path) -> tuple[Path | No
         except benchmarks.Failure as refused:
             #  A refused download is this run's failure, reported as one.
             raise Failure(str(refused)) from None
+        except (OSError, http.client.HTTPException) as failed:
+            #  An HTTP refusal (urllib's HTTPError), a network error or a
+            #  timeout, all OSErrors but a broken response.
+            url = part["files"][pin["file"]]["url"]
+            raise Failure(f"could not fetch {url}: {failed}") from None
         done = subprocess.run([str(reference), "prepare", str(source), str(made), stem],
                               capture_output=True, text=True,
                               env={**os.environ, "LC_ALL": "C", "JSIMD_FORCENONE": "1"})
