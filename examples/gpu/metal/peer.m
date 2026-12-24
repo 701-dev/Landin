@@ -37,6 +37,10 @@ uint32_t inspect_buffer(uintptr_t buffer) {
 int main(void) {
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        if (!device) {
+            fputs("Metal built, no default device for execution\n", stderr);
+            return 77;
+        }
         __attribute__((objc_precise_lifetime)) id<MTLCommandQueue> queue = [device newCommandQueue];
         if (!queue) return 1;
         printf("Metal %s\n", device.name.UTF8String);

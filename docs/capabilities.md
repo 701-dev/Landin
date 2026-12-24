@@ -1320,6 +1320,8 @@ module, and no `core` module is in an import cycle or reaches half of
   modes with headless output. Its [Worker adapter](../examples/window/README.md#worker-graphics)
   draws opaque RGBA8 frames with WebGPU or WebGL 2, falls back to
   Canvas 2D and repaints after context loss. Only WebGPU exposes compute.
+  The [coverage matrix](../examples/gpu/README.md#graphics-and-compute-coverage)
+  separates compilation, software runs and physical acceleration by target.
   The optional [GPU examples](../examples/gpu/README.md) draw and read back
   an offscreen textured quad on Linux x86-64 through wgpu-native and Vulkan.
   A clipped tile draws to both a resizable surface and a capture on
