@@ -4133,13 +4133,21 @@ and empty axes, and refuse escaping views and overflowing offsets.
 
 ### R34.70 — Destructuring and matching
 
-Status: active
+Status: complete
 Depends on: R34.10
 
 Extend existing field bindings and variant matches to nested patterns.
 
 Exit evidence: check single evaluation, exhaustive coverage, redundant
 arms, payload mutation and consumption on each control-flow path.
+
+Done: D7739 extends field bindings and case arms to nested patterns.
+The fixtures check one evaluation, copies of mutable results, disjoint
+and exhaustive tag paths, payload writes and consumption on each path.
+They distinguish independent siblings from live aliases and preserve
+D134's computed copy. Repeated fields and names are refused. A result
+binding named `from` now gets the keyword diagnostic and a usable name
+(SR-3849).
 
 ### R34.80 — Variants and optional values
 
