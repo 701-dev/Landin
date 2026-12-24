@@ -586,6 +586,44 @@ block every rep reuses, is spread over R in these as in the time (D5380).
 `--no-calls` leaves strace out; strace is the host's, or nixpkgs' where the
 host has none.
 
+The regex part, `--part regex`, times `strings/regex` against the Rust
+`regex` crate, whose syntax and leftmost-first meaning it follows, so
+the crate is its primary reference. `regex.rs` is built by cargo with
+nixpkgs' rustc and cargo, at opt-level 3 with one codegen unit and
+`-C target-cpu=native`, from the pinned `regex.lock`: `--locked` refuses
+any other crate, and cargo checks each crate's checksum against the lock.
+The crates come from crates.io into the input cache, or from that cache
+alone when `CARGO_NET_OFFLINE=true`. RE2, PCRE2 with its JIT off and PCRE2
+with its JIT on answer the same operations from `regex.cc` as `OP@re2`,
+`OP@pcre2` and `OP@pcre2-jit`. The interpreter is the fair comparison of
+one matcher with another, and the JIT is the ceiling. The part's
+geometric mean is Landin's against Rust's alone. It has the text part's
+seven regex operations on the same inputs, and a portable subset of
+rebar's curated rows, the Rust crate's own benchmark harness, with its
+patterns and Unicode settings. These are the literal and literal
+alternation rows in English and Russian, case-sensitive and not, the
+`all-english` and `all-russian` words, `letters-ru`'s `\p{L}{8,13}`, and
+a two-group capture walk. They run on a mebibyte of English or Russian
+prose made by splitmix64, not on rebar's OpenSubtitles samples. A name
+from rebar's patterns comes up about once in 256 tokens. Rust and
+`strings/regex` take the English rows with Unicode off, `(?-u)`, as rebar
+does. RE2 has no such flag, and its `\w` and `\b` are always ASCII, so it
+runs `all-russian` as a class of letters, marks, digits and connectors.
+That class finds the same words in this text. PCRE2 takes Unicode's
+classes, `PCRE2_UCP`, for the Russian rows alone. Every program folds
+each rep's whole result. For a search that is the count of matches and
+the sums of where they begin and end; for a capture walk, each group's.
+For a replacement it is the text's length and every sixteenth byte, and
+the last rep's every byte. The four engines must agree exactly at the
+small size and at the stated one. The part's Landin program lives beside
+the SQL driver's, outside the gate's fixtures, so no size baseline moves
+with it. Its run also records the bytes of `regex_size.rs`, the Rust
+counterpart of the script size program, built at opt-level `s` with
+link-time optimization and `panic = "abort"`, with the crate's default
+features and with `default-features = false` and `std` alone. The Rust
+figure leaves out the C library, which the Rust program links
+dynamically.
+
 [`compiler/tests/measure/library-costs.md`](../compiler/tests/measure/library-costs.md)
 is the ranked list: each part's operations by their multiple of the
 reference's time, from a recorded run on a dedicated machine and one on

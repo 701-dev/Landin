@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: the library's regex part measured: strings/regex compiling the log patterns and searching a server log, DNA and Greek words as the text part does, and a portable subset of rebar's patterns (literals, alternations, words, a bounded Unicode class, captures) over English and Russian prose, each over input made by splitmix64, printing one checksum per operation at its small size; with arguments OP REPS it times one at its stated size against compiler/tests/measure/library/regex.rs (the Rust regex crate) and regex.cc (RE2, PCRE2)
+program: main.ldn
+root: ../../../../../..
+run_expect: output.txt
+stream: output
+status: 0
+constructs: 0260, 0290, 0310, 0350, 0400, 0520, 0540, 0900, 1150, 1360, 1370
+targets: linux-x86-64, linux-arm64

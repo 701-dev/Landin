@@ -1,0 +1,595 @@
+--  The library's regex part, measured: strings/regex compiling patterns
+--  and searching a server log, DNA and mixed-script text, as the text
+--  part does, and the patterns of a portable subset of rebar, the Rust
+--  regex crate's benchmark harness (literals, alternations, words, a
+--  bounded Unicode class and captures), over English and Russian prose
+--  made here by splitmix64.  compiler/tests/measure/library/regex.rs,
+--  with the regex crate, and regex.cc, with RE2 and PCRE2, make the same
+--  input byte for byte.  With no arguments every operation runs once at
+--  its small size; `OP REPS` runs one at its stated size REPS times, and
+--  `all REPS` runs every one so.  REPS may be 0: the input and the
+--  compiled patterns are made and nothing else runs.  Each line is the
+--  operation's name and a checksum, FNV-1a 64 over what each repetition
+--  computed: of a search, every match's place, as the count and the sums
+--  of where matches (or each group) begin and end; of a replacement, its
+--  text sampled every sixteenth byte, and the last repetition's whole.
+--  regex.json says what each operation computes.
+
+import core/io
+import core/mem
+import strings/regex
+import core/text
+import core/vec
+import hosted/blocking
+import hosted/heap
+
+memory_of: type = heap.heap
+
+--- The operations, in the order `all` and the no-argument run take them.
+names: [19]utf8 = [
+    "regex-compile", "regex-variants", "regex-ip", "regex-captures",
+    "regex-level", "regex-replace", "regex-script",
+    "rebar-literal-en", "rebar-literal-casei-en", "rebar-literal-ru",
+    "rebar-literal-casei-ru", "rebar-alternation-en",
+    "rebar-alternation-casei-en", "rebar-alternation-ru",
+    "rebar-alternation-casei-ru", "rebar-words-en", "rebar-words-ru",
+    "rebar-letters-ru", "rebar-capture-en"
+]
+
+--- The input sizes in bytes, at the stated size and at the small one.
+text_stated: usize = 1048576
+text_small: usize = 8192
+
+fnv_basis: u64 = 0xcbf29ce484222325
+fnv_prime: u64 = 0x100000001b3
+
+--  FNV-1a 64: fold one byte.
+fold_byte: (inout state: u64, value: u8) -> none =
+    state = (state ^ u64(value)) *% fnv_prime
+end fold_byte
+
+--  Fold a u64's eight bytes, the lowest first.
+fold_u64: (inout state: u64, value: u64) -> none =
+    for shift in u64(0)..<8 do
+        fold_byte(state, u8((value >> (shift * 8)) & 0xff))
+    end for
+end fold_u64
+
+--  Fold a result's length and every sixteenth of its bytes, from the
+--  first: enough to tell results apart without the fold costing as much
+--  as the operation.
+fold_bytes: (inout state: u64, value: []u8) -> none =
+    fold_u64(state, u64(lenof value))
+    mut at: usize = 0
+    while at < lenof value do
+        fold_byte(state, value[at])
+        at += 16
+    end while
+end fold_bytes
+
+--  The next splitmix64 value.
+splitmix: (inout state: u64) -> (z: u64) =
+    state = state +% 0x9e3779b97f4a7c15
+    z = state
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    z = z ^ (z >> 31)
+end splitmix
+
+
+--  Inputs, byte for byte the text part's.
+
+--  Inputs.
+
+levels: [4]utf8 = ["INFO", "WARN", "ERROR", "DEBUG"]
+methods: [4]utf8 = ["GET", "POST", "PUT", "GET"]
+statuses: [8]usize = [200, 200, 200, 404, 500, 302, 200, 301]
+words: [16]utf8 = ["alpha", "beta", "gamma", "delta", "cache", "miss", "hit",
+                   "request", "timeout", "retry", "socket", "closed", "open",
+                   "read", "write", "error"]
+
+--  A server log of at least `size` bytes, whole lines, each
+--  "A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W\n".
+make_log: (inout into: text.builder, size: usize) -> none ! mem.out_of_memory =
+    mut state: u64 = 0x10c
+    while text.length(into) < size do
+        r: u64 = splitmix(state)
+        words_drawn: u64 = splitmix(state)
+        try text.append_u64(into, r & 0xff)
+        try text.append_byte(into, u8('.'))
+        try text.append_u64(into, (r >> 8) & 0xff)
+        try text.append_byte(into, u8('.'))
+        try text.append_u64(into, (r >> 16) & 0xff)
+        try text.append_byte(into, u8('.'))
+        try text.append_u64(into, (r >> 24) & 0xff)
+        try text.append_text(into, " - user")
+        try text.append_u64(into, (r >> 32) % 1000)
+        try text.append_text(into, " [")
+        try text.append_text(into, levels[usize((r >> 42) & 3)])
+        try text.append_text(into, "] ")
+        try text.append_text(into, methods[usize((r >> 44) & 3)])
+        try text.append_text(into, " /")
+        try text.append_text(into, words[usize(words_drawn & 15)])
+        try text.append_byte(into, u8('/'))
+        try text.append_text(into, words[usize((words_drawn >> 4) & 15)])
+        try text.append_text(into, " status=")
+        try text.append_usize(into, statuses[usize((r >> 46) & 7)])
+        try text.append_text(into, " bytes=")
+        try text.append_u64(into, (r >> 49) % 100000)
+        try text.append_text(into, " msg: ")
+        try text.append_text(into, words[usize((words_drawn >> 8) & 15)])
+        try text.append_byte(into, u8(' '))
+        try text.append_text(into, words[usize((words_drawn >> 12) & 15)])
+        try text.append_byte(into, u8('\n'))
+    end while
+end make_log
+
+bases: [4]u8 = [u8('a'), u8('c'), u8('g'), u8('t')]
+
+--  `size` bytes of DNA, 32 bases from each draw, the lowest bits first.
+make_dna: (inout into: text.builder, size: usize) -> none ! mem.out_of_memory =
+    mut state: u64 = 0xd7a
+    while text.length(into) < size do
+        r: u64 = splitmix(state)
+        for at in u64(0)..<32 do
+            break when text.length(into) == size
+            try text.append_byte(into, bases[usize((r >> (at * 2)) & 3)])
+        end for
+    end while
+end make_dna
+
+latin: [18]u32 = [0xe9, 0xe8, 0xea, 0xeb, 0xe0, 0xe2, 0xe4, 0xe7, 0xf1, 0xf6,
+                  0xfc, 0xdf, 0xe5, 0xf8, 0xc5, 0xc9, 0xdc, 0xd6]
+marks: [5]u32 = [0x301, 0x300, 0x308, 0x323, 0x302]
+special: [7]u32 = [0x130, 0x131, 0xfb01, 0x1e9e, 0x149, 0xdf, 0x1f80]
+
+--  The `index`th scalar of a word of kind `kind`, from six bits `b`, and
+--  the mark that follows it, or 0.
+word_scalar: (kind: u64, index: u64, b: u64) -> (scalar: u32, mark: u32) =
+    letter: u32 = 0x61 + u32(b % 26)
+    scalar = letter
+    mark = 0
+    if kind == 1 and index == 0 then
+        scalar = 0x41 + u32(b % 26)
+    elsif kind == 2 and b & 1 == 0 then
+        scalar = latin[usize(b % 18)]
+    elsif kind == 3 then
+        mark = marks[usize(b % 5)]
+    elsif kind == 4 then
+        scalar = 0x3b1 + u32(b % 25)
+    elsif kind == 5 then
+        scalar = 0x410 + u32(b)
+    elsif kind == 6 then
+        scalar = 0xac00 + u32(b) * 97
+    elsif kind == 7 and b & 1 == 0 then
+        scalar = special[usize((b >> 1) % 7)]
+    end if
+end word_scalar
+
+--  Words of mixed scripts until at least `size` bytes: ASCII, Latin
+--  precomposed and decomposed, some marks out of canonical order, Greek,
+--  Cyrillic, Hangul and scalars whose case mappings are special.
+make_unicode: (inout into: text.builder, size: usize)
+              -> none ! mem.out_of_memory | text.invalid_scalar =
+    mut state: u64 = 0xc0de
+    while text.length(into) < size do
+        r: u64 = splitmix(state)
+        kind: u64 = r & 7
+        count: u64 = 2 + ((r >> 3) & 7)
+        for index in u64(0)..<count do
+            b: u64 = (r >> (6 + 6 * index)) & 63
+            (scalar, mark) := word_scalar(kind, index, b)
+            try text.append_scalar(into, scalar)
+            if mark <> 0 then
+                try text.append_scalar(into, mark)
+                if b >= 48 then
+                    try text.append_scalar(into, 0x323)
+                end if
+            end if
+        end for
+        separator: u64 = (r >> 60) & 3
+        if separator == 2 then
+            try text.append_byte(into, u8(','))
+        elsif separator == 3 then
+            try text.append_byte(into, u8('.'))
+        end if
+        try text.append_byte(into, u8(' '))
+    end while
+end make_unicode
+
+
+--- The nine variants of regex-redux.
+variants: [9]utf8 = [
+    "agggtaaa|tttaccct", "[cgt]gggtaaa|tttaccc[acg]",
+    "a[act]ggtaaa|tttacc[agt]t", "ag[act]gtaaa|tttac[agt]ct",
+    "agg[act]taaa|ttta[agt]cct", "aggg[acg]aaa|ttt[cgt]ccct",
+    "agggt[cgt]aa|tt[acg]accct", "agggta[cgt]a|t[acg]taccct",
+    "agggtaa[cgt]|[acg]ttaccct"
+]
+
+--- The log patterns: an address, a key and its number, a level in any
+--- case, and every number.
+log_patterns: [4]utf8 = ["[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+",
+                         "([a-z]+)=([0-9]+)", "(?i)\\[(error|warn)\\]",
+                         "[0-9]+"]
+
+--  strings/regex: compile the four log patterns, folding how many capturing
+--  groups each has: `group_count` counts the whole match too.
+regex_compile: (memory: memory_of, reps: usize)
+               -> (result: u64) ! regex.compile_failure =
+    result = fnv_basis
+    for rep in usize(0)..<reps do
+        _ = rep
+        for pattern in log_patterns do
+            mut compiled := try regex.compile(memory, pattern)
+            fold_u64(result, u64(regex.group_count(compiled) - 1))
+            regex.release(compiled, memory)
+        end for
+    end for
+end regex_compile
+
+--  Fold every byte of `value`, the whole of a result.
+fold_every_byte: (inout state: u64, value: []u8) -> none =
+    for each in value do
+        fold_byte(state, each)
+    end for
+end fold_every_byte
+
+--  Fold every match of `compiled` in `haystack`: how many there are, the
+--  sum of where they begin and the sum of where they end.
+fold_matches: (inout state: u64, inout compiled: regex.regex, haystack: utf8) -> none =
+    mut count: u64 = 0
+    mut begins: u64 = 0
+    mut ends: u64 = 0
+    for found in regex.matches(addr compiled, haystack) do
+        inc count
+        begins = begins +% u64(text.offset(found.begins))
+        ends = ends +% u64(text.offset(found.ends))
+    end for
+    fold_u64(state, count)
+    fold_u64(state, begins)
+    fold_u64(state, ends)
+end fold_matches
+
+--  Fold every match of `compiled`, a pattern of two groups, in
+--  `haystack`: how many there are, and for each group the sum of where it
+--  begins and where it ends.
+fold_captures: (inout state: u64, inout compiled: regex.regex, haystack: utf8) -> none =
+    mut count: u64 = 0
+    mut first_sum: u64 = 0
+    mut second_sum: u64 = 0
+    mut at := regex.walk_start()
+    loop do
+        found := regex.next_match(compiled, haystack, at, true) else begin
+            break
+        end
+        _ = found
+        first := regex.group(compiled, 1) else begin
+            break
+        end
+        second := regex.group(compiled, 2) else begin
+            break
+        end
+        inc count
+        first_sum = first_sum +% u64(text.offset(first.begins))
+                    +% u64(text.offset(first.ends))
+        second_sum = second_sum +% u64(text.offset(second.begins))
+                     +% u64(text.offset(second.ends))
+    end loop
+    fold_u64(state, count)
+    fold_u64(state, first_sum)
+    fold_u64(state, second_sum)
+end fold_captures
+
+--  Release every pattern of `compiled`, then the list.
+release_all: (memory: memory_of, inout compiled: vec.list(regex.regex)) -> none =
+    for each in vec.used(compiled) do
+        mut held := each
+        regex.release(held, memory)
+    end for
+    vec.release(compiled, memory)
+end release_all
+
+--  strings/regex: count the nine regex-redux variants over DNA, each
+--  compiled before the repetitions.
+regex_variants: (memory: memory_of, size: usize, reps: usize)
+                -> (result: u64)
+                ! mem.out_of_memory | text.invalid_text
+                | regex.compile_failure =
+    result = fnv_basis
+    mut dna := text.growing(any(addr memory))
+    defer text.release(dna)
+    try make_dna(dna, size)
+    source: utf8 = try text.from_bytes(text.used(dna))
+    mut compiled := vec.new(item: regex.regex)
+    defer release_all(memory, compiled)
+    for pattern in variants do
+        made := try regex.compile(memory, pattern)
+        vec.push(compiled, memory, made) else (problem)
+            mut lost := made
+            regex.release(lost, memory)
+            fail problem
+        end
+    end for
+    patterns: []mut regex.regex = vec.used(compiled)
+    for rep in usize(0)..<reps do
+        _ = rep
+        for index in usize(0)..<lenof patterns do
+            fold_matches(result, patterns[index], source)
+        end for
+    end for
+end regex_variants
+
+--  strings/regex over a log: 0 finds the addresses, 1 walks the key=number
+--  pairs folding where each group begins and ends, 2 finds the levels in
+--  any case, 3 replaces every number by "#".
+regex_log: (memory: memory_of, size: usize, reps: usize, which: usize)
+           -> (result: u64)
+           ! mem.out_of_memory | text.invalid_text | regex.compile_failure =
+    result = fnv_basis
+    mut log := text.growing(any(addr memory))
+    defer text.release(log)
+    try make_log(log, size)
+    source: utf8 = try text.from_bytes(text.used(log))
+    pattern: utf8 = if which == 0 then log_patterns[0]
+                    elsif which == 1 then log_patterns[1]
+                    elsif which == 2 then log_patterns[2]
+                    else log_patterns[3] end if
+    mut compiled := try regex.compile(memory, pattern)
+    defer regex.release(compiled, memory)
+    mut out := text.growing(any(addr memory))
+    defer text.release(out)
+    for rep in usize(0)..<reps do
+        _ = rep
+        if which == 1 then
+            fold_captures(result, compiled, source)
+        elsif which == 3 then
+            text.clear(out)
+            replaced: usize = try regex.replace_all(compiled, source, "#", out)
+            fold_u64(result, u64(replaced))
+            fold_bytes(result, text.used(out))
+            --  The last rep's whole text, once a run.
+            if rep + 1 == reps then
+                fold_every_byte(result, text.used(out))
+            end if
+        else
+            fold_matches(result, compiled, source)
+        end if
+    end for
+end regex_log
+
+--- Prose for the rebar rows: words, a name one token in 256, a number
+--- one in 16, four tokens a draw.
+en_words: [64]utf8 = [
+    "the", "of", "and", "to", "a", "in", "that", "was", "he", "his", "it",
+    "with", "is", "for", "as", "had", "you", "not", "be", "her", "on", "at",
+    "by", "which", "have", "or", "from", "this", "said", "upon", "there",
+    "my", "The", "He", "It", "London", "Baker", "Street", "room", "door",
+    "window", "night", "morning", "letter", "case", "matter", "friend",
+    "doctor", "police", "client", "investigation", "extraordinary",
+    "circumstances", "remarkable", "singular", "observation", "evening",
+    "street", "hand", "eyes", "face", "voice", "little", "nothing"
+]
+en_names: [8]utf8 = [
+    "Sherlock Holmes", "John Watson", "Irene Adler", "Inspector Lestrade",
+    "Professor Moriarty", "SHERLOCK HOLMES", "sherlock holmes", "Mrs Hudson"
+]
+ru_words: [32]utf8 = [
+    "и", "в", "не", "он", "на", "я", "что", "тот", "быть", "с", "а",
+    "весь", "это", "как", "она", "по", "но", "они", "к", "у", "ты", "из",
+    "мы", "за", "вы", "так", "от", "необходимо", "действительно",
+    "преступление", "расследование", "обстоятельства"
+]
+ru_names: [8]utf8 = [
+    "Шерлок Холмс", "Джон Уотсон", "Ирен Адлер", "инспектор Лестрейд",
+    "профессор Мориарти", "ШЕРЛОК ХОЛМС", "шерлок холмс", "миссис Хадсон"
+]
+
+--  Prose of at least `size` bytes, whole groups of four tokens: in
+--  Russian (`russian`) from seed 0x7275, else in English from 0x5e71.
+--  Each token is sixteen bits of a draw, the lowest first: below 0x100 a
+--  name, below 0x1000 the number itself, else a word; a group ends in
+--  ".\n", ", " or " " by the draw's top two bits.
+make_prose: (inout into: text.builder, size: usize, russian: bool)
+            -> none ! mem.out_of_memory =
+    mut state: u64 = if russian then 0x7275 else 0x5e71 end if
+    while text.length(into) < size do
+        r: u64 = splitmix(state)
+        for index in u64(0)..<4 do
+            t: u64 = (r >> (index * 16)) & 0xffff
+            if t < 0x100 then
+                if russian then
+                    try text.append_text(into, ru_names[usize(t & 7)])
+                else
+                    try text.append_text(into, en_names[usize(t & 7)])
+                end if
+            elsif t < 0x1000 then
+                try text.append_u64(into, t)
+            elsif russian then
+                try text.append_text(into, ru_words[usize(t & 31)])
+            else
+                try text.append_text(into, en_words[usize(t & 63)])
+            end if
+            if index < 3 then
+                try text.append_byte(into, u8(' '))
+            end if
+        end for
+        ending: u64 = r >> 62
+        if ending == 0 then
+            try text.append_text(into, ".\n")
+        elsif ending == 1 then
+            try text.append_text(into, ", ")
+        else
+            try text.append_byte(into, u8(' '))
+        end if
+    end while
+end make_prose
+
+--- The rebar rows that count matches, in `names`' order, and whether
+--- each searches the Russian prose.  As rebar runs them, the English rows
+--- have Unicode off, `(?-u)`, and the Russian rows on.
+rebar_patterns: [11]utf8 = [
+    "Sherlock Holmes", "(?i-u)Sherlock Holmes", "Шерлок Холмс",
+    "(?i)Шерлок Холмс",
+    "Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty",
+    "(?i-u)Sherlock Holmes|John Watson|Irene Adler|Inspector Lestrade|Professor Moriarty",
+    "Шерлок Холмс|Джон Уотсон|Ирен Адлер|инспектор Лестрейд|профессор Мориарти",
+    "(?i)Шерлок Холмс|Джон Уотсон|Ирен Адлер|инспектор Лестрейд|профессор Мориарти",
+    "(?-u)\\b[0-9A-Za-z_]+\\b", "\\b\\w+\\b", "\\p{L}{8,13}"
+]
+rebar_russian: [11]bool = [false, false, true, true, false, false, true, true,
+                           false, true, true]
+
+--- rebar-capture-en's pattern: a capitalised word and a surname.
+capture_pattern: utf8 = "(?-u)([A-Z][a-z]+)\\s+(Holmes|Watson|Adler|Lestrade|Moriarty)"
+
+--  strings/regex: find the matches of rebar row `which` over its prose,
+--  the pattern compiled before the repetitions.
+rebar_count: (memory: memory_of, size: usize, reps: usize, which: usize)
+             -> (result: u64)
+             ! mem.out_of_memory | text.invalid_text | regex.compile_failure =
+    result = fnv_basis
+    mut prose := text.growing(any(addr memory))
+    defer text.release(prose)
+    try make_prose(prose, size, rebar_russian[which])
+    source: utf8 = try text.from_bytes(text.used(prose))
+    mut compiled := try regex.compile(memory, rebar_patterns[which])
+    defer regex.release(compiled, memory)
+    for rep in usize(0)..<reps do
+        _ = rep
+        fold_matches(result, compiled, source)
+    end for
+end rebar_count
+
+--  strings/regex: walk rebar-capture-en's pattern over the English prose,
+--  as regex-captures walks the log.
+rebar_capture: (memory: memory_of, size: usize, reps: usize)
+               -> (result: u64)
+               ! mem.out_of_memory | text.invalid_text | regex.compile_failure =
+    result = fnv_basis
+    mut prose := text.growing(any(addr memory))
+    defer text.release(prose)
+    try make_prose(prose, size, false)
+    source: utf8 = try text.from_bytes(text.used(prose))
+    mut compiled := try regex.compile(memory, capture_pattern)
+    defer regex.release(compiled, memory)
+    for rep in usize(0)..<reps do
+        _ = rep
+        fold_captures(result, compiled, source)
+    end for
+end rebar_capture
+
+--  The Greek words of the mixed-script text, which regex-script counts in
+--  the text part.
+regex_script: (memory: memory_of, size: usize, reps: usize) -> (result: u64)
+              ! mem.out_of_memory | text.invalid_scalar | text.invalid_text
+              | regex.compile_failure =
+    result = fnv_basis
+    mut words_text := text.growing(any(addr memory))
+    defer text.release(words_text)
+    try make_unicode(words_text, size)
+    source: utf8 = try text.from_bytes(text.used(words_text))
+    mut compiled := try regex.compile(memory, "\\p{Greek}+")
+    defer regex.release(compiled, memory)
+    for rep in usize(0)..<reps do
+        _ = rep
+        fold_matches(result, compiled, source)
+    end for
+end regex_script
+
+--  Operation `index` at the stated size (`stated`) or the small one,
+--  `reps` times.
+run: (memory: memory_of, index: usize, stated: bool, reps: usize)
+     -> (result: u64)
+     ! mem.out_of_memory | text.invalid_text | text.invalid_scalar
+     | regex.compile_failure =
+    size: usize = if stated then text_stated else text_small end if
+    if index == 0 then
+        result = try regex_compile(memory, reps)
+    elsif index == 1 then
+        result = try regex_variants(memory, size, reps)
+    elsif index < 6 then
+        result = try regex_log(memory, size, reps, index - 2)
+    elsif index == 6 then
+        result = try regex_script(memory, size, reps)
+    elsif index < 18 then
+        result = try rebar_count(memory, size, reps, index - 7)
+    else
+        result = try rebar_capture(memory, size, reps)
+    end if
+end run
+
+--  Run operation `index` and write its line.
+report: (memory: memory_of, inout out: io.buffered_writer(blocking.host),
+         index: usize, stated: bool, reps: usize)
+        -> none
+        ! mem.out_of_memory | text.invalid_text | text.invalid_scalar
+        | regex.compile_failure | io.io_failed =
+    result: u64 = try run(memory, index, stated, reps)
+    mut storage: [64]u8 = zeroed
+    mut line := text.over(storage)
+    try text.append_text(line, names[index])
+    try text.append_byte(line, u8(' '))
+    try text.append_u64(line, result)
+    try text.append_byte(line, u8('\n'))
+    try io.put(out, text.used(line))
+end report
+
+--  The operations the arguments name, `all` or one, and the repetitions.
+chosen: (host: blocking.host)
+        -> (first: usize, last: usize, reps: usize)
+        ! mem.not_found | text.invalid_number | text.number_overflow =
+    name := try io.argument(host, 0)
+    count := try io.argument(host, 1)
+    reps = try text.parse_usize(text.os_string_bytes(count))
+    if text.os_string_equal(name, "all") then
+        first = 0
+        last = lenof names
+        return
+    end if
+    for each, index in names do
+        if text.os_string_equal(name, each) then
+            first = index
+            last = index + 1
+            return
+        end if
+    end for
+    fail mem.not_found
+end chosen
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    memory := heap.new()
+    code = 1
+    mut first: usize = 0
+    mut last: usize = lenof names
+    mut reps: usize = 1
+    stated: bool = io.arguments_length(host) > 0
+    if stated then
+        (first: opening, last: closing, reps: times) := chosen(host) else (problem)
+            _ = problem
+            io.write(host, io.err(host),
+                     "usage: measure-library-regex [OP|all REPS]\n") else none
+            return
+        end
+        first = opening
+        last = closing
+        reps = times
+    end if
+    mut storage: [4096]u8 = zeroed
+    mut out := io.buffered_over(host, io.out(host), storage)
+    defer io.flush(out) else none
+    for index in first..<last do
+        report(memory, out, index, stated, reps) else (problem)
+            _ = problem
+            io.write(host, io.err(host), "measure-library-regex: ") else none
+            io.write(host, io.err(host), text.bytes(names[index])) else none
+            io.write(host, io.err(host), " failed\n") else none
+            return
+        end
+    end for
+    io.flush(out) else begin
+        return
+    end
+    code = 0
+end main

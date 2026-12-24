@@ -1,5 +1,7 @@
 """library_costs.py's part descriptions, its comparisons and its ranked list."""
 
+import contextlib
+import io
 import json
 import re
 import subprocess
@@ -32,7 +34,8 @@ class Parts(unittest.TestCase):
     def test_each_part_names_its_fixture_reference_and_operations(self):
         found = library_costs.parts([])
         self.assertEqual(sorted(part["part"] for part in found),
-                         ["crypto", "data", "linalg", "methods", "numbers", "sql", "text", "wire"])
+                         ["crypto", "data", "linalg", "methods", "numbers", "regex", "sql",
+                          "text", "wire"])
         for part in found:
             fixture = library_costs.FIXTURES / part["fixture"]
             self.assertTrue((fixture / "fixture.meta").is_file(), part["part"])
@@ -40,16 +43,25 @@ class Parts(unittest.TestCase):
             self.assertTrue((library_costs.PARTS / reference["source"]).is_file())
             for extra in reference.get("sources", []):
                 self.assertTrue((library_costs.PARTS / extra).is_file())
-            self.assertIn(reference.get("language", "c"), ("c", "c++"))
+            self.assertIn(reference.get("language", "c"), ("c", "c++", "rust"))
+            if reference.get("language") == "rust":
+                self.assertTrue((library_costs.PARTS / reference["lock"]).is_file())
+            for further in part.get("references", {}).values():
+                self.assertTrue((library_costs.PARTS / further["source"]).is_file())
+                self.assertIn(further.get("language", "c"), ("c", "c++"))
             names = [op["name"] for op in part["operations"]]
-            names += [op["second_reference"]["name"] for op in part["operations"]
-                      if "second_reference" in op]
+            names += [second["name"] for op in part["operations"]
+                      for second in library_costs.second_references(op)]
             self.assertEqual(len(names), len(set(names)), part["part"])
             for op in part["operations"]:
-                self.assertRegex(op["name"], r"^[a-z0-9]+(-[a-z0-9]+)*(@[a-z0-9]+)?$")
-                for rule in [op.get("compare", "none")] + (
-                        [op["second_reference"].get("compare", "none")]
-                        if "second_reference" in op else []):
+                self.assertRegex(op["name"], r"^[a-z0-9]+(-[a-z0-9]+)*(@[a-z0-9]+(-[a-z0-9]+)*)?$")
+                for second in library_costs.second_references(op):
+                    self.assertRegex(second["name"], "^" + re.escape(op["name"]) + "@")
+                    if "program" in second:
+                        self.assertIn(second["program"], part["references"], second["name"])
+                for rule in [op.get("compare", "none")] + [
+                        second.get("compare", "none")
+                        for second in library_costs.second_references(op)]:
                     self.assertRegex(rule, r"^(exact|none|relative [0-9.e+-]+)$",
                                      op["name"])
                 self.assertTrue(op.get("stated"), op["name"])
@@ -61,6 +73,11 @@ class Parts(unittest.TestCase):
             if part["part"] == "sql":
                 # SQLite needs a native shared library on the measuring host.
                 self.assertEqual(part["reference"]["nix"], ["sqlite"])
+                continue
+            if part["part"] == "regex":
+                # Outside the gate's fixture tree: no hosted workload, and no
+                # size baseline moves with it.
+                self.assertTrue(part["fixture"].startswith("../measure/library/runtime/"))
                 continue
             workload = hosted[f"library-{part['part']}"]
             self.assertEqual(workload["fixture"], part["fixture"])
@@ -222,6 +239,163 @@ class SystemCosts(unittest.TestCase):
                       text)
         del landin["faults"], landin["calls"]
         self.assertNotIn("What the system does", library_costs.report([run]))
+
+
+class RegexPart(unittest.TestCase):
+    """The regex part: strings/regex against the Rust regex crate, RE2 and
+    PCRE2 with its JIT off and on, from three programs that must agree."""
+
+    PART = library_costs.parts(["regex"])[0]
+    FIXTURE = library_costs.FIXTURES / PART["fixture"]
+
+    def names_in(self, text, start, end):
+        block = text[text.index(start):]
+        block = block[:block.index(end)]
+        return re.findall(r'"([a-z0-9-]+)"', block)
+
+    def test_three_programs_list_the_operations_in_the_part_order(self):
+        order = [op["name"] for op in self.PART["operations"]]
+        landin = (self.FIXTURE / "main.ldn").read_text()
+        rust = (library_costs.PARTS / "regex.rs").read_text()
+        c = (library_costs.PARTS / "regex.cc").read_text()
+        self.assertEqual(self.names_in(landin, "names: [19]utf8 = [", "\n]"), order)
+        self.assertEqual(self.names_in(rust, "const NAMES", "];"), order)
+        self.assertEqual(self.names_in(c, "static const char *operations[", "};"), order)
+        for op in self.PART["operations"]:
+            seconds = library_costs.second_references(op)
+            self.assertEqual([second["name"] for second in seconds],
+                             [op["name"] + "@re2", op["name"] + "@pcre2",
+                              op["name"] + "@pcre2-jit"])
+            self.assertTrue(all(second["program"] == "c" for second in seconds))
+            self.assertTrue(all(second["compare"] == "exact" for second in seconds))
+            self.assertEqual(op["compare"], "exact")
+        self.assertIn('"@re2", "@pcre2", "@pcre2-jit"', c)
+
+    def test_its_oracle_has_a_line_for_every_operation(self):
+        lines = (self.FIXTURE / "output.txt").read_text().splitlines()
+        self.assertEqual([line.split()[0] for line in lines],
+                         [op["name"] for op in self.PART["operations"]])
+        self.assertTrue(all(line.split()[1].isdigit() for line in lines))
+
+    def test_the_shared_operations_time_the_text_parts_inputs(self):
+        """The seven regex operations it shares with the text part search the
+        same input; this part folds every match's place where that part
+        folds a count, so their checksums differ by design."""
+        text = {op["name"]: op for op in library_costs.parts(["text"])[0]["operations"]}
+        shared = [op for op in self.PART["operations"] if op["name"].startswith("regex-")]
+        self.assertEqual([op["name"] for op in shared],
+                         ["regex-compile", "regex-variants", "regex-ip", "regex-captures",
+                          "regex-level", "regex-replace", "regex-script"])
+        for op in shared:
+            self.assertEqual(op["stated"], text[op["name"]]["stated"], op["name"])
+            self.assertEqual(op["module"], "strings/regex")
+
+    def test_landin_and_rust_search_the_same_patterns(self):
+        def literals(text, start, end):
+            block = text[text.index(start):]
+            return re.findall(r'"((?:[^"\\]|\\.)*)"', block[:block.index(end)])
+        landin = (self.FIXTURE / "main.ldn").read_text()
+        rust = (library_costs.PARTS / "regex.rs").read_text()
+        landin_patterns = [p.replace("\\\\", "\\") for p in
+                           literals(landin, "rebar_patterns: [", "]\n")]
+        rust_block = rust[rust.index("const REBAR_PATTERNS"):]
+        rust_block = rust_block[:rust_block.index("];")]
+        rust_patterns = [m.group(1) or m.group(2) for m in
+                         re.finditer(r'r"([^"]*)"|(?<!r)"([^"]*)"', rust_block)]
+        self.assertEqual(len(landin_patterns), 11)
+        self.assertEqual(landin_patterns, rust_patterns)
+
+    def test_its_fixture_is_outside_the_gate_tree(self):
+        resolved = self.FIXTURE.resolve()
+        self.assertTrue(resolved.is_relative_to(library_costs.PARTS / "runtime"))
+        self.assertFalse(resolved.is_relative_to(library_costs.FIXTURES.resolve()))
+        meta = (self.FIXTURE / "fixture.meta").read_text()
+        self.assertIn("run_expect: output.txt", meta)
+
+
+class FurtherReferences(unittest.TestCase):
+    def test_second_references_are_one_or_a_list(self):
+        one = {"name": "a@b"}
+        self.assertEqual(library_costs.second_references({"second_reference": one}), [one])
+        self.assertEqual(library_costs.second_references({"second_reference": [one, one]}),
+                         [one, one])
+        self.assertEqual(library_costs.second_references({}), [])
+
+    def test_a_cargo_manifest_pins_exact_versions_with_or_without_defaults(self):
+        spec = {"cargo": {"regex": "1.13.2"}}
+        full = library_costs.cargo_manifest(spec, library_costs.CARGO_SPEED)
+        self.assertIn('regex = "=1.13.2"\n', full)
+        self.assertIn("[profile.release]\nopt-level = 3\ncodegen-units = 1\n", full)
+        lean = library_costs.cargo_manifest(spec, library_costs.CARGO_SIZE, False)
+        self.assertIn('regex = { version = "=1.13.2", default-features = false,'
+                      ' features = ["std"] }', lean)
+        self.assertIn('opt-level = "s"', lean)
+        self.assertIn('panic = "abort"', lean)
+
+    def test_a_rust_reference_is_built_locked_from_its_pinned_lock(self):
+        seen = {}
+
+        def cargo(command, **kwargs):
+            seen["command"], seen["env"] = command, kwargs["env"]
+            crate = Path(command[command.index("--manifest-path") + 1]).parent
+            seen["lock"] = (crate / "Cargo.lock").read_text()
+            seen["manifest"] = (crate / "Cargo.toml").read_text()
+            target = Path(command[command.index("--target-dir") + 1]) / "release"
+            target.mkdir(parents=True)
+            (target / "program").write_text("built")
+            return subprocess.CompletedProcess(command, 0, "", "")
+        part = library_costs.parts(["regex"])[0]
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(library_costs, "nix_paths", return_value=[]), \
+                mock.patch.object(library_costs, "identity", return_value="rustc 1"), \
+                mock.patch.object(library_costs.subprocess, "run", cargo):
+            image, compiler = library_costs.build_reference(part, Path(out), "gcc", "g++")
+            self.assertEqual(image.read_text(), "built")
+        self.assertIn("--locked", seen["command"])
+        self.assertEqual(seen["lock"], (library_costs.PARTS / "regex.lock").read_text())
+        self.assertIn('regex = "=1.13.2"', seen["manifest"])
+        self.assertEqual(seen["env"]["RUSTFLAGS"], "-C target-cpu=native")
+        self.assertTrue(seen["env"]["CARGO_HOME"].endswith("cargo"))
+        self.assertEqual(compiler, "rustc 1; regex 1.13.2")
+        self.assertIn('name = "regex"\nversion = "1.13.2"', seen["lock"])
+
+    def test_a_second_reference_runs_the_program_it_names(self):
+        part = {"part": "p", "fixture": "runtime/x",
+                "reference": {"source": "p.rs", "language": "rust", "env": {}},
+                "references": {"c": {"source": "p.cc", "language": "c++"}},
+                "operations": [{"name": "op", "compare": "exact", "reference": "rust",
+                                "second_reference": [{"name": "op@c", "program": "c",
+                                                      "compare": "exact", "reference": "c"}]}]}
+        timed = []
+
+        def cost(image, operation, reps, runs, core, scratch, env=None, files=()):
+            timed.append((image.name, operation))
+            return 2.0, 1.0, f"{operation} 7\n", {}
+        args = mock.Mock(only=[], reps=3, runs=1, seconds=0.3, core=None, no_calls=True,
+                         level=None, option=[], cc="gcc", cxx="g++", part=["p"])
+        with tempfile.TemporaryDirectory() as out:
+            args.output = out
+            meta = mock.Mock(run_expected=mock.Mock(return_value=None))
+            with mock.patch.object(library_costs, "parts", return_value=[part]), \
+                    mock.patch.object(library_costs, "host",
+                                      return_value={"cpu": "c", "system": "s"}), \
+                    mock.patch.object(library_costs, "identity", return_value="cc 1"), \
+                    mock.patch.object(library_costs, "built_from", return_value=None), \
+                    mock.patch.object(library_costs, "build_landin",
+                                      side_effect=lambda r, p, o, *a: o / "landin"), \
+                    mock.patch.object(library_costs, "build_reference",
+                                      side_effect=lambda p, o, *a: (o / ("ref-" + p["part"]),
+                                                                    "x")), \
+                    mock.patch.object(library_costs.fixture_meta, "read", return_value=meta), \
+                    mock.patch.object(library_costs, "run", return_value=(0.0, "")), \
+                    mock.patch.object(library_costs, "image_size", return_value={}), \
+                    mock.patch.object(library_costs, "cost", cost), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(library_costs.run_command(args), 0)
+            results = json.loads((Path(out) / "results.json").read_text())
+        self.assertEqual(timed, [("landin", "op"), ("ref-p", "op"), ("ref-p-c", "op@c")])
+        self.assertEqual(results["parts"]["p"]["operations"]["op@c"]["agree"], True)
+        self.assertEqual(results["parts"]["p"]["further_references"], {"c": "cc 1"})
 
 
 if __name__ == "__main__":
