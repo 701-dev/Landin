@@ -812,7 +812,7 @@ Separately, [1975] refuses a known null after folding at target width. Direct
 calls to `numeric/reduced` functions `half` and `bfloat` refuse known finite
 values rounding to infinity. Otherwise finite overflow there traps.
 
-Decisions: D161, D162, D164, D167, D181, D219, D243, D419, D6303, D7679, D7759. Diagnostics: L0300.
+Decisions: D161, D162, D164, D167, D181, D219, D243, D419, D6303, D7679, D7759, D7982. Diagnostics: L0300.
 
 ## 5. EXPRESSIONS AND OPERATORS
 
