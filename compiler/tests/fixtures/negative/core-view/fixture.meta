@@ -5,4 +5,4 @@ targets: linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, 
 args: --root=../.. ../tests/fixtures/negative/core-view
 codes: L0314, L0340
 status: 1
-constructs: 0620, 0770, 0780
+constructs: 0570, 0770, 0780

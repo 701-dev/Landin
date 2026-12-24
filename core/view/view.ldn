@@ -1,6 +1,6 @@
 -- Strides count elements. Bounds do not imply distinct locations, even
 -- within one view. Use independent destinations for bulk writes.
---- Invalid geometry, axis or coordinate, including offset overflow.
+--- invalid geometry, axis or coordinate, including offset overflow
 public invalid: atom
 
 layout: type (fixed rank: usize) = struct
