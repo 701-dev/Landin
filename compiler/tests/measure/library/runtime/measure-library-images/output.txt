@@ -1,0 +1,13 @@
+qoi-decode-rgb 6762303758853450877
+qoi-decode-rgba 8312883948729209894
+qoi-encode-rgb 15158697805692964101
+qoi-encode-rgba 8948038739990852334
+png-decode-gray 7759347896686263201
+png-decode-rgb 6762303758853450877
+png-decode-rgba 8312883948729209894
+png-encode-gray 715
+png-encode-rgb 1882
+png-encode-rgba 3441
+jpeg-decode-444 1240
+jpeg-decode-420 0
+jpeg-encode-444 3648

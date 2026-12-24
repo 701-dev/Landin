@@ -1,6 +1,9 @@
 """library_costs.py's part descriptions, its comparisons and its ranked list."""
 
+import hashlib
+import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -10,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import benchmarks  # noqa: E402
 import library_costs  # noqa: E402
 
 WORKLOADS = library_costs.MEASURE / "workloads.json"
@@ -32,7 +36,8 @@ class Parts(unittest.TestCase):
     def test_each_part_names_its_fixture_reference_and_operations(self):
         found = library_costs.parts([])
         self.assertEqual(sorted(part["part"] for part in found),
-                         ["crypto", "data", "linalg", "methods", "numbers", "sql", "text", "wire"])
+                         ["crypto", "data", "images", "linalg", "methods", "numbers", "sql", "text",
+                          "wire"])
         for part in found:
             fixture = library_costs.FIXTURES / part["fixture"]
             self.assertTrue((fixture / "fixture.meta").is_file(), part["part"])
@@ -42,18 +47,35 @@ class Parts(unittest.TestCase):
                 self.assertTrue((library_costs.PARTS / extra).is_file())
             self.assertIn(reference.get("language", "c"), ("c", "c++"))
             names = [op["name"] for op in part["operations"]]
-            names += [op["second_reference"]["name"] for op in part["operations"]
-                      if "second_reference" in op]
+            names += [second["name"] for op in part["operations"]
+                      for second in library_costs.second_references(op)]
             self.assertEqual(len(names), len(set(names)), part["part"])
             for op in part["operations"]:
                 self.assertRegex(op["name"], r"^[a-z0-9]+(-[a-z0-9]+)*(@[a-z0-9]+)?$")
-                for rule in [op.get("compare", "none")] + (
-                        [op["second_reference"].get("compare", "none")]
-                        if "second_reference" in op else []):
-                    self.assertRegex(rule, r"^(exact|none|relative [0-9.e+-]+)$",
+                for rule in [op.get("compare", "none")] + [
+                        second.get("compare", "none")
+                        for second in library_costs.second_references(op)]:
+                    self.assertRegex(rule, r"^(exact|none|relative [0-9.e+-]+|bound [0-9]+)$",
                                      op["name"])
                 self.assertTrue(op.get("stated"), op["name"])
                 self.assertTrue(op.get("reference"), op["name"])
+                for second in library_costs.second_references(op):
+                    self.assertTrue(second["name"].startswith(op["name"] + "@"), second)
+                    self.assertTrue(second.get("reference"), second["name"])
+                for pattern in op.get("files", []):
+                    self.assertIn("{stem}", pattern, op["name"])
+                    self.assertTrue(part.get("pictures"), op["name"])
+
+    def test_each_picture_is_pinned_before_and_after_decoding(self):
+        images = library_costs.parts(["images"])[0]
+        self.assertEqual(len(images["pictures"]), 4)
+        for stem, pin in images["pictures"].items():
+            fetched = images["files"][pin["file"]]
+            self.assertTrue(fetched["url"].startswith("https://"), stem)
+            for digest in (fetched["sha256"], pin["rgb_sha256"]):
+                self.assertRegex(digest, r"^[0-9a-f]{64}$", stem)
+        #  Every operation of the part works on every picture.
+        self.assertTrue(all(op.get("files") for op in images["operations"]))
 
     def test_self_contained_parts_are_hosted_workloads_timed_at_all_1(self):
         hosted = {one["name"]: one for one in json.loads(WORKLOADS.read_text())["hosted"]}
@@ -61,6 +83,11 @@ class Parts(unittest.TestCase):
             if part["part"] == "sql":
                 # SQLite needs a native shared library on the measuring host.
                 self.assertEqual(part["reference"]["nix"], ["sqlite"])
+                continue
+            if "pictures" in part:
+                # Inputs made from files fetched by hash, which the workload
+                # sets do not hold.
+                self.assertTrue(part["fixture"].startswith("../measure/library/runtime/"))
                 continue
             workload = hosted[f"library-{part['part']}"]
             self.assertEqual(workload["fixture"], part["fixture"])
@@ -97,6 +124,10 @@ class Comparing(unittest.TestCase):
         self.assertTrue(agree("relative 1e-9", "1.0000000001", "1.0"))
         self.assertFalse(agree("relative 1e-12", "1.0000000001", "1.0"))
         self.assertTrue(agree("relative 1e-12", "0", "0"))
+        self.assertTrue(agree("bound 6502", "44", "0"))
+        self.assertTrue(agree("bound 6502", "6502", "6502"))
+        self.assertFalse(agree("bound 6502", "6503", "0"))
+        self.assertFalse(agree("bound 6502", "0", "7000"))
         with self.assertRaises(library_costs.Failure):
             agree("roughly", "1", "1")
 
@@ -226,3 +257,92 @@ class SystemCosts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Pictures(unittest.TestCase):
+    """picture_inputs and the fetch beneath it, offline: a URL the test
+    answers, a cache in a temporary directory and a reference program the
+    test stands in for."""
+
+    IMAGE = b"\x89PNG pretend picture"
+    URL = "https://example.invalid/pictures/one.png"
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.pixels = b"\x00\x00\x00\x02\x00\x00\x00\x01\x00\x00\x00\x03" + bytes(range(6))
+        self.part = {
+            "part": "testpart",
+            "files": {"one.png": {"url": self.URL,
+                                  "sha256": hashlib.sha256(self.IMAGE).hexdigest()}},
+            "pictures": {"one": {"file": "one.png",
+                                 "rgb_sha256": hashlib.sha256(self.pixels).hexdigest()}}}
+        (self.root / "testpart.json").write_text(json.dumps(self.part))
+        (self.root / "run").mkdir()
+        self.fetches, self.prepared = [], []
+        self.served = self.IMAGE
+        patches = [mock.patch.object(library_costs, "PARTS", self.root),
+                   mock.patch.dict(os.environ, {"LANDIN_INPUTS": str(self.root / "inputs")}),
+                   mock.patch.object(benchmarks.urllib.request, "urlopen", self.answer),
+                   mock.patch.object(library_costs.subprocess, "run", self.prepare)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def answer(self, url, timeout=None):
+        self.fetches.append(url)
+        return io.BytesIO(self.served)
+
+    def prepare(self, command, capture_output, text, env):
+        """The reference program's `prepare IMAGE DIR STEM`."""
+        _, word, image, made, stem = command
+        self.assertEqual(word, "prepare")
+        self.assertEqual(env["JSIMD_FORCENONE"], "1")
+        self.prepared.append(Path(image).read_bytes())
+        (Path(made) / f"{stem}-rgb.raw").write_bytes(self.pixels)
+        (Path(made) / f"{stem}-rgb.qoi").write_bytes(b"qoif")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    def inputs(self):
+        return library_costs.picture_inputs(self.part, Path("/bin/reference"), self.root / "run")
+
+    def test_fetches_makes_and_records_every_input_then_reuses_the_cache(self):
+        made, recorded = self.inputs()
+        self.assertEqual(self.prepared, [self.IMAGE])
+        self.assertEqual(recorded, {"one-rgb.qoi": hashlib.sha256(b"qoif").hexdigest(),
+                                    "one-rgb.raw": hashlib.sha256(self.pixels).hexdigest()})
+        self.inputs()
+        self.assertEqual(self.fetches, [self.URL])
+        op = {"name": "qoi-decode-rgb", "files": ["{stem}-rgb.qoi", "{stem}-rgb.raw"]}
+        self.assertEqual(library_costs.image_files(op, self.part, made),
+                         [str(made / "one-rgb.qoi"), str(made / "one-rgb.raw")])
+        self.assertEqual(library_costs.image_files({"name": "x"}, self.part, made), [])
+
+    def test_a_download_unlike_its_pin_is_refused(self):
+        self.served = b"something else"
+        with self.assertRaisesRegex(library_costs.Failure, "not the pinned"):
+            self.inputs()
+        self.assertEqual(self.prepared, [])
+
+    def test_a_corrupted_cached_download_is_fetched_again(self):
+        self.inputs()
+        kept = next((self.root / "inputs").rglob("one.png"))
+        kept.write_bytes(b"not what was pinned")
+        self.inputs()
+        self.assertEqual(self.fetches, [self.URL, self.URL])
+        self.assertEqual(kept.read_bytes(), self.IMAGE)
+        self.assertEqual(self.prepared, [self.IMAGE, self.IMAGE])
+
+    def test_pixels_unlike_their_pin_are_refused(self):
+        self.pixels = self.pixels[:-1] + b"\xff"
+        with self.assertRaisesRegex(library_costs.Failure, "decodes to pixels"):
+            self.inputs()
+
+    def test_a_part_without_pictures_makes_nothing(self):
+        self.assertEqual(library_costs.picture_inputs({"part": "x"}, Path("/r"), self.root),
+                         (None, {}))
+        with self.assertRaises(library_costs.Failure):
+            library_costs.image_files({"name": "y", "files": ["{stem}"]}, {}, None)

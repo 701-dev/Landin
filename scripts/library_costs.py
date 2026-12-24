@@ -21,8 +21,12 @@ interleaved, so neither setup nor process start is charged to it.  R is
 chosen once, from Landin's own first runs, so that `OP R` takes about
 --seconds, and both sides run the same R (`--reps R` fixes it instead, so
 that two trees, before and after a change, are timed at one R); their lines must agree by the
-operation's `compare`: `exact`, `relative E`, or `none` where the two
-compute different things by design.
+operation's `compare`: `exact`, `relative E`, `bound N` where each is an
+error against a third result and must be at most N, or `none` where the two
+compute different things by design.  A part with `pictures` has its
+reference program make the operations' inputs from images PART.json's
+`files` pin by URL and SHA-256 (`PROGRAM prepare IMAGE DIR STEM`); an
+operation's `files` name them, one group an image, passed after `OP REPS`.
 
     library_costs.py run --refine PATH --core N --output DIR [--part P ...] [--only OP ...] [--reps R]
                          [--level LEVEL] [--option NAME=VALUE ...]
@@ -52,6 +56,7 @@ from __future__ import annotations
 
 import argparse
 from decimal import Decimal, InvalidOperation
+import hashlib
 import json
 import math
 import os
@@ -72,7 +77,8 @@ sys.path.insert(0, str(ROOT / "compiler/tests"))
 import fixture_meta  # noqa: E402
 import lane_refine  # noqa: E402
 import refine_revision  # noqa: E402
-from benchmarks import fetched_file, host, identity, image_size, nix_paths  # noqa: E402
+from benchmarks import digest_of, fetched_file, host, identity, image_size, nix_paths  # noqa: E402
+import benchmarks  # noqa: E402
 from measure import median  # noqa: E402
 
 RUN_LIMIT = 600
@@ -313,13 +319,14 @@ def strace_program() -> str:
     return str(found[0])
 
 
-def memory_calls(strace, image, operation, reps, core, scratch, env=None) -> dict:
+def memory_calls(strace, image, operation, reps, core, scratch, env=None,
+                 files: list[str] = ()) -> dict:
     """Each of MEMORY_CALLS' count in `OP REPS` less that in `OP 0`, over
     REPS: what one rep asks of the system."""
     counts = []
     for count in (reps, 0):
         report = Path(tempfile.mkdtemp(dir=scratch)) / "strace.txt"
-        run(image, [operation, str(count)], core, scratch, env,
+        run(image, [operation, str(count), *files], core, scratch, env,
             [strace, "-f", "-qq", "--seccomp-bpf", "-c", "-U", "calls,name",
              "-e", "trace=" + ",".join(MEMORY_CALLS), "-o", str(report)])
         found = dict.fromkeys(MEMORY_CALLS, 0)
@@ -353,6 +360,10 @@ def agree(rule: str, landin: str, reference: str) -> bool | None:
         except InvalidOperation:
             return False
     kind, _, bound = rule.partition(" ")
+    if kind == "bound":
+        #  Both results within the bound: errors against a third decoding,
+        #  which differ between decoders by design.
+        return Decimal(landin) <= Decimal(bound) and Decimal(reference) <= Decimal(bound)
     require(kind == "relative", f"unknown comparison {rule!r}")
     a, b = float(landin), float(reference)
     if a == b:
@@ -360,7 +371,7 @@ def agree(rule: str, landin: str, reference: str) -> bool | None:
     return abs(a - b) <= float(bound) * max(abs(a), abs(b))
 
 
-def cost(image, operation, reps, runs, core, scratch, env=None):
+def cost(image, operation, reps, runs, core, scratch, env=None, files: list[str] = ()):
     """Median seconds of `OP REPS` and of `OP 0`, the output of the last, and
     what the system did a rep (`system_share`)."""
     full, empty = [], []
@@ -369,7 +380,7 @@ def cost(image, operation, reps, runs, core, scratch, env=None):
     for index in range(runs):
         order = ((reps, full), (0, empty)) if index % 2 == 0 else ((0, empty), (reps, full))
         for count, into in order:
-            seconds, text = run(image, [operation, str(count)], core, scratch, env)
+            seconds, text = run(image, [operation, str(count), *files], core, scratch, env)
             into.append(seconds)
             usage[count].append(dict(last_usage))
             if count == reps:
@@ -389,7 +400,7 @@ def system_share(usage: dict, reps: int) -> dict:
             "system_share": None if spent <= 0 else round(max(0.0, system) / spent, 4)}
 
 
-def calibrated(image, operation, seconds, core, scratch) -> int:
+def calibrated(image, operation, seconds, core, scratch, files: list[str] = ()) -> int:
     """R such that `OP R` takes about SECONDS more than `OP 0`.  A rep
     whose cost is within the noise of the operation's setup is repeated
     more until the difference is a tenth of SECONDS, so that R is never
@@ -397,11 +408,67 @@ def calibrated(image, operation, seconds, core, scratch) -> int:
     0.3 s once made one rep look free and R three million)."""
     reps = 1
     while True:
-        full, empty, _, _ = cost(image, operation, reps, 1, core, scratch)
+        full, empty, _, _ = cost(image, operation, reps, 1, core, scratch, files=files)
         spent = full - empty
         if spent >= seconds / 10 or reps >= 10_000_000:
             return max(1, min(10_000_000, math.ceil(reps * seconds / max(spent, 1e-9))))
         reps = min(10_000_000, reps * min(100, max(2, math.ceil(seconds / 10 / max(spent, 1e-9)))))
+
+
+# --- pictures ----------------------------------------------------------------
+
+def picture_inputs(part: dict, reference: Path, images: Path) -> tuple[Path | None, dict]:
+    """The directory of the inputs PART's reference program makes of each
+    picture, a file PART.json's `files` pin by URL and SHA-256, and what the
+    run records of them: every made file's SHA-256.  The program runs with
+    libjpeg-turbo's SIMD off, and its 8-bit RGB pixels must be the pinned
+    ones, so every host times the same inputs."""
+    pictures = part.get("pictures", {})
+    if not pictures:
+        return None, {}
+    made = images / f"{part['part']}-inputs"
+    shutil.rmtree(made, ignore_errors=True)
+    made.mkdir()
+    for stem, pin in pictures.items():
+        try:
+            source = fetched_file(pin["file"], PARTS / f"{part['part']}.json")
+        except benchmarks.Failure as refused:
+            #  A refused download is this run's failure, reported as one.
+            raise Failure(str(refused)) from None
+        done = subprocess.run([str(reference), "prepare", str(source), str(made), stem],
+                              capture_output=True, text=True,
+                              env={**os.environ, "LC_ALL": "C", "JSIMD_FORCENONE": "1"})
+        require(done.returncode == 0, f"{reference.name} prepare {stem}: {done.stderr[-400:]}")
+        rgb = made / f"{stem}-rgb.raw"
+        found = digest_of(rgb)
+        require(found == pin["rgb_sha256"], f"{source} decodes to pixels of SHA-256 {found},"
+                f" not the pinned {pin['rgb_sha256']}")
+    recorded = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in sorted(made.iterdir())}
+    return made, recorded
+
+
+def image_files(op: dict, part: dict, pictures: Path | None) -> list[str]:
+    """The paths an operation's programs take after `OP REPS`: its `files`,
+    one group a picture in PART.json's order, each `{stem}` the picture's
+    name, in the directory `picture_inputs` made."""
+    if "files" not in op:
+        return []
+    require(pictures is not None, f"{op['name']} names files but its part has no pictures")
+    return [str(pictures / pattern.format(stem=stem)) for stem in part["pictures"]
+            for pattern in op["files"]]
+
+
+def second_references(op: dict) -> list[dict]:
+    """An operation's further references: one, or a list of them."""
+    found = op.get("second_reference", [])
+    return [found] if isinstance(found, dict) else list(found)
+
+
+def libraries(part: dict) -> list[str]:
+    """The nixpkgs packages, by name and version, PART's reference links."""
+    return sorted({path.name.split("-", 1)[1] for path in
+                   nix_paths(list(part["reference"].get("nix", [])))})
 
 
 APPLICATION_GROUPS = {
@@ -450,6 +517,10 @@ def run_command(args) -> int:
                         key, value = line.split()
                         lengths[label + "-" + key] = int(value)
                 entry["compressed_bytes"] = lengths
+        pictures, made = picture_inputs(part, reference, images)
+        if made:
+            entry["inputs"] = made
+            entry["libraries"] = libraries(part)
         main_image, main_reference = landin, reference
         applications = None
         for op in part["operations"]:
@@ -476,21 +547,21 @@ def run_command(args) -> int:
                 print("  truncated leaves: 0 signature checks, complete path: 1", flush=True)
             #  R from Landin's own cost of one rep, so that `OP R` takes
             #  about --seconds; both sides run the same R.
+            files = image_files(op, part, pictures)
             reps = args.reps or calibrated(landin, operation, args.seconds,
-                                           args.core, scratch)
+                                           args.core, scratch, files)
             full, empty, output, system = cost(landin, operation, reps, args.runs,
-                                               args.core, scratch)
+                                               args.core, scratch, files=files)
             mine = {"seconds": round(full, 6), "setup": round(empty, 6),
                     "per_rep": (full - empty) / reps,
                     "result": result_of(output, operation), **system}
             if strace:
                 mine["calls"] = memory_calls(strace, landin, operation, reps,
-                                             args.core, scratch)
+                                             args.core, scratch, files=files)
             #  An operation may have a second reference, PCRE2 beside RE2,
             #  which the reference program answers as `OP@NAME`.
             compared = [(operation, op.get("reference"), op.get("compare", "none"))]
-            if "second_reference" in op:
-                second = op["second_reference"]
+            for second in second_references(op):
                 compared.append((second["name"], second.get("reference"),
                                  second.get("compare", "none")))
             if op.get("application"):
@@ -500,13 +571,13 @@ def run_command(args) -> int:
                 if op.get("application"):
                     reference = refs[asked.partition("@")[2] or "portable"]
                 full, empty, output, system = cost(reference, asked, reps, args.runs,
-                                                   args.core, scratch, env)
+                                                   args.core, scratch, env, files)
                 theirs = {"seconds": round(full, 6), "setup": round(empty, 6),
                           "per_rep": (full - empty) / reps,
                           "result": result_of(output, asked), **system}
                 if strace and theirs["result"] != "-":
                     theirs["calls"] = memory_calls(strace, reference, asked, reps,
-                                                   args.core, scratch, env)
+                                                   args.core, scratch, env, files)
                 agreed = agree(rule, mine["result"], theirs["result"])
                 no_reference = theirs["result"] == "-"
                 ratio = (None if no_reference or theirs["per_rep"] <= 0

@@ -1,0 +1,356 @@
+{
+ "part": "images",
+ "fixture": "../measure/library/runtime/measure-library-images",
+ "reference": {
+  "source": "images.c",
+  "language": "c",
+  "flags": [],
+  "nix": [
+   "libpng",
+   "libspng",
+   "libjpeg_turbo",
+   "stb",
+   "qoi",
+   "zlib"
+  ],
+  "link": [
+   "-lpng16",
+   "-lspng",
+   "-ljpeg",
+   "-lz"
+  ],
+  "env": {}
+ },
+ "inputs": "four images of the Kodak suite, fetched by URL and checked by SHA-256 before and, as 8-bit RGB pixels, after decoding; the reference program, with libjpeg-turbo's SIMD off, makes of each a gray (BT.601 luma) and an RGBA (alpha falling in steps from the centre) image, qoi.h's QOI and libpng's default PNG of each, libjpeg-turbo's quality 90 4:4:4 and 4:2:0 JPEGs and their JDCT_ISLOW decodings, all recorded by SHA-256; the oracle uses a 37 by 23 image of ramps with a noisy band",
+ "checksum": "FNV-1a 64 over every rep's output, its length and every 4096th byte, for QOI and PNG decoding and QOI encoding; otherwise a figure of the last rep, which the operation names; each program checks the last rep's whole output after the reps and exits nonzero when it is wrong",
+ "files": {
+  "kodim01.png": {
+   "url": "https://r0k.us/graphics/kodak/kodak/kodim01.png",
+   "sha256": "a56e27cbf5f843c048b6af1d6e090760e9c92fadba88b7dee0205918a37523bd"
+  },
+  "kodim04.png": {
+   "url": "https://r0k.us/graphics/kodak/kodak/kodim04.png",
+   "sha256": "e3b946107c5d3441c022f678d0c3caf1e224d81b1604ba840a4f88e562de61aa"
+  },
+  "kodim05.png": {
+   "url": "https://r0k.us/graphics/kodak/kodak/kodim05.png",
+   "sha256": "10349e963c5c813d327852f82c1795fa4148d69fedffc4c589bee458e3ac3d53"
+  },
+  "kodim23.png": {
+   "url": "https://r0k.us/graphics/kodak/kodak/kodim23.png",
+   "sha256": "e3111a2fd4da24af15d6459ef9eacfe54106b38e27b4a21821b75c3f5d2d5baf"
+  }
+ },
+ "pictures": {
+  "kodim01": {
+   "file": "kodim01.png",
+   "rgb_sha256": "01d7be942396561c6eca2ac47836f889d87ed7406c71ab0ce2c3c45da564e455",
+   "what": "a door and brick wall, fine detail"
+  },
+  "kodim04": {
+   "file": "kodim04.png",
+   "rgb_sha256": "660aa607923d1a0d5e539f2de6d04d8ed03f1723d2c0b9a7ccca4d2006f45868",
+   "what": "a portrait in a red hat, 512 by 768"
+  },
+  "kodim05": {
+   "file": "kodim05.png",
+   "rgb_sha256": "4d55f0bcbc6a5b756ad720b661a03bc282ecd5fcb4931f1868297b9bc17e8030",
+   "what": "motorcycles, many edges"
+  },
+  "kodim23": {
+   "file": "kodim23.png",
+   "rgb_sha256": "f5346ea7c9b7c6d98ef606d19663336f5991547f7189d705776c978c24b9b4ec",
+   "what": "two parrots, smooth areas"
+  }
+ },
+ "operations": [
+  {
+   "name": "qoi-decode-rgb",
+   "module": "core/qoi",
+   "routine": "qoi.decode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image",
+   "reference": "qoi.h qoi_decode",
+   "compare": "exact",
+   "inputs": "qoi.h's encoding of each RGB image; the decoded pixels must equal the image",
+   "files": [
+    "{stem}-rgb.qoi",
+    "{stem}-rgb.raw"
+   ]
+  },
+  {
+   "name": "qoi-decode-rgba",
+   "module": "core/qoi",
+   "routine": "qoi.decode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image",
+   "reference": "qoi.h qoi_decode",
+   "compare": "exact",
+   "inputs": "qoi.h's encoding of each RGBA image; the decoded pixels must equal the image",
+   "files": [
+    "{stem}-rgba.qoi",
+    "{stem}-rgba.raw"
+   ]
+  },
+  {
+   "name": "qoi-encode-rgb",
+   "module": "core/qoi",
+   "routine": "qoi.encode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image",
+   "reference": "qoi.h qoi_encode",
+   "compare": "exact",
+   "inputs": "each RGB image; the encoding must equal qoi.h's byte for byte and decode back to the image",
+   "files": [
+    "{stem}-rgb.raw",
+    "{stem}-rgb.qoi"
+   ]
+  },
+  {
+   "name": "qoi-encode-rgba",
+   "module": "core/qoi",
+   "routine": "qoi.encode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image",
+   "reference": "qoi.h qoi_encode",
+   "compare": "exact",
+   "inputs": "each RGBA image; the encoding must equal qoi.h's byte for byte and decode back to the image",
+   "files": [
+    "{stem}-rgba.raw",
+    "{stem}-rgba.qoi"
+   ]
+  },
+  {
+   "name": "png-decode-gray",
+   "module": "core/png",
+   "routine": "png.decode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image, encoded by core/png",
+   "reference": "libspng spng_decode_image SPNG_FMT_PNG",
+   "compare": "exact",
+   "inputs": "libpng's default encoding (zlib level 6, adaptive filters) of each gray image; the decoded pixels must equal the image",
+   "second_reference": [
+    {
+     "name": "png-decode-gray@libpng",
+     "reference": "libpng png_read_image",
+     "compare": "exact"
+    },
+    {
+     "name": "png-decode-gray@stb",
+     "reference": "stb_image stbi_load_from_memory",
+     "compare": "exact"
+    }
+   ],
+   "files": [
+    "{stem}-gray.png",
+    "{stem}-gray.raw"
+   ]
+  },
+  {
+   "name": "png-decode-rgb",
+   "module": "core/png",
+   "routine": "png.decode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image, encoded by core/png",
+   "reference": "libspng spng_decode_image SPNG_FMT_PNG",
+   "compare": "exact",
+   "inputs": "libpng's default encoding (zlib level 6, adaptive filters) of each rgb image; the decoded pixels must equal the image",
+   "second_reference": [
+    {
+     "name": "png-decode-rgb@libpng",
+     "reference": "libpng png_read_image",
+     "compare": "exact"
+    },
+    {
+     "name": "png-decode-rgb@stb",
+     "reference": "stb_image stbi_load_from_memory",
+     "compare": "exact"
+    }
+   ],
+   "files": [
+    "{stem}-rgb.png",
+    "{stem}-rgb.raw"
+   ]
+  },
+  {
+   "name": "png-decode-rgba",
+   "module": "core/png",
+   "routine": "png.decode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image, encoded by core/png",
+   "reference": "libspng spng_decode_image SPNG_FMT_PNG",
+   "compare": "exact",
+   "inputs": "libpng's default encoding (zlib level 6, adaptive filters) of each rgba image; the decoded pixels must equal the image",
+   "second_reference": [
+    {
+     "name": "png-decode-rgba@libpng",
+     "reference": "libpng png_read_image",
+     "compare": "exact"
+    },
+    {
+     "name": "png-decode-rgba@stb",
+     "reference": "stb_image stbi_load_from_memory",
+     "compare": "exact"
+    }
+   ],
+   "files": [
+    "{stem}-rgba.png",
+    "{stem}-rgba.raw"
+   ]
+  },
+  {
+   "name": "png-encode-gray",
+   "module": "core/png",
+   "routine": "png.encode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image",
+   "reference": "libspng, filter none, zlib level 1 Z_FIXED",
+   "compare": "none",
+   "inputs": "each gray image; filter none and fixed Huffman codes, as core/png writes; the result is the bytes written, and libpng (core/png for Landin) must decode the output to the image",
+   "second_reference": [
+    {
+     "name": "png-encode-gray@libpng",
+     "reference": "libpng, filter none, zlib level 1 Z_FIXED",
+     "compare": "none"
+    },
+    {
+     "name": "png-encode-gray@stb",
+     "reference": "stb_image_write, filter none, level 1 (its own deflate)",
+     "compare": "none"
+    }
+   ],
+   "files": [
+    "{stem}-gray.raw"
+   ]
+  },
+  {
+   "name": "png-encode-rgb",
+   "module": "core/png",
+   "routine": "png.encode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image",
+   "reference": "libspng, filter none, zlib level 1 Z_FIXED",
+   "compare": "none",
+   "inputs": "each rgb image; filter none and fixed Huffman codes, as core/png writes; the result is the bytes written, and libpng (core/png for Landin) must decode the output to the image",
+   "second_reference": [
+    {
+     "name": "png-encode-rgb@libpng",
+     "reference": "libpng, filter none, zlib level 1 Z_FIXED",
+     "compare": "none"
+    },
+    {
+     "name": "png-encode-rgb@stb",
+     "reference": "stb_image_write, filter none, level 1 (its own deflate)",
+     "compare": "none"
+    }
+   ],
+   "files": [
+    "{stem}-rgb.raw"
+   ]
+  },
+  {
+   "name": "png-encode-rgba",
+   "module": "core/png",
+   "routine": "png.encode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image",
+   "reference": "libspng, filter none, zlib level 1 Z_FIXED",
+   "compare": "none",
+   "inputs": "each rgba image; filter none and fixed Huffman codes, as core/png writes; the result is the bytes written, and libpng (core/png for Landin) must decode the output to the image",
+   "second_reference": [
+    {
+     "name": "png-encode-rgba@libpng",
+     "reference": "libpng, filter none, zlib level 1 Z_FIXED",
+     "compare": "none"
+    },
+    {
+     "name": "png-encode-rgba@stb",
+     "reference": "stb_image_write, filter none, level 1 (its own deflate)",
+     "compare": "none"
+    }
+   ],
+   "files": [
+    "{stem}-rgba.raw"
+   ]
+  },
+  {
+   "name": "jpeg-decode-444",
+   "module": "core/jpeg",
+   "routine": "jpeg.decode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image, encoded by core/jpeg",
+   "reference": "libjpeg-turbo without SIMD (JSIMD_FORCENONE=1), JDCT_ISLOW, chroma replicated",
+   "compare": "bound 6502",
+   "inputs": "libjpeg-turbo's quality 90 baseline 4:4:4 encoding of each RGB image; the result is the largest mean squared error in thousandths against libjpeg-turbo's JDCT_ISLOW decoding with chroma replicated (stb_image: with its smooth upsampling), which must stay within PSNR 40 dB",
+   "second_reference": [
+    {
+     "name": "jpeg-decode-444@simd",
+     "reference": "libjpeg-turbo with SIMD, JDCT_ISLOW, chroma replicated",
+     "compare": "bound 6502"
+    },
+    {
+     "name": "jpeg-decode-444@stb",
+     "reference": "stb_image stbi_load_from_memory, smooth upsampling",
+     "compare": "bound 6502"
+    }
+   ],
+   "files": [
+    "{stem}-444.jpg",
+    "{stem}-444-nearest.raw",
+    "{stem}-444-fancy.raw"
+   ]
+  },
+  {
+   "name": "jpeg-decode-420",
+   "module": "core/jpeg",
+   "routine": "jpeg.decode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "the 17 by 4 codec-jpeg sample",
+   "reference": "libjpeg-turbo without SIMD (JSIMD_FORCENONE=1), JDCT_ISLOW, chroma replicated",
+   "compare": "bound 6502",
+   "inputs": "libjpeg-turbo's quality 90 baseline 4:2:0 encoding of each RGB image; the result is the largest mean squared error in thousandths against libjpeg-turbo's JDCT_ISLOW decoding with chroma replicated (stb_image: with its smooth upsampling), which must stay within PSNR 40 dB",
+   "second_reference": [
+    {
+     "name": "jpeg-decode-420@simd",
+     "reference": "libjpeg-turbo with SIMD, JDCT_ISLOW, chroma replicated",
+     "compare": "bound 6502"
+    },
+    {
+     "name": "jpeg-decode-420@stb",
+     "reference": "stb_image stbi_load_from_memory, smooth upsampling",
+     "compare": "bound 6502"
+    }
+   ],
+   "files": [
+    "{stem}-420.jpg",
+    "{stem}-420-nearest.raw",
+    "{stem}-420-fancy.raw"
+   ]
+  },
+  {
+   "name": "jpeg-encode-444",
+   "module": "core/jpeg",
+   "routine": "jpeg.encode",
+   "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+   "small": "37 by 23 made image",
+   "reference": "libjpeg-turbo without SIMD, JDCT_ISLOW, every quantizer 2, 4:4:4, standard tables",
+   "compare": "none",
+   "inputs": "each RGB image at core/jpeg's uniform quantization step of 2 and 4:4:4; the result is the bytes written, and libjpeg-turbo (core/jpeg for Landin) must decode the output within PSNR 40 dB of the image",
+   "second_reference": [
+    {
+     "name": "jpeg-encode-444@simd",
+     "reference": "libjpeg-turbo with SIMD, the same tables",
+     "compare": "none"
+    },
+    {
+     "name": "jpeg-encode-444@stb",
+     "reference": "stb_image_write quality 100 (every quantizer 1), 4:4:4",
+     "compare": "none"
+    }
+   ],
+   "files": [
+    "{stem}-rgb.raw"
+   ]
+  }
+ ]
+}
