@@ -44,7 +44,7 @@ on one system says nothing about another installation.
 | Browser Worker (`wasm32-browser`) | Module | SwiftShader WebGPU and WebGL 2 drawing, Canvas 2D fallback | — | WebGL 2 and Canvas 2D refuse compute |
 | Freestanding (`wasm32`) | Module | Portable in Node, Canvas tile in Firefox, vector through a Chromium WebGPU host on SwiftShader | — | No built-in GPU access |
 | WASI (`wasm32-wasi`) | Module | Portable in Node | — | No built-in GPU access |
-| Cortex-M | Assembly | Cortex-M0 RGB565 and mono under emulation, RP2040 CPU transfer | RP2040 DMA transfer only | — |
+| Cortex-M | Assembly | Cortex-M0 RGB565 and mono under emulation, RP2040 CPU transfer | RP2040 DMA assists UART transfers only (no GPU) | — |
 | RV32 | Assembly | RV32IMAC RGB565 and mono under emulation | — | — |
 | Xtensa | Assembly | ESP32 RGB565 and mono under emulation | — | — |
 
@@ -65,7 +65,8 @@ reads commands from exported memory and supplies the device itself.
   The `wasm-browser` artifact includes `headless.rgba` (40×30 then 96×64,
   29,376 bytes, SHA-256 `2e62e7af8ef4686d2d6955517342cc9f0ce184f05c948c3f458b8fc8287410f8`)
   and `providers.rgba` (the same pair three times in WebGPU, WebGL 2,
-  Canvas order). Set `LANDIN_CAPTURE_DIR` to retain both locally.
+  Canvas order). Set `LANDIN_CAPTURE_DIR=frames` to retain both in
+  the `frames` directory under the directory where you ran the script.
 * The [quad](#reproduce) gives process RSS and elapsed time. The
   [surfaces](#native-surfaces) report adapter names and pixel tolerances.
   The [vector](#windowless-compute) and [product and resize](#matrix-products-and-image-resizing)

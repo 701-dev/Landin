@@ -41,6 +41,9 @@ PYTHON
     refine compile --library=. --root=. --target=wasm32-browser "$demo/browser/main.ldn" -o "$tmp/worker.wasm"
     cp "$demo/browser/graphics.html" "$demo/replay.txt" runtime/window/canvas.mjs \
         runtime/browser/{host,worker,graphics}.mjs runtime/browser/window.wgsl "$tmp"
+    if [[ -n ${LANDIN_CAPTURE_DIR:-} && $LANDIN_CAPTURE_DIR != /* ]]; then
+        export LANDIN_CAPTURE_DIR="$PWD/$LANDIN_CAPTURE_DIR"
+    fi
     test_script=$PWD/$demo/browser/graphics.py
     (cd "$tmp" && python3 "$test_script")
 fi

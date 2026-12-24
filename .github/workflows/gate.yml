@@ -2154,18 +2154,18 @@ jobs:
             -C compiler/ada/build/darwin-arm64/debug
           ./scripts/build.sh -q
 
-      - name: Link the Metal peer and run it when a device is present
-        if: matrix.shard == 1
-        run: |
-          export PATH="$PWD/compiler/ada/build/darwin-arm64/debug/bin:$PATH"
-          examples/gpu/metal/run.sh || test "$?" -eq 77
-
       #  The host suite's shared verdicts are Linux x86-64's; a Mac's own
       #  compiler defaults to darwin-arm64 (D257), so the lane is named.
       - name: The compiler host suite, shard ${{ matrix.shard }} of 4
         run: >-
           LANDIN_TEST_TIMINGS=1
           ./scripts/test.sh --host --target=linux-x86-64 --shard=${{ matrix.shard }}/4
+
+      - name: Link the Metal peer and run it when a device is present
+        if: matrix.shard == 1
+        run: |
+          export PATH="$PWD/compiler/ada/build/darwin-arm64/debug/bin:$PATH"
+          examples/gpu/metal/run.sh || test "$?" -eq 77
 
       # Representative process measurements; low-stack outcomes are recorded,
       # not required thresholds. The full scaling verdict has its own job.
