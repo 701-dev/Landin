@@ -4112,7 +4112,7 @@ exact rational references and reject incompatible scales.
 
 ### R34.50 — SIMD
 
-Status: planned
+Status: active
 Depends on: R34.10
 
 Define portable lanes, masks, loads and reductions with scalar fallback.
