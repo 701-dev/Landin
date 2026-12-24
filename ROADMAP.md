@@ -4251,7 +4251,7 @@ omitting `some((state: absent()))` is refused, and L0312's note and
 explanation now say how to read the dotted path. D137 refused every
 nested optional; D7879 accepts an instance from an expanding instance's
 own actuals and still refuses a body that grows itself. The iterable and
-SQL interfaces keep their entries.
+SQL interfaces keep their entries. Candidate gate 51626925903.
 
 ### R34.90 — Recheck the library callers
 
