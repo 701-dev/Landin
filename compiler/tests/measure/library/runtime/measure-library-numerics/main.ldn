@@ -1,0 +1,902 @@
+--  The library measurement's numerics part: R34's machine numbers, each
+--  operation timed against C by compiler/tests/measure/library/numerics.c,
+--  as numerics.json describes.  `u128` and `i128` arithmetic, the
+--  reduced-precision conversions of numeric/reduced, core/mem's masked
+--  loads and stores with its seeded fold, and core/view's strided reads
+--  and writes beside the same loops over a plain slice.
+--
+--      measure-library-numerics             every operation once, small size
+--      measure-library-numerics OP REPS     OP REPS times at its stated size
+--      measure-library-numerics all REPS    every operation so, in order
+--
+--  Each prints one line, `OP RESULT`: the 64-bit FNV-1a of every rep's
+--  folded output, so that no rep can be left out.  Each rep reads all of
+--  what it wrote before the next rep writes again, and each rep's inputs
+--  differ from the last one's (a word mixed with the rep, a gain or level
+--  that changes, or two inputs taken in turn), so no rep repeats the
+--  previous one's work.  Inputs are drawn by splitmix64 from a seed of
+--  each operation's own, its number in `names` counting from one.  REPS
+--  may be 0, which makes the inputs and runs nothing.
+import core/bits
+import core/cmp
+import core/io
+import core/mem
+import core/text
+import core/vec
+import core/view
+import hosted/blocking
+import hosted/heap
+import numeric/reduced
+
+memory_of: type = heap.heap
+
+bad_operation: atom
+
+names: [31][]u8 = ["u128-multiply", "u128-multiply-wide-u64", "bits-multiply-wide",
+                   "u128-divide-by-u64", "u128-modulo-by-u64", "u128-divide",
+                   "u128-modulo", "i128-multiply", "i128-divide", "i128-modulo",
+                   "u128-add-carry",
+                   "reduced-widen-f16", "reduced-widen-bf16",
+                   "reduced-narrow-f16", "reduced-narrow-bf16",
+                   "reduced-widen-f16-mixed", "reduced-widen-bf16-mixed",
+                   "reduced-narrow-f16-mixed", "reduced-narrow-bf16-mixed",
+                   "masked-invert-u8-4k", "masked-invert-u8-64k",
+                   "masked-invert-u8-1m", "masked-gain-f32-4k",
+                   "masked-gain-f32-64k", "masked-gain-f32-1m",
+                   "view-transpose-copy", "view-crop-read", "view-reversed-read",
+                   "slice-transpose-copy", "slice-crop-read", "slice-reversed-read"]
+
+fnv_offset: u64 = 0xcbf29ce484222325
+low_word: u128 = 0xffffffffffffffff
+
+--- splitmix64's step, the inputs' one source.
+mix: (inout state: u64) -> (value: u64) =
+    state = state +% 0x9e3779b97f4a7c15
+    mut z: u64 = state
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    value = z ^ (z >> 31)
+end mix
+
+--- FNV-1a 64 over a word's eight bytes, low byte first.
+fold: (inout hash: u64, word: u64) -> none =
+    for k in u64(0)..<8 do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 0x100000001b3
+    end for
+end fold
+
+--- Both halves of a wide word, the low first.
+fold_wide: (inout hash: u64, word: u128) -> none =
+    fold(hash, u64(word & low_word))
+    fold(hash, u64(word >> 64))
+end fold_wide
+
+--- A signed wide word's two's-complement halves, the low first.
+fold_signed: (inout hash: u64, word: i128) -> none =
+    fold(hash, u64(word & i128(low_word)))
+    fold(hash, u64((word >> 64) & i128(low_word)))
+end fold_signed
+
+f32_bits: (x: f32) -> (word: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    word = view.val
+end f32_bits
+
+f32_of: (word: u32) -> (x: f32) =
+    view: ptr f32 = ptr(usize(addr word))
+    x = view.val
+end f32_of
+
+f64_bits: (x: f64) -> (word: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    word = view.val
+end f64_bits
+
+--- COUNT words from the operation's SEED, each below BOUND unless it is 0.
+drawn: (memory: memory_of, seed: u64, count: usize, bound: u64)
+       -> (values: vec.list(u64)) ! mem.out_of_memory =
+    values = vec.new(item: u64)
+    try vec.reserve(values, memory, count)
+    mut state: u64 = seed
+    for i in usize(0)..<count do
+        _ = i
+        word: u64 = mix(state)
+        try vec.push(values, memory, if bound == 0 then word else word % bound end if)
+    end for
+end drawn
+
+--- COUNT wide words, each two draws, the high first.
+drawn_wide: (memory: memory_of, seed: u64, count: usize)
+            -> (values: vec.list(u128)) ! mem.out_of_memory =
+    values = vec.new(item: u128)
+    try vec.reserve(values, memory, count)
+    mut state: u64 = seed
+    for i in usize(0)..<count do
+        _ = i
+        high: u64 = mix(state)
+        low: u64 = mix(state)
+        try vec.push(values, memory, (u128(high) << 64) | u128(low))
+    end for
+end drawn_wide
+
+-- --- 128-bit integers ------------------------------------------------------
+
+--  u128-multiply: the wrapped products of n pairs of wide words, the
+--  left one mixed with the rep.
+u128_multiply: (memory: memory_of, n: usize, reps: usize) -> (result: u64) ! ... =
+    mut source := try drawn_wide(memory, 1, n + 1)
+    defer vec.release(source, memory)
+    words: []mut u128 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        mixed := u128(rep)
+        mut total: u128 = 0
+        for i in usize(0)..<n do
+            total = total +% ((words[i] ^ mixed) *% words[i + 1])
+        end for
+        fold_wide(result, total)
+    end for
+end u128_multiply
+
+--  u128-multiply-wide-u64: the data part's bits-multiply-wide-u64, its
+--  1,000,000 128-bit products of word pairs from seed 14, written with
+--  u128: the same inputs and the same result.
+u128_multiply_wide_u64: (memory: memory_of, n: usize, reps: usize) -> (result: u64) ! ... =
+    mut source := try drawn(memory, 14, n + 1, 0)
+    defer vec.release(source, memory)
+    words: []mut u64 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            full := u128(words[i]) * u128(words[i + 1])
+            total = total +% (u64(full >> 64) ^ u64(full & low_word))
+        end for
+        fold(result, total)
+    end for
+end u128_multiply_wide_u64
+
+--  bits-multiply-wide: the same through core/bits' multiply_wide.
+bits_multiply_wide: (memory: memory_of, n: usize, reps: usize) -> (result: u64) ! ... =
+    mut source := try drawn(memory, 14, n + 1, 0)
+    defer vec.release(source, memory)
+    words: []mut u64 = vec.used(source)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        _ = rep
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            (high, low) := bits.multiply_wide(words[i], words[i + 1])
+            total = total +% (high ^ low)
+        end for
+        fold(result, total)
+    end for
+end bits_multiply_wide
+
+--  Divisors for the quotients: a nonzero word, or a wide word whose high
+--  half is shifted right by 0 to 62 places and kept nonzero.
+divisors: (memory: memory_of, seed: u64, n: usize, wide: bool)
+          -> (values: vec.list(u128)) ! mem.out_of_memory =
+    values = vec.new(item: u128)
+    try vec.reserve(values, memory, n)
+    mut state: u64 = seed
+    for i in usize(0)..<n do
+        _ = i
+        high: u64 = mix(state)
+        low: u64 = mix(state)
+        if wide then
+            try vec.push(values, memory,
+                         (u128((high >> (low % 63)) | 1) << 64) | u128(low))
+        else
+            try vec.push(values, memory, u128(low | 1))
+        end if
+    end for
+end divisors
+
+--  u128-divide-by-u64 and the rest of the unsigned quotients: n wide
+--  dividends, mixed with the rep, over n divisors of 64 bits or of 128.
+u128_quotients: (memory: memory_of, seed: u64, n: usize, reps: usize,
+                 wide: bool, remainder: bool) -> (result: u64) ! ... =
+    mut left := try drawn_wide(memory, seed, n)
+    defer vec.release(left, memory)
+    mut right := try divisors(memory, seed + 100, n, wide)
+    defer vec.release(right, memory)
+    dividends: []mut u128 = vec.used(left)
+    by: []mut u128 = vec.used(right)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        mixed := u128(rep)
+        mut total: u128 = 0
+        if remainder then
+            for i in usize(0)..<n do
+                total = total +% ((dividends[i] ^ mixed) % by[i])
+            end for
+        else
+            for i in usize(0)..<n do
+                total = total +% ((dividends[i] ^ mixed) / by[i])
+            end for
+        end if
+        fold_wide(result, total)
+    end for
+end u128_quotients
+
+--  Signed operands: a wide word shifted right by SHIFT places, negated
+--  when its lowest bit is set; a divisor is kept nonzero.
+signed_words: (memory: memory_of, seed: u64, n: usize, shift: u128, nonzero: bool)
+              -> (values: vec.list(i128)) ! mem.out_of_memory =
+    values = vec.new(item: i128)
+    try vec.reserve(values, memory, n)
+    mut state: u64 = seed
+    for i in usize(0)..<n do
+        _ = i
+        high: u64 = mix(state)
+        low: u64 = mix(state)
+        word: u128 = (u128(high) << 64) | u128(low)
+        kept: u128 = if nonzero then (word >> (shift + u128(low % 63))) | 1
+                     else word >> shift end if
+        magnitude := i128(kept)
+        try vec.push(values, memory, if (low & 1) == 1 then 0 - magnitude else magnitude end if)
+    end for
+end signed_words
+
+--  i128-multiply: checked products of n pairs below 2^62 in magnitude,
+--  the left one moved by the rep, their sum wrapped.
+i128_multiply: (memory: memory_of, n: usize, reps: usize) -> (result: u64) ! ... =
+    mut left := try signed_words(memory, 8, n, 66, false)
+    defer vec.release(left, memory)
+    mut right := try signed_words(memory, 108, n, 66, false)
+    defer vec.release(right, memory)
+    x: []mut i128 = vec.used(left)
+    y: []mut i128 = vec.used(right)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        moved := i128(rep)
+        mut total: i128 = 0
+        for i in usize(0)..<n do
+            total = total +% (x[i] + moved) * y[i]
+        end for
+        fold_signed(result, total)
+    end for
+end i128_multiply
+
+--  i128-divide and i128-modulo: n dividends below 2^126 in magnitude,
+--  moved by the rep, over n nonzero divisors below 2^127.
+i128_quotients: (memory: memory_of, seed: u64, n: usize, reps: usize,
+                 remainder: bool) -> (result: u64) ! ... =
+    mut left := try signed_words(memory, seed, n, 2, false)
+    defer vec.release(left, memory)
+    mut right := try signed_words(memory, seed + 100, n, 1, true)
+    defer vec.release(right, memory)
+    x: []mut i128 = vec.used(left)
+    y: []mut i128 = vec.used(right)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        moved := i128(rep)
+        mut total: i128 = 0
+        if remainder then
+            for i in usize(0)..<n do
+                total = total +% ((x[i] + moved) % y[i])
+            end for
+        else
+            for i in usize(0)..<n do
+                total = total +% ((x[i] + moved) / y[i])
+            end for
+        end if
+        fold_signed(result, total)
+    end for
+end i128_quotients
+
+--  u128-add-carry: the sum of two numbers of n wide words, word by word
+--  with a carry, the first carry the rep's lowest bit; then every word of
+--  the sum and the last carry are read back.  core/bits' add_carry takes
+--  no u128, so the carry is its body written out.
+u128_add_carry: (memory: memory_of, n: usize, reps: usize) -> (result: u64) ! ... =
+    mut left := try drawn_wide(memory, 11, n)
+    defer vec.release(left, memory)
+    mut right := try drawn_wide(memory, 111, n)
+    defer vec.release(right, memory)
+    mut sum := vec.new(item: u128)
+    defer vec.release(sum, memory)
+    try vec.push_copies(sum, memory, n, u128(0))
+    x: []mut u128 = vec.used(left)
+    y: []mut u128 = vec.used(right)
+    out: []mut u128 = vec.used(sum)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        mut carry := (rep & 1) == 1
+        for i in usize(0)..<n do
+            partial: u128 = x[i] +% y[i]
+            word: u128 = if carry then partial +% 1 else partial end if
+            carry = partial < x[i] or (carry and word == 0)
+            out[i] = word
+        end for
+        mut total: u128 = if carry then 1 else 0 end if
+        for i in usize(0)..<n do
+            total = total +% (out[i] ^ u128(i))
+        end for
+        fold_wide(result, total)
+    end for
+end u128_add_carry
+
+-- --- reduced precision -----------------------------------------------------
+
+--  A widened value's bits as the fold reads them: any NaN as the quiet
+--  positive one, which is all numeric/reduced promises of a NaN.
+widened_bits: (x: f32) -> (word: u64) =
+    raw := f32_bits(x)
+    word = if (raw & 0x7fffffff) > 0x7f800000 then 0x7fc00000 else u64(raw) end if
+end widened_bits
+
+--  A narrowed word as the fold reads it, any NaN as INFINITY's quiet one.
+narrowed_bits: (raw: u16, infinity: u16, quiet: u16) -> (word: u64) =
+    word = if (raw & 0x7fff) > infinity then u64(quiet) else u64(raw) end if
+end narrowed_bits
+
+--  Words to widen: normal finite ones, sign, exponent and fraction drawn,
+--  or for a mixed corpus every word in turn, each 65,536 a permutation.
+--  The second copy has every sign flipped.
+reduced_words: (memory: memory_of, seed: u64, n: usize, bfloat: bool, mixed: bool,
+                flipped: bool) -> (values: vec.list(u16)) ! mem.out_of_memory =
+    values = vec.new(item: u16)
+    try vec.reserve(values, memory, n)
+    mut state: u64 = seed
+    for i in usize(0)..<n do
+        word: u64 = mix(state)
+        mut value: u64 = 0
+        if mixed then
+            value = (u64(i) *% 40503) & 0xffff
+        elsif bfloat then
+            value = (word & 0x807f) | ((1 + (word >> 16) % 254) << 7)
+        else
+            value = (word & 0x83ff) | ((1 + (word >> 16) % 30) << 10)
+        end if
+        try vec.push(values, memory, u16(if flipped then value ^ 0x8000 else value end if))
+    end for
+end reduced_words
+
+--  f32 inputs to narrow.  Plain ones are normal and finite in the
+--  target's range; a mixed corpus takes eight kinds in turn: exact ties
+--  and their neighbours, values that round into or below the
+--  subnormals, subnormal ties, NaNs of every payload, infinities and
+--  zeros, and the largest values that do not overflow.
+narrow_input: (word: u64, kind: u64, bfloat: bool) -> (bits32: u64) =
+    sign: u64 = (word >> 63) << 31
+    fraction: u64 = word & 0x7fffff
+    high: u64 = word >> 32
+    if bfloat then
+        if kind == 0 then
+            bits32 = ((1 + high % 253) << 23) | (fraction & 0x7f0000) | 0x8000
+        elsif kind == 1 then
+            bits32 = ((1 + high % 253) << 23) | (fraction & 0x7f0000) | 0x8000
+            bits32 = if (word & 2) == 0 then bits32 + 1 else bits32 - 1 end if
+        elsif kind == 2 then
+            bits32 = ((high % 2) << 23) | fraction
+        elsif kind == 3 then
+            bits32 = (fraction & 0x7f0000) | 0x8000
+        elsif kind == 4 then
+            bits32 = fraction & 0x7fff
+        elsif kind == 5 then
+            bits32 = 0x7f800000 | fraction | 1
+        elsif kind == 6 then
+            bits32 = if (word & 2) == 0 then 0x7f800000 else 0 end if
+        else
+            bits32 = (254 << 23) | (fraction % 0x7f8000)
+        end if
+    else
+        if kind == 0 then
+            bits32 = ((113 + high % 29) << 23) | (fraction & 0x7fe000) | 0x1000
+        elsif kind == 1 then
+            bits32 = ((113 + high % 29) << 23) | (fraction & 0x7fe000) | 0x1000
+            bits32 = if (word & 2) == 0 then bits32 + 1 else bits32 - 1 end if
+        elsif kind == 2 then
+            bits32 = ((103 + high % 10) << 23) | fraction
+        elsif kind == 3 then
+            -- (2k + 1) * 2^-25: halfway between two subnormals.
+            bits32 = u64(f32_bits(f32(2 * (high % 1024) + 1) * 2.98023223876953125e-8))
+        elsif kind == 4 then
+            bits32 = ((high % 103) << 23) | fraction
+        elsif kind == 5 then
+            bits32 = 0x7f800000 | fraction | 1
+        elsif kind == 6 then
+            bits32 = if (word & 2) == 0 then 0x7f800000 else 0 end if
+        else
+            bits32 = (142 << 23) | (fraction % 0x7ff000)
+        end if
+    end if
+    bits32 = bits32 | sign
+end narrow_input
+
+narrow_inputs: (memory: memory_of, seed: u64, n: usize, bfloat: bool, mixed: bool,
+                flipped: bool) -> (values: vec.list(f32)) ! mem.out_of_memory =
+    values = vec.new(item: f32)
+    try vec.reserve(values, memory, n)
+    mut state: u64 = seed
+    for i in usize(0)..<n do
+        word: u64 = mix(state)
+        mut value: u64 = 0
+        if mixed then
+            value = narrow_input(word, u64(i % 8), bfloat)
+        elsif bfloat then
+            value = ((word >> 63) << 31) | ((1 + (word >> 32) % 253) << 23) | (word & 0x7fffff)
+        else
+            value = ((word >> 63) << 31) | ((113 + (word >> 32) % 29) << 23) | (word & 0x7fffff)
+        end if
+        try vec.push(values, memory, f32_of(u32(if flipped then value ^ 0x80000000 else value end if)))
+    end for
+end narrow_inputs
+
+--  reduced-widen-f16 and its kind: n words widened to f32, the input or
+--  its sign-flipped copy in turn, then every result read back.
+reduced_widen: (memory: memory_of, seed: u64, n: usize, reps: usize,
+                bfloat: bool, mixed: bool) -> (result: u64) ! ... =
+    mut plain := try reduced_words(memory, seed, n, bfloat, mixed, false)
+    defer vec.release(plain, memory)
+    mut flipped := try reduced_words(memory, seed, n, bfloat, mixed, true)
+    defer vec.release(flipped, memory)
+    mut wide := vec.new(item: f32)
+    defer vec.release(wide, memory)
+    try vec.push_copies(wide, memory, n, f32(0.0))
+    out: []mut f32 = vec.used(wide)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        words: []mut u16 = if rep % 2 == 0 then vec.used(plain) else vec.used(flipped) end if
+        if bfloat then
+            for i in usize(0)..<n do
+                out[i] = reduced.widen_b(reduced.bf16(words[i]))
+            end for
+        else
+            for i in usize(0)..<n do
+                out[i] = reduced.widen(reduced.f16(words[i]))
+            end for
+        end if
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            total = total +% widened_bits(out[i]) *% u64(i + 1)
+        end for
+        fold(result, total)
+    end for
+end reduced_widen
+
+--  reduced-narrow-f16 and its kind: n f32 rounded to the storage format,
+--  the input or its sign-flipped copy in turn, then every word read back.
+reduced_narrow: (memory: memory_of, seed: u64, n: usize, reps: usize,
+                 bfloat: bool, mixed: bool) -> (result: u64) ! ... =
+    mut plain := try narrow_inputs(memory, seed, n, bfloat, mixed, false)
+    defer vec.release(plain, memory)
+    mut flipped := try narrow_inputs(memory, seed, n, bfloat, mixed, true)
+    defer vec.release(flipped, memory)
+    mut narrow := vec.new(item: u16)
+    defer vec.release(narrow, memory)
+    try vec.push_copies(narrow, memory, n, u16(0))
+    out: []mut u16 = vec.used(narrow)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        values: []mut f32 = if rep % 2 == 0 then vec.used(plain) else vec.used(flipped) end if
+        if bfloat then
+            for i in usize(0)..<n do
+                out[i] = u16(reduced.bfloat(f64(values[i])))
+            end for
+        else
+            for i in usize(0)..<n do
+                out[i] = u16(reduced.half(f64(values[i])))
+            end for
+        end if
+        mut total: u64 = 0
+        if bfloat then
+            for i in usize(0)..<n do
+                total = total +% narrowed_bits(out[i], 0x7f80, 0x7fc0) *% u64(i + 1)
+            end for
+        else
+            for i in usize(0)..<n do
+                total = total +% narrowed_bits(out[i], 0x7c00, 0x7e00) *% u64(i + 1)
+            end for
+        end if
+        fold(result, total)
+    end for
+end reduced_narrow
+
+-- --- masked lanes ----------------------------------------------------------
+
+--  The lanes of a block of WIDTH that lie below COUNT.
+lanes_u8: (count: usize) -> (mask: [32]bool) =
+    mask = zeroed
+    for i in usize(0)..<32 do
+        mask[i] = i < count
+    end for
+end lanes_u8
+
+lanes_f32: (count: usize) -> (mask: [8]bool) =
+    mask = zeroed
+    for i in usize(0)..<8 do
+        mask[i] = i < count
+    end for
+end lanes_f32
+
+--  masked-invert-u8: the runtime/vector-masked image kernel, `level -
+--  pixel`, over n pixels in blocks of 32 lanes, each block loaded and
+--  stored masked, the last one partial; the level is 255 less the rep's
+--  low byte.  Then every pixel written is read back, weighted by place.
+masked_invert: (memory: memory_of, seed: u64, n: usize, reps: usize) -> (result: u64) ! ... =
+    mut source := try drawn(memory, seed, n, 256)
+    defer vec.release(source, memory)
+    mut input := vec.new(item: u8)
+    defer vec.release(input, memory)
+    try vec.reserve(input, memory, n)
+    drawn_words: []mut u64 = vec.used(source)
+    for i in usize(0)..<n do
+        try vec.push(input, memory, u8(drawn_words[i]))
+    end for
+    mut output := vec.new(item: u8)
+    defer vec.release(output, memory)
+    try vec.push_copies(output, memory, n, u8(0))
+    pixels: []mut u8 = vec.used(input)
+    image: []mut u8 = vec.used(output)
+    whole := lanes_u8(32)
+    tail := lanes_u8(n % 32)
+    blocks := n / 32
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        level := u8(255 - rep % 256)
+        for b in usize(0)..<blocks do
+            row := try mem.load_masked(item: u8, n: 32, source: pixels, at: 32 * b, mask: whole)
+            try mem.store_masked(item: u8, n: 32, into: image, at: 32 * b, mask: whole,
+                                 value: level -% row)
+        end for
+        if n % 32 <> 0 then
+            row := try mem.load_masked(item: u8, n: 32, source: pixels, at: 32 * blocks,
+                                       mask: tail)
+            try mem.store_masked(item: u8, n: 32, into: image, at: 32 * blocks, mask: tail,
+                                 value: level -% row)
+        end if
+        mut total: u64 = 0
+        for i in usize(0)..<n do
+            total = total +% u64(image[i]) *% u64(i + 1)
+        end for
+        fold(result, total)
+    end for
+end masked_invert
+
+add_f32: (left: f32, right: f32) -> (result: f32) =
+    result = left + right
+end add_f32
+
+--  masked-gain-f32: the runtime/vector-masked audio kernel, `gain *
+--  sample`, over n samples in blocks of 8 lanes, each loaded and stored
+--  masked, the last one partial, the gain 0.5 on even reps and 0.25 on
+--  odd ones; then every sample written is loaded back masked and summed
+--  in order by reduce_each, seeded with the running sum.
+masked_gain: (memory: memory_of, seed: u64, n: usize, reps: usize) -> (result: u64) ! ... =
+    mut source := try drawn(memory, seed, n, 0)
+    defer vec.release(source, memory)
+    mut input := vec.new(item: f32)
+    defer vec.release(input, memory)
+    try vec.reserve(input, memory, n)
+    drawn_words: []mut u64 = vec.used(source)
+    for i in usize(0)..<n do
+        -- Samples in [-1, 1), on a grid of 2^-23.
+        try vec.push(input, memory,
+                     f32(i64(drawn_words[i] >> 40) - 8388608) * 1.1920928955078125e-7)
+    end for
+    mut output := vec.new(item: f32)
+    defer vec.release(output, memory)
+    try vec.push_copies(output, memory, n, f32(0.0))
+    samples: []mut f32 = vec.used(input)
+    audio: []mut f32 = vec.used(output)
+    whole := lanes_f32(8)
+    tail := lanes_f32(n % 8)
+    blocks := n / 8
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        gain: f32 = if rep % 2 == 0 then 0.5 else 0.25 end if
+        for b in usize(0)..<blocks do
+            block := try mem.load_masked(item: f32, n: 8, source: samples, at: 8 * b,
+                                         mask: whole)
+            try mem.store_masked(item: f32, n: 8, into: audio, at: 8 * b, mask: whole,
+                                 value: block * gain)
+        end for
+        if n % 8 <> 0 then
+            block := try mem.load_masked(item: f32, n: 8, source: samples, at: 8 * blocks,
+                                         mask: tail)
+            try mem.store_masked(item: f32, n: 8, into: audio, at: 8 * blocks, mask: tail,
+                                 value: block * gain)
+        end if
+        mut sum: f32 = 0.0
+        for b in usize(0)..<blocks do
+            block := try mem.load_masked(item: f32, n: 8, source: audio, at: 8 * b,
+                                         mask: whole)
+            sum = mem.reduce_each(item: f32, n: 8, value: block, seed: sum, combine: add_f32)
+        end for
+        if n % 8 <> 0 then
+            block := try mem.load_masked(item: f32, n: 8, source: audio, at: 8 * blocks,
+                                         mask: tail)
+            -- The false lanes are zero, and adding zero leaves the sum.
+            sum = mem.reduce_each(item: f32, n: 8, value: block, seed: sum, combine: add_f32)
+        end if
+        fold(result, u64(f32_bits(sum)))
+    end for
+end masked_gain
+
+-- --- strided views ---------------------------------------------------------
+
+--  Two d-by-d f64 matrices in row-major order, the second each entry
+--  of the first negated, taken in turn by rep.
+matrices: (memory: memory_of, seed: u64, d: usize, inout first: vec.list(f64),
+           inout second: vec.list(f64)) -> none ! mem.out_of_memory =
+    try vec.reserve(first, memory, d * d)
+    try vec.reserve(second, memory, d * d)
+    mut state: u64 = seed
+    for i in usize(0)..<d * d do
+        _ = i
+        x := f64(mix(state) >> 11) * 1.1102230246251565e-16 - 0.5
+        try vec.push(first, memory, x)
+        try vec.push(second, memory, 0.0 - x)
+    end for
+end matrices
+
+--  view-transpose-copy: a d-by-d matrix's transpose written element by
+--  element, read through view.transpose with view.get and written through
+--  view.at; then every element written read back, weighted by place.
+view_transpose_copy: (memory: memory_of, d: usize, reps: usize) -> (result: u64) ! ... =
+    mut left := vec.new(item: f64)
+    defer vec.release(left, memory)
+    mut right := vec.new(item: f64)
+    defer vec.release(right, memory)
+    try matrices(memory, 26, d, left, right)
+    mut output := vec.new(item: f64)
+    defer vec.release(output, memory)
+    try vec.push_copies(output, memory, d * d, 0.0)
+    shape: [2]usize = [d, d]
+    rows: [2]isize = [isize(d), 1]
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        values: []mut f64 = if rep % 2 == 0 then vec.used(left) else vec.used(right) end if
+        matrix := try view.over(values, 0, shape, rows)
+        turned := try view.transpose(matrix, 0, 1)
+        into := try view.writable_over(vec.used(output), 0, shape, rows)
+        for i in usize(0)..<d do
+            for j in usize(0)..<d do
+                point: [2]usize = [i, j]
+                slot := try view.at(into, point)
+                slot.val = try view.get(turned, point)
+            end for
+        end for
+        written: []mut f64 = vec.used(output)
+        mut total: u64 = 0
+        for k in usize(0)..<d * d do
+            total = total +% f64_bits(written[k]) *% u64(k + 1)
+        end for
+        fold(result, total)
+    end for
+end view_transpose_copy
+
+--  slice-transpose-copy: the same over the plain slices, by index.
+slice_transpose_copy: (memory: memory_of, d: usize, reps: usize) -> (result: u64) ! ... =
+    mut left := vec.new(item: f64)
+    defer vec.release(left, memory)
+    mut right := vec.new(item: f64)
+    defer vec.release(right, memory)
+    try matrices(memory, 26, d, left, right)
+    mut output := vec.new(item: f64)
+    defer vec.release(output, memory)
+    try vec.push_copies(output, memory, d * d, 0.0)
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        values: []mut f64 = if rep % 2 == 0 then vec.used(left) else vec.used(right) end if
+        written: []mut f64 = vec.used(output)
+        for i in usize(0)..<d do
+            for j in usize(0)..<d do
+                written[i * d + j] = values[j * d + i]
+            end for
+        end for
+        mut total: u64 = 0
+        for k in usize(0)..<d * d do
+            total = total +% f64_bits(written[k]) *% u64(k + 1)
+        end for
+        fold(result, total)
+    end for
+end slice_transpose_copy
+
+--  view-crop-read: the e-by-e box at (m, m) of a d-by-d matrix read
+--  through view.crop and view.get in row order, its elements' bits summed.
+view_crop_read: (memory: memory_of, d: usize, m: usize, reps: usize) -> (result: u64) ! ... =
+    mut left := vec.new(item: f64)
+    defer vec.release(left, memory)
+    mut right := vec.new(item: f64)
+    defer vec.release(right, memory)
+    try matrices(memory, 27, d, left, right)
+    e := d - 2 * m
+    shape: [2]usize = [d, d]
+    rows: [2]isize = [isize(d), 1]
+    corner: [2]usize = [m, m]
+    box: [2]usize = [e, e]
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        values: []mut f64 = if rep % 2 == 0 then vec.used(left) else vec.used(right) end if
+        matrix := try view.over(values, 0, shape, rows)
+        part := try view.crop(matrix, corner, box)
+        mut total: u64 = 0
+        for i in usize(0)..<e do
+            for j in usize(0)..<e do
+                point: [2]usize = [i, j]
+                total = total +% f64_bits(try view.get(part, point))
+            end for
+        end for
+        fold(result, total)
+    end for
+end view_crop_read
+
+slice_crop_read: (memory: memory_of, d: usize, m: usize, reps: usize) -> (result: u64) ! ... =
+    mut left := vec.new(item: f64)
+    defer vec.release(left, memory)
+    mut right := vec.new(item: f64)
+    defer vec.release(right, memory)
+    try matrices(memory, 27, d, left, right)
+    e := d - 2 * m
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        values: []mut f64 = if rep % 2 == 0 then vec.used(left) else vec.used(right) end if
+        mut total: u64 = 0
+        for i in usize(0)..<e do
+            for j in usize(0)..<e do
+                total = total +% f64_bits(values[(m + i) * d + m + j])
+            end for
+        end for
+        fold(result, total)
+    end for
+end slice_crop_read
+
+--  view-reversed-read: every element of a d-by-d matrix read through a
+--  view with both strides negative, from the last element back to the
+--  first, its elements' bits weighted by place.
+view_reversed_read: (memory: memory_of, d: usize, reps: usize) -> (result: u64) ! ... =
+    mut left := vec.new(item: f64)
+    defer vec.release(left, memory)
+    mut right := vec.new(item: f64)
+    defer vec.release(right, memory)
+    try matrices(memory, 28, d, left, right)
+    shape: [2]usize = [d, d]
+    back: [2]isize = [0 - isize(d), -1]
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        values: []mut f64 = if rep % 2 == 0 then vec.used(left) else vec.used(right) end if
+        reverse := try view.over(values, d * d - 1, shape, back)
+        mut total: u64 = 0
+        for i in usize(0)..<d do
+            for j in usize(0)..<d do
+                point: [2]usize = [i, j]
+                total = total +% f64_bits(try view.get(reverse, point)) *% u64(i * d + j + 1)
+            end for
+        end for
+        fold(result, total)
+    end for
+end view_reversed_read
+
+slice_reversed_read: (memory: memory_of, d: usize, reps: usize) -> (result: u64) ! ... =
+    mut left := vec.new(item: f64)
+    defer vec.release(left, memory)
+    mut right := vec.new(item: f64)
+    defer vec.release(right, memory)
+    try matrices(memory, 28, d, left, right)
+    last := d * d - 1
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        values: []mut f64 = if rep % 2 == 0 then vec.used(left) else vec.used(right) end if
+        mut total: u64 = 0
+        for i in usize(0)..<d do
+            for j in usize(0)..<d do
+                k := i * d + j
+                total = total +% f64_bits(values[last - k]) *% u64(k + 1)
+            end for
+        end for
+        fold(result, total)
+    end for
+end slice_reversed_read
+
+-- --- the driver ------------------------------------------------------------
+
+--- Operation WHICH at its small size or its stated one, REPS times.
+run: (memory: memory_of, which: usize, small: bool, reps: usize) -> (result: u64) ! ... =
+    scalar: usize = if small then 1000 else 1000000 end if
+    reals: usize = if small then 1000 else 1048576 end if
+    side: usize = if small then 24 else 1024 end if
+    margin: usize = if small then 2 else 12 end if
+    seed := u64(which + 1)
+    if which == 0 then
+        result = try u128_multiply(memory, scalar, reps)
+    elsif which == 1 then
+        result = try u128_multiply_wide_u64(memory, scalar, reps)
+    elsif which == 2 then
+        result = try bits_multiply_wide(memory, scalar, reps)
+    elsif which <= 6 then
+        result = try u128_quotients(memory, seed, scalar, reps, which >= 5, which % 2 == 0)
+    elsif which == 7 then
+        result = try i128_multiply(memory, scalar, reps)
+    elsif which <= 9 then
+        result = try i128_quotients(memory, seed, scalar, reps, which == 9)
+    elsif which == 10 then
+        result = try u128_add_carry(memory, scalar, reps)
+    elsif which <= 18 then
+        kind := which - 11
+        bfloat := kind % 2 == 1
+        mixed := kind >= 4
+        if kind % 4 < 2 then
+            result = try reduced_widen(memory, seed, reals, reps, bfloat, mixed)
+        else
+            result = try reduced_narrow(memory, seed, reals, reps, bfloat, mixed)
+        end if
+    elsif which <= 24 then
+        sizes: [3]usize = [4117, 65557, 1048597]
+        count: usize = if small then 53 else sizes[(which - 19) % 3] end if
+        if which <= 21 then
+            result = try masked_invert(memory, seed, count, reps)
+        else
+            result = try masked_gain(memory, seed, count, reps)
+        end if
+    elsif which == 25 then
+        result = try view_transpose_copy(memory, side, reps)
+    elsif which == 26 then
+        result = try view_crop_read(memory, side, margin, reps)
+    elsif which == 27 then
+        result = try view_reversed_read(memory, side, reps)
+    elsif which == 28 then
+        result = try slice_transpose_copy(memory, side, reps)
+    elsif which == 29 then
+        result = try slice_crop_read(memory, side, margin, reps)
+    else
+        result = try slice_reversed_read(memory, side, reps)
+    end if
+end run
+
+--- Write `name RESULT` and a newline.
+report: (host: blocking.host, name: []u8, value: u64)
+        -> none ! io.io_failed | mem.out_of_memory | text.invalid_format =
+    mut storage: [128]u8 = zeroed
+    mut line := text.over(storage)
+    try text.format(line, "{} {}\n", [any(addr name), any(addr value)])
+    try io.write(host, io.out(host), text.used(line))
+end report
+
+same: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = cmp.compare(left, right) == cmp.equal
+end same
+
+measure: (host: blocking.host) -> none ! ... =
+    memory := heap.new()
+    first: usize = 0
+    second: usize = 1
+    asked := io.argument(host, first) else (problem)
+        _ = problem
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(memory, which, true, 1))
+        end for
+        return
+    end
+    operation: []u8 = text.os_string_bytes(asked)
+    reps: usize = try text.parse_usize(text.os_string_bytes(try io.argument(host, second)))
+    if same(operation, "all") then
+        for which in usize(0)..<lenof names do
+            try report(host, names[which], try run(memory, which, false, reps))
+        end for
+        return
+    end if
+    for which in usize(0)..<lenof names do
+        if same(operation, names[which]) then
+            try report(host, names[which], try run(memory, which, false, reps))
+            return
+        end if
+    end for
+    fail bad_operation
+end measure
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    measure(host) else (problem)
+        _ = problem
+        io.write(host, io.err(host),
+                 "usage: measure-library-numerics [OP REPS | all REPS]\n") else none
+        return
+    end
+    code = 0
+end main
