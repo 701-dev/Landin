@@ -599,7 +599,7 @@ image selection and reporting issues. Gate run 51084799576 passed.
 
 ### R16.103 — 128-bit arithmetic fast and out of line, on every target
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
