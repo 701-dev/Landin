@@ -935,6 +935,64 @@ Around each complete `work` call with `all 1` the count and peak bytes
 were unchanged and live bytes were zero. This includes preparation and
 all steps. SQLite manages its own memory outside these counters.
 
+## Firmware against C, 2026-12-24
+
+The [run of 2026-12-24](firmware-c-runs/2026-12-24/report.md) built
+every workload of `compiler/tests/measure/firmware-c/` twice. The
+Landin image came from the debug compiler built at `38fd037b`, at
+`size/auto`; its compiler and library sources are `03e9334a`'s. The C
+image came from the lanes' pinned GCC 16.1 at `-Os` with section
+garbage collection
+([Firmware against C](../../../docs/measurement.md#firmware-against-c),
+D7859). All 50 images returned their status and the digest of the
+published or generated output. Flash and instructions are given less
+each side's own startup. Landin's startup is 572 bytes and 160
+instructions on Cortex-M0 and 636 bytes and 236 instructions on RV32.
+C's is 180 bytes and 34 instructions, and 160 bytes and 46
+instructions. Each cell gives Landin over C. The figures behind them
+are in the run's report.
+
+| Workload | C reference | M0 flash | M0 instructions | RV32 flash | RV32 instructions |
+|---|---|---:|---:|---:|---:|
+| `x25519` | Monocypher 4.0.2 | 0.59 | 4.54 | 0.75 | 14.85 |
+| `ed25519-sign` | Monocypher 4.0.2 | 0.87 | 20.02 | 1.10 | 58.72 |
+| `ed25519-verify` | Monocypher 4.0.2 | 0.89 | 30.36 | 1.16 | 102.74 |
+| `chacha-poly` | Monocypher 4.0.2 | 2.00 | 5.91 | 2.20 | 5.72 |
+| `sha256` | BearSSL 0.6 | 1.77 | 3.27 | 1.68 | 2.47 |
+| `aes-gcm` | BearSSL 0.6 `aes_ct` | 1.52 | 17.91 | 1.43 | 17.28 |
+| `inflate` | miniz 3.0.2 `tinfl` | 2.83 | 6.79 | 2.83 | 5.61 |
+| `inflate` | uzlib 2.9.5 | 4.85 | 3.32 | 4.63 | 1.99 |
+| `qoi-decode` | `qoi.h` | 1.86 | 6.42 | 1.92 | 3.94 |
+| `json-validate` | cJSON 1.7.18 | 0.22 | 2.47 | 0.19 | 1.89 |
+| `json-read` | cJSON 1.7.18 | 0.28 | 2.36 | 0.27 | 1.80 |
+| `protobuf-relay` | nanopb 0.4.9.1 | 2.27 | 3.04 | 2.55 | 3.35 |
+
+- Curve25519's flash is below Monocypher's on Cortex-M0: X25519 is
+  4,948 bytes against 8,416, and Ed25519 signing and verification are
+  12,328 and 12,840 against 14,132 and 14,404. Its instructions are
+  the largest multiples here: Ed25519 verification takes 30 times
+  Monocypher's count on Cortex-M0 and 103 times on RV32. On 32-bit
+  targets both fields use ten limbs of 25.5 bits, so the representation
+  alone does not explain the multiple, and where the instructions go
+  was not profiled. The survey's firmware target, flash within 1.3
+  times Monocypher per primitive, holds for the three curve
+  operations on both targets and fails for ChaCha20-Poly1305 by 2.0
+  and 2.2.
+- AES-128-GCM takes 18 times BearSSL's bitsliced `aes_ct` with
+  `ghash_ctmul32` on both targets, for 1.4 to 1.5 times its flash.
+- The decoder is 16,180 bytes of Thumb against `tinfl`'s 5,720 and
+  uzlib's 3,336. That is 2.8 and 4.9 times, against the stretch target
+  of 1.2 times `tinfl` above. The Landin image streams through its
+  1 KiB history and `core/io`'s memory host. Both C decoders write
+  into the whole output buffer.
+- cJSON's images are 40,372 and 40,740 bytes on Cortex-M0, and 36,780
+  and 36,916 of those are newlib. `strtod` brings in `malloc`, the
+  locale and the reentrancy layer. The survey's target, a validating
+  image no larger than cJSON's, holds against the whole image. Against
+  cJSON's own code and its driver, 3,592 and 3,824 bytes, the Landin
+  images are 2.4 and 3.0 times larger. cJSON also builds the
+  document's tree while it validates.
+
 ## Stretch targets for the application libraries, 2026-12-22
 
 The roadmap's items for compression, SQLite, script properties, X.509

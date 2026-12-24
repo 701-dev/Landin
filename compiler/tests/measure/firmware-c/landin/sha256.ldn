@@ -1,0 +1,15 @@
+--  SHA-256 over 1 KiB, byte i being (31 i + 7) mod 256.
+import core/sha2
+
+public main: () -> (code: i32) =
+    mut input: [1024]u8 = zeroed
+    for i in usize(0)..<1024 do
+        input[i] = u8((i * 31 + 7) & 255)
+    end for
+    mut s := sha2.new_256()
+    sha2.update_256(s, input)
+    mut hash: [32]u8 = zeroed
+    sha2.finalize_256(s, hash)
+    bench_digest = fnv(2166136261, hash)
+    code = 42
+end main

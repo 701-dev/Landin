@@ -622,6 +622,85 @@ an idle arm64 workstation, kept under
 algorithm, data layout or blocking, R22's lane, or to the code the
 compiler emits, R16's (D4060).
 
+## Firmware against C
+
+The library comparison times hosted programs. What a library routine
+costs on a 32 KiB part, in flash and in instructions, is measured apart
+by `scripts/firmware_c.py` against the C a firmware author would link
+(D7859). Each workload in `compiler/tests/measure/firmware-c/` has two
+programs. One is a Landin program, linked with `firmware-c/entry.ldn`
+and built at `size/auto`. The other is a C driver, `c/NAME.c`, linked
+with the C side's own startup (`c/start-arm.S` or `c/start-rv32.S`) and
+one reference library. Both programs compute the same thing from the
+same inputs. Each returns 42 when every call reported success and
+leaves `bench_digest`, the FNV-1a hash of its output.
+
+| tier | workloads | C reference |
+|---|---|---|
+| T2 crypto | `x25519`, `ed25519-sign`, `ed25519-verify`, `chacha-poly` | Monocypher 4.0.2 |
+| T2 crypto | `sha256`, `aes-gcm` | BearSSL 0.6, `br_sha256`, `aes_ct` with `ghash_ctmul32` |
+| T1 compression | `inflate` | miniz 3.0.2's `tinfl`, uzlib 2.9.5 |
+| T5 images | `qoi-decode` | `qoi.h` |
+| T3 interchange | `json-validate`, `json-read` | cJSON 1.7.18 |
+| T3 interchange | `protobuf-relay` | nanopb 0.4.9.1, read and written by tag without a generated descriptor |
+
+To run it, give a built refine and the Cortex-M lanes' tool
+installation, which `environments/cortex-m/setup.py` makes:
+
+    python3 scripts/firmware_c.py run --refine PATH --tools DIR --output DIR
+
+It writes `results.json` and `report.md` there. `--workload NAME` and
+`--target cortex-m0` or `--target rv32` narrow the run, and
+`firmware_c.py report DIR` writes that report again. The references come
+from `references.json`, each archive pinned by URL and SHA-256. They are
+fetched into `$LANDIN_FIRMWARE_C_CACHE`, or `~/.cache/landin/firmware-c`
+by default, and none of their source enters the repository. An archive
+whose bytes have another digest is refused and removed, and the next
+run fetches it again. `firmware_c.py fetch` fetches them ahead of a run
+on a host that is offline later.
+
+The C side is built with the lanes' pinned `arm-eabi-gcc` and
+`riscv64-elf-gcc`, at `-Os -ffunction-sections -fdata-sections -DNDEBUG`,
+and linked with `-Wl,--gc-sections` against the toolchain's newlib and
+libgcc. That newlib has no nano variant, and its `strtod` brings
+`malloc`, the locale and the reentrancy layer into cJSON's images, so
+each C image's report row also gives what its link map places from
+newlib and libgcc. `c/stubs.c` gives the few system calls newlib then
+names, and a heap for its `malloc`. The C images' maps give flash the
+machine's 256 KiB, so a C image larger than the Landin reference's
+32 KiB is still measured, and the report marks one that is. A Landin
+image that does not fit is refused by refine, as any firmware image is.
+
+Each image runs once under its machine's QEMU with `-icount`, on
+Cortex-M0 (`armv6-m`) on the microbit machine and on RV32 (`rv32imac`)
+on Espressif's `sifive_e`. On Cortex-M0, `measure_count.py`'s plugin
+counts the instructions from reset to the stop. Espressif's QEMU takes
+no plugin, so on RV32 the debugger reads `minstret` at the stop, which
+under `-icount` at shift 0 counts every instruction retired since
+reset. A Landin image stops at `_landin_firmware_returned` and a C image
+at `bench_done`. An image's status must be 42 and its digest the one
+`workloads.json` records, or the run fails. Each recorded digest is
+computed from the published test vectors (RFC 7748, RFC 8032, RFC 8439
+and NIST CAVS 14) or from the generated inputs, never from either side's
+output. So an image whose work was optimised away, or whose result is
+wrong, cannot pass. A C fault or trap stops at `bench_done` with status
+-2.
+
+Flash is the sum of an image's loadable segments' file bytes, which is
+refine's `flash_used` for a Landin image. The `empty` workload is
+startup alone. Its flash and its count are subtracted from every image
+of the same side, so the figures compare the library and the driver,
+not Landin's 48-word vector table and runtime start against a C start
+of a few words. Counting from reset rather than from `main` keeps the
+copy of each image's own initialised data in its count.
+`firmware_c.py inputs` writes the compressed text, the QOI image, the
+JSON document and the protobuf message under `landin/data/` and
+`c/data/`, and `inputs --check` holds the committed files to it. Dated
+runs are kept under `compiler/tests/measure/firmware-c-runs/`.
+[`library-costs.md`](../compiler/tests/measure/library-costs.md#firmware-against-c-2026-12-24)
+gives the latest. The gate repeats no comparison: the runs are
+deterministic, and the instruction counts are exact on any host.
+
 ## What the measurements found
 
 The ranked list of each backend's largest measured costs, from which the

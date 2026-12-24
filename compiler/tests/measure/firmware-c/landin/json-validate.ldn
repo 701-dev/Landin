@@ -1,0 +1,12 @@
+--  JSON validation: the search result (landin/data/document.ldn) is valid,
+--  and refused once its last byte that is not white space is cut off.
+import core/json
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not json.validate(document)
+    return when json.validate(document[0..<lenof document - 2])
+    outcome: [1]u8 = [1]
+    bench_digest = fnv(2166136261, outcome)
+    code = 42
+end main
