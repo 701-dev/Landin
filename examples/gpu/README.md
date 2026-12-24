@@ -1,4 +1,4 @@
-# Native GPU examples
+# GPU examples
 
 Use **wgpu-native through C** for the first native provider. The quad needs
 one shared library (9,824,160 bytes here) beside the system Vulkan loader
@@ -14,6 +14,73 @@ The original offscreen test selects Vulkan on Linux x86-64 with glibc.
 The [surface test](#native-surfaces) also draws into native windows. The Landin interface and fake
 have no native graphics dependency. Keep the provider optional so a caller
 can use `core/graphics` without shipping it.
+
+## Graphics and compute coverage
+
+Run `examples/gpu/coverage.sh` from the repository root with `refine` on
+PATH. Each target compiled all five probes. **Assembly** stops before the
+native assembler and linker. **Module** means a Wasm binary. The probes
+cover the clipped triangle, scaled glyphs and dirty strips in the
+[`library-shared-*` fixtures](../../compiler/tests/fixtures/runtime),
+the [fake device](fake/main.ldn) and the [vector dispatch planner](compute/browser/main.ldn).
+They need no graphics SDK. Building the planner alone submits no work.
+
+**Portable** means the first three programs returned 42 and the fake
+returned zero. The execution columns include the individual provider
+trials below. A blank claim (—) means untested here. Treat every unlisted
+target and provider pairing as untested too. A missing driver or library
+on one system says nothing about another installation.
+
+| Target | Build | CPU or software provider run | Physical acceleration | Refusal or limit observed |
+|---|---|---|---|---|
+| Linux x86-64 | Assembly | Portable, headless tile, Vulkan quad, surface and compute, OpenGL surface (llvmpipe) | — | Missing Vulkan driver, exit 3 |
+| Linux arm64 | Assembly | Portable under QEMU | — | — |
+| Linux RV64 | Assembly | Portable under QEMU | — | — |
+| Windows x86-64 | Assembly | Direct3D 12 surface on Microsoft Basic Render Driver | — | Vulkan unavailable, exit 3 |
+| Windows arm64 | Assembly | — | — | — |
+| FreeBSD x86-64 | Assembly | — | — | Xlib surface compiled, base sysroot lacked X11 and wgpu-native for linking |
+| FreeBSD arm64 | Assembly | — | — | — |
+| macOS arm64 | Assembly | Portable, AppKit tile | Apple M1 Pro, Metal surface, vector, product, resize and direct buffer fill | Private storage and foreign device refused |
+| Browser Worker (`wasm32-browser`) | Module | SwiftShader WebGPU and WebGL 2 drawing, Canvas 2D fallback | — | WebGL 2 and Canvas 2D refuse compute |
+| Freestanding (`wasm32`) | Module | Portable in Node, Canvas tile in Firefox, vector through a Chromium WebGPU host on SwiftShader | — | No built-in GPU access |
+| WASI (`wasm32-wasi`) | Module | Portable in Node | — | No built-in GPU access |
+| Cortex-M | Assembly | Cortex-M0 RGB565 and mono under emulation, RP2040 CPU transfer | RP2040 DMA assists UART transfers only (no GPU) | — |
+| RV32 | Assembly | RV32IMAC RGB565 and mono under emulation | — | — |
+| Xtensa | Assembly | ESP32 RGB565 and mono under emulation | — | — |
+
+Freestanding Wasm and WASI require a supplied host interface for **any**
+GPU access. The portable modules imported nothing on freestanding Wasm
+and only `proc_exit` on WASI. The [browser compute host](compute/browser/index.html)
+reads commands from exported memory and supplies the device itself.
+
+### What the runs check
+
+* The gate's `wasm` job runs the compilation probes, `examples/gpu/run.sh`
+  without native libraries, `examples/window/test.sh --graphics` and
+  `examples/gpu/compute/run.sh --browser`. Set `CHROMIUM` to choose a
+  browser executable locally. Chrome Headless Shell 159.0.8154.112
+  reported Google SwiftShader for compute. The [Worker replay](../window/README.md#worker-graphics)
+  compares every channel after forcing each provider and again after loss.
+  Denying both GPU APIs selects software and preserves the first frame.
+  The `wasm-browser` artifact includes `headless.rgba` (40×30 then 96×64,
+  29,376 bytes, SHA-256 `2e62e7af8ef4686d2d6955517342cc9f0ce184f05c948c3f458b8fc8287410f8`)
+  and `providers.rgba` (the same pair three times in WebGPU, WebGL 2,
+  Canvas order). Set `LANDIN_CAPTURE_DIR=frames` to retain both in
+  the `frames` directory under the directory where you ran the script.
+* The [quad](#reproduce) gives process RSS and elapsed time. The
+  [surfaces](#native-surfaces) report adapter names and pixel tolerances.
+  The [vector](#windowless-compute) and [product and resize](#matrix-products-and-image-resizing)
+  tables separate transfers from execution and give the error bounds.
+  Only the Apple runs establish GPU acceleration. The direct
+  [Metal peer](#direct-metal-buffer-exchange) on macOS 26.6.2 (25G83)
+  took 0.42 s from launch to exit with 13,238,272 bytes peak RSS in one
+  run. The first Darwin debug host shard links it and runs it when a
+  device exists. Exit 77 reports no device and counts as build only.
+* The [display measurements](../../docs/library.md#coredisplay) separate
+  RAM, stack, flash and transferred bytes. The [RP2040 record](../../environments/boards/rp2040/ram-record.json)
+  covers the same eight grayscale bytes sent by CPU and DMA over UART.
+  This measures transfer assistance only. The Linux compiler, portable
+  programs and all six emulated display images built without GPU libraries.
 
 ## Device and ownership
 

@@ -1992,7 +1992,12 @@ class Workflow(unittest.TestCase):
         self.assertIn("hashFiles('scripts/wasm_tools.py')", job)
         self.assertIn("python3 scripts/wasm_tools.py", job)
         self.assertIn("CHROMIUM=$RUNNER_TEMP/wasm-tools/", job)
-        self.assertIn("name: wasm-browser path: ${{ runner.temp }}/browser.log", job)
+        self.assertIn("name: wasm-browser path: | ${{ runner.temp }}/browser.log "
+                      "${{ runner.temp }}/frames/*.rgba", job)
+        for example in ("gpu/coverage.sh", "gpu/run.sh", "window/test.sh --graphics",
+                        "gpu/compute/run.sh --browser"):
+            self.assertIn("examples/" + example, job)
+        self.assertIn("examples/gpu/metal/run.sh", " ".join(jobs["darwin-host"]))
         for driver in ("wasm", "wasi", "browser"):
             self.assertIn(f"python3 compiler/tests/{driver}.py "
                           "compiler/ada/build/linux-amd64/debug/bin/refine "
@@ -4400,6 +4405,10 @@ class ThreeTier(unittest.TestCase):
                          "arm64-release-build"}.issubset(selected), selected)
         self.assertNotIn("darwin-host", selected)
         self.assertNotIn("freebsd", selected)
+
+    def test_metal_peer_selects_its_native_build(self):
+        selected = gate_inputs.select_lean(["examples/gpu/metal/peer.m"], self.units)
+        self.assertTrue({"darwin-debug-build", "darwin-host"}.issubset(selected), selected)
 
     def test_lean_selection_triggers_darwin_and_flake(self):
         selected = gate_inputs.select_lean(["compiler/tests/darwin/check.py", "scripts/nix_route.py"], self.units)
