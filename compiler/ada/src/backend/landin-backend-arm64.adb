@@ -8050,6 +8050,10 @@ package body Landin.Backend.Arm64 is
                               else
                                  Emit ("mov x9, x11");
                               end if;
+                           --  D7901: lowering makes a wide product's high
+                           --  word at every level, not only when optimizing.
+                           when Landin.IR.Multiply_High => Emit
+                             ("umulh x9, x9, x10");
                            when Landin.IR.Bitwise_And => Emit
                              ("and x9, x9, x10");
                            when Landin.IR.Bitwise_Or => Emit

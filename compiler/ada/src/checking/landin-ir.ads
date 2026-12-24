@@ -333,11 +333,12 @@ package Landin.IR is
       Rotate_Left,
       --  D4820: the high 64 bits of the 128-bit product of two u64
       --  operands, the `high` of the source's product formed from four
-      --  products of 32-bit halves.  Lowering never makes one;
-      --  Landin.IR.Simplification forms it for a target whose backend
-      --  selects one instruction for it (x86-64, arm64 and RV64), so no
-      --  other backend meets it, and the 32-bit products it replaces
-      --  stay what the 32-bit targets select.  It cannot trap.
+      --  products of 32-bit halves.  Landin.IR.Simplification forms it,
+      --  and lowering makes one for a wide product (D7901), only for a
+      --  target whose backend selects one instruction for it (x86-64,
+      --  arm64 and RV64), so no other backend meets it, and the 32-bit
+      --  products it replaces stay what the 32-bit targets select.  It
+      --  cannot trap.
       Multiply_High,
       --  [1890]: one type on both sides, and a bool back.
       Equal_To,

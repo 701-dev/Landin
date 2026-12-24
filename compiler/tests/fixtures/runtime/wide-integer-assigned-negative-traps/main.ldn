@@ -1,0 +1,10 @@
+--  A negative i128 assigned to an existing u128 traps.
+attempt: (signed: i128) -> (u: u128) =
+    u = 0
+    u = u128(signed)
+end attempt
+
+public main: () -> (code: i32) =
+    _ = attempt(-1)
+    code = 42
+end main

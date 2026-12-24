@@ -9680,7 +9680,13 @@ package body Landin.Backend.X86_64 is
                   begin
                      --  D5340: the low half the last high product's
                      --  multiply left in %rax, when its registers are these.
+                     --  An operand selection writes as an immediate has
+                     --  none (D7901's wide product makes one).
                      if Low_In_Rax and then Held = Landin.Targets.Byte_8
+                       and then Allocation_Plan.Value
+                         (Positive (Operand (1))).Kind = Allocation.GP
+                       and then Allocation_Plan.Value
+                         (Positive (Operand (2))).Kind = Allocation.GP
                        and then
                          ((Value_Operand (Operand (1))
                              = Unbounded.To_String (Low_Left)

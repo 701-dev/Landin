@@ -1,0 +1,31 @@
+--  A checked conversion between u128 and i128 assigned to a
+--  place that already exists, alone, in a branch and in a loop.
+
+convert: (word: u128, signed: i128, steps: u32) -> (ok: bool) =
+    mut m: i128 = -1
+    mut u: u128 = 1
+    m = i128(word)
+    u = u128(signed)
+    ok = m == 170141183460469231731687303715884105727
+         and u == 85070591730234615865843651857942052864
+    if word > 3 then
+        m = i128(word >> 1)
+        u = u128(signed + 1)
+    end if
+    ok = ok and m == 85070591730234615865843651857942052863
+         and u == 85070591730234615865843651857942052865
+    for k in u32(0)..<steps do
+        m = i128(u128(k) << 100)
+        u = u128(m)
+    end for
+    ok = ok and m == i128(u128(steps - 1) << 100) and u == u128(m)
+end convert
+
+public main: () -> (code: i32) =
+    if convert(170141183460469231731687303715884105727,
+               85070591730234615865843651857942052864, 5) then
+        code = 42
+    else
+        code = 1
+    end if
+end main

@@ -1,0 +1,92 @@
+--  D7901: wide products against exact integers: wrapped products of
+--  drawn words at both signednesses, and checked ones of operands whose
+--  product fits, made by shifting the drawn words apart.  The edges
+--  check a negative product reaching exactly -2**127.  The hash was made
+--  with Python's exact multiplication.
+
+expected: u64 = 17256181169561978348
+low_word: u128 = 0xffffffffffffffff
+least: i128 = -170141183460469231731687303715884105728
+greatest: i128 = 170141183460469231731687303715884105727
+
+mix: (inout state: u64) -> (value: u64) =
+        state = state +% 0x9e3779b97f4a7c15
+        mut z: u64 = state
+        z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+        z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+        value = z ^ (z >> 31)
+    end mix
+    
+    fold: (inout hash: u64, word: u128) -> none =
+        for half in u128(0)..<2 do
+            part: u64 = u64((word >> (64 * half)) & low_word)
+            for k in u64(0)..<8 do
+                hash = (hash ^ ((part >> (8 * k)) & 0xff)) *% 0x100000001b3
+            end for
+        end for
+    end fold
+    
+    fold_signed: (inout hash: u64, word: i128) -> none =
+        low: u128 = u128(word & i128(low_word))
+        high: u128 = u128((word >> 64) & i128(low_word))
+        fold(hash, low | (high << 64))
+    end fold_signed
+
+edges: (n: i128, one: i128) -> (ok: bool) =
+    ok = n * one == least
+         and one * n == least
+         and (n / 2) * 2 == least
+         and -(n / 2) * -2 == least
+         and greatest * -one == n + one
+         and u128(greatest) *% 2 == 340282366920938463463374607431768211454
+         and n *% -one == least
+         and (n + 1) * -1 == greatest
+end edges
+
+drawn: () -> (hash: u64) =
+    hash = 0xcbf29ce484222325
+    mut state: u64 = 11
+    for i in u64(0)..<2000 do
+        _ = i
+        a: u64 = mix(state)
+        b: u64 = mix(state)
+        c: u64 = mix(state)
+        e: u64 = mix(state)
+        x: u128 = (u128(a) << 64) | u128(b)
+        y: u128 = (u128(c) << 64) | u128(e)
+        fold(hash, x *% y)
+        fold_signed(hash, signed(x) *% signed(y))
+        k: u128 = u128(c % 128)
+        u: u128 = x >> k
+        mut v: u128 = 0
+        if k > 0 then
+            v = y >> (128 - k)
+        end if
+        fold(hash, u * v)
+        j: i128 = i128(k)
+        mut p: i128 = signed(x) >> j
+        mut q: i128 = 0
+        if j > 0 then
+            q = signed(y) >> (128 - j)
+        end if
+        p = p >> 1
+        fold_signed(hash, p * q)
+    end for
+end drawn
+
+--  The i128 with x's bits.
+signed: (x: u128) -> (v: i128) =
+    if x >> 127 == 1 then
+        v = -i128(~x) - 1
+    else
+        v = i128(x)
+    end if
+end signed
+
+public main: () -> (code: i32) =
+    if edges(least, 1) and drawn() == expected then
+        code = 42
+    else
+        code = 1
+    end if
+end main

@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: The least i128 divided by -1 traps
+constructs: 0150, 0300, 0310, 1870, 1880
+program: main.ldn
+traps: yes
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

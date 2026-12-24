@@ -1038,6 +1038,13 @@ package body Landin.IR.Simplification is
                Known := True;
                Is_Boolean := True;
                Boolean_Result := not Code_At (Left).Truth;
+            elsif Code.Op = Conversion and then Code_At (Left).Op = Truth
+              and then Code.Result in Landin.Types.Integer_Name
+            then
+               --  D7901: a known test made a word, as lowering's wide
+               --  operations make their carries and masks, is 0 or 1.
+               Known := True;
+               Result := Boolean'Pos (Code_At (Left).Truth);
             elsif Code.Op in Equal_To | Not_Equal_To
               and then Right /= No_Value
               and then Code_At (Left).Op = Truth
@@ -1127,15 +1134,23 @@ package body Landin.IR.Simplification is
                      then Left elsif Zero (Left) then Right else No_Value);
                when Subtract | Wrapping_Subtract | Shift_Left | Shift_Right =>
                   Same_As := (if Zero (Right) then Left else No_Value);
+               --  D7901: a zero operand is the answer of a product, a high
+               --  product or a conjunction, as a widened word's zero high
+               --  half is of the cross products made from it.
                when Multiply | Wrapping_Multiply =>
-                  Same_As := (if One (Right) then Left
-                              elsif One (Left) then Right else No_Value);
+                  Same_As := (if One (Right) or else Zero (Left) then Left
+                              elsif One (Left) or else Zero (Right) then Right
+                              else No_Value);
+               when Multiply_High =>
+                  Same_As := (if Zero (Left) then Left
+                              elsif Zero (Right) then Right else No_Value);
                when Divide =>
                   Same_As := (if One (Right) then Left else No_Value);
                when Bitwise_And =>
                   Same_As :=
                     (if Class (Positive (Left)) = Class (Positive (Right))
-                     then Left else No_Value);
+                       or else Zero (Left)
+                     then Left elsif Zero (Right) then Right else No_Value);
                when others => null;
             end case;
             if Same_As /= No_Value

@@ -4,9 +4,9 @@ separate (Landin.Stages.Lowering)
 function Operate
   (Unit : not null access IR.Unit;
    Filling : IR.Item_Id;
-   Current : in out IR.Block_Id;
-   Scope : Res.Scope_Id;
    Site : Landin.Provenance.Origin;
+   Shared : Wide_Routine_Items;
+   Facts : Landin.Targets.Target_Facts;
    Op : IR.Opcode;
    Left, Right : Wide_Value;
    Source, Target : Ty.Scalar_Name) return Wide_Value
@@ -177,31 +177,57 @@ is
       return (Lo, Hi);
    end Shift;
 
-   --  Combine four 32-bit partial products. The first middle sum has
-   --  at most a 32-bit carry from the low product. Retaining just its
-   --  low 32 bits for the second sum keeps both within one u64.
-   function Product (A, B : Word) return Pair;
+   --  D7901: one call of a shared wide routine and its answer's words,
+   --  read from a temporary the call writes.
+   type Word_List is array (Positive range <>) of Word;
+
+   function Call_Shared
+     (Which : Wide_Routine; Inputs : Word_List; Count : Positive)
+      return Word_List;
+
+   function Call_Shared
+     (Which : Wide_Routine; Inputs : Word_List; Count : Positive)
+      return Word_List
+   is
+      Answer : constant IR.Slot_Id := IR.Add_Array_Slot
+        (Unit.all, Filling, (Element => Ty.U64, others => <>),
+         IR.Element_Total (Count), Res.No_Declaration, Site);
+      Result : Word_List (1 .. Count);
+      Hidden, Call : Word;
+   begin
+      if Shared (Which) = IR.No_Item then
+         raise Landin.Compiler_Defect with
+           "a wide operation calls a routine lowering's scan did not make";
+      end if;
+      Hidden := IR.Emit_Storage_Address
+        (Unit.all, Filling, (Kind => IR.Frame_Slot, Slot => Answer), Site);
+      Call := IR.Emit_Call
+        (Unit.all, Filling, Shared (Which), Ty.No_Value, Site);
+      IR.Add_Argument (Unit.all, Filling, Call, Hidden);
+      for Input of Inputs loop
+         IR.Add_Argument (Unit.all, Filling, Call, Input);
+      end loop;
+      for Index in Result'Range loop
+         Result (Index) := IR.Emit_Load_Slot_Field
+           (Unit.all, Filling, Answer, IR.Part_Position (Index), Ty.U64,
+            Site);
+      end loop;
+      return Result;
+   end Call_Shared;
+
+   --  The 128-bit product of two words, where the target has a high
+   --  multiply.
+   function Product (A, B : Word) return Pair
+     with Pre => Has_High_Product (Facts);
 
    function Product (A, B : Word) return Pair is
-      function Bottom (X : Word) return Word
-        is (Both (X, N (2 ** 32 - 1)));
-      function Upper (X : Word) return Word is (Shr (X, N (32)));
-      X : constant Word := Bottom (A);
-      Y : constant Word := Bottom (B);
-      U : constant Word := Upper (A);
-      V : constant Word := Upper (B);
-      Base : constant Word := Times (X, Y);
-      Cross_1 : constant Word := Times (U, Y);
-      First : constant Word := Plus (Cross_1, Upper (Base));
-      Cross_2 : constant Word := Times (X, V);
-      Last : constant Word := Plus (Cross_2, Bottom (First));
-      Lower : constant Word := Bottom (Base);
-      Lo : constant Word := Either (Lower, Shl (Last, N (32)));
-      Carry : constant Word := Upper (First);
-      Carries : constant Word := Plus (Carry, Upper (Last));
+      Lo : constant Word := Times (A, B);
    begin
-      return (Lo, Plus (Times (U, V), Carries));
+      return (Lo, Binary (IR.Multiply_High, A, B));
    end Product;
+
+   --  The signedness word D7901's routines take.
+   function Signedness return Word is (N (if Signed then 1 else 0));
 
    function Multiply return Pair;
 
@@ -213,6 +239,21 @@ is
       Result, Limit : Pair;
       First_Sign, Second_Sign, Upper_Nonzero : Word;
    begin
+      --  D7901: without a high multiply, the shared routine's product,
+      --  and its fault when the product is checked.
+      if not Has_High_Product (Facts) then
+         declare
+            Answer : constant Word_List := Call_Shared
+              (Wide_Multiply,
+               [Left.Lo, Left.Hi, Right.Lo, Right.Hi,
+                (if Check then Signedness else N (0))], 3);
+         begin
+            if Check then
+               Require_Zero (Answer (3));
+            end if;
+            return (Answer (1), Answer (2));
+         end;
+      end if;
       if Signed and then Check then
          First_Sign := Sign (A);
          Second_Sign := Sign (B);
@@ -252,110 +293,19 @@ is
 
    function Divide return Pair;
 
+   --  D7901: the shared routine of the operands' signedness divides, and
+   --  its fault words are the zero divisor's and the signed quotient's
+   --  check.
    function Divide return Pair is
-      function Slot return IR.Slot_Id
-        is (IR.Add_Slot (Unit.all, Filling, Ty.U64, Res.No_Declaration, Site));
-      function Read (Id : IR.Slot_Id) return Word
-        is (IR.Emit_Load (Unit.all, Filling, Id, Site));
-      procedure Save (Id : IR.Slot_Id; Value : Word);
-
-      procedure Save (Id : IR.Slot_Id; Value : Word) is
-      begin
-         IR.Emit_Store (Unit.all, Filling, Id, Value, Site);
-      end Save;
-
-      function Read (Lo, Hi : IR.Slot_Id) return Pair
-        is (declare
-               Lower : constant Word := Read (Lo);
-               Upper : constant Word := Read (Hi);
-            begin (Lower, Upper));
-
-      Q_Lo : constant IR.Slot_Id := Slot;
-      Q_Hi : constant IR.Slot_Id := Slot;
-      R_Lo : constant IR.Slot_Id := Slot;
-      R_Hi : constant IR.Slot_Id := Slot;
-      D_Lo : constant IR.Slot_Id := Slot;
-      D_Hi : constant IR.Slot_Id := Slot;
-      Count : constant IR.Slot_Id := Slot;
-      Negative : constant IR.Slot_Id := Slot;
-      Step : constant IR.Block_Id := IR.Add_Block
-        (Unit.all, Filling, Scope, Site);
-      Done : constant IR.Block_Id := IR.Add_Block
-        (Unit.all, Filling, Scope, Site);
-      Q : Pair := Left;
-      D : Pair := Right;
-      R : Pair;
-      Take, M, Next, One, Carry, Old : Word;
-      Z : constant Word := N (0);
+      Answer : constant Word_List := Call_Shared
+        ((if Signed then Wide_Signed_Quotient else Wide_Quotient),
+         [Left.Lo, Left.Hi, Right.Lo, Right.Hi], 6);
+      First : constant Positive := (if Op = IR.Divide then 1 else 3);
    begin
-      Require_Zero (Equal (Either (D.Lo, D.Hi), Z));
-      if Signed then
-         declare
-            Q_Sign : constant Word := Sign (Q);
-            D_Sign : constant Word := Sign (D);
-         begin
-            if Op = IR.Divide then
-               declare
-                  Not_Min : constant Word := Different (Q, (Z, N (2 ** 63)));
-                  Minus_One : constant Pair :=
-                    Repeat_Word (N (Ty.Magnitude'Last));
-               begin
-                  Require_Zero
-                    (Equal (Either (Not_Min, Different (D, Minus_One)), Z));
-               end;
-               Save (Negative, Flip (Q_Sign, D_Sign));
-            else
-               Save (Negative, Q_Sign);
-            end if;
-            Q := Negate_If (Q, Q_Sign);
-            D := Negate_If (D, D_Sign);
-         end;
-      end if;
-      Save (Q_Lo, Q.Lo);
-      Save (Q_Hi, Q.Hi);
-      Save (D_Lo, D.Lo);
-      Save (D_Hi, D.Hi);
-      Save (R_Lo, N (0));
-      Save (R_Hi, N (0));
-      Save (Count, N (128));
-      IR.Emit_Jump (Unit.all, Filling, Step, Site);
-      IR.Leave_Block (Unit.all, Filling);
-      IR.Enter (Unit.all, Filling, Step);
-
-      --  Restoring division. Q initially holds the dividend. Each turn
-      --  brings down its next bit and replaces it at the other end with
-      --  a quotient bit. The prefix seen so far fits in 128 bits, hence
-      --  the partial remainder fits even before subtraction.
-      Q := Read (Q_Lo, Q_Hi);
-      R := Read (R_Lo, R_Hi);
-      D := Read (D_Lo, D_Hi);
-      One := N (1);
-      Carry := Top (R.Lo);
-      R.Hi := Either (Shl (R.Hi, One), Carry);
-      Carry := Top (Q.Hi);
-      R.Lo := Either (Shl (R.Lo, One), Carry);
-      Take := Flip (Less (R, D), One);
-      M := Mask (Take);
-      D.Lo := Both (D.Lo, M);
-      D.Hi := Both (D.Hi, M);
-      R := Sum (R, D, True);
-      Save (R_Lo, R.Lo);
-      Save (R_Hi, R.Hi);
-      Save (Q_Lo, Either (Shl (Q.Lo, One), Take));
-      Carry := Top (Q.Lo);
-      Save (Q_Hi, Either (Shl (Q.Hi, One), Carry));
-      Old := Read (Count);
-      Next := Minus (Old, One);
-      Save (Count, Next);
-      IR.Emit_Branch
-        (Unit.all, Filling, Test (IR.Not_Equal_To, Next, N (0)),
-         Step, Done, Site);
-      IR.Leave_Block (Unit.all, Filling);
-      IR.Enter (Unit.all, Filling, Done);
-      Current := Done;
-      Q := (if Op = IR.Divide then Read (Q_Lo, Q_Hi)
-            else Read (R_Lo, R_Hi));
-      return (if Signed then Negate_If (Q, Read (Negative)) else Q);
+      Require_Zero
+        (if Signed and then Op = IR.Divide then Either (Answer (5), Answer (6))
+         else Answer (5));
+      return (Answer (First), Answer (First + 1));
    end Divide;
 
    function Conversion return Pair;
