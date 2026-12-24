@@ -1,0 +1,72 @@
+--  D7981: compiler.widen_half and compiler.narrow_half are the float
+--  unit's conversions between binary16's bits and a wider float: a
+--  widening is exact, a narrowing rounds to nearest even, a finite value
+--  too large becomes an infinity and a NaN keeps its sign and the
+--  leading bits of its payload, quieted.  arm64 narrows an f64 as well.
+--  It exits 42 when every result is right.
+
+bits_f32: (x: f32) -> (word: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    word = view.val
+end bits_f32
+
+from_bits_f32: (word: u32) -> (x: f32) =
+    view: ptr f32 = ptr(usize(addr word))
+    x = view.val
+end from_bits_f32
+
+from_bits_f64: (word: u64) -> (x: f64) =
+    view: ptr f64 = ptr(usize(addr word))
+    x = view.val
+end from_bits_f64
+
+widen: (raw: u16) -> (value: f32) =
+    value = compiler.widen_half(raw)
+end widen
+
+narrow: (x: f32) -> (word: u16) =
+    word = compiler.narrow_half(x)
+end narrow
+
+fixed if compiler.arch == arm64 then
+    narrow_wide: (x: f64) -> (word: u16) =
+        word = compiler.narrow_half(x)
+    end narrow_wide
+else
+    narrow_wide: (x: f64) -> (word: u16) =
+        word = compiler.narrow_half(f32(x))
+    end narrow_wide
+end if
+
+-- Each row: a binary16, the f32 bits it widens to.
+widened: [10][2]u32 = [
+    [0x3c00, 0x3f800000], [0xc000, 0xc0000000], [0x0001, 0x33800000],
+    [0x8001, 0xb3800000], [0x03ff, 0x387fc000], [0x7bff, 0x477fe000],
+    [0x7c00, 0x7f800000], [0xfc00, 0xff800000], [0x7d01, 0x7fe02000],
+    [0xfe2a, 0xffc54000]]
+
+-- Each row: f32 bits, the binary16 they round to.
+narrowed: [12][2]u32 = [
+    [0x3f801000, 0x3c00], [0x3f803000, 0x3c02], [0x3f801001, 0x3c01],
+    [0x33000000, 0x0000], [0x33000001, 0x0001], [0xb3c00000, 0x8002],
+    [0x477fefff, 0x7bff], [0x477ff000, 0x7c00], [0xc7800000, 0xfc00],
+    [0x7f800000, 0x7c00], [0x7fa02000, 0x7f01], [0xffc54000, 0xfe2a]]
+
+public main: () -> (code: i32) =
+    code = 1
+    for i in usize(0)..<10 do
+        return when bits_f32(widen(u16(widened[i][0]))) <> widened[i][1]
+    end for
+    code = 2
+    for i in usize(0)..<12 do
+        return when u32(narrow(from_bits_f32(narrowed[i][0])))
+                    <> narrowed[i][1]
+    end for
+    code = 3
+    -- 1 + 2^-11 + 2^-32 is above the tie, so it rounds up once; through
+    -- an f32 it would round to the tie and then to even.
+    return when narrow_wide(from_bits_f64(0x3ff0020000100000))
+                <> (if compiler.arch == arm64 then 0x3c01 else 0x3c00 end if)
+    return when narrow_wide(65504.0) <> 0x7bff
+    code = 42
+end main
