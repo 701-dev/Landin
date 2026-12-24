@@ -1,0 +1,89 @@
+import core/panic
+
+--- IEEE binary16 storage. Construct from raw bits with f16(word).
+public f16: type = distinct u16
+--- Bfloat16 storage. Construct from raw bits with bf16(word).
+public bf16: type = distinct u16
+
+-- Both formats fit exactly in binary32. Normalize binary16 subnormals
+-- before rebiasing. A bfloat subnormal is already a binary32 subnormal.
+from_word: (word: u32) -> (x: f32) =
+    view: ptr f32 = ptr(usize(addr word))
+    x = view.val
+end from_word
+
+--- Widen exactly, converting any NaN to the positive quiet f32 NaN.
+public widen: (x: f16) -> (value: f32) =
+    word := u32(u16(x))
+    sign := (word & 0x8000) << 16
+    mut exponent := (word >> 10) & 31
+    mut fraction := word & 1023
+    if exponent == 31 then
+        value = if fraction == 0 then from_word(sign | 0x7f800000) else f32.nan end if
+    elsif exponent == 0 and fraction == 0 then
+        value = from_word(sign)
+    else
+        if exponent == 0 then
+            exponent = 113
+            while fraction < 1024 do
+                fraction = fraction << 1
+                dec exponent
+            end while
+            fraction -= 1024
+        else
+            exponent += 112
+        end if
+        value = from_word(sign | (exponent << 23) | (fraction << 13))
+    end if
+end widen
+
+--- Widen a bfloat exactly, canonicalizing NaNs.
+public widen_b: (x: bf16) -> (value: f32) =
+    word := u32(u16(x)) << 16
+    value = if (word & 0x7fffffff) > 0x7f800000 then f32.nan else from_word(word) end if
+end widen_b
+
+-- offset is the difference of the exponent biases. At the smallest
+-- normal exponent the leading one contributes the first exponent bit.
+-- Below it, shift farther and still round just once. A carry out of
+-- the fraction increments the exponent, even across the normal boundary.
+encode: (x: f64, offset: u64, width: u64, infinity: u64) -> (word: u16) =
+    view: ptr u64 = ptr(usize(addr x))
+    bits := view.val
+    sign := u16((bits >> 48) & 0x8000)
+    exponent := (bits >> 52) & 2047
+    fraction := bits & 0xfffffffffffff
+    if exponent == 2047 then
+        word = if fraction == 0 then sign | u16(infinity)
+               else u16(infinity | (1 << (width - 1))) end if
+        return
+    end if
+    word = sign
+    return when exponent + width < offset
+    mut shift := 52 - width
+    mut base: u64 = 0
+    if exponent <= offset then
+        shift += offset + 1 - exponent
+    else
+        base = (exponent - offset - 1) << width
+    end if
+    significand := fraction | 0x10000000000000
+    mut kept := base + (significand >> shift)
+    half := u64(1) << (shift - 1)
+    tail := significand & (half * 2 - 1)
+    if tail > half or (tail == half and (kept & 1) == 1) then
+        inc kept
+    end if
+    panic.require(kept < infinity)
+    word = sign | u16(kept)
+end encode
+
+--- Round directly to binary16, nearest even. Finite overflow traps.
+public half: (x: f64) -> (value: f16) =
+    value = f16(encode(x, 1008, 10, 0x7c00))
+end half
+
+--- Round directly to bfloat16, nearest even. Finite overflow traps.
+public bfloat: (x: f64) -> (value: bf16) =
+    value = bf16(encode(x, 896, 7, 0x7f80))
+end bfloat

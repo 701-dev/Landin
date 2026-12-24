@@ -1,0 +1,57 @@
+import numeric/reduced
+
+bits: (x: f32) -> (word: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    word = view.val
+end bits
+
+-- Independent arithmetic reference. Start at the subnormal quantum
+-- and double it for each normal exponent after the first.
+reference: (raw: u32, unit: f32, hidden: u32, limit: u32) -> (word: u32) =
+    magnitude := raw & 32767
+    exponent := magnitude / hidden
+    fraction := magnitude % hidden
+    if exponent == limit then
+        word = if fraction == 0 then ((raw & 32768) << 16) | 0x7f800000
+               else 0x7fc00000 end if
+        return
+    end if
+    mut value := f32(if exponent == 0 then fraction else fraction + hidden end if) * unit
+    mut i: u32 = 1
+    while i < exponent do
+        value *= 2.0
+        inc i
+    end while
+    word = bits(if raw >= 32768 then -value else value end if)
+end reference
+
+public main: () -> (code: i32) =
+    code = 1
+    return when sizeof reduced.f16 <> 2 or sizeof reduced.bf16 <> 2
+    for i in u32(0)..65535 do
+        raw := u16(i)
+        a := reduced.f16(raw)
+        b := reduced.bf16(raw)
+        return when u16(a) <> raw or u16(b) <> raw
+        x := reduced.widen(a)
+        y := reduced.widen_b(b)
+        return when bits(x) <> reference(i, 0x1.0p-24, 1024, 31)
+        return when bits(y) <> reference(i, 0x1.0p-133, 128, 255)
+        return when u16(reduced.half(f64(x))) <> (if x <> x then 0x7e00 else raw end if)
+        return when u16(reduced.bfloat(f64(y))) <> (if y <> y then 0x7fc0 else raw end if)
+    end for
+    code = 2
+    return when u16(reduced.half(-f64.nan)) <> 0x7e00
+    return when u16(reduced.bfloat(-f64.nan)) <> 0x7fc0
+    return when u16(reduced.half(0x1.002p0)) <> 0x3c00
+    return when u16(reduced.half(0x1.006p0)) <> 0x3c02
+    return when u16(reduced.half(0x1.0020000000001p0)) <> 0x3c01
+    return when u16(reduced.bfloat(0x1.01p0)) <> 0x3f80
+    return when u16(reduced.bfloat(0x1.03p0)) <> 0x3f82
+    return when u16(reduced.bfloat(0x1.0100000000001p0)) <> 0x3f81
+    return when u16(reduced.half(-0x1.0p-25)) <> 0x8000
+    return when u16(reduced.bfloat(0x1.0p-134)) <> 0
+    return when u16(reduced.half(65519.0)) <> 0x7bff
+    return when u16(reduced.bfloat(0x1.fefffffffffffp127)) <> 0x7f7f
+    code = 42
+end main

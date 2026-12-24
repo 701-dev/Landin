@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Finite f16 overflow traps at the midpoint.
+program: main.ldn
+root: ../../../../..
+traps: yes
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0240, 0290, 0310, 0650
