@@ -1,6 +1,6 @@
 # Firmware against C
 
-Measured 2026-12-24 on e020a288392b by `scripts/firmware_c.py run`.  Landin at `size/auto`, C at `-Os -ffunction-sections -fdata-sections -std=gnu11 -DNDEBUG -g -nostdlib -Wl,--gc-sections`.  Flash is loadable bytes and instructions are QEMU -icount counts from reset to the stop, each less its own side's empty image.  Every image's status and output digest were checked.  "Of it C library" is what the C image's link map places from newlib and libgcc; the pinned toolchain's newlib has no nano variant.
+Measured 2026-12-24 on f9666acc770d by `scripts/firmware_c.py run`.  Landin at `size/auto`, C at `-Os -ffunction-sections -fdata-sections -std=gnu11 -DNDEBUG -g -nostdlib -Wl,--gc-sections`.  Flash is loadable bytes and instructions are QEMU -icount counts from reset to the stop, each less its own side's empty image.  Every image's status and output digest were checked.  "Of it C library" is what the C image's link map places from newlib and libgcc; the pinned toolchain's newlib has no nano variant.
 
 Startup on Cortex-M0 (`armv6-m`, microbit): landin 572 bytes, 160 instructions; c 180 bytes, 34 instructions.
 Startup on RV32 (`rv32imac`, sifive_e): landin 636 bytes, 236 instructions; c 160 bytes, 46 instructions.
@@ -18,8 +18,8 @@ Startup on RV32 (`rv32imac`, sifive_e): landin 636 bytes, 236 instructions; c 16
 | T1 | `inflate` | miniz 3.0.2 `tinfl` | 16,180 | 5,720 | 624 | 2.83 | 1,034,157 | 152,266 | 6.79 |
 | T1 | `inflate` | uzlib 2.9.5 | 16,180 | 3,336 | 424 | 4.85 | 1,034,157 | 311,879 | 3.32 |
 | T5 | `qoi-decode` | `qoi.h` ffb2d2cb74a1 | 4,398 | 2,368 | 424 | 1.86 | 280,917 | 43,729 | 6.42 |
-| T3 | `json-validate` | cJSON 1.7.18 parse (builds the tree) | 8,755 | 40,348 | 36,780 | 0.22 | 471,715 | 190,807 | 2.47 |
-| T3 | `json-read` | cJSON 1.7.18 parse and lookup | 11,440 | 40,716 | 36,916 | 0.28 | 240,576 | 101,990 | 2.36 |
+| T3 | `json-validate` | cJSON 1.7.18 parse (builds the tree) | 8,755 | 40,372 (over 32 KiB) | 36,780 | 0.22 | 471,715 | 190,812 | 2.47 |
+| T3 | `json-read` | cJSON 1.7.18 parse and lookup | 11,440 | 40,740 (over 32 KiB) | 36,916 | 0.28 | 240,576 | 101,995 | 2.36 |
 | T3 | `protobuf-relay` | nanopb 0.4.9.1 tag-level decode and encode | 5,647 | 2,492 | 224 | 2.27 | 282,168 | 92,926 | 3.04 |
 
 ## RV32 (`rv32imac`, sifive_e)
@@ -35,6 +35,6 @@ Startup on RV32 (`rv32imac`, sifive_e): landin 636 bytes, 236 instructions; c 16
 | T1 | `inflate` | miniz 3.0.2 `tinfl` | 16,237 | 5,728 | 404 | 2.83 | 660,588 | 117,763 | 5.61 |
 | T1 | `inflate` | uzlib 2.9.5 | 16,237 | 3,508 | 168 | 4.63 | 660,588 | 331,252 | 1.99 |
 | T5 | `qoi-decode` | `qoi.h` ffb2d2cb74a1 | 4,494 | 2,336 | 168 | 1.92 | 130,814 | 33,241 | 3.94 |
-| T3 | `json-validate` | cJSON 1.7.18 parse (builds the tree) | 8,165 | 43,028 | 38,707 | 0.19 | 275,211 | 145,544 | 1.89 |
-| T3 | `json-read` | cJSON 1.7.18 parse and lookup | 11,736 | 43,596 | 38,993 | 0.27 | 140,972 | 78,233 | 1.80 |
+| T3 | `json-validate` | cJSON 1.7.18 parse (builds the tree) | 8,165 | 43,064 (over 32 KiB) | 38,711 | 0.19 | 275,211 | 145,547 | 1.89 |
+| T3 | `json-read` | cJSON 1.7.18 parse and lookup | 11,736 | 43,624 (over 32 KiB) | 38,997 | 0.27 | 140,972 | 78,236 | 1.80 |
 | T3 | `protobuf-relay` | nanopb 0.4.9.1 tag-level decode and encode | 6,949 | 2,724 | 276 | 2.55 | 282,972 | 84,387 | 3.35 |

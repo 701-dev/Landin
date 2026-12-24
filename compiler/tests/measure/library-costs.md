@@ -914,12 +914,12 @@ are in the run's report.
   of 1.2 times `tinfl` above. The Landin image streams through its
   1 KiB history and `core/io`'s memory host. Both C decoders write
   into the whole output buffer.
-- cJSON's images are 40,348 and 40,716 bytes on Cortex-M0, and 36,780
+- cJSON's images are 40,372 and 40,740 bytes on Cortex-M0, and 36,780
   and 36,916 of those are newlib. `strtod` brings in `malloc`, the
   locale and the reentrancy layer. The survey's target, a validating
   image no larger than cJSON's, holds against the whole image. Against
-  cJSON's own code and its driver, 3,568 and 3,800 bytes, the Landin
-  images are 2.5 and 3.0 times larger. cJSON also builds the
+  cJSON's own code and its driver, 3,592 and 3,824 bytes, the Landin
+  images are 2.4 and 3.0 times larger. cJSON also builds the
   document's tree while it validates.
 
 ## Stretch targets for the application libraries, 2026-12-22
