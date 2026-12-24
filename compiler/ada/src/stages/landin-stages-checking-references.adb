@@ -4010,8 +4010,29 @@ package body Landin.Stages.Checking.References is
                > 0;
          Nominal : constant Landin.Checking.Nominal_Type_Id :=
            Landin.Checking.Nominal_Of (Types.all, Tree, Place);
+         --  A whole array stored through a slice or pointer cannot be
+         --  compared with the live path, so it keeps the base behaviour.
+         function Through_Descriptor return Boolean;
+
+         function Through_Descriptor return Boolean is
+            Step : Syn.Node_Id := Place;
+         begin
+            while Syn.Kind (Tree, Step)
+              in Syn.Member_Selection | Syn.Element_Index
+            loop
+               Step := Syn.Target_Of (Tree, Step);
+               if Landin.Checking.Type_Of (Types.all, Tree, Step)
+                 in Ty.Pointer_Value | Ty.Slice_Value
+               then
+                  return True;
+               end if;
+            end loop;
+            return False;
+         end Through_Descriptor;
+
          Whole_Array : constant Boolean :=
-           Landin.Checking.Type_Of (Types.all, Tree, Place) = Ty.Fixed_Array;
+           Landin.Checking.Type_Of (Types.all, Tree, Place) = Ty.Fixed_Array
+           and then not Through_Descriptor;
          Current : Syn.Node_Id := Pattern_Subject_Of (Pattern);
       begin
          if Disjoint_Frame_Storage then
@@ -4037,6 +4058,10 @@ package body Landin.Stages.Checking.References is
             Held : Pattern_Paths.Vector;
             Root : constant Syn.Node_Id := Alias_Path (Pattern, Held);
             Below_Case : Boolean := False;
+            --  Whether both paths start from one place, so that a store
+            --  can be placed above or beside the live case. Paths from
+            --  different places keep the base check of the subject.
+            Comparable : Boolean := False;
          begin
             if Direct /= 0 and then Root /= Syn.No_Node then
                declare
@@ -4044,9 +4069,9 @@ package body Landin.Stages.Checking.References is
                   Base : constant Syn.Node_Id :=
                     Place_Path (Place, Written);
                begin
-                  if Base /= Syn.No_Node and then Same_Path (Root, Base)
-                    and then Separate_Paths (Written, Held)
-                  then
+                  Comparable :=
+                    Base /= Syn.No_Node and then Same_Path (Root, Base);
+                  if Comparable and then Separate_Paths (Written, Held) then
                      return False;
                   end if;
                end;
@@ -4063,12 +4088,14 @@ package body Landin.Stages.Checking.References is
                elsif Below_Case and then Whole_Array then
                   --  A whole array store replaces every element, even
                   --  when a different match supplied the array name.
-                  if Step.Position = 0
+                  --  Paths from different places stay with the base check.
+                  if Comparable
+                    and then Step.Position = 0
                     and then Syn.Kind (Tree, Step.Node) = Syn.Element_Index
                   then
                      return True;
                   end if;
-               elsif Below_Case
+               elsif Below_Case and then Comparable
                  and then Nominal = Landin.Checking.Nominal_Of
                    (Types.all, Tree, Step.Node)
                then
