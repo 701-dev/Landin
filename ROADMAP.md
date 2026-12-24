@@ -2151,7 +2151,7 @@ crypto fixtures passed on both chips. A changed body invalidating its
 record is a unit test, as are the four soundness gaps the first review
 found and the item closed: a carry chain's carry, a conditional
 increment's range, an arithmetic shift's sign and two disclosures that
-read alike. Rows SR-4306, SR-4307. Batch 58 gate `50568182271` (72 jobs)
+read alike. Rows `SR-4306`, SR-4307. Batch 58 gate `50568182271` (72 jobs)
 and boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R29.70 — Misuse refused at the call
