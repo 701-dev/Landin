@@ -1,0 +1,441 @@
+--  The library's image codecs measured on photographs: four images of the
+--  Kodak suite, which scripts/library_costs.py fetches by URL and SHA-256
+--  (compiler/tests/measure/library/images.json) and from which the
+--  reference program makes each operation's inputs.
+--  compiler/tests/measure/library/images.c computes the same operations
+--  with qoi.h, libspng, libpng, stb_image and libjpeg-turbo.
+--
+--  With no argument each operation runs once on a 37 by 23 image made
+--  here, the oracle, and the 4:2:0 JPEG decoding on the 17 by 4 sample of
+--  the runtime/codec-jpeg fixture.  `OP REPS FILE...` converts every image
+--  REPS times; the files come in one group an image: a decoding operation
+--  takes the encoded file and the pixel file it must give (a JPEG one a
+--  third file too, the smooth decoding stb_image is held to, which this
+--  program skips), an encoding operation the pixel file and, for QOI, the
+--  file qoi.h made of it.  A pixel file is a 12-byte header, width, height
+--  and channels as big-endian 32-bit numbers, then the rows unpadded.
+--
+--  Each operation converts every image once before its reps, so that
+--  `OP 0` reads and checks as `OP R` does and their difference is R reps.
+--  After the reps the last rep's output is checked whole: decoded pixels
+--  equal the pixel file (QOI, PNG) or lie within PSNR 40 dB of it (JPEG);
+--  an encoding decodes back to its input exactly (QOI, PNG; QOI's also
+--  equals qoi.h's file) or within PSNR 40 dB (JPEG).  A failed check exits
+--  1.  Each line is the operation's name and a 64-bit FNV-1a checksum over
+--  every rep's output, its length and every 4096th byte (QOI and PNG
+--  decoding, QOI encoding), the last rep's total encoded bytes (PNG and
+--  JPEG encoding, which differ from the C encoders' by design), or the
+--  largest mean squared error of the last rep against its pixel file in
+--  thousandths (JPEG decoding); those three also print `OP-checksum` and
+--  the checksum over every rep's output, so no rep's work goes
+--  unobserved.  Before the last rep every output buffer is overwritten,
+--  so the check reads only what that rep wrote.
+
+import core/cmp
+import core/io
+import core/jpeg
+import core/mem
+import core/png
+import core/qoi
+import core/text
+import core/vec
+import hosted/blocking
+import hosted/heap
+
+memory_of: type = heap.heap
+
+bad_operation: atom
+check_failed: atom
+
+names: [13][]u8 = ["qoi-decode-rgb", "qoi-decode-rgba", "qoi-encode-rgb", "qoi-encode-rgba",
+                   "png-decode-gray", "png-decode-rgb", "png-decode-rgba",
+                   "png-encode-gray", "png-encode-rgb", "png-encode-rgba",
+                   "jpeg-decode-444", "jpeg-decode-420", "jpeg-encode-444"]
+
+--  0 QOI decoding, 1 QOI encoding, 2 PNG decoding, 3 PNG encoding,
+--  4 JPEG decoding, 5 JPEG encoding.
+kinds: [13]usize = [0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 5]
+channels_of: [13]usize = [3, 4, 3, 4, 1, 3, 4, 1, 3, 4, 3, 3, 3]
+--  The files an image takes, by kind.
+groups: [6]usize = [2, 2, 2, 1, 3, 1]
+
+images_max: usize = 8
+fnv_offset: u64 = 0xcbf29ce484222325
+--  PSNR 40 dB over 8-bit samples: 255 * 255 / 10^4 = 6.5025.
+mse_bound: u64 = 6502
+
+-- libjpeg-turbo 3.1.4: the runtime/codec-jpeg fixture's 17x4 RGB ramp,
+-- 4:2:0 with a restart interval, and djpeg -nosmooth's decoding of it.
+sample: []u8 = "\xff\xd8\xff\xe0\x00\x10\x4a\x46\x49\x46\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xdb\x00\x43\x00\x04\x03\x03\x04\x03\x03\x04\x04\x03\x04\x05\x04\x04\x05\x06\x0a\x07\x06\x06\x06\x06\x0d\x09\x0a\x08\x0a\x0f\x0d\x10\x10\x0f\x0d\x0f\x0e\x11\x13\x18\x14\x11\x12\x17\x12\x0e\x0f\x15\x1c\x15\x17\x19\x19\x1b\x1b\x1b\x10\x14\x1d\x1f\x1d\x1a\x1f\x18\x1a\x1b\x1a\xff\xdb\x00\x43\x01\x04\x05\x05\x06\x05\x06\x0c\x07\x07\x0c\x1a\x11\x0f\x11\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\x1a\xff\xc0\x00\x11\x08\x00\x04\x00\x11\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01\xff\xc4\x00\x16\x00\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x07\x03\xff\xc4\x00\x1e\x10\x00\x01\x02\x07\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x06\x05\x07\x17\x22\x24\xa1\xd1\x54\xff\xc4\x00\x16\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x06\x05\x08\xff\xc4\x00\x21\x11\x00\x00\x03\x09\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x04\x01\x05\x06\x22\x23\x53\x91\x92\xd1\x14\x15\xff\xdd\x00\x04\x00\x01\xff\xda\x00\x0c\x03\x01\x00\x02\x11\x03\x11\x00\x3f\x00\xca\x03\x2a\x1a\xf6\xe0\xed\x38\x53\xa0\x52\xa1\xaf\x6e\x0e\xd3\x80\x13\xa3\x17\xab\xc2\x6a\xe7\xd8\xdd\x02\xe1\x55\x8a\xa5\xa8\x6c\xb4\x7f\xff\xd0\xba\xd2\x86\xbf\x87\x69\xc0\x01\x9f\x3e\xab\xc2\xf9\xf6\x37\x42\xff\x00\x62\xab\x86\xcb\x47\xff\xd9"
+sample_reference: []u8 = "\x00\x0d\xd3\x00\x11\xd7\x0c\x12\xc8\x12\x18\xce\x29\x17\xb7\x2e\x1c\xbc\x44\x1f\xaa\x48\x23\xae\x5c\x26\x9e\x5f\x29\xa1\x76\x2c\x8f\x7b\x31\x94\x91\x30\x7d\x96\x35\x82\xa9\x37\x73\xad\x3b\x77\xc1\x3e\x6a\x19\x31\xf7\x1d\x35\xfb\x31\x37\xed\x36\x3c\xf2\x4e\x3c\xdc\x53\x41\xe1\x68\x43\xce\x6c\x47\xd2\x80\x4a\xc2\x84\x4e\xc6\x9a\x50\xb3\x9f\x55\xb8\xb5\x54\xa1\xba\x59\xa6\xce\x5c\x98\xd1\x5f\x9b\xe5\x62\x8e\x01\x8c\x93\x05\x90\x97\x18\x91\x88\x1d\x96\x8d\x36\x97\x78\x3b\x9c\x7d\x50\x9e\x6a\x53\xa1\x6d\x67\xa4\x5e\x6b\xa8\x62\x80\xab\x4f\x84\xaf\x53\x9d\xb0\x3d\xa2\xb5\x42\xb5\xb6\x34\xb9\xba\x38\xcc\xbe\x2a\x26\xb1\xb8\x2a\xb5\xbc\x3e\xb7\xae\x43\xbc\xb3\x5c\xbd\x9e\x61\xc2\xa3\x75\xc3\x8f\x79\xc7\x93\x8d\xca\x84\x91\xce\x88\xa5\xd0\x74\xaa\xd5\x79\xc2\xd5\x62\xc7\xda\x67\xdb\xdc\x5a\xde\xdf\x5d\xf1\xe3\x4f"
+
+--- FNV-1a 64 over a u64, low byte first.
+fold_u64: (inout hash: u64, word: u64) -> none =
+    for k in u64(0)..<8 do
+        hash = (hash ^ ((word >> (8 * k)) & 0xff)) *% 0x100000001b3
+    end for
+end fold_u64
+
+--- FNV-1a 64 over length then every 4096th byte.
+fold_sparse: (inout hash: u64, bytes: []u8) -> none =
+    fold_u64(hash, u64(lenof bytes))
+    mut i: usize = 0
+    while i < lenof bytes do
+        hash = (hash ^ u64(bytes[i])) *% 0x100000001b3
+        i += 4096
+    end while
+end fold_sparse
+
+same: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = cmp.compare(left, right) == cmp.equal
+end same
+
+--- Mean squared error in thousandths.
+squared_error: (left: []u8, right: []u8) -> (error: u64) =
+    mut sum: u64 = 0
+    for i in usize(0)..<lenof left do
+        d := i64(left[i]) - i64(right[i])
+        sum += u64(d * d)
+    end for
+    error = sum * 1000 / u64(lenof left)
+end squared_error
+
+--- Where each image's bytes lie in the shared buffers.
+images: type = struct
+    count: usize
+    channels: usize
+    width: [8]usize
+    height: [8]usize
+    encoded_at: [8]usize
+    encoded_n: [8]usize
+    plain_at: [8]usize
+end images
+
+size_of: (set: images, k: usize) -> (n: usize) =
+    n = set.width[k] * set.height[k] * set.channels
+end size_of
+
+--  The file at PATH, appended to BUF; its length.
+append_file: (host: blocking.host, memory: memory_of, path: text.os_string,
+              inout buf: vec.list(u8)) -> (size: usize) ! ... =
+    opened: io.file = try io.open_read(host, path)
+    defer io.close(host, opened) else none
+    found: io.status = try io.status_of_file(host, opened)
+    size = usize(found.size)
+    start := vec.length(buf)
+    try vec.push_copies(buf, memory, size, 0)
+    bytes := vec.used(buf)
+    mut at: usize = start
+    while at < start + size do
+        got: usize = try io.read(host, opened, bytes[at..<start + size])
+        fail bad_operation when got == 0
+        at += got
+    end while
+end append_file
+
+word: (data: []u8, at: usize) -> (value: usize) =
+    value = 0
+    for i in usize(0)..<4 do value = value * 256 + usize(data[at + i]) end for
+end word
+
+--  A pixel file, its pixels appended to BUF and its shape recorded as
+--  image K.
+append_pixels: (host: blocking.host, memory: memory_of, path: text.os_string,
+                inout buf: vec.list(u8), inout set: images, k: usize) -> none ! ... =
+    start := vec.length(buf)
+    size := try append_file(host, memory, path, buf)
+    bytes := vec.used(buf)
+    fail bad_operation when size < 12
+    set.width[k] = word(bytes, start)
+    set.height[k] = word(bytes, start + 4)
+    fail bad_operation when word(bytes, start + 8) <> set.channels
+    set.plain_at[k] = start + 12
+    fail bad_operation when size_of(set, k) <> size - 12
+end append_pixels
+
+--  The 37 by 23 image of ramps with a noisy band that images.c makes.
+make_image: (memory: memory_of, channels: usize, inout buf: vec.list(u8))
+            -> none ! mem.out_of_memory =
+    mut state: u64 = 0xc0
+    for y in usize(0)..<23 do
+        for x in usize(0)..<37 do
+            for c in usize(0)..<channels do
+                state = state *% 6364136223846793005 +% 1442695040888963407
+                mut v := (x * 7 + y * 13 + c * 50) & 255
+                if y >= 8 and y < 16 then v = (v + usize(state >> 60)) & 255 end if
+                if c == 3 then
+                    if x < 10 then v = 255 else v = x * 6 end if
+                end if
+                try vec.push_copies(buf, memory, 1, u8(v))
+            end for
+        end for
+    end for
+end make_image
+
+--  The oracle's input: the made image, and what this library's own
+--  encoder makes of it for a decoding operation; for 4:2:0 decoding the
+--  codec-jpeg sample and its reference decoding.
+small_inputs: (memory: memory_of, which: usize, inout encoded_buf: vec.list(u8),
+               inout plain_buf: vec.list(u8), inout set: images) -> none ! ... =
+    kind := kinds[which]
+    set.count = 1
+    set.plain_at[0] = 0
+    set.encoded_at[0] = 0
+    if which == 11 then
+        set.width[0] = 17
+        set.height[0] = 4
+        try vec.append_bytes(encoded_buf, memory, sample)
+        try vec.append_bytes(plain_buf, memory, sample_reference)
+        set.encoded_n[0] = lenof sample
+        return
+    end if
+    set.width[0] = 37
+    set.height[0] = 23
+    try make_image(memory, set.channels, plain_buf)
+    plain := vec.used(plain_buf)
+    size := size_of(set, 0)
+    try vec.push_copies(encoded_buf, memory, size * 5 + 4096, 0)
+    out := vec.used(encoded_buf)
+    if kind <= 1 then
+        info: qoi.image = (width: 37, height: 23, channels: set.channels, colorspace: 0)
+        set.encoded_n[0] = try qoi.encode(info, plain, 37 * set.channels, out)
+    elsif kind == 2 then
+        mut rows_buf := vec.new(item: u8)
+        defer vec.release(rows_buf, memory)
+        try vec.push_copies(rows_buf, memory, size + 23, 0)
+        info: png.image = (width: 37, height: 23, channels: set.channels)
+        set.encoded_n[0] = try png.encode(info, plain, 37 * set.channels, vec.used(rows_buf), out)
+    elsif kind == 4 then
+        info: jpeg.image = (width: 37, height: 23, channels: 3)
+        set.encoded_n[0] = try jpeg.encode(info, plain, 37 * 3, out)
+    end if
+end small_inputs
+
+--  Scratch a conversion needs beside its input and output.
+scratch: type = struct
+    rows: []mut u8
+    compressed: []mut u8
+    history: []mut u8
+end scratch
+
+--  One conversion of image K: decode ENCODED into GOT, or encode PLAIN
+--  into OUT, returning the length written there.
+convert: (kind: usize, set: images, k: usize, encoded: []u8, plain: []u8,
+          got: []mut u8, out: []mut u8, work: scratch) -> (n: usize) ! ... =
+    width := set.width[k]
+    height := set.height[k]
+    stride := width * set.channels
+    n = 0
+    if kind == 0 then
+        info := try qoi.decode(encoded, got, stride)
+        fail check_failed when info.width <> width or info.height <> height
+    elsif kind == 1 then
+        info: qoi.image = (width: width, height: height, channels: set.channels, colorspace: 0)
+        n = try qoi.encode(info, plain, stride, out)
+    elsif kind == 2 then
+        try png.decode(encoded, got, stride, work.compressed, work.rows, work.history)
+    elsif kind == 3 then
+        info: png.image = (width: width, height: height, channels: set.channels)
+        n = try png.encode(info, plain, stride, work.rows, out)
+    elsif kind == 4 then
+        try jpeg.decode(encoded, got, stride)
+    else
+        info: jpeg.image = (width: width, height: height, channels: 3)
+        n = try jpeg.encode(info, plain, stride, out)
+    end if
+end convert
+
+--  The whole check of image K's last output, and the figure it adds to
+--  the line where that is not the checksum.
+check: (kind: usize, set: images, k: usize, encoded: []u8, plain: []u8,
+        got: []mut u8, out: []u8, work: scratch) -> (figure: u64) ! ... =
+    figure = 0
+    stride := set.width[k] * set.channels
+    if kind == 0 or kind == 2 then
+        fail check_failed when not same(got, plain)
+    elsif kind == 1 then
+        fail check_failed when not same(out, encoded)
+        for i in usize(0)..<lenof got do got[i] = 0xa5 end for
+        _ = try qoi.decode(out, got, stride)
+        fail check_failed when not same(got, plain)
+    elsif kind == 3 then
+        for i in usize(0)..<lenof got do got[i] = 0xa5 end for
+        try png.decode(out, got, stride, work.compressed, work.rows, work.history)
+        fail check_failed when not same(got, plain)
+        figure = u64(lenof out)
+    elsif kind == 4 then
+        figure = squared_error(got, plain)
+        fail check_failed when figure > mse_bound
+    else
+        for i in usize(0)..<lenof got do got[i] = 0xa5 end for
+        try jpeg.decode(out, got, stride)
+        fail check_failed when squared_error(got, plain) > mse_bound
+        figure = u64(lenof out)
+    end if
+end check
+
+zero_bytes: (memory: memory_of, count: usize)
+            -> (buf: vec.list(u8)) ! mem.out_of_memory =
+    buf = vec.new(item: u8)
+    try vec.push_copies(buf, memory, count, 0)
+end zero_bytes
+
+--  Operation WHICH, REPS times over every image; SMALL takes the made
+--  image, and otherwise the files the arguments from the third name.
+run: (host: blocking.host, memory: memory_of, which: usize, small: bool,
+      reps: usize, inout checksum: u64) -> (result: u64) ! ... =
+    kind := kinds[which]
+    mut set: images = zeroed
+    set.channels = channels_of[which]
+    mut encoded_buf := vec.new(item: u8)
+    defer vec.release(encoded_buf, memory)
+    mut plain_buf := vec.new(item: u8)
+    defer vec.release(plain_buf, memory)
+    if small then
+        try small_inputs(memory, which, encoded_buf, plain_buf, set)
+    else
+        group := groups[kind]
+        files := io.arguments_length(host) - 2
+        fail bad_operation when files == 0 or files % group <> 0 or files / group > images_max
+        set.count = files / group
+        for k in usize(0)..<set.count do
+            first := 2 + k * group
+            if kind == 1 or kind == 3 or kind == 5 then
+                try append_pixels(host, memory, try io.argument(host, first), plain_buf, set, k)
+                if kind == 1 then
+                    set.encoded_at[k] = vec.length(encoded_buf)
+                    set.encoded_n[k] = try append_file(host, memory, try io.argument(host, first + 1),
+                                                       encoded_buf)
+                end if
+            else
+                set.encoded_at[k] = vec.length(encoded_buf)
+                set.encoded_n[k] = try append_file(host, memory, try io.argument(host, first),
+                                                   encoded_buf)
+                try append_pixels(host, memory, try io.argument(host, first + 1), plain_buf, set, k)
+            end if
+        end for
+    end if
+    --  Each image's output and room, and scratch for the largest.
+    mut got_at: [8]usize = zeroed
+    mut out_at: [8]usize = zeroed
+    mut out_n: [8]usize = zeroed
+    mut got_total: usize = 0
+    mut out_total: usize = 0
+    mut rows_size: usize = 0
+    mut compressed_size: usize = 0
+    for k in usize(0)..<set.count do
+        size := size_of(set, k)
+        got_at[k] = got_total
+        got_total += size
+        out_at[k] = out_total
+        out_total += size * 5 + 4096
+        filtered := size + set.height[k]
+        if filtered > rows_size then rows_size = filtered end if
+        if set.encoded_n[k] > compressed_size then compressed_size = set.encoded_n[k] end if
+        if size * 5 + 4096 > compressed_size then compressed_size = size * 5 + 4096 end if
+    end for
+    mut got_buf := try zero_bytes(memory, got_total)
+    defer vec.release(got_buf, memory)
+    mut out_buf := try zero_bytes(memory, out_total)
+    defer vec.release(out_buf, memory)
+    mut rows_buf := try zero_bytes(memory, rows_size)
+    defer vec.release(rows_buf, memory)
+    mut compressed_buf := try zero_bytes(memory, compressed_size)
+    defer vec.release(compressed_buf, memory)
+    mut history: [32768]u8 = zeroed
+    work: scratch = (rows: vec.used(rows_buf), compressed: vec.used(compressed_buf),
+                     history: history[0..<32768])
+    encoded := vec.used(encoded_buf)
+    plain := vec.used(plain_buf)
+    got_all := vec.used(got_buf)
+    out_all := vec.used(out_buf)
+    for k in usize(0)..<set.count do
+        size := size_of(set, k)
+        out_n[k] = try convert(kind, set, k,
+                               encoded[set.encoded_at[k]..<set.encoded_at[k] + set.encoded_n[k]],
+                               plain[set.plain_at[k]..<set.plain_at[k] + size],
+                               got_all[got_at[k]..<got_at[k] + size],
+                               out_all[out_at[k]..<out_at[k] + size * 5 + 4096], work)
+    end for
+    result = fnv_offset
+    for rep in usize(0)..<reps do
+        --  The output the check reads is the last rep's own.
+        if rep == reps - 1 then
+            for i in usize(0)..<lenof got_all do got_all[i] = 0xa5 end for
+            for i in usize(0)..<lenof out_all do out_all[i] = 0xa5 end for
+        end if
+        for k in usize(0)..<set.count do
+            size := size_of(set, k)
+            got := got_all[got_at[k]..<got_at[k] + size]
+            out_n[k] = try convert(kind, set, k,
+                                   encoded[set.encoded_at[k]..<set.encoded_at[k] + set.encoded_n[k]],
+                                   plain[set.plain_at[k]..<set.plain_at[k] + size], got,
+                                   out_all[out_at[k]..<out_at[k] + size * 5 + 4096], work)
+            if kind == 0 or kind == 2 or kind == 4 then
+                fold_sparse(result, got)
+            else
+                fold_sparse(result, out_all[out_at[k]..<out_at[k] + out_n[k]])
+            end if
+        end for
+    end for
+    mut figure: u64 = 0
+    for k in usize(0)..<set.count do
+        size := size_of(set, k)
+        found := try check(kind, set, k,
+                           encoded[set.encoded_at[k]..<set.encoded_at[k] + set.encoded_n[k]],
+                           plain[set.plain_at[k]..<set.plain_at[k] + size],
+                           got_all[got_at[k]..<got_at[k] + size],
+                           out_all[out_at[k]..<out_at[k] + out_n[k]], work)
+        if kind == 4 then
+            if found > figure then figure = found end if
+        else
+            figure += found
+        end if
+    end for
+    checksum = result
+    if kind >= 3 then result = figure end if
+end run
+
+report: (host: blocking.host, name: []u8, suffix: []u8, checksum: u64)
+        -> none ! io.io_failed | mem.out_of_memory | text.invalid_format =
+    mut storage: [128]u8 = zeroed
+    mut line := text.over(storage)
+    try text.format(line, "{}{} {}\n", [any(addr name), any(addr suffix), any(addr checksum)])
+    try io.write(host, io.out(host), text.used(line))
+end report
+
+measure: (host: blocking.host) -> none ! ... =
+    memory := heap.new()
+    asked := io.argument(host, 0) else (problem)
+        _ = problem
+        for which in usize(0)..<lenof names do
+            mut checksum: u64 = 0
+            try report(host, names[which], "", try run(host, memory, which, true, 1, checksum))
+            if kinds[which] >= 3 then try report(host, names[which], "-checksum", checksum) end if
+        end for
+        return
+    end
+    operation: []u8 = text.os_string_bytes(asked)
+    reps: usize = try text.parse_usize(text.os_string_bytes(try io.argument(host, 1)))
+    for which in usize(0)..<lenof names do
+        if same(operation, names[which]) then
+            mut checksum: u64 = 0
+            try report(host, names[which], "", try run(host, memory, which, false, reps, checksum))
+            if kinds[which] >= 3 then try report(host, names[which], "-checksum", checksum) end if
+            return
+        end if
+    end for
+    fail bad_operation
+end measure
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    measure(host) else (problem)
+        _ = problem
+        io.write(host, io.err(host),
+                 "usage: measure-library-images [OP REPS FILE...]\n") else none
+        return
+    end
+    code = 0
+end main

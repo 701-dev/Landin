@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: core/qoi, core/png and core/jpeg decode and encode four Kodak images, from which scripts/library_costs.py has compiler/tests/measure/library/images.c make each operation's inputs and passes them by path; with no argument each of its thirteen operations runs once on a made image and prints one line; images.c computes the QOI and PNG decoding lines and the QOI encoding lines the same, while encoded lengths and JPEG errors differ by design
+constructs: 0670, 0710
+program: main.ldn
+root: ../../../../../..
+run_expect: output.txt
+status: 0
+stream: output
+targets: linux-x86-64, linux-arm64

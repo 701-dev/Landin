@@ -1,0 +1,93 @@
+import numeric/scaled
+
+count: type = scaled.number(2, 0)
+gain: type = scaled.number(2, 15)
+sixteenths: type = scaled.number(2, 4)
+quarters: type = scaled.number(2, 2)
+eighths: type = scaled.number(2, 3)
+
+modes: [7]scaled.rounding = [scaled.floor, scaled.ceiling, scaled.toward_zero,
+                             scaled.away_from_zero, scaled.half_even, scaled.half_away,
+                             scaled.half_ceiling]
+
+-- Independent reference: n / d (d > 0) from its floor and the doubled
+-- remainder, rather than the library's truncated quotient.
+reference: (n: i64, d: i64, mode: scaled.rounding) -> (result: i64) =
+    mut low := n / d
+    if n - low * d < 0 then low -= 1 end if
+    rest := n - low * d
+    high := low + 1
+    result = low
+    return when rest == 0
+    twice := rest * 2
+    if mode == scaled.floor then
+        result = low
+    elsif mode == scaled.ceiling then
+        result = high
+    elsif mode == scaled.toward_zero then
+        result = if low >= 0 then low else high end if
+    elsif mode == scaled.away_from_zero then
+        result = if low >= 0 then high else low end if
+    elsif twice < d then
+        result = low
+    elsif twice > d then
+        result = high
+    elsif mode == scaled.half_even then
+        result = if low & 1 == 0 then low else high end if
+    elsif mode == scaled.half_away then
+        result = if low >= 0 then high else low end if
+    else
+        result = high
+    end if
+end reference
+
+-- Calibrated reading in sixteenths: (raw - 2048) * slope + offset.
+calibrate: (raw: i64, slope: gain, offset: sixteenths, mode: scaled.rounding)
+           -> (reading: sixteenths) ! scaled.overflow =
+    centered: count = (units: raw - 2048)
+    mut product: sixteenths = (units: 0)
+    try scaled.multiply(centered, slope, mode, product)
+    reading = try scaled.add(product, offset)
+end calibrate
+
+fixed if compiler.os == freestanding then
+    stride: i64 = 61
+else
+    stride: i64 = 1
+end if
+
+check_calibration: () -> (ok: bool) ! scaled.overflow =
+    ok = false
+    slopes: [4]i64 = [40503, -12345, 3, -32768]
+    offset: sixteenths = (units: -37)
+    for s in usize(0)..<4 do
+        slope: gain = (units: slopes[s])
+        for m in usize(0)..<7 do
+            mut raw: i64 = 0
+            while raw < 4096 do
+                got := try calibrate(raw, slope, offset, modes[m])
+                n := (raw - 2048) * slopes[s]
+                return when got.units <> reference(n, 2048, modes[m]) - 37
+                raw += stride
+            end while
+        end for
+    end for
+    ok = true
+end check_calibration
+
+public main: () -> (code: i32) =
+    code = 1
+    ok := check_calibration() else false
+    return when not ok
+    code = 2
+    -- -3/8 is -1.5 quarters: nearest-even gives -2, Q15's rule -1.
+    e: eighths = (units: -3)
+    mut q: quarters = (units: 0)
+    scaled.rescale(e, scaled.half_even, q) else begin return end
+    return when q.units <> -2
+    scaled.rescale(e, scaled.half_ceiling, q) else begin return end
+    return when q.units <> -1
+    scaled.ratio(-3, 8, scaled.half_even, q) else begin return end
+    return when q.units <> -2
+    code = 42
+end main

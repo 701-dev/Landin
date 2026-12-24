@@ -1,0 +1,503 @@
+{
+ "part": "numerics",
+ "fixture": "../measure/library/runtime/measure-library-numerics",
+ "reference": {
+  "source": "numerics.c",
+  "language": "c",
+  "nix": [],
+  "link": [],
+  "flags": [
+   "-ffp-contract=off"
+  ],
+  "variants": {
+   "clang": {
+    "compiler": "clang",
+    "flags": [
+     "-DNUMERICS_NO_REDUCED"
+    ]
+   },
+   "o3": {
+    "flags": [
+     "-O3"
+    ]
+   }
+  },
+  "note": "each variant is the same source built again: `clang` with the environment's Clang in place of GCC, `o3` with -O3 after -O2; an operation's second references name theirs. The Clang build leaves out the reduced conversions (-DNUMERICS_NO_REDUCED), which it is never asked for: Clang 19 on arm64 with SVE stops in instruction selection on the vectorised bfloat16 narrowing loop"
+ },
+ "inputs": "splitmix64 from a seed of each operation's own, its place in the program's order counting from one, unless an operation says otherwise; every rep's inputs differ from the last rep's and every rep's output is read back before the next rep writes",
+ "operations": [
+  {
+   "name": "u128-multiply",
+   "module": "language",
+   "routine": "u128 `*%`",
+   "stated": "1,000,000 wrapped products of u128 pairs",
+   "small": "1,000",
+   "reference": "unsigned __int128 multiplication, GCC",
+   "compare": "exact",
+   "inputs": "words w[0..n] of two splitmix64 draws each, the high first, seed 1; rep r sums (w[i] ^ r) *% w[i+1]",
+   "second_reference": [
+    {
+     "name": "u128-multiply@clang",
+     "variant": "clang",
+     "reference": "unsigned __int128 multiplication, Clang",
+     "compare": "exact"
+    }
+   ]
+  },
+  {
+   "name": "u128-multiply-wide-u64",
+   "module": "language",
+   "routine": "u128 `*` of widened u64",
+   "stated": "1,000,000 128-bit products of u64 pairs",
+   "small": "1,000",
+   "reference": "unsigned __int128 multiplication, GCC",
+   "compare": "exact",
+   "inputs": "the data part's bits-multiply-wide-u64 inputs (seed 14), written with u128(x) * u128(y); rep r mixes r into the left word by xor",
+   "against": "bits-multiply-wide",
+   "second_reference": [
+    {
+     "name": "u128-multiply-wide-u64@clang",
+     "variant": "clang",
+     "reference": "unsigned __int128 multiplication, Clang",
+     "compare": "exact"
+    }
+   ],
+   "note": "at its small size, one rep with r = 0, the same checksum as the data part's bits-multiply-wide-u64; `against` gives u128 over core/bits' multiply_wide"
+  },
+  {
+   "name": "bits-multiply-wide",
+   "module": "core/bits",
+   "routine": "bits.multiply_wide",
+   "stated": "1,000,000 128-bit products of u64 pairs",
+   "small": "1,000",
+   "reference": "unsigned __int128 multiplication, GCC",
+   "compare": "exact",
+   "inputs": "as u128-multiply-wide-u64, rep r mixed into the left word, through core/bits",
+   "second_reference": [
+    {
+     "name": "bits-multiply-wide@clang",
+     "variant": "clang",
+     "reference": "unsigned __int128 multiplication, Clang",
+     "compare": "exact"
+    }
+   ]
+  },
+  {
+   "name": "u128-divide-by-u64",
+   "module": "language",
+   "routine": "u128 `/` and `%`",
+   "stated": "1,000,000 quotients of u128 by a 64-bit divisor",
+   "small": "1,000",
+   "reference": "unsigned __int128 division (__udivti3), GCC",
+   "compare": "exact",
+   "inputs": "dividends of two draws from seed 4, each mixed with the rep by xor; divisors from seed 104: low | 1",
+   "second_reference": [
+    {
+     "name": "u128-divide-by-u64@clang",
+     "variant": "clang",
+     "reference": "unsigned __int128 division (__udivti3), Clang",
+     "compare": "exact"
+    }
+   ]
+  },
+  {
+   "name": "u128-modulo-by-u64",
+   "module": "language",
+   "routine": "u128 `/` and `%`",
+   "stated": "1,000,000 remainders of u128 by a 64-bit divisor",
+   "small": "1,000",
+   "reference": "unsigned __int128 remainder (__umodti3), GCC",
+   "compare": "exact",
+   "inputs": "dividends of two draws from seed 5, each mixed with the rep by xor; divisors from seed 105: low | 1",
+   "second_reference": [
+    {
+     "name": "u128-modulo-by-u64@clang",
+     "variant": "clang",
+     "reference": "unsigned __int128 remainder (__umodti3), Clang",
+     "compare": "exact"
+    }
+   ]
+  },
+  {
+   "name": "u128-divide",
+   "module": "language",
+   "routine": "u128 `/` and `%`",
+   "stated": "1,000,000 quotients of u128 by a u128 divisor",
+   "small": "1,000",
+   "reference": "unsigned __int128 division (__udivti3), GCC",
+   "compare": "exact",
+   "inputs": "dividends of two draws from seed 6, each mixed with the rep by xor; divisors from seed 106: (((high >> (low % 63)) | 1) << 64) | low",
+   "second_reference": [
+    {
+     "name": "u128-divide@clang",
+     "variant": "clang",
+     "reference": "unsigned __int128 division (__udivti3), Clang",
+     "compare": "exact"
+    }
+   ]
+  },
+  {
+   "name": "u128-modulo",
+   "module": "language",
+   "routine": "u128 `/` and `%`",
+   "stated": "1,000,000 remainders of u128 by a u128 divisor",
+   "small": "1,000",
+   "reference": "unsigned __int128 remainder (__umodti3), GCC",
+   "compare": "exact",
+   "inputs": "dividends of two draws from seed 7, each mixed with the rep by xor; divisors from seed 107: (((high >> (low % 63)) | 1) << 64) | low",
+   "second_reference": [
+    {
+     "name": "u128-modulo@clang",
+     "variant": "clang",
+     "reference": "unsigned __int128 remainder (__umodti3), Clang",
+     "compare": "exact"
+    }
+   ]
+  },
+  {
+   "name": "i128-multiply",
+   "module": "language",
+   "routine": "i128 checked `*`",
+   "stated": "1,000,000 checked products of i128 pairs below 2^62 in magnitude",
+   "small": "1,000",
+   "reference": "__int128 multiplication, GCC",
+   "compare": "exact",
+   "inputs": "word >> 66, negated when its low draw is odd, seeds 8 and 108; rep r adds r to the left; the sum wraps",
+   "second_reference": [
+    {
+     "name": "i128-multiply@clang",
+     "variant": "clang",
+     "reference": "__int128 multiplication, Clang",
+     "compare": "exact"
+    }
+   ],
+   "note": "Landin checks each product for overflow; C does not"
+  },
+  {
+   "name": "i128-divide",
+   "module": "language",
+   "routine": "i128 `/` and `%`",
+   "stated": "1,000,000 quotients of i128 by an i128 divisor",
+   "small": "1,000",
+   "reference": "__int128 division (__divti3), GCC",
+   "compare": "exact",
+   "inputs": "dividends word >> 2 from seed 9, divisors ((word >> (1 + low % 63)) | 1) from seed 109, each negated when its low draw is odd; rep r adds r to the dividend",
+   "second_reference": [
+    {
+     "name": "i128-divide@clang",
+     "variant": "clang",
+     "reference": "__int128 division (__divti3), Clang",
+     "compare": "exact"
+    }
+   ]
+  },
+  {
+   "name": "i128-modulo",
+   "module": "language",
+   "routine": "i128 `/` and `%`",
+   "stated": "1,000,000 remainders of i128 by an i128 divisor",
+   "small": "1,000",
+   "reference": "__int128 remainder (__modti3), GCC",
+   "compare": "exact",
+   "inputs": "dividends word >> 2 from seed 10, divisors ((word >> (1 + low % 63)) | 1) from seed 110, each negated when its low draw is odd; rep r adds r to the dividend",
+   "second_reference": [
+    {
+     "name": "i128-modulo@clang",
+     "variant": "clang",
+     "reference": "__int128 remainder (__modti3), Clang",
+     "compare": "exact"
+    }
+   ]
+  },
+  {
+   "name": "u128-add-carry",
+   "module": "language",
+   "routine": "u128 `+%` with a carry",
+   "stated": "the sum of two 1,000,000-word u128 numbers with carries",
+   "small": "1,000",
+   "reference": "unsigned __int128 addition with a carry, GCC",
+   "compare": "exact",
+   "inputs": "two numbers from seeds 11 and 111; the first carry is the rep's low bit; the result is the last carry plus every word xor its index",
+   "second_reference": [
+    {
+     "name": "u128-add-carry@clang",
+     "variant": "clang",
+     "reference": "unsigned __int128 addition with a carry, Clang",
+     "compare": "exact"
+    }
+   ],
+   "note": "core/bits' add_carry takes no u128, so both sides write the carry out"
+  },
+  {
+   "name": "reduced-widen-f16",
+   "module": "numeric/reduced",
+   "routine": "reduced.widen",
+   "stated": "widen 1,048,576 normal finite binary16 to f32",
+   "small": "1,000",
+   "reference": "_Float16 to float, GCC",
+   "compare": "exact",
+   "inputs": "seed 12; normal finite words: random sign and fraction, exponent 1 to 30; odd reps take the input with every sign flipped",
+   "note": "every result read back, weighted by place; a NaN is folded as the canonical quiet NaN, since numeric/reduced canonicalizes NaNs and C keeps their payload"
+  },
+  {
+   "name": "reduced-widen-bf16",
+   "module": "numeric/reduced",
+   "routine": "reduced.widen_b",
+   "stated": "widen 1,048,576 normal finite bfloat16 to f32",
+   "small": "1,000",
+   "reference": "__bf16 to float, GCC",
+   "compare": "exact",
+   "inputs": "seed 13; normal finite words: random sign and fraction, exponent 1 to 254; odd reps take the input with every sign flipped",
+   "note": "every result read back, weighted by place; a NaN is folded as the canonical quiet NaN, since numeric/reduced canonicalizes NaNs and C keeps their payload"
+  },
+  {
+   "name": "reduced-narrow-f16",
+   "module": "numeric/reduced",
+   "routine": "reduced.half",
+   "stated": "round 1,048,576 f32 in binary16's normal range",
+   "small": "1,000",
+   "reference": "float to _Float16, GCC",
+   "compare": "exact",
+   "inputs": "seed 14; random sign and fraction, f32 exponent 113 to 141 (2^-14 to 2^15); odd reps take the input with every sign flipped",
+   "note": "every result read back, weighted by place; a NaN is folded as the canonical quiet NaN, since numeric/reduced canonicalizes NaNs and C keeps their payload"
+  },
+  {
+   "name": "reduced-narrow-bf16",
+   "module": "numeric/reduced",
+   "routine": "reduced.bfloat",
+   "stated": "round 1,048,576 normal f32 to bfloat16",
+   "small": "1,000",
+   "reference": "float to __bf16, GCC",
+   "compare": "exact",
+   "inputs": "seed 15; random sign and fraction, f32 exponent 1 to 253; odd reps take the input with every sign flipped",
+   "note": "every result read back, weighted by place; a NaN is folded as the canonical quiet NaN, since numeric/reduced canonicalizes NaNs and C keeps their payload"
+  },
+  {
+   "name": "reduced-widen-f16-mixed",
+   "module": "numeric/reduced",
+   "routine": "reduced.widen",
+   "stated": "widen 1,048,576 binary16, every encoding sixteen times",
+   "small": "1,000",
+   "reference": "_Float16 to float, GCC",
+   "compare": "exact",
+   "inputs": "seed 16; word i is (i * 40503) mod 65536: every NaN, infinity, zero and subnormal; odd reps take the input with every sign flipped",
+   "note": "every result read back, weighted by place; a NaN is folded as the canonical quiet NaN, since numeric/reduced canonicalizes NaNs and C keeps their payload"
+  },
+  {
+   "name": "reduced-widen-bf16-mixed",
+   "module": "numeric/reduced",
+   "routine": "reduced.widen_b",
+   "stated": "widen 1,048,576 bfloat16, every encoding sixteen times",
+   "small": "1,000",
+   "reference": "__bf16 to float, GCC",
+   "compare": "exact",
+   "inputs": "seed 17; word i is (i * 40503) mod 65536: every NaN, infinity, zero and subnormal; odd reps take the input with every sign flipped",
+   "note": "every result read back, weighted by place; a NaN is folded as the canonical quiet NaN, since numeric/reduced canonicalizes NaNs and C keeps their payload"
+  },
+  {
+   "name": "reduced-narrow-f16-mixed",
+   "module": "numeric/reduced",
+   "routine": "reduced.half",
+   "stated": "round 1,048,576 f32 of eight kinds to binary16",
+   "small": "1,000",
+   "reference": "float to _Float16, GCC",
+   "compare": "exact",
+   "inputs": "seed 18; in turn: exact ties, their neighbours, values rounding into the subnormals, subnormal ties, values rounding to zero, NaNs of random sign and payload with its lowest bit set (an eighth of the corpus, 131,072 a rep), infinities and zeros, the largest values that do not overflow; odd reps take the input with every sign flipped",
+   "note": "every result read back, weighted by place; a NaN is folded as the canonical quiet NaN, since numeric/reduced canonicalizes NaNs and C keeps their payload"
+  },
+  {
+   "name": "reduced-narrow-bf16-mixed",
+   "module": "numeric/reduced",
+   "routine": "reduced.bfloat",
+   "stated": "round 1,048,576 f32 of eight kinds to bfloat16",
+   "small": "1,000",
+   "reference": "float to __bf16, GCC",
+   "compare": "exact",
+   "inputs": "seed 19; in turn: exact ties, their neighbours, f32 subnormals, subnormal ties, values rounding to zero, NaNs of random sign and payload with its lowest bit set (an eighth of the corpus, 131,072 a rep), infinities and zeros, the largest values that do not overflow; odd reps take the input with every sign flipped",
+   "note": "every result read back, weighted by place; a NaN is folded as the canonical quiet NaN, since numeric/reduced canonicalizes NaNs and C keeps their payload"
+  },
+  {
+   "name": "masked-invert-u8-4k",
+   "module": "core/mem",
+   "routine": "mem.load_masked, mem.store_masked",
+   "stated": "invert 4,117 pixels in 32-lane masked blocks, a partial last",
+   "small": "53",
+   "reference": "the plain C loop, GCC -O2",
+   "compare": "exact",
+   "inputs": "pixels drawn below 256; the level is 255 less the rep's low byte",
+   "second_reference": [
+    {
+     "name": "masked-invert-u8-4k@o3",
+     "variant": "o3",
+     "reference": "the same C loop at -O3",
+     "compare": "exact"
+    }
+   ],
+   "note": "every pixel written read back, weighted by place"
+  },
+  {
+   "name": "masked-invert-u8-64k",
+   "module": "core/mem",
+   "routine": "mem.load_masked, mem.store_masked",
+   "stated": "invert 65,557 pixels in 32-lane masked blocks, a partial last",
+   "small": "53",
+   "reference": "the plain C loop, GCC -O2",
+   "compare": "exact",
+   "inputs": "pixels drawn below 256; the level is 255 less the rep's low byte",
+   "second_reference": [
+    {
+     "name": "masked-invert-u8-64k@o3",
+     "variant": "o3",
+     "reference": "the same C loop at -O3",
+     "compare": "exact"
+    }
+   ],
+   "note": "every pixel written read back, weighted by place"
+  },
+  {
+   "name": "masked-invert-u8-1m",
+   "module": "core/mem",
+   "routine": "mem.load_masked, mem.store_masked",
+   "stated": "invert 1,048,597 pixels in 32-lane masked blocks, a partial last",
+   "small": "53",
+   "reference": "the plain C loop, GCC -O2",
+   "compare": "exact",
+   "inputs": "pixels drawn below 256; the level is 255 less the rep's low byte",
+   "second_reference": [
+    {
+     "name": "masked-invert-u8-1m@o3",
+     "variant": "o3",
+     "reference": "the same C loop at -O3",
+     "compare": "exact"
+    }
+   ],
+   "note": "every pixel written read back, weighted by place"
+  },
+  {
+   "name": "masked-gain-f32-4k",
+   "module": "core/mem",
+   "routine": "mem.load_masked, mem.store_masked, mem.reduce_each",
+   "stated": "scale 4,117 samples in 8-lane masked blocks, then sum them in order",
+   "small": "53",
+   "reference": "the plain C loops, GCC -O2",
+   "compare": "exact",
+   "inputs": "samples on a grid of 2^-23 in [-1, 1); the gain is 0.5 on even reps and 0.25 on odd ones",
+   "second_reference": [
+    {
+     "name": "masked-gain-f32-4k@o3",
+     "variant": "o3",
+     "reference": "the same C loop at -O3",
+     "compare": "exact"
+    }
+   ],
+   "note": "the written samples loaded back masked and summed by reduce_each, the result the sum's bits; C sums in the same order"
+  },
+  {
+   "name": "masked-gain-f32-64k",
+   "module": "core/mem",
+   "routine": "mem.load_masked, mem.store_masked, mem.reduce_each",
+   "stated": "scale 65,557 samples in 8-lane masked blocks, then sum them in order",
+   "small": "53",
+   "reference": "the plain C loops, GCC -O2",
+   "compare": "exact",
+   "inputs": "samples on a grid of 2^-23 in [-1, 1); the gain is 0.5 on even reps and 0.25 on odd ones",
+   "second_reference": [
+    {
+     "name": "masked-gain-f32-64k@o3",
+     "variant": "o3",
+     "reference": "the same C loop at -O3",
+     "compare": "exact"
+    }
+   ],
+   "note": "the written samples loaded back masked and summed by reduce_each, the result the sum's bits; C sums in the same order"
+  },
+  {
+   "name": "masked-gain-f32-1m",
+   "module": "core/mem",
+   "routine": "mem.load_masked, mem.store_masked, mem.reduce_each",
+   "stated": "scale 1,048,597 samples in 8-lane masked blocks, then sum them in order",
+   "small": "53",
+   "reference": "the plain C loops, GCC -O2",
+   "compare": "exact",
+   "inputs": "samples on a grid of 2^-23 in [-1, 1); the gain is 0.5 on even reps and 0.25 on odd ones",
+   "second_reference": [
+    {
+     "name": "masked-gain-f32-1m@o3",
+     "variant": "o3",
+     "reference": "the same C loop at -O3",
+     "compare": "exact"
+    }
+   ],
+   "note": "the written samples loaded back masked and summed by reduce_each, the result the sum's bits; C sums in the same order"
+  },
+  {
+   "name": "view-transpose-copy",
+   "module": "core/view",
+   "routine": "view.over, view.transpose, view.get, view.writable_over, view.at",
+   "stated": "copy the transpose of a 1024 by 1024 f64 matrix element by element",
+   "small": "24 by 24",
+   "reference": "a C loop over a raw pointer with strides it reads from volatile storage, GCC",
+   "compare": "exact",
+   "inputs": "two matrices, the second the first negated, taken in turn by rep",
+   "against": "slice-transpose-copy",
+   "note": "every element written read back, weighted by place"
+  },
+  {
+   "name": "view-crop-read",
+   "module": "core/view",
+   "routine": "view.over, view.crop, view.get",
+   "stated": "read the 1000 by 1000 box at (12, 12) of a 1024 by 1024 f64 matrix",
+   "small": "20 by 20 at (2, 2) of 24 by 24",
+   "reference": "a C loop over a raw pointer with strides it reads from volatile storage, GCC",
+   "compare": "exact",
+   "inputs": "two matrices, the second the first negated, taken in turn by rep",
+   "against": "slice-crop-read",
+   "note": "the bits of every element read, summed"
+  },
+  {
+   "name": "view-reversed-read",
+   "module": "core/view",
+   "routine": "view.over with both strides negative, view.get",
+   "stated": "read a 1024 by 1024 f64 matrix from its last element back",
+   "small": "24 by 24",
+   "reference": "a C loop over a raw pointer with strides it reads from volatile storage, GCC",
+   "compare": "exact",
+   "inputs": "two matrices, the second the first negated, taken in turn by rep",
+   "against": "slice-reversed-read",
+   "note": "the bits of every element read, weighted by place"
+  },
+  {
+   "name": "slice-transpose-copy",
+   "module": "language",
+   "routine": "indexing a plain slice",
+   "stated": "copy the transpose of a 1024 by 1024 f64 matrix element by element",
+   "small": "24 by 24",
+   "reference": "a C loop over a raw pointer with strides it reads from volatile storage, GCC",
+   "compare": "exact",
+   "inputs": "the inputs of view-transpose-copy",
+   "note": "every element written read back, weighted by place; the same result as view-transpose-copy"
+  },
+  {
+   "name": "slice-crop-read",
+   "module": "language",
+   "routine": "indexing a plain slice",
+   "stated": "read the 1000 by 1000 box at (12, 12) of a 1024 by 1024 f64 matrix",
+   "small": "20 by 20 at (2, 2) of 24 by 24",
+   "reference": "a C loop over a raw pointer with strides it reads from volatile storage, GCC",
+   "compare": "exact",
+   "inputs": "the inputs of view-crop-read",
+   "note": "the bits of every element read, summed; the same result as view-crop-read"
+  },
+  {
+   "name": "slice-reversed-read",
+   "module": "language",
+   "routine": "indexing a plain slice",
+   "stated": "read a 1024 by 1024 f64 matrix from its last element back",
+   "small": "24 by 24",
+   "reference": "a C loop over a raw pointer with strides it reads from volatile storage, GCC",
+   "compare": "exact",
+   "inputs": "the inputs of view-reversed-read",
+   "note": "the bits of every element read, weighted by place; the same result as view-reversed-read"
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+--  QOI decoding: a 32x16 RGBA image (landin/data/qoi_image.ldn) to its
+--  pixels.
+import core/qoi
+
+mut pixels: [2048]u8 = zeroed
+
+public main: () -> (code: i32) =
+    code = 1
+    info := qoi.decode(qoi_image, pixels, 128) else begin return end
+    return when info.width <> 32 or info.height <> 16 or info.channels <> 4
+    bench_digest = fnv(2166136261, pixels)
+    code = 42
+end main

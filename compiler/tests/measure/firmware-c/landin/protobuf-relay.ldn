@@ -1,0 +1,26 @@
+--  Protobuf relay: every field of the message (landin/data/message.ldn)
+--  read and written again from its decoded number, wire type and value.
+import core/data
+import core/protobuf
+
+mut relayed: [1027]u8 = zeroed
+
+relay: (input: []u8) -> (written: usize) ! data.refused | data.full =
+    mut at: usize = 0
+    written = 0
+    while at < lenof input do
+        item := try protobuf.next(input, at)
+        try protobuf.put(relayed, written, item)
+    end while
+end relay
+
+public main: () -> (code: i32) =
+    code = 1
+    written := relay(message) else (problem)
+        _ = problem
+        return
+    end
+    return when written <> lenof message
+    bench_digest = fnv(2166136261, relayed)
+    code = 42
+end main

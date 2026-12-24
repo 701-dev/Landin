@@ -52,6 +52,7 @@ kernel has.
 | [D245](decisions/D245.md) | A number ends where its spelling ends |
 | [D7659](decisions/D7659.md) | Wide integers use the ordinary integer rules and internal calls |
 | [D7679](decisions/D7679.md) | Reduced precision is a storage choice |
+| [D7759](decisions/D7759.md) | A fixed scale is a library type parameter |
 
 ## OPERATORS, CONVERSIONS AND TRAPS
 
@@ -1210,6 +1211,7 @@ contract an optimization has to keep.
 | [D6939](decisions/D6939.md) | Cortex-M places a literal pool where no path runs through it |
 | [D7277](decisions/D7277.md) | Scalar loop state in a result or an inout record |
 | [D7579](decisions/D7579.md) | Cryptographic instructions require explicit CPU levels |
+| [D7859](decisions/D7859.md) | Firmware images are compared with C built by the lanes' own GCC, each side less its own startup, by QEMU's instruction count |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

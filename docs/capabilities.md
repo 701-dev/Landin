@@ -1578,6 +1578,11 @@ buffer, as `core`'s is.
 - **Reduced precision.** `numeric/reduced` stores binary16 and bfloat16 in
   distinct two-byte types. Widen explicitly to compute in `f32` and round
   once from `f64` when storing a result (D7679).
+- **Fixed and decimal scales.** `numeric/scaled` stores 64-bit units at a
+  binary or decimal scale that is part of the type. Values of different
+  scales do not mix. Multiplying, dividing and rescaling name the
+  destination scale and rounding mode, round the exact 128-bit result
+  once and fail with a declared overflow (D7759).
 - **Fixed point.** `numeric/fractional` has the Q15 and Q31 fractions
   firmware signal processing uses on a core without a float unit,
   `fractional.q15` and `fractional.q31`, distinct integers whose routines

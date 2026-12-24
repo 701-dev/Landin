@@ -1,0 +1,54 @@
+import numeric/fractional
+import numeric/scaled
+
+gain: type = scaled.number(2, 15)
+
+fixed if compiler.os == freestanding then
+    stride: i64 = 61
+else
+    stride: i64 = 1
+end if
+
+-- Q15's product rounds ties upward: the same as half_ceiling. It
+-- differs from half_even exactly at a tie whose upper unit is odd.
+-- Count the differences, or answer -1 at the first disagreement.
+check_q15: () -> (differences: i64) ! scaled.overflow =
+    differences = -1
+    mut found: i64 = 0
+    factors: [3]i16 = [3, -12345, 32767]
+    for f in usize(0)..<3 do
+        y: gain = (units: i64(factors[f]))
+        mut x: i64 = -32768
+        while x <= 32767 do
+            a: gain = (units: x)
+            mut upward: gain = (units: 0)
+            mut even: gain = (units: 0)
+            try scaled.multiply(a, y, scaled.half_ceiling, upward)
+            try scaled.multiply(a, y, scaled.half_even, even)
+            q := fractional.multiply(fractional.q15(i16(x)), fractional.q15(factors[f]))
+            return when upward.units <> i64(i16(q))
+            n := x * i64(factors[f])
+            tie := n % 32768 == -16384 or n % 32768 == 16384
+            return when (even.units <> upward.units) <> (tie and upward.units & 1 <> 0)
+            if even.units <> upward.units then inc found end if
+            -- A sampled run on firmware still meets a negative tie.
+            x = if x < -16384 and x + stride > -16384 then -16384 else x + stride end if
+        end while
+    end for
+    differences = found
+end check_q15
+
+public main: () -> (code: i32) =
+    code = 1
+    half: gain = (units: -16384)
+    three: gain = (units: 3)
+    product := fractional.multiply(fractional.q15(-16384), fractional.q15(3))
+    return when i16(product) <> -1
+    mut even: gain = (units: 0)
+    scaled.multiply(half, three, scaled.half_even, even) else begin return end
+    return when even.units <> -2
+    code = 2
+    differences := check_q15() else -1
+    return when differences <= 0
+    code = 42
+end main

@@ -1,0 +1,15 @@
+import numeric/scaled
+
+cents: type = scaled.number(10, 2)
+mills: type = scaled.number(10, 3)
+quarters: type = scaled.number(2, 2)
+
+public main: () -> (code: i32) =
+    price: cents = (units: 125)
+    fee: mills = (units: 25)
+    step: quarters = (units: 1)
+    _ = scaled.add(price, fee) else price
+    _ = scaled.less(price, step)
+    copy: cents = fee
+    code = 0
+end main

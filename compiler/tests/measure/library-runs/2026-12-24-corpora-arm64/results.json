@@ -1,0 +1,744 @@
+{
+ "schema": 1,
+ "host": {
+  "cpu": "unknown",
+  "system": "Linux 6.17.0-1031-nvidia",
+  "cores": 20
+ },
+ "core": 9,
+ "refine": "refine dev (f9678d96)",
+ "built_from": {
+  "revision": "f9678d96f7d7f19508a54833945739bdeb5cefae",
+  "source_digest": "6277537bab8068dc5491aa32371599a71f538bb6f8af93130bef8081b90e72dc",
+  "dirty": false
+ },
+ "level": "default",
+ "options": [],
+ "runs": 5,
+ "seconds": 0.3,
+ "parts": {
+  "corpora": {
+   "fixture": "../measure/library/runtime/measure-library-corpora",
+   "reference": "corpora.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 102797,
+    "text": 96032
+   },
+   "operations": {
+    "inflate-dickens": {
+     "module": "core/compress",
+     "stated": "decode Silesia dickens (10,192,446 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "zlib 1.3.2 inflate raw",
+     "reps": 6,
+     "landin": {
+      "seconds": 0.438101,
+      "setup": 0.091869,
+      "per_rep": 0.057705268651867904,
+      "result": "6982752325568452817",
+      "faults": 0.0,
+      "system_share": 0.0085,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.149291,
+      "setup": 0.031039,
+      "per_rep": 0.01970854203682393,
+      "result": "6982752325568452817",
+      "faults": -0.167,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.9279
+    },
+    "inflate-dickens@zlibng": {
+     "module": "core/compress",
+     "stated": "decode Silesia dickens (10,192,446 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "zlib-ng 2.3.3 zng_inflate raw (dispatched)",
+     "reps": 6,
+     "landin": {
+      "seconds": 0.438101,
+      "setup": 0.091869,
+      "per_rep": 0.057705268651867904,
+      "result": "6982752325568452817",
+      "faults": 0.0,
+      "system_share": 0.0085,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.096037,
+      "setup": 0.024338,
+      "per_rep": 0.011949722499897083,
+      "result": "6982752325568452817",
+      "faults": 0.0,
+      "system_share": 0.0058,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.829
+    },
+    "inflate-dickens@libdeflate": {
+     "module": "core/compress",
+     "stated": "decode Silesia dickens (10,192,446 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "libdeflate 1.25 libdeflate_deflate_decompress (dispatched)",
+     "reps": 6,
+     "landin": {
+      "seconds": 0.438101,
+      "setup": 0.091869,
+      "per_rep": 0.057705268651867904,
+      "result": "6982752325568452817",
+      "faults": 0.0,
+      "system_share": 0.0085,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.07046,
+      "setup": 0.02144,
+      "per_rep": 0.008170003343063096,
+      "result": "6982752325568452817",
+      "faults": 0.0,
+      "system_share": 0.0215,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 7.0631
+    },
+    "inflate-dickens@miniz": {
+     "module": "core/compress",
+     "stated": "decode Silesia dickens (10,192,446 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "miniz 3.1.2 tinfl_decompress_mem_to_mem",
+     "reps": 6,
+     "landin": {
+      "seconds": 0.438101,
+      "setup": 0.091869,
+      "per_rep": 0.057705268651867904,
+      "result": "6982752325568452817",
+      "faults": 0.0,
+      "system_share": 0.0085,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.148891,
+      "setup": 0.032752,
+      "per_rep": 0.01935658200333516,
+      "result": "6982752325568452817",
+      "faults": 0.0,
+      "system_share": 0.0078,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.9812
+    },
+    "inflate-xml": {
+     "module": "core/compress",
+     "stated": "decode Silesia xml (5,345,280 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "zlib 1.3.2 inflate raw",
+     "reps": 27,
+     "landin": {
+      "seconds": 0.326973,
+      "setup": 0.029214,
+      "per_rep": 0.011028120561537368,
+      "result": "3259084852764878289",
+      "faults": 0.0,
+      "system_share": 0.0028,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.118748,
+      "setup": 0.01028,
+      "per_rep": 0.004017311622630115,
+      "result": "3259084852764878289",
+      "faults": 0.037,
+      "system_share": 0.0091,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.7451
+    },
+    "inflate-xml@zlibng": {
+     "module": "core/compress",
+     "stated": "decode Silesia xml (5,345,280 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "zlib-ng 2.3.3 zng_inflate raw (dispatched)",
+     "reps": 27,
+     "landin": {
+      "seconds": 0.326973,
+      "setup": 0.029214,
+      "per_rep": 0.011028120561537368,
+      "result": "3259084852764878289",
+      "faults": 0.0,
+      "system_share": 0.0028,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.073087,
+      "setup": 0.007845,
+      "per_rep": 0.002416361485504442,
+      "result": "3259084852764878289",
+      "faults": 0.0,
+      "system_share": 0.0285,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.5639
+    },
+    "inflate-xml@libdeflate": {
+     "module": "core/compress",
+     "stated": "decode Silesia xml (5,345,280 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "libdeflate 1.25 libdeflate_deflate_decompress (dispatched)",
+     "reps": 27,
+     "landin": {
+      "seconds": 0.326973,
+      "setup": 0.029214,
+      "per_rep": 0.011028120561537368,
+      "result": "3259084852764878289",
+      "faults": 0.0,
+      "system_share": 0.0028,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.04834,
+      "setup": 0.007185,
+      "per_rep": 0.0015242449611563374,
+      "result": "3259084852764878289",
+      "faults": -0.037,
+      "system_share": 0.0044,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 7.2351
+    },
+    "inflate-xml@miniz": {
+     "module": "core/compress",
+     "stated": "decode Silesia xml (5,345,280 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "miniz 3.1.2 tinfl_decompress_mem_to_mem",
+     "reps": 27,
+     "landin": {
+      "seconds": 0.326973,
+      "setup": 0.029214,
+      "per_rep": 0.011028120561537368,
+      "result": "3259084852764878289",
+      "faults": 0.0,
+      "system_share": 0.0028,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.117172,
+      "setup": 0.009999,
+      "per_rep": 0.003969374457719149,
+      "result": "3259084852764878289",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.7783
+    },
+    "inflate-x-ray": {
+     "module": "core/compress",
+     "stated": "decode Silesia x-ray (8,474,240 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "zlib 1.3.2 inflate raw",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.448868,
+      "setup": 0.136241,
+      "per_rep": 0.10420892938661079,
+      "result": "11216049908729951403",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.113663,
+      "setup": 0.037048,
+      "per_rep": 0.02553836729687949,
+      "result": "11216049908729951403",
+      "faults": 0.0,
+      "system_share": 0.0119,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.0805
+    },
+    "inflate-x-ray@zlibng": {
+     "module": "core/compress",
+     "stated": "decode Silesia x-ray (8,474,240 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "zlib-ng 2.3.3 zng_inflate raw (dispatched)",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.448868,
+      "setup": 0.136241,
+      "per_rep": 0.10420892938661079,
+      "result": "11216049908729951403",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.085129,
+      "setup": 0.029465,
+      "per_rep": 0.01855444333826502,
+      "result": "11216049908729951403",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.333,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.6164
+    },
+    "inflate-x-ray@libdeflate": {
+     "module": "core/compress",
+     "stated": "decode Silesia x-ray (8,474,240 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "libdeflate 1.25 libdeflate_deflate_decompress (dispatched)",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.448868,
+      "setup": 0.136241,
+      "per_rep": 0.10420892938661079,
+      "result": "11216049908729951403",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.065632,
+      "setup": 0.024258,
+      "per_rep": 0.013791244709864259,
+      "result": "11216049908729951403",
+      "faults": 0.0,
+      "system_share": 0.0057,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 7.5562
+    },
+    "inflate-x-ray@miniz": {
+     "module": "core/compress",
+     "stated": "decode Silesia x-ray (8,474,240 bytes) from zlib's level-6 raw DEFLATE",
+     "reference": "miniz 3.1.2 tinfl_decompress_mem_to_mem",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.448868,
+      "setup": 0.136241,
+      "per_rep": 0.10420892938661079,
+      "result": "11216049908729951403",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.099318,
+      "setup": 0.033096,
+      "per_rep": 0.022073994701107342,
+      "result": "11216049908729951403",
+      "faults": 0.667,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.7209
+    },
+    "deflate-dickens": {
+     "module": "core/compress",
+     "stated": "encode Silesia dickens (10,192,446 bytes) to raw fixed Huffman DEFLATE, check that the last rep's output decodes to it",
+     "reference": "zlib 1.3.2 deflateInit2 level 1 Z_FIXED",
+     "reps": 4,
+     "landin": {
+      "seconds": 0.496301,
+      "setup": 0.158947,
+      "per_rep": 0.08433865127153695,
+      "result": "14569436281333236909",
+      "faults": 0.0,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.410761,
+      "setup": 0.107699,
+      "per_rep": 0.07576534943655133,
+      "result": "1101176052145011773",
+      "faults": 33.0,
+      "system_share": 0.0068,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.25,
+       "mremap": 0.0,
+       "brk": 4.0
+      }
+     },
+     "agree": null,
+     "ratio": 1.1132
+    },
+    "deflate-dickens@miniz": {
+     "module": "core/compress",
+     "stated": "encode Silesia dickens (10,192,446 bytes) to raw fixed Huffman DEFLATE, check that the last rep's output decodes to it",
+     "reference": "miniz 3.1.2 tdefl_compress_mem_to_mem level 1 MZ_FIXED",
+     "reps": 4,
+     "landin": {
+      "seconds": 0.496301,
+      "setup": 0.158947,
+      "per_rep": 0.08433865127153695,
+      "result": "14569436281333236909",
+      "faults": 0.0,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.426367,
+      "setup": 0.114152,
+      "per_rep": 0.07805366470711306,
+      "result": "762968316418112309",
+      "faults": 17.5,
+      "system_share": 0.0065,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.25
+      }
+     },
+     "agree": null,
+     "ratio": 1.0805
+    },
+    "deflate-xml": {
+     "module": "core/compress",
+     "stated": "encode Silesia xml (5,345,280 bytes) to raw fixed Huffman DEFLATE, check that the last rep's output decodes to it",
+     "reference": "zlib 1.3.2 deflateInit2 level 1 Z_FIXED",
+     "reps": 16,
+     "landin": {
+      "seconds": 0.366834,
+      "setup": 0.04772,
+      "per_rep": 0.019944615007261746,
+      "result": "10600695976317978693",
+      "faults": 0.0,
+      "system_share": 0.0029,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.285308,
+      "setup": 0.026988,
+      "per_rep": 0.016145002009579912,
+      "result": "17814184981137652229",
+      "faults": 33.0,
+      "system_share": 0.0079,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 4.0
+      }
+     },
+     "agree": null,
+     "ratio": 1.2353
+    },
+    "deflate-xml@miniz": {
+     "module": "core/compress",
+     "stated": "encode Silesia xml (5,345,280 bytes) to raw fixed Huffman DEFLATE, check that the last rep's output decodes to it",
+     "reference": "miniz 3.1.2 tdefl_compress_mem_to_mem level 1 MZ_FIXED",
+     "reps": 16,
+     "landin": {
+      "seconds": 0.366834,
+      "setup": 0.04772,
+      "per_rep": 0.019944615007261746,
+      "result": "10600695976317978693",
+      "faults": 0.0,
+      "system_share": 0.0029,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.389901,
+      "setup": 0.033858,
+      "per_rep": 0.02225270443886984,
+      "result": "8641456020167362565",
+      "faults": 4.375,
+      "system_share": 0.0031,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.062
+      }
+     },
+     "agree": null,
+     "ratio": 0.8963
+    },
+    "deflate-x-ray": {
+     "module": "core/compress",
+     "stated": "encode Silesia x-ray (8,474,240 bytes) to raw fixed Huffman DEFLATE, check that the last rep's output decodes to it",
+     "reference": "zlib 1.3.2 deflateInit2 level 1 Z_FIXED",
+     "reps": 5,
+     "landin": {
+      "seconds": 0.455328,
+      "setup": 0.133299,
+      "per_rep": 0.06440590699203312,
+      "result": "16261901065092216110",
+      "faults": 0.0,
+      "system_share": 0.0063,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.626667,
+      "setup": 0.130099,
+      "per_rep": 0.09931353041902184,
+      "result": "5623682332901187740",
+      "faults": 33.2,
+      "system_share": 0.0021,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 4.0
+      }
+     },
+     "agree": null,
+     "ratio": 0.6485
+    },
+    "deflate-x-ray@miniz": {
+     "module": "core/compress",
+     "stated": "encode Silesia x-ray (8,474,240 bytes) to raw fixed Huffman DEFLATE, check that the last rep's output decodes to it",
+     "reference": "miniz 3.1.2 tdefl_compress_mem_to_mem level 1 MZ_FIXED",
+     "reps": 5,
+     "landin": {
+      "seconds": 0.455328,
+      "setup": 0.133299,
+      "per_rep": 0.06440590699203312,
+      "result": "16261901065092216110",
+      "faults": 0.0,
+      "system_share": 0.0063,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.602033,
+      "setup": 0.127987,
+      "per_rep": 0.09480907996185124,
+      "result": "15151392882787335076",
+      "faults": 14.4,
+      "system_share": 0.0043,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.2
+      }
+     },
+     "agree": null,
+     "ratio": 0.6793
+    }
+   },
+   "corpora": {
+    "dickens": {
+     "bytes": 10192446,
+     "sha256": "b24c37886142e11d0ee687db6ab06f936207aa7f2ea1fd1d9a36763c7a507e6a",
+     "stream_bytes": 3871628,
+     "stream_sha256": "1d3dd4e7fe9a1b06d39d5dd893ed1df0de16325b48d18f2cfcbc1a8075770138",
+     "stream": "Python zlib 1.3.2 level 6, raw"
+    },
+    "xml": {
+     "bytes": 5345280,
+     "sha256": "0e82e54e695c1938e4193448022543845b33020c8be6bf3bf3ead2224903e08c",
+     "stream_bytes": 687991,
+     "stream_sha256": "10b690170e7a645619f7ea32ca9960fb3c945fbb57b0e9797da59f23d4bdac59",
+     "stream": "Python zlib 1.3.2 level 6, raw"
+    },
+    "x-ray": {
+     "bytes": 8474240,
+     "sha256": "7de9fce1405dc44ae5e6813ed21cd5751e761bd4265655a005d39b9685d1c9ad",
+     "stream_bytes": 6045111,
+     "stream_sha256": "6a18138d3270b1df313c93246aa3d269ae33bac723ebda3407c98f17ea768480",
+     "stream": "Python zlib 1.3.2 level 6, raw"
+    }
+   },
+   "compressed_bytes": {
+    "dickens": {
+     "landin-fixed": 6991740,
+     "zlib-1-fixed": 5877663,
+     "miniz-1-fixed": 6368967,
+     "zlib-1": 4585612,
+     "zlib-6": 3871628,
+     "zlib-9": 3854729,
+     "zlibng-1": 6023619,
+     "zlibng-6": 3895405,
+     "libdeflate-1": 4217525,
+     "libdeflate-6": 3859436,
+     "libdeflate-12": 3679105
+    },
+    "xml": {
+     "landin-fixed": 1414576,
+     "zlib-1-fixed": 1143454,
+     "miniz-1-fixed": 1524230,
+     "zlib-1": 965242,
+     "zlib-6": 687991,
+     "zlib-9": 658899,
+     "zlibng-1": 1183173,
+     "zlibng-6": 681859,
+     "libdeflate-1": 887708,
+     "libdeflate-6": 684405,
+     "libdeflate-12": 629349
+    },
+    "x-ray": {
+     "landin-fixed": 7759274,
+     "zlib-1-fixed": 7366548,
+     "miniz-1-fixed": 7374937,
+     "zlib-1": 6033926,
+     "zlib-6": 6045111,
+     "zlib-9": 6045032,
+     "zlibng-1": 7872339,
+     "zlibng-6": 6281064,
+     "libdeflate-1": 6293390,
+     "libdeflate-6": 5998438,
+     "libdeflate-12": 5747146
+    }
+   }
+  }
+ }
+}
