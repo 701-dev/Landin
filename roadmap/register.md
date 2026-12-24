@@ -76,7 +76,7 @@ Open:
 
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
-| [Q-1504 — Which isolated two-node CAN bus may we use?](questions/Q-1504.md) | Keep the authorization for the isolated pair and leave the bus untouched until the setup is identified. | The physical comparison needed to close R33.270. |
+| [Q-1504 — Which isolated two-node CAN bus may we use?](questions/Q-1504.md) | R33.270 stays active and unclosed, and the rig is left untouched. | Whether R33.270 closes on its software evidence or waits for a two-node bench. |
 
 Answered:
 
