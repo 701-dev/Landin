@@ -40904,8 +40904,9 @@ package body Landin.Stages.Checking is
       --  Known is False when the fold met something it cannot evaluate --
       --  a name that resolved to nothing, a subtree already refused, a
       --  chain [1940] reported, or an impossible operand [1950] will report.
-      --  Overflowed is distinct: it says the mathematical answer walked past
-      --  Folded and Check_Module_Fold must report it before lowering.
+      --  Overflowed is distinct: a fold or conversion exceeded its range
+      --  and Check_Module_Fold must report it before lowering. This wrapper
+      --  serves narrow consumers. Module images use Folder.Fold_Wide.
       procedure Fold
         (Of_Tree    : Syn.Tree;
          Node       : Syn.Node_Id;
@@ -41033,8 +41034,8 @@ package body Landin.Stages.Checking is
          Width : constant Natural := Natural (Ty.Width (Ty.Usize, Facts));
       begin
          Folder.Fold (Of_Tree, Node, 0, Value, Known, Overflowed);
-         --  Integer-to-pointer first converts to target usize.  Folded can
-         --  represent every enabled integer, but not the modulus 2**64.
+         --  Integer-to-pointer first converts to target usize. Folded can
+         --  represent every direct address operand, but not 2**64.
          return Known and then not Overflowed
            and then (if Width = 64 then Value = 0
                      else Value mod (Ty.Folded'(2) ** Width) = 0);
@@ -41149,13 +41150,9 @@ package body Landin.Stages.Checking is
       is
          Value      : constant Syn.Node_Id := Syn.Value_Of (Of_Tree, Node);
          Wanted     : Ty.Type_Kind;
-         Integer_Result : Ty.Integer_Value;
-         Held       : Ty.Folded;
-         Known      : Boolean;
-         Overflowed : Boolean;
 
          procedure Check_Image_Scalar
-           (Each : Syn.Node_Id; Element : Ty.Scalar_Name);
+           (Each : Syn.Node_Id; Element : Ty.Scalar_Name; Image : Boolean);
 
          procedure Check_Array_Image
            (Given : Syn.Node_Id; Element : Landin.Checking.Field_Shape);
@@ -41174,98 +41171,70 @@ package body Landin.Stages.Checking is
          function First_Unwritten_Field
            (Literal : Syn.Node_Id; Count : Natural) return Natural;
 
+         --  A comparison or conversion may hide an overflowing integer
+         --  operand even when the image itself is a bool or float.
          procedure Check_Image_Scalar
-           (Each : Syn.Node_Id; Element : Ty.Scalar_Name)
+           (Each : Syn.Node_Id; Element : Ty.Scalar_Name; Image : Boolean)
          is
-            Element_Held      : Ty.Integer_Value;
-            Element_Known     : Boolean;
-            Element_Overflowed : Boolean;
+            Held : Ty.Integer_Value;
+            Known, Overflowed : Boolean;
          begin
+            --  Code addresses are relocations. A literal on its own
+            --  already had its contextual range check in Commit_To.
             if Landin.Checking.Type_Of (Types.all, Of_Tree, Each)
-              = Ty.Function_Value
+                 in Ty.Function_Value | Ty.Ill_Typed
+              or else Syn.Kind (Of_Tree, Each)
+                in Syn.Integer_Literal | Syn.Float_Literal
+                   | Syn.Character_Literal
+              or else
+                (Syn.Kind (Of_Tree, Each) = Syn.Negation
+                 and then Syn.Kind (Of_Tree, Syn.Operand_Of (Of_Tree, Each))
+                   in Syn.Integer_Literal | Syn.Float_Literal)
             then
-               --  Code values are relocations, never folded usize values.
-               return;
-            end if;
-            if Element in Ty.Float_Name then
-               if Landin.Checking.Type_Of
-                    (Types.all, Of_Tree, Each) /= Ty.Ill_Typed
-               then
-                  declare
-                     Bits : Ty.Magnitude;
-                     Kind : Ty.Type_Kind;
-                  begin
-                     Fold_Float
-                       (Of_Tree, Each, Bits, Kind, Element_Known,
-                        Element_Overflowed);
-                     if Element_Overflowed
-                       and then Narrow_Refusal_Reported
-                         (Of_Tree, Each, Image => True)
-                     then
-                        null;
-                     end if;
-                  end;
-               end if;
                return;
             end if;
 
-            --  A literal on its own was already checked by Require's
-            --  Commit_To; skip it to keep the report from doubling.  A subtree
-            --  the checker already refused likewise carries its own report.
-            if not
-                 (Syn.Kind (Of_Tree, Each)
-                    in Syn.Integer_Literal | Syn.Float_Literal
-                       | Syn.Character_Literal
-                  or else
-                    (Syn.Kind (Of_Tree, Each) = Syn.Negation
-                     and then Syn.Kind
-                       (Of_Tree, Syn.Operand_Of (Of_Tree, Each))
-                         in Syn.Integer_Literal | Syn.Float_Literal)
-                  )
-              and then Landin.Checking.Type_Of
-                         (Types.all, Of_Tree, Each) /= Ty.Ill_Typed
-            then
-               Folder.Fold_Wide
-                 (Of_Tree, Each, 0, Element_Held,
-                  Element_Known, Element_Overflowed);
-
-               if Element_Overflowed
-                 and then Narrow_Refusal_Reported
-                   (Of_Tree, Each, Image => True)
+            Folder.Fold_Wide (Of_Tree, Each, 0, Held, Known, Overflowed);
+            if Overflowed then
+               if Narrow_Refusal_Reported (Of_Tree, Each, Image)
+                 or else Refused_Already (Of_Tree, Each)
                then
-                  null;
-               elsif Element_Overflowed then
-                  Bad.Report
-                    (Item    => Bad.Literal_Out_Of_Range,
-                     Source  => Syn.Source_Of (Of_Tree),
-                     Where   => Syn.Where (Of_Tree, Each),
-                     Message => "this image value's fold overflows the widest"
-                                & " value the compiler holds",
-                     Note    => "[1940]: a module value has no moment in"
-                                & " which to trap, so a fold whose result"
-                                & " walks past the compiler's widest kernel"
-                                & " value is refused",
-                     Into    => Found);
-                  Landin.Checking.Refuse (Types.all, Of_Tree, Each);
-               elsif Element_Known
-                 and then (if Element = Ty.Bool
-                           then Element_Held.Negative
-                             or else Element_Held.Absolute > 1
-                           else not Holds_Integer (Element_Held, Element))
-               then
-                  Bad.Report
-                    (Item    => Bad.Literal_Out_Of_Range,
-                     Source  => Syn.Source_Of (Of_Tree),
-                     Where   => Syn.Where (Of_Tree, Each),
-                     Message => "this image value works out to "
-                                & Written (Element_Held) & ", and no "
-                                & Shown (Element) & " holds it",
-                     Note    => "D24/D34/D66/D132: every module image"
-                                & " value has to fit its contextual scalar"
-                                & " type",
-                     Into    => Found);
-                  Landin.Checking.Refuse (Types.all, Of_Tree, Each);
+                  return;
                end if;
+               Bad.Report
+                 (Item    => Bad.Literal_Out_Of_Range,
+                  Source  => Syn.Source_Of (Of_Tree),
+                  Where   => Syn.Where (Of_Tree, Each),
+                  Message => (if Image then "this image value's fold"
+                              else "this fold")
+                             & " overflows the widest value the compiler"
+                             & " holds",
+                  Note    => "[1940]: a module value has no moment in which"
+                             & " to trap, so a fold whose result walks past"
+                             & " the compiler's widest kernel value is"
+                             & " refused",
+                  Into    => Found);
+               Landin.Checking.Refuse (Types.all, Of_Tree, Each);
+            elsif Known and then Element in Ty.Integer_Name
+              and then not Holds_Integer (Held, Element)
+            then
+               Bad.Report
+                 (Item    => Bad.Literal_Out_Of_Range,
+                  Source  => Syn.Source_Of (Of_Tree),
+                  Where   => Syn.Where (Of_Tree, Each),
+                  Message => (if Image then "this image value works out to "
+                              else "this works out to ")
+                             & Written (Held) & ", and no " & Shown (Element)
+                             & " holds it",
+                  Note    => (if Image
+                              then "D24/D34/D66/D132: every module image"
+                                   & " value has to fit its contextual scalar"
+                                   & " type"
+                              else "[1940]: a module value has no moment in"
+                                   & " which to trap, so a fold no type holds"
+                                   & " is refused"),
+                  Into    => Found);
+               Landin.Checking.Refuse (Types.all, Of_Tree, Each);
             end if;
          end Check_Image_Scalar;
 
@@ -41349,7 +41318,7 @@ package body Landin.Stages.Checking is
             case Shape.Kind is
                when Landin.Checking.Scalar_Field =>
                   if Shape.Signature = Landin.Checking.No_Signature then
-                     Check_Image_Scalar (Each, Shape.Element);
+                     Check_Image_Scalar (Each, Shape.Element, Image => True);
                   end if;
                when Landin.Checking.Fixed_Array_Field =>
                   Check_Array_Image
@@ -41605,126 +41574,10 @@ package body Landin.Stages.Checking is
             return;
          end if;
 
-         if Wanted in Ty.Float_Name then
-            declare
-               Bits : Ty.Magnitude;
-               Kind : Ty.Type_Kind;
-            begin
-               Fold_Float
-                 (Of_Tree, Value, Bits, Kind, Known, Overflowed);
-               if Overflowed
-                 and then Narrow_Refusal_Reported (Of_Tree, Value)
-               then
-                  null;
-               end if;
-            end;
-            return;
-         elsif Wanted = Ty.Bool then
-            if Conversion_Target (Of_Tree, Value) = Ty.Bool then
-               declare
-                  Operand : constant Syn.Node_Id :=
-                    Syn.Nth_Argument (Of_Tree, Value, 1);
-                  Got : constant Ty.Type_Kind :=
-                    Landin.Checking.Type_Of
-                      (Types.all, Of_Tree, Operand);
-               begin
-                  if Got in Ty.Float_Name then
-                     declare
-                        Bits : Ty.Magnitude;
-                        Kind : Ty.Type_Kind;
-                     begin
-                        Fold_Float
-                          (Of_Tree, Operand, Bits, Kind, Known, Overflowed);
-                        if Known then
-                           Ty.Convert_Float_To_Bool
-                             (Bits, Ty.Float_Name (Kind), Held, Overflowed);
-                        end if;
-                     end;
-                  else
-                     Fold (Of_Tree, Operand, 0, Held, Known, Overflowed);
-                  end if;
-                  --  D1090: a refusal inside the operand is its own.
-                  if Overflowed
-                    and then Narrow_Refusal_Reported (Of_Tree, Operand)
-                  then
-                     return;
-                  end if;
-               end;
-               if Overflowed
-                 or else (Known and then Held not in 0 .. 1)
-               then
-                  Bad.Report
-                    (Item    => Bad.Literal_Out_Of_Range,
-                     Source  => Syn.Source_Of (Of_Tree),
-                     Where   => Syn.Where (Of_Tree, Value),
-                     Message => "this known integer is not a bool value",
-                     Note    => "[0310]/[1940]: only zero and one convert"
-                                & " to bool",
-                     Into    => Found);
-                  Landin.Checking.Refuse (Types.all, Of_Tree, Value);
-               end if;
-            else
-               --  Nothing else here can be out of range, but the fold is
-               --  still what meets a chain that comes back to itself:
-               --  unfolded, `x: bool = x` reached the backend unreported.
-               Fold (Of_Tree, Value, 0, Held, Known, Overflowed);
-               if Overflowed
-                 and then Narrow_Refusal_Reported (Of_Tree, Value)
-               then
-                  null;
-               end if;
-            end if;
-            return;
-         elsif Wanted = Ty.Pointer_Value then
+         if Wanted = Ty.Pointer_Value then
             Check_Image_Pointer (Value);
-            return;
-         elsif Wanted not in Ty.Integer_Name then
-            return;
-         end if;
-
-         Folder.Fold_Wide
-           (Of_Tree, Value, 0, Integer_Result, Known, Overflowed);
-
-         --  A literal on its own is already checked where its context gave
-         --  it a type, so this only speaks about a fold the checker has
-         --  not otherwise seen.
-         if Syn.Kind (Of_Tree, Value) = Syn.Integer_Literal
-           or else
-             (Syn.Kind (Of_Tree, Value) = Syn.Negation
-              and then Syn.Kind
-                (Of_Tree, Syn.Operand_Of (Of_Tree, Value))
-                  = Syn.Integer_Literal)
-         then
-            return;
-         end if;
-
-         if Overflowed and then Narrow_Refusal_Reported (Of_Tree, Value)
-         then
-            return;
-         elsif Overflowed then
-            Bad.Report
-              (Item    => Bad.Literal_Out_Of_Range,
-               Source  => Syn.Source_Of (Of_Tree),
-               Where   => Syn.Where (Of_Tree, Value),
-               Message => "this fold overflows the widest value the"
-                          & " compiler holds",
-               Note    => "[1940]: a module value has no moment in which"
-                          & " to trap, so a fold whose result walks past"
-                          & " the compiler's widest kernel value is refused",
-               Into    => Found);
-            Landin.Checking.Refuse (Types.all, Of_Tree, Value);
-         elsif Known and then not Holds_Integer (Integer_Result, Wanted) then
-            Bad.Report
-              (Item    => Bad.Literal_Out_Of_Range,
-               Source  => Syn.Source_Of (Of_Tree),
-               Where   => Syn.Where (Of_Tree, Value),
-               Message => "this works out to "
-                          & Written (Integer_Result)
-                          & ", and no " & Shown (Wanted) & " holds it",
-               Note    => "[1940]: a module value has no moment in which"
-                          & " to trap, so a fold no type holds is refused",
-               Into    => Found);
-            Landin.Checking.Refuse (Types.all, Of_Tree, Value);
+         elsif Wanted in Ty.Scalar_Name then
+            Check_Image_Scalar (Value, Wanted, Image => False);
          end if;
       end Check_Module_Fold;
 
