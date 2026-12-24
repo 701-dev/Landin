@@ -4169,7 +4169,8 @@ rescaling name the destination and rounding mode, round the exact `i128`
 result once and fail with a declared overflow. Calibration and invoice
 fixtures match an exact rational reference in all seven modes. Q15 ties
 differ from nearest-even only where the upper unit is odd. On Cortex-M0
-the 128-bit code fits the optimized profiles only (`SR-4715`).
+the 128-bit code fits the optimized profiles only (`SR-4715`). Candidate
+gate run 51604568315 passed.
 
 ### R34.50 — SIMD
 
