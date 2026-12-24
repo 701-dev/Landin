@@ -101,12 +101,26 @@ check_mask: (fixed n: usize, mask: [n]bool, at: usize, length: usize)
     end for
 end check_mask
 
---- Read source[at + i] for each true lane. False lanes have the zero
---- image of the element type and never read the slice. An active lane
---- outside the slice reports out_of_bounds.
-public load_masked: (item: type is zeroable, fixed n: usize,
-                     source: []item, at: usize, mask: [n]bool)
-                    -> (result: [n]item) ! out_of_bounds =
+all_active_bytes_loop: (fixed n: usize, base: usize) -> (ok: bool) =
+    ok = false
+    for i in 0..<n do
+        lane: ptr bool = ptr(base +% i)
+        return when not lane.val
+    end for
+    ok = true
+end all_active_bytes_loop
+
+all_active_loop: (fixed n: usize, mask: [n]bool) -> (ok: bool) =
+    ok = false
+    for i in 0..<n do
+        return when not mask[i]
+    end for
+    ok = true
+end all_active_loop
+
+load_masked_slow: (item: type is zeroable, fixed n: usize,
+                   source: []item, at: usize, mask: [n]bool)
+                  -> (result: [n]item) ! out_of_bounds =
     try check_mask(n: n, mask: mask, at: at, length: lenof source)
     result = zeroed
     for i in 0..<n do
@@ -114,19 +128,97 @@ public load_masked: (item: type is zeroable, fixed n: usize,
             result[i] = source[at + i]
         end if
     end for
-end load_masked
+end load_masked_slow
 
---- Write value[i] to into[at + i] for each true lane only. If any active
---- lane falls outside the slice, report out_of_bounds before writing.
-public store_masked: (item: type, fixed n: usize, into: []mut item, at: usize,
-                      mask: [n]bool, value: [n]item) -> none ! out_of_bounds =
+store_masked_slow: (item: type, fixed n: usize, into: []mut item, at: usize,
+                    mask: [n]bool, value: [n]item) -> none ! out_of_bounds =
     try check_mask(n: n, mask: mask, at: at, length: lenof into)
     for i in 0..<n do
         if mask[i] then
             into[at + i] = value[i]
         end if
     end for
-end store_masked
+end store_masked_slow
+
+fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64) then
+    --  Whether every byte in `n` booleans at `base` is true.
+    all_active_bytes: (fixed n: usize, base: usize) -> (ok: bool) =
+        ones: u64 = 0x0101_0101_0101_0101
+        if n == 8 then
+            w0: ptr u64 = ptr(base)
+            ok = w0.val == ones
+        elsif n == 32 then
+            w0: ptr u64 = ptr(base)
+            w1: ptr u64 = ptr(base +% 8)
+            w2: ptr u64 = ptr(base +% 16)
+            w3: ptr u64 = ptr(base +% 24)
+            ok = ((w0.val & w1.val) & (w2.val & w3.val)) == ones
+        elsif n == 16 then
+            w0: ptr u64 = ptr(base)
+            w1: ptr u64 = ptr(base +% 8)
+            ok = (w0.val & w1.val) == ones
+        elsif n == 4 then
+            w0: ptr u32 = ptr(base)
+            ok = w0.val == 0x0101_0101
+        else
+            ok = all_active_bytes_loop(n: n, base: base)
+        end if
+    end all_active_bytes
+
+    --- Read source[at + i] for each true lane. False lanes have the zero
+    --- image of the element type and never read the slice. An active lane
+    --- outside the slice reports out_of_bounds.
+    public load_masked: (item: type is zeroable, fixed n: usize,
+                         source: []item, at: usize, mask: [n]bool)
+                        -> (result: [n]item) ! out_of_bounds =
+        if n > 0 and at < lenof source and n <= lenof source - at
+          and all_active_bytes(n: n, base: usize(addr mask[0])) then
+            view: ptr [n]item = ptr(usize(addr source[at]))
+            result = view.val
+            return
+        end if
+        result = try load_masked_slow(item: item, n: n, source: source, at: at, mask: mask)
+    end load_masked
+
+    --- Write value[i] to into[at + i] for each true lane only. If any active
+    --- lane falls outside the slice, report out_of_bounds before writing.
+    public store_masked: (item: type, fixed n: usize, into: []mut item, at: usize,
+                          mask: [n]bool, value: [n]item) -> none ! out_of_bounds =
+        if n > 0 and at < lenof into and n <= lenof into - at
+          and all_active_bytes(n: n, base: usize(addr mask[0])) then
+            view: ptr mut [n]item = ptr(usize(addr into[at]))
+            view.val = value
+            return
+        end if
+        try store_masked_slow(item: item, n: n, into: into, at: at, mask: mask, value: value)
+    end store_masked
+else
+    --- Read source[at + i] for each true lane. False lanes have the zero
+    --- image of the element type and never read the slice. An active lane
+    --- outside the slice reports out_of_bounds.
+    public load_masked: (item: type is zeroable, fixed n: usize,
+                         source: []item, at: usize, mask: [n]bool)
+                        -> (result: [n]item) ! out_of_bounds =
+        if n > 0 and at < lenof source and n <= lenof source - at
+          and all_active_loop(n: n, mask: mask) then
+            result = load_whole(item: item, n: n, source: source, at: at)
+            return
+        end if
+        result = try load_masked_slow(item: item, n: n, source: source, at: at, mask: mask)
+    end load_masked
+
+    --- Write value[i] to into[at + i] for each true lane only. If any active
+    --- lane falls outside the slice, report out_of_bounds before writing.
+    public store_masked: (item: type, fixed n: usize, into: []mut item, at: usize,
+                          mask: [n]bool, value: [n]item) -> none ! out_of_bounds =
+        if n > 0 and at < lenof into and n <= lenof into - at
+          and all_active_loop(n: n, mask: mask) then
+            store_whole(item: item, n: n, into: into, at: at, value: value)
+            return
+        end if
+        try store_masked_slow(item: item, n: n, into: into, at: at, mask: mask, value: value)
+    end store_masked
+end if
 
 --- Starting with seed, combine the running result with each element
 --- in increasing index order. Each call keeps its own scalar checks.

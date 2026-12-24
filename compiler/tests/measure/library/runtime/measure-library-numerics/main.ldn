@@ -656,12 +656,25 @@ view_transpose_copy: (memory: memory_of, d: usize, reps: usize) -> (result: u64)
         matrix := try view.over(values, 0, shape, rows)
         turned := try view.transpose(matrix, 0, 1)
         into := try view.writable_over(vec.used(output), 0, shape, rows)
+        mut src_rows := view.rows(turned)
+        mut dst_rows := view.writable_rows(into)
         for i in usize(0)..<d do
-            for j in usize(0)..<d do
-                point: [2]usize = [i, j]
-                slot := try view.at(into, point)
-                slot.val = try view.get(turned, point)
-            end for
+            _ = i
+            mut src := try view.next_row(src_rows)
+            mut dst := try view.next_writable_row(dst_rows)
+            if view.is_writable_contiguous(dst) then
+                out := try view.as_writable_slice(dst)
+                for j in usize(0)..<lenof out do
+                    mut x: f64 = 0.0
+                    _ = view.next(src, x)
+                    out[j] = x
+                end for
+            else
+                mut x: f64 = 0.0
+                while view.next(src, x) do
+                    _ = view.put(dst, x)
+                end while
+            end if
         end for
         written: []mut f64 = vec.used(output)
         mut total: u64 = 0
@@ -717,12 +730,22 @@ view_crop_read: (memory: memory_of, d: usize, m: usize, reps: usize) -> (result:
         values: []mut f64 = if rep % 2 == 0 then vec.used(left) else vec.used(right) end if
         matrix := try view.over(values, 0, shape, rows)
         part := try view.crop(matrix, corner, box)
+        mut part_rows := view.rows(part)
         mut total: u64 = 0
         for i in usize(0)..<e do
-            for j in usize(0)..<e do
-                point: [2]usize = [i, j]
-                total = total +% f64_bits(try view.get(part, point))
-            end for
+            _ = i
+            mut line := try view.next_row(part_rows)
+            if view.is_contiguous(line) then
+                row := try view.as_slice(line)
+                for j in usize(0)..<lenof row do
+                    total = total +% f64_bits(row[j])
+                end for
+            else
+                mut x: f64 = 0.0
+                while view.next(line, x) do
+                    total = total +% f64_bits(x)
+                end while
+            end if
         end for
         fold(result, total)
     end for
@@ -763,12 +786,17 @@ view_reversed_read: (memory: memory_of, d: usize, reps: usize) -> (result: u64) 
     for rep in usize(0)..<reps do
         values: []mut f64 = if rep % 2 == 0 then vec.used(left) else vec.used(right) end if
         reverse := try view.over(values, d * d - 1, shape, back)
+        mut rev_rows := view.rows(reverse)
         mut total: u64 = 0
+        mut k: usize = 0
         for i in usize(0)..<d do
-            for j in usize(0)..<d do
-                point: [2]usize = [i, j]
-                total = total +% f64_bits(try view.get(reverse, point)) *% u64(i * d + j + 1)
-            end for
+            _ = i
+            mut line := try view.next_row(rev_rows)
+            mut x: f64 = 0.0
+            while view.next(line, x) do
+                inc k
+                total = total +% f64_bits(x) *% u64(k)
+            end while
         end for
         fold(result, total)
     end for

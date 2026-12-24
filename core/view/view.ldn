@@ -155,3 +155,199 @@ public at: (item: type, fixed rank: usize, source: writable(item, rank), point: 
     index := try offset(source.grid, point)
     result = addr source.values[index]
 end at
+
+-- Two's-complement element step for wrapping offset updates.
+wrap_stride: (stride: isize) -> (step: usize) =
+    if stride >= 0 then
+        step = usize(stride)
+    else
+        step = 0 -% (usize(0 - (stride + 1)) + 1)
+    end if
+end wrap_stride
+
+cursor_value: type (item: type) = struct
+    values: []item
+    position: usize
+    step: usize
+    remaining: usize
+end cursor_value
+
+--- An incremental read-only cursor along one axis of a view.
+public cursor: type (item: type) = cursor_value(item)
+
+--- Read the next element and advance the cursor by one stride.
+--- Returns false when no elements remain.
+public next: (item: type, inout line: cursor(item), inout value: item) -> (ok: bool) =
+    ok = false
+    return when line.remaining == 0
+    value = line.values[line.position]
+    line.position = line.position +% line.step
+    dec line.remaining
+    ok = true
+end next
+
+--- True when the remaining elements of `line` lie contiguously in memory
+--- with element stride 1 (or fewer than two elements remain).
+public is_contiguous: (item: type, line: cursor(item)) -> (ok: bool) =
+    ok = line.step == 1 or line.remaining <= 1
+end is_contiguous
+
+--- View the remaining elements of a contiguous cursor as a plain slice.
+--- Reports `invalid` when more than one element remains with stride
+--- other than 1.
+public as_slice: (item: type, line: cursor(item))
+                 -> (result: []item from line) ! invalid =
+    if line.remaining == 0 then
+        result = line.values[0..<0]
+        return
+    end if
+    fail invalid when line.step <> 1 and line.remaining > 1
+    result = line.values[line.position..<line.position + line.remaining]
+end as_slice
+
+row_stepper: type (item: type) = struct
+    values: []item
+    position: usize
+    row_step: usize
+    col_step: usize
+    cols: usize
+    remaining: usize
+end row_stepper
+
+--- An incremental row-by-row iterator over a two-dimensional read-only view.
+public row_iter: type (item: type) = row_stepper(item)
+
+--- Start walking a two-dimensional read-only view row by row.
+public rows: (item: type, source: read(item, 2))
+             -> (result: row_iter(item) from source) =
+    result = (values: source.values,
+              position: source.grid.base,
+              row_step: wrap_stride(source.grid.strides[0]),
+              col_step: wrap_stride(source.grid.strides[1]),
+              cols: source.grid.shape[1],
+              remaining: source.grid.shape[0])
+end rows
+
+--- Return a cursor for the next row and advance the row offset by one
+--- row stride.
+public next_row: (item: type, inout iter: row_iter(item))
+                 -> (result: cursor(item) from iter) ! invalid =
+    fail invalid when iter.remaining == 0
+    result = (values: iter.values,
+              position: iter.position,
+              step: iter.col_step,
+              remaining: iter.cols)
+    iter.position = iter.position +% iter.row_step
+    dec iter.remaining
+end next_row
+
+--- Start a one-dimensional cursor at `start` along `axis` for the remaining
+--- elements on that axis.
+public axis_cursor: (item: type, fixed rank: usize, source: read(item, rank),
+                     start: [rank]usize, axis: usize)
+                    -> (result: cursor(item) from source) ! invalid =
+    fail invalid when axis >= rank
+    index := try offset(source.grid, start)
+    result = (values: source.values,
+              position: index,
+              step: wrap_stride(source.grid.strides[axis]),
+              remaining: source.grid.shape[axis] - start[axis])
+end axis_cursor
+
+writable_cursor_value: type (item: type) = struct
+    values: []mut item
+    position: usize
+    step: usize
+    remaining: usize
+end writable_cursor_value
+
+--- An incremental writable cursor along one axis of a view.
+public writable_cursor: type (item: type) = writable_cursor_value(item)
+
+--- Write `value` to the next element and advance the cursor by one stride.
+--- Returns false when no elements remain.
+public put: (item: type, inout line: writable_cursor(item), value: item) -> (ok: bool) =
+    ok = false
+    return when line.remaining == 0
+    line.values[line.position] = value
+    line.position = line.position +% line.step
+    dec line.remaining
+    ok = true
+end put
+
+--- Lend the next writable element and advance the cursor by one stride.
+public next_at: (item: type, inout line: writable_cursor(item))
+                -> (result: ptr mut item from line) ! invalid =
+    fail invalid when line.remaining == 0
+    result = addr line.values[line.position]
+    line.position = line.position +% line.step
+    dec line.remaining
+end next_at
+
+--- True when the remaining elements of `line` lie contiguously in memory
+--- with element stride 1 (or fewer than two elements remain).
+public is_writable_contiguous: (item: type, line: writable_cursor(item)) -> (ok: bool) =
+    ok = line.step == 1 or line.remaining <= 1
+end is_writable_contiguous
+
+--- View the remaining elements of a contiguous writable cursor as a plain
+--- mutable slice. Reports `invalid` when more than one element remains
+--- with stride other than 1.
+public as_writable_slice: (item: type, line: writable_cursor(item))
+                          -> (result: []mut item from line) ! invalid =
+    if line.remaining == 0 then
+        result = line.values[0..<0]
+        return
+    end if
+    fail invalid when line.step <> 1 and line.remaining > 1
+    result = line.values[line.position..<line.position + line.remaining]
+end as_writable_slice
+
+writable_row_stepper: type (item: type) = struct
+    values: []mut item
+    position: usize
+    row_step: usize
+    col_step: usize
+    cols: usize
+    remaining: usize
+end writable_row_stepper
+
+--- An incremental row-by-row iterator over a two-dimensional writable view.
+public writable_row_iter: type (item: type) = writable_row_stepper(item)
+
+--- Start walking a two-dimensional writable view row by row.
+public writable_rows: (item: type, source: writable(item, 2))
+                      -> (result: writable_row_iter(item) from source) =
+    result = (values: source.values,
+              position: source.grid.base,
+              row_step: wrap_stride(source.grid.strides[0]),
+              col_step: wrap_stride(source.grid.strides[1]),
+              cols: source.grid.shape[1],
+              remaining: source.grid.shape[0])
+end writable_rows
+
+--- Return a writable cursor for the next row and advance the row offset
+--- by one row stride.
+public next_writable_row: (item: type, inout iter: writable_row_iter(item))
+                          -> (result: writable_cursor(item) from iter) ! invalid =
+    fail invalid when iter.remaining == 0
+    result = (values: iter.values,
+              position: iter.position,
+              step: iter.col_step,
+              remaining: iter.cols)
+    iter.position = iter.position +% iter.row_step
+    dec iter.remaining
+end next_writable_row
+
+--- Start a one-dimensional writable cursor at `start` along `axis` for the
+--- remaining elements on that axis.
+public writable_axis_cursor: (item: type, fixed rank: usize, source: writable(item, rank),
+                              start: [rank]usize, axis: usize)
+                             -> (result: writable_cursor(item) from source) ! invalid =
+    fail invalid when axis >= rank
+    index := try offset(source.grid, start)
+    result = (values: source.values,
+              position: index,
+              step: wrap_stride(source.grid.strides[axis]),
+              remaining: source.grid.shape[axis] - start[axis])
+end writable_axis_cursor
