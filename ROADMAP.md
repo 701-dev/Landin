@@ -4063,7 +4063,7 @@ language friction. Verify optional dependencies stay out of unused builds.
 
 ### R34.10 — Compare language and library designs
 
-Status: planned
+Status: active
 Depends on: R33.10
 
 Start with available callers while R33 continues. Compare each proposal
