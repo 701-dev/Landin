@@ -36,11 +36,34 @@ overflows: (step: u32) -> none ! scaled.overflow =
         try scaled.whole(92233720368547758, whole)
         panic.require(whole.units == 9223372036854775800)
         try scaled.whole(92233720368547759, whole)
-    else
+    elsif step == 7 then
         mut share: cents = (units: 0)
         try scaled.divide(top, mills(units: 1), scaled.floor, share)
+    elsif step == 8 then
+        -- 100000 / 1 at 18 digits widens the numerator by 10^36 past i128.
+        mut ratio: fine = (units: 0)
+        try scaled.divide(quantity(units: 100000), fine(units: 1000000000000000000),
+                          scaled.floor, ratio)
+    else
+        -- The negated most negative denominator is 2^63 cents.
+        mut whole: cents = (units: 0)
+        try scaled.ratio(-9223372036854775807 - 1, -1, scaled.floor, whole)
     end if
 end overflows
+
+-- Each operation fails, and a failure leaves its destination as it was.
+preserves: () -> (ok: bool) =
+    top: cents = (units: 9223372036854775807)
+    mut failures := 0
+    mut kept: cents = (units: 77)
+    mut precise: fine = (units: 77)
+    scaled.multiply(top, quantity(units: 2), scaled.half_even, kept) else begin inc failures end
+    scaled.rescale(top, scaled.floor, precise) else begin inc failures end
+    scaled.divide(top, mills(units: 1), scaled.floor, kept) else begin inc failures end
+    scaled.whole(92233720368547759, kept) else begin inc failures end
+    scaled.ratio(9223372036854775807, 1, scaled.floor, kept) else begin inc failures end
+    ok = failures == 5 and kept.units == 77 and precise.units == 77
+end preserves
 
 fails: (step: u32) -> (yes: bool) =
     yes = true
@@ -50,7 +73,7 @@ end fails
 
 public main: () -> (code: i32) =
     code = 1
-    for step in u32(0)..7 do
+    for step in u32(0)..9 do
         return when not fails(step)
     end for
     code = 2
@@ -59,5 +82,24 @@ public main: () -> (code: i32) =
     return when held.units <> 9223372036854775807
     low := scaled.add_saturating(cents(units: -9223372036854775807), cents(units: -5))
     return when low.units <> -9223372036854775807 - 1
+    code = 3
+    return when not preserves()
+    code = 4
+    -- The most negative denominator, whose magnitude needs a 65th bit.
+    least: cents = (units: -9223372036854775807 - 1)
+    mut c: cents = (units: 0)
+    scaled.divide(cents(units: 100), least, scaled.floor, c) else begin return end
+    return when c.units <> -1
+    scaled.divide(cents(units: 100), least, scaled.toward_zero, c) else begin return end
+    return when c.units <> 0
+    scaled.divide(least, least, scaled.half_even, c) else begin return end
+    return when c.units <> 100
+    scaled.ratio(1, -9223372036854775807 - 1, scaled.floor, c) else begin return end
+    return when c.units <> -1
+    scaled.ratio(1, -9223372036854775807 - 1, scaled.ceiling, c) else begin return end
+    return when c.units <> 0
+    scaled.ratio(-9223372036854775807 - 1, -9223372036854775807 - 1, scaled.half_even, c)
+        else begin return end
+    return when c.units <> 100
     code = 42
 end main

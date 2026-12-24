@@ -5911,8 +5911,9 @@ units, `half_even` gives -2 and `half_ceiling` -1. `numeric/fractional`
 rounds its Q15 and Q31 products like `half_ceiling`. Pick `half_even` for
 nearest-even calibration.
 
-Any result or intermediate that does not fit fails with `scaled.overflow`.
-The destination's 64 bits and the 128-bit product both count. On failure
+Two limits raise `scaled.overflow`. The rounded result must fit the
+destination's 64-bit units. Before rounding, the exact product, or a
+numerator widened to the destination's scale, must fit `i128`. On failure
 the destination keeps its old value (D7759).
 
 The 128-bit arithmetic is large on a 32-bit core without a divide

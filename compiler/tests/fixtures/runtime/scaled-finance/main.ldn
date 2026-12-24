@@ -6,6 +6,7 @@ mills: type = scaled.number(10, 3)
 rate: type = scaled.number(10, 4)
 quantity: type = scaled.number(10, 0)
 fine: type = scaled.number(10, 18)
+monthly_rate: type = scaled.number(10, 5)
 
 modes: [7]scaled.rounding = [scaled.floor, scaled.ceiling, scaled.toward_zero,
                              scaled.away_from_zero, scaled.half_even, scaled.half_away,
@@ -78,10 +79,11 @@ check_invoices: () -> (ok: bool) ! scaled.overflow =
     ok = true
 end check_invoices
 
--- Monthly interest at 4.5% a year, rounded to the cent each month.
+-- Monthly interest at 4.5% a year, 0.375% a month, rounded to the cent
+-- each month.
 compound: (principal: cents, months: u32, mode: scaled.rounding)
           -> (balance: cents) ! scaled.overflow =
-    monthly: rate = (units: 375)
+    monthly: monthly_rate = (units: 375)
     balance = principal
     mut interest: cents = (units: 0)
     for month in u32(0)..<months do
@@ -96,7 +98,7 @@ check_interest: () -> (ok: bool) ! scaled.overflow =
         balance := try compound((units: 100000000), 120, modes[m])
         mut expected: i64 = 100000000
         for month in 0..<120 do
-            expected = expected + reference(expected * 375, 10000, modes[m])
+            expected = expected + reference(expected * 375, 100000, modes[m])
         end for
         return when balance.units <> expected
     end for

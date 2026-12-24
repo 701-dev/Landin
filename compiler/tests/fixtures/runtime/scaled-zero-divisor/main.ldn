@@ -1,0 +1,13 @@
+import numeric/scaled
+
+cents: type = scaled.number(10, 2)
+
+mut divisor: i64 = 0
+
+public main: () -> (code: i32) =
+    code = 0
+    mut share: cents = (units: 0)
+    scaled.divide(cents(units: 100), cents(units: divisor), scaled.floor, share)
+        else begin return end
+    code = i32(share.units)
+end main

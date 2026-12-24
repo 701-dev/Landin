@@ -6410,7 +6410,16 @@
         }
       }
     },
+    "runtime/scaled-unsupported-equal": {
+      "mode": "execute"
+    },
+    "runtime/scaled-unsupported-order": {
+      "mode": "execute"
+    },
     "runtime/scaled-unsupported-scale": {
+      "mode": "execute"
+    },
+    "runtime/scaled-zero-divisor": {
       "mode": "execute"
     },
     "runtime/selected-callee-keeps-its-error-set": {

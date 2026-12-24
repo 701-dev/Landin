@@ -18,8 +18,9 @@ end number
 
 --- result does not fit
 ---
---- The exact result, or the product or quotient before rounding, lies
---- outside the destination's 64-bit units.
+--- Two limits apply. The rounded result must fit the destination's
+--- 64-bit units. Before rounding, a product, or a numerator widened to
+--- the destination's scale, must fit `i128`.
 public overflow: atom
 
 --- Round toward negative infinity.
@@ -162,12 +163,14 @@ end add_saturating
 --- True when left is less than right.
 public less: (fixed radix: u32, fixed digits: u32, left: number(radix, digits),
               right: number(radix, digits)) -> (yes: bool) =
+    check(radix, digits)
     yes = left.units < right.units
 end less
 
 --- True when both hold the same value.
 public equal: (fixed radix: u32, fixed digits: u32, left: number(radix, digits),
                right: number(radix, digits)) -> (yes: bool) =
+    check(radix, digits)
     yes = left.units == right.units
 end equal
 
