@@ -57,6 +57,7 @@ module's own section follows them, grouped by namespace.
 | Compute with integers and rationals of any size | [core/big](../core/big), [core/big/limbs](../core/big/limbs) |
 | Draw random numbers, from a seed or from a distribution | [core/random](../core/random), [numeric/distribution](../numeric/distribution) |
 | Store binary16 or bfloat16 samples | [numeric/reduced](../numeric/reduced) |
+| Count money or a calibrated reading at a fixed decimal or binary scale | [numeric/scaled](../numeric/scaled) |
 | Compute with complex numbers, or with Q15 and Q31 fractions | [numeric/complex](../numeric/complex), [numeric/fractional](../numeric/fractional) |
 | Solve linear systems, or work with vectors, matrices and rotations | [numeric/dense](../numeric/dense), [numeric/sparse](../numeric/sparse), [numeric/geometry](../numeric/geometry) |
 | Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
@@ -5959,6 +5960,57 @@ The [native comparison](../compiler/tests/reduced/README.md) checks rounding
 against GCC’s two reduced formats.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-reduced/main.ldn)
+
+## numeric/scaled
+
+Count money in cents or a sensor reading in sixteenths with
+`scaled.number(radix, digits)`. It holds 64-bit signed `units`, and its
+value is `units` divided by `radix` to the power `digits`. The radix is 2
+or 10. `digits` goes up to 62 in radix 2 and 18 in radix 10. Any other
+scale stops the program at its first operation.
+
+```landin
+import numeric/scaled
+
+cents: type = scaled.number(10, 2)
+rate: type = scaled.number(10, 4)
+
+with_tax: (net: cents, tax: rate) -> (gross: cents) ! scaled.overflow =
+    mut levy: cents = (units: 0)
+    try scaled.multiply(net, tax, scaled.half_even, levy)
+    gross = try scaled.add(net, levy)
+end with_tax
+```
+
+The scale is part of the type. `add`, `subtract`, `less` and `equal` take
+two values of one scale, so cents plus mills is a compile error. A binary
+scale never meets a decimal one either. `negate` and `add_saturating`
+keep the scale too. The type conforms to `cmp.ordered` and
+`cmp.equatable`.
+
+`multiply`, `divide` and `rescale` change the scale. You name the
+destination with an `inout` value of the scale you want and give a
+rounding mode. Each computes the exact product or quotient in `i128` and
+rounds it once. `whole` stores a count of whole units. `ratio` rounds a
+fraction of two `i64`s. A zero divisor stops the program, as `/` does.
+
+The modes are `floor`, `ceiling`, `toward_zero`, `away_from_zero`,
+`half_even`, `half_away` and `half_ceiling`. No default is chosen for you.
+For 1.005 in cents, `half_even` gives 100 and `half_away` 101. For -1.5
+units, `half_even` gives -2 and `half_ceiling` -1. `numeric/fractional`
+rounds its Q15 and Q31 products like `half_ceiling`. Pick `half_even` for
+nearest-even calibration.
+
+Two limits raise `scaled.overflow`. The rounded result must fit the
+destination's 64-bit units. Before rounding, the exact product, or a
+numerator widened to the destination's scale, must fit `i128`. On failure
+the destination keeps its old value (D7759).
+
+The 128-bit arithmetic is large on a 32-bit core without a divide
+instruction. On Cortex-M0 one multiply and one add link about 17 KB at
+`--optimize=size`.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-scaled/main.ldn)
 
 ## numeric/fractional
 

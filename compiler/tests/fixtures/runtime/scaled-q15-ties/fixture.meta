@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Q15 products round ties upward like half_ceiling and differ from nearest-even exactly at ties whose upper unit is odd, so reusing them changes calibration.
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0290, 0300, 0630, 0640, 0670, 1300, 1520
