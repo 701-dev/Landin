@@ -45,6 +45,10 @@ exercise: () -> (ok: bool) ! view.invalid =
     return when (view.get(edge, origin) else 99) <> 99
     outside: [2]usize = [0, 2]
     return when (view.get(block, outside) else 99) <> 99
+    -- Four steps of this size would wrap all the way back to zero.
+    wrap: [2]isize = [isize(largest / 2 + 1), 0]
+    five: [2]usize = [5, 1]
+    return when fits(five, wrap, 0)
     return when fits(square, backwards, 0) or fits(shape, huge, 0)
     return when fits(empty, huge, 7) or fits(square, huge, 1)
     minimum: [2]isize = [0 - isize(largest) - 1, 0]
