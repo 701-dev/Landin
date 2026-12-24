@@ -1,10 +1,10 @@
 --  The language's types.
 --
---  `spec.md` [1790] is the authority: the enabled kernel has thirteen scalar
+--  `spec.md` [1790] is the authority: the enabled kernel has fifteen scalar
 --  names plus aggregate, fixed-array, erased-any and function-value
 --  categories.  This
 --  package is that rule made addressable, and it is meant to be the only
---  place in the compiler where the thirteen are written down, which is what
+--  place in the compiler where the fifteen are written down, which is what
 --  lets `check.py` keep comparing the column below with the tour's own
 --  `type` rule.  The identity or structural facts that distinguish two
 --  values within the latter categories live beside the per-node answer in
@@ -68,10 +68,10 @@ package Landin.Types is
       No_Value,
       Untyped_Integer,
       Untyped_Float,
-      --  [1790]'s thirteen, in the order the grammar writes them, so that a
+      --  [1790]'s fifteen, in the order the grammar writes them, so that a
       --  reader can check the column against spec.md by running down it.
-      U8, U16, U32, U64,
-      I8, I16, I32, I64,
+      U8, U16, U32, U64, U128,
+      I8, I16, I32, I64, I128,
       Usize, Isize,
       F32, F64,
       Bool,
@@ -107,7 +107,7 @@ package Landin.Types is
 
    subtype Scalar_Name is Type_Kind range U8 .. Bool;
 
-   --  The ten that hold a number.  bool is last in [1790]'s own order,
+   --  The twelve that hold a number.  bool is last in [1790]'s own order,
    --  which is what makes this band contiguous without reordering it.
    subtype Integer_Name is Type_Kind range U8 .. Isize;
 
@@ -125,10 +125,12 @@ package Landin.Types is
             when U16   => "u16",
             when U32   => "u32",
             when U64   => "u64",
+            when U128  => "u128",
             when I8    => "i8",
             when I16   => "i16",
             when I32   => "i32",
             when I64   => "i64",
+            when I128  => "i128",
             when Usize => "usize",
             when Isize => "isize",
             when F32   => "f32",
@@ -159,8 +161,11 @@ package Landin.Types is
    --  D162 records this previously implicit default in the normative text.
    Default_Float : constant Scalar_Name := F32;
 
+   function Is_Wide (Item : Type_Kind) return Boolean
+     is (Item in U128 | I128);
+
    function Is_Signed (Item : Integer_Name) return Boolean
-     is (Item in I8 | I16 | I32 | I64 | Isize);
+     is (Item in I8 | I16 | I32 | I64 | I128 | Isize);
 
    function Float_Width (Item : Float_Name) return Landin.Targets.Bit_Width
      is (case Item is when F32 => 32, when F64 => 64);
@@ -187,6 +192,7 @@ package Landin.Types is
             when U16 | I16     => 16,
             when U32 | I32     => 32,
             when U64 | I64     => 64,
+            when U128 | I128   => 128,
             when Usize | Isize => Landin.Targets.Pointer_Width (Facts));
 
    --  How much ordinary, unpacked storage one scalar needs.  This is shared
@@ -238,7 +244,7 @@ package Landin.Types is
       Item    : Integer_Name;
       Facts   : Landin.Targets.Target_Facts;
       Negated : Boolean) return Boolean
-     with Pre => Width (Item, Facts) <= Landin.Targets.Bit_Width (Widest);
+     with Pre => Width (Item, Facts) <= 128;
 
    --  A value a module-level fold can hold, signed and symmetric about
    --  zero at the width of the widest enabled type.  [1940] needs it and
@@ -264,7 +270,7 @@ package Landin.Types is
       Item  : Integer_Name;
       Facts : Landin.Targets.Target_Facts) return Boolean
      with Pre => Width (Item, Facts)
-                 <= Landin.Targets.Bit_Width (Widest);
+                 <= 128;
 
    --  The least and the greatest value of a type, as folds.  A range
    --  check whose edge is one of these compares against nothing a value

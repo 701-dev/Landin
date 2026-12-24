@@ -35,6 +35,7 @@ package body Landin.Types is
          when 16     => return Landin.Targets.Byte_2;
          when 32     => return Landin.Targets.Byte_4;
          when 64     => return Landin.Targets.Byte_8;
+         when 128    => return Landin.Targets.Byte_16;
          when others =>
             raise Compiler_Defect with
               "no scalar size holds this target's width";
@@ -68,10 +69,6 @@ package body Landin.Types is
       Facts   : Landin.Targets.Target_Facts;
       Negated : Boolean) return Boolean is
    begin
-      if Width (Item, Facts) > Landin.Targets.Bit_Width (Widest) then
-         raise Compiler_Defect with
-           "a target wider than Landin.Types.Widest";
-      end if;
       return Fits_Width
         (Pattern (Value), Width (Item, Facts), Is_Signed (Item), Negated);
    end Fits;
