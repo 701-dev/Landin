@@ -28,6 +28,8 @@ narrow: (x: f32) -> (word: u16) =
     word = compiler.narrow_half(x)
 end narrow
 
+on_arm: bool = compiler.arch == arm64
+
 fixed if compiler.arch == arm64 then
     narrow_wide: (x: f64) -> (word: u16) =
         word = compiler.narrow_half(x)
@@ -66,7 +68,7 @@ public main: () -> (code: i32) =
     -- 1 + 2^-11 + 2^-32 is above the tie, so it rounds up once; through
     -- an f32 it would round to the tie and then to even.
     return when narrow_wide(from_bits_f64(0x3ff0020000100000))
-                <> (if compiler.arch == arm64 then 0x3c01 else 0x3c00 end if)
+                <> (if on_arm then 0x3c01 else 0x3c00 end if)
     return when narrow_wide(65504.0) <> 0x7bff
     code = 42
 end main
