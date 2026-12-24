@@ -4911,20 +4911,24 @@ package body Landin.Stages.Lowering is
          Op : IR.Opcode;
 
          function Number (Bits : Ty.Pattern) return Wide_Value
-           is ((IR.Emit_Number
-                  (Unit.all, Filling, Ty.U64,
-                   Ty.Magnitude (Bits mod 2 ** 64), False, Site),
-                IR.Emit_Number
-                  (Unit.all, Filling, Ty.U64,
-                   Ty.Magnitude (Bits / 2 ** 64), False, Site)));
+           is (declare
+                  Lo : constant IR.Value_Id := IR.Emit_Number
+                    (Unit.all, Filling, Ty.U64,
+                     Ty.Magnitude (Bits mod 2 ** 64), False, Site);
+                  Hi : constant IR.Value_Id := IR.Emit_Number
+                    (Unit.all, Filling, Ty.U64,
+                     Ty.Magnitude (Bits / 2 ** 64), False, Site);
+               begin (Lo, Hi));
 
          function Read_Back (Slot : IR.Slot_Id) return Wide_Value
-           is ((IR.Emit_Load_Slot_Field
-                  (Unit.all, Filling, Slot, IR.Part_Position (Low_Index),
-                   Ty.U64, Site),
-                IR.Emit_Load_Slot_Field
-                  (Unit.all, Filling, Slot, IR.Part_Position (High_Index),
-                   Ty.U64, Site)));
+           is (declare
+                  Lo : constant IR.Value_Id := IR.Emit_Load_Slot_Field
+                    (Unit.all, Filling, Slot, IR.Part_Position (Low_Index),
+                     Ty.U64, Site);
+                  Hi : constant IR.Value_Id := IR.Emit_Load_Slot_Field
+                    (Unit.all, Filling, Slot, IR.Part_Position (High_Index),
+                     Ty.U64, Site);
+               begin (Lo, Hi));
 
          function Snapshot (Operand : Syn.Node_Id) return IR.Slot_Id;
 
@@ -5170,7 +5174,10 @@ package body Landin.Stages.Lowering is
                     (Unit.all, Filling, Snapshots (Position),
                      IR.Part_Position (Which), Ty.U64, Site));
             function Read (Position : Positive) return Wide_Value
-              is ((Read (Position, Low_Index), Read (Position, High_Index)));
+              is (declare
+                     Lo : constant IR.Value_Id := Read (Position, Low_Index);
+                     Hi : constant IR.Value_Id := Read (Position, High_Index);
+                  begin (Lo, Hi));
             Left : constant Wide_Value := Read (1);
             Right : constant Wide_Value :=
               (if Unary then (others => <>) else Read (2));
