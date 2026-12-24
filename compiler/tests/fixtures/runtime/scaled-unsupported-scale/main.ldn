@@ -1,0 +1,9 @@
+import numeric/scaled
+
+too_fine: type = scaled.number(10, 19)
+
+public main: () -> (code: i32) =
+    a: too_fine = (units: 1)
+    sum := scaled.add(a, a) else a
+    code = i32(sum.units)
+end main

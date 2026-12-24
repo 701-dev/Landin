@@ -1,0 +1,214 @@
+import core/cmp
+import core/panic
+
+-- A scale is part of the type, so cents and mills never meet in one
+-- addition. Arithmetic that changes the scale names its destination and
+-- its rounding. Products and quotients are exact in i128 before the one
+-- rounding, and a result that does not fit fails with `overflow`.
+
+--- `units` divided by `radix` to the power `digits`.
+---
+--- `radix` is 2 or 10. `digits` is at most 62 for radix 2 and 18 for
+--- radix 10, so one whole unit fits. Any other scale stops the program
+--- at its first operation. `number(10, 2)` counts cents and `number(2,
+--- 15)` counts units of 2^-15.
+public number: type (fixed radix: u32, fixed digits: u32) = struct
+    units: i64
+end number
+
+--- result does not fit
+---
+--- The exact result, or the product or quotient before rounding, lies
+--- outside the destination's 64-bit units.
+public overflow: atom
+
+--- Round toward negative infinity.
+public floor: atom
+--- Round toward positive infinity.
+public ceiling: atom
+--- Drop the remainder.
+public toward_zero: atom
+--- Round any remainder away from zero.
+public away_from_zero: atom
+--- Round to the nearest unit, a tie to the even one.
+public half_even: atom
+--- Round to the nearest unit, a tie away from zero.
+public half_away: atom
+--- Round to the nearest unit, a tie toward positive infinity, as
+--- `numeric/fractional` does.
+public half_ceiling: atom
+
+--- How a result that falls between two units is rounded.
+public rounding: type = floor | ceiling | toward_zero | away_from_zero | half_even
+    | half_away | half_ceiling
+
+-- radix to the power n, for an exponent the caller has bounded so the
+-- result fits i128.
+power: (radix: u32, n: u32) -> (factor: i128) =
+    factor = 1
+    mut left := n
+    while left > 0 do
+        factor *= i128(radix)
+        dec left
+    end while
+end power
+
+-- Stop on a scale the type does not support.
+check: (radix: u32, digits: u32) -> none =
+    panic.require((radix == 2 and digits <= 62) or (radix == 10 and digits <= 18))
+end check
+
+-- n / d rounded once by mode, for d > 0.
+quotient: (n: i128, d: i128, mode: rounding) -> (result: i128) =
+    whole := n / d
+    rest_signed := n - whole * d
+    result = whole
+    return when rest_signed == 0
+    rest := if rest_signed < 0 then -rest_signed else rest_signed end if
+    other := d - rest
+    negative := n < 0
+    mut away := false
+    if mode == away_from_zero then
+        away = true
+    elsif mode == floor then
+        away = negative
+    elsif mode == ceiling then
+        away = not negative
+    elsif mode == half_away then
+        away = rest >= other
+    elsif mode == half_even then
+        away = rest > other or (rest == other and whole & 1 <> 0)
+    elsif mode == half_ceiling then
+        away = rest > other or (rest == other and not negative)
+    end if
+    if away then
+        result = if negative then whole - 1 else whole + 1 end if
+    end if
+end quotient
+
+-- The checked conversion of an exact result.
+narrow: (value: i128) -> (units: i64) ! overflow =
+    fail overflow when value > i128(9223372036854775807) or value < -i128(9223372036854775808)
+    units = i64(value)
+end narrow
+
+-- n / d at scale `shift` digits above the destination's, or below it
+-- when `shift` is negative. The callers' checked scales bound the
+-- factor by 2^124 or 10^36 and d * factor below 2^126. The widened
+-- numerator is an intermediate: it fails when it does not fit i128.
+settle: (radix: u32, n: i128, d: i128, shift: i64, mode: rounding)
+        -> (units: i64) ! overflow =
+    if shift >= 0 then
+        units = try narrow(quotient(n, d * power(radix, u32(shift)), mode))
+    else
+        widened := power(radix, u32(-shift))
+        limit := i128(170141183460469231731687303715884105727) / widened
+        fail overflow when n > limit or n < -limit
+        units = try narrow(quotient(n * widened, d, mode))
+    end if
+end settle
+
+--- Store an integer count of whole units, failing when it does not fit.
+public whole: (fixed radix: u32, fixed digits: u32, count: i64,
+               inout into: number(radix, digits)) -> none ! overflow =
+    check(radix, digits)
+    into.units = try narrow(i128(count) * power(radix, digits))
+end whole
+
+--- Round the ratio `numerator` / `denominator` once into `into`. The
+--- denominator must not be zero.
+public ratio: (fixed radix: u32, fixed digits: u32, numerator: i64, denominator: i64,
+               mode: rounding, inout into: number(radix, digits)) -> none ! overflow =
+    check(radix, digits)
+    panic.require(denominator <> 0)
+    n := if denominator < 0 then -i128(numerator) else i128(numerator) end if
+    d := if denominator < 0 then -i128(denominator) else i128(denominator) end if
+    into.units = try settle(radix, n, d, -i64(digits), mode)
+end ratio
+
+--- The sum of two values of one scale.
+public add: (fixed radix: u32, fixed digits: u32, left: number(radix, digits),
+             right: number(radix, digits)) -> (sum: number(radix, digits)) ! overflow =
+    check(radix, digits)
+    sum = (units: try narrow(i128(left.units) + i128(right.units)))
+end add
+
+--- The difference of two values of one scale.
+public subtract: (fixed radix: u32, fixed digits: u32, left: number(radix, digits),
+                  right: number(radix, digits))
+                 -> (difference: number(radix, digits)) ! overflow =
+    check(radix, digits)
+    difference = (units: try narrow(i128(left.units) - i128(right.units)))
+end subtract
+
+--- The value with its sign changed. Only the most negative value fails.
+public negate: (fixed radix: u32, fixed digits: u32, value: number(radix, digits))
+               -> (result: number(radix, digits)) ! overflow =
+    check(radix, digits)
+    result = (units: try narrow(-i128(value.units)))
+end negate
+
+--- The sum, held at the largest or smallest value instead of failing.
+public add_saturating: (fixed radix: u32, fixed digits: u32, left: number(radix, digits),
+                        right: number(radix, digits)) -> (sum: number(radix, digits)) =
+    check(radix, digits)
+    exact := i128(left.units) + i128(right.units)
+    held: i64 = if exact > i128(9223372036854775807) then 9223372036854775807
+                elsif exact < -i128(9223372036854775808) then -9223372036854775808
+                else i64(exact) end if
+    sum = (units: held)
+end add_saturating
+
+--- True when left is less than right.
+public less: (fixed radix: u32, fixed digits: u32, left: number(radix, digits),
+              right: number(radix, digits)) -> (yes: bool) =
+    yes = left.units < right.units
+end less
+
+--- True when both hold the same value.
+public equal: (fixed radix: u32, fixed digits: u32, left: number(radix, digits),
+               right: number(radix, digits)) -> (yes: bool) =
+    yes = left.units == right.units
+end equal
+
+(fixed radix: u32, fixed digits: u32) number(radix, digits) is cmp.ordered (less: less)
+(fixed radix: u32, fixed digits: u32) number(radix, digits) is cmp.equatable (equal: equal)
+
+--- Round `value` once to the scale of `into`.
+public rescale: (fixed radix: u32, fixed digits: u32, fixed source_digits: u32,
+                 value: number(radix, source_digits), mode: rounding,
+                 inout into: number(radix, digits)) -> none ! overflow =
+    check(radix, digits)
+    check(radix, source_digits)
+    into.units = try settle(radix, i128(value.units), 1, i64(source_digits) - i64(digits), mode)
+end rescale
+
+--- Round the exact product once to the scale of `into`.
+public multiply: (fixed radix: u32, fixed digits: u32, fixed left_digits: u32,
+                  fixed right_digits: u32, left: number(radix, left_digits),
+                  right: number(radix, right_digits), mode: rounding,
+                  inout into: number(radix, digits)) -> none ! overflow =
+    check(radix, digits)
+    check(radix, left_digits)
+    check(radix, right_digits)
+    product := i128(left.units) * i128(right.units)
+    shift := i64(left_digits) + i64(right_digits) - i64(digits)
+    into.units = try settle(radix, product, 1, shift, mode)
+end multiply
+
+--- Round the exact quotient once to the scale of `into`. A zero divisor
+--- stops the program, as `/` by zero does.
+public divide: (fixed radix: u32, fixed digits: u32, fixed left_digits: u32,
+                fixed right_digits: u32, left: number(radix, left_digits),
+                right: number(radix, right_digits), mode: rounding,
+                inout into: number(radix, digits)) -> none ! overflow =
+    check(radix, digits)
+    check(radix, left_digits)
+    check(radix, right_digits)
+    panic.require(right.units <> 0)
+    n := if right.units < 0 then -i128(left.units) else i128(left.units) end if
+    d := if right.units < 0 then -i128(right.units) else i128(right.units) end if
+    -- left / right = (n / d) at scale left_digits - right_digits.
+    shift := i64(left_digits) - i64(right_digits) - i64(digits)
+    into.units = try settle(radix, n, d, shift, mode)
+end divide

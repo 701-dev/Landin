@@ -621,6 +621,11 @@ wrap_demo: () -> (ticks: u8) =
 end wrap_demo
 ```
 
+For money or a calibrated reading, import `numeric/scaled`. Its
+`scaled.number(10, 2)` counts cents in an `i64`. Cents and mills are
+different types. A product names its destination scale and rounding mode,
+and an overflow is a declared error rather than a trap.
+
 ### [0310] Conversions are written out
 
 Nothing converts implicitly, except that a writable reference passes

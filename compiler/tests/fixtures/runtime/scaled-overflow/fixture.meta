@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Sums, differences, negation, products, rescaling, whole counts and quotients past 64-bit units or a 128-bit intermediate fail with the declared overflow, and saturation holds the ends.
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0290, 0300, 0630, 0670, 0940, 1300, 1520

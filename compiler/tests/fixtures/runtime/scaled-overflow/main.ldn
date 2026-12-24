@@ -1,0 +1,63 @@
+import core/panic
+import numeric/scaled
+
+cents: type = scaled.number(10, 2)
+mills: type = scaled.number(10, 3)
+quantity: type = scaled.number(10, 0)
+fine: type = scaled.number(10, 18)
+
+overflows: (step: u32) -> none ! scaled.overflow =
+    top: cents = (units: 9223372036854775807)
+    bottom: cents = (units: -9223372036854775807 - 1)
+    one: cents = (units: 1)
+    if step == 0 then
+        _ = try scaled.add(top, one)
+    elsif step == 1 then
+        _ = try scaled.subtract(bottom, one)
+    elsif step == 2 then
+        _ = try scaled.negate(bottom)
+    elsif step == 3 then
+        -- The product fits i128 but not the destination.
+        many: quantity = (units: 10000)
+        mut total: cents = (units: 0)
+        try scaled.multiply(top, many, scaled.half_even, total)
+    elsif step == 4 then
+        -- Widening to 18 digits overflows the intermediate.
+        big: quantity = (units: 9223372036854775807)
+        mut tiny: fine = (units: 0)
+        try scaled.multiply(big, big, scaled.half_even, tiny)
+    elsif step == 5 then
+        mut precise: fine = (units: 0)
+        try scaled.rescale(one, scaled.floor, precise)
+        panic.require(precise.units == 10000000000000000)
+        try scaled.rescale(top, scaled.floor, precise)
+    elsif step == 6 then
+        mut whole: cents = (units: 0)
+        try scaled.whole(92233720368547758, whole)
+        panic.require(whole.units == 9223372036854775800)
+        try scaled.whole(92233720368547759, whole)
+    else
+        mut share: cents = (units: 0)
+        try scaled.divide(top, mills(units: 1), scaled.floor, share)
+    end if
+end overflows
+
+fails: (step: u32) -> (yes: bool) =
+    yes = true
+    overflows(step) else begin return end
+    yes = false
+end fails
+
+public main: () -> (code: i32) =
+    code = 1
+    for step in u32(0)..7 do
+        return when not fails(step)
+    end for
+    code = 2
+    top: cents = (units: 9223372036854775807)
+    held := scaled.add_saturating(top, cents(units: 125))
+    return when held.units <> 9223372036854775807
+    low := scaled.add_saturating(cents(units: -9223372036854775807), cents(units: -5))
+    return when low.units <> -9223372036854775807 - 1
+    code = 42
+end main

@@ -52,6 +52,7 @@ kernel has.
 | [D245](decisions/D245.md) | A number ends where its spelling ends |
 | [D7659](decisions/D7659.md) | Wide integers use the ordinary integer rules and internal calls |
 | [D7679](decisions/D7679.md) | Reduced precision is a storage choice |
+| [D7759](decisions/D7759.md) | A fixed scale is a library type parameter |
 
 ## OPERATORS, CONVERSIONS AND TRAPS
 

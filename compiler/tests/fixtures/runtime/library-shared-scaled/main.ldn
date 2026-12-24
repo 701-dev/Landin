@@ -1,0 +1,17 @@
+import numeric/scaled
+
+cents: type = scaled.number(10, 2)
+rate: type = scaled.number(10, 4)
+
+with_tax: (net: cents, tax: rate) -> (gross: cents) ! scaled.overflow =
+    mut levy: cents = (units: 0)
+    try scaled.multiply(net, tax, scaled.half_even, levy)
+    gross = try scaled.add(net, levy)
+end with_tax
+
+public main: () -> (code: i32) =
+    code = 1
+    gross := with_tax((units: 1999), (units: 825)) else cents(units: 0)
+    return when gross.units <> 2164
+    code = 42
+end main
