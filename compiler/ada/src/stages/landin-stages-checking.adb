@@ -17812,7 +17812,6 @@ package body Landin.Stages.Checking is
                    = "numeric/reduced"
                then
                   declare
-                     use type Ty.Magnitude;
                      Name : constant String :=
                        Spelled (Res.Name_Of (Meanings.all, Decl));
                      --  Midpoints at 65520 and 0x1.ffp127 respectively.
@@ -17828,7 +17827,7 @@ package body Landin.Stages.Checking is
                         Fold_Float
                           (Of_Tree, Arg, Bits, Kind, Known, Overflowed);
                         if Known and then not Overflowed
-                          and then (Bits and 16#7FFF_FFFF_FFFF_FFFF#)
+                          and then (Bits mod 2 ** 63)
                             in Limit .. 16#7FEF_FFFF_FFFF_FFFF#
                         then
                            Bad.Report

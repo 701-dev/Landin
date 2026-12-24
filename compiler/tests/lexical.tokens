@@ -117527,6 +117527,50 @@ file negative/reduced-arithmetic/main.ldn tokens 52
   159 160 0
   161 164 end
   165 169 main
+file negative/reduced-known-overflow/main.ldn tokens 43
+  0 6 import
+  7 14 numeric
+  14 15 /
+  15 22 reduced
+  24 29 limit
+  29 30 :
+  31 34 f64
+  35 36 =
+  37 47 0x1.ffp127
+  49 55 public
+  56 60 main
+  60 61 :
+  62 63 (
+  63 64 )
+  65 67 ->
+  68 69 (
+  69 73 code
+  73 74 :
+  75 78 i32
+  78 79 )
+  80 81 =
+  86 87 _
+  88 89 =
+  90 97 reduced
+  97 98 .
+  98 102 half
+  102 103 (
+  103 110 65520.0
+  110 111 )
+  116 117 _
+  118 119 =
+  120 127 reduced
+  127 128 .
+  128 134 bfloat
+  134 135 (
+  135 136 -
+  136 141 limit
+  141 142 )
+  147 151 code
+  152 153 =
+  154 155 0
+  156 159 end
+  160 164 main
 file negative/reference-expression-body-permission/main.ldn tokens 22
   0 3 bad
   3 4 :
