@@ -4105,7 +4105,7 @@ arithmetic and internal calls. Boundary products and quotients agree with
 arbitrary precision. Fixtures check overflow, narrowing and the C boundary.
 Compile-time alignment now agrees with stored values. Trimming trailing blank
 lines in grammar blocks restored room for rules without rewrapping prose
-(`SR-3916`).
+(`SR-3916`). Candidate gate run 51529359848 passed.
 
 ### R34.30 — Reduced precision
 
@@ -4125,7 +4125,7 @@ rounding boundaries. `roadmap/inputs/language-cases.py` now refuses finite
 bfloat16 overflow and avoids double rounding. The checker accepts replacement
 functions returning ordinary structs. L0304 points to the storage module.
 Retired `SR-1895` by distinguishing target arithmetic NaNs from canonical
-module results and storage conversions.
+module results and storage conversions. Candidate gate run 51529359848 passed.
 
 ### R34.40 — Fixed point and decimal
 
@@ -4153,7 +4153,7 @@ over fixed arrays. `runtime/vector-masked` compares image and audio tails
 with scalar loops, checks sparse and rejected stores and catches reordered
 addition. At speed on x86-64, v1 and v2 used scalar subtraction and
 `mulss` (8,428 and 11,180 bytes of text), v3 used `vpsubb` and `vmulps`
-(11,564 bytes).
+(11,564 bytes). Candidate gate run 51529359848 passed.
 
 ### R34.60 — Strided multidimensional views
 
@@ -4170,7 +4170,8 @@ Done: `core/view` checks signed element strides and fixed-rank shapes
 over ordinary slices. The shared fixture transposes two and three axes,
 reads a reversed crop, writes through a cropped transpose and checks
 empty axes, zero strides and overflow. `negative/core-view` rejects a
-frame escape and a writable view of immutable input.
+frame escape and a writable view of immutable input. Candidate gate run
+51529359848 passed.
 
 ### R34.70 — Destructuring and matching
 
