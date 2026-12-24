@@ -89,9 +89,9 @@ static u64 u128_multiply_wide_u64(size_t n, size_t reps) {
     u64 *w = drawn(14, n + 1, 0);
     u64 result = fnv_offset;
     for (size_t rep = 0; rep < reps; rep++) {
-        u64 total = 0;
+        u64 mixed = rep, total = 0;
         for (size_t i = 0; i < n; i++) {
-            u128 full = (u128)w[i] * w[i + 1];
+            u128 full = (u128)(w[i] ^ mixed) * w[i + 1];
             total += (u64)(full >> 64) ^ (u64)full;
         }
         fold(&result, total);
@@ -300,12 +300,16 @@ static u64 reduced_narrow(u64 seed, size_t n, size_t reps, int bfloat, int mixed
         if (bfloat) {
             for (size_t i = 0; i < n; i++) {
                 __bf16 h = (__bf16)values[i];
-                memcpy(&out[i], &h, 2);
+                uint16_t word;
+                memcpy(&word, &h, 2);
+                out[i] = word;
             }
         } else {
             for (size_t i = 0; i < n; i++) {
                 _Float16 h = (_Float16)values[i];
-                memcpy(&out[i], &h, 2);
+                uint16_t word;
+                memcpy(&word, &h, 2);
+                out[i] = word;
             }
         }
         u64 total = 0;

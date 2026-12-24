@@ -542,7 +542,8 @@ with strides read from volatile storage. A part's `variants` build the same
 reference again: `clang` uses the environment's Clang and `o3` adds `-O3`.
 An operation's `second_reference` may list several references, each naming
 the variant that answers `OP@NAME`. `u128-multiply-wide-u64` uses the data
-part's `bits-multiply-wide-u64` inputs and returns the same checksum.
+part's `bits-multiply-wide-u64` inputs and, at its small size of one rep,
+returns the same checksum.
 Each `view-` operation has a `slice-` counterpart that runs the same loop
 over the plain slice. An operation's `against` names another operation in
 its part, and the report's "Landin against Landin" table gives the Landin

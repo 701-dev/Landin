@@ -140,17 +140,18 @@ end u128_multiply
 
 --  u128-multiply-wide-u64: the data part's bits-multiply-wide-u64, its
 --  1,000,000 128-bit products of word pairs from seed 14, written with
---  u128: the same inputs and the same result.
+--  u128, the left word mixed with the rep by xor: rep 0 multiplies the
+--  same pairs, so the small size's one rep gives the same result.
 u128_multiply_wide_u64: (memory: memory_of, n: usize, reps: usize) -> (result: u64) ! ... =
     mut source := try drawn(memory, 14, n + 1, 0)
     defer vec.release(source, memory)
     words: []mut u64 = vec.used(source)
     result = fnv_offset
     for rep in usize(0)..<reps do
-        _ = rep
+        mixed := u64(rep)
         mut total: u64 = 0
         for i in usize(0)..<n do
-            full := u128(words[i]) * u128(words[i + 1])
+            full := u128(words[i] ^ mixed) * u128(words[i + 1])
             total = total +% (u64(full >> 64) ^ u64(full & low_word))
         end for
         fold(result, total)
@@ -164,10 +165,10 @@ bits_multiply_wide: (memory: memory_of, n: usize, reps: usize) -> (result: u64) 
     words: []mut u64 = vec.used(source)
     result = fnv_offset
     for rep in usize(0)..<reps do
-        _ = rep
+        mixed := u64(rep)
         mut total: u64 = 0
         for i in usize(0)..<n do
-            (high, low) := bits.multiply_wide(words[i], words[i + 1])
+            (high, low) := bits.multiply_wide(words[i] ^ mixed, words[i + 1])
             total = total +% (high ^ low)
         end for
         fold(result, total)
@@ -358,7 +359,8 @@ end reduced_words
 --  f32 inputs to narrow.  Plain ones are normal and finite in the
 --  target's range; a mixed corpus takes eight kinds in turn: exact ties
 --  and their neighbours, values that round into or below the
---  subnormals, subnormal ties, NaNs of every payload, infinities and
+--  subnormals, subnormal ties, NaNs of random sign and payload, the
+--  payload's lowest bit set so none is an infinity, infinities and
 --  zeros, and the largest values that do not overflow.
 narrow_input: (word: u64, kind: u64, bfloat: bool) -> (bits32: u64) =
     sign: u64 = (word >> 63) << 31

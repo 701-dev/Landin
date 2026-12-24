@@ -49,7 +49,7 @@
    "small": "1,000",
    "reference": "unsigned __int128 multiplication, GCC",
    "compare": "exact",
-   "inputs": "the data part's bits-multiply-wide-u64 inputs (seed 14) and result, written with u128(x) * u128(y)",
+   "inputs": "the data part's bits-multiply-wide-u64 inputs (seed 14), written with u128(x) * u128(y); rep r mixes r into the left word by xor",
    "against": "bits-multiply-wide",
    "second_reference": [
     {
@@ -59,7 +59,7 @@
      "compare": "exact"
     }
    ],
-   "note": "the same checksum as the data part's bits-multiply-wide-u64; `against` gives u128 over core/bits' multiply_wide"
+   "note": "at its small size, one rep with r = 0, the same checksum as the data part's bits-multiply-wide-u64; `against` gives u128 over core/bits' multiply_wide"
   },
   {
    "name": "bits-multiply-wide",
@@ -69,7 +69,7 @@
    "small": "1,000",
    "reference": "unsigned __int128 multiplication, GCC",
    "compare": "exact",
-   "inputs": "as u128-multiply-wide-u64, through core/bits",
+   "inputs": "as u128-multiply-wide-u64, rep r mixed into the left word, through core/bits",
    "second_reference": [
     {
      "name": "bits-multiply-wide@clang",
@@ -299,7 +299,7 @@
    "small": "1,000",
    "reference": "float to _Float16, GCC",
    "compare": "exact",
-   "inputs": "seed 18; in turn: exact ties, their neighbours, values rounding into the subnormals, subnormal ties, values rounding to zero, NaNs of every payload, infinities and zeros, the largest values that do not overflow; odd reps take the input with every sign flipped",
+   "inputs": "seed 18; in turn: exact ties, their neighbours, values rounding into the subnormals, subnormal ties, values rounding to zero, NaNs of random sign and payload with its lowest bit set (an eighth of the corpus, 131,072 a rep), infinities and zeros, the largest values that do not overflow; odd reps take the input with every sign flipped",
    "note": "every result read back, weighted by place; a NaN is folded as the canonical quiet NaN, since numeric/reduced canonicalizes NaNs and C keeps their payload"
   },
   {
@@ -310,7 +310,7 @@
    "small": "1,000",
    "reference": "float to __bf16, GCC",
    "compare": "exact",
-   "inputs": "seed 19; in turn: exact ties, their neighbours, f32 subnormals, subnormal ties, values rounding to zero, NaNs of every payload, infinities and zeros, the largest values that do not overflow; odd reps take the input with every sign flipped",
+   "inputs": "seed 19; in turn: exact ties, their neighbours, f32 subnormals, subnormal ties, values rounding to zero, NaNs of random sign and payload with its lowest bit set (an eighth of the corpus, 131,072 a rep), infinities and zeros, the largest values that do not overflow; odd reps take the input with every sign flipped",
    "note": "every result read back, weighted by place; a NaN is folded as the canonical quiet NaN, since numeric/reduced canonicalizes NaNs and C keeps their payload"
   },
   {
