@@ -1298,8 +1298,13 @@ package body Landin.Stages.Checking is
       --  Why a field cannot stand in a C record (D410, D413).
       --  Plain_Field is a field whose struct is not `layout(c)`.
       type C_Field_Fault is
-        (Fine, Not_C, Plain_Field, Empty_Not_Last, Flexible_Alone,
+        (Fine, Not_C, Wide_Field, Plain_Field, Empty_Not_Last, Flexible_Alone,
          Flexible_Nested, Unaligned_Part, No_C_Records);
+
+      Wide_C_Note : constant String :=
+        "[1580]: `u128` and `i128` have no C representation here. Use two"
+        & " `u64` words in an order agreed with the C code";
+
       procedure Reject_C_Layout
         (Of_Tree : Syn.Tree;
          Node : Syn.Node_Id;
@@ -1597,7 +1602,8 @@ package body Landin.Stages.Checking is
          Pointer_Only : Boolean := False;
          Plain_Record : String := "";
          Part : String := "";
-         Returned : Boolean := False);
+         Returned : Boolean := False;
+         Wide : Boolean := False);
 
       procedure Reject_C_Signature
         (Site : Landin.Provenance.Origin;
@@ -1606,7 +1612,8 @@ package body Landin.Stages.Checking is
          Pointer_Only : Boolean := False;
          Plain_Record : String := "";
          Part : String := "";
-         Returned : Boolean := False)
+         Returned : Boolean := False;
+         Wide : Boolean := False)
       is
       begin
          if not Landin.Targets.Capabilities.C_Signatures (Facts) then
@@ -1618,6 +1625,18 @@ package body Landin.Stages.Checking is
                           & " has no C ABI, so it has no C signature",
                Note => "[1580]: a Landin routine uses the Landin calling"
                        & " convention and needs no target C ABI",
+               Related => Fault, Because => Because, Into => Found);
+            return;
+         end if;
+         if Wide then
+            Bad.Report
+              (Item => Bad.Foreign_Boundary,
+               Source => Site.Source,
+               Where => Site.Where,
+               Message => "this C signature "
+                 & (if Returned then "returns" else "takes")
+                 & " a 128-bit integer by value",
+               Note => Wide_C_Note,
                Related => Fault, Because => Because, Into => Found);
             return;
          end if;
@@ -1853,7 +1872,7 @@ package body Landin.Stages.Checking is
                   --  struct without `layout(c)`, and the part's name.
                   Plain_Record, Part_Name :
                     Ada.Strings.Unbounded.Unbounded_String;
-                  Returned : Boolean := False;
+                  Returned, Wide : Boolean := False;
                   --  Whether the blamed part is a record already refused
                   --  for its layout.
                   Reported : Boolean := False;
@@ -1863,6 +1882,7 @@ package body Landin.Stages.Checking is
                      Label : String;
                      Holds : String := "";
                      Result : Boolean := False;
+                     Is_Wide : Boolean := False;
                      Refused : Boolean := False);
 
                   procedure Blame
@@ -1870,6 +1890,7 @@ package body Landin.Stages.Checking is
                      Label : String;
                      Holds : String := "";
                      Result : Boolean := False;
+                     Is_Wide : Boolean := False;
                      Refused : Boolean := False) is
                   begin
                      if Fault = Syn.No_Node and then At_Node /= Syn.No_Node
@@ -1881,6 +1902,7 @@ package body Landin.Stages.Checking is
                         Plain_Record :=
                           Ada.Strings.Unbounded.To_Unbounded_String (Holds);
                         Returned := Result;
+                        Wide := Is_Wide;
                         if Holds /= ""
                           and then Syn.Has_Name (Syn.Kind (Of_Tree, At_Node))
                           and then Syn.Name (Of_Tree, At_Node)
@@ -1919,6 +1941,8 @@ package body Landin.Stages.Checking is
                                    else "C cannot take this parameter"),
                                   Holds => Plain_Record_Name
                                     (Parameters (Index)),
+                                  Is_Wide => Ty.Is_Wide
+                                    (Parameters (Index).Kind),
                                   Refused => Refused_C_Record
                                     (Parameters (Index)));
                         end if;
@@ -1947,6 +1971,7 @@ package body Landin.Stages.Checking is
                                   Holds => Plain_Record_Name
                                     (Results (Index)),
                                   Result => True,
+                                  Is_Wide => Ty.Is_Wide (Results (Index).Kind),
                                   Refused => Refused_C_Record
                                     (Results (Index)));
                         end if;
@@ -2004,7 +2029,7 @@ package body Landin.Stages.Checking is
                         Plain_Record =>
                           Ada.Strings.Unbounded.To_String (Plain_Record),
                         Part => Ada.Strings.Unbounded.To_String (Part_Name),
-                        Returned => Returned);
+                        Returned => Returned, Wide => Wide);
                   end if;
                end;
                Valid := False;
@@ -2046,6 +2071,8 @@ package body Landin.Stages.Checking is
                      then "this layout(c) struct has a non-C representation"
                      else "this field of a layout(c) struct has no C"
                           & " representation"),
+                  when Wide_Field =>
+                    "this field of a layout(c) struct holds a 128-bit integer",
                   when Plain_Field =>
                     "a C record cannot hold `"
                     & Spelled (Syn.Name (Of_Tree, Field)) & "`: `" & Held
@@ -2074,6 +2101,7 @@ package body Landin.Stages.Checking is
                     & " layout(c) structs, and the last may be a `[0]T`"
                     & " flexible array member; tagged variants are not"
                     & " C unions",
+                  when Wide_Field => Wide_C_Note,
                   when Plain_Field =>
                     "[0750]: a layout(c) record holds a record by value only"
                     & " when that one is `layout(c)` too; declare `" & Held
@@ -2168,6 +2196,21 @@ package body Landin.Stages.Checking is
                  and then not Byte_Aligned (Shape)
                then
                   Fault := Unaligned_Part;
+               end if;
+               if Fault = Not_C then
+                  declare
+                     Leaf : Landin.Checking.Field_Shape := Shape;
+                  begin
+                     while Leaf.Kind = Landin.Checking.Fixed_Array_Field loop
+                        Leaf := Landin.Checking.Array_Field_Element
+                          (Types.all, Leaf);
+                     end loop;
+                     if Leaf.Kind = Landin.Checking.Scalar_Field
+                       and then Ty.Is_Wide (Leaf.Element)
+                     then
+                        Fault := Wide_Field;
+                     end if;
+                  end;
                end if;
                if Fault /= Fine then
                   Reject_C_Layout
@@ -14880,10 +14923,12 @@ package body Landin.Stages.Checking is
       ------------------------------------------------------------
 
       procedure Refuse_Wide_Conversion
-        (Of_Tree : Syn.Tree; Node : Syn.Node_Id; From, Into : Ty.Type_Kind);
+        (Of_Tree : Syn.Tree; Node, Value : Syn.Node_Id;
+         From, Into : Ty.Type_Kind);
 
       procedure Refuse_Wide_Conversion
-        (Of_Tree : Syn.Tree; Node : Syn.Node_Id; From, Into : Ty.Type_Kind) is
+        (Of_Tree : Syn.Tree; Node, Value : Syn.Node_Id;
+         From, Into : Ty.Type_Kind) is
       begin
          Bad.Report
            (Item    => Bad.Type_Mismatch,
@@ -14896,6 +14941,8 @@ package body Landin.Stages.Checking is
                then "[0470]: convert the address through `usize`"
                else "[0310]: convert through an integer of at most 64 bits"
                     & " that holds the value"),
+            Related => Syn.Origin (Of_Tree, Value),
+            Because => "the value to convert",
             Into    => Found);
          Landin.Checking.Refuse (Types.all, Of_Tree, Node);
       end Refuse_Wide_Conversion;
@@ -17019,9 +17066,11 @@ package body Landin.Stages.Checking is
                         Where => Syn.Where (Of_Tree, Argument),
                         Message => "this C variadic tail argument is not"
                                    & " an enabled scalar carrier",
-                        Note => "[1580]: tails support scalars, pointers and"
-                                & " fixed C callbacks, not structs, arrays,"
-                                & " slices, atoms or any values",
+                        Note => (if Ty.Is_Wide (Got) then Wide_C_Note
+                                 else "[1580]: tails support scalars,"
+                                   & " pointers and fixed C callbacks, not"
+                                   & " structs, arrays, slices, atoms or any"
+                                   & " values"),
                         Related => Landin.Checking.Signature_Origin
                           (Types.all, Signature),
                         Because => "this variadic signature", Into => Found);
@@ -30204,7 +30253,7 @@ package body Landin.Stages.Checking is
                           and then Got in Ty.Float_Name | Ty.Pointer_Value
                         then
                            Refuse_Wide_Conversion
-                             (Of_Tree, Node, Got, Conversion);
+                             (Of_Tree, Node, Value, Got, Conversion);
                            return Kept (Ty.Ill_Typed);
                         elsif Got in Ty.Float_Name then
                            declare
@@ -30351,7 +30400,7 @@ package body Landin.Stages.Checking is
 
                         if Ty.Is_Wide (Got) then
                            Refuse_Wide_Conversion
-                             (Of_Tree, Node, Got, Conversion);
+                             (Of_Tree, Node, Value, Got, Conversion);
                            return Kept (Ty.Ill_Typed);
                         elsif Got in Ty.Float_Name then
                            declare
@@ -38169,7 +38218,7 @@ package body Landin.Stages.Checking is
                      end if;
                      if Ty.Is_Wide (Got) then
                         Refuse_Wide_Conversion
-                          (Of_Tree, Node, Got, Ty.Pointer_Value);
+                          (Of_Tree, Node, Value, Got, Ty.Pointer_Value);
                         return;
                      elsif Got not in Ty.Integer_Name then
                         Bad.Report

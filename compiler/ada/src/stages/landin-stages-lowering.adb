@@ -261,28 +261,29 @@ package body Landin.Stages.Lowering is
       function Is_Retained (Id : Res.Declaration_Id) return Boolean
       is (Id in Module_Image_Index and then Retained (Id));
 
-      function Has_Distinct_Conversion
+      function Needs_Image_Fold
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean;
 
-      function Has_Distinct_Conversion
+      function Needs_Image_Fold
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean is
       begin
          if Node = Syn.No_Node then
             return False;
-         elsif Landin.Checking.Distinct_Conversion_Of
-           (Types.all, Of_Tree, Node) /= Landin.Checking.No_Nominal_Type
+         elsif Ty.Is_Wide (Landin.Checking.Type_Of (Types.all, Of_Tree, Node))
+           or else Landin.Checking.Distinct_Conversion_Of
+             (Types.all, Of_Tree, Node) /= Landin.Checking.No_Nominal_Type
          then
             return True;
          end if;
          for Position in 1 .. Syn.Slot_Count (Of_Tree, Node) loop
-            if Has_Distinct_Conversion
+            if Needs_Image_Fold
               (Of_Tree, Syn.Slot (Of_Tree, Node, Position))
             then
                return True;
             end if;
          end loop;
          return False;
-      end Has_Distinct_Conversion;
+      end Needs_Image_Fold;
 
       function Tree_For (Id : Landin.Source.Source_Id)
         return not null access constant Syn.Tree
@@ -4866,12 +4867,21 @@ package body Landin.Stages.Lowering is
                     and then Landin.Targets.Levels.Multiplies_Lanes
                       (Level, Natural (Ty.Width (Element, Facts)) / 8)));
 
+      function Operand_Type
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Ty.Type_Kind
+        is (if Type_At (Of_Tree, Node) = Ty.Aggregate
+            then Distinct_Scalar_Base (Of_Tree, Node)
+            else Source_Type (Of_Tree, Node));
+
       function Computes_Wide
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean
-        is (Ty.Is_Wide (Source_Type (Of_Tree, Node))
+        is (Ty.Is_Wide (Operand_Type (Of_Tree, Node))
             and then (Syn.Kind (Of_Tree, Node) in Syn.Integer_Literal
               | Syn.Negation | Syn.Complement | Syn.Multiply .. Syn.Bitwise_Or
-              or else Ty.Is_Wide (Conversion_Scalar (Of_Tree, Node))));
+              or else (Ty.Is_Wide (Conversion_Scalar (Of_Tree, Node))
+                and then Landin.Checking.Distinct_Conversion_Of
+                  (Types.all, Of_Tree, Node)
+                    = Landin.Checking.No_Nominal_Type)));
 
       function Compute_Wide
         (Of_Tree : Syn.Tree;
@@ -4894,8 +4904,8 @@ package body Landin.Stages.Lowering is
            Kind in Syn.Assignment | Syn.Increment | Syn.Decrement;
          Target : constant Ty.Scalar_Name :=
            (if Updating
-            then Source_Type (Of_Tree, Syn.Target_Of (Of_Tree, Node))
-            else Source_Type (Of_Tree, Node));
+            then Operand_Type (Of_Tree, Syn.Target_Of (Of_Tree, Node))
+            else Operand_Type (Of_Tree, Node));
          Source : Ty.Scalar_Name := Target;
          Left, Right, Answer : Wide_Value;
          Op : IR.Opcode;
@@ -4921,7 +4931,23 @@ package body Landin.Stages.Lowering is
          function Snapshot (Operand : Syn.Node_Id) return IR.Slot_Id is
             Slot : constant IR.Slot_Id := Shaped_Temporary (Wide_Shape, Site);
          begin
-            Lower_Stored_Expression (Of_Tree, Operand, Scope, Slot);
+            if Type_At (Of_Tree, Operand) = Ty.Aggregate then
+               declare
+                  Wrapper : constant IR.Slot_Id :=
+                    Add_Value_Temporary (Of_Tree, Operand);
+               begin
+                  Lower_Stored_Expression (Of_Tree, Operand, Scope, Wrapper);
+                  if Current /= IR.No_Block then
+                     IR.Emit_Array_Copy
+                       (Unit.all, Filling,
+                        (Kind => IR.Frame_Slot, Slot => Wrapper),
+                        (Kind => IR.Frame_Slot, Slot => Slot), Site,
+                        Source_Field => 1);
+                  end if;
+               end;
+            else
+               Lower_Stored_Expression (Of_Tree, Operand, Scope, Slot);
+            end if;
             return Slot;
          end Snapshot;
 
@@ -4997,7 +5023,8 @@ package body Landin.Stages.Lowering is
                              (Syn.Assignment_Operation (Of_Tree, Node)));
                else
                   Op := Opcode_For (Kind);
-                  Source := Source_Type (Of_Tree, Syn.Left_Of (Of_Tree, Node));
+                  Source := Operand_Type
+                    (Of_Tree, Syn.Left_Of (Of_Tree, Node));
                   Saved := Snapshot (Syn.Left_Of (Of_Tree, Node));
                   if Current = IR.No_Block then
                      return IR.No_Value;
@@ -5121,6 +5148,46 @@ package body Landin.Stages.Lowering is
            Vector_Shape (Shape)
            and then (Fused or else Lane_Supported (Child.Element, Operation));
 
+         --  A lifted wide operator works on the two words below each
+         --  computed index. Broadcast operands already occupy one pair.
+         procedure Wide_Element
+           (Index : in out IR.Value_Id; Cursor : IR.Slot_Id);
+
+         procedure Wide_Element
+           (Index : in out IR.Value_Id; Cursor : IR.Slot_Id) is
+            Element : constant Ty.Scalar_Name :=
+              Landin.Checking.Array_Element_Shape
+                (Types.all, Of_Tree,
+                 (if Updating then Syn.Target_Of (Of_Tree, Node)
+                  else Node)).Element;
+            function Path (Which : Positive) return IR.Path_Step_Array
+              is ([1 => (Field => IR.Part_Position (Which), Case_Index => 0)]);
+            function Read (Position, Which : Positive) return IR.Value_Id
+              is (if Arrays (Position) then IR.Emit_Load_Slot_Element
+                    (Unit.all, Filling, Snapshots (Position), Index, Ty.U64,
+                     Site, Below => Path (Which))
+                  else IR.Emit_Load_Slot_Field
+                    (Unit.all, Filling, Snapshots (Position),
+                     IR.Part_Position (Which), Ty.U64, Site));
+            function Read (Position : Positive) return Wide_Value
+              is ((Read (Position, Low_Index), Read (Position, High_Index)));
+            Left : constant Wide_Value := Read (1);
+            Right : constant Wide_Value :=
+              (if Unary then (others => <>) else Read (2));
+            Value : constant Wide_Value :=
+              Operate (Unit, Filling, Current, Scope, Site, Operation,
+                       Left, Right, Element, Element);
+         begin
+            --  A division finished in a new block.
+            Index := IR.Emit_Load (Unit.all, Filling, Cursor, Site);
+            IR.Emit_Store_Slot_Element
+              (Unit.all, Filling, Answer.Place.Slot, Index, Value.Lo, Site,
+               Below => Path (Low_Index));
+            IR.Emit_Store_Slot_Element
+              (Unit.all, Filling, Answer.Place.Slot, Index, Value.Hi, Site,
+               Below => Path (High_Index));
+         end Wide_Element;
+
          function Same_Root (Left, Right : IR.Storage) return Boolean is
            (Left.Kind = Right.Kind
             and then (case Left.Kind is
@@ -5140,8 +5207,9 @@ package body Landin.Stages.Lowering is
                   else Syn.Right_Of (Of_Tree, Node));
             begin
                Arrays (Position) :=
-                 Type_At (Of_Tree, Operand) = Ty.Fixed_Array;
-               if Arrays (Position) and then Stable_Operands
+                 Source_Type (Of_Tree, Operand) = Ty.Fixed_Array;
+               if Child.Kind = IR.Scalar_Field_Shape
+                 and then Arrays (Position) and then Stable_Operands
                  and then Unpacked_Destination
                then
                   Sources (Position) :=
@@ -5259,58 +5327,62 @@ package body Landin.Stages.Lowering is
                end;
                Open (Body_Block);
                declare
-                  Index : constant IR.Value_Id :=
+                  Index : IR.Value_Id :=
                     IR.Emit_Load (Unit.all, Filling, Cursor, Site);
                   Values : array (1 .. Count) of IR.Value_Id;
                   Value, One, Next : IR.Value_Id;
                begin
-                  for Position in Values'Range loop
-                     Values (Position) :=
-                       (if Borrowed (Position)
-                          and then Sources (Position).Place.Kind
-                            = IR.Module_Datum
-                        then IR.Emit_Load_Element
+                  if Child.Kind = IR.Array_Field_Shape then
+                     Wide_Element (Index, Cursor);
+                  else
+                     for Position in Values'Range loop
+                        Values (Position) :=
+                          (if Borrowed (Position)
+                             and then Sources (Position).Place.Kind
+                               = IR.Module_Datum
+                           then IR.Emit_Load_Element
+                             (Unit.all, Filling,
+                              Sources (Position).Place.Datum,
+                              Index, Child.Element, Site)
+                           elsif Borrowed (Position)
+                           then IR.Emit_Load_Slot_Element
+                             (Unit.all, Filling,
+                              Sources (Position).Place.Slot,
+                              Index, Child.Element, Site)
+                           elsif Arrays (Position)
+                           then IR.Emit_Load_Slot_Element
+                             (Unit.all, Filling, Snapshots (Position),
+                              Index, Child.Element, Site)
+                           else IR.Emit_Load
+                             (Unit.all, Filling, Snapshots (Position), Site));
+                     end loop;
+                     Value :=
+                       (if Unary then IR.Emit_Unary
+                          (Unit.all, Filling, IR.Negation,
+                           Values (1), Child.Element, Site)
+                        elsif Fused then IR.Emit_Fused_Multiply_Add
+                          (Unit.all, Filling, Values (1), Values (2),
+                           Values (Count), Child.Element, Site)
+                        else IR.Emit_Binary
                           (Unit.all, Filling,
-                           Sources (Position).Place.Datum,
-                           Index, Child.Element, Site)
-                        elsif Borrowed (Position)
-                        then IR.Emit_Load_Slot_Element
-                          (Unit.all, Filling,
-                           Sources (Position).Place.Slot,
-                           Index, Child.Element, Site)
-                        elsif Arrays (Position)
-                        then IR.Emit_Load_Slot_Element
-                          (Unit.all, Filling, Snapshots (Position),
-                           Index, Child.Element, Site)
-                        else IR.Emit_Load
-                          (Unit.all, Filling, Snapshots (Position), Site));
-                  end loop;
-                  Value :=
-                    (if Unary then IR.Emit_Unary
-                       (Unit.all, Filling, IR.Negation,
-                        Values (1), Child.Element, Site)
-                     elsif Fused then IR.Emit_Fused_Multiply_Add
-                       (Unit.all, Filling, Values (1), Values (2),
-                        Values (Count), Child.Element, Site)
-                     else IR.Emit_Binary
-                       (Unit.all, Filling,
-                        (if Updating then Update_Opcode
-                           (Syn.Assignment_Operation (Of_Tree, Node))
-                         else Opcode_For (Syn.Kind (Of_Tree, Node))),
-                        Values (1), Values (2), Child.Element, Site));
-                  case Answer.Place.Kind is
-                     when IR.Frame_Slot =>
-                        IR.Emit_Store_Slot_Element
-                          (Unit.all, Filling, Answer.Place.Slot,
-                           Index, Value, Site);
-                     when IR.Module_Datum =>
-                        IR.Emit_Store_Element
-                          (Unit.all, Filling, Answer.Place.Datum,
-                           Index, Value, Site);
-                     when IR.Runtime_Address =>
-                        raise Landin.Compiler_Defect with
-                          "array arithmetic answer is not direct storage";
-                  end case;
+                           (if Updating then Update_Opcode
+                              (Syn.Assignment_Operation (Of_Tree, Node))
+                            else Opcode_For (Syn.Kind (Of_Tree, Node))),
+                           Values (1), Values (2), Child.Element, Site));
+                     case Answer.Place.Kind is
+                        when IR.Frame_Slot =>
+                           IR.Emit_Store_Slot_Element
+                             (Unit.all, Filling, Answer.Place.Slot,
+                              Index, Value, Site);
+                        when IR.Module_Datum =>
+                           IR.Emit_Store_Element
+                             (Unit.all, Filling, Answer.Place.Datum,
+                              Index, Value, Site);
+                        when IR.Runtime_Address =>
+                           raise Landin.Compiler_Defect with
+                             "array arithmetic answer is not direct storage";
+                     end case;
+                  end if;
                   One := IR.Emit_Number
                     (Unit.all, Filling, Ty.Usize, 1, False, Site);
                   Next := IR.Emit_Binary
@@ -5337,7 +5409,10 @@ package body Landin.Stages.Lowering is
          Kind : constant Syn.Node_Kind := Syn.Kind (Of_Tree, Node);
       begin
          if Computes_Wide (Of_Tree, Node) then
-            Write_Wide (Of_Tree, Node, Scope, Destination);
+            Write_Wide
+              (Of_Tree, Node, Scope,
+               (if Shape.Kind = IR.Aggregate_Field_Shape
+                then Child_Place (Destination, 1) else Destination));
          elsif Kind in Syn.Bitwise_And | Syn.Bitwise_Xor | Syn.Bitwise_Or
                      | Syn.Complement
            and then Distinct_Scalar_Base (Of_Tree, Node) in Ty.Scalar_Name
@@ -6340,8 +6415,8 @@ package body Landin.Stages.Lowering is
          pragma Unreferenced (Ignored);
       begin
          if Computes_Wide (Of_Tree, Node) then
-            Write_Wide
-              (Of_Tree, Node, Scope,
+            Write_Shaped_Value
+              (Of_Tree, Node, Scope, Neutral_Value_Shape (Of_Tree, Node),
                Stored_At ((Kind => IR.Frame_Slot, Slot => Destination),
                           Destination_Field, Destination_Path));
             return;
@@ -10429,7 +10504,7 @@ package body Landin.Stages.Lowering is
       begin
          if (Syn.Kind (Of_Tree, Node) in Syn.Equal_To .. Syn.Greater_Or_Equal
              and then Ty.Is_Wide
-               (Source_Type (Of_Tree, Syn.Left_Of (Of_Tree, Node))))
+               (Operand_Type (Of_Tree, Syn.Left_Of (Of_Tree, Node))))
            or else (Conversion_Scalar (Of_Tree, Node) in Ty.Scalar_Name
              and then Ty.Is_Wide
                (Source_Type (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1))))
@@ -15856,6 +15931,20 @@ package body Landin.Stages.Lowering is
                      end;
                   elsif Syn.Assignment_Operation (Of_Tree, Stmt)
                        /= Landin.Tokens.Plain_Assignment
+                    and then Ty.Is_Wide (Distinct_Scalar_Base
+                      (Of_Tree, Syn.Target_Of (Of_Tree, Stmt)))
+                  then
+                     declare
+                        Reached : constant Stored_Place := Lower_Stored_Place
+                          (Of_Tree, Syn.Target_Of (Of_Tree, Stmt), Scope);
+                     begin
+                        if Current /= IR.No_Block then
+                           Write_Wide
+                             (Of_Tree, Stmt, Scope, Child_Place (Reached, 1));
+                        end if;
+                     end;
+                  elsif Syn.Assignment_Operation (Of_Tree, Stmt)
+                       /= Landin.Tokens.Plain_Assignment
                     and then Distinct_Scalar_Base
                       (Of_Tree, Syn.Target_Of (Of_Tree, Stmt))
                         in Ty.Scalar_Name
@@ -20519,6 +20608,29 @@ package body Landin.Stages.Lowering is
             Known := Known and then not Overflowed;
          end Fold_Constant;
 
+         function Wide_Image
+           (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Ty.Folded_Array;
+
+         function Wide_Image
+           (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Ty.Folded_Array
+         is
+            use type Ty.Pattern;
+            Held : Ty.Integer_Value;
+            Known, Overflowed : Boolean;
+            Bits : Ty.Pattern;
+            Words : Ty.Folded_Array (1 .. 2);
+         begin
+            Folder.Fold_Wide (Of_Tree, Node, 0, Held, Known, Overflowed);
+            if not Known or else Overflowed then
+               raise Landin.Compiler_Defect with
+                 "a checked wide initializer did not fold";
+            end if;
+            Bits := (if Held.Negative then -Held.Absolute else Held.Absolute);
+            Words (Low_Index) := Ty.Folded (Bits mod 2 ** 64);
+            Words (High_Index) := Ty.Folded (Bits / 2 ** 64);
+            return Words;
+         end Wide_Image;
+
          procedure Set_Image_From_Literal
            (Id      : Res.Declaration_Id;
             Of_Tree : Syn.Tree;
@@ -21343,6 +21455,18 @@ package body Landin.Stages.Lowering is
                   return;
                end if;
 
+               if Ty.Is_Wide (Source_Type (Of_Tree, Given))
+                 or else Ty.Is_Wide (Distinct_Scalar_Base (Of_Tree, Given))
+               then
+                  Image.Form := IR.Finite;
+                  Image.Count := 2;
+                  Put (Position, Image);
+                  for Word of Wide_Image (Of_Tree, Given) loop
+                     Elements.Append (Word);
+                  end loop;
+                  return;
+               end if;
+
                if IR.Array_Element_Is_Aggregate (Unit.all, Shape)
                  and then Syn.Kind (Of_Tree, Given)
                    in Syn.Array_Literal | Syn.Array_Repetition
@@ -21951,7 +22075,7 @@ package body Landin.Stages.Lowering is
             function Needs_Recursive_Image return Boolean is
             begin
                if Has_Recursive_Value (Literal)
-                 or else Has_Distinct_Conversion (Of_Tree, Literal)
+                 or else Needs_Image_Fold (Of_Tree, Literal)
                then
                   return True;
                end if;
@@ -22926,27 +23050,10 @@ package body Landin.Stages.Lowering is
                  and then Syn.Kind (Their_Tree.all, Value)
                    not in Syn.Zeroed_Literal | Syn.Uninit_Literal
                then
-                  declare
-                     use type Ty.Pattern;
-                     Held : Ty.Integer_Value;
-                     Known, Overflowed : Boolean;
-                     Bits : Ty.Pattern;
-                     Words : Ty.Folded_Array (1 .. 2);
-                  begin
-                     Folder.Fold_Wide
-                       (Their_Tree.all, Value, 0, Held, Known, Overflowed);
-                     if not Known or else Overflowed then
-                        raise Landin.Compiler_Defect with
-                          "a checked wide initializer did not fold";
-                     end if;
-                     Bits := (if Held.Negative then -Held.Absolute
-                              else Held.Absolute);
-                     Words (Low_Index) := Ty.Folded (Bits mod 2 ** 64);
-                     Words (High_Index) := Ty.Folded (Bits / 2 ** 64);
-                     IR.Set_Array_Image
-                       (Unit.all, IR.Item_For (Unit.all, Id), Words);
-                     Made (Id) := True;
-                  end;
+                  IR.Set_Array_Image
+                    (Unit.all, IR.Item_For (Unit.all, Id),
+                     Wide_Image (Their_Tree.all, Value));
+                  Made (Id) := True;
                end if;
                Where (Id) := Resolved;
                return;
@@ -22955,7 +23062,7 @@ package body Landin.Stages.Lowering is
             if Landin.Checking.Type_Of (Types.all, Id)
               in Ty.Scalar_Name | Ty.Atom_Value | Ty.Pointer_Value
               and then Landin.Checking.Type_Of (Types.all, Id) /= Ty.Bool
-              and then Has_Distinct_Conversion (Their_Tree.all, Value)
+              and then Needs_Image_Fold (Their_Tree.all, Value)
               and then not Is_C_String_Value (Their_Tree.all, Value)
             then
                Fold_Constant
