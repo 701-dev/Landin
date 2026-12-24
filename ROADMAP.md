@@ -4129,7 +4129,7 @@ module results and storage conversions. Candidate gate run 51529359848 passed.
 
 ### R34.40 — Fixed point and decimal
 
-Status: planned
+Status: active
 Depends on: R34.20
 
 Implement fixed-point and decimal arithmetic with explicit scales,
