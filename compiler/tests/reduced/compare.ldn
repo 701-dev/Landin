@@ -1,0 +1,26 @@
+import numeric/reduced
+linker.library("reduced_oracle")
+
+extern(c) binary16: (x: f32) -> (word: u16)
+extern(c) bfloat16: (x: f32) -> (word: u16)
+
+-- The shared values are exact in f32. Check the midpoint and both
+-- adjacent values around one, both tie directions and gradual underflow.
+mut halves: [10]f32 = [
+    0x1.001ffep0, 0x1.002p0, 0x1.002002p0, 0x1.006p0,
+    0x1.0p-24, -0x1.0p-25, 0x1.8p-24, f32.nan, -f32.nan, -0.0]
+mut bfloats: [10]f32 = [
+    0x1.00fffep0, 0x1.01p0, 0x1.010002p0, 0x1.03p0,
+    0x1.0p-133, -0x1.0p-134, 0x1.8p-133, f32.nan, -f32.nan, -0.0]
+
+public main: () -> (code: i32) =
+    for i in usize(0)..<10 do
+        a := halves[i]
+        b := bfloats[i]
+        code = i32(i) + 1
+        return when binary16(a) <> u16(reduced.half(f64(a)))
+        code += 10
+        return when bfloat16(b) <> u16(reduced.bfloat(f64(b)))
+    end for
+    code = 0
+end main

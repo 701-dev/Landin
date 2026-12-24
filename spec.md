@@ -775,7 +775,7 @@ contextual IEEE format. A finite spelling that would round to infinity is refuse
 rather than silently becoming the named special value [0240]. The named values
 `f32.infinity`, `f64.infinity`, `f32.nan` and `f64.nan` have the type written before
 the dot. Named and folded arithmetic NaNs are canonical positive quiet NaNs.
-Targets choose runtime arithmetic NaN bits. Unary minus flips only the sign. With no
+Targets choose arithmetic NaN bits at runtime. Unary minus flips the sign. With no
 surrounding context, the first written answer of a control expression supplies its
 scalar type, fixed-array element and extent, or nominal aggregate body; every other
 answer must have that same complete shape. An untyped numeric first answer of an `if`
@@ -798,9 +798,9 @@ nested signature parts. A literal whose value the type does not hold is refused
 value that check reads, which is what makes 'i8 = -128' the smallest i8 rather than
 128 refused and then negated. Nothing else is folded: 'u8 = 200 + 100' is two literals
 a u8 holds and a sum it does not, which traps [0300] rather than being refused here.
-This literal-range rule does not suppress [1975]'s separate refusal of a known null
-pointer construction, whose closed expression is folded before testing its
-target-width value.
+Separately, [1975] refuses a known null after folding at target width. Direct
+calls to `numeric/reduced` functions `half` and `bfloat` refuse known finite
+values rounding to infinity. Otherwise finite overflow there traps.
 
 Decisions: D161, D162, D164, D167, D181, D219, D243, D419, D6303, D7679. Diagnostics: L0300.
 

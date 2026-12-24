@@ -5813,7 +5813,8 @@ end add
 For bfloat16 use `reduced.widen_b` and `reduced.bfloat`. Both narrowing
 routines take `f64`, so pass a double directly. Rounding to `f32` first
 can change which side of a tie it falls on. Ties go to the even result.
-Finite overflow traps at magnitude 65520 for binary16 or `0x1.ffp127`
+Direct calls reject known finite overflow. Other finite overflows trap
+at magnitude 65520 for binary16 or `0x1.ffp127`
 for bfloat16. Zeros keep their signs and infinities stay infinite.
 
 For a module constant, write the bits, for example

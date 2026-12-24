@@ -487,7 +487,8 @@ and payload.
 For two-byte storage, import `numeric/reduced`. Widen before doing arithmetic,
 then round once when you store the result. For example, with two values of
 type `reduced.f16`, write `reduced.half(f64(reduced.widen(a) + reduced.widen(b)))`.
-Use `reduced.widen_b` and `reduced.bfloat` for `reduced.bf16`.
+Use `reduced.widen_b` and `reduced.bfloat` for `reduced.bf16`. Direct calls
+reject known finite overflow. Other finite overflows trap.
 
 ### [0250] Character literals
 
