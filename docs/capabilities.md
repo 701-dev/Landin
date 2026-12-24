@@ -344,6 +344,10 @@ what each selects.
   sum, can still divide several steps at once on x86-64. In spectral-norm
   the compiler packs the divisors in pairs, divides and multiplies on
   lanes, then adds the products in their original order (D6160).
+- For partial vectors, `core/mem` takes an `[n]bool` mask alongside the
+  fixed array. `load_masked` zeroes inactive lanes and `store_masked`
+  leaves them untouched. Both check every active index before transfer.
+  `reduce_each` folds all lanes from a caller-supplied seed in index order.
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).

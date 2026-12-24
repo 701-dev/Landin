@@ -537,6 +537,8 @@ Memory providers and typed storage: the foundation for allocation, initialized p
 | `mem.equal_constant_time(a, b)` | Compare every byte when the public lengths agree. Different lengths return false. |
 | `mem.copy`, `mem.fill`, `mem.find` | Copy, set and search byte blocks. |
 | `mem.load_each`, `mem.store_each` | Read `n` elements of a slice from an index as one `[n]item` array, and write one back. |
+| `mem.load_masked`, `mem.store_masked` | Read or write just the lanes selected by an `[n]bool` mask. |
+| `mem.reduce_each` | Combine a seed with each lane in order. |
 | `mem.vector_bytes` | How many bytes of an array one vector register holds at the level the program is built for. |
 
 Supply storage explicitly, through `allocator` evidence. A provider is a
@@ -592,6 +594,21 @@ target they are the loops they mean. `--option=library_kernels=false`
 builds them, and every kernel the library writes for the level, such as
 `numeric/dense`'s product, from their element-by-element Landin form, with
 the same results.
+
+For the last two samples of a four-lane block, pass
+`[true, true, false, false]` to `load_masked`. The first two lanes
+come from `source[at]` and `source[at + 1]`. The others are zero, even
+if the slice ends there. The element type must be `zeroable`. A store
+with the same mask leaves the last two positions untouched. Both calls
+need only element alignment and report `mem.out_of_bounds` if any
+selected index lies outside the slice. The store checks them all before
+writing. An all-false mask accesses nothing, even on an empty slice.
+
+`reduce_each` visits **every** lane, including any zeros from a masked
+load. It calls `combine(seed, value[0])`, then combines that result with
+`value[1]`, and so on. This preserves intermediate integer checks and
+floating-point rounding. The [image and audio example](../compiler/tests/fixtures/runtime/vector-masked/main.ldn)
+compares masked tails with scalar loops and shows why the seed goes first.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-mem/main.ldn)
 
