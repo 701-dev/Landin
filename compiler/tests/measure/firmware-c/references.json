@@ -1,0 +1,115 @@
+{
+ "schema": 1,
+ "comment": "Each reference library of scripts/firmware_c.py: its pinned archive by URL and SHA-256, the directory it unpacks to, the sources compiled into its static archive and the include directories and definitions they and the C driver are compiled with. Nothing of an archive is committed.",
+ "references": {
+  "monocypher": {
+   "version": "4.0.2",
+   "url": "https://monocypher.org/download/monocypher-4.0.2.tar.gz",
+   "file": "monocypher-4.0.2.tar.gz",
+   "sha256": "38d07179738c0c90677dba3ceb7a7b8496bcfea758ba1a53e803fed30ae0879c",
+   "root": "monocypher-4.0.2",
+   "sources": [
+    "src/monocypher.c",
+    "src/optional/monocypher-ed25519.c"
+   ],
+   "include": [
+    "src",
+    "src/optional"
+   ],
+   "licence": "BSD-2-Clause or CC0-1.0"
+  },
+  "bearssl": {
+   "version": "0.6",
+   "url": "https://bearssl.org/bearssl-0.6.tar.gz",
+   "file": "bearssl-0.6.tar.gz",
+   "sha256": "6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14",
+   "root": "bearssl-0.6",
+   "sources": [
+    "src/*/*.c"
+   ],
+   "include": [
+    "inc",
+    "src"
+   ],
+   "licence": "MIT"
+  },
+  "cjson": {
+   "version": "1.7.18",
+   "url": "https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.18.tar.gz",
+   "file": "cJSON-1.7.18.tar.gz",
+   "sha256": "3aa806844a03442c00769b83e99970be70fbef03735ff898f4811dd03b9f5ee5",
+   "root": "cJSON-1.7.18",
+   "sources": [
+    "cJSON.c"
+   ],
+   "include": [
+    "."
+   ],
+   "licence": "MIT"
+  },
+  "nanopb": {
+   "version": "0.4.9.1",
+   "url": "https://github.com/nanopb/nanopb/archive/refs/tags/0.4.9.1.tar.gz",
+   "file": "nanopb-0.4.9.1.tar.gz",
+   "sha256": "4575944a468718ef25f05eb01d994364650b581563089a9841986bb1e460eac3",
+   "root": "nanopb-0.4.9.1",
+   "sources": [
+    "pb_common.c",
+    "pb_decode.c",
+    "pb_encode.c"
+   ],
+   "include": [
+    "."
+   ],
+   "licence": "Zlib"
+  },
+  "miniz": {
+   "version": "3.0.2",
+   "url": "https://github.com/richgel999/miniz/archive/refs/tags/3.0.2.tar.gz",
+   "file": "miniz-3.0.2.tar.gz",
+   "sha256": "c4b4c25a4eb81883448ff8924e6dba95c800094a198dc9ce66a292ac2ef8e018",
+   "root": "miniz-3.0.2",
+   "sources": [
+    "miniz_tinfl.c"
+   ],
+   "include": [
+    "."
+   ],
+   "defines": [
+    "MINIZ_NO_STDIO",
+    "MINIZ_NO_TIME",
+    "MINIZ_NO_MALLOC"
+   ],
+   "licence": "MIT"
+  },
+  "uzlib": {
+   "version": "2.9.5",
+   "url": "https://github.com/pfalcon/uzlib/archive/refs/tags/v2.9.5.tar.gz",
+   "file": "uzlib-2.9.5.tar.gz",
+   "sha256": "ba333343837d1daf7a0d4d253a8a6a614dedf1569712e0183201ea4a677551d6",
+   "root": "uzlib-2.9.5",
+   "sources": [
+    "src/tinflate.c",
+    "src/tinfzlib.c",
+    "src/adler32.c",
+    "src/crc32.c"
+   ],
+   "include": [
+    "src"
+   ],
+   "licence": "Zlib"
+  },
+  "qoi": {
+   "version": "ffb2d2cb74a1 (2026-09-27)",
+   "url": "https://github.com/phoboslab/qoi/archive/ffb2d2cb74a1de60819b21b939f7209aa53e91c1.tar.gz",
+   "file": "qoi-ffb2d2cb74a1.tar.gz",
+   "sha256": "3f1b2df41d4fecdc25a18c2f6a2add3182601a2182245d67da6aeb575e3a7724",
+   "root": "qoi-ffb2d2cb74a1de60819b21b939f7209aa53e91c1",
+   "sources": [],
+   "include": [
+    "."
+   ],
+   "licence": "MIT"
+  }
+ }
+}

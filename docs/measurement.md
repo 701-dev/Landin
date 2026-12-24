@@ -528,6 +528,40 @@ built with `-O2 -march=native` and held to one thread (D4059); D6917
 names the wire and crypto parts' references, with portable C libraries
 beside accelerated ones for crypto.
 
+The numerics part, selected with `--part numerics`, measures R34's
+machine numbers against C written with GCC's built-in types:
+`u128` and `i128` products, quotients by 64- and 128-bit divisors,
+remainders and a carried sum against `unsigned __int128` and `__int128`;
+`numeric/reduced`'s conversions between `f32` and `f16` or `bf16` against
+`_Float16` and `__bf16`, on normal values and on mixed sets that include
+ties, subnormals, NaNs and infinities; `core/mem`'s masked image and audio
+kernels with `reduce_each` against plain loops at 4,117, 65,557 and
+1,048,597 elements; and `core/view`'s transpose copy, crop and reversed
+read of a 1024 by 1024 `f64` matrix against a C loop over a raw pointer
+with strides read from volatile storage. A part's `variants` build the same
+reference again: `clang` uses the environment's Clang and `o3` adds `-O3`.
+The Clang build leaves out the reduced conversions, which it is never
+asked for, because Clang 19 on arm64 with SVE stops in instruction
+selection on the vectorised bfloat16 narrowing loop.
+An operation's `second_reference` may list several references, each naming
+the variant that answers `OP@NAME`. `u128-multiply-wide-u64` uses the data
+part's `bits-multiply-wide-u64` inputs and, at its small size of one rep,
+returns the same checksum.
+Each `view-` operation has a `slice-` counterpart that runs the same loop
+over the plain slice. An operation's `against` names another operation in
+its part, and the report's "Landin against Landin" table gives the Landin
+time ratio. This yields the `u128`-over-`core/bits` multiple and the
+overhead of each view relative to its slice.
+
+Each rep changes its inputs by mixing in the rep number, changing a level
+or gain, or alternating between two inputs. Before the next rep writes, it
+reads back everything it wrote. A narrowed or widened NaN is
+folded as the canonical quiet NaN. `numeric/reduced` canonicalizes NaNs,
+while C keeps their payloads. The C reference is built with
+`-ffp-contract=off`. Its program lives under
+`compiler/tests/measure/library/runtime/`, outside the gate's fixture tree,
+so no baseline holds it.
+
 The native comparison reports compression, Unicode scripts, X.509, TLS
 and SQL separately so their ratios leave the earlier means unchanged.
 Select them with `--part wire`, `--part text`, `--part crypto` or
@@ -537,6 +571,34 @@ The point and scan setup includes populating the table. The SQL driver
 lives under `compiler/tests/measure/library/runtime/` because the other
 hosted targets need no SQLite installation.
 
+The corpora part, `--part corpora`, times `core/compress` on three files
+of the Silesia corpus: `dickens` (English prose), `xml` and `x-ray` (a
+16-bit medical image). The files carry no licence that lets the
+repository hold them. `corpora.json` therefore pins each by URL and
+SHA-256, and the run fetches it into the input cache, decompresses it
+from bzip2 and checks the result's SHA-256. Each program takes the files
+by path after `OP REPS`, so this part has no `all` and no workload. Its
+fixture lives beside the SQL driver's, under
+`compiler/tests/measure/library/runtime/`. With no argument it runs over
+8 KiB of words made in the program. Each `inflate-` operation decodes the
+raw DEFLATE stream that Python's zlib makes of the file at level 6, the
+default most streams are written at. The run writes this stream and
+records its length and SHA-256. zlib is the primary reference. zlib-ng
+and libdeflate, both dispatching to the CPU's kernels, and miniz's
+`tinfl` are further references, named `OP@zlibng`, `OP@libdeflate` and
+`OP@miniz`. Each `deflate-` operation encodes the file with fixed Huffman
+codes, against zlib's level 1 with `Z_FIXED` and miniz's `tdefl` at
+level 1 with `MZ_FIXED`. An encoding's checksum folds each rep's
+encoded length, which differs between encoders by design, so its
+results are not compared. After the last rep, and in `OP 0` after the
+one encoding made before the reps, zlib decodes the output to the file,
+or Landin's decoder for Landin. A decoding operation folds the decoded
+length and every 4096th byte, which must agree. After the last rep the
+decoder it names decodes the whole stream once more and checks every
+byte against the file. A program whose check fails exits nonzero, which
+fails the run. The run records each file's encoded length under
+Landin's fixed codes and under every reference and level.
+
 The wire run records the log's compressed length for Landin, zlib at
 level 1 with fixed codes and zlib's default. Separate native programs
 round-trip the same message through Landin and static miniz. The text
@@ -544,6 +606,57 @@ run builds the same ASCII pattern with lean and default regex options.
 The hosted size lane also measures both script variants at every
 level and profile. The sizes include the whole linked programs. Their differences include
 any code and tables the options bring in.
+
+The images part, `--part images`, times `core/qoi`, `core/png` and
+`core/jpeg` within what they accept: QOI whole, 8-bit non-interlaced
+gray, RGB and RGBA PNG, and baseline JPEG, decoded at 4:4:4 and 4:2:0 and
+encoded at 4:4:4. The inputs are four photographs of the Kodak suite.
+They are not in the repository: `images.json` pins each by URL and
+SHA-256, and also pins the SHA-256 of its decoded 8-bit RGB pixels. The
+run fetches them into the input cache. The reference program's `prepare`
+command then makes each operation's inputs with libjpeg-turbo's SIMD
+off: a gray image (BT.601 luma), an RGBA image whose alpha falls in steps
+from the centre, qoi.h's QOI and libpng's default PNG of each, and
+libjpeg-turbo's quality 90 JPEGs at 4:4:4 and 4:2:0 with their accurate
+integer (`JDCT_ISLOW`) decodings. The run records every made file's
+SHA-256, so two hosts can be shown to have timed the same inputs. An
+operation's `files` name the inputs it takes, one group an image, after
+`OP REPS`; the part has no `all` and no workload, and its fixture lives
+beside the SQL driver's. Each rep converts all four images. Before the
+reps, each program converts them once, so `OP 0` reads and checks as
+`OP R` does.
+
+After the last rep, each program checks that rep's whole output. QOI and
+PNG decoding must give the pixel file exactly. QOI encoding must equal
+qoi.h's file byte for byte and decode back. PNG encoding must decode back
+exactly, by libpng, or by `core/png` for Landin. JPEG decoding must lie
+within PSNR 40 dB (a mean squared error of at most 6.502) of
+libjpeg-turbo's `JDCT_ISLOW` decoding: the one with chroma replicated,
+which is what `core/jpeg` does, or for stb_image the smooth one. JPEG
+encoding must decode back within PSNR 40 dB of its input. A failed check
+exits nonzero, which fails the run. QOI and PNG decoding and QOI
+encoding fold every rep's output into a checksum that must agree. JPEG
+decoding prints the largest error, which the comparison `bound 6502`
+holds on both sides. PNG and JPEG encoding print the bytes written, which
+differ by design and are not compared; each encoder's output must pass
+its round trip instead. These three also print a line `OP-checksum`
+with the checksum over every rep's output, so every rep's work is
+observed. Before the last rep each program overwrites every output
+buffer, so the check reads only what that rep wrote.
+
+qoi.h is QOI's reference. libspng is the primary PNG reference, with
+libpng and stb_image or stb_image_write as `OP@libpng` and `OP@stb`. PNG
+encoding asks each for what `core/png` writes: filter none and zlib level
+1 with fixed codes (`Z_FIXED`). stb_image_write has no fixed-code switch,
+so it uses its own deflate at level 1. libjpeg-turbo is the primary JPEG
+reference with its SIMD off, through `JSIMD_FORCENONE=1`, the run-time
+form of `-DWITH_SIMD=0`. It decodes with `JDCT_ISLOW` and chroma
+replicated, as `core/jpeg` does. `OP@simd` is the same library on the
+CPU's kernels. `OP@stb` is stb_image, with smooth upsampling and its SSE2
+or NEON kernels, or stb_image_write at quality 100. JPEG encoding gives
+libjpeg-turbo `core/jpeg`'s uniform quantizer of 2 in both tables at
+4:4:4, with the standard Huffman tables. Every reference comes from
+nixpkgs at `flake.lock`'s revision.
 
 The TLS and X.509 comparisons build portable and dispatched wolfSSL as
 separate executables, plus OpenSSL. Use `--wolfssl-flake PATH` to test a
@@ -586,6 +699,45 @@ block every rep reuses, is spread over R in these as in the time (D5380).
 `--no-calls` leaves strace out; strace is the host's, or nixpkgs' where the
 host has none.
 
+The regex part, `--part regex`, times `strings/regex` against the Rust
+`regex` crate, whose syntax and leftmost-first meaning it follows, so
+the crate is its primary reference. `regex.rs` is built by cargo with
+nixpkgs' rustc and cargo, at opt-level 3 with one codegen unit and
+`-C target-cpu=native`, from the pinned `regex.lock`: `--locked` refuses
+any other crate, and cargo checks each crate's checksum against the lock.
+The crates come from crates.io into the input cache, or from that cache
+alone when `CARGO_NET_OFFLINE=true`. RE2, PCRE2 with its JIT off and PCRE2
+with its JIT on answer the same operations from `regex.cc` as `OP@re2`,
+`OP@pcre2` and `OP@pcre2-jit`. The interpreter is the fair comparison of
+one matcher with another, and the JIT is the ceiling. The part's
+geometric mean is Landin's against Rust's alone. It has the text part's
+seven regex operations on the same inputs, eleven of the curated rows of
+rebar, the Rust crate's own benchmark harness, with their patterns and
+Unicode settings, and a two-group capture walk of its own. The rebar rows
+are the literal and literal alternation rows in English and Russian,
+case-sensitive and not, the `all-english` and `all-russian` words, and
+`letters-ru`'s `\p{L}{8,13}`. They run on a mebibyte of English or Russian
+prose made by splitmix64, not on rebar's OpenSubtitles samples. A name
+from rebar's patterns comes up about once in 256 tokens. Rust and
+`strings/regex` take the English rows with Unicode off, `(?-u)`, as rebar
+does. RE2 has no such flag, and its `\w` and `\b` are always ASCII, so it
+runs `all-russian` as a class of letters, marks, digits and connectors.
+That class finds the same words in this text. PCRE2 takes Unicode's
+classes, `PCRE2_UCP`, for the Russian rows alone. Every program folds
+each rep's whole result. For a search that is the count of matches and
+the sums of where they begin and end; for a capture walk, each group's.
+For a replacement it is the text's length and every sixteenth byte, and
+the last rep's every byte. The four engines must agree exactly at the
+small size and at the stated one; a run checks each reference program's
+small-size lines against Landin's oracle before it times anything. The
+part's Landin program lives beside the SQL driver's, outside the gate's
+fixtures, so no size baseline moves with it. Its run also records the bytes of `regex_size.rs`, the Rust
+counterpart of the script size program, built at opt-level `s` with
+link-time optimization and `panic = "abort"`, with the crate's default
+features and with `default-features = false` and `std` alone. The Rust
+figure leaves out the C library, which the Rust program links
+dynamically.
+
 [`compiler/tests/measure/library-costs.md`](../compiler/tests/measure/library-costs.md)
 is the ranked list: each part's operations by their multiple of the
 reference's time, from a recorded run on a dedicated machine and one on
@@ -593,6 +745,85 @@ an idle arm64 workstation, kept under
 `compiler/tests/measure/library-runs/`, each cost attributed to the library's
 algorithm, data layout or blocking, R22's lane, or to the code the
 compiler emits, R16's (D4060).
+
+## Firmware against C
+
+The library comparison times hosted programs. What a library routine
+costs on a 32 KiB part, in flash and in instructions, is measured apart
+by `scripts/firmware_c.py` against the C a firmware author would link
+(D7859). Each workload in `compiler/tests/measure/firmware-c/` has two
+programs. One is a Landin program, linked with `firmware-c/entry.ldn`
+and built at `size/auto`. The other is a C driver, `c/NAME.c`, linked
+with the C side's own startup (`c/start-arm.S` or `c/start-rv32.S`) and
+one reference library. Both programs compute the same thing from the
+same inputs. Each returns 42 when every call reported success and
+leaves `bench_digest`, the FNV-1a hash of its output.
+
+| tier | workloads | C reference |
+|---|---|---|
+| T2 crypto | `x25519`, `ed25519-sign`, `ed25519-verify`, `chacha-poly` | Monocypher 4.0.2 |
+| T2 crypto | `sha256`, `aes-gcm` | BearSSL 0.6, `br_sha256`, `aes_ct` with `ghash_ctmul32` |
+| T1 compression | `inflate` | miniz 3.0.2's `tinfl`, uzlib 2.9.5 |
+| T5 images | `qoi-decode` | `qoi.h` |
+| T3 interchange | `json-validate`, `json-read` | cJSON 1.7.18 |
+| T3 interchange | `protobuf-relay` | nanopb 0.4.9.1, read and written by tag without a generated descriptor |
+
+To run it, give a built refine and the Cortex-M lanes' tool
+installation, which `environments/cortex-m/setup.py` makes:
+
+    python3 scripts/firmware_c.py run --refine PATH --tools DIR --output DIR
+
+It writes `results.json` and `report.md` there. `--workload NAME` and
+`--target cortex-m0` or `--target rv32` narrow the run, and
+`firmware_c.py report DIR` writes that report again. The references come
+from `references.json`, each archive pinned by URL and SHA-256. They are
+fetched into `$LANDIN_FIRMWARE_C_CACHE`, or `~/.cache/landin/firmware-c`
+by default, and none of their source enters the repository. An archive
+whose bytes have another digest is refused and removed, and the next
+run fetches it again. `firmware_c.py fetch` fetches them ahead of a run
+on a host that is offline later.
+
+The C side is built with the lanes' pinned `arm-eabi-gcc` and
+`riscv64-elf-gcc`, at `-Os -ffunction-sections -fdata-sections -DNDEBUG`,
+and linked with `-Wl,--gc-sections` against the toolchain's newlib and
+libgcc. That newlib has no nano variant, and its `strtod` brings
+`malloc`, the locale and the reentrancy layer into cJSON's images, so
+each C image's report row also gives what its link map places from
+newlib and libgcc. `c/stubs.c` gives the few system calls newlib then
+names, and a heap for its `malloc`. The C images' maps give flash the
+machine's 256 KiB, so a C image larger than the Landin reference's
+32 KiB is still measured, and the report marks one that is. A Landin
+image that does not fit is refused by refine, as any firmware image is.
+
+Each image runs once under its machine's QEMU with `-icount`, on
+Cortex-M0 (`armv6-m`) on the microbit machine and on RV32 (`rv32imac`)
+on Espressif's `sifive_e`. On Cortex-M0, `measure_count.py`'s plugin
+counts the instructions from reset to the stop. Espressif's QEMU takes
+no plugin, so on RV32 the debugger reads `minstret` at the stop, which
+under `-icount` at shift 0 counts every instruction retired since
+reset. A Landin image stops at `_landin_firmware_returned` and a C image
+at `bench_done`. An image's status must be 42 and its digest the one
+`workloads.json` records, or the run fails. Each recorded digest is
+computed from the published test vectors (RFC 7748, RFC 8032, RFC 8439
+and NIST CAVS 14) or from the generated inputs, never from either side's
+output. So an image whose work was optimised away, or whose result is
+wrong, cannot pass. A C fault or trap stops at `bench_done` with status
+-2.
+
+Flash is the sum of an image's loadable segments' file bytes, which is
+refine's `flash_used` for a Landin image. The `empty` workload is
+startup alone. Its flash and its count are subtracted from every image
+of the same side, so the figures compare the library and the driver,
+not Landin's 48-word vector table and runtime start against a C start
+of a few words. Counting from reset rather than from `main` keeps the
+copy of each image's own initialised data in its count.
+`firmware_c.py inputs` writes the compressed text, the QOI image, the
+JSON document and the protobuf message under `landin/data/` and
+`c/data/`, and `inputs --check` holds the committed files to it. Dated
+runs are kept under `compiler/tests/measure/firmware-c-runs/`.
+[`library-costs.md`](../compiler/tests/measure/library-costs.md#firmware-against-c-2026-12-24)
+gives the latest. The gate repeats no comparison: the runs are
+deterministic, and the instruction counts are exact on any host.
 
 ## What the measurements found
 

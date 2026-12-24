@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: the measured numerics part of the library runs each of its 31 operations once at its small size, u128 and i128 products, quotients and carries, numeric/reduced's f16 and bf16 conversions on plain and mixed corpora, core/mem's masked image and audio kernels with reduce_each, and core/view's transpose, crop and reversed reads beside the same loops over plain slices, and prints one checksum a line that compiler/tests/measure/library/numerics.c computes the same
+constructs: 0150, 0170, 0290, 0540, 0590, 1030
+program: main.ldn
+root: ../../../../../..
+run_expect: output.txt
+status: 0
+stream: output
+targets: linux-x86-64, linux-arm64

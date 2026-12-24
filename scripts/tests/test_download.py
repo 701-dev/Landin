@@ -6,6 +6,7 @@ own curl against a server on 127.0.0.1 that answers a scripted run of
 statuses, and the two Python fetchers are given openers that raise them.
 """
 import hashlib
+import http.client
 import http.server
 import io
 import os
@@ -89,6 +90,18 @@ class Download(unittest.TestCase):
         answers = [Dropping(GOOD), io.BytesIO(GOOD)]
         result, waits = self.fetch(lambda url, timeout: answers.pop(0))
         self.assertEqual((result, waits), (GOOD, [2.0]))
+
+    def test_a_response_cut_short_is_a_lost_connection(self):
+        class Short(io.BytesIO):
+            def read(self, *args):
+                raise http.client.IncompleteRead(b'<dev', 6)
+        answers = [Short(GOOD), io.BytesIO(GOOD)]
+        result, waits = self.fetch(lambda url, timeout: answers.pop(0))
+        self.assertEqual((result, waits), (GOOD, [2.0]))
+        error, waits = self.fetch(lambda url, timeout: Short(GOOD))
+        self.assertIsInstance(error, download.DownloadError)
+        self.assertIn('IncompleteRead', str(error))
+        self.assertEqual(len(waits), download.ATTEMPTS - 1)
 
 
 class Fetchers(unittest.TestCase):

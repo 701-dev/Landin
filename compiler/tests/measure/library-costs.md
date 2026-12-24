@@ -163,6 +163,75 @@ bytes of flash out of 32,768, including startup and vectors. This
 measures a direct property filter. The regex image pair above includes
 the pattern compiler.
 
+## Regex against the Rust crate and rebar's rows, 2026-12-24
+
+The regex part of `scripts/library_costs.py`, new in this run, timed
+`strings/regex` on the tree of `c47b92fb6` against the Rust `regex` crate
+1.13.2 (rustc 1.97.1), RE2 2025-11-05 and PCRE2 10.47 with its JIT off
+and on. It ran on core 9 of the Cortex-X925 workstation, five runs a
+side, with the debug compiler building at `speed`. The machine built the
+compiler in a temporary Git repository, recorded as `171d7ef1`. The run
+is the [regex run](library-runs/2026-12-24-regex-arm64/report.md). The
+workstation's 1-minute load was 1.16 before and 1.25 after. An earlier
+run of `1f4b2aea2` was stopped unfinished when review changed the
+programs. No x86-64 run was made.
+
+All 76 pairs agreed exactly, at the small size before timing and at the
+stated one. Each search's checksum holds every match's place, and the
+replacement's holds its last rep's whole text. Times are microseconds per
+rep. Every haystack is about one mebibyte, so 1,000 µs is about
+1,050 MB/s. Each multiple is Landin's time over the reference's. The
+part's mean, the primary one, is against Rust alone.
+
+| Operation | Landin µs | Rust µs | × Rust | × RE2 | × PCRE2 | × PCRE2 JIT |
+|---|---:|---:|---:|---:|---:|---:|
+| `regex-compile` | 15.2 | 86.3 | 0.18 | 1.84 | 9.42 | 1.30 |
+| `regex-variants` | 15,456 | 2,817 | 5.49 | 1.26 | 0.10 | 0.39 |
+| `regex-ip` | 1,274 | 718 | 1.78 | 0.48 | 0.39 | 1.73 |
+| `regex-captures` | 1,670 | 2,418 | 0.69 | 0.39 | 0.17 | 1.56 |
+| `regex-level` | 1,078 | 356 | 3.03 | 1.08 | 1.83 | 7.20 |
+| `regex-replace` | 4,333 | 4,440 | 0.98 | 0.43 | 1.16 | 2.28 |
+| `regex-script` | 3,173 | 2,183 | 1.45 | 1.16 | 0.30 | 1.10 |
+| `rebar-literal-en` | 58.8 | 30 | 1.96 | 1.31 | 0.79 | 2.42 |
+| `rebar-literal-casei-en` | 2,048 | 107 | 19.20 | 1.48 | 1.35 | 2.51 |
+| `rebar-literal-ru` | 1,707 | 30.9 | 55.29 | 0.84 | 0.38 | 58.43 |
+| `rebar-literal-casei-ru` | 1,725 | 97.5 | 17.70 | 1.26 | 0.24 | 67.83 |
+| `rebar-alternation-en` | 652 | 102 | 6.42 | 0.46 | 0.91 | 0.75 |
+| `rebar-alternation-casei-en` | 1,779 | 363 | 4.90 | 1.25 | 0.30 | 1.11 |
+| `rebar-alternation-ru` | 1,746 | 117 | 14.89 | 1.25 | 0.15 | 2.21 |
+| `rebar-alternation-casei-ru` | 1,760 | 459 | 3.84 | 1.25 | 0.09 | 0.57 |
+| `rebar-words-en` | 20,820 | 8,033 | 2.59 | 1.09 | 2.37 | 4.94 |
+| `rebar-words-ru` | 131,903 | 48,126 | 2.74 | 10.05 | 14.02 | 31.78 |
+| `rebar-letters-ru` | 4,247 | 2,748 | 1.55 | 1.12 | 0.52 | 1.68 |
+| `rebar-capture-en` | 1,796 | 135 | 13.26 | 1.26 | 1.15 | 3.38 |
+| geometric mean | | | 3.65 | 1.11 | 0.65 | 2.89 |
+
+Landin compiles the four log patterns in 15.2 µs, 0.18 of the Rust
+crate's time. Landin is furthest behind wherever a literal can be
+searched for first, where Rust and PCRE2's JIT are quickest. Landin takes about 1,700 µs over the Russian prose for the plain
+literal, the case-insensitive literal and both alternations alike. It
+takes 2,048 µs for its case-insensitive English literal and 58.8 µs for
+the plain one. Rust takes 31 µs for the Russian literal and
+107 µs for the English case-insensitive one. The 55.29 and 19.20
+multiples are the largest against Rust; against PCRE2's JIT the Russian
+literals reach 58.43 and 67.83. `rebar-capture-en`, 13.26×, has
+the surnames as a literal suffix. Against RE2 the part's mean is 1.11×
+and only `rebar-words-ru` is far off, 10.05×. RE2 there matches a class
+of letters, marks, digits and connectors and needs no `\b`. PCRE2's
+interpreter is slower than Landin on 12 of the 19 operations.
+
+The size programs compile and match one ASCII pattern. The figures are
+allocated bytes, `.text` in parentheses. Rust's programs link the C
+library dynamically, so their figures leave it out. Landin's include
+everything.
+
+| measurement | arm64 |
+|---|---:|
+| Landin, lean options | 233,412 (227,916) |
+| Landin, default options | 299,564 (236,900) |
+| Rust `regex`, `default-features = false` and `std` | 536,998 (385,672) |
+| Rust `regex`, default features | 1,341,486 (619,880) |
+
 ## Earlier leading costs and whose they are
 
 The operations at the head of the 2026-12-19 list, with what pays each
@@ -835,6 +904,76 @@ on the Cortex-M0 and SiFive E emulators. The decoder image exceeded
 | Cortex-M0 | 16508 | 13728 | 3368 | 9856 | 7632 | 2672 |
 | RV32IMAC | 16548 | 13828 | 3524 | 9944 | 7784 | 2684 |
 
+## Compression on the Silesia corpus, 2026-12-24
+
+The corpora part of `scripts/library_costs.py` timed the tree of
+`7c1c423ed` on core 9 of the Cortex-X925 workstation, five runs a side,
+with the debug compiler building at `speed`. The wire part's compression
+operations ran on the tree of `ba569a753`, whose wire programs are the
+same. Every decoded result agreed with its reference. Every stream
+decoded back to its file, each checked whole by the decoder it was timed
+with. The runs are the
+[corpora run](library-runs/2026-12-24-corpora-arm64/report.md) and the
+[compression run](library-runs/2026-12-24-compression-arm64/report.md). The workstation's
+1-minute load stayed between 1.14 and 1.91 across the two runs and its
+15-minute load between 2.6 and 4, so absolute times may carry some of
+its other users' work. No x86-64
+pair was run. The earlier x86-64 figures came from a shared machine,
+and none of these is a dedicated machine's.
+
+Each cell gives microseconds per operation and megabytes per second of
+the file's own size. The decoders take zlib's level-6 stream of each
+file: 3,871,628, 687,991 and 6,045,111 bytes.
+
+| Decode | Landin | zlib 1.3.2 | zlib-ng 2.3.3 | libdeflate 1.25 | miniz 3.1.2 |
+|---|---:|---:|---:|---:|---:|
+| `dickens` | 57,705 (177) | 19,709 (517) | 11,950 (853) | 8,170 (1,248) | 19,357 (527) |
+| `xml` | 11,028 (485) | 4,017 (1,331) | 2,416 (2,212) | 1,524 (3,507) | 3,969 (1,347) |
+| `x-ray` | 104,209 (81) | 25,538 (332) | 18,554 (457) | 13,791 (614) | 22,074 (384) |
+
+| Fixed-code encode | Landin | zlib level 1 `Z_FIXED` | miniz level 1 `MZ_FIXED` |
+|---|---:|---:|---:|
+| `dickens` | 84,339 (121) | 75,765 (135) | 78,054 (131) |
+| `xml` | 19,945 (268) | 16,145 (331) | 22,253 (240) |
+| `x-ray` | 64,406 (132) | 99,314 (85) | 94,809 (89) |
+
+Decoding takes 2.75 to 4.08 times zlib's time and 2.78 to 4.72 times
+miniz's. The gap is widest on `x-ray`, whose stream compresses least, to
+71% of the file. On the server log's fixed codes it is 2.20 times
+zlib's. The fixed encoder is within 1.24 times zlib's on every file. It
+is faster on `x-ray`, where its output is 5% longer than zlib's.
+
+Each file's encoded length in bytes:
+
+| Encoder | `dickens` | `xml` | `x-ray` |
+|---|---:|---:|---:|
+| Landin, fixed codes | 6,991,740 | 1,414,576 | 7,759,274 |
+| zlib level 1 `Z_FIXED` | 5,877,663 | 1,143,454 | 7,366,548 |
+| miniz level 1 `MZ_FIXED` | 6,368,967 | 1,524,230 | 7,374,937 |
+| zlib level 1 | 4,585,612 | 965,242 | 6,033,926 |
+| zlib level 6 | 3,871,628 | 687,991 | 6,045,111 |
+| zlib level 9 | 3,854,729 | 658,899 | 6,045,032 |
+| zlib-ng level 1 | 6,023,619 | 1,183,173 | 7,872,339 |
+| zlib-ng level 6 | 3,895,405 | 681,859 | 6,281,064 |
+| libdeflate level 1 | 4,217,525 | 887,708 | 6,293,390 |
+| libdeflate level 6 | 3,859,436 | 684,405 | 5,998,438 |
+| libdeflate level 12 | 3,679,105 | 629,349 | 5,747,146 |
+
+Landin's fixed output is 1.05 to 1.24 times zlib's fixed level 1. It is
+1.29 to 1.52 times zlib's default level 1, and 1.28 to 2.06 times its
+level 6. Coming within 1.25 times level 1 needs dynamic Huffman codes in
+the encoder.
+
+The same session reran the wire part's six compression operations on
+the same tree. Landin took 5,974, 5,376, 176, 2.14, 2,082 and 118 µs for
+`deflate-encode`, `deflate-decode`, `deflate-stored`, `gzip-small`,
+`crc32` and `adler32`, against 6,111, 5,390, 175, 2.13, 2,078 and 119
+µs in the December 22 arm64 column above. That is within 1% except
+`deflate-encode`, 2.2% faster. zlib took 5,124, 2,443, 63.6, 0.804, 144
+and 271 µs, against 5,099, 2,437, 63.8, 0.803, 152 and 271. That is
+within 0.5% except `crc32`, 5.3% faster. The multiples moved by at most
+6%: `crc32` from 13.7 to 14.4 and `deflate-encode` from 1.20 to 1.17.
+
 ## SQLite integer reads, 2026-12-23
 
 The SQL part of `scripts/library_costs.py run --part sql --core 9`
@@ -864,6 +1003,196 @@ entry to each of the hosted heap's alloc, grow, resize and free routines.
 Around each complete `work` call with `all 1` the count and peak bytes
 were unchanged and live bytes were zero. This includes preparation and
 all steps. SQLite manages its own memory outside these counters.
+
+## Machine numbers, 2026-12-24
+
+The [arm64 run](library-runs/2026-12-24-numerics-arm64/report.md) timed
+the new numerics part, `library_costs.py run --part numerics`. It used
+core 9 of the Cortex-X925 host, five runs per side, at the default level.
+The comparison programs and library were those of `3826edf57`, batch
+76's promoted tree `03e9334a83d5` plus the part's commits. The compiler was built
+from that tree in a temporary repository recorded as `02ccd348`. There
+was no x86-64 run in this step. All 31 primary comparisons and 17
+alternates agreed: Clang for the integers, and GCC `-O3` for the masked
+kernels.
+[The library](../../../docs/measurement.md#the-library) describes the
+operations. Each multiple is Landin's time over GCC `-O2`'s.
+
+| group | operations | × GCC | × alternate | Landin ÷ Landin | whose |
+|---|---|---:|---:|---:|---|
+| 128-bit quotients | `u128-divide`, `-modulo`, `-by-u64`, `i128-divide`, `-modulo` | 90.7–136 | 84.1–166 (Clang) | | R16 |
+| 128-bit products | `u128-multiply`, `u128-multiply-wide-u64`, `bits-multiply-wide`, `i128-multiply` | 3.56, 9.42, 8.73, 18.5 | 4.20, 12.3, 12.0, 21.5 | 1.02, `u128` over `bits` | R16 |
+| carried sum | `u128-add-carry` | 2.15 | 3.76 | | R16 |
+| `f16` widening | `reduced-widen-f16`, mixed | 5.02, 5.42 | | | R16, R22 |
+| `f16` narrowing | `reduced-narrow-f16`, mixed | 24.6, 19.4 | | | R16, R22 |
+| `bf16` ↔ `f32` | `reduced-widen-bf16`, `-narrow-bf16`, both mixed | 1.66–2.34 | | | R22 |
+| masked image | `masked-invert-u8-4k`, `-64k`, `-1m` | 12.5–13.5 | 18.3–18.5 (`-O3`) | | R16 |
+| masked audio and fold | `masked-gain-f32-4k`, `-64k`, `-1m` | 11.2–11.9 | 12.2–13.4 (`-O3`) | | R16 |
+| strided views | `view-transpose-copy`, `-crop-read`, `-reversed-read` | 5.24, 16.7, 13.6 | | 4.41, 6.35, 5.66 over `slice-` | R16, R22 |
+| plain slices | `slice-transpose-copy`, `-crop-read`, `-reversed-read` | 1.18, 2.51, 2.30 | | | R16 |
+
+Every 128-bit quotient costs Landin about 1.13 ms per thousand, whether
+the divisor fits in 64 bits or needs 128, which points to one general
+routine with no short path; GCC calls libgcc's `__udivti3` and
+`__umodti3`. Each of these operations ran one rep of 1,000,000
+divisions, so the C time is one rep's difference of two process runs and
+the less precise side; the multiples lie between 84 and 166 either way.
+Writing the product of two words as `u128(x) * u128(y)` costs 1.02 times
+`bits.multiply_wide`; they are 9.4 and 8.7 times GCC's `umulh` and `mul`
+pair. The checked `i128` product costs five times the wrapped `u128`
+product's multiple. GCC vectorises the plain image and gain loops at
+`-O2` and `-O3`, with 16-byte `sub` and `fmul`. A view's `get` checks
+every coordinate and multiplies every stride, which costs 4.4 to 6.4
+times the same loop over a plain slice. The `f16` conversions use
+`numeric/reduced`'s integer encoding. GCC widens with `fcvtl` and
+narrows with SVE's `fcvt` on vectors, 0.5 ns an element, which makes
+narrowing the larger multiple. The `bf16` conversions are closer because
+GCC narrows to bfloat16 with libgcc's `__truncsfbf2` and widens with a
+shift.
+
+## Firmware against C, 2026-12-24
+
+The [run of 2026-12-24](firmware-c-runs/2026-12-24/report.md) built
+every workload of `compiler/tests/measure/firmware-c/` twice. The
+Landin image came from the debug compiler built at `38fd037b`, at
+`size/auto`; its compiler and library sources are `03e9334a`'s. The C
+image came from the lanes' pinned GCC 16.1 at `-Os` with section
+garbage collection
+([Firmware against C](../../../docs/measurement.md#firmware-against-c),
+D7859). All 50 images returned their status and the digest of the
+published or generated output. Flash and instructions are given less
+each side's own startup. Landin's startup is 572 bytes and 160
+instructions on Cortex-M0 and 636 bytes and 236 instructions on RV32.
+C's is 180 bytes and 34 instructions, and 160 bytes and 46
+instructions. Each cell gives Landin over C. The figures behind them
+are in the run's report.
+
+| Workload | C reference | M0 flash | M0 instructions | RV32 flash | RV32 instructions |
+|---|---|---:|---:|---:|---:|
+| `x25519` | Monocypher 4.0.2 | 0.59 | 4.54 | 0.75 | 14.85 |
+| `ed25519-sign` | Monocypher 4.0.2 | 0.87 | 20.02 | 1.10 | 58.72 |
+| `ed25519-verify` | Monocypher 4.0.2 | 0.89 | 30.36 | 1.16 | 102.74 |
+| `chacha-poly` | Monocypher 4.0.2 | 2.00 | 5.91 | 2.20 | 5.72 |
+| `sha256` | BearSSL 0.6 | 1.77 | 3.27 | 1.68 | 2.47 |
+| `aes-gcm` | BearSSL 0.6 `aes_ct` | 1.52 | 17.91 | 1.43 | 17.28 |
+| `inflate` | miniz 3.0.2 `tinfl` | 2.83 | 6.79 | 2.83 | 5.61 |
+| `inflate` | uzlib 2.9.5 | 4.85 | 3.32 | 4.63 | 1.99 |
+| `qoi-decode` | `qoi.h` | 1.86 | 6.42 | 1.92 | 3.94 |
+| `json-validate` | cJSON 1.7.18 | 0.22 | 2.47 | 0.19 | 1.89 |
+| `json-read` | cJSON 1.7.18 | 0.28 | 2.36 | 0.27 | 1.80 |
+| `protobuf-relay` | nanopb 0.4.9.1 | 2.27 | 3.04 | 2.55 | 3.35 |
+
+- Curve25519's flash is below Monocypher's on Cortex-M0: X25519 is
+  4,948 bytes against 8,416, and Ed25519 signing and verification are
+  12,328 and 12,840 against 14,132 and 14,404. Its instructions are
+  the largest multiples here: Ed25519 verification takes 30 times
+  Monocypher's count on Cortex-M0 and 103 times on RV32. On 32-bit
+  targets both fields use ten limbs of 25.5 bits, so the representation
+  alone does not explain the multiple, and where the instructions go
+  was not profiled. The survey's firmware target, flash within 1.3
+  times Monocypher per primitive, holds for the three curve
+  operations on both targets and fails for ChaCha20-Poly1305 by 2.0
+  and 2.2.
+- AES-128-GCM takes 18 times BearSSL's bitsliced `aes_ct` with
+  `ghash_ctmul32` on both targets, for 1.4 to 1.5 times its flash.
+- The decoder is 16,180 bytes of Thumb against `tinfl`'s 5,720 and
+  uzlib's 3,336. That is 2.8 and 4.9 times, against the stretch target
+  of 1.2 times `tinfl` above. The Landin image streams through its
+  1 KiB history and `core/io`'s memory host. Both C decoders write
+  into the whole output buffer.
+- cJSON's images are 40,372 and 40,740 bytes on Cortex-M0, and 36,780
+  and 36,916 of those are newlib. `strtod` brings in `malloc`, the
+  locale and the reentrancy layer. The survey's target, a validating
+  image no larger than cJSON's, holds against the whole image. Against
+  cJSON's own code and its driver, 3,592 and 3,824 bytes, the Landin
+  images are 2.4 and 3.0 times larger. cJSON also builds the
+  document's tree while it validates.
+
+## Images, 2026-12-24
+
+The images part of `scripts/library_costs.py`, new in this run, timed
+`core/qoi`, `core/png` and `core/jpeg` on the tree of `086802f9f`. It ran
+on core 9 of the Cortex-X925 workstation, five runs a side, with the
+debug compiler building at `speed`. The machine built the compiler in a
+temporary Git repository, recorded as `ab1f3c88`. The run is the
+[images run](library-runs/2026-12-24-images-arm64/report.md). The
+workstation's 1-minute load was 1.80 before and 1.23 after. Two earlier
+runs, of `bd2f76756` and `7ecd20eb9`, before review changes that made
+every rep's output observed, gave every time within 4.5% of these. No
+x86-64 run was made.
+
+The inputs are four photographs of the Kodak suite, three of 768 by 512
+pixels and one of 512 by 768. Each rep converts all four, 1,572,864
+pixels. The run made the 56 inputs, and their SHA-256s equal those of the
+same inputs made on x86-64. Of the 31 timed pairs, the 19 decoding and
+QOI encoding pairs agreed: equal checksums for QOI and PNG, and both
+errors within the bound for JPEG. The 12 PNG and JPEG encoding pairs are
+not compared, since encoders' output differs by design. Instead every
+encoder's output passed its round-trip check, as did every program's
+check of its last rep's whole output. Each cell gives microseconds per
+rep, megapixels per second, and Landin's multiple of that time.
+
+| QOI | Landin | qoi.h |
+|---|---:|---:|
+| decode RGB | 9,028 (174) | 5,096 (309) 1.77× |
+| decode RGBA | 9,339 (168) | 4,904 (321) 1.90× |
+| encode RGB | 21,538 (73) | 7,956 (198) 2.71× |
+| encode RGBA | 22,125 (71) | 8,291 (190) 2.67× |
+
+| PNG | Landin | libspng 0.7.4 | libpng 1.6.58 | stb_image(_write) |
+|---|---:|---:|---:|---:|
+| decode gray | 38,780 (41) | 9,763 (161) 3.97× | 9,255 (170) 4.19× | 12,087 (130) 3.21× |
+| decode RGB | 109,098 (14) | 18,519 (85) 5.89× | 18,674 (84) 5.84× | 27,657 (57) 3.94× |
+| decode RGBA | 128,811 (12) | 22,218 (71) 5.80× | 22,559 (70) 5.71× | 32,201 (49) 4.00× |
+| encode gray | 35,722 (44) | 22,893 (69) 1.56× | 22,134 (71) 1.61× | 51,198 (31) 0.70× |
+| encode RGB | 102,682 (15) | 55,021 (29) 1.87× | 54,996 (29) 1.87× | 124,590 (13) 0.82× |
+| encode RGBA | 128,507 (12) | 69,158 (23) 1.86× | 68,787 (23) 1.87× | 156,416 (10) 0.82× |
+
+| JPEG | Landin | libjpeg-turbo 3.1.4.1, no SIMD | with SIMD | stb_image(_write) |
+|---|---:|---:|---:|---:|
+| decode 4:4:4 | 127,001 (12) | 9,221 (171) 13.77× | 5,340 (295) 23.78× | 11,355 (139) 11.18× |
+| decode 4:2:0 | 85,582 (18) | 6,298 (250) 13.59× | 4,084 (385) 20.95× | 8,860 (178) 9.66× |
+| encode 4:4:4 | 137,220 (11) | 15,053 (104) 9.12× | 8,215 (191) 16.70× | 45,322 (35) 3.03× |
+
+The part's geometric mean over its 13 primary ratios is 3.76×.
+
+The four images' encoded bytes:
+
+| Encoder | gray PNG | RGB PNG | RGBA PNG | JPEG 4:4:4 |
+|---|---:|---:|---:|---:|
+| Landin | 1,497,863 | 3,999,857 | 4,877,096 | 2,286,230 |
+| libspng and libpng, level 1 `Z_FIXED`; libjpeg-turbo, quantizer 2 | 1,455,073 | 3,800,469 | 4,478,841 | 1,382,993 |
+| stb_image_write, level 1; quality 100 | 1,463,684 | 3,776,204 | 4,493,937 | 1,964,042 |
+
+The JPEG decoders' largest mean squared error against libjpeg-turbo's
+`JDCT_ISLOW` decoding is 0.048 (4:4:4) and 0.057 (4:2:0) for Landin, 0
+for libjpeg-turbo with or without SIMD, and 0.015 and 0.109 for
+stb_image against the smooth decoding.
+
+Where the time goes, from the code; nothing here was profiled:
+
+- QOI is a probe of the code the compiler emits, R16's. Both sides do the
+  same work, and qoi.h also allocates its output on every call, where
+  Landin writes into the caller's buffer. The survey's target is 1.2×
+  qoi.h.
+- PNG decoding first copies every IDAT body into one buffer. It then
+  inflates with `core/compress`, whose decoder is 2.75 to 4.08 times
+  zlib's on the Silesia files. It unfilters a byte at a time, choosing the
+  filter's predictor for each byte, and checks each chunk's CRC a bit at
+  a time. These are R22's.
+- PNG encoding pays the same bitwise CRC over its single IDAT beside
+  fixed-code deflate. Its output is 3 to 9% longer than zlib's
+  `Z_FIXED` at level 1. stb_image_write's own deflate is slower than
+  both.
+- JPEG decoding and encoding transform each block with the full 8 by 8
+  matrix in 64-bit products: 1,024 multiplications a block, where
+  `JDCT_ISLOW`'s separable passes need under a fifth as many. Each
+  Huffman symbol is decoded a bit at a time, with no lookup table, and
+  color is converted a pixel at a time with 64-bit products. The
+  encoder writes core/jpeg's uniform quantizer of 2 with its own fixed
+  Huffman tables, so its output is 1.65 times libjpeg-turbo's with the
+  same quantizer and the standard tables. These are R22's. The survey's
+  target is 2× libjpeg-turbo without SIMD.
 
 ## Stretch targets for the application libraries, 2026-12-22
 

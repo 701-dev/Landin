@@ -1,0 +1,17 @@
+--  Inflate: 771 bytes of zlib stream (landin/data/deflated.ldn) back to
+--  2400 bytes, through the decoder's 1 KiB history.
+import core/io
+import core/compress
+
+mut history: [1024]u8 = zeroed
+mut output: [2400]u8 = zeroed
+
+public main: () -> (code: i32) =
+    code = 1
+    mut state: io.memory_space = zeroed
+    host := io.memory_over(state, [], [], deflated, output, [])
+    compress.decode(host, host, compress.zlib, io.input(host), io.out(host), history, lenof output) else begin return end
+    return when state.output_used <> lenof output
+    bench_digest = fnv(2166136261, output)
+    code = 42
+end main

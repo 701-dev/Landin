@@ -1,0 +1,15 @@
+import core/cmp
+import numeric/scaled
+
+thirds: type = scaled.number(3, 1)
+
+larger: (t: type is cmp.ordered, a: t, b: t) -> (result: t) =
+    result = if t.less(a, b) then b else a end if
+end larger
+
+public main: () -> (code: i32) =
+    a: thirds = (units: 1)
+    b: thirds = (units: 2)
+    big := larger(a, b)
+    code = i32(big.units)
+end main

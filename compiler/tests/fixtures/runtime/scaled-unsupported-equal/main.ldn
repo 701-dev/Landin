@@ -1,0 +1,8 @@
+import numeric/scaled
+
+too_fine: type = scaled.number(10, 19)
+
+public main: () -> (code: i32) =
+    a: too_fine = (units: 1)
+    code = if scaled.equal(a, a) then 1 else 2 end if
+end main

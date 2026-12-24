@@ -4153,7 +4153,7 @@ module results and storage conversions. Candidate gate run 51529359848 passed.
 
 ### R34.40 — Fixed point and decimal
 
-Status: planned
+Status: complete
 Depends on: R34.20
 
 Implement fixed-point and decimal arithmetic with explicit scales,
@@ -4161,6 +4161,15 @@ rounding and overflow behavior.
 
 Exit evidence: compare sensor calibration and financial calculations with
 exact rational references and reject incompatible scales.
+
+Done: D7759 adds `numeric/scaled`, whose radix 2 or 10 and digit count are
+fixed type parameters over 64-bit units. Deduction refuses cents plus
+mills and a binary scale against a decimal one. Products, quotients and
+rescaling name the destination and rounding mode, round the exact `i128`
+result once and fail with a declared overflow. Calibration and invoice
+fixtures match an exact rational reference in all seven modes. Q15 ties
+differ from nearest-even only where the upper unit is odd. On Cortex-M0
+the 128-bit code fits the optimized profiles only (`SR-4715`).
 
 ### R34.50 — SIMD
 
