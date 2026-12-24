@@ -287,6 +287,7 @@ them.
 | [D435](decisions/D435.md) | A module array's elements may be selected-case images |
 | [D2175](decisions/D2175.md) | An atom set naming one member twice is warned about |
 | [D2179](decisions/D2179.md) | The refusals say how a union of atom sets is split |
+| [D7739](decisions/D7739.md) | Follow named fields and positional payloads in one pattern |
 
 ## LIFETIME, ESCAPE AND ALLOCATION
 
@@ -1207,6 +1208,7 @@ contract an optimization has to keep.
 | [D6939](decisions/D6939.md) | Cortex-M places a literal pool where no path runs through it |
 | [D7277](decisions/D7277.md) | Scalar loop state in a result or an inout record |
 | [D7579](decisions/D7579.md) | Cryptographic instructions require explicit CPU levels |
+| [D7859](decisions/D7859.md) | Firmware images are compared with C built by the lanes' own GCC, each side less its own startup, by QEMU's instruction count |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

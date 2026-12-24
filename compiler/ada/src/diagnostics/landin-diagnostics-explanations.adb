@@ -901,10 +901,11 @@ package body Landin.Diagnostics.Explanations is
                & "For a case declared as `pair: (first: u8, second: bool)`"
                & ", the construction `pair(first: 1)` omits `second`.",
             when Catalogue.Variant_Case_Named_Twice =>
-               "A match names one case twice [1210]: a variant case, an "
-               & "atom of a set or a pointer union's case, twice in one ar"
-               & "m or once in each of two (D405). Keep one label and dele"
-               & "te the other.",
+               "Two patterns cover the same case path [1210]. A variant "
+               & "case may occur in several arms when their nested tests a"
+               & "re disjoint (D7739). Narrow the broader pattern or remov"
+               & "e the redundant arm. For a repeated atom or pointer unio"
+               & "n case, keep one label and delete the other (D405).",
             when Catalogue.Variant_Case_Not_Matched =>
                "A match leaves a case unnamed [1210]. For a variant part"
                & ", add an arm naming each missing case. For an atom set o"

@@ -1,5 +1,6 @@
 """library_costs.py's part descriptions, its comparisons and its ranked list."""
 
+import bz2
 import hashlib
 import http.client
 import io
@@ -37,8 +38,8 @@ class Parts(unittest.TestCase):
     def test_each_part_names_its_fixture_reference_and_operations(self):
         found = library_costs.parts([])
         self.assertEqual(sorted(part["part"] for part in found),
-                         ["crypto", "data", "images", "linalg", "methods", "numbers", "sql", "text",
-                          "wire"])
+                         ["corpora", "crypto", "data", "images", "linalg", "methods", "numbers",
+                          "sql", "text", "wire"])
         for part in found:
             fixture = library_costs.FIXTURES / part["fixture"]
             self.assertTrue((fixture / "fixture.meta").is_file(), part["part"])
@@ -63,9 +64,40 @@ class Parts(unittest.TestCase):
                 for second in library_costs.second_references(op):
                     self.assertTrue(second["name"].startswith(op["name"] + "@"), second)
                     self.assertTrue(second.get("reference"), second["name"])
+                if "corpus" in op:
+                    self.assertIn(op["corpus"], part["corpora"], op["name"])
                 for pattern in op.get("files", []):
                     self.assertIn("{stem}", pattern, op["name"])
                     self.assertTrue(part.get("pictures"), op["name"])
+
+    def test_each_corpus_is_pinned_before_and_after_decompression(self):
+        for part in library_costs.parts([]):
+            for name, pin in part.get("corpora", {}).items():
+                fetched = part["files"][pin["file"]]
+                self.assertTrue(fetched["url"].startswith("https://"), name)
+                for digest in (fetched["sha256"], pin["sha256"]):
+                    self.assertRegex(digest, r"^[0-9a-f]{64}$", name)
+                self.assertGreater(pin["bytes"], 0, name)
+
+    def test_operation_files_follow_the_operation(self):
+        corpora = {"text": (Path("/c/text"), Path("/run/text.deflate"))}
+        self.assertEqual(library_costs.operation_files({"name": "a"}, corpora), [])
+        self.assertEqual(library_costs.operation_files({"corpus": "text"}, corpora),
+                         ["/c/text"])
+        self.assertEqual(library_costs.operation_files(
+            {"corpus": "text", "stream": True}, corpora),
+            ["/c/text", "/run/text.deflate"])
+        self.assertEqual(library_costs.second_references({}), [])
+        self.assertEqual(library_costs.second_references({"second_reference": {"name": "a@b"}}),
+                         [{"name": "a@b"}])
+
+    def test_a_list_of_second_references_expands_in_order(self):
+        listed = [{"name": "a@x"}, {"name": "a@y"}, {"name": "a@z"}]
+        self.assertEqual(library_costs.second_references({"second_reference": listed}), listed)
+        corpora = library_costs.parts(["corpora"])[0]
+        inflate = next(op for op in corpora["operations"] if op["name"] == "inflate-xml")
+        self.assertEqual([second["name"] for second in library_costs.second_references(inflate)],
+                         ["inflate-xml@zlibng", "inflate-xml@libdeflate", "inflate-xml@miniz"])
 
     def test_each_picture_is_pinned_before_and_after_decoding(self):
         images = library_costs.parts(["images"])[0]
@@ -85,9 +117,9 @@ class Parts(unittest.TestCase):
                 # SQLite needs a native shared library on the measuring host.
                 self.assertEqual(part["reference"]["nix"], ["sqlite"])
                 continue
-            if "pictures" in part:
-                # Inputs made from files fetched by hash, which the workload
-                # sets do not hold.
+            if "corpora" in part or "pictures" in part:
+                # Files fetched by hash, or inputs made from them, which the
+                # workload sets do not hold.
                 self.assertTrue(part["fixture"].startswith("../measure/library/runtime/"))
                 continue
             workload = hosted[f"library-{part['part']}"]
@@ -254,6 +286,72 @@ class SystemCosts(unittest.TestCase):
                       text)
         del landin["faults"], landin["calls"]
         self.assertNotIn("What the system does", library_costs.report([run]))
+
+class Corpora(unittest.TestCase):
+    """corpus_file and the fetch beneath it, offline: a URL the test
+    answers, a cache in a temporary directory."""
+
+    PLAIN = b"the of and to a in that was\n" * 64
+    URL = "https://example.invalid/corpus/text.bz2"
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.packed = bz2.compress(self.PLAIN)
+        self.part = {
+            "part": "testpart",
+            "files": {"text.bz2": {"url": self.URL,
+                                   "sha256": hashlib.sha256(self.packed).hexdigest()}},
+            "corpora": {"text": {"file": "text.bz2", "bytes": len(self.PLAIN),
+                                 "sha256": hashlib.sha256(self.PLAIN).hexdigest()}}}
+        (self.root / "testpart.json").write_text(json.dumps(self.part))
+        self.fetches = []
+        patches = [mock.patch.object(library_costs, "PARTS", self.root),
+                   mock.patch.dict(os.environ, {"LANDIN_INPUTS": str(self.root / "inputs")}),
+                   mock.patch.object(benchmarks.urllib.request, "urlopen", self.answer)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.served = self.packed
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def answer(self, url, timeout=None):
+        self.fetches.append(url)
+        return io.BytesIO(self.served)
+
+    def test_fetches_decompresses_and_then_reuses_the_cache(self):
+        plain = library_costs.corpus_file(self.part, "text")
+        self.assertEqual(plain.read_bytes(), self.PLAIN)
+        self.assertEqual(library_costs.corpus_file(self.part, "text"), plain)
+        self.assertEqual(self.fetches, [self.URL])
+
+    def test_a_corrupted_cached_download_is_fetched_again(self):
+        packed = library_costs.corpus_file(self.part, "text").parent / "text.bz2"
+        packed.write_bytes(b"not what was pinned")
+        (packed.parent / "text").unlink()
+        self.assertEqual(library_costs.corpus_file(self.part, "text").read_bytes(), self.PLAIN)
+        self.assertEqual(self.fetches, [self.URL, self.URL])
+
+    def test_a_corrupted_cached_file_is_decompressed_again(self):
+        plain = library_costs.corpus_file(self.part, "text")
+        plain.write_bytes(b"x" * len(self.PLAIN))
+        self.assertEqual(library_costs.corpus_file(self.part, "text").read_bytes(), self.PLAIN)
+        self.assertEqual(self.fetches, [self.URL])
+
+    def test_a_download_that_differs_from_its_pin_is_refused(self):
+        self.served = bz2.compress(b"something else")
+        with self.assertRaises(benchmarks.Failure):
+            library_costs.corpus_file(self.part, "text")
+
+    def test_a_file_whose_decompression_differs_from_its_pin_is_refused(self):
+        self.part["corpora"]["text"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(library_costs.Failure, "decompresses to SHA-256"):
+            library_costs.corpus_file(self.part, "text")
+        #  Nothing unchecked is left where the next run would take it.
+        self.assertFalse((self.root / "inputs/benchmarks/files"
+                          / self.part["files"]["text.bz2"]["sha256"] / "text").exists())
 
 
 

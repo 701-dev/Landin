@@ -1,0 +1,31 @@
+import core/cryptoport
+compiler.assert(compiler.arch == xtensa)
+
+--- Enable the ESP32 engines using DPORT and the three engine bases.
+public esp32: (dport: usize, sha: usize, aes: usize, rsa: usize) -> (p: cryptoport.provider) =
+    cryptoport.change(dport + 0x1c, 0, 7)
+    cryptoport.change(dport + 0x490, 1, 0)
+    cryptoport.change(dport + 0x20, 0, 7)
+    cryptoport.change(dport + 0x20, 31, 0)
+    p = zeroed
+    p.kind = cryptoport.classic
+    p.reset = dport + 0x20
+    p.sha = sha
+    p.aes = aes
+    p.rsa = rsa
+    p.polls = 100000
+end esp32
+--- Enable the ESP32-S3 engines using SYSTEM and the three engine bases.
+public esp32s3: (system: usize, sha: usize, aes: usize, rsa: usize) -> (p: cryptoport.provider) =
+    cryptoport.change(system + 0x1c, 0, 14)
+    cryptoport.change(system + 0x40, 1, 0)
+    cryptoport.change(system + 0x24, 0, 14)
+    cryptoport.change(system + 0x24, 62, 0)
+    p = zeroed
+    p.kind = cryptoport.modern
+    p.reset = system + 0x24
+    p.sha = sha
+    p.aes = aes
+    p.rsa = rsa
+    p.polls = 100000
+end esp32s3

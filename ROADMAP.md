@@ -2478,7 +2478,7 @@ remaining Xtensa shift work. Gate run 51449536748 passed.
 
 ### R29.150 — Cryptography and hash peripherals on physical boards
 
-Status: planned
+Status: complete
 Depends on: R29.140
 Review: required
 
@@ -2496,6 +2496,19 @@ peripheral and operation with each result, including refused inputs.
 Check that unsupported operations use the portable path, that RP2040
 requires no peripheral and that the providers clear key material on
 completion and failure.
+
+Done: [Explicit providers](docs/crypto-verification.md#board-peripherals)
+cover the listed engines, and RP2040 stays portable. All seven rig
+boards returned 0 under the rig lock, as the
+[run record](scripts/crypto/peripherals/results.json) lists by image
+digest and operation path. The checks cover refusals, fallback, forced
+timeouts with recovery, cleared keys and results. Q-1509 required a
+provisioned key. Under Q-1510 the RFC 4231 test key was burned into
+`BLOCK_KEY5` of the rig's ESP32-S3, C3 and C5 after a `--virt` dry run.
+Their dedicated HMAC engines matched the RFC tag and software through
+slot 5, and refused slot 0. The run stays outside the board gate,
+because other rigs lack the key. SR-4644 waits for R37.20, and SR-4645
+for R37.30. Candidate gate run 51577887338 passed.
 
 ### R29.160 — Curve25519 in wider limbs
 
@@ -3639,13 +3652,24 @@ Gate 51258966726 and boards 51258973252 passed.
 
 ### R33.270 — CAN
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Expose CAN frames, filters and controller state through a device provider.
 
 Exit evidence: compare simulated and two-node bus traces for arbitration,
 filtering and recovery after bus-off.
+
+Done: [`core/can`](docs/library.md#corecan) exposes Classical CAN
+standard and extended frames, acceptance filters, controller state and
+restart through a device provider. `runtime/library-shared-can` runs two
+simulated nodes through simultaneous first attempts and retry, a frame
+A's filter rejects, and recovery from an injected bus-off with the
+pending frame held. It passed on Linux, on Darwin arm64 and in 28
+firmware images. The maintainer closed the item on this software
+evidence (Q-1504). No CAN bench exists, so SR-4634 holds the physical
+two-node comparison until one is wired on rigpi. Candidate gate run
+51577887338 passed.
 
 ### R33.280 — Bluetooth
 
@@ -4175,13 +4199,25 @@ frame escape and a writable view of immutable input. Candidate gate run
 
 ### R34.70 — Destructuring and matching
 
-Status: planned
+Status: complete
 Depends on: R34.10
 
 Extend existing field bindings and variant matches to nested patterns.
 
 Exit evidence: check single evaluation, exhaustive coverage, redundant
 arms, payload mutation and consumption on each control-flow path.
+
+Done: D7739 extends field bindings and case arms to nested patterns. The
+fixtures check one evaluation, copies of mutable results, disjoint and
+exhaustive tag paths, payload writes and consumption on each path. They
+distinguish independent siblings from live aliases and preserve D134's
+computed copy. A second match of the same subject cannot replace a live
+element's array or hide a frame address written through another name.
+The same writes through a slice or pointer are still missed, as before
+(SR-1278). An immutable named result is bound without a copy. Repeated
+fields and names are refused, and a binding that tests a case is sent to
+`match`. A result binding named `from` now gets the keyword diagnostic
+and a usable name (SR-3849). Candidate gate run 51577887338 passed.
 
 ### R34.80 — Variants and optional values
 
@@ -4373,6 +4409,7 @@ Status: planned
 Depends on: R37.10
 
 Port resolution, typing, origins, evidence, lowering and verification.
+Take SR-4644, the direct unsigned byte reversal that fails in lowering.
 Keep target layout separate from host layout and preserve fake host tests.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
@@ -4385,7 +4422,8 @@ Depends on: R37.20
 
 Port optimization, all emitters, linking, the driver, project and editor
 commands. Preserve each supported host and target, including WebAssembly,
-debuggers and board tests. Make the independent fixture suite runnable
+debuggers and board tests. Take SR-4645, an ESP board left in download
+mode that the SRAM helper runs instead of refusing. Make the independent fixture suite runnable
 against either compiler. Account for Ada-only internal tests, fake host
 cases and IR oracles before retiring any tests. Compare process cancellation,
 file publication and child environments. Carry the performance baselines.

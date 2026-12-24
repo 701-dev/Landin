@@ -418,7 +418,7 @@ public real: atom
             (root / 'docs').mkdir()
             (root / 'docs/library.md').write_text(
                 text.replace(heading, heading + '\nThe table above says what ships.\n', 1))
-            for name in ('compiler', 'environments'):
+            for name in ('compiler', 'environments', 'scripts'):
                 (root / name).symlink_to(ROOT / name)
             with self.assertRaisesRegex(ValueError, 'core/sort: "table above"'):
                 library.overviews(root, modules)

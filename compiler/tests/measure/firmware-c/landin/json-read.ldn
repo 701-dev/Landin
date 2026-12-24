@@ -1,0 +1,46 @@
+--  JSON reading: `search_metadata.count` from the search result
+--  (landin/data/document.ldn), every other member skipped.
+import core/data
+import core/json
+
+same: (actual: []u8, expected: []u8) -> (ok: bool) =
+    ok = false
+    return when lenof actual <> lenof expected
+    for byte, i in actual do
+        return when byte <> expected[i]
+    end for
+    ok = true
+end same
+
+find: (input: []u8) -> (count: u64) ! data.refused =
+    mut scratch: [16]u8 = zeroed
+    mut reader := json.read(input, scratch)
+    count = 0
+    mut whole := try json.begin_record(addr reader)
+    while try json.more(addr reader, whole) do
+        name := try json.key(addr reader)
+        if same(name, "search_metadata") then
+            mut inner := try json.begin_record(addr reader)
+            while try json.more(addr reader, inner) do
+                field := try json.key(addr reader)
+                if same(field, "count") then
+                    count = try json.unsigned(addr reader)
+                else
+                    try json.skip(addr reader)
+                end if
+            end while
+        else
+            try json.skip(addr reader)
+        end if
+    end while
+end find
+
+public main: () -> (code: i32) =
+    code = 1
+    count := find(document) else begin return end
+    return when count <> 4
+    mut word: [4]u8 = zeroed
+    word[0] = u8(count)
+    bench_digest = fnv(2166136261, word)
+    code = 42
+end main

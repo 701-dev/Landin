@@ -964,6 +964,11 @@ The call runs once. When you take the result apart, you can pick names in
 any order, leave some out, or rename one after `:`. `_` says that you ignore
 the rest on purpose.
 
+You can take a struct apart this way too. If `coordinates()` returns a
+point named `at` and a weight, `(at: (x: a, y: b), weight) := coordinates()`
+gives you three locals, `a`, `b` and `weight`. They hold copies. To choose
+between cases, use `match` [1210].
+
 A whole result can also be the value of an `if`, `match` or block when every
 branch gives the same names and types.
 
@@ -2335,6 +2340,23 @@ end area_and_corners
 - A number has no identity to name, so you compare it with `if` and
   `elsif` instead of matching it.
 
+An arm can look inside a payload. Here a branch holds a node whose
+`kind` is either `left` with a point and a weight, or `right`:
+
+```landin
+match t.tag
+    leaf: _ = 0
+    branch((kind: left((x: inout a), w))): a += w
+    branch((kind: right())): _ = 0
+end match
+```
+
+The two branch arms cover different cases. Replacing either with
+`branch(node)` would cover both and overlap the other arm. The write
+updates the point in `t`. Both tags must stay put until the last use of
+`a`. For a read, you can also match `make().tag` directly. The call runs
+once, even if several arms inspect its result.
+
 ### [1220] Writing into a matched payload
 
 A pattern binding takes a parameter convention ([0900]). It is read-only
@@ -2386,6 +2408,8 @@ The rules for the bindings:
 - A scalar copied out of a binding keeps no borrow of the payload.
 - Matching a computed value matches a temporary copy, so replacing the
   original does not change what the arm sees.
+  This includes a computed index into a value array. Through an `inout`
+  array parameter the write reaches the original element.
 - Assigning a new case selects its tag before evaluating the new payload,
   so the payload's initializer cannot use an alias of the old one. When
   constructing a whole containing value, save the scalars you need first.

@@ -1,0 +1,434 @@
+point: type = struct
+    x: i32
+    y: i32
+end point
+
+child: type = struct
+    kind: variant
+        left: (at: point, weight: i32) |
+        right
+    end kind
+end child
+
+tree: type = struct
+    tag: variant
+        leaf |
+        branch: (node: child)
+    end tag
+end tree
+
+mut calls: i32 = 0
+
+make: () -> (value: tree) =
+    calls += 1
+    value.tag = branch(node: child(kind: left(at: point(x: 1, y: 2), weight: 3)))
+end make
+
+consume: (sink x: i32) -> none =
+end consume
+
+score: (value: tree) -> (n: i32) =
+    n = 0
+    mut spare: i32 = 9
+    match value.tag
+        leaf: n = 1
+        branch((kind: left((x: a, y: b), w))): begin
+            consume(spare)
+            spare = a + b + w
+        end
+        branch((kind: right())): begin
+            consume(spare)
+            spare = 8
+        end
+    end match
+    n += spare
+end score
+
+coordinates: (v: i32) -> (at: point, weight: i32) =
+    at = (x: v, y: 3)
+    weight = 5
+end coordinates
+
+red: atom
+blue: atom
+colour: type = red | blue
+
+paint: type = struct
+    shade: colour
+end paint
+
+item: type = struct
+    tag: variant
+        blank |
+        painted: (p: paint)
+    end tag
+end item
+
+read: (inout obj: item) -> (n: i32) =
+    n = 0
+    match obj.tag
+        blank: n = 1
+        painted((shade: inout s)): begin
+            s = red
+            match s
+                red: n = 42
+                blue: n = 2
+            end match
+        end
+    end match
+end read
+
+atom_field: () -> (code: i32) =
+    mut obj: item = (tag: painted(p: paint(shade: blue)))
+    code = read(obj)
+end atom_field
+
+side: type = struct
+    kind: variant
+        empty |
+        full: (n: i32)
+    end kind
+end side
+
+duo: type = struct
+    tag: variant
+        alone |
+        both: (a: side, b: side)
+    end tag
+end duo
+
+siblings: () -> (code: i32) =
+    mut t: duo = (tag: both(a: side(kind: full(n: 42)), b: side(kind: full(n: 2))))
+    code = 1
+    match t.tag
+        alone: code = 2
+        both((kind: empty()), other): code = 3
+        both((kind: full(n)), other): begin
+            match t.tag
+                alone: code = 4
+                both(first, inout second): second.kind = empty
+            end match
+            code = n
+        end
+    end match
+end siblings
+
+couple: type = struct
+    a: side
+    b: side
+end couple
+
+pointed_siblings: () -> (code: i32) =
+    mut t: couple = (a: side(kind: full(n: 42)), b: zeroed)
+    p := addr t
+    code = 1
+    match p.val.a.kind
+        empty: code = 2
+        full(n): begin
+            p.val.b = zeroed
+            p.val.b.kind = empty
+            code = n
+        end
+    end match
+end pointed_siblings
+
+viewed_siblings: () -> (code: i32) =
+    mut t: [2]side = [side(kind: full(n: 42)), zeroed]
+    p := t[0..<2]
+    code = 1
+    match p[0].kind
+        empty: code = 2
+        full(n): begin
+            p[1] = zeroed
+            code = n
+        end
+    end match
+end viewed_siblings
+
+pointing: type = struct
+    toward: ptr mut side
+    counts: [2]i32
+end pointing
+
+beside_a_pointer: () -> (code: i32) =
+    mut obj: side = (kind: full(n: 42))
+    mut other: side = zeroed
+    mut t: pointing = (toward: addr obj, counts: zeroed)
+    code = 1
+    match t.toward.val.kind
+        empty: code = 2
+        full(n): begin
+            t.counts = zeroed
+            t = (toward: addr other, counts: zeroed)
+            code = n
+        end
+    end match
+end beside_a_pointer
+
+linked: type = struct
+    first: ptr mut couple
+    second: ptr mut couple
+end linked
+
+shared_target: () -> (code: i32) =
+    mut t: couple = (a: side(kind: full(n: 42)), b: zeroed)
+    v: linked = (first: addr t, second: addr t)
+    code = 1
+    match v.first.val.a.kind
+        empty: code = 2
+        full(n): begin
+            v.second.val.b = zeroed
+            code = n
+        end
+    end match
+end shared_target
+
+tallied: type = struct
+    a: side
+    counts: [2]i32
+end tallied
+
+behind_a_pointer: () -> (code: i32) =
+    mut t: tallied = (a: side(kind: full(n: 42)), counts: zeroed)
+    p := addr t
+    code = 1
+    match p.val.a.kind
+        empty: code = 2
+        full(n): begin
+            t.counts = zeroed
+            code = n
+        end
+    end match
+end behind_a_pointer
+
+shelf: type = struct
+    tag: variant stocked: (items: [1]side, counts: [2]i32) | bare end tag
+end shelf
+
+beside_a_live_element: (inout s: shelf) -> (code: i32) =
+    code = 1
+    match s.tag
+        bare: code = 2
+        stocked(items, inout counts): begin
+            v := addr counts
+            match items[0].kind
+                empty: code = 3
+                full(n): begin
+                    v.val = zeroed
+                    code = n
+                end
+            end match
+        end
+    end match
+end beside_a_live_element
+
+mut shelved: shelf = (tag: stocked(items: [side(kind: full(n: 42))], counts: zeroed))
+
+sibling_by_address: (inout s: shelf) -> (code: i32) =
+    code = 1
+    p := addr s
+    match s.tag
+        bare: code = 2
+        stocked(items, rest): match items[0].kind
+            empty: code = 3
+            full(n): begin
+                match p.val.tag
+                    bare: code = 4
+                    stocked(unused, inout counts): counts = zeroed
+                end match
+                code = n
+            end
+        end match
+    end match
+end sibling_by_address
+
+apart_in_a_view: (inout rows: [2]shelf) -> (code: i32) =
+    code = 1
+    v := rows[0..<2]
+    match v[0].tag
+        bare: code = 2
+        stocked(items, rest): match items[0].kind
+            empty: code = 3
+            full(n): begin
+                match v[1].tag
+                    bare: code = 4
+                    stocked(inout cleared, unused): cleared = zeroed
+                end match
+                code = n
+            end
+        end match
+    end match
+end apart_in_a_view
+
+mut shelves: [2]shelf = [(tag: stocked(items: [side(kind: full(n: 42))], counts: zeroed)), (tag: stocked(items: zeroed, counts: zeroed))]
+
+crate: type = struct
+    tag: variant boxed: (inner: side) | unboxed end tag
+end crate
+
+stack: type = struct
+    tag: variant piled: (lower: crate, upper: crate) | empty_stack end tag
+end stack
+
+upper_by_address: (inout t: stack) -> (code: i32) =
+    code = 1
+    p := addr t
+    match t.tag
+        empty_stack: code = 2
+        piled(lower, upper): match lower.tag
+            unboxed: code = 3
+            boxed(inner): match inner.kind
+                empty: code = 4
+                full(n): begin
+                    match p.val.tag
+                        empty_stack: code = 5
+                        piled(unused, inout other): other = zeroed
+                    end match
+                    code = n
+                end
+            end match
+        end match
+    end match
+end upper_by_address
+
+mut stacked: stack = (tag: piled(lower: crate(tag: boxed(inner: side(kind: full(n: 42)))), upper: zeroed))
+
+mut pairs: [2]duo = zeroed
+
+indexed_siblings: (inout data: [2]duo, i: usize) -> (code: i32) =
+    data[i] = (tag: both(a: side(kind: full(n: 42)), b: side(kind: full(n: 2))))
+    code = 1
+    match data[i].tag
+        alone: code = 2
+        both((kind: empty()), other): code = 3
+        both((kind: full(inout n)), other): begin
+            match data[i].tag
+                alone: code = 4
+                both(first, inout second): second.kind = empty
+            end match
+            code = n
+        end
+    end match
+end indexed_siblings
+
+mut rows: [2]tree = zeroed
+
+indexed: (i: usize) -> (n: i32) =
+    rows[i].tag = branch(node: child(kind: left(at: point(x: 1, y: 2), weight: 3)))
+    match rows[i].tag
+        leaf: _ = 0
+        branch((kind: left((x: inout a), w))): a += w
+        branch((kind: right())): _ = 0
+    end match
+    n = score(rows[i])
+end indexed
+
+holder: type = struct
+    n: i32
+    arr: [2]i32
+end holder
+
+bin: type = struct
+    tag: variant held: (h: holder) | loose: (pair: [2]i32) end tag
+end bin
+
+inside_the_payload: (inout bins: [2]bin) -> (code: i32) =
+    code = 1
+    match bins[0].tag
+        loose: code = 2
+        held(h): begin
+            match bins[0].tag
+                loose: code = 3
+                held(inout again): again.arr = zeroed
+            end match
+            code = h.n
+        end
+    end match
+end inside_the_payload
+
+the_payload_itself: (inout bins: [2]bin) -> (code: i32) =
+    code = 1
+    match bins[1].tag
+        held: code = 2
+        loose(pair): begin
+            match bins[1].tag
+                held: code = 3
+                loose(inout again): again = [42, 0]
+            end match
+            code = pair[0]
+        end
+    end match
+end the_payload_itself
+
+the_other_case: (inout bins: [2]bin, i: usize, j: usize) -> (code: i32) =
+    code = 1
+    match bins[i].tag
+        loose: code = 2
+        held(h): begin
+            match bins[j].tag
+                held: code = 3
+                loose(inout pair): pair = zeroed
+            end match
+            code = h.n
+        end
+    end match
+end the_other_case
+
+mut bins: [2]bin = [(tag: held(h: holder(n: 42, arr: [1, 2]))), (tag: loose(pair: [7, 7]))]
+
+public main: () -> (code: i32) =
+    mut t: tree = make()
+    match t.tag
+        leaf: _ = 0
+        branch((kind: left((x: inout a), w))): a += w
+        branch((kind: right())): _ = 0
+    end match
+    code = score(t)
+    t.tag = branch(node: child(kind: right))
+    code += score(t)
+    t.tag = leaf
+    code += score(t)
+    match make().tag
+        leaf: code = 0
+        branch((kind: left((x, y), w))): code += x + y + w
+        branch((kind: right())): code = 0
+    end match
+    mut pair: point = (x: 7, y: 9)
+    (x: saved) := pair
+    pair.x = 0
+    code += saved + calls
+    (at: (x: first, y: second), weight) := coordinates(2)
+    code += first + second - weight
+    mut result := coordinates(42)
+    (at: (x: old)) := result
+    result = coordinates(7)
+    settled := coordinates(11)
+    (weight: heavy, at: (y: low, x: kept)) := settled
+    if old <> 42 or result.at.x <> 7 or indexed_siblings(pairs, 1) <> 42 then
+        code = 0
+    end if
+    if kept <> 11 or low <> 3 or heavy <> 5 or settled.at.x <> 11 then
+        code = 0
+    end if
+    if pointed_siblings() <> 42 or viewed_siblings() <> 42 then
+        code = 0
+    end if
+    if shared_target() <> 42 or behind_a_pointer() <> 42 then
+        code = 0
+    end if
+    if beside_a_pointer() <> 42 or beside_a_live_element(shelved) <> 42 then
+        code = 0
+    end if
+    if sibling_by_address(shelved) <> 42 or apart_in_a_view(shelves) <> 42 then
+        code = 0
+    end if
+    if upper_by_address(stacked) <> 42 or inside_the_payload(bins) <> 42 then
+        code = 0
+    end if
+    if the_payload_itself(bins) <> 42 or the_other_case(bins, 0, 1) <> 42 then
+        code = 0
+    end if
+    if atom_field() <> 42 or siblings() <> 42 or indexed(1) <> 6 then
+        code = 0
+    end if
+end main

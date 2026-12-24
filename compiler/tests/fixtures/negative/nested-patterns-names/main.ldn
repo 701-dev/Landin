@@ -1,0 +1,26 @@
+point: type = struct
+    x: i32
+    y: i32
+end point
+
+child: type = struct
+    kind: variant
+        left: (at: point, weight: i32) |
+        right
+    end kind
+end child
+
+tree: type = struct
+    tag: variant
+        leaf |
+        branch: (node: child)
+    end tag
+end tree
+
+duplicate: (t: tree) -> none =
+    match t.tag
+        leaf: _ = 0
+        branch((kind: left((x: a), a))): _ = a
+        branch((kind: right())): _ = 1
+    end match
+end duplicate

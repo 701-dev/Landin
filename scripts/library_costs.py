@@ -14,7 +14,11 @@ compared.  Both programs take the same arguments:
     PROGRAM OP REPS       operation OP, REPS times at its stated size
     PROGRAM all REPS      every operation, REPS times each
 
-and print one line `OP RESULT` per operation.  An operation's cost is
+and print one line `OP RESULT` per operation.  An operation with a
+`corpus` works on a file, which PART.json's `files` and `corpora` pin by URL
+and SHA-256 and which is passed by path after `OP REPS`, followed for a
+`stream` operation by the raw DEFLATE stream this run writes of it with
+Python's zlib at level 6; such a part has no `all`.  An operation's cost is
 (time of `OP R` - time of `OP 0`) / R, each the median of --runs runs of
 a fresh copy of the image pinned to one core, the two programs' runs
 interleaved, so neither setup nor process start is charged to it.  R is
@@ -55,6 +59,7 @@ from nix and the toolchains it names.
 from __future__ import annotations
 
 import argparse
+import bz2
 from decimal import Decimal, InvalidOperation
 import hashlib
 import http.client
@@ -68,6 +73,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 MEASURE = ROOT / "compiler/tests/measure"
@@ -268,6 +274,62 @@ def application_images(args, images):
     return drivers, refs
 
 
+# --- corpora -----------------------------------------------------------------
+
+#  The level zlib's default compression uses, at which each decoding
+#  operation's stream is made: what a decoder meets most.
+STREAM_LEVEL = 6
+
+
+def corpus_file(part: dict, name: str) -> Path:
+    """Corpus NAME of PART, fetched by the URL and SHA-256 of the part's
+    `files`, bzip2-decompressed beside it and checked by its own SHA-256."""
+    pin = part["corpora"][name]
+    packed = fetched_file(pin["file"], PARTS / f"{part['part']}.json")
+    plain = packed.parent / name
+    if not plain.exists() or digest_of(plain) != pin["sha256"]:
+        data = bz2.decompress(packed.read_bytes())
+        found = hashlib.sha256(data).hexdigest()
+        require(found == pin["sha256"], f"{packed} decompresses to SHA-256 {found},"
+                f" not the pinned {pin['sha256']}")
+        plain.write_bytes(data)
+    require(plain.stat().st_size == pin["bytes"], f"{plain} is not {pin['bytes']} bytes")
+    return plain
+
+
+def corpus_inputs(part: dict, images: Path) -> tuple[dict, dict]:
+    """Each corpus's file and the raw DEFLATE stream zlib makes of it at
+    STREAM_LEVEL, written for this run, by name; and what the run records
+    of them."""
+    files, recorded = {}, {}
+    for name in part.get("corpora", {}):
+        plain = corpus_file(part, name)
+        squeeze = zlib.compressobj(STREAM_LEVEL, zlib.DEFLATED, -15)
+        data = squeeze.compress(plain.read_bytes()) + squeeze.flush()
+        stream = images / f"{name}.deflate"
+        stream.write_bytes(data)
+        files[name] = (plain, stream)
+        recorded[name] = {"bytes": plain.stat().st_size, "sha256": part["corpora"][name]["sha256"],
+                          "stream_bytes": len(data),
+                          "stream_sha256": hashlib.sha256(data).hexdigest(),
+                          "stream": f"Python zlib {zlib.ZLIB_RUNTIME_VERSION} level {STREAM_LEVEL}, raw"}
+    return files, recorded
+
+
+def operation_files(op: dict, corpora: dict) -> list[str]:
+    """The paths an operation's programs take after `OP REPS`."""
+    if "corpus" not in op:
+        return []
+    plain, stream = corpora[op["corpus"]]
+    return [str(plain)] + ([str(stream)] if op.get("stream") else [])
+
+
+def second_references(op: dict) -> list[dict]:
+    """An operation's further references: one, or a list of them."""
+    found = op.get("second_reference", [])
+    return [found] if isinstance(found, dict) else list(found)
+
+
 # --- running -----------------------------------------------------------------
 
 #  What the system did for the last `run`: the user and system seconds and
@@ -465,12 +527,6 @@ def image_files(op: dict, part: dict, pictures: Path | None) -> list[str]:
             for pattern in op["files"]]
 
 
-def second_references(op: dict) -> list[dict]:
-    """An operation's further references: one, or a list of them."""
-    found = op.get("second_reference", [])
-    return [found] if isinstance(found, dict) else list(found)
-
-
 def libraries(part: dict) -> list[str]:
     """The nixpkgs packages, by name and version, PART's reference links."""
     found = set()
@@ -518,6 +574,20 @@ def run_command(args) -> int:
                 f"{landin.name}'s output differs from its fixture's oracle")
         entry = {"fixture": part["fixture"], "reference": part["reference"]["source"],
                  "compiler": compiler, "image": image_size(landin), "operations": {}}
+        corpora, recorded = corpus_inputs(part, images)
+        if recorded:
+            entry["corpora"] = recorded
+            #  Each encoder's length for each file, Landin's fixed codes
+            #  beside the references' levels.
+            entry["compressed_bytes"] = {}
+            for corpus, (plain, _) in corpora.items():
+                lengths = {}
+                for image in (landin, reference):
+                    output = subprocess.check_output([image, "deflate-size", str(plain)], text=True)
+                    for line in output.splitlines():
+                        key, value = line.split()
+                        lengths[key] = int(value)
+                entry["compressed_bytes"][corpus] = lengths
         if name in ("wire", "text") and not args.only:
             entry["sizes"] = application_sizes(args, images, name)
             if name == "wire":
@@ -558,7 +628,7 @@ def run_command(args) -> int:
                 print("  truncated leaves: 0 signature checks, complete path: 1", flush=True)
             #  R from Landin's own cost of one rep, so that `OP R` takes
             #  about --seconds; both sides run the same R.
-            files = image_files(op, part, pictures)
+            files = operation_files(op, corpora) + image_files(op, part, pictures)
             reps = args.reps or calibrated(landin, operation, args.seconds,
                                            args.core, scratch, files)
             full, empty, output, system = cost(landin, operation, reps, args.runs,

@@ -4015,6 +4015,9 @@
     "runtime/library-shared-calculus": {
       "mode": "execute"
     },
+    "runtime/library-shared-can": {
+      "mode": "execute"
+    },
     "runtime/library-shared-cbor": {
       "mode": "execute"
     },
@@ -4031,6 +4034,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-compress": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-cryptoport": {
       "mode": "execute"
     },
     "runtime/library-shared-csv": {
@@ -4963,6 +4969,9 @@
       "mode": "execute"
     },
     "runtime/negative-right-shift-traps": {
+      "mode": "execute"
+    },
+    "runtime/nested-patterns": {
       "mode": "execute"
     },
     "runtime/nested-scalar-array-stores": {
