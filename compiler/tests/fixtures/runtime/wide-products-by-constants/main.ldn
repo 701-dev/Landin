@@ -1,0 +1,47 @@
+--  D7881, D7882: a u128 product of a widened u64 word and a constant.  The
+--  constant upper word of `u128(x) *% u128(y)` that once stopped x86-64
+--  emission is folded away by D7882, so these products keep a nonzero
+--  immediate operand beside the high multiply instead: one constant with a
+--  zero upper word, wrapping and checked, and one with a nonzero upper
+--  word.  The word is module storage, so each product is made where it
+--  runs.  Returns 42 when every half agrees with the exact value, else the
+--  number of the first product that does not.
+
+mut left: u64 = 0x923456789abcdef1
+
+by_word: (x: u64) -> (high: u64, low: u64) =
+    p := u128(x) *% 0xfedcba9876543211
+    high = u64(p >> 64)
+    low = u64(p & 0xffffffffffffffff)
+end by_word
+
+checked_by_word: (x: u64) -> (high: u64, low: u64) =
+    p := u128(x) * 0xfedcba9876543211
+    high = u64(p >> 64)
+    low = u64(p & 0xffffffffffffffff)
+end checked_by_word
+
+by_wide: (x: u64) -> (high: u64, low: u64) =
+    p := u128(x) *% 0x30000000000000005
+    high = u64(p >> 64)
+    low = u64(p & 0xffffffffffffffff)
+end by_wide
+
+public main: () -> (code: i32) =
+    code = 42
+    (high: a, low: b) := by_word(left)
+    if a <> 0x918dfd5712a78d2b or b <> 0xb47e9a0f6729e001 then
+        code = 1
+        return
+    end if
+    (high: c, low: d) := checked_by_word(left)
+    if c <> a or d <> b then
+        code = 2
+        return
+    end if
+    (high: e, low: f) := by_wide(left)
+    if e <> 0xb69d0369d0369cd5 or f <> 0xdb05b05b05b05ab5 then
+        code = 3
+        return
+    end if
+end main

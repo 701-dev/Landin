@@ -1048,6 +1048,26 @@ package body Landin.IR.Simplification is
                Is_Boolean := True;
                Known := True;
                Boolean_Result := (A = B) = (Code.Op = Equal_To);
+            elsif Code.Op = Conversion and then Code.Args = 1
+              and then Code_At (Left).Op = Truth
+              and then Code.Result in Landin.Types.Integer_Name
+            then
+               --  D7883: a known comparison as an integer, as the words of
+               --  a wide operation take one.
+               Known := True;
+               Result := Boolean'Pos (Code_At (Left).Truth);
+            elsif Code.Op in Shift_Left | Shift_Right
+              and then Right /= No_Value
+              and then Integer_Constant (Right)
+              and then Code.Result in Landin.Types.Integer_Name
+              and then Numeric (Right) >= Integer_Value
+                (Landin.Types.Width
+                   (Landin.Types.Integer_Name (Code.Result), Facts))
+            then
+               --  [0320]: an amount at or beyond the width leaves zero,
+               --  whatever is shifted (D7883).
+               Known := True;
+               Result := 0;
             elsif Integer_Constant (Left)
               and then (Code.Op in Unary_Kind | Binary_Kind
                         | Conversion | Range_Check)
@@ -1082,6 +1102,17 @@ package body Landin.IR.Simplification is
 
          function One (Value : Value_Id) return Boolean
            is (Integer_Constant (Value) and then Numeric (Value) = 1);
+
+         --  Every bit of its type set: `x & m` is x (D7883).
+         function All_Ones (Value : Value_Id) return Boolean
+           is (Integer_Constant (Value)
+               and then (Pattern (Numeric (Value))
+                         and Mask (Positive (Landin.Types.Width
+                           (Landin.Types.Integer_Name (Code_At (Value).Result),
+                            Facts))))
+                 = Mask (Positive (Landin.Types.Width
+                     (Landin.Types.Integer_Name (Code_At (Value).Result),
+                      Facts))));
 
          --  Integer identities.  None holds for a float: x + 0.0 is not x
          --  when x is -0.0, and x == x is false for a NaN.  An identity
@@ -1128,14 +1159,21 @@ package body Landin.IR.Simplification is
                when Subtract | Wrapping_Subtract | Shift_Left | Shift_Right =>
                   Same_As := (if Zero (Right) then Left else No_Value);
                when Multiply | Wrapping_Multiply =>
+                  --  A zero factor is the product, and a checked product
+                  --  by zero cannot overflow (D7882).
                   Same_As := (if One (Right) then Left
-                              elsif One (Left) then Right else No_Value);
+                              elsif One (Left) then Right
+                              elsif Zero (Right) then Right
+                              elsif Zero (Left) then Left else No_Value);
                when Divide =>
                   Same_As := (if One (Right) then Left else No_Value);
                when Bitwise_And =>
                   Same_As :=
                     (if Class (Positive (Left)) = Class (Positive (Right))
-                     then Left else No_Value);
+                     then Left
+                     elsif Zero (Right) or else All_Ones (Left) then Right
+                     elsif Zero (Left) or else All_Ones (Right) then Left
+                     else No_Value);
                when others => null;
             end case;
             if Same_As /= No_Value

@@ -1,0 +1,103 @@
+--  [0320]: a shift amount is not bounded by the width, and one at or past
+--  it gives zero, a signed `>>` included.  A u128 and an i128 are shifted
+--  both ways by constants of 128, 129 and amounts with a nonzero upper word,
+--  which D7883 folds, and then by amounts read from module storage at each
+--  edge, which the general word shift makes where it runs, once for each
+--  direction and type.  Returns 42 when every result agrees with the exact
+--  value, else a number naming the first that does not: 1 to 16 for the
+--  constants, then 20, 30, 50 and 60 plus the amount's index.
+
+mut wide: u128 = 0x123456789abcdeffedcba9876543210
+mut signed: i128 = -0x6dcba9876543210f0123456789abcdef
+mut counts: [10]u128 = [0x0, 0x1, 0x3f, 0x40, 0x41, 0x7f, 0x80, 0x81, 0x10000000000000000, 0x10000000000000001]
+mut signed_counts: [10]i128 = [0x0, 0x1, 0x3f, 0x40, 0x41, 0x7f, 0x80, 0x81, 0x10000000000000000, 0x10000000000000001]
+mut wide_left: [10]u128 = [0x123456789abcdeffedcba9876543210, 0x2468acf13579bdffdb97530eca86420, 0xff6e5d4c3b2a19080000000000000000, 0xfedcba98765432100000000000000000, 0xfdb97530eca864200000000000000000, 0x0, 0x0, 0x0, 0x0, 0x0]
+mut wide_right: [10]u128 = [0x123456789abcdeffedcba9876543210, 0x91a2b3c4d5e6f7ff6e5d4c3b2a1908, 0x2468acf13579bdf, 0x123456789abcdef, 0x91a2b3c4d5e6f7, 0x0, 0x0, 0x0, 0x0, 0x0]
+mut signed_left: [10]i128 = [-0x6dcba9876543210f0123456789abcdef, 0x2468acf13579bde1fdb97530eca86422, 0x7f6e5d4c3b2a19088000000000000000, -0x123456789abcdef0000000000000000, -0x2468acf13579bde0000000000000000, -0x80000000000000000000000000000000, 0x0, 0x0, 0x0, 0x0]
+mut signed_right: [10]i128 = [-0x6dcba9876543210f0123456789abcdef, -0x36e5d4c3b2a190878091a2b3c4d5e6f8, -0xdb97530eca86421f, -0x6dcba98765432110, -0x36e5d4c3b2a19088, -0x1, 0x0, 0x0, 0x0, 0x0]
+
+public main: () -> (code: i32) =
+    code = 42
+    if wide << 0x80 <> 0x0 then
+        code = 1
+        return
+    end if
+    if wide >> 0x80 <> 0x0 then
+        code = 2
+        return
+    end if
+    if signed << 0x80 <> 0x0 then
+        code = 3
+        return
+    end if
+    if signed >> 0x80 <> 0x0 then
+        code = 4
+        return
+    end if
+    if wide << 0x81 <> 0x0 then
+        code = 5
+        return
+    end if
+    if wide >> 0x81 <> 0x0 then
+        code = 6
+        return
+    end if
+    if signed << 0x81 <> 0x0 then
+        code = 7
+        return
+    end if
+    if signed >> 0x81 <> 0x0 then
+        code = 8
+        return
+    end if
+    if wide << 0x10000000000000000 <> 0x0 then
+        code = 9
+        return
+    end if
+    if wide >> 0x10000000000000000 <> 0x0 then
+        code = 10
+        return
+    end if
+    if signed << 0x10000000000000000 <> 0x0 then
+        code = 11
+        return
+    end if
+    if signed >> 0x10000000000000000 <> 0x0 then
+        code = 12
+        return
+    end if
+    if wide << 0x10000000000000001 <> 0x0 then
+        code = 13
+        return
+    end if
+    if wide >> 0x10000000000000001 <> 0x0 then
+        code = 14
+        return
+    end if
+    if signed << 0x10000000000000001 <> 0x0 then
+        code = 15
+        return
+    end if
+    if signed >> 0x10000000000000001 <> 0x0 then
+        code = 16
+        return
+    end if
+    for k in usize(0)..<usize(10) do
+        if wide << counts[k] <> wide_left[k] then
+            code = 20 + i32(k)
+            return
+        end if
+        if wide >> counts[k] <> wide_right[k] then
+            code = 30 + i32(k)
+            return
+        end if
+        if signed << signed_counts[k] <> signed_left[k] then
+            code = 50 + i32(k)
+            return
+        end if
+        if signed >> signed_counts[k] <> signed_right[k] then
+            code = 60 + i32(k)
+            return
+        end if
+    end for
+end main

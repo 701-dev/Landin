@@ -1212,6 +1212,9 @@ contract an optimization has to keep.
 | [D7277](decisions/D7277.md) | Scalar loop state in a result or an inout record |
 | [D7579](decisions/D7579.md) | Cryptographic instructions require explicit CPU levels |
 | [D7859](decisions/D7859.md) | Firmware images are compared with C built by the lanes' own GCC, each side less its own startup, by QEMU's instruction count |
+| [D7881](decisions/D7881.md) | x86-64 reuses a high product's low half only for operands in registers |
+| [D7882](decisions/D7882.md) | A zero factor or mask is the result, and a full mask keeps its operand |
+| [D7883](decisions/D7883.md) | A 128-bit product's low word is one multiply, and a wide shift by a constant moves words |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 
@@ -1884,3 +1887,5 @@ because writing the text layer is what forced them.
 | [D7197](decisions/D7197.md) | The cryptography's timing is judged against a declared plan on two hosts, and counted exactly on the boards |
 | [D7297](decisions/D7297.md) | Crypto routines clear their frames on ordinary return |
 | [D7418](decisions/D7418.md) | TLS streams continue to prefer ChaCha20-Poly1305 |
+| [D7884](decisions/D7884.md) | CBOR widens half and single floats on bits, keeping NaN payloads |
+| [D7885](decisions/D7885.md) | The library keeps its two-word products, scalar tails and found flags |
