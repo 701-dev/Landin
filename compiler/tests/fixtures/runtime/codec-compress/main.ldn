@@ -123,6 +123,30 @@ wraparound: () -> (ok: bool) =
     ok = matches(output[32768..<32775], "Z\x01\x02\x03Z\x01\x02")
 end wraparound
 
+-- Fill the ring with a stored block, then decode a dynamic block whose
+-- matches wrap at distance 32764 (origin 4 bytes ahead of pos) with
+-- length 9 (> 8). Checks that wrapped copies do not drop middle bytes.
+wrapped_dynamic: () -> (ok: bool) =
+    ok = false
+    prefix: []u8 = "\x00\x00\x80\xff\x7f"
+    suffix: []u8 = "\x3d\xdd\x01\x04\x00\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x80\x40\x00\x00\x00\xb0\xfd\xdf\xfe\x6f\xff\xb7\xff\xdb\xff\x00"
+    mut input: [32829]u8 = zeroed
+    for i in usize(0)..<5 do input[i] = prefix[i] end for
+    for i in usize(0)..<32768 do input[5 + i] = u8(i & 255) end for
+    for i in usize(0)..<lenof suffix do input[32773 + i] = suffix[i] end for
+    mut state: io.memory_space = zeroed
+    mut output: [32813]u8 = zeroed
+    mut history: [32768]u8 = zeroed
+    host := io.memory_over(state, [], [], input, output, [])
+    compress.decode(host, host, compress.raw, io.input(host), io.out(host), history, 32813) else begin return end
+    return when state.output_used <> 32813
+    return when not matches(output[0..<32768], input[5..<32773])
+    for i in usize(0)..<45 do
+        return when output[32768 + i] <> u8(4 + i)
+    end for
+    ok = true
+end wrapped_dynamic
+
 public main: () -> (code: i32) =
     code = 1
     return when not round_trip(compress.raw, deflated, "\x73\x74\x42\x40\x00")
@@ -192,5 +216,7 @@ public main: () -> (code: i32) =
     return when not distance_tables()
     code = 9
     return when not wraparound()
+    code = 10
+    return when not wrapped_dynamic()
     code = 42
 end main

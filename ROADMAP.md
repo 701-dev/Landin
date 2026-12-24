@@ -1265,11 +1265,12 @@ arm64: `inflate-dickens` 1.11× / 1.20× zlib, `inflate-xml` 1.07× / 1.11×,
 `inflate-x-ray` 1.21× / 1.28×, `crc32` 1.77× / 1.94× portable and 0.34×
 (`x86-64-v3-crypto`) / 0.69× (`armv8.1-a`) with instructions,
 `deflate-stored` 1.40× on x86-64 (3.13× on arm64 through the two-copy
-`io.reader`/`io.writer` stream boundary, filed as SR-4797), and
+`io.reader`/`io.writer` stream boundary, filed as SR-4797 and Q-1521), and
 `png-decode-{gray,rgb,rgba}` 1.51–1.77× / 1.22–1.53× libspng. Cortex-M0
 `inflate` flash stayed at 16,748 bytes (+0 bytes), `firmware_limits.py`
-passed on 3,416 images, and the compress, PNG, ZIP and memory runtime
-fixtures and `./highlight/test.sh --integration` passed.
+passed on 3,416 images, and the compress (including a wrapped dynamic
+match regression at distance 32764, length 9), PNG, ZIP and memory
+runtime fixtures and `./highlight/test.sh --integration` passed.
 
 ### R22.126 — Curve25519 on 32-bit targets: field, squaring and verification
 

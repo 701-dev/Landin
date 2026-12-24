@@ -619,7 +619,7 @@ fixed if compiler.os <> freestanding then
                                     src: ptr u64 = ptr(usize(addr w.bytes[origin + count - 8]))
                                     dst.val = src.val
                                 end if
-                            elsif origin >= pos + 4 and count >= 4 then
+                            elsif origin >= pos + 4 and count >= 4 and count <= 8 then
                                 dst0: ptr mut u32 = ptr(usize(addr w.bytes[pos]))
                                 src0: ptr u32 = ptr(usize(addr w.bytes[origin]))
                                 dst0.val = src0.val
