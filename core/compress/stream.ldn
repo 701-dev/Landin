@@ -149,13 +149,7 @@ wide_loads: bool = compiler.arch == x86_64 or compiler.arch == arm64
 -- PCLMULQDQ folding when compiler.feature.pclmulqdq holds.
 -- Freestanding keeps only stream.ldn's 256-entry table.
 
-fixed if compiler.os == freestanding then
-    crc_update: (initial: u32, bytes: []u8) -> (value: u32) =
-        mut crc := initial
-        for byte in bytes do crc = crc_byte(crc, byte) end for
-        value = crc
-    end crc_update
-else
+fixed if compiler.os <> freestanding then
     -- Flat 7 KiB table: [0..1023] = T8..T11 (12-byte braid), [1024..1791] = T1..T3.
     crc_slice: [1792]u32 = [
         0x0, 0x177b1443, 0x2ef62886, 0x398d3cc5, 0x5dec510c, 0x4a97454f,
@@ -776,76 +770,115 @@ else
     end if
 end if
 
-update: (inout c: digest, form: format, bytes: []u8) -> none =
-    mut at: usize = 0
-    if form == gzip then
-        c.crc = crc_update(c.crc, bytes)
-        c.size = c.size +% u32((lenof bytes) & 0xffffffff)
-    elsif form == zlib then
-        -- 5552 bytes keep both sums below 2^32 even for all 255.
-        mut a := c.a
-        mut b := c.b
-        while at < lenof bytes do
-            mut n := lenof bytes - at
-            if n > 5552 then n = 5552 end if
-            stop := at + n
-            if wide_loads then
-                -- Sixteen little-endian words. Separate even and odd bytes into
-                -- four 16-bit lanes. Each lane holds at most 4080, its preceding
-                -- partial sums at most 30600. Weight those sums by eight, then
-                -- each byte by its remaining positions within one word.
-                while stop - at >= 128 do
-                    mut even: u64 = 0
-                    mut odd: u64 = 0
-                    mut prefixes: u64 = 0
-                    unchecked begin
-                        -- Both targets support unaligned loads. The block check
-                        -- covers all sixteen words, including the last byte.
-                        for j in usize(0)..<16 do
-                            view: ptr u64 = ptr(usize(addr bytes[at + j * 8]))
-                            v := view.val
-                            prefixes = prefixes +% even +% odd
-                            even = even +% (v & 0x00ff00ff00ff00ff)
-                            odd = odd +% ((v >> 8) & 0x00ff00ff00ff00ff)
-                        end for
-                    end unchecked
-                    -- The four prefix lanes total up to 244800. Sum them
-                    -- separately, since the total need not fit one lane.
-                    pairs := (prefixes & 0x0000ffff0000ffff) +% ((prefixes >> 16) & 0x0000ffff0000ffff)
-                    prior := u32(pairs & 0xffffffff) +% u32(pairs >> 32)
-                    both := even +% odd
-                    total := u32((both *% 0x0001000100010001) >> 48)
-                    -- Weights 4,3,2,1 would overflow for both lanes
-                    -- combined. Each half separately fits (40800).
-                    weights: u64 = 0x0004000300020001
-                    halves := u32((even *% weights) >> 48) +% u32((odd *% weights) >> 48)
-                    weighted := halves *% 2 -% u32((odd *% 0x0001000100010001) >> 48)
-                    b = b +% a *% 128 +% prior *% 8 +% weighted
-                    a = a +% total
-                    at += 128
+fixed if compiler.os == freestanding then
+    update: (inout c: digest, form: format, bytes: []u8) -> none =
+        mut at: usize = 0
+        if form == gzip then
+            mut crc := c.crc
+            for byte in bytes do crc = crc_byte(crc, byte) end for
+            c.crc = crc
+            c.size = c.size +% u32((lenof bytes) & 0xffffffff)
+        elsif form == zlib then
+            -- 5552 bytes keep both sums below 2^32 even for all 255.
+            mut a := c.a
+            mut b := c.b
+            while at < lenof bytes do
+                mut n := lenof bytes - at
+                if n > 5552 then n = 5552 end if
+                stop := at + n
+                while stop - at >= 4 do
+                    x := u32(bytes[at])
+                    y := u32(bytes[at + 1])
+                    z := u32(bytes[at + 2])
+                    t := u32(bytes[at + 3])
+                    b = b +% (a *% 4) +% (x *% 4) +% (y *% 3) +% (z *% 2) +% t
+                    a = a +% x +% y +% z +% t
+                    at += 4
                 end while
-            end if
-            while stop - at >= 4 do
-                x := u32(bytes[at])
-                y := u32(bytes[at + 1])
-                z := u32(bytes[at + 2])
-                t := u32(bytes[at + 3])
-                b = b +% (a *% 4) +% (x *% 4) +% (y *% 3) +% (z *% 2) +% t
-                a = a +% x +% y +% z +% t
-                at += 4
+                while at < stop do
+                    a = a +% u32(bytes[at])
+                    b = b +% a
+                    inc at
+                end while
+                a = a % 65521
+                b = b % 65521
             end while
-            while at < stop do
-                a = a +% u32(bytes[at])
-                b = b +% a
-                inc at
+            c.a = a
+            c.b = b
+        end if
+    end update
+else
+    update: (inout c: digest, form: format, bytes: []u8) -> none =
+        mut at: usize = 0
+        if form == gzip then
+            c.crc = crc_update(c.crc, bytes)
+            c.size = c.size +% u32((lenof bytes) & 0xffffffff)
+        elsif form == zlib then
+            -- 5552 bytes keep both sums below 2^32 even for all 255.
+            mut a := c.a
+            mut b := c.b
+            while at < lenof bytes do
+                mut n := lenof bytes - at
+                if n > 5552 then n = 5552 end if
+                stop := at + n
+                if wide_loads then
+                    -- Sixteen little-endian words. Separate even and odd bytes into
+                    -- four 16-bit lanes. Each lane holds at most 4080, its preceding
+                    -- partial sums at most 30600. Weight those sums by eight, then
+                    -- each byte by its remaining positions within one word.
+                    while stop - at >= 128 do
+                        mut even: u64 = 0
+                        mut odd: u64 = 0
+                        mut prefixes: u64 = 0
+                        unchecked begin
+                            -- Both targets support unaligned loads. The block check
+                            -- covers all sixteen words, including the last byte.
+                            for j in usize(0)..<16 do
+                                view: ptr u64 = ptr(usize(addr bytes[at + j * 8]))
+                                v := view.val
+                                prefixes = prefixes +% even +% odd
+                                even = even +% (v & 0x00ff00ff00ff00ff)
+                                odd = odd +% ((v >> 8) & 0x00ff00ff00ff00ff)
+                            end for
+                        end unchecked
+                        -- The four prefix lanes total up to 244800. Sum them
+                        -- separately, since the total need not fit one lane.
+                        pairs := (prefixes & 0x0000ffff0000ffff) +% ((prefixes >> 16) & 0x0000ffff0000ffff)
+                        prior := u32(pairs & 0xffffffff) +% u32(pairs >> 32)
+                        both := even +% odd
+                        total := u32((both *% 0x0001000100010001) >> 48)
+                        -- Weights 4,3,2,1 would overflow for both lanes
+                        -- combined. Each half separately fits (40800).
+                        weights: u64 = 0x0004000300020001
+                        halves := u32((even *% weights) >> 48) +% u32((odd *% weights) >> 48)
+                        weighted := halves *% 2 -% u32((odd *% 0x0001000100010001) >> 48)
+                        b = b +% a *% 128 +% prior *% 8 +% weighted
+                        a = a +% total
+                        at += 128
+                    end while
+                end if
+                while stop - at >= 4 do
+                    x := u32(bytes[at])
+                    y := u32(bytes[at + 1])
+                    z := u32(bytes[at + 2])
+                    t := u32(bytes[at + 3])
+                    b = b +% (a *% 4) +% (x *% 4) +% (y *% 3) +% (z *% 2) +% t
+                    a = a +% x +% y +% z +% t
+                    at += 4
+                end while
+                while at < stop do
+                    a = a +% u32(bytes[at])
+                    b = b +% a
+                    inc at
+                end while
+                a = a % 65521
+                b = b % 65521
             end while
-            a = a % 65521
-            b = b % 65521
-        end while
-        c.a = a
-        c.b = b
-    end if
-end update
+            c.a = a
+            c.b = b
+        end if
+    end update
+end if
 
 -- RFC 1951 section 3.2.5. Each group after the first eight lengths
 -- has four codes, each covering twice as many lengths as before.

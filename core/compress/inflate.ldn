@@ -173,19 +173,14 @@ end window
 
 -- The history ring doubles as the output buffer. Drain at a wrap or
 -- member end, preserving the bytes for subsequent matches.
-write_all: (inout d: sink_state, bytes: []u8) -> none ! io.io_failed =
+drain: (inout w: window, inout d: sink_state) -> none ! io.io_failed =
+    update(w.check, w.form, w.bytes[0..<w.pos])
     mut at: usize = 0
-    while at < lenof bytes do
-        n := try d.host.write_some(d.file, bytes[at..<lenof bytes])
-        fail io.io_failed when n == 0 or n > lenof bytes - at
+    while at < w.pos do
+        n := try d.host.write_some(d.file, w.bytes[at..<w.pos])
+        fail io.io_failed when n == 0 or n > w.pos - at
         at += n
     end while
-end write_all
-
-drain: (inout w: window, inout d: sink_state) -> none ! io.io_failed =
-    return when w.pos == 0
-    update(w.check, w.form, w.bytes[0..<w.pos])
-    try write_all(d, w.bytes[0..<w.pos])
     w.pos = 0
 end drain
 
@@ -254,117 +249,126 @@ fixed_symbol: (inout s: source) -> (value: usize) ! io.io_failed | truncated =
     s.left -= entry & 15
     value = entry >> 4
 end fixed_symbol
--- On little-endian hosts with unaligned loads, look ahead without
--- consuming the trailer. A fixed token uses at most 8+5+5+13 bits.
--- Leave ring crossings and exceptional tokens to the common path.
-fast_fixed: (inout s: source, inout d: sink_state, inout w: window) -> none =
-    mut pos := w.pos
-    mut cursor := s.pos
-    mut bitbuf := u64(s.bits)
-    mut bitsleft := s.left
-    mut room := d.room
-    unchecked begin
-        -- The input guard covers the word. Each match is at most 258
-        -- bytes and starts in this contiguous prefix of the window.
-        while s.size - cursor >= 8 and w.maximum - pos > 258 and room > 0 do
-            view: ptr u64 = ptr(usize(addr s.bytes[cursor]))
-            bitbuf = bitbuf | (view.val << u64(bitsleft))
-            cursor += (63 - bitsleft) >> 3
-            bitsleft = bitsleft | 56
-            entry := usize(primary[usize(bitbuf & 511)])
-            code := entry >> 4
-            mut width := entry & 15
-            if code < 256 then
-                w.bytes[pos] = u8(code)
-                inc pos
-                dec room
-                bitbuf = bitbuf >> u64(width)
-                bitsleft -= width
-            else
-                break when code == 256 or code > 285
-                n := length_bits[code - 257]
-                extra := usize((bitbuf >> u64(width)) & ((u64(1) << u64(n)) - 1))
-                break when code == 284 and extra == 31
-                count := length_base[code - 257] + extra
-                width += n
-                index := usize(dist_codes[usize((bitbuf >> u64(width)) & 31)])
-                break when index >= 30
-                width += 5
-                k := distance_bits(index)
-                back := distance_base[index] + usize((bitbuf >> u64(width)) & ((u64(1) << u64(k)) - 1))
-                break when back > pos or count > room
-                width += k
-                bitbuf = bitbuf >> u64(width)
-                bitsleft -= width
-                if back >= 8 then
-                    if count >= 8 then
-                        mut i: usize = 0
-                        while i + 8 <= count do
-                            dst: ptr mut u64 = ptr(usize(addr w.bytes[pos + i]))
-                            src: ptr u64 = ptr(usize(addr w.bytes[pos + i - back]))
-                            dst.val = src.val
-                            i += 8
-                        end while
-                        if i < count then
-                            dst: ptr mut u64 = ptr(usize(addr w.bytes[pos + count - 8]))
-                            src: ptr u64 = ptr(usize(addr w.bytes[pos + count - 8 - back]))
-                            dst.val = src.val
+fixed if compiler.os <> freestanding then
+    write_all: (inout d: sink_state, bytes: []u8) -> none ! io.io_failed =
+        mut at: usize = 0
+        while at < lenof bytes do
+            n := try d.host.write_some(d.file, bytes[at..<lenof bytes])
+            fail io.io_failed when n == 0 or n > lenof bytes - at
+            at += n
+        end while
+    end write_all
+
+    -- On little-endian hosts with unaligned loads, look ahead without
+    -- consuming the trailer. A fixed token uses at most 8+5+5+13 bits.
+    -- Leave ring crossings and exceptional tokens to the common path.
+    fast_fixed: (inout s: source, inout d: sink_state, inout w: window) -> none =
+        mut pos := w.pos
+        mut cursor := s.pos
+        mut bitbuf := u64(s.bits)
+        mut bitsleft := s.left
+        mut room := d.room
+        unchecked begin
+            -- The input guard covers the word. Each match is at most 258
+            -- bytes and starts in this contiguous prefix of the window.
+            while s.size - cursor >= 8 and w.maximum - pos > 258 and room > 0 do
+                view: ptr u64 = ptr(usize(addr s.bytes[cursor]))
+                bitbuf = bitbuf | (view.val << u64(bitsleft))
+                cursor += (63 - bitsleft) >> 3
+                bitsleft = bitsleft | 56
+                entry := usize(primary[usize(bitbuf & 511)])
+                code := entry >> 4
+                mut width := entry & 15
+                if code < 256 then
+                    w.bytes[pos] = u8(code)
+                    inc pos
+                    dec room
+                    bitbuf = bitbuf >> u64(width)
+                    bitsleft -= width
+                else
+                    break when code == 256 or code > 285
+                    n := length_bits[code - 257]
+                    extra := usize((bitbuf >> u64(width)) & ((u64(1) << u64(n)) - 1))
+                    break when code == 284 and extra == 31
+                    count := length_base[code - 257] + extra
+                    width += n
+                    index := usize(dist_codes[usize((bitbuf >> u64(width)) & 31)])
+                    break when index >= 30
+                    width += 5
+                    k := distance_bits(index)
+                    back := distance_base[index] + usize((bitbuf >> u64(width)) & ((u64(1) << u64(k)) - 1))
+                    break when back > pos or count > room
+                    width += k
+                    bitbuf = bitbuf >> u64(width)
+                    bitsleft -= width
+                    if back >= 8 then
+                        if count >= 8 then
+                            mut i: usize = 0
+                            while i + 8 <= count do
+                                dst: ptr mut u64 = ptr(usize(addr w.bytes[pos + i]))
+                                src: ptr u64 = ptr(usize(addr w.bytes[pos + i - back]))
+                                dst.val = src.val
+                                i += 8
+                            end while
+                            if i < count then
+                                dst: ptr mut u64 = ptr(usize(addr w.bytes[pos + count - 8]))
+                                src: ptr u64 = ptr(usize(addr w.bytes[pos + count - 8 - back]))
+                                dst.val = src.val
+                            end if
+                        elsif count >= 4 then
+                            dst0: ptr mut u32 = ptr(usize(addr w.bytes[pos]))
+                            src0: ptr u32 = ptr(usize(addr w.bytes[pos - back]))
+                            dst0.val = src0.val
+                            dst1: ptr mut u32 = ptr(usize(addr w.bytes[pos + count - 4]))
+                            src1: ptr u32 = ptr(usize(addr w.bytes[pos + count - 4 - back]))
+                            dst1.val = src1.val
+                        else
+                            w.bytes[pos] = w.bytes[pos - back]
+                            w.bytes[pos + 1] = w.bytes[pos + 1 - back]
+                            w.bytes[pos + 2] = w.bytes[pos + 2 - back]
                         end if
-                    elsif count >= 4 then
-                        dst0: ptr mut u32 = ptr(usize(addr w.bytes[pos]))
-                        src0: ptr u32 = ptr(usize(addr w.bytes[pos - back]))
-                        dst0.val = src0.val
-                        dst1: ptr mut u32 = ptr(usize(addr w.bytes[pos + count - 4]))
-                        src1: ptr u32 = ptr(usize(addr w.bytes[pos + count - 4 - back]))
-                        dst1.val = src1.val
-                    else
-                        w.bytes[pos] = w.bytes[pos - back]
-                        w.bytes[pos + 1] = w.bytes[pos + 1 - back]
-                        w.bytes[pos + 2] = w.bytes[pos + 2 - back]
-                    end if
-                elsif back == 1 then
-                    b := w.bytes[pos - 1]
-                    if count >= 8 then
-                        fill := u64(b) *% 0x0101010101010101
-                        mut i: usize = 0
-                        while i + 8 <= count do
-                            dst: ptr mut u64 = ptr(usize(addr w.bytes[pos + i]))
-                            dst.val = fill
-                            i += 8
-                        end while
-                        if i < count then
-                            dst: ptr mut u64 = ptr(usize(addr w.bytes[pos + count - 8]))
-                            dst.val = fill
+                    elsif back == 1 then
+                        b := w.bytes[pos - 1]
+                        if count >= 8 then
+                            fill := u64(b) *% 0x0101010101010101
+                            mut i: usize = 0
+                            while i + 8 <= count do
+                                dst: ptr mut u64 = ptr(usize(addr w.bytes[pos + i]))
+                                dst.val = fill
+                                i += 8
+                            end while
+                            if i < count then
+                                dst: ptr mut u64 = ptr(usize(addr w.bytes[pos + count - 8]))
+                                dst.val = fill
+                            end if
+                        else
+                            for i in usize(0)..<count do
+                                w.bytes[pos + i] = b
+                            end for
                         end if
                     else
                         for i in usize(0)..<count do
-                            w.bytes[pos + i] = b
+                            w.bytes[pos + i] = w.bytes[pos + i - back]
                         end for
                     end if
-                else
-                    for i in usize(0)..<count do
-                        w.bytes[pos + i] = w.bytes[pos + i - back]
-                    end for
+                    pos += count
+                    room -= count
                 end if
-                pos += count
-                room -= count
-            end if
-        end while
-    end unchecked
-    back_bytes := bitsleft >> 3
-    cursor -= back_bytes
-    bitsleft = bitsleft & 7
-    s.pos = cursor
-    s.bits = usize(bitbuf & ((u64(1) << u64(bitsleft)) - 1))
-    s.left = bitsleft
-    d.room = room
-    w.pos = pos
-    if pos > w.filled then w.filled = pos end if
-end fast_fixed
+            end while
+        end unchecked
+        back_bytes := bitsleft >> 3
+        cursor -= back_bytes
+        bitsleft = bitsleft & 7
+        s.pos = cursor
+        s.bits = usize(bitbuf & ((u64(1) << u64(bitsleft)) - 1))
+        s.left = bitsleft
+        d.room = room
+        w.pos = pos
+        if pos > w.filled then w.filled = pos end if
+    end fast_fixed
 
--- Hosted two-level Huffman tables and fast loop for dynamic blocks.
--- Freestanding keeps only the small 6-bit primary table in `tree`.
-fixed if compiler.os <> freestanding then
+    -- Hosted two-level Huffman tables and fast loop for dynamic blocks.
+    -- Freestanding keeps only the small 6-bit primary table in `tree`.
     reverse_bits: (code: usize, width: usize) -> (key: usize) =
         key = 0
         for j in usize(0)..<width do
@@ -701,175 +705,223 @@ fixed if compiler.os <> freestanding then
             end if
         end loop
     end inflate_dynamic
-else
-    inflate_dynamic: (inout s: source, inout d: sink_state, inout w: window,
-                      inout lit: tree, inout dist: tree)
-                     -> none ! io.io_failed | invalid | truncated | limit =
-        try tables(s, lit, dist)
+
+    inflate: (inout s: source, inout d: sink_state, inout w: window)
+             -> none ! io.io_failed | invalid | truncated | limit =
+        mut lit: tree = zeroed
+        mut dist: tree = zeroed
         loop do
-            code := try symbol(s, addr lit)
-            break when code == 256
-            if code < 256 then
-                fail limit when d.room == 0
-                dec d.room
-                w.bytes[w.pos] = u8(code)
-                inc w.pos
-                if w.pos > w.filled then w.filled = w.pos end if
-                if w.pos == w.maximum then try drain(w, d) end if
-            else
-                fail invalid when code > 285
-                extra := try field(s, length_bits[code - 257])
-                fail invalid when code == 284 and extra == 31
-                count := length_base[code - 257] + extra
-                index := try symbol(s, addr dist)
-                fail invalid when index >= 30
-                low := try field(s, distance_bits(index))
-                back := distance_base[index] + low
-                fail invalid when back > w.filled
-                fail limit when count > d.room
-                d.room -= count
-                mut remaining := count
+            last := try field(s, 1)
+            kind := try field(s, 2)
+            fail invalid when kind == 3
+            if kind == 0 then
+                align(s)
+                size := try field(s, 16)
+                complement := try field(s, 16)
+                fail invalid when size + complement <> 65535
+                fail limit when size > d.room
+                mut remaining := size
+                d.room -= size
+                -- Copy buffered bytes straight to the sink when no later
+                -- block can reference them (final block, or more than one
+                -- window remains so later bytes overwrite the ring anyway).
+                if last == 1 or remaining > w.maximum then
+                    if w.pos > 0 then try drain(w, d) end if
+                    if s.pos < s.size then
+                        mut n := s.size - s.pos
+                        if n > remaining then n = remaining end if
+                        if last == 0 and n > remaining - w.maximum then n = remaining - w.maximum end if
+                        update(w.check, w.form, s.bytes[s.pos..<s.pos + n])
+                        try write_all(d, s.bytes[s.pos..<s.pos + n])
+                        s.pos += n
+                        remaining -= n
+                    end if
+                    -- Stream through an L1-sized prefix of the window while
+                    -- bytes do not need to persist in the history ring.
+                    while remaining > 0 and (last == 1 or remaining > w.maximum) do
+                        mut n := usize(16384)
+                        if n > w.maximum then n = w.maximum end if
+                        if n > remaining then n = remaining end if
+                        if last == 0 and n > remaining - w.maximum then n = remaining - w.maximum end if
+                        got := try s.host.read(s.file, w.bytes[0..<n])
+                        fail io.io_failed when got > n
+                        fail truncated when got == 0
+                        update(w.check, w.form, w.bytes[0..<got])
+                        try write_all(d, w.bytes[0..<got])
+                        remaining -= got
+                    end while
+                end if
                 while remaining > 0 do
-                    origin_at := (w.pos + w.maximum - back) & (w.maximum - 1)
-                    mut n := remaining
-                    if n > w.maximum - w.pos then n = w.maximum - w.pos end if
-                    if n > w.maximum - origin_at then n = w.maximum - origin_at end if
-                    if n >= 16 and n <= back then
-                        mem.copy(w.bytes[w.pos..<w.maximum], w.bytes[origin_at..<origin_at + n]) else (problem) _ = problem fail invalid end
+                    mut n := w.maximum - w.pos
+                    if n > remaining then n = remaining end if
+                    if s.pos < s.size then
+                        if n > s.size - s.pos then n = s.size - s.pos end if
+                        mem.copy(w.bytes[w.pos..<w.maximum], s.bytes[s.pos..<s.pos + n]) else (problem) _ = problem fail invalid end
+                        s.pos += n
                     else
-                        for i in usize(0)..<n do
-                            w.bytes[w.pos + i] = w.bytes[origin_at + i]
-                        end for
+                        got := try s.host.read(s.file, w.bytes[w.pos..<w.pos + n])
+                        fail io.io_failed when got > n
+                        fail truncated when got == 0
+                        n = got
                     end if
                     remaining -= n
                     w.pos += n
                     if w.pos > w.filled then w.filled = w.pos end if
                     if w.pos == w.maximum then try drain(w, d) end if
                 end while
-            end if
-        end loop
-    end inflate_dynamic
-end if
-
-inflate: (inout s: source, inout d: sink_state, inout w: window)
-         -> none ! io.io_failed | invalid | truncated | limit =
-    mut lit: tree = zeroed
-    mut dist: tree = zeroed
-    loop do
-        last := try field(s, 1)
-        kind := try field(s, 2)
-        fail invalid when kind == 3
-        if kind == 0 then
-            align(s)
-            size := try field(s, 16)
-            complement := try field(s, 16)
-            fail invalid when size + complement <> 65535
-            fail limit when size > d.room
-            mut remaining := size
-            d.room -= size
-            -- Copy buffered bytes straight to the sink when no later
-            -- block can reference them (final block, or more than one
-            -- window remains so later bytes overwrite the ring anyway).
-            if last == 1 or remaining > w.maximum then
-                try drain(w, d)
-                if s.pos < s.size then
-                    mut n := s.size - s.pos
-                    if n > remaining then n = remaining end if
-                    if last == 0 and n > remaining - w.maximum then n = remaining - w.maximum end if
-                    update(w.check, w.form, s.bytes[s.pos..<s.pos + n])
-                    try write_all(d, s.bytes[s.pos..<s.pos + n])
-                    s.pos += n
-                    remaining -= n
-                end if
-                -- Stream through an L1-sized prefix of the window while
-                -- bytes do not need to persist in the history ring.
-                while remaining > 0 and (last == 1 or remaining > w.maximum) do
-                    mut n := usize(16384)
-                    if n > w.maximum then n = w.maximum end if
-                    if n > remaining then n = remaining end if
-                    if last == 0 and n > remaining - w.maximum then n = remaining - w.maximum end if
-                    got := try s.host.read(s.file, w.bytes[0..<n])
-                    fail io.io_failed when got > n
-                    fail truncated when got == 0
-                    update(w.check, w.form, w.bytes[0..<got])
-                    try write_all(d, w.bytes[0..<got])
-                    remaining -= got
-                end while
-            end if
-            while remaining > 0 do
-                mut n := w.maximum - w.pos
-                if n > remaining then n = remaining end if
-                if s.pos < s.size then
-                    if n > s.size - s.pos then n = s.size - s.pos end if
-                    mem.copy(w.bytes[w.pos..<w.maximum], s.bytes[s.pos..<s.pos + n]) else (problem) _ = problem fail invalid end
-                    s.pos += n
-                else
-                    got := try s.host.read(s.file, w.bytes[w.pos..<w.pos + n])
-                    fail io.io_failed when got > n
-                    fail truncated when got == 0
-                    n = got
-                end if
-                remaining -= n
-                w.pos += n
-                if w.pos > w.filled then w.filled = w.pos end if
-                if w.pos == w.maximum then try drain(w, d) end if
-            end while
-        elsif kind == 2 then
-            try inflate_dynamic(s, d, w, lit, dist)
-        else
-            loop do
-                if wide_loads and s.size - s.pos >= 8 and w.maximum - w.pos > 258 and d.room > 0 then
-                    fast_fixed(s, d, w)
-                end if
-                code := try fixed_symbol(s)
-                break when code == 256
-                if code < 256 then
-                    fail limit when d.room == 0
-                    dec d.room
-                    w.bytes[w.pos] = u8(code)
-                    inc w.pos
-                    if w.pos > w.filled then w.filled = w.pos end if
-                    if w.pos == w.maximum then try drain(w, d) end if
-                else
-                    fail invalid when code > 285
-                    extra := try field(s, length_bits[code - 257])
-                    -- RFC 1951 section 3.2.5 reserves length 258 for code 285.
-                    fail invalid when code == 284 and extra == 31
-                    count := length_base[code - 257] + extra
-                    index := usize(dist_codes[try field(s, 5)])
-                    fail invalid when index >= 30
-                    low := try field(s, distance_bits(index))
-                    back := distance_base[index] + low
-                    fail invalid when back > w.filled
-                    fail limit when count > d.room
-                    d.room -= count
-                    mut remaining := count
-                    while remaining > 0 do
-                        origin_at := (w.pos + w.maximum - back) & (w.maximum - 1)
-                        mut n := remaining
-                        if n > w.maximum - w.pos then n = w.maximum - w.pos end if
-                        if n > w.maximum - origin_at then n = w.maximum - origin_at end if
-                        -- Forward order repeats the pattern when count exceeds back.
-                        if n >= 16 and n <= back then
-                            mem.copy(w.bytes[w.pos..<w.maximum], w.bytes[origin_at..<origin_at + n]) else (problem) _ = problem fail invalid end
-                        else
-                            for i in usize(0)..<n do
-                                w.bytes[w.pos + i] = w.bytes[origin_at + i]
-                            end for
-                        end if
-                        remaining -= n
-                        w.pos += n
+            elsif kind == 2 then
+                try inflate_dynamic(s, d, w, lit, dist)
+            else
+                loop do
+                    if wide_loads and s.size - s.pos >= 8 and w.maximum - w.pos > 258 and d.room > 0 then
+                        fast_fixed(s, d, w)
+                    end if
+                    code := try fixed_symbol(s)
+                    break when code == 256
+                    if code < 256 then
+                        fail limit when d.room == 0
+                        dec d.room
+                        w.bytes[w.pos] = u8(code)
+                        inc w.pos
                         if w.pos > w.filled then w.filled = w.pos end if
                         if w.pos == w.maximum then try drain(w, d) end if
-                    end while
-                end if
-            end loop
-        end if
-        break when last == 1
-    end loop
-    align(s)
-    try drain(w, d)
-end inflate
+                    else
+                        fail invalid when code > 285
+                        extra := try field(s, length_bits[code - 257])
+                        -- RFC 1951 section 3.2.5 reserves length 258 for code 285.
+                        fail invalid when code == 284 and extra == 31
+                        count := length_base[code - 257] + extra
+                        index := usize(dist_codes[try field(s, 5)])
+                        fail invalid when index >= 30
+                        low := try field(s, distance_bits(index))
+                        back := distance_base[index] + low
+                        fail invalid when back > w.filled
+                        fail limit when count > d.room
+                        d.room -= count
+                        mut remaining := count
+                        while remaining > 0 do
+                            origin_at := (w.pos + w.maximum - back) & (w.maximum - 1)
+                            mut n := remaining
+                            if n > w.maximum - w.pos then n = w.maximum - w.pos end if
+                            if n > w.maximum - origin_at then n = w.maximum - origin_at end if
+                            -- Forward order repeats the pattern when count exceeds back.
+                            if n >= 16 and n <= back then
+                                mem.copy(w.bytes[w.pos..<w.maximum], w.bytes[origin_at..<origin_at + n]) else (problem) _ = problem fail invalid end
+                            else
+                                for i in usize(0)..<n do
+                                    w.bytes[w.pos + i] = w.bytes[origin_at + i]
+                                end for
+                            end if
+                            remaining -= n
+                            w.pos += n
+                            if w.pos > w.filled then w.filled = w.pos end if
+                            if w.pos == w.maximum then try drain(w, d) end if
+                        end while
+                    end if
+                end loop
+            end if
+            break when last == 1
+        end loop
+        align(s)
+        try drain(w, d)
+    end inflate
+else
+    inflate: (inout s: source, inout d: sink_state, inout w: window)
+             -> none ! io.io_failed | invalid | truncated | limit =
+        mut lit: tree = zeroed
+        mut dist: tree = zeroed
+        loop do
+            last := try field(s, 1)
+            kind := try field(s, 2)
+            fail invalid when kind == 3
+            if kind == 0 then
+                align(s)
+                size := try field(s, 16)
+                complement := try field(s, 16)
+                fail invalid when size + complement <> 65535
+                fail limit when size > d.room
+                mut remaining := size
+                d.room -= size
+                while remaining > 0 do
+                    mut n := w.maximum - w.pos
+                    if n > remaining then n = remaining end if
+                    if s.pos < s.size then
+                        if n > s.size - s.pos then n = s.size - s.pos end if
+                        mem.copy(w.bytes[w.pos..<w.maximum], s.bytes[s.pos..<s.pos + n]) else (problem) _ = problem fail invalid end
+                        s.pos += n
+                    else
+                        got := try s.host.read(s.file, w.bytes[w.pos..<w.pos + n])
+                        fail io.io_failed when got > n
+                        fail truncated when got == 0
+                        n = got
+                    end if
+                    remaining -= n
+                    w.pos += n
+                    if w.pos > w.filled then w.filled = w.pos end if
+                    if w.pos == w.maximum then try drain(w, d) end if
+                end while
+            else
+                if kind == 2 then try tables(s, lit, dist) end if
+                loop do
+                    mut code: usize = 0
+                    if kind == 1 then
+                        code = try fixed_symbol(s)
+                    else
+                        code = try symbol(s, addr lit)
+                    end if
+                    break when code == 256
+                    if code < 256 then
+                        fail limit when d.room == 0
+                        dec d.room
+                        w.bytes[w.pos] = u8(code)
+                        inc w.pos
+                        if w.pos > w.filled then w.filled = w.pos end if
+                        if w.pos == w.maximum then try drain(w, d) end if
+                    else
+                        fail invalid when code > 285
+                        extra := try field(s, length_bits[code - 257])
+                        -- RFC 1951 section 3.2.5 reserves length 258 for code 285.
+                        fail invalid when code == 284 and extra == 31
+                        count := length_base[code - 257] + extra
+                        mut index: usize = 0
+                        if kind == 1 then
+                            index = usize(dist_codes[try field(s, 5)])
+                        else
+                            index = try symbol(s, addr dist)
+                        end if
+                        fail invalid when index >= 30
+                        low := try field(s, distance_bits(index))
+                        back := distance_base[index] + low
+                        fail invalid when back > w.filled
+                        fail limit when count > d.room
+                        d.room -= count
+                        mut remaining := count
+                        while remaining > 0 do
+                            origin_at := (w.pos + w.maximum - back) & (w.maximum - 1)
+                            mut n := remaining
+                            if n > w.maximum - w.pos then n = w.maximum - w.pos end if
+                            if n > w.maximum - origin_at then n = w.maximum - origin_at end if
+                            if n >= 16 and n <= back then
+                                mem.copy(w.bytes[w.pos..<w.maximum], w.bytes[origin_at..<origin_at + n]) else (problem) _ = problem fail invalid end
+                            else
+                                for i in usize(0)..<n do
+                                    w.bytes[w.pos + i] = w.bytes[origin_at + i]
+                                end for
+                            end if
+                            remaining -= n
+                            w.pos += n
+                            if w.pos > w.filled then w.filled = w.pos end if
+                            if w.pos == w.maximum then try drain(w, d) end if
+                        end while
+                    end if
+                end loop
+            end if
+            break when last == 1
+        end loop
+        align(s)
+        try drain(w, d)
+    end inflate
+end if
 
 header_byte: (inout s: source, inout c: digest) -> (byte: usize) ! io.io_failed | truncated =
     byte = try take(s)
