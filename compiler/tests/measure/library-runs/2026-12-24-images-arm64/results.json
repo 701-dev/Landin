@@ -1,0 +1,1214 @@
+{
+ "schema": 1,
+ "host": {
+  "cpu": "unknown",
+  "system": "Linux 6.17.0-1031-nvidia",
+  "cores": 20
+ },
+ "core": 9,
+ "refine": "refine dev (2d90b813)",
+ "built_from": {
+  "revision": "2d90b81334a44c1a00854e1d68fb113b99f0a2d0",
+  "source_digest": "6277537bab8068dc5491aa32371599a71f538bb6f8af93130bef8081b90e72dc",
+  "dirty": false
+ },
+ "level": "default",
+ "options": [],
+ "runs": 5,
+ "seconds": 0.3,
+ "parts": {
+  "images": {
+   "fixture": "../measure/library/runtime/measure-library-images",
+   "reference": "images.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 151058,
+    "text": 142276
+   },
+   "operations": {
+    "qoi-decode-rgb": {
+     "module": "core/qoi",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "qoi.h qoi_decode",
+     "reps": 32,
+     "landin": {
+      "seconds": 0.325151,
+      "setup": 0.03722,
+      "per_rep": 0.008997822595119942,
+      "result": "11308710088730782373",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.175763,
+      "setup": 0.01359,
+      "per_rep": 0.005067931437224615,
+      "result": "11308710088730782373",
+      "faults": 0.062,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.7754
+    },
+    "qoi-decode-rgba": {
+     "module": "core/qoi",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "qoi.h qoi_decode",
+     "reps": 32,
+     "landin": {
+      "seconds": 0.342249,
+      "setup": 0.044821,
+      "per_rep": 0.009294627750932705,
+      "result": "13568063310448180965",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.170284,
+      "setup": 0.016077,
+      "per_rep": 0.004818983215955086,
+      "result": "13568063310448180965",
+      "faults": 0.031,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.9288
+    },
+    "qoi-encode-rgb": {
+     "module": "core/qoi",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "qoi.h qoi_encode",
+     "reps": 15,
+     "landin": {
+      "seconds": 0.388141,
+      "setup": 0.061719,
+      "per_rep": 0.021761448324347534,
+      "result": "13213560546006025602",
+      "faults": 0.0,
+      "system_share": 0.003,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.139678,
+      "setup": 0.022234,
+      "per_rep": 0.00782961059982578,
+      "result": "13213560546006025602",
+      "faults": 48.533,
+      "system_share": 0.0228,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.267
+      }
+     },
+     "agree": true,
+     "ratio": 2.7794
+    },
+    "qoi-encode-rgba": {
+     "module": "core/qoi",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "qoi.h qoi_encode",
+     "reps": 14,
+     "landin": {
+      "seconds": 0.382865,
+      "setup": 0.070526,
+      "per_rep": 0.022309942985884845,
+      "result": "3250660092316706481",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.136713,
+      "setup": 0.023724,
+      "per_rep": 0.008070638552973313,
+      "result": "3250660092316706481",
+      "faults": 54.0,
+      "system_share": 0.0179,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.286
+      }
+     },
+     "agree": true,
+     "ratio": 2.7643
+    },
+    "png-decode-gray": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libspng spng_decode_image SPNG_FMT_PNG",
+     "reps": 8,
+     "landin": {
+      "seconds": 0.360719,
+      "setup": 0.049944,
+      "per_rep": 0.03884696000022814,
+      "result": "8895143818501890149",
+      "faults": 0.0,
+      "system_share": 0.003,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.09321,
+      "setup": 0.013114,
+      "per_rep": 0.01001206660293974,
+      "result": "8895143818501890149",
+      "faults": 0.125,
+      "system_share": 0.0007,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.88
+    },
+    "png-decode-gray@libpng": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libpng png_read_image",
+     "reps": 8,
+     "landin": {
+      "seconds": 0.360719,
+      "setup": 0.049944,
+      "per_rep": 0.03884696000022814,
+      "result": "8895143818501890149",
+      "faults": 0.0,
+      "system_share": 0.003,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.086905,
+      "setup": 0.012506,
+      "per_rep": 0.009299866243964061,
+      "result": "8895143818501890149",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.1772
+    },
+    "png-decode-gray@stb": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "stb_image stbi_load_from_memory",
+     "reps": 8,
+     "landin": {
+      "seconds": 0.360719,
+      "setup": 0.049944,
+      "per_rep": 0.03884696000022814,
+      "result": "8895143818501890149",
+      "faults": 0.0,
+      "system_share": 0.003,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.112117,
+      "setup": 0.015874,
+      "per_rep": 0.012030337878968567,
+      "result": "8895143818501890149",
+      "faults": 20.0,
+      "system_share": 0.0197,
+      "calls": {
+       "mmap": 0.125,
+       "munmap": 0.125,
+       "mremap": 0.0,
+       "brk": 0.125
+      }
+     },
+     "agree": true,
+     "ratio": 3.2291
+    },
+    "png-decode-rgb": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libspng spng_decode_image SPNG_FMT_PNG",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.464076,
+      "setup": 0.137448,
+      "per_rep": 0.10887605665872495,
+      "result": "7178667096324536352",
+      "faults": 0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.081063,
+      "setup": 0.025356,
+      "per_rep": 0.018568876354644697,
+      "result": "7178667096324536352",
+      "faults": 0.333,
+      "system_share": 0.0174,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.8634
+    },
+    "png-decode-rgb@libpng": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libpng png_read_image",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.464076,
+      "setup": 0.137448,
+      "per_rep": 0.10887605665872495,
+      "result": "7178667096324536352",
+      "faults": 0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.081998,
+      "setup": 0.027097,
+      "per_rep": 0.018300422932952642,
+      "result": "7178667096324536352",
+      "faults": 0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.9494
+    },
+    "png-decode-rgb@stb": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "stb_image stbi_load_from_memory",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.464076,
+      "setup": 0.137448,
+      "per_rep": 0.10887605665872495,
+      "result": "7178667096324536352",
+      "faults": 0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.119531,
+      "setup": 0.036465,
+      "per_rep": 0.0276884026825428,
+      "result": "7178667096324536352",
+      "faults": 181.667,
+      "system_share": 0.0107,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": -0.333,
+       "mremap": 0.0,
+       "brk": 1.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.9322
+    },
+    "png-decode-rgba": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libspng spng_decode_image SPNG_FMT_PNG",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.550205,
+      "setup": 0.164599,
+      "per_rep": 0.12853520037606359,
+      "result": "10355321549168886656",
+      "faults": 0.333,
+      "system_share": 0.0025,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.098486,
+      "setup": 0.031022,
+      "per_rep": 0.022488095021496218,
+      "result": "10355321549168886656",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.7157
+    },
+    "png-decode-rgba@libpng": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libpng png_read_image",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.550205,
+      "setup": 0.164599,
+      "per_rep": 0.12853520037606359,
+      "result": "10355321549168886656",
+      "faults": 0.333,
+      "system_share": 0.0025,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.098403,
+      "setup": 0.032216,
+      "per_rep": 0.02206230831022064,
+      "result": "10355321549168886656",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.826
+    },
+    "png-decode-rgba@stb": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "stb_image stbi_load_from_memory",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.550205,
+      "setup": 0.164599,
+      "per_rep": 0.12853520037606359,
+      "result": "10355321549168886656",
+      "faults": 0.333,
+      "system_share": 0.0025,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.138512,
+      "setup": 0.043029,
+      "per_rep": 0.03182761565161248,
+      "result": "10355321549168886656",
+      "faults": 245.333,
+      "system_share": 0.0206,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 1.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.0385
+    },
+    "png-encode-gray": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libspng, filter none, zlib level 1 Z_FIXED",
+     "reps": 9,
+     "landin": {
+      "seconds": 0.411603,
+      "setup": 0.085366,
+      "per_rep": 0.036248512798920274,
+      "result": "1497863",
+      "faults": 0.111,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.239836,
+      "setup": 0.033022,
+      "per_rep": 0.022979387547820807,
+      "result": "1455073",
+      "faults": 515.111,
+      "system_share": 0.0192,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 16.0
+      }
+     },
+     "agree": null,
+     "ratio": 1.5774
+    },
+    "png-encode-gray@libpng": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libpng, filter none, zlib level 1 Z_FIXED",
+     "reps": 9,
+     "landin": {
+      "seconds": 0.411603,
+      "setup": 0.085366,
+      "per_rep": 0.036248512798920274,
+      "result": "1497863",
+      "faults": 0.111,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.231192,
+      "setup": 0.032256,
+      "per_rep": 0.022104085681753025,
+      "result": "1455073",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": null,
+     "ratio": 1.6399
+    },
+    "png-encode-gray@stb": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "stb_image_write, filter none, level 1 (its own deflate)",
+     "reps": 9,
+     "landin": {
+      "seconds": 0.411603,
+      "setup": 0.085366,
+      "per_rep": 0.036248512798920274,
+      "result": "1497863",
+      "faults": 0.111,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.522477,
+      "setup": 0.062065,
+      "per_rep": 0.05115680525907212,
+      "result": "1463684",
+      "faults": 1431.111,
+      "system_share": 0.0324,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 36.0
+      }
+     },
+     "agree": null,
+     "ratio": 0.7086
+    },
+    "png-encode-rgb": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libspng, filter none, zlib level 1 Z_FIXED",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.541063,
+      "setup": 0.235613,
+      "per_rep": 0.10181688300023477,
+      "result": "3999857",
+      "faults": 0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.243479,
+      "setup": 0.079951,
+      "per_rep": 0.05450919829308987,
+      "result": "3800469",
+      "faults": -0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": null,
+     "ratio": 1.8679
+    },
+    "png-encode-rgb@libpng": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libpng, filter none, zlib level 1 Z_FIXED",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.541063,
+      "setup": 0.235613,
+      "per_rep": 0.10181688300023477,
+      "result": "3999857",
+      "faults": 0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.243359,
+      "setup": 0.079589,
+      "per_rep": 0.05458980659022927,
+      "result": "3800469",
+      "faults": 0.0,
+      "system_share": 0.0057,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": null,
+     "ratio": 1.8651
+    },
+    "png-encode-rgb@stb": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "stb_image_write, filter none, level 1 (its own deflate)",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.541063,
+      "setup": 0.235613,
+      "per_rep": 0.10181688300023477,
+      "result": "3999857",
+      "faults": 0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.529959,
+      "setup": 0.152446,
+      "per_rep": 0.1258374370324115,
+      "result": "3776204",
+      "faults": 133.667,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 1.0
+      }
+     },
+     "agree": null,
+     "ratio": 0.8091
+    },
+    "png-encode-rgba": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libspng, filter none, zlib level 1 Z_FIXED",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.680656,
+      "setup": 0.296012,
+      "per_rep": 0.12821491070402166,
+      "result": "4877096",
+      "faults": -0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.306581,
+      "setup": 0.099708,
+      "per_rep": 0.06895757536403835,
+      "result": "4478841",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": null,
+     "ratio": 1.8593
+    },
+    "png-encode-rgba@libpng": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libpng, filter none, zlib level 1 Z_FIXED",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.680656,
+      "setup": 0.296012,
+      "per_rep": 0.12821491070402166,
+      "result": "4877096",
+      "faults": -0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.305261,
+      "setup": 0.09925,
+      "per_rep": 0.06867019971832633,
+      "result": "4478841",
+      "faults": 0.0,
+      "system_share": 0.0146,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": null,
+     "ratio": 1.8671
+    },
+    "png-encode-rgba@stb": {
+     "module": "core/png",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "stb_image_write, filter none, level 1 (its own deflate)",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.680656,
+      "setup": 0.296012,
+      "per_rep": 0.12821491070402166,
+      "result": "4877096",
+      "faults": -0.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.655802,
+      "setup": 0.187445,
+      "per_rep": 0.1561188322957605,
+      "result": "4493937",
+      "faults": 169.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.667
+      }
+     },
+     "agree": null,
+     "ratio": 0.8213
+    },
+    "jpeg-decode-444": {
+     "module": "core/jpeg",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libjpeg-turbo without SIMD (JSIMD_FORCENONE=1), JDCT_ISLOW, chroma replicated",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.531396,
+      "setup": 0.153755,
+      "per_rep": 0.12588041733639935,
+      "result": "48",
+      "faults": 0.0,
+      "system_share": 0.0026,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.044803,
+      "setup": 0.016817,
+      "per_rep": 0.009328709992890557,
+      "result": "0",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 13.4939
+    },
+    "jpeg-decode-444@simd": {
+     "module": "core/jpeg",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libjpeg-turbo with SIMD, JDCT_ISLOW, chroma replicated",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.531396,
+      "setup": 0.153755,
+      "per_rep": 0.12588041733639935,
+      "result": "48",
+      "faults": 0.0,
+      "system_share": 0.0026,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.029163,
+      "setup": 0.012761,
+      "per_rep": 0.005467363710825642,
+      "result": "0",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 23.024
+    },
+    "jpeg-decode-444@stb": {
+     "module": "core/jpeg",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "stb_image stbi_load_from_memory, smooth upsampling",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.531396,
+      "setup": 0.153755,
+      "per_rep": 0.12588041733639935,
+      "result": "48",
+      "faults": 0.0,
+      "system_share": 0.0026,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.054665,
+      "setup": 0.020083,
+      "per_rep": 0.011527260687823096,
+      "result": "15",
+      "faults": 213.333,
+      "system_share": 0.0306,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.333,
+       "mremap": 0.0,
+       "brk": 1.333
+      }
+     },
+     "agree": true,
+     "ratio": 10.9202
+    },
+    "jpeg-decode-420": {
+     "module": "core/jpeg",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libjpeg-turbo without SIMD (JSIMD_FORCENONE=1), JDCT_ISLOW, chroma replicated",
+     "reps": 4,
+     "landin": {
+      "seconds": 0.454316,
+      "setup": 0.113039,
+      "per_rep": 0.08531927928561345,
+      "result": "57",
+      "faults": -0.25,
+      "system_share": 0.0058,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.038865,
+      "setup": 0.01375,
+      "per_rep": 0.006278699962422252,
+      "result": "0",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 13.5887
+    },
+    "jpeg-decode-420@simd": {
+     "module": "core/jpeg",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libjpeg-turbo with SIMD, JDCT_ISLOW, chroma replicated",
+     "reps": 4,
+     "landin": {
+      "seconds": 0.454316,
+      "setup": 0.113039,
+      "per_rep": 0.08531927928561345,
+      "result": "57",
+      "faults": -0.25,
+      "system_share": 0.0058,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.027514,
+      "setup": 0.010819,
+      "per_rep": 0.004173950583208352,
+      "result": "0",
+      "faults": 0.0,
+      "system_share": 0.0457,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 20.4409
+    },
+    "jpeg-decode-420@stb": {
+     "module": "core/jpeg",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "stb_image stbi_load_from_memory, smooth upsampling",
+     "reps": 4,
+     "landin": {
+      "seconds": 0.454316,
+      "setup": 0.113039,
+      "per_rep": 0.08531927928561345,
+      "result": "57",
+      "faults": -0.25,
+      "system_share": 0.0058,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.054368,
+      "setup": 0.017987,
+      "per_rep": 0.009095229790546,
+      "result": "109",
+      "faults": 0.25,
+      "system_share": 0.002,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 9.3807
+    },
+    "jpeg-encode-444": {
+     "module": "core/jpeg",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libjpeg-turbo without SIMD, JDCT_ISLOW, every quantizer 2, 4:4:4, standard tables",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.749246,
+      "setup": 0.339478,
+      "per_rep": 0.13658904765422145,
+      "result": "2286230",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.080464,
+      "setup": 0.035921,
+      "per_rep": 0.014847587949285904,
+      "result": "1382993",
+      "faults": 11.667,
+      "system_share": 0.0232,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": null,
+     "ratio": 9.1994
+    },
+    "jpeg-encode-444@simd": {
+     "module": "core/jpeg",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "libjpeg-turbo with SIMD, the same tables",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.749246,
+      "setup": 0.339478,
+      "per_rep": 0.13658904765422145,
+      "result": "2286230",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.049245,
+      "setup": 0.025245,
+      "per_rep": 0.008000068987409273,
+      "result": "1382993",
+      "faults": 11.333,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": null,
+     "ratio": 17.0735
+    },
+    "jpeg-encode-444@stb": {
+     "module": "core/jpeg",
+     "stated": "4 Kodak images of 768 by 512 pixels (one 512 by 768), each rep converts all four",
+     "reference": "stb_image_write quality 100 (every quantizer 1), 4:4:4",
+     "reps": 3,
+     "landin": {
+      "seconds": 0.749246,
+      "setup": 0.339478,
+      "per_rep": 0.13658904765422145,
+      "result": "2286230",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.202052,
+      "setup": 0.065373,
+      "per_rep": 0.04555979440920055,
+      "result": "1964042",
+      "faults": 0.0,
+      "system_share": 0.0006,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": null,
+     "ratio": 2.998
+    }
+   },
+   "inputs": {
+    "kodim01-420-fancy.raw": "4848ccaa10bf4a9925db8c61994c331df84047916fc545d8a7e911286953ae60",
+    "kodim01-420-nearest.raw": "e3821d86d327da7567309bf0384069743ac8ebf883718e31400b96655c86dd6e",
+    "kodim01-420.jpg": "5c9769d91e5e098e41d4fc16d3fca8763a78ffe72b5d5258021d60a9465906e4",
+    "kodim01-444-fancy.raw": "b8f8191a7f0f744ad906c664f86c73ddb1fa6d99e619d6acb94a751e2fcb7316",
+    "kodim01-444-nearest.raw": "b8f8191a7f0f744ad906c664f86c73ddb1fa6d99e619d6acb94a751e2fcb7316",
+    "kodim01-444.jpg": "26f9e13889c9860b1a00e10cb3df8aa4944589d99e80454cc886f65f614e8773",
+    "kodim01-gray.png": "31f94a386d3764001bd68d8619654359feaf412ec8852331fe0572c0f99bc3ff",
+    "kodim01-gray.raw": "9623782464e7ec68d92e01c39f74caf4f4257d019c61d37ade8455dfa580f06a",
+    "kodim01-rgb.png": "3688a9486db3b06c794ca533b0ea35df857612d302eddd15fd735a7af6644685",
+    "kodim01-rgb.qoi": "03f15667111934e41c420891118a097fa2e4898be014728f64609d88ce07d88d",
+    "kodim01-rgb.raw": "01d7be942396561c6eca2ac47836f889d87ed7406c71ab0ce2c3c45da564e455",
+    "kodim01-rgba.png": "e927e05cf80caafd1ba8701b219d32a6a21fb9403dbf3d8f15dde560f2d65b1a",
+    "kodim01-rgba.qoi": "ef662d9488081185dea1177661bb0df690395e6b3a00dcfa47846195b5351b6d",
+    "kodim01-rgba.raw": "e1f5e594c96ac7e05dfd057e719aca529752951a15ea4d751cc8060c315fc4b2",
+    "kodim04-420-fancy.raw": "1f7e5b24bdd5785e9807a2bd73eeeee70780237e1d445b1f9bfec5b98c15526b",
+    "kodim04-420-nearest.raw": "427ac3854692c6d1e4db483455b63ff5dc70a47d150e8cb6ef58658e87cba09d",
+    "kodim04-420.jpg": "79109b47dedbef7869fc1de8cc3d5bccc6364d74a466e43c03b1e1540a38e7e1",
+    "kodim04-444-fancy.raw": "a9fe650939f45041ff02321960583e7d31bdf8aeae8f5a8b88f1d8a43f6cecf3",
+    "kodim04-444-nearest.raw": "a9fe650939f45041ff02321960583e7d31bdf8aeae8f5a8b88f1d8a43f6cecf3",
+    "kodim04-444.jpg": "0d56f3fe065c6e20ea1bd1a7050285266ff8848a2de64868da23aaa481c6a8c1",
+    "kodim04-gray.png": "f416cb6d1cfdf6a4f1697a76ef69b7490f5d5a90c1b06db189426529ac31af1d",
+    "kodim04-gray.raw": "d30bd581a1dda732f22a92abe973d4e487564c00b96c301d4a68e56bd9870387",
+    "kodim04-rgb.png": "12ae912046a4b59c782a90ae437dbc8b9d3dd25619e70d924ff24f565b35cdbd",
+    "kodim04-rgb.qoi": "689a40788cd2b1a47cc2c01857b9c2957b5fea718f5b7b75cccef67ae5f49643",
+    "kodim04-rgb.raw": "660aa607923d1a0d5e539f2de6d04d8ed03f1723d2c0b9a7ccca4d2006f45868",
+    "kodim04-rgba.png": "f03c309177ac5d786b1474ee7d79592e14627836475d44144a19a4ad980cca9f",
+    "kodim04-rgba.qoi": "3b3219edd9a71918f36e7fcbd95b38eb2693d5bdfccebd45adec0261d7587fde",
+    "kodim04-rgba.raw": "9f362ee6f624f94d7677b8666cd0ac3620403067cc86e77070fe7598c778170b",
+    "kodim05-420-fancy.raw": "cc09578eb7bd016f7b007ac4db6331378d76b48c572c673ef3694eaf49478124",
+    "kodim05-420-nearest.raw": "74450980f58c57fef46dbaa54a9c5d1835eb285f5f84cea64091b0a02ef8bba4",
+    "kodim05-420.jpg": "81057b583bc2676dea1b52327cda5d49cd9b28f6a6c6064ebf21c2e105b1723c",
+    "kodim05-444-fancy.raw": "c2e27b3db1837dfd94086d1cc39dcd597b43622318c726318ab668adbb216f31",
+    "kodim05-444-nearest.raw": "c2e27b3db1837dfd94086d1cc39dcd597b43622318c726318ab668adbb216f31",
+    "kodim05-444.jpg": "59e4bab88581106477623dcf3abf3e0f52860ff77d1339b645ff3e2cbc707eb7",
+    "kodim05-gray.png": "d00c60d550858098fe79fc63657446050d037d59a3e3a61cf7ebc1a8c9f360bc",
+    "kodim05-gray.raw": "03d7d2a876e68f1bccbf4e60206d6c41d1ea729d5613dea3aa2787ae5716203a",
+    "kodim05-rgb.png": "f169006489d5631094ffb056172c1443a439fe42fbbfbd1adc3964fcac944b87",
+    "kodim05-rgb.qoi": "538c0b40fe7b128e9f8d4ece87510fd6043f5a839a11dcab68f28834086f3d09",
+    "kodim05-rgb.raw": "4d55f0bcbc6a5b756ad720b661a03bc282ecd5fcb4931f1868297b9bc17e8030",
+    "kodim05-rgba.png": "f1690f387974cbc80d2a272edeb14da73731b9751850b0c64cee741f16d0042d",
+    "kodim05-rgba.qoi": "093f98c676b9ad62b5d128f1ff91750ef8c050d602c39de8a434d3724c49ca1e",
+    "kodim05-rgba.raw": "58661a85b7260f1860698e1d358f8c14769d77157e7de2be7d079d39b35793ce",
+    "kodim23-420-fancy.raw": "a909efa4aa8236e209c137e5b81ee27a7eee8be75ea19b16ecdf4034782215b5",
+    "kodim23-420-nearest.raw": "25571765d7fcec4a84ca9aa33e4cf5cfd6b46be3569f15948f9009312b319d27",
+    "kodim23-420.jpg": "5c4d69fe5bde1f13fed7bfc345813660ed413a3497f8ff1c4989b0b97e12fa8f",
+    "kodim23-444-fancy.raw": "25c0ed8c9b174208e075023984dc5428a3b5615f31a9981bed58abf2de9f4dd1",
+    "kodim23-444-nearest.raw": "25c0ed8c9b174208e075023984dc5428a3b5615f31a9981bed58abf2de9f4dd1",
+    "kodim23-444.jpg": "c6cd91e1b1fbd427329b120d44c1e9e4bb7f1122521be2c0648c28be591cfeab",
+    "kodim23-gray.png": "426b70e4c86b9ce9e1957405c067e42fa09be499d33b10cec09c63345cfb08f2",
+    "kodim23-gray.raw": "31de60b5cf645c34a1ce30a949854d9402f7bfab2953b06fcc18e2b674558f37",
+    "kodim23-rgb.png": "266b16497a1e2af7b45cab4af8602c51d04ae3cb05f2f1114a5ca025053bf55f",
+    "kodim23-rgb.qoi": "d225e987dc07262be2acee5dee164b5f48d3a49dd0e03f426b3111b52f265548",
+    "kodim23-rgb.raw": "f5346ea7c9b7c6d98ef606d19663336f5991547f7189d705776c978c24b9b4ec",
+    "kodim23-rgba.png": "5d544a575f36f83bdab0d1b551308c553984dd852d0f0fcb0d35cb01442fa2e0",
+    "kodim23-rgba.qoi": "8e1c4a135052b77fc292b1c7de81e0880d4178343210aabefdf44e1c88fb4ec2",
+    "kodim23-rgba.raw": "e23bcfa4be2d90064304d2a7ace2d95f665d3d83a3623e537f5632f9bdd77ebe"
+   },
+   "libraries": [
+    "libjpeg-turbo-3.1.4.1",
+    "libpng-apng-1.6.58",
+    "libspng-0.7.4",
+    "qoi-0-unstable-2026-05-29",
+    "stb-0-unstable-2023-01-29",
+    "zlib-1.3.2"
+   ]
+  }
+ }
+}
