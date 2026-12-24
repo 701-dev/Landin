@@ -1,0 +1,5 @@
+extern(c) consume: (value: u128) -> none
+extern(c) produce: () -> (value: i128)
+record: type = layout(c) struct
+    field: [2]u128
+end record

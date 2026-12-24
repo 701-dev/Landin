@@ -64,7 +64,11 @@ package body Landin.Diagnostics.Checking is
 
       --  The route follows the facts, and the row says whether the code
       --  admits one.
-      if Route /= "" then
+      if Item = Unsupported_Use and then Refused = Narrow_Float_Type then
+         Add_Note
+           (Built, "import numeric/reduced and use `reduced.f16` for storage"
+            & " or `reduced.half(x)` to convert an f64");
+      elsif Route /= "" then
          Add_Note (Built, Route);
       end if;
 

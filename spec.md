@@ -101,7 +101,6 @@ call is no place and that reading could never derive.
 ```landin-grammar
 space       ::= " " | "\t" | line_end | comment
 line_end    ::= "\n" | "\r\n" | "\r"
-
 ```
 
 ### [1760] Identifiers are lower case, and no identifier is a keyword
@@ -135,7 +134,6 @@ keyword     ::= "addr" | "alignof" | "and" | "any" | "atom" | "begin"
               | "ptr" | "public" | "return" | "sink" | "sizeof" | "struct"
               | "then" | "true" | "try" | "type" | "unchecked" | "undo"
               | "uninit" | "when" | "while" | "zeroed"
-
 ```
 
 Decisions: D225.
@@ -205,7 +203,6 @@ binary      ::= "0b" binary_digit ((binary_digit | "_")* binary_digit)?
 hex_digit   ::= digit | "a" ... "f" | "A" ... "F"
 octal_digit ::= "0" ... "7"
 binary_digit ::= "0" | "1"
-
 ```
 
 Decisions: D27, D28, D29, D30, D39, D40, D41, D42, D43, D49, D57, D58, D59, D62,
@@ -232,7 +229,6 @@ block_item    ::= block_comment
                 | any byte that begins neither "--(" nor ")--"
 doc_comment   ::= "---" (any byte except line_end)*
 line_comment  ::= "--" (any byte except line_end)*
-
 ```
 
 ## 2. GRAMMAR
@@ -273,7 +269,6 @@ fixed_conditional ::= "fixed" "if" expression "then" declaration*
                       ("else" declaration*)? "end" "if"
 atom_declaration ::= identifier ":" "atom"
 identifiers ::= identifier ("," identifier)*
-
 ```
 
 Decisions: D202.
@@ -292,6 +287,7 @@ work that decided it.
   inline structs require a named type declaration, and a labelled construction
   starts with a labelled field. The constrained compositions and the shapes that
   the decisions listed below leave outside their constructs are of this kind.
+  Bare f16 [0170] is another such boundary. Its note points to `numeric/reduced`.
 - A withdrawn form is one the language no longer has, and the note says it is
   withdrawn and names what replaces it. The lexical `arena` block and the builtin
   `arena` type are withdrawn [0820], and both notes name the ordinary allocator
@@ -302,8 +298,7 @@ work that decided it.
   withdrawn as well, and its note names the explicit operations that replace it
   [0850].
 - A transferred form is one a successor roadmap owns, and the note names the
-  successor. u128, i128 [0150] and f16 [0170] name their transfer to Language
-  evolution.
+  successor.
 
 An import alias, `import a/b as c` [1430], binds the alias and not the path's
 final segment; [1840] gives its scope. A selected import, `import a/b (c, d)`, is
@@ -502,7 +497,7 @@ A binding gives a name, a type and a value, in that order, and is immutable
 makes a binding that may be assigned again [0060]. A binding with no value must be
 assigned before it is read [0080]. A binding, a field and an atom declaration name
 one thing each; the shared form, several names of one type, is left to parameter,
-named-return and payload lists [0100]. The types are the thirteen scalar names,
+named-return and payload lists [0100]. The types are the fifteen scalar names,
 atom sets, fixed arrays, pointers, slices, `any C` [1370], function types with
 their complete declared error sets, and what [1795] declares from them: aliases,
 named ordinary structs and named variant-bearing structs [0680]. `mut` in a
@@ -514,7 +509,7 @@ pointer is one target pointer-width carrier and a slice is its non-null base plu
 a `usize` length. Neither has an all-zero value [0540]. A function type is written
 with [1800]'s signature syntax. Its parameter and return names describe positions
 and declare nothing; only a function declaration opens [1840]'s signature scope. A
-type position holds a name either way. The language predeclares the thirteen
+type position holds a name either way. The language predeclares the fifteen
 scalar names and the three text-view names; the grammar spells these out because a
 program need not declare them itself. They are in no scope of [1840] and [1760]
 does not reserve them, so a program may declare the same spelling. A type position
@@ -571,11 +566,10 @@ any_type      ::= "any" concept_reference
 type_application ::= declaration_reference "(" type_argument
                      ("," type_argument)* ")"
 type_argument ::= type | expression
-scalar_name   ::= "u8" | "u16" | "u32" | "u64"
-                | "i8" | "i16" | "i32" | "i64"
+scalar_name   ::= "u8" | "u16" | "u32" | "u64" | "u128"
+                | "i8" | "i16" | "i32" | "i64" | "i128"
                 | "usize" | "isize" | "f32" | "f64" | "bool"
 text_name     ::= "utf8" | "utf16" | "cstring"
-
 ```
 
 Decisions: D74, D135, D136, D137, D145, D147, D189, D216, D438, D1260, D1321,
@@ -657,7 +651,6 @@ variant_part     ::= identifier ":" "variant" variant_case
 variant_case     ::= identifier (":" "(" payload_field
                      ("," payload_field)* ")")?
 payload_field    ::= identifiers ":" declared_type
-
 ```
 
 Decisions: D15, D137, D1657, D1661. Diagnostics: L0696.
@@ -669,8 +662,8 @@ target's pointer width [0160], and `bool` has two values [0180]. Each type holds
 
 | type | what it holds |
 | --- | --- |
-| `u8` `u16` `u32` `u64` | every unsigned value of that many bits |
-| `i8` `i16` `i32` `i64` | every signed one, two's complement |
+| `u8` `u16` `u32` `u64` `u128` | every unsigned value of that many bits |
+| `i8` `i16` `i32` `i64` `i128` | every signed one, two's complement |
 | `usize` `isize` | the same pair, at the target's pointer width [0160] |
 | `f32` `f64` | IEEE 754 binary32 and binary64 values, including signed zero, infinities and NaNs [0170] [0240] |
 | `bool` | false and true [0180] |
@@ -681,12 +674,15 @@ target's pointer width [0160], and `bool` has two values [0180]. Each type holds
 | `cstring` | a distinct immutable `ptr u8` view of NUL-terminated bytes with no length; a literal's bytes are validated UTF-8, a foreign boundary's promise only accessible backing through the first NUL [0600] |
 | an atom union | exactly the declaration identities in its flattened set [0630] [0640] |
 
-Each of the thirteen scalar names is its own type. `usize` is not `u64` on a
+Each of the fifteen scalar names is its own type. `usize` is not `u64` on a
 target whose pointer is eight bytes wide, and `sizeof usize == 8` [1510] asks what
 a target does without making two names one type. f32 and f64 are neither integers
-nor one another. u128 and i128 [0150] and f16 [0170] are not in this version: they
-are transferred to the Language evolution successor, and the three spellings are
-refused by name [1830]. The packed widths are enabled only in packed-field
+nor one another. Bare f16 [0170] is refused by name [1830]. The module
+`numeric/reduced` supplies f16 and bf16 as distinct u16 types [0650].
+Both 128-bit types occupy 16 bytes in target byte order aligned like `u64`.
+The ordinary literal, arithmetic and integer conversion rules apply [0150].
+Direct conversions to or from floats and pointers are refused, as is passing
+either by value across a C boundary or storing it in a C layout. The packed widths are enabled only in packed-field
 positions [0730]. They are representations within an image, not new ordinary
 scalar or ABI types: reading such a field gives the smallest enabled unsigned
 scalar that holds its width, so a `u1` field reads as a `u8` of 0 or 1 and is not
@@ -728,7 +724,7 @@ variant-bearing structs hold the fields their nominal declaration gives them
 parameter and result signature [0870] [1000]. The signature, not the address,
 decides which values may be stored together and how a call is checked.
 
-Decisions: D162, D189, D228, D237, D429, D1659. Diagnostics: L0311, L0312, L0333,
+Decisions: D162, D189, D228, D237, D429, D1659, D7659. Diagnostics: L0311, L0312, L0333,
 L0335, L0338, L0696.
 
 ### [1880] Where a literal's type comes from, and what a context is
@@ -774,8 +770,8 @@ with no context the float defaults to f32. The decimal spelling rounds once to t
 contextual IEEE format. A finite spelling that would round to infinity is refused
 rather than silently becoming the named special value [0240]. The named values
 `f32.infinity`, `f64.infinity`, `f32.nan` and `f64.nan` have the type written before
-the dot rather than taking one from context. Each width has one canonical quiet NaN
-pattern; unary minus changes only its sign bit, as it does for infinity. With no
+the dot. Named and folded arithmetic NaNs are canonical positive quiet NaNs.
+Targets choose arithmetic NaN bits at runtime. Unary minus flips the sign. With no
 surrounding context, the first written answer of a control expression supplies its
 scalar type, fixed-array element and extent, or nominal aggregate body; every other
 answer must have that same complete shape. An untyped numeric first answer of an `if`
@@ -798,11 +794,11 @@ nested signature parts. A literal whose value the type does not hold is refused
 value that check reads, which is what makes 'i8 = -128' the smallest i8 rather than
 128 refused and then negated. Nothing else is folded: 'u8 = 200 + 100' is two literals
 a u8 holds and a sum it does not, which traps [0300] rather than being refused here.
-This literal-range rule does not suppress [1975]'s separate refusal of a known null
-pointer construction, whose closed expression is folded before testing its
-target-width value.
+Separately, [1975] refuses a known null after folding at target width. Direct
+calls to `numeric/reduced` functions `half` and `bfloat` refuse known finite
+values rounding to infinity. Otherwise finite overflow there traps.
 
-Decisions: D161, D162, D164, D167, D181, D219, D243, D419, D6303. Diagnostics: L0300.
+Decisions: D161, D162, D164, D167, D181, D219, D243, D419, D6303, D7679. Diagnostics: L0300.
 
 ## 5. EXPRESSIONS AND OPERATORS
 
@@ -941,7 +937,6 @@ comparison  ::= alternation (("==" | "<>" | "<" | "<=" | ">" | ">=")
                              alternation)?
 logical_and ::= comparison ("and" comparison)*
 expression  ::= logical_and ("or" logical_and)*
-
 ```
 
 Decisions: D31, D64, D65, D66, D67, D68, D69, D70, D71, D72, D124, D125, D183,
@@ -1245,7 +1240,6 @@ unchecked   ::= "unchecked" "begin" block "end" "unchecked"
 bare_block  ::= "begin" block "end"
 labeled_block ::= identifier ":" "begin" block "end" identifier
 place       ::= indexed
-
 ```
 
 Decisions: D77, D78, D159, D160, D165, D178, D179, D180, D181, D182, D183, D184,
@@ -1431,7 +1425,6 @@ value_statement ::= binding | destructuring_binding | assignment
 destructuring_binding ::= "(" destructured_field
                           ("," destructured_field)* ")" ":=" expression
 destructured_field ::= identifier (":" (identifier | "_"))? | "_"
-
 ```
 
 Decisions: D138, D140, D431, D445, D455, D1369, D1654, D1655, D6304.
@@ -1528,8 +1521,8 @@ truncating toward zero, and an integer to a float by rounding, which never traps
 [0310]. A bool converts to integer zero or one and to positive floating zero or
 one, and never fails; bool applied to an integer answers false for zero and true
 for one, and applied to a float false for either signed zero and true for exactly
-positive one, and every other value is impossible. The transferred integer widths
-remain refused [1830].
+positive one, and every other value is impossible. The 128-bit integers exclude
+direct pointer and float conversions [1870].
 
 Decisions: D138, D168, D169, D170, D171, D172, D173, D174, D176, D192, D221, D372,
 D419, D1364, D6305.
@@ -1884,9 +1877,10 @@ is not a value the compiler holds, and it is refused as the construct it is rath
 than as a type error [1830]. A compiler fact the build holds [1500] is known as
 well: a module image may read a bool or integer fact, or an atom fact compared
 with one of its atoms, as the value configuration found. Ordinary integer `+`,
-`-`, `*`, `/` and `%` in a module image fold in the signed range from `-(2**64 -
-1)` through `2**64 - 1`, independently of the host and destination width. Every
-intermediate must fit that fold range; the final image must fit its declared or
+`-`, `*`, `/` and `%` in a module image fold with a sign and a magnitude of
+at most `2**128 - 1` for operations on `u128` or `i128`, and `2**64 - 1` for
+all narrower operations, independently of the host. Every intermediate must
+fit that fold range. The final image must fit its declared or
 inferred integer type. Thus a module binding `value: u8 = 200 + 100 - 100` holds
 200 even though its intermediate 300 does not fit u8. Its individually written
 literals still need their ordinary type context. A fold beyond the kernel range or
@@ -1943,7 +1937,7 @@ false for a bool. The assigned-before-use rule [0080] [1910] does not apply at
 module level. So 'mut counter: u32' is module state a function updates, and
 reading it before anything writes it reads zero rather than being refused.
 
-Decisions: D136, D162, D167, D175, D202, D224, D302, D437.
+Decisions: D136, D162, D167, D175, D202, D224, D302, D437, D7659.
 
 ### [1970] The first hosted path has one entry shape
 

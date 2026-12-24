@@ -368,11 +368,20 @@ Two declarations of one name in the same scope are an error (spec [1850]).
 
 ### [0150] Integer types
 
-The integer types are `u8`, `u16`, `u32` and `u64`, and the signed `i8`,
-`i16`, `i32` and `i64`.
+The fixed-width integers are `u8`, `u16`, `u32`, `u64` and `u128`, and
+the signed `i8`, `i16`, `i32`, `i64` and `i128`.
 
-128-bit integers are not in Landin yet. They are planned, for when a
-program needs them (Language evolution, in [the roadmap](ROADMAP.md)).
+To keep every bit of a product, widen the factors before multiplying.
+Converting the result would be too late if the multiplication overflowed.
+
+```landin
+product: (x: u64, y: u64) -> (full: u128) =
+    full = u128(x) * u128(y)
+end product
+```
+
+Both 128-bit types occupy 16 bytes aligned like a `u64`. Use them in
+Landin calls. C signatures and C record layouts exclude them by value.
 
 Odd widths such as `u4` or `u12` exist only as fields of packed register
 images ([0730]):
@@ -390,9 +399,9 @@ images ([0730]):
 
 The float types are `f32` and `f64`. There is no `f80`.
 
-There is no `f16` yet either: neither baseline x86-64 nor Cortex-M0 has a
-half-precision instruction. It is planned (Language evolution, in
-[the roadmap](ROADMAP.md)).
+For two-byte samples, import `numeric/reduced` and use `reduced.f16`
+or `reduced.bf16`. These storage types require explicit conversion for
+arithmetic [0240].
 
 ### [0180] Booleans
 
@@ -480,8 +489,15 @@ quiet_nan: f64 = f64.nan
 neg_nan: f64 = -f64.nan
 ```
 
-Constant folding keeps a literal's sign. The sign of a NaN that arithmetic
-produces is not specified.
+Constant folding keeps a literal's sign. Module arithmetic produces a positive
+quiet NaN for an invalid operation. At run time the target chooses the sign
+and payload.
+
+For two-byte storage, import `numeric/reduced`. Widen before doing arithmetic,
+then round once when you store the result. For example, with two values of
+type `reduced.f16`, write `reduced.half(f64(reduced.widen(a) + reduced.widen(b)))`.
+Use `reduced.widen_b` and `reduced.bfloat` for `reduced.bf16`. Direct calls
+reject known finite overflow. Other finite overflows trap.
 
 ### [0250] Character literals
 
@@ -614,6 +630,8 @@ the value, like a call.
 
 - If the value is known at compile time, an impossible conversion is a
   compile error; otherwise it traps at run time.
+- For a 128-bit integer, a conversion to or from a float or pointer
+  needs an intermediate integer of at most 64 bits.
 - A float converts to an integer by truncating toward zero.
 - An integer converts to a float by rounding, and that never traps.
 

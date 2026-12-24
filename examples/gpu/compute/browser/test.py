@@ -1,5 +1,6 @@
 """Exercise the compute example in Chromium with SwiftShader."""
 import http.server
+import os
 import subprocess
 import tempfile
 import threading
@@ -24,7 +25,7 @@ with tempfile.TemporaryDirectory() as profile, http.server.ThreadingHTTPServer(
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}/index.html?test"
     browser = subprocess.Popen([
-        "chromium", "--headless", "--no-first-run", "--enable-unsafe-webgpu",
+        os.environ.get("CHROMIUM", "chromium"), "--headless", "--no-first-run", "--enable-unsafe-webgpu",
         "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--disable-vulkan-surface",
         "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
         "--user-data-dir=" + profile, url])

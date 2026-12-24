@@ -1231,6 +1231,7 @@
     "@library",
     "@corpus",
     "runtime/browser/**",
+    "runtime/window/canvas.mjs",
     "scripts/wasm_tools.py",
     "scripts/fetch_inputs.py",
     "scripts/download.py",
@@ -1314,7 +1315,7 @@
    ],
    "note": "On a full gate only: the comparison with the pinned wolfSSL and RFC 7748's million-step chain (D6817).",
    "local": {
-    "none": "python3 scripts/crypto/evidence.py schedule in the Linux development shell, which holds wolfSSL; about five minutes"
+    "none": "python3 scripts/crypto/evidence.py schedule in the Linux development shell, which holds wolfSSL; the CI job took 14 min 56 s in gate 51317836685"
    }
   },
   "crypto-timing": {

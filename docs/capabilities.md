@@ -344,6 +344,10 @@ what each selects.
   sum, can still divide several steps at once on x86-64. In spectral-norm
   the compiler packs the divisors in pairs, divides and multiplies on
   lanes, then adds the products in their original order (D6160).
+- For partial vectors, `core/mem` takes an `[n]bool` mask alongside the
+  fixed array. `load_masked` zeroes inactive lanes and `store_masked`
+  leaves them untouched. Both check every active index before transfer.
+  `reduce_each` folds all lanes from a caller-supplied seed in index order.
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).
@@ -890,6 +894,10 @@ put back when a rename fails, `--check`
 
 ## The language
 
+- **Wide integers.** `u128` and `i128` support literals, checked and
+  wrapping arithmetic and explicit integer conversions. Both occupy 16
+  bytes aligned like `u64` and pass by value within Landin only (D7659).
+
 - **Forms.** Functions, aggregates and variants, block-valued control flow,
   lexical `defer` and failure-only `undo`, declared errors, failure-only
   helpers (`-> noreturn ! errors`) that can end a value-owing recovery, every loop and
@@ -1113,7 +1121,7 @@ module, and no `core` module is in an import cycle or reaches half of
 `core` through its imports, which `check.py` holds (D5060).
 
 - **Memory and containers.** Raw memory, vectors, inline-prefix spill lists,
-  maps, trees, and sorting by ordering evidence or by a comparison given a
+  maps, trees, strided multidimensional views over slices, and sorting by ordering evidence or by a comparison given a
   context. A pool grows a block within its slot. Containers share
   construction and release names, and vectors, spill lists and maps lend
   writable slots with `at` alongside copying `get`. Maps use 16-byte
@@ -1316,6 +1324,8 @@ module, and no `core` module is in an import cycle or reaches half of
   modes with headless output. Its [Worker adapter](../examples/window/README.md#worker-graphics)
   draws opaque RGBA8 frames with WebGPU or WebGL 2, falls back to
   Canvas 2D and repaints after context loss. Only WebGPU exposes compute.
+  The [coverage matrix](../examples/gpu/README.md#graphics-and-compute-coverage)
+  separates compilation, software runs and physical acceleration by target.
   The optional [GPU examples](../examples/gpu/README.md) draw and read back
   an offscreen textured quad on Linux x86-64 through wgpu-native and Vulkan.
   A clipped tile draws to both a resizable surface and a capture on
@@ -1325,6 +1335,12 @@ module, and no `core` module is in an import cycle or reaches half of
   keeps a vector on one device across transform and reduction calls.
   The same Landin dispatches run on Metal, Vulkan and browser WebGPU,
   with explicit transfers, queue waits and a separate CPU implementation.
+  [Optional native kernels](../examples/gpu/README.md#matrix-products-and-image-resizing)
+  multiply dense binary32 matrices and resize RGBA8 images on Metal
+  and Vulkan. Both accept padded rows. CPU defaults are unchanged.
+  An optional [Metal binding](../examples/gpu/README.md#direct-metal-buffer-exchange)
+  fills a range of a native peer’s shared buffer on the same device and
+  waits for completion before the peer reads it.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
@@ -1512,6 +1528,7 @@ providers are `core/io/fake`'s, each named for what it fakes.
 | [HTTP/2](library.md#hostedhttp2), in `hosted/http2` | TLS negotiation, HPACK, eight concurrent streams and per-stream and connection flow control | both roles against hyper-h2, stalled streams and malformed frames |
 | [HTTPS](library.md#hostedhttps), in `hosted/https` | HTTP/1.1 over TLS 1.3, DNS name verification, one origin per client connection and sequential reuse | blocking and event providers against OpenSSL and GnuTLS |
 | [HTTP/1.1](library.md#hostedhttp), in `hosted/http` | client and server on connected streams, pipelining, keep-alive, fixed-length, chunked and close-delimited bodies, bounded heads, strict framing checks, method and path routing, streaming multipart uploads, WebSocket server upgrades and bounded server-sent events | `io.memory` with short reads and writes, [streaming fixture](../compiler/tests/fixtures/runtime/http-socket/main.ldn) for frame checks and enqueue during flush, [Firefox peer](../compiler/tests/http/browser.py) for fragmentation, controls and event replay |
+| Classical CAN, in [`core/can`](library.md#corecan) | A device concept for standard and extended frames, acceptance filters, controller state and restart. | Two simulated nodes exercise arbitration, retry, filtering and recovery after injected bus-off. Physical bus comparison remains open. |
 | Bluetooth LE, in [`core/ble`](library.md#coreble) | Scan legacy advertising reports and subscribe to a characteristic by 16-bit UUID over a supplied ATT bearer. | Controller replay and a [BlueZ software peer](../compiler/tests/ble/README.md) exercise disconnect and resubscription with changed handles. |
 | USB serial, in `core/cdc` | Full-speed enumeration, configuration and CDC ACM line controls. A [Pico RAM console](../environments/boards/rp2040/README.md#usb-console) echoes bulk packets on Linux across a reconnect. | Control replay covers truncated descriptors, interrupted writes, invalid requests and bus reset. |
 | freestanding Ethernet, in `core/net/ethernet` | One pair of stations sends and receives UDP over unfragmented IPv4 in caller-owned Ethernet II frames. ARP resolves a neighbour, DHCPv4 acquires a lease and an active TCP opener retains one segment of up to 256 bytes. | The Pico exchanges UDP frames over UART. A hosted peer checks lease expiry, stream retransmission, duplicate delivery and sequence wrap. |
@@ -1553,6 +1570,9 @@ buffer, as `core`'s is.
   at `f32` these three round the `f64` result once. On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
   at `f32`; the larger functions pass 32 KiB and run on the Cortex-M7
   emulator lane instead.
+- **Reduced precision.** `numeric/reduced` stores binary16 and bfloat16 in
+  distinct two-byte types. Widen explicitly to compute in `f32` and round
+  once from `f64` when storing a result (D7679).
 - **Fixed point.** `numeric/fractional` has the Q15 and Q31 fractions
   firmware signal processing uses on a core without a float unit,
   `fractional.q15` and `fractional.q31`, distinct integers whose routines

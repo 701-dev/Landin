@@ -4891,7 +4891,7 @@ package body Landin.Checking is
                  Landin.Types.Storage_Size (Field.Element, Facts);
             begin
                Size := Landin.Targets.Byte_Count (Landin.Targets.Bytes (Held));
-               Alignment := Landin.Targets.Alignment_Of (Facts, Held);
+               Alignment := Scalar_Alignment (Field.Element, Facts);
             end;
          when Reference_Field =>
             declare
@@ -5867,7 +5867,7 @@ package body Landin.Checking is
       end if;
       Alignment :=
         (if Length = 0 then 1
-         else Landin.Targets.Alignment_Of (Facts, Held));
+         else Scalar_Alignment (Element, Facts));
       Size := Landin.Targets.Byte_Count (Length) * Bytes;
    end Array_Extent;
 

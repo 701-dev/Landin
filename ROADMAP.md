@@ -2151,7 +2151,7 @@ crypto fixtures passed on both chips. A changed body invalidating its
 record is a unit test, as are the four soundness gaps the first review
 found and the item closed: a carry chain's carry, a conditional
 increment's range, an arithmetic shift's sign and two disclosures that
-read alike. Rows SR-4306, SR-4307. Batch 58 gate `50568182271` (72 jobs)
+read alike. Rows `SR-4306`, SR-4307. Batch 58 gate `50568182271` (72 jobs)
 and boards `50568190015` (89 jobs) passed on `c2f6b4d8b4aa`.
 
 ### R29.70 — Misuse refused at the call
@@ -3652,13 +3652,23 @@ Gate 51258966726 and boards 51258973252 passed.
 
 ### R33.270 — CAN
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Expose CAN frames, filters and controller state through a device provider.
 
 Exit evidence: compare simulated and two-node bus traces for arbitration,
 filtering and recovery after bus-off.
+
+Done: [`core/can`](docs/library.md#corecan) exposes Classical CAN
+standard and extended frames, acceptance filters, controller state and
+restart through a device provider. `runtime/library-shared-can` runs two
+simulated nodes through simultaneous first attempts and retry, a frame
+A's filter rejects, and recovery from an injected bus-off with the
+pending frame held. It passed on Linux, on Darwin arm64 and in 28
+firmware images. The maintainer closed the item on this software
+evidence (Q-1504). No CAN bench exists, so SR-4634 holds the physical
+two-node comparison until one is wired on rigpi.
 
 ### R33.280 — Bluetooth
 
@@ -3971,7 +3981,7 @@ execution and readback. Gate run 51449536748 passed.
 
 ### R33.347 — Accelerated numerical and image operations
 
-Status: planned
+Status: complete
 Depends on: R33.320, R33.346
 
 Offer opt-in GPU paths for a dense matrix product and image resizing.
@@ -3982,9 +3992,16 @@ for odd dimensions, padded rows and edge cases. Measure end-to-end costs
 including setup, upload and readback alongside repeated device-resident
 calls. Report where the CPU wins as well as any speedups.
 
+Done: [Optional native kernels](examples/gpu/README.md#matrix-products-and-image-resizing)
+matched binary64 references on Metal and Vulkan (Mesa llvmpipe). Maximum
+absolute product error was below 0.00001252 and pixels matched exactly.
+The M1 Pro CPU won single calls. With data resident, the larger product
+and resize took 1.076 and 0.712 ms against 3.055 and 1.991 ms on the CPU.
+Gate run 51464198453 passed.
+
 ### R33.348 — Direct bindings and interoperability
 
-Status: planned
+Status: complete
 Depends on: R33.343, R33.346
 
 Expose optional platform bindings for a concrete operation outside the
@@ -3996,9 +4013,16 @@ Exit evidence: exchange a texture or buffer with a native peer, verify
 its contents and release it exactly once. Refuse incompatible devices
 and unsupported sharing. Show the portable example still builds alone.
 
+Done: The optional [Metal binding](examples/gpu/README.md#direct-metal-buffer-exchange)
+retained a native buffer across a synchronous blit on Apple M1 Pro.
+The peer verified all 64 bytes and observed deallocation. The trial refused
+duplicate release, private storage and a simulated device mismatch.
+The portable fake ran separately on Linux without GPU dependencies.
+Gate run 51464198453 passed.
+
 ### R33.349 — Graphics and compute coverage across targets
 
-Status: planned
+Status: complete
 Depends on: R33.341, R33.344, R33.345, R33.347, R33.348
 
 Publish a matrix per target and provider. Include Linux x86-64, arm64
@@ -4013,6 +4037,17 @@ memory and timing reports. Run deterministic software and fake-provider
 checks in CI. Require hardware results for each claimed accelerated path.
 Verify that ordinary compiler, library and firmware builds acquire no GPU
 dependencies and that disabling acceleration preserves the software scene.
+
+Done: The [provider matrix](examples/gpu/README.md#graphics-and-compute-coverage)
+records five compilation probes on fourteen targets. The gate now checks
+the fake, headless replay, three browser drawing paths and SwiftShader
+compute. Disabling both GPU APIs preserved the tile. The previously
+ungated Metal peer runs on Darwin when a device is present and matched
+all 64 bytes on an M1 Pro. Both display images ran on all three emulated
+firmware families without GPU libraries. Gate job durations from run
+51317836685 replace stale estimates (`SR-4306`). The RPC fixture now
+keeps one deadline across sends when Windows accepts a whole burst.
+Candidate gate run 51495204202 passed.
 
 ### R33.350 — Line breaking and collation
 
@@ -4062,7 +4097,7 @@ language friction. Verify optional dependencies stay out of unused builds.
 
 ### R34.10 — Compare language and library designs
 
-Status: planned
+Status: complete
 Depends on: R33.10
 
 Start with available callers while R33 continues. Compare each proposal
@@ -4071,9 +4106,16 @@ with existing forms and revisit retained decisions against concrete costs.
 Exit evidence: record candidate rules, alternatives, compatibility risks
 and runnable acceptance and refusal cases for each feature family.
 
+Done: The [design comparison](roadmap/inputs/language-design.md) pairs
+seven candidate rule sets with existing callers, alternatives and migration
+risks. The [executable examples](roadmap/inputs/language-cases.py) check
+accepted and refused inputs for each. Fifteen existing fixtures pin the
+current behavior. SR-2268 stays open for localized output. Language and
+ABI rules remain unchanged. Gate run 51476949448 passed.
+
 ### R34.20 — Wide integers
 
-Status: planned
+Status: complete
 Depends on: R34.10
 
 Add `u128` and `i128` with literal, conversion, arithmetic and layout rules.
@@ -4081,15 +4123,32 @@ Add `u128` and `i128` with literal, conversion, arithmetic and layout rules.
 Exit evidence: compare boundary arithmetic with arbitrary precision,
 check overflow diagnostics and test ABI support or explicit refusal per target.
 
+Done: D7659 adds contextual 128-bit integers with checked conversions,
+arithmetic and internal calls. Boundary products and quotients agree with
+arbitrary precision. Fixtures check overflow, narrowing and the C boundary.
+Compile-time alignment now agrees with stored values. Trimming trailing blank
+lines in grammar blocks restored room for rules without rewrapping prose
+(`SR-3916`). Candidate gate run 51529359848 passed.
+
 ### R34.30 — Reduced precision
 
-Status: planned
+Status: complete
 Depends on: R34.10
 
 Define `f16` and `bf16` storage, rounding, promotion and arithmetic.
 
 Exit evidence: check every encoding against reference conversions and
 compare native and software paths at ties, subnormals and NaNs.
+
+Done: D7679 defines distinct two-byte storage in `numeric/reduced` and
+explicit widening for arithmetic. Direct calls reject known finite overflow.
+A manual run compared conversions from f32 with GCC. Hosted tests check
+every encoding of both formats. Cortex-M0 checks a sample and the same
+rounding boundaries. `roadmap/inputs/language-cases.py` now refuses finite
+bfloat16 overflow and avoids double rounding. The checker accepts replacement
+functions returning ordinary structs. L0304 points to the storage module.
+Retired `SR-1895` by distinguishing target arithmetic NaNs from canonical
+module results and storage conversions. Candidate gate run 51529359848 passed.
 
 ### R34.40 — Fixed point and decimal
 
@@ -4104,7 +4163,7 @@ exact rational references and reject incompatible scales.
 
 ### R34.50 — SIMD
 
-Status: planned
+Status: complete
 Depends on: R34.10
 
 Define portable lanes, masks, loads and reductions with scalar fallback.
@@ -4112,9 +4171,16 @@ Define portable lanes, masks, loads and reductions with scalar fallback.
 Exit evidence: compare image and audio kernels across feature levels,
 test partial vectors and inspect generated instructions and code size.
 
+Done: `core/mem` adds masked loads and stores and a seeded left fold
+over fixed arrays. `runtime/vector-masked` compares image and audio tails
+with scalar loops, checks sparse and rejected stores and catches reordered
+addition. At speed on x86-64, v1 and v2 used scalar subtraction and
+`mulss` (8,428 and 11,180 bytes of text), v3 used `vpsubb` and `vmulps`
+(11,564 bytes). Candidate gate run 51529359848 passed.
+
 ### R34.60 — Strided multidimensional views
 
-Status: planned
+Status: complete
 Depends on: R34.10
 
 Generalize slices to checked shapes and strides while preserving origins
@@ -4122,6 +4188,13 @@ and write permissions.
 
 Exit evidence: transpose and crop without copying, check negative strides
 and empty axes, and refuse escaping views and overflowing offsets.
+
+Done: `core/view` checks signed element strides and fixed-rank shapes
+over ordinary slices. The shared fixture transposes two and three axes,
+reads a reversed crop, writes through a cropped transpose and checks
+empty axes, zero strides and overflow. `negative/core-view` rejects a
+frame escape and a writable view of immutable input. Candidate gate run
+51529359848 passed.
 
 ### R34.70 — Destructuring and matching
 

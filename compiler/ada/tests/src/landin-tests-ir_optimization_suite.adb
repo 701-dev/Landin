@@ -3327,10 +3327,22 @@ package body Landin.Tests.IR_Optimization_Suite is
          for Kind in Landin.Types.Integer_Name loop
             declare
                Name : constant String := Landin.Types.Spelling (Kind);
+               --  The two-word bounds exceed the scalar IR fold range.
                Low : constant String :=
-                 Image (Landin.Types.Lowest (Kind, Target));
+                 (case Kind is
+                     when Landin.Types.U128 => "0",
+                     when Landin.Types.I128 =>
+                        "-170141183460469231731687303715884105728",
+                     when others =>
+                        Image (Landin.Types.Lowest (Kind, Target)));
                High : constant String :=
-                 Image (Landin.Types.Highest (Kind, Target));
+                 (case Kind is
+                     when Landin.Types.U128 =>
+                        "340282366920938463463374607431768211455",
+                     when Landin.Types.I128 =>
+                        "170141183460469231731687303715884105727",
+                     when others =>
+                        Image (Landin.Types.Highest (Kind, Target)));
                Source : constant String :=
                  "public empty: (a: " & Name & ") -> (r: " & Name & ") = "
                  & "r = 0 if a < " & Low & " then r = a >> 3 end if "
@@ -3362,9 +3374,16 @@ package body Landin.Tests.IR_Optimization_Suite is
                            for V in 1 .. IR.Value_Count
                              (Code, IR.Item_Id (I))
                            loop
-                              if IR.Op_Of
-                                  (Code, IR.Item_Id (I), IR.Value_Id (V))
-                                    in IR.Add | IR.Subtract
+                              --  Wide updates check the carry or sign
+                              --  with a range check after wrapping limb
+                              --  arithmetic. Scalar updates trap directly.
+                              if (if Landin.Types.Is_Wide (Kind) then
+                                     IR.Op_Of
+                                       (Code, IR.Item_Id (I), IR.Value_Id (V))
+                                       = IR.Range_Check
+                                  else IR.Op_Of
+                                    (Code, IR.Item_Id (I), IR.Value_Id (V))
+                                      in IR.Add | IR.Subtract)
                                 and then not IR.Is_Unchecked
                                   (Code, IR.Item_Id (I), IR.Value_Id (V))
                               then

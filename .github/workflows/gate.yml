@@ -918,19 +918,29 @@ jobs:
           compiler/ada/build/linux-amd64/release/bin/refine
           2>&1 | tee "$RUNNER_TEMP/browser.log"
 
+      - name: Fake GPU, software replay and SwiftShader drawing and compute
+        run: |
+          export PATH="$PWD/compiler/ada/build/linux-amd64/debug/bin:$PATH"
+          examples/gpu/coverage.sh
+          examples/gpu/run.sh
+          LANDIN_CAPTURE_DIR="$RUNNER_TEMP/frames" examples/window/test.sh --graphics
+          examples/gpu/compute/run.sh --browser
+
       - name: Retain per-program browser results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: wasm-browser
-          path: ${{ runner.temp }}/browser.log
+          path: |
+            ${{ runner.temp }}/browser.log
+            ${{ runner.temp }}/frames/*.rgba
 
   #  The cryptography's evidence (docs/crypto-verification.md), each check
   #  by name with its counts in the log and the summary: the three
   #  secret-flow audits over the eleven native targets and four profiles,
   #  the compiled leak controls, the Z3 field and limb proofs and the
   #  Wycheproof files the tree holds, on every batch.  A check that cannot
-  #  run fails (scripts/crypto/evidence.py).  About a minute.
+  #  run fails (scripts/crypto/evidence.py).  Gate 51317836685 took 11 min 22 s for this job.
   crypto:
     needs: [inputs, linux-debug-build]
     if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'crypto')
@@ -2150,6 +2160,12 @@ jobs:
         run: >-
           LANDIN_TEST_TIMINGS=1
           ./scripts/test.sh --host --target=linux-x86-64 --shard=${{ matrix.shard }}/4
+
+      - name: Link the Metal peer and run it when a device is present
+        if: matrix.shard == 1
+        run: |
+          export PATH="$PWD/compiler/ada/build/darwin-arm64/debug/bin:$PATH"
+          examples/gpu/metal/run.sh || test "$?" -eq 77
 
       # Representative process measurements; low-stack outcomes are recorded,
       # not required thresholds. The full scaling verdict has its own job.

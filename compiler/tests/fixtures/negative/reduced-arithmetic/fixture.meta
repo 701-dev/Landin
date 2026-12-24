@@ -1,0 +1,7 @@
+class: negative
+summary: Neither reduced format admits addition or implicit promotion.
+program: main.ldn
+root: ../../../../..
+codes: L0301, L0301, L0301
+constructs: 0290, 0650, 1890
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64

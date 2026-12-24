@@ -1,10 +1,10 @@
 --  The language's types.
 --
---  `spec.md` [1790] is the authority: the enabled kernel has thirteen scalar
+--  `spec.md` [1790] is the authority: the enabled kernel has fifteen scalar
 --  names plus aggregate, fixed-array, erased-any and function-value
 --  categories.  This
 --  package is that rule made addressable, and it is meant to be the only
---  place in the compiler where the thirteen are written down, which is what
+--  place in the compiler where the fifteen are written down, which is what
 --  lets `check.py` keep comparing the column below with the tour's own
 --  `type` rule.  The identity or structural facts that distinguish two
 --  values within the latter categories live beside the per-node answer in
@@ -68,10 +68,10 @@ package Landin.Types is
       No_Value,
       Untyped_Integer,
       Untyped_Float,
-      --  [1790]'s thirteen, in the order the grammar writes them, so that a
+      --  [1790]'s fifteen, in the order the grammar writes them, so that a
       --  reader can check the column against spec.md by running down it.
-      U8, U16, U32, U64,
-      I8, I16, I32, I64,
+      U8, U16, U32, U64, U128,
+      I8, I16, I32, I64, I128,
       Usize, Isize,
       F32, F64,
       Bool,
@@ -107,7 +107,7 @@ package Landin.Types is
 
    subtype Scalar_Name is Type_Kind range U8 .. Bool;
 
-   --  The ten that hold a number.  bool is last in [1790]'s own order,
+   --  The twelve that hold a number.  bool is last in [1790]'s own order,
    --  which is what makes this band contiguous without reordering it.
    subtype Integer_Name is Type_Kind range U8 .. Isize;
 
@@ -125,10 +125,12 @@ package Landin.Types is
             when U16   => "u16",
             when U32   => "u32",
             when U64   => "u64",
+            when U128  => "u128",
             when I8    => "i8",
             when I16   => "i16",
             when I32   => "i32",
             when I64   => "i64",
+            when I128  => "i128",
             when Usize => "usize",
             when Isize => "isize",
             when F32   => "f32",
@@ -159,8 +161,11 @@ package Landin.Types is
    --  D162 records this previously implicit default in the normative text.
    Default_Float : constant Scalar_Name := F32;
 
+   function Is_Wide (Item : Type_Kind) return Boolean
+     is (Item in U128 | I128);
+
    function Is_Signed (Item : Integer_Name) return Boolean
-     is (Item in I8 | I16 | I32 | I64 | Isize);
+     is (Item in I8 | I16 | I32 | I64 | I128 | Isize);
 
    function Float_Width (Item : Float_Name) return Landin.Targets.Bit_Width
      is (case Item is when F32 => 32, when F64 => 64);
@@ -187,6 +192,7 @@ package Landin.Types is
             when U16 | I16     => 16,
             when U32 | I32     => 32,
             when U64 | I64     => 64,
+            when U128 | I128   => 128,
             when Usize | Isize => Landin.Targets.Pointer_Width (Facts));
 
    --  How much ordinary, unpacked storage one scalar needs.  This is shared
@@ -200,11 +206,8 @@ package Landin.Types is
    --  What a literal says
    ------------------------------------------------------------------
 
-   --  The magnitude of an integer literal.  Every literal the grammar
-   --  spells is non-negative -- `integer ::= decimal | hex | octal |
-   --  binary` [1770], and `-` is a unary operator [1820] and not part of
-   --  the literal -- so the widest value that ever has to be held is the
-   --  largest an enabled type can hold, which is u64's.
+   --  One word of an integer literal. Pattern holds both words of a
+   --  wide literal. The unary minus is a separate operator [1820].
    --
    --  The bound is written out for exactly the reason
    --  Landin.Targets.Byte_Count's is: it comes from the language and not
@@ -216,7 +219,7 @@ package Landin.Types is
    type Magnitude is range 0 .. 2 ** 64 - 1;
 
    --  A count of significant bits.  Not Natural, for Byte_Count's reason
-   --  again, and bounded by the widest type the kernel has.  Landin.Targets
+   --  again, and bounded by one word of a wide integer.  Landin.Targets
    --  lets a Bit_Width reach 1024, so a target whose pointer is wider than
    --  this is a description this package cannot answer for -- and it says
    --  so by contract rather than by wrapping.
@@ -238,17 +241,12 @@ package Landin.Types is
       Item    : Integer_Name;
       Facts   : Landin.Targets.Target_Facts;
       Negated : Boolean) return Boolean
-     with Pre => Width (Item, Facts) <= Landin.Targets.Bit_Width (Widest);
+     with Pre => Width (Item, Facts) <= 128;
 
-   --  A value a module-level fold can hold, signed and symmetric about
-   --  zero at the width of the widest enabled type.  [1940] needs it and
-   --  Magnitude cannot serve: `x: i32 = 1 - 2` is negative, and Magnitude
-   --  is unsigned because a *literal* never is.
-   --
-   --  The bound is written out for Magnitude's reason.  It comes from u64,
-   --  the widest type the kernel enables, and from the negation of it, so
-   --  a host that cannot represent it fails to build rather than silently
-   --  truncating.  A host width leaking in would be Long_Long_Integer.
+   --  The symmetric module folding range for operations up to 64 bits
+   --  [1940]. Integer_Value holds the sign and both words for wider
+   --  operations. The sign matters even for unsigned literal operands
+   --  in an expression such as `x: i32 = 1 - 2`.
    type Folded is range -(2 ** 64 - 1) .. 2 ** 64 - 1;
 
    --  A run of Folded values, in source order.  Used to carry an array
@@ -264,7 +262,7 @@ package Landin.Types is
       Item  : Integer_Name;
       Facts : Landin.Targets.Target_Facts) return Boolean
      with Pre => Width (Item, Facts)
-                 <= Landin.Targets.Bit_Width (Widest);
+                 <= 128;
 
    --  The least and the greatest value of a type, as folds.  A range
    --  check whose edge is one of these compares against nothing a value
@@ -282,6 +280,41 @@ package Landin.Types is
       Facts : Landin.Targets.Target_Facts) return Folded
      with Pre => Width (Item, Facts)
                  <= Landin.Targets.Bit_Width (Widest);
+
+   --  A bit pattern, independent of signedness. The signed minimum
+   --  has no positive signed counterpart, so literal and conversion
+   --  checks take the sign separately, before forming the pattern.
+   type Pattern is mod 2 ** 128;
+   subtype Integer_Width is Landin.Targets.Bit_Width range 1 .. 128;
+
+   function Fits_Width
+     (Value   : Pattern;
+      Bits    : Integer_Width;
+      Signed  : Boolean;
+      Negated : Boolean) return Boolean;
+
+   --  Ordinary folds may need either sign of the largest unsigned
+   --  literal until their context is known. Keep that extra sign out
+   --  of the pattern. Zero results always have Negative = False.
+   type Integer_Value is record
+      Absolute : Pattern;
+      Negative : Boolean;
+   end record;
+
+   type Arithmetic is (Add, Subtract, Multiply, Divide, Remainder);
+   type Arithmetic_Status is (Exact, Overflow, Zero_Divisor);
+
+   procedure Calculate
+     (Left, Right : Integer_Value;
+      Operation   : Arithmetic;
+      Result      : out Integer_Value;
+      Status      : out Arithmetic_Status);
+
+   procedure Evaluate_Wide
+     (Text       : String;
+      Base       : Landin.Tokens.Integer_Base;
+      Value      : out Pattern;
+      Overflowed : out Boolean);
 
    --  The value of an integer literal's digits [1770], separators and all
    --  [0220].  Overflowed is an answer and not an exception because it is

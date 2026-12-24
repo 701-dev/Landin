@@ -317,7 +317,7 @@ run records and what CI checks for each target.
 
 ### Language, library and tooling
 
-- **The enabled language:** functions, aggregates and variants, declared
+- **The enabled language:** integers through 128 bits, functions, aggregates and variants, declared
   failures with `else` and `try`, `defer` and `undo`, generics and concepts
   with static or `any` dispatch, local origin and escape checks, directory
   modules, atomics, volatile access and packed register images, and
@@ -351,7 +351,7 @@ What the library's namespaces hold:
 
 | namespace | what it holds |
 | --- | --- |
-| `core`: memory and text | allocators, containers, text, I/O, command-line arguments parsed against a table with their help, and floats written and read as text, with a template's placeholders taking a subset of Rust's format specification |
+| `core`: memory and text | allocators, containers, strided multidimensional views, text, I/O, command-line arguments parsed against a table with their help, and floats written and read as text, with a template's placeholders taking a subset of Rust's format specification |
 | `core`: data and time | readers and writers the formats share, streaming values or keeping a tree in storage you supply, with JSON, XML, CBOR, MessagePack, TOML and CSV, whose rows are lists of text; YAML block input and Protocol Buffers wire fields; PNG, BMP, JPEG and QOI images, ZIP archives, streaming DEFLATE, zlib and gzip; structured logging; time, and dates with their ISO 8601 and RFC 3339 text and time zones from IANA database files you supply or POSIX rules |
 | `core`: systems and security | networking including freestanding ARP, DHCPv4, UDP and single-connection TCP over Ethernet, Bluetooth LE discovery and GATT notifications, USB CDC serial control transfers, serial line settings, random numbers, atomic cells, bit operations and byte order; SHA-2, SHA-3, SHAKE, BLAKE3, HMAC, HKDF, ChaCha20-Poly1305, AES-GCM, X25519 and Ed25519, written in Landin. Each `core` provider, the value through which a program reaches the host's I/O, time or other services, has a fake for testing. |
 | `core`: numbers | the elementary mathematical functions, and integers and rationals of any size |
@@ -359,7 +359,7 @@ What the library's namespaces hold:
 | `numeric`: linear algebra | dense vectors and matrices with LAPACK's factorizations, solves, least squares, eigenvalues and singular values, and a matrix's exponential and square root; optional worker teams for matrix products, triangular solves and LU, Cholesky and QR; sparse products, Cholesky and iterative solvers; small vectors, rotations and transforms |
 | `numeric`: calculus and equations | roots, minima, derivatives and integrals of a function of one variable; polynomials and their roots; interpolation by polynomials and splines; minimization, least squares, nonlinear equations and linear programs; ordinary differential equations, stiff ones and events among them; partial differential equations by finite differences on grids and finite volumes on meshes of polygons and polyhedra |
 | `numeric`: data and signals | [dataframes](docs/library.md#numericdataframe) with nullable columns, filters, joins, weighted groups, [line plots and histograms](docs/library.md#numericplots) and [Python column exchange](docs/library.md#hostedpython); statistics with the common distributions, their draws, the standard tests and linear regression; learning from data by clustering, principal components, nearest neighbours, regression, naive Bayes and decision trees; Fourier transforms, convolution and correlation; digital filters with their windows, FIR and IIR filtering and the design of both |
-| `numeric`: other | the special functions, complex numbers, and Q15 and Q31 fixed point |
+| `numeric`: other | the special functions, complex numbers, binary16 and bfloat16 storage, and Q15 and Q31 fixed point |
 | `hosted` | providers over POSIX on Linux, macOS and FreeBSD and over Windows' own interface (`platform/windows`) on Windows, among them threads started as a group a function joins. [HTTP/1.1 clients and servers](docs/library.md#hostedhttp) run over blocking or fibre connections. `hosted/app` runs a command's work with explicit I/O and heap handles and reports a failure in words. |
 | `platform` | modules for the narrower target scope each one declares, such as `platform/windows` |
 
@@ -377,7 +377,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R33.270 — CAN (planned).**
+**Next roadmap item: R34.20 — Wide integers (planned).**
 
 ## Questions, bugs and ideas
 

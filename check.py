@@ -5418,7 +5418,7 @@ def check_refused_constructs(full_run):
     to be a word the tour writes and not one the grammar already spells,
     and every construct it cites has to exist.
 
-    The thirteen scalar names get the same treatment from the other side.
+    The fifteen scalar names get the same treatment from the other side.
     They are ordinary declared names the kernel predeclares [1760], not
     keywords, so nothing in the scanner holds them to `type`; this does.
     """
@@ -6778,8 +6778,7 @@ INVENTORY_STATES = ("executed", "compiled", "deferred", "transferred",
 CLAIM_RANK = {"refused": 1, "compiled": 2, "executed": 3}
 #  A transfer out of this roadmap is legitimate only where the tour already
 #  says who owns the transferred part [1480]; the roadmap cannot overrule it.
-#  One more successor is named by amended paragraphs: [0150] and [0170]
-#  leave u128, i128 and f16 to Language evolution.
+#  The deferred collection layout [0620] names Language evolution.
 TRANSFER_MARKERS = {"Companion tool and ecosystem": r"companion[ -]tool",
                     "Language evolution": r"language evolution",
                     "Broader standard library": r"broader standard library"}
