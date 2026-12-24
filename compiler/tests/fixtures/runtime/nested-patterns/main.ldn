@@ -113,6 +113,94 @@ siblings: () -> (code: i32) =
     end match
 end siblings
 
+couple: type = struct
+    a: side
+    b: side
+end couple
+
+pointed_siblings: () -> (code: i32) =
+    mut t: couple = (a: side(kind: full(n: 42)), b: zeroed)
+    p := addr t
+    code = 1
+    match p.val.a.kind
+        empty: code = 2
+        full(n): begin
+            p.val.b = zeroed
+            p.val.b.kind = empty
+            code = n
+        end
+    end match
+end pointed_siblings
+
+viewed_siblings: () -> (code: i32) =
+    mut t: [2]side = [side(kind: full(n: 42)), zeroed]
+    p := t[0..<2]
+    code = 1
+    match p[0].kind
+        empty: code = 2
+        full(n): begin
+            p[1] = zeroed
+            code = n
+        end
+    end match
+end viewed_siblings
+
+pointing: type = struct
+    toward: ptr mut side
+    counts: [2]i32
+end pointing
+
+beside_a_pointer: () -> (code: i32) =
+    mut obj: side = (kind: full(n: 42))
+    mut other: side = zeroed
+    mut t: pointing = (toward: addr obj, counts: zeroed)
+    code = 1
+    match t.toward.val.kind
+        empty: code = 2
+        full(n): begin
+            t.counts = zeroed
+            t = (toward: addr other, counts: zeroed)
+            code = n
+        end
+    end match
+end beside_a_pointer
+
+linked: type = struct
+    first: ptr mut couple
+    second: ptr mut couple
+end linked
+
+shared_target: () -> (code: i32) =
+    mut t: couple = (a: side(kind: full(n: 42)), b: zeroed)
+    v: linked = (first: addr t, second: addr t)
+    code = 1
+    match v.first.val.a.kind
+        empty: code = 2
+        full(n): begin
+            v.second.val.b = zeroed
+            code = n
+        end
+    end match
+end shared_target
+
+tallied: type = struct
+    a: side
+    counts: [2]i32
+end tallied
+
+behind_a_pointer: () -> (code: i32) =
+    mut t: tallied = (a: side(kind: full(n: 42)), counts: zeroed)
+    p := addr t
+    code = 1
+    match p.val.a.kind
+        empty: code = 2
+        full(n): begin
+            t.counts = zeroed
+            code = n
+        end
+    end match
+end behind_a_pointer
+
 mut pairs: [2]duo = zeroed
 
 indexed_siblings: (inout data: [2]duo, i: usize) -> (code: i32) =
@@ -175,6 +263,15 @@ public main: () -> (code: i32) =
         code = 0
     end if
     if kept <> 11 or low <> 3 or heavy <> 5 or settled.at.x <> 11 then
+        code = 0
+    end if
+    if pointed_siblings() <> 42 or viewed_siblings() <> 42 then
+        code = 0
+    end if
+    if shared_target() <> 42 or behind_a_pointer() <> 42 then
+        code = 0
+    end if
+    if beside_a_pointer() <> 42 then
         code = 0
     end if
     if atom_field() <> 42 or siblings() <> 42 or indexed(1) <> 6 then
