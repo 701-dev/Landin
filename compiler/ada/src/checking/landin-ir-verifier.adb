@@ -7912,7 +7912,6 @@ package body Landin.IR.Verifier is
                                  Result_Kind : constant
                                    Landin.Types.Type_Kind :=
                                      Result_Of (Of_Unit, Id, V);
-                                 use type Landin.Types.Type_Kind;
                               begin
                                  if Op = Half_Conversion then
                                     --  D7981: binary16's bits widened to
