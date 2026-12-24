@@ -3974,6 +3974,7 @@ matched binary64 references on Metal and Vulkan (Mesa llvmpipe). Maximum
 absolute product error was below 0.00001252 and pixels matched exactly.
 The M1 Pro CPU won single calls. With data resident, the larger product
 and resize took 1.076 and 0.712 ms against 3.055 and 1.991 ms on the CPU.
+Gate run 51464198453 passed.
 
 ### R33.348 — Direct bindings and interoperability
 
@@ -3994,6 +3995,7 @@ retained a native buffer across a synchronous blit on Apple M1 Pro.
 The peer verified all 64 bytes and observed deallocation. The trial refused
 duplicate release, private storage and a simulated device mismatch.
 The portable fake ran separately on Linux without GPU dependencies.
+Gate run 51464198453 passed.
 
 ### R33.349 — Graphics and compute coverage across targets
 
