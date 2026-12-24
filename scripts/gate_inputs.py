@@ -2285,6 +2285,7 @@ TIER2_TRIGGERS = {
         "scripts/scaling*",
     ),
     "darwin-host": (
+        "examples/gpu/metal/**",
         "environments/macos-arm64/**",
         "compiler/tests/darwin/**",
         "scripts/macos*",

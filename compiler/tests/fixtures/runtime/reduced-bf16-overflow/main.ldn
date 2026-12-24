@@ -1,0 +1,7 @@
+import numeric/reduced
+
+mut input: f64 = 0x1.ffp127
+
+public main: () -> (code: i32) =
+    code = i32(u16(reduced.bfloat(input)))
+end main

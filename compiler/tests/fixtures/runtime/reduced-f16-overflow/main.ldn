@@ -1,0 +1,7 @@
+import numeric/reduced
+
+mut input: f64 = 65520.0
+
+public main: () -> (code: i32) =
+    code = i32(u16(reduced.half(input)))
+end main

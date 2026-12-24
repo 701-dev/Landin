@@ -58,6 +58,7 @@ supplies what its row says:
 | `core/iter` | The public concept `iterable`, with the entries `first`, `at_end`, `item` and `next`; `for x in s` over a struct or an `any C` takes the source's conformance to it and to no other concept (D1957). | A `for` walks something other than a slice or a range. |
 | `core/panic` | The public type `panic_kind`, whose atoms are `out_of_range`, `overflow`, `bad_conversion`, `unreachable` and `stack_exhausted`; it is the first parameter of a program's `panic_handler` (D451). | The program defines a `panic_handler`. |
 | `core/text` | The public type `position`, which indexes a `utf8` view in constant time ([0610]). | A `utf8` view is indexed by anything but a `usize`. |
+| `numeric/reduced` | Direct calls to `half` and `bfloat` taking one `f64` and returning a distinct storage type reject known finite overflow for binary16 and bfloat16 respectively (D7679). | A program calls either conversion. |
 | `platform/linux` | The routine `_landin_start`, where a statically linked Linux program begins (D280). The compiler adds the module to every such program. | A Linux link is static, the default; `--link=libc` needs none. |
 | `platform/windows` | The routine `_landin_start`, where a Windows program begins, and the system libraries the module names. The compiler adds the module to every Windows program. | The target is Windows. |
 | `platform/libc/entry` | The C routine `_landin_host_check_level`, which a FreeBSD program's entry calls first when the program defines it (D5155). The compiler adds the module to every FreeBSD program whose library has it. | Never; without it the level is not checked. |
@@ -73,7 +74,7 @@ and nothing else.
 ## Availability inventory
 
 The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
-`core/big` with its submodule `core/big/limbs`, `core/bits`, `core/blake3`, `core/bmp`, `core/cache`,
+`core/big` with its submodule `core/big/limbs`, `core/bits`, `core/blake3`, `core/bmp`, `core/cache`, `core/can`,
 `core/cbor`, `core/chacha`, `core/cmp`, `core/compress`, `core/csv`, `core/curve25519`, `core/data` with its submodule `core/data/xml`, `core/date` with its submodule `core/date/tz`, `core/diag`, `core/display`,
 `core/fault`, `core/fibre` with its submodule
 `core/fibre/stacks`, `core/gcm`, `core/glyphs`, `core/graphics`, `core/hkdf`, `core/hmac`, `core/io` with its submodules `core/io/kv`, `core/io/fake` and
@@ -81,13 +82,13 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/mem`, `core/msgpack`, `core/net` with its submodule `core/net/ethernet`, `core/panic`, `core/pixels`, `core/png`, `core/pool`, `core/protobuf`, `core/qoi`, `core/random`,
 `core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text` with its submodule
 `core/text/locations`, `core/time`, `core/tls`, `core/toml`,
-`core/tree`, `core/vec`, `core/window`, `core/x509`, `core/yaml`, `core/zip` and `core/zone`. The numerical methods, and the
+`core/tree`, `core/vec`, `core/view`, `core/window`, `core/x509`, `core/yaml`, `core/zip` and `core/zone`. The numerical methods, and the
 complex and fixed-point numbers they use, are freestanding too and are
 available wherever `core` is, under `numeric` (D4340): `numeric/audio`, `numeric/calculus`,
 `numeric/complex`, `numeric/dense`, `numeric/distribution`, `numeric/filter`,
 `numeric/fourier`, `numeric/fractional`, `numeric/geometry`,
 `numeric/interpolation`, `numeric/learn`, `numeric/ode`, `numeric/optimize`,
-`numeric/pde`, `numeric/polynomial`, `numeric/sparse`, `numeric/special` and
+`numeric/pde`, `numeric/polynomial`, `numeric/reduced`, `numeric/sparse`, `numeric/special` and
 `numeric/statistics`. Base64, hexadecimal, UUIDs, URI references, Unicode,
 the character encodings, the locales and
 regular expressions are freestanding as well and available wherever `core`
@@ -470,6 +471,7 @@ allocator is hidden in a container or selected implicitly by the target.
 |---|---|
 | `core/mem` | `allocator` with `alloc`/`grow`/`resize`/`free` taking the handle by value, `allocate`/`resize`/`release`, `relocate` for a provider that resizes by moving, the `aligned_offset` a bump provider advances with, typed `storage`, `allocate_item`/`release_item` and byte buffers. Byte storage can release its initialized prefix in one typed transition before disposal. Requests and capacities use target `usize`. Raw backing and its lifetime belong to the caller. |
 | `core/arena` | The caller-backed monotonic `arena` over an `arena.space`, made by `over` or `over_unchecked`, with `length` and `release`. Its state, its backing and their lifetime belong to the caller. A program that imports no provider, `core/arena`'s or another, still builds: an erased allocator call no conformance answers is a trap no value reaches (D377). |
+| `core/view` | Checked multidimensional views over a slice. Axis swaps and crops share storage and preserve write permission. |
 | `core/vec` | `list`, `new`, `reserve`, `push`/`pop`, initialized views, length/capacity and `release`. Operations receive an allocator explicitly. Growth asks the provider to `resize` the list's block, which grows it in place or moves it; a list without a block allocates one. A refused growth leaves the list as it was. |
 | `core/pool` | A provider handle over a caller's `pool.space`, its bytes and initialized slot metadata. A stack of free indices reuses the most recently freed slot in constant time (D5537); exact frees find their slot by address. A growth or a resize keeps a block in its slot to any extent the slot holds, so a list over a pool grows in place until its slot is full (`runtime/core-pool-grow`, 7.9 KB at size/auto, and `runtime/core-pool-list-grows`, 12.8 KB) (D386). No backing allocation or fallback heap. |
 | `core/sort` | Introsort, heapsort on firmware, and selection sort by `cmp.ordered` evidence, and `sort_by`, the same sort by a comparison given a context, with no allocation; `runtime/core-sort-context`, which sorts records into a shared pool of names with `cmp.compare`, is 5.5 KB at size/auto (D387). |

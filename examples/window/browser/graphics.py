@@ -1,5 +1,6 @@
 """Compare the three Worker paths with the native scene in headless Chromium."""
 import http.server
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -25,14 +26,20 @@ with tempfile.TemporaryDirectory() as profile, http.server.ThreadingHTTPServer(
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}/graphics.html?test"
     browser = subprocess.Popen([
-        "chromium", "--headless", "--no-first-run", "--enable-unsafe-webgpu",
+        os.environ.get("CHROMIUM", "chromium"), "--headless", "--no-first-run", "--enable-unsafe-webgpu",
         "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--disable-vulkan-surface",
         "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
         "--user-data-dir=" + profile, url])
     try:
         if not server.done.wait(45):
             raise SystemExit("Chromium graphics timeout")
-        expected = Path("reference").read_bytes() * 3
+        reference = Path("reference").read_bytes()
+        if directory := os.environ.get("LANDIN_CAPTURE_DIR"):
+            output = Path(directory)
+            output.mkdir(parents=True, exist_ok=True)
+            (output / "headless.rgba").write_bytes(reference)
+            (output / "providers.rgba").write_bytes(server.result)
+        expected = reference * 3
         if len(server.result) != len(expected):
             raise SystemExit(f"unexpected graphics result: {server.result[:500]!r}")
         for offset, (got, want) in enumerate(zip(server.result, expected)):

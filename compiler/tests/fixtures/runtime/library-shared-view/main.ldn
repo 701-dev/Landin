@@ -1,0 +1,91 @@
+import core/view
+
+exercise: () -> (ok: bool) ! view.invalid =
+    ok = false
+    mut data: [6]u8 = [0, 1, 2, 3, 4, 5]
+    shape: [2]usize = [2, 3]
+    steps: [2]isize = [3, 1]
+    matrix := try view.over(data[0..<6], 0, shape, steps)
+    transposed := try view.transpose(matrix, 0, 1)
+    for i in usize(0)..<3 do
+        for j in usize(0)..<2 do
+            point: [2]usize = [i, j]
+            value := try view.get(transposed, point)
+            return when value <> u8(i + 3 * j)
+        end for
+    end for
+
+    backwards: [2]isize = [-3, -1]
+    reverse := try view.over(data[0..<6], 5, shape, backwards)
+    origin: [2]usize = [0, 0]
+    square: [2]usize = [2, 2]
+    block := try view.crop(reverse, origin, square)
+    for i in usize(0)..<2 do
+        for j in usize(0)..<2 do
+            point: [2]usize = [i, j]
+            value := try view.get(block, point)
+            return when value <> u8(5 - 3 * i - j)
+        end for
+    end for
+    writable := try view.writable_over(data[0..<6], 0, shape, steps)
+    turned := try view.transpose_writable(writable, 0, 1)
+    start: [2]usize = [1, 0]
+    part := try view.crop_writable(turned, start, square)
+    slot := try view.at(part, start)
+    slot.val = 77
+    return when data[2] <> 77
+    return when (try view.get(block, start)) <> 77
+
+    largest: usize = (0 -% 1) >> 1
+    huge: [2]isize = [isize(largest), 1]
+    empty: [2]usize = [4, 0]
+    nothing := try view.over(data[0..<6], 6, empty, huge)
+    return when (view.get(nothing, origin) else 99) <> 99
+    edge := try view.crop(reverse, shape, origin)
+    return when (view.get(edge, origin) else 99) <> 99
+    outside: [2]usize = [0, 2]
+    return when (view.get(block, outside) else 99) <> 99
+    -- Four steps of this size would wrap all the way back to zero.
+    wrap: [2]isize = [isize(largest / 2 + 1), 0]
+    five: [2]usize = [5, 1]
+    return when fits(five, wrap, 0)
+    return when fits(square, backwards, 0) or fits(shape, huge, 0)
+    return when fits(empty, huge, 7) or fits(square, huge, 1)
+    minimum: [2]isize = [0 - isize(largest) - 1, 0]
+    return when fits(square, minimum, 0)
+    broadcast: [2]isize = [0, 0]
+    wide: [2]usize = [largest + 2, 1]
+    last: [2]usize = [largest + 1, 0]
+    repeated := try view.over(data[0..<6], 1, wide, broadcast)
+    return when (try view.get(repeated, last)) <> 1
+    cube_shape: [3]usize = [1, 2, 3]
+    cube_steps: [3]isize = [0, 3, 1]
+    cube := try view.over(data[0..<6], 0, cube_shape, cube_steps)
+    permuted := try view.transpose(cube, 0, 2)
+    corner: [3]usize = [2, 1, 0]
+    return when (try view.get(permuted, corner)) <> 5
+    mut refused := false
+    _ = view.crop(matrix, start, square) else begin
+        refused = true
+        matrix
+    end
+    return when not refused
+    refused = false
+    _ = view.transpose(matrix, 0, 2) else begin
+        refused = true
+        matrix
+    end
+    ok = refused
+end exercise
+
+public main: () -> (code: i32) =
+    ok := exercise() else false
+    if ok then code = 42 else code = 1 end if
+end main
+
+fits: (shape: [2]usize, strides: [2]isize, base: usize) -> (ok: bool) =
+    data: [6]u8 = zeroed
+    ok = false
+    _ = view.over(data[0..<6], base, shape, strides) else begin return end
+    ok = true
+end fits

@@ -1,0 +1,18 @@
+import core/view
+
+escape: () -> (result: view.read(u8, 1)) ! view.invalid =
+    local: [2]u8 = [1, 2]
+    shape: [1]usize = [2]
+    steps: [1]isize = [1]
+    result = try view.over(local[0..<2], 0, shape, steps)
+end escape
+
+write: (data: []u8) -> none ! view.invalid =
+    shape: [1]usize = [2]
+    steps: [1]isize = [1]
+    _ = try view.writable_over(data, 0, shape, steps)
+end write
+
+public main: () -> (code: i32) =
+    code = 0
+end main

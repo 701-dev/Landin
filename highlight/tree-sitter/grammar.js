@@ -283,8 +283,8 @@ module.exports = grammar({
     // D1663, D1889: a fixed actual is any expression an array length folds.
     type_argument: $ => choice($._type, $._expression),
     scalar_type: _ => choice(
-      'u8', 'u16', 'u32', 'u64',
-      'i8', 'i16', 'i32', 'i64',
+      'u8', 'u16', 'u32', 'u64', 'u128',
+      'i8', 'i16', 'i32', 'i64', 'i128',
       'usize', 'isize', 'bool', 'f32', 'f64',
     ),
 

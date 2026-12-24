@@ -3805,6 +3805,10 @@
     "named": false
   },
   {
+    "type": "i128",
+    "named": false
+  },
+  {
     "type": "i16",
     "named": false
   },
@@ -3962,6 +3966,10 @@
   },
   {
     "type": "type",
+    "named": false
+  },
+  {
+    "type": "u128",
     "named": false
   },
   {

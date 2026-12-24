@@ -2,6 +2,7 @@
 
 from fractions import Fraction
 from itertools import product
+from math import copysign, frexp, isinf, isnan, ldexp
 from struct import pack
 import unittest
 
@@ -15,13 +16,22 @@ def checked(n, bits, signed=False):
 
 def narrow(x, kind):
     if kind == "f16":
-        return int.from_bytes(pack(">e", x), "big")
+        return 0x7e00 if isnan(x) else int.from_bytes(pack(">e", x), "big")
     if kind != "bf16":
         raise TypeError(kind)
-    bits = int.from_bytes(pack(">f", x), "big")
-    if bits & 0x7fffffff > 0x7f800000:
+    if isnan(x):
         return 0x7fc0
-    return (bits + 0x7fff + ((bits >> 16) & 1)) >> 16
+    sign = 0x8000 if copysign(1, x) < 0 else 0
+    if x == 0:
+        return sign
+    if isinf(x):
+        return sign | 0x7f80
+    # Round in units of the destination spacing, without a binary32 step.
+    exponent = max(-126, frexp(x)[1] - 1)
+    bits = ((exponent + 126) << 7) + round(ldexp(abs(x), 7 - exponent))
+    if bits >= 0x7f80:
+        raise OverflowError(x)
+    return sign | bits
 
 
 def add(a, b):
@@ -108,6 +118,9 @@ class Candidates(unittest.TestCase):
             self.assertEqual(narrow(1 + 3 * 2**-precision, kind), one + 2)
             self.assertEqual(narrow(2**tiny, kind), 1)
             self.assertEqual(narrow(-0.0, kind), 0x8000)
+            self.assertEqual(narrow(1 + 2**-precision + 2**-52, kind), one + 1)
+        self.assertEqual(narrow(-float("nan"), "f16"), 0x7e00)
+        self.assertRaises(OverflowError, narrow, float.fromhex("0x1.ffp127"), "bf16")
         self.assertEqual(narrow(float("nan"), "bf16"), 0x7fc0)
         self.assertRaises(OverflowError, narrow, 65536.0, "f16")
 

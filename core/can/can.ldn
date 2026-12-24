@@ -1,0 +1,111 @@
+--- identifier, length or filter list outside the supported range
+public invalid: atom
+--- no space in the transmit queue
+public full: atom
+--- no received frame available
+public empty: atom
+--- the controller cannot transmit in its present state
+public offline: atom
+
+--- Classical CAN data or remote frame. Remote length requests bytes.
+public frame: type = struct
+    id: u32
+    extended: bool
+    remote: bool
+    length: u8
+    data: [8]u8
+end frame
+
+--- Match the format exactly and compare only the masked identifier bits.
+public filter: type = struct
+    id: u32
+    mask: u32
+    extended: bool
+end filter
+
+--- A controller participating normally.
+public active: u8 = 0
+--- A participant restricted to passive error signalling.
+public passive: u8 = 1
+--- Disconnected by error confinement.
+public bus_off: u8 = 2
+--- Restart requested, waiting for the controller to rejoin.
+public recovering: u8 = 3
+
+--- Device operations are nonblocking. Copy accepted frames and filters.
+public controller: type = concept (device: type)
+    --- Queue a validated frame for transmission.
+    send: (self: device, item: frame) -> none ! full | offline
+    --- Take the oldest accepted frame.
+    receive: (self: device) -> (item: frame) ! empty
+    --- Replace the receive filters together. An empty list accepts all.
+    configure: (self: device, rules: []filter) -> none ! invalid
+    --- Report active, passive, bus_off or recovering.
+    state: (self: device) -> (mode: u8)
+    --- Request restart after bus-off.
+    restart: (self: device) -> none ! invalid
+end controller
+
+limit: (extended: bool) -> (maximum: u32) =
+    maximum = 0x7ff
+    if extended then maximum = 0x1fffffff end if
+end limit
+
+--- Check identifier width and payload length before queueing.
+public send: (device: type is controller, port: device, item: frame) -> none ! invalid | full | offline =
+    fail invalid when item.id > limit(item.extended) or item.length > 8
+    try device.send(port, item)
+end send
+
+--- Read one frame without waiting for the bus.
+public receive: (device: type is controller, port: device) -> (item: frame) ! empty =
+    item = try device.receive(port)
+end receive
+
+--- Validate every filter before replacing the list.
+public configure: (device: type is controller, port: device, rules: []filter) -> none ! invalid =
+    for i in usize(0)..<lenof rules do
+        rule := rules[i]
+        fail invalid when (rule.id | rule.mask) > limit(rule.extended)
+    end for
+    try device.configure(port, rules)
+end configure
+
+--- Read the controller's current error confinement or recovery state.
+public state: (device: type is controller, port: device) -> (mode: u8) =
+    mode = device.state(port)
+end state
+
+--- Request recovery. Check state again before resuming transmission.
+public restart: (device: type is controller, port: device) -> none ! invalid =
+    try device.restart(port)
+end restart
+
+--- Test a received frame against the union of the installed filters.
+public accepts: (rules: []filter, item: frame) -> (yes: bool) =
+    yes = lenof rules == 0
+    for i in usize(0)..<lenof rules do
+        rule := rules[i]
+        if rule.extended == item.extended and (rule.id & rule.mask) == (item.id & rule.mask) then
+            yes = true
+            return
+        end if
+    end for
+end accepts
+
+--- True for a strict arbitration win. Equal arbitration fields tie.
+public wins: (left: frame, right: frame) -> (yes: bool) =
+    mut a := left.id
+    mut b := right.id
+    if left.extended then a = a >> 18 end if
+    if right.extended then b = b >> 18 end if
+    if a <> b then
+        yes = a < b
+    elsif left.extended <> right.extended then
+        yes = not left.extended
+    elsif left.id <> right.id then
+        yes = left.id < right.id
+    else
+        yes = not left.remote and right.remote
+    end if
+end wins

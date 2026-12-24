@@ -73,6 +73,12 @@ the program holds, and an instance's number on which instances it holds.
 
 ## THE SELECTED C ABIS
 
+On every target, `u128` and `i128` [1870] are internal to Landin. A C
+parameter, result, variadic argument or field of a `layout(c)` or
+`layout(c, packed)` record cannot carry one by value, even inside an
+array. Landin alignment follows `u64` even where a C extension would
+give a 16-byte integer stricter alignment.
+
 This section continues [1975]: the C ABI of each target, the facts and aliases
 that name it, and how each transports a C signature's values.
 

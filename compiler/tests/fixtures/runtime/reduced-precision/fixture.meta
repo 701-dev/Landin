@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Every binary16 and bfloat16 encoding on hosted targets and every 257th on firmware against arithmetic widening, canonical NaNs, direct binary64 ties and adjacent values.
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0240, 0290, 0310, 0650

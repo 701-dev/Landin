@@ -16,6 +16,7 @@ module's own section follows them, grouped by namespace.
 | Serve several things at once on one thread, or wait for a signal | [hosted/events](../hosted/events), [core/fibre](../core/fibre), [core/io/signal](../core/io/signal), [core/fibre/stacks](../core/fibre/stacks) |
 | Run work on several threads | [hosted/thread](../hosted/thread), [hosted/thread/lock](../hosted/thread/lock), [hosted/workers](../hosted/workers), [core/atomic](../core/atomic) |
 | Allocate memory, from the process heap or from storage you give | [core/mem](../core/mem), [hosted/heap](../hosted/heap), [core/arena](../core/arena), [core/pool](../core/pool), [core/region](../core/region), [core/zone](../core/zone) |
+| Crop, reverse or transpose a slice without copying | [core/view](../core/view) |
 | Keep values in a list, a map or a tree | [core/vec](../core/vec), [core/spill](../core/spill), [core/map](../core/map), [core/tree](../core/tree) |
 | Compare, hash, sort and walk values | [core/cmp](../core/cmp), [core/sort](../core/sort), [core/iter](../core/iter) |
 | Search, split, build and format text, and parse numbers from it | [core/text](../core/text) |
@@ -25,6 +26,7 @@ module's own section follows them, grouped by namespace.
 | Write a number as a person's locale writes it | [strings/locale](../strings/locale) |
 | Encode bytes as Base64 or hexadecimal, make a UUID, or take a URI apart | [strings/base64](../strings/base64), [strings/hex](../strings/hex), [strings/uuid](../strings/uuid), [strings/url](../strings/url) |
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
+| Exchange Classical CAN frames | [core/can](../core/can) |
 | Update a small display in strips | [core/display](../core/display) |
 | Present pixels and process input | [core/window](../core/window) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
@@ -54,6 +56,7 @@ module's own section follows them, grouped by namespace.
 | Compute an elementary or a special function | [core/math](../core/math), [numeric/special](../numeric/special) |
 | Compute with integers and rationals of any size | [core/big](../core/big), [core/big/limbs](../core/big/limbs) |
 | Draw random numbers, from a seed or from a distribution | [core/random](../core/random), [numeric/distribution](../numeric/distribution) |
+| Store binary16 or bfloat16 samples | [numeric/reduced](../numeric/reduced) |
 | Compute with complex numbers, or with Q15 and Q31 fractions | [numeric/complex](../numeric/complex), [numeric/fractional](../numeric/fractional) |
 | Solve linear systems, or work with vectors, matrices and rotations | [numeric/dense](../numeric/dense), [numeric/sparse](../numeric/sparse), [numeric/geometry](../numeric/geometry) |
 | Find a root, a minimum, a derivative or an integral, or fit through points | [numeric/calculus](../numeric/calculus), [numeric/polynomial](../numeric/polynomial), [numeric/interpolation](../numeric/interpolation), [numeric/optimize](../numeric/optimize) |
@@ -537,6 +540,8 @@ Memory providers and typed storage: the foundation for allocation, initialized p
 | `mem.equal_constant_time(a, b)` | Compare every byte when the public lengths agree. Different lengths return false. |
 | `mem.copy`, `mem.fill`, `mem.find` | Copy, set and search byte blocks. |
 | `mem.load_each`, `mem.store_each` | Read `n` elements of a slice from an index as one `[n]item` array, and write one back. |
+| `mem.load_masked`, `mem.store_masked` | Read or write just the lanes selected by an `[n]bool` mask. |
+| `mem.reduce_each` | Combine a seed with each lane in order. |
 | `mem.vector_bytes` | How many bytes of an array one vector register holds at the level the program is built for. |
 
 Supply storage explicitly, through `allocator` evidence. A provider is a
@@ -592,6 +597,21 @@ target they are the loops they mean. `--option=library_kernels=false`
 builds them, and every kernel the library writes for the level, such as
 `numeric/dense`'s product, from their element-by-element Landin form, with
 the same results.
+
+For the last two samples of a four-lane block, pass
+`[true, true, false, false]` to `load_masked`. The first two lanes
+come from `source[at]` and `source[at + 1]`. The others are zero, even
+if the slice ends there. The element type must be `zeroable`. A store
+with the same mask leaves the last two positions untouched. Both calls
+need only element alignment and report `mem.out_of_bounds` if any
+selected index lies outside the slice. The store checks them all before
+writing. An all-false mask accesses nothing, even on an empty slice.
+
+`reduce_each` visits **every** lane, including any zeros from a masked
+load. It calls `combine(seed, value[0])`, then combines that result with
+`value[1]`, and so on. This preserves intermediate integer checks and
+floating-point rounding. The [image and audio example](../compiler/tests/fixtures/runtime/vector-masked/main.ldn)
+compares masked tails with scalar loops and shows why the seed goes first.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-mem/main.ldn)
 
@@ -715,6 +735,30 @@ the arena's own.
   growth in place gives none and is counted by `growths`.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fault/main.ldn)
+
+## core/view
+
+Read a slice as a grid with `view.over`. Give it the backing slice, the
+index of the first element, and two arrays of the same fixed length.
+The shape gives each axis's extent in `usize`. The strides give the
+distance in elements for a step along each axis in `isize`. For two rows
+of three elements, use base 0, shape `[2, 3]` and strides `[3, 1]`.
+To walk the same rows backwards, start at 2 and use `[3, -1]`.
+
+`view.get` checks each coordinate before reading. `view.transpose` swaps
+two axes numbered from zero. `view.crop` takes the first coordinates and
+the new shape. Both share the original storage. For writable storage use
+`view.writable_over`, `view.transpose_writable` and `view.crop_writable`.
+Write through the pointer returned by `view.at`. Keep the backing slice
+alive. Different coordinates can name the same element, as they do with
+a zero stride. Use independent destinations for bulk writes.
+
+Each operation reports `view.invalid` for invalid geometry or indices.
+All reachable indices must fit in `isize` and lie inside the slice.
+If any extent is zero, the base must still fit in `isize` and may be one
+past the end. No address is formed. An empty crop keeps the parent base.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-view/main.ldn)
 
 ## core/vec
 
@@ -3369,6 +3413,49 @@ short stride or a width, height or first row above 100000000 gives
 
 The example compares whole images and one-row strips at two scales.
 
+## core/can
+
+Implement `can.controller` on a device handle. The driver owns the queues,
+bit timing, error confinement and restart sequence. Call `can.send` with
+an 11-bit identifier or set `extended` for 29 bits. Set `length` to the
+number of data bytes, zero through eight. For a remote frame set `remote`
+and give the requested length. Ignore the data bytes on a remote frame.
+
+A successful send queues a copy. Arbitration can delay delivery.
+`can.wins` compares the leading eleven bits first. On equal prefixes
+the standard frame wins, even a standard remote request. Within a format,
+a data frame wins over a remote request with the same identifier.
+Neither wins a tie. Avoid concurrent sends with identical arbitration
+fields and different data.
+
+Pass `can.configure` a slice of filters. Each compares only the bits
+set in its mask and requires the same identifier format. Either data or
+remote frames can match. Any matching filter admits the frame. An empty
+list accepts everything. Filtering affects delivery to `can.receive`,
+which reports `can.empty` when the queue is empty.
+
+Check `can.state` after `can.offline`. Request `can.restart` from
+`can.bus_off` and wait for the device to report participation again.
+A passive controller can still send. The example uses eight transmit
+slots, sixteen receive slots and four filters per node. It injects
+bus-off, retains pending frames and models restart by counting groups
+of eleven recessive bits. A hardware provider must specify its own
+queue retention and overflow behaviour.
+
+The simulated logger expects these transfers in order. The identifiers
+and bytes are hexadecimal. Check both the bus trace and the logger's
+receive queue, since an observer on the wire sees even a rejected frame.
+
+| Sender | Identifier | Byte | Receiver observation |
+| --- | --- | --- | --- |
+| B | 123 | AA | A accepts the arbitration winner |
+| A | 321 | 55 | B accepts the retry |
+| B | 321 | 55 | A filters out the standard frame |
+| B | 00000321 (extended) | 55 | A accepts the extended frame |
+| B | 123 | AA | A receives the pending frame only after B recovers |
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-can/main.ldn)
+
 ## core/display
 
 Use a zeroed `display.cursor` and a byte buffer large enough for at
@@ -5793,6 +5880,39 @@ Nothing is ported: each scheme is written from the method its doc comment
 names.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-pde/main.ldn)
+
+## numeric/reduced
+
+Store 256 samples in 512 bytes with either `reduced.f16` (binary16) or
+`reduced.bf16` (bfloat16). Binary16 keeps ten fraction bits. Bfloat16
+keeps seven and has the exponent range of normal `f32` values.
+
+```landin
+import numeric/reduced
+
+add: (a: reduced.f16, b: reduced.f16) -> (sum: reduced.f16) =
+    total := reduced.widen(a) + reduced.widen(b)
+    sum = reduced.half(f64(total))
+end add
+```
+
+For bfloat16 use `reduced.widen_b` and `reduced.bfloat`. Both narrowing
+routines take `f64`, so pass a double directly. Rounding to `f32` first
+can change which side of a tie it falls on. Ties go to the even result.
+Direct calls reject known finite overflow. Other finite overflows trap
+at magnitude 65520 for binary16 or `0x1.ffp127`
+for bfloat16. Zeros keep their signs and infinities stay infinite.
+
+For a module constant, write the bits, for example
+`one: reduced.f16 = reduced.f16(0x3c00)`. Both types are distinct over
+`u16`. Copies and conversion back to `u16` preserve every bit. Comparisons
+use unsigned encoding order, so widen first for numeric comparisons.
+Numeric conversions give a positive quiet NaN for any NaN (D7679).
+
+The [native comparison](../compiler/tests/reduced/README.md) checks rounding
+against GCC’s two reduced formats.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-reduced/main.ldn)
 
 ## numeric/fractional
 

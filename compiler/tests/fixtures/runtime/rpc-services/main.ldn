@@ -224,8 +224,9 @@ work: (inout t: task) -> none ! io.io_failed =
     end if
 end work
 
--- Neither socket has a relative timeout. With a small send buffer and a
--- silent peer the first write progresses, then parks until the deadline.
+-- Neither socket has a relative timeout. Windows loopback can accept a
+-- whole burst even with small buffers. Keep sending to the silent peer
+-- under one deadline, then verify that at least one byte got through.
 mut burst: [1048576]u8 = zeroed
 
 deadlines: (host: events.host) -> none ! ... =
@@ -238,11 +239,13 @@ deadlines: (host: events.host) -> none ! ... =
     try net.set_number(host, client, net.send_buffer, 4096)
     try net.set_number(host, server, net.receive_buffer, 4096)
     deadline := time.later(time.now(host), time.milliseconds(100))
-    mut expired := false
-    events.send_until(host, client, burst, deadline) else (e)
-        expired = e == net.timed_out
-    end
-    fail io.io_failed when not expired or time.now(host) < deadline
+    loop do
+        events.send_until(host, client, burst, deadline) else (e)
+            fail io.io_failed when e <> net.timed_out
+            break
+        end
+    end loop
+    fail io.io_failed when time.now(host) < deadline
     mut byte: [1]u8 = zeroed
     later := time.later(time.now(host), time.seconds(5))
     fail io.io_failed when (try events.receive_until(host, server, byte, later)) <> 1

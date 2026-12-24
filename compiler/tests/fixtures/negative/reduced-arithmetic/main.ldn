@@ -1,0 +1,10 @@
+import numeric/reduced
+
+public main: () -> (code: i32) =
+    a := reduced.f16(0)
+    b := reduced.bf16(0)
+    _ = a + a
+    _ = b + b
+    _ = a + b
+    code = 0
+end main

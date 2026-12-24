@@ -11,7 +11,7 @@
 --  what to do when a module value is worked out from itself, which the checker
 --  reports and lowering merely declines.
 --
---  Values are Landin.Types.Folded.  An integer or bool node folds to its
+--  The walk keeps a signed magnitude. An integer or bool node folds to its
 --  value; a float-typed node folds to the bit pattern of its IEEE value,
 --  which is what a static image stores and what the checker compares.
 --  Overflowed is a distinct outcome from "not known": an operand nobody
@@ -94,19 +94,32 @@ package Landin.Stages.Folding is
    type Narrow_Refusal is record
       Source : Landin.Source.Source_Id := Landin.Source.No_Source;
       Node   : Landin.Syntax.Node_Id := Landin.Syntax.No_Node;
-      Value  : Landin.Types.Folded := 0;
+      Value  : Landin.Types.Integer_Value := (0, False);
       Into   : Landin.Types.Type_Kind := Landin.Types.Undecided;
    end record;
 
-   --  The first such refusal the latest Fold met, in the tree it was
+   --  The first such refusal the latest query met, in the tree it was
    --  given or in the initializer of a module binding it read.
    function Last_Refusal return Narrow_Refusal;
+
+   --  The signed decimal spelling, even outside the range of Folded.
+   function Refusal_Image (Item : Narrow_Refusal) return String;
 
    --  Completed module-binding values are shared within this query.  A
    --  value is shared with later queries only when its binding is final
    --  and every module binding its fold read was final too, and only in
    --  the global routine view: no later fact can change it.  Unknown and
    --  overflowed results are never kept.
+   procedure Fold_Wide
+     (Of_Tree    : Landin.Syntax.Tree;
+      Node       : Landin.Syntax.Node_Id;
+      Depth      : Natural;
+      Value      : out Landin.Types.Integer_Value;
+      Known      : out Boolean;
+      Overflowed : out Boolean);
+
+   --  The same walk, including wide operands of comparisons and
+   --  conversions. Only the result has to fit Folded.
    procedure Fold
      (Of_Tree    : Landin.Syntax.Tree;
       Node       : Landin.Syntax.Node_Id;

@@ -1,0 +1,169 @@
+import core/can
+
+-- Two FIFO controllers. One step models one acknowledged bus transfer.
+space: type = struct
+    tx: [8]can.frame
+    rx: [16]can.frame
+    rules: [4]can.filter
+    pending: usize
+    ready: usize
+    count: usize
+    mode: u8
+    quiet: usize
+end space
+
+port: type = struct
+    p: ptr mut space
+end port
+
+enqueue: (self: port, item: can.frame) -> none ! can.full | can.offline =
+    p := self.p
+    fail can.offline when p.val.mode >= can.bus_off
+    fail can.full when p.val.pending == 8
+    p.val.tx[p.val.pending] = item
+    inc p.val.pending
+end enqueue
+
+read: (self: port) -> (item: can.frame) ! can.empty =
+    p := self.p
+    fail can.empty when p.val.ready == 0
+    item = p.val.rx[0]
+    dec p.val.ready
+    for i in usize(0)..<p.val.ready do p.val.rx[i] = p.val.rx[i + 1] end for
+end read
+
+install: (self: port, rules: []can.filter) -> none ! can.invalid =
+    fail can.invalid when lenof rules > 4
+    self.p.val.count = lenof rules
+    for i in usize(0)..<lenof rules do self.p.val.rules[i] = rules[i] end for
+end install
+
+status: (self: port) -> (mode: u8) = mode = self.p.val.mode end status
+
+recover: (self: port) -> none ! can.invalid =
+    fail can.invalid when status(self) <> can.bus_off
+    self.p.val.mode = can.recovering
+    self.p.val.quiet = 0
+end recover
+
+port is can.controller (send: enqueue, receive: read, configure: install, state: status, restart: recover)
+
+-- One occurrence of eleven consecutive recessive bits.
+idle: (self: port) -> none =
+    return when status(self) <> can.recovering
+    inc self.p.val.quiet
+    if self.p.val.quiet == 128 then self.p.val.mode = can.active end if
+end idle
+
+step: (a: port, b: port) -> (id: u32) =
+    id = 0xffffffff
+    return when status(a) >= can.bus_off or status(b) >= can.bus_off
+    mut src := a.p
+    mut dst := b.p
+    if src.val.pending == 0 or (dst.val.pending > 0 and can.wins(dst.val.tx[0], src.val.tx[0])) then
+        src = b.p
+        dst = a.p
+    end if
+    return when src.val.pending == 0
+    item := src.val.tx[0]
+    return when dst.val.pending > 0 and not can.wins(item, dst.val.tx[0])
+    id = item.id
+    dec src.val.pending
+    for i in usize(0)..<src.val.pending do src.val.tx[i] = src.val.tx[i + 1] end for
+    if dst.val.ready < 16 and can.accepts(dst.val.rules[0..<dst.val.count], item) then
+        dst.val.rx[dst.val.ready] = item
+        inc dst.val.ready
+    end if
+end step
+
+mut left: space = zeroed
+mut right: space = zeroed
+
+public main: () -> (code: i32) =
+    code = 1
+    a: port = (p: addr left)
+    b: port = (p: addr right)
+    mut x: can.frame = zeroed
+    x.id = 0x321
+    x.length = 1
+    x.data[0] = 0x55
+    mut y := x
+    y.id = 0x123
+    y.data[0] = 0xaa
+    rules: [2]can.filter = [(id: 0x321, mask: 0x7ff, extended: true),
+                            (id: 0x120, mask: 0x7f0, extended: false)]
+    can.configure(a, rules) else begin return end
+    can.send(a, x) else begin return end
+    can.send(b, y) else begin return end
+    return when step(a, b) <> 0x123 or step(a, b) <> 0x321
+    first := can.receive(a) else begin return end
+    second := can.receive(b) else begin return end
+    return when first.data[0] <> 0xaa or second.data[0] <> 0x55
+    code = 2
+    can.send(b, x) else begin return end
+    return when step(a, b) <> 0x321 or left.ready <> 0
+    mut ext := x
+    ext.extended = true
+    ext.id = x.id << 18
+    mut request := x
+    request.remote = true
+    return when not can.wins(x, request) or not can.wins(request, ext)
+    return when can.wins(x, x) or can.wins(ext, x)
+    ext.id = 0x321
+    can.send(b, ext) else begin return end
+    return when step(a, b) <> 0x321
+    accepted := can.receive(a) else begin return end
+    return when not accepted.extended or accepted.id <> 0x321
+    code = 3
+    right.mode = can.passive
+    return when can.state(b) <> can.passive
+    can.send(b, y) else begin return end
+    right.mode = can.bus_off
+    return when can.state(b) <> can.bus_off or step(a, b) <> 0xffffffff
+    mut refused: usize = 0
+    can.send(b, x) else (e)
+        if e == can.offline then inc refused end if
+    end
+    can.restart(b) else begin return end
+    for i in 0..<127 do idle(b) end for
+    return when can.state(b) <> can.recovering or step(a, b) <> 0xffffffff
+    idle(b)
+    return when can.state(b) <> can.active or step(a, b) <> 0x123
+    after := can.receive(a) else begin return end
+    return when after.id <> y.id or after.data[0] <> 0xaa
+    code = 4
+    x.length = 9
+    can.send(a, x) else (e)
+        if e == can.invalid then inc refused end if
+    end
+    x.length = 8
+    x.id = 0x800
+    can.send(a, x) else (e)
+        if e == can.invalid then inc refused end if
+    end
+    for i in 0..<8 do
+        can.send(a, y) else begin return end
+    end for
+    can.send(a, y) else (e)
+        if e == can.full then inc refused end if
+    end
+    ext.id = 0x20000000
+    can.send(b, ext) else (e)
+        if e == can.invalid then inc refused end if
+    end
+    mut bad: [5]can.filter = zeroed
+    bad[1].mask = 0x800
+    can.configure(a, bad[0..<2]) else (e)
+        if e == can.invalid then inc refused end if
+    end
+    bad[1].mask = 0
+    can.configure(a, bad) else (e)
+        if e == can.invalid then inc refused end if
+    end
+    return when left.count <> 2 or left.rules[1].mask <> 0x7f0
+    can.restart(a) else (e)
+        if e == can.invalid then inc refused end if
+    end
+    return when refused <> 8
+    code = 42
+end main

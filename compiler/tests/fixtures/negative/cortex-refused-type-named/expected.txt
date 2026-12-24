@@ -1,7 +1,8 @@
-error[L0304]: `f16` is not in this version of the language
+error[L0304]: `f16` is not a builtin type
   --> ../tests/fixtures/negative/cortex-refused-type-named/program.ldn:1:8
   |
 1 | ratio: f16 = 1.0
   |        ^^^
   = note: the tour describes it at [0170]
-  = note: this is transferred to Language evolution
+  = note: this is a recorded source-form boundary
+  = note: import numeric/reduced and use `reduced.f16` for storage or `reduced.half(x)` to convert an f64

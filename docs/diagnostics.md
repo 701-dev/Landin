@@ -954,6 +954,9 @@ the checker knows what the form means. The report names the specific rule;
 its two notes give the tour paragraph and the form's standing, and a third,
 where the checker knows one, the form to write instead (D761).
 
+For binary16 storage [0170], import `numeric/reduced`. Write `reduced.f16`
+for the type and `reduced.half(x)` to convert an `f64`.
+
 For a variant [0680]-[0690] (D75/D76/D241), its part belongs to the
 enclosing struct and has no standalone value. Match the part to inspect its
 case, or copy the whole struct. To change the part, write one of its cases
@@ -1998,8 +2001,8 @@ end first
 
 ### L0692
 
-A declaration takes the name of one of the sixteen predeclared types, the
-thirteen scalars and `utf8`, `utf16` and `cstring` (D1342). The program is
+A declaration takes the name of one of the eighteen predeclared types, the
+fifteen scalars and `utf8`, `utf16` and `cstring` (D1342). The program is
 accepted: the names are not reserved, and the nearest declaration of a
 spelling is what a type position names [1790], so every type position the
 declaration reaches names it, and the predeclared type is out of reach

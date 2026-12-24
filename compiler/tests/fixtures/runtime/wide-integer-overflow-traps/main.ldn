@@ -1,0 +1,8 @@
+attempt: (n: u128) -> none =
+    _ = n + 1
+end attempt
+
+public main: () -> (code: i32) =
+    attempt(340282366920938463463374607431768211455)
+    code = 42
+end main

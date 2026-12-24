@@ -1,0 +1,17 @@
+import numeric/reduced
+
+add: (a: reduced.f16, b: reduced.f16) -> (sum: reduced.f16) =
+    total := reduced.widen(a) + reduced.widen(b)
+    sum = reduced.half(f64(total))
+end add
+
+one: reduced.f16 = reduced.f16(0x3c00)
+
+public main: () -> (code: i32) =
+    code = 1
+    sum := add(one, reduced.half(0.5))
+    return when u16(sum) <> 0x3e00
+    stored := reduced.bfloat(f64(reduced.widen(sum)))
+    return when reduced.widen_b(stored) <> 1.5
+    code = 42
+end main

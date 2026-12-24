@@ -4015,6 +4015,9 @@
     "runtime/library-shared-calculus": {
       "mode": "execute"
     },
+    "runtime/library-shared-can": {
+      "mode": "execute"
+    },
     "runtime/library-shared-cbor": {
       "mode": "execute"
     },
@@ -4233,6 +4236,9 @@
     "runtime/library-shared-random": {
       "mode": "execute"
     },
+    "runtime/library-shared-reduced": {
+      "mode": "execute"
+    },
     "runtime/library-shared-regex": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -4298,6 +4304,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-vec": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-view": {
       "mode": "execute"
     },
     "runtime/library-shared-window": {
@@ -6173,6 +6182,15 @@
     "runtime/recursive-module-images-are-laid-out-and-distinct": {
       "mode": "execute"
     },
+    "runtime/reduced-bf16-overflow": {
+      "mode": "execute"
+    },
+    "runtime/reduced-f16-overflow": {
+      "mode": "execute"
+    },
+    "runtime/reduced-precision": {
+      "mode": "execute"
+    },
     "runtime/reference-array-scalar-index": {
       "mode": "execute"
     },
@@ -7198,6 +7216,9 @@
     "runtime/vector-lanes-in-registers": {
       "mode": "execute"
     },
+    "runtime/vector-masked": {
+      "mode": "execute"
+    },
     "runtime/vector-routines-each": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -7236,6 +7257,18 @@
       "mode": "execute"
     },
     "runtime/whole-arrays-copy-between-storage": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-narrow-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-overflow-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-product-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integers": {
       "mode": "execute"
     },
     "runtime/wide-shifts-by-constants": {

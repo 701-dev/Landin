@@ -77,8 +77,8 @@ package body Landin.Syntax.Parser is
    --  not keywords. Type positions use ordinary qualified references;
    --  these identities recognize scalar-qualified expression values.
    type Scalar_Name is
-     (Type_U8, Type_U16, Type_U32, Type_U64,
-      Type_I8, Type_I16, Type_I32, Type_I64,
+     (Type_U8, Type_U16, Type_U32, Type_U64, Type_U128,
+      Type_I8, Type_I16, Type_I32, Type_I64, Type_I128,
       Type_Usize, Type_Isize, Type_F32, Type_F64, Type_Bool);
 
    function Spelling (Item : Scalar_Name) return String
@@ -87,10 +87,12 @@ package body Landin.Syntax.Parser is
             when Type_U16   => "u16",
             when Type_U32   => "u32",
             when Type_U64   => "u64",
+            when Type_U128  => "u128",
             when Type_I8    => "i8",
             when Type_I16   => "i16",
             when Type_I32   => "i32",
             when Type_I64   => "i64",
+            when Type_I128  => "i128",
             when Type_Usize => "usize",
             when Type_Isize => "isize",
             when Type_F32   => "f32",

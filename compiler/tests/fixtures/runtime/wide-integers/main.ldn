@@ -1,0 +1,66 @@
+compiler.assert(sizeof u128 == 16 and alignof u128 == alignof u64)
+compiler.assert(sizeof i128 == 16 and alignof i128 == alignof u64)
+
+nested: usize = alignof [2][3]i128
+maximum: u128 = 340282366920938463463374607431768211455
+minimum: i128 = -170141183460469231731687303715884105728
+wrapped: u128 = maximum +% 1
+square: u128 = u128(18446744073709551615) * u128(18446744073709551615)
+
+product: (x: u64, y: u64) -> (full: u128) =
+    full = u128(x) * u128(y)
+end product
+
+verify: (x: u128, y: i128) -> (ok: bool) =
+    ok = x +% 1 == 0
+         and x *% 2 == 340282366920938463463374607431768211454
+         and x - 18446744073709551615 == 340282366920938463444927863358058659840
+         and x >> 64 == 18446744073709551615
+         and x << 65 == 340282366920938463426481119284349108224
+         and x / 18446744073709551617 == 18446744073709551615
+         and y / 3 == -56713727820156410577229101238628035242
+         and y % 3 == -2
+         and y < -1
+         and y >> 127 == -1
+         and y -% 1 == 170141183460469231731687303715884105727
+         and i64(y / 36893488147419103232) == -4611686018427387904
+end verify
+
+ranges: () -> (ok: bool) =
+    mut visits: usize = 0
+    mut last: u128 = 0
+    for value in u128(18446744073709551615)..18446744073709551616 do
+        visits += 1
+        last = value
+    end for
+    for value in maximum..maximum do
+        visits += 1
+        continue
+    end for
+    for value in minimum..<minimum do
+        visits += 1
+    end for
+    mut sum: i128 = 0
+    for value in i128(-2)..<2 do
+        sum += value
+    end for
+    ok = visits == 3 and last == 18446744073709551616 and sum == -2
+end ranges
+
+public main: () -> (code: i32) =
+    if verify(maximum, minimum)
+      and ranges()
+      and nested == alignof u64
+      and alignof [2][3]i128 == nested
+      and alignof [2][3]u128 == alignof u64
+      and sizeof [2][3]i128 == 96
+      and wrapped == 0
+      and square == 340282366920938463426481119284349108225
+      and product(18446744073709551615, 18446744073709551615) == square
+      and sizeof u128 == 16
+      and alignof i128 == alignof u64 then
+        code = 42
+    else
+        code = 1
+    end if
+end main
