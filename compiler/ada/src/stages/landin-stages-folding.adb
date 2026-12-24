@@ -40,9 +40,6 @@ package body Landin.Stages.Folding is
            (Value.Absolute, Ty.Width (Kind, Facts), Ty.Is_Signed (Kind),
             Value.Negative));
 
-   function Wide_Integer (Kind : Ty.Type_Kind) return Boolean
-     is (Kind in Ty.Integer_Name and then Ty.Width (Kind, Facts) > 64);
-
    function Less (A, B : Number) return Boolean
      is (if A.Negative /= B.Negative then A.Negative
          elsif A.Negative then A.Absolute > B.Absolute
@@ -92,9 +89,9 @@ package body Landin.Stages.Folding is
    function Last_Refusal return Narrow_Refusal is (Refused);
 
    function Refusal_Image (Item : Narrow_Refusal) return String is
-      Digits_Image : constant String := Pattern'Image (Item.Full.Absolute);
+      Digits_Image : constant String := Pattern'Image (Item.Value.Absolute);
    begin
-      return (if Item.Full.Negative then "-" else "")
+      return (if Item.Value.Negative then "-" else "")
         & Digits_Image (Digits_Image'First + 1 .. Digits_Image'Last);
    end Refusal_Image;
 
@@ -114,8 +111,7 @@ package body Landin.Stages.Folding is
          Refused :=
            (Source => Syn.Source_Of (Of_Tree),
             Node   => Node,
-            Value  => (if Fits_Folded (Value) then Narrow (Value) else 0),
-            Full   => Value,
+            Value  => Value,
             Into   => Into);
       end if;
    end Refuse_Narrow;
@@ -453,10 +449,13 @@ package body Landin.Stages.Folding is
                Operand (Syn.Operand_Of (Of_Tree, Node), Under, Known);
                if Known then
                   if Held in Ty.Float_Name then
-                     Value :=
-                       (Pattern (Ty.Negated_Float
-                          (Ty.Magnitude (Under.Absolute),
-                           Ty.Float_Name (Held))), False);
+                     if not Fits_Folded (Under) then
+                        Known := False;
+                        return;
+                     end if;
+                     Value.Absolute := Pattern
+                       (Ty.Negated_Float
+                          (Ty.Magnitude (Under.Absolute), Held));
                   else
                      Value := (Under.Absolute,
                                Under.Absolute /= 0 and not Under.Negative);
@@ -487,6 +486,9 @@ package body Landin.Stages.Folding is
                      --  target holds, wherever in a fold it stands; D224's
                      --  wider range is ordinary arithmetic's alone.
                      if From in Ty.Float_Name then
+                        if not Fits_Folded (Given) then
+                           return;
+                        end if;
                         declare
                            Bits : constant Ty.Magnitude :=
                              Ty.Magnitude (Given.Absolute);
@@ -498,7 +500,7 @@ package body Landin.Stages.Folding is
                                 (Bits, From, Result, Blew);
                               Value := Widen (Result);
                            elsif Target in Ty.Integer_Name then
-                              if Wide_Integer (Target) then
+                              if Ty.Is_Wide (Target) then
                                  return;
                               end if;
                               Ty.Convert_Float_To_Integer
@@ -522,14 +524,16 @@ package body Landin.Stages.Folding is
                         end if;
                      elsif Target in Ty.Float_Name then
                         if From = Ty.Bool and then Given in Zero | One then
-                           Value := (Pattern (Ty.Convert_Bool_To_Float
-                             (Narrow (Given), Target)), False);
+                           Value.Absolute := Pattern
+                             (Ty.Convert_Bool_To_Float
+                                (Narrow (Given), Target));
                         elsif From in Ty.Integer_Name
-                          and then not Wide_Integer (From)
+                          and then not Ty.Is_Wide (From)
                           and then Fits_Folded (Given)
                         then
-                           Value := (Pattern (Ty.Convert_Integer_To_Float
-                             (Narrow (Given), Target)), False);
+                           Value.Absolute := Pattern
+                             (Ty.Convert_Integer_To_Float
+                                (Narrow (Given), Target));
                         else
                            return;
                         end if;
@@ -564,7 +568,9 @@ package body Landin.Stages.Folding is
                   return;
                end if;
                if Held in Ty.Float_Name then
-                  if Op = Syn.Remainder then
+                  if Op = Syn.Remainder
+                    or else not (Fits_Folded (Left) and Fits_Folded (Right))
+                  then
                      return;
                   end if;
                   Value.Absolute := Pattern
@@ -583,7 +589,7 @@ package body Landin.Stages.Folding is
                   --  D224 keeps the original symmetric folding range
                   --  for ordinary operations on the narrower types.
                   Overflowed := Overflows or else
-                    (Fits and then not Wide_Integer (Held)
+                    (Fits and then not Ty.Is_Wide (Held)
                      and then not Fits_Folded (Value));
                   Known := Fits and then not Overflowed;
                end if;
@@ -765,6 +771,9 @@ package body Landin.Stages.Folding is
                   return;
                end if;
                if Sides in Ty.Float_Name then
+                  if not (Fits_Folded (Left) and Fits_Folded (Right)) then
+                     return;
+                  end if;
                   Value := Truth
                     (Ty.Float_Comparison_Result
                        (Ty.Magnitude (Left.Absolute),
@@ -819,7 +828,7 @@ package body Landin.Stages.Folding is
                        (if Sizing
                         then Pattern (Landin.Targets.Bytes (Size)) * Words
                         else Pattern
-                               (Landin.Targets.Alignment_Of (Facts, Size)));
+                          (Landin.Checking.Scalar_Alignment (Carrier, Facts)));
                      Known := True;
                   end;
                elsif Measured = Ty.Fixed_Array then

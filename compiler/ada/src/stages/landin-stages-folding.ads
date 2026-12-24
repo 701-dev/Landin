@@ -94,13 +94,11 @@ package Landin.Stages.Folding is
    type Narrow_Refusal is record
       Source : Landin.Source.Source_Id := Landin.Source.No_Source;
       Node   : Landin.Syntax.Node_Id := Landin.Syntax.No_Node;
-      --  Value is available for narrow callers when the number fits.
-      Value  : Landin.Types.Folded := 0;
-      Full   : Landin.Types.Integer_Value := (0, False);
+      Value  : Landin.Types.Integer_Value := (0, False);
       Into   : Landin.Types.Type_Kind := Landin.Types.Undecided;
    end record;
 
-   --  The first such refusal the latest Fold met, in the tree it was
+   --  The first such refusal the latest query met, in the tree it was
    --  given or in the initializer of a module binding it read.
    function Last_Refusal return Narrow_Refusal;
 
