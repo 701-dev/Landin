@@ -12,10 +12,11 @@ error[L0304]: `i128` is not in this version of the language
   |         ^^^^
   = note: the tour describes it at [0150]
   = note: this is transferred to Language evolution
-error[L0304]: `f16` is not in this version of the language
+error[L0304]: `f16` is not a builtin type
   --> ../tests/fixtures/negative/refused-widths-name-their-owner/main.ldn:3:8
   |
 3 | ratio: f16 = 1.0
   |        ^^^
   = note: the tour describes it at [0170]
-  = note: this is transferred to Language evolution
+  = note: this is a recorded source-form boundary
+  = note: import numeric/reduced and use `reduced.f16` for storage or `reduced.half(x)` to convert an f64

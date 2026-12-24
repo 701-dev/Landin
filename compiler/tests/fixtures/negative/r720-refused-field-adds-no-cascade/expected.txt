@@ -1,10 +1,11 @@
-error[L0304]: `f16` is not in this version of the language
+error[L0304]: `f16` is not a builtin type
   --> ../tests/fixtures/negative/r720-refused-field-adds-no-cascade/main.ldn:2:12
   |
 2 |     level: f16
   |            ^^^
   = note: the tour describes it at [0170]
-  = note: this is transferred to Language evolution
+  = note: this is a recorded source-form boundary
+  = note: import numeric/reduced and use `reduced.f16` for storage or `reduced.half(x)` to convert an f64
 error[L0201]: `zzz` is not declared in any scope this reaches
   --> ../tests/fixtures/negative/r720-refused-field-adds-no-cascade/main.ldn:12:14
    |

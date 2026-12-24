@@ -302,8 +302,8 @@ work that decided it.
   withdrawn as well, and its note names the explicit operations that replace it
   [0850].
 - A transferred form is one a successor roadmap owns, and the note names the
-  successor. u128, i128 [0150] and f16 [0170] name their transfer to Language
-  evolution.
+  successor. u128 and i128 [0150] name their transfer to Language evolution.
+  Bare f16 [0170] is a source-form boundary. Its note points to `numeric/reduced`.
 
 An import alias, `import a/b as c` [1430], binds the alias and not the path's
 final segment; [1840] gives its scope. A selected import, `import a/b (c, d)`, is
@@ -684,9 +684,9 @@ target's pointer width [0160], and `bool` has two values [0180]. Each type holds
 Each of the thirteen scalar names is its own type. `usize` is not `u64` on a
 target whose pointer is eight bytes wide, and `sizeof usize == 8` [1510] asks what
 a target does without making two names one type. f32 and f64 are neither integers
-nor one another. u128 and i128 [0150] and f16 [0170] are not in this version: they
-are transferred to the Language evolution successor, and the three spellings are
-refused by name [1830]. The packed widths are enabled only in packed-field
+nor one another. u128 and i128 [0150] are transferred to Language evolution.
+Bare f16 [0170] is refused by name [1830]. `numeric/reduced` supplies f16 and
+bf16 as distinct u16 types [0650]. Packed widths are enabled only in packed-field
 positions [0730]. They are representations within an image, not new ordinary
 scalar or ABI types: reading such a field gives the smallest enabled unsigned
 scalar that holds its width, so a `u1` field reads as a `u8` of 0 or 1 and is not

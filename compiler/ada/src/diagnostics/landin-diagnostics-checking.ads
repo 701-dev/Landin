@@ -199,11 +199,9 @@ private
    --  promises says.
    function Standing (Item : Refused_Use) return Refusal_Standing
      is (case Item is
-            --  D237 transfers u128, i128 and f16 to the Language evolution
-            --  successor, whose trigger is a program that needs them.
-            --  [0150] and [0170] are otherwise enabled.
-            when Wide_Integer_Type
-               | Narrow_Float_Type  => Transferred,
+            when Wide_Integer_Type => Transferred,
+            --  D7679 provides binary16 storage through numeric/reduced.
+            when Narrow_Float_Type => Recorded_Boundary,
             --  D630 records a float assembly operand on a profile without
             --  float registers as that profile's boundary: there is no
             --  register to place it at.

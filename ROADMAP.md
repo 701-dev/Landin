@@ -4101,9 +4101,11 @@ compare native and software paths at ties, subnormals and NaNs.
 
 Done: D7679 defines distinct two-byte storage in `numeric/reduced` and
 explicit widening for arithmetic. Direct calls reject known finite overflow.
-The C comparison checks native conversions. Hosted tests check every encoding of both
-formats. Cortex-M0 checks a sample and the same rounding boundaries. The
-reference now refuses finite bfloat16 overflow and avoids double rounding.
+A manual run compared conversions from f32 with GCC. Hosted tests check
+every encoding of both formats. Cortex-M0 checks a sample and the same
+rounding boundaries. `roadmap/inputs/language-cases.py` now refuses finite
+bfloat16 overflow and avoids double rounding. The checker accepts replacement
+functions returning ordinary structs. L0304 points to the storage module.
 Retired `SR-1895` by distinguishing target arithmetic NaNs from canonical
 module results and storage conversions.
 

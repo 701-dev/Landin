@@ -1,5 +1,5 @@
 class: negative
-summary: D237 makes the three refused widths name their transfer to Language evolution, in the rendered report
+summary: The refusal identifies the integer transfer and points to numeric/reduced for f16 storage
 expect: expected.txt
 targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 args: ../tests/fixtures/negative/refused-widths-name-their-owner/main.ldn

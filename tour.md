@@ -390,9 +390,9 @@ images ([0730]):
 
 The float types are `f32` and `f64`. There is no `f80`.
 
-There is no `f16` yet either: neither baseline x86-64 nor Cortex-M0 has a
-half-precision instruction. It is planned (Language evolution, in
-[the roadmap](ROADMAP.md)).
+For two-byte samples, import `numeric/reduced` and use `reduced.f16`
+or `reduced.bf16`. These storage types require explicit conversion for
+arithmetic [0240].
 
 ### [0180] Booleans
 

@@ -5,6 +5,12 @@ bits: (x: f32) -> (word: u32) =
     word = view.val
 end bits
 
+-- Keep the low payload bit of each signaling NaN until conversion.
+from_bits: (word: u64) -> (x: f64) =
+    view: ptr f64 = ptr(usize(addr word))
+    x = view.val
+end from_bits
+
 -- Independent arithmetic reference. Start at the subnormal quantum
 -- and double it for each normal exponent after the first.
 reference: (raw: u32, unit: f32, hidden: u32, limit: u32) -> (word: u32) =
@@ -53,6 +59,11 @@ public main: () -> (code: i32) =
     return when bits(reduced.widen_b(reduced.bf16(1))) <> 0x10000
     return when u16(reduced.half(0x1.0p-24)) <> 1
     return when u16(reduced.bfloat(0x1.0p-133)) <> 1
+    for sign in u64(0)..1 do
+        signaling := from_bits(0x7ff0000000000001 | (sign << 63))
+        return when u16(reduced.half(signaling)) <> 0x7e00
+        return when u16(reduced.bfloat(signaling)) <> 0x7fc0
+    end for
     return when u16(reduced.half(-f64.nan)) <> 0x7e00
     return when u16(reduced.bfloat(-f64.nan)) <> 0x7fc0
     return when u16(reduced.half(0x1.002p0)) <> 0x3c00

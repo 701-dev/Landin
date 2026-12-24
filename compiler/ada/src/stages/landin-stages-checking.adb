@@ -10205,6 +10205,8 @@ package body Landin.Stages.Checking is
                            Message =>
                              (if Bad."=" (Named, Bad.Arena_Handle)
                               then "the builtin `arena` type is withdrawn"
+                              elsif Bad."=" (Named, Bad.Float_16)
+                              then "`f16` is not a builtin type"
                               else "`" & Spelled_Here
                                    & "` is not in this version of the"
                                    & " language"),
@@ -17791,10 +17793,12 @@ package body Landin.Stages.Checking is
 
          --  D7679: a direct numeric/reduced conversion has the same
          --  finite-overflow rule as a narrowing scalar conversion.
-         --  Recognize the resolved declaration, never an import alias
-         --  or an indirect call. Magnitudes are ordered binary64 bits.
+         --  Follow import aliases to the declaration. A replacement
+         --  library may return a plain struct that retains all 64 bits.
          if Written_Count = 1 and then Total_Parameters = 1
            and then Result.Kind = Ty.Aggregate
+           and then Result.Nominal /= Landin.Checking.No_Nominal_Type
+           and then Landin.Checking.Is_Distinct (Types.all, Result.Nominal)
            and then Syn.Kind (Of_Tree, Callee)
              in Syn.Name_Reference | Syn.Member_Selection
            and then Res.Verdict_Of (Meanings.all, Of_Tree, Callee) = Res.Bound
@@ -28552,6 +28556,8 @@ package body Landin.Stages.Checking is
                                    (if Bad."=" (Named, Bad.Arena_Handle)
                                     then "the builtin `arena` type is"
                                          & " withdrawn"
+                                    elsif Bad."=" (Named, Bad.Float_16)
+                                    then "`f16` is not a builtin type"
                                     else "`" & Bad.Spelling (Named)
                                          & "` is not in this version of"
                                          & " the language"),
