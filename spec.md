@@ -302,8 +302,7 @@ work that decided it.
   withdrawn as well, and its note names the explicit operations that replace it
   [0850].
 - A transferred form is one a successor roadmap owns, and the note names the
-  successor. f16 [0170] names its transfer to Language
-  evolution.
+  successor. The refusal of f16 [0170] names Language evolution.
 
 An import alias, `import a/b as c` [1430], binds the alias and not the path's
 final segment; [1840] gives its scope. A selected import, `import a/b (c, d)`, is
@@ -685,12 +684,10 @@ Each of the fifteen scalar names is its own type. `usize` is not `u64` on a
 target whose pointer is eight bytes wide, and `sizeof usize == 8` [1510] asks what
 a target does without making two names one type. f32 and f64 are neither integers
 nor one another. The spelling f16 [0170] is refused by name [1830].
-The 128-bit integers [0150] take 16 bytes in target byte order with the alignment
-of `u64`. The usual literal and arithmetic rules apply, including the signed
-minimum after negation, checked overflow and explicit wrapping modulo 2¹²⁸.
-Conversions to and from other integers check the destination range [0310].
-Direct conversions between these widths and floats or pointers are refused.
-Neither width can cross a C boundary by value or occur by value in a C layout. The packed widths are enabled only in packed-field
+Both 128-bit types occupy 16 bytes in target byte order aligned like `u64`.
+The ordinary literal, arithmetic and integer conversion rules apply [0150].
+Direct conversions to or from floats and pointers are refused, as is passing
+either by value across a C boundary or storing it in a C layout. The packed widths are enabled only in packed-field
 positions [0730]. They are representations within an image, not new ordinary
 scalar or ABI types: reading such a field gives the smallest enabled unsigned
 scalar that holds its width, so a `u1` field reads as a `u8` of 0 or 1 and is not

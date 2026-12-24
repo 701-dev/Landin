@@ -234,10 +234,10 @@ class Inventory(unittest.TestCase):
         #  refusal that says it transfers a form needs the row to hand it
         #  over.
         def unmark(paragraphs):
-            paragraphs["0150"] = paragraphs["0150"].replace(
+            paragraphs["0170"] = paragraphs["0170"].replace(
                 "Language evolution", "a later roadmap")
         self.refused(self.problems(paragraphs=unmark),
-                     "[0150] hands work to Language evolution")
+                     "[0170] hands work to Language evolution")
 
         row = self.row("0170")
         self.refused(self.problems({row: row.replace(
@@ -245,7 +245,7 @@ class Inventory(unittest.TestCase):
             "[0170]'s refusal transfers it and the row hands work to no"
             " successor")
 
-        row = self.row("0150")
+        row = self.row("0170")
         self.refused(self.problems({row: row.replace(
             "| Language evolution |", "| Somebody |")}),
             "unknown owner")
@@ -268,7 +268,6 @@ class Inventory(unittest.TestCase):
                          ("0120", "boundary"),
                          ("0820", "withdrawn"),
                          ("0850", "withdrawn"),
-                         ("0150", "transferred"),
                          ("0170", "transferred"),
                          ("1350", "boundary"),
                          ("1630", "boundary")):
