@@ -3700,16 +3700,20 @@ package body Landin.Stages.Checking.References is
          return Result;
       end Holders_And;
 
-      function Check_Payload_Borrows
-        (Tree : Syn.Tree; Place : Syn.Node_Id;
-         After : Landin.Source.Byte_Offset; Storage : Reference_Fact)
-         return Boolean
+      --  Replacement invalidates a selected case. A value write can
+      --  instead change what another alias reads without changing a tag.
+      --  Both questions use the same backing and field path comparison.
+      function Affects_Payload
+        (Tree : Syn.Tree; Place : Syn.Node_Id; Storage : Reference_Fact;
+         Pattern : Local_Id; Replacement : Boolean) return Boolean;
+
+      function Affects_Payload
+        (Tree : Syn.Tree; Place : Syn.Node_Id; Storage : Reference_Fact;
+         Pattern : Local_Id; Replacement : Boolean) return Boolean
       is
          function Same_Path (Left, Right : Syn.Node_Id) return Boolean;
          function Replaces (Subject : Syn.Node_Id) return Boolean;
-         function Replaces_Aliased_Storage (Pattern : Local_Id)
-           return Boolean;
-         function Disjoint_Frame_Storage (Pattern : Local_Id)
+         function Disjoint_Frame_Storage
            return Boolean;
          function Known_Index
            (Node : Syn.Node_Id; Value : out Ty.Magnitude) return Boolean;
@@ -3939,84 +3943,7 @@ package body Landin.Stages.Checking.References is
             return False;
          end Separate_Paths;
 
-         function Replaces_Aliased_Storage (Pattern : Local_Id)
-           return Boolean
-         is
-            Direct : constant Natural := Inline_Local (Tree, Place);
-            Retag : constant Boolean :=
-              Syn.Kind (Tree, Place) = Syn.Member_Selection
-                and then Landin.Checking.Type_Of (Types.all, Tree, Place)
-                  = Ty.Not_Typed
-                and then Landin.Checking.Field_Index (Types.all, Tree, Place)
-                  > 0;
-            Nominal : constant Landin.Checking.Nominal_Type_Id :=
-              Landin.Checking.Nominal_Of (Types.all, Tree, Place);
-            Current : Syn.Node_Id := Pattern_Subject_Of (Pattern);
-         begin
-            if (not Retag and then Nominal = Landin.Checking.No_Nominal_Type)
-              or else Root_Declaration (Tree, Place)
-                = Root_Declaration (Tree, Current)
-              or else (Direct /= 0
-                       and then Pattern_Arm_Of (Direct)
-                         = Pattern_Arm_Of (Pattern))
-              or else not Meets
-                (Storage.Derives, Alias_Storage (Pattern).Derives)
-            then
-               return False;
-            end if;
-
-            declare
-               Held : Pattern_Paths.Vector;
-               Root : constant Syn.Node_Id := Alias_Path (Pattern, Held);
-               Below_Case : Boolean := False;
-            begin
-               if Direct /= 0 and then Root /= Syn.No_Node then
-                  declare
-                     Written : Pattern_Paths.Vector;
-                     Base : constant Syn.Node_Id :=
-                       Place_Path (Place, Written);
-                  begin
-                     if Base /= Syn.No_Node and then Same_Path (Root, Base)
-                       and then Separate_Paths (Written, Held)
-                     then
-                        return False;
-                     end if;
-                  end;
-               end if;
-               if Retag then
-                  return True;
-               end if;
-               --  A second match can name and replace a struct that this
-               --  arm only inspected. Check the owners of the fields above
-               --  each tested case, then the original subject expression.
-               for Step of Held loop
-                  if Step.Which /= 0 then
-                     Below_Case := True;
-                  elsif Below_Case
-                    and then Nominal = Landin.Checking.Nominal_Of
-                      (Types.all, Tree, Step.Node)
-                  then
-                     return True;
-                  end if;
-               end loop;
-            end;
-            while Current /= Syn.No_Node loop
-               if Nominal = Landin.Checking.Nominal_Of
-                 (Types.all, Tree, Current)
-               then
-                  return True;
-               end if;
-               exit when Syn.Kind (Tree, Current)
-                 not in Syn.Member_Selection | Syn.Element_Index;
-               Current := Syn.Target_Of (Tree, Current);
-               exit when Landin.Checking.Type_Of
-                 (Types.all, Tree, Current)
-                   in Ty.Pointer_Value | Ty.Slice_Value;
-            end loop;
-            return False;
-         end Replaces_Aliased_Storage;
-
-         function Disjoint_Frame_Storage (Pattern : Local_Id)
+         function Disjoint_Frame_Storage
            return Boolean
          is
             Left_Known, Right_Known : Boolean := False;
@@ -4074,6 +4001,105 @@ package body Landin.Stages.Checking.References is
             end;
             return Left_Known and Right_Known;
          end Disjoint_Frame_Storage;
+         Direct : constant Natural := Inline_Local (Tree, Place);
+         Retag : constant Boolean :=
+           Syn.Kind (Tree, Place) = Syn.Member_Selection
+             and then Landin.Checking.Type_Of (Types.all, Tree, Place)
+               = Ty.Not_Typed
+             and then Landin.Checking.Field_Index (Types.all, Tree, Place)
+               > 0;
+         Nominal : constant Landin.Checking.Nominal_Type_Id :=
+           Landin.Checking.Nominal_Of (Types.all, Tree, Place);
+         Whole_Array : constant Boolean :=
+           Landin.Checking.Type_Of (Types.all, Tree, Place) = Ty.Fixed_Array;
+         Current : Syn.Node_Id := Pattern_Subject_Of (Pattern);
+      begin
+         if Disjoint_Frame_Storage then
+            return False;
+         elsif Replacement and then Replaces (Current) then
+            return True;
+         elsif not Meets (Storage.Derives, Alias_Storage (Pattern).Derives)
+         then
+            return False;
+         elsif Replacement
+           and then ((not Retag and then not Whole_Array
+                      and then Nominal = Landin.Checking.No_Nominal_Type)
+                     or else Root_Declaration (Tree, Place)
+                       = Root_Declaration (Tree, Current)
+                     or else (Direct /= 0
+                              and then Pattern_Arm_Of (Direct)
+                                = Pattern_Arm_Of (Pattern)))
+         then
+            return False;
+         end if;
+
+         declare
+            Held : Pattern_Paths.Vector;
+            Root : constant Syn.Node_Id := Alias_Path (Pattern, Held);
+            Below_Case : Boolean := False;
+         begin
+            if Direct /= 0 and then Root /= Syn.No_Node then
+               declare
+                  Written : Pattern_Paths.Vector;
+                  Base : constant Syn.Node_Id :=
+                    Place_Path (Place, Written);
+               begin
+                  if Base /= Syn.No_Node and then Same_Path (Root, Base)
+                    and then Separate_Paths (Written, Held)
+                  then
+                     return False;
+                  end if;
+               end;
+            end if;
+            if not Replacement or else Retag then
+               return True;
+            end if;
+            --  A second match can name and replace a struct that this
+            --  arm only inspected. Check the owners of the fields above
+            --  each tested case, then the original subject expression.
+            for Step of Held loop
+               if Step.Which /= 0 then
+                  Below_Case := True;
+               elsif Below_Case and then Whole_Array then
+                  --  A whole array store replaces every element, even
+                  --  when a different match supplied the array name.
+                  if Step.Position = 0
+                    and then Syn.Kind (Tree, Step.Node) = Syn.Element_Index
+                  then
+                     return True;
+                  end if;
+               elsif Below_Case
+                 and then Nominal = Landin.Checking.Nominal_Of
+                   (Types.all, Tree, Step.Node)
+               then
+                  return True;
+               end if;
+            end loop;
+         end;
+         if Whole_Array then
+            return False;
+         end if;
+         while Current /= Syn.No_Node loop
+            if Nominal = Landin.Checking.Nominal_Of
+              (Types.all, Tree, Current)
+            then
+               return True;
+            end if;
+            exit when Syn.Kind (Tree, Current)
+              not in Syn.Member_Selection | Syn.Element_Index;
+            Current := Syn.Target_Of (Tree, Current);
+            exit when Landin.Checking.Type_Of
+              (Types.all, Tree, Current)
+                in Ty.Pointer_Value | Ty.Slice_Value;
+         end loop;
+         return False;
+      end Affects_Payload;
+
+      function Check_Payload_Borrows
+        (Tree : Syn.Tree; Place : Syn.Node_Id;
+         After : Landin.Source.Byte_Offset; Storage : Reference_Fact)
+         return Boolean
+      is
          Used : Res.Declaration_Id;
          Next_Pattern : Local_Number_Sets.Cursor :=
            Has_Pattern_Subject.First;
@@ -4081,9 +4107,8 @@ package body Landin.Stages.Checking.References is
       begin
          while Local_Number_Sets.Has_Element (Next_Pattern) loop
             Pattern_Local := Local_Number_Sets.Element (Next_Pattern);
-            if not Disjoint_Frame_Storage (Pattern_Local)
-              and then (Replaces (Pattern_Subject_Of (Pattern_Local))
-                        or else Replaces_Aliased_Storage (Pattern_Local))
+            if Affects_Payload
+              (Tree, Place, Storage, Pattern_Local, Replacement => True)
             then
                for Borrower_Local of Holders_And (Pattern_Local) loop
                   if Borrower_Local = Pattern_Local
@@ -5800,6 +5825,29 @@ package body Landin.Stages.Checking.References is
                   Res.Node_Of (Meanings.all, Id)),
                Because => "the module binding every thread reads",
                Into    => Sink.all);
+         end if;
+
+         --  A second match can write a reference through another name
+         --  for the same field. Its first binding still reads that field,
+         --  so retaining only the origins seen at arm entry is unsound.
+         if not Has_Pattern_Subject.Is_Empty
+           and then Valid and then Has_References (Tree, Place)
+         then
+            for Local of Has_Pattern_Subject loop
+               if Global (Local) /= Id
+                 and then Has_References (Global (Local))
+                 and then Affects_Payload
+                   (Tree, Place, Target.Storage, Local, Replacement => False)
+               then
+                  declare
+                     Written : Origin_Fact := Origin (Local);
+                  begin
+                     Join (Written.Value, Fact.Value);
+                     Written.Results.Clear;
+                     Set_Origin (Local, Written);
+                  end;
+               end if;
+            end loop;
          end if;
 
          --  An address of known local storage keeps its declaration roots.
