@@ -865,6 +865,49 @@ Around each complete `work` call with `all 1` the count and peak bytes
 were unchanged and live bytes were zero. This includes preparation and
 all steps. SQLite manages its own memory outside these counters.
 
+## Machine numbers, 2026-12-24
+
+The [arm64 run](library-runs/2026-12-24-numerics-arm64/report.md) timed
+the new numerics part, `library_costs.py run --part numerics`. It used
+core 9 of the Cortex-X925 host, five runs per side, at the default level.
+The comparison programs and library came from batch 76's promoted tree,
+`03e9334a83d5`, plus the part's first commit. The compiler was built
+from that tree in a temporary repository recorded as `9ab35873`. There
+was no x86-64 run in this step. All 31 primary comparisons and 17
+alternates agreed: Clang for the integers, and GCC `-O3` for the masked
+kernels.
+[The library](../../../docs/measurement.md#the-library) describes the
+operations. Each multiple is Landin's time over GCC `-O2`'s.
+
+| group | operations | × GCC | × alternate | Landin ÷ Landin | whose |
+|---|---|---:|---:|---:|---|
+| 128-bit quotients | `u128-divide`, `-modulo`, `-by-u64`, `i128-divide`, `-modulo` | 84–187 | 95–159 (Clang) | | R16 |
+| 128-bit products | `u128-multiply`, `u128-multiply-wide-u64`, `i128-multiply` | 3.55, 9.78, 18.5 | 4.25, 12.7, 23.5 | 1.01 over `bits-multiply-wide` | R16 |
+| carried sum | `u128-add-carry` | 2.15 | 3.74 | | R16 |
+| `f16` ↔ `f32` | `reduced-widen-f16`, `-narrow-f16`, both mixed | 4.89–6.00 | | | R16, R22 |
+| `bf16` ↔ `f32` | `reduced-widen-bf16`, `-narrow-bf16`, both mixed | 1.44–2.17 | | | R22 |
+| masked image | `masked-invert-u8-4k`, `-64k`, `-1m` | 12.9–13.4 | 18.3–18.9 (`-O3`) | | R16 |
+| masked audio and fold | `masked-gain-f32-4k`, `-64k`, `-1m` | 10.7–12.1 | 12.5–13.5 (`-O3`) | | R16 |
+| strided views | `view-transpose-copy`, `-crop-read`, `-reversed-read` | 5.26, 15.5, 13.3 | | 4.37, 6.35, 5.72 over `slice-` | R16, R22 |
+| plain slices | `slice-transpose-copy`, `-crop-read`, `-reversed-read` | 1.20, 2.51, 2.24 | | | R16 |
+
+Every 128-bit quotient costs Landin about 1.13 ms per thousand, whether
+the divisor fits in 64 bits or needs 128, which points to one general
+routine with no short path; GCC calls libgcc's `__udivti3` and
+`__umodti3`. Each of these operations ran one rep of 1,000,000
+divisions, so the C time is one rep's difference of two process runs and
+the less precise side; the multiples lie between 84 and 187 either way.
+Writing the product of two words as `u128(x) * u128(y)` costs the same
+as `bits.multiply_wide`, 1.01 times, and both are 9.8 times GCC's
+`umulh` and `mul` pair. The checked `i128` product costs five times the
+wrapped `u128` product's multiple. GCC vectorises the plain image and
+gain loops at `-O2` and `-O3`, with 16-byte `sub` and `fmul`. A view's
+`get` checks every coordinate and multiplies every stride, which costs
+4.4 to 6.4 times the same loop over a plain slice. The `f16` conversions
+use `numeric/reduced`'s integer encoding, while GCC uses `fcvt`, `fcvtl`
+and `fcvtn`. The `bf16` conversions are closer because GCC narrows to
+bfloat16 with libgcc's `__truncsfbf2` and widens with a shift.
+
 ## Stretch targets for the application libraries, 2026-12-22
 
 The roadmap's items for compression, SQLite, script properties, X.509

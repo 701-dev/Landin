@@ -22,7 +22,11 @@ chosen once, from Landin's own first runs, so that `OP R` takes about
 --seconds, and both sides run the same R (`--reps R` fixes it instead, so
 that two trees, before and after a change, are timed at one R); their lines must agree by the
 operation's `compare`: `exact`, `relative E`, or `none` where the two
-compute different things by design.
+compute different things by design.  An operation's `second_reference`,
+one or a list, is answered as `OP@NAME`, by the reference or by the image
+of the reference's `variants` entry it names (the same source built with
+another compiler or further flags); its `against` names another of its
+part's operations, whose Landin time the report divides its own by.
 
     library_costs.py run --refine PATH --core N --output DIR [--part P ...] [--only OP ...] [--reps R]
                          [--level LEVEL] [--option NAME=VALUE ...]
