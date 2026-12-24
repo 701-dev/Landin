@@ -334,6 +334,10 @@ what each selects.
   vector of either float width, including a vector read directly from a
   slice and a lane whose index folds to a constant. Every other target
   keeps the loop.
+- For partial vectors, `core/mem` takes an `[n]bool` mask alongside the
+  fixed array. `load_masked` zeroes inactive lanes and `store_masked`
+  leaves them untouched. Both check every active index before transfer.
+  `reduce_each` folds all lanes from a caller-supplied seed in index order.
 - At `--optimize speed` on those targets a counted loop over slices runs
   its iterations a vector at a time, behind run-time guards, with the
   loop itself running the iterations left over and every iteration when a

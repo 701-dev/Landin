@@ -4112,13 +4112,21 @@ exact rational references and reject incompatible scales.
 
 ### R34.50 — SIMD
 
-Status: active
+Status: complete
 Depends on: R34.10
 
 Define portable lanes, masks, loads and reductions with scalar fallback.
 
 Exit evidence: compare image and audio kernels across feature levels,
 test partial vectors and inspect generated instructions and code size.
+
+Done: `core/mem` adds masked loads and stores and a seeded left fold
+over fixed arrays. `runtime/vector-masked` compares image and audio tails
+with scalar loops, checks sparse and rejected stores and catches reordered
+addition. At speed on x86-64, v1 and v2 used scalar subtraction and
+`mulss` (8,428 and 11,180 bytes of text), v3 used `vpsubb` and `vmulps`
+(11,564 bytes). Kept SR-2223, SR-2543, SR-2746, SR-3050, SR-3240 and
+SR-4492.
 
 ### R34.60 — Strided multidimensional views
 
