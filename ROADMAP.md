@@ -1220,7 +1220,7 @@ Gate run 51380810551 passed.
 
 ### R22.125 — `core/compress` dynamic-block inflate, CRC-32 and stored blocks; PNG's CRC
 
-Status: planned
+Status: active
 Depends on: none
 Review: required
 
