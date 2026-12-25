@@ -22,7 +22,9 @@
                            "armv8-m.main": {"classes": ["instructions", "cycles"], "machine": "mps2-an505", "board": "rp2350"}}},
   "rv32": {"runner": "the rig",
            "levels": {"rv32imc": {"classes": ["cycles"], "board": "esp32c3"},
-                      "rv32imac": {"classes": ["cycles"], "board": "rp2350_hazard3, esp32c5"}}},
+                      "rv32imac": {"classes": ["cycles"], "board": "rp2350_hazard3, esp32c5"},
+                      "rv32imac_zbb_zbkb": {"classes": ["size-only"], "runner": null,
+                                            "limit": "Hazard3 Zbb/Zbkb is timed by the crypto board suite; the measure.py board table times rv32imac"}}},
   "xtensa": {"runner": "the rig",
              "levels": {"xtensa-esp32": {"classes": ["cycles"], "board": "esp32"},
                         "xtensa-esp32s3": {"classes": ["cycles"], "board": "esp32s3"}}}

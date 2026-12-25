@@ -371,6 +371,7 @@ python3 scripts/measure.py count --target linux-arm64 --level armv8-a \
 | cortex-m0 | armv8-m.main | `instructions` on MPS2 AN505; `cycles` on the RP2350 | `ubuntu-24.04`; the rig |
 | rv32 | rv32imc | `cycles` on the ESP32-C3; `size-only` under Espressif's QEMU | the rig |
 | rv32 | rv32imac | `cycles` on the RP2350's Hazard3 and the ESP32-C5; `size-only` under emulation | the rig |
+| rv32 | rv32imac_zbb_zbkb | `size-only` (Hazard3 Zbb/Zbkb is timed by the crypto board suite) | — |
 | xtensa | xtensa-esp32 | `cycles` on the ESP32 | the rig |
 | xtensa | xtensa-esp32s3 | `cycles` on the ESP32-S3 | the rig |
 
