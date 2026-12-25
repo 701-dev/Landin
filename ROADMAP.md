@@ -663,7 +663,7 @@ quieted with its sign and payload, pinned by
 `f64` by rounding it to odd as an `f32` first, and no narrowing path calls
 out of its loop. Against GCC, arm64 widening went from 5.03 to 2.59 times
 and narrowing from 23.0 to 2.76, x86-64-v3 from 6.01 to 2.18 and 18.5 to
-4.45; `bf16` is 0.34 to 2.24 times. The 1.5- and 2-times criteria and the
+4.45; `bf16` is 0.10 to 2.24 times. The 1.5- and 2-times criteria and the
 vector loops are not met: `Loop_Vectors` takes one lane type and refuses
 conversions and the measurement's integer fold, which alone costs about
 GCC's whole loop; `SR-4827` records it and Q-1536 asks whether the item
