@@ -1,35 +1,77 @@
---  The literal prefilter: the set of byte strings every match begins
---  with, when the pattern has a small one, as `agggtaaa|tttaccct` or
---  `(?i)hello` has, found by walking the tree from its start.  A search
---  skips to where one of them occurs rather than running the DFA over
---  every byte; and when the strings are the whole pattern, as in the
---  first of those, the search is over once one is found, each position
---  trying them in the pattern's order of preference, which is
---  leftmost-first's.  Looking at each position takes at most every
---  string's length, which is bounded, so a search stays linear.
+--  The literal prefilter: the set of byte strings (exact or 1-bit masked
+--  for case-folded ASCII and UTF-8) every match begins with — or, when no
+--  prefix exists, ends with — found by walking the tree.  A search skips
+--  to where a literal's rarest byte or pair, or a small set's 2-bucket
+--  byte or 3-byte filter, occurs using standalone vectorizable loops,
+--  rather than running the DFA over every byte; and when the prefix
+--  literals are the whole pattern, the search is over once one is
+--  verified, each position trying them in the pattern's order of
+--  preference, which is leftmost-first's.  Looking at each position takes
+--  at most every string's length, which is bounded, so a search stays
+--  linear.
 
 import core/mem
 import core/vec
 
---  The most strings, and the longest, the set keeps.
 literal_limit: usize = 16
-literal_length_limit: usize = 16
+literal_length_limit: usize = 64
 
---  A set of literals: their bytes one after another, where each ends,
---  which bytes one begins with, and `lone`, the byte every one begins
---  with when there is one, or 256.
+--  Relative frequency rank of each byte (0 = rarest, 255 = most common):
+--  memchr's heuristic for English ASCII, extended for UTF-8 (0xD0/0xD1
+--  Cyrillic lead bytes rank highest; uppercase Cyrillic 0x90..0xAF rank low;
+--  common lowercase Cyrillic bytes like 0xBE 'о' and 0xB5 'е' rank high).
+byte_rank: [256]u8 = [
+     20,  20,  20,  20,  20,  20,  20,  20,  20, 120, 195,  20,  20, 120,  20,  20,
+     20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,
+    255,  65, 110,  75,  70,  75,  80, 105, 115, 115,  85,  85, 165, 160, 175, 155,
+    145, 145, 140, 138, 136, 136, 134, 134, 134, 134, 140, 110,  95, 130,  95,  70,
+     75,  92,  88,  82,  76,  90,  72,  68, 100, 105,  55,  60,  88,  78,  80,  82,
+     74,  50,  82,  98, 110,  66,  58,  66,  52,  60,  50,  90,  75,  90,  60, 135,
+     60, 230, 165, 190, 205, 245, 178, 175, 215, 225, 120, 140, 200, 185, 224, 228,
+    170, 110, 215, 220, 235, 188, 150, 180, 115, 172, 105,  80,  80,  80,  60,  20,
+    185, 190, 195, 160,  95, 125, 105, 135, 115, 100,  90, 145, 145, 100, 110, 150,
+     65,  55,  62,  56,  55,  64,  50,  54,  62,  52,  60,  58,  58,  62,  65,  60,
+     60,  62,  62,  56,  48,  50,  48,  52,  48,  46,  44,  50,  50,  46,  48,  54,
+    208, 135, 185, 140, 155, 210, 115, 135, 205, 125, 165, 180, 160, 200, 215, 155,
+     25,  25, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235,
+    252, 248, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235,
+    230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230,
+    225, 225, 225, 225, 225,  15,  15,  15,  15,  15,  15,  15,  15,  15,  15,  15
+]
+
+scan_fn: type = (set: ptr literal_set, bytes: []u8, place: usize,
+                 limit: usize) -> (step: usize)
+
+--  `bytes` stores interleaved `(value, mask)` pairs for each literal byte.
+--  `b0_v`/`b0_m` and `b1_v`/`b1_m` pack up to 3 bytes `(a, b, c)` into the
+--  low 24 bits of a `u32` for the vectorizable scan kernels.
 literal_set: type = struct
     usable: bool
     exact: bool
+    suffix: bool
+    suffix_safe: bool
     bytes: vec.list(u8)
     ends: vec.list(u32)
     first: [256]bool
-    lone: usize
+    per_lit: bool
+    scanner: scan_fn
+    min_len: usize
+    off1: usize
+    off2: usize
+    max_off: usize
+    b0_v: u32
+    b0_m: u32
+    b1_v: u32
+    b1_m: u32
+    lit_off: [16]u8
 end literal_set
 
 new_literal_set: () -> (result: literal_set) =
-    result = (usable: false, exact: true, bytes: vec.new(item: u8),
-              ends: vec.new(item: u32), first: zeroed, lone: 256)
+    result = (usable: false, exact: true, suffix: false, suffix_safe: false,
+              bytes: vec.new(item: u8), ends: vec.new(item: u32),
+              first: zeroed, per_lit: false, scanner: scan_first_table,
+              min_len: 0, off1: 0, off2: 0, max_off: 0,
+              b0_v: 0, b0_m: 0, b1_v: 0, b1_m: 0, lit_off: zeroed)
 end new_literal_set
 
 release_literal_set: (provider: type is mem.allocator,
@@ -39,65 +81,323 @@ release_literal_set: (provider: type is mem.allocator,
     set.usable = false
 end release_literal_set
 
---  The `index`th literal of a set.
-literal_at: (set: literal_set, index: usize) -> (bytes: []u8 from set) =
-    ends: []u32 = vec.used(set.ends)
-    begins: usize = if index == 0 then 0 else usize(ends[index - 1]) end if
-    held: []u8 = vec.used(set.bytes)
-    bytes = held[begins..<usize(ends[index])]
-end literal_at
-
 literal_count: (set: literal_set) -> (count: usize) =
     count = vec.length(set.ends)
 end literal_count
 
---  Replace `set` by `{""}`.
 reset_literals: (provider: type is mem.allocator, inout set: literal_set,
                  memory: provider) -> none ! mem.out_of_memory =
     vec.clear(set.bytes)
     vec.clear(set.ends)
     try vec.push(set.ends, memory, u32(0))
     set.exact = true
+    set.suffix = false
+    set.suffix_safe = false
 end reset_literals
 
---  Append a literal.
-add_literal: (provider: type is mem.allocator, inout set: literal_set,
-              memory: provider, bytes: []u8) -> none ! mem.out_of_memory =
-    for byte in bytes do try vec.push(set.bytes, memory, byte) end for
-    try vec.push(set.ends, memory, u32(vec.length(set.bytes)))
-end add_literal
+pop32: (x: u32) -> (bits: usize) =
+    mut v: u32 = x
+    bits = 0
+    while v <> 0 do
+        v = v & (v -% 1)
+        inc bits
+    end while
+end pop32
 
---  Find the literal prefixes of `tree`'s pattern, and whether they are
---  the whole of it; leave `set` unusable when there are none worth
---  searching for.
 extract_literals: (provider: type is mem.allocator, inout set: literal_set,
                    memory: provider, tree: hir) -> none ! mem.out_of_memory =
     try reset_literals(set, memory)
     _ = try literals_of(set, memory, tree, tree.root)
-    --  When one byte begins every literal, `next_literal` skips to it by
-    --  the byte loop the compiler searches by vectors.
-    set.lone = 256
-    mut alike: bool = true
-    for index in usize(0)..<literal_count(set) do
-        piece: []u8 = literal_at(set, index)
-        return when lenof piece == 0
-        set.first[usize(piece[0])] = true
-        if index == 0 then
-            set.lone = usize(piece[0])
-        elsif usize(piece[0]) <> set.lone then
-            alike = false
-        end if
-    end for
-    if not alike then
-        set.lone = 256
+    return when finalize_set(set)
+    if regex_kernels then
+        try extract_suffix_literals(set, memory, tree)
     end if
-    set.usable = literal_count(set) > 0
 end extract_literals
 
---  Extend every literal of `set` by what node `index` begins with.  The
---  set stays a set of prefixes of every match; `exact` is cleared once
---  it stops being the matches themselves.  Give whether a later node may
---  extend it further.
+finalize_set: (inout set: literal_set) -> (usable: bool) =
+    usable = false
+    set.usable = false
+    ends: []u32 = vec.used(set.ends)
+    held: []u8 = vec.used(set.bytes)
+    return when lenof ends == 0
+    for byte in set.first do byte = false end for
+    mut min_len: usize = unset
+    mut begins: usize = 0
+    unchecked begin
+        --  Every `ending` in `ends` satisfies `begins <= ending <= lenof held`
+        --  with an even byte count `(ending - begins) = 2 * length`.
+        for ending in ends do
+            end_at: usize = usize(ending)
+            length: usize = (end_at - begins) >> 1
+            return when length == 0
+            if length < min_len then min_len = length end if
+            b0: u8 = held[begins]
+            m0: u8 = held[begins + 1]
+            set.first[usize(b0)] = true
+            if m0 <> 0 then set.first[usize(b0 & ~m0)] = true end if
+            begins = end_at
+        end for
+    end unchecked
+    set.min_len = min_len
+    choose_strategy(set)
+    set.usable = true
+    usable = true
+end finalize_set
+
+choose_strategy: (inout set: literal_set) -> none =
+    set.per_lit = false
+    set.scanner = scan_first_table
+    set.off1 = 0
+    set.b0_m = 0
+    ends: []u32 = vec.used(set.ends)
+    held: []u8 = vec.used(set.bytes)
+    count: usize = lenof ends
+    min_len: usize = set.min_len
+    unchecked begin
+        --  `finalize_set` ensures `count >= 1`, `min_len >= 1`, and every
+        --  literal occupies `2 * len` bytes in `held` with `ends[i] <= lenof held`.
+        if regex_kernels and count == 1 then
+            mut r1: usize = 0
+            mut rank1: usize = unset
+            mut r2: usize = 0
+            mut rank2: usize = unset
+            mut pos: usize = 0
+            while pos < lenof held do
+                bv: u8 = held[pos]
+                bm: u8 = held[pos + 1]
+                mut r: usize = usize(byte_rank[usize(bv)])
+                if bm <> 0 then r += usize(byte_rank[usize(bv & ~bm)]) end if
+                if r < rank1 then
+                    rank2 = rank1
+                    r2 = r1
+                    rank1 = r
+                    r1 = pos
+                elsif r < rank2 then
+                    rank2 = r
+                    r2 = pos
+                end if
+                pos += 2
+            end while
+            set.off1 = r1 >> 1
+            set.b0_v = u32(held[r1])
+            set.b0_m = u32(held[r1 + 1])
+            if min_len == 1 or rank1 <= 55 then
+                set.scanner = scan_1_byte
+            else
+                set.off2 = r2 >> 1
+                set.b0_v = set.b0_v | (u32(held[r2]) << 8)
+                set.b0_m = set.b0_m | (u32(held[r2 + 1]) << 8)
+                set.scanner = scan_1_pair
+            end if
+            return
+        end if
+        mut same_first: bool = held[1] == 0
+        first_byte: u8 = held[0]
+        mut hi0: u8 = 0
+        mut hi1: u8 = 0
+        mut all_rare: bool = regex_kernels
+        mut max_off: usize = 0
+        mut begins: usize = 0
+        for i in usize(0)..<count do
+            end_at: usize = usize(ends[i])
+            if held[begins + 1] <> 0 or held[begins] <> first_byte then
+                same_first = false
+            end if
+            if all_rare then
+                mut best_r: usize = 256
+                mut best_o: usize = begins
+                mut off: usize = begins
+                while off < end_at do
+                    if held[off + 1] == 0 then
+                        r: usize = usize(byte_rank[usize(held[off])])
+                        if r < best_r then
+                            best_r = r
+                            best_o = off
+                        end if
+                    end if
+                    off += 2
+                end while
+                if best_r > 65 then
+                    all_rare = false
+                else
+                    bo: usize = (best_o - begins) >> 1
+                    set.lit_off[i] = u8(bo)
+                    if bo > max_off then max_off = bo end if
+                    h: u8 = held[best_o] | 0x0f
+                    if hi0 == 0 or hi0 == h then hi0 = h
+                    elsif hi1 == 0 or hi1 == h then hi1 = h
+                    else all_rare = false end if
+                end if
+            end if
+            begins = end_at
+        end for
+        if all_rare and hi0 <> 0 then
+            set.per_lit = true
+            set.max_off = max_off
+            set.b0_v = u32(hi0)
+            set.b0_m = 0x0f
+            set.b1_v = u32(hi1)
+            set.b1_m = 0x0f
+            set.scanner = if hi1 == 0 then scan_1_byte
+                          else scan_2_buckets end if
+            return
+        end if
+        if same_first and (not regex_kernels
+          or usize(byte_rank[usize(first_byte)]) <= 180) then
+            set.b0_v = u32(first_byte)
+            set.scanner = scan_1_byte
+            return
+        end if
+        return when not regex_kernels or min_len < 3 or count < 3 or count > 5
+        o3: usize = if set.suffix and min_len >= 5 then 4 else 2 end if
+        mut vs: [5]u32 = zeroed
+        mut ms: [5]u32 = zeroed
+        begins = 0
+        for i in usize(0)..<count do
+            vs[i] = u32(held[begins]) | (u32(held[begins + 2]) << 8)
+                    | (u32(held[begins + o3 * 2]) << 16)
+            ms[i] = u32(held[begins + 1]) | (u32(held[begins + 3]) << 8)
+                    | (u32(held[begins + o3 * 2 + 1]) << 16)
+            begins = usize(ends[i])
+        end for
+        mut best_cost: usize = unset
+        for bits in usize(1)..<(usize(1) << (count - 1)) do
+            mut hi: [2]u32 = [0, 0]
+            mut lo: [2]u32 = [0xffffff, 0xffffff]
+            for i in usize(0)..<count do
+                g: usize = (bits >> i) & 1
+                hi[g] = hi[g] | vs[i] | ms[i]
+                lo[g] = lo[g] & (vs[i] & ~ms[i])
+            end for
+            m0: u32 = hi[0] ^ lo[0]
+            m1: u32 = hi[1] ^ lo[1]
+            continue when ((m0 | m1) & 0xc0c0c0) <> 0
+            p0: usize = pop32(m0)
+            p1: usize = pop32(m1)
+            continue when p0 > 12 or p1 > 12
+            cost: usize = (usize(1) << p0) + (usize(1) << p1)
+            if cost < best_cost then
+                best_cost = cost
+                set.b0_v = hi[0]
+                set.b0_m = m0
+                set.b1_v = hi[1]
+                set.b1_m = m1
+            end if
+        end for
+        return when best_cost == unset
+        set.off2 = o3
+        set.scanner = scan_2_triple_buckets
+    end unchecked
+end choose_strategy
+
+--  Pack ASCII prefix categories `(ok << 16) | (ne << 15) | (fb << 8) | rb`
+--  (0 = unsupported; categories 1=A-Z, 2=a-z, 4=other) for a subtree before
+--  suffix literals.
+prefix_cats: (tree: ptr hir, index: u32, stop: u32) -> (packed: u32) =
+    packed = 0
+    nodes: []hir_node = vec.used(tree.val.nodes)
+    unchecked begin
+        node: hir_node = nodes[usize(index)]
+        if node.kind == node_capture then
+            packed = prefix_cats(tree, node.child, nothing)
+        elsif node.kind == node_repeat then
+            return when node.high == 0
+            sub: u32 = prefix_cats(tree, node.child, nothing)
+            return when sub == 0
+            sf: u32 = (sub >> 8) & 7
+            sr: u32 = (sub & 7) | (if node.high <> 1 then sf else 0 end if)
+            ne: u32 = if node.low >= 1 and (sub & 0x8000) <> 0 then 0x8000
+                      else 0 end if
+            packed = 0x10000 | ne | (sf << 8) | sr
+        elsif node.kind == node_concat then
+            mut fb: u32 = 0
+            mut rb: u32 = 0
+            mut ne: u32 = 0
+            mut at: u32 = node.child
+            while at <> nothing and at <> stop do
+                sub: u32 = prefix_cats(tree, at, nothing)
+                return when sub == 0
+                sf: u32 = (sub >> 8) & 7
+                if fb <> 0 then rb = rb | sf end if
+                if ne == 0 then fb = fb | sf end if
+                rb = rb | (sub & 7)
+                ne = ne | (sub & 0x8000)
+                at = nodes[usize(at)].sibling
+            end while
+            packed = 0x10000 | ne | (fb << 8) | rb
+        elsif node.kind == node_literal or (node.kind == node_class
+          and node.count > 0) then
+            ranges: []scalar_range = vec.used(tree.val.ranges)
+            mut c: u32 = 0
+            is_lit: bool = node.kind == node_literal
+            mut at: usize = usize(node.child)
+            end_r: usize = if is_lit then at + 1
+                           else at + usize(node.count) end if
+            while at < end_r do
+                mut lo: u32 = node.value
+                mut hi: u32 = node.value
+                if not is_lit then
+                    lo = ranges[at].low
+                    hi = ranges[at].high
+                end if
+                return when hi >= 0x80
+                if lo <= 0x5a and hi >= 0x41 then c = c | 1 end if
+                if lo <= 0x7a and hi >= 0x61 then c = c | 2 end if
+                if lo < 0x41 or hi > 0x7a or (lo <= 0x60 and hi >= 0x5b) then
+                    c = c | 4
+                end if
+                inc at
+            end while
+            packed = 0x18000 | (c << 8)
+        end if
+    end unchecked
+end prefix_cats
+
+extract_suffix_literals: (provider: type is mem.allocator,
+                          inout set: literal_set, memory: provider, tree: hir)
+                         -> none ! mem.out_of_memory =
+    nodes: []hir_node = vec.used(tree.nodes)
+    mut root: u32 = tree.root
+    mut first_tail: u32 = nothing
+    mut last: u32 = nothing
+    unchecked begin
+        while nodes[usize(root)].kind == node_capture do
+            root = nodes[usize(root)].child
+        end while
+        return when nodes[usize(root)].kind <> node_concat
+        first_child: u32 = nodes[usize(root)].child
+        return when first_child == nothing
+        mut at: u32 = nodes[usize(first_child)].sibling
+        while at <> nothing do
+            if nodes[usize(at)].kind == node_literal then
+                if first_tail == nothing then first_tail = at end if
+            else
+                first_tail = nothing
+            end if
+            last = at
+            at = nodes[usize(at)].sibling
+        end while
+        return when last == nothing
+    end unchecked
+    start_at: u32 = if first_tail <> nothing then first_tail else last end if
+    try reset_literals(set, memory)
+    mut cur: u32 = start_at
+    while cur <> nothing do
+        if not try literals_of(set, memory, tree, cur) then
+            set.exact = false
+            break
+        end if
+        unchecked begin cur = nodes[usize(cur)].sibling end unchecked
+    end while
+    return when not set.exact
+    p: u32 = prefix_cats(addr tree, root, start_at)
+    set.exact = false
+    set.suffix = true
+    set.suffix_safe = (p & 0x18000) == 0x18000
+                      and (((p >> 8) & 7) & (p & 7)) == 0
+    _ = finalize_set(set)
+end extract_suffix_literals
+
 literals_of: (provider: type is mem.allocator, inout set: literal_set,
               memory: provider, tree: hir, index: u32)
              -> (more: bool) ! mem.out_of_memory =
@@ -121,10 +421,7 @@ literals_of: (provider: type is mem.allocator, inout set: literal_set,
             held: hir_node = node_at(tree, at)
             at = held.sibling
         end while
-    elsif kind == node_literal then
-        sequence: byte_sequence = encoded_sequence(node.value)
-        more = try cross(set, memory, sequence.low[0..<sequence.count])
-    elsif kind == node_class then
+    elsif kind == node_literal or kind == node_class then
         more = try cross_class(set, memory, tree, node)
     elsif kind == node_repeat and node.low >= 1 then
         if node.low == 1 and node.high == 1 then
@@ -135,73 +432,40 @@ literals_of: (provider: type is mem.allocator, inout set: literal_set,
             more = false
         end if
     elsif kind == node_alternate then
-        --  A common nonempty prefix already gives the byte scanner
-        --  its skip. Avoid expanding the product of all the alternatives.
-        if regex_kernels and literal_count(set) == 1 and vec.length(set.bytes) > 0 then
+        if regex_kernels and literal_count(set) == 1
+          and vec.length(set.bytes) >= 6 then
             set.exact = false
             more = false
             return
         end if
         more = try cross_alternate(set, memory, tree, node)
     else
-        --  A repetition that may be empty: the literals so far are still
-        --  prefixes of every match, but nothing after it extends them.
         set.exact = false
         more = false
     end if
 end literals_of
 
---  Extend every literal by `bytes`, or give false, leaving the set as it
---  was but inexact, when that would make one too long.
-cross: (provider: type is mem.allocator, inout set: literal_set,
-        memory: provider, bytes: []u8) -> (more: bool) ! mem.out_of_memory =
-    more = false
-    count: usize = literal_count(set)
-    for index in usize(0)..<count do
-        if lenof literal_at(set, index) + lenof bytes > literal_length_limit
-        then
-            set.exact = false
-            return
-        end if
-    end for
-    mut next: literal_set = new_literal_set()
-    defer release_literal_set(next, memory)
-    try reserve_literals(next, memory, count)
-    for index in usize(0)..<count do
-        try copy_extended(next, memory, set, index, bytes)
-    end for
-    take_literals(set, memory, next)
-    more = true
-end cross
-
---  Append literal `index` of `source` followed by `bytes` to `target`.
 copy_extended: (provider: type is mem.allocator, inout target: literal_set,
                 memory: provider, source: literal_set, index: usize,
-                bytes: []u8) -> none ! mem.out_of_memory =
-    for byte in literal_at(source, index) do
-        try vec.push(target.bytes, memory, byte)
+                extra: []u8) -> none ! mem.out_of_memory =
+    ends: []u32 = vec.used(source.ends)
+    mut begins: usize = 0
+    mut end_at: usize = 0
+    unchecked begin
+        begins = if index == 0 then 0 else usize(ends[index - 1]) end if
+        end_at = usize(ends[index])
+    end unchecked
+    s_bytes: []u8 = vec.used(source.bytes)
+    for b in s_bytes[begins..<end_at] do
+        try vec.push(target.bytes, memory, b)
     end for
-    for byte in bytes do try vec.push(target.bytes, memory, byte) end for
+    for b in extra do try vec.push(target.bytes, memory, b) end for
     try vec.push(target.ends, memory, u32(vec.length(target.bytes)))
 end copy_extended
 
---  Make room in `target` for `count` more literals, each at most the
---  longest a set keeps, so that building it takes a block of each kind
---  once rather than growing a byte at a time (D5265).
-reserve_literals: (provider: type is mem.allocator,
-                   inout target: literal_set, memory: provider, count: usize)
-                  -> none ! mem.out_of_memory =
-    try vec.reserve(target.bytes, memory,
-                    vec.length(target.bytes) + count * literal_length_limit)
-    try vec.reserve(target.ends, memory, vec.length(target.ends) + count)
-end reserve_literals
-
---  Make `set` hold `next`'s literals, keeping its `exact`.
 take_literals: (provider: type is mem.allocator, inout set: literal_set,
                 memory: provider, escaping inout next: literal_set)
                -> none =
-    --  The lists change hands rather than being copied (D5265); `next` is
-    --  left empty, for its release to free nothing.
     vec.release(set.bytes, memory)
     vec.release(set.ends, memory)
     set.bytes = next.bytes
@@ -210,53 +474,113 @@ take_literals: (provider: type is mem.allocator, inout set: literal_set,
     next.ends = vec.new(item: u32)
 end take_literals
 
---  Extend every literal by each scalar of a small class.
 cross_class: (provider: type is mem.allocator, inout set: literal_set,
               memory: provider, tree: hir, node: hir_node)
              -> (more: bool) ! mem.out_of_memory =
     more = false
-    ranges: []scalar_range = vec.used(tree.ranges)
-    first: usize = usize(node.child)
+    mut scs: [16]u32 = zeroed
     mut scalars: usize = 0
-    for at in first..<first + usize(node.count) do
-        scalars += usize(ranges[at].high - ranges[at].low) + 1
-        if scalars * literal_count(set) > literal_limit then
-            set.exact = false
-            return
-        end if
-    end for
+    if node.kind == node_literal then
+        scs[0] = node.value
+        scalars = 1
+    else
+        ranges: []scalar_range = vec.used(tree.ranges)
+        unchecked begin
+            for r in ranges[usize(node.child)..<usize(node.child)
+                            + usize(node.count)] do
+                mut sc: u32 = r.low
+                while sc <= r.high do
+                    if sc < 0xd800 or sc > 0xdfff then
+                        if scalars >= literal_limit then
+                            set.exact = false
+                            return
+                        end if
+                        scs[scalars] = sc
+                        inc scalars
+                    end if
+                    inc sc
+                end while
+            end for
+        end unchecked
+    end if
     if scalars == 0 then
         set.exact = false
         return
     end if
-    for index in usize(0)..<literal_count(set) do
-        if lenof literal_at(set, index) + 4 > literal_length_limit then
+    mut folded: [8]u8 = zeroed
+    mut fold_len: usize = 0
+    mut coupled: bool = false
+    if scalars >= 2 and scalars <= 4 then
+        seq0: byte_sequence = encoded_sequence(scs[0])
+        seq1: byte_sequence = encoded_sequence(scs[1])
+        if seq0.count == seq1.count and seq0.count > 0 then
+            mut ok_fold: bool = true
+            mut diffs: usize = 0
+            mut j: usize = 0
+            unchecked begin
+                --  `seq0.count <= 4`, so `j + 1 < 8`.
+                for i in usize(0)..<seq0.count do
+                    d: u8 = seq0.low[i] ^ seq1.low[i]
+                    if d <> 0 and d <> 0x20 and d <> 0x01 then
+                        ok_fold = false
+                        break
+                    end if
+                    if d <> 0 then inc diffs end if
+                    folded[j] = seq0.low[i] | seq1.low[i]
+                    folded[j + 1] = d
+                    j += 2
+                end for
+            end unchecked
+            if ok_fold and diffs > 0 then
+                fold_len = seq0.count
+                coupled = diffs > 1
+            end if
+        end if
+    end if
+    branches: usize = if fold_len > 0 then scalars - 1 else scalars end if
+    cur_count: usize = literal_count(set)
+    s_ends: []u32 = vec.used(set.ends)
+    if cur_count * branches > literal_limit
+      or (fold_len > 0 and branches > 1
+          and ((cur_count >= 2 and usize(s_ends[0]) >= 8)
+               or usize(s_ends[0]) >= 12)) then
+        set.exact = false
+        return
+    end if
+    if fold_len > 0 and coupled then set.exact = false end if
+    mut next: literal_set = new_literal_set()
+    defer release_literal_set(next, memory)
+    mut pairs: [8]u8 = zeroed
+    start_k: usize = if fold_len > 0 then 2 else 0 end if
+    mut begins: usize = 0
+    for index in usize(0)..<cur_count do
+        end_at: usize = usize(s_ends[index])
+        if (end_at - begins) + 8 > literal_length_limit * 2 then
             set.exact = false
             return
         end if
-    end for
-    mut next: literal_set = new_literal_set()
-    defer release_literal_set(next, memory)
-    try reserve_literals(next, memory, scalars * literal_count(set))
-    for index in usize(0)..<literal_count(set) do
-        for at in first..<first + usize(node.count) do
-            mut scalar: u32 = ranges[at].low
-            while scalar <= ranges[at].high do
-                if scalar < 0xd800 or scalar > 0xdfff then
-                    sequence: byte_sequence = encoded_sequence(scalar)
-                    try copy_extended(next, memory, set, index,
-                                      sequence.low[0..<sequence.count])
-                end if
-                inc scalar
-            end while
+        begins = end_at
+        if fold_len > 0 then
+            try copy_extended(next, memory, set, index,
+                              folded[0..<(fold_len << 1)])
+        end if
+        for k in start_k..<scalars do
+            seq: byte_sequence = encoded_sequence(scs[k])
+            mut j: usize = 0
+            unchecked begin
+                for i in usize(0)..<seq.count do
+                    pairs[j] = seq.low[i]
+                    pairs[j + 1] = 0
+                    j += 2
+                end for
+            end unchecked
+            try copy_extended(next, memory, set, index, pairs[0..<j])
         end for
     end for
     take_literals(set, memory, next)
     more = true
 end cross_class
 
---  Extend every literal by each branch's literals in turn, in the
---  branches' order, when every branch has a small set of its own.
 cross_alternate: (provider: type is mem.allocator, inout set: literal_set,
                   memory: provider, tree: hir, node: hir_node)
                  -> (more: bool) ! mem.out_of_memory =
@@ -267,9 +591,6 @@ cross_alternate: (provider: type is mem.allocator, inout set: literal_set,
     mut all_exact: bool = true
     mut at: u32 = node.child
     while at <> nothing do
-        --  Every branch adds a literal at least, or an empty one, so a
-        --  set already full cannot take another: the answer is the one
-        --  the branch would give, without working it out.
         if literal_count(branches) >= literal_limit then
             set.exact = false
             return
@@ -279,12 +600,15 @@ cross_alternate: (provider: type is mem.allocator, inout set: literal_set,
         try reset_literals(branch, memory)
         _ = try literals_of(branch, memory, tree, at)
         if not branch.exact then all_exact = false end if
-        for index in usize(0)..<literal_count(branch) do
-            if lenof literal_at(branch, index) == 0 then
-                --  A branch that may begin with anything extends nothing.
+        br_ends: []u32 = vec.used(branch.ends)
+        mut br_beg: usize = 0
+        for index in usize(0)..<lenof br_ends do
+            br_end: usize = usize(br_ends[index])
+            if br_end == br_beg then
                 set.exact = false
                 return
             end if
+            br_beg = br_end
             try copy_extended(branches, memory, branch, index, [])
         end for
         if literal_count(branches) > literal_limit then
@@ -300,17 +624,22 @@ cross_alternate: (provider: type is mem.allocator, inout set: literal_set,
     end if
     mut next: literal_set = new_literal_set()
     defer release_literal_set(next, memory)
-    try reserve_literals(next, memory,
-                         literal_count(branches) * literal_count(set))
-    for index in usize(0)..<literal_count(set) do
-        for branch in usize(0)..<literal_count(branches) do
-            piece: []u8 = literal_at(branches, branch)
-            if lenof literal_at(set, index) + lenof piece
-              > literal_length_limit then
+    b_ends: []u32 = vec.used(branches.ends)
+    b_bytes: []u8 = vec.used(branches.bytes)
+    s_ends: []u32 = vec.used(set.ends)
+    mut s_beg: usize = 0
+    for index in usize(0)..<lenof s_ends do
+        s_len: usize = usize(s_ends[index]) - s_beg
+        s_beg = usize(s_ends[index])
+        mut bb: usize = 0
+        for ending in b_ends do
+            be: usize = usize(ending)
+            if s_len + (be - bb) > literal_length_limit * 2 then
                 set.exact = false
                 return
             end if
-            try copy_extended(next, memory, set, index, piece)
+            try copy_extended(next, memory, set, index, b_bytes[bb..<be])
+            bb = be
         end for
     end for
     take_literals(set, memory, next)
@@ -318,83 +647,233 @@ cross_alternate: (provider: type is mem.allocator, inout set: literal_set,
     more = all_exact
 end cross_alternate
 
---  The first position at or after `origin` where a literal of the set
---  begins, and the length of the first in its order that does, or
---  `lenof bytes + 1` and zero when none does.  Each position whose byte
---  begins a literal is a try `watch` counts.  With `may_stop`, once the
---  watch finds the set no longer worth searching for, the search stops
---  at the position it has reached, which no literal before it begins at,
---  with `stopped`, and the watch is inert from then on.
+scan_first_table: (set: ptr literal_set, bytes: []u8, place: usize,
+                   limit: usize) -> (step: usize) =
+    mut at: usize = place
+    while at < limit and not set.val.first[usize(bytes[at])] do
+        inc at
+    end while
+    step = at - place
+end scan_first_table
+
+--  Standalone, spill-free vectorizable scan kernels on hosted x86-64/arm64.
+fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64) then
+    scan_1_byte: (set: ptr literal_set, bytes: []u8, place: usize,
+                  limit: usize) -> (step: usize) =
+        off: usize = set.val.off1
+        mut rest: []u8 = bytes[0..<0]
+        unchecked begin
+            --  `next_literal` guarantees `limit + off <= lenof bytes`.
+            rest = bytes[place + off ..< limit + off]
+        end unchecked
+        m0: u8 = u8(set.val.b0_m & 0xff)
+        v0: u8 = u8(set.val.b0_v & 0xff)
+        step = 0
+        while step < lenof rest do
+            break when (rest[step] | m0) == v0
+            inc step
+        end while
+    end scan_1_byte
+
+    scan_2_buckets: (set: ptr literal_set, bytes: []u8, place: usize,
+                     limit: usize) -> (step: usize) =
+        mut rest: []u8 = bytes[0..<0]
+        unchecked begin
+            rest = bytes[place..<limit]
+        end unchecked
+        m0: u8 = u8(set.val.b0_m & 0xff)
+        v0: u8 = u8(set.val.b0_v & 0xff)
+        m1: u8 = u8(set.val.b1_m & 0xff)
+        v1: u8 = u8(set.val.b1_v & 0xff)
+        step = 0
+        while step < lenof rest do
+            b: u8 = rest[step]
+            break when (b | m0) == v0
+            break when (b | m1) == v1
+            inc step
+        end while
+    end scan_2_buckets
+
+    scan_1_pair: (set: ptr literal_set, bytes: []u8, place: usize,
+                  limit: usize) -> (step: usize) =
+        mut count: usize = 0
+        mut r1: []u8 = bytes[0..<0]
+        mut r2: []u8 = bytes[0..<0]
+        unchecked begin
+            --  `next_literal` guarantees `limit + off1/off2 <= lenof bytes`.
+            count = limit - place
+            r1 = bytes[place + set.val.off1 ..< limit + set.val.off1]
+            r2 = bytes[place + set.val.off2 ..< limit + set.val.off2]
+        end unchecked
+        m1: u8 = u8(set.val.b0_m & 0xff)
+        v1: u8 = u8(set.val.b0_v & 0xff)
+        m2: u8 = u8((set.val.b0_m >> 8) & 0xff)
+        v2: u8 = u8((set.val.b0_v >> 8) & 0xff)
+        zero: u8 = 0
+        step = 0
+        while step < count do
+            break when (((r1[step] | m1) ^ v1) | ((r2[step] | m2) ^ v2)) == zero
+            inc step
+        end while
+    end scan_1_pair
+
+    scan_2_triple_buckets: (set: ptr literal_set, bytes: []u8, place: usize,
+                            limit: usize) -> (step: usize) =
+        mut count: usize = 0
+        mut r1: []u8 = bytes[0..<0]
+        mut r2: []u8 = bytes[0..<0]
+        mut r3: []u8 = bytes[0..<0]
+        unchecked begin
+            --  `next_literal` guarantees `limit + off2 <= lenof bytes`.
+            count = limit - place
+            o3: usize = set.val.off2
+            r1 = bytes[place..<limit]
+            r2 = bytes[place + 1 ..< limit + 1]
+            r3 = bytes[place + o3 ..< limit + o3]
+        end unchecked
+        ma0: u8 = u8(set.val.b0_m & 0xff)
+        mb0: u8 = u8((set.val.b0_m >> 8) & 0xff)
+        mc0: u8 = u8((set.val.b0_m >> 16) & 0xff)
+        va0: u8 = u8(set.val.b0_v & 0xff)
+        vb0: u8 = u8((set.val.b0_v >> 8) & 0xff)
+        vc0: u8 = u8((set.val.b0_v >> 16) & 0xff)
+        ma1: u8 = u8(set.val.b1_m & 0xff)
+        mb1: u8 = u8((set.val.b1_m >> 8) & 0xff)
+        mc1: u8 = u8((set.val.b1_m >> 16) & 0xff)
+        va1: u8 = u8(set.val.b1_v & 0xff)
+        vb1: u8 = u8((set.val.b1_v >> 8) & 0xff)
+        vc1: u8 = u8((set.val.b1_v >> 16) & 0xff)
+        zero: u8 = 0
+        step = 0
+        while step < count do
+            a: u8 = r1[step]
+            b: u8 = r2[step]
+            c: u8 = r3[step]
+            break when (((a | ma0) ^ va0) | ((b | mb0) ^ vb0)
+                        | ((c | mc0) ^ vc0)) == zero
+            break when (((a | ma1) ^ va1) | ((b | mb1) ^ vb1)
+                        | ((c | mc1) ^ vc1)) == zero
+            inc step
+        end while
+    end scan_2_triple_buckets
+else
+    scan_1_byte: (set: ptr literal_set, bytes: []u8, place: usize,
+                  limit: usize) -> (step: usize) =
+        sought: u8 = u8(set.val.b0_v & 0xff)
+        mut at: usize = place
+        while at < limit and bytes[at] <> sought do inc at end while
+        step = at - place
+    end scan_1_byte
+
+    scan_2_buckets: (set: ptr literal_set, bytes: []u8, place: usize,
+                     limit: usize) -> (step: usize) =
+        step = scan_first_table(set, bytes, place, limit)
+    end scan_2_buckets
+
+    scan_1_pair: (set: ptr literal_set, bytes: []u8, place: usize,
+                  limit: usize) -> (step: usize) =
+        step = scan_first_table(set, bytes, place, limit)
+    end scan_1_pair
+
+    scan_2_triple_buckets: (set: ptr literal_set, bytes: []u8, place: usize,
+                            limit: usize) -> (step: usize) =
+        step = scan_first_table(set, bytes, place, limit)
+    end scan_2_triple_buckets
+end if
+
 next_literal: (set: ptr literal_set, inout watch: prefilter_watch, bytes: []u8,
                origin: usize, may_stop: bool)
               -> (at: usize, length: usize, stopped: bool) =
     length = 0
     stopped = false
+    min_len: usize = set.val.min_len
+    if min_len == 0 or origin > lenof bytes or lenof bytes - origin < min_len
+    then
+        watch.moved += if origin < lenof bytes then lenof bytes - origin
+                       else 0 end if
+        at = lenof bytes + 1
+        return
+    end if
     ends: []u32 = vec.used(set.val.ends)
     held: []u8 = vec.used(set.val.bytes)
-    mut place: usize = origin
-    while place < lenof bytes do
-        --  Skip to the next byte that begins a literal: by the byte loop
-        --  when one byte begins them all, by the table otherwise.
-        if set.val.lone < 256 then
-            rest: []u8 = bytes[place..<lenof bytes]
-            sought: u8 = u8(set.val.lone)
-            mut index: usize = 0
-            while index < lenof rest do
-                break when rest[index] == sought
-                inc index
-            end while
-            place += index
-        else
-            while place < lenof bytes and not set.val.first[usize(bytes[place])] do
-                inc place
-            end while
-        end if
-        break when place >= lenof bytes
-        byte: u8 = bytes[place]
-        inc watch.tries
-        if may_stop and watch.tries >= watch_minimum_tries
-          and not worth_searching(watch, ends, place - origin) then
-            watch.inert = true
-            watch.moved += place - origin
-            at = place
-            stopped = true
-            return
-        end if
-        --  Every usable literal is nonempty. Equal byte and literal
-        --  counts mean the first byte is the whole literal. The watch
-        --  still counts this try and may stop before we accept it.
-        if regex_kernels and lenof held == lenof ends then
-            watch.moved += place - origin
-            at = place
-            length = 1
-            return
-        end if
-        mut begins: usize = 0
-        for ending in ends do
-            piece: []u8 = held[begins..<usize(ending)]
-            begins = usize(ending)
-            if lenof piece > 0 and piece[0] == byte
-              and begins_with(bytes, place, piece) then
-                watch.moved += place - origin
-                at = place
-                length = lenof piece
+    per_lit: bool = regex_kernels and set.val.per_lit
+    max_off: usize = if per_lit then set.val.max_off else 0 end if
+    limit: usize = if per_lit then lenof bytes else lenof bytes - min_len + 1 end if
+    mut p: usize = origin
+    mut have_best: bool = false
+    mut best_start: usize = 0
+    mut best_len: usize = 0
+    mut best_idx: usize = unset
+    unchecked begin
+        --  `origin + min_len <= lenof bytes`, `p <= limit <= lenof bytes`,
+        --  and `ends[j] <= lenof held`.
+        while p < limit do
+            mut scan_end: usize = limit
+            if have_best then
+                break when p > best_start + max_off
+                if best_start + max_off + 1 < scan_end then
+                    scan_end = best_start + max_off + 1
+                end if
+            end if
+            p += set.val.scanner(set, bytes, p, scan_end)
+            break when p >= scan_end
+            inc watch.tries
+            if not have_best and may_stop and watch.tries >= watch_minimum_tries
+              and not worth_searching(watch, ends, p - origin) then
+                watch.inert = true
+                mut safe_at: usize = if p > origin + max_off then p - max_off
+                                     else origin end if
+                while safe_at > origin and not at_boundary(bytes, safe_at) do
+                    dec safe_at
+                end while
+                watch.moved += safe_at - origin
+                at = safe_at
+                stopped = true
                 return
             end if
-        end for
-        inc place
-    end while
+            if not per_lit and not set.val.first[usize(bytes[p])] then
+                inc p
+                continue
+            end if
+            mut begins: usize = 0
+            for j in usize(0)..<lenof ends do
+                end_at: usize = usize(ends[j])
+                off: usize = if per_lit then usize(set.val.lit_off[j])
+                             else 0 end if
+                if p >= origin + off then
+                    s: usize = p - off
+                    if not have_best or s < best_start
+                      or (s == best_start and j < best_idx) then
+                        piece: []u8 = held[begins..<end_at]
+                        if begins_with_pairs(bytes, s, piece) then
+                            if not per_lit or max_off == 0 then
+                                watch.moved += s - origin
+                                at = s
+                                length = (lenof piece) >> 1
+                                return
+                            end if
+                            have_best = true
+                            best_start = s
+                            best_len = (lenof piece) >> 1
+                            best_idx = j
+                        end if
+                    end if
+                end if
+                begins = end_at
+            end for
+            inc p
+        end while
+    end unchecked
+    if have_best then
+        watch.moved += best_start - origin
+        at = best_start
+        length = best_len
+        return
+    end if
     watch.moved += lenof bytes - origin
     at = lenof bytes + 1
 end next_literal
 
---  How a prefilter has done over a search, or over a walk's searches of
---  one haystack: how many positions it tried, how far it moved all told,
---  and whether it has been set aside.  The rule is the aho-corasick
---  crate's: once it has tried `watch_minimum_tries` positions, a
---  prefilter that has moved less than `watch_average_factor` times its
---  longest literal a position tried is stopping at nearly every byte, no
---  faster than the DFA behind it, and the search goes on without it.
 prefilter_watch: type = struct
     tries: usize
     moved: usize
@@ -409,29 +888,37 @@ new_watch: () -> (watch: prefilter_watch) =
     watch = (tries: 0, moved: 0, longest: 0, inert: false)
 end new_watch
 
---  Whether the search has moved far enough a try, counting `moving` more than
---  the watch holds, to be worth searching for still.
 worth_searching: (inout watch: prefilter_watch, ends: []u32,
                   moving: usize) -> (yes: bool) =
-    if watch.longest == 0 then
-        mut begins: usize = 0
-        for ending in ends do
-            if usize(ending) - begins > watch.longest then
-                watch.longest = usize(ending) - begins
-            end if
-            begins = usize(ending)
-        end for
-        if watch.longest == 0 then watch.longest = 1 end if
-    end if
-    yes = watch.moved + moving >= watch_average_factor * watch.longest
-                                  * watch.tries
+    unchecked begin
+        if watch.longest == 0 then
+            mut begins: usize = 0
+            for ending in ends do
+                len_i: usize = (usize(ending) - begins) >> 1
+                if len_i > watch.longest then watch.longest = len_i end if
+                begins = usize(ending)
+            end for
+            if watch.longest == 0 then watch.longest = 1 end if
+            if watch.longest > 12 then watch.longest = 12 end if
+        end if
+        yes = watch.moved + moving >= watch_average_factor * watch.longest
+                                      * watch.tries
+    end unchecked
 end worth_searching
 
-begins_with: (bytes: []u8, at: usize, piece: []u8) -> (yes: bool) =
+begins_with_pairs: (bytes: []u8, at: usize, piece: []u8) -> (yes: bool) =
     yes = false
-    return when lenof bytes - at < lenof piece
-    for byte, index in piece do
-        return when bytes[at + index] <> byte
-    end for
+    n: usize = (lenof piece) >> 1
+    return when lenof bytes - at < n
+    unchecked begin
+        --  `at + n <= lenof bytes` and `2 * n <= lenof piece`.
+        mut i: usize = 0
+        mut k: usize = 0
+        while i < n do
+            return when (bytes[at + i] | piece[k + 1]) <> piece[k]
+            inc i
+            k += 2
+        end while
+    end unchecked
     yes = true
-end begins_with
+end begins_with_pairs

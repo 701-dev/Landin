@@ -1889,3 +1889,4 @@ because writing the text layer is what forced them.
 | [D7418](decisions/D7418.md) | TLS streams continue to prefer ChaCha20-Poly1305 |
 | [D7884](decisions/D7884.md) | CBOR widens half and single floats on bits, keeping NaN payloads |
 | [D7885](decisions/D7885.md) | The library keeps its two-word products, scalar tails and found flags |
+| [D7961](decisions/D7961.md) | `strings/regex` ranks literal bytes, masks 1-bit case folds, and prefilters suffixes |
