@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: A checked conversion between u128 and i128 assigns to an existing place alone, in a branch and in a loop
+summary: A checked conversion between u128 and i128, or from a negative i64, assigns to an existing place alone, in a branch and in a loop
 constructs: 0150, 0300, 0310, 1870, 1880
 program: main.ldn
 status: 42

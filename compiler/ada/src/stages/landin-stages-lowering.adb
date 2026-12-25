@@ -20497,6 +20497,21 @@ package body Landin.Stages.Lowering is
          Wanted : array (Wide_Routine) of Boolean := [others => False];
          First_Site : array (Wide_Routine) of Landin.Provenance.Origin;
 
+         --  A compound update in a template's body is checked only under
+         --  each instance, which overlays its target and operands but not
+         --  the assignment that carries the operation.  The scan keeps the
+         --  updates that could want a routine and reads each again under
+         --  every instance whose view overlays its target.
+         type Update_Site is record
+            Source : Landin.Source.Source_Id;
+            Node   : Syn.Node_Id;
+         end record;
+         package Update_Site_Vectors is new Ada.Containers.Vectors
+           (Index_Type => Positive, Element_Type => Update_Site);
+         package Node_Sets is new Ada.Containers.Ordered_Sets
+           (Element_Type => Syn.Node_Id);
+         Updates : Update_Site_Vectors.Vector;
+
          --  Node's operand type, or its array's element type.
          function Operand_Scalar
            (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Ty.Type_Kind
@@ -20565,6 +20580,20 @@ package body Landin.Stages.Lowering is
                for Node in Syn.Node_Id'(1) .. Syn.Last_Node (Of_Tree.all) loop
                   if Is_Live (Of_Tree.all, Node) then
                      Scan (Of_Tree.all, Node);
+                     if Syn.Kind (Of_Tree.all, Node) = Syn.Assignment
+                       and then Syn.Assignment_Operation (Of_Tree.all, Node)
+                                  /= Landin.Tokens.Plain_Assignment
+                       and then Update_Opcode
+                                  (Syn.Assignment_Operation
+                                     (Of_Tree.all, Node))
+                                in IR.Divide | IR.Remainder | IR.Multiply
+                                 | IR.Wrapping_Multiply
+                     then
+                        Updates.Append
+                          (Update_Site'
+                             (Source => Nth_Source (Context, Index),
+                              Node   => Node));
+                     end if;
                   end if;
                end loop;
             end;
@@ -20588,13 +20617,26 @@ package body Landin.Stages.Lowering is
                      Landin.Checking.Activate_Routine_View
                        (Types.all, Instance, Previous);
                      declare
+                        Source : constant Landin.Source.Source_Id :=
+                          Res.Source_Of (Meanings.all, Template);
                         Of_Tree : constant not null access constant Syn.Tree
-                          := Tree_For (Res.Source_Of (Meanings.all, Template));
+                          := Tree_For (Source);
+                        Overlaid : Node_Sets.Set;
                      begin
                         for Node of Landin.Checking.Overlaid_Nodes
                           (Types.all, Instance, Of_Tree.all)
                         loop
                            Scan (Of_Tree.all, Node);
+                           Overlaid.Include (Node);
+                        end loop;
+                        for Update of Updates loop
+                           if Update.Source = Source
+                             and then Overlaid.Contains
+                                        (Syn.Target_Of
+                                           (Of_Tree.all, Update.Node))
+                           then
+                              Scan (Of_Tree.all, Update.Node);
+                           end if;
                         end loop;
                      end;
                      Landin.Checking.Restore_Routine_View

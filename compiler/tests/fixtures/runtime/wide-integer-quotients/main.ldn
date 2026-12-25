@@ -194,7 +194,7 @@ mix: (inout state: u64) -> (value: u64) =
         z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
         value = z ^ (z >> 31)
     end mix
-    
+
     fold: (inout hash: u64, word: u128) -> none =
         for half in u128(0)..<2 do
             part: u64 = u64((word >> (64 * half)) & low_word)
@@ -203,13 +203,13 @@ mix: (inout state: u64) -> (value: u64) =
             end for
         end for
     end fold
-    
+
     fold_signed: (inout hash: u64, word: i128) -> none =
         low: u128 = u128(word & i128(low_word))
         high: u128 = u128((word >> 64) & i128(low_word))
         fold(hash, low | (high << 64))
     end fold_signed
-    
+
     table: () -> (ok: bool) =
         ok = true
         for i in usize(0)..<43 do
@@ -220,7 +220,7 @@ mix: (inout state: u64) -> (value: u64) =
             end if
         end for
     end table
-    
+
     drawn: () -> (hash: u64) =
         hash = 0xcbf29ce484222325
         mut state: u64 = 7
@@ -259,7 +259,7 @@ mix: (inout state: u64) -> (value: u64) =
             fold_signed(hash, m % v)
         end for
     end drawn
-    
+
     public main: () -> (code: i32) =
         if table() and drawn() == expected then
             code = 42

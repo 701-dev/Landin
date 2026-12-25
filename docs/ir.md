@@ -898,8 +898,9 @@ right count of `w - n`. A shift nothing reads is then removed, since a
 shift traps only on a negative amount.
 On x86-64, arm64 and RV64 the high word of a `u64` product written as
 four products of 32-bit halves, as `core/bits`' `multiply_wide` writes
-it, becomes `Multiply_High` of the two words, another operation lowering
-never makes (D4820). Arm64 selects `umulh` and RV64 selects `mulhu`.
+it, becomes `Multiply_High` of the two words (D4820). Lowering also
+makes it directly for the high word of a 128-bit product on those targets
+(D7901). Arm64 selects `umulh` and RV64 selects `mulhu`.
 On x86-64, `mul` leaves the high word in `%rdx`. With BMI2, `mulx` can
 write it straight to a distinct result register. Both forms leave the
 low word in `%rax` for a wrapping product of the same registers.

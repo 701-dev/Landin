@@ -1212,7 +1212,7 @@ contract an optimization has to keep.
 | [D7277](decisions/D7277.md) | Scalar loop state in a result or an inout record |
 | [D7579](decisions/D7579.md) | Cryptographic instructions require explicit CPU levels |
 | [D7859](decisions/D7859.md) | Firmware images are compared with C built by the lanes' own GCC, each side less its own startup, by QEMU's instruction count |
-| [D7901](decisions/D7901.md) | A program's 128-bit quotients call one shared routine, and 32-bit targets share the product too |
+| [D7901](decisions/D7901.md) | A program's 128-bit quotients call a shared routine per signedness, and 32-bit targets share the product too |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 
