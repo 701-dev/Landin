@@ -433,7 +433,7 @@
   {
    "name": "view-transpose-copy",
    "module": "core/view",
-   "routine": "view.over, view.transpose, view.get, view.writable_over, view.at",
+   "routine": "view.over, view.transpose, view.writable_over, view.rows, view.writable_rows, view.next, view.as_writable_slice",
    "stated": "copy the transpose of a 1024 by 1024 f64 matrix element by element",
    "small": "24 by 24",
    "reference": "a C loop over a raw pointer with strides it reads from volatile storage, GCC",
@@ -445,7 +445,7 @@
   {
    "name": "view-crop-read",
    "module": "core/view",
-   "routine": "view.over, view.crop, view.get",
+   "routine": "view.over, view.crop, view.rows, view.next_row, view.as_slice",
    "stated": "read the 1000 by 1000 box at (12, 12) of a 1024 by 1024 f64 matrix",
    "small": "20 by 20 at (2, 2) of 24 by 24",
    "reference": "a C loop over a raw pointer with strides it reads from volatile storage, GCC",
@@ -457,7 +457,7 @@
   {
    "name": "view-reversed-read",
    "module": "core/view",
-   "routine": "view.over with both strides negative, view.get",
+   "routine": "view.over with both strides negative, view.rows, view.next_row, view.as_reversed_slice",
    "stated": "read a 1024 by 1024 f64 matrix from its last element back",
    "small": "24 by 24",
    "reference": "a C loop over a raw pointer with strides it reads from volatile storage, GCC",

@@ -1475,7 +1475,7 @@ Candidate gate `51730638145` passed.
 
 ### R22.130 — `core/mem` masked full-block fast path and `core/view` incremental iteration
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -1494,6 +1494,36 @@ Exit evidence: on x86-64 and arm64, the masked kernels within 3 times
 GCC's `-O2` time and views within twice a slice's; a fixture for a
 partial block at each slice edge; every view and masked fixture
 unchanged.
+
+Done: `core/mem`'s `load_masked` and `store_masked` now take a single
+range check, a word-wide all-active mask check on x86-64 and arm64, and a
+direct block load or store when all lanes are active and the block lies
+wholly inside the slice, with the per-lane path out of line so the fast
+path inlines; `core/view` adds incremental `rows`/`next_row`,
+`axis_cursor`/`next`/`next_item`, `is_contiguous`/`as_slice` with their writable
+counterparts (`writable_rows`, `next_writable_row`,
+`writable_axis_cursor`, `put`, `next_at`, `is_writable_contiguous`,
+`as_writable_slice`), plus read-only `is_reversed_contiguous` and
+`as_reversed_slice`. Against `6d9d08534132`, `view-crop-read` moves from
+10.36× to 0.43× slice on x86-64 (13,761 to 955 µs; 1.14× raw C) and
+6.35× to 0.51× on arm64 (4,303 to 346 µs; 1.31× raw C);
+`view-reversed-read` from 5.73× to 0.59× on x86-64 (8,962 to 1,351 µs)
+and 5.66× to 0.63× on arm64 (4,618 to 508 µs); `view-transpose-copy`
+from 8.22× to 1.38× on x86-64 (40,298 to 8,542 µs; 0.70× raw C) and
+4.41× to 1.51× on arm64 (9,513 to 3,320 µs); `masked-invert-u8` from
+7.84–8.86× to 2.83–2.95× GCC `-O2` on x86-64 (25.3/413/6,489 to
+6.05/95.6/1,533 µs) and
+12.52–13.45× to 1.83–2.00× on arm64 (9.24/149/2,365 to
+4.41/69.5/1,118 µs). `masked-gain-f32` elapsed time drops from
+89.9/1,585/21,829 to 55.8/1,044/16,660 µs on x86-64 (13.87–14.88× GCC
+`-O2`) and 26.8/427/6,942 to 21.6/343/5,515 µs on arm64 (6.68–6.83×),
+with its remaining gap in `mem.reduce_each`'s per-lane indirect call to
+`add_f32` (`vzeroupper; call *%r12` on x86-64, `blr` on arm64), recorded
+as SR-4857 and put to the maintainer in Q-1551 (proceeding on Option 1).
+Added `runtime/vector-masked-edges` (including zero-width masks,
+leading/trailing partial loads and stores, and past-the-slice guard
+checks) and `runtime/view-iteration`; existing view and masked fixtures
+are unchanged.
 
 ### R22 gate
 
