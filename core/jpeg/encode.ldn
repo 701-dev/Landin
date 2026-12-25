@@ -194,28 +194,22 @@ prefix: (inout w: writer, info: image) -> none ! limit =
     try word(w, 0x3f00)
 end prefix
 
-send: (inout w: writer, bits: u64, count: usize) -> none ! limit =
-    w.bits = (w.bits << u64(count)) | bits
-    w.pending += count
-    if w.pending >= 32 then
-        w.pending -= 32
-        chunk := u32((w.bits >> u64(w.pending)) & 0xffffffff)
-        inv := chunk ^ 0xffffffff
-        has_ff := ((inv -% 0x01010101) & chunk & 0x80808080) <> 0
-        if not has_ff and w.used + 4 <= lenof w.bytes then
-            w.bytes[w.used] = u8(chunk >> 24)
-            w.bytes[w.used + 1] = u8((chunk >> 16) & 255)
-            w.bytes[w.used + 2] = u8((chunk >> 8) & 255)
-            w.bytes[w.used + 3] = u8(chunk & 255)
-            w.used += 4
-        else
-            try put_stuffed(w, u8(chunk >> 24))
-            try put_stuffed(w, u8((chunk >> 16) & 255))
-            try put_stuffed(w, u8((chunk >> 8) & 255))
-            try put_stuffed(w, u8(chunk & 255))
-        end if
+flush32: (inout w: writer, chunk: u32) -> none ! limit =
+    inv := chunk ^ 0xffffffff
+    has_ff := ((inv -% 0x01010101) & chunk & 0x80808080) <> 0
+    if not has_ff and w.used + 4 <= lenof w.bytes then
+        w.bytes[w.used] = u8(chunk >> 24)
+        w.bytes[w.used + 1] = u8((chunk >> 16) & 255)
+        w.bytes[w.used + 2] = u8((chunk >> 8) & 255)
+        w.bytes[w.used + 3] = u8(chunk & 255)
+        w.used += 4
+    else
+        try put_stuffed(w, u8(chunk >> 24))
+        try put_stuffed(w, u8((chunk >> 16) & 255))
+        try put_stuffed(w, u8((chunk >> 8) & 255))
+        try put_stuffed(w, u8(chunk & 255))
     end if
-end send
+end flush32
 
 drain: (inout w: writer) -> none ! limit =
     while w.pending >= 8 do
@@ -230,50 +224,82 @@ drain: (inout w: writer) -> none ! limit =
     end if
 end drain
 
-compress: (inout w: writer, block: []i32, prior: i32, dc_tab: ptr enc_dc_table,
-           ac_tab: ptr enc_ac_table, bit_len: []usize) -> none ! limit =
-    diff := block[0] - prior
+compress: (inout w: writer, block: ptr [64]i32, prior: i32, dc_tab: ptr enc_dc_table,
+           ac_tab: ptr enc_ac_table, bit_len: ptr [256]usize) -> none ! limit =
+    mut bbuf := w.bits
+    mut pend := w.pending
+    diff := block.val[0] - prior
     if diff == 0 then
-        try send(w, dc_tab.val.code[0], dc_tab.val.length[0])
+        c := dc_tab.val.length[0]
+        bbuf = (bbuf << u64(c)) | dc_tab.val.code[0]
+        pend += c
     else
         mut mag := diff
         if diff < 0 then mag = -diff end if
         mut width: usize = 0
-        if mag < 256 then width = bit_len[usize(mag)]
-        else width = 8 + bit_len[usize(mag >> 8)]
+        if mag < 256 then width = bit_len.val[usize(mag)]
+        else width = 8 + bit_len.val[usize(mag >> 8)]
         end if
         mut bits := u64(mag)
         if diff < 0 then bits = ((u64(1) << u64(width)) - 1) - bits end if
-        try send(w, (dc_tab.val.code[width] << u64(width)) | bits, dc_tab.val.length[width] + width)
+        c := dc_tab.val.length[width] + width
+        bbuf = (bbuf << u64(c)) | ((dc_tab.val.code[width] << u64(width)) | bits)
+        pend += c
+    end if
+    if pend >= 32 then
+        pend -= 32
+        try flush32(w, u32((bbuf >> u64(pend)) & 0xffffffff))
     end if
     mut run: usize = 0
     for i in usize(1)..<64 do
-        v := block[zigzag[i]]
+        v := block.val[zigzag[i]]
         if v == 0 then
             inc run
         else
             while run >= 16 do
-                try send(w, ac_tab.val.code[0xf0], ac_tab.val.length[0xf0])
+                c := ac_tab.val.length[0xf0]
+                bbuf = (bbuf << u64(c)) | ac_tab.val.code[0xf0]
+                pend += c
+                if pend >= 32 then
+                    pend -= 32
+                    try flush32(w, u32((bbuf >> u64(pend)) & 0xffffffff))
+                end if
                 run -= 16
             end while
             mut mag := v
             if v < 0 then mag = -v end if
             mut width: usize = 0
-            if mag < 256 then width = bit_len[usize(mag)]
-            else width = 8 + bit_len[usize(mag >> 8)]
+            if mag < 256 then width = bit_len.val[usize(mag)]
+            else width = 8 + bit_len.val[usize(mag >> 8)]
             end if
             mut bits := u64(mag)
             if v < 0 then bits = ((u64(1) << u64(width)) - 1) - bits end if
             sym := (run << 4) | width
-            try send(w, (ac_tab.val.code[sym] << u64(width)) | bits, ac_tab.val.length[sym] + width)
+            c := ac_tab.val.length[sym] + width
+            bbuf = (bbuf << u64(c)) | ((ac_tab.val.code[sym] << u64(width)) | bits)
+            pend += c
+            if pend >= 32 then
+                pend -= 32
+                try flush32(w, u32((bbuf >> u64(pend)) & 0xffffffff))
+            end if
             run = 0
         end if
     end for
-    if run > 0 then try send(w, ac_tab.val.code[0], ac_tab.val.length[0]) end if
+    if run > 0 then
+        c := ac_tab.val.length[0]
+        bbuf = (bbuf << u64(c)) | ac_tab.val.code[0]
+        pend += c
+        if pend >= 32 then
+            pend -= 32
+            try flush32(w, u32((bbuf >> u64(pend)) & 0xffffffff))
+        end if
+    end if
+    w.bits = bbuf
+    w.pending = pend
 end compress
 
 load_rgb_interior: (pixels: []u8, stride: usize, px: usize, py: usize,
-                    y_blk: []mut i32, cb_blk: []mut i32, cr_blk: []mut i32) -> none =
+                    inout y_blk: [64]i32, inout cb_blk: [64]i32, inout cr_blk: [64]i32) -> none =
     for dy in usize(0)..<8 do
         mut at := (py + dy) * stride + px * 3
         dst := dy * 8
@@ -290,7 +316,7 @@ load_rgb_interior: (pixels: []u8, stride: usize, px: usize, py: usize,
 end load_rgb_interior
 
 load_rgb_edge: (pixels: []u8, stride: usize, info: image, px: usize, py: usize,
-                y_blk: []mut i32, cb_blk: []mut i32, cr_blk: []mut i32) -> none =
+                inout y_blk: [64]i32, inout cb_blk: [64]i32, inout cr_blk: [64]i32) -> none =
     for dy in usize(0)..<8 do
         mut y := py + dy
         if y >= info.height then y = info.height - 1 end if
@@ -343,7 +369,7 @@ public encode: (info: image, pixels: []u8, stride: usize, data: []mut u8)
                     end for
                 end for
                 fdct(y_blk)
-                try compress(w, y_blk, prior[0], addr dc_luma, addr ac_luma, bit_len)
+                try compress(w, addr y_blk, prior[0], addr dc_luma, addr ac_luma, addr bit_len)
                 prior[0] = y_blk[0]
             else
                 if py + 8 <= info.height and px + 8 <= info.width then
@@ -352,13 +378,13 @@ public encode: (info: image, pixels: []u8, stride: usize, data: []mut u8)
                     load_rgb_edge(pixels, stride, info, px, py, y_blk, cb_blk, cr_blk)
                 end if
                 fdct(y_blk)
-                try compress(w, y_blk, prior[0], addr dc_luma, addr ac_luma, bit_len)
+                try compress(w, addr y_blk, prior[0], addr dc_luma, addr ac_luma, addr bit_len)
                 prior[0] = y_blk[0]
                 fdct(cb_blk)
-                try compress(w, cb_blk, prior[1], addr dc_chroma, addr ac_chroma, bit_len)
+                try compress(w, addr cb_blk, prior[1], addr dc_chroma, addr ac_chroma, addr bit_len)
                 prior[1] = cb_blk[0]
                 fdct(cr_blk)
-                try compress(w, cr_blk, prior[2], addr dc_chroma, addr ac_chroma, bit_len)
+                try compress(w, addr cr_blk, prior[2], addr dc_chroma, addr ac_chroma, addr bit_len)
                 prior[2] = cr_blk[0]
             end if
         end for

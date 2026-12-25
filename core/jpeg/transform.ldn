@@ -53,18 +53,19 @@ fix_2_053: i32 = 16819
 fix_2_562: i32 = 20995
 fix_3_072: i32 = 25172
 
--- Rounded divide by 2^shift for quantized FDCT outputs (quant_step = 2).
+-- Branchless rounded divide by 2^shift for quantized FDCT outputs (quant_step = 2).
 q2_shift: (value: i32, shift: i32, half: i32) -> (v: i32) =
-    if value < 0 then v = -(((-value) +% half) >> shift)
-    else v = (value +% half) >> shift
-    end if
+    mask := value >> 31
+    abs_v := (value ^ mask) -% mask
+    q := (abs_v +% half) >> shift
+    v = (q ^ mask) -% mask
 end q2_shift
 
 -- 32-bit integer inverse DCT (IJG JDCT_ISLOW, CONST_BITS = 13, PASS1_BITS = 2).
 -- Writes level-shifted, clamped 8-bit samples into OUT[0..<64].
 -- Wrapping arithmetic avoids per-operation overflow traps and keeps
 -- malformed high-magnitude coefficients from trapping.
-idct: (block: ptr [64]i32, out: []mut u8) -> none =
+idct: (block: ptr [64]i32, inout out: [64]u8) -> none =
     mut ws: [64]i32 = zeroed
     -- Pass 1: columns.
     for c in usize(0)..<8 do
@@ -189,7 +190,7 @@ end idct
 
 -- 32-bit integer forward DCT (IJG JDCT_ISLOW, CONST_BITS = 13, PASS1_BITS = 2),
 -- with uniform quantization by quant_step = 2 folded into pass 2.
-fdct: (block: []mut i32) -> none =
+fdct: (inout block: [64]i32) -> none =
     mut ws: [64]i32 = zeroed
     -- Pass 1: rows.
     for r in usize(0)..<8 do

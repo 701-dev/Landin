@@ -254,7 +254,7 @@ amplitude: (inout r: reader, data: []u8, width: usize) -> (v: i32) ! invalid =
 end amplitude
 
 expand: (inout r: reader, data: []u8, dc_tab: ptr huff_table, ac_tab: ptr huff_table,
-         quant: ptr [64]i32, inout prior: i32, inout block: [64]i32, out: []mut u8)
+         quant: ptr [64]i32, inout prior: i32, inout block: [64]i32, inout out: [64]u8)
         -> none ! invalid =
     width := try decode_symbol(r, data, dc_tab)
     if width > 0 then prior += try amplitude(r, data, width) end if
@@ -328,7 +328,7 @@ expand: (inout r: reader, data: []u8, dc_tab: ptr huff_table, ac_tab: ptr huff_t
     idct(addr block, out)
 end expand
 
-write_mcu_444: (y_buf: ptr [256]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
+write_mcu_444: (y_buf: ptr [64]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
                 pixels: []mut u8, stride: usize, px: usize, py: usize) -> none =
     for dy in usize(0)..<8 do
         mut at := (py + dy) * stride + px * 3
@@ -345,15 +345,15 @@ write_mcu_444: (y_buf: ptr [256]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
     end for
 end write_mcu_444
 
-write_mcu_420: (y_buf: ptr [256]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
+write_mcu_420: (y_buf: ptr [4][64]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
                 pixels: []mut u8, stride: usize, px: usize, py: usize) -> none =
     for by in usize(0)..<2 do
         for bx in usize(0)..<2 do
-            yb := (by * 2 + bx) * 64
+            b_idx := by * 2 + bx
             base_off := (py + by * 8) * stride + (px + bx * 8) * 3
             for dy in usize(0)..<8 do
                 mut at := base_off + dy * stride
-                y_off := yb + dy * 8
+                y_off := dy * 8
                 c_off := (by * 4 + (dy >> 1)) * 8 + bx * 4
                 for cx in usize(0)..<4 do
                     cb := i32(cb_buf.val[c_off + cx]) -% 128
@@ -361,11 +361,11 @@ write_mcu_420: (y_buf: ptr [256]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
                     rr := (91881 *% cr +% 32768) >> 16
                     gg := (32768 -% 22554 *% cb -% 46802 *% cr) >> 16
                     bb := (116130 *% cb +% 32768) >> 16
-                    y0 := i32(y_buf.val[y_off + cx * 2])
+                    y0 := i32(y_buf.val[b_idx][y_off + cx * 2])
                     pixels[at] = clamp(y0 +% rr)
                     pixels[at + 1] = clamp(y0 +% gg)
                     pixels[at + 2] = clamp(y0 +% bb)
-                    y1 := i32(y_buf.val[y_off + cx * 2 + 1])
+                    y1 := i32(y_buf.val[b_idx][y_off + cx * 2 + 1])
                     pixels[at + 3] = clamp(y1 +% rr)
                     pixels[at + 4] = clamp(y1 +% gg)
                     pixels[at + 5] = clamp(y1 +% bb)
@@ -376,12 +376,12 @@ write_mcu_420: (y_buf: ptr [256]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
     end for
 end write_mcu_420
 
-write_mcu_color_edge: (y_buf: ptr [256]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
+write_mcu_color_edge: (y_buf: ptr [4][64]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u8,
                        pixels: []mut u8, stride: usize, info: image,
                        across: usize, down: usize, px: usize, py: usize) -> none =
     for by in usize(0)..<down do
         for bx in usize(0)..<across do
-            yb := (by * across + bx) * 64
+            b_idx := by * across + bx
             for dy in usize(0)..<8 do
                 y_pos := py + by * 8 + dy
                 break when y_pos >= info.height
@@ -391,7 +391,7 @@ write_mcu_color_edge: (y_buf: ptr [256]u8, cb_buf: ptr [64]u8, cr_buf: ptr [64]u
                     x_pos := px + bx * 8 + dx
                     break when x_pos >= info.width
                     cx := (bx * 8 + dx) / across
-                    y := i32(y_buf.val[yb + dy * 8 + dx])
+                    y := i32(y_buf.val[b_idx][dy * 8 + dx])
                     c_idx := cy * 8 + cx
                     cb := i32(cb_buf.val[c_idx]) -% 128
                     cr := i32(cr_buf.val[c_idx]) -% 128
@@ -421,7 +421,7 @@ public decode: (data: []u8, pixels: []mut u8, stride: usize) -> none ! invalid |
     mut r: reader = (at: scan_info.start, bits: 0, left: 0)
     mut prior: [3]i32 = zeroed
     mut block: [64]i32 = zeroed
-    mut y_buf: [256]u8 = zeroed
+    mut y_buf: [4][64]u8 = zeroed
     mut cb_buf: [64]u8 = zeroed
     mut cr_buf: [64]u8 = zeroed
     mut restart: usize = 0
@@ -444,7 +444,7 @@ public decode: (data: []u8, pixels: []mut u8, stride: usize) -> none ! invalid |
             if info.channels == 1 then
                 try expand(r, data, addr dc_tabs[scan_info.parts[0].dc_id],
                            addr ac_tabs[scan_info.parts[0].ac_id], addr scan_info.parts[0].quant,
-                           prior[0], block, y_buf[0..<64])
+                           prior[0], block, y_buf[0])
                 for dy in usize(0)..<8 do
                     y_pos := py + dy
                     break when y_pos >= info.height
@@ -452,7 +452,7 @@ public decode: (data: []u8, pixels: []mut u8, stride: usize) -> none ! invalid |
                     src := dy * 8
                     for dx in usize(0)..<8 do
                         break when px + dx >= info.width
-                        pixels[row + dx] = y_buf[src + dx]
+                        pixels[row + dx] = y_buf[0][src + dx]
                     end for
                 end for
             else
@@ -463,8 +463,8 @@ public decode: (data: []u8, pixels: []mut u8, stride: usize) -> none ! invalid |
                         _ = bx
                         try expand(r, data, addr dc_tabs[scan_info.parts[0].dc_id],
                                    addr ac_tabs[scan_info.parts[0].ac_id], addr scan_info.parts[0].quant,
-                                   prior[0], block, y_buf[yb..<yb + 64])
-                        yb += 64
+                                   prior[0], block, y_buf[yb])
+                        inc yb
                     end for
                 end for
                 try expand(r, data, addr dc_tabs[scan_info.parts[1].dc_id],
@@ -475,7 +475,7 @@ public decode: (data: []u8, pixels: []mut u8, stride: usize) -> none ! invalid |
                            prior[2], block, cr_buf)
                 if py + height <= info.height and px + width <= info.width then
                     if across == 1 and down == 1 then
-                        write_mcu_444(addr y_buf, addr cb_buf, addr cr_buf, pixels, stride, px, py)
+                        write_mcu_444(addr y_buf[0], addr cb_buf, addr cr_buf, pixels, stride, px, py)
                     elsif across == 2 and down == 2 then
                         write_mcu_420(addr y_buf, addr cb_buf, addr cr_buf, pixels, stride, px, py)
                     else
