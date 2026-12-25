@@ -8,7 +8,7 @@ import core/sha2
 --  How far below the probe each entry's frames may reach. The paint
 --  covers it before each call, and a call that changes its lowest bytes
 --  fails the program rather than leaving its deepest frames unsearched.
-fixed if compiler.word_size == 64 then
+fixed if compiler.word_size == 64 or compiler.os <> freestanding then
     scan_depth: usize = 16384
     snapshot_size: usize = 16384
 else

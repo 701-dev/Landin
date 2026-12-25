@@ -113,6 +113,7 @@
     "assembly-operand-free",
     "assembly-operands",
     "assembly-saved-registers",
+    "compiler-half-conversion",
     "fixed-conditional-generic-runtime",
     "fused-spare-keeps-wide-vector",
     "hosted-assembly-reaches-no-evidence-entry",

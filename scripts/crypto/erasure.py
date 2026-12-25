@@ -972,7 +972,7 @@ SCANNER = """
 --  How far below the probe each entry's frames may reach. The paint
 --  covers it before each call, and a call that changes its lowest bytes
 --  fails the program rather than leaving its deepest frames unsearched.
-fixed if compiler.word_size == 64 then
+fixed if compiler.word_size == 64 or compiler.os <> freestanding then
     scan_depth: usize = {depth64}
     snapshot_size: usize = {depth64}
 else
