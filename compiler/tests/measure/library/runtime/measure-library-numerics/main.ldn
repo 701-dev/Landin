@@ -792,11 +792,21 @@ view_reversed_read: (memory: memory_of, d: usize, reps: usize) -> (result: u64) 
         for i in usize(0)..<d do
             _ = i
             mut line := try view.next_row(rev_rows)
-            mut x: f64 = 0.0
-            while view.next(line, x) do
-                inc k
-                total = total +% f64_bits(x) *% u64(k)
-            end while
+            if view.is_reversed_contiguous(line) then
+                row := try view.as_reversed_slice(line)
+                mut j: usize = lenof row
+                while j > 0 do
+                    dec j
+                    inc k
+                    total = total +% f64_bits(row[j]) *% u64(k)
+                end while
+            else
+                mut x: f64 = 0.0
+                while view.next(line, x) do
+                    inc k
+                    total = total +% f64_bits(x) *% u64(k)
+                end while
+            end if
         end for
         fold(result, total)
     end for

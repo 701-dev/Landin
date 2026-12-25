@@ -39,13 +39,21 @@ exercise: () -> (ok: bool) ! view.invalid =
     end
     return when not exhausted
 
-    -- Reversed negative-stride view: non-contiguous, incremental next matches get.
+    -- Reversed negative-stride view: non-contiguous forward, reverse-contiguous,
+    -- and incremental next matches get.
     back: [2]isize = [-4, -1]
     rev := try view.over(data[0..<12], 11, shape, back)
     mut rev_rows := view.rows(rev)
     for i in usize(0)..<3 do
         mut line := try view.next_row(rev_rows)
         return when view.is_contiguous(line)
+        return when not view.is_reversed_contiguous(line)
+        rslice := try view.as_reversed_slice(line)
+        return when lenof rslice <> 4
+        for j in usize(0)..<4 do
+            point: [2]usize = [i, j]
+            return when rslice[3 - j] <> try view.get(rev, point)
+        end for
         mut non_contig := false
         _ = view.as_slice(line) else begin
             non_contig = true

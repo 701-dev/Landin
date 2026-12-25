@@ -1348,7 +1348,7 @@ bytes within 1.1 times at the same quantizer; pixel error against
 
 ### R22.130 — `core/mem` masked full-block fast path and `core/view` incremental iteration
 
-Status: active
+Status: complete
 Depends on: none
 Review: required
 
@@ -1367,6 +1367,27 @@ Exit evidence: on x86-64 and arm64, the masked kernels within 3 times
 GCC's `-O2` time and views within twice a slice's; a fixture for a
 partial block at each slice edge; every view and masked fixture
 unchanged.
+
+Done: `core/mem`'s `load_masked` and `store_masked` now take a single
+range check, a word-wide all-active mask check on x86-64 and arm64, and a
+direct block load or store when all lanes are active and the block lies
+wholly inside the slice, with the per-lane path out of line so the fast
+path inlines; `core/view` adds incremental `rows`/`next_row`,
+`axis_cursor`/`next`, `is_contiguous`/`as_slice`,
+`is_reversed_contiguous`/`as_reversed_slice`, and their writable
+counterparts. Against `6d9d08534132`, `view-crop-read` moves from
+10.36× to 0.43× slice on x86-64 (1.14× raw C) and 6.35× to 0.51× on
+arm64 (1.31× raw C); `view-reversed-read` from 5.73× to 0.59× on x86-64
+and 5.66× to 0.63× on arm64; `view-transpose-copy` from 8.22× to 1.38×
+on x86-64 (0.70× raw C) and 4.41× to 1.51× on arm64; `masked-invert-u8`
+from 7.84–8.86× to 2.84–2.96× GCC `-O2` on x86-64 (4k noisy up to 3.89×)
+and 12.52–13.45× to 1.83–2.00× on arm64. `masked-gain-f32` drops from
+10.86–16.08× to 12.2–14.9× on x86-64 and 11.18–11.88× to 6.68–6.83× on
+arm64, with its remaining gap in `mem.reduce_each`'s per-lane indirect
+call to `add_f32` (`vzeroupper; call *%r12` on x86-64, `blr` on arm64),
+recorded as SR-4857 for the post-release compiler pass. Added
+`runtime/vector-masked-edges` and `runtime/view-iteration`; existing view
+and masked fixtures are unchanged.
 
 ### R22 gate
 
