@@ -327,6 +327,7 @@ package body Landin.IR.Hoisting is
                end if;
                case Code.Op is
                   when Complement | Logical_Not | Square_Root
+                     | Half_Conversion
                      | Wrapping_Multiply | Wrapping_Add | Wrapping_Subtract
                      | Bitwise_And | Bitwise_Xor | Bitwise_Or | Rotate_Left
                      | Multiply_High | Comparison_Kind | Choose | Bit_Cast

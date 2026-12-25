@@ -3631,3 +3631,26 @@ package's own options or an extra `--root` can leave out. A name in backticks
 without the brackets is shown as code and is not checked. Correct the name,
 import the module it is in, make the declaration public, or take away the
 brackets.
+
+### L0710
+
+`compiler.widen_half(word)` widens the bits of a binary16, a `u16`, to an
+`f32`, and `compiler.narrow_half(x)` rounds an `f32` or `f64` to them; each is
+the float unit's conversion instruction (D7981), and this target has none for
+this pair at the level compiled for. arm64 has both, from and to `f32` and
+`f64`; x86-64 has them for an `f32` from `x86-64-v3`, its default, and none for
+an `f64`, which would round twice through an `f32`; Cortex-M, RISC-V, Xtensa
+and WebAssembly have none. Store the value as `numeric/reduced`'s `f16`
+rather than a `u16` and call `reduced.widen` and `reduced.half` instead: they
+use the instruction where there is one and compute the same result where there
+is not, apart from which quiet NaN a NaN becomes, with one difference in what
+they accept: where `compiler.narrow_half` gives an infinity for a finite value
+past binary16's range, `reduced.half` refuses such a constant and stops the
+program at run time (D7679).
+
+```landin
+-- refine: --target=linux-x86-64
+narrow: (x: f64) -> (word: u16) =
+    word = compiler.narrow_half(x)
+end narrow
+```

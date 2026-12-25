@@ -8157,6 +8157,59 @@ package body Landin.Backend.X86_64 is
                      end if;
                   end;
 
+               when Landin.IR.Half_Conversion =>
+                  --  D7981: F16C's conversions, which take and give the
+                  --  binary16 in an XMM register.  Widening zero-extends
+                  --  the bits into %eax and moves them across; narrowing
+                  --  rounds to nearest even, whatever MXCSR says, and
+                  --  moves the bits back through %eax.  Neither reads
+                  --  memory: `vcvtph2ps` would read eight bytes of it.
+                  declare
+                     Source : constant String := Value_Operand (Operand (1));
+                     Into : constant String := Value_Operand (Value);
+                  begin
+                     if Landin.IR.Result_Of (Of_Unit, Item, Value)
+                       = Landin.Types.F32
+                     then
+                        if Source (Source'First) = '$' then
+                           Emit ("movl $"
+                                 & Unsigned_Image
+                                     (Landin.Targets.Byte_2, Source)
+                                 & ", %eax");
+                        else
+                           Emit ("movzwl " & Source & ", %eax");
+                        end if;
+                        Emit ("movd %eax, %xmm0");
+                        if Is_XMM (Into) then
+                           Emit ("vcvtph2ps %xmm0, " & Into);
+                        else
+                           Emit ("vcvtph2ps %xmm0, %xmm0");
+                           Emit (Float_Move (True, "%xmm0", Into));
+                        end if;
+                     else
+                        declare
+                           Single : constant Boolean :=
+                             Size_Of_Value (Operand (1))
+                               = Landin.Targets.Byte_4;
+                           Held : constant String :=
+                             (if Is_XMM (Source) then Source
+                              else "%xmm0");
+                        begin
+                           if not Single then
+                              raise Landin.Compiler_Defect with
+                                "an f64 narrowed to binary16 on x86-64";
+                           end if;
+                           if not Is_XMM (Source) then
+                              Emit (Float_Move (True, Source, "%xmm0"));
+                           end if;
+                           Emit ("vcvtps2ph $0, " & Held & ", %xmm0");
+                           Emit ("movd %xmm0, %eax");
+                           Emit (Move
+                             (Landin.Targets.Byte_2, "%ax", Into));
+                        end;
+                     end if;
+                  end;
+
                when Landin.IR.Bit_Cast =>
                   --  D5141: the same bits in the other bank.  `movd` and
                   --  `movq` move them between an XMM register and a
@@ -11729,6 +11782,7 @@ package body Landin.Backend.X86_64 is
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
                         | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                        | Landin.IR.Half_Conversion
                         | Landin.IR.Fused_Multiply_Add
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address

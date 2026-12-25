@@ -1,0 +1,9 @@
+class: negative
+summary: D7981 x86-64's F16C has no conversion from f64 to binary16, so compiler.narrow_half of an f64 is refused there, the refusal naming numeric/reduced's half, which rounds once on every target
+program: main.ldn
+root: ../../../../..
+args: --target=linux-x86-64
+expect: expected.txt
+codes: L0710
+constructs: 1560
+targets: linux-x86-64

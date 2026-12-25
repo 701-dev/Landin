@@ -156,6 +156,7 @@ L0697  Live     D2175: an atom set names one member twice
 L0698  Live     D3195: compiler.square_root of a width the target's float unit has no square root for
 L0699  Live     D4218: compiler.name or compiler.summary of an operand that holds no atom and names no declaration
 L0700  Live     D5140: compiler.fused_multiply_add of a width the target's float unit has no fused multiply-add for at the level
+L0710  Live     D7981: compiler.widen_half or compiler.narrow_half of a pair the target's float unit has no conversion instruction for at the level
 L0701  Live     D6363: a test file's routine named test_NAME that does not take one inout test.case and return nothing
 L0702  Live     D6369: a landin.package line the manifest's form does not admit
 L0703  Live     D6372: a needs line that reaches no package, or a package name two directories or versions claim

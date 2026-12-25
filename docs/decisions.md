@@ -53,6 +53,7 @@ kernel has.
 | [D7659](decisions/D7659.md) | Wide integers use the ordinary integer rules and internal calls |
 | [D7679](decisions/D7679.md) | Reduced precision is a storage choice |
 | [D7759](decisions/D7759.md) | A fixed scale is a library type parameter |
+| [D7982](decisions/D7982.md) | A widened NaN is the float unit's where it converts |
 
 ## OPERATORS, CONVERSIONS AND TRAPS
 
@@ -1215,6 +1216,7 @@ contract an optimization has to keep.
 | [D7881](decisions/D7881.md) | x86-64 reuses a high product's low half only for operands in registers |
 | [D7882](decisions/D7882.md) | A zero factor or mask is the result, and a full mask keeps its operand |
 | [D7883](decisions/D7883.md) | A 128-bit product's low word is one multiply, and a wide shift by a constant moves words |
+| [D7981](decisions/D7981.md) | `compiler.widen_half` and `compiler.narrow_half` are the float unit's binary16 conversions |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

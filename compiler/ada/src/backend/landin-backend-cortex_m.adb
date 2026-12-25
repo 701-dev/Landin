@@ -7397,6 +7397,10 @@ package body Landin.Backend.Cortex_M is
                   --  Float_Instruction took that.
                   raise Compiler_Defect
                     with "a square root without the float unit's";
+               when Landin.IR.Half_Conversion =>
+                  --  D7981: checking refuses the builtins on Cortex-M.
+                  raise Compiler_Defect
+                    with "a binary16 conversion on Cortex-M";
                when Landin.IR.Fused_Multiply_Add =>
                   raise Compiler_Defect
                     with "a fused multiply-add without the float unit's";
@@ -11514,6 +11518,7 @@ package body Landin.Backend.Cortex_M is
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
                         | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                        | Landin.IR.Half_Conversion
                         | Landin.IR.Fused_Multiply_Add
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address

@@ -2527,6 +2527,25 @@ package body Landin.Diagnostics.Explanations is
                & " and computes the same correctly rounded result where th"
                & "ere is not. Otherwise, compile for a target and level wh"
                & "ose float unit has the instruction.",
+            when Catalogue.Half_Conversion_Unavailable =>
+               "`compiler.widen_half(word)` widens the bits of a binary1"
+               & "6, a `u16`, to an `f32`, and `compiler.narrow_half(x)` r"
+               & "ounds an `f32` or `f64` to them; each is the float unit'"
+               & "s conversion instruction (D7981), and this target has no"
+               & "ne for this pair at the level compiled for. arm64 has bo"
+               & "th, from and to `f32` and `f64`; x86-64 has them for an "
+               & "`f32` from `x86-64-v3`, its default, and none for an `f6"
+               & "4`, which would round twice through an `f32`; Cortex-M, "
+               & "RISC-V, Xtensa and WebAssembly have none. Store the valu"
+               & "e as `numeric/reduced`'s `f16` rather than a `u16` and c"
+               & "all `reduced.widen` and `reduced.half` instead: they use"
+               & " the instruction where there is one and compute the same"
+               & " result where there is not, apart from which quiet NaN a"
+               & " NaN becomes, with one difference in what they accept: w"
+               & "here `compiler.narrow_half` gives an infinity for a fini"
+               & "te value past binary16's range, `reduced.half` refuses s"
+               & "uch a constant and stops the program at run time (D7679)"
+               & ".",
             when Catalogue.Test_Shape =>
                "`refine test` runs every routine of a module's `*_test.l"
                & "dn` files whose name begins `test_`, and calls each with"
@@ -3895,6 +3914,15 @@ package body Landin.Diagnostics.Explanations is
                & LF
                & "end fused"
                & LF,
+            when Catalogue.Half_Conversion_Unavailable =>
+               "-- refine: --target=linux-x86-64"
+               & LF
+               & "narrow: (x: f64) -> (word: u16) ="
+               & LF
+               & "    word = compiler.narrow_half(x)"
+               & LF
+               & "end narrow"
+               & LF,
             when Catalogue.Test_Shape =>
                "",
             when Catalogue.Manifest_Invalid =>
@@ -4790,6 +4818,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Declaration_Text_Operand =>
                "",
             when Catalogue.Fused_Multiply_Add_Unavailable =>
+               "",
+            when Catalogue.Half_Conversion_Unavailable =>
                "",
             when Catalogue.Test_Shape =>
                "",
