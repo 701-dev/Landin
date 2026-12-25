@@ -18,7 +18,7 @@
    "instructions": 143145013
   },
   "rv64gc/none-all/library-crypto": {
-   "instructions": 1979467338
+   "instructions": 1933644092
   },
   "rv64gc/none-all/library-data": {
    "instructions": 160395034
@@ -75,7 +75,7 @@
    "instructions": 143116253
   },
   "rv64gc/none-auto/library-crypto": {
-   "instructions": 1979467338
+   "instructions": 1933644092
   },
   "rv64gc/none-auto/library-data": {
    "instructions": 160902133
@@ -132,7 +132,7 @@
    "instructions": 144193939
   },
   "rv64gc/none-off/library-crypto": {
-   "instructions": 1979468094
+   "instructions": 1933644848
   },
   "rv64gc/none-off/library-data": {
    "instructions": 161048575
@@ -189,7 +189,7 @@
    "instructions": 68329745
   },
   "rv64gc/size-all/library-crypto": {
-   "instructions": 114365481
+   "instructions": 89899014
   },
   "rv64gc/size-all/library-data": {
    "instructions": 57859620
@@ -246,7 +246,7 @@
    "instructions": 68331367
   },
   "rv64gc/size-auto/library-crypto": {
-   "instructions": 114365481
+   "instructions": 89899014
   },
   "rv64gc/size-auto/library-data": {
    "instructions": 58807725
@@ -303,7 +303,7 @@
    "instructions": 73133192
   },
   "rv64gc/size-off/library-crypto": {
-   "instructions": 114366450
+   "instructions": 89899983
   },
   "rv64gc/size-off/library-data": {
    "instructions": 59027915
@@ -360,7 +360,7 @@
    "instructions": 30260100
   },
   "rv64gc/speed-all/library-crypto": {
-   "instructions": 98750968
+   "instructions": 79763735
   },
   "rv64gc/speed-all/library-data": {
    "instructions": 33872373
@@ -417,7 +417,7 @@
    "instructions": 30260100
   },
   "rv64gc/speed-auto/library-crypto": {
-   "instructions": 98750968
+   "instructions": 79763735
   },
   "rv64gc/speed-auto/library-data": {
    "instructions": 33872373
@@ -474,7 +474,7 @@
    "instructions": 39251289
   },
   "rv64gc/speed-off/library-crypto": {
-   "instructions": 98764521
+   "instructions": 79777288
   },
   "rv64gc/speed-off/library-data": {
    "instructions": 36995034
@@ -531,7 +531,7 @@
    "instructions": 142862059
   },
   "rv64gc_xtheadba/none-all/library-crypto": {
-   "instructions": 1975302767
+   "instructions": 1931842218
   },
   "rv64gc_xtheadba/none-all/library-data": {
    "instructions": 160115229
@@ -588,7 +588,7 @@
    "instructions": 142833299
   },
   "rv64gc_xtheadba/none-auto/library-crypto": {
-   "instructions": 1975302767
+   "instructions": 1931842218
   },
   "rv64gc_xtheadba/none-auto/library-data": {
    "instructions": 160622328
@@ -645,7 +645,7 @@
    "instructions": 143910985
   },
   "rv64gc_xtheadba/none-off/library-crypto": {
-   "instructions": 1975303523
+   "instructions": 1931842974
   },
   "rv64gc_xtheadba/none-off/library-data": {
    "instructions": 160768770
@@ -702,7 +702,7 @@
    "instructions": 68046791
   },
   "rv64gc_xtheadba/size-all/library-crypto": {
-   "instructions": 110309142
+   "instructions": 88202492
   },
   "rv64gc_xtheadba/size-all/library-data": {
    "instructions": 57579831
@@ -759,7 +759,7 @@
    "instructions": 68048413
   },
   "rv64gc_xtheadba/size-auto/library-crypto": {
-   "instructions": 110309142
+   "instructions": 88202492
   },
   "rv64gc_xtheadba/size-auto/library-data": {
    "instructions": 58527936
@@ -816,7 +816,7 @@
    "instructions": 72850238
   },
   "rv64gc_xtheadba/size-off/library-crypto": {
-   "instructions": 110310111
+   "instructions": 88203461
   },
   "rv64gc_xtheadba/size-off/library-data": {
    "instructions": 58748126
@@ -873,7 +873,7 @@
    "instructions": 29977346
   },
   "rv64gc_xtheadba/speed-all/library-crypto": {
-   "instructions": 94694629
+   "instructions": 78067213
   },
   "rv64gc_xtheadba/speed-all/library-data": {
    "instructions": 33627418
@@ -930,7 +930,7 @@
    "instructions": 29977346
   },
   "rv64gc_xtheadba/speed-auto/library-crypto": {
-   "instructions": 94694629
+   "instructions": 78067213
   },
   "rv64gc_xtheadba/speed-auto/library-data": {
    "instructions": 33627418
@@ -987,7 +987,7 @@
    "instructions": 38968535
   },
   "rv64gc_xtheadba/speed-off/library-crypto": {
-   "instructions": 94708182
+   "instructions": 78080766
   },
   "rv64gc_xtheadba/speed-off/library-data": {
    "instructions": 36750079
@@ -1044,7 +1044,7 @@
    "instructions": 142862431
   },
   "rv64gc_zba/none-all/library-crypto": {
-   "instructions": 1975303139
+   "instructions": 1931842590
   },
   "rv64gc_zba/none-all/library-data": {
    "instructions": 160115601
@@ -1101,7 +1101,7 @@
    "instructions": 142833671
   },
   "rv64gc_zba/none-auto/library-crypto": {
-   "instructions": 1975303139
+   "instructions": 1931842590
   },
   "rv64gc_zba/none-auto/library-data": {
    "instructions": 160622700
@@ -1158,7 +1158,7 @@
    "instructions": 143911357
   },
   "rv64gc_zba/none-off/library-crypto": {
-   "instructions": 1975303895
+   "instructions": 1931843346
   },
   "rv64gc_zba/none-off/library-data": {
    "instructions": 160769142
@@ -1215,7 +1215,7 @@
    "instructions": 68047032
   },
   "rv64gc_zba/size-all/library-crypto": {
-   "instructions": 110309383
+   "instructions": 88202733
   },
   "rv64gc_zba/size-all/library-data": {
    "instructions": 57580072
@@ -1272,7 +1272,7 @@
    "instructions": 68048654
   },
   "rv64gc_zba/size-auto/library-crypto": {
-   "instructions": 110309383
+   "instructions": 88202733
   },
   "rv64gc_zba/size-auto/library-data": {
    "instructions": 58528177
@@ -1329,7 +1329,7 @@
    "instructions": 72850479
   },
   "rv64gc_zba/size-off/library-crypto": {
-   "instructions": 110310352
+   "instructions": 88203702
   },
   "rv64gc_zba/size-off/library-data": {
    "instructions": 58748367
@@ -1386,7 +1386,7 @@
    "instructions": 29977610
   },
   "rv64gc_zba/speed-all/library-crypto": {
-   "instructions": 94694893
+   "instructions": 78067477
   },
   "rv64gc_zba/speed-all/library-data": {
    "instructions": 33627682
@@ -1443,7 +1443,7 @@
    "instructions": 29977610
   },
   "rv64gc_zba/speed-auto/library-crypto": {
-   "instructions": 94694893
+   "instructions": 78067477
   },
   "rv64gc_zba/speed-auto/library-data": {
    "instructions": 33627682
@@ -1500,7 +1500,7 @@
    "instructions": 38968799
   },
   "rv64gc_zba/speed-off/library-crypto": {
-   "instructions": 94708446
+   "instructions": 78081030
   },
   "rv64gc_zba/speed-off/library-data": {
    "instructions": 36750343
@@ -1557,7 +1557,7 @@
    "instructions": 142862431
   },
   "rv64gc_zba_xtheadba/none-all/library-crypto": {
-   "instructions": 1975303139
+   "instructions": 1931842590
   },
   "rv64gc_zba_xtheadba/none-all/library-data": {
    "instructions": 160115601
@@ -1614,7 +1614,7 @@
    "instructions": 142833671
   },
   "rv64gc_zba_xtheadba/none-auto/library-crypto": {
-   "instructions": 1975303139
+   "instructions": 1931842590
   },
   "rv64gc_zba_xtheadba/none-auto/library-data": {
    "instructions": 160622700
@@ -1671,7 +1671,7 @@
    "instructions": 143911357
   },
   "rv64gc_zba_xtheadba/none-off/library-crypto": {
-   "instructions": 1975303895
+   "instructions": 1931843346
   },
   "rv64gc_zba_xtheadba/none-off/library-data": {
    "instructions": 160769142
@@ -1728,7 +1728,7 @@
    "instructions": 68047032
   },
   "rv64gc_zba_xtheadba/size-all/library-crypto": {
-   "instructions": 110309383
+   "instructions": 88202733
   },
   "rv64gc_zba_xtheadba/size-all/library-data": {
    "instructions": 57580072
@@ -1785,7 +1785,7 @@
    "instructions": 68048654
   },
   "rv64gc_zba_xtheadba/size-auto/library-crypto": {
-   "instructions": 110309383
+   "instructions": 88202733
   },
   "rv64gc_zba_xtheadba/size-auto/library-data": {
    "instructions": 58528177
@@ -1842,7 +1842,7 @@
    "instructions": 72850479
   },
   "rv64gc_zba_xtheadba/size-off/library-crypto": {
-   "instructions": 110310352
+   "instructions": 88203702
   },
   "rv64gc_zba_xtheadba/size-off/library-data": {
    "instructions": 58748367
@@ -1899,7 +1899,7 @@
    "instructions": 29977610
   },
   "rv64gc_zba_xtheadba/speed-all/library-crypto": {
-   "instructions": 94694893
+   "instructions": 78067477
   },
   "rv64gc_zba_xtheadba/speed-all/library-data": {
    "instructions": 33627682
@@ -1956,7 +1956,7 @@
    "instructions": 29977610
   },
   "rv64gc_zba_xtheadba/speed-auto/library-crypto": {
-   "instructions": 94694893
+   "instructions": 78067477
   },
   "rv64gc_zba_xtheadba/speed-auto/library-data": {
    "instructions": 33627682
@@ -2013,7 +2013,7 @@
    "instructions": 38968799
   },
   "rv64gc_zba_xtheadba/speed-off/library-crypto": {
-   "instructions": 94708446
+   "instructions": 78081030
   },
   "rv64gc_zba_xtheadba/speed-off/library-data": {
    "instructions": 36750343
@@ -2070,7 +2070,7 @@
    "instructions": 143145382
   },
   "rv64gc_zkn/none-all/library-crypto": {
-   "instructions": 1955164437
+   "instructions": 1909341191
   },
   "rv64gc_zkn/none-all/library-data": {
    "instructions": 160395403
@@ -2127,7 +2127,7 @@
    "instructions": 143116622
   },
   "rv64gc_zkn/none-auto/library-crypto": {
-   "instructions": 1955164437
+   "instructions": 1909341191
   },
   "rv64gc_zkn/none-auto/library-data": {
    "instructions": 160902502
@@ -2184,7 +2184,7 @@
    "instructions": 144194308
   },
   "rv64gc_zkn/none-off/library-crypto": {
-   "instructions": 1955165193
+   "instructions": 1909341947
   },
   "rv64gc_zkn/none-off/library-data": {
    "instructions": 161048944
@@ -2241,7 +2241,7 @@
    "instructions": 68329988
   },
   "rv64gc_zkn/size-all/library-crypto": {
-   "instructions": 116041974
+   "instructions": 91575507
   },
   "rv64gc_zkn/size-all/library-data": {
    "instructions": 55842399
@@ -2298,7 +2298,7 @@
    "instructions": 68331610
   },
   "rv64gc_zkn/size-auto/library-crypto": {
-   "instructions": 116041974
+   "instructions": 91575507
   },
   "rv64gc_zkn/size-auto/library-data": {
    "instructions": 56790504
@@ -2355,7 +2355,7 @@
    "instructions": 73133435
   },
   "rv64gc_zkn/size-off/library-crypto": {
-   "instructions": 116042943
+   "instructions": 91576476
   },
   "rv64gc_zkn/size-off/library-data": {
    "instructions": 57010694
@@ -2412,7 +2412,7 @@
    "instructions": 30260366
   },
   "rv64gc_zkn/speed-all/library-crypto": {
-   "instructions": 100836316
+   "instructions": 81849083
   },
   "rv64gc_zkn/speed-all/library-data": {
    "instructions": 32433882
@@ -2469,7 +2469,7 @@
    "instructions": 30260366
   },
   "rv64gc_zkn/speed-auto/library-crypto": {
-   "instructions": 100836316
+   "instructions": 81849083
   },
   "rv64gc_zkn/speed-auto/library-data": {
    "instructions": 32433882
@@ -2526,7 +2526,7 @@
    "instructions": 39251555
   },
   "rv64gc_zkn/speed-off/library-crypto": {
-   "instructions": 100849869
+   "instructions": 81862636
   },
   "rv64gc_zkn/speed-off/library-data": {
    "instructions": 35566263
@@ -2583,7 +2583,7 @@
    "instructions": 143146208
   },
   "rv64gcv_zvkn/none-all/library-crypto": {
-   "instructions": 1954982378
+   "instructions": 1909159132
   },
   "rv64gcv_zvkn/none-all/library-data": {
    "instructions": 160396229
@@ -2640,7 +2640,7 @@
    "instructions": 143117448
   },
   "rv64gcv_zvkn/none-auto/library-crypto": {
-   "instructions": 1954982378
+   "instructions": 1909159132
   },
   "rv64gcv_zvkn/none-auto/library-data": {
    "instructions": 160903328
@@ -2697,7 +2697,7 @@
    "instructions": 144195134
   },
   "rv64gcv_zvkn/none-off/library-crypto": {
-   "instructions": 1954983134
+   "instructions": 1909159888
   },
   "rv64gcv_zvkn/none-off/library-data": {
    "instructions": 161049770
@@ -2754,7 +2754,7 @@
    "instructions": 68330270
   },
   "rv64gcv_zvkn/size-all/library-crypto": {
-   "instructions": 112852721
+   "instructions": 88386254
   },
   "rv64gcv_zvkn/size-all/library-data": {
    "instructions": 57860145
@@ -2811,7 +2811,7 @@
    "instructions": 68331892
   },
   "rv64gcv_zvkn/size-auto/library-crypto": {
-   "instructions": 112852721
+   "instructions": 88386254
   },
   "rv64gcv_zvkn/size-auto/library-data": {
    "instructions": 58808250
@@ -2868,7 +2868,7 @@
    "instructions": 73133717
   },
   "rv64gcv_zvkn/size-off/library-crypto": {
-   "instructions": 112853690
+   "instructions": 88387223
   },
   "rv64gcv_zvkn/size-off/library-data": {
    "instructions": 59028440
@@ -2925,7 +2925,7 @@
    "instructions": 30260636
   },
   "rv64gcv_zvkn/speed-all/library-crypto": {
-   "instructions": 97300475
+   "instructions": 78313242
   },
   "rv64gcv_zvkn/speed-all/library-data": {
    "instructions": 33872909
@@ -2982,7 +2982,7 @@
    "instructions": 30260636
   },
   "rv64gcv_zvkn/speed-auto/library-crypto": {
-   "instructions": 97300475
+   "instructions": 78313242
   },
   "rv64gcv_zvkn/speed-auto/library-data": {
    "instructions": 33872909
@@ -3039,7 +3039,7 @@
    "instructions": 39251825
   },
   "rv64gcv_zvkn/speed-off/library-crypto": {
-   "instructions": 97314028
+   "instructions": 78326795
   },
   "rv64gcv_zvkn/speed-off/library-data": {
    "instructions": 36995570

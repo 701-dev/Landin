@@ -60,11 +60,11 @@
   },
   "armv8-a/none-all/library-crypto": {
    "sections": {
-    ".text": 1492576,
-    ".rdata": 12992,
+    ".text": 1467908,
+    ".rdata": 13028,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 3464,
+    ".pdata": 3488,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -300,11 +300,11 @@
   },
   "armv8-a/none-auto/library-crypto": {
    "sections": {
-    ".text": 1492576,
-    ".rdata": 12992,
+    ".text": 1467908,
+    ".rdata": 13028,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 3464,
+    ".pdata": 3488,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -540,11 +540,11 @@
   },
   "armv8-a/none-off/library-crypto": {
    "sections": {
-    ".text": 1493712,
-    ".rdata": 12992,
+    ".text": 1469044,
+    ".rdata": 13028,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 3464,
+    ".pdata": 3488,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -780,11 +780,11 @@
   },
   "armv8-a/size-all/library-crypto": {
    "sections": {
-    ".text": 261428,
-    ".rdata": 12864,
+    ".text": 255096,
+    ".rdata": 12900,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 3464,
+    ".pdata": 3488,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -1020,11 +1020,11 @@
   },
   "armv8-a/size-auto/library-crypto": {
    "sections": {
-    ".text": 261428,
-    ".rdata": 12864,
+    ".text": 255096,
+    ".rdata": 12900,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 3464,
+    ".pdata": 3488,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -1260,11 +1260,11 @@
   },
   "armv8-a/size-off/library-crypto": {
    "sections": {
-    ".text": 262076,
-    ".rdata": 12864,
+    ".text": 255744,
+    ".rdata": 12900,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 3464,
+    ".pdata": 3488,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -1500,11 +1500,11 @@
   },
   "armv8-a/speed-all/library-crypto": {
    "sections": {
-    ".text": 307816,
-    ".rdata": 12864,
+    ".text": 302432,
+    ".rdata": 12900,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 3464,
+    ".pdata": 3488,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -1740,11 +1740,11 @@
   },
   "armv8-a/speed-auto/library-crypto": {
    "sections": {
-    ".text": 307816,
-    ".rdata": 12864,
+    ".text": 302432,
+    ".rdata": 12900,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 3464,
+    ".pdata": 3488,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -1980,11 +1980,11 @@
   },
   "armv8-a/speed-off/library-crypto": {
    "sections": {
-    ".text": 306428,
-    ".rdata": 12864,
+    ".text": 301044,
+    ".rdata": 12900,
     ".buildid": 81,
     ".data": 748,
-    ".pdata": 3464,
+    ".pdata": 3488,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -2220,11 +2220,11 @@
   },
   "armv8.1-a/none-all/library-crypto": {
    "sections": {
-    ".text": 1496788,
-    ".rdata": 13284,
+    ".text": 1472120,
+    ".rdata": 13320,
     ".buildid": 81,
     ".data": 764,
-    ".pdata": 3512,
+    ".pdata": 3536,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -2460,11 +2460,11 @@
   },
   "armv8.1-a/none-auto/library-crypto": {
    "sections": {
-    ".text": 1496788,
-    ".rdata": 13284,
+    ".text": 1472120,
+    ".rdata": 13320,
     ".buildid": 81,
     ".data": 764,
-    ".pdata": 3512,
+    ".pdata": 3536,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -2700,11 +2700,11 @@
   },
   "armv8.1-a/none-off/library-crypto": {
    "sections": {
-    ".text": 1497924,
-    ".rdata": 13284,
+    ".text": 1473256,
+    ".rdata": 13320,
     ".buildid": 81,
     ".data": 764,
-    ".pdata": 3512,
+    ".pdata": 3536,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -2940,11 +2940,11 @@
   },
   "armv8.1-a/size-all/library-crypto": {
    "sections": {
-    ".text": 262832,
-    ".rdata": 13156,
+    ".text": 256500,
+    ".rdata": 13192,
     ".buildid": 81,
     ".data": 764,
-    ".pdata": 3512,
+    ".pdata": 3536,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -3180,11 +3180,11 @@
   },
   "armv8.1-a/size-auto/library-crypto": {
    "sections": {
-    ".text": 262832,
-    ".rdata": 13156,
+    ".text": 256500,
+    ".rdata": 13192,
     ".buildid": 81,
     ".data": 764,
-    ".pdata": 3512,
+    ".pdata": 3536,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -3420,11 +3420,11 @@
   },
   "armv8.1-a/size-off/library-crypto": {
    "sections": {
-    ".text": 263480,
-    ".rdata": 13156,
+    ".text": 257148,
+    ".rdata": 13192,
     ".buildid": 81,
     ".data": 764,
-    ".pdata": 3512,
+    ".pdata": 3536,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -3660,11 +3660,11 @@
   },
   "armv8.1-a/speed-all/library-crypto": {
    "sections": {
-    ".text": 309076,
-    ".rdata": 13156,
+    ".text": 303692,
+    ".rdata": 13192,
     ".buildid": 81,
     ".data": 764,
-    ".pdata": 3512,
+    ".pdata": 3536,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -3900,11 +3900,11 @@
   },
   "armv8.1-a/speed-auto/library-crypto": {
    "sections": {
-    ".text": 309076,
-    ".rdata": 13156,
+    ".text": 303692,
+    ".rdata": 13192,
     ".buildid": 81,
     ".data": 764,
-    ".pdata": 3512,
+    ".pdata": 3536,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -4140,11 +4140,11 @@
   },
   "armv8.1-a/speed-off/library-crypto": {
    "sections": {
-    ".text": 307940,
-    ".rdata": 13156,
+    ".text": 302556,
+    ".rdata": 13192,
     ".buildid": 81,
     ".data": 764,
-    ".pdata": 3512,
+    ".pdata": 3536,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132

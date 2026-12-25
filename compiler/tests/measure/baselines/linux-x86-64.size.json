@@ -60,7 +60,7 @@
   "x86-64-v1/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 844320,
+    ".text": 827888,
     ".rodata": 7358,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -299,7 +299,7 @@
   "x86-64-v1/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 844320,
+    ".text": 827888,
     ".rodata": 7358,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -539,7 +539,7 @@
   "x86-64-v1/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 845750,
+    ".text": 829318,
     ".rodata": 7358,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -778,7 +778,7 @@
   "x86-64-v1/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 213586,
+    ".text": 207775,
     ".rodata": 6842,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1017,7 +1017,7 @@
   "x86-64-v1/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 213586,
+    ".text": 207775,
     ".rodata": 6842,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1257,7 +1257,7 @@
   "x86-64-v1/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 214556,
+    ".text": 208745,
     ".rodata": 6842,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1496,7 +1496,7 @@
   "x86-64-v1/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 272788,
+    ".text": 265428,
     ".rodata": 6842,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1735,7 +1735,7 @@
   "x86-64-v1/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 272788,
+    ".text": 265428,
     ".rodata": 6842,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1975,7 +1975,7 @@
   "x86-64-v1/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 275362,
+    ".text": 268002,
     ".rodata": 6842,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -2214,7 +2214,7 @@
   "x86-64-v2/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 848716,
+    ".text": 832284,
     ".rodata": 7526,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2453,7 +2453,7 @@
   "x86-64-v2/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 848716,
+    ".text": 832284,
     ".rodata": 7526,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2693,7 +2693,7 @@
   "x86-64-v2/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 850146,
+    ".text": 833714,
     ".rodata": 7526,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2932,7 +2932,7 @@
   "x86-64-v2/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 215249,
+    ".text": 209438,
     ".rodata": 7002,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3171,7 +3171,7 @@
   "x86-64-v2/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 215249,
+    ".text": 209438,
     ".rodata": 7002,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3411,7 +3411,7 @@
   "x86-64-v2/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 216219,
+    ".text": 210408,
     ".rodata": 7002,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3650,7 +3650,7 @@
   "x86-64-v2/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 275540,
+    ".text": 268180,
     ".rodata": 7002,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3889,7 +3889,7 @@
   "x86-64-v2/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 275540,
+    ".text": 268180,
     ".rodata": 7002,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4129,7 +4129,7 @@
   "x86-64-v2/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 278114,
+    ".text": 270754,
     ".rodata": 7002,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4368,7 +4368,7 @@
   "x86-64-v3-crypto/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 795089,
+    ".text": 778661,
     ".rodata": 7614,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4607,7 +4607,7 @@
   "x86-64-v3-crypto/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 795089,
+    ".text": 778661,
     ".rodata": 7614,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4847,7 +4847,7 @@
   "x86-64-v3-crypto/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 796519,
+    ".text": 780091,
     ".rodata": 7614,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5086,7 +5086,7 @@
   "x86-64-v3-crypto/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 212551,
+    ".text": 206755,
     ".rodata": 7086,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5325,7 +5325,7 @@
   "x86-64-v3-crypto/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 212551,
+    ".text": 206755,
     ".rodata": 7086,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5565,7 +5565,7 @@
   "x86-64-v3-crypto/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 213521,
+    ".text": 207725,
     ".rodata": 7086,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5804,7 +5804,7 @@
   "x86-64-v3-crypto/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 273108,
+    ".text": 265876,
     ".rodata": 7086,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6043,7 +6043,7 @@
   "x86-64-v3-crypto/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 273108,
+    ".text": 265876,
     ".rodata": 7086,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6283,7 +6283,7 @@
   "x86-64-v3-crypto/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 275682,
+    ".text": 268450,
     ".rodata": 7086,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6522,7 +6522,7 @@
   "x86-64-v3/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 849193,
+    ".text": 832765,
     ".rodata": 7586,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6761,7 +6761,7 @@
   "x86-64-v3/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 849193,
+    ".text": 832765,
     ".rodata": 7586,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7001,7 +7001,7 @@
   "x86-64-v3/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 850623,
+    ".text": 834195,
     ".rodata": 7586,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7240,7 +7240,7 @@
   "x86-64-v3/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 216480,
+    ".text": 210684,
     ".rodata": 7058,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7479,7 +7479,7 @@
   "x86-64-v3/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 216480,
+    ".text": 210684,
     ".rodata": 7058,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7719,7 +7719,7 @@
   "x86-64-v3/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 217450,
+    ".text": 211654,
     ".rodata": 7058,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7958,7 +7958,7 @@
   "x86-64-v3/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 277076,
+    ".text": 269844,
     ".rodata": 7058,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -8197,7 +8197,7 @@
   "x86-64-v3/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 277076,
+    ".text": 269844,
     ".rodata": 7058,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -8437,7 +8437,7 @@
   "x86-64-v3/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 279650,
+    ".text": 272418,
     ".rodata": 7058,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -8676,7 +8676,7 @@
   "x86-64-v4/none-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 850601,
+    ".text": 834173,
     ".rodata": 7642,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -8915,7 +8915,7 @@
   "x86-64-v4/none-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 850601,
+    ".text": 834173,
     ".rodata": 7642,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -9155,7 +9155,7 @@
   "x86-64-v4/none-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 852031,
+    ".text": 835603,
     ".rodata": 7642,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -9394,7 +9394,7 @@
   "x86-64-v4/size-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 216862,
+    ".text": 211066,
     ".rodata": 7114,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -9633,7 +9633,7 @@
   "x86-64-v4/size-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 216862,
+    ".text": 211066,
     ".rodata": 7114,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -9873,7 +9873,7 @@
   "x86-64-v4/size-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 217832,
+    ".text": 212036,
     ".rodata": 7114,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -10112,7 +10112,7 @@
   "x86-64-v4/speed-all/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 277588,
+    ".text": 270356,
     ".rodata": 7114,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -10351,7 +10351,7 @@
   "x86-64-v4/speed-auto/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 277588,
+    ".text": 270356,
     ".rodata": 7114,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -10591,7 +10591,7 @@
   "x86-64-v4/speed-off/library-crypto": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 280162,
+    ".text": 272930,
     ".rodata": 7114,
     ".note.gnu.property": 64,
     ".tbss": 4,
