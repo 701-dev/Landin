@@ -863,6 +863,11 @@ def curve_families():
     ed_names = ("expanded seed", "seed digest words", "nonce digest", "nonce digest words",
                 "nonce")
     imports = ["core/curve25519"]
+    #  The unoptimized curve images outgrow 32 KiB on the firmware lanes,
+    #  so the fixtures name only the hosted targets, as the corpus rows
+    #  with a profile limit do; the firmware lanes still run them at
+    #  size and speed.
+    hosted = tuple(t for t in TARGETS if t not in ("cortex-m0", "rv32", "xtensa"))
     return [
         Family("x25519", "X25519", [
             Entry("x25519 with the base point", """    base[0] = 9
@@ -874,19 +879,19 @@ def curve_families():
 """, x + [("shared secret", shared)], None, xdecl + (literal("peer", public),), imports),
             Entry("x25519 refusing a zero exchange", """    ok := curve25519.x25519(scalar, zero, output[0..<32])
     wrong = wrong or ok
-""", x, None, xdecl + ("mut zero: [32]u8 = zeroed\n",), imports)], depth32=3712, depth64=32768),
+""", x, None, xdecl + ("mut zero: [32]u8 = zeroed\n",), imports)], depth32=3712, depth64=32768,
+            targets=hosted),
         Family("ed25519-public", "Ed25519 public keys", [
             Entry("curve25519.ed_public", """    curve25519.ed_public(seed, output[0..<32])
 """, [("seed", seed)] + list(zip(ed_names, ed_secrets(seed, None))), None,
-                  (literal("seed", seed), out), ["core/curve25519"])], depth32=3712, depth64=32768),
+                  (literal("seed", seed), out), ["core/curve25519"])], depth32=3712, depth64=32768,
+            targets=hosted),
         Family("ed25519-sign", "Ed25519 signing", [
             Entry("curve25519.ed_sign", """    curve25519.ed_sign(seed, message, output)
 """, [("seed", seed)] + list(zip(ed_names, ed_secrets(seed, message))), None,
                   (literal("seed", seed), literal("message", message), out),
                   ["core/curve25519"])], depth32=3712, depth64=32768,
-            #  RV32's none/off image outgrows 32 KiB, a lane limit on both
-            #  RV32 lanes (D698), which still run the other profiles.
-            targets=tuple(t for t in TARGETS if t != "rv32")),
+            targets=hosted),
     ]
 
 

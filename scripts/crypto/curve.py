@@ -246,9 +246,10 @@ def wycheproof(candidate, directory):
           f"{zero} zero results refused")
     x25519 = sum(counts.values()), zero
 
-    # Of the 29 acceptable cases only these seven satisfy the uncofactored
-    # equation with full SHA-512 challenge and neither A nor R of small order.
-    mixed = {161, 162, 165, 172, 175, 176, 177}
+    # Of the 29 acceptable cases the 21 under a mixed-order key satisfy
+    # the cofactorless equation with the challenge reduced modulo L
+    # (D7942); the eight under a small-order key are refused.
+    mixed = set(range(160, 181))
     counts.clear()
     accepted = 0
     for group, test in cases(directory, "ed25519_test.json"):

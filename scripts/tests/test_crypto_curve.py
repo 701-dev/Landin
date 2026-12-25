@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.crypto import curve, field
+from scripts.crypto import curve, field, field_text
 
 
 class FieldTests(unittest.TestCase):
@@ -23,6 +23,16 @@ class FieldTests(unittest.TestCase):
                 field.constants(source)
             source.write_text(text.replace("fold +% 19", "fold +% 18"))
             self.assertEqual(field.constants(source)["test"], 18)
+
+    def test_generated_blocks(self):
+        # The source holds exactly the generator's blocks, and a changed
+        # block is refused until its digest, after review, is updated.
+        text = field.SOURCE.read_text()
+        self.assertEqual(field_text.regenerate(text), text)
+        rows = field_text.PARTS["ROW_HALVES"]
+        with patch.dict(field_text.PARTS, ROW_HALVES=rows[:-1] + ["row.val[10] = 0"]):
+            with self.assertRaisesRegex(ValueError, "generated blocks \\['ROW_HALVES'\\] changed"):
+                field.constants(field.SOURCE)
 
     def test_comb_entries(self):
         # Reconstruct the three cached affine points from the RFC 8032
@@ -51,6 +61,44 @@ class FieldTests(unittest.TestCase):
                     self.assertEqual(list(map(int, row.split(","))),
                                      [(value % p >> a) & ((1 << (b-a))-1)
                                       for a, b in zip(offsets, offsets[1:])])
+
+    def test_teeth_entries(self):
+        # Reconstruct firmware's eight signed comb entries (D7944):
+        # entry e is [2^192]B plus or minus [2^(64t)]B for t = 0, 1, 2,
+        # plus where bit t of e is set, as y-x, y+x and 2dxy in ten
+        # 26/25-bit digits.
+        p = 2**255 - 19
+        d = -121665 * pow(121666, -1, p) % p
+        base = (15112221349535400772501151409588531511454012693041857206046113283949847762202,
+                4 * pow(5, -1, p) % p)
+
+        def add(a, b):
+            x, y = a
+            u, v = b
+            t = d*x*y*u*v
+            return ((x*v+y*u)*pow(1+t, -1, p) % p, (y*v+x*u)*pow(1-t, -1, p) % p)
+
+        teeth = [base]
+        for _ in range(3):
+            point = teeth[-1]
+            for _ in range(64):
+                point = add(point, point)
+            teeth.append(point)
+        text = field.SOURCE.with_name("ed.ldn").read_text()
+        table = re.findall(r"ed_teeth: \[240\]u32 = \[([^]]+)\]", text)
+        self.assertEqual(len(table), 1)
+        digits = list(map(int, table[0].replace("\n", " ").split(",")))
+        offsets = [(255*j+9)//10 for j in range(11)]
+        expected = []
+        for entry in range(8):
+            x, y = teeth[3]
+            for t in range(3):
+                u, v = teeth[t]
+                (x, y) = add((x, y), (u, v) if entry >> t & 1 else (-u % p, v))
+            for value in (y-x, y+x, 2*d*x*y):
+                expected += [(value % p >> a) & ((1 << (b-a))-1)
+                             for a, b in zip(offsets, offsets[1:])]
+        self.assertEqual(digits, expected)
 
 
 class CurveTests(unittest.TestCase):

@@ -14,65 +14,39 @@ ed_borrow: (a: []u8) -> (borrow: u32) =
     end for
 end ed_borrow
 
-fixed if compiler.os == freestanding then
-    --  Shift in one bit at a time, keeping the prefix modulo L. Each
-    --  shifted value is below 2L, so it fits and needs at most one subtraction.
-    ed_reduce: (output: []mut u8, wide: []u8) -> none =
-        for i in usize(0)..<32 do
-            output[i] = 0
-        end for
-        for step in usize(0)..<512 do
-            bit := 511 - step
-            mut carry := (u32(wide[bit >> 3]) >> u32(bit & 7)) & 1
-            for i in usize(0)..<32 do
-                total := (u32(output[i]) << 1) | carry
-                output[i] = u8(total & 255)
-                carry = total >> 8
-            end for
-            mask := ed_borrow(output) -% 1
-            mut borrow: u32 = 0
-            for i in usize(0)..<32 do
-                diff := u32(output[i]) -% (u32(ed_order[i]) & mask) -% borrow
-                output[i] = u8(diff & 255)
-                borrow = diff >> 31
-            end for
-        end for
-    end ed_reduce
-else
-    --  Shift the prefix modulo L in radix 2^16. The shifted value is
-    --  below 2L. Subtract L alongside the shift and select the original
-    --  digits on borrow. Both passes visit every word.
-    ed_reduce: (output: []mut u8, wide: []u8) -> none =
-        mut words: [16]u32 = zeroed
-        mut difference: [16]u32 = zeroed
-        for step in usize(0)..<512 do
-            bit := 511 - step
-            mut carry := (u32(wide[bit >> 3]) >> u32(bit & 7)) & 1
-            mut borrow: u32 = 0
-            for i in usize(0)..<16 do
-                total := (words[i] << 1) | carry
-                carry = total >> 16
-                words[i] = total & 65535
-                order := u32(ed_order[2 * i]) | (u32(ed_order[2 * i + 1]) << 8)
-                diff := words[i] -% order -% borrow
-                difference[i] = diff & 65535
-                borrow = diff >> 31
-            end for
-            mask := borrow -% 1
-            for i in usize(0)..<16 do
-                words[i] = words[i] ^ ((words[i] ^ difference[i]) & mask)
-            end for
-        end for
+--  Shift the prefix modulo L in radix 2^16. The shifted value is
+--  below 2L. Subtract L alongside the shift and select the original
+--  digits on borrow. Both passes visit every word.
+ed_reduce: (output: []mut u8, wide: []u8) -> none =
+    mut words: [16]u32 = zeroed
+    mut difference: [16]u32 = zeroed
+    for step in usize(0)..<512 do
+        bit := 511 - step
+        mut carry := (u32(wide[bit >> 3]) >> u32(bit & 7)) & 1
+        mut borrow: u32 = 0
         for i in usize(0)..<16 do
-            output[2 * i] = u8(words[i] & 255)
-            output[2 * i + 1] = u8((words[i] >> 8) & 255)
+            total := (words[i] << 1) | carry
+            carry = total >> 16
+            words[i] = total & 65535
+            order := u32(ed_order[2 * i]) | (u32(ed_order[2 * i + 1]) << 8)
+            diff := words[i] -% order -% borrow
+            difference[i] = diff & 65535
+            borrow = diff >> 31
         end for
-        first: ptr mut [64]u8 = ptr(usize(addr words))
-        second: ptr mut [64]u8 = ptr(usize(addr difference))
-        mem.zero_explicit(first.val[0..<64])
-        mem.zero_explicit(second.val[0..<64])
-    end ed_reduce
-end if
+        mask := borrow -% 1
+        for i in usize(0)..<16 do
+            words[i] = words[i] ^ ((words[i] ^ difference[i]) & mask)
+        end for
+    end for
+    for i in usize(0)..<16 do
+        output[2 * i] = u8(words[i] & 255)
+        output[2 * i + 1] = u8((words[i] >> 8) & 255)
+    end for
+    first: ptr mut [64]u8 = ptr(usize(addr words))
+    second: ptr mut [64]u8 = ptr(usize(addr difference))
+    mem.zero_explicit(first.val[0..<64])
+    mem.zero_explicit(second.val[0..<64])
+end ed_reduce
 
 --  Form r + k*s in the caller's 64-byte scratch. Each column has
 --  at most 32 byte products, one byte of r and a carry below 8192.

@@ -265,11 +265,16 @@ public update_512: (inout s: state_512, data: []u8) -> none =
     end for
 end update_512
 
+--  Write value big-endian at output[at] and advance at by eight.
+--  Every caller passes a position at least eight bytes from the end.
 store_512: (output: []mut u8, inout at: usize, value: u64) -> none =
-    bits.write_u64(output, at, value, bits.big) else (problem)
-        _ = problem
-        panic.require(false)
-    end
+    high := u32(value >> 32)
+    low := u32(value & 0xffffffff)
+    for i in usize(0)..<4 do
+        output[at + i] = u8((high >> u32(24 - 8 * i)) & 255)
+        output[at + 4 + i] = u8((low >> u32(24 - 8 * i)) & 255)
+    end for
+    at = at + 8
 end store_512
 
 --- Write the digest to exactly 64 bytes and erase the state.

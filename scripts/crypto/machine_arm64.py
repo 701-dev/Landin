@@ -171,6 +171,35 @@ def expand_stack_probe(out):
     return out[:3] + out[5:8] * int(count[1]) + out[9:]
 
 
+def equal_copies(out, i, dst, src):
+    """At OUT[i], the branch of a copy's alignment test to its byte arm:
+    `b.ne BYTES; movz C, #K; WORDS: ldr T, [SRC], #8; str T, [DST], #8;
+    subs C, C, #1; b.ne WORDS; movz C, #0; b TAIL; BYTES: movz C, #8K;
+    TAIL: cbz C, END; BYTE: ldrb U, [SRC], #1; strb U, [DST], #1;
+    subs C, C, #1; b.ne BYTE; END:`."""
+    part = out[i:i + 19]
+    if len(part) < 19:
+        return False
+    text = [x.text.strip() for x in part]
+    label = [x.label for x in part]
+    branch = re.fullmatch(r"b\.ne\s+([\w.$]+)", text[0])
+    count = re.fullmatch(r"movz\s+(x\d+),\s*#(\d+)", text[1])
+    load = re.fullmatch(r"ldr\s+(x\d+),\s*\[" + re.escape(src) + r"\],\s*#8", text[3])
+    tail = re.fullmatch(r"b\s+([\w.$]+)", text[8])
+    end = re.fullmatch(r"cbz\s+(x\d+),\s*([\w.$]+)", text[12])
+    byte = re.fullmatch(r"ldrb\s+(w\d+),\s*\[" + re.escape(src) + r"\],\s*#1", text[14])
+    if not (branch and count and load and tail and end and byte
+            and label[2] and label[9] and label[11] and label[13] and label[18]):
+        return False
+    c, k, t, u = count[1], int(count[2]), load[1], byte[1]
+    return (text[4:8] == [f"str {t}, [{dst}], #8", f"subs {c}, {c}, #1",
+                          f"b.ne {label[2]}", f"movz {c}, #0"]
+            and label[9] == branch[1] and text[10] == f"movz {c}, #{8 * k}"
+            and label[11] == tail[1] and end[1] == c and label[18] == end[2]
+            and text[15:18] == [f"strb {u}, [{dst}], #1", f"subs {c}, {c}, #1",
+                                f"b.ne {label[13]}"])
+
+
 def fills(out):
     """The backend fills and copies storage with a counted loop: LABEL,
     an optional post-indexed load, a post-indexed store of a register, a
@@ -196,6 +225,13 @@ def fills(out):
                 M.Op("flags", srcs=("%t0",), extra={"cmp": ("%t0", 0, 64)}),
             ]))
             i += 2
+            if equal_copies(out, i, both[2], both[3]):
+                # Both arms copy the same bytes between the same two
+                # addresses, so the analysis follows the word arm alone:
+                # joined at their tail, a path-insensitive count would
+                # smear the copy past its end.
+                result.append(M.Instruction(out[i].text, []))
+                i += 1
             continue
         if ins.label:
             body = [x.text.strip() for x in out[i + 1:i + 5]]

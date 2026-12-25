@@ -1364,7 +1364,7 @@ Candidate gate `51730638145` passed.
 
 ### R22.126 — Curve25519 on 32-bit targets: field, squaring and verification
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -1392,6 +1392,34 @@ X25519 within 2 and 3 times, flash within 1.3 times Monocypher's per
 primitive; signing and X25519 reviewed as constant-time; board records
 re-recorded where they move; the hosted figures measured again and
 stated.
+
+Done: The 32-bit field keeps ten digits of 26 and 25 bits weakly
+reduced, writes its rows, fold and carries out from
+`scripts/crypto/field_text.py`, whose text the Z3 field proof matches,
+squares by its own rows and takes a caller's scratch, wiped once per
+operation (D7943). RV32 forms each high word with one `mulhu` (D7941)
+and shares its full rows between product and square. Firmware signs
+with a signed four-tooth comb (D7944). Verification checks the
+cofactorless equation with `k mod L` by a variable-time joint
+double-and-add (D7942), pinned by `runtime/crypto-ed25519-mixed-order`.
+Against Monocypher, Cortex-M0 runs X25519, signing and verification at
+1.97, 2.96 and 4.70 times its instructions and 1.22, 1.22 and 1.17
+times its flash; RV32 at 2.72, 4.38 and 6.84, and 1.00, 1.26 and 1.22.
+x86-64 runs 16% to 17% fewer instructions, 4.90, 8.09 and 5.44 times
+Monocypher's. The IR secret-flow audit passes for signing and X25519
+on the eleven native targets by four profiles at each one's default
+level, and the machine-code audit on every target, level and profile,
+the 32-bit field and comb routines included on WebAssembly, with
+RV32's column carry allowed where it is used once. That audit now
+reads SHA-2's start, update, finalization and digest store too, with a
+hash state's counts public and a secret stored in them a finding, and
+a compiled test requires the finding for a branch on `store_512`'s
+digest word (D7946). The focused Darwin
+check was not run; the gate's Darwin lanes carry it. The curve fixtures claim
+firmware at `size` and `speed` (Q-1526's default), and on RV32 the
+certificate example holds its 32 KiB ceiling at `speed` alone (D7945,
+Q-1527). The crypto replay map is 256 KiB. No board program uses the
+curve, so no board record moved. `SR-4736` is left to follow R16.103.
 
 ### R22.127 — `strings/regex` literal prefilters for UTF-8 and case-folded text
 

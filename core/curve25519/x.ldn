@@ -14,6 +14,7 @@ x_state: type = struct
     t: [fe_count]fe_word
     scalar: [32]u8
     swap: u32
+    w: fe_wide
 end x_state
 
 x_swap: (inout x: [fe_count]fe_word, inout y: [fe_count]fe_word, mask: u32) -> none =
@@ -25,28 +26,26 @@ x_swap: (inout x: [fe_count]fe_word, inout y: [fe_count]fe_word, mask: u32) -> n
 end x_swap
 
 x_step: (inout s: x_state) -> none =
-    mut a24: [fe_count]fe_word = zeroed
-    a24[0] = 121665
-    fe_add(s.a, s.x2, s.z2)
-    fe_sub(s.b, s.x2, s.z2)
-    fe_add(s.t, s.x3, s.z3)
-    fe_sub(s.x2, s.x3, s.z3)
-    fe_mul(s.x3, s.x2, s.a)
-    fe_mul(s.z3, s.t, s.b)
+    fe_add(s.a, addr s.x2, addr s.z2)
+    fe_sub(s.b, addr s.x2, addr s.z2)
+    fe_add(s.t, addr s.x3, addr s.z3)
+    fe_sub(s.x2, addr s.x3, addr s.z3)
+    fe_mul(s.w, s.x3, addr s.x2, addr s.a)
+    fe_mul(s.w, s.z3, addr s.t, addr s.b)
     --  x3 and z3 now hold DA and CB.
-    fe_add(s.t, s.x3, s.z3)
-    fe_sub(s.x2, s.x3, s.z3)
-    fe_sq(s.x3, s.t)
-    fe_sq(s.t, s.x2)
-    fe_mul(s.z3, s.u, s.t)
-    fe_sq(s.t, s.a)
-    fe_sq(s.z2, s.b)
+    fe_add(s.t, addr s.x3, addr s.z3)
+    fe_sub(s.x2, addr s.x3, addr s.z3)
+    fe_sq(s.w, s.x3, addr s.t)
+    fe_sq(s.w, s.t, addr s.x2)
+    fe_mul(s.w, s.z3, addr s.u, addr s.t)
+    fe_sq(s.w, s.t, addr s.a)
+    fe_sq(s.w, s.z2, addr s.b)
     --  t and z2 hold AA and BB. Compute E before reusing z2.
-    fe_sub(s.a, s.t, s.z2)
-    fe_mul(s.x2, s.t, s.z2)
-    fe_mul(s.z2, s.a, a24)
-    fe_add(s.b, s.t, s.z2)
-    fe_mul(s.z2, s.a, s.b)
+    fe_sub(s.a, addr s.t, addr s.z2)
+    fe_mul(s.w, s.x2, addr s.t, addr s.z2)
+    fe_mul_small(s.w, s.z2, addr s.a, 121665)
+    fe_add(s.b, addr s.t, addr s.z2)
+    fe_mul(s.w, s.z2, addr s.a, addr s.b)
 end x_step
 
 --- Compute X25519 into a separate output buffer. All three buffers
@@ -76,9 +75,9 @@ public x25519: (scalar: []u8, peer: []u8, output: []mut u8) -> (ok: bool) =
         x_step(s)
     end for
     --  The low bit was cleared, so the final swap is the identity.
-    fe_inv(s.t, s.z2)
-    fe_mul(s.a, s.x2, s.t)
-    fe_encode(output, s.a)
+    fe_inv(s.w, s.t, addr s.z2)
+    fe_mul(s.w, s.a, addr s.x2, addr s.t)
+    fe_encode(output, addr s.a)
     first: ptr mut [1]u8 = ptr(usize(addr s))
     mut bytes := first.val[0..<1]
     unchecked begin

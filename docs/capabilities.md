@@ -1472,10 +1472,16 @@ module, and no `core` module is in an import cycle or reaches half of
   name. [hosted/trust](library.md#hostedtrust) checks anchor membership
   in plain system PEM bundles. No revocation or path discovery.
   The [verification example fits in 32 KiB of flash](measurement.md#certificate-verification-and-tls-on-firmware)
-  on the Cortex-M and RV32 corpus maps at `size` and `speed`.
+  on the Cortex-M corpus maps at `size` and `speed`, and on the RV32
+  maps at `speed`.
 - **Key exchange and signatures.** [`core/curve25519`](library.md#corecurve25519)
   implements X25519 and pure Ed25519, including public key derivation,
-  signing and verification. See the [checks and limits](crypto-verification.md#curve25519).
+  signing and verification. Key exchange and signing run in constant
+  time; verification handles only public values and runs in variable
+  time, checking the cofactorless equation (D7942). On Cortex-M0 and
+  RV32 each primitive's image is within 1.3 times Monocypher's flash,
+  and the curve fixtures claim 32 KiB images at `size` and `speed`
+  only. See the [checks and limits](crypto-verification.md#curve25519).
 - **Authenticated encryption.** [`core/chacha`](library.md#corechacha)
   implements ChaCha20-Poly1305 and [`core/gcm`](library.md#coregcm)
   implements AES-GCM at all three key sizes. Both use a 12-byte nonce

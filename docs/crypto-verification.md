@@ -59,11 +59,11 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 |---|---|---|
 | `hash-flow` | `hash_flow.py`: ten hash and KDF kernels at `speed` on the eleven native targets | every batch |
 | `aead-flow` | `aead_flow.py`: 24 AEAD and comparison audits, four more on x86-64 and arm64, and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
-| `curve-flow` | `curve_flow.py`: 36 curve and helper routines on eleven targets by four profiles | every batch |
+| `curve-flow` | `curve_flow.py`: 39 curve and helper routines, 44 on Cortex-M0 and Xtensa and 45 on RV32, on eleven targets by four profiles | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
-| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 75 routines on x86-64 and arm64 and 71 elsewhere | every batch |
-| `field-proof` | `field.py`'s thirteen groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
+| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 86 routines on x86-64 and arm64, 87 on Cortex-M0, Xtensa and wasm32, 88 on RV32, 85 on wasm32-wasi and wasm32-browser and 82 on RV64 | every batch |
+| `field-proof` | `field.py`'s twenty groups under Z3 4.16.0, the narrowed 29-bit product bound and a strict bound on the third 32-bit limb refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
 | `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
@@ -99,7 +99,7 @@ before changing the pins, policy exceptions and counts together.
 | `aes_gcm_test.json` | AES-128, 40 valid and 27 invalid. AES-192, 37 and 27. AES-256, 39 and 27 | 119 other IV lengths excluded (113 valid, 6 invalid) |
 | `chacha20_poly1305_test.json` | 256 valid, 60 invalid | 9 other IV lengths excluded (all invalid) |
 | `x25519_test.json` | 264 valid, 254 acceptable | 31 of these produce zero and require refusal |
-| `ed25519_test.json` | 117 valid accepted, 64 invalid refused | Of 29 acceptable, 7 accepted and 22 refused under the policy below |
+| `ed25519_test.json` | 117 valid accepted, 64 invalid refused | Of 29 acceptable, the 21 under a mixed-order key accepted and the 8 under a small-order key refused (D7942) |
 | `hmac_sha256_test.json` | 33 full tags accepted, 54 refused | All 87 truncated tags refused |
 | `hmac_sha512_test.json` | 33 full tags accepted, 54 refused | All 87 truncated tags refused |
 | `hkdf_sha256_test.json` | 83 outputs matched | 3 requests for 8,161 bytes refused without writing |
@@ -155,9 +155,8 @@ cancels the internal carries. A borrow counts as a negative carry.
   `ed_reduce` maintains the canonical residue of the prefix after each
   of 512 bits. The shifted value needs at most one subtraction of the
   order. The model checks the intentional wrapping subtractions in
-  `ed_borrow` byte by byte. On freestanding targets the reduction
-  subtracts a masked order byte by byte. Elsewhere it subtracts in
-  16-bit digits as it shifts, then uses the final borrow to select
+  `ed_borrow` byte by byte. On every target the reduction subtracts
+  in 16-bit digits as it shifts, then uses the final borrow to select
   the shifted value or the difference.
 
 Z3 must find counterexamples for 14-bit limbs, losing the first carry,
@@ -313,8 +312,9 @@ a branch the backend makes on its own, such as Cortex-M0 and Xtensa
 turning a comparison into a truth value. `scripts/crypto/machine_flow.py`
 reads what the backend emits: the assembly file on the eleven native
 targets and the module on the three WebAssembly targets. It checks the
-hash, AEAD and curve inventories (75 routines on x86-64 and arm64,
-71 elsewhere) at every CPU level
+hash, AEAD and curve inventories (86 routines on x86-64 and arm64,
+87 on Cortex-M0, Xtensa and wasm32, 88 on RV32, 85 on wasm32-wasi and
+wasm32-browser, 82 on RV64) at every CPU level
 `refine targets` lists, by the four profiles none/off, size/off,
 size/auto and speed/auto, and prints the matrix.
 
@@ -325,7 +325,14 @@ python3 scripts/crypto/machine_flow.py "$REFINE" --controls
 ```
 
 Each routine starts with its secret arguments, the same ones the IR
-audits name, and its public addresses and lengths. The checker follows
+audits name, and its public addresses and lengths. The hash inventory includes
+SHA-2's start, update, finalization and digest store, which carry the
+secret words HMAC and Ed25519 signing hash. A hash state's status,
+buffered count and message length are public fields and its chaining
+words and buffered bytes secret: a secret stored in a public field is a
+finding, and a call to a checked routine leaves those fields public.
+`test_crypto.py`'s `test_compiled_digest_store_leak` adds a branch on
+the digest word to `store_512` and requires the finding. The checker follows
 every register, flag, stack slot and caller buffer through each path
 until nothing changes, with value ranges for public indices. A finding
 is a conditional branch, a WebAssembly `select` or a memory address fed
@@ -1007,12 +1014,12 @@ Treat scalar and seed bytes, intermediate coordinates and signing
 nonces as secret. Addresses and lengths are public. X25519 masks the
 peer’s top bit, reduces the coordinate and reveals whether the complete
 result was zero. Its ladder takes 255 steps. Ed25519 uses complete
-extended-coordinate addition, conditional swaps and fixed-length
-scalar reduction. Signing derives the public key from the seed itself.
-The public verification path checks the original scalar against the
-group order and compares the encoded point [S]B − [k]A with R. It uses
-all 512 challenge bits and rejects small-order A and R. It does not
-require prime-subgroup membership.
+extended-coordinate addition, a fixed-base comb read under masks and
+fixed-length scalar reduction. Signing derives the public key from the
+seed itself. The public verification path checks S against the group
+order and compares the encoded point [S]B − [k mod L]A with R, the
+cofactorless equation with the challenge reduced (D7942). It rejects
+small-order A and R. It does not require prime-subgroup membership.
 
 Field elements occupy 40 bytes. A 64-bit target uses five 51-bit
 digits and splits each product at bit 51 using both words of the
@@ -1022,32 +1029,77 @@ differences can wait for the next product to propagate carries.
 The largest input digit is below six times the radix. Comparisons and
 encoding require canonical digits.
 
-A 32-bit target alternates 26-bit and 25-bit digits. Products of
-13-bit halves fit in native words. The product of two odd positions
-starts one bit above the start of its column. This path reduces after
-every field operation. Both paths square by multiplication.
+A 32-bit target alternates 26-bit and 25-bit digits, and limb i
+starts at bit ⌈25.5·i⌉. Its digits are weakly reduced: each is at most
+its radix, 2²⁶ or 2²⁵, and only reduction gives the canonical digits.
+Each operation ends with one carry pass that folds the carry out of
+bit 255 back into the low digit with weight 19. Subtraction adds 2p
+before that pass. A product of two odd positions is doubled, because
+its weight is twice its column's. A product sums its rows into
+columns in a scratch area its caller supplies and wipes once per
+public operation. Squaring computes each product of two different
+digits once, by doubling the upper five digits for the first five
+rows.
 
-Freestanding targets share the ladder for both kinds of point
-multiplication and double by addition. Elsewhere inversion takes 254
-squares and 11 multiplications. Ed25519 doubles with four squares and
-four multiplications. For a secret scalar and fixed base, each of 128
-steps reads all three cached points and selects one of them or the
-identity with masks. The table test reconstructs the points from the
-RFC 8032 base point using affine addition.
+RV32 keeps each column as a 64-bit low and high word. It forms each
+row's high word from 16-bit halves, which the compiler turns into one
+`mulhu`, and propagates the low word's carry with an unsigned
+comparison. Multiplication and squaring call one routine, `fe_rows`,
+for their full rows, ten and five, which saves about 400 bytes of each
+image for 3% to 4% more instructions. The secret-flow audits allow that comparison only in
+`fe_rows` and `fe_sq_rows`, converted to a word at once and used once,
+and they assume, as the machine audit's list of multiplies does, that
+RV32's `mulhu` and `sltu` take the same time whatever their operands.
+Before folding, it splits each column at its radix and passes the
+quotient to the next column. Other 32-bit targets multiply
+13-bit halves, so every partial product fits a native word. There the
+high half of a product with an odd position starts one bit above its
+column. On both, the columns from 2²⁵⁵ up fold into the low ten with
+weight 19 after one carry pass of their own, and that pass's last
+carry folds with weight 361 = 19². The 64-bit path squares by
+multiplication.
 
-Hosted verification computes both scalar products together, using
-public radix-16 digits to index two tables. To retain the effect of
-all 512 challenge bits on a point Q of possibly mixed order, write
-k = 256h + l. Compute [l]Q separately and reduce h modulo the prime
-order L only for the multiplication by [256]Q. This is valid because
-the full group has order 8L. The secret signing path cannot call this
-verification routine.
+`scripts/crypto/field_text.py` writes the unrolled 32-bit blocks of
+`core/curve25519/field.ldn` between their `Generated by` comment lines.
+`--write` regenerates them and `--check` compares them.
 
-The Z3 script matches the source loops, checks the bounds, and proves the
-integer identities for addition, biased subtraction, multiplication,
-squaring and reduction modulo 2²⁵⁵ − 19. It also checks byte packing and
-both inversion exponents. A deliberately narrowed 29-bit product
-bound must produce a counterexample. These checks assume the language
+Ed25519 doubles with four squares and four multiplications on every
+target. For a secret scalar and the fixed base, hosted targets take
+128 steps of a two-column comb, each reading all three cached points
+and selecting one of them or the identity with masks. Freestanding
+targets take 64 steps of a signed four-tooth comb (D7944). An even
+scalar has L added, so every bit gives a digit of −1 or 1. Each step
+reads all eight affine entries under masks and negates the selected
+one by mask before a mixed addition. The table tests reconstruct the
+entries from the RFC 8032 base point using affine addition.
+
+Verification is public and runs in variable time. It reduces the
+challenge modulo L and computes [S]B − [k mod L]A as one joint
+double-and-add over both 253-bit scalars, adding −A, B or B − A from a
+table where the scalars' bits ask for it. The secret signing path
+cannot call this verification routine.
+
+The Z3 script matches the source text and pins the digest of each
+generated block. It reads from the rows' statements which pair of
+digits each column receives and with what factor, and checks the
+following:
+- every pair of digits is counted once, at its weight;
+- a column is read only after it was zeroed or written;
+- every column and partial product fits its words.
+
+It then proves these integer identities and bounds:
+- the halves and 16-bit-half products, the packed halves, the carry
+  comparison and the column quotient;
+- addition and biased subtraction;
+- both folds and the multiplication by a small constant, each
+  congruent modulo 2²⁵⁵ − 19;
+- the carry pass from each caller's largest digits to weakly reduced
+  ones;
+- reduction to canonical digits.
+
+It also checks byte packing and both inversion exponents. Two bounds
+must produce counterexamples: a deliberately narrowed 29-bit product
+bound, and the third 32-bit limb kept strictly below its radix. These checks assume the language
 operations behave as specified and callers respect the stated digit bounds.
 They do not prove the group formulas,
 signature algorithm or generated machine code.
@@ -1074,7 +1126,8 @@ the key exchange and the iteration tests, and all five pure Ed25519
 examples. All 518 Wycheproof X25519 outputs matched, including the 31
 all-zero results refused by the API. Ed25519 accepted all 117 valid
 cases and refused all 64 invalid cases. Of 29 marked acceptable,
-seven met the verification policy above. Differential tests compared
+the 21 under a mixed-order key met the verification policy above and
+the eight under a small-order key were refused. Differential tests compared
 112 cases per algorithm with wolfSSL 5.9.1.
 
 Before the wider limbs, the following measurements recorded median

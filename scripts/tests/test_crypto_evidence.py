@@ -66,9 +66,10 @@ class Solver(unittest.TestCase):
 
     def test_every_field_group_runs_with_its_failing_bound(self):
         groups = evidence.field.models()
-        self.assertEqual(len(groups), 13)
+        self.assertEqual(len(groups), 20)
         claims = {(name, o.name): o.expected for name, model in groups for o in model.obligations}
         self.assertEqual(claims[("limbs", "mutated product bound")], "sat")
+        self.assertEqual(claims[("carry26", "add: limb 2 below its radix")], "sat")
 
 
 class Arithmetic(unittest.TestCase):
@@ -110,7 +111,9 @@ class Coverage(unittest.TestCase):
         evidence.coverage(evidence.TARGETS, evidence.PROFILES)
         self.assertEqual(len(evidence.EXPECTED_TARGETS), 11)
         self.assertEqual(len(evidence.EXPECTED_PROFILES), 4)
-        self.assertEqual(len(evidence.curve_flow.SIGNATURES), evidence.CURVE_ROUTINES)
+        self.assertEqual(len(evidence.curve_flow.SIGNATURES),
+                         evidence.CURVE_ROUTINES + evidence.CURVE_NARROW
+                         + evidence.CURVE_RV32)
 
     def test_a_dropped_target_or_profile_fails(self):
         with self.assertRaisesRegex(ValueError, r"missing \['xtensa'\]"):

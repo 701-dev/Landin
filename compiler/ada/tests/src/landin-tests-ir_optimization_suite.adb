@@ -35,6 +35,7 @@ with Landin.Stages.Lowering;
 with Landin.Stages.Resolution;
 with Landin.Stages.Syntax;
 with Landin.Targets;
+with Landin.Targets.Levels;
 with Landin.Types;
 
 package body Landin.Tests.IR_Optimization_Suite is
@@ -4615,15 +4616,19 @@ package body Landin.Tests.IR_Optimization_Suite is
          return Count (Landin.Stages.Code (Work).all, Op);
       end Made;
 
-      --  RV64's assembly for Source at Objective.
-      function Selected (Source : String; Objective : Opt.Objective)
-        return String;
+      --  RV64's, or Facts', assembly for Source at Objective.
+      function Selected
+        (Source : String; Objective : Opt.Objective;
+         Facts : Landin.Targets.Target_Facts := Landin.Targets.Linux_RV64)
+         return String;
 
-      function Selected (Source : String; Objective : Opt.Objective)
-        return String
+      function Selected
+        (Source : String; Objective : Opt.Objective;
+         Facts : Landin.Targets.Target_Facts := Landin.Targets.Linux_RV64)
+         return String
       is
          Work : Landin.Stages.Compilation :=
-           Landin.Stages.Create (Landin.Targets.Linux_RV64);
+           Landin.Stages.Create (Facts);
          Evidence : Landin.Build_Reports.Report;
          Assembly : Ada.Strings.Unbounded.Unbounded_String;
          Options : constant Opt.Options :=
@@ -4631,13 +4636,13 @@ package body Landin.Tests.IR_Optimization_Suite is
       begin
          Lower (Item, Work, Source);
          IR.Pipeline.Run_On_Verified
-           (Landin.Stages.Code (Work).all, Landin.Targets.Linux_RV64,
-            Options, Evidence);
+           (Landin.Stages.Code (Work).all, Facts, Options, Evidence);
          Landin.Backend.RiscV.Emit
            (Landin.Stages.Code (Work).all,
             Landin.Stages.Meanings (Work).all,
             Landin.Stages.Identities (Work).all,
-            Landin.Stages.Target (Work), Options, Assembly, Evidence);
+            Landin.Stages.Target (Work), Options, Assembly, Evidence,
+            Level => Landin.Targets.Levels.Default_Level (Facts));
          return Ada.Strings.Unbounded.To_String (Assembly);
       end Selected;
 
@@ -4668,12 +4673,44 @@ package body Landin.Tests.IR_Optimization_Suite is
         & "(((((x >> 32) * (y & 0x7fffffff) + (((x & 0x7fffffff) * (y & "
         & "0x7fffffff)) >> 32)) & 0x7fffffff) + (x & 0x7fffffff) * "
         & "(y >> 32)) >> 32) end f";
+      --  D7941: the library's formula one width down, u32 operands split
+      --  at 16 bits, as core/curve25519's RV32 rows write it.
+      N : constant String := "0xffff";
+      Narrow : constant String :=
+        "public f: (x: u32, y: u32) -> (h: u32) = h = "
+        & "(x >> 16) * (y >> 16) + (((x >> 16) * (y & " & N & ") + "
+        & "(((x & " & N & ") * (y & " & N & ")) >> 16)) >> 16) + "
+        & "(((((x >> 16) * (y & " & N & ") + (((x & " & N & ") * (y & "
+        & N & ")) >> 16)) & " & N & ") + (x & " & N & ") * (y >> 16)) "
+        & ">> 16) end f";
    begin
       for Objective in Opt.Size .. Opt.Speed loop
          declare
             Where : constant String :=
               " at " & Opt.Objective'Image (Objective);
          begin
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.RV32, Narrow, Objective,
+                           IR.Multiply_High), 1,
+               "RV32 forms one from u32 operands" & Where);
+            declare
+               Text : constant String :=
+                 Selected (Narrow, Objective, Landin.Targets.RV32);
+            begin
+               Landin.Testing.Check
+                 (Item, Ada.Strings.Fixed.Count (Text, HT & "mulhu ") = 1
+                        and then Ada.Strings.Fixed.Count (Text, HT & "mul ")
+                          = 0,
+                  "and selects one mulhu from u32 operands" & Where);
+            end;
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Cortex_M, Narrow, Objective,
+                           IR.Multiply_High), 0,
+               "Cortex-M keeps the u32 products" & Where);
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Linux_X86_64, Narrow, Objective,
+                           IR.Multiply_High), 0,
+               "and so does x86-64" & Where);
             Landin.Testing.Check_Equal
               (Item, Made (Landin.Targets.Linux_X86_64, Library, Objective,
                            IR.Multiply_High), 1,

@@ -1218,6 +1218,8 @@ contract an optimization has to keep.
 | [D7883](decisions/D7883.md) | A 128-bit product's low word is one multiply, and a wide shift by a constant moves words |
 | [D7981](decisions/D7981.md) | `compiler.widen_half` and `compiler.narrow_half` are the float unit's binary16 conversions |
 | [D7901](decisions/D7901.md) | A program's 128-bit quotients call a shared routine per signedness, and 32-bit targets share the product too |
+| [D7941](decisions/D7941.md) | RV32 forms a u32 pair's high product as one mulhu |
+| [D7945](decisions/D7945.md) | An RV32 lane may hold a row's optimized flash ceiling at `speed` alone |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 
@@ -1893,3 +1895,7 @@ because writing the text layer is what forced them.
 | [D7884](decisions/D7884.md) | CBOR widens half and single floats on bits, keeping NaN payloads |
 | [D7885](decisions/D7885.md) | The library keeps its two-word products, scalar tails and found flags |
 | [D7961](decisions/D7961.md) | `strings/regex` ranks literal bytes, masks 1-bit case folds, and prefilters suffixes |
+| [D7942](decisions/D7942.md) | Ed25519 verification is cofactorless with the challenge reduced modulo L |
+| [D7943](decisions/D7943.md) | The 32-bit Curve25519 field keeps digits weakly reduced and unrolls its rows |
+| [D7944](decisions/D7944.md) | Firmware signing takes a signed four-tooth comb |
+| [D7946](decisions/D7946.md) | The emitted-code check covers SHA-2's stream routines, with a hash state's counts public |
