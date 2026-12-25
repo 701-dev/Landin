@@ -1304,7 +1304,7 @@ image size within 10 KiB more; every regex fixture unchanged.
 
 ### R22.128 — AEAD on 32-bit targets: bitsliced AES-CT32, CTMUL32 GHASH, ChaCha20-Poly1305
 
-Status: active
+Status: complete
 Depends on: none
 Review: required
 
@@ -1323,6 +1323,20 @@ instructions and 1.3 times its flash, ChaCha20-Poly1305 within 2.5 times
 Monocypher's instructions and 1.3 times its flash; both reviewed as
 constant-time; the AEAD fixtures unchanged and board records re-recorded
 where they move.
+
+Done: On Cortex-M, RV32, Xtensa and WebAssembly AES runs two blocks in
+32-bit bit planes through the Boyar–Peralta circuit and GHASH multiplies
+masked 32-bit words as `ghash_ctmul32` does (D8001); Poly1305 keeps ten
+13-bit limbs, since a 26-bit limb's product is a variable-time helper on
+Cortex-M0 and `umull` on the M3 (D8002); the ChaCha block keeps its
+words in scalars on Cortex-M and rounds in place elsewhere (D8003).
+AES-GCM takes 2.17 and 1.91 times BearSSL's instructions on Cortex-M0
+and RV32, ChaCha20-Poly1305 2.39 and 2.24 times Monocypher's; flash is
+1.82, 1.70, 2.35 and 2.38 times, outside the 1.3 asked (Q-1541, SR-4837,
+SR-4838). The IR, emitted-code, leak-control, erasure and Wycheproof
+checks cover the 32-bit kernels, Wycheproof on a host copy compiled with
+their arms. The AEAD fixtures are unchanged; the rig's per-secret cycle
+counts and the board records wait for the batch's boards.
 
 ### R22.129 — `core/jpeg` transforms, Huffman and colour
 
