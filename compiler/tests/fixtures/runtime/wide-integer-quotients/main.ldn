@@ -1,7 +1,8 @@
 --  D7901: wide quotients and remainders on every path of the shared
 --  routine, against exact integers: the cases each correction of its
 --  128-by-64 step takes, the ends of the range, and a hash over 3,000
---  drawn dividends and divisors of each shape, unsigned and signed.
+--  drawn dividends and divisors, 600 of each of five shapes, unsigned and
+--  signed.
 --  The table and the hash were made with Python's exact division.
 
 dividends: [43]u128 = [

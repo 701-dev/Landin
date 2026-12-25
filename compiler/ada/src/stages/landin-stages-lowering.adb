@@ -4,6 +4,7 @@ with Landin.Packed;
 with Landin.Stages.Folding;
 with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Indefinite_Ordered_Sets;
+with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Ordered_Sets;
 with Ada.Containers.Vectors;
 with Ada.Finalization;
@@ -20500,17 +20501,20 @@ package body Landin.Stages.Lowering is
          --  A compound update in a template's body is checked only under
          --  each instance, which overlays its target and operands but not
          --  the assignment that carries the operation.  The scan keeps the
-         --  updates that could want a routine and reads each again under
-         --  every instance whose view overlays its target.
-         type Update_Site is record
+         --  updates that could want a routine, by their target, and reads
+         --  each again under every instance whose view overlays it.
+         type Update_Target is record
             Source : Landin.Source.Source_Id;
-            Node   : Syn.Node_Id;
+            Target : Syn.Node_Id;
          end record;
-         package Update_Site_Vectors is new Ada.Containers.Vectors
-           (Index_Type => Positive, Element_Type => Update_Site);
-         package Node_Sets is new Ada.Containers.Ordered_Sets
-           (Element_Type => Syn.Node_Id);
-         Updates : Update_Site_Vectors.Vector;
+         function Before (Left, Right : Update_Target) return Boolean
+           is (Left.Source < Right.Source
+               or else (Left.Source = Right.Source
+                        and then Left.Target < Right.Target));
+         package Update_Maps is new Ada.Containers.Ordered_Maps
+           (Key_Type => Update_Target, Element_Type => Syn.Node_Id,
+            "<" => Before);
+         Updates : Update_Maps.Map;
 
          --  Node's operand type, or its array's element type.
          function Operand_Scalar
@@ -20589,10 +20593,11 @@ package body Landin.Stages.Lowering is
                                 in IR.Divide | IR.Remainder | IR.Multiply
                                  | IR.Wrapping_Multiply
                      then
-                        Updates.Append
-                          (Update_Site'
+                        Updates.Include
+                          (Update_Target'
                              (Source => Nth_Source (Context, Index),
-                              Node   => Node));
+                              Target => Syn.Target_Of (Of_Tree.all, Node)),
+                           Node);
                      end if;
                   end if;
                end loop;
@@ -20621,22 +20626,22 @@ package body Landin.Stages.Lowering is
                           Res.Source_Of (Meanings.all, Template);
                         Of_Tree : constant not null access constant Syn.Tree
                           := Tree_For (Source);
-                        Overlaid : Node_Sets.Set;
                      begin
                         for Node of Landin.Checking.Overlaid_Nodes
                           (Types.all, Instance, Of_Tree.all)
                         loop
                            Scan (Of_Tree.all, Node);
-                           Overlaid.Include (Node);
-                        end loop;
-                        for Update of Updates loop
-                           if Update.Source = Source
-                             and then Overlaid.Contains
-                                        (Syn.Target_Of
-                                           (Of_Tree.all, Update.Node))
-                           then
-                              Scan (Of_Tree.all, Update.Node);
-                           end if;
+                           declare
+                              Update : constant Update_Maps.Cursor :=
+                                Updates.Find
+                                  ((Source => Source, Target => Node));
+                           begin
+                              if Update_Maps.Has_Element (Update) then
+                                 Scan
+                                   (Of_Tree.all,
+                                    Update_Maps.Element (Update));
+                              end if;
+                           end;
                         end loop;
                      end;
                      Landin.Checking.Restore_Routine_View
