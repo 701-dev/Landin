@@ -300,6 +300,44 @@ class HashFlowTests(unittest.TestCase):
                 secret_parameters(body.replace("u32 param 6", drift), "mix")
 
     @unittest.skipUnless(os.environ.get("LANDIN_REFINE"), "set LANDIN_REFINE for compiled leaks")
+    def test_compiled_digest_store_leak(self):
+        # The emitted-code check reads store_512, which serializes the
+        # secret digest words Ed25519 signing hashes: a branch on one fails
+        # on every kind of target, and the library's own body passes.
+        from scripts.crypto import machine_flow as F
+
+        root = Path(__file__).resolve().parents[2]
+        fixture = Path("compiler/tests/fixtures/runtime/crypto-hkdf-512/main.ldn")
+        names = ("core.sha2.store_512",)
+        inventory = set(n for v in F.INVENTORIES.values() for ns in v.values() for n in ns)
+        saved = F.LIBRARY
+        with tempfile.TemporaryDirectory() as work:
+            for tree in ("core", "platform"):
+                shutil.copytree(root / tree, Path(work) / tree)
+            source = Path(work) / "core/sha2/sha512.ldn"
+            text = source.read_text()
+            clean = "    low := u32(value & 0xffffffff)\n"
+            self.assertIn(clean, text)
+            try:
+                for target in ("linux-x86-64", "cortex-m0", "rv32", "xtensa", "wasm32"):
+                    level = F.LEVELS[target][0]
+                    for mutant in (False, True):
+                        source.write_text(text.replace(
+                            clean, clean + "    if high == 7 then return end if\n") if mutant else text)
+                        F.LIBRARY = work
+                        with self.subTest(target=target, mutant=mutant):
+                            (dig, findings), = F.check_source(
+                                os.environ["LANDIN_REFINE"], fixture, names, target, level,
+                                "speed/auto", work, inventory).values()
+                            if mutant:
+                                self.assertTrue(any("secret branch" in f.what for f in findings),
+                                                findings)
+                            else:
+                                self.assertEqual(findings, [])
+            finally:
+                F.LIBRARY = saved
+
+    @unittest.skipUnless(os.environ.get("LANDIN_REFINE"), "set LANDIN_REFINE for compiled leaks")
     def test_compiled_hash_leaks(self):
         from scripts.crypto.hash_flow import audit
         from scripts.crypto.ct import routine

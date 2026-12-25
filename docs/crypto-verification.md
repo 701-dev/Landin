@@ -62,7 +62,7 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | `curve-flow` | `curve_flow.py`: 39 curve and helper routines, 44 on Cortex-M0 and Xtensa and 45 on RV32, on eleven targets by four profiles | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
-| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 78 routines on x86-64 and arm64, 79 on Cortex-M0, Xtensa and wasm32, 80 on RV32, 77 on wasm32-wasi and wasm32-browser and 74 on RV64 | every batch |
+| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 86 routines on x86-64 and arm64, 87 on Cortex-M0, Xtensa and wasm32, 88 on RV32, 85 on wasm32-wasi and wasm32-browser and 82 on RV64 | every batch |
 | `field-proof` | `field.py`'s twenty groups under Z3 4.16.0, the narrowed 29-bit product bound and a strict bound on the third 32-bit limb refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
@@ -312,9 +312,9 @@ a branch the backend makes on its own, such as Cortex-M0 and Xtensa
 turning a comparison into a truth value. `scripts/crypto/machine_flow.py`
 reads what the backend emits: the assembly file on the eleven native
 targets and the module on the three WebAssembly targets. It checks the
-hash, AEAD and curve inventories (78 routines on x86-64 and arm64,
-79 on Cortex-M0, Xtensa and wasm32, 80 on RV32, 77 on wasm32-wasi and
-wasm32-browser, 74 on RV64) at every CPU level
+hash, AEAD and curve inventories (86 routines on x86-64 and arm64,
+87 on Cortex-M0, Xtensa and wasm32, 88 on RV32, 85 on wasm32-wasi and
+wasm32-browser, 82 on RV64) at every CPU level
 `refine targets` lists, by the four profiles none/off, size/off,
 size/auto and speed/auto, and prints the matrix.
 
@@ -325,7 +325,14 @@ python3 scripts/crypto/machine_flow.py "$REFINE" --controls
 ```
 
 Each routine starts with its secret arguments, the same ones the IR
-audits name, and its public addresses and lengths. The checker follows
+audits name, and its public addresses and lengths. The hash inventory includes
+SHA-2's start, update, finalization and digest store, which carry the
+secret words HMAC and Ed25519 signing hash. A hash state's status,
+buffered count and message length are public fields and its chaining
+words and buffered bytes secret: a secret stored in a public field is a
+finding, and a call to a checked routine leaves those fields public.
+`test_crypto.py`'s `test_compiled_digest_store_leak` adds a branch on
+the digest word to `store_512` and requires the finding. The checker follows
 every register, flag, stack slot and caller buffer through each path
 until nothing changes, with value ranges for public indices. A finding
 is a conditional branch, a WebAssembly `select` or a memory address fed

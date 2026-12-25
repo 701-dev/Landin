@@ -67,11 +67,12 @@ VECTORS = ROOT / "compiler/tests/crypto/wycheproof"
 SOLVER_SECONDS = 60
 #  The compiled controls, run with LANDIN_REFINE set; a skip fails.
 COMPILED = ("scripts.tests.test_crypto", "scripts.tests.test_crypto_curve")
-#  The three of them that compile with refine; each must run and pass.
+#  The four of them that compile with refine; each must run and pass.
 REQUIRED_CONTROLS = (
     "scripts.tests.test_crypto.CurveFlowTests.test_compiled_curve_leaks",
     "scripts.tests.test_crypto.HashFlowTests.test_compiled_aead_leaks",
     "scripts.tests.test_crypto.HashFlowTests.test_compiled_hash_leaks",
+    "scripts.tests.test_crypto.HashFlowTests.test_compiled_digest_store_leak",
 )
 #  What the audits cover, written here rather than read from the tuples
 #  the audits and the word controls share: a target or profile dropped
@@ -90,7 +91,7 @@ CURVE_NARROW, CURVE_RV32 = 5, 1
 #  ones, the routines of the three inventories in each configuration,
 #  and the 13 controls on each target.
 MACHINE_TARGETS = EXPECTED_TARGETS + ("wasm32", "wasm32-wasi", "wasm32-browser")
-MACHINE_ROUTINES, MACHINE_CONTROLS = 74, 13
+MACHINE_ROUTINES, MACHINE_CONTROLS = 82, 13
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
          "machine-controls", "machine-flow", "field-proof", "limb-proof",

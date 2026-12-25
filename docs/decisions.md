@@ -1889,3 +1889,4 @@ because writing the text layer is what forced them.
 | [D7942](decisions/D7942.md) | Ed25519 verification is cofactorless with the challenge reduced modulo L |
 | [D7943](decisions/D7943.md) | The 32-bit Curve25519 field keeps digits weakly reduced and unrolls its rows |
 | [D7944](decisions/D7944.md) | Firmware signing takes a signed four-tooth comb |
+| [D7946](decisions/D7946.md) | The emitted-code check covers SHA-2's stream routines, with a hash state's counts public |
