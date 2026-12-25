@@ -12,7 +12,8 @@ development shell's build tag, compiler/ada/build/$LANDIN_BUILD_TAG/debug.
 audits over the eleven native targets, the compiled leak controls, the
 emitted-code controls and first-level checks on fourteen targets, the Z3
 field, limb, Poly1305 and scalar proofs, the compiled arithmetic oracle,
-the Wycheproof files kept under compiler/tests/crypto/wycheproof, and
+the Wycheproof files kept under compiler/tests/crypto/wycheproof (the AEAD
+files on the 32-bit kernels as well), and
 the erasure scan's generated fixtures and removed-wipe controls.
 `schedule` is what the nightly schedule and a full gate add: the
 emitted-code matrix at every CPU level, the
@@ -83,7 +84,9 @@ EXPECTED_TARGETS = (
     "cortex-m0", "rv32", "xtensa",
 )
 EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
-HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 24 + 4, 39
+#  The AEAD audit: kernels and wrappers, and the one-block primitive's
+#  nine routines (aead_flow.BLOCK_KERNELS).
+HASH_KERNELS, AEAD_KERNELS, BLOCK_ROUTINES, CURVE_ROUTINES = 10, 24 + 4, 9, 39
 #  The curve's 32-bit field and comb add five routines on the three
 #  32-bit targets, and RV32's shared rows one more there.
 CURVE_NARROW, CURVE_RV32 = 5, 1
@@ -91,7 +94,7 @@ CURVE_NARROW, CURVE_RV32 = 5, 1
 #  ones, the routines of the three inventories in each configuration,
 #  and the 13 controls on each target.
 MACHINE_TARGETS = EXPECTED_TARGETS + ("wasm32", "wasm32-wasi", "wasm32-browser")
-MACHINE_ROUTINES, MACHINE_CONTROLS = 82, 13
+MACHINE_ROUTINES, MACHINE_CONTROLS = 82 + 9, 13
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
          "machine-controls", "machine-flow", "field-proof", "limb-proof",
@@ -154,16 +157,19 @@ def hash_flow_check(args):
 
 def complete_aead(counts, keys, common, what):
     # Independent counts keep a dropped kernel from shrinking the contract.
-    for wide in (False, True):
+    # x86-64 and arm64 add four GCM helpers; Cortex-M's ChaCha block holds
+    # its rounds, one kernel fewer (D8003).
+    for kind, extra in (("wide", 4), ("cortex", -1), ("other", 0)):
         def selected(key):
-            return key[0].endswith(("x86-64", "arm64")) == wide
+            wide = key[0].endswith(("x86-64", "arm64"))
+            return kind == ("wide" if wide else "cortex" if key[0] == "cortex-m0" else "other")
         complete({k: v for k, v in counts.items() if selected(k)},
-                 [k for k in keys if selected(k)], common + (4 if wide else 0), what)
+                 [k for k in keys if selected(k)], common + extra, what)
 
 
 def aead_flow_check(args):
     coverage(TARGETS, PROFILES)
-    items = [(t, p, a) for t in TARGETS for p in PROFILES for a in aead_flow.KERNELS]
+    items = [(t, p, a) for t in TARGETS for p in PROFILES for a in (*aead_flow.KERNELS, "block")]
     one = per_target(args, "aead", lambda item, ir: aead_flow.check(
         str(args.refine), *item, ir))
     counts = parallel(args.jobs, one, items)
@@ -171,8 +177,9 @@ def aead_flow_check(args):
     for (target, profile, _), count in counts:
         total[target, profile] = total.get((target, profile), 0) + count
     complete_aead(total, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
-                  AEAD_KERNELS, "AEAD kernels and wrappers")
-    return (f"{AEAD_KERNELS - 4} shared and 4 x86-64/arm64 AEAD and comparison kernels and 4 wrappers on {len(TARGETS)} targets "
+                  AEAD_KERNELS + BLOCK_ROUTINES, "AEAD kernels, block routines and wrappers")
+    return (f"{AEAD_KERNELS - 4} shared (one fewer on Cortex-M) and 4 x86-64/arm64 AEAD and comparison kernels, "
+            f"{BLOCK_ROUTINES} one-block routines and 4 wrappers on {len(TARGETS)} targets "
             f"by {len(PROFILES)} profiles, "
             f"{sum(total.values())} audits")
 
@@ -232,18 +239,26 @@ def machine_check(args, levels):
     print(machine_flow.table(rows, EXPECTED_PROFILES), flush=True)
     keys = [(t, l, p) for t, ls in levels.items() for l in ls for p in EXPECTED_PROFILES]
     counts = {key: rows.get(key, [0, 0])[0] for key in keys if key in rows}
-    # AES replaces four portable helpers with one carryless product.
-    # SHA adds a four-round helper for SHA-256, and on Zvkn for SHA-512.
+    # AES replaces four portable helpers with one carryless product, and
+    # drops gcm_mix from the one-block program too. SHA adds a four-round
+    # helper for SHA-256 on arm64, and on Zvkn for SHA-512 as well.
     x86 = [k for k in keys if k[1] == "x86-64-v3-crypto"]
     complete({k: counts.pop(k) for k in x86 if k in counts}, x86,
-             MACHINE_ROUTINES + 1, "x86 hardware crypto routines")
-    special = [k for k in keys if k[1] in ("armv8-a+crypto", "armv8-a+crypto+sha3", "rv64gcv_zvkn")]
-    complete({k: counts.pop(k) for k in special if k in counts}, special,
-             MACHINE_ROUTINES + 2, "hardware crypto routines")
-    # The 32-bit field, the comb and RV32's shared rows add theirs.
+             MACHINE_ROUTINES, "x86 hardware crypto routines")
+    arm = [k for k in keys if k[1] in ("armv8-a+crypto", "armv8-a+crypto+sha3")]
+    complete({k: counts.pop(k) for k in arm if k in counts}, arm,
+             MACHINE_ROUTINES + 1, "arm64 hardware crypto routines")
+    zvkn = [k for k in keys if k[1] == "rv64gcv_zvkn"]
+    complete({k: counts.pop(k) for k in zvkn if k in counts}, zvkn,
+             MACHINE_ROUTINES + 2, "Zvkn hardware crypto routines")
+    special = arm + zvkn
+    # The 32-bit field, the comb and RV32's shared rows add theirs;
+    # Cortex-M's ChaCha block holds its rounds, one kernel fewer (D8003).
     narrow = [k for k in keys if machine_flow.curve_extra(k[0])]
-    for extra in sorted({machine_flow.curve_extra(k[0]) for k in narrow}):
-        keys_of = [k for k in narrow if machine_flow.curve_extra(k[0]) == extra]
+    def narrow_count(target):
+        return machine_flow.curve_extra(target) - (target == "cortex-m0")
+    for extra in sorted({narrow_count(k[0]) for k in narrow}):
+        keys_of = [k for k in narrow if narrow_count(k[0]) == extra]
         complete({k: counts.pop(k) for k in keys_of if k in counts}, keys_of,
                  MACHINE_ROUTINES + extra, "32-bit emitted-code routines")
     complete_aead(counts, [k for k in keys if k not in special and k not in x86
@@ -251,8 +266,8 @@ def machine_check(args, levels):
                   MACHINE_ROUTINES, "emitted-code routines")
     if failures:
         raise ValueError(f"{failures} routine(s) failed or could not be checked")
-    return (f"{MACHINE_ROUTINES} shared, 4 x86-64/arm64, 3 32-bit field, 2 freestanding "
-            f"comb and {CURVE_RV32} RV32 routines "
+    return (f"{MACHINE_ROUTINES} shared (one fewer on Cortex-M), 4 x86-64/arm64, 3 32-bit field, "
+            f"2 freestanding comb and {CURVE_RV32} RV32 routines "
             f"on {len(levels)} targets at "
             f"{sum(len(v) for v in levels.values())} levels by {len(EXPECTED_PROFILES)} profiles, "
             f"{sum(row[0] for row in rows.values())} checks")
@@ -391,10 +406,44 @@ def candidate(args, source, *, root="."):
     return library
 
 
+#  The namespaces a copied library holds, what refine's --library names.
+LIBRARY = ("core", "hosted", "platform", "numeric", "strings")
+
+
+def narrow_library(args, arch):
+    """A copy of the library whose AEAD modules take the arms the 32-bit
+    target ARCH compiles, so this host runs those kernels."""
+    work = Path(tempfile.mkdtemp(dir=args.work))
+    for name in LIBRARY:
+        shutil.copytree(ROOT / name, work / name)
+    for module in ("chacha/chacha.ldn", "gcm/gcm.ldn"):
+        path = work / "core" / module
+        try:
+            text = erasure.narrow_source(path.read_text(), arch)
+        except ValueError as error:
+            raise ValueError(f"core/{module}: {error}") from None
+        path.write_text(text)
+    return work
+
+
+def narrow_vectors(args):
+    """Wycheproof on the 32-bit kernels: the Cortex-M shape and the shape
+    RV32 and Xtensa share."""
+    counts = []
+    for arch in ("cortex_m0", "rv32"):
+        root = narrow_library(args, arch)
+        library = ctypes.CDLL(str(candidate(args, ROOT / "scripts/crypto/aead.ldn", root=root).resolve()))
+        sealed = aead.vectors(args.vectors, aead.landin_call(library, False),
+                              aead.landin_call(library, True))
+        counts.append(sum(valid + invalid for valid, invalid in sealed.values()))
+    return counts
+
+
 def wycheproof(args):
     library = ctypes.CDLL(str(candidate(args, ROOT / "scripts/crypto/aead.ldn").resolve()))
     seal, unseal = aead.landin_call(library, False), aead.landin_call(library, True)
     sealed = aead.vectors(args.vectors, seal, unseal)
+    narrow = narrow_vectors(args)
     curves = curve.Candidate(candidate(args, ROOT / "scripts/crypto/curve.ldn"))
     x_rfc, ed_rfc = curve.rfc(curves)
     keys = [bytes.fromhex(vector[1]) for vector in curve.ED25519]
@@ -413,7 +462,8 @@ def wycheproof(args):
         for name, (accepted, refused, truncated) in hmac_counts.items())
     aead_text = ", ".join(f"{name} {valid} valid {invalid} invalid"
                           for name, (valid, invalid) in sealed.items())
-    return (f"{aead_text}; X25519 {x_cases} cases ({zero} zero results refused); "
+    return (f"{aead_text}; the 32-bit AEAD kernels {narrow[0]} (Cortex-M) and {narrow[1]} "
+            f"(RV32 and Xtensa); X25519 {x_cases} cases ({zero} zero results refused); "
             f"Ed25519 keys {len(keys)} accepted, {len(invalid)} refused; "
             f"Ed25519 {ed.get('valid', 0)} valid, {ed.get('invalid', 0)} invalid, "
             f"{ed.get('acceptable', 0)} acceptable ({accepted} accepted, {ed.get('acceptable', 0) - accepted} refused); "

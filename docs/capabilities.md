@@ -1481,7 +1481,10 @@ module, and no `core` module is in an import cycle or reaches half of
 - **Authenticated encryption.** [`core/chacha`](library.md#corechacha)
   implements ChaCha20-Poly1305 and [`core/gcm`](library.md#coregcm)
   implements AES-GCM at all three key sizes. Both use a 12-byte nonce
-  and check the full 16-byte tag before writing plaintext.
+  and check the full 16-byte tag before writing plaintext. Cortex-M,
+  RV32, Xtensa and WebAssembly have 32-bit kernels of their own: bitsliced AES on two
+  blocks at a time, GHASH from 32-bit multiplies, and ChaCha in scalar
+  words beside ten 13-bit Poly1305 limbs.
 - **Secret data.** `core/bits` provides `ct_eq`, `ct_lt` and `ct_select` for
   unsigned 32-bit words. `core/mem.zero_explicit` clears a mutable byte
   slice with volatile stores. On x86-64, arm64 and Cortex-M the crypto

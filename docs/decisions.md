@@ -1898,3 +1898,6 @@ because writing the text layer is what forced them.
 | [D7943](decisions/D7943.md) | The 32-bit Curve25519 field keeps digits weakly reduced and unrolls its rows |
 | [D7944](decisions/D7944.md) | Firmware signing takes a signed four-tooth comb |
 | [D7946](decisions/D7946.md) | The emitted-code check covers SHA-2's stream routines, with a hash state's counts public |
+| [D8001](decisions/D8001.md) | The 32-bit targets run AES two blocks at a time in bit planes, and GHASH from 32-bit multiplies |
+| [D8002](decisions/D8002.md) | Poly1305 keeps ten 13-bit limbs on 32-bit targets |
+| [D8003](decisions/D8003.md) | The ChaCha block takes its shape from the target |

@@ -6,7 +6,7 @@ import core/panic
 
 chacha_constants: [4]u32 = [0x61707865, 0x3320646e, 0x79622d32, 0x6b206574]
 
-fixed if compiler.word_size == 64 then
+fixed if compiler.arch <> cortex_m0 then
     --  Keep two independent quarter rounds in registers, first down
     --  the columns, then down the diagonals (RFC 8439 section 2.3).
     chacha_rounds: (inout v: [16]u32) -> none =
@@ -177,21 +177,6 @@ fixed if compiler.word_size == 64 then
 
         end for
     end chacha_rounds
-else
-    chacha_quarter: (inout v: [16]u32, a: usize, b: usize, c: usize, d: usize) -> none =
-        v[a] = v[a] +% v[b]
-        x := v[d] ^ v[a]
-        v[d] = (x << 16) | (x >> 16)
-        v[c] = v[c] +% v[d]
-        y := v[b] ^ v[c]
-        v[b] = (y << 12) | (y >> 20)
-        v[a] = v[a] +% v[b]
-        z := v[d] ^ v[a]
-        v[d] = (z << 8) | (z >> 24)
-        v[c] = v[c] +% v[d]
-        w := v[b] ^ v[c]
-        v[b] = (w << 7) | (w >> 25)
-    end chacha_quarter
 end if
 
 fixed if compiler.word_size == 64 then
@@ -264,40 +249,189 @@ fixed if compiler.word_size == 64 then
 
     end if
 else
-    --  Reread the inputs for the final addition instead of copying a block.
-    chacha_block: (inout v: [16]u32, key: []u8, nonce: []u8, counter: u32) -> none =
-        v = zeroed
-        for pass in usize(0)..<2 do
-            if pass == 1 then
-                for round in usize(0)..<10 do
-                    chacha_quarter(v, 0, 4, 8, 12)
-                    chacha_quarter(v, 1, 5, 9, 13)
-                    chacha_quarter(v, 2, 6, 10, 14)
-                    chacha_quarter(v, 3, 7, 11, 15)
-                    chacha_quarter(v, 0, 5, 10, 15)
-                    chacha_quarter(v, 1, 6, 11, 12)
-                    chacha_quarter(v, 2, 7, 8, 13)
-                    chacha_quarter(v, 3, 4, 9, 14)
-                end for
-            end if
+    fixed if compiler.arch == cortex_m0 then
+        --  Thumb reaches the stack directly, so keep the sixteen working
+        --  words in scalars for all ten double rounds (RFC 8439 section
+        --  2.3). v holds the input words, added back at the end. The
+        --  routine's frame is cleared when it returns.
+        chacha_block: (inout v: [16]u32, key: []u8, nonce: []u8, counter: u32) -> none =
             for i in usize(0)..<4 do
-                v[i] = v[i] +% chacha_constants[i]
+                v[i] = chacha_constants[i]
             end for
-            for i in usize(4)..<12 do
-                at := (i - 4) * 4
-                word := u32(key[at]) | (u32(key[at + 1]) << 8) |
-                    (u32(key[at + 2]) << 16) | (u32(key[at + 3]) << 24)
-                v[i] = v[i] +% word
+            unchecked begin
+                --  The wrappers have checked a 32-byte key and a 12-byte nonce.
+                for i in usize(0)..<8 do
+                    at := i << 2
+                    v[4 + i] = u32(key[at]) | (u32(key[at + 1]) << 8)
+                               | (u32(key[at + 2]) << 16) | (u32(key[at + 3]) << 24)
+                end for
+                for i in usize(0)..<3 do
+                    at := i << 2
+                    v[13 + i] = u32(nonce[at]) | (u32(nonce[at + 1]) << 8)
+                                | (u32(nonce[at + 2]) << 16) | (u32(nonce[at + 3]) << 24)
+                end for
+            end unchecked
+            v[12] = counter
+            mut x0 := v[0]
+            mut x1 := v[1]
+            mut x2 := v[2]
+            mut x3 := v[3]
+            mut x4 := v[4]
+            mut x5 := v[5]
+            mut x6 := v[6]
+            mut x7 := v[7]
+            mut x8 := v[8]
+            mut x9 := v[9]
+            mut x10 := v[10]
+            mut x11 := v[11]
+            mut x12 := v[12]
+            mut x13 := v[13]
+            mut x14 := v[14]
+            mut x15 := v[15]
+            for round in usize(0)..<10 do
+                x0 = x0 +% x4
+                x12 = x12 ^ x0
+                x12 = (x12 << 16) | (x12 >> 16)
+                x8 = x8 +% x12
+                x4 = x4 ^ x8
+                x4 = (x4 << 12) | (x4 >> 20)
+                x0 = x0 +% x4
+                x12 = x12 ^ x0
+                x12 = (x12 << 8) | (x12 >> 24)
+                x8 = x8 +% x12
+                x4 = x4 ^ x8
+                x4 = (x4 << 7) | (x4 >> 25)
+                x1 = x1 +% x5
+                x13 = x13 ^ x1
+                x13 = (x13 << 16) | (x13 >> 16)
+                x9 = x9 +% x13
+                x5 = x5 ^ x9
+                x5 = (x5 << 12) | (x5 >> 20)
+                x1 = x1 +% x5
+                x13 = x13 ^ x1
+                x13 = (x13 << 8) | (x13 >> 24)
+                x9 = x9 +% x13
+                x5 = x5 ^ x9
+                x5 = (x5 << 7) | (x5 >> 25)
+                x2 = x2 +% x6
+                x14 = x14 ^ x2
+                x14 = (x14 << 16) | (x14 >> 16)
+                x10 = x10 +% x14
+                x6 = x6 ^ x10
+                x6 = (x6 << 12) | (x6 >> 20)
+                x2 = x2 +% x6
+                x14 = x14 ^ x2
+                x14 = (x14 << 8) | (x14 >> 24)
+                x10 = x10 +% x14
+                x6 = x6 ^ x10
+                x6 = (x6 << 7) | (x6 >> 25)
+                x3 = x3 +% x7
+                x15 = x15 ^ x3
+                x15 = (x15 << 16) | (x15 >> 16)
+                x11 = x11 +% x15
+                x7 = x7 ^ x11
+                x7 = (x7 << 12) | (x7 >> 20)
+                x3 = x3 +% x7
+                x15 = x15 ^ x3
+                x15 = (x15 << 8) | (x15 >> 24)
+                x11 = x11 +% x15
+                x7 = x7 ^ x11
+                x7 = (x7 << 7) | (x7 >> 25)
+                x0 = x0 +% x5
+                x15 = x15 ^ x0
+                x15 = (x15 << 16) | (x15 >> 16)
+                x10 = x10 +% x15
+                x5 = x5 ^ x10
+                x5 = (x5 << 12) | (x5 >> 20)
+                x0 = x0 +% x5
+                x15 = x15 ^ x0
+                x15 = (x15 << 8) | (x15 >> 24)
+                x10 = x10 +% x15
+                x5 = x5 ^ x10
+                x5 = (x5 << 7) | (x5 >> 25)
+                x1 = x1 +% x6
+                x12 = x12 ^ x1
+                x12 = (x12 << 16) | (x12 >> 16)
+                x11 = x11 +% x12
+                x6 = x6 ^ x11
+                x6 = (x6 << 12) | (x6 >> 20)
+                x1 = x1 +% x6
+                x12 = x12 ^ x1
+                x12 = (x12 << 8) | (x12 >> 24)
+                x11 = x11 +% x12
+                x6 = x6 ^ x11
+                x6 = (x6 << 7) | (x6 >> 25)
+                x2 = x2 +% x7
+                x13 = x13 ^ x2
+                x13 = (x13 << 16) | (x13 >> 16)
+                x8 = x8 +% x13
+                x7 = x7 ^ x8
+                x7 = (x7 << 12) | (x7 >> 20)
+                x2 = x2 +% x7
+                x13 = x13 ^ x2
+                x13 = (x13 << 8) | (x13 >> 24)
+                x8 = x8 +% x13
+                x7 = x7 ^ x8
+                x7 = (x7 << 7) | (x7 >> 25)
+                x3 = x3 +% x4
+                x14 = x14 ^ x3
+                x14 = (x14 << 16) | (x14 >> 16)
+                x9 = x9 +% x14
+                x4 = x4 ^ x9
+                x4 = (x4 << 12) | (x4 >> 20)
+                x3 = x3 +% x4
+                x14 = x14 ^ x3
+                x14 = (x14 << 8) | (x14 >> 24)
+                x9 = x9 +% x14
+                x4 = x4 ^ x9
+                x4 = (x4 << 7) | (x4 >> 25)
             end for
-            v[12] = v[12] +% counter
-            for i in usize(13)..<16 do
-                at := (i - 13) * 4
-                word := u32(nonce[at]) | (u32(nonce[at + 1]) << 8) |
-                    (u32(nonce[at + 2]) << 16) | (u32(nonce[at + 3]) << 24)
-                v[i] = v[i] +% word
+            v[0] = v[0] +% x0
+            v[1] = v[1] +% x1
+            v[2] = v[2] +% x2
+            v[3] = v[3] +% x3
+            v[4] = v[4] +% x4
+            v[5] = v[5] +% x5
+            v[6] = v[6] +% x6
+            v[7] = v[7] +% x7
+            v[8] = v[8] +% x8
+            v[9] = v[9] +% x9
+            v[10] = v[10] +% x10
+            v[11] = v[11] +% x11
+            v[12] = v[12] +% x12
+            v[13] = v[13] +% x13
+            v[14] = v[14] +% x14
+            v[15] = v[15] +% x15
+        end chacha_block
+    else
+        --  Round in place, then reread the inputs for the final addition
+        --  instead of copying a block.
+        chacha_block: (inout v: [16]u32, key: []u8, nonce: []u8, counter: u32) -> none =
+            v = zeroed
+            for pass in usize(0)..<2 do
+                if pass == 1 then
+                    chacha_rounds(v)
+                end if
+                for i in usize(0)..<4 do
+                    v[i] = v[i] +% chacha_constants[i]
+                end for
+                unchecked begin
+                    --  The wrappers have checked a 32-byte key and a 12-byte nonce.
+                    for i in usize(0)..<8 do
+                        at := i << 2
+                        v[4 + i] = v[4 + i] +% (u32(key[at]) | (u32(key[at + 1]) << 8)
+                                                | (u32(key[at + 2]) << 16) | (u32(key[at + 3]) << 24))
+                    end for
+                    for i in usize(0)..<3 do
+                        at := i << 2
+                        v[13 + i] = v[13 + i] +% (u32(nonce[at]) | (u32(nonce[at + 1]) << 8)
+                                                  | (u32(nonce[at + 2]) << 16) | (u32(nonce[at + 3]) << 24))
+                    end for
+                end unchecked
+                v[12] = v[12] +% counter
             end for
-        end for
-    end chacha_block
+        end chacha_block
+    end if
 end if
 
 fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
@@ -333,6 +467,40 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
         end while
         raw: ptr mut [64]u8 = ptr(usize(addr v))
         mem.zero_explicit(raw.val[0..<64])
+    end chacha_xor
+elsif compiler.word_size == 32 then
+    chacha_xor: (key: []u8, nonce: []u8, input: []u8, output: []mut u8) -> none =
+        mut v: [16]u32 = zeroed
+        mut counter: u32 = 0
+        mut at: usize = 0
+        while at < lenof input do
+            counter = counter + 1
+            chacha_block(v, key, nonce, counter)
+            mut count := lenof input - at
+            if count > 64 then count = 64 end if
+            unchecked begin
+                --  Input and output have the same length, and count <= 64.
+                mut i: usize = 0
+                while count - i >= 4 do
+                    word := v[i >> 2]
+                    output[at + i] = input[at + i] ^ u8(word & 255)
+                    output[at + i + 1] = input[at + i + 1] ^ u8((word >> 8) & 255)
+                    output[at + i + 2] = input[at + i + 2] ^ u8((word >> 16) & 255)
+                    output[at + i + 3] = input[at + i + 3] ^ u8(word >> 24)
+                    i += 4
+                end while
+                while i < count do
+                    shift := u32(i & 3) << 3
+                    output[at + i] = input[at + i] ^ u8((v[i >> 2] >> shift) & 255)
+                    i += 1
+                end while
+            end unchecked
+            at += count
+        end while
+        for i in usize(0)..<16 do
+            compiler.volatile_store(addr v[i], 0)
+        end for
+        compiler.compiler_barrier()
     end chacha_xor
 else
     chacha_xor: (key: []u8, nonce: []u8, input: []u8, output: []mut u8) -> none =
@@ -376,33 +544,64 @@ poly_state: type = struct
     block: [17]u8
 end poly_state
 
-poly_init: (inout s: poly_state, v: ptr [16]u32) -> none =
-    for i in usize(0)..<16 do
-        shift := u32(i & 3) << 3
-        s.block[i] = u8((v.val[i >> 2] >> shift) & 255)
-    end for
-    --  Clamp r (section 2.5), then put 5*r[1..] before r.
-    for i in usize(0)..<4 do
-        s.block[4 * i + 3] = s.block[4 * i + 3] & 15
-    end for
-    for i in usize(1)..<4 do
-        s.block[4 * i] = s.block[4 * i] & 252
-    end for
-    for i in usize(0)..<poly_digits do
-        bit := usize(poly_bits) * i
-        at := bit >> 3
-        mut word := u32(s.block[at]) | (u32(s.block[at + 1]) << 8)
-                    | (u32(s.block[at + 2]) << 16)
-        if poly_bits == 26 then
-            word = word | (u32(s.block[at + 3]) << 24)
-        end if
-        s.factors[poly_digits - 1 + i] = (word >> u32(bit & 7)) & poly_mask
-    end for
-    for i in usize(0)..<poly_digits - 1 do
-        s.factors[i] = s.factors[i + poly_digits] *% 5
-    end for
-    s.block[16] = 1
-end poly_init
+fixed if compiler.word_size == 64 then
+    poly_init: (inout s: poly_state, v: ptr [16]u32) -> none =
+        for i in usize(0)..<16 do
+            shift := u32(i & 3) << 3
+            s.block[i] = u8((v.val[i >> 2] >> shift) & 255)
+        end for
+        --  Clamp r (section 2.5), then put 5*r[1..] before r.
+        for i in usize(0)..<4 do
+            s.block[4 * i + 3] = s.block[4 * i + 3] & 15
+        end for
+        for i in usize(1)..<4 do
+            s.block[4 * i] = s.block[4 * i] & 252
+        end for
+        for i in usize(0)..<poly_digits do
+            bit := usize(poly_bits) * i
+            at := bit >> 3
+            mut word := u32(s.block[at]) | (u32(s.block[at + 1]) << 8)
+                        | (u32(s.block[at + 2]) << 16)
+            if poly_bits == 26 then
+                word = word | (u32(s.block[at + 3]) << 24)
+            end if
+            s.factors[poly_digits - 1 + i] = (word >> u32(bit & 7)) & poly_mask
+        end for
+        for i in usize(0)..<poly_digits - 1 do
+            s.factors[i] = s.factors[i + poly_digits] *% 5
+        end for
+        s.block[16] = 1
+    end poly_init
+else
+    --  r is the first 16 keystream bytes, little-endian words of v.
+    --  Clamp it (section 2.5), split it into limbs, then put 5*r[1..]
+    --  before r. Bit 13*i starts limb i. The clamped words wait in
+    --  factors[0..4], which the last loop overwrites, so no copy of the
+    --  key stays in this frame.
+    poly_init: (inout s: poly_state, v: ptr [16]u32) -> none =
+        mut clamp: u32 = 0x0fffffff
+        for i in usize(0)..<4 do
+            s.factors[i] = v.val[i] & clamp
+            clamp = 0x0ffffffc
+        end for
+        s.factors[4] = 0
+        mut bit: u32 = 0
+        for i in usize(0)..<poly_digits do
+            unchecked begin
+                --  bit is at most 117, so both words lie in factors[0..4].
+                word := usize(bit >> 5)
+                shift := bit & 31
+                s.factors[poly_digits - 1 + i] =
+                    ((s.factors[word] >> shift) | ((s.factors[word + 1] << 1) << (31 - shift)))
+                    & poly_mask
+            end unchecked
+            bit += poly_bits
+        end for
+        for i in usize(0)..<poly_digits - 1 do
+            s.factors[i] = s.factors[i + poly_digits] *% 5
+        end for
+    end poly_init
+end if
 
 fixed if compiler.word_size == 64 then
     poly_block: (inout s: poly_state, input: []u8) -> none =
@@ -453,39 +652,57 @@ else
     poly_block: (inout s: poly_state, input: []u8) -> none =
         mut pos: usize = 0
         while pos < lenof input do
-            for i in usize(0)..<16 do
-                s.block[i] = input[pos]
-                pos = pos + 1
-            end for
-            --  Add the message before multiplying. The previous folded carry
-            --  makes limb zero less than 52*8192. Only one bit can reach bit 130.
-            mut carry: u32 = 0
-            for i in usize(0)..<10 do
-                at := (13 * i) >> 3
-                word := u32(s.block[at]) | (u32(s.block[at + 1]) << 8)
-                        | (u32(s.block[at + 2]) << 16)
-                limb := (word >> u32((13 * i) & 7)) & 8191
-                total := s.h[i] +% limb +% carry
-                s.h[i] = total & 8191
-                carry = total >> 13
-            end for
-            s.h[0] = s.h[0] +% (carry *% 5)
+            --  poly_feed passes whole blocks.
+            block: ptr [16]u8 = ptr(usize(addr input[pos]))
+            pos += 16
+            --  Add the message and its bit 128 (bit 11 of limb 9) before
+            --  multiplying. The previous folded carry makes limb zero less
+            --  than 52*8192. Only one bit can reach bit 130.
+            b := block.val
+            w0 := u32(b[0]) | (u32(b[1]) << 8) | (u32(b[2]) << 16) | (u32(b[3]) << 24)
+            w1 := u32(b[4]) | (u32(b[5]) << 8) | (u32(b[6]) << 16) | (u32(b[7]) << 24)
+            w2 := u32(b[8]) | (u32(b[9]) << 8) | (u32(b[10]) << 16) | (u32(b[11]) << 24)
+            w3 := u32(b[12]) | (u32(b[13]) << 8) | (u32(b[14]) << 16) | (u32(b[15]) << 24)
+            t0 := s.h[0] +% (w0 & 8191)
+            t1 := s.h[1] +% ((w0 >> 13) & 8191) +% (t0 >> 13)
+            t2 := s.h[2] +% (((w0 >> 26) | (w1 << 6)) & 8191) +% (t1 >> 13)
+            t3 := s.h[3] +% ((w1 >> 7) & 8191) +% (t2 >> 13)
+            t4 := s.h[4] +% (((w1 >> 20) | (w2 << 12)) & 8191) +% (t3 >> 13)
+            t5 := s.h[5] +% ((w2 >> 1) & 8191) +% (t4 >> 13)
+            t6 := s.h[6] +% ((w2 >> 14) & 8191) +% (t5 >> 13)
+            t7 := s.h[7] +% (((w2 >> 27) | (w3 << 5)) & 8191) +% (t6 >> 13)
+            t8 := s.h[8] +% ((w3 >> 8) & 8191) +% (t7 >> 13)
+            t9 := s.h[9] +% ((w3 >> 21) | 2048) +% (t8 >> 13)
+            h0 := (t0 & 8191) +% ((t9 >> 13) *% 5)
+            h1 := t1 & 8191
+            h2 := t2 & 8191
+            h3 := t3 & 8191
+            h4 := t4 & 8191
+            h5 := t5 & 8191
+            h6 := t6 & 8191
+            h7 := t7 & 8191
+            h8 := t8 & 8191
+            h9 := t9 & 8191
 
             --  At degree ten and above, 2^130 is congruent to 5. Even
             --  50*8196*8191 plus a carry below 51*8192 fits in a u32.
-            carry = 0
-            for i in usize(0)..<10 do
-                mut total := carry
-                for j in usize(0)..<10 do
-                    total = total +% (s.h[j] *% s.factors[9 + i - j])
+            mut carry: u32 = 0
+            unchecked begin
+                --  i + 9 stays below the 19 factors, and i below the 10 digits.
+                for i in usize(0)..<10 do
+                    --  Column i takes factors i..i + 9, highest first.
+                    f: ptr [10]u32 = ptr(usize(addr s.factors[i]))
+                    total := carry
+                             +% h0 *% f.val[9] +% h1 *% f.val[8]
+                             +% h2 *% f.val[7] +% h3 *% f.val[6]
+                             +% h4 *% f.val[5] +% h5 *% f.val[4]
+                             +% h6 *% f.val[3] +% h7 *% f.val[2]
+                             +% h8 *% f.val[1] +% h9 *% f.val[0]
+                    --  The last column has no factors of five.
+                    s.h[i] = total & 8191
+                    carry = total >> 13
                 end for
-                s.d[i] = total & 8191
-                carry = total >> 13
-            end for
-            --  The last column has no factors of five.
-            for i in usize(0)..<10 do
-                s.h[i] = s.d[i]
-            end for
+            end unchecked
             s.h[0] = s.h[0] +% (carry *% 5)
         end while
     end poly_block
@@ -550,31 +767,65 @@ poly_finish: (inout s: poly_state, v: ptr [16]u32, tag: []mut u8) -> none =
     end for
 end poly_finish
 
-chacha_auth: (key: []u8, nonce: []u8, aad: []u8, ciphertext: []u8, tag: []mut u8) -> none =
-    mut v: [16]u32 = zeroed
-    mut s: poly_state = zeroed
-    chacha_block(v, key, nonce, 0)
-    poly_init(s, addr v)
-    poly_feed(s, aad)
-    poly_feed(s, ciphertext)
-    mut lengths: [16]u8 = zeroed
-    for i in usize(0)..<8 do
-        shift := u64(i) << 3
-        lengths[i] = u8((u64(lenof aad) >> shift) & 255)
-        lengths[i + 8] = u8((u64(lenof ciphertext) >> shift) & 255)
-    end for
-    poly_block(s, lengths)
-    poly_finish(s, addr v, tag)
-    raw: ptr mut [64]u8 = ptr(usize(addr v))
-    mem.zero_explicit(raw.val[0..<64])
-    first: ptr mut [1]u8 = ptr(usize(addr s))
-    mut bytes := first.val[0..<1]
-    unchecked begin
-        --  The view starts at s and spans its whole representation.
-        bytes = bytes[0..<sizeof poly_state]
-    end unchecked
-    mem.zero_explicit(bytes)
-end chacha_auth
+fixed if compiler.word_size == 32 then
+    --  Lengths fit in 32 bits. Clear the working words a word at a time.
+    chacha_auth: (key: []u8, nonce: []u8, aad: []u8, ciphertext: []u8, tag: []mut u8) -> none =
+        mut v: [16]u32 = zeroed
+        mut s: poly_state = zeroed
+        chacha_block(v, key, nonce, 0)
+        poly_init(s, addr v)
+        poly_feed(s, aad)
+        poly_feed(s, ciphertext)
+        mut lengths: [16]u8 = zeroed
+        for i in usize(0)..<4 do
+            shift := u32(i) << 3
+            lengths[i] = u8((u32(lenof aad) >> shift) & 255)
+            lengths[i + 8] = u8((u32(lenof ciphertext) >> shift) & 255)
+        end for
+        poly_block(s, lengths)
+        poly_finish(s, addr v, tag)
+        for i in usize(0)..<16 do
+            compiler.volatile_store(addr v[i], 0)
+        end for
+        --  The state is words and a 17-byte block, padded to whole words.
+        first: ptr mut [1]u32 = ptr(usize(addr s))
+        mut words := first.val[0..<1]
+        unchecked begin
+            --  The view starts at s and spans its whole representation.
+            words = words[0..<sizeof poly_state / 4]
+        end unchecked
+        for i in 0..<lenof words do
+            compiler.volatile_store(addr words[i], 0)
+        end for
+        compiler.compiler_barrier()
+    end chacha_auth
+else
+    chacha_auth: (key: []u8, nonce: []u8, aad: []u8, ciphertext: []u8, tag: []mut u8) -> none =
+        mut v: [16]u32 = zeroed
+        mut s: poly_state = zeroed
+        chacha_block(v, key, nonce, 0)
+        poly_init(s, addr v)
+        poly_feed(s, aad)
+        poly_feed(s, ciphertext)
+        mut lengths: [16]u8 = zeroed
+        for i in usize(0)..<8 do
+            shift := u64(i) << 3
+            lengths[i] = u8((u64(lenof aad) >> shift) & 255)
+            lengths[i + 8] = u8((u64(lenof ciphertext) >> shift) & 255)
+        end for
+        poly_block(s, lengths)
+        poly_finish(s, addr v, tag)
+        raw: ptr mut [64]u8 = ptr(usize(addr v))
+        mem.zero_explicit(raw.val[0..<64])
+        first: ptr mut [1]u8 = ptr(usize(addr s))
+        mut bytes := first.val[0..<1]
+        unchecked begin
+            --  The view starts at s and spans its whole representation.
+            bytes = bytes[0..<sizeof poly_state]
+        end unchecked
+        mem.zero_explicit(bytes)
+    end chacha_auth
+end if
 
 chacha_lengths: (key: usize, nonce: usize, input: usize, output: usize, tag: usize) -> none =
     panic.require(key == 32 and nonce == 12 and tag == 16)

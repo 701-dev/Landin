@@ -25,12 +25,12 @@ import tempfile
 
 if __package__:
     from . import machine as M
-    from .aead_flow import KERNELS as AEAD_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM, WIDE_TARGETS
+    from .aead_flow import KERNELS as AEAD_KERNELS, NARROW as NARROW_KERNELS, BLOCK, BLOCK_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM
     from .curve_flow import ALL_KERNELS as CURVE_KERNELS, FREESTANDING, NARROW, RV32
     from .hash_flow import SCALAR_SECRETS
 else:
     import machine as M
-    from aead_flow import KERNELS as AEAD_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM, WIDE_TARGETS
+    from aead_flow import KERNELS as AEAD_KERNELS, NARROW as NARROW_KERNELS, BLOCK, BLOCK_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM
     from curve_flow import ALL_KERNELS as CURVE_KERNELS, FREESTANDING, NARROW, RV32
     from hash_flow import SCALAR_SECRETS
 
@@ -75,11 +75,21 @@ HASH = {
 }
 AEAD = {
     FIXTURES / "library-shared-chacha/main.ldn": tuple(
-        "core.chacha." + k for k in (*AEAD_KERNELS["chacha"], "chacha_rounds", "seal", "open")) + (
+        "core.chacha." + k for k in (*AEAD_KERNELS["chacha"], "seal", "open")) + (
         "core.mem.equal_constant_time",),
     FIXTURES / "library-shared-gcm/main.ldn": tuple(
-        "core.gcm." + k for k in (*AEAD_KERNELS["gcm"], *WIDE_GCM, "gcm_clmul", "seal", "open")),
+        "core.gcm." + k for k in dict.fromkeys(
+            (*AEAD_KERNELS["gcm"], *WIDE_GCM, "gcm_clmul", *NARROW_KERNELS["gcm"], "seal", "open"))),
+    # The one-block primitive, which alone calls the 32-bit gcm_encrypt.
+    FIXTURES / BLOCK / "main.ldn": tuple(
+        "core.gcm." + k for k in dict.fromkeys((*BLOCK_KERNELS[True], *BLOCK_KERNELS[False]))),
 }
+# The kernels a 32-bit target has (aead_flow.NARROW), WebAssembly's
+# three included, and those only the 64-bit targets have.
+NARROW_TARGETS = ("cortex-m0", "rv32", "xtensa", "wasm32", "wasm32-wasi", "wasm32-browser")
+AEAD_NARROW = {f"core.{a}.{k}" for a, ks in NARROW_KERNELS.items() for k in ks}
+AEAD_WIDE = {f"core.{a}.{k}" for a, ks in AEAD_KERNELS.items() for k in ks}
+NARROW_ONLY, WIDE_ONLY = AEAD_NARROW - AEAD_WIDE, AEAD_WIDE - AEAD_NARROW
 CURVE = {
     Path("scripts/crypto/curve.ldn"): (
         *("core.curve25519." + k for k in CURVE_KERNELS), "core.bits.ct_eq"),
@@ -108,7 +118,6 @@ SECRET_SCALARS["core.bits.ct_eq"] = (1, 2)
 #  The digest word a store serializes; its output and position are public.
 SECRET_SCALARS["core.sha2.store_256"] = (3,)
 SECRET_SCALARS["core.sha2.store_512"] = (3,)
-SECRET_SCALARS["core.chacha.chacha_quarter"] = ()
 
 # Callees outside the inventories a kernel may call, with the arguments
 # that may be secret and whether the result is. Addresses and lengths are
@@ -705,7 +714,7 @@ def check_source(refine, source, names, target, level, profile, work, inventory)
             for op in required:
                 if not re.search(rf"^\s*{op}\s", body, re.M):
                     raise M.Refusal(f"{level}: {name} lacks {op}")
-        if name == "core.chacha.chacha_quarter" and level == "rv32imac_zbb_zbkb" and profile == "speed/auto":
+        if name == "core.chacha.chacha_rounds" and level == "rv32imac_zbb_zbkb" and profile == "speed/auto":
             if not re.search(r"^\s*rori\s", body, re.M):
                 raise M.Refusal(f"{level}: missing quarter-round rotate")
         if name.startswith("core.sha2.compress_") and level == "rv64gc_zkn":
@@ -810,8 +819,9 @@ def judge(key, dig, findings, records):
 WIDE_NAMES = {"core.gcm." + n for n in WIDE_GCM}
 
 
-def select(names, target, level):
-    """The routines of NAMES that TARGET's code at LEVEL holds."""
+def select(names, target, level, source=None):
+    """The routines of NAMES that TARGET's code at LEVEL holds, compiled
+    from SOURCE where the program decides it (the one-block primitive)."""
     selected = names
     if target not in GCM_TARGETS:
         selected = tuple(n for n in names if n not in WIDE_NAMES)
@@ -825,9 +835,14 @@ def select(names, target, level):
             "core.gcm.gcm_shiftrows"})
     else:
         selected = tuple(n for n in selected if n != "core.gcm.gcm_clmul")
-    omit = ("core.chacha.chacha_quarter" if target in WIDE_TARGETS
-            else "core.chacha.chacha_rounds")
-    selected = tuple(n for n in selected if n != omit)
+    if target not in NARROW_TARGETS:
+        selected = tuple(n for n in selected if n not in NARROW_ONLY)
+    else:
+        selected = tuple(n for n in selected if n not in WIDE_ONLY
+                         or n == "core.chacha.chacha_rounds"
+                         or (n == "core.gcm.gcm_encrypt" and BLOCK in str(source)))
+        if target == "cortex-m0":
+            selected = tuple(n for n in selected if n != "core.chacha.chacha_rounds")
     if target not in CURVE_FIELD32_TARGETS:
         selected = tuple(n for n in selected if n not in CURVE_FIELD32)
     if target not in CURVE_COMB_TARGETS:
@@ -855,7 +870,7 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                 if not names:
                     continue
             for config in configurations(targets, levels, profiles):
-                selected = select(names, config[0], config[1])
+                selected = select(names, config[0], config[1], source)
                 if selected:
                     work_items.append((inv, source, selected, config, inventory))
     failures = 0

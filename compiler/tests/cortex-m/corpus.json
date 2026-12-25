@@ -4127,6 +4127,9 @@
     "runtime/library-second-reading-spill": {
       "mode": "execute"
     },
+    "runtime/library-shared-aes-block": {
+      "mode": "execute"
+    },
     "runtime/library-shared-arena": {
       "mode": "execute"
     },

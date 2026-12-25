@@ -14,11 +14,32 @@ else:
 # List each kernel explicitly. A missing definition fails the check. Only
 # lengths, counters, indices and buffer addresses cross as public values.
 KERNELS = {
-    "chacha": ("chacha_quarter", "chacha_block", "chacha_xor", "poly_init",
+    "chacha": ("chacha_rounds", "chacha_block", "chacha_xor", "poly_init",
                "poly_block", "poly_feed", "poly_finish", "chacha_auth"),
     "gcm": ("gcm_double", "gcm_multiply", "gcm_square", "gcm_subword", "gcm_word", "gcm_expand",
             "gcm_mix", "gcm_encrypt", "gcm_counter", "gcm_crypt", "gcm_product",
             "gcm_absorb", "gcm_authenticate", "gcm_tag"),
+}
+# The 32-bit targets: bitsliced AES on two blocks, GHASH by 32-bit
+# products with masked operands, ChaCha in scalars on Cortex-M and
+# through chacha_rounds elsewhere. Only encrypt_block calls the 32-bit
+# gcm_encrypt, so BLOCK checks both with the fixture that calls it.
+NARROW = {
+    "chacha": ("chacha_block", "chacha_xor", "poly_init", "poly_block", "poly_feed",
+               "poly_finish", "chacha_auth"),
+    "gcm": ("gcm_double", "gcm_transpose32", "gcm_sbox32", "gcm_subword32", "gcm_expand",
+            "gcm_encrypt2", "gcm_reverse32", "gcm_operands", "gcm_word", "gcm_crypt",
+            "gcm_product", "gcm_absorb", "gcm_authenticate", "gcm_tag"),
+}
+# The one-block primitive and its 32-bit adapter, compiled from the
+# fixture that calls encrypt_block. The key schedule and cipher are the
+# kernels above.
+BLOCK = "library-shared-aes-block"
+BLOCK_KERNELS = {
+    True: ("gcm_double", "gcm_multiply", "gcm_square", "gcm_subword", "gcm_word",
+           "gcm_expand", "gcm_mix", "gcm_encrypt", "encrypt_block"),
+    False: ("gcm_double", "gcm_transpose32", "gcm_sbox32", "gcm_subword32", "gcm_word",
+            "gcm_expand", "gcm_encrypt2", "gcm_encrypt", "encrypt_block"),
 }
 WIDE_GCM = ("gcm_spread", "gcm_transpose", "gcm_shiftrows", "gcm_reverse")
 GCM_TARGETS = frozenset(t for t in TARGETS if t.endswith(("x86-64", "arm64")))
@@ -86,24 +107,37 @@ def check_wrapper(dump, algorithm, name, kernels=None):
 
 def check(refine, target, profile, algorithm, ir):
     optimize, specialize = profile.split("/")
-    source = Path("compiler/tests/fixtures/runtime") / ("library-shared-" + algorithm)
+    source = Path("compiler/tests/fixtures/runtime") / (
+        BLOCK if algorithm == "block" else "library-shared-" + algorithm)
     subprocess.run([refine, "compile", "--library=.", "--target=" + target,
                     "--optimize=" + optimize, "--specialize=" + specialize,
                     "--emit=ir-annotated", source / "main.ldn", "-o", ir], check=True)
     # Keep the annotated address origins. Local calls use the same
     # unqualified names as the signature inventory.
-    dump = ir.read_text().replace(f"core.{algorithm}.", "").replace("core.mem.", "").replace("core.panic.", "")
+    module = "gcm" if algorithm == "block" else algorithm
+    dump = ir.read_text().replace(f"core.{module}.", "").replace("core.mem.", "").replace("core.panic.", "")
     dump = re.sub(r" pointee \d+$", "", dump, flags=re.M)
     wide = target in WIDE_TARGETS
-    kernels = KERNELS[algorithm] + (WIDE_GCM if target in GCM_TARGETS and algorithm == "gcm" else ())
-    if algorithm == "chacha" and wide:
-        kernels = ("chacha_rounds", *kernels[1:])
+    if wide:
+        kernels = KERNELS[module] + (WIDE_GCM if target in GCM_TARGETS and module == "gcm" else ())
+    else:
+        kernels = NARROW[module]
+        if algorithm == "chacha" and target != "cortex-m0":
+            kernels = ("chacha_rounds", *kernels)
+    if algorithm == "block":
+        # The primitive reaches the key schedule and the cipher only. Its
+        # key and block are secret; their lengths are public.
+        kernels = BLOCK_KERNELS[wide]
+        for name in kernels[:-1]:
+            audit(routine(dump, "@" + name), kernels=kernels)
+        audit(routine(dump, "@encrypt_block"), kernels=kernels, helpers=HELPERS["gcm"])
+        return len(kernels)
     native = ("poly_block",) if wide else ()
     if target in GCM_TARGETS:
         native += ("gcm_absorb",)
     for name in kernels:
         audit(routine(dump, "@" + name), kernels=kernels,
-              products=("poly_block", "poly_init", "poly_finish", "gcm_absorb"),
+              products=("poly_block", "poly_init", "poly_finish", "gcm_absorb", *(() if wide else ("gcm_product",))),
               native64_products=native)
     audit_equality(routine(dump, "@equal_constant_time"))
     for name in WRAPPERS:
@@ -119,9 +153,9 @@ def main():
         for target in TARGETS:
             for profile in PROFILES:
                 count = 0
-                for algorithm in KERNELS:
+                for algorithm in (*KERNELS, "block"):
                     count += check(args.refine, target, profile, algorithm, Path(work) / "aead.ir")
-                print(target, profile, count - 4, "AEAD and comparison kernels and 4 wrappers checked")
+                print(target, profile, count - 4, "AEAD, block and comparison kernels and 4 wrappers checked")
 
 
 if __name__ == "__main__":
