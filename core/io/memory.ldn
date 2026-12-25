@@ -181,7 +181,105 @@ end memory_close
 
 -- Large memory transfers (for example stored DEFLATE blocks) can
 -- move cache lines at a time. Keep forward byte order for aliases.
-fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+fixed if compiler.arch == x86_64 and compiler.feature.avx2 then
+    memory_bulk: (into: []mut u8, source: []u8) -> (at: usize) =
+        at = 0
+        return when lenof source < 64 or lenof into < lenof source or mem.overlaps(into, source)
+        unchecked begin
+            while lenof source - at >= 512 do
+                assembler.block("""
+                    vmovdqu 0({s}), %ymm0
+                    vmovdqu 32({s}), %ymm1
+                    vmovdqu 64({s}), %ymm2
+                    vmovdqu 96({s}), %ymm3
+                    vmovdqu %ymm0, 0({d})
+                    vmovdqu %ymm1, 32({d})
+                    vmovdqu %ymm2, 64({d})
+                    vmovdqu %ymm3, 96({d})
+                    vmovdqu 128({s}), %ymm0
+                    vmovdqu 160({s}), %ymm1
+                    vmovdqu 192({s}), %ymm2
+                    vmovdqu 224({s}), %ymm3
+                    vmovdqu %ymm0, 128({d})
+                    vmovdqu %ymm1, 160({d})
+                    vmovdqu %ymm2, 192({d})
+                    vmovdqu %ymm3, 224({d})
+                    vmovdqu 256({s}), %ymm0
+                    vmovdqu 288({s}), %ymm1
+                    vmovdqu 320({s}), %ymm2
+                    vmovdqu 352({s}), %ymm3
+                    vmovdqu %ymm0, 256({d})
+                    vmovdqu %ymm1, 288({d})
+                    vmovdqu %ymm2, 320({d})
+                    vmovdqu %ymm3, 352({d})
+                    vmovdqu 384({s}), %ymm0
+                    vmovdqu 416({s}), %ymm1
+                    vmovdqu 448({s}), %ymm2
+                    vmovdqu 480({s}), %ymm3
+                    vmovdqu %ymm0, 384({d})
+                    vmovdqu %ymm1, 416({d})
+                    vmovdqu %ymm2, 448({d})
+                    vmovdqu %ymm3, 480({d})
+                    """, in s: usize at rsi = usize(addr source[at]),
+                                in d: usize at rdi = usize(addr into[at]),
+                                out _ at xmm0, out _ at xmm1, out _ at xmm2, out _ at xmm3)
+                at += 512
+            end while
+            while lenof source - at >= 64 do
+                assembler.block("""
+                    vmovdqu 0({s}), %ymm0
+                    vmovdqu 32({s}), %ymm1
+                    vmovdqu %ymm0, 0({d})
+                    vmovdqu %ymm1, 32({d})
+                    """, in s: usize at rsi = usize(addr source[at]),
+                                in d: usize at rdi = usize(addr into[at]),
+                                out _ at xmm0, out _ at xmm1)
+                at += 64
+            end while
+        end unchecked
+    end memory_bulk
+elsif compiler.arch == arm64 then
+    memory_bulk: (into: []mut u8, source: []u8) -> (at: usize) =
+        at = 0
+        return when lenof source < 64 or lenof into < lenof source or mem.overlaps(into, source)
+        unchecked begin
+            while lenof source - at >= 256 do
+                assembler.block("""
+                    ldp q0, q1, [{s}]
+                    ldp q2, q3, [{s}, #32]
+                    stp q0, q1, [{d}]
+                    stp q2, q3, [{d}, #32]
+                    ldp q0, q1, [{s}, #64]
+                    ldp q2, q3, [{s}, #96]
+                    stp q0, q1, [{d}, #64]
+                    stp q2, q3, [{d}, #96]
+                    ldp q0, q1, [{s}, #128]
+                    ldp q2, q3, [{s}, #160]
+                    stp q0, q1, [{d}, #128]
+                    stp q2, q3, [{d}, #160]
+                    ldp q0, q1, [{s}, #192]
+                    ldp q2, q3, [{s}, #224]
+                    stp q0, q1, [{d}, #192]
+                    stp q2, q3, [{d}, #224]
+                    """, in s: usize at x0 = usize(addr source[at]),
+                                in d: usize at x1 = usize(addr into[at]),
+                                out _ at v0, out _ at v1, out _ at v2, out _ at v3)
+                at += 256
+            end while
+            while lenof source - at >= 64 do
+                assembler.block("""
+                    ldp q0, q1, [{s}]
+                    ldp q2, q3, [{s}, #32]
+                    stp q0, q1, [{d}]
+                    stp q2, q3, [{d}, #32]
+                    """, in s: usize at x0 = usize(addr source[at]),
+                                in d: usize at x1 = usize(addr into[at]),
+                                out _ at v0, out _ at v1, out _ at v2, out _ at v3)
+                at += 64
+            end while
+        end unchecked
+    end memory_bulk
+elsif compiler.arch == x86_64 then
     memory_bulk: (into: []mut u8, source: []u8) -> (at: usize) =
         at = 0
         return when lenof source < 64 or lenof into < lenof source or mem.overlaps(into, source)

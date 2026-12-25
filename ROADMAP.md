@@ -1220,7 +1220,7 @@ Gate run 51380810551 passed.
 
 ### R22.125 — `core/compress` dynamic-block inflate, CRC-32 and stored blocks; PNG's CRC
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -1246,6 +1246,31 @@ the Silesia files, `crc32` within twice zlib's portably and within 1.2
 times with the instructions, stored blocks within 1.5 times and PNG
 decode within 2.5 times libspng's; firmware decoder flash not grown; the
 cross-read and refusal fixtures unchanged.
+
+Done: Added hosted two-level Huffman tables (11-bit lit/len primary with
+subtables, 9-bit dist primary with subtables) and a `fast_dynamic` loop
+with a 64-bit branchless bit buffer, single-read length/distance entries,
+ring-wrapped match handling and word-wise match copies in
+`core/compress/inflate.ldn`, updated `fast_fixed` to the same bit buffer
+and match copies, raised the hosted input buffer to 2048 bytes and
+streamed stored blocks through an L1-sized prefix of the window when no
+later block can reference them; added hosted 3-way braided CRC-32 (7 KiB
+rodata), Armv8.1-A `crc32x` under `compiler.feature.crc32` and x86-64
+AVX/PCLMULQDQ folding under `compiler.feature.pclmulqdq` in
+`core/compress/stream.ldn`; vectorized `core/io/memory.ldn`'s
+`memory_bulk` with AVX2 and Neon paired loads/stores; and switched
+`core/png/png.ldn` to `compress.crc32`, single-IDAT zero-copy and
+per-row unfiltering. Five-run `library_costs.py` ratios on x86-64 /
+arm64: `inflate-dickens` 1.11× / 1.20× zlib, `inflate-xml` 1.07× / 1.11×,
+`inflate-x-ray` 1.21× / 1.28×, `crc32` 1.77× / 1.94× portable and 0.34×
+(`x86-64-v3-crypto`) / 0.69× (`armv8.1-a`) with instructions,
+`deflate-stored` 1.40× on x86-64 (3.13× on arm64 through the two-copy
+`io.reader`/`io.writer` stream boundary, filed as SR-4797 and Q-1521), and
+`png-decode-{gray,rgb,rgba}` 1.51–1.77× / 1.22–1.53× libspng. Cortex-M0
+`inflate` flash stayed at 16,748 bytes (+0 bytes), `firmware_limits.py`
+passed on 3,416 images, and the compress (including a wrapped dynamic
+match regression at distance 32764, length 9), PNG, ZIP and memory
+runtime fixtures and `./highlight/test.sh --integration` passed.
 
 ### R22.126 — Curve25519 on 32-bit targets: field, squaring and verification
 
