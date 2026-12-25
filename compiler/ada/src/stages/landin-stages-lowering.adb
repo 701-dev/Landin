@@ -7108,6 +7108,24 @@ package body Landin.Stages.Lowering is
                          Scalar_At (Of_Tree, Node), Site);
             end;
          end if;
+         --  D7981: one conversion between binary16's bits and a float,
+         --  which a backend selects as its unit's conversion instruction.
+         if Landin.Configuration.Half_Conversion_Call
+           (Spellings.all, Of_Tree, Node)
+         then
+            declare
+               Value : constant IR.Value_Id :=
+                 Lower_Expression
+                   (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1), Scope);
+            begin
+               if Current = IR.No_Block then
+                  return IR.No_Value;
+               end if;
+               return IR.Emit_Unary
+                        (Unit.all, Filling, IR.Half_Conversion, Value,
+                         Scalar_At (Of_Tree, Node), Site);
+            end;
+         end if;
          if Landin.Configuration.Assembly_Call
            (Spellings.all, Of_Tree, Node)
          then

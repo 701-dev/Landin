@@ -1,0 +1,36 @@
+--  D7884: a CBOR half-precision NaN keeps its payload when it is read and
+--  written again as a double, as the reader's own widening on bits does.
+--  `numeric/reduced`'s `widen` gives the quiet NaN instead, which is why
+--  CBOR keeps its own path: the payload 0x201 of `f9 7e 01` must come back
+--  as the double fraction 0x80400_0000_0000, `fb 7f f8 04 00 ...`, not as
+--  `fb 7f f8 00 00 ...`.  Then a single-precision NaN with payload 1 and a
+--  negative half subnormal, which take the same widening.  Returns 42 when
+--  every copy is the expected bytes, else the number of the first that is
+--  not.
+import core/cbor
+import core/data
+
+copied: (input: []u8, expected: []u8) -> (same: bool) =
+    same = false
+    mut scratch: [1]u8 = zeroed
+    mut output: [9]u8 = zeroed
+    mut r := cbor.read(input, scratch)
+    mut w := cbor.write(output)
+    data.copy(addr r, addr w) else begin
+        return
+    end
+    same = data.named(output[0..<cbor.written(addr w)], expected)
+end copied
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not copied([0xf9, 0x7e, 0x01],
+                           [0xfb, 0x7f, 0xf8, 0x04, 0, 0, 0, 0, 0])
+    code = 2
+    return when not copied([0xfa, 0x7f, 0xc0, 0, 0x01],
+                           [0xfb, 0x7f, 0xf8, 0, 0, 0x20, 0, 0, 0])
+    code = 3
+    return when not copied([0xf9, 0x80, 0x01],
+                           [0xfb, 0xbe, 0x70, 0, 0, 0, 0, 0, 0])
+    code = 42
+end main

@@ -921,7 +921,7 @@
   },
   "armv8-a/size-all/library-crypto": {
    "sections": {
-    "__TEXT,__text": 229636,
+    "__TEXT,__text": 229600,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 6688,
     "__TEXT,__landin_id": 64,
@@ -1204,7 +1204,7 @@
   },
   "armv8-a/size-auto/library-crypto": {
    "sections": {
-    "__TEXT,__text": 229636,
+    "__TEXT,__text": 229600,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 6688,
     "__TEXT,__landin_id": 64,
@@ -1488,7 +1488,7 @@
   },
   "armv8-a/size-off/library-crypto": {
    "sections": {
-    "__TEXT,__text": 230652,
+    "__TEXT,__text": 230616,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 6688,
     "__TEXT,__landin_id": 64,
@@ -1799,7 +1799,7 @@
   },
   "armv8-a/speed-all/library-linalg": {
    "sections": {
-    "__TEXT,__text": 681936,
+    "__TEXT,__text": 680016,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 4079,
     "__TEXT,__landin_id": 64,
@@ -1813,7 +1813,7 @@
   },
   "armv8-a/speed-all/library-methods": {
    "sections": {
-    "__TEXT,__text": 537900,
+    "__TEXT,__text": 537164,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 13513,
     "__TEXT,__landin_id": 64,
@@ -2082,7 +2082,7 @@
   },
   "armv8-a/speed-auto/library-linalg": {
    "sections": {
-    "__TEXT,__text": 681936,
+    "__TEXT,__text": 680016,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 4079,
     "__TEXT,__landin_id": 64,
@@ -2096,7 +2096,7 @@
   },
   "armv8-a/speed-auto/library-methods": {
    "sections": {
-    "__TEXT,__text": 537900,
+    "__TEXT,__text": 537164,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 13513,
     "__TEXT,__landin_id": 64,
@@ -2366,7 +2366,7 @@
   },
   "armv8-a/speed-off/library-linalg": {
    "sections": {
-    "__TEXT,__text": 696856,
+    "__TEXT,__text": 695032,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 4079,
     "__TEXT,__landin_id": 64,
@@ -2380,7 +2380,7 @@
   },
   "armv8-a/speed-off/library-methods": {
    "sections": {
-    "__TEXT,__text": 554556,
+    "__TEXT,__text": 553820,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 13513,
     "__TEXT,__landin_id": 64,
@@ -3471,7 +3471,7 @@
   },
   "armv8.1-a/size-all/library-crypto": {
    "sections": {
-    "__TEXT,__text": 229604,
+    "__TEXT,__text": 229568,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 6688,
     "__TEXT,__landin_id": 64,
@@ -3754,7 +3754,7 @@
   },
   "armv8.1-a/size-auto/library-crypto": {
    "sections": {
-    "__TEXT,__text": 229604,
+    "__TEXT,__text": 229568,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 6688,
     "__TEXT,__landin_id": 64,
@@ -4038,7 +4038,7 @@
   },
   "armv8.1-a/size-off/library-crypto": {
    "sections": {
-    "__TEXT,__text": 230620,
+    "__TEXT,__text": 230584,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 6688,
     "__TEXT,__landin_id": 64,
@@ -4349,7 +4349,7 @@
   },
   "armv8.1-a/speed-all/library-linalg": {
    "sections": {
-    "__TEXT,__text": 681744,
+    "__TEXT,__text": 679824,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 4079,
     "__TEXT,__landin_id": 64,
@@ -4363,7 +4363,7 @@
   },
   "armv8.1-a/speed-all/library-methods": {
    "sections": {
-    "__TEXT,__text": 537900,
+    "__TEXT,__text": 537164,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 13513,
     "__TEXT,__landin_id": 64,
@@ -4632,7 +4632,7 @@
   },
   "armv8.1-a/speed-auto/library-linalg": {
    "sections": {
-    "__TEXT,__text": 681744,
+    "__TEXT,__text": 679824,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 4079,
     "__TEXT,__landin_id": 64,
@@ -4646,7 +4646,7 @@
   },
   "armv8.1-a/speed-auto/library-methods": {
    "sections": {
-    "__TEXT,__text": 537900,
+    "__TEXT,__text": 537164,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 13513,
     "__TEXT,__landin_id": 64,
@@ -4916,7 +4916,7 @@
   },
   "armv8.1-a/speed-off/library-linalg": {
    "sections": {
-    "__TEXT,__text": 696824,
+    "__TEXT,__text": 695000,
     "__TEXT,__stubs": 120,
     "__TEXT,__const": 4079,
     "__TEXT,__landin_id": 64,
@@ -4930,7 +4930,7 @@
   },
   "armv8.1-a/speed-off/library-methods": {
    "sections": {
-    "__TEXT,__text": 554556,
+    "__TEXT,__text": 553820,
     "__TEXT,__stubs": 48,
     "__TEXT,__const": 13513,
     "__TEXT,__landin_id": 64,

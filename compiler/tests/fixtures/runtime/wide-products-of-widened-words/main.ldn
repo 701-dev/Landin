@@ -1,0 +1,135 @@
+--  D7881, D7883: a u128 product of two widened u64 words, wrapping and
+--  checked, and u128 and i128 shifts by constant amounts at each edge.
+--  At size and speed the wrapping product once stopped x86-64 emission,
+--  whose reuse of the low half a high multiply leaves in %rax compared a
+--  constant upper word that has no location.  The words are module
+--  storage, so each operation is made where it runs.  Returns 42 when
+--  every result agrees with the exact value, else the number of the
+--  first that does not.
+
+mut left: u64 = 0x923456789abcdef1
+mut right: u64 = 0xfedcba9876543210
+mut wide: u128 = 0x123456789abcdeffedcba9876543210
+mut signed: i128 = -0x6dcba9876543210f0123456789abcdef
+
+wrapped: (x: u64, y: u64) -> (high: u64, low: u64) =
+    p := u128(x) *% u128(y)
+    high = u64(p >> 64)
+    low = u64(p & 0xffffffffffffffff)
+end wrapped
+
+checked: (x: u64, y: u64) -> (high: u64, low: u64) =
+    p := u128(x) * u128(y)
+    high = u64(p >> 64)
+    low = u64(p & 0xffffffffffffffff)
+end checked
+
+public main: () -> (code: i32) =
+    code = 42
+    (high: a, low: b) := wrapped(left, right)
+    if a <> 0x918dfd5712a78d2b or b <> 0x224a4396cc6d0110 then
+        code = 1
+        return
+    end if
+    (high: c, low: d) := checked(left, right)
+    if c <> a or d <> b then
+        code = 2
+        return
+    end if
+    if wide << 0 <> 0x123456789abcdeffedcba9876543210 then
+        code = 3
+        return
+    end if
+    if wide >> 0 <> 0x123456789abcdeffedcba9876543210 then
+        code = 4
+        return
+    end if
+    if wide << 1 <> 0x2468acf13579bdffdb97530eca86420 then
+        code = 5
+        return
+    end if
+    if wide >> 1 <> 0x91a2b3c4d5e6f7ff6e5d4c3b2a1908 then
+        code = 6
+        return
+    end if
+    if wide << 63 <> 0xff6e5d4c3b2a19080000000000000000 then
+        code = 7
+        return
+    end if
+    if wide >> 63 <> 0x2468acf13579bdf then
+        code = 8
+        return
+    end if
+    if wide << 64 <> 0xfedcba98765432100000000000000000 then
+        code = 9
+        return
+    end if
+    if wide >> 64 <> 0x123456789abcdef then
+        code = 10
+        return
+    end if
+    if wide << 65 <> 0xfdb97530eca864200000000000000000 then
+        code = 11
+        return
+    end if
+    if wide >> 65 <> 0x91a2b3c4d5e6f7 then
+        code = 12
+        return
+    end if
+    if wide << 127 <> 0x0 then
+        code = 13
+        return
+    end if
+    if wide >> 127 <> 0x0 then
+        code = 14
+        return
+    end if
+    if signed << 0 <> -0x6dcba9876543210f0123456789abcdef then
+        code = 15
+        return
+    end if
+    if signed >> 0 <> -0x6dcba9876543210f0123456789abcdef then
+        code = 16
+        return
+    end if
+    if signed << 1 <> 0x2468acf13579bde1fdb97530eca86422 then
+        code = 17
+        return
+    end if
+    if signed >> 1 <> -0x36e5d4c3b2a190878091a2b3c4d5e6f8 then
+        code = 18
+        return
+    end if
+    if signed << 63 <> 0x7f6e5d4c3b2a19088000000000000000 then
+        code = 19
+        return
+    end if
+    if signed >> 63 <> -0xdb97530eca86421f then
+        code = 20
+        return
+    end if
+    if signed << 64 <> -0x123456789abcdef0000000000000000 then
+        code = 21
+        return
+    end if
+    if signed >> 64 <> -0x6dcba98765432110 then
+        code = 22
+        return
+    end if
+    if signed << 65 <> -0x2468acf13579bde0000000000000000 then
+        code = 23
+        return
+    end if
+    if signed >> 65 <> -0x36e5d4c3b2a19088 then
+        code = 24
+        return
+    end if
+    if signed << 127 <> -0x80000000000000000000000000000000 then
+        code = 25
+        return
+    end if
+    if signed >> 127 <> -0x1 then
+        code = 26
+        return
+    end if
+end main

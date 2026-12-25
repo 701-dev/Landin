@@ -635,7 +635,8 @@ dfa_forward: (inout cache: dfa_cache, code: ptr program, literals: ptr literal_s
     return when state == quit_state
     mut found: bool = false
     mut at: usize = origin
-    mut skipping: bool = literals.val.usable and not anchored and not watch.inert
+    mut skipping: bool = literals.val.usable and not literals.val.suffix
+                         and not anchored and not watch.inert
     mut skipped_at: usize = unset
     loop do
         mut pending: bool = false

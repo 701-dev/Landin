@@ -1,7 +1,123 @@
+-- ITU-T T.81 Annex K standard baseline Huffman tables.
+dc_luma_bits: [16]u8 = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+dc_luma_vals: [12]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+
+dc_chroma_bits: [16]u8 = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0]
+dc_chroma_vals: [12]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+
+ac_luma_bits: [16]u8 = [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125]
+ac_luma_vals: [162]u8 = [
+    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12,
+    0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
+    0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08,
+    0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0,
+    0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16,
+    0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28,
+    0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39,
+    0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
+    0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59,
+    0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+    0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79,
+    0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
+    0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98,
+    0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7,
+    0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6,
+    0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5,
+    0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4,
+    0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2,
+    0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea,
+    0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+    0xf9, 0xfa
+]
+
+ac_chroma_bits: [16]u8 = [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119]
+ac_chroma_vals: [162]u8 = [
+    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21,
+    0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
+    0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91,
+    0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0,
+    0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34,
+    0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26,
+    0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38,
+    0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+    0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58,
+    0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+    0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78,
+    0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
+    0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96,
+    0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5,
+    0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4,
+    0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3,
+    0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2,
+    0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda,
+    0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9,
+    0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+    0xf9, 0xfa
+]
+
+enc_dc_table: type = struct
+    code: [12]u64
+    length: [12]usize
+end enc_dc_table
+
+enc_ac_table: type = struct
+    code: [256]u64
+    length: [256]usize
+end enc_ac_table
+
+build_enc_dc: (bits: []u8, vals: []u8) -> (t: enc_dc_table) =
+    t = zeroed
+    mut code: u64 = 0
+    mut k: usize = 0
+    for length in usize(1)..<17 do
+        count := usize(bits[length - 1])
+        for i in usize(0)..<count do
+            _ = i
+            sym := usize(vals[k])
+            t.code[sym] = code
+            t.length[sym] = length
+            inc code
+            inc k
+        end for
+        code = code << 1
+    end for
+end build_enc_dc
+
+build_enc_ac: (bits: []u8, vals: []u8) -> (t: enc_ac_table) =
+    t = zeroed
+    mut code: u64 = 0
+    mut k: usize = 0
+    for length in usize(1)..<17 do
+        count := usize(bits[length - 1])
+        for i in usize(0)..<count do
+            _ = i
+            sym := usize(vals[k])
+            t.code[sym] = code
+            t.length[sym] = length
+            inc code
+            inc k
+        end for
+        code = code << 1
+    end for
+end build_enc_ac
+
+build_bit_len: () -> (tbl: [256]usize) =
+    tbl = zeroed
+    for i in usize(1)..<256 do
+        mut n := i
+        mut w: usize = 0
+        while n > 0 do
+            inc w
+            n = n >> 1
+        end while
+        tbl[i] = w
+    end for
+end build_bit_len
+
 writer: type = struct
     bytes: []mut u8
     used: usize
-    bits: usize
+    bits: u64
     pending: usize
 end writer
 
@@ -11,10 +127,27 @@ put: (inout w: writer, byte: usize) -> none ! limit =
     inc w.used
 end put
 
+put_stuffed: (inout w: writer, byte: u8) -> none ! limit =
+    fail limit when w.used == lenof w.bytes
+    w.bytes[w.used] = byte
+    inc w.used
+    if byte == 255 then
+        fail limit when w.used == lenof w.bytes
+        w.bytes[w.used] = 0
+        inc w.used
+    end if
+end put_stuffed
+
 word: (inout w: writer, value: usize) -> none ! limit =
     try put(w, value >> 8)
     try put(w, value & 255)
 end word
+
+put_dht: (inout w: writer, id: usize, bits: []u8, vals: []u8) -> none ! limit =
+    try put(w, id)
+    for b in bits do try put(w, usize(b)) end for
+    for v in vals do try put(w, usize(v)) end for
+end put_dht
 
 jfif: []u8 = "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
 
@@ -37,100 +170,171 @@ prefix: (inout w: writer, info: image) -> none ! limit =
         try put(w, c)
         try word(w, 0x1100)
     end for
-    -- Canonical DC categories 0..11 at four bits. AC EOB is 00,
-    -- ZRL is 01000000 and the 160 run/size pairs follow at eight bits.
+    -- Standard Annex K Huffman tables: luma for gray, luma + chroma for RGB.
     try word(w, 0xffc4)
-    try word(w, 2 + 17 + 12 + 17 + 162)
-    try put(w, 0)
-    for i in 1..<17 do
-        if i == 4 then try put(w, 12) else try put(w, 0) end if
-    end for
-    for i in usize(0)..<12 do try put(w, i) end for
-    try put(w, 16)
-    for i in 1..<17 do
-        if i == 2 then try put(w, 1)
-        elsif i == 8 then try put(w, 161)
-        else try put(w, 0)
-        end if
-    end for
-    try word(w, 0x00f0)
-    for run in usize(0)..<16 do
-        for size in usize(1)..<11 do try put(w, run * 16 + size) end for
-    end for
+    if info.channels == 1 then
+        try word(w, 2 + 17 + 12 + 17 + 162)
+        try put_dht(w, 0x00, dc_luma_bits, dc_luma_vals)
+        try put_dht(w, 0x10, ac_luma_bits, ac_luma_vals)
+    else
+        try word(w, 2 + 2 * (17 + 12 + 17 + 162))
+        try put_dht(w, 0x00, dc_luma_bits, dc_luma_vals)
+        try put_dht(w, 0x10, ac_luma_bits, ac_luma_vals)
+        try put_dht(w, 0x01, dc_chroma_bits, dc_chroma_vals)
+        try put_dht(w, 0x11, ac_chroma_bits, ac_chroma_vals)
+    end if
     try word(w, 0xffda)
     try word(w, 6 + info.channels * 2)
     try put(w, info.channels)
     for c in usize(1)..<info.channels + 1 do
         try put(w, c)
-        try put(w, 0)
+        if c == 1 then try put(w, 0x00) else try put(w, 0x11) end if
     end for
     try put(w, 0)
     try word(w, 0x3f00)
 end prefix
 
-send: (inout w: writer, bits: usize, count: usize) -> none ! limit =
-    w.bits = (w.bits << count) | bits
-    w.pending += count
+flush32: (inout w: writer, chunk: u32) -> none ! limit =
+    inv := chunk ^ 0xffffffff
+    has_ff := ((inv -% 0x01010101) & chunk & 0x80808080) <> 0
+    if not has_ff and w.used + 4 <= lenof w.bytes then
+        w.bytes[w.used] = u8(chunk >> 24)
+        w.bytes[w.used + 1] = u8((chunk >> 16) & 255)
+        w.bytes[w.used + 2] = u8((chunk >> 8) & 255)
+        w.bytes[w.used + 3] = u8(chunk & 255)
+        w.used += 4
+    else
+        try put_stuffed(w, u8(chunk >> 24))
+        try put_stuffed(w, u8((chunk >> 16) & 255))
+        try put_stuffed(w, u8((chunk >> 8) & 255))
+        try put_stuffed(w, u8(chunk & 255))
+    end if
+end flush32
+
+drain: (inout w: writer) -> none ! limit =
     while w.pending >= 8 do
         w.pending -= 8
-        byte := w.bits >> w.pending
-        try put(w, byte)
-        if byte == 255 then try put(w, 0) end if
-        w.bits = w.bits & ((usize(1) << w.pending) - 1)
+        try put_stuffed(w, u8((w.bits >> u64(w.pending)) & 255))
     end while
-end send
-
-coefficient: (inout w: writer, dc: bool, run: usize, value: i32) -> none ! limit =
-    mut magnitude := value
-    if value < 0 then magnitude = -value end if
-    mut width: usize = 0
-    mut n := usize(magnitude)
-    while n > 0 do
-        inc width
-        n = n >> 1
-    end while
-    if dc then try send(w, width, 4)
-    else try send(w, 64 + run * 10 + width, 8)
+    if w.pending > 0 then
+        pad := 8 - w.pending
+        byte := u8(((w.bits << u64(pad)) | ((u64(1) << u64(pad)) - 1)) & 255)
+        try put_stuffed(w, byte)
+        w.pending = 0
     end if
-    mut bits := usize(magnitude)
-    if value < 0 then bits = (usize(1) << width) - 1 - bits end if
-    try send(w, bits, width)
-end coefficient
+end drain
 
-compress: (inout w: writer, block: []i32, prior: i32) -> none ! limit =
-    try coefficient(w, true, 0, block[0] - prior)
+compress: (inout w: writer, block: ptr [64]i32, prior: i32, dc_tab: ptr enc_dc_table,
+           ac_tab: ptr enc_ac_table, bit_len: ptr [256]usize) -> none ! limit =
+    mut bbuf := w.bits
+    mut pend := w.pending
+    diff := block.val[0] - prior
+    if diff == 0 then
+        c := dc_tab.val.length[0]
+        bbuf = (bbuf << u64(c)) | dc_tab.val.code[0]
+        pend += c
+    else
+        mut mag := diff
+        if diff < 0 then mag = -diff end if
+        mut width: usize = 0
+        if mag < 256 then width = bit_len.val[usize(mag)]
+        else width = 8 + bit_len.val[usize(mag >> 8)]
+        end if
+        mut bits := u64(mag)
+        if diff < 0 then bits = ((u64(1) << u64(width)) - 1) - bits end if
+        c := dc_tab.val.length[width] + width
+        bbuf = (bbuf << u64(c)) | ((dc_tab.val.code[width] << u64(width)) | bits)
+        pend += c
+    end if
+    if pend >= 32 then
+        pend -= 32
+        try flush32(w, u32((bbuf >> u64(pend)) & 0xffffffff))
+    end if
     mut run: usize = 0
     for i in usize(1)..<64 do
-        v := block[zigzag[i]]
+        v := block.val[zigzag[i]]
         if v == 0 then
             inc run
         else
             while run >= 16 do
-                try send(w, 64, 8)
+                c := ac_tab.val.length[0xf0]
+                bbuf = (bbuf << u64(c)) | ac_tab.val.code[0xf0]
+                pend += c
+                if pend >= 32 then
+                    pend -= 32
+                    try flush32(w, u32((bbuf >> u64(pend)) & 0xffffffff))
+                end if
                 run -= 16
             end while
-            try coefficient(w, false, run, v)
+            mut mag := v
+            if v < 0 then mag = -v end if
+            mut width: usize = 0
+            if mag < 256 then width = bit_len.val[usize(mag)]
+            else width = 8 + bit_len.val[usize(mag >> 8)]
+            end if
+            mut bits := u64(mag)
+            if v < 0 then bits = ((u64(1) << u64(width)) - 1) - bits end if
+            sym := (run << 4) | width
+            c := ac_tab.val.length[sym] + width
+            bbuf = (bbuf << u64(c)) | ((ac_tab.val.code[sym] << u64(width)) | bits)
+            pend += c
+            if pend >= 32 then
+                pend -= 32
+                try flush32(w, u32((bbuf >> u64(pend)) & 0xffffffff))
+            end if
             run = 0
         end if
     end for
-    if run > 0 then try send(w, 0, 2) end if
+    if run > 0 then
+        c := ac_tab.val.length[0]
+        bbuf = (bbuf << u64(c)) | ac_tab.val.code[0]
+        pend += c
+        if pend >= 32 then
+            pend -= 32
+            try flush32(w, u32((bbuf >> u64(pend)) & 0xffffffff))
+        end if
+    end if
+    w.bits = bbuf
+    w.pending = pend
 end compress
 
--- JFIF full-range YCbCr, already centered for the forward transform.
--- Chroma bias is 128 * 65536 + 32767 to round the upper extreme to 255.
-sample: (pixels: []u8, at: usize, channels: usize, c: usize) -> (v: i32) =
-    r := i32(pixels[at])
-    if channels == 1 then
-        v = r - 128
-        return
-    end if
-    g := i32(pixels[at + 1])
-    b := i32(pixels[at + 2])
-    if c == 0 then v = (19595 * r + 38470 * g + 7471 * b + 32768) / 65536 - 128
-    elsif c == 1 then v = (32768 * b - 11059 * r - 21709 * g + 8421375) / 65536 - 128
-    else v = (32768 * r - 27439 * g - 5329 * b + 8421375) / 65536 - 128
-    end if
-end sample
+load_rgb_interior: (pixels: []u8, stride: usize, px: usize, py: usize,
+                    inout y_blk: [64]i32, inout cb_blk: [64]i32, inout cr_blk: [64]i32) -> none =
+    for dy in usize(0)..<8 do
+        mut at := (py + dy) * stride + px * 3
+        dst := dy * 8
+        for dx in usize(0)..<8 do
+            r := i32(pixels[at])
+            g := i32(pixels[at + 1])
+            b := i32(pixels[at + 2])
+            y_blk[dst + dx] = (19595 *% r +% 38470 *% g +% 7471 *% b -% 8355840) >> 16
+            cb_blk[dst + dx] = (32768 *% b -% 11059 *% r -% 21709 *% g +% 32767) >> 16
+            cr_blk[dst + dx] = (32768 *% r -% 27439 *% g -% 5329 *% b +% 32767) >> 16
+            at += 3
+        end for
+    end for
+end load_rgb_interior
+
+load_rgb_edge: (pixels: []u8, stride: usize, info: image, px: usize, py: usize,
+                inout y_blk: [64]i32, inout cb_blk: [64]i32, inout cr_blk: [64]i32) -> none =
+    for dy in usize(0)..<8 do
+        mut y := py + dy
+        if y >= info.height then y = info.height - 1 end if
+        row := y * stride
+        dst := dy * 8
+        for dx in usize(0)..<8 do
+            mut x := px + dx
+            if x >= info.width then x = info.width - 1 end if
+            at := row + x * 3
+            r := i32(pixels[at])
+            g := i32(pixels[at + 1])
+            b := i32(pixels[at + 2])
+            y_blk[dst + dx] = (19595 *% r +% 38470 *% g +% 7471 *% b -% 8355840) >> 16
+            cb_blk[dst + dx] = (32768 *% b -% 11059 *% r -% 21709 *% g +% 32767) >> 16
+            cr_blk[dst + dx] = (32768 *% r -% 27439 *% g -% 5329 *% b +% 32767) >> 16
+        end for
+    end for
+end load_rgb_edge
 
 --- Write an 8-bit baseline JFIF with a uniform quantization step of 2.
 --- RGB uses 4:4:4. Use separate buffers. Discard partial output on failure.
@@ -139,28 +343,53 @@ public encode: (info: image, pixels: []u8, stride: usize, data: []mut u8)
     try layout(info, stride, lenof pixels)
     mut w: writer = (bytes: data, used: 0, bits: 0, pending: 0)
     try prefix(w, info)
+    dc_luma := build_enc_dc(dc_luma_bits, dc_luma_vals)
+    ac_luma := build_enc_ac(ac_luma_bits, ac_luma_vals)
+    dc_chroma := build_enc_dc(dc_chroma_bits, dc_chroma_vals)
+    ac_chroma := build_enc_ac(ac_chroma_bits, ac_chroma_vals)
+    bit_len := build_bit_len()
     mut prior: [3]i32 = zeroed
-    mut block: [64]i32 = zeroed
+    mut y_blk: [64]i32 = zeroed
+    mut cb_blk: [64]i32 = zeroed
+    mut cr_blk: [64]i32 = zeroed
     for by in usize(0)..<(info.height + 7) / 8 do
+        py := by * 8
         for bx in usize(0)..<(info.width + 7) / 8 do
-            for c in usize(0)..<info.channels do
-                for i in usize(0)..<64 do
-                    mut x := bx * 8 + i % 8
-                    mut y := by * 8 + i / 8
-                    if x >= info.width then x = info.width - 1 end if
+            px := bx * 8
+            if info.channels == 1 then
+                for dy in usize(0)..<8 do
+                    mut y := py + dy
                     if y >= info.height then y = info.height - 1 end if
-                    block[i] = sample(pixels, y * stride + x * info.channels, info.channels, c)
+                    row := y * stride
+                    dst := dy * 8
+                    for dx in usize(0)..<8 do
+                        mut x := px + dx
+                        if x >= info.width then x = info.width - 1 end if
+                        y_blk[dst + dx] = i32(pixels[row + x]) - 128
+                    end for
                 end for
-                transform(block, false)
-                try compress(w, block, prior[c])
-                prior[c] = block[0]
-            end for
+                fdct(y_blk)
+                try compress(w, addr y_blk, prior[0], addr dc_luma, addr ac_luma, addr bit_len)
+                prior[0] = y_blk[0]
+            else
+                if py + 8 <= info.height and px + 8 <= info.width then
+                    load_rgb_interior(pixels, stride, px, py, y_blk, cb_blk, cr_blk)
+                else
+                    load_rgb_edge(pixels, stride, info, px, py, y_blk, cb_blk, cr_blk)
+                end if
+                fdct(y_blk)
+                try compress(w, addr y_blk, prior[0], addr dc_luma, addr ac_luma, addr bit_len)
+                prior[0] = y_blk[0]
+                fdct(cb_blk)
+                try compress(w, addr cb_blk, prior[1], addr dc_chroma, addr ac_chroma, addr bit_len)
+                prior[1] = cb_blk[0]
+                fdct(cr_blk)
+                try compress(w, addr cr_blk, prior[2], addr dc_chroma, addr ac_chroma, addr bit_len)
+                prior[2] = cr_blk[0]
+            end if
         end for
     end for
-    if w.pending > 0 then
-        pad := 8 - w.pending
-        try send(w, (usize(1) << pad) - 1, pad)
-    end if
+    try drain(w)
     try word(w, 0xffd9)
     used = w.used
 end encode

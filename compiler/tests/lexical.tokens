@@ -77069,6 +77069,31 @@ file negative/group-missing-failure/main.ldn tokens 46
   176 179 end
   180 183 end
   184 191 missing
+file negative/half-conversion-f64-x86-64/main.ldn tokens 24
+  205 211 narrow
+  211 212 :
+  213 214 (
+  214 215 x
+  215 216 :
+  217 220 f64
+  220 221 )
+  222 224 ->
+  225 226 (
+  226 230 word
+  230 231 :
+  232 235 u16
+  235 236 )
+  237 238 =
+  243 247 word
+  248 249 =
+  250 258 compiler
+  258 259 .
+  259 270 narrow_half
+  270 271 (
+  271 272 x
+  272 273 )
+  274 277 end
+  278 284 narrow
 file negative/handle-outlives-state/main.ldn tokens 80
   150 156 import
   157 161 core
