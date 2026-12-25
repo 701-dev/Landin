@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D7981 compiler.widen_half and compiler.narrow_half are the float unit's binary16 conversions on arm64 and x86-64-v3: exact widening, nearest-even narrowing, an infinity for a finite overflow, a NaN's sign and leading payload kept and quieted, and on arm64 an f64 rounded once
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
+constructs: 0210, 1560

@@ -121,27 +121,30 @@ on its first launch.
 
 The Cortex-M and RV32 corpus lanes hold
 [`library-shared-x509`](../compiler/tests/fixtures/runtime/library-shared-x509/main.ldn)
-to a 32 KiB flash ceiling at `size` and `speed`. The program verifies a
+to a 32 KiB flash ceiling at `size` and `speed`, except that the RV32
+lanes hold it at `speed` alone. RISC-V's register placement at `size`
+keeps copies its `speed` placement avoids, and with the 32-bit
+Curve25519 field (D7943) the RV32 image at `size` exceeds 32 KiB. The program verifies a
 client certificate against its issuer and rejects a changed signature.
 These are loaded bytes for the whole program, including both certificates
 and the lane startup code. The ceiling applies even on the M7's larger map.
 
 | Map | size/auto | speed/auto |
 |---|---:|---:|
-| Cortex-M0 reference | 26,241 | 26,609 |
-| M7 (mps2-an500) | 24,609 | 25,561 |
-| M33 (mps2-an505) | 24,505 | 25,457 |
-| esp32c3 | 32,625 | 30,961 |
-| sifive-e | 32,369 | 30,705 |
+| Cortex-M0 reference | 30,273 | 30,569 |
+| M7 (mps2-an500) | 28,753 | 29,657 |
+| M33 (mps2-an505) | 28,649 | 29,553 |
+| esp32c3 | 33,657 | 32,297 |
+| sifive-e | 33,401 | 32,041 |
 
 To repeat a measurement, run
 [`backend_corpus.py`](../environments/cortex-m/README.md#the-corpus-inventory)
 with `--case runtime/library-shared-x509` and the desired `--lane`.
-Omit the lane for the M0. On that map the stack paint showed 3,224
-bytes used at `size/auto` and 3,264 at `speed/auto`. The assembly for
+Omit the lane for the M0. On that map the stack paint showed 2,908
+bytes used at `size/auto` and 2,932 at `speed/auto`. The assembly for
 `main` saves 24 bytes, allocates 600 and passes 16 on the stack to
 each of its two calls to `verify`. Those are its only calls. Subtracting
-640 gives observed peaks of **2,584 and 2,624 bytes** below entry to
+640 gives observed peaks of **2,268 and 2,292 bytes** below entry to
 `verify`, including its callees. Paint records writes on this path and
 cannot establish a worst-case stack bound.
 

@@ -113,7 +113,8 @@ class ClearLengths(unittest.TestCase):
               ("core/sha2/sha512.ldn", "s", 1), ("core/gcm/gcm.ldn", "s", 1),
               ("core/gcm/gcm.ldn", "q", 1), ("core/gcm/gcm.ldn", "keys", 1),
               ("core/chacha/chacha.ldn", "s", 1), ("core/curve25519/ed.ldn", "p", 1),
-              ("core/curve25519/x.ldn", "s", 1)]
+              ("core/curve25519/ed.ldn", "t", 1), ("core/curve25519/ed.ldn", "s", 1),
+              ("core/curve25519/field.ldn", "w", 1), ("core/curve25519/x.ldn", "s", 1)]
 
     @staticmethod
     def size_of(declared):
@@ -131,7 +132,8 @@ class ClearLengths(unittest.TestCase):
         lines = text.splitlines()
         found = []
         for i, line in enumerate(lines):
-            erase = re.fullmatch(rf"\s*erase\(usize\(addr {name}\), (.+)\)", line)
+            #  The curve clears through its own fe_erase.
+            erase = re.fullmatch(rf"\s*(?:fe_)?erase\(usize\(addr {name}\), (.+)\)", line)
             view = re.fullmatch(rf"\s*(\w+): ptr mut \[(.+)\]u8 = ptr\(usize\(addr {name}\)\)",
                                 line)
             if not erase and not view:
@@ -312,12 +314,16 @@ class Compiled(unittest.TestCase):
                 tails.add(tail)
                 self.assertIn(tail, (0, 16))
                 start = lines.index("mov x9, sp")
-                label = lines[start + 3].removesuffix(":")
-                expected = ["mov x9, sp", "movi v16.16b, #0", f"movz x11, #{pairs}",
-                            label + ":", "stp q16, q16, [x9], #32",
-                            "subs x11, x11, #1", "b.ne " + label]
-                if tail:
-                    expected.append("stp xzr, xzr, [x9], #16")
+                if lines[start + 1] == "stp xzr, xzr, [x9], #16":
+                    # A short frame clears in pairs of registers, unrolled.
+                    expected = ["mov x9, sp"] + ["stp xzr, xzr, [x9], #16"] * (size // 16)
+                else:
+                    label = lines[start + 3].removesuffix(":")
+                    expected = ["mov x9, sp", "movi v16.16b, #0", f"movz x11, #{pairs}",
+                                label + ":", "stp q16, q16, [x9], #32",
+                                "subs x11, x11, #1", "b.ne " + label]
+                    if tail:
+                        expected.append("stp xzr, xzr, [x9], #16")
                 self.assertEqual(lines[start:start + len(expected)], expected)
                 self.assertEqual(lines[start + len(expected)], "mov x0, xzr")
                 self.assertLess(start, lines.index("mov sp, x29"))

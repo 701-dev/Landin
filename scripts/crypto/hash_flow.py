@@ -87,7 +87,7 @@ def audit_equality(body):
 def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
           products=("poly_block", "poly_init", "poly_finish"),
           forwarders=(), public_inputs=False, public_calls=(), disclosure=None, status=None,
-          helpers=(), native64_products=()):
+          helpers=(), native64_products=(), high32_products=()):
     name = body.split()[2]
     slots = secret_parameters(body, name, signatures)
     values = set()
@@ -263,8 +263,19 @@ def audit(body, *, kernels=(), signatures=SCALAR_SECRETS,
             elif name in products and (
                     (op == "WRAPPING_MULTIPLY" and " WRAPPING_MULTIPLY u32 " in line)
                     or (op in ("WRAPPING_MULTIPLY", "MULTIPLY_HIGH")
-                        and name in native64_products and f" {op} u64 " in line)):
+                        and name in native64_products and f" {op} u64 " in line)
+                    # D7941: RV32's u32 high product is one mulhu.
+                    or (op == "MULTIPLY_HIGH" and name in high32_products
+                        and " MULTIPLY_HIGH u32 " in line)):
                 # Never allow wide products lowered to a variable-time helper.
+                pass
+            elif (name in high32_products and op == "LESS_THAN"
+                  and re.search(rf"^    \d+ CONVERSION u32 <- {number}$", body, re.M)
+                  and len(re.findall(rf"<- (?:\d+ )*{number}(?: |$)", body, re.M)) == 1):
+                # D7941's columns: the low word's carry, `u32(s < l)`, whose
+                # one use converts it to a word. A branch on it would
+                # still be refused, and the machine audit checks the
+                # backend selects a compare, not a branch.
                 pass
             elif op == "CALL" and " mix signature " in line:
                 if not values.isdisjoint(refs[:-2]):

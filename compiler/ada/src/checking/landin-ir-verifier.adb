@@ -7818,13 +7818,15 @@ package body Landin.IR.Verifier is
                                             or else Is_Negated
                                               (Of_Unit, Id, R)))
                                       --  D4820: two u64 operands and a
-                                      --  u64 result.
+                                      --  u64 result; D7941: or all u32.
                                       or else
                                         (Op = Multiply_High
                                          and then
-                                           (Operand_Kind /= Landin.Types.U64
+                                           (Operand_Kind not in
+                                              Landin.Types.U64
+                                              | Landin.Types.U32
                                             or else Result_Of (Of_Unit, Id, V)
-                                              /= Landin.Types.U64))
+                                              /= Operand_Kind))
                                     then
                                        return
                                          (Kind => Result_Disagrees,
@@ -7909,8 +7911,28 @@ package body Landin.IR.Verifier is
                                      Result_Of
                                        (Of_Unit, Id,
                                         Nth_Operand (Of_Unit, Id, V, 1));
+                                 Result_Kind : constant
+                                   Landin.Types.Type_Kind :=
+                                     Result_Of (Of_Unit, Id, V);
                               begin
-                                 if Result_Of (Of_Unit, Id, V) /= Operand_Kind
+                                 if Op = Half_Conversion then
+                                    --  D7981: binary16's bits widened to
+                                    --  an f32, or a float narrowed to them.
+                                    if not
+                                      ((Operand_Kind = Landin.Types.U16
+                                        and then Result_Kind
+                                          = Landin.Types.F32)
+                                       or else
+                                         (Operand_Kind in
+                                            Landin.Types.Float_Name
+                                          and then Result_Kind
+                                            = Landin.Types.U16))
+                                    then
+                                       return (Kind => Result_Disagrees,
+                                               Item => Id, Block => Block,
+                                               Value => V);
+                                    end if;
+                                 elsif Result_Kind /= Operand_Kind
                                    or else
                                      (case Op is
                                          when Negation =>

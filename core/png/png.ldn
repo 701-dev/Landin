@@ -1,5 +1,6 @@
 import core/compress
 import core/io
+import core/mem
 
 --- bad signature, chunk, compressed data or scanline
 public invalid: atom
@@ -36,22 +37,6 @@ store: (data: []mut u8, at: usize, v: u32) -> none =
     end for
 end store
 
-crc: (bytes: []u8) -> (v: u32) =
-    v = 0xffffffff
-    for i in usize(0)..<lenof bytes do
-        v = v ^ u32(bytes[i])
-        for bit in 0..<8 do
-            _ = bit
-            if (v & 1) == 1 then
-                v = (v >> 1) ^ 0xedb88320
-            else
-                v = v >> 1
-            end if
-        end for
-    end for
-    v = ~v
-end crc
-
 -- Length, type, body, CRC. Check the remaining span before adding offsets.
 chunk: (data: []u8, at: usize) -> (n: usize) ! invalid =
     fail invalid when lenof data - at < 12
@@ -65,7 +50,7 @@ chunk: (data: []u8, at: usize) -> (n: usize) ! invalid =
     end for
     fail invalid when (data[at + 6] & 32) <> 0
     stop := at + 8 + n
-    fail invalid when crc(data[at + 4..<stop]) <> word(data, stop)
+    fail invalid when compress.crc32(data[at + 4..<stop]) <> word(data, stop)
 end chunk
 
 --- Number of bytes for filtered rows, including one filter byte per row.
@@ -104,13 +89,22 @@ layout: (info: image, stride: usize, capacity: usize) -> (size: usize) ! invalid
     fail limit when info.height - 1 > (capacity - row) / stride
 end layout
 
+idat_span: type = struct
+    start: usize
+    used: usize
+    direct: bool
+end idat_span
+
 collect: (data: []u8, bytes: []mut u8, channels: usize)
-         -> (used: usize) ! invalid | unsupported | limit =
+         -> (span: idat_span) ! invalid | unsupported | limit =
     mut at: usize = 33
     mut palette := false
     mut started := false
     mut finished := false
-    used = 0
+    mut first_start: usize = 0
+    mut first_len: usize = 0
+    mut count: usize = 0
+    mut used: usize = 0
     loop do
         n := try chunk(data, at)
         kind := word(data, at + 4)
@@ -118,10 +112,20 @@ collect: (data: []u8, bytes: []mut u8, channels: usize)
             fail invalid when finished
             started = true
             fail limit when n > lenof bytes - used
-            for i in usize(0)..<n do bytes[used + i] = data[at + 8 + i] end for
+            if count == 0 then
+                first_start = at + 8
+                first_len = n
+            else
+                if count == 1 then
+                    mem.copy(bytes[0..<first_len], data[first_start..<first_start + first_len]) else (problem) _ = problem fail invalid end
+                end if
+                mem.copy(bytes[used..<used + n], data[at + 8..<at + 8 + n]) else (problem) _ = problem fail invalid end
+            end if
+            inc count
             used += n
         elsif kind == iend then
             fail invalid when n <> 0 or at + 12 <> lenof data or used == 0
+            span = (start: first_start, used: used, direct: count == 1)
             return
         elsif kind == plte then
             fail invalid when palette or started or channels < 3 or n == 0 or n > 768 or n % 3 <> 0
@@ -135,26 +139,81 @@ collect: (data: []u8, bytes: []mut u8, channels: usize)
     end loop
 end collect
 
-distance: (a: i32, b: i32) -> (d: i32) =
-    if a > b then d = a - b else d = b - a end if
-end distance
+unfilter_sub: (pixels: []mut u8, row_at: usize, rows: []u8, src_at: usize,
+               row: usize, bpp: usize) -> none =
+    for x in usize(0)..<bpp do
+        pixels[row_at + x] = rows[src_at + x]
+    end for
+    unchecked begin
+        for x in bpp..<row do
+            pixels[row_at + x] = rows[src_at + x] +% pixels[row_at + x - bpp]
+        end for
+    end unchecked
+end unfilter_sub
 
-predict: (filter: u8, a: u8, b: u8, c: u8) -> (v: u8) =
-    if filter == 0 then v = 0
-    elsif filter == 1 then v = a
-    elsif filter == 2 then v = b
-    elsif filter == 3 then v = u8((usize(a) + usize(b)) / 2)
+unfilter_up: (pixels: []mut u8, row_at: usize, prev_at: usize, rows: []u8,
+              src_at: usize, row: usize) -> none =
+    unchecked begin
+        for x in usize(0)..<row do
+            pixels[row_at + x] = rows[src_at + x] +% pixels[prev_at + x]
+        end for
+    end unchecked
+end unfilter_up
+
+unfilter_average: (pixels: []mut u8, row_at: usize, prev_at: usize, has_prev: bool,
+                   rows: []u8, src_at: usize, row: usize, bpp: usize) -> none =
+    if not has_prev then
+        for x in usize(0)..<bpp do
+            pixels[row_at + x] = rows[src_at + x]
+        end for
+        unchecked begin
+            for x in bpp..<row do
+                pixels[row_at + x] = rows[src_at + x] +% (pixels[row_at + x - bpp] >> 1)
+            end for
+        end unchecked
     else
-        p := i32(a) + i32(b) - i32(c)
-        da := distance(p, i32(a))
-        db := distance(p, i32(b))
-        dc := distance(p, i32(c))
-        if da <= db and da <= dc then v = a
-        elsif db <= dc then v = b
-        else v = c
-        end if
+        for x in usize(0)..<bpp do
+            pixels[row_at + x] = rows[src_at + x] +% (pixels[prev_at + x] >> 1)
+        end for
+        unchecked begin
+            for x in bpp..<row do
+                a := usize(pixels[row_at + x - bpp])
+                b := usize(pixels[prev_at + x])
+                pixels[row_at + x] = rows[src_at + x] +% u8((a + b) >> 1)
+            end for
+        end unchecked
     end if
-end predict
+end unfilter_average
+
+unfilter_paeth: (pixels: []mut u8, row_at: usize, prev_at: usize,
+                 rows: []u8, src_at: usize, row: usize, bpp: usize) -> none =
+    for x in usize(0)..<bpp do
+        pixels[row_at + x] = rows[src_at + x] +% pixels[prev_at + x]
+    end for
+    unchecked begin
+        for x in bpp..<row do
+            a := i32(pixels[row_at + x - bpp])
+            b := i32(pixels[prev_at + x])
+            c := i32(pixels[prev_at + x - bpp])
+            pa := b - c
+            pb := a - c
+            pc := pa + pb
+            mut da := pa
+            if da < 0 then da = -da end if
+            mut db := pb
+            if db < 0 then db = -db end if
+            mut dc := pc
+            if dc < 0 then dc = -dc end if
+            mut pred: u8 = u8(c)
+            if da <= db and da <= dc then
+                pred = u8(a)
+            elsif db <= dc then
+                pred = u8(b)
+            end if
+            pixels[row_at + x] = rows[src_at + x] +% pred
+        end for
+    end unchecked
+end unfilter_paeth
 
 --- Decode into separate strided storage. Supply separate buffers for
 --- concatenated IDAT bytes, filtered rows and 32768 bytes of history.
@@ -163,30 +222,53 @@ public decode: (data: []u8, pixels: []mut u8, stride: usize, compressed: []mut u
     info := try header(data)
     size := try layout(info, stride, lenof pixels)
     fail limit when lenof rows < size or lenof history < 32768
-    used := try collect(data, compressed, info.channels)
+    span := try collect(data, compressed, info.channels)
     mut state: io.memory_space = zeroed
-    host := io.memory_over(state, [], [], compressed[0..<used], rows[0..<size], [])
-    compress.decode(host, host, compress.zlib, io.input(host), io.out(host), history, size) else begin
-        fail invalid
-    end
+    if span.direct then
+        host := io.memory_over(state, [], [], data[span.start..<span.start + span.used], rows[0..<size], [])
+        compress.decode(host, host, compress.zlib, io.input(host), io.out(host), history, size) else (problem)
+            _ = problem
+            fail invalid
+        end
+    else
+        host := io.memory_over(state, [], [], compressed[0..<span.used], rows[0..<size], [])
+        compress.decode(host, host, compress.zlib, io.input(host), io.out(host), history, size) else (problem)
+            _ = problem
+            fail invalid
+        end
+    end if
     fail invalid when state.output_used <> size
-    row := info.width * info.channels
+    bpp := info.channels
+    row := info.width * bpp
     for y in usize(0)..<info.height do
         start := y * (row + 1)
         filter := rows[start]
         fail invalid when filter > 4
-        for x in usize(0)..<row do
-            at := y * stride + x
-            mut a: u8 = 0
-            mut b: u8 = 0
-            mut c: u8 = 0
-            if x >= info.channels then a = pixels[at - info.channels] end if
-            if y > 0 then
-                b = pixels[at - stride]
-                if x >= info.channels then c = pixels[at - stride - info.channels] end if
+        row_at := y * stride
+        src_at := start + 1
+        if filter == 0 then
+            mem.copy(pixels[row_at..<row_at + row], rows[src_at..<src_at + row]) else (problem) _ = problem fail invalid end
+        elsif filter == 1 then
+            unfilter_sub(pixels, row_at, rows, src_at, row, bpp)
+        elsif filter == 2 then
+            if y == 0 then
+                mem.copy(pixels[row_at..<row_at + row], rows[src_at..<src_at + row]) else (problem) _ = problem fail invalid end
+            else
+                unfilter_up(pixels, row_at, row_at - stride, rows, src_at, row)
             end if
-            pixels[at] = rows[start + 1 + x] +% predict(filter, a, b, c)
-        end for
+        elsif filter == 3 then
+            if y == 0 then
+                unfilter_average(pixels, row_at, 0, false, rows, src_at, row, bpp)
+            else
+                unfilter_average(pixels, row_at, row_at - stride, true, rows, src_at, row, bpp)
+            end if
+        else
+            if y == 0 then
+                unfilter_sub(pixels, row_at, rows, src_at, row, bpp)
+            else
+                unfilter_paeth(pixels, row_at, row_at - stride, rows, src_at, row, bpp)
+            end if
+        end if
     end for
 end decode
 
@@ -194,7 +276,7 @@ seal: (data: []mut u8, at: usize, kind: u32, n: usize) -> none =
     store(data, at, u32(n))
     store(data, at + 4, kind)
     stop := at + 8 + n
-    store(data, stop, crc(data[at + 4..<stop]))
+    store(data, stop, compress.crc32(data[at + 4..<stop]))
 end seal
 
 colors: [4]u8 = [0, 4, 2, 6]
@@ -209,7 +291,7 @@ public encode: (info: image, pixels: []u8, stride: usize, rows: []mut u8,
     for y in usize(0)..<info.height do
         start := y * (row + 1)
         rows[start] = 0
-        for x in usize(0)..<row do rows[start + 1 + x] = pixels[y * stride + x] end for
+        mem.copy(rows[start + 1..<start + 1 + row], pixels[y * stride..<y * stride + row]) else begin fail invalid end
     end for
     mut state: io.memory_space = zeroed
     mut room := lenof data - 57

@@ -1,0 +1,215 @@
+import core/mem
+
+-- Partial and full masked blocks at both slice edges for lane width 8,
+-- including leading/trailing partial loads and stores, short slices,
+-- past-the-slice backing-array guards, and past-the-end / wraparound edges.
+check_edges_8: () -> (ok: bool) =
+    ok = false
+    total: usize = 19
+    mut src_buf: [32]u8 = zeroed
+    mut dst_buf: [32]u8 = zeroed
+    for i in usize(0)..<32 do
+        src_buf[i] = u8((i * 13 + 7) % 251)
+        dst_buf[i] = u8(99)
+    end for
+    source: []u8 = src_buf[0..<total]
+    into: []mut u8 = dst_buf[0..<total]
+
+    -- Exact full block at leading (at = 0) and trailing (at = total - 8) edges.
+    all_on: [8]bool = [of true]
+    lead := mem.load_masked(item: u8, n: 8, source: source, at: 0,
+                            mask: all_on) else begin return end
+    for i in usize(0)..<8 do
+        return when lead[i] <> source[i]
+    end for
+    mem.store_masked(item: u8, n: 8, into: into, at: 0, mask: all_on,
+                     value: lead +% u8(1)) else begin return end
+    for i in usize(0)..<8 do
+        return when into[i] <> source[i] +% u8(1)
+    end for
+
+    end_at := total - 8
+    trail := mem.load_masked(item: u8, n: 8, source: source, at: end_at,
+                             mask: all_on) else begin return end
+    for i in usize(0)..<8 do
+        return when trail[i] <> source[end_at + i]
+    end for
+    mem.store_masked(item: u8, n: 8, into: into, at: end_at, mask: all_on,
+                     value: trail +% u8(2)) else begin return end
+    for i in usize(0)..<8 do
+        return when into[end_at + i] <> source[end_at + i] +% u8(2)
+    end for
+
+    -- Leading-edge partial load and store: inactive lanes stay zero / untouched.
+    head_low: [8]bool = [true, true, true, true, false, false, false, false]
+    head_high: [8]bool = [false, false, false, false, true, true, true, true]
+    lo := mem.load_masked(item: u8, n: 8, source: source, at: 0,
+                          mask: head_low) else begin return end
+    hi := mem.load_masked(item: u8, n: 8, source: source, at: 0,
+                          mask: head_high) else begin return end
+    for i in usize(0)..<8 do
+        if i < 4 then
+            return when lo[i] <> source[i] or hi[i] <> 0
+        else
+            return when lo[i] <> 0 or hi[i] <> source[i]
+        end if
+    end for
+    saved_0 := into[0]
+    mem.store_masked(item: u8, n: 8, into: into, at: 0, mask: head_high,
+                     value: hi +% u8(4)) else begin return end
+    return when into[0] <> saved_0 or into[4] <> source[4] +% u8(4)
+
+    -- Partial block overhanging the trailing edge by 1 ..< 8 elements,
+    -- checking both the byte before `at` and the backing array past `total`.
+    for kept in usize(1)..<8 do
+        at := total - kept
+        mut tail_mask: [8]bool = zeroed
+        for i in usize(0)..<kept do
+            tail_mask[i] = true
+        end for
+        part := mem.load_masked(item: u8, n: 8, source: source, at: at,
+                                mask: tail_mask) else begin return end
+        for i in usize(0)..<8 do
+            if i < kept then
+                return when part[i] <> source[at + i]
+            else
+                return when part[i] <> 0
+            end if
+        end for
+        sentinel := into[at - 1]
+        mem.store_masked(item: u8, n: 8, into: into, at: at, mask: tail_mask,
+                         value: part +% u8(3)) else begin return end
+        return when into[at - 1] <> sentinel
+        for i in usize(0)..<kept do
+            return when into[at + i] <> source[at + i] +% u8(3)
+        end for
+        for i in usize(0)..<8 do
+            return when dst_buf[total + i] <> u8(99)
+        end for
+        tail_mask[kept] = true
+        mut refused := false
+        _ = mem.load_masked(item: u8, n: 8, source: source, at: at,
+                            mask: tail_mask) else (problem)
+            refused = problem == mem.out_of_bounds
+            part
+        end
+        return when not refused
+        before := into[at]
+        refused = false
+        mem.store_masked(item: u8, n: 8, into: into, at: at, mask: tail_mask,
+                         value: part +% u8(9)) else (problem)
+            refused = problem == mem.out_of_bounds
+        end
+        return when not refused or into[at] <> before
+    end for
+
+    -- Slice shorter than 8 at the leading edge: partial load/store ok, full refused.
+    short_src: []u8 = src_buf[0..<7]
+    short_dst: []mut u8 = dst_buf[0..<7]
+    short_mask: [8]bool = [true, true, true, true, true, true, true, false]
+    short_val := mem.load_masked(item: u8, n: 8, source: short_src, at: 0,
+                                 mask: short_mask) else begin return end
+    return when short_val[6] <> short_src[6] or short_val[7] <> 0
+    guard_7 := dst_buf[7]
+    mem.store_masked(item: u8, n: 8, into: short_dst, at: 0, mask: short_mask,
+                     value: short_val +% u8(6)) else begin return end
+    return when short_dst[6] <> short_src[6] +% u8(6) or dst_buf[7] <> guard_7
+    mut short_refused := false
+    _ = mem.load_masked(item: u8, n: 8, source: short_src, at: 0,
+                        mask: all_on) else (problem)
+        short_refused = problem == mem.out_of_bounds
+        short_val
+    end
+    return when not short_refused
+    first_before := short_dst[0]
+    short_refused = false
+    mem.store_masked(item: u8, n: 8, into: short_dst, at: 0, mask: all_on,
+                     value: short_val +% u8(5)) else (problem)
+        short_refused = problem == mem.out_of_bounds
+    end
+    return when not short_refused or short_dst[0] <> first_before
+
+    -- Past-the-end and wraparound edges: empty mask succeeds, any active lane fails.
+    empty: [8]bool = zeroed
+    at_end := mem.load_masked(item: u8, n: 8, source: source, at: total,
+                              mask: empty) else begin return end
+    return when at_end[0] <> 0 or at_end[7] <> 0
+    zero_val: [8]u8 = zeroed
+    mem.store_masked(item: u8, n: 8, into: into, at: total, mask: empty,
+                     value: zero_val) else begin return end
+    max_at: usize = usize(0) -% 1
+    wrapped := mem.load_masked(item: u8, n: 8, source: source[0..<0], at: max_at,
+                               mask: empty) else begin return end
+    return when wrapped[0] <> 0
+    one_active: [8]bool = [false, false, false, false, false, false, false, true]
+    mut end_refused := false
+    _ = mem.load_masked(item: u8, n: 8, source: source, at: total,
+                        mask: one_active) else (problem)
+        end_refused = problem == mem.out_of_bounds
+        at_end
+    end
+    ok = end_refused
+end check_edges_8
+
+-- Cover additional fast-path and fallback lane widths (5, 32): full block
+-- at trailing edge and partial block overhanging the end with backing guard.
+check_width: (fixed n: usize, total: usize) -> (ok: bool) =
+    ok = false
+    mut src_buf: [64]u8 = zeroed
+    mut dst_buf: [64]u8 = zeroed
+    for i in usize(0)..<64 do
+        src_buf[i] = u8((i * 11 + 3) % 251)
+        dst_buf[i] = u8(88)
+    end for
+    source: []u8 = src_buf[0..<total]
+    into: []mut u8 = dst_buf[0..<total]
+    all_on: [n]bool = [of true]
+    full := mem.load_masked(item: u8, n: n, source: source, at: total - n,
+                            mask: all_on) else begin return end
+    mem.store_masked(item: u8, n: n, into: into, at: total - n, mask: all_on,
+                     value: full +% u8(1)) else begin return end
+    return when into[total - 1] <> source[total - 1] +% u8(1)
+    mut tail_mask: [n]bool = zeroed
+    tail_mask[0] = true
+    part := mem.load_masked(item: u8, n: n, source: source, at: total - 1,
+                            mask: tail_mask) else begin return end
+    return when part[0] <> source[total - 1] or part[n - 1] <> 0
+    mem.store_masked(item: u8, n: n, into: into, at: total - 1, mask: tail_mask,
+                     value: part +% u8(2)) else begin return end
+    return when into[total - 1] <> source[total - 1] +% u8(2)
+    return when dst_buf[total] <> u8(88)
+    tail_mask[1] = true
+    mut refused := false
+    _ = mem.load_masked(item: u8, n: n, source: source, at: total - 1,
+                        mask: tail_mask) else (problem)
+        refused = problem == mem.out_of_bounds
+        part
+    end
+    ok = refused
+end check_width
+
+check_zero_width: () -> (ok: bool) =
+    ok = false
+    mut buf: [4]u8 = [10, 20, 30, 40]
+    empty_mask: [0]bool = zeroed
+    max_at: usize = usize(0) -% 1
+    z := mem.load_masked(item: u8, n: 0, source: buf[0..<0], at: max_at,
+                         mask: empty_mask) else begin return end
+    mem.store_masked(item: u8, n: 0, into: buf[0..<0], at: max_at,
+                     mask: empty_mask, value: z) else begin return end
+    mem.store_masked(item: u8, n: 0, into: buf[0..<4], at: 0,
+                     mask: empty_mask, value: z) else begin return end
+    ok = buf[0] == 10 and buf[3] == 40
+end check_zero_width
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not check_zero_width()
+    code = 2
+    return when not check_edges_8()
+    code = 3
+    return when not check_width(n: 5, total: 11)
+    code = 4
+    return when not check_width(n: 32, total: 37)
+    code = 42
+end main

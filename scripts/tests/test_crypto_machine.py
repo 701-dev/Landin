@@ -80,8 +80,9 @@ class VectorTests(unittest.TestCase):
 class ParameterTests(unittest.TestCase):
     def test_fixed_alternatives(self):
         name = "core.curve25519.fe_sq"
-        self.assertEqual(F.source_params(name, 4), [("dst", True, None), ("a", False, 4)])
-        self.assertEqual(F.source_params(name, 8), [("dst", True, None), ("a", False, 8)])
+        for word in (4, 8):
+            self.assertEqual(F.source_params(name, word),
+                             [("w", True, None), ("dst", True, None), ("a", False, None)])
         with patch.object(Path, "read_text", return_value=(
                 "    fe_sq: (a: []u32) -> none\n    fe_sq: (a: []mut u32) -> none")):
             with self.assertRaisesRegex(M.Refusal, "parameter lists differ"):
@@ -133,6 +134,36 @@ b.ne .L1
         self.assertEqual(stores(code), 2)
         self.assertEqual(stores(code.replace("subs x15, x15, #1", "subs x15, x15, #2")), 1)
 
+    def test_copy_arms_fold(self):
+        code = """orr x11, x9, x10
+tst x11, #7
+b.ne .L5_bytes
+movz x11, #2
+.L5_words:
+ldr x12, [x10], #8
+str x12, [x9], #8
+subs x11, x11, #1
+b.ne .L5_words
+movz x11, #0
+b .L5_tail
+.L5_bytes:
+movz x11, #16
+.L5_tail:
+cbz x11, .L5_end
+.L5:
+ldrb w12, [x10], #1
+strb w12, [x9], #1
+subs x11, x11, #1
+b.ne .L5
+.L5_end:
+"""
+        decode = F.isa_for("linux-arm64").decode
+        def folded(body):
+            return any(not ins.ops and not ins.label and ins.text.strip() == "b.ne .L5_bytes"
+                       for ins in decode(body, {}))
+        self.assertTrue(folded(code))
+        # Arms that copy different lengths stay apart.
+        self.assertFalse(folded(code.replace("movz x11, #16", "movz x11, #24")))
 
     def test_branch_on_a_secret(self):
         code = "\tcmpl $1, %edi\n\tjne .L1\n\tmovl $7, %eax\n.L1:\n\tret\n"
@@ -303,6 +334,88 @@ class Records(unittest.TestCase):
 
     def test_record_file_parses(self):
         self.assertEqual(F.read_records(), {})
+
+
+class CurveSelection(unittest.TestCase):
+    CURVE = next(iter(F.CURVE))
+    FIELD32 = {"core.curve25519." + n for n in ("fe_carry", "fe_fold", "fe_sq_rows")}
+    COMB = {"core.curve25519." + n for n in ("ed_recode", "ed_select")}
+    ROWS = {"core.curve25519.fe_rows"}
+
+    def selected(self, target):
+        names = set(F.select(F.CURVE[self.CURVE], target, F.LEVELS[target][0]))
+        self.assertEqual(len(names), len(F.select(F.CURVE[self.CURVE], target,
+                                                  F.LEVELS[target][0])))
+        return names
+
+    def test_each_target_audits_the_curve_routines_it_compiles(self):
+        # The 32-bit field on every 32-bit word, the comb where the target
+        # is freestanding, the shared rows on RV32: by name, every target.
+        extra = {
+            "cortex-m0": self.FIELD32 | self.COMB, "xtensa": self.FIELD32 | self.COMB,
+            "rv32": self.FIELD32 | self.COMB | self.ROWS, "wasm32": self.FIELD32 | self.COMB,
+            "wasm32-wasi": self.FIELD32, "wasm32-browser": self.FIELD32,
+        }
+        shared = self.selected("linux-x86-64")
+        self.assertFalse(shared & (self.FIELD32 | self.COMB | self.ROWS))
+        self.assertIn("core.curve25519.ed_sign", shared)
+        self.assertIn("core.curve25519.x25519", shared)
+        self.assertIn("core.bits.ct_eq", shared)
+        for target in F.LEVELS:
+            with self.subTest(target=target):
+                self.assertEqual(self.selected(target), shared | extra.get(target, set()))
+                self.assertEqual(F.curve_extra(target), len(extra.get(target, ())))
+
+    def test_every_target_audits_the_hash_stream(self):
+        # A hash's update, finalization and digest store take secret words
+        # (HMAC keys, Ed25519's seed and nonce prefix) on every target.
+        for width, source in (("256", "library-shared-hkdf"), ("512", "crypto-hkdf-512")):
+            (names,) = [n for s, n in F.HASH.items() if s.parent.name == source]
+            stream = {f"core.sha2.{f}_{width}" for f in ("new", "update", "finalize", "store")}
+            for target in F.LEVELS:
+                for level in F.LEVELS[target]:
+                    with self.subTest(target=target, level=level, width=width):
+                        self.assertLessEqual(stream, set(F.select(names, target, level)))
+        self.assertEqual(F.SECRET_SCALARS["core.sha2.store_512"], (3,))
+        self.assertEqual(F.SECRET_SCALARS["core.sha2.store_256"], (3,))
+
+    def test_a_state_named_by_reference_keeps_its_name(self):
+        F.NAMED["context_256"] = "struct ([8]u32,[64]u8,bool,usize,u64)"
+        state = F.parse_type("struct context_256")
+        self.assertEqual(state.name, "context_256")
+        self.assertEqual(F.kept_public(state, 4), ((96, 97), (100, 104), (104, 112)))
+
+    def test_a_hash_state_keeps_its_counts_public(self):
+        word = 4
+        state = F.parse_type("struct ([8]u64, [128]u8, bool, usize, u64, u64) nominal 3 context_512")
+        cell, size = F.contents(state, word)
+        self.assertEqual(size, 64 + 128 + 1 + 3 + 4 + 8 + 8)
+        self.assertIs(cell(0, 0, 8), F.M.SEC)          # a chaining word
+        self.assertIs(cell(64, 64, 1), F.M.SEC)        # a buffered byte
+        for offset, width in ((192, 1), (196, 4), (200, 8), (208, 8)):
+            self.assertIs(cell(offset, offset, width), F.M.PUB)
+
+
+class PublicFields(unittest.TestCase):
+    class Probe:
+        def __init__(self):
+            self.found = []
+
+        def find(self, ins, what):
+            self.found.append(what)
+
+    def test_a_secret_stored_in_a_public_field_is_a_finding(self):
+        state = F.parse_type("struct ([8]u64, [128]u8, bool, usize, u64, u64) nominal 3 context_512")
+        region = F.M.Region("arg1", F.contents(state, 4)[0], extent=216,
+                            kept=F.kept_public(state, 4))
+        self.assertEqual(region.kept, ((192, 193), (196, 200), (200, 208), (208, 216)))
+        probe = self.Probe()
+        F.M.Machine.keep(probe, None, region, 64, 192, F.M.SEC)     # the buffered bytes
+        F.M.Machine.keep(probe, None, region, 196, 200, F.M.PUB)    # a public count
+        self.assertEqual(probe.found, [])
+        F.M.Machine.keep(probe, None, region, 196, 200, F.M.SEC)
+        F.M.Machine.keep(probe, None, region, 64, 200, F.M.SEC)     # a range reaching one
+        self.assertEqual(probe.found, ["secret store to a public field"] * 2)
 
 
 class WebAssembly(unittest.TestCase):

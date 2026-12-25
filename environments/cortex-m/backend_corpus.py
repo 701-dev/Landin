@@ -179,6 +179,14 @@ def inventory():
             limit = row['optimized_flash_limit']
             require(row['mode'] == 'execute' and type(limit) is int and limit > 0,
                     '%s: optimized_flash_limit needs an execute row and a positive byte count' % name)
+        #  A lane limit may hold the row's optimized ceiling at speed alone,
+        #  its reason giving what size overruns (D7945).
+        for lane, own in row.get('lanes', {}).items():
+            if 'optimized_flash' in own:
+                require(own['optimized_flash'] == 'speed' and own.get('mode') == 'limit'
+                        and 'optimized_flash_limit' in row,
+                        '%s: a lane\'s "optimized_flash" is "speed", on a "limit" entry of a'
+                        ' row with optimized_flash_limit (see %s)' % (name, RULES))
         if 'selects' in row:
             require(row['mode'] == 'execute', '%s: only an execute row selects' % name)
             levels = set(row['selects']) - {'routine'}
@@ -559,11 +567,16 @@ def overflowed(run, error, profile):
     return overflows or None
 
 
+#  The crypto replay's text: the unoptimized combined image, about
+#  193 KB on RV32 with the 32-bit Curve25519 field (D7943).
+REPLAY_TEXT = 262144
+
+
 def crypto_replay(run, refine, name, opt, spec, level, profile):
     """Run the same digest oracle beyond the selected 32 KiB map.
 
     Keep the constrained link and its verdict intact. Derive a second
-    linker script for this emulator with 128 KiB text, 16 KiB data and
+    linker script for this emulator with 256 KiB text, 16 KiB data and
     an 8 KiB stack. On C3 the two SRAM views alias, so move the data
     origin past the enlarged text as well.
     """
@@ -573,12 +586,12 @@ def crypto_replay(run, refine, name, opt, spec, level, profile):
     replay = Run(out, run.tools)
     device = profile['device']
     text, data = region(profile, 'text'), region(profile, 'data')
-    origin = 0x3fca0000 if device == 'esp32c3' else data['origin']
+    origin = 0x3fc80000 + REPLAY_TEXT if device == 'esp32c3' else data['origin']
     source = [
         f'compiler.device("{device}")',
         f'compiler.core("{backend.PROFILES[device]["core"]}")',
         f'compiler.vectors({profile["vector_words"]})',
-        f'linker.region("{text["name"]}", {text["origin"]}, 131072, "rx")',
+        f'linker.region("{text["name"]}", {text["origin"]}, {REPLAY_TEXT}, "rx")',
         f'linker.region("{data["name"]}", {origin}, 16384, "rwx")',
         'compiler.boot("vector-table")',
     ]
@@ -593,7 +606,7 @@ def crypto_replay(run, refine, name, opt, spec, level, profile):
     report = json.loads((out / 'profile.json').read_text())['firmware']
     require(report['device'] == device and report['placed'] == profile['placed']
             and report['vector_address'] == profile['vector_address']
-            and report['flash_limit'] == 131072 and report['stack_reserved'] == 8192
+            and report['flash_limit'] == REPLAY_TEXT and report['stack_reserved'] == 8192
             and report['stack_top'] == origin + 16384, 'unexpected crypto replay map')
     report['script'] = str(out / 'profile.ld')
     fixture_dir = ROOT / 'compiler/tests/fixtures' / name
@@ -650,10 +663,14 @@ def over(overflows, image):
             for part, value in overflows.items()}
 
 
-def check_optimized_flash(row, result):
-    """A limit on the unoptimized image must not mask an optimized regression."""
+def check_optimized_flash(row, result, own=None):
+    """A limit on the unoptimized image must not mask an optimized regression.
+
+    OWN, the lane's entry, may hold the ceiling at speed alone."""
     limit = row.get('optimized_flash_limit')
     if limit is None or result['optimize'] == 'none':
+        return
+    if (own or {}).get('optimized_flash') == 'speed' and result['optimize'] != 'speed':
         return
     require(result['verdict'] == 'executed',
             'optimized image must execute within %d bytes of flash, got %s'
@@ -1272,7 +1289,7 @@ def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=
                     if level == 'armv6-m':
                         result['profiles'] = {device: against(run, profile, result)
                                               for device, profile in others.items()}
-            check_optimized_flash(row, result)
+            check_optimized_flash(row, result, row.get('lanes', {}).get(lane_of(level)))
             result['status'] = 'passed'
         except Exception as error:
             result.update(status='failed', error='%s: %s' % (out.name, error))

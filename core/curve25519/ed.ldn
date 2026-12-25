@@ -53,138 +53,194 @@ else
         ed_comb_minus_3: [fe_count]fe_word = [61028846, 9129668, 44377386, 8611524, 34949269, 16052465, 18704982, 8772605, 61314087, 19357102]
         ed_comb_plus_3: [fe_count]fe_word = [62678856, 648056, 31384611, 17204624, 60588021, 8106392, 14624995, 27901610, 38602051, 10126553]
         ed_comb_product_3: [fe_count]fe_word = [22472221, 9473251, 20136607, 3545737, 6583525, 28160389, 44807891, 28853391, 37392334, 20479679]
+    else
+        --  Signed four-tooth comb. Entry i stores (y-x, y+x, 2dxy) of
+        --  [2^192]B plus [2^(64t)]B where bit t of i is set and minus
+        --  it where clear, for t < 3, ten limbs each.
+        ed_teeth: [240]u32 = [
+            59297965, 11142390, 28851324, 32169354, 29164228, 18754514, 11145898, 19773646, 49038915, 16783070, 7551038, 2667017, 17467766, 15113426, 36589412, 4557649, 31553365, 17099920, 6586502, 19872337, 65829148, 3694742, 46446992, 8747883, 58905255, 29044376, 43695767, 8080425, 57031268, 7462637,
+            24196272, 28613991, 21085499, 10134488, 60748502, 7554299, 36894721, 1371095, 16292808, 26819798, 37644519, 11359851, 26714842, 26919485, 29300105, 2689141, 9415243, 21813041, 16187192, 17736695, 51768244, 17717529, 8267706, 25812773, 4535883, 30720345, 29733803, 26262568, 29871862, 21419506,
+            34461129, 13031766, 24798182, 17714225, 2969981, 24344627, 63232394, 9144114, 17265725, 5063118, 280449, 17793387, 13259554, 20329364, 22414326, 1424594, 37907590, 13297630, 31755490, 7763568, 28122795, 2198525, 36651644, 30180238, 66840974, 25332971, 62081529, 11229958, 51684816, 2710430,
+            52648766, 9551343, 62480968, 10548931, 60946873, 20469138, 24517216, 31616778, 8803365, 32530794, 23039132, 32742025, 18732473, 936484, 36659677, 4479997, 21654018, 9519399, 54513297, 32281671, 47820783, 31482791, 58929897, 743475, 838884, 23457957, 38629072, 16165007, 33636741, 23433234,
+            9718317, 14935137, 33591372, 23903249, 25514682, 29404398, 27586455, 20451092, 38043141, 4631414, 12520589, 4638710, 31014641, 6092893, 47007902, 13492787, 51092694, 17531140, 21966236, 28942877, 39112633, 13432444, 8082540, 10514302, 50061553, 24103586, 58483194, 28799442, 37009274, 17511112,
+            60453291, 2109707, 13061247, 25462800, 18099782, 2694097, 12468586, 23972061, 54495887, 17779706, 66967859, 12540445, 63461786, 32644012, 34201019, 9945972, 41570290, 25385944, 24412744, 24711589, 50929662, 21339429, 14746903, 8710749, 29402711, 16838036, 65637679, 5742438, 49934657, 5585903,
+            52040093, 27077641, 65552655, 20469872, 27198336, 19621007, 37867142, 22117851, 24099272, 28023426, 23090082, 13349381, 35987631, 20420588, 3584720, 17882581, 46567518, 6675553, 30439867, 10411610, 9273985, 17798820, 26883300, 13925004, 30115379, 26074284, 32775567, 23567964, 61593847, 29574390,
+            8321084, 3330807, 4510805, 30604446, 39507739, 6611877, 32869763, 31849117, 30301292, 16936235, 66828354, 29022673, 55665263, 27984904, 31948145, 33081498, 30652344, 33049413, 23313551, 2512041, 54743236, 21982816, 11962522, 2961320, 35956300, 21626671, 24989996, 28090212, 40912471, 27714978]
     end if
 end if
 
 ed_wipe: (inout p: ed_point) -> none =
-    first: ptr mut [1]u8 = ptr(usize(addr p))
-    mut bytes := first.val[0..<1]
-    unchecked begin
-        --  The view starts at p and spans its whole representation.
-        bytes = bytes[0..<sizeof ed_point]
-    end unchecked
-    mem.zero_explicit(bytes)
+    fe_erase(usize(addr p), sizeof ed_point)
 end ed_wipe
 
 --  Complete addition (section 5.1.4). The pointers may coincide for
 --  doubling. Reuse coordinates only after the last read of both inputs.
-ed_add: (p: ptr mut ed_point, q: ptr ed_point) -> none =
-    --  Group the three temporaries for one explicit wipe.
-    mut scratch: ed_point = zeroed
-    fe_sub(scratch.x, p.val.y, p.val.x)
-    fe_sub(scratch.y, q.val.y, q.val.x)
-    fe_mul(scratch.z, scratch.x, scratch.y)
-    fe_add(scratch.x, p.val.y, p.val.x)
-    fe_add(scratch.y, q.val.y, q.val.x)
-    fe_mul(p.val.x, scratch.x, scratch.y)
-    fe_mul(scratch.x, p.val.t, q.val.t)
-    fe_mul(scratch.y, scratch.x, ed_d)
-    fe_add(p.val.t, scratch.y, scratch.y)
-    fe_mul(scratch.x, p.val.z, q.val.z)
-    fe_add(p.val.y, scratch.x, scratch.x)
+--  The caller owns the temporaries a, b and c and wipes them once.
+ed_add: (inout w: fe_wide, p: ptr mut ed_point, q: ptr ed_point, inout a: [fe_count]fe_word,
+         inout b: [fe_count]fe_word, inout c: [fe_count]fe_word) -> none =
+    fe_sub(a, addr p.val.y, addr p.val.x)
+    fe_sub(b, addr q.val.y, addr q.val.x)
+    fe_mul(w, c, addr a, addr b)
+    fe_add(a, addr p.val.y, addr p.val.x)
+    fe_add(b, addr q.val.y, addr q.val.x)
+    fe_mul(w, p.val.x, addr a, addr b)
+    fe_mul(w, a, addr p.val.t, addr q.val.t)
+    fe_mul(w, b, addr a, addr ed_d)
+    fe_add(p.val.t, addr b, addr b)
+    fe_mul(w, a, addr p.val.z, addr q.val.z)
+    fe_add(p.val.y, addr a, addr a)
 
-    --  A, B, C, D are in scratch.z, X, T, Y. Form E, H, F, G in scratch.x, Z, scratch.y, X.
-    fe_sub(scratch.x, p.val.x, scratch.z)
-    fe_add(p.val.z, p.val.x, scratch.z)
-    fe_sub(scratch.y, p.val.y, p.val.t)
-    fe_add(p.val.x, p.val.y, p.val.t)
-    fe_mul(p.val.y, p.val.x, p.val.z)
-    fe_mul(p.val.t, scratch.x, p.val.z)
-    fe_mul(p.val.z, scratch.y, p.val.x)
-    fe_mul(p.val.x, scratch.x, scratch.y)
-    ed_wipe(scratch)
+    --  A, B, C, D are in c, X, T, Y. Form E, H, F, G in a, Z, b, X.
+    fe_sub(a, addr p.val.x, addr c)
+    fe_add(p.val.z, addr p.val.x, addr c)
+    fe_sub(b, addr p.val.y, addr p.val.t)
+    fe_add(p.val.x, addr p.val.y, addr p.val.t)
+    fe_mul(w, p.val.y, addr p.val.x, addr p.val.z)
+    fe_mul(w, p.val.t, addr a, addr p.val.z)
+    fe_mul(w, p.val.z, addr b, addr p.val.x)
+    fe_mul(w, p.val.x, addr a, addr b)
 end ed_add
 
-fixed if compiler.os == freestanding then
-    ed_double: (inout p: ed_point) -> none =
-        ed_add(addr p, addr p)
-    end ed_double
-else
-    --  RFC 8032 section 5.1.4 doubling for a = -1. In its notation
-    --  H = A+B, G = A-B, F = 2Z^2+G and E = H-(X+Y)^2 give the same
-    --  outputs as negating all four factors E,F,G,H together.
-    ed_double: (inout p: ed_point) -> none =
-        mut scratch: [fe_count]fe_word = zeroed
-        mut h: [fe_count]fe_word = zeroed
-        mut f: [fe_count]fe_word = zeroed
-        fe_add(p.t, p.x, p.y)
-        fe_sq(f, p.x)
-        fe_sq(p.x, p.y)
-        fe_sq(p.y, p.t)
-        fe_add(h, f, p.x)
-        fe_sub(scratch, h, p.y)
-        fe_sub(p.t, f, p.x)
-        fe_sq(p.x, p.z)
-        fe_add(p.z, p.x, p.x)
-        fe_add(f, p.z, p.t)
-        fe_mul(p.y, p.t, h)
-        fe_mul(p.z, f, p.t)
-        fe_mul(p.x, scratch, f)
-        fe_mul(p.t, scratch, h)
-        for i in usize(0)..<fe_count do
-            compiler.volatile_store(addr h[i], 0)
-            compiler.volatile_store(addr f[i], 0)
-            compiler.volatile_store(addr scratch[i], 0)
-        end for
-        compiler.compiler_barrier()
-    end ed_double
-end if
+--  RFC 8032 section 5.1.4 doubling for a = -1. In its notation
+--  H = A+B, G = A-B, F = 2Z^2+G and E = H-(X+Y)^2 give the same
+--  outputs as negating all four factors E,F,G,H together.
+--  The caller owns the temporaries a, b and c and wipes them once.
+ed_double: (inout w: fe_wide, inout p: ed_point, inout a: [fe_count]fe_word,
+            inout b: [fe_count]fe_word, inout c: [fe_count]fe_word) -> none =
+    fe_add(p.t, addr p.x, addr p.y)
+    fe_sq(w, b, addr p.x)
+    fe_sq(w, p.x, addr p.y)
+    fe_sq(w, p.y, addr p.t)
+    fe_add(c, addr b, addr p.x)
+    fe_sub(a, addr c, addr p.y)
+    fe_sub(p.t, addr b, addr p.x)
+    fe_sq(w, p.x, addr p.z)
+    fe_add(p.z, addr p.x, addr p.x)
+    fe_add(b, addr p.z, addr p.t)
+    fe_mul(w, p.y, addr p.t, addr c)
+    fe_mul(w, p.z, addr b, addr p.t)
+    fe_mul(w, p.x, addr a, addr b)
+    fe_mul(w, p.t, addr a, addr c)
+end ed_double
 
-ed_swap: (inout a: [fe_count]fe_word, inout b: [fe_count]fe_word, mask: u32) -> none =
-    unchecked begin
-        --  Both arguments are complete field elements.
-        for i in usize(0)..<fe_count do
-            delta := (a[i] ^ b[i]) & (fe_word(0) -% fe_word(mask & 1))
-            a[i] = a[i] ^ delta
-            b[i] = b[i] ^ delta
-        end for
-    end unchecked
-end ed_swap
-
-ed_swap_points: (inout p: ed_point, inout q: ed_point, mask: u32) -> none =
-    ed_swap(p.x, q.x, mask)
-    ed_swap(p.y, q.y, mask)
-    ed_swap(p.z, q.z, mask)
-    ed_swap(p.t, q.t, mask)
-end ed_swap_points
-
---  Starting at (0,Q), maintain consecutive multiples of Q. Leave
---  the pair swapped across iterations until the next bit differs.
-ed_mul: (inout p: ed_point, inout q: ed_point, scalar: []u8) -> none =
-    unchecked begin
-        --  Each bit indexes its own byte of the scalar.
-        ed_wipe(p)
-        p.y[0] = 1
-        p.z[0] = 1
-        mut previous: u32 = 0
-        mut bit := lenof scalar << 3
-        while bit > 0 do
-            bit = bit - 1
-            digit := (u32(scalar[bit >> 3]) >> u32(bit & 7)) & 1
-            mask := u32(0) -% digit
-            ed_swap_points(p, q, previous ^ mask)
-            ed_add(addr q, addr p)
-            ed_double(p)
-            previous = mask
-        end while
-        ed_swap_points(p, q, previous)
-        ed_wipe(q)
-    end unchecked
-end ed_mul
+--  Mixed complete addition of an affine (y-x, y+x, 2dxy) entry, whose
+--  Z is 1. Form C = T*2dxy before reusing T to form A and B. D = 2Z.
+--  All four entry arrays are scratch afterwards.
+ed_madd: (inout w: fe_wide, inout p: ed_point, inout minus: [fe_count]fe_word,
+          inout plus: [fe_count]fe_word, inout product: [fe_count]fe_word,
+          inout scratch: [fe_count]fe_word) -> none =
+    fe_mul(w, scratch, addr product, addr p.t)
+    fe_sub(p.t, addr p.y, addr p.x)
+    fe_mul(w, product, addr minus, addr p.t)
+    fe_add(minus, addr p.y, addr p.x)
+    fe_mul(w, p.x, addr plus, addr minus)
+    fe_add(p.y, addr p.z, addr p.z)
+    fe_sub(minus, addr p.x, addr product)
+    fe_add(p.z, addr p.x, addr product)
+    fe_sub(product, addr p.y, addr scratch)
+    fe_add(plus, addr p.y, addr scratch)
+    fe_mul(w, p.y, addr plus, addr p.z)
+    fe_mul(w, p.t, addr minus, addr p.z)
+    fe_mul(w, p.z, addr product, addr plus)
+    fe_mul(w, p.x, addr minus, addr product)
+end ed_madd
 
 fixed if compiler.os == freestanding then
-    ed_base: (inout p: ed_point, scalar: []u8) -> none =
-        mut q: ed_point = zeroed
-        q.x = ed_bx
-        q.y = ed_by
-        q.z[0] = 1
-        fe_mul(q.t, ed_bx, ed_by)
-        ed_mul(p, q, scalar)
+    ed_teeth_state: type = struct
+        c: [32]u8
+        minus: [fe_count]fe_word
+        plus: [fe_count]fe_word
+        product: [fe_count]fe_word
+        scratch: [fe_count]fe_word
+    end ed_teeth_state
+
+    --  Add L to an even scalar, so m is odd and below 2^256. With
+    --  c = (m >> 1) + 2^255 every bit position i takes the digit
+    --  2*c_i - 1 in {-1, 1}, and these digits sum to m. Column j
+    --  of the comb holds positions j + 64t. Its point is the sign of
+    --  the top digit times the table entry whose bit t says whether
+    --  digit j + 64t agrees with it. All callers supply one 32-byte
+    --  little-endian scalar below 2^255.
+    --  Write c from the scalar, the comb's digit bits.
+    ed_recode: (inout c: [32]u8, scalar: []u8) -> none =
+        unchecked begin
+            --  The scalar, the order and the digit bits each have 32 bytes.
+            even := (u32(scalar[0]) & 1) ^ 1
+            mut carry: u32 = 0
+            for i in usize(0)..<32 do
+                total := u32(scalar[i]) +% (u32(ed_order[i]) & (u32(0) -% even)) +% carry
+                c[i] = u8(total & 255)
+                carry = total >> 8
+            end for
+            mut low: u32 = 0
+            for i in usize(0)..<32 do
+                at := 31 - i
+                high := u32(c[at])
+                c[at] = u8(((high >> 1) | (low << 7)) & 255)
+                low = high & 1
+            end for
+            c[31] = c[31] | 128
+        end unchecked
+    end ed_recode
+
+    --  Read every entry under a mask and keep entry index, negated
+    --  when top is 0: swap y-x with y+x and negate 2dxy.
+    ed_select: (inout t: ed_teeth_state, index: u32, top: u32) -> none =
+        zero: [fe_count]fe_word = zeroed
+        unchecked begin
+            --  Every entry has 30 digits inside the table.
+            t.minus = zeroed
+            t.plus = zeroed
+            t.product = zeroed
+            for e in usize(0)..<8 do
+                mask := fe_word(bits.ct_eq(index, u32(e)))
+                for i in usize(0)..<fe_count do
+                    t.minus[i] = t.minus[i] | (ed_teeth[30 * e + i] & mask)
+                    t.plus[i] = t.plus[i] | (ed_teeth[30 * e + 10 + i] & mask)
+                    t.product[i] = t.product[i] | (ed_teeth[30 * e + 20 + i] & mask)
+                end for
+            end for
+            flip := fe_word(0) -% fe_word(top ^ 1)
+            fe_sub(t.scratch, addr zero, addr t.product)
+            for i in usize(0)..<fe_count do
+                delta := (t.minus[i] ^ t.plus[i]) & flip
+                t.minus[i] = t.minus[i] ^ delta
+                t.plus[i] = t.plus[i] ^ delta
+                t.product[i] = t.product[i] ^ ((t.product[i] ^ t.scratch[i]) & flip)
+            end for
+        end unchecked
+    end ed_select
+
+    --  Helpers hold the recoding and the selection, so an unoptimized
+    --  build keeps this frame small below the field's.
+    ed_base: (inout w: fe_wide, inout p: ed_point, scalar: []u8) -> none =
+        mut t: ed_teeth_state = zeroed
+        ed_recode(t.c, scalar)
+        unchecked begin
+            --  The digit bits have 32 bytes.
+            ed_wipe(p)
+            p.y[0] = 1
+            p.z[0] = 1
+            mut column: usize = 64
+            while column > 0 do
+                column = column - 1
+                ed_double(w, p, t.minus, t.plus, t.product)
+                shift := u32(column & 7)
+                at := column >> 3
+                top := (u32(t.c[24 + at]) >> shift) & 1
+                index := ((((u32(t.c[at]) >> shift) ^ top ^ 1) & 1)
+                          | ((((u32(t.c[8 + at]) >> shift) ^ top ^ 1) & 1) << 1)
+                          | ((((u32(t.c[16 + at]) >> shift) ^ top ^ 1) & 1) << 2))
+                ed_select(t, index, top)
+                ed_madd(w, p, t.minus, t.plus, t.product, t.scratch)
+            end while
+        end unchecked
+        fe_erase(usize(addr t), sizeof ed_teeth_state)
     end ed_base
 else
     --  Each step doubles the accumulator, then adds a masked affine
     --  table entry. All callers supply one 32-byte little-endian scalar.
-    ed_base: (inout p: ed_point, scalar: []u8) -> none =
+    ed_base: (inout w: fe_wide, inout p: ed_point, scalar: []u8) -> none =
         mut scratch: [fe_count]fe_word = zeroed
         mut minus: [fe_count]fe_word = zeroed
         mut plus: [fe_count]fe_word = zeroed
@@ -195,7 +251,7 @@ else
         mut bit: usize = 128
         while bit > 0 do
             bit = bit - 1
-            ed_double(p)
+            ed_double(w, p, minus, plus, product)
             shift := u32(bit & 7)
             lo := (u32(scalar[bit >> 3]) >> shift) & 1
             hi := (u32(scalar[16 + (bit >> 3)]) >> shift) & 1
@@ -211,22 +267,7 @@ else
             unit := fe_word(bits.ct_eq(digit, 0) & 1)
             minus[0] = minus[0] | unit
             plus[0] = plus[0] | unit
-            --  Mixed complete addition with affine Z = 1. Form C = T * 2dxy
-            --  before reusing T to form A and B. D = 2Z.
-            fe_mul(scratch, product, p.t)
-            fe_sub(p.t, p.y, p.x)
-            fe_mul(product, minus, p.t)
-            fe_add(minus, p.y, p.x)
-            fe_mul(p.x, plus, minus)
-            fe_add(p.y, p.z, p.z)
-            fe_sub(minus, p.x, product)
-            fe_add(p.z, p.x, product)
-            fe_sub(product, p.y, scratch)
-            fe_add(plus, p.y, scratch)
-            fe_mul(p.y, plus, p.z)
-            fe_mul(p.t, minus, p.z)
-            fe_mul(p.z, product, plus)
-            fe_mul(p.x, minus, product)
+            ed_madd(w, p, minus, plus, product, scratch)
         end while
         first: ptr mut [40]u8 = ptr(usize(addr minus))
         second: ptr mut [40]u8 = ptr(usize(addr plus))
@@ -239,27 +280,25 @@ else
     end ed_base
 end if
 
-ed_encode: (p: ptr ed_point, output: []mut u8) -> none =
+ed_encode: (inout w: fe_wide, p: ptr ed_point, output: []mut u8) -> none =
     unchecked begin
         --  The output holds the full 32-byte encoding.
-        mut inverse: [fe_count]fe_word = zeroed
-        mut coord: [fe_count]fe_word = zeroed
-        fe_inv(inverse, p.val.z)
-        fe_mul(coord, p.val.y, inverse)
-        fe_encode(output, coord)
-        fe_mul(coord, p.val.x, inverse)
-        output[31] = output[31] | u8((coord[0] & 1) << 7)
-        first: ptr mut [40]u8 = ptr(usize(addr inverse))
-        second: ptr mut [40]u8 = ptr(usize(addr coord))
-        mem.zero_explicit(first.val[0..<40])
-        mem.zero_explicit(second.val[0..<40])
+        --  The inverse and the coordinate share one wipe.
+        mut s: ed_point = zeroed
+        fe_inv(w, s.z, addr p.val.z)
+        fe_mul(w, s.y, addr p.val.y, addr s.z)
+        fe_encode(output, addr s.y)
+        fe_mul(w, s.x, addr p.val.x, addr s.z)
+        fe_reduce(s.x)
+        output[31] = output[31] | u8((s.x[0] & 1) << 7)
+        ed_wipe(s)
     end unchecked
 end ed_encode
 
-ed_base_encoded: (scalar: []u8, output: []mut u8) -> none =
+ed_base_encoded: (inout w: fe_wide, scalar: []u8, output: []mut u8) -> none =
     mut p: ed_point = zeroed
-    ed_base(p, scalar)
-    ed_encode(addr p, output)
+    ed_base(w, p, scalar)
+    ed_encode(w, addr p, output)
     ed_wipe(p)
 end ed_base_encoded
 
@@ -288,10 +327,22 @@ public ed_public: (seed: []u8, output: []mut u8) -> none =
     panic.require(lenof seed == 32 and lenof output == 32)
     panic.require(not mem.overlaps(output, seed))
     mut expanded: [64]u8 = zeroed
+    mut w: fe_wide = zeroed
     ed_expand(seed, expanded)
-    ed_base_encoded(expanded[0..<32], output)
+    ed_base_encoded(w, expanded[0..<32], output)
     mem.zero_explicit(expanded)
+    fe_wipe(w)
 end ed_public
+
+--  Signing's secrets, for one wipe.
+ed_signing: type = struct
+    expanded: [64]u8
+    wide: [64]u8
+    r: [32]u8
+    k: [32]u8
+    key: [32]u8
+    w: fe_wide
+end ed_signing
 
 --- Sign the message with pure Ed25519. Supply a 32-byte secret seed
 --- and a separate 64-byte signature buffer. Keep the message unchanged
@@ -299,37 +350,36 @@ end ed_public
 public ed_sign: (seed: []u8, message: []u8, signature: []mut u8) -> none =
     panic.require(lenof seed == 32 and lenof signature == 64)
     panic.require(not (mem.overlaps(signature, seed) or mem.overlaps(signature, message)))
-    mut expanded: [64]u8 = zeroed
-    mut wide: [64]u8 = zeroed
-    mut r: [32]u8 = zeroed
-    mut k: [32]u8 = zeroed
-    mut key: [32]u8 = zeroed
-    ed_expand(seed, expanded)
-    ed_base_encoded(expanded[0..<32], key)
-    ed_hash(expanded[32..<64], message[0..<0], message, wide)
-    ed_reduce(r, wide)
-    ed_base_encoded(r, signature[0..<32])
-    ed_hash(signature[0..<32], key, message, wide)
-    ed_reduce(k, wide)
-    ed_mul_add(wide, r, k, expanded[0..<32])
-    --  Keep partial remainders private until S is complete.
-    ed_reduce(r, wide)
-    for i in usize(0)..<32 do
-        signature[32 + i] = r[i]
-    end for
-    mem.zero_explicit(expanded)
-    mem.zero_explicit(wide)
-    mem.zero_explicit(r)
-    mem.zero_explicit(k)
-    mem.zero_explicit(key)
+    mut s: ed_signing = zeroed
+    ed_nonce(s, seed, message)
+    ed_base_encoded(s.w, s.expanded[0..<32], s.key)
+    ed_base_encoded(s.w, s.r, signature[0..<32])
+    ed_response(s, message, signature)
+    fe_erase(usize(addr s), sizeof ed_signing)
 end ed_sign
 
-ed_diff: (a: []fe_word, b: []fe_word) -> (diff: fe_word) =
+--  The hashing and scalar steps of signing sit in helpers, so an
+--  unoptimized build keeps ed_sign's frame small above the curve's.
+ed_nonce: (inout s: ed_signing, seed: []u8, message: []u8) -> none =
+    ed_expand(seed, s.expanded)
+    ed_hash(s.expanded[32..<64], message[0..<0], message, s.wide)
+    ed_reduce(s.r, s.wide)
+end ed_nonce
+
+ed_response: (inout s: ed_signing, message: []u8, signature: []mut u8) -> none =
+    ed_hash(signature[0..<32], s.key, message, s.wide)
+    ed_reduce(s.k, s.wide)
+    ed_mul_add(s.wide, s.r, s.k, s.expanded[0..<32])
+    --  ed_reduce writes S only once the remainder is complete.
+    ed_reduce(signature[32..<64], s.wide)
+end ed_response
+
+ed_diff: (a: ptr [fe_count]fe_word, b: ptr [fe_count]fe_word) -> (diff: fe_word) =
     unchecked begin
-        --  Both arguments are complete field elements.
+        --  Both arguments are canonical field elements.
         diff = 0
         for i in usize(0)..<fe_count do
-            diff = diff | (a[i] ^ b[i])
+            diff = diff | (a.val[i] ^ b.val[i])
         end for
     end unchecked
 end ed_diff
@@ -338,11 +388,11 @@ end ed_diff
 --  x^2 = (y^2 - 1)/(d*y^2 + 1). The denominator cannot vanish since
 --  -d is a nonsquare. Branches here depend only on the public key.
 fixed if compiler.os == freestanding then
-    ed_decode_negative: (inout p: ed_point, key: []u8) -> (ok: bool) =
+    ed_decode_negative: (inout w: fe_wide, inout p: ed_point, key: []u8) -> (ok: bool) =
         ok = false
         mut encoded: [32]u8 = zeroed
         fe_decode(p.y, key)
-        fe_encode(encoded, p.y)
+        fe_encode(encoded, addr p.y)
         encoded[31] = encoded[31] | (key[31] & 128)
         for i in usize(0)..<32 do
             return when key[i] <> encoded[i]
@@ -351,43 +401,47 @@ fixed if compiler.os == freestanding then
         p.z[0] = 1
         mut check: [fe_count]fe_word = zeroed
         mut u: [fe_count]fe_word = zeroed
-        fe_sq(p.x, p.y)
-        fe_mul(check, p.x, ed_d)
-        fe_add(p.t, check, p.z)
-        fe_sub(u, p.x, p.z)
-        fe_inv(check, p.t)
-        fe_mul(p.t, u, check)
+        fe_sq(w, p.x, addr p.y)
+        fe_mul(w, check, addr p.x, addr ed_d)
+        fe_add(p.t, addr check, addr p.z)
+        fe_sub(u, addr p.x, addr p.z)
+        fe_inv(w, check, addr p.t)
+        fe_mul(w, p.t, addr u, addr check)
 
         --  Raise x^2 to (p+3)/8 = 2^252 - 2. A square root of the
         --  negation can be corrected by multiplication by sqrt(-1).
         p.x = p.t
         for i in usize(0)..<250 do
-            fe_sq(check, p.x)
-            fe_mul(p.x, check, p.t)
+            fe_sq(w, check, addr p.x)
+            fe_mul(w, p.x, addr check, addr p.t)
         end for
-        fe_sq(u, p.x)
-        fe_sq(check, u)
-        if ed_diff(check, p.t) <> 0 then
-            fe_mul(p.x, u, ed_sqrt_m1)
-            fe_sq(check, p.x)
-            return when ed_diff(check, p.t) <> 0
+        fe_sq(w, u, addr p.x)
+        fe_sq(w, check, addr u)
+        fe_reduce(check)
+        fe_reduce(p.t)
+        if ed_diff(addr check, addr p.t) <> 0 then
+            fe_mul(w, p.x, addr u, addr ed_sqrt_m1)
+            fe_sq(w, check, addr p.x)
+            fe_reduce(check)
+            return when ed_diff(addr check, addr p.t) <> 0
         else
             p.x = u
         end if
+        fe_reduce(p.x)
         if (p.x[0] & 1) == (fe_word(key[31]) >> 7) then
             check = zeroed
             u = p.x
-            fe_sub(p.x, check, u)
+            fe_sub(p.x, addr check, addr u)
         end if
-        fe_mul(p.t, p.x, p.y)
+        fe_mul(w, p.t, addr p.x, addr p.y)
         ok = true
     end ed_decode_negative
 else
-    ed_decode_negative: (inout p: ed_point, key: []u8) -> (ok: bool) =
+    ed_decode_negative: (inout w: fe_wide, inout p: ed_point, key: []u8) -> (ok: bool) =
         ok = false
         mut encoded: [32]u8 = zeroed
         fe_decode(p.y, key)
-        fe_encode(encoded, p.y)
+        fe_encode(encoded, addr p.y)
         encoded[31] = encoded[31] | (key[31] & 128)
         for i in usize(0)..<32 do
             return when key[i] <> encoded[i]
@@ -396,59 +450,65 @@ else
         p.z[0] = 1
         mut check: [fe_count]fe_word = zeroed
         mut u: [fe_count]fe_word = zeroed
-        fe_sq(p.x, p.y)
-        fe_mul(check, p.x, ed_d)
-        fe_add(p.t, check, p.z)
-        fe_sub(u, p.x, p.z)
+        fe_sq(w, p.x, addr p.y)
+        fe_mul(w, check, addr p.x, addr ed_d)
+        fe_add(p.t, addr check, addr p.z)
+        fe_sub(u, addr p.x, addr p.z)
         fe_reduce(u)
-        --  For v = d*y^2 + 1 and w = u*v, try x = u*w^((p-5)/8).
-        --  Then v*x^2 = u*w^((p-1)/4). Test both signs, including u=0.
-        mut w: [fe_count]fe_word = zeroed
-        fe_mul(w, u, p.t)
-        p.x = w
+        --  For v = d*y^2 + 1 and uv = u*v, try x = u*uv^((p-5)/8).
+        --  Then v*x^2 = u*uv^((p-1)/4). Test both signs, including u=0.
+        mut uv: [fe_count]fe_word = zeroed
+        fe_mul(w, uv, addr u, addr p.t)
+        p.x = uv
         for i in usize(0)..<9 do
-            fe_sq(check, p.x)
-            fe_mul(p.x, check, w)
+            fe_sq(w, check, addr p.x)
+            fe_mul(w, p.x, addr check, addr uv)
         end for
         --  Append 24 more blocks of ten one bits, then the suffix 01.
         block := p.x
         for i in usize(0)..<24 do
             for j in usize(0)..<5 do
-                fe_sq(check, p.x)
-                fe_sq(p.x, check)
+                fe_sq(w, check, addr p.x)
+                fe_sq(w, p.x, addr check)
             end for
-            fe_mul(check, p.x, block)
+            fe_mul(w, check, addr p.x, addr block)
             p.x = check
         end for
-        fe_sq(check, p.x)
-        fe_sq(p.x, check)
-        fe_mul(check, p.x, w)
-        fe_mul(p.x, u, check)
-        fe_sq(check, p.x)
-        fe_mul(w, check, p.t)
-        if ed_diff(w, u) <> 0 then
-            fe_mul(check, p.x, ed_sqrt_m1)
+        fe_sq(w, check, addr p.x)
+        fe_sq(w, p.x, addr check)
+        fe_mul(w, check, addr p.x, addr uv)
+        fe_mul(w, p.x, addr u, addr check)
+        fe_sq(w, check, addr p.x)
+        fe_mul(w, uv, addr check, addr p.t)
+        fe_reduce(uv)
+        if ed_diff(addr uv, addr u) <> 0 then
+            fe_mul(w, check, addr p.x, addr ed_sqrt_m1)
             p.x = check
-            fe_sq(check, p.x)
-            fe_mul(w, check, p.t)
-            return when ed_diff(w, u) <> 0
+            fe_sq(w, check, addr p.x)
+            fe_mul(w, uv, addr check, addr p.t)
+            fe_reduce(uv)
+            return when ed_diff(addr uv, addr u) <> 0
         end if
+        fe_reduce(p.x)
         if (p.x[0] & 1) == (fe_word(key[31]) >> 7) then
             check = zeroed
             u = p.x
-            fe_sub(p.x, check, u)
+            fe_sub(p.x, addr check, addr u)
             fe_reduce(p.x)
         end if
-        fe_mul(p.t, p.x, p.y)
+        fe_mul(w, p.t, addr p.x, addr p.y)
         ok = true
     end ed_decode_negative
 end if
 
 --  [8]P is the identity iff [4]P has x = 0. This also excludes
 --  both sign encodings of points whose own x is zero.
-ed_small_mask: (inout p: ed_point) -> (mask: u32) =
-    ed_double(p)
-    ed_double(p)
+ed_small_mask: (inout w: fe_wide, inout p: ed_point) -> (mask: u32) =
+    --  The point is public; its temporaries need no wipe.
+    mut s: ed_point = zeroed
+    ed_double(w, p, s.x, s.y, s.z)
+    ed_double(w, p, s.x, s.y, s.z)
+    fe_reduce(p.x)
     mut x: fe_word = 0
     for i in usize(0)..<fe_count do
         x = x | p.x[i]
@@ -456,102 +516,66 @@ ed_small_mask: (inout p: ed_point) -> (mask: u32) =
     mask = bits.ct_eq(u32((u64(x) | (u64(x) >> 32)) & 0xffffffff), 0)
 end ed_small_mask
 
---  Compare R against the canonical encoding of [S]B - [k]A.
---  Use all 512 bits of k since A need not have prime order.
-fixed if compiler.os == freestanding then
-    ed_equation: (key: []u8, signature: []u8, k: []u8) -> (ok: bool) =
-        ok = false
-        mut q: ed_point = zeroed
-        return when not ed_decode_negative(q, key)
-        mut p := q
-        return when ed_small_mask(p) <> 0
-        ed_mul(p, q, k)
-        ed_base(q, signature[32..<64])
-        ed_add(addr p, addr q)
-        ed_wipe(q)
-        mut encoded: [32]u8 = zeroed
-        ed_encode(addr p, encoded)
-        small := ed_small_mask(p)
-        ed_wipe(p)
-        ok = mem.equal_constant_time(encoded, signature[0..<32]) and small == 0
-        mem.zero_explicit(encoded)
-    end ed_equation
-else
-    ed_equation: (key: []u8, signature: []u8, k: []u8) -> (ok: bool) =
-        ok = false
-        mut q: ed_point = zeroed
-        return when not ed_decode_negative(q, key)
-        mut p := q
-        return when ed_small_mask(p) <> 0
-        --  Q = -A can have torsion. Split k = 256*h + l before
-        --  reducing h modulo L. [256]Q has order dividing L since
-        --  the full group has order 8L. Keep [l]Q separately.
-        mut high: [64]u8 = zeroed
-        for i in usize(0)..<63 do
-            high[i] = k[i + 1]
-        end for
-        mut h: [32]u8 = zeroed
-        ed_reduce(h, high)
-        mut low: ed_point = zeroed
-        p = q
-        ed_mul(low, p, k[0..<1])
-        for i in usize(0)..<8 do
-            ed_double(q)
-        end for
+--  Compare R against the canonical encoding of [S]B - [k mod L]A.
+--  The inputs are public, so the joint double-and-add (Straus's
+--  method, one bit of each scalar a step) branches on them. Reducing
+--  k gives the cofactorless equation; it differs from the unreduced
+--  one only for a public key with a torsion component.
+ed_equation: (inout w: fe_wide, key: []u8, signature: []u8, k: []u8) -> (ok: bool) =
+    ok = false
+    --  -A, B and their sum.
+    mut table: [3]ed_point = zeroed
+    return when not ed_decode_negative(w, table[0], key)
+    mut p := table[0]
+    return when ed_small_mask(w, p) <> 0
+    mut h: [32]u8 = zeroed
+    ed_reduce(h, k)
+    table[1].x = ed_bx
+    table[1].y = ed_by
+    table[1].z[0] = 1
+    fe_mul(w, table[1].t, addr ed_bx, addr ed_by)
+    table[2] = table[0]
+    mut s: ed_point = zeroed
+    ed_add(w, addr table[2], addr table[1], s.x, s.y, s.z)
+    p = zeroed
+    p.y[0] = 1
+    p.z[0] = 1
+    unchecked begin
+        --  Both scalars are below L < 2^253 and have 32 bytes.
+        mut bit: usize = 253
+        while bit > 0 do
+            bit = bit - 1
+            ed_double(w, p, s.x, s.y, s.z)
+            shift := u32(bit & 7)
+            index := ((u32(h[bit >> 3]) >> shift) & 1)
+                     | (((u32(signature[32 + (bit >> 3)]) >> shift) & 1) << 1)
+            if index <> 0 then
+                ed_add(w, addr p, addr table[usize(index) - 1], s.x, s.y, s.z)
+            end if
+        end while
+    end unchecked
+    mut encoded: [32]u8 = zeroed
+    ed_encode(w, addr p, encoded)
+    small := ed_small_mask(w, p)
+    ok = mem.equal_constant_time(encoded, signature[0..<32]) and small == 0
+end ed_equation
 
-        --  Joint radix-16 multiplication. Only the public challenge and
-        --  signature index these tables. Signing uses the masked comb.
-        mut multiples: [16]ed_point = zeroed
-        mut bases: [16]ed_point = zeroed
-        multiples[1] = q
-        p = zeroed
-        p.x = ed_bx
-        p.y = ed_by
-        p.z[0] = 1
-        fe_mul(p.t, ed_bx, ed_by)
-        bases[1] = p
-        for i in usize(2)..<16 do
-            multiples[i] = multiples[i - 1]
-            ed_add(addr multiples[i], addr q)
-            bases[i] = bases[i - 1]
-            ed_add(addr bases[i], addr p)
-        end for
-        p = zeroed
-        p.y[0] = 1
-        p.z[0] = 1
-        for i in usize(0)..<64 do
-            for j in usize(0)..<4 do
-                ed_double(p)
-            end for
-            at := 63 - i
-            shift := u32((at & 1) << 2)
-            left := usize((u32(h[at >> 1]) >> shift) & 15)
-            right := usize((u32(signature[32 + (at >> 1)]) >> shift) & 15)
-            if left <> 0 then ed_add(addr p, addr multiples[left]) end if
-            if right <> 0 then ed_add(addr p, addr bases[right]) end if
-        end for
-        ed_add(addr p, addr low)
-        ed_wipe(q)
-        mut encoded: [32]u8 = zeroed
-        ed_encode(addr p, encoded)
-        small := ed_small_mask(p)
-        ed_wipe(p)
-        ok = mem.equal_constant_time(encoded, signature[0..<32]) and small == 0
-        mem.zero_explicit(encoded)
-    end ed_equation
-end if
-
---- Verify a pure Ed25519 signature. Reject wrong lengths, noncanonical
---- encodings, small-order public keys and small-order R. The public key
---- has 32 bytes and the signature has 64.
+--- Verify a pure Ed25519 signature: check [S]B = R + [k mod L]A, the
+--- cofactorless equation with the challenge k reduced modulo the group
+--- order L. Reject wrong lengths, noncanonical encodings, small-order
+--- public keys and small-order R. The inputs are public and the check
+--- takes variable time. The public key has 32 bytes and the signature
+--- has 64.
 public ed_verify: (key: []u8, message: []u8, signature: []u8) -> (ok: bool) =
     ok = false
     return when lenof key <> 32 or lenof signature <> 64
     return when ed_borrow(signature[32..<64]) == 0
     mut k: [64]u8 = zeroed
+    mut w: fe_wide = zeroed
     ed_hash(signature[0..<32], key, message, k)
-    ok = ed_equation(key, signature, k)
+    ok = ed_equation(w, key, signature, k)
     mem.zero_explicit(k)
+    fe_wipe(w)
 end ed_verify
 
 --- Check an Ed25519 public key for canonical point encoding and reject
@@ -560,6 +584,7 @@ public ed_valid_key: (key: []u8) -> (ok: bool) =
     ok = false
     return when lenof key <> 32
     mut point: ed_point = zeroed
-    return when not ed_decode_negative(point, key)
-    ok = ed_small_mask(point) == 0
+    mut w: fe_wide = zeroed
+    ok = ed_decode_negative(w, point, key) and ed_small_mask(w, point) == 0
+    fe_wipe(w)
 end ed_valid_key

@@ -2648,6 +2648,11 @@ class RV32Lanes(unittest.TestCase):
         image['regions']['FLASH']['used'] += 1
         with self.assertRaisesRegex(RuntimeError, '32769'):
             check_optimized_flash(row, result)
+        #  A lane holding the ceiling at speed alone lets size overrun it.
+        own = {'mode': 'limit', 'optimized_flash': 'speed'}
+        check_optimized_flash(row, dict(result, optimize='size'), own)
+        with self.assertRaisesRegex(RuntimeError, '32769'):
+            check_optimized_flash(row, result, own)
 
     def test_the_inventory_admits_a_lane_limit_on_an_execute_row_only(self):
         from backend_corpus import LANES, inventory

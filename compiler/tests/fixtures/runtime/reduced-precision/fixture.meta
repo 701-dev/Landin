@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Every binary16 and bfloat16 encoding on hosted targets and every 257th on firmware against arithmetic widening, canonical NaNs, direct binary64 ties and adjacent values.
+summary: Every binary16 and bfloat16 encoding on hosted targets and every 257th on firmware against arithmetic widening, the float unit's NaNs where it widens (D7981) and canonical ones elsewhere, direct binary64 ties and adjacent values.
 program: main.ldn
 root: ../../../../..
 status: 42

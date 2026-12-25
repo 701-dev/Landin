@@ -1108,6 +1108,39 @@ are in the run's report.
   images are 2.4 and 3.0 times larger. cJSON also builds the
   document's tree while it validates.
 
+### Curve25519 after D7941 to D7944
+
+The 32-bit field now keeps its digits weakly reduced, writes its rows
+out, squares by its own rows and takes a caller's scratch (D7943). RV32
+forms each digit pair's high word as one `mulhu` (D7941), firmware
+signs with a signed four-tooth comb (D7944), and verification reduces
+the challenge modulo L and adds both scalars' multiples in one
+double-and-add (D7942). `firmware_c.py run` on the three curve
+workloads, with the same references, start-up subtraction and
+`size/auto` as the table above, gives:
+
+| Workload | M0 flash | M0 instructions | RV32 flash | RV32 instructions |
+|---|---:|---:|---:|---:|
+| `x25519` | 1.22 | 1.97 | 1.00 | 2.72 |
+| `ed25519-sign` | 1.22 | 2.96 | 1.26 | 4.38 |
+| `ed25519-verify` | 1.17 | 4.70 | 1.22 | 6.84 |
+
+The images are 10,244, 17,304 and 16,816 bytes on Cortex-M0 and
+8,272, 18,320 and 17,832 on RV32. X25519 runs 20.7 M instructions on
+Cortex-M0 and 6.0 M on RV32, where it ran 47.8 M and 33.0 M. Flash
+grew past Monocypher's, which the written-out rows cost, and stays
+within 1.3 times it for every primitive on both targets. RV32
+signing is closest, at 1.26.
+
+On x86-64, counted by Callgrind over 16 operations of
+`curve25519-x25519`, `curve25519-ed-sign` and `curve25519-ed-verify`
+from `library_costs.py`'s images, Landin runs 4.90, 8.09 and 5.44
+times Monocypher 4.0.3's instructions, down from 5.92, 9.64 and 6.52.
+That is 16% to 17% fewer instructions for each operation. The 64-bit
+field changed only in taking its caller's scratch. The rest came from
+the dedicated doubling's caller-owned temporaries and the shorter
+verification.
+
 ## Images, 2026-12-24
 
 The images part of `scripts/library_costs.py`, new in this run, timed

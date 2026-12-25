@@ -256,6 +256,7 @@ class Region:
     layout: object                      # (offset, width) -> V
     writable: bool = True
     extent: int | None = None
+    kept: tuple = ()                    # (lo, end) byte ranges no secret may reach
 
 
 class Memory:
@@ -692,6 +693,7 @@ class Machine:
                 if v.sec:
                     raise Refusal(f"{self.name}: secret store to {name}: {ins.text.strip()}")
                 continue
+            self.keep(ins, region, lo, hi + width, v)
             mem = st.mems.setdefault(name, Memory())
             if region.extent is not None and (lo < 0 or hi + width > region.extent):
                 # Bytes outside a parameter's object are no cells of it.
@@ -700,6 +702,11 @@ class Machine:
                     continue
                 weak = True
             mem.store(lo, hi, width, v, region=region, weak=weak)
+
+    def keep(self, ins, region, lo, end, v):
+        """A secret stored in [lo, end) of REGION must miss its public fields."""
+        if v.sec and any(lo < b and end > a for a, b in region.kept):
+            self.find(ins, "secret store to a public field")
 
     # -- the transfer function ---------------------------------------------
     def step(self, st, ins, block):
@@ -1016,6 +1023,7 @@ class Machine:
                     at = int(a - slo + dlo)
                     if v == NOTHING:
                         v = SEC         # never written: whatever it holds
+                    self.keep(ins, dregion, at, at + b - a, v)
                     dmem.store(at, at, b - a, V(v.sec, v.ptrs, v.num), region=dregion)
                 return
         sources = [p for p in src.ptrs if p[0] != "null"]
@@ -1039,6 +1047,7 @@ class Machine:
                                 else region.layout(slo + off, slo + off, w))
                         v = join(v, SEC if cell == NOTHING else cell)
                     at = int(dlo + off)
+                    self.keep(ins, dregion, at, at + w, v)
                     dmem.store(at, at, w, V(v.sec, v.ptrs, v.num), region=dregion)
                 return
         v = NOTHING
@@ -1069,6 +1078,7 @@ class Machine:
                 raise Refusal(f"{self.name}: block copy into {name}")
             mem = st.mems.setdefault(name, Memory())
             if n:
+                self.keep(ins, region, lo, hi + n, v)
                 mem.store(lo, hi + n - 1, 1, V(v.sec, v.ptrs, v.num), region=region, weak=True)
 
     def call(self, st, ins, op):

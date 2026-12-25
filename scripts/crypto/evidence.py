@@ -68,11 +68,12 @@ VECTORS = ROOT / "compiler/tests/crypto/wycheproof"
 SOLVER_SECONDS = 60
 #  The compiled controls, run with LANDIN_REFINE set; a skip fails.
 COMPILED = ("scripts.tests.test_crypto", "scripts.tests.test_crypto_curve")
-#  The three of them that compile with refine; each must run and pass.
+#  The four of them that compile with refine; each must run and pass.
 REQUIRED_CONTROLS = (
     "scripts.tests.test_crypto.CurveFlowTests.test_compiled_curve_leaks",
     "scripts.tests.test_crypto.HashFlowTests.test_compiled_aead_leaks",
     "scripts.tests.test_crypto.HashFlowTests.test_compiled_hash_leaks",
+    "scripts.tests.test_crypto.HashFlowTests.test_compiled_digest_store_leak",
 )
 #  What the audits cover, written here rather than read from the tuples
 #  the audits and the word controls share: a target or profile dropped
@@ -85,12 +86,15 @@ EXPECTED_TARGETS = (
 EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
 #  The AEAD audit: kernels and wrappers, and the one-block primitive's
 #  nine routines (aead_flow.BLOCK_KERNELS).
-HASH_KERNELS, AEAD_KERNELS, BLOCK_ROUTINES, CURVE_ROUTINES = 10, 24 + 4, 9, 36
+HASH_KERNELS, AEAD_KERNELS, BLOCK_ROUTINES, CURVE_ROUTINES = 10, 24 + 4, 9, 39
+#  The curve's 32-bit field and comb add five routines on the three
+#  32-bit targets, and RV32's shared rows one more there.
+CURVE_NARROW, CURVE_RV32 = 5, 1
 #  The emitted-code check: the native targets and the three WebAssembly
 #  ones, the routines of the three inventories in each configuration,
 #  and the 13 controls on each target.
 MACHINE_TARGETS = EXPECTED_TARGETS + ("wasm32", "wasm32-wasi", "wasm32-browser")
-MACHINE_ROUTINES, MACHINE_CONTROLS = 71 + 9, 13
+MACHINE_ROUTINES, MACHINE_CONTROLS = 82 + 9, 13
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
          "machine-controls", "machine-flow", "field-proof", "limb-proof",
@@ -180,6 +184,16 @@ def aead_flow_check(args):
             f"{sum(total.values())} audits")
 
 
+def curve_group(target):
+    """The curve field path TARGET takes."""
+    return {"cortex-m0": "halves", "xtensa": "halves", "rv32": "rv32"}.get(target, "wide")
+
+
+def curve_extra(group):
+    """The routines GROUP's field path adds to the shared curve inventory."""
+    return {"wide": 0, "halves": CURVE_NARROW, "rv32": CURVE_NARROW + CURVE_RV32}[group]
+
+
 def curve_flow_check(args):
     coverage(TARGETS, PROFILES)
     items = [(t, p) for t in TARGETS for p in PROFILES]
@@ -187,11 +201,18 @@ def curve_flow_check(args):
         str(args.refine), *item, ir))
     counts = {item: count for item, count in parallel(args.jobs, one, items)}
     inventory = len(curve_flow.SIGNATURES)
-    if inventory != CURVE_ROUTINES:
-        raise ValueError(f"the curve inventory names {inventory} routines, not {CURVE_ROUTINES}")
-    complete(counts, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
-             CURVE_ROUTINES, "curve routines")
-    return (f"{inventory} curve routines on {len(TARGETS)} targets by {len(PROFILES)} "
+    if inventory != CURVE_ROUTINES + CURVE_NARROW + CURVE_RV32:
+        raise ValueError(f"the curve inventory names {inventory} routines, "
+                         f"not {CURVE_ROUTINES + CURVE_NARROW + CURVE_RV32}")
+    keys = [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES]
+    for group in ("wide", "halves", "rv32"):
+        def selected(key):
+            return curve_group(key[0]) == group
+        complete({k: v for k, v in counts.items() if selected(k)}, [k for k in keys if selected(k)],
+                 CURVE_ROUTINES + curve_extra(group), "curve routines")
+    return (f"{CURVE_ROUTINES} curve routines, {CURVE_ROUTINES + CURVE_NARROW} on Cortex-M0 "
+            f"and Xtensa and {CURVE_ROUTINES + CURVE_NARROW + CURVE_RV32} on RV32, "
+            f"on {len(TARGETS)} targets by {len(PROFILES)} "
             f"profiles, {sum(counts.values())} audits")
 
 
@@ -231,11 +252,23 @@ def machine_check(args, levels):
     complete({k: counts.pop(k) for k in zvkn if k in counts}, zvkn,
              MACHINE_ROUTINES + 2, "Zvkn hardware crypto routines")
     special = arm + zvkn
-    complete_aead(counts, [k for k in keys if k not in special and k not in x86],
+    # The 32-bit field, the comb and RV32's shared rows add theirs;
+    # Cortex-M's ChaCha block holds its rounds, one kernel fewer (D8003).
+    narrow = [k for k in keys if machine_flow.curve_extra(k[0])]
+    def narrow_count(target):
+        return machine_flow.curve_extra(target) - (target == "cortex-m0")
+    for extra in sorted({narrow_count(k[0]) for k in narrow}):
+        keys_of = [k for k in narrow if narrow_count(k[0]) == extra]
+        complete({k: counts.pop(k) for k in keys_of if k in counts}, keys_of,
+                 MACHINE_ROUTINES + extra, "32-bit emitted-code routines")
+    complete_aead(counts, [k for k in keys if k not in special and k not in x86
+                           and k not in narrow],
                   MACHINE_ROUTINES, "emitted-code routines")
     if failures:
         raise ValueError(f"{failures} routine(s) failed or could not be checked")
-    return (f"{MACHINE_ROUTINES} shared (one fewer on Cortex-M) and 4 x86-64/arm64 routines on {len(levels)} targets at "
+    return (f"{MACHINE_ROUTINES} shared (one fewer on Cortex-M), 4 x86-64/arm64, 3 32-bit field, "
+            f"2 freestanding comb and {CURVE_RV32} RV32 routines "
+            f"on {len(levels)} targets at "
             f"{sum(len(v) for v in levels.values())} levels by {len(EXPECTED_PROFILES)} profiles, "
             f"{sum(row[0] for row in rows.values())} checks")
 
@@ -326,8 +359,10 @@ def prove(args, groups):
 def field_proof(args):
     groups = field.models()
     record, refuted = prove(args, groups)
-    if len(groups) != 13 or "limbs / mutated product bound" not in refuted:
-        raise ValueError("the thirteen field groups or the 29-bit bound's counterexample are missing")
+    if (len(groups) != 20 or "limbs / mutated product bound" not in refuted
+            or "carry26 / add: limb 2 below its radix" not in refuted):
+        raise ValueError("the twenty field groups, the 29-bit bound's or the strict"
+                         " third limb's counterexample are missing")
     return (f"{len(groups)} groups, {len(record)} obligations under Z3 {Z3_VERSION}; "
             f"counterexamples found for {', '.join(refuted)}")
 

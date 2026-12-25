@@ -128,6 +128,25 @@ package body Landin.Targets.Capabilities is
       end case;
    end Fused_Multiply_Add;
 
+   function Half_Conversion
+     (Facts : Target_Facts; Level : Landin.Targets.Levels.Feature_Level;
+      Unit : Landin.Targets.Firmware.Float_Unit; Width : Scalar_Size)
+      return Boolean
+   is
+      pragma Unreferenced (Unit);
+      package Levels renames Landin.Targets.Levels;
+   begin
+      case Architecture_Of (Facts) is
+         when X86_64 =>
+            return Width = Byte_4 and then Levels.Has (Level, Levels.F16c);
+         when Arm64 =>
+            return Width in Byte_4 | Byte_8;
+         when RV64 | RV32 | Cortex_M0 | Xtensa | Wasm32
+            | Synthetic_32_Architecture =>
+            return False;
+      end case;
+   end Half_Conversion;
+
    --  Every native backend emits both: x86-64 for Linux and FreeBSD, arm64
    --  for Linux, FreeBSD and Darwin, RV64 for Linux, Cortex-M0, where a
    --  prepared stack runs on the process stack pointer, and RV32, RV64's

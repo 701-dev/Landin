@@ -553,6 +553,7 @@ package body Landin.Backend.Scalar_Images is
                      | Landin.IR.Evidence_Self | Landin.IR.Call
                      | Landin.IR.Memory_Access | Landin.IR.Assembly
                      | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                     | Landin.IR.Half_Conversion
                      | Landin.IR.Fused_Multiply_Add
                      | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                      | Landin.IR.Indirect_Call | Landin.IR.Storage_Address

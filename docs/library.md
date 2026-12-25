@@ -608,6 +608,8 @@ with the same mask leaves the last two positions untouched. Both calls
 need only element alignment and report `mem.out_of_bounds` if any
 selected index lies outside the slice. The store checks them all before
 writing. An all-false mask accesses nothing, even on an empty slice.
+When all lanes are active and the whole block lies inside the slice,
+both take a single range check and a plain whole-block transfer.
 
 `reduce_each` visits **every** lane, including any zeros from a masked
 load. It calls `combine(seed, value[0])`, then combines that result with
@@ -754,6 +756,19 @@ the new shape. Both share the original storage. For writable storage use
 Write through the pointer returned by `view.at`. Keep the backing slice
 alive. Different coordinates can name the same element, as they do with
 a zero stride. Use independent destinations for bulk writes.
+
+To walk elements without rechecking coordinates or multiplying strides
+on each step, use `view.rows` and `view.next_row` on a two-dimensional
+view (or `view.axis_cursor` along any axis of any rank) to obtain a
+`view.cursor`, then advance it with `view.next` (for value elements) or
+`view.next_item` (which preserves the cursor's origin for reference-bearing
+elements). When a cursor is contiguous (`view.is_contiguous`),
+`view.as_slice` returns its remaining elements as a plain slice; when it
+steps backwards by one element (`view.is_reversed_contiguous`),
+`view.as_reversed_slice` returns them in ascending memory order. Writable
+views have the matching `view.writable_rows`, `view.next_writable_row`,
+`view.writable_axis_cursor`, `view.put`, `view.next_at`,
+`view.is_writable_contiguous` and `view.as_writable_slice`.
 
 Each operation reports `view.invalid` for invalid geometry or indices.
 All reachable indices must fit in `isize` and lie inside the slice.
@@ -4167,13 +4182,17 @@ twice. Erase secret buffers you own with `mem.zero_explicit` after use.
 
 `curve25519.ed_verify(key, message, signature)` returns false for a
 wrong key or signature length, a noncanonical encoding, a small-order
-public key or commitment, or a failed signature equation. Use an
-authenticated public key. These calls implement the pure variant only,
+public key or commitment, or a failed signature equation. The
+equation is cofactorless with the challenge reduced modulo the group
+order, [S]B = R + [k mod L]A, so a key with a small-order component
+accepts exactly the signatures that equation accepts. Verification runs
+in variable time on its public inputs. Use an authenticated public key. These calls implement the pure variant only,
 without a context or prehash. See the [verification limits](crypto-verification.md#curve25519).
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-curve25519/main.ldn)
 · [Signing](../compiler/tests/fixtures/runtime/crypto-ed25519-sign/main.ldn)
 · [Verification](../compiler/tests/fixtures/runtime/crypto-ed25519-verify/main.ldn)
+· [Mixed-order key](../compiler/tests/fixtures/runtime/crypto-ed25519-mixed-order/main.ldn)
 
 ## core/tls
 

@@ -26,12 +26,12 @@ import tempfile
 if __package__:
     from . import machine as M
     from .aead_flow import KERNELS as AEAD_KERNELS, NARROW as NARROW_KERNELS, BLOCK, BLOCK_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM
-    from .curve_flow import KERNELS as CURVE_KERNELS
+    from .curve_flow import ALL_KERNELS as CURVE_KERNELS, FREESTANDING, NARROW, RV32
     from .hash_flow import SCALAR_SECRETS
 else:
     import machine as M
     from aead_flow import KERNELS as AEAD_KERNELS, NARROW as NARROW_KERNELS, BLOCK, BLOCK_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM
-    from curve_flow import KERNELS as CURVE_KERNELS
+    from curve_flow import ALL_KERNELS as CURVE_KERNELS, FREESTANDING, NARROW, RV32
     from hash_flow import SCALAR_SECRETS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,11 +56,20 @@ LEVELS = {
 }
 
 # The three inventories by source, and the wrappers each source holds.
+# A hash's update, finalization and digest store carry secret words: the
+# key HMAC hashes, the seed and nonce prefix Ed25519 signing hashes.
+def SHA2_STREAM(width):
+    return tuple(f"core.sha2.{f}_{width}" for f in ("new", "update", "finalize", "store"))
+
+
+
 HASH = {
     FIXTURES / "library-shared-hkdf/main.ldn": (
-        "core.sha2.four_256", "core.sha2.compress_256", "core.hmac.init_256", "core.hkdf.finalize_256"),
+        "core.sha2.four_256", "core.sha2.compress_256", *SHA2_STREAM("256"),
+        "core.hmac.init_256", "core.hkdf.finalize_256"),
     FIXTURES / "crypto-hkdf-512/main.ldn": (
-        "core.sha2.four_512", "core.sha2.compress_512", "core.hmac.init_512", "core.hkdf.finalize_512"),
+        "core.sha2.four_512", "core.sha2.compress_512", *SHA2_STREAM("512"),
+        "core.hmac.init_512", "core.hkdf.finalize_512"),
     FIXTURES / "library-shared-sha3/main.ldn": ("core.sha3.permute", "core.sha3.absorb"),
     FIXTURES / "library-shared-blake3/main.ldn": ("core.blake3.mix", "core.blake3.compress"),
 }
@@ -78,9 +87,9 @@ AEAD = {
 # The kernels a 32-bit target has (aead_flow.NARROW), WebAssembly's
 # three included, and those only the 64-bit targets have.
 NARROW_TARGETS = ("cortex-m0", "rv32", "xtensa", "wasm32", "wasm32-wasi", "wasm32-browser")
-NARROW_NAMES = {f"core.{a}.{k}" for a, ks in NARROW_KERNELS.items() for k in ks}
-WIDE_NAMES = {f"core.{a}.{k}" for a, ks in AEAD_KERNELS.items() for k in ks}
-NARROW_ONLY, WIDE_ONLY = NARROW_NAMES - WIDE_NAMES, WIDE_NAMES - NARROW_NAMES
+AEAD_NARROW = {f"core.{a}.{k}" for a, ks in NARROW_KERNELS.items() for k in ks}
+AEAD_WIDE = {f"core.{a}.{k}" for a, ks in AEAD_KERNELS.items() for k in ks}
+NARROW_ONLY, WIDE_ONLY = AEAD_NARROW - AEAD_WIDE, AEAD_WIDE - AEAD_NARROW
 CURVE = {
     Path("scripts/crypto/curve.ldn"): (
         *("core.curve25519." + k for k in CURVE_KERNELS), "core.bits.ct_eq"),
@@ -106,6 +115,9 @@ for _name, (_types, _positions) in SCALAR_SECRETS.items():
 for _name, (_types, _positions) in CURVE_KERNELS.items():
     SECRET_SCALARS["core.curve25519." + _name] = _positions
 SECRET_SCALARS["core.bits.ct_eq"] = (1, 2)
+#  The digest word a store serializes; its output and position are public.
+SECRET_SCALARS["core.sha2.store_256"] = (3,)
+SECRET_SCALARS["core.sha2.store_512"] = (3,)
 
 # Callees outside the inventories a kernel may call, with the arguments
 # that may be secret and whether the result is. Addresses and lengths are
@@ -132,6 +144,9 @@ for _w in ("256", "512"):
         HELPERS[f"core.sha2.{_f}_{_w}"] = ((), False)
     for _f in ("init", "update", "finalize"):
         HELPERS[f"core.hmac.{_f}_{_w}"] = ((), False)
+
+# Helpers that write only one value: fill its argument 2, the wipe zero.
+WRITES_VALUE = {"core.mem.fill": 2, "core.mem.zero_explicit": 0}
 
 # The routines that may disclose one status, a zero test outside every
 # loop: the tag comparison's bit, open where the comparison is inlined
@@ -173,8 +188,8 @@ def parse_type(text, pointees=None):
     if named:
         if named[1] not in NAMED:
             raise M.Refusal(f"unknown struct {named[1]}")
-        text = NAMED[named[1]]
-    text = re.sub(r" nominal (?:\d+ )?\w+", "", text)
+        text = NAMED[named[1]] + " nominal " + named[1]
+    text = re.sub(r" nominal (?:\d+ )?(\w+)", r" named \1", text)
     tokens = re.findall(r"\[\d+\]|struct|\(|\)|,|[\w]+", text)
     pos = 0
 
@@ -193,7 +208,11 @@ def parse_type(text, pointees=None):
                 if tokens[pos] == ",":
                     pos += 1
             pos += 1
-            return Type("struct", fields=tuple(fields))
+            name = ""
+            if pos < len(tokens) and tokens[pos] == "named":
+                name = tokens[pos + 1]
+                pos += 2
+            return Type("struct", name=name, fields=tuple(fields))
         if tok == "usize" and pos < len(tokens) and tokens[pos] == "pointee":
             pos += 2
             return Type("scalar", name="usize")
@@ -202,8 +221,17 @@ def parse_type(text, pointees=None):
     return one()
 
 
+# Struct fields that hold public numbers whatever their type, by field
+# position: a hash state's status, buffered count and message length.
+PUBLIC_FIELDS = {
+    "context_256": (2, 3, 4),
+    "context_512": (2, 3, 4, 5),
+}
+
+
 def layout_of(t, word):
-    """(size, alignment, cells): cells are (offset, width, public)."""
+    """(size, alignment, cells): cells are (offset, width, public); a
+    PUBLIC_FIELDS cell's public is "field", one no secret may reach."""
     if t.kind == "scalar":
         if t.name in ("usize", "isize"):
             return word, word, [(0, word, True)]
@@ -216,13 +244,19 @@ def layout_of(t, word):
         out = [(i * size + o, w, p) for i in range(t.count) for o, w, p in cells]
         return size * t.count, align, out
     offset, align, out = 0, 1, []
-    for f in t.fields:
+    public = PUBLIC_FIELDS.get(t.name, ())
+    for i, f in enumerate(t.fields):
         size, a, cells = layout_of(f, word)
         offset = (offset + a - 1) // a * a
-        out += [(offset + o, w, p) for o, w, p in cells]
+        out += [(offset + o, w, "field" if i in public else p) for o, w, p in cells]
         offset += size
         align = max(align, a)
     return (offset + align - 1) // align * align, align, out
+
+
+def kept_public(t, word):
+    """The byte ranges of T's PUBLIC_FIELDS cells, which hold public numbers."""
+    return tuple((o, o + w) for o, w, p in layout_of(t, word)[2] if p == "field")
 
 
 def contents(t, word, secret=True):
@@ -369,6 +403,7 @@ class Contract:
     word: int
     isa: object
     widths: tuple = ()          # bytes of each scalar parameter, 0 otherwise
+    checked: bool = False       # an inventory routine, itself checked
 
     def apply(self, machine, st, ins):
         public = machine.public_inputs
@@ -386,11 +421,23 @@ class Contract:
             if not writes:
                 continue
             written = M.PUB if public else M.SEC
+            if self.name in WRITES_VALUE:
+                k = WRITES_VALUE[self.name]
+                if k == 0 or not values[k - 1].sec:
+                    written = M.PUB
             if kind == "slice":
                 self.write_slice(machine, st, ins, v, element, written)
             elif kind == "pointer":
                 size = t.size(self.word) if t is not None else None
                 self.write(machine, st, ins, v, size, written)
+                if self.checked and t is not None:
+                    # A checked callee stores no secret in a public field:
+                    # those cells keep a public number.
+                    for region, lo, hi in v.ptrs:
+                        if region != "null" and lo == hi:
+                            mem = st.mems[region]
+                            for a, b in kept_public(t, self.word):
+                                mem.store(lo + a, lo + a, b - a, M.PUB, region=machine.region(region))
         result = M.SEC if self.secret_result and not public else M.PUB
         for r in self.isa.ABI.caller_saved:
             M.set_reg(st, r, M.SEC)
@@ -472,7 +519,7 @@ def contract_for(name, routines_, isa, word, inventory):
     widths = tuple(SCALARS.get(param_kind(p)[1], 0) if param_kind(p)[0] == "scalar" else 0
                    for p in r.params)
     return Contract(name, typed_params(r, word), secret_args, secret_result,
-                    r.result, " errors " in r.signature, word, isa, widths)
+                    r.result, " errors " in r.signature, word, isa, widths, name in inventory)
 
 
 def typed_params(r, word):
@@ -516,12 +563,20 @@ def entry_state(r, isa, word, public_inputs):
                     return M.pointer(data)
                 if lo == hi == word and w == word:
                     return M.V(num=(0, M.INF))
+                if 0 <= lo and hi + w <= 2 * word:
+                    # A copy loop reads the descriptor at an offset it
+                    # does not resolve: the address or the length, both
+                    # public, or a byte of one.
+                    if w == word and hi <= word:
+                        return M.join(M.pointer(data), M.V(num=(0, M.INF)))
+                    return M.V(num=(0, M.INF))
                 return M.SEC
             regions[name] = M.Region(name, desc, writable=False, extent=2 * word)
             values.append(M.pointer(name))
         elif kind == "pointer":
             layout, size = contents(t, word, secret=not public_inputs)
-            regions[name] = M.Region(name, layout, writable=True, extent=size)
+            regions[name] = M.Region(name, layout, writable=True, extent=size,
+                                     kept=kept_public(t, word))
             values.append(M.pointer(name))
         else:
             values.append(M.SEC if i in secrets and not public_inputs else M.PUB)
@@ -572,10 +627,14 @@ def isa_for(target):
     return module.for_target(target)
 
 
+# The library the sources compile against; a test points it at a mutant.
+LIBRARY = "."
+
+
 def compile_source(refine, source, target, level, profile, work):
     optimize, specialize = profile.split("/")
     stem = Path(work) / f"{source.parent.name if source.name == 'main.ldn' else source.stem}-{target}-{level}-{optimize}-{specialize}"
-    common = [refine, "compile", "--library=.", f"--target={target}", f"--level={level}",
+    common = [refine, "compile", f"--library={LIBRARY}", f"--target={target}", f"--level={level}",
               f"--optimize={optimize}", f"--specialize={specialize}"]
     stem = str(stem)
     ir = Path(stem + ".ir")
@@ -704,6 +763,25 @@ def configurations(targets, levels, profiles):
                 yield target, level, profile
 
 
+# The curve's target-dependent routines. The 32-bit field path's carry,
+# fold and squaring rows exist on every target whose word is 32 bits, the
+# WebAssembly ones included; the comb's recoding and table select on the
+# freestanding ones, plain wasm32 included; the shared rows on RV32.
+CURVE_NARROW_TARGETS = ("cortex-m0", "rv32", "xtensa")
+CURVE_FIELD32_TARGETS = CURVE_NARROW_TARGETS + ("wasm32", "wasm32-wasi", "wasm32-browser")
+CURVE_COMB_TARGETS = CURVE_NARROW_TARGETS + ("wasm32",)
+CURVE_FIELD32 = {"core.curve25519." + k for k in NARROW}
+CURVE_COMB = {"core.curve25519." + k for k in FREESTANDING}
+CURVE_RV32 = {"core.curve25519." + k for k in RV32}
+
+
+def curve_extra(target):
+    """How many target-dependent curve routines TARGET's code holds."""
+    return (len(CURVE_FIELD32) * (target in CURVE_FIELD32_TARGETS)
+            + len(CURVE_COMB) * (target in CURVE_COMB_TARGETS)
+            + len(CURVE_RV32) * (target == "rv32"))
+
+
 # Reviewed records: a routine the check cannot clear may pass only on a
 # record of its reviewed body, `target level profile routine digest`, one a
 # line.  A changed body no longer matches its record and fails; a record
@@ -738,6 +816,42 @@ def judge(key, dig, findings, records):
     return []
 
 
+WIDE_NAMES = {"core.gcm." + n for n in WIDE_GCM}
+
+
+def select(names, target, level, source=None):
+    """The routines of NAMES that TARGET's code at LEVEL holds, compiled
+    from SOURCE where the program decides it (the one-block primitive)."""
+    selected = names
+    if target not in GCM_TARGETS:
+        selected = tuple(n for n in names if n not in WIDE_NAMES)
+    if level != "rv64gcv_zvkn":
+        selected = tuple(n for n in selected if n != "core.sha2.four_512")
+        if level not in ("armv8-a+crypto", "armv8-a+crypto+sha3"):
+            selected = tuple(n for n in selected if n != "core.sha2.four_256")
+    if level in AES_LEVELS:
+        selected = tuple(n for n in selected if n not in {
+            "core.gcm.gcm_mix", "core.gcm.gcm_spread", "core.gcm.gcm_transpose",
+            "core.gcm.gcm_shiftrows"})
+    else:
+        selected = tuple(n for n in selected if n != "core.gcm.gcm_clmul")
+    if target not in NARROW_TARGETS:
+        selected = tuple(n for n in selected if n not in NARROW_ONLY)
+    else:
+        selected = tuple(n for n in selected if n not in WIDE_ONLY
+                         or n == "core.chacha.chacha_rounds"
+                         or (n == "core.gcm.gcm_encrypt" and BLOCK in str(source)))
+        if target == "cortex-m0":
+            selected = tuple(n for n in selected if n != "core.chacha.chacha_rounds")
+    if target not in CURVE_FIELD32_TARGETS:
+        selected = tuple(n for n in selected if n not in CURVE_FIELD32)
+    if target not in CURVE_COMB_TARGETS:
+        selected = tuple(n for n in selected if n not in CURVE_COMB)
+    if target != "rv32":
+        selected = tuple(n for n in selected if n not in CURVE_RV32)
+    return selected
+
+
 def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
            routines_=None, jobs=0, records=None, out=print):
     """Check the inventories' routines in every configuration.
@@ -748,7 +862,6 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
     inventories = inventories or list(INVENTORIES)
     records = read_records() if records is None else records
     inventory = set(n for sources in INVENTORIES.values() for ns in sources.values() for n in ns)
-    wide_names = {"core.gcm." + n for n in WIDE_GCM}
     work_items = []
     for inv in inventories:
         for source, names in INVENTORIES[inv].items():
@@ -757,27 +870,7 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                 if not names:
                     continue
             for config in configurations(targets, levels, profiles):
-                selected = names
-                if config[0] not in GCM_TARGETS:
-                    selected = tuple(n for n in names if n not in wide_names)
-                if config[1] != "rv64gcv_zvkn":
-                    selected = tuple(n for n in selected if n != "core.sha2.four_512")
-                    if config[1] not in ("armv8-a+crypto", "armv8-a+crypto+sha3"):
-                        selected = tuple(n for n in selected if n != "core.sha2.four_256")
-                if config[1] in AES_LEVELS:
-                    selected = tuple(n for n in selected if n not in {
-                        "core.gcm.gcm_mix", "core.gcm.gcm_spread", "core.gcm.gcm_transpose",
-                        "core.gcm.gcm_shiftrows"})
-                else:
-                    selected = tuple(n for n in selected if n != "core.gcm.gcm_clmul")
-                if config[0] not in NARROW_TARGETS:
-                    selected = tuple(n for n in selected if n not in NARROW_ONLY)
-                else:
-                    selected = tuple(n for n in selected if n not in WIDE_ONLY
-                                     or n == "core.chacha.chacha_rounds"
-                                     or (n == "core.gcm.gcm_encrypt" and BLOCK in str(source)))
-                    if config[0] == "cortex-m0":
-                        selected = tuple(n for n in selected if n != "core.chacha.chacha_rounds")
+                selected = select(names, config[0], config[1], source)
                 if selected:
                     work_items.append((inv, source, selected, config, inventory))
     failures = 0
