@@ -1385,7 +1385,7 @@ and 5.66× to 0.63× on arm64 (4,618 to 508 µs); `view-transpose-copy`
 from 8.22× to 1.38× on x86-64 (40,298 to 8,542 µs; 0.70× raw C) and
 4.41× to 1.51× on arm64 (9,513 to 3,320 µs); `masked-invert-u8` from
 7.84–8.86× to 2.83–2.95× GCC `-O2` on x86-64 (25.3/413/6,489 to
-6.05/95.7/1,533 µs) and
+6.05/95.6/1,533 µs) and
 12.52–13.45× to 1.83–2.00× on arm64 (9.24/149/2,365 to
 4.41/69.5/1,118 µs). `masked-gain-f32` elapsed time drops from
 89.9/1,585/21,829 to 55.8/1,044/16,660 µs on x86-64 (13.87–14.88× GCC
