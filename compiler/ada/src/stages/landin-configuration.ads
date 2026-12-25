@@ -64,6 +64,14 @@ package Landin.Configuration is
      (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
       Node : Landin.Syntax.Node_Id) return Boolean;
 
+   --  Whether NODE calls `compiler.widen_half` or `compiler.narrow_half`,
+   --  D7981's conversions between binary16's bits and a wider float, the
+   --  float unit's own instructions.  Its argument and the target's unit
+   --  are the checker's to judge.
+   function Half_Conversion_Call
+     (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
+      Node : Landin.Syntax.Node_Id) return Boolean;
+
    --  Whether NODE calls `compiler.fused_multiply_add`, D5140's x * y + z
    --  rounded once, the float unit's own instruction.  Its arguments and
    --  the target's unit are the checker's to judge.

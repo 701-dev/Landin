@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: an overflowing checked product under a zero mask and a zero factor still traps (D7882)
+program: main.ldn
+traps: yes
+constructs: 0150, 0300, 0330
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

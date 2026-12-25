@@ -1,0 +1,73 @@
+--  D7882: a zero factor or mask gives zero and a full mask gives the other
+--  operand, but the operand dropped still runs.  Each product and mask here
+--  calls a function that counts its calls, on u64 and u128, and the count
+--  must reach twelve.  Returns 42 when every result and the count agree,
+--  else the number of the first that does not.
+
+mut calls: u64 = 0
+
+counted: () -> (value: u64) =
+    calls = calls + 1
+    value = 0x5555
+end counted
+
+counted_wide: () -> (value: u128) =
+    calls = calls + 1
+    value = 0x123456789abcdef0123
+end counted_wide
+
+public main: () -> (code: i32) =
+    code = 42
+    if counted() * 0 <> 0x0 then
+        code = 1
+        return
+    end if
+    if 0 * counted() <> 0x0 then
+        code = 2
+        return
+    end if
+    if counted() *% 0 <> 0x0 then
+        code = 3
+        return
+    end if
+    if 0 *% counted() <> 0x0 then
+        code = 4
+        return
+    end if
+    if counted() & 0 <> 0x0 then
+        code = 5
+        return
+    end if
+    if 0 & counted() <> 0x0 then
+        code = 6
+        return
+    end if
+    if counted() & 0xffffffffffffffff <> 0x5555 then
+        code = 7
+        return
+    end if
+    if 0xffffffffffffffff & counted() <> 0x5555 then
+        code = 8
+        return
+    end if
+    if counted_wide() * 0 <> 0x0 then
+        code = 9
+        return
+    end if
+    if 0 *% counted_wide() <> 0x0 then
+        code = 10
+        return
+    end if
+    if counted_wide() & 0 <> 0x0 then
+        code = 11
+        return
+    end if
+    if counted_wide() & 0xffffffffffffffffffffffffffffffff <> 0x123456789abcdef0123 then
+        code = 12
+        return
+    end if
+    if calls <> 12 then
+        code = 13
+        return
+    end if
+end main

@@ -4837,11 +4837,11 @@ without an import, which is why nobody else can use their bare names.
 
 | module | what it reaches |
 | --- | --- |
-| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` and `compiler.utf16_unvalidated(units)`; `compiler.square_root(x)` and `compiler.fused_multiply_add(x, y, z)`; `compiler.name(x)` and `compiler.summary(x)` |
+| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` and `compiler.utf16_unvalidated(units)`; `compiler.square_root(x)` and `compiler.fused_multiply_add(x, y, z)`; `compiler.widen_half(word)` and `compiler.narrow_half(x)`; `compiler.name(x)` and `compiler.summary(x)` |
 | `assembler` | inline assembly |
 | `linker` | libraries, sections, entry |
 
-Five of those calls:
+Six of those calls:
 
 - `compiler.unreachable()` is a call that never returns. It stops the
   program as a failed check does ([1670]). Given a `caller` parameter of
@@ -4859,6 +4859,11 @@ Five of those calls:
   level whose float unit has it; given three arrays of one of them, it
   does that element by element. Programs call `math.fma` or
   `math.fma_each`, which do the same everywhere.
+- `compiler.widen_half(word)` reads a `u16` as the bits of a binary16
+  and gives that number as an `f32`; `compiler.narrow_half(x)` rounds an
+  `f32` or `f64` to those bits. Each is one instruction, on a target and
+  level whose float unit has it. Programs call `reduced.widen`
+  and `reduced.half` from `numeric/reduced`, which work everywhere.
 - `compiler.name(x)` gives the name of the declaration `x` names, as it
   is spelled. `compiler.summary(x)` gives the first paragraph of that
   declaration's doc comment ([0030]), or its name when it has none. Both

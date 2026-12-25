@@ -639,16 +639,16 @@ default option, which the manager took while it waits for an answer,
 what is left, the IR operations and flag-using selection, moved to
 R16.105. On Cortex-M0, `quotient` fell from 6,038 to 2,772 bytes and the
 three `scaled-*` fixtures run at every profile; RV32's lanes keep
-D698 limits at `none/off`. `SR-4735` and `SR-4715` are deleted, a compound
-update inside a fixed-parameter routine now reaches its routine, and
-only `numeric/scaled` uses the wide types, so no constant-time caller
+D698 limits at `none/off`. `SR-4735` is deleted and `SR-4715` keeps only
+R34.90's x86-64 carry; a compound update inside a fixed-parameter
+routine now reaches its routine, and only `numeric/scaled` uses the wide types, so no constant-time caller
 depended on the old loop. Fifteen board images moved and were
 re-recorded; rp2040's records already differed from the base's images
 and were left alone.
 
 ### R16.104 — Hardware `f16`/`bf16` conversions, scalar and in loops
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -673,6 +673,25 @@ and widening within 1.5 times, scalar and in a vector loop; the software
 path's results unchanged on the targets that keep it; firmware sizes
 unchanged and every other baseline held.
 
+Done: D7981 adds `compiler.widen_half` and `compiler.narrow_half`, one
+`fcvt` on arm64 and F16C's `vcvtph2ps`/`vcvtps2ph` at `x86-64-v3`, refused
+as L0710 elsewhere, and D7982 records the widened NaN as the unit's,
+quieted with its sign and payload, pinned by
+`runtime/compiler-half-conversion` and `runtime/reduced-precision`.
+`numeric/reduced` selects them where the unit converts; x86-64 narrows an
+`f64` by rounding it to odd as an `f32` first, and no narrowing path calls
+out of its loop. Against GCC, arm64 widening went from 5.03 to 2.59 times
+and narrowing from 23.0 to 2.76, x86-64-v3 from 6.01 to 2.18 and 18.5 to
+4.45; `bf16` is 0.10 to 2.24 times. The 1.5- and 2-times criteria and the
+vector loops are not met: `Loop_Vectors` takes one lane type and refuses
+conversions and the measurement's integer fold, which alone costs about
+GCC's whole loop. The maintainer closed the item so (Q-1536), and
+R16.106 takes `SR-4827`'s vector work. The software paths' results are unchanged, and so is their code: built
+from the same fixtures, the base and the change give firmware images of
+one size, differing only in a source line and the source hash.
+`runtime/reduced-precision`'s own images grew with its new checks of the
+widened NaNs, by 112 to 656 bytes on Cortex-M0, and every image fits.
+
 ### R16.105 — 128-bit division and products at libgcc's speed
 
 Status: planned
@@ -688,7 +707,8 @@ leading zeros or x86-64 128-by-64 `divq` to select. The IR gains a count
 of leading zeros (arm64 `clz`, x86-64 `lzcnt`, RISC-V Zbb `clz`) and a
 128-by-64 divide that x86-64 selects as `divq` behind the quotient's
 overflow test, and the backends branch on comparison flags without
-materializing them. The checked `i128` product's range checks of
+materializing them, which also lets a 128-bit sum's carry be one `adc`
+as `SR-4715` asks. The checked `i128` product's range checks of
 constant zeros fold away. These change every program's code, so their
 baselines move with them.
 
@@ -697,6 +717,31 @@ libgcc's time, the wrapped and wide products within 1.5 times GCC's and
 the checked `i128` product within 3 times, by `scripts/library_costs.py`;
 the wide fixtures passing on every target; firmware images within their
 limits and every size and time baseline that moves recorded.
+
+### R16.106 — Conversions between `f16`, `bf16` and `f32` in vector loops
+
+Status: planned
+Depends on: R16.104
+Review: required
+
+Takes `SR-4827`, planned on Q-1536 (2026-12-25). R16.104 made every
+scalar conversion of a binary16 or bfloat16 one instruction or a few
+integer operations on arm64 and at `x86-64-v3`, but no loop that converts
+vectorizes: `Landin.IR.Loop_Vectors` takes one lane type a loop and
+refuses a conversion, so a loop reading `u16` and writing `f32` stays
+scalar where GCC uses `fcvtl`/`fcvtn` on arm64 and
+`vcvtph2ps`/`vcvtps2ph` on `ymm` registers, and it refuses a carried
+wrapping integer sum, which alone costs about GCC's whole conversion
+loop. `Loop_Vectors` gains lanes that change width through a
+conversion, both vector backends select the widening and narrowing
+instructions on lanes, and a wrapping integer sum becomes a reduction.
+On x86-64 the narrowing loop no longer carries its `f32` through a
+general register and a frame slot to reach `vcvtps2ph`.
+
+Exit evidence: in `measure-library-numerics`, widening within 1.5 times
+GCC's time and narrowing within twice, scalar and in a vector loop, on
+arm64 and x86-64-v3; `SR-4827` closed; every other size and time
+baseline held.
 
 ### R16 gate
 
@@ -1264,7 +1309,7 @@ Gate run 51380810551 passed.
 
 ### R22.125 — `core/compress` dynamic-block inflate, CRC-32 and stored blocks; PNG's CRC
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -1290,6 +1335,32 @@ the Silesia files, `crc32` within twice zlib's portably and within 1.2
 times with the instructions, stored blocks within 1.5 times and PNG
 decode within 2.5 times libspng's; firmware decoder flash not grown; the
 cross-read and refusal fixtures unchanged.
+
+Done: Added hosted two-level Huffman tables (11-bit lit/len primary with
+subtables, 9-bit dist primary with subtables) and a `fast_dynamic` loop
+with a 64-bit branchless bit buffer, single-read length/distance entries,
+ring-wrapped match handling and word-wise match copies in
+`core/compress/inflate.ldn`, updated `fast_fixed` to the same bit buffer
+and match copies, raised the hosted input buffer to 2048 bytes and
+streamed stored blocks through an L1-sized prefix of the window when no
+later block can reference them; added hosted 3-way braided CRC-32 (7 KiB
+rodata), Armv8.1-A `crc32x` under `compiler.feature.crc32` and x86-64
+AVX/PCLMULQDQ folding under `compiler.feature.pclmulqdq` in
+`core/compress/stream.ldn`; vectorized `core/io/memory.ldn`'s
+`memory_bulk` with AVX2 and Neon paired loads/stores; and switched
+`core/png/png.ldn` to `compress.crc32`, single-IDAT zero-copy and
+per-row unfiltering. Five-run `library_costs.py` ratios on x86-64 /
+arm64: `inflate-dickens` 1.11× / 1.20× zlib, `inflate-xml` 1.07× / 1.11×,
+`inflate-x-ray` 1.21× / 1.28×, `crc32` 1.77× / 1.94× portable and 0.34×
+(`x86-64-v3-crypto`) / 0.69× (`armv8.1-a`) with instructions,
+`deflate-stored` 1.40× on x86-64 (3.13× on arm64 through the two-copy
+`io.reader`/`io.writer` stream boundary, filed as SR-4797 and Q-1521), and
+`png-decode-{gray,rgb,rgba}` 1.51–1.77× / 1.22–1.53× libspng. Cortex-M0
+`inflate` flash stayed at 16,748 bytes (+0 bytes), `firmware_limits.py`
+passed on 3,416 images, and the compress (including a wrapped dynamic
+match regression at distance 32764, length 9), PNG, ZIP and memory
+runtime fixtures and `./highlight/test.sh --integration` passed.
+Candidate gate `51730638145` passed.
 
 ### R22.126 — Curve25519 on 32-bit targets: field, squaring and verification
 
@@ -1324,7 +1395,7 @@ stated.
 
 ### R22.127 — `strings/regex` literal prefilters for UTF-8 and case-folded text
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -1345,6 +1416,40 @@ Exit evidence: on x86-64 and arm64, the literal and alternation rows
 within twice Rust's time, the capture row within 3 times and the part's
 geometric mean near twice Rust's, the mean against RE2 at 1.1 or better;
 image size within 10 KiB more; every regex fixture unchanged.
+
+Done: `strings/regex/literal.ldn`, `strings/regex/regex.ldn` and
+`strings/regex/dfa.ldn` add masked case-folded literal extraction
+(64-byte limit, 1-bit `0x20`/`0x01` scalar pairs, multi-scalar Unicode
+folds kept sound), byte-frequency-ranked rare-byte and rare-pair
+vectorizable scanners, per-literal high-nibble bucket scanning for
+UTF-8 alternations, optimal 2-bucket 3-byte filtering for 3–5 literals,
+and suffix literal prefiltering (trailing literal or alternation tails)
+with disjoint-ASCII-prefix safety, reverse/forward DFA confirmation,
+linear-time reverse-work guard and D2834's `literal_prefilter` watch
+rule (D7961); `regex-prefilter-watch` checks UTF-8, case-folded,
+multi-scalar fold, alternation, competing-start, overlapping-prefix,
+capture-slot, forced-suffix and reverse-work-guard patterns against the
+Pike VM. On arm64 (`library_costs.py`, 3 runs, measured before the compile-time
+and suffix-boundary review fixes, which leave the runtime scanners
+unchanged), the regex part geometric mean moved from 3.65× to 1.26×
+Rust (1.11× to 0.39× RE2), with 7 of 8 literal/alternation rows at
+0.54×–1.52× Rust (`rebar-alternation-casei-ru` 3.31×),
+`rebar-capture-en` at 1.99× Rust, and `script-default` +9,664 B
+(+9.44 KiB). On x86-64 (`library_costs.py`, 5 runs, same pre-review
+scanners), the part geometric mean moved from 3.97× to 1.72× Rust
+(1.39× to 0.59× RE2), with `rebar-literal-casei-en` 0.93×,
+`rebar-literal-casei-ru` 1.24× and `rebar-alternation-ru` 1.06×, while
+five AVX2-bounded rows exceed 2× (`rebar-literal-en` 3.96×,
+`rebar-literal-ru` 2.83×, `rebar-alternation-en` 2.38×,
+`rebar-alternation-casei-en` 2.99×, `rebar-alternation-casei-ru` 2.35×)
+and `rebar-capture-en` is 3.25× against 3×; x86-64 `script-default`
+allocated delta re-measured on the final tree is +9,503 B (+9.28 KiB). Proceeding
+on [Q-1531](roadmap/questions/Q-1531.md) option 1 with remaining AVX2
+exiting-loop (`D5159`), nibble-table alternation and inner-literal gaps
+recorded in [SR-4817](roadmap/register/SR-4817.md). All
+8 regex fixtures (160 checks), `check.py`, `./highlight/test.sh
+--integration` and `firmware_limits.py --base=origin/main` pass.
+Candidate gate `51730638145` passed.
 
 ### R22.128 — AEAD on 32-bit targets: bitsliced AES-CT32, CTMUL32 GHASH, ChaCha20-Poly1305
 
@@ -1370,7 +1475,7 @@ where they move.
 
 ### R22.129 — `core/jpeg` transforms, Huffman and colour
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -1390,9 +1495,32 @@ libjpeg-turbo's time without SIMD and encoding within 3 times, encoded
 bytes within 1.1 times at the same quantizer; pixel error against
 `JDCT_ISLOW` within the bounds the fixtures check today.
 
+Done: replaced the 64-bit full-matrix transforms in `core/jpeg/transform.ldn`
+with 32-bit Loeffler-Ligtenberg-Moschytz (`JDCT_ISLOW`) integer IDCT (with
+all-AC-zero column/row fast paths) and FDCT (with branchless `quant_step = 2`
+quantization). Added prebuilt 9-bit Huffman lookahead tables, a 64-bit bit
+buffer, DC-only block fast path, and 32-bit fixed-point YCbCr-to-RGB MCU
+conversion in `core/jpeg/decode.ldn` (direct 32-bit arithmetic outperformed
+bounds-checked lookup tables on both architectures). Switched
+`core/jpeg/encode.ldn` to the ITU-T T.81 Annex K standard luma/chroma
+Huffman tables, a 64-bit bit buffer with 4-byte `0xff`-free fast flush, and
+single-pass 32-bit RGB-to-YCbCr conversion; updated `runtime/codec-jpeg`
+(`djpeg -nosmooth` reference) and `measure-library-images` oracle. On 4
+Kodak photographs (5 runs a side, vs libjpeg-turbo without SIMD): x86-64
+`jpeg-decode-444` 2.23x (from 12.35x), `jpeg-decode-420` 2.37x (from
+14.37x), `jpeg-encode-444` 1.43x (from 6.70x); arm64 `jpeg-decode-444`
+2.67x (from 13.77x), `jpeg-decode-420` 2.93x (from 13.59x), `jpeg-encode-444`
+2.68x (from 9.12x). Encoded bytes fell from 2,286,230 to 1,345,929 (0.973x
+libjpeg-turbo's 1,382,993), and decoder MSE against `JDCT_ISLOW` fell to 0
+on both 4:4:4 and 4:2:0. Filtered `dev-test.sh` (160/160 cases),
+`test_library_docs` (58/58), `python3 check.py`, `./highlight/test.sh
+--integration`, and `firmware_limits.py --base=origin/main` (56 images +
+624 firmware programs) all passed. No register rows opened or closed.
+Candidate gate `51730638145` passed.
+
 ### R22.130 — `core/mem` masked full-block fast path and `core/view` incremental iteration
 
-Status: planned
+Status: complete
 Depends on: none
 Review: required
 
@@ -1411,6 +1539,36 @@ Exit evidence: on x86-64 and arm64, the masked kernels within 3 times
 GCC's `-O2` time and views within twice a slice's; a fixture for a
 partial block at each slice edge; every view and masked fixture
 unchanged.
+
+Done: `core/mem`'s `load_masked` and `store_masked` now take a single
+range check, a word-wide all-active mask check on x86-64 and arm64, and a
+direct block load or store when all lanes are active and the block lies
+wholly inside the slice, with the per-lane path out of line so the fast
+path inlines; `core/view` adds incremental `rows`/`next_row`,
+`axis_cursor`/`next`/`next_item`, `is_contiguous`/`as_slice` with their writable
+counterparts (`writable_rows`, `next_writable_row`,
+`writable_axis_cursor`, `put`, `next_at`, `is_writable_contiguous`,
+`as_writable_slice`), plus read-only `is_reversed_contiguous` and
+`as_reversed_slice`. Against `6d9d08534132`, `view-crop-read` moves from
+10.36× to 0.43× slice on x86-64 (13,761 to 955 µs; 1.14× raw C) and
+6.35× to 0.51× on arm64 (4,303 to 346 µs; 1.31× raw C);
+`view-reversed-read` from 5.73× to 0.59× on x86-64 (8,962 to 1,351 µs)
+and 5.66× to 0.63× on arm64 (4,618 to 508 µs); `view-transpose-copy`
+from 8.22× to 1.38× on x86-64 (40,298 to 8,542 µs; 0.70× raw C) and
+4.41× to 1.51× on arm64 (9,513 to 3,320 µs); `masked-invert-u8` from
+7.84–8.86× to 2.83–2.95× GCC `-O2` on x86-64 (25.3/413/6,489 to
+6.05/95.6/1,533 µs) and
+12.52–13.45× to 1.83–2.00× on arm64 (9.24/149/2,365 to
+4.41/69.5/1,118 µs). `masked-gain-f32` elapsed time drops from
+89.9/1,585/21,829 to 55.8/1,044/16,660 µs on x86-64 (13.87–14.88× GCC
+`-O2`) and 26.8/427/6,942 to 21.6/343/5,515 µs on arm64 (6.68–6.83×),
+with its remaining gap in `mem.reduce_each`'s per-lane indirect call to
+`add_f32` (`vzeroupper; call *%r12` on x86-64, `blr` on arm64), recorded
+as SR-4857 and put to the maintainer in Q-1551 (proceeding on Option 1).
+Added `runtime/vector-masked-edges` (including zero-width masks,
+leading/trailing partial loads and stores, and past-the-slice guard
+checks) and `runtime/view-iteration`; existing view and masked fixtures
+are unchanged.
 
 ### R22 gate
 
@@ -4506,7 +4664,7 @@ SQL interfaces keep their entries. Candidate gate 51626925903.
 
 ### R34.90 — Recheck the library callers
 
-Status: planned
+Status: complete
 Depends on: R33, R34.20, R34.30, R34.40, R34.50, R34.60, R34.80
 
 Compare the complete library corpus with the language designs. Measure
@@ -4514,6 +4672,19 @@ changes in copying, allocation and image size on hosted and small targets.
 
 Exit evidence: retain before and after results and regression fixtures
 for each adopted change. Record rejected alternatives with their evidence.
+
+Done: The [caller measurements](roadmap/inputs/library-recheck.md)
+compile four trials both ways and screen the rest of the corpus by
+reading. A `u128` product of two words stopped x86-64 emission and took
+twice the pair's instructions. D7881 to D7883 fix the crash and fold known
+words, so the product now beats `bits.multiply_wide` on every target, and
+the linked `numeric/scaled` image at size shrinks by 5.0% on Cortex-M0,
+5.6% on RV32 and 18.0% on x86-64. D7885 keeps the limbs, float digits,
+dense tails and found flags: each measured trial grew images with no copy
+or allocation saved, and the screened callers share their shape. CBOR keeps
+NaN payloads (D7884). `SR-4715` takes the x86-64 carry and
+`SR-3849` the misleading L0201 after a two-line call's `else`.
+Candidate gate 51676983630.
 
 ### R34 gate
 

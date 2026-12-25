@@ -12,36 +12,68 @@ from_word: (word: u32) -> (x: f32) =
     x = view.val
 end from_word
 
---- Widen exactly, converting any NaN to the positive quiet f32 NaN.
-public widen: (x: f16) -> (value: f32) =
-    word := u32(u16(x))
-    sign := (word & 0x8000) << 16
-    mut exponent := (word >> 10) & 31
-    mut fraction := word & 1023
-    if exponent == 31 then
-        value = if fraction == 0 then from_word(sign | 0x7f800000) else f32.nan end if
-    elsif exponent == 0 and fraction == 0 then
-        value = from_word(sign)
-    else
-        if exponent == 0 then
-            exponent = 113
-            while fraction < 1024 do
-                fraction = fraction << 1
-                dec exponent
-            end while
-            fraction -= 1024
+-- D7981: arm64's float unit converts between binary16 and f32 or f64,
+-- rounding once, and x86-64's F16C, from x86-64-v3, between binary16
+-- and f32.  There a widened NaN is the unit's, quieted with its sign and
+-- payload kept.  Every other target and level converts here, as do the
+-- values that half below does not give the unit.
+fixed if compiler.arch == arm64
+  or (compiler.arch == x86_64 and compiler.feature.f16c) then
+    --- Widen exactly. A NaN widens to a quiet NaN: on arm64 and from
+    --- x86-64-v3 the float unit's, with its sign and payload, elsewhere
+    --- the positive one.
+    public widen: (x: f16) -> (value: f32) =
+        value = compiler.widen_half(u16(x))
+    end widen
+else
+    --- Widen exactly. A NaN widens to a quiet NaN: on arm64 and from
+    --- x86-64-v3 the float unit's, with its sign and payload, elsewhere
+    --- the positive one.
+    public widen: (x: f16) -> (value: f32) =
+        word := u32(u16(x))
+        sign := (word & 0x8000) << 16
+        mut exponent := (word >> 10) & 31
+        mut fraction := word & 1023
+        if exponent == 31 then
+            value = if fraction == 0 then from_word(sign | 0x7f800000) else f32.nan end if
+        elsif exponent == 0 and fraction == 0 then
+            value = from_word(sign)
         else
-            exponent += 112
+            if exponent == 0 then
+                exponent = 113
+                while fraction < 1024 do
+                    fraction = fraction << 1
+                    dec exponent
+                end while
+                fraction -= 1024
+            else
+                exponent += 112
+            end if
+            value = from_word(sign | (exponent << 23) | (fraction << 13))
         end if
-        value = from_word(sign | (exponent << 23) | (fraction << 13))
-    end if
-end widen
+    end widen
+end if
 
---- Widen a bfloat exactly, canonicalizing NaNs.
-public widen_b: (x: bf16) -> (value: f32) =
-    word := u32(u16(x)) << 16
-    value = if (word & 0x7fffffff) > 0x7f800000 then f32.nan else from_word(word) end if
-end widen_b
+-- A bfloat16 is the high half of an f32, so where the float unit widens
+-- binary16 it widens by a shift, and a NaN keeps its sign and payload,
+-- quieted, as the unit's binary16 NaNs do.
+fixed if compiler.arch == arm64
+  or (compiler.arch == x86_64 and compiler.feature.f16c) then
+    --- Widen a bfloat exactly. A NaN widens to a quiet NaN: on arm64 and
+    --- from x86-64-v3 with its sign and payload, elsewhere the positive one.
+    public widen_b: (x: bf16) -> (value: f32) =
+        word := u32(u16(x)) << 16
+        value = from_word(if (word & 0x7fffffff) > 0x7f800000 then word | 0x400000
+                          else word end if)
+    end widen_b
+else
+    --- Widen a bfloat exactly. A NaN widens to a quiet NaN: on arm64 and
+    --- from x86-64-v3 with its sign and payload, elsewhere the positive one.
+    public widen_b: (x: bf16) -> (value: f32) =
+        word := u32(u16(x)) << 16
+        value = if (word & 0x7fffffff) > 0x7f800000 then f32.nan else from_word(word) end if
+    end widen_b
+end if
 
 -- offset is the difference of the exponent biases. At the smallest
 -- normal exponent the leading one contributes the first exponent bit.
@@ -78,12 +110,85 @@ encode: (x: f64, offset: u64, width: u64, infinity: u64) -> (word: u16) =
     word = sign | u16(kept)
 end encode
 
---- Round directly to binary16, nearest even. Finite overflow traps.
-public half: (x: f64) -> (value: f16) =
-    value = f16(encode(x, 1008, 10, 0x7c00))
-end half
+-- Bits of an f32.
+to_word: (x: f32) -> (word: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    word = view.val
+end to_word
 
---- Round directly to bfloat16, nearest even. Finite overflow traps.
-public bfloat: (x: f64) -> (value: bf16) =
-    value = bf16(encode(x, 896, 7, 0x7f80))
-end bfloat
+-- The bits of the f32 that an f64 within the f32 range rounds to by
+-- rounding to odd: toward zero, with the last bit set when anything was
+-- dropped.  An f32 has at least two bits more than binary16 and bfloat16
+-- wherever they have more than zero, so rounding this f32 once more to
+-- nearest even rounds the f64 just once.
+odd_word: (x: f64) -> (word: u32) =
+    single := f32(x)
+    word = to_word(single)
+    wide := f64(single)
+    if wide <> x then
+        if (x > 0.0 and wide > x) or (x < 0.0 and wide < x) then
+            dec word
+        end if
+        word = word | 1
+    end if
+end odd_word
+
+-- A value narrowing does not round: a NaN gives the positive quiet NaN
+-- and an infinity keeps its sign; a finite value stops the program, as
+-- it rounds to infinity.
+special: (x: f64, infinity: u16, quiet: u16) -> (word: u16) =
+    if x <> x then
+        word = quiet
+    elsif x == f64.infinity then
+        word = infinity
+    elsif x == -f64.infinity then
+        word = infinity | 0x8000
+    else
+        compiler.unreachable()
+    end if
+end special
+
+-- D7981: arm64's float unit rounds an f64 to binary16 once; a result it
+-- gives as an infinity or a NaN is made again by special.  x86-64's F16C
+-- rounds only an f32, so an f64 below the overflow is first rounded to
+-- odd.  A bfloat16 rounds from such an f32's bits on both: adding just
+-- under half its last place, plus the kept low bit for a tie, carries
+-- into the kept half exactly when the value rounds up.  None of these
+-- calls out of a loop that converts.
+fixed if compiler.arch == arm64 then
+    --- Round directly to binary16, nearest even. Finite overflow traps.
+    public half: (x: f64) -> (value: f16) =
+        word: u16 = compiler.narrow_half(x)
+        value = f16(if (word & 0x7c00) == 0x7c00 then special(x, 0x7c00, 0x7e00)
+                    else word end if)
+    end half
+elsif compiler.arch == x86_64 and compiler.feature.f16c then
+    --- Round directly to binary16, nearest even. Finite overflow traps.
+    public half: (x: f64) -> (value: f16) =
+        value = f16(if x > -65520.0 and x < 65520.0
+                    then compiler.narrow_half(from_word(odd_word(x)))
+                    else special(x, 0x7c00, 0x7e00) end if)
+    end half
+else
+    --- Round directly to binary16, nearest even. Finite overflow traps.
+    public half: (x: f64) -> (value: f16) =
+        value = f16(encode(x, 1008, 10, 0x7c00))
+    end half
+end if
+
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+    --- Round directly to bfloat16, nearest even. Finite overflow traps.
+    public bfloat: (x: f64) -> (value: bf16) =
+        if x > -0x1.ffp127 and x < 0x1.ffp127 then
+            bits := odd_word(x)
+            value = bf16(u16((bits + 0x7fff + ((bits >> 16) & 1)) >> 16))
+        else
+            value = bf16(special(x, 0x7f80, 0x7fc0))
+        end if
+    end bfloat
+else
+    --- Round directly to bfloat16, nearest even. Finite overflow traps.
+    public bfloat: (x: f64) -> (value: bf16) =
+        value = bf16(encode(x, 896, 7, 0x7f80))
+    end bfloat
+end if

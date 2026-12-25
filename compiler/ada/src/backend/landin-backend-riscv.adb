@@ -8732,6 +8732,10 @@ package body Landin.Backend.RiscV is
                      Immediate ("x5", Pattern (Alignment));
                      Store_Value (Value);
                   end;
+               when Landin.IR.Half_Conversion =>
+                  --  D7981: checking refuses the builtins on RISC-V.
+                  raise Compiler_Defect
+                    with "a binary16 conversion on RISC-V";
                when Landin.IR.Square_Root =>
                   --  D3195: F's and D's square root, IEEE 754's, which
                   --  checking admits only at a level with the extension.
@@ -10578,6 +10582,7 @@ package body Landin.Backend.RiscV is
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
                         | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                        | Landin.IR.Half_Conversion
                         | Landin.IR.Fused_Multiply_Add
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address

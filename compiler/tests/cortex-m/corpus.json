@@ -1098,6 +1098,9 @@
       "mode": "execute",
       "reason": "Cortex-M0 32-bit layout/ABI or explicit Cortex architecture branch; exact source differences are retained in counterparts.json."
     },
+    "runtime/cbor-half-nan-payload": {
+      "mode": "execute"
+    },
     "runtime/character-literal-codepoints": {
       "mode": "execute"
     },
@@ -1339,6 +1342,13 @@
     },
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
+    },
+    "runtime/compiler-half-conversion": {
+      "codes": [
+        "L0710"
+      ],
+      "mode": "refuse",
+      "reason": "No Cortex-M, RV32 or Xtensa float unit converts binary16 here, so compiler.widen_half and compiler.narrow_half are refused there (D7981); reduced-precision runs numeric/reduced on them"
     },
     "runtime/compiler-square-root": {
       "codes": [
@@ -4242,15 +4252,15 @@
     "runtime/library-shared-reduced": {
       "mode": "execute"
     },
-    "runtime/library-shared-scaled": {
-      "mode": "execute"
-    },
     "runtime/library-shared-regex": {
       "mode": "execute",
       "profile_limit": "selected-image",
       "reason": "A program that compiles one pattern with regex.smallest() links strings/regex's parser, compiler and Pike VM alone (D4147): 113,424 bytes of flash at size/auto, overflowing the 32 KiB profile by 80,656, a third of it core/mem and core/vec routines instantiated once per item type, and an arena of 16 KiB beside them (D2680). Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/library-shared-region": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-scaled": {
       "mode": "execute"
     },
     "runtime/library-shared-sha2": {
@@ -7278,12 +7288,18 @@
     "runtime/vector-masked": {
       "mode": "execute"
     },
+    "runtime/vector-masked-edges": {
+      "mode": "execute"
+    },
     "runtime/vector-routines-each": {
       "mode": "execute",
       "profile_limit": "selected-image",
       "reason": "At none/off the fixture's f64 and f32 loads, stores and fused multiply-adds, with the soft-float routines they call, take the Cortex-M0 image to 43,848 bytes of flash, over the 32 KiB profile by 11,080, and the mps2-an505 image to 35,140: the backend at none gives every IR slot a frame home of its own. On the RV32 lanes, whose software float and fma are larger, every profile is over: esp32c3 39,512 to 67,024 bytes, sifive-e 35,720 to 63,232. Each profile still attempts execution, and on Cortex-M0 and mps2-an505 size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked, as linux-rv64 runs the same plain loops; these image limits are not runtime evidence."
     },
     "runtime/vector-slot-literal-seen-through-its-address": {
+      "mode": "execute"
+    },
+    "runtime/view-iteration": {
       "mode": "execute"
     },
     "runtime/view-taken-again-through-inout": {
@@ -7378,6 +7394,25 @@
       "mode": "execute"
     },
     "runtime/wide-integers": {
+      "mode": "execute"
+    },
+    "runtime/wide-products-by-constants": {
+      "mode": "execute"
+    },
+    "runtime/wide-products-of-widened-words": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 40128 of this lane's 32 KiB, over by 7360."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 40384 of this lane's 32 KiB, over by 7616."
+        }
+      }
+    },
+    "runtime/wide-shift-counts-past-the-width": {
       "mode": "execute"
     },
     "runtime/wide-shifts-by-constants": {
@@ -7559,6 +7594,12 @@
         "L0015"
       ],
       "mode": "refuse"
+    },
+    "runtime/zero-factor-keeps-its-trap": {
+      "mode": "execute"
+    },
+    "runtime/zero-factors-keep-their-producers": {
+      "mode": "execute"
     },
     "runtime/zeroed-aggregate-carrier-order": {
       "mode": "execute"

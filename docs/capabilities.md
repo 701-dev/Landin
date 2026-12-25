@@ -1581,7 +1581,12 @@ buffer, as `core`'s is.
   emulator lane instead.
 - **Reduced precision.** `numeric/reduced` stores binary16 and bfloat16 in
   distinct two-byte types. Widen explicitly to compute in `f32` and round
-  once from `f64` when storing a result (D7679).
+  once from `f64` when storing a result (D7679). On arm64 and from
+  `x86-64-v3` binary16 converts with the float unit's instructions,
+  `compiler.widen_half` and `compiler.narrow_half`, and a widened NaN is
+  the unit's, quieted with its sign and payload; there a bfloat16 widens by
+  a shift, its NaN quieted the same way, and on every x86-64 and arm64
+  level it rounds from an `f32`'s bits (D7981, D7982).
 - **Fixed and decimal scales.** `numeric/scaled` stores 64-bit units at a
   binary or decimal scale that is part of the type. Values of different
   scales do not mix. Multiplying, dividing and rescaling name the

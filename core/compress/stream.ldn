@@ -20,10 +20,16 @@ public limit: atom
 --- history is shorter than the stream window
 public short_history: atom
 
+fixed if compiler.os == freestanding then
+    source_size: usize = 256
+else
+    source_size: usize = 2048
+end if
+
 source: type = struct
     host: any io.reader
     file: io.file
-    bytes: [256]u8
+    bytes: [source_size]u8
     pos: usize
     size: usize
     bits: usize
@@ -42,9 +48,9 @@ end sink_state
 
 available: (inout s: source) -> (yes: bool) ! io.io_failed =
     if s.pos == s.size then
-        s.size = try s.host.read(s.file, s.bytes[0..<256])
+        s.size = try s.host.read(s.file, s.bytes[0..<source_size])
         s.pos = 0
-        fail io.io_failed when s.size > 256
+        fail io.io_failed when s.size > source_size
     end if
     yes = s.pos < s.size
 end available
@@ -137,78 +143,742 @@ end crc_byte
 
 wide_loads: bool = compiler.arch == x86_64 or compiler.arch == arm64
 
-update: (inout c: digest, form: format, bytes: []u8) -> none =
-    mut at: usize = 0
-    if form == gzip then
-        mut crc := c.crc
-        for byte in bytes do crc = crc_byte(crc, byte) end for
-        c.crc = crc
-        c.size = c.size +% u32((lenof bytes) & 0xffffffff)
-    elsif form == zlib then
-        -- 5552 bytes keep both sums below 2^32 even for all 255.
-        mut a := c.a
-        mut b := c.b
-        while at < lenof bytes do
-            mut n := lenof bytes - at
-            if n > 5552 then n = 5552 end if
-            stop := at + n
-            if wide_loads then
-                -- Sixteen little-endian words. Separate even and odd bytes into
-                -- four 16-bit lanes. Each lane holds at most 4080, its preceding
-                -- partial sums at most 30600. Weight those sums by eight, then
-                -- each byte by its remaining positions within one word.
-                while stop - at >= 128 do
-                    mut even: u64 = 0
-                    mut odd: u64 = 0
-                    mut prefixes: u64 = 0
-                    unchecked begin
-                        -- Both targets support unaligned loads. The block check
-                        -- covers all sixteen words, including the last byte.
-                        for j in usize(0)..<16 do
-                            view: ptr u64 = ptr(usize(addr bytes[at + j * 8]))
-                            v := view.val
-                            prefixes = prefixes +% even +% odd
-                            even = even +% (v & 0x00ff00ff00ff00ff)
-                            odd = odd +% ((v >> 8) & 0x00ff00ff00ff00ff)
-                        end for
-                    end unchecked
-                    -- The four prefix lanes total up to 244800. Sum them
-                    -- separately, since the total need not fit one lane.
-                    pairs := (prefixes & 0x0000ffff0000ffff) +% ((prefixes >> 16) & 0x0000ffff0000ffff)
-                    prior := u32(pairs & 0xffffffff) +% u32(pairs >> 32)
-                    both := even +% odd
-                    total := u32((both *% 0x0001000100010001) >> 48)
-                    -- Weights 4,3,2,1 would overflow for both lanes
-                    -- combined. Each half separately fits (40800).
-                    weights: u64 = 0x0004000300020001
-                    halves := u32((even *% weights) >> 48) +% u32((odd *% weights) >> 48)
-                    weighted := halves *% 2 -% u32((odd *% 0x0001000100010001) >> 48)
-                    b = b +% a *% 128 +% prior *% 8 +% weighted
-                    a = a +% total
-                    at += 128
-                end while
-            end if
-            while stop - at >= 4 do
-                x := u32(bytes[at])
-                y := u32(bytes[at + 1])
-                z := u32(bytes[at + 2])
-                t := u32(bytes[at + 3])
-                b = b +% (a *% 4) +% (x *% 4) +% (y *% 3) +% (z *% 2) +% t
-                a = a +% x +% y +% z +% t
-                at += 4
+-- Hosted CRC-32 acceleration: 3-way braided table lookup portably
+-- (one 7 KiB table of T8..T11 and T1..T3), Armv8.1-A CRC32
+-- instructions when compiler.feature.crc32 holds, and x86-64
+-- PCLMULQDQ folding when compiler.feature.pclmulqdq holds.
+-- Freestanding keeps only stream.ldn's 256-entry table.
+
+fixed if compiler.os <> freestanding then
+    -- Flat 7 KiB table: [0..1023] = T8..T11 (12-byte braid), [1024..1791] = T1..T3.
+    crc_slice: [1792]u32 = [
+        0x0, 0x177b1443, 0x2ef62886, 0x398d3cc5, 0x5dec510c, 0x4a97454f,
+        0x731a798a, 0x64616dc9, 0xbbd8a218, 0xaca3b65b, 0x952e8a9e, 0x82559edd,
+        0xe634f314, 0xf14fe757, 0xc8c2db92, 0xdfb9cfd1, 0xacc04271, 0xbbbb5632,
+        0x82366af7, 0x954d7eb4, 0xf12c137d, 0xe657073e, 0xdfda3bfb, 0xc8a12fb8,
+        0x1718e069, 0x63f42a, 0x39eec8ef, 0x2e95dcac, 0x4af4b165, 0x5d8fa526,
+        0x640299e3, 0x73798da0, 0x82f182a3, 0x958a96e0, 0xac07aa25, 0xbb7cbe66,
+        0xdf1dd3af, 0xc866c7ec, 0xf1ebfb29, 0xe690ef6a, 0x392920bb, 0x2e5234f8,
+        0x17df083d, 0xa41c7e, 0x64c571b7, 0x73be65f4, 0x4a335931, 0x5d484d72,
+        0x2e31c0d2, 0x394ad491, 0xc7e854, 0x17bcfc17, 0x73dd91de, 0x64a6859d,
+        0x5d2bb958, 0x4a50ad1b, 0x95e962ca, 0x82927689, 0xbb1f4a4c, 0xac645e0f,
+        0xc80533c6, 0xdf7e2785, 0xe6f31b40, 0xf1880f03, 0xde920307, 0xc9e91744,
+        0xf0642b81, 0xe71f3fc2, 0x837e520b, 0x94054648, 0xad887a8d, 0xbaf36ece,
+        0x654aa11f, 0x7231b55c, 0x4bbc8999, 0x5cc79dda, 0x38a6f013, 0x2fdde450,
+        0x1650d895, 0x12bccd6, 0x72524176, 0x65295535, 0x5ca469f0, 0x4bdf7db3,
+        0x2fbe107a, 0x38c50439, 0x14838fc, 0x16332cbf, 0xc98ae36e, 0xdef1f72d,
+        0xe77ccbe8, 0xf007dfab, 0x9466b262, 0x831da621, 0xba909ae4, 0xadeb8ea7,
+        0x5c6381a4, 0x4b1895e7, 0x7295a922, 0x65eebd61, 0x18fd0a8, 0x16f4c4eb,
+        0x2f79f82e, 0x3802ec6d, 0xe7bb23bc, 0xf0c037ff, 0xc94d0b3a, 0xde361f79,
+        0xba5772b0, 0xad2c66f3, 0x94a15a36, 0x83da4e75, 0xf0a3c3d5, 0xe7d8d796,
+        0xde55eb53, 0xc92eff10, 0xad4f92d9, 0xba34869a, 0x83b9ba5f, 0x94c2ae1c,
+        0x4b7b61cd, 0x5c00758e, 0x658d494b, 0x72f65d08, 0x169730c1, 0x1ec2482,
+        0x38611847, 0x2f1a0c04, 0x6655004f, 0x712e140c, 0x48a328c9, 0x5fd83c8a,
+        0x3bb95143, 0x2cc24500, 0x154f79c5, 0x2346d86, 0xdd8da257, 0xcaf6b614,
+        0xf37b8ad1, 0xe4009e92, 0x8061f35b, 0x971ae718, 0xae97dbdd, 0xb9eccf9e,
+        0xca95423e, 0xddee567d, 0xe4636ab8, 0xf3187efb, 0x97791332, 0x80020771,
+        0xb98f3bb4, 0xaef42ff7, 0x714de026, 0x6636f465, 0x5fbbc8a0, 0x48c0dce3,
+        0x2ca1b12a, 0x3bdaa569, 0x25799ac, 0x152c8def, 0xe4a482ec, 0xf3df96af,
+        0xca52aa6a, 0xdd29be29, 0xb948d3e0, 0xae33c7a3, 0x97befb66, 0x80c5ef25,
+        0x5f7c20f4, 0x480734b7, 0x718a0872, 0x66f11c31, 0x29071f8, 0x15eb65bb,
+        0x2c66597e, 0x3b1d4d3d, 0x4864c09d, 0x5f1fd4de, 0x6692e81b, 0x71e9fc58,
+        0x15889191, 0x2f385d2, 0x3b7eb917, 0x2c05ad54, 0xf3bc6285, 0xe4c776c6,
+        0xdd4a4a03, 0xca315e40, 0xae503389, 0xb92b27ca, 0x80a61b0f, 0x97dd0f4c,
+        0xb8c70348, 0xafbc170b, 0x96312bce, 0x814a3f8d, 0xe52b5244, 0xf2504607,
+        0xcbdd7ac2, 0xdca66e81, 0x31fa150, 0x1464b513, 0x2de989d6, 0x3a929d95,
+        0x5ef3f05c, 0x4988e41f, 0x7005d8da, 0x677ecc99, 0x14074139, 0x37c557a,
+        0x3af169bf, 0x2d8a7dfc, 0x49eb1035, 0x5e900476, 0x671d38b3, 0x70662cf0,
+        0xafdfe321, 0xb8a4f762, 0x8129cba7, 0x9652dfe4, 0xf233b22d, 0xe548a66e,
+        0xdcc59aab, 0xcbbe8ee8, 0x3a3681eb, 0x2d4d95a8, 0x14c0a96d, 0x3bbbd2e,
+        0x67dad0e7, 0x70a1c4a4, 0x492cf861, 0x5e57ec22, 0x81ee23f3, 0x969537b0,
+        0xaf180b75, 0xb8631f36, 0xdc0272ff, 0xcb7966bc, 0xf2f45a79, 0xe58f4e3a,
+        0x96f6c39a, 0x818dd7d9, 0xb800eb1c, 0xaf7bff5f, 0xcb1a9296, 0xdc6186d5,
+        0xe5ecba10, 0xf297ae53, 0x2d2e6182, 0x3a5575c1, 0x3d84904, 0x14a35d47,
+        0x70c2308e, 0x67b924cd, 0x5e341808, 0x494f0c4b, 0x0, 0xefc26b3e,
+        0x4f5d03d, 0xeb37bb03, 0x9eba07a, 0xe629cb44, 0xd1e7047, 0xe2dc1b79,
+        0x13d740f4, 0xfc152bca, 0x172290c9, 0xf8e0fbf7, 0x1a3ce08e, 0xf5fe8bb0,
+        0x1ec930b3, 0xf10b5b8d, 0x27ae81e8, 0xc86cead6, 0x235b51d5, 0xcc993aeb,
+        0x2e452192, 0xc1874aac, 0x2ab0f1af, 0xc5729a91, 0x3479c11c, 0xdbbbaa22,
+        0x308c1121, 0xdf4e7a1f, 0x3d926166, 0xd2500a58, 0x3967b15b, 0xd6a5da65,
+        0x4f5d03d0, 0xa09f68ee, 0x4ba8d3ed, 0xa46ab8d3, 0x46b6a3aa, 0xa974c894,
+        0x42437397, 0xad8118a9, 0x5c8a4324, 0xb348281a, 0x587f9319, 0xb7bdf827,
+        0x5561e35e, 0xbaa38860, 0x51943363, 0xbe56585d, 0x68f38238, 0x8731e906,
+        0x6c065205, 0x83c4393b, 0x61182242, 0x8eda497c, 0x65edf27f, 0x8a2f9941,
+        0x7b24c2cc, 0x94e6a9f2, 0x7fd112f1, 0x901379cf, 0x72cf62b6, 0x9d0d0988,
+        0x763ab28b, 0x99f8d9b5, 0x9eba07a0, 0x71786c9e, 0x9a4fd79d, 0x758dbca3,
+        0x9751a7da, 0x7893cce4, 0x93a477e7, 0x7c661cd9, 0x8d6d4754, 0x62af2c6a,
+        0x89989769, 0x665afc57, 0x8486e72e, 0x6b448c10, 0x80733713, 0x6fb15c2d,
+        0xb9148648, 0x56d6ed76, 0xbde15675, 0x52233d4b, 0xb0ff2632, 0x5f3d4d0c,
+        0xb40af60f, 0x5bc89d31, 0xaac3c6bc, 0x4501ad82, 0xae361681, 0x41f47dbf,
+        0xa32866c6, 0x4cea0df8, 0xa7ddb6fb, 0x481fddc5, 0xd1e70470, 0x3e256f4e,
+        0xd512d44d, 0x3ad0bf73, 0xd80ca40a, 0x37cecf34, 0xdcf97437, 0x333b1f09,
+        0xc2304484, 0x2df22fba, 0xc6c594b9, 0x2907ff87, 0xcbdbe4fe, 0x24198fc0,
+        0xcf2e34c3, 0x20ec5ffd, 0xf6498598, 0x198beea6, 0xf2bc55a5, 0x1d7e3e9b,
+        0xffa225e2, 0x10604edc, 0xfb57f5df, 0x14959ee1, 0xe59ec56c, 0xa5cae52,
+        0xe16b1551, 0xea97e6f, 0xec756516, 0x3b70e28, 0xe880b52b, 0x742de15,
+        0xe6050901, 0x9c7623f, 0xe2f0d93c, 0xd32b202, 0xefeea97b, 0x2cc245,
+        0xeb1b7946, 0x4d91278, 0xf5d249f5, 0x1a1022cb, 0xf12799c8, 0x1ee5f2f6,
+        0xfc39e98f, 0x13fb82b1, 0xf8cc39b2, 0x170e528c, 0xc1ab88e9, 0x2e69e3d7,
+        0xc55e58d4, 0x2a9c33ea, 0xc8402893, 0x278243ad, 0xccb5f8ae, 0x23779390,
+        0xd27cc81d, 0x3dbea323, 0xd6891820, 0x394b731e, 0xdb976867, 0x34550359,
+        0xdf62b85a, 0x30a0d364, 0xa9580ad1, 0x469a61ef, 0xadaddaec, 0x426fb1d2,
+        0xa0b3aaab, 0x4f71c195, 0xa4467a96, 0x4b8411a8, 0xba8f4a25, 0x554d211b,
+        0xbe7a9a18, 0x51b8f126, 0xb364ea5f, 0x5ca68161, 0xb7913a62, 0x5853515c,
+        0x8ef68b39, 0x6134e007, 0x8a035b04, 0x65c1303a, 0x871d2b43, 0x68df407d,
+        0x83e8fb7e, 0x6c2a9040, 0x9d21cbcd, 0x72e3a0f3, 0x99d41bf0, 0x761670ce,
+        0x94ca6bb7, 0x7b080089, 0x903fbb8a, 0x7ffdd0b4, 0x78bf0ea1, 0x977d659f,
+        0x7c4ade9c, 0x9388b5a2, 0x7154aedb, 0x9e96c5e5, 0x75a17ee6, 0x9a6315d8,
+        0x6b684e55, 0x84aa256b, 0x6f9d9e68, 0x805ff556, 0x6283ee2f, 0x8d418511,
+        0x66763e12, 0x89b4552c, 0x5f118f49, 0xb0d3e477, 0x5be45f74, 0xb426344a,
+        0x56fa2f33, 0xb938440d, 0x520fff0e, 0xbdcd9430, 0x4cc6cfbd, 0xa304a483,
+        0x48331f80, 0xa7f174be, 0x452d6fc7, 0xaaef04f9, 0x41d8bffa, 0xae1ad4c4,
+        0x37e20d71, 0xd820664f, 0x3317dd4c, 0xdcd5b672, 0x3e09ad0b, 0xd1cbc635,
+        0x3afc7d36, 0xd53e1608, 0x24354d85, 0xcbf726bb, 0x20c09db8, 0xcf02f686,
+        0x2ddeedff, 0xc21c86c1, 0x292b3dc2, 0xc6e956fc, 0x104c8c99, 0xff8ee7a7,
+        0x14b95ca4, 0xfb7b379a, 0x19a72ce3, 0xf66547dd, 0x1d52fcde, 0xf29097e0,
+        0x39bcc6d, 0xec59a753, 0x76e1c50, 0xe8ac776e, 0xa706c17, 0xe5b20729,
+        0xe85bc2a, 0xe147d714, 0x0, 0xc18edfc0, 0x586cb9c1, 0x99e26601,
+        0xb0d97382, 0x7157ac42, 0xe8b5ca43, 0x293b1583, 0xbac3e145, 0x7b4d3e85,
+        0xe2af5884, 0x23218744, 0xa1a92c7, 0xcb944d07, 0x52762b06, 0x93f8f4c6,
+        0xaef6c4cb, 0x6f781b0b, 0xf69a7d0a, 0x3714a2ca, 0x1e2fb749, 0xdfa16889,
+        0x46430e88, 0x87cdd148, 0x1435258e, 0xd5bbfa4e, 0x4c599c4f, 0x8dd7438f,
+        0xa4ec560c, 0x656289cc, 0xfc80efcd, 0x3d0e300d, 0x869c8fd7, 0x47125017,
+        0xdef03616, 0x1f7ee9d6, 0x3645fc55, 0xf7cb2395, 0x6e294594, 0xafa79a54,
+        0x3c5f6e92, 0xfdd1b152, 0x6433d753, 0xa5bd0893, 0x8c861d10, 0x4d08c2d0,
+        0xd4eaa4d1, 0x15647b11, 0x286a4b1c, 0xe9e494dc, 0x7006f2dd, 0xb1882d1d,
+        0x98b3389e, 0x593de75e, 0xc0df815f, 0x1515e9f, 0x92a9aa59, 0x53277599,
+        0xcac51398, 0xb4bcc58, 0x2270d9db, 0xe3fe061b, 0x7a1c601a, 0xbb92bfda,
+        0xd64819ef, 0x17c6c62f, 0x8e24a02e, 0x4faa7fee, 0x66916a6d, 0xa71fb5ad,
+        0x3efdd3ac, 0xff730c6c, 0x6c8bf8aa, 0xad05276a, 0x34e7416b, 0xf5699eab,
+        0xdc528b28, 0x1ddc54e8, 0x843e32e9, 0x45b0ed29, 0x78bedd24, 0xb93002e4,
+        0x20d264e5, 0xe15cbb25, 0xc867aea6, 0x9e97166, 0x900b1767, 0x5185c8a7,
+        0xc27d3c61, 0x3f3e3a1, 0x9a1185a0, 0x5b9f5a60, 0x72a44fe3, 0xb32a9023,
+        0x2ac8f622, 0xeb4629e2, 0x50d49638, 0x915a49f8, 0x8b82ff9, 0xc936f039,
+        0xe00de5ba, 0x21833a7a, 0xb8615c7b, 0x79ef83bb, 0xea17777d, 0x2b99a8bd,
+        0xb27bcebc, 0x73f5117c, 0x5ace04ff, 0x9b40db3f, 0x2a2bd3e, 0xc32c62fe,
+        0xfe2252f3, 0x3fac8d33, 0xa64eeb32, 0x67c034f2, 0x4efb2171, 0x8f75feb1,
+        0x169798b0, 0xd7194770, 0x44e1b3b6, 0x856f6c76, 0x1c8d0a77, 0xdd03d5b7,
+        0xf438c034, 0x35b61ff4, 0xac5479f5, 0x6ddaa635, 0x77e1359f, 0xb66fea5f,
+        0x2f8d8c5e, 0xee03539e, 0xc738461d, 0x6b699dd, 0x9f54ffdc, 0x5eda201c,
+        0xcd22d4da, 0xcac0b1a, 0x954e6d1b, 0x54c0b2db, 0x7dfba758, 0xbc757898,
+        0x25971e99, 0xe419c159, 0xd917f154, 0x18992e94, 0x817b4895, 0x40f59755,
+        0x69ce82d6, 0xa8405d16, 0x31a23b17, 0xf02ce4d7, 0x63d41011, 0xa25acfd1,
+        0x3bb8a9d0, 0xfa367610, 0xd30d6393, 0x1283bc53, 0x8b61da52, 0x4aef0592,
+        0xf17dba48, 0x30f36588, 0xa9110389, 0x689fdc49, 0x41a4c9ca, 0x802a160a,
+        0x19c8700b, 0xd846afcb, 0x4bbe5b0d, 0x8a3084cd, 0x13d2e2cc, 0xd25c3d0c,
+        0xfb67288f, 0x3ae9f74f, 0xa30b914e, 0x62854e8e, 0x5f8b7e83, 0x9e05a143,
+        0x7e7c742, 0xc6691882, 0xef520d01, 0x2edcd2c1, 0xb73eb4c0, 0x76b06b00,
+        0xe5489fc6, 0x24c64006, 0xbd242607, 0x7caaf9c7, 0x5591ec44, 0x941f3384,
+        0xdfd5585, 0xcc738a45, 0xa1a92c70, 0x6027f3b0, 0xf9c595b1, 0x384b4a71,
+        0x11705ff2, 0xd0fe8032, 0x491ce633, 0x889239f3, 0x1b6acd35, 0xdae412f5,
+        0x430674f4, 0x8288ab34, 0xabb3beb7, 0x6a3d6177, 0xf3df0776, 0x3251d8b6,
+        0xf5fe8bb, 0xced1377b, 0x5733517a, 0x96bd8eba, 0xbf869b39, 0x7e0844f9,
+        0xe7ea22f8, 0x2664fd38, 0xb59c09fe, 0x7412d63e, 0xedf0b03f, 0x2c7e6fff,
+        0x5457a7c, 0xc4cba5bc, 0x5d29c3bd, 0x9ca71c7d, 0x2735a3a7, 0xe6bb7c67,
+        0x7f591a66, 0xbed7c5a6, 0x97ecd025, 0x56620fe5, 0xcf8069e4, 0xe0eb624,
+        0x9df642e2, 0x5c789d22, 0xc59afb23, 0x41424e3, 0x2d2f3160, 0xeca1eea0,
+        0x754388a1, 0xb4cd5761, 0x89c3676c, 0x484db8ac, 0xd1afdead, 0x1021016d,
+        0x391a14ee, 0xf894cb2e, 0x6176ad2f, 0xa0f872ef, 0x33008629, 0xf28e59e9,
+        0x6b6c3fe8, 0xaae2e028, 0x83d9f5ab, 0x42572a6b, 0xdbb54c6a, 0x1a3b93aa,
+        0x0, 0x9ba54c6f, 0xec3b9e9f, 0x779ed2f0, 0x3063b7f, 0x98a37710,
+        0xef3da5e0, 0x7498e98f, 0x60c76fe, 0x9da93a91, 0xea37e861, 0x7192a40e,
+        0x50a4d81, 0x9eaf01ee, 0xe931d31e, 0x72949f71, 0xc18edfc, 0x97bda193,
+        0xe0237363, 0x7b863f0c, 0xf1ed683, 0x94bb9aec, 0xe325481c, 0x78800473,
+        0xa149b02, 0x91b1d76d, 0xe62f059d, 0x7d8a49f2, 0x912a07d, 0x92b7ec12,
+        0xe5293ee2, 0x7e8c728d, 0x1831dbf8, 0x83949797, 0xf40a4567, 0x6faf0908,
+        0x1b37e087, 0x8092ace8, 0xf70c7e18, 0x6ca93277, 0x1e3dad06, 0x8598e169,
+        0xf2063399, 0x69a37ff6, 0x1d3b9679, 0x869eda16, 0xf10008e6, 0x6aa54489,
+        0x14293604, 0x8f8c7a6b, 0xf812a89b, 0x63b7e4f4, 0x172f0d7b, 0x8c8a4114,
+        0xfb1493e4, 0x60b1df8b, 0x122540fa, 0x89800c95, 0xfe1ede65, 0x65bb920a,
+        0x11237b85, 0x8a8637ea, 0xfd18e51a, 0x66bda975, 0x3063b7f0, 0xabc6fb9f,
+        0xdc58296f, 0x47fd6500, 0x33658c8f, 0xa8c0c0e0, 0xdf5e1210, 0x44fb5e7f,
+        0x366fc10e, 0xadca8d61, 0xda545f91, 0x41f113fe, 0x3569fa71, 0xaeccb61e,
+        0xd95264ee, 0x42f72881, 0x3c7b5a0c, 0xa7de1663, 0xd040c493, 0x4be588fc,
+        0x3f7d6173, 0xa4d82d1c, 0xd346ffec, 0x48e3b383, 0x3a772cf2, 0xa1d2609d,
+        0xd64cb26d, 0x4de9fe02, 0x3971178d, 0xa2d45be2, 0xd54a8912, 0x4eefc57d,
+        0x28526c08, 0xb3f72067, 0xc469f297, 0x5fccbef8, 0x2b545777, 0xb0f11b18,
+        0xc76fc9e8, 0x5cca8587, 0x2e5e1af6, 0xb5fb5699, 0xc2658469, 0x59c0c806,
+        0x2d582189, 0xb6fd6de6, 0xc163bf16, 0x5ac6f379, 0x244a81f4, 0xbfefcd9b,
+        0xc8711f6b, 0x53d45304, 0x274cba8b, 0xbce9f6e4, 0xcb772414, 0x50d2687b,
+        0x2246f70a, 0xb9e3bb65, 0xce7d6995, 0x55d825fa, 0x2140cc75, 0xbae5801a,
+        0xcd7b52ea, 0x56de1e85, 0x60c76fe0, 0xfb62238f, 0x8cfcf17f, 0x1759bd10,
+        0x63c1549f, 0xf86418f0, 0x8ffaca00, 0x145f866f, 0x66cb191e, 0xfd6e5571,
+        0x8af08781, 0x1155cbee, 0x65cd2261, 0xfe686e0e, 0x89f6bcfe, 0x1253f091,
+        0x6cdf821c, 0xf77ace73, 0x80e41c83, 0x1b4150ec, 0x6fd9b963, 0xf47cf50c,
+        0x83e227fc, 0x18476b93, 0x6ad3f4e2, 0xf176b88d, 0x86e86a7d, 0x1d4d2612,
+        0x69d5cf9d, 0xf27083f2, 0x85ee5102, 0x1e4b1d6d, 0x78f6b418, 0xe353f877,
+        0x94cd2a87, 0xf6866e8, 0x7bf08f67, 0xe055c308, 0x97cb11f8, 0xc6e5d97,
+        0x7efac2e6, 0xe55f8e89, 0x92c15c79, 0x9641016, 0x7dfcf999, 0xe659b5f6,
+        0x91c76706, 0xa622b69, 0x74ee59e4, 0xef4b158b, 0x98d5c77b, 0x3708b14,
+        0x77e8629b, 0xec4d2ef4, 0x9bd3fc04, 0x76b06b, 0x72e22f1a, 0xe9476375,
+        0x9ed9b185, 0x57cfdea, 0x71e41465, 0xea41580a, 0x9ddf8afa, 0x67ac695,
+        0x50a4d810, 0xcb01947f, 0xbc9f468f, 0x273a0ae0, 0x53a2e36f, 0xc807af00,
+        0xbf997df0, 0x243c319f, 0x56a8aeee, 0xcd0de281, 0xba933071, 0x21367c1e,
+        0x55ae9591, 0xce0bd9fe, 0xb9950b0e, 0x22304761, 0x5cbc35ec, 0xc7197983,
+        0xb087ab73, 0x2b22e71c, 0x5fba0e93, 0xc41f42fc, 0xb381900c, 0x2824dc63,
+        0x5ab04312, 0xc1150f7d, 0xb68bdd8d, 0x2d2e91e2, 0x59b6786d, 0xc2133402,
+        0xb58de6f2, 0x2e28aa9d, 0x489503e8, 0xd3304f87, 0xa4ae9d77, 0x3f0bd118,
+        0x4b933897, 0xd03674f8, 0xa7a8a608, 0x3c0dea67, 0x4e997516, 0xd53c3979,
+        0xa2a2eb89, 0x3907a7e6, 0x4d9f4e69, 0xd63a0206, 0xa1a4d0f6, 0x3a019c99,
+        0x448dee14, 0xdf28a27b, 0xa8b6708b, 0x33133ce4, 0x478bd56b, 0xdc2e9904,
+        0xabb04bf4, 0x3015079b, 0x428198ea, 0xd924d485, 0xaeba0675, 0x351f4a1a,
+        0x4187a395, 0xda22effa, 0xadbc3d0a, 0x36197165, 0x0, 0x191b3141,
+        0x32366282, 0x2b2d53c3, 0x646cc504, 0x7d77f445, 0x565aa786, 0x4f4196c7,
+        0xc8d98a08, 0xd1c2bb49, 0xfaefe88a, 0xe3f4d9cb, 0xacb54f0c, 0xb5ae7e4d,
+        0x9e832d8e, 0x87981ccf, 0x4ac21251, 0x53d92310, 0x78f470d3, 0x61ef4192,
+        0x2eaed755, 0x37b5e614, 0x1c98b5d7, 0x5838496, 0x821b9859, 0x9b00a918,
+        0xb02dfadb, 0xa936cb9a, 0xe6775d5d, 0xff6c6c1c, 0xd4413fdf, 0xcd5a0e9e,
+        0x958424a2, 0x8c9f15e3, 0xa7b24620, 0xbea97761, 0xf1e8e1a6, 0xe8f3d0e7,
+        0xc3de8324, 0xdac5b265, 0x5d5daeaa, 0x44469feb, 0x6f6bcc28, 0x7670fd69,
+        0x39316bae, 0x202a5aef, 0xb07092c, 0x121c386d, 0xdf4636f3, 0xc65d07b2,
+        0xed705471, 0xf46b6530, 0xbb2af3f7, 0xa231c2b6, 0x891c9175, 0x9007a034,
+        0x179fbcfb, 0xe848dba, 0x25a9de79, 0x3cb2ef38, 0x73f379ff, 0x6ae848be,
+        0x41c51b7d, 0x58de2a3c, 0xf0794f05, 0xe9627e44, 0xc24f2d87, 0xdb541cc6,
+        0x94158a01, 0x8d0ebb40, 0xa623e883, 0xbf38d9c2, 0x38a0c50d, 0x21bbf44c,
+        0xa96a78f, 0x138d96ce, 0x5ccc0009, 0x45d73148, 0x6efa628b, 0x77e153ca,
+        0xbabb5d54, 0xa3a06c15, 0x888d3fd6, 0x91960e97, 0xded79850, 0xc7cca911,
+        0xece1fad2, 0xf5facb93, 0x7262d75c, 0x6b79e61d, 0x4054b5de, 0x594f849f,
+        0x160e1258, 0xf152319, 0x243870da, 0x3d23419b, 0x65fd6ba7, 0x7ce65ae6,
+        0x57cb0925, 0x4ed03864, 0x191aea3, 0x188a9fe2, 0x33a7cc21, 0x2abcfd60,
+        0xad24e1af, 0xb43fd0ee, 0x9f12832d, 0x8609b26c, 0xc94824ab, 0xd05315ea,
+        0xfb7e4629, 0xe2657768, 0x2f3f79f6, 0x362448b7, 0x1d091b74, 0x4122a35,
+        0x4b53bcf2, 0x52488db3, 0x7965de70, 0x607eef31, 0xe7e6f3fe, 0xfefdc2bf,
+        0xd5d0917c, 0xcccba03d, 0x838a36fa, 0x9a9107bb, 0xb1bc5478, 0xa8a76539,
+        0x3b83984b, 0x2298a90a, 0x9b5fac9, 0x10aecb88, 0x5fef5d4f, 0x46f46c0e,
+        0x6dd93fcd, 0x74c20e8c, 0xf35a1243, 0xea412302, 0xc16c70c1, 0xd8774180,
+        0x9736d747, 0x8e2de606, 0xa500b5c5, 0xbc1b8484, 0x71418a1a, 0x685abb5b,
+        0x4377e898, 0x5a6cd9d9, 0x152d4f1e, 0xc367e5f, 0x271b2d9c, 0x3e001cdd,
+        0xb9980012, 0xa0833153, 0x8bae6290, 0x92b553d1, 0xddf4c516, 0xc4eff457,
+        0xefc2a794, 0xf6d996d5, 0xae07bce9, 0xb71c8da8, 0x9c31de6b, 0x852aef2a,
+        0xca6b79ed, 0xd37048ac, 0xf85d1b6f, 0xe1462a2e, 0x66de36e1, 0x7fc507a0,
+        0x54e85463, 0x4df36522, 0x2b2f3e5, 0x1ba9c2a4, 0x30849167, 0x299fa026,
+        0xe4c5aeb8, 0xfdde9ff9, 0xd6f3cc3a, 0xcfe8fd7b, 0x80a96bbc, 0x99b25afd,
+        0xb29f093e, 0xab84387f, 0x2c1c24b0, 0x350715f1, 0x1e2a4632, 0x7317773,
+        0x4870e1b4, 0x516bd0f5, 0x7a468336, 0x635db277, 0xcbfad74e, 0xd2e1e60f,
+        0xf9ccb5cc, 0xe0d7848d, 0xaf96124a, 0xb68d230b, 0x9da070c8, 0x84bb4189,
+        0x3235d46, 0x1a386c07, 0x31153fc4, 0x280e0e85, 0x674f9842, 0x7e54a903,
+        0x5579fac0, 0x4c62cb81, 0x8138c51f, 0x9823f45e, 0xb30ea79d, 0xaa1596dc,
+        0xe554001b, 0xfc4f315a, 0xd7626299, 0xce7953d8, 0x49e14f17, 0x50fa7e56,
+        0x7bd72d95, 0x62cc1cd4, 0x2d8d8a13, 0x3496bb52, 0x1fbbe891, 0x6a0d9d0,
+        0x5e7ef3ec, 0x4765c2ad, 0x6c48916e, 0x7553a02f, 0x3a1236e8, 0x230907a9,
+        0x824546a, 0x113f652b, 0x96a779e4, 0x8fbc48a5, 0xa4911b66, 0xbd8a2a27,
+        0xf2cbbce0, 0xebd08da1, 0xc0fdde62, 0xd9e6ef23, 0x14bce1bd, 0xda7d0fc,
+        0x268a833f, 0x3f91b27e, 0x70d024b9, 0x69cb15f8, 0x42e6463b, 0x5bfd777a,
+        0xdc656bb5, 0xc57e5af4, 0xee530937, 0xf7483876, 0xb809aeb1, 0xa1129ff0,
+        0x8a3fcc33, 0x9324fd72, 0x0, 0x1c26a37, 0x384d46e, 0x246be59,
+        0x709a8dc, 0x6cbc2eb, 0x48d7cb2, 0x54f1685, 0xe1351b8, 0xfd13b8f,
+        0xd9785d6, 0xc55efe1, 0x91af964, 0x8d89353, 0xa9e2d0a, 0xb5c473d,
+        0x1c26a370, 0x1de4c947, 0x1fa2771e, 0x1e601d29, 0x1b2f0bac, 0x1aed619b,
+        0x18abdfc2, 0x1969b5f5, 0x1235f2c8, 0x13f798ff, 0x11b126a6, 0x10734c91,
+        0x153c5a14, 0x14fe3023, 0x16b88e7a, 0x177ae44d, 0x384d46e0, 0x398f2cd7,
+        0x3bc9928e, 0x3a0bf8b9, 0x3f44ee3c, 0x3e86840b, 0x3cc03a52, 0x3d025065,
+        0x365e1758, 0x379c7d6f, 0x35dac336, 0x3418a901, 0x3157bf84, 0x3095d5b3,
+        0x32d36bea, 0x331101dd, 0x246be590, 0x25a98fa7, 0x27ef31fe, 0x262d5bc9,
+        0x23624d4c, 0x22a0277b, 0x20e69922, 0x2124f315, 0x2a78b428, 0x2bbade1f,
+        0x29fc6046, 0x283e0a71, 0x2d711cf4, 0x2cb376c3, 0x2ef5c89a, 0x2f37a2ad,
+        0x709a8dc0, 0x7158e7f7, 0x731e59ae, 0x72dc3399, 0x7793251c, 0x76514f2b,
+        0x7417f172, 0x75d59b45, 0x7e89dc78, 0x7f4bb64f, 0x7d0d0816, 0x7ccf6221,
+        0x798074a4, 0x78421e93, 0x7a04a0ca, 0x7bc6cafd, 0x6cbc2eb0, 0x6d7e4487,
+        0x6f38fade, 0x6efa90e9, 0x6bb5866c, 0x6a77ec5b, 0x68315202, 0x69f33835,
+        0x62af7f08, 0x636d153f, 0x612bab66, 0x60e9c151, 0x65a6d7d4, 0x6464bde3,
+        0x662203ba, 0x67e0698d, 0x48d7cb20, 0x4915a117, 0x4b531f4e, 0x4a917579,
+        0x4fde63fc, 0x4e1c09cb, 0x4c5ab792, 0x4d98dda5, 0x46c49a98, 0x4706f0af,
+        0x45404ef6, 0x448224c1, 0x41cd3244, 0x400f5873, 0x4249e62a, 0x438b8c1d,
+        0x54f16850, 0x55330267, 0x5775bc3e, 0x56b7d609, 0x53f8c08c, 0x523aaabb,
+        0x507c14e2, 0x51be7ed5, 0x5ae239e8, 0x5b2053df, 0x5966ed86, 0x58a487b1,
+        0x5deb9134, 0x5c29fb03, 0x5e6f455a, 0x5fad2f6d, 0xe1351b80, 0xe0f771b7,
+        0xe2b1cfee, 0xe373a5d9, 0xe63cb35c, 0xe7fed96b, 0xe5b86732, 0xe47a0d05,
+        0xef264a38, 0xeee4200f, 0xeca29e56, 0xed60f461, 0xe82fe2e4, 0xe9ed88d3,
+        0xebab368a, 0xea695cbd, 0xfd13b8f0, 0xfcd1d2c7, 0xfe976c9e, 0xff5506a9,
+        0xfa1a102c, 0xfbd87a1b, 0xf99ec442, 0xf85cae75, 0xf300e948, 0xf2c2837f,
+        0xf0843d26, 0xf1465711, 0xf4094194, 0xf5cb2ba3, 0xf78d95fa, 0xf64fffcd,
+        0xd9785d60, 0xd8ba3757, 0xdafc890e, 0xdb3ee339, 0xde71f5bc, 0xdfb39f8b,
+        0xddf521d2, 0xdc374be5, 0xd76b0cd8, 0xd6a966ef, 0xd4efd8b6, 0xd52db281,
+        0xd062a404, 0xd1a0ce33, 0xd3e6706a, 0xd2241a5d, 0xc55efe10, 0xc49c9427,
+        0xc6da2a7e, 0xc7184049, 0xc25756cc, 0xc3953cfb, 0xc1d382a2, 0xc011e895,
+        0xcb4dafa8, 0xca8fc59f, 0xc8c97bc6, 0xc90b11f1, 0xcc440774, 0xcd866d43,
+        0xcfc0d31a, 0xce02b92d, 0x91af9640, 0x906dfc77, 0x922b422e, 0x93e92819,
+        0x96a63e9c, 0x976454ab, 0x9522eaf2, 0x94e080c5, 0x9fbcc7f8, 0x9e7eadcf,
+        0x9c381396, 0x9dfa79a1, 0x98b56f24, 0x99770513, 0x9b31bb4a, 0x9af3d17d,
+        0x8d893530, 0x8c4b5f07, 0x8e0de15e, 0x8fcf8b69, 0x8a809dec, 0x8b42f7db,
+        0x89044982, 0x88c623b5, 0x839a6488, 0x82580ebf, 0x801eb0e6, 0x81dcdad1,
+        0x8493cc54, 0x8551a663, 0x8717183a, 0x86d5720d, 0xa9e2d0a0, 0xa820ba97,
+        0xaa6604ce, 0xaba46ef9, 0xaeeb787c, 0xaf29124b, 0xad6fac12, 0xacadc625,
+        0xa7f18118, 0xa633eb2f, 0xa4755576, 0xa5b73f41, 0xa0f829c4, 0xa13a43f3,
+        0xa37cfdaa, 0xa2be979d, 0xb5c473d0, 0xb40619e7, 0xb640a7be, 0xb782cd89,
+        0xb2cddb0c, 0xb30fb13b, 0xb1490f62, 0xb08b6555, 0xbbd72268, 0xba15485f,
+        0xb853f606, 0xb9919c31, 0xbcde8ab4, 0xbd1ce083, 0xbf5a5eda, 0xbe9834ed,
+        0x0, 0xb8bc6765, 0xaa09c88b, 0x12b5afee, 0x8f629757, 0x37def032,
+        0x256b5fdc, 0x9dd738b9, 0xc5b428ef, 0x7d084f8a, 0x6fbde064, 0xd7018701,
+        0x4ad6bfb8, 0xf26ad8dd, 0xe0df7733, 0x58631056, 0x5019579f, 0xe8a530fa,
+        0xfa109f14, 0x42acf871, 0xdf7bc0c8, 0x67c7a7ad, 0x75720843, 0xcdce6f26,
+        0x95ad7f70, 0x2d111815, 0x3fa4b7fb, 0x8718d09e, 0x1acfe827, 0xa2738f42,
+        0xb0c620ac, 0x87a47c9, 0xa032af3e, 0x188ec85b, 0xa3b67b5, 0xb28700d0,
+        0x2f503869, 0x97ec5f0c, 0x8559f0e2, 0x3de59787, 0x658687d1, 0xdd3ae0b4,
+        0xcf8f4f5a, 0x7733283f, 0xeae41086, 0x525877e3, 0x40edd80d, 0xf851bf68,
+        0xf02bf8a1, 0x48979fc4, 0x5a22302a, 0xe29e574f, 0x7f496ff6, 0xc7f50893,
+        0xd540a77d, 0x6dfcc018, 0x359fd04e, 0x8d23b72b, 0x9f9618c5, 0x272a7fa0,
+        0xbafd4719, 0x241207c, 0x10f48f92, 0xa848e8f7, 0x9b14583d, 0x23a83f58,
+        0x311d90b6, 0x89a1f7d3, 0x1476cf6a, 0xaccaa80f, 0xbe7f07e1, 0x6c36084,
+        0x5ea070d2, 0xe61c17b7, 0xf4a9b859, 0x4c15df3c, 0xd1c2e785, 0x697e80e0,
+        0x7bcb2f0e, 0xc377486b, 0xcb0d0fa2, 0x73b168c7, 0x6104c729, 0xd9b8a04c,
+        0x446f98f5, 0xfcd3ff90, 0xee66507e, 0x56da371b, 0xeb9274d, 0xb6054028,
+        0xa4b0efc6, 0x1c0c88a3, 0x81dbb01a, 0x3967d77f, 0x2bd27891, 0x936e1ff4,
+        0x3b26f703, 0x839a9066, 0x912f3f88, 0x299358ed, 0xb4446054, 0xcf80731,
+        0x1e4da8df, 0xa6f1cfba, 0xfe92dfec, 0x462eb889, 0x549b1767, 0xec277002,
+        0x71f048bb, 0xc94c2fde, 0xdbf98030, 0x6345e755, 0x6b3fa09c, 0xd383c7f9,
+        0xc1366817, 0x798a0f72, 0xe45d37cb, 0x5ce150ae, 0x4e54ff40, 0xf6e89825,
+        0xae8b8873, 0x1637ef16, 0x48240f8, 0xbc3e279d, 0x21e91f24, 0x99557841,
+        0x8be0d7af, 0x335cb0ca, 0xed59b63b, 0x55e5d15e, 0x47507eb0, 0xffec19d5,
+        0x623b216c, 0xda874609, 0xc832e9e7, 0x708e8e82, 0x28ed9ed4, 0x9051f9b1,
+        0x82e4565f, 0x3a58313a, 0xa78f0983, 0x1f336ee6, 0xd86c108, 0xb53aa66d,
+        0xbd40e1a4, 0x5fc86c1, 0x1749292f, 0xaff54e4a, 0x322276f3, 0x8a9e1196,
+        0x982bbe78, 0x2097d91d, 0x78f4c94b, 0xc048ae2e, 0xd2fd01c0, 0x6a4166a5,
+        0xf7965e1c, 0x4f2a3979, 0x5d9f9697, 0xe523f1f2, 0x4d6b1905, 0xf5d77e60,
+        0xe762d18e, 0x5fdeb6eb, 0xc2098e52, 0x7ab5e937, 0x680046d9, 0xd0bc21bc,
+        0x88df31ea, 0x3063568f, 0x22d6f961, 0x9a6a9e04, 0x7bda6bd, 0xbf01c1d8,
+        0xadb46e36, 0x15080953, 0x1d724e9a, 0xa5ce29ff, 0xb77b8611, 0xfc7e174,
+        0x9210d9cd, 0x2aacbea8, 0x38191146, 0x80a57623, 0xd8c66675, 0x607a0110,
+        0x72cfaefe, 0xca73c99b, 0x57a4f122, 0xef189647, 0xfdad39a9, 0x45115ecc,
+        0x764dee06, 0xcef18963, 0xdc44268d, 0x64f841e8, 0xf92f7951, 0x41931e34,
+        0x5326b1da, 0xeb9ad6bf, 0xb3f9c6e9, 0xb45a18c, 0x19f00e62, 0xa14c6907,
+        0x3c9b51be, 0x842736db, 0x96929935, 0x2e2efe50, 0x2654b999, 0x9ee8defc,
+        0x8c5d7112, 0x34e11677, 0xa9362ece, 0x118a49ab, 0x33fe645, 0xbb838120,
+        0xe3e09176, 0x5b5cf613, 0x49e959fd, 0xf1553e98, 0x6c820621, 0xd43e6144,
+        0xc68bceaa, 0x7e37a9cf, 0xd67f4138, 0x6ec3265d, 0x7c7689b3, 0xc4caeed6,
+        0x591dd66f, 0xe1a1b10a, 0xf3141ee4, 0x4ba87981, 0x13cb69d7, 0xab770eb2,
+        0xb9c2a15c, 0x17ec639, 0x9ca9fe80, 0x241599e5, 0x36a0360b, 0x8e1c516e,
+        0x866616a7, 0x3eda71c2, 0x2c6fde2c, 0x94d3b949, 0x90481f0, 0xb1b8e695,
+        0xa30d497b, 0x1bb12e1e, 0x43d23e48, 0xfb6e592d, 0xe9dbf6c3, 0x516791a6,
+        0xccb0a91f, 0x740cce7a, 0x66b96194, 0xde0506f1
+    ]
+
+    crc_braid_loop: (initial: u32, start: usize, stop: usize, t: ptr [1792]u32) -> (value: u32) =
+        unchecked begin
+            p0: ptr u64 = ptr(start)
+            v0 := p0.val
+            p1: ptr u32 = ptr(start + 8)
+            mut c0 := initial ^ u32(v0 & 0xffffffff)
+            mut c1 := u32(v0 >> 32)
+            mut c2 := p1.val
+            mut p := start + 12
+            while p + 12 <= stop do
+                q0: ptr u64 = ptr(p)
+                w0 := q0.val
+                mut a := t.val[768 + usize(c0 & 255)]
+                a = a ^ t.val[512 + usize((c0 >> 8) & 255)]
+                a = a ^ t.val[256 + usize((c0 >> 16) & 255)]
+                a = a ^ t.val[usize(c0 >> 24)]
+                c0 = a ^ u32(w0 & 0xffffffff)
+                a = t.val[768 + usize(c1 & 255)]
+                a = a ^ t.val[512 + usize((c1 >> 8) & 255)]
+                a = a ^ t.val[256 + usize((c1 >> 16) & 255)]
+                a = a ^ t.val[usize(c1 >> 24)]
+                c1 = a ^ u32(w0 >> 32)
+                q1: ptr u32 = ptr(p + 8)
+                a = t.val[768 + usize(c2 & 255)]
+                a = a ^ t.val[512 + usize((c2 >> 8) & 255)]
+                a = a ^ t.val[256 + usize((c2 >> 16) & 255)]
+                a = a ^ t.val[usize(c2 >> 24)]
+                c2 = a ^ q1.val
+                p += 12
             end while
-            while at < stop do
-                a = a +% u32(bytes[at])
-                b = b +% a
+            c1 = c1 ^ t.val[1536 + usize(c0 & 255)] ^ t.val[1280 + usize((c0 >> 8) & 255)]
+                 ^ t.val[1024 + usize((c0 >> 16) & 255)] ^ crc_table[usize(c0 >> 24)]
+            c2 = c2 ^ t.val[1536 + usize(c1 & 255)] ^ t.val[1280 + usize((c1 >> 8) & 255)]
+                 ^ t.val[1024 + usize((c1 >> 16) & 255)] ^ crc_table[usize(c1 >> 24)]
+            value = t.val[1536 + usize(c2 & 255)] ^ t.val[1280 + usize((c2 >> 8) & 255)]
+                    ^ t.val[1024 + usize((c2 >> 16) & 255)] ^ crc_table[usize(c2 >> 24)]
+        end unchecked
+    end crc_braid_loop
+
+    crc_slice8: (initial: u32, bytes: []u8) -> (value: u32) =
+        mut crc := initial
+        mut at: usize = 0
+        if wide_loads and lenof bytes >= 12 then
+            groups := (lenof bytes / 12) * 12
+            start := usize(addr bytes[0])
+            crc = crc_braid_loop(crc, start, start + groups, addr crc_slice)
+            at = groups
+        end if
+        while at < lenof bytes do
+            crc = crc_byte(crc, bytes[at])
+            inc at
+        end while
+        value = crc
+    end crc_slice8
+
+    fixed if compiler.feature.crc32 then
+        crc_update: (initial: u32, bytes: []u8) -> (value: u32) =
+            mut crc := initial
+            mut at: usize = 0
+            unchecked begin
+                while lenof bytes - at >= 64 do
+                    crc = assembler.block("""
+                        ldp x2, x3, [{p}]
+                        crc32x w0, w0, x2
+                        crc32x w0, w0, x3
+                        ldp x2, x3, [{p}, #16]
+                        crc32x w0, w0, x2
+                        crc32x w0, w0, x3
+                        ldp x2, x3, [{p}, #32]
+                        crc32x w0, w0, x2
+                        crc32x w0, w0, x3
+                        ldp x2, x3, [{p}, #48]
+                        crc32x w0, w0, x2
+                        crc32x w0, w0, x3
+                        """, inout c: u32 at x0 = crc,
+                                          in p: usize at x1 = usize(addr bytes[at]),
+                                          out _ at x2, out _ at x3)
+                    at += 64
+                end while
+                while lenof bytes - at >= 8 do
+                    crc = assembler.block("""
+                        ldr x2, [{p}]
+                        crc32x w0, w0, x2
+                        """, inout c: u32 at x0 = crc,
+                                          in p: usize at x1 = usize(addr bytes[at]),
+                                          out _ at x2)
+                    at += 8
+                end while
+            end unchecked
+            while at < lenof bytes do
+                crc = crc_byte(crc, bytes[at])
                 inc at
             end while
-            a = a % 65521
-            b = b % 65521
-        end while
-        c.a = a
-        c.b = b
+            value = crc
+        end crc_update
+    elsif compiler.feature.pclmulqdq and compiler.feature.avx then
+        -- Intel PCLMULQDQ reflected CRC-32 folding constants (poly 0xedb88320).
+        crc_k12: [2]u64 = [0x154442bd4, 0x1c6e41596]
+        crc_k34: [2]u64 = [0x1751997d0, 0x0ccaa009e]
+        crc_k46: [2]u64 = [0x0ccaa009e, 0x163cd6124]
+        crc_barrett: [2]u64 = [0x1f7011641, 0x1db710641]
+        crc_mask32: [2]u64 = [0xffffffff, 0]
+
+        crc_update: (initial: u32, bytes: []u8) -> (value: u32) =
+            if lenof bytes < 64 then
+                value = crc_slice8(initial, bytes)
+                return
+            end if
+            mut state: [8]u64 = zeroed
+            mut at: usize = 64
+            unchecked begin
+                assembler.block("""
+                    vmovdqu 0({p}), %xmm0
+                    vmovd {c}, %xmm5
+                    vpxor %xmm5, %xmm0, %xmm0
+                    vmovdqu 16({p}), %xmm1
+                    vmovdqu 32({p}), %xmm2
+                    vmovdqu 48({p}), %xmm3
+                    vmovdqu %xmm0, 0({s})
+                    vmovdqu %xmm1, 16({s})
+                    vmovdqu %xmm2, 32({s})
+                    vmovdqu %xmm3, 48({s})
+                    """, in c: u32 at rax = initial,
+                                in p: usize at rcx = usize(addr bytes[0]),
+                                in s: usize at rdx = usize(addr state[0]),
+                                out _ at xmm0, out _ at xmm1, out _ at xmm2,
+                                out _ at xmm3, out _ at xmm5)
+                while lenof bytes - at >= 256 do
+                    assembler.block("""
+                        vmovdqu 0({s}), %xmm0
+                        vmovdqu 16({s}), %xmm1
+                        vmovdqu 32({s}), %xmm2
+                        vmovdqu 48({s}), %xmm3
+                        vmovdqu 0({k}), %xmm4
+                        vpclmulqdq $0x00, %xmm4, %xmm0, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm0, %xmm0
+                        vpxor %xmm5, %xmm0, %xmm0
+                        vpxor 0({p}), %xmm0, %xmm0
+                        vpclmulqdq $0x00, %xmm4, %xmm1, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm1, %xmm1
+                        vpxor %xmm5, %xmm1, %xmm1
+                        vpxor 16({p}), %xmm1, %xmm1
+                        vpclmulqdq $0x00, %xmm4, %xmm2, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm2, %xmm2
+                        vpxor %xmm5, %xmm2, %xmm2
+                        vpxor 32({p}), %xmm2, %xmm2
+                        vpclmulqdq $0x00, %xmm4, %xmm3, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm3, %xmm3
+                        vpxor %xmm5, %xmm3, %xmm3
+                        vpxor 48({p}), %xmm3, %xmm3
+                        vpclmulqdq $0x00, %xmm4, %xmm0, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm0, %xmm0
+                        vpxor %xmm5, %xmm0, %xmm0
+                        vpxor 64({p}), %xmm0, %xmm0
+                        vpclmulqdq $0x00, %xmm4, %xmm1, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm1, %xmm1
+                        vpxor %xmm5, %xmm1, %xmm1
+                        vpxor 80({p}), %xmm1, %xmm1
+                        vpclmulqdq $0x00, %xmm4, %xmm2, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm2, %xmm2
+                        vpxor %xmm5, %xmm2, %xmm2
+                        vpxor 96({p}), %xmm2, %xmm2
+                        vpclmulqdq $0x00, %xmm4, %xmm3, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm3, %xmm3
+                        vpxor %xmm5, %xmm3, %xmm3
+                        vpxor 112({p}), %xmm3, %xmm3
+                        vpclmulqdq $0x00, %xmm4, %xmm0, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm0, %xmm0
+                        vpxor %xmm5, %xmm0, %xmm0
+                        vpxor 128({p}), %xmm0, %xmm0
+                        vpclmulqdq $0x00, %xmm4, %xmm1, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm1, %xmm1
+                        vpxor %xmm5, %xmm1, %xmm1
+                        vpxor 144({p}), %xmm1, %xmm1
+                        vpclmulqdq $0x00, %xmm4, %xmm2, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm2, %xmm2
+                        vpxor %xmm5, %xmm2, %xmm2
+                        vpxor 160({p}), %xmm2, %xmm2
+                        vpclmulqdq $0x00, %xmm4, %xmm3, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm3, %xmm3
+                        vpxor %xmm5, %xmm3, %xmm3
+                        vpxor 176({p}), %xmm3, %xmm3
+                        vpclmulqdq $0x00, %xmm4, %xmm0, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm0, %xmm0
+                        vpxor %xmm5, %xmm0, %xmm0
+                        vpxor 192({p}), %xmm0, %xmm0
+                        vpclmulqdq $0x00, %xmm4, %xmm1, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm1, %xmm1
+                        vpxor %xmm5, %xmm1, %xmm1
+                        vpxor 208({p}), %xmm1, %xmm1
+                        vpclmulqdq $0x00, %xmm4, %xmm2, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm2, %xmm2
+                        vpxor %xmm5, %xmm2, %xmm2
+                        vpxor 224({p}), %xmm2, %xmm2
+                        vpclmulqdq $0x00, %xmm4, %xmm3, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm3, %xmm3
+                        vpxor %xmm5, %xmm3, %xmm3
+                        vpxor 240({p}), %xmm3, %xmm3
+                        vmovdqu %xmm0, 0({s})
+                        vmovdqu %xmm1, 16({s})
+                        vmovdqu %xmm2, 32({s})
+                        vmovdqu %xmm3, 48({s})
+                        """, in p: usize at rcx = usize(addr bytes[at]),
+                                    in s: usize at rdx = usize(addr state[0]),
+                                    in k: usize at rax = usize(addr crc_k12[0]),
+                                    out _ at xmm0, out _ at xmm1, out _ at xmm2,
+                                    out _ at xmm3, out _ at xmm4, out _ at xmm5)
+                    at += 256
+                end while
+                while lenof bytes - at >= 64 do
+                    assembler.block("""
+                        vmovdqu 0({s}), %xmm0
+                        vmovdqu 16({s}), %xmm1
+                        vmovdqu 32({s}), %xmm2
+                        vmovdqu 48({s}), %xmm3
+                        vmovdqu 0({k}), %xmm4
+                        vpclmulqdq $0x00, %xmm4, %xmm0, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm0, %xmm0
+                        vpxor %xmm5, %xmm0, %xmm0
+                        vpxor 0({p}), %xmm0, %xmm0
+                        vpclmulqdq $0x00, %xmm4, %xmm1, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm1, %xmm1
+                        vpxor %xmm5, %xmm1, %xmm1
+                        vpxor 16({p}), %xmm1, %xmm1
+                        vpclmulqdq $0x00, %xmm4, %xmm2, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm2, %xmm2
+                        vpxor %xmm5, %xmm2, %xmm2
+                        vpxor 32({p}), %xmm2, %xmm2
+                        vpclmulqdq $0x00, %xmm4, %xmm3, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm3, %xmm3
+                        vpxor %xmm5, %xmm3, %xmm3
+                        vpxor 48({p}), %xmm3, %xmm3
+                        vmovdqu %xmm0, 0({s})
+                        vmovdqu %xmm1, 16({s})
+                        vmovdqu %xmm2, 32({s})
+                        vmovdqu %xmm3, 48({s})
+                        """, in p: usize at rcx = usize(addr bytes[at]),
+                                    in s: usize at rdx = usize(addr state[0]),
+                                    in k: usize at rax = usize(addr crc_k12[0]),
+                                    out _ at xmm0, out _ at xmm1, out _ at xmm2,
+                                    out _ at xmm3, out _ at xmm4, out _ at xmm5)
+                    at += 64
+                end while
+                -- Fold 4 -> 1 XMM into state[0..1].
+                assembler.block("""
+                    vmovdqu 0({s}), %xmm0
+                    vmovdqu 16({s}), %xmm1
+                    vmovdqu 32({s}), %xmm2
+                    vmovdqu 48({s}), %xmm3
+                    vmovdqu 0({k}), %xmm4
+                    vpclmulqdq $0x00, %xmm4, %xmm0, %xmm5
+                    vpclmulqdq $0x11, %xmm4, %xmm0, %xmm0
+                    vpxor %xmm5, %xmm0, %xmm0
+                    vpxor %xmm1, %xmm0, %xmm0
+                    vpclmulqdq $0x00, %xmm4, %xmm0, %xmm5
+                    vpclmulqdq $0x11, %xmm4, %xmm0, %xmm0
+                    vpxor %xmm5, %xmm0, %xmm0
+                    vpxor %xmm2, %xmm0, %xmm0
+                    vpclmulqdq $0x00, %xmm4, %xmm0, %xmm5
+                    vpclmulqdq $0x11, %xmm4, %xmm0, %xmm0
+                    vpxor %xmm5, %xmm0, %xmm0
+                    vpxor %xmm3, %xmm0, %xmm0
+                    vmovdqu %xmm0, 0({s})
+                    """, in s: usize at rdx = usize(addr state[0]),
+                                in k: usize at rax = usize(addr crc_k34[0]),
+                                out _ at xmm0, out _ at xmm1, out _ at xmm2,
+                                out _ at xmm3, out _ at xmm4, out _ at xmm5)
+                while lenof bytes - at >= 16 do
+                    assembler.block("""
+                        vmovdqu 0({s}), %xmm0
+                        vmovdqu 0({k}), %xmm4
+                        vpclmulqdq $0x00, %xmm4, %xmm0, %xmm5
+                        vpclmulqdq $0x11, %xmm4, %xmm0, %xmm0
+                        vpxor %xmm5, %xmm0, %xmm0
+                        vpxor 0({p}), %xmm0, %xmm0
+                        vmovdqu %xmm0, 0({s})
+                        """, in p: usize at rcx = usize(addr bytes[at]),
+                                    in s: usize at rdx = usize(addr state[0]),
+                                    in k: usize at rax = usize(addr crc_k34[0]),
+                                    out _ at xmm0, out _ at xmm4, out _ at xmm5)
+                    at += 16
+                end while
+                -- Fold 128 -> 64 -> 32 via Barrett reduction.
+                crc: u32 = assembler.block("""
+                    vmovdqu 0({s}), %xmm0
+                    vmovdqu 0({k46}), %xmm4
+                    vmovdqu 0({mask}), %xmm3
+                    vpsrldq $8, %xmm0, %xmm1
+                    vpclmulqdq $0x00, %xmm4, %xmm0, %xmm0
+                    vpxor %xmm1, %xmm0, %xmm0
+                    vpsrldq $4, %xmm0, %xmm1
+                    vpand %xmm3, %xmm0, %xmm0
+                    vpclmulqdq $0x10, %xmm4, %xmm0, %xmm0
+                    vpxor %xmm1, %xmm0, %xmm0
+                    vmovdqu 0({barrett}), %xmm4
+                    vpand %xmm3, %xmm0, %xmm1
+                    vpclmulqdq $0x00, %xmm4, %xmm1, %xmm1
+                    vpand %xmm3, %xmm1, %xmm1
+                    vpclmulqdq $0x10, %xmm4, %xmm1, %xmm1
+                    vpxor %xmm1, %xmm0, %xmm0
+                    vpextrd $1, %xmm0, {out_crc}
+                    """, in s: usize at rdx = usize(addr state[0]),
+                                           in k46: usize at rax = usize(addr crc_k46[0]),
+                                           in barrett: usize at rcx = usize(addr crc_barrett[0]),
+                                           in mask: usize at rsi = usize(addr crc_mask32[0]),
+                                           out out_crc: u32 at rdi,
+                                           out _ at xmm0, out _ at xmm1, out _ at xmm3, out _ at xmm4)
+                value = crc_slice8(crc, bytes[at..<lenof bytes])
+            end unchecked
+        end crc_update
+    else
+        crc_update: (initial: u32, bytes: []u8) -> (value: u32) =
+            value = crc_slice8(initial, bytes)
+        end crc_update
     end if
-end update
+end if
+
+fixed if compiler.os == freestanding then
+    update: (inout c: digest, form: format, bytes: []u8) -> none =
+        mut at: usize = 0
+        if form == gzip then
+            mut crc := c.crc
+            for byte in bytes do crc = crc_byte(crc, byte) end for
+            c.crc = crc
+            c.size = c.size +% u32((lenof bytes) & 0xffffffff)
+        elsif form == zlib then
+            -- 5552 bytes keep both sums below 2^32 even for all 255.
+            mut a := c.a
+            mut b := c.b
+            while at < lenof bytes do
+                mut n := lenof bytes - at
+                if n > 5552 then n = 5552 end if
+                stop := at + n
+                while stop - at >= 4 do
+                    x := u32(bytes[at])
+                    y := u32(bytes[at + 1])
+                    z := u32(bytes[at + 2])
+                    t := u32(bytes[at + 3])
+                    b = b +% (a *% 4) +% (x *% 4) +% (y *% 3) +% (z *% 2) +% t
+                    a = a +% x +% y +% z +% t
+                    at += 4
+                end while
+                while at < stop do
+                    a = a +% u32(bytes[at])
+                    b = b +% a
+                    inc at
+                end while
+                a = a % 65521
+                b = b % 65521
+            end while
+            c.a = a
+            c.b = b
+        end if
+    end update
+else
+    update: (inout c: digest, form: format, bytes: []u8) -> none =
+        mut at: usize = 0
+        if form == gzip then
+            c.crc = crc_update(c.crc, bytes)
+            c.size = c.size +% u32((lenof bytes) & 0xffffffff)
+        elsif form == zlib then
+            -- 5552 bytes keep both sums below 2^32 even for all 255.
+            mut a := c.a
+            mut b := c.b
+            while at < lenof bytes do
+                mut n := lenof bytes - at
+                if n > 5552 then n = 5552 end if
+                stop := at + n
+                if wide_loads then
+                    -- Sixteen little-endian words. Separate even and odd bytes into
+                    -- four 16-bit lanes. Each lane holds at most 4080, its preceding
+                    -- partial sums at most 30600. Weight those sums by eight, then
+                    -- each byte by its remaining positions within one word.
+                    while stop - at >= 128 do
+                        mut even: u64 = 0
+                        mut odd: u64 = 0
+                        mut prefixes: u64 = 0
+                        unchecked begin
+                            -- Both targets support unaligned loads. The block check
+                            -- covers all sixteen words, including the last byte.
+                            for j in usize(0)..<16 do
+                                view: ptr u64 = ptr(usize(addr bytes[at + j * 8]))
+                                v := view.val
+                                prefixes = prefixes +% even +% odd
+                                even = even +% (v & 0x00ff00ff00ff00ff)
+                                odd = odd +% ((v >> 8) & 0x00ff00ff00ff00ff)
+                            end for
+                        end unchecked
+                        -- The four prefix lanes total up to 244800. Sum them
+                        -- separately, since the total need not fit one lane.
+                        pairs := (prefixes & 0x0000ffff0000ffff) +% ((prefixes >> 16) & 0x0000ffff0000ffff)
+                        prior := u32(pairs & 0xffffffff) +% u32(pairs >> 32)
+                        both := even +% odd
+                        total := u32((both *% 0x0001000100010001) >> 48)
+                        -- Weights 4,3,2,1 would overflow for both lanes
+                        -- combined. Each half separately fits (40800).
+                        weights: u64 = 0x0004000300020001
+                        halves := u32((even *% weights) >> 48) +% u32((odd *% weights) >> 48)
+                        weighted := halves *% 2 -% u32((odd *% 0x0001000100010001) >> 48)
+                        b = b +% a *% 128 +% prior *% 8 +% weighted
+                        a = a +% total
+                        at += 128
+                    end while
+                end if
+                while stop - at >= 4 do
+                    x := u32(bytes[at])
+                    y := u32(bytes[at + 1])
+                    z := u32(bytes[at + 2])
+                    t := u32(bytes[at + 3])
+                    b = b +% (a *% 4) +% (x *% 4) +% (y *% 3) +% (z *% 2) +% t
+                    a = a +% x +% y +% z +% t
+                    at += 4
+                end while
+                while at < stop do
+                    a = a +% u32(bytes[at])
+                    b = b +% a
+                    inc at
+                end while
+                a = a % 65521
+                b = b % 65521
+            end while
+            c.a = a
+            c.b = b
+        end if
+    end update
+end if
 
 -- RFC 1951 section 3.2.5. Each group after the first eight lengths
 -- has four codes, each covering twice as many lengths as before.

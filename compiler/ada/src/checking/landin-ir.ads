@@ -310,6 +310,17 @@ package Landin.IR is
       --  unit has the instruction at that width, so every backend that
       --  meets one selects that instruction.
       Square_Root,
+      --  D7981: `compiler.widen_half` and `compiler.narrow_half`, IEEE 754's
+      --  conversions between binary16 and a wider float, the binary16 held
+      --  as the `u16` of its bits.  A `u16` operand with an `f32` result
+      --  widens, exactly; an `f32` or `f64` operand with a `u16` result
+      --  narrows, rounding to nearest even and giving an infinity for a
+      --  finite value too large.  A NaN keeps its sign and the leading bits
+      --  of its payload and is quieted, as the instruction does.  It cannot
+      --  trap.  Checking admits it only on a target whose unit has the
+      --  instruction for that pair at that level, so every backend that
+      --  meets one selects that instruction.
+      Half_Conversion,
       --  [1890]/D162: ordinary arithmetic also admits floats; the remainder,
       --  wrapping, shift and bitwise subset remains integer-only.
       Multiply,
@@ -452,7 +463,7 @@ package Landin.IR is
 
    subtype Measurement_Kind is Opcode range Measure_Size .. Measure_Offset;
 
-   subtype Unary_Kind is Opcode range Negation .. Square_Root;
+   subtype Unary_Kind is Opcode range Negation .. Half_Conversion;
 
    subtype Numeric_Kind is Opcode range Multiply .. Bitwise_Or;
 

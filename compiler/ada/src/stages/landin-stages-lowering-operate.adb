@@ -221,9 +221,13 @@ is
      with Pre => Has_High_Product (Facts);
 
    function Product (A, B : Word) return Pair is
+      --  D7901: the high word is one high multiply.  The low word is
+      --  made after it, so that x86-64 takes the low half that multiply
+      --  leaves (D5340, D7883).
+      Hi : constant Word := Binary (IR.Multiply_High, A, B);
       Lo : constant Word := Times (A, B);
    begin
-      return (Lo, Binary (IR.Multiply_High, A, B));
+      return (Lo, Hi);
    end Product;
 
    --  The signedness word D7901's routines take.

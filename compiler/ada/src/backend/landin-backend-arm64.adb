@@ -7887,6 +7887,33 @@ package body Landin.Backend.Arm64 is
                   --  D3195: the float unit's square root, IEEE 754's.
                   Emit ("fsqrt " & FP_Target & ", " & FP_Operand (1, "16"));
                   FP_Finish;
+               when Landin.IR.Half_Conversion =>
+                  --  D7981: the float unit's `fcvt` between a half register
+                  --  and a single or double one.  The binary16's bits cross
+                  --  between the banks in v17's low half, which only a
+                  --  call's transport otherwise writes; `fcvt` clears the
+                  --  rest of the register it writes, so the bits read back
+                  --  are zero-extended.
+                  if Kind (Value) in Landin.Types.Float_Name then
+                     declare
+                        Bits : constant String := Read (Operand (1));
+                     begin
+                        Emit ("fmov s17, w"
+                              & Bits (Bits'First + 1 .. Bits'Last));
+                        Emit ("fcvt " & FP_Target & ", h17");
+                     end;
+                     FP_Finish;
+                  else
+                     declare
+                        Source : constant String := FP_Operand (1, "16");
+                        Into : constant String := Target (Value);
+                     begin
+                        Emit ("fcvt h17, " & Source);
+                        Emit ("fmov w" & Into (Into'First + 1 .. Into'Last)
+                              & ", s17");
+                        Deliver (Value, Into, Extended => True);
+                     end;
+                  end if;
                when Landin.IR.Fused_Multiply_Add =>
                   --  D5140: the float unit's x * y + z, rounded once.  An
                   --  operand held in no float register is loaded into d16,
@@ -9715,6 +9742,7 @@ package body Landin.Backend.Arm64 is
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
                         | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                        | Landin.IR.Half_Conversion
                         | Landin.IR.Fused_Multiply_Add
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address

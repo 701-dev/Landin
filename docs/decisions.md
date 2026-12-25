@@ -53,6 +53,7 @@ kernel has.
 | [D7659](decisions/D7659.md) | Wide integers use the ordinary integer rules and internal calls |
 | [D7679](decisions/D7679.md) | Reduced precision is a storage choice |
 | [D7759](decisions/D7759.md) | A fixed scale is a library type parameter |
+| [D7982](decisions/D7982.md) | A widened NaN is the float unit's where it converts |
 
 ## OPERATORS, CONVERSIONS AND TRAPS
 
@@ -1212,6 +1213,10 @@ contract an optimization has to keep.
 | [D7277](decisions/D7277.md) | Scalar loop state in a result or an inout record |
 | [D7579](decisions/D7579.md) | Cryptographic instructions require explicit CPU levels |
 | [D7859](decisions/D7859.md) | Firmware images are compared with C built by the lanes' own GCC, each side less its own startup, by QEMU's instruction count |
+| [D7881](decisions/D7881.md) | x86-64 reuses a high product's low half only for operands in registers |
+| [D7882](decisions/D7882.md) | A zero factor or mask is the result, and a full mask keeps its operand |
+| [D7883](decisions/D7883.md) | A 128-bit product's low word is one multiply, and a wide shift by a constant moves words |
+| [D7981](decisions/D7981.md) | `compiler.widen_half` and `compiler.narrow_half` are the float unit's binary16 conversions |
 | [D7901](decisions/D7901.md) | A program's 128-bit quotients call a shared routine per signedness, and 32-bit targets share the product too |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
@@ -1885,3 +1890,6 @@ because writing the text layer is what forced them.
 | [D7197](decisions/D7197.md) | The cryptography's timing is judged against a declared plan on two hosts, and counted exactly on the boards |
 | [D7297](decisions/D7297.md) | Crypto routines clear their frames on ordinary return |
 | [D7418](decisions/D7418.md) | TLS streams continue to prefer ChaCha20-Poly1305 |
+| [D7884](decisions/D7884.md) | CBOR widens half and single floats on bits, keeping NaN payloads |
+| [D7885](decisions/D7885.md) | The library keeps its two-word products, scalar tails and found flags |
+| [D7961](decisions/D7961.md) | `strings/regex` ranks literal bytes, masks 1-bit case folds, and prefilters suffixes |

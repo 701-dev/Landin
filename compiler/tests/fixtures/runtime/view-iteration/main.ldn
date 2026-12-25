@@ -1,0 +1,178 @@
+import core/view
+
+exercise: () -> (ok: bool) ! view.invalid =
+    ok = false
+    mut data: [12]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    shape: [2]usize = [3, 4]
+    steps: [2]isize = [4, 1]
+    matrix := try view.over(data[0..<12], 0, shape, steps)
+
+    -- Cropped contiguous rows: both as_slice and next agree with view.get.
+    corner: [2]usize = [1, 1]
+    box: [2]usize = [2, 3]
+    cropped := try view.crop(matrix, corner, box)
+    mut crop_rows := view.rows(cropped)
+    for i in usize(0)..<2 do
+        mut line := try view.next_row(crop_rows)
+        return when not view.is_contiguous(line)
+        slice := try view.as_slice(line)
+        return when lenof slice <> 3
+        for j in usize(0)..<3 do
+            point: [2]usize = [i, j]
+            return when slice[j] <> try view.get(cropped, point)
+        end for
+        mut col: usize = 0
+        mut x: u8 = 0
+        while view.next(line, x) do
+            point: [2]usize = [i, col]
+            return when x <> try view.get(cropped, point)
+            inc col
+        end while
+        return when col <> 3
+        return when view.next(line, x)
+    end for
+    origin: [2]usize = [0, 0]
+    mut exhausted := false
+    _ = view.next_row(crop_rows) else begin
+        exhausted = true
+        try view.axis_cursor(cropped, origin, 1)
+    end
+    return when not exhausted
+
+    -- Reversed negative-stride view: non-contiguous forward, reverse-contiguous,
+    -- and incremental next matches get.
+    back: [2]isize = [-4, -1]
+    rev := try view.over(data[0..<12], 11, shape, back)
+    mut rev_rows := view.rows(rev)
+    for i in usize(0)..<3 do
+        mut line := try view.next_row(rev_rows)
+        return when view.is_contiguous(line)
+        return when not view.is_reversed_contiguous(line)
+        rslice := try view.as_reversed_slice(line)
+        return when lenof rslice <> 4
+        for j in usize(0)..<4 do
+            point: [2]usize = [i, j]
+            return when rslice[3 - j] <> try view.get(rev, point)
+        end for
+        mut non_contig := false
+        _ = view.as_slice(line) else begin
+            non_contig = true
+            data[0..<0]
+        end
+        return when not non_contig
+        mut col: usize = 0
+        mut x: u8 = 0
+        while view.next(line, x) do
+            point: [2]usize = [i, col]
+            return when x <> try view.get(rev, point)
+            inc col
+        end while
+        return when col <> 4
+    end for
+
+    -- Transposed copy into writable view via put, as_writable_slice and next_at.
+    mut out: [12]u8 = zeroed
+    turned := try view.transpose(matrix, 0, 1)
+    tshape: [2]usize = [4, 3]
+    tsteps: [2]isize = [3, 1]
+    into := try view.writable_over(out[0..<12], 0, tshape, tsteps)
+    mut src_rows := view.rows(turned)
+    mut dst_rows := view.writable_rows(into)
+    for i in usize(0)..<4 do
+        mut src := try view.next_row(src_rows)
+        mut dst := try view.next_writable_row(dst_rows)
+        return when not view.is_writable_contiguous(dst)
+        if i % 2 == 0 then
+            row := try view.as_writable_slice(dst)
+            for j in usize(0)..<lenof row do
+                mut x: u8 = 0
+                return when not view.next(src, x)
+                row[j] = x
+            end for
+        else
+            mut x: u8 = 0
+            while view.next(src, x) do
+                return when not view.put(dst, x)
+            end while
+            return when view.put(dst, 0)
+        end if
+    end for
+    for i in usize(0)..<4 do
+        for j in usize(0)..<3 do
+            point: [2]usize = [i, j]
+            return when out[i * 3 + j] <> try view.get(turned, point)
+        end for
+    end for
+
+    -- Rank-3 axis_cursor and writable_axis_cursor with next_at.
+    cube_shape: [3]usize = [2, 2, 3]
+    cube_steps: [3]isize = [6, 3, 1]
+    wcube := try view.writable_over(out[0..<12], 0, cube_shape, cube_steps)
+    cube_start: [3]usize = [1, 0, 1]
+    mut wline := try view.writable_axis_cursor(wcube, cube_start, 2)
+    for k in usize(0)..<2 do
+        slot := try view.next_at(wline)
+        slot.val = u8(50 + k)
+    end for
+    return when out[7] <> 50 or out[8] <> 51
+    mut at_done := false
+    _ = view.next_at(wline) else begin
+        at_done = true
+        addr out[0]
+    end
+    return when not at_done
+
+    -- Empty view with one-past base and huge stride does not trap.
+    largest: usize = (0 -% 1) >> 1
+    huge: [2]isize = [isize(largest), 1]
+    empty_cols: [2]usize = [4, 0]
+    nothing := try view.over(data[0..<12], 12, empty_cols, huge)
+    mut empty_rows := view.rows(nothing)
+    for i in usize(0)..<4 do
+        _ = i
+        mut line := try view.next_row(empty_rows)
+        return when not view.is_contiguous(line)
+        empty_slice := try view.as_slice(line)
+        return when lenof empty_slice <> 0
+        mut x: u8 = 0
+        return when view.next(line, x)
+    end for
+
+    -- Broadcast (zero stride) cursor repeats the element.
+    bcast_steps: [2]isize = [0, 0]
+    bcast_shape: [2]usize = [2, 3]
+    bcast := try view.over(data[0..<12], 5, bcast_shape, bcast_steps)
+    bcast_start: [2]usize = [1, 0]
+    mut brow := try view.axis_cursor(bcast, bcast_start, 1)
+    mut count: usize = 0
+    mut val: u8 = 0
+    while view.next(brow, val) do
+        return when val <> 5
+        inc count
+    end while
+    return when count <> 3
+
+    -- Reference-bearing elements (`ptr i32`) work with next_item and put.
+    a: i32 = 11
+    b: i32 = 22
+    mut ptrs: [2]ptr i32 = [addr a, addr b]
+    p_shape: [1]usize = [2]
+    p_steps: [1]isize = [1]
+    p_start: [1]usize = [0]
+    p_read := try view.over(ptrs[0..<2], 0, p_shape, p_steps)
+    mut p_cur := try view.axis_cursor(p_read, p_start, 0)
+    p_first := try view.next_item(p_cur)
+    return when p_first.val <> 11
+    p_second := try view.next_item(p_cur)
+    return when p_second.val <> 22
+    p_write := try view.writable_over(ptrs[0..<2], 0, p_shape, p_steps)
+    mut p_wcur := try view.writable_axis_cursor(p_write, p_start, 0)
+    return when not view.put(p_wcur, addr b)
+    return when not view.put(p_wcur, addr a)
+    ok = ptrs[0].val == 22 and ptrs[1].val == 11
+end exercise
+
+public main: () -> (code: i32) =
+    ok := exercise() else false
+    if ok then code = 42 else code = 1 end if
+end main

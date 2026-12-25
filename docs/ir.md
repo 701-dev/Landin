@@ -907,6 +907,18 @@ low word in `%rax` for a wrapping product of the same registers.
 No step of the four products can overflow, so their sums and
 products are marked proved and go with the demand once nothing else reads
 them; the 32-bit targets keep the products, which is how they multiply.
+A `u128` or `i128` product is lowered to the same four products for its
+high word and to one wrapping `u64` product of the two low words for its
+low word, made after the high one so that x86-64 takes the low half its
+`mul` left (D7883). On x86-64 that reuse compares only operands held in
+general registers, never a constant such as the zero upper word of a
+widened `u64` (D7881).
+Integer identities fold what the wide words leave: a product by zero and
+`x & 0` are zero, `x & m` with every bit of its type set is x (D7882), a
+comparison already known is the number 0 or 1 when converted to an
+integer, and a shift by a constant at or beyond the width is zero, as
+[0320] says (D7883). A wide shift by a written amount thus moves whole
+words and shifts each by a constant.
 On the same three targets, once forwarding has given a load through an
 address slot the address itself, a load of a `u64` or `u32` through the
 address of a whole `f64` or `f32` slot, or of a float through that of an

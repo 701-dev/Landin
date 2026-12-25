@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: [0320] a u128 and an i128 shifted both ways by 128, 129 and amounts with a nonzero upper word give zero, written as constants that D7883 folds and read from storage at each edge
+program: main.ldn
+status: 42
+constructs: 0150, 0320
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64

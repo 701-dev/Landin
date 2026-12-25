@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: a u128 product of a widened u64 word and a constant with a zero or a nonzero upper word, wrapping and checked, keeps a nonzero immediate beside the high multiply and compiles at every profile (D7881, D7882)
+program: main.ldn
+status: 42
+constructs: 0150, 0290, 0300
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64

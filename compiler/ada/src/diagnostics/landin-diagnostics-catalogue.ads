@@ -349,6 +349,9 @@ package Landin.Diagnostics.Catalogue is
       --  D5140: `compiler.fused_multiply_add` on a target and level whose
       --  float unit has no fused multiply-add of the operands' width.
       Fused_Multiply_Add_Unavailable,
+      --  D7981: `compiler.widen_half` or `compiler.narrow_half` on a
+      --  target and level whose float unit has no instruction for the pair.
+      Half_Conversion_Unavailable,
       Test_Shape,
       --  D6369-D6374: a project's `landin.package` files, the packages
       --  their `needs` lines reach, and the imports between them.
@@ -1573,6 +1576,14 @@ package Landin.Diagnostics.Catalogue is
          Rule => +("D5140: compiler.fused_multiply_add of a width the"
                    & " target's float unit has no fused multiply-add for"
                    & " at the level")),
+      Half_Conversion_Unavailable =>
+        (Code => "L0710", Level => Error, State => Live,
+         Source => True, Bytes => True,
+         Least => 0, Most => 0, Notes => 1, Route => False,
+         Fixes => No_Fix, Shown_By => Negative_Fixture,
+         Rule => +("D7981: compiler.widen_half or compiler.narrow_half of"
+                   & " a pair the target's float unit has no conversion"
+                   & " instruction for at the level")),
       --  `refine test` reads a test file's routines before compiling it.
       Test_Shape =>
         (Code => "L0701", Level => Error, State => Live,
