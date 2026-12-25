@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "image_sha256": "fb7769f1b7143f59f4126bf9e56eab587dfa90916fb191c79721c7fc73d4c5e3",
+  "image_sha256": "466ae8cc1b5934d105b8ad57d76e12d8e03293cc6723925f03507070e95ee471",
   "image_name": "board.elf",
   "amoadd": [
     {
@@ -34,7 +34,7 @@
       "held_by_fifo": 32,
       "restarts": 3,
       "dma_completions": 2,
-      "timer_events": 1611,
+      "timer_events": 1642,
       "echoed": 11202,
       "sent": 11572
     },
@@ -62,7 +62,7 @@
     "reports": 7,
     "trans_count": 1094
   },
-  "uart_sha256": "6fbdb4b98aff5d8ba71b67184677748d409eb630c3763e391a6d0d6ff993c00f",
+  "uart_sha256": "4dddf230bcbaa8dd355360f5b9e816eb4642e0e728696228054d6ebbcfe1f8c7",
   "mode": "ram",
   "warm_load": {
     "board": "rp2350_hazard3",
@@ -84,7 +84,7 @@
         "abstractcs": 33554433,
         "archsel_status": 3,
         "dmcontrol": 1,
-        "dmstatus": 4195234,
+        "dmstatus": 4391842,
         "mhartid": 0,
         "psm_done": 33554431,
         "psm_frce_off": 0,
@@ -94,13 +94,13 @@
       "rom_reset": false,
       "timer0_debug_pause": 2
     },
-    "elf_sha256": "fb7769f1b7143f59f4126bf9e56eab587dfa90916fb191c79721c7fc73d4c5e3",
+    "elf_sha256": "466ae8cc1b5934d105b8ad57d76e12d8e03293cc6723925f03507070e95ee471",
     "entry": 536870912,
     "flash_written": false,
     "format_version": 1,
     "helper_source_sha256": "fc2f5b5081e7f4778195e621b04081bd05ac04dee304934a44bab3475aff0880",
     "mode": "warm",
-    "previous_pc": 536871910,
+    "previous_pc": 268436672,
     "segments": [
       {
         "address": 536870912,
@@ -109,18 +109,18 @@
       },
       {
         "address": 536871696,
-        "bytes": 15452,
-        "sha256": "5a22549ff164e60b6276c2fcf2af374f9012dcbaa515cebe96e033119831a742"
+        "bytes": 15356,
+        "sha256": "22604c4a411593845fd2faa79ed8e63507dd66f59ce511d9cb5e8a572cd618aa"
       }
     ],
     "stack": 537403392,
     "status": "passed",
     "vector": 536871424
   },
-  "seconds": 11.958,
+  "seconds": 12.096,
   "kernel_usb": {
-    "since": 1797720112.124577,
-    "until": 1797720124.0618386,
+    "since": 1798158517.9711158,
+    "until": 1798158530.0490627,
     "lines": [],
     "status": "captured"
   },
@@ -138,7 +138,7 @@
       "h": "00002bc2",
       "c": "00000003",
       "d": "00000002",
-      "m": "0000064b",
+      "m": "0000066a",
       "u": "00000001",
       "p": "8000000b",
       "n": "00000446",
