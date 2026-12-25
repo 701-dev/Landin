@@ -189,82 +189,82 @@ expected: u64 = 6613077124730001422
 low_word: u128 = 0xffffffffffffffff
 
 mix: (inout state: u64) -> (value: u64) =
-        state = state +% 0x9e3779b97f4a7c15
-        mut z: u64 = state
-        z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
-        z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
-        value = z ^ (z >> 31)
-    end mix
+    state = state +% 0x9e3779b97f4a7c15
+    mut z: u64 = state
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    value = z ^ (z >> 31)
+end mix
 
-    fold: (inout hash: u64, word: u128) -> none =
-        for half in u128(0)..<2 do
-            part: u64 = u64((word >> (64 * half)) & low_word)
-            for k in u64(0)..<8 do
-                hash = (hash ^ ((part >> (8 * k)) & 0xff)) *% 0x100000001b3
-            end for
+fold: (inout hash: u64, word: u128) -> none =
+    for half in u128(0)..<2 do
+        part: u64 = u64((word >> (64 * half)) & low_word)
+        for k in u64(0)..<8 do
+            hash = (hash ^ ((part >> (8 * k)) & 0xff)) *% 0x100000001b3
         end for
-    end fold
+    end for
+end fold
 
-    fold_signed: (inout hash: u64, word: i128) -> none =
-        low: u128 = u128(word & i128(low_word))
-        high: u128 = u128((word >> 64) & i128(low_word))
-        fold(hash, low | (high << 64))
-    end fold_signed
+fold_signed: (inout hash: u64, word: i128) -> none =
+    low: u128 = u128(word & i128(low_word))
+    high: u128 = u128((word >> 64) & i128(low_word))
+    fold(hash, low | (high << 64))
+end fold_signed
 
-    table: () -> (ok: bool) =
-        ok = true
-        for i in usize(0)..<43 do
-            n: u128 = dividends[i]
-            d: u128 = divisors[i]
-            if n / d <> quotients[i] or n % d <> remainders[i] then
-                ok = false
-            end if
-        end for
-    end table
-
-    drawn: () -> (hash: u64) =
-        hash = 0xcbf29ce484222325
-        mut state: u64 = 7
-        for i in u64(0)..<3000 do
-            a: u64 = mix(state)
-            b: u64 = mix(state)
-            c: u64 = mix(state)
-            e: u64 = mix(state)
-            mut n: u128 = (u128(a) << 64) | u128(b)
-            mut d: u128 = 0
-            shape: u64 = i % 5
-            if shape == 0 then
-                d = u128(c | 1)
-            elsif shape == 1 then
-                d = (u128((a >> (c % 64)) | 1) << 64) | u128(e)
-            elsif shape == 2 then
-                d = (u128(c >> (e % 64)) << 64) | u128(e | 1)
-            elsif shape == 3 then
-                n = n >> u128(c % 128)
-                d = (u128(c >> (e % 64)) << 64) | u128(e | 1)
-            else
-                n = n >> 64
-                d = u128(e | 1)
-            end if
-            fold(hash, n / d)
-            fold(hash, n % d)
-            mut m: i128 = i128(n >> 1)
-            if a & 1 == 1 then
-                m = -m
-            end if
-            mut v: i128 = i128((d >> 1) | 1)
-            if c & 1 == 1 then
-                v = -v
-            end if
-            fold_signed(hash, m / v)
-            fold_signed(hash, m % v)
-        end for
-    end drawn
-
-    public main: () -> (code: i32) =
-        if table() and drawn() == expected then
-            code = 42
-        else
-            code = 1
+table: () -> (ok: bool) =
+    ok = true
+    for i in usize(0)..<43 do
+        n: u128 = dividends[i]
+        d: u128 = divisors[i]
+        if n / d <> quotients[i] or n % d <> remainders[i] then
+            ok = false
         end if
-    end main
+    end for
+end table
+
+drawn: () -> (hash: u64) =
+    hash = 0xcbf29ce484222325
+    mut state: u64 = 7
+    for i in u64(0)..<3000 do
+        a: u64 = mix(state)
+        b: u64 = mix(state)
+        c: u64 = mix(state)
+        e: u64 = mix(state)
+        mut n: u128 = (u128(a) << 64) | u128(b)
+        mut d: u128 = 0
+        shape: u64 = i % 5
+        if shape == 0 then
+            d = u128(c | 1)
+        elsif shape == 1 then
+            d = (u128((a >> (c % 64)) | 1) << 64) | u128(e)
+        elsif shape == 2 then
+            d = (u128(c >> (e % 64)) << 64) | u128(e | 1)
+        elsif shape == 3 then
+            n = n >> u128(c % 128)
+            d = (u128(c >> (e % 64)) << 64) | u128(e | 1)
+        else
+            n = n >> 64
+            d = u128(e | 1)
+        end if
+        fold(hash, n / d)
+        fold(hash, n % d)
+        mut m: i128 = i128(n >> 1)
+        if a & 1 == 1 then
+            m = -m
+        end if
+        mut v: i128 = i128((d >> 1) | 1)
+        if c & 1 == 1 then
+            v = -v
+        end if
+        fold_signed(hash, m / v)
+        fold_signed(hash, m % v)
+    end for
+end drawn
+
+public main: () -> (code: i32) =
+    if table() and drawn() == expected then
+        code = 42
+    else
+        code = 1
+    end if
+end main

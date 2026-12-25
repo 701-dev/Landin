@@ -10,27 +10,27 @@ least: i128 = -170141183460469231731687303715884105728
 greatest: i128 = 170141183460469231731687303715884105727
 
 mix: (inout state: u64) -> (value: u64) =
-        state = state +% 0x9e3779b97f4a7c15
-        mut z: u64 = state
-        z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
-        z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
-        value = z ^ (z >> 31)
-    end mix
+    state = state +% 0x9e3779b97f4a7c15
+    mut z: u64 = state
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    value = z ^ (z >> 31)
+end mix
 
-    fold: (inout hash: u64, word: u128) -> none =
-        for half in u128(0)..<2 do
-            part: u64 = u64((word >> (64 * half)) & low_word)
-            for k in u64(0)..<8 do
-                hash = (hash ^ ((part >> (8 * k)) & 0xff)) *% 0x100000001b3
-            end for
+fold: (inout hash: u64, word: u128) -> none =
+    for half in u128(0)..<2 do
+        part: u64 = u64((word >> (64 * half)) & low_word)
+        for k in u64(0)..<8 do
+            hash = (hash ^ ((part >> (8 * k)) & 0xff)) *% 0x100000001b3
         end for
-    end fold
+    end for
+end fold
 
-    fold_signed: (inout hash: u64, word: i128) -> none =
-        low: u128 = u128(word & i128(low_word))
-        high: u128 = u128((word >> 64) & i128(low_word))
-        fold(hash, low | (high << 64))
-    end fold_signed
+fold_signed: (inout hash: u64, word: i128) -> none =
+    low: u128 = u128(word & i128(low_word))
+    high: u128 = u128((word >> 64) & i128(low_word))
+    fold(hash, low | (high << 64))
+end fold_signed
 
 edges: (n: i128, one: i128) -> (ok: bool) =
     ok = n * one == least
