@@ -150,7 +150,26 @@ exercise: () -> (ok: bool) ! view.invalid =
         return when val <> 5
         inc count
     end while
-    ok = count == 3
+    return when count <> 3
+
+    -- Reference-bearing elements (`ptr i32`) work with next_item and put.
+    a: i32 = 11
+    b: i32 = 22
+    mut ptrs: [2]ptr i32 = [addr a, addr b]
+    p_shape: [1]usize = [2]
+    p_steps: [1]isize = [1]
+    p_start: [1]usize = [0]
+    p_read := try view.over(ptrs[0..<2], 0, p_shape, p_steps)
+    mut p_cur := try view.axis_cursor(p_read, p_start, 0)
+    p_first := try view.next_item(p_cur)
+    return when p_first.val <> 11
+    p_second := try view.next_item(p_cur)
+    return when p_second.val <> 22
+    p_write := try view.writable_over(ptrs[0..<2], 0, p_shape, p_steps)
+    mut p_wcur := try view.writable_axis_cursor(p_write, p_start, 0)
+    return when not view.put(p_wcur, addr b)
+    return when not view.put(p_wcur, addr a)
+    ok = ptrs[0].val == 22 and ptrs[1].val == 11
 end exercise
 
 public main: () -> (code: i32) =

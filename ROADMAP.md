@@ -1373,7 +1373,7 @@ range check, a word-wide all-active mask check on x86-64 and arm64, and a
 direct block load or store when all lanes are active and the block lies
 wholly inside the slice, with the per-lane path out of line so the fast
 path inlines; `core/view` adds incremental `rows`/`next_row`,
-`axis_cursor`/`next`, `is_contiguous`/`as_slice` with their writable
+`axis_cursor`/`next`/`next_item`, `is_contiguous`/`as_slice` with their writable
 counterparts (`writable_rows`, `next_writable_row`,
 `writable_axis_cursor`, `put`, `next_at`, `is_writable_contiguous`,
 `as_writable_slice`), plus read-only `is_reversed_contiguous` and

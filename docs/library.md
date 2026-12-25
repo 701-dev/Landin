@@ -760,14 +760,15 @@ a zero stride. Use independent destinations for bulk writes.
 To walk elements without rechecking coordinates or multiplying strides
 on each step, use `view.rows` and `view.next_row` on a two-dimensional
 view (or `view.axis_cursor` along any axis of any rank) to obtain a
-`view.cursor`, then advance it with `view.next`. When a cursor is
-contiguous (`view.is_contiguous`), `view.as_slice` returns its remaining
-elements as a plain slice; when it steps backwards by one element
-(`view.is_reversed_contiguous`), `view.as_reversed_slice` returns them in
-ascending memory order. Writable views have the matching
-`view.writable_rows`, `view.next_writable_row`, `view.writable_axis_cursor`,
-`view.put`, `view.next_at`, `view.is_writable_contiguous` and
-`view.as_writable_slice`.
+`view.cursor`, then advance it with `view.next` (for value elements) or
+`view.next_item` (which preserves the cursor's origin for reference-bearing
+elements). When a cursor is contiguous (`view.is_contiguous`),
+`view.as_slice` returns its remaining elements as a plain slice; when it
+steps backwards by one element (`view.is_reversed_contiguous`),
+`view.as_reversed_slice` returns them in ascending memory order. Writable
+views have the matching `view.writable_rows`, `view.next_writable_row`,
+`view.writable_axis_cursor`, `view.put`, `view.next_at`,
+`view.is_writable_contiguous` and `view.as_writable_slice`.
 
 Each operation reports `view.invalid` for invalid geometry or indices.
 All reachable indices must fit in `isize` and lie inside the slice.

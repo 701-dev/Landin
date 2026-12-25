@@ -175,8 +175,10 @@ end cursor_value
 --- An incremental read-only cursor along one axis of a view.
 public cursor: type (item: type) = cursor_value(item)
 
---- Read the next element and advance the cursor by one stride.
---- Returns false when no elements remain.
+--- Read the next element into `value` and advance the cursor by one stride.
+--- Returns false when no elements remain. Copies into `value` without
+--- tying its origin to `line`; use `next_item` for reference-bearing
+--- element types.
 public next: (item: type, inout line: cursor(item), inout value: item) -> (ok: bool) =
     ok = false
     return when line.remaining == 0
@@ -185,6 +187,16 @@ public next: (item: type, inout line: cursor(item), inout value: item) -> (ok: b
     dec line.remaining
     ok = true
 end next
+
+--- Read the next element and advance the cursor by one stride, preserving
+--- the cursor's origin. Reports `invalid` when no elements remain.
+public next_item: (item: type, inout line: cursor(item))
+                  -> (result: item from line) ! invalid =
+    fail invalid when line.remaining == 0
+    result = line.values[line.position]
+    line.position = line.position +% line.step
+    dec line.remaining
+end next_item
 
 --- True when the remaining elements of `line` lie contiguously in memory
 --- with element stride 1 (or fewer than two elements remain).
@@ -287,7 +299,8 @@ public writable_cursor: type (item: type) = writable_cursor_value(item)
 
 --- Write `value` to the next element and advance the cursor by one stride.
 --- Returns false when no elements remain.
-public put: (item: type, inout line: writable_cursor(item), value: item) -> (ok: bool) =
+public put: (item: type, inout line: writable_cursor(item),
+             escaping into line value: item) -> (ok: bool) =
     ok = false
     return when line.remaining == 0
     line.values[line.position] = value
