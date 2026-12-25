@@ -9041,10 +9041,12 @@ package body Landin.Backend.RiscV is
                                    & "x5, x5, x6");
                               end if;
                            when Landin.IR.Multiply_High =>
-                              --  D4820: RV64's M extension has it.
-                              if Width /= 64 then
+                              --  D4820: RV64's M extension has it, and
+                              --  D7941 RV32's for two u32 operands.
+                              if Bits /= Natural (Width) then
                                  raise Compiler_Defect with
-                                   "a high product on RV32";
+                                   "a high product narrower than the"
+                                   & " register";
                               end if;
                               Emit ("mulhu " & Into & ", " & Left & ", "
                                     & Right);

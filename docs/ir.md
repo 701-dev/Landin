@@ -906,6 +906,10 @@ low word in `%rax` for a wrapping product of the same registers.
 No step of the four products can overflow, so their sums and
 products are marked proved and go with the demand once nothing else reads
 them; the 32-bit targets keep the products, which is how they multiply.
+RV32 alone also forms it one width down: the high word of a `u32`
+product written as four products of 16-bit halves becomes `Multiply_High`
+of two `u32` values, which RV32 selects as `mulhu` (D7941); the
+other 32-bit targets keep the products.
 A `u128` or `i128` product is lowered to the same four products for its
 high word and to one wrapping `u64` product of the two low words for its
 low word, made after the high one so that x86-64 takes the low half its

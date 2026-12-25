@@ -371,7 +371,16 @@ package body Landin.IR.Simplification is
                end;
             end if;
          when Multiply_High =>
-            --  D4820: the 128-bit product's high word, from 32-bit halves.
+            --  D4820: the 128-bit product's high word, from 32-bit halves;
+            --  D7941: a u32 pair's, the 64-bit product's, whole.
+            if Width = 32 then
+               Result := Signed_Value
+                 (Interfaces.Shift_Right
+                    ((Pattern (A) and Mask (32)) * (Pattern (B) and Mask (32)),
+                     32),
+                  Width, Landin.Types.Is_Signed (Into_Kind));
+               Known := True;
+            end if;
             declare
                X : constant Bits := Pattern (A) and Mask (Width);
                Y : constant Bits := Pattern (B) and Mask (Width);
@@ -1283,15 +1292,23 @@ package body Landin.IR.Simplification is
          --  no step of it can overflow, so the whole is exactly the 128-bit
          --  product's high word, one Multiply_High of x and y on a target
          --  whose backend selects one instruction for it.  The steps are
-         --  left to removal when nothing else reads them.
+         --  left to removal when nothing else reads them.  D7941: the
+         --  same expression one width down, u32 operands split at 16 bits,
+         --  is the 64-bit product's high word, RV32's `mulhu`.
          procedure Form_High_Product (Code : in out Instruction);
          procedure Form_High_Product (Code : in out Instruction) is
-            Low_Mask : constant := 16#FFFF_FFFF#;
+            Narrow : constant Boolean :=
+              Code.Result = Landin.Types.U32;
+            Word : constant Landin.Types.Type_Kind :=
+              (if Narrow then Landin.Types.U32 else Landin.Types.U64);
+            Half_Bits : constant Integer_Value := (if Narrow then 16 else 32);
+            Low_Mask : constant Integer_Value :=
+              (if Narrow then 16#FFFF# else 16#FFFF_FFFF#);
             type Step_List is array (1 .. 6) of Value_Id;
 
             function Wide (Value : Value_Id) return Boolean
               is (Plain (Code_At (Value)) and then Code_At (Value).Args = 2
-                  and then Code_At (Value).Result = Landin.Types.U64);
+                  and then Code_At (Value).Result = Word);
 
             function Sum (Value : Value_Id) return Boolean
               is (Wide (Value)
@@ -1305,10 +1322,11 @@ package body Landin.IR.Simplification is
               (Value : Value_Id; Number : Integer_Value) return Boolean
               is (Integer_Constant (Value) and then Numeric (Value) = Number);
 
-            --  `v >> 32`, and v.
+            --  `v >> 32` (or 16), and v.
             function Upper (Value : Value_Id) return Value_Id
               is (if Wide (Value) and then Code_At (Value).Op = Shift_Right
-                    and then Constant_Is (Operand (Code_At (Value), 2), 32)
+                    and then Constant_Is
+                      (Operand (Code_At (Value), 2), Half_Bits)
                   then Operand (Code_At (Value), 1) else No_Value);
 
             --  `v & m`, and v.
@@ -1441,12 +1459,15 @@ package body Landin.IR.Simplification is
                return True;
             end Matches;
          begin
-            if Landin.Targets.Architecture_Of (Facts)
-                 not in Landin.Targets.X86_64 | Landin.Targets.Arm64
-                      | Landin.Targets.RV64
+            if (if Narrow
+                then Landin.Targets.Architecture_Of (Facts)
+                       not in Landin.Targets.RV32
+                else Landin.Targets.Architecture_Of (Facts)
+                       not in Landin.Targets.X86_64 | Landin.Targets.Arm64
+                            | Landin.Targets.RV64
+                     or else Code.Result /= Landin.Types.U64)
               or else Code.Op not in Add | Wrapping_Add
               or else not Plain (Code) or else Code.Args /= 2
-              or else Code.Result /= Landin.Types.U64
             then
                return;
             end if;

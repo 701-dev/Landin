@@ -348,7 +348,10 @@ package Landin.IR is
       --  Landin.IR.Simplification forms it for a target whose backend
       --  selects one instruction for it (x86-64, arm64 and RV64), so no
       --  other backend meets it, and the 32-bit products it replaces
-      --  stay what the 32-bit targets select.  It cannot trap.
+      --  stay what the 32-bit targets select.  D7941: on RV32 it is also
+      --  the high 32 bits of two u32 operands' 64-bit product, formed
+      --  from products of 16-bit halves, `mulhu`; every operand and the
+      --  result have one width.  It cannot trap.
       Multiply_High,
       --  [1890]: one type on both sides, and a bool back.
       Equal_To,

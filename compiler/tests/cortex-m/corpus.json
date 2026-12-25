@@ -1885,33 +1885,121 @@
     "runtime/crypto-corpus": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "The combined transcript exceeds 32 KiB by 12556 bytes at size/off. The emulator also runs it with a separate 128 KiB text map.",
+      "reason": "The combined transcript exceeds 32 KiB by 20,924 bytes at size/off. The emulator also runs it with a separate 256 KiB text map.",
       "lanes": {
         "mps2-an505": {
           "mode": "limit",
-          "reason": "D698: At size/off the combined transcript exceeds 32 KiB by 11060 bytes."
+          "reason": "D698: At size/off the combined transcript exceeds 32 KiB by 19,420 bytes."
         },
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: At speed/auto the combined transcript exceeds 32 KiB by 21948 bytes."
+          "reason": "D698: At speed/auto the combined transcript exceeds 32 KiB by 27,972 bytes."
         },
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: At speed/auto the combined transcript exceeds 32 KiB by 21692 bytes."
+          "reason": "D698: At speed/auto the combined transcript exceeds 32 KiB by 27,716 bytes."
+        }
+      }
+    },
+    "runtime/crypto-ed25519-mixed-order": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 22,432 bytes: every value of the 32-bit field's written-out rows has a frame slot (D7943).",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 71,008 bytes."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 18,592 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 70,752 bytes."
         }
       }
     },
     "runtime/crypto-ed25519-public-overlap": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 18,184 bytes: every value of the 32-bit field's written-out rows has a frame slot (D7943).",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 66,672 bytes."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 14,432 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 66,416 bytes."
+        }
+      }
     },
     "runtime/crypto-ed25519-sign": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 24,176 bytes: every value of the 32-bit field's written-out rows has a frame slot (D7943).",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 73,208 bytes."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 20,336 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 72,952 bytes."
+        }
+      }
     },
     "runtime/crypto-ed25519-sign-overlap": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 22,816 bytes: every value of the 32-bit field's written-out rows has a frame slot (D7943).",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 71,616 bytes."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 19,024 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 71,360 bytes."
+        }
+      }
     },
     "runtime/crypto-ed25519-verify": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 22,104 bytes: every value of the 32-bit field's written-out rows has a frame slot (D7943).",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 70,648 bytes."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 18,280 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 70,392 bytes."
+        }
+      }
     },
     "runtime/crypto-erasure-blake3": {
       "mode": "execute"
@@ -1920,18 +2008,42 @@
       "mode": "execute"
     },
     "runtime/crypto-erasure-ed25519-public": {
-      "mode": "execute"
-    },
-    "runtime/crypto-erasure-ed25519-sign": {
       "mode": "execute",
+      "profile_limit": "selected-image",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 20,864 bytes: every value of the 32-bit field's written-out rows has a frame slot (D7943).",
       "lanes": {
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 32656 bytes at none/off; at none/off RV32's needs FLASH 34608 of this lane's 32 KiB, over by 1840, Ed25519 signing beside the stack scan (D7158)."
+          "reason": "D698: Only none/off exceeds flash, by 70,128 bytes."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 17,088 bytes."
         },
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile, 32656 bytes at none/off; at none/off RV32's needs FLASH 34352 of this lane's 32 KiB, over by 1584, Ed25519 signing beside the stack scan (D7158)."
+          "reason": "D698: Only none/off exceeds flash, by 69,872 bytes."
+        }
+      }
+    },
+    "runtime/crypto-erasure-ed25519-sign": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 25,456 bytes: every value of the 32-bit field's written-out rows has a frame slot (D7943).",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 75,016 bytes."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 21,632 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 74,760 bytes."
         }
       }
     },
@@ -1957,7 +2069,24 @@
       "mode": "execute"
     },
     "runtime/crypto-erasure-x25519": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 10,080 bytes: every value of the 32-bit field's written-out rows has a frame slot (D7943).",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 58,608 bytes."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 6,560 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 58,352 bytes."
+        }
+      }
     },
     "runtime/crypto-gcm-open-overlap": {
       "mode": "execute"
@@ -2026,7 +2155,24 @@
       "mode": "execute"
     },
     "runtime/crypto-x25519-overlap": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 6,836 bytes: every value of the 32-bit field's written-out rows has a frame slot (D7943).",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 54,548 bytes."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 3,384 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 54,292 bytes."
+        }
+      }
     },
     "runtime/cstring-conversion-truncated-traps": {
       "mode": "restriction",
@@ -4053,7 +4199,24 @@
       "mode": "execute"
     },
     "runtime/library-shared-curve25519": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "optimized_flash_limit": 32768,
+      "reason": "Only none/off exceeds reference flash, by 7,420 bytes: every value of the 32-bit field's written-out rows has a frame slot (D7943).",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 55,192 bytes."
+        },
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 3,952 bytes."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: Only none/off exceeds flash, by 54,936 bytes."
+        }
+      }
     },
     "runtime/library-shared-data": {
       "mode": "execute"
@@ -4342,19 +4505,21 @@
       "mode": "execute",
       "profile_limit": "selected-image",
       "optimized_flash_limit": 32768,
-      "reason": "Only none/off exceeds reference flash, by 26,497 bytes. The freestanding probe uses the M7 map.",
+      "reason": "Only none/off exceeds reference flash, by 51,937 bytes. The freestanding probe uses the M7 map.",
       "lanes": {
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: Only none/off exceeds flash, by 30,417 bytes."
+          "optimized_flash": "speed",
+          "reason": "D698: none/off exceeds flash by 49,849 bytes and size by 889, since RISC-V's size placement keeps copies its speed placement makes in place (D7945); speed holds the 32 KiB ceiling at 32,297 bytes."
         },
         "mps2-an505": {
           "mode": "limit",
-          "reason": "D698: Only none/off exceeds flash, by 23,745 bytes."
+          "reason": "D698: Only none/off exceeds flash, by 45,849 bytes."
         },
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: Only none/off exceeds flash, by 30,161 bytes."
+          "optimized_flash": "speed",
+          "reason": "D698: none/off exceeds flash by 49,593 bytes and size by 633, since RISC-V's size placement keeps copies its speed placement makes in place (D7945); speed holds the 32 KiB ceiling at 32,041 bytes."
         }
       }
     },

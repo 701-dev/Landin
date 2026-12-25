@@ -99,15 +99,26 @@ class CurveFlowTests(unittest.TestCase):
             change("x.ldn", "        diff = diff |",
                    "        if output[i] == 1 then ok = false return end if\n        diff = diff |")
             change("ed.ldn", "ed_point: type", "mut leak: [2]u32 = zeroed\ned_point: type")
-            change("ed.ldn", "        delta :=", "        leak[usize(mask & 1)] = mask\n        delta :=")
-            change("ed.ldn", "    ed_base_encoded(expanded[0..<32], key)",
-                   "    if expanded[0] == 7 then return end if\n    ed_base_encoded(expanded[0..<32], key)")
-            for bias in ("6755399441055687", "((fe_mask[0]"):
-                start = "    dst[0] = a[0] +% " + bias
-                change("field.ldn", start, "    leak[0] = u32(a[0] & 1)\n" + start)
-            change("field.ldn", "x := a[i] & 8191",
-                   "x := u32((u64(a[i]) *% u64(b[0])) & 8191)")
-            change("field.ldn", "x := a[4 - i]", "x := a[4 - i] / b[0]")
+            # The comb's table select on 32-bit targets, the masked
+            # affine table on 64-bit ones: a secret digit as an index.
+            change("ed.ldn", "            delta :=",
+                   "            leak[usize(flip & 1)] = flip\n            delta :=")
+            change("ed.ldn", "            unit :=",
+                   "            leak[usize(digit & 1)] = digit\n            unit :=")
+            change("ed.ldn", "    ed_base_encoded(s.w, s.expanded[0..<32], s.key)",
+                   "    if s.expanded[0] == 7 then return end if\n"
+                   "    ed_base_encoded(s.w, s.expanded[0..<32], s.key)")
+            for bias in ("6755399441055687", "low_bias"):
+                start = "    dst[0] = a.val[0] +% " + bias
+                change("field.ldn", start, "    leak[0] = u32(a.val[0] & 1)\n" + start)
+            # RV32's rows read the whole digit, the other 32-bit rows
+            # its halves; the first match is in RV32's fe_rows and the
+            # halves' fe_mul.
+            change("field.ldn", "x := a.val[i]\n",
+                   "x := u32((u64(a.val[i]) *% u64(w.b[0])) & 0xffffffff)\n")
+            change("field.ldn", "x := a.val[i] & 8191",
+                   "x := u32((u64(a.val[i]) *% u64(b.val[0])) & 8191)")
+            change("field.ldn", "x := a.val[4 - i]", "x := a.val[4 - i] / b.val[0]")
             change("scalar.ldn", "u32(ed_order[i])", "u32(ed_order[usize(a[i] & 31)])")
             change("scalar.ldn", "total +% u32(r[i])", "total / u32(r[i])")
 
@@ -117,18 +128,23 @@ class CurveFlowTests(unittest.TestCase):
                                 "--library=" + work, "--optimize=speed", "--emit=ir-annotated",
                                 fixture, "-o", ir], check=True)
                 kernels = dict(routines(ir.read_text()))
+                narrow = target in ("rv32", "xtensa", "cortex-m0")
                 for name, sink in (("x_swap", "EQUAL_TO"), ("x25519", "EQUAL_TO"),
-                                   ("ed_swap", "unresolved secret store .*STORE_ELEMENT"),
+                                   ("ed_select" if narrow else "ed_base",
+                                    "unresolved secret store .*STORE_ELEMENT"),
                                    ("ed_sign", "EQUAL_TO"),
                                    ("fe_sub", "unresolved secret store .*STORE_FIELD datum"),
-                                   ("fe_mul", "WRAPPING_MULTIPLY u64" if target in ("rv32", "xtensa", "cortex-m0") else "DIVIDE"),
+                                   ("fe_rows" if target == "rv32" else "fe_mul",
+                                    "WRAPPING_MULTIPLY u64" if narrow else "DIVIDE"),
                                    ("ed_borrow", "LOAD_ELEMENT"), ("ed_mul_add", "DIVIDE")):
                     with self.subTest(target=target, routine=name):
                         body = kernels[MODULE + name]
                         if name == "ed_sign":
-                            self.assertIn("LOAD_FIELD u8", body)
+                            # The planted branch reads a byte of the expanded seed.
+                            self.assertRegex(body, r"LOAD_(?:FIELD|ELEMENT) u8 slot ")
                         with self.assertRaisesRegex(ValueError, sink):
-                            check_kernel(body, wide=target not in ("rv32", "xtensa", "cortex-m0"))
+                            check_kernel(body, scratch={"rv32": "rv32", "xtensa": "halves",
+                                                        "cortex-m0": "halves"}.get(target, "wide"))
 
     def test_mask_signature_and_sinks(self):
         from scripts.crypto.curve_flow import check_kernel
@@ -172,10 +188,11 @@ class CurveFlowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected or duplicate"):
             check_dump("item 1 ROUTINE core.curve25519.unknown result none")
 
-        body = ("1 ROUTINE core.curve25519.fe_inv result none signature 1 params 2 values 1\n"
-                "  slot 1 - address of [10]u32 param 1\n"
-                "  slot 2 - elements 2 of usize param 2\n"
-                "    1 CALL none callee 2 core.curve25519.fe_mul signature 2 <- 1 2 2")
+        body = ("1 ROUTINE core.curve25519.fe_inv result none signature 1 params 3 values 1\n"
+                "  slot 1 - address of struct ([15]u32,[21]u32) nominal fe_wide param 1\n"
+                "  slot 2 - address of [10]u32 param 2\n"
+                "  slot 3 - pointer to [10]u32 param 3\n"
+                "    1 CALL none callee 2 core.curve25519.fe_mul signature 2 <- 1 2 3 3")
         check_kernel(body)
         with self.assertRaisesRegex(ValueError, "new call"):
             check_kernel(body.replace("fe_mul", "ed_verify"))
@@ -281,6 +298,44 @@ class HashFlowTests(unittest.TestCase):
         for drift in ("u64 param 6", "u32 param 7", "u32"):
             with self.assertRaisesRegex(ValueError, "signature"):
                 secret_parameters(body.replace("u32 param 6", drift), "mix")
+
+    @unittest.skipUnless(os.environ.get("LANDIN_REFINE"), "set LANDIN_REFINE for compiled leaks")
+    def test_compiled_digest_store_leak(self):
+        # The emitted-code check reads store_512, which serializes the
+        # secret digest words Ed25519 signing hashes: a branch on one fails
+        # on every kind of target, and the library's own body passes.
+        from scripts.crypto import machine_flow as F
+
+        root = Path(__file__).resolve().parents[2]
+        fixture = Path("compiler/tests/fixtures/runtime/crypto-hkdf-512/main.ldn")
+        names = ("core.sha2.store_512",)
+        inventory = set(n for v in F.INVENTORIES.values() for ns in v.values() for n in ns)
+        saved = F.LIBRARY
+        with tempfile.TemporaryDirectory() as work:
+            for tree in ("core", "platform"):
+                shutil.copytree(root / tree, Path(work) / tree)
+            source = Path(work) / "core/sha2/sha512.ldn"
+            text = source.read_text()
+            clean = "    low := u32(value & 0xffffffff)\n"
+            self.assertIn(clean, text)
+            try:
+                for target in ("linux-x86-64", "cortex-m0", "rv32", "xtensa", "wasm32"):
+                    level = F.LEVELS[target][0]
+                    for mutant in (False, True):
+                        source.write_text(text.replace(
+                            clean, clean + "    if high == 7 then return end if\n") if mutant else text)
+                        F.LIBRARY = work
+                        with self.subTest(target=target, mutant=mutant):
+                            (dig, findings), = F.check_source(
+                                os.environ["LANDIN_REFINE"], fixture, names, target, level,
+                                "speed/auto", work, inventory).values()
+                            if mutant:
+                                self.assertTrue(any("secret branch" in f.what for f in findings),
+                                                findings)
+                            else:
+                                self.assertEqual(findings, [])
+            finally:
+                F.LIBRARY = saved
 
     @unittest.skipUnless(os.environ.get("LANDIN_REFINE"), "set LANDIN_REFINE for compiled leaks")
     def test_compiled_hash_leaks(self):

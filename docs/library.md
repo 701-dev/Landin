@@ -4182,13 +4182,17 @@ twice. Erase secret buffers you own with `mem.zero_explicit` after use.
 
 `curve25519.ed_verify(key, message, signature)` returns false for a
 wrong key or signature length, a noncanonical encoding, a small-order
-public key or commitment, or a failed signature equation. Use an
-authenticated public key. These calls implement the pure variant only,
+public key or commitment, or a failed signature equation. The
+equation is cofactorless with the challenge reduced modulo the group
+order, [S]B = R + [k mod L]A, so a key with a small-order component
+accepts exactly the signatures that equation accepts. Verification runs
+in variable time on its public inputs. Use an authenticated public key. These calls implement the pure variant only,
 without a context or prehash. See the [verification limits](crypto-verification.md#curve25519).
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-curve25519/main.ldn)
 · [Signing](../compiler/tests/fixtures/runtime/crypto-ed25519-sign/main.ldn)
 · [Verification](../compiler/tests/fixtures/runtime/crypto-ed25519-verify/main.ldn)
+· [Mixed-order key](../compiler/tests/fixtures/runtime/crypto-ed25519-mixed-order/main.ldn)
 
 ## core/tls
 

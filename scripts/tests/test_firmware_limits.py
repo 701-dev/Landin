@@ -142,6 +142,22 @@ class Judgement(unittest.TestCase):
         self.assertEqual(len(findings), 2)
         self.assertTrue(all("32768 bytes" in f for f in findings))
 
+    def test_a_lane_may_hold_the_optimized_ceiling_at_speed_alone(self):
+        name = "runtime/lane-limit"
+        row = dict(ROWS[name], optimized_flash_limit=32768)
+        row["lanes"] = {lane: dict(own, optimized_flash="speed") if lane == "esp32c3" else own
+                        for lane, own in row["lanes"].items()}
+        results = [verdict(name, "esp32c3", "over"),
+                   verdict(name, "esp32c3", "over", "size"),
+                   verdict(name, "esp32c3", "fits", "speed", "FLASH 32000/32768")]
+        findings, _, _, _ = firmware_limits.judge({name: row}, results)
+        self.assertEqual(findings, [])
+        #  The control: without it the size image is a finding.
+        findings, _, _, _ = firmware_limits.judge(
+            {name: dict(ROWS[name], optimized_flash_limit=32768)}, results)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("size/off on esp32c3", findings[0])
+
     def test_a_limit_every_image_fits_is_a_stale_candidate(self):
         findings, notes, candidates, _ = firmware_limits.judge(ROWS, [
             verdict("runtime/lane-limit", "esp32c3", "fits", what="FLASH 30000/32768"),

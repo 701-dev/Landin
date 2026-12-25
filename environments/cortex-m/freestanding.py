@@ -41,9 +41,12 @@ MODULES = tuple('core/'+name for name in
 #  is past it at none/off alone too, 39,224 bytes, since every step of its
 #  product is core/math's software fma there, which links libgcc's soft
 #  double (D5177). The plots bitmap comparison takes 35,028 bytes at
-#  none/off. The corpus runs its three smaller profiles on the reference.
+#  none/off. core/curve25519's takes 40,192 at none/all, its field's rows
+#  written out with every value in the frame (D7943). The corpus runs
+#  its three smaller profiles on the reference.
 OUTSIZED = {'core/args', 'strings/locale', 'numeric/pde', 'strings/regex',
-            'numeric/dense', 'numeric/plots', 'core/tls', 'core/x509'}
+            'numeric/dense', 'numeric/plots', 'core/tls', 'core/x509',
+            'core/curve25519'}
 
 
 def browser_only(program):
