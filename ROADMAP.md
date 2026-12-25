@@ -599,7 +599,7 @@ image selection and reporting issues. Gate run 51084799576 passed.
 
 ### R16.103 — 128-bit arithmetic fast and out of line, on every target
 
-Status: active
+Status: complete
 Depends on: none
 Review: required
 
@@ -627,6 +627,25 @@ on Cortex-M0, `quotient`'s flash halved or better and the three
 limits removed and the row closed; board records re-recorded where they
 move; every other size and time baseline held.
 
+Done: Each program's quotients and remainders call one shared routine
+per signedness: a 64-by-64 path, a 128-by-64 path and normalized long
+division on 64-bit targets, a restoring loop of 128 passes on 32-bit
+ones, where the products share a routine too; x86-64, arm64 and RV64
+form the high word with their high multiply (D7901). Quotients run 20 to
+37 times faster than before on arm64 and 9 to 14 times on x86-64, but
+still take 2.1 to 5.4 and 2.9 to 8.2 times libgcc's time, and the
+products 1.7 to 7.8 times GCC's: the ratios were not met, and as Q-1516's
+default option, which the manager took while it waits for an answer,
+what is left, the IR operations and flag-using selection, moved to
+R16.105. On Cortex-M0, `quotient` fell from 6,038 to 2,772 bytes and the
+three `scaled-*` fixtures run at every profile; RV32's lanes keep
+D698 limits at `none/off`. `SR-4735` and `SR-4715` are deleted, a compound
+update inside a fixed-parameter routine now reaches its routine, and
+only `numeric/scaled` uses the wide types, so no constant-time caller
+depended on the old loop. Fifteen board images moved and were
+re-recorded; rp2040's records already differed from the base's images
+and were left alone.
+
 ### R16.104 — Hardware `f16`/`bf16` conversions, scalar and in loops
 
 Status: planned
@@ -653,6 +672,31 @@ that pins it; on arm64 and x86-64-v3, narrowing within twice GCC's time
 and widening within 1.5 times, scalar and in a vector loop; the software
 path's results unchanged on the targets that keep it; firmware sizes
 unchanged and every other baseline held.
+
+### R16.105 — 128-bit division and products at libgcc's speed
+
+Status: planned
+Depends on: R16.103
+Review: required
+
+R16.103's shared routines leave a divide at about 200 cycles on arm64
+where libgcc's takes 45, though both take the same steps: values crossing
+blocks pass through frame slots, every variable shift of the
+normalization carries its test for a count of 64, each comparison goes
+through a `setcc` and two zero-extensions, and there is no count of
+leading zeros or x86-64 128-by-64 `divq` to select. The IR gains a count
+of leading zeros (arm64 `clz`, x86-64 `lzcnt`, RISC-V Zbb `clz`) and a
+128-by-64 divide that x86-64 selects as `divq` behind the quotient's
+overflow test, and the backends branch on comparison flags without
+materializing them. The checked `i128` product's range checks of
+constant zeros fold away. These change every program's code, so their
+baselines move with them.
+
+Exit evidence: on arm64 and x86-64, division and remainder within twice
+libgcc's time, the wrapped and wide products within 1.5 times GCC's and
+the checked `i128` product within 3 times, by `scripts/library_costs.py`;
+the wide fixtures passing on every target; firmware images within their
+limits and every size and time baseline that moves recorded.
 
 ### R16 gate
 
