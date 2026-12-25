@@ -31,20 +31,14 @@ reference: (raw: u32, unit: f32, hidden: u32, limit: u32) -> (word: u32) =
     word = bits(if raw >= 32768 then -value else value end if)
 end reference
 
--- D7981: where the float unit widens binary16 a NaN keeps its sign and
--- payload, quieted, and on x86-64 and arm64 a bfloat16 NaN keeps its
--- bits; elsewhere either is the positive quiet NaN.
+-- D7981: where the float unit widens binary16 a binary16 or bfloat16
+-- NaN keeps its sign and payload, quieted; elsewhere either is the
+-- positive quiet NaN.
 fixed if compiler.arch == arm64
   or (compiler.arch == x86_64 and compiler.feature.f16c) then
     unit_half: bool = true
 else
     unit_half: bool = false
-end if
-
-fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
-    shifted_bfloat: bool = true
-else
-    shifted_bfloat: bool = false
 end if
 
 -- A widened binary16 NaN, its sign and payload kept and quieted.
@@ -73,7 +67,7 @@ public main: () -> (code: i32) =
         bfloat_nan := (i & 0x7f80) == 0x7f80 and (i & 127) <> 0
         return when bits(x) <> (if unit_half and half_nan then quieted(i)
                                 else reference(i, 0x1.0p-24, 1024, 31) end if)
-        return when bits(y) <> (if shifted_bfloat and bfloat_nan then i << 16
+        return when bits(y) <> (if unit_half and bfloat_nan then (i << 16) | 0x400000
                                 else reference(i, 0x1.0p-133, 128, 255) end if)
         return when u16(reduced.half(f64(x))) <> (if x <> x then 0x7e00 else raw end if)
         return when u16(reduced.bfloat(f64(y))) <> (if y <> y then 0x7fc0 else raw end if)

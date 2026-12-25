@@ -54,17 +54,21 @@ else
     end widen
 end if
 
--- A bfloat16 is the high half of an f32, so on x86-64 and arm64 it
--- widens by a shift, which keeps a NaN's bits as the C compilers do.
-fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
-    --- Widen a bfloat exactly. A NaN keeps its bits on x86-64 and arm64
-    --- and is the positive quiet NaN elsewhere.
+-- A bfloat16 is the high half of an f32, so where the float unit widens
+-- binary16 it widens by a shift, and a NaN keeps its sign and payload,
+-- quieted, as the unit's binary16 NaNs do.
+fixed if compiler.arch == arm64
+  or (compiler.arch == x86_64 and compiler.feature.f16c) then
+    --- Widen a bfloat exactly. A NaN widens to a quiet NaN: on arm64 and
+    --- from x86-64-v3 with its sign and payload, elsewhere the positive one.
     public widen_b: (x: bf16) -> (value: f32) =
-        value = from_word(u32(u16(x)) << 16)
+        word := u32(u16(x)) << 16
+        value = from_word(if (word & 0x7fffffff) > 0x7f800000 then word | 0x400000
+                          else word end if)
     end widen_b
 else
-    --- Widen a bfloat exactly. A NaN keeps its bits on x86-64 and arm64
-    --- and is the positive quiet NaN elsewhere.
+    --- Widen a bfloat exactly. A NaN widens to a quiet NaN: on arm64 and
+    --- from x86-64-v3 with its sign and payload, elsewhere the positive one.
     public widen_b: (x: bf16) -> (value: f32) =
         word := u32(u16(x)) << 16
         value = if (word & 0x7fffffff) > 0x7f800000 then f32.nan else from_word(word) end if

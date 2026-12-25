@@ -3640,10 +3640,13 @@ the float unit's conversion instruction (D7981), and this target has none for
 this pair at the level compiled for. arm64 has both, from and to `f32` and
 `f64`; x86-64 has them for an `f32` from `x86-64-v3`, its default, and none for
 an `f64`, which would round twice through an `f32`; Cortex-M, RISC-V, Xtensa
-and WebAssembly have none. Call `reduced.widen` and `reduced.half` from
-`numeric/reduced` instead: they use the instruction where there is one and
-compute the same result where there is not, apart from which quiet NaN a NaN
-becomes.
+and WebAssembly have none. Store the value as `numeric/reduced`'s `f16`
+rather than a `u16` and call `reduced.widen` and `reduced.half` instead: they
+use the instruction where there is one and compute the same result where there
+is not, apart from which quiet NaN a NaN becomes, with one difference in what
+they accept: where `compiler.narrow_half` gives an infinity for a finite value
+past binary16's range, `reduced.half` refuses such a constant and stops the
+program at run time (D7679).
 
 ```landin
 -- refine: --target=linux-x86-64
