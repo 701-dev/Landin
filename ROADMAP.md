@@ -1271,6 +1271,7 @@ arm64: `inflate-dickens` 1.11× / 1.20× zlib, `inflate-xml` 1.07× / 1.11×,
 passed on 3,416 images, and the compress (including a wrapped dynamic
 match regression at distance 32764, length 9), PNG, ZIP and memory
 runtime fixtures and `./highlight/test.sh --integration` passed.
+Candidate gate `51730638145` passed.
 
 ### R22.126 — Curve25519 on 32-bit targets: field, squaring and verification
 
@@ -1359,6 +1360,7 @@ exiting-loop (`D5159`), nibble-table alternation and inner-literal gaps
 recorded in [SR-4817](roadmap/register/SR-4817.md). All
 8 regex fixtures (160 checks), `check.py`, `./highlight/test.sh
 --integration` and `firmware_limits.py --base=origin/main` pass.
+Candidate gate `51730638145` passed.
 
 ### R22.128 — AEAD on 32-bit targets: bitsliced AES-CT32, CTMUL32 GHASH, ChaCha20-Poly1305
 
@@ -1425,6 +1427,7 @@ on both 4:4:4 and 4:2:0. Filtered `dev-test.sh` (160/160 cases),
 `test_library_docs` (58/58), `python3 check.py`, `./highlight/test.sh
 --integration`, and `firmware_limits.py --base=origin/main` (56 images +
 624 firmware programs) all passed. No register rows opened or closed.
+Candidate gate `51730638145` passed.
 
 ### R22.130 — `core/mem` masked full-block fast path and `core/view` incremental iteration
 
