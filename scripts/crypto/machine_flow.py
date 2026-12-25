@@ -25,12 +25,12 @@ import tempfile
 
 if __package__:
     from . import machine as M
-    from .aead_flow import KERNELS as AEAD_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM, WIDE_TARGETS
+    from .aead_flow import KERNELS as AEAD_KERNELS, NARROW as NARROW_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM
     from .curve_flow import KERNELS as CURVE_KERNELS
     from .hash_flow import SCALAR_SECRETS
 else:
     import machine as M
-    from aead_flow import KERNELS as AEAD_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM, WIDE_TARGETS
+    from aead_flow import KERNELS as AEAD_KERNELS, NARROW as NARROW_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM
     from curve_flow import KERNELS as CURVE_KERNELS
     from hash_flow import SCALAR_SECRETS
 
@@ -66,11 +66,18 @@ HASH = {
 }
 AEAD = {
     FIXTURES / "library-shared-chacha/main.ldn": tuple(
-        "core.chacha." + k for k in (*AEAD_KERNELS["chacha"], "chacha_rounds", "seal", "open")) + (
+        "core.chacha." + k for k in (*AEAD_KERNELS["chacha"], "seal", "open")) + (
         "core.mem.equal_constant_time",),
     FIXTURES / "library-shared-gcm/main.ldn": tuple(
-        "core.gcm." + k for k in (*AEAD_KERNELS["gcm"], *WIDE_GCM, "gcm_clmul", "seal", "open")),
+        "core.gcm." + k for k in dict.fromkeys(
+            (*AEAD_KERNELS["gcm"], *WIDE_GCM, "gcm_clmul", *NARROW_KERNELS["gcm"], "seal", "open"))),
 }
+# The kernels a 32-bit target has (aead_flow.NARROW), WebAssembly's
+# three included, and those only the 64-bit targets have.
+NARROW_TARGETS = ("cortex-m0", "rv32", "xtensa", "wasm32", "wasm32-wasi", "wasm32-browser")
+NARROW_NAMES = {f"core.{a}.{k}" for a, ks in NARROW_KERNELS.items() for k in ks}
+WIDE_NAMES = {f"core.{a}.{k}" for a, ks in AEAD_KERNELS.items() for k in ks}
+NARROW_ONLY, WIDE_ONLY = NARROW_NAMES - WIDE_NAMES, WIDE_NAMES - NARROW_NAMES
 CURVE = {
     Path("scripts/crypto/curve.ldn"): (
         *("core.curve25519." + k for k in CURVE_KERNELS), "core.bits.ct_eq"),
@@ -96,7 +103,6 @@ for _name, (_types, _positions) in SCALAR_SECRETS.items():
 for _name, (_types, _positions) in CURVE_KERNELS.items():
     SECRET_SCALARS["core.curve25519." + _name] = _positions
 SECRET_SCALARS["core.bits.ct_eq"] = (1, 2)
-SECRET_SCALARS["core.chacha.chacha_quarter"] = ()
 
 # Callees outside the inventories a kernel may call, with the arguments
 # that may be secret and whether the result is. Addresses and lengths are
@@ -646,7 +652,7 @@ def check_source(refine, source, names, target, level, profile, work, inventory)
             for op in required:
                 if not re.search(rf"^\s*{op}\s", body, re.M):
                     raise M.Refusal(f"{level}: {name} lacks {op}")
-        if name == "core.chacha.chacha_quarter" and level == "rv32imac_zbb_zbkb" and profile == "speed/auto":
+        if name == "core.chacha.chacha_rounds" and level == "rv32imac_zbb_zbkb" and profile == "speed/auto":
             if not re.search(r"^\s*rori\s", body, re.M):
                 raise M.Refusal(f"{level}: missing quarter-round rotate")
         if name.startswith("core.sha2.compress_") and level == "rv64gc_zkn":
@@ -761,9 +767,13 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                         "core.gcm.gcm_shiftrows"})
                 else:
                     selected = tuple(n for n in selected if n != "core.gcm.gcm_clmul")
-                omit = ("core.chacha.chacha_quarter" if config[0] in WIDE_TARGETS
-                        else "core.chacha.chacha_rounds")
-                selected = tuple(n for n in selected if n != omit)
+                if config[0] not in NARROW_TARGETS:
+                    selected = tuple(n for n in selected if n not in NARROW_ONLY)
+                else:
+                    selected = tuple(n for n in selected if n not in WIDE_ONLY
+                                     or n == "core.chacha.chacha_rounds")
+                    if config[0] == "cortex-m0":
+                        selected = tuple(n for n in selected if n != "core.chacha.chacha_rounds")
                 if selected:
                     work_items.append((inv, source, selected, config, inventory))
     failures = 0

@@ -1929,7 +1929,13 @@
       }
     },
     "runtime/crypto-erasure-gcm": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: at none/off RV32's image needs FLASH 32936 of this lane's 32 KiB, over by 168: the unoptimized 32-bit bitsliced AES and GHASH kernels (D8001) beside the stack scan (D7158). sifive-e's map runs the same image, and size/off, size/auto and speed/auto fit and execute here."
+        }
+      }
     },
     "runtime/crypto-erasure-hkdf": {
       "mode": "execute"

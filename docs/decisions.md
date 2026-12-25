@@ -1889,3 +1889,6 @@ because writing the text layer is what forced them.
 | [D7418](decisions/D7418.md) | TLS streams continue to prefer ChaCha20-Poly1305 |
 | [D7884](decisions/D7884.md) | CBOR widens half and single floats on bits, keeping NaN payloads |
 | [D7885](decisions/D7885.md) | The library keeps its two-word products, scalar tails and found flags |
+| [D8001](decisions/D8001.md) | The 32-bit targets run AES two blocks at a time in bit planes, and GHASH from 32-bit multiplies |
+| [D8002](decisions/D8002.md) | Poly1305 keeps ten 13-bit limbs on 32-bit targets |
+| [D8003](decisions/D8003.md) | The ChaCha block takes its shape from the target |

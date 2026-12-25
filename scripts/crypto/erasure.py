@@ -458,11 +458,36 @@ def aes_planes(key):
     return words64(planes)
 
 
+def aes_planes32(key):
+    """Every round key as the 32-bit targets keep it: word j holds bits
+    2j and 2j + 1 of byte (row, col) at bits 8*(3-row) + 2*col and one
+    above, the two lanes of planes 2j and 2j + 1."""
+    schedule, rounds = aes_expand(key)
+    words = []
+    for r in range(rounds + 1):
+        block = schedule[16 * r:16 * (r + 1)]
+        for j in range(4):
+            words.append(sum(((block[4 * col + row] >> (2 * j)) & 3) << (8 * (3 - row) + 2 * col)
+                             for col in range(4) for row in range(4)))
+    return words32(words)
+
+
+def paired32(first, second):
+    """Two blocks as the 32-bit targets' q holds them out of the cipher:
+    column words alternating between the blocks."""
+    a, b = be_words32(first), be_words32(second)
+    return b"".join(a[i:i + 4] + b[i:i + 4] for i in range(0, 16, 4))
+
+
 def gcm_secrets(key, nonce, length):
     schedule, rounds = aes_expand(key)
     h = aes_encrypt(schedule, rounds, bytes(16))
+    # The 32-bit GHASH keeps the hash key's words last first.
+    words = [int.from_bytes(h[i:i + 4], "big") for i in range(12, -1, -4)]
     found = [("key", key), ("round keys", be_words32(schedule)), ("hash key", be_words64(h)),
-             ("bitsliced round keys", aes_planes(key))]
+             ("bitsliced round keys", aes_planes(key)),
+             ("32-bit planes", aes_planes32(key)),
+             ("32-bit hash key", words32(words))]
     # Counter 1 masks the tag. The four-block loop starts at 2 and
     # encrypts all four lanes even when the last group is short.
     blocks = [aes_encrypt(schedule, rounds, nonce + (counter & M32).to_bytes(4, "big"))
@@ -476,6 +501,12 @@ def gcm_secrets(key, nonce, length):
         q = bytes(block[col + row + offset] for col in (0, 4) for block in group
                   for row in (3, 2, 1, 0) for offset in (0, 8))
         found.append((f"interleaved counters {start + 1} to {start + 4}", q))
+    # The 32-bit targets encrypt the hash key beside counter 1, then the
+    # counters in pairs from 2; the first pair stands for the others,
+    # which the 32 KiB firmware images have no room for.
+    found.append(("32-bit pair 1", paired32(h, blocks[0])))
+    if length:
+        found.append(("32-bit pair 2", paired32(blocks[1], blocks[2])))
     return found
 
 

@@ -4,12 +4,25 @@
 import core/mem
 import core/panic
 
-gcm_state: type = struct
-    keys: [60]u32
-    block: [4]u32
-    h: [2]u64
-    sum: [2]u64
-end gcm_state
+fixed if compiler.word_size == 32 then
+    --  sum holds the GHASH accumulator as big-endian words, the last
+    --  four bytes first. hb holds the hash key's words in that order,
+    --  their Karatsuba sums, then the same for the bit-reversed words.
+    --  The fields used most come first, within reach of short offsets.
+    gcm_state: type = struct
+        sum: [4]u32
+        hb: [18]u32
+        block: [4]u32
+        keys: [60]u32
+    end gcm_state
+else
+    gcm_state: type = struct
+        keys: [60]u32
+        block: [4]u32
+        h: [2]u64
+        sum: [2]u64
+    end gcm_state
+end if
 
 --  Multiply by x in each byte, reducing by x^8 + x^4 + x^3 + x + 1.
 gcm_double: (x: u32) -> (result: u32) =
@@ -17,86 +30,385 @@ gcm_double: (x: u32) -> (result: u32) =
     result = ((x << 1) & 0xfefefefe) ^ (top << 4) ^ (top << 3) ^ (top << 1) ^ top
 end gcm_double
 
-gcm_multiply: (x: u32, y: u32) -> (result: u32) =
-    mut a := x
-    mut b := y
-    result = 0
-    for i in usize(0)..<8 do
-        --  Each selected low bit contributes 256 - 1 in its byte.
-        bit := b & 0x01010101
-        result = result ^ (a & ((bit << 8) -% bit))
-        a = gcm_double(a)
-        b = b >> 1
-    end for
-end gcm_multiply
+fixed if compiler.word_size == 32 then
+    --  On 32-bit targets two blocks share eight bit planes. Bit i of
+    --  byte (row r, column c) in block b sits at bit 8*(3-r) + 2*c + b
+    --  of q[i]. Before transposing, q[2*c + b] holds the big-endian
+    --  column word c of block b.
+    gcm_masks: [3]u32 = [0x55555555, 0x33333333, 0x0f0f0f0f]
 
---  Squaring is linear in characteristic two. In each byte, spread the
---  low nibble into even-numbered bits. The squares of bits 4 through 7
---  reduce to 1b, 6c, ab and 9a in the AES polynomial basis.
-gcm_square: (x: u32) -> (result: u32) =
-    nibbles := x & 0x0f0f0f0f
-    spread := (nibbles | (nibbles << 2)) & 0x33333333
-    low := (spread | (spread << 1)) & 0x55555555
-    b4 := (x >> 4) & 0x01010101
-    b5 := (x >> 5) & 0x01010101
-    b6 := (x >> 6) & 0x01010101
-    b7 := (x >> 7) & 0x01010101
-    odd := b4 ^ b6
-    two := odd ^ b7
-    three := two ^ b5
-    result = low ^ odd ^ (two << 1) ^ (b5 << 2) ^ (three << 3)
-             ^ ((b4 ^ b7) << 4) ^ ((b5 ^ b6) << 5) ^ (b5 << 6) ^ ((b6 ^ b7) << 7)
-end gcm_square
+    gcm_transpose32: (inout q: [8]u32) -> none =
+        --  Three stages swap bit fields d = 1, 2, 4 wide between words d
+        --  apart; the shift and the indices depend only on the stage.
+        for stage in usize(0)..<3 do
+            mask := gcm_masks[stage]
+            d := usize(1) << stage
+            for i in usize(0)..<4 do
+                j := ((i >> stage) << (stage + 1)) | (i & (d - 1))
+                a := q[j]
+                b := q[j + d]
+                t := ((a >> u32(d)) ^ b) & mask
+                q[j] = a ^ (t << u32(d))
+                q[j + d] = b ^ t
+            end for
+        end for
+    end gcm_transpose32
 
---  Raising to 254 inverts every nonzero byte and leaves zero at zero.
---  The affine map xors in the first four rotations within each byte.
-gcm_subword: (x: u32) -> (result: u32) =
-    p2 := gcm_square(x)
-    p3 := gcm_multiply(p2, x)
-    p6 := gcm_square(p3)
-    p12 := gcm_square(p6)
-    p15 := gcm_multiply(p12, p3)
-    p30 := gcm_square(p15)
-    p60 := gcm_square(p30)
-    p120 := gcm_square(p60)
-    p240 := gcm_square(p120)
-    p252 := gcm_multiply(p240, p12)
-    z := gcm_multiply(p252, p2)
-    result = z ^ 0x63636363
-             ^ ((z << 1) & 0xfefefefe) ^ ((z >> 7) & 0x01010101)
-             ^ ((z << 2) & 0xfcfcfcfc) ^ ((z >> 6) & 0x03030303)
-             ^ ((z << 3) & 0xf8f8f8f8) ^ ((z >> 5) & 0x07070707)
-             ^ ((z << 4) & 0xf0f0f0f0) ^ ((z >> 4) & 0x0f0f0f0f)
-end gcm_subword
+    gcm_sbox32: (inout q: [8]u32) -> none =
+        --  Boyar and Peralta's AES S-box circuit (32 AND gates). Its
+        --  input and output wires are numbered from the most significant
+        --  bit, so x0 comes from q[7] and s0 goes back there.
+        x0 := q[7]
+        x1 := q[6]
+        x2 := q[5]
+        x3 := q[4]
+        x4 := q[3]
+        x5 := q[2]
+        x6 := q[1]
+        x7 := q[0]
+
+        y14 := x3 ^ x5
+        y13 := x0 ^ x6
+        y9 := x0 ^ x3
+        y8 := x0 ^ x5
+        t0 := x1 ^ x2
+        y1 := t0 ^ x7
+        y4 := y1 ^ x3
+        y12 := y13 ^ y14
+        y2 := y1 ^ x0
+        y5 := y1 ^ x6
+        y3 := y5 ^ y8
+        t1 := x4 ^ y12
+        y15 := t1 ^ x5
+        y20 := t1 ^ x1
+        y6 := y15 ^ x7
+        y10 := y15 ^ t0
+        y11 := y20 ^ y9
+        y7 := x7 ^ y11
+        y17 := y10 ^ y11
+        y19 := y10 ^ y8
+        y16 := t0 ^ y11
+        y21 := y13 ^ y16
+        y18 := x0 ^ y16
+
+        t2 := y12 & y15
+        t3 := y3 & y6
+        t4 := t3 ^ t2
+        t5 := y4 & x7
+        t6 := t5 ^ t2
+        t7 := y13 & y16
+        t8 := y5 & y1
+        t9 := t8 ^ t7
+        t10 := y2 & y7
+        t11 := t10 ^ t7
+        t12 := y9 & y11
+        t13 := y14 & y17
+        t14 := t13 ^ t12
+        t15 := y8 & y10
+        t16 := t15 ^ t12
+        t17 := t4 ^ t14
+        t18 := t6 ^ t16
+        t19 := t9 ^ t14
+        t20 := t11 ^ t16
+        t21 := t17 ^ y20
+        t22 := t18 ^ y19
+        t23 := t19 ^ y21
+        t24 := t20 ^ y18
+        t25 := t21 ^ t22
+        t26 := t21 & t23
+        t27 := t24 ^ t26
+        t28 := t25 & t27
+        t29 := t28 ^ t22
+        t30 := t23 ^ t24
+        t31 := t22 ^ t26
+        t32 := t31 & t30
+        t33 := t32 ^ t24
+        t34 := t23 ^ t33
+        t35 := t27 ^ t33
+        t36 := t24 & t35
+        t37 := t36 ^ t34
+        t38 := t27 ^ t36
+        t39 := t29 & t38
+        t40 := t25 ^ t39
+        t41 := t40 ^ t37
+        t42 := t29 ^ t33
+        t43 := t29 ^ t40
+        t44 := t33 ^ t37
+        t45 := t42 ^ t41
+
+        z0 := t44 & y15
+        z1 := t37 & y6
+        z2 := t33 & x7
+        z3 := t43 & y16
+        z4 := t40 & y1
+        z5 := t29 & y7
+        z6 := t42 & y11
+        z7 := t45 & y17
+        z8 := t41 & y10
+        z9 := t44 & y12
+        z10 := t37 & y3
+        z11 := t33 & y4
+        z12 := t43 & y13
+        z13 := t40 & y5
+        z14 := t29 & y2
+        z15 := t42 & y9
+        z16 := t45 & y14
+        z17 := t41 & y8
+
+        t46 := z15 ^ z16
+        t47 := z10 ^ z11
+        t48 := z5 ^ z13
+        t49 := z9 ^ z10
+        t50 := z2 ^ z12
+        t51 := z2 ^ z5
+        t52 := z7 ^ z8
+        t53 := z0 ^ z3
+        t54 := z6 ^ z7
+        t55 := z16 ^ z17
+        t56 := z12 ^ t48
+        t57 := t50 ^ t53
+        t58 := z4 ^ t46
+        t59 := z3 ^ t54
+        t60 := t46 ^ t57
+        t61 := z14 ^ t57
+        t62 := t52 ^ t58
+        t63 := t49 ^ t58
+        t64 := z4 ^ t59
+        t65 := t61 ^ t62
+        t66 := z1 ^ t63
+        s0 := t59 ^ t63
+        s3 := t53 ^ t66
+        s6 := t56 ^ ~t62
+        s7 := t48 ^ ~t60
+        t67 := t64 ^ t65
+        q[7] = s0
+        q[6] = t64 ^ ~s3
+        q[5] = t55 ^ ~t67
+        q[4] = s3
+        q[3] = t51 ^ t66
+        q[2] = t47 ^ t65
+        q[1] = s6
+        q[0] = s7
+    end gcm_sbox32
+
+    --  The key schedule substitutes the four bytes of x. Each byte's
+    --  bit i fills its whole byte of plane i, so every lane holds x.
+    gcm_subword32: (inout q: [8]u32, x: u32) -> (result: u32) =
+        for i in usize(0)..<8 do
+            bits := (x >> u32(i)) & 0x01010101
+            q[i] = (bits << 8) -% bits
+        end for
+        gcm_sbox32(q)
+        result = 0
+        for i in usize(0)..<8 do
+            result = result | ((q[i] & 0x01010101) << u32(i))
+        end for
+    end gcm_subword32
+
+    --  Expand the key as FIPS 197 does, then replace each round key by
+    --  its bit planes. Both lanes of a plane hold the same key bit, so
+    --  word j keeps plane 2j in its even bits and plane 2j + 1 in its odd bits.
+    gcm_expand: (inout s: gcm_state, key: []u8, rounds: usize) -> none =
+        mut q: [8]u32 = zeroed
+        width := lenof key >> 2
+        for i in 0..<width do
+            s.keys[i] = gcm_word(key, i << 2)
+        end for
+        total := (rounds + 1) << 2
+        mut rc: u32 = 0x01000000
+        mut column: usize = 0
+        for i in width..<total do
+            mut word := s.keys[i - 1]
+            if column == 0 then
+                word = gcm_subword32(q, (word << 8) | (word >> 24)) ^ rc
+                rc = gcm_double(rc)
+            elsif width == 8 and column == 4 then
+                word = gcm_subword32(q, word)
+            end if
+            s.keys[i] = s.keys[i - width] ^ word
+            column += 1
+            if column == width then column = 0 end if
+        end for
+        mut at: usize = 0
+        while at < total do
+            for j in usize(0)..<4 do
+                q[j] = 0
+            end for
+            for c in usize(0)..<4 do
+                --  Bits 2j and 2j + 1 of each byte of column c go to bits
+                --  2c and 2c + 1 of that byte in word j.
+                word := s.keys[at + c]
+                for j in usize(0)..<4 do
+                    q[j] = q[j] | (((word >> u32(j << 1)) & 0x03030303) << u32(c << 1))
+                end for
+            end for
+            for j in usize(0)..<4 do
+                s.keys[at + j] = q[j]
+            end for
+            at += 4
+        end while
+        for i in usize(0)..<8 do
+            compiler.volatile_store(addr q[i], 0)
+        end for
+        compiler.compiler_barrier()
+    end gcm_expand
+
+    --  Encrypt the two blocks whose columns q holds.
+    gcm_encrypt2: (inout s: gcm_state, rounds: usize, inout q: [8]u32) -> none =
+        gcm_transpose32(q)
+        for round in usize(0)..<(rounds + 1) do
+            if round > 0 then
+                gcm_sbox32(q)
+                for i in usize(0)..<8 do
+                    --  Rotate row r right by r columns inside its own byte:
+                    --  swap adjacent columns in odd rows, then exchange columns
+                    --  two apart in row 1 (odd columns), 2 (all) and 3 (even).
+                    x := q[i]
+                    adjacent := (x ^ (x >> 2)) & 0x00330033
+                    y := x ^ adjacent ^ (adjacent << 2)
+                    opposite := (y ^ (y >> 4)) & 0x000c0f03
+                    q[i] = y ^ opposite ^ (opposite << 4)
+                end for
+            end if
+            if round > 0 and round < rounds then
+                --  As in gcm_mix, p is the XOR with the next row. Multiplying p by
+                --  x shifts its planes up one, folding plane 7 into planes 0,1,3,4.
+                a7 := q[7]
+                p7 := a7 ^ ((a7 << 8) | (a7 >> 24))
+                mut previous: u32 = 0
+                for i in usize(0)..<8 do
+                    a := q[i]
+                    p := a ^ ((a << 8) | (a >> 24))
+                    --  Planes 0, 1, 3 and 4 take plane 7's overflow.
+                    fold := 0 -% ((u32(0x1b) >> u32(i)) & 1)
+                    q[i] = a ^ p ^ ((p << 16) | (p >> 16)) ^ previous ^ (p7 & fold)
+                    previous = p
+                end for
+            end if
+            unchecked begin
+                --  Round is at most 14, so every word lies in keys.
+                at := round << 2
+                for j in usize(0)..<4 do
+                    w := s.keys[at + j]
+                    even := w & 0x55555555
+                    odd := w & 0xaaaaaaaa
+                    q[j << 1] = q[j << 1] ^ even ^ (even << 1)
+                    q[(j << 1) + 1] = q[(j << 1) + 1] ^ odd ^ (odd >> 1)
+                end for
+            end unchecked
+        end for
+        gcm_transpose32(q)
+    end gcm_encrypt2
+
+    gcm_reverse32: (x: u32) -> (result: u32) =
+        a := ((x & 0x55555555) << 1) | ((x >> 1) & 0x55555555)
+        b := ((a & 0x33333333) << 2) | ((a >> 2) & 0x33333333)
+        c := ((b & 0x0f0f0f0f) << 4) | ((b >> 4) & 0x0f0f0f0f)
+        d := ((c & 0x00ff00ff) << 8) | ((c >> 8) & 0x00ff00ff)
+        result = (d << 16) | (d >> 16)
+    end gcm_reverse32
+
+    --  Given four words in c[0..<4], fill in their Karatsuba sums, the
+    --  reversed words and the sums of those, the operands of gcm_product.
+    gcm_operands: (inout c: [18]u32) -> none =
+        for i in usize(0)..<4 do
+            c[9 + i] = gcm_reverse32(c[i])
+        end for
+        for half in usize(0)..<2 do
+            at := (half << 3) + half
+            c[at + 4] = c[at] ^ c[at + 1]
+            c[at + 5] = c[at + 2] ^ c[at + 3]
+            c[at + 6] = c[at] ^ c[at + 2]
+            c[at + 7] = c[at + 1] ^ c[at + 3]
+            c[at + 8] = c[at + 6] ^ c[at + 7]
+        end for
+    end gcm_operands
+else
+    gcm_multiply: (x: u32, y: u32) -> (result: u32) =
+        mut a := x
+        mut b := y
+        result = 0
+        for i in usize(0)..<8 do
+            --  Each selected low bit contributes 256 - 1 in its byte.
+            bit := b & 0x01010101
+            result = result ^ (a & ((bit << 8) -% bit))
+            a = gcm_double(a)
+            b = b >> 1
+        end for
+    end gcm_multiply
+
+    --  Squaring is linear in characteristic two. In each byte, spread the
+    --  low nibble into even-numbered bits. The squares of bits 4 through 7
+    --  reduce to 1b, 6c, ab and 9a in the AES polynomial basis.
+    gcm_square: (x: u32) -> (result: u32) =
+        nibbles := x & 0x0f0f0f0f
+        spread := (nibbles | (nibbles << 2)) & 0x33333333
+        low := (spread | (spread << 1)) & 0x55555555
+        b4 := (x >> 4) & 0x01010101
+        b5 := (x >> 5) & 0x01010101
+        b6 := (x >> 6) & 0x01010101
+        b7 := (x >> 7) & 0x01010101
+        odd := b4 ^ b6
+        two := odd ^ b7
+        three := two ^ b5
+        result = low ^ odd ^ (two << 1) ^ (b5 << 2) ^ (three << 3)
+                 ^ ((b4 ^ b7) << 4) ^ ((b5 ^ b6) << 5) ^ (b5 << 6) ^ ((b6 ^ b7) << 7)
+    end gcm_square
+
+    --  Raising to 254 inverts every nonzero byte and leaves zero at zero.
+    --  The affine map xors in the first four rotations within each byte.
+    gcm_subword: (x: u32) -> (result: u32) =
+        p2 := gcm_square(x)
+        p3 := gcm_multiply(p2, x)
+        p6 := gcm_square(p3)
+        p12 := gcm_square(p6)
+        p15 := gcm_multiply(p12, p3)
+        p30 := gcm_square(p15)
+        p60 := gcm_square(p30)
+        p120 := gcm_square(p60)
+        p240 := gcm_square(p120)
+        p252 := gcm_multiply(p240, p12)
+        z := gcm_multiply(p252, p2)
+        result = z ^ 0x63636363
+                 ^ ((z << 1) & 0xfefefefe) ^ ((z >> 7) & 0x01010101)
+                 ^ ((z << 2) & 0xfcfcfcfc) ^ ((z >> 6) & 0x03030303)
+                 ^ ((z << 3) & 0xf8f8f8f8) ^ ((z >> 5) & 0x07070707)
+                 ^ ((z << 4) & 0xf0f0f0f0) ^ ((z >> 4) & 0x0f0f0f0f)
+    end gcm_subword
+end if
 
 gcm_word: (data: []u8, at: usize) -> (word: u32) =
     word = (u32(data[at]) << 24) | (u32(data[at + 1]) << 16)
            | (u32(data[at + 2]) << 8) | u32(data[at + 3])
 end gcm_word
 
-gcm_expand: (inout s: gcm_state, key: []u8, rounds: usize) -> none =
-    width := lenof key / 4
-    for i in 0..<width do
-        s.keys[i] = gcm_word(key, 4 * i)
-    end for
-    mut rc: u32 = 0x01000000
-    for i in width..<(4 * (rounds + 1)) do
-        mut word := s.keys[i - 1]
-        if i % width == 0 then
-            word = gcm_subword((word << 8) | (word >> 24)) ^ rc
-            rc = gcm_double(rc)
-        elsif width == 8 and i % width == 4 then
-            word = gcm_subword(word)
-        end if
-        s.keys[i] = s.keys[i - width] ^ word
-    end for
-end gcm_expand
+fixed if compiler.word_size <> 32 then
+    gcm_expand: (inout s: gcm_state, key: []u8, rounds: usize) -> none =
+        width := lenof key / 4
+        for i in 0..<width do
+            s.keys[i] = gcm_word(key, 4 * i)
+        end for
+        mut rc: u32 = 0x01000000
+        for i in width..<(4 * (rounds + 1)) do
+            mut word := s.keys[i - 1]
+            if i % width == 0 then
+                word = gcm_subword((word << 8) | (word >> 24)) ^ rc
+                rc = gcm_double(rc)
+            elsif width == 8 and i % width == 4 then
+                word = gcm_subword(word)
+            end if
+            s.keys[i] = s.keys[i - width] ^ word
+        end for
+    end gcm_expand
+end if
 
-gcm_mix: (x: u32) -> (result: u32) =
-    next := (x << 8) | (x >> 24)
-    pair := x ^ next
-    result = x ^ pair ^ ((pair << 16) | (pair >> 16)) ^ gcm_double(pair)
-end gcm_mix
+fixed if compiler.word_size <> 32 then
+    gcm_mix: (x: u32) -> (result: u32) =
+        next := (x << 8) | (x >> 24)
+        pair := x ^ next
+        result = x ^ pair ^ ((pair << 16) | (pair >> 16)) ^ gcm_double(pair)
+    end gcm_mix
+end if
 
 fixed if compiler.feature.aesni then
     --  AES-NI numbers bytes in memory order. Reverse bytes in each
@@ -167,6 +479,21 @@ elsif compiler.feature.aes then
                         in key: usize at x1 = usize(addr s.keys[(rounds - 1) * 4]),
                         out _ at v0, out _ at v1)
     end gcm_encrypt
+elsif compiler.word_size == 32 then
+    gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
+        mut q: [8]u32 = zeroed
+        for i in usize(0)..<8 do
+            q[i] = s.block[i >> 1]
+        end for
+        gcm_encrypt2(s, rounds, q)
+        for i in usize(0)..<4 do
+            s.block[i] = q[2 * i]
+        end for
+        for i in usize(0)..<8 do
+            compiler.volatile_store(addr q[i], 0)
+        end for
+        compiler.compiler_barrier()
+    end gcm_encrypt
 else
     gcm_encrypt: (inout s: gcm_state, rounds: usize) -> none =
         for i in usize(0)..<4 do
@@ -191,13 +518,15 @@ else
     end gcm_encrypt
 end if
 
-gcm_counter: (inout s: gcm_state, rounds: usize, nonce: []u8, value: u32) -> none =
-    for i in usize(0)..<3 do
-        s.block[i] = gcm_word(nonce, 4 * i)
-    end for
-    s.block[3] = value
-    gcm_encrypt(s, rounds)
-end gcm_counter
+fixed if compiler.word_size <> 32 then
+    gcm_counter: (inout s: gcm_state, rounds: usize, nonce: []u8, value: u32) -> none =
+        for i in usize(0)..<3 do
+            s.block[i] = gcm_word(nonce, 4 * i)
+        end for
+        s.block[3] = value
+        gcm_encrypt(s, rounds)
+    end gcm_counter
+end if
 
 fixed if (compiler.arch == x86_64 or compiler.arch == arm64)
   and not compiler.feature.aesni and not compiler.feature.aes then
@@ -508,6 +837,39 @@ fixed if (compiler.arch == x86_64 or compiler.arch == arm64)
         mem.zero_explicit(raw_q.val[0..<8 * sizeof u64])
         mem.zero_explicit(raw_keys.val[0..<112 * sizeof u64])
     end gcm_crypt
+elsif compiler.word_size == 32 then
+    --  Encrypt counter blocks two at a time. The length check ensures
+    --  that only an unused lane in the last pair can wrap the counter.
+    gcm_crypt: (inout s: gcm_state, rounds: usize, nonce: []u8,
+                input: []u8, output: []mut u8) -> none =
+        n0 := gcm_word(nonce, 0)
+        n1 := gcm_word(nonce, 4)
+        n2 := gcm_word(nonce, 8)
+        mut q: [8]u32 = zeroed
+        mut counter: u32 = 2
+        mut start: usize = 0
+        while start < lenof input do
+            q = [n0, n0, n1, n1, n2, n2, counter, counter +% 1]
+            counter = counter +% 2
+            gcm_encrypt2(s, rounds, q)
+            mut count := lenof input - start
+            if count > 32 then count = 32 end if
+            unchecked begin
+                --  Input and output have the same length, and i < 32.
+                --  Byte i is row i & 3 of column (i >> 2) & 3 in block i >> 4.
+                for i in 0..<count do
+                    word := q[(((i >> 2) & 3) << 1) | (i >> 4)]
+                    shift := u32(3 - (i & 3)) << 3
+                    output[start + i] = input[start + i] ^ u8((word >> shift) & 255)
+                end for
+            end unchecked
+            start += count
+        end while
+        for i in usize(0)..<8 do
+            compiler.volatile_store(addr q[i], 0)
+        end for
+        compiler.compiler_barrier()
+    end gcm_crypt
 else
     gcm_crypt: (inout s: gcm_state, rounds: usize, nonce: []u8,
                 input: []u8, output: []mut u8) -> none =
@@ -523,28 +885,90 @@ else
     end gcm_crypt
 end if
 
---  GHASH represents the constant term at the high bit of the first
---  word. A right shift multiplies by x, reducing by x^128 + x^7 + x^2 + x + 1.
-gcm_product: (inout s: gcm_state) -> none =
-    mut high := s.h[0]
-    mut low := s.h[1]
-    mut a: u64 = 0
-    mut b: u64 = 0
-    for i in usize(0)..<2 do
-        mut word := s.sum[i]
-        for j in usize(0)..<64 do
-            mask := u64(0) -% (word >> 63)
-            a = a ^ (mask & high)
-            b = b ^ (mask & low)
-            reduce := u64(0) -% (low & 1)
-            low = (low >> 1) | (high << 63)
-            high = (high >> 1) ^ (reduce & 0xe100000000000000)
-            word = word << 1
+fixed if compiler.word_size == 32 then
+    --  Multiply sum by the hash key: Karatsuba reduces the 128-bit
+    --  product to nine 32-bit ones, and the same for the reversed words
+    --  gives the high halves (BearSSL's ghash_ctmul32).
+    gcm_product: (inout s: gcm_state) -> none =
+        mut c: [18]u32 = zeroed
+        for i in usize(0)..<4 do
+            c[i] = s.sum[i]
         end for
-    end for
-    s.sum[0] = a
-    s.sum[1] = b
-end gcm_product
+        gcm_operands(c)
+        for i in usize(0)..<18 do
+            --  The low half of each carryless product. Every ordinary
+            --  product uses every fourth bit, so a column collects at most
+            --  eight terms and its carries stay below the next selected bit.
+            x := c[i]
+            y := s.hb[i]
+            x0 := x & 0x11111111
+            x1 := x & 0x22222222
+            x2 := x & 0x44444444
+            x3 := x & 0x88888888
+            y0 := y & 0x11111111
+            y1 := y & 0x22222222
+            y2 := y & 0x44444444
+            y3 := y & 0x88888888
+            z0 := (x0 *% y0) ^ (x1 *% y3) ^ (x2 *% y2) ^ (x3 *% y1)
+            z1 := (x0 *% y1) ^ (x1 *% y0) ^ (x2 *% y3) ^ (x3 *% y2)
+            z2 := (x0 *% y2) ^ (x1 *% y1) ^ (x2 *% y0) ^ (x3 *% y3)
+            z3 := (x0 *% y3) ^ (x1 *% y2) ^ (x2 *% y1) ^ (x3 *% y0)
+            c[i] = (z0 & 0x11111111) | (z1 & 0x22222222)
+                   | (z2 & 0x44444444) | (z3 & 0x88888888)
+        end for
+        c4 := c[4] ^ c[0] ^ c[1]
+        c5 := c[5] ^ c[2] ^ c[3]
+        c8 := c[8] ^ c[6] ^ c[7]
+        c13 := c[13] ^ c[9] ^ c[10]
+        c14 := c[14] ^ c[11] ^ c[12]
+        c17 := c[17] ^ c[15] ^ c[16]
+        --  The reversed products supply the high bits of each half.
+        d0 := c[0]
+        d1 := c4 ^ (gcm_reverse32(c[9]) >> 1)
+        d2 := c[1] ^ c[0] ^ c[2] ^ c[6] ^ (gcm_reverse32(c13) >> 1)
+        d3 := c4 ^ c5 ^ c8 ^ (gcm_reverse32(c[10] ^ c[9] ^ c[11] ^ c[15]) >> 1)
+        d4 := c[2] ^ c[1] ^ c[3] ^ c[7] ^ (gcm_reverse32(c13 ^ c14 ^ c17) >> 1)
+        d5 := c5 ^ (gcm_reverse32(c[11] ^ c[10] ^ c[12] ^ c[16]) >> 1)
+        d6 := c[3] ^ (gcm_reverse32(c14) >> 1)
+        d7 := gcm_reverse32(c[12]) >> 1
+        --  Shift left one place for GHASH's bit order, then fold the
+        --  low half using x^128 = 1 + x + x^2 + x^7.
+        mut z: [8]u32 = [d0 << 1, (d1 << 1) | (d0 >> 31), (d2 << 1) | (d1 >> 31),
+                         (d3 << 1) | (d2 >> 31), (d4 << 1) | (d3 >> 31), (d5 << 1) | (d4 >> 31),
+                         (d6 << 1) | (d5 >> 31), (d7 << 1) | (d6 >> 31)]
+        for i in usize(0)..<4 do
+            low := z[i]
+            z[i + 4] = z[i + 4] ^ low ^ (low >> 1) ^ (low >> 2) ^ (low >> 7)
+            z[i + 3] = z[i + 3] ^ (low << 31) ^ (low << 30) ^ (low << 25)
+        end for
+        for i in usize(0)..<4 do
+            s.sum[i] = z[i + 4]
+        end for
+    end gcm_product
+else
+    --  GHASH represents the constant term at the high bit of the first
+    --  word. A right shift multiplies by x, reducing by x^128 + x^7 + x^2 + x + 1.
+    gcm_product: (inout s: gcm_state) -> none =
+        mut high := s.h[0]
+        mut low := s.h[1]
+        mut a: u64 = 0
+        mut b: u64 = 0
+        for i in usize(0)..<2 do
+            mut word := s.sum[i]
+            for j in usize(0)..<64 do
+                mask := u64(0) -% (word >> 63)
+                a = a ^ (mask & high)
+                b = b ^ (mask & low)
+                reduce := u64(0) -% (low & 1)
+                low = (low >> 1) | (high << 63)
+                high = (high >> 1) ^ (reduce & 0xe100000000000000)
+                word = word << 1
+            end for
+        end for
+        s.sum[0] = a
+        s.sum[1] = b
+    end gcm_product
+end if
 
 --  Use Karatsuba only where the backend clears the frame holding H.
 --  Keep the bit loop for the final length block and partial blocks.
@@ -711,6 +1135,25 @@ fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
             if lenof data & 15 <> 0 then gcm_product(s) end if
         end gcm_absorb
     end if
+elsif compiler.word_size == 32 then
+    --  XOR up to 16 bytes at a time, implicitly padding the tail with zero.
+    gcm_absorb: (inout s: gcm_state, data: []u8) -> none =
+        mut at: usize = 0
+        while at < lenof data do
+            mut count := lenof data - at
+            if count > 16 then count = 16 end if
+            unchecked begin
+                --  at + count stays within data, and i < 16.
+                for i in 0..<count do
+                    shift := u32(3 - (i & 3)) << 3
+                    word := 3 - (i >> 2)
+                    s.sum[word] = s.sum[word] ^ (u32(data[at + i]) << shift)
+                end for
+            end unchecked
+            gcm_product(s)
+            at += count
+        end while
+    end gcm_absorb
 else
     --  XOR only the available bytes, implicitly padding the tail with zero.
     gcm_absorb: (inout s: gcm_state, data: []u8) -> none =
@@ -724,23 +1167,53 @@ else
     end gcm_absorb
 end if
 
-gcm_authenticate: (inout s: gcm_state, rounds: usize, nonce: []u8,
-                   aad: []u8, ciphertext: []u8) -> none =
-    s.block = zeroed
-    gcm_encrypt(s, rounds)
-    for i in usize(0)..<2 do
-        s.h[i] = (u64(s.block[2 * i]) << 32) | u64(s.block[2 * i + 1])
-    end for
-    gcm_absorb(s, aad)
-    gcm_absorb(s, ciphertext)
-    s.sum[0] = s.sum[0] ^ (u64(lenof aad) << 3)
-    s.sum[1] = s.sum[1] ^ (u64(lenof ciphertext) << 3)
-    gcm_product(s)
-    gcm_counter(s, rounds, nonce, 1)
-    for i in usize(0)..<2 do
-        s.sum[i] = s.sum[i] ^ (u64(s.block[2 * i]) << 32) ^ u64(s.block[2 * i + 1])
-    end for
-end gcm_authenticate
+fixed if compiler.word_size == 32 then
+    --  One pass encrypts the zero block for the hash key (lane 0) and
+    --  counter block 1 for the tag mask (lane 1).
+    gcm_authenticate: (inout s: gcm_state, rounds: usize, nonce: []u8,
+                       aad: []u8, ciphertext: []u8) -> none =
+        mut q: [8]u32 = [0, gcm_word(nonce, 0), 0, gcm_word(nonce, 4), 0, gcm_word(nonce, 8), 0, 1]
+        gcm_encrypt2(s, rounds, q)
+        for i in usize(0)..<4 do
+            s.hb[i] = q[6 - (i << 1)]
+        end for
+        gcm_operands(s.hb)
+        gcm_absorb(s, aad)
+        gcm_absorb(s, ciphertext)
+        --  The length block: the bit counts of aad and ciphertext.
+        s.sum[3] = s.sum[3] ^ u32(lenof aad >> 29)
+        s.sum[2] = s.sum[2] ^ (u32(lenof aad & 0x1fffffff) << 3)
+        s.sum[1] = s.sum[1] ^ u32(lenof ciphertext >> 29)
+        s.sum[0] = s.sum[0] ^ (u32(lenof ciphertext & 0x1fffffff) << 3)
+        gcm_product(s)
+        s.sum[3] = s.sum[3] ^ q[1]
+        s.sum[2] = s.sum[2] ^ q[3]
+        s.sum[1] = s.sum[1] ^ q[5]
+        s.sum[0] = s.sum[0] ^ q[7]
+        for i in usize(0)..<8 do
+            compiler.volatile_store(addr q[i], 0)
+        end for
+        compiler.compiler_barrier()
+    end gcm_authenticate
+else
+    gcm_authenticate: (inout s: gcm_state, rounds: usize, nonce: []u8,
+                       aad: []u8, ciphertext: []u8) -> none =
+        s.block = zeroed
+        gcm_encrypt(s, rounds)
+        for i in usize(0)..<2 do
+            s.h[i] = (u64(s.block[2 * i]) << 32) | u64(s.block[2 * i + 1])
+        end for
+        gcm_absorb(s, aad)
+        gcm_absorb(s, ciphertext)
+        s.sum[0] = s.sum[0] ^ (u64(lenof aad) << 3)
+        s.sum[1] = s.sum[1] ^ (u64(lenof ciphertext) << 3)
+        gcm_product(s)
+        gcm_counter(s, rounds, nonce, 1)
+        for i in usize(0)..<2 do
+            s.sum[i] = s.sum[i] ^ (u64(s.block[2 * i]) << 32) ^ u64(s.block[2 * i + 1])
+        end for
+    end gcm_authenticate
+end if
 
 gcm_check: (key: usize, nonce: usize, aad: usize, input: usize,
             output: usize, tag: usize) -> none =
@@ -761,12 +1234,24 @@ gcm_wipe: (inout s: gcm_state) -> none =
     mem.zero_explicit(bytes)
 end gcm_wipe
 
-gcm_tag: (inout s: gcm_state, tag: []mut u8) -> none =
-    for i in usize(0)..<16 do
-        shift := u64(7 - (i & 7)) << 3
-        tag[i] = u8((s.sum[i >> 3] >> shift) & 255)
-    end for
-end gcm_tag
+fixed if compiler.word_size == 32 then
+    gcm_tag: (inout s: gcm_state, tag: []mut u8) -> none =
+        unchecked begin
+            --  The tag is 16 bytes, so every index lies in it and in sum.
+            for i in usize(0)..<16 do
+                shift := u32(3 - (i & 3)) << 3
+                tag[i] = u8((s.sum[3 - (i >> 2)] >> shift) & 255)
+            end for
+        end unchecked
+    end gcm_tag
+else
+    gcm_tag: (inout s: gcm_state, tag: []mut u8) -> none =
+        for i in usize(0)..<16 do
+            shift := u64(7 - (i & 7)) << 3
+            tag[i] = u8((s.sum[i >> 3] >> shift) & 255)
+        end for
+    end gcm_tag
+end if
 
 --- Encrypt input and authenticate aad and the ciphertext with AES-GCM.
 --- Use a 16-, 24- or 32-byte key. Never reuse a 12-byte nonce with that key.

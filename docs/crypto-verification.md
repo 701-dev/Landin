@@ -62,12 +62,12 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | `curve-flow` | `curve_flow.py`: 36 curve and helper routines on eleven targets by four profiles | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
-| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 75 routines on x86-64 and arm64 and 71 elsewhere | every batch |
+| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 75 routines on x86-64 and arm64, 70 on Cortex-M and 71 elsewhere | every batch |
 | `field-proof` | `field.py`'s thirteen groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
 | `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
-| `wycheproof` | the eight Wycheproof files under `compiler/tests/crypto/wycheproof`, the RFC 7748 and RFC 8032 vectors | every batch |
+| `wycheproof` | the eight Wycheproof files under `compiler/tests/crypto/wycheproof`, the AEAD files also on a copy of the library compiled with the 32-bit kernels of Cortex-M and of RV32 and Xtensa, the RFC 7748 and RFC 8032 vectors | every batch |
 | `erasure-fixtures` | `erasure.py check`: the twelve stack-scan fixtures are what the generator writes | every batch |
 | `erasure-control` | `erasure.py control`: with the Keccak row's or any of the four BLAKE3 output blocks' clear removed, the scan finds the copy | every batch |
 | `machine-matrix` | `machine_flow.py`: the same inventories at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
@@ -314,7 +314,7 @@ turning a comparison into a truth value. `scripts/crypto/machine_flow.py`
 reads what the backend emits: the assembly file on the eleven native
 targets and the module on the three WebAssembly targets. It checks the
 hash, AEAD and curve inventories (75 routines on x86-64 and arm64,
-71 elsewhere) at every CPU level
+70 on Cortex-M, 71 elsewhere) at every CPU level
 `refine targets` lists, by the four profiles none/off, size/off,
 size/auto and speed/auto, and prints the matrix.
 
@@ -609,10 +609,12 @@ painted region, which it would otherwise leave unsearched. The region is
 16 KiB on 64-bit targets (32 KiB for GCM and the curve entries, to cover
 the unoptimized bitsliced rounds and wide products) and 3,584 or 3,712 bytes on 32-bit ones. Every
 hosted and firmware lane runs the twelve programs at the four standard
-profiles, with one exception: at none/off, Ed25519 signing alone already
+profiles, with two exceptions at none/off. Ed25519 signing alone already
 needs nearly all of an RV32 lane's 32 KiB, so `crypto-erasure-ed25519-sign`
-is recorded there as that lane's capacity limit (D698). It runs on RV32
-at the other three profiles. A firmware program reports only its status:
+is recorded there as that lane's capacity limit (D698); and the
+unoptimized 32-bit AES and GHASH kernels take `crypto-erasure-gcm` 168
+bytes past the `esp32c3` lane's 32 KiB (D8001), which `sifive-e` runs.
+Both run there at the other three profiles. A firmware program reports only its status:
 42, or which entry left a secret and whether in the region or in the
 state. An entry records its call's outcome, a refusal or a success,
 without making a call. The program checks that outcome only after the
@@ -886,7 +888,9 @@ records each image's secrets, expected checksum, digest and placement.
 The STM32H753 runs from its tightly coupled memories, and every other
 port from SRAM. Each count below is the fewest cycles an operation took.
 A count with no mark was the same for every secret and load. (p) marks a
-count that was positional, and (n) one that was noise.
+count that was positional, and (n) one that was noise. The four AEAD
+columns are those of the scalar kernels the 32-bit targets ran before
+D8001-D8003; the rig has not yet counted the bitsliced ones.
 
 | port | level, clock, counter | X25519 | signing | ChaCha seal | GCM seal | ChaCha open | GCM open |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -926,9 +930,12 @@ slice and another argument traps. Keep inputs stable throughout the
 call. Neither operation prevents replay.
 
 ChaCha20 reads its starting words again after the rounds. On 64-bit
-targets it interleaves pairs of quarter rounds. Poly1305 uses five
-26-bit limbs there and ten 13-bit limbs on narrower machines, where a
-wide product can call a helper that branches on its operands.
+targets it interleaves pairs of quarter rounds; on Cortex-M the block
+keeps its sixteen working words in scalars, and RV32, Xtensa and
+WebAssembly round in place. Poly1305 uses five 26-bit limbs on 64-bit targets and ten
+13-bit limbs on 32-bit ones, where every product is one 32-bit
+multiply: a wider product calls a helper that branches on its operands
+on Cortex-M0, and the M3's `umull` takes time that depends on them.
 
 AES expands the key once per call. The key schedule and single-block
 path substitute four bytes together with field arithmetic. On x86-64
@@ -936,15 +943,23 @@ and arm64 the counter loop transposes four blocks into eight bit planes
 and applies the Boyar–Peralta S-box circuit to all 64 bytes together.
 GHASH multiplies full blocks in three pairs of half products, spacing
 bits four places apart to keep carries out of the selected bits.
-The last partial block and the length block use the bit loop, as do
-all blocks elsewhere. RV64 keeps the scalar path because its backend
-does not clear the frame on return. A trial of the parallel GHASH
+The last partial block and the length block use the bit loop there.
+On the 32-bit targets, Cortex-M, RV32, Xtensa and WebAssembly, the same circuit runs
+on eight 32-bit planes holding two blocks, the counters go in pairs,
+and each round key is kept as four words of two planes each. Their
+GHASH multiplies 32-bit words with bits four places apart, as BearSSL's
+`ghash_ctmul32` does: Karatsuba over the halves, and the bit-reversed
+operands for the product's high half. RV64 keeps the scalar path and
+the bit loop for every block because its backend does not clear the
+frame on return. A trial of the parallel GHASH
 loop left a 16-byte copy of the hash key in that frame at `speed`.
 
 No [CPU level](targets.md) currently guarantees AES-NI or the Arm
 Crypto extension, so every level uses the portable code. The modules
 wipe the working blocks, Poly1305 state, temporary tag and expanded
-AES state. The limits on erasing individual words and spills apply here too.
+AES state; the 32-bit paths wipe their bit planes and ChaCha words a
+word at a time with volatile stores, since RV32, Xtensa and WebAssembly do not clear
+a frame on return. The limits on erasing individual words and spills apply here too.
 
 The runtime fixtures include [RFC 8439 section 2.8.2](https://www.rfc-editor.org/rfc/rfc8439#section-2.8.2)
 and NIST CAVS 14.0 `gcmEncryptExtIV128.rsp` count zero with a 96-bit
@@ -965,11 +980,12 @@ cc -shared "$work/aead.s" -o "$work/aead.so"
 python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" --wycheproof "$vectors"
 ```
 
-The IR check covers 22 kernels, four additional GCM helpers on x86-64
-and arm64 and both uses of the shared comparison
+The IR check covers 22 kernels on the 64-bit targets, four additional
+GCM helpers on x86-64 and arm64, the 32-bit targets' 22 (21 on
+Cortex-M, whose ChaCha block holds its rounds) and both uses of the shared comparison
 on eleven targets at the default level with none/off, size/off, size/auto and speed/auto. It shares the hash
 checker’s rules and checks the secret scalar signatures, including
-the three extra word operations on x86-64 and arm64. It treats
+the three extra word operations on x86-64 and arm64 and the two on 32-bit targets. It treats
 word results as secret, including calls inside key expansion. A store
 through an indexed reference to caller state cannot alias a local scalar.
 The checker follows single-definition copies of that reference and

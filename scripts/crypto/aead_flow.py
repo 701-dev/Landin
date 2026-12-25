@@ -14,11 +14,22 @@ else:
 # List each kernel explicitly. A missing definition fails the check. Only
 # lengths, counters, indices and buffer addresses cross as public values.
 KERNELS = {
-    "chacha": ("chacha_quarter", "chacha_block", "chacha_xor", "poly_init",
+    "chacha": ("chacha_rounds", "chacha_block", "chacha_xor", "poly_init",
                "poly_block", "poly_feed", "poly_finish", "chacha_auth"),
     "gcm": ("gcm_double", "gcm_multiply", "gcm_square", "gcm_subword", "gcm_word", "gcm_expand",
             "gcm_mix", "gcm_encrypt", "gcm_counter", "gcm_crypt", "gcm_product",
             "gcm_absorb", "gcm_authenticate", "gcm_tag"),
+}
+# The 32-bit targets: bitsliced AES on two blocks, GHASH by 32-bit
+# products with masked operands, ChaCha in scalars on Cortex-M and
+# through chacha_rounds elsewhere. Only encrypt_block calls the 32-bit
+# gcm_encrypt; its gcm_encrypt2 is checked here.
+NARROW = {
+    "chacha": ("chacha_block", "chacha_xor", "poly_init", "poly_block", "poly_feed",
+               "poly_finish", "chacha_auth"),
+    "gcm": ("gcm_double", "gcm_transpose32", "gcm_sbox32", "gcm_subword32", "gcm_expand",
+            "gcm_encrypt2", "gcm_reverse32", "gcm_operands", "gcm_word", "gcm_crypt",
+            "gcm_product", "gcm_absorb", "gcm_authenticate", "gcm_tag"),
 }
 WIDE_GCM = ("gcm_spread", "gcm_transpose", "gcm_shiftrows", "gcm_reverse")
 GCM_TARGETS = frozenset(t for t in TARGETS if t.endswith(("x86-64", "arm64")))
@@ -95,15 +106,18 @@ def check(refine, target, profile, algorithm, ir):
     dump = ir.read_text().replace(f"core.{algorithm}.", "").replace("core.mem.", "").replace("core.panic.", "")
     dump = re.sub(r" pointee \d+$", "", dump, flags=re.M)
     wide = target in WIDE_TARGETS
-    kernels = KERNELS[algorithm] + (WIDE_GCM if target in GCM_TARGETS and algorithm == "gcm" else ())
-    if algorithm == "chacha" and wide:
-        kernels = ("chacha_rounds", *kernels[1:])
+    if wide:
+        kernels = KERNELS[algorithm] + (WIDE_GCM if target in GCM_TARGETS and algorithm == "gcm" else ())
+    else:
+        kernels = NARROW[algorithm]
+        if algorithm == "chacha" and target != "cortex-m0":
+            kernels = ("chacha_rounds", *kernels)
     native = ("poly_block",) if wide else ()
     if target in GCM_TARGETS:
         native += ("gcm_absorb",)
     for name in kernels:
         audit(routine(dump, "@" + name), kernels=kernels,
-              products=("poly_block", "poly_init", "poly_finish", "gcm_absorb"),
+              products=("poly_block", "poly_init", "poly_finish", "gcm_absorb", *(() if wide else ("gcm_product",))),
               native64_products=native)
     audit_equality(routine(dump, "@equal_constant_time"))
     for name in WRAPPERS:

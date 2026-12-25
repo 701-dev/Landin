@@ -40,6 +40,8 @@ SCALAR_SECRETS = {
     "gcm_square": (("u32",), (1,)),
     "gcm_mix": (("u32",), (1,)),
     "gcm_subword": (("u32",), (1,)),
+    "gcm_subword32": (("address of [8]u32", "u32"), (2,)),
+    "gcm_reverse32": (("u32",), (1,)),
     "absorb": (("address of struct ([25]u64,usize,usize,usize)", "usize", "u8"), (3,)),
     "mix": (("address of [16]u32", "usize", "usize", "usize", "usize", "u32", "u32"),
             (6, 7)),
