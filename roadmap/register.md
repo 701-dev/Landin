@@ -79,7 +79,6 @@ Open:
 | --- | --- | --- |
 | [Q-1526 — May the Curve25519 fixtures stop naming the firmware targets because their unoptimized images overflow?](questions/Q-1526.md) | option 1, in R22.126's branch. | nothing in R22.126. Option 2 adds an item. Option 3 reverts the item's Cortex-M0 rows to loops and leaves its Cortex-M0 instruction targets unmet. |
 | [Q-1527 — May the certificate verification example exceed 32 KiB at `size` on RV32 while it fits at `speed`?](questions/Q-1527.md) | option 1, in R22.126's branch. | nothing in R22.126. Option 2 changes the RV32 field and its figures; option 3 adds an item and later removes the two lane entries. |
-| [Q-1528 — May R22.126 close on a scaling run that other items' jobs overlapped?](questions/Q-1528.md) | none; the review holds the item until a solo run or an answer. | R22.126's review verdict, and with it the item's place in a batch. |
 
 Answered:
 
