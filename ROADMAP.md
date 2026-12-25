@@ -1326,7 +1326,7 @@ where they move.
 
 ### R22.129 — `core/jpeg` transforms, Huffman and colour
 
-Status: active
+Status: complete
 Depends on: none
 Review: required
 
@@ -1345,6 +1345,28 @@ Exit evidence: on x86-64 and arm64, decoding within 3 times
 libjpeg-turbo's time without SIMD and encoding within 3 times, encoded
 bytes within 1.1 times at the same quantizer; pixel error against
 `JDCT_ISLOW` within the bounds the fixtures check today.
+
+Done: replaced the 64-bit full-matrix transforms in `core/jpeg/transform.ldn`
+with 32-bit Loeffler-Ligtenberg-Moschytz (`JDCT_ISLOW`) integer IDCT (with
+all-AC-zero column/row fast paths) and FDCT (with branchless `quant_step = 2`
+quantization). Added prebuilt 9-bit Huffman lookahead tables, a 64-bit bit
+buffer, DC-only block fast path, and 32-bit fixed-point YCbCr-to-RGB MCU
+conversion in `core/jpeg/decode.ldn` (direct 32-bit arithmetic outperformed
+bounds-checked lookup tables on both architectures). Switched
+`core/jpeg/encode.ldn` to the ITU-T T.81 Annex K standard luma/chroma
+Huffman tables, a 64-bit bit buffer with 4-byte `0xff`-free fast flush, and
+single-pass 32-bit RGB-to-YCbCr conversion; updated `runtime/codec-jpeg`
+(`djpeg -nosmooth` reference) and `measure-library-images` oracle. On 4
+Kodak photographs (5 runs a side, vs libjpeg-turbo without SIMD): x86-64
+`jpeg-decode-444` 2.23x (from 12.35x), `jpeg-decode-420` 2.37x (from
+14.37x), `jpeg-encode-444` 1.43x (from 6.70x); arm64 `jpeg-decode-444`
+2.67x (from 13.77x), `jpeg-decode-420` 2.93x (from 13.59x), `jpeg-encode-444`
+2.68x (from 9.12x). Encoded bytes fell from 2,286,230 to 1,345,929 (0.973x
+libjpeg-turbo's 1,382,993), and decoder MSE against `JDCT_ISLOW` fell to 0
+on both 4:4:4 and 4:2:0. Filtered `dev-test.sh` (160/160 cases),
+`test_library_docs` (58/58), `python3 check.py`, `./highlight/test.sh
+--integration`, and `firmware_limits.py --base=origin/main` (56 images +
+624 firmware programs) all passed. No register rows opened or closed.
 
 ### R22.130 — `core/mem` masked full-block fast path and `core/view` incremental iteration
 
