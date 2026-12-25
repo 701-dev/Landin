@@ -3,9 +3,11 @@
  "comment": "docs/measurement.md's runner table as data. A level is named only where its row differs from its target's; `levels` keys are the compiler's names and `measure.py runners` checks every one exists and every level the compiler gives has a row.",
  "targets": {
   "linux-x86-64": {"classes": ["wall"], "runner": "ubuntu-24.04",
-                   "levels": {"x86-64-v4": {"classes": ["limit"], "limit": "no hosted runner is promised AVX-512"}}},
+                   "levels": {"x86-64-v4": {"classes": ["limit"], "limit": "no hosted runner is promised AVX-512"},
+                              "x86-64-v3-crypto": {"classes": ["limit"], "limit": "no hosted runner is promised AES-NI and SHA"}}},
   "freebsd-x86-64": {"classes": ["wall"], "runner": "ubuntu-24.04, in the lane's KVM guest",
-                     "levels": {"x86-64-v4": {"classes": ["limit"], "limit": "no hosted runner is promised AVX-512"}}},
+                     "levels": {"x86-64-v4": {"classes": ["limit"], "limit": "no hosted runner is promised AVX-512"},
+                                "x86-64-v3-crypto": {"classes": ["limit"], "limit": "no hosted runner is promised AES-NI and SHA"}}},
   "linux-arm64": {"classes": ["wall"], "runner": "ubuntu-24.04-arm"},
   "darwin-arm64": {"classes": ["wall"], "runner": "macos-26"},
   "freebsd-arm64": {"classes": ["size-only"], "runner": null,

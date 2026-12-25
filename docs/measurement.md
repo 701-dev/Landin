@@ -357,8 +357,9 @@ python3 scripts/measure.py count --target linux-arm64 --level armv8-a \
 |---|---|---|---|
 | linux-x86-64 | x86-64-v1, v2, v3 | `wall` | `ubuntu-24.04` |
 | linux-x86-64 | x86-64-v4 | `limit`: no hosted runner is promised AVX-512 | — |
+| linux-x86-64 | x86-64-v3-crypto | `limit`: no hosted runner is promised AES-NI and SHA | — |
 | freebsd-x86-64 | x86-64-v1, v2, v3 | `wall`, in the lane's KVM guest | `ubuntu-24.04` |
-| freebsd-x86-64 | x86-64-v4 | `limit`, as Linux's | — |
+| freebsd-x86-64 | x86-64-v4, x86-64-v3-crypto | `limit`, as Linux's | — |
 | linux-arm64 | armv8-a, armv8.1-a | `wall` | `ubuntu-24.04-arm` |
 | darwin-arm64 | armv8-a, armv8.1-a | `wall` | `macos-26` |
 | freebsd-arm64 | armv8-a, armv8.1-a | `size-only`: the guest is emulated | — |
