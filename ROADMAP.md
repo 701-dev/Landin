@@ -657,18 +657,19 @@ unchanged and every other baseline held.
 Done: D7981 adds `compiler.widen_half` and `compiler.narrow_half`, one
 `fcvt` on arm64 and F16C's `vcvtph2ps`/`vcvtps2ph` at `x86-64-v3`, refused
 as L0710 elsewhere, and D7982 records the widened NaN as the unit's,
-pinned by `runtime/compiler-half-conversion` and
-`runtime/reduced-precision`. `numeric/reduced` selects them where the unit
-converts; x86-64 narrows an `f64` by rounding it to odd as an `f32` first,
-and no narrowing path calls out of its loop. Against GCC, arm64 widening
-went from 5.03 to 2.61 times and narrowing from 23.0 to 2.77, x86-64-v3
-from 6.01 to 2.22 and 18.5 to 4.67; `bf16` is 0.28 to 2.0 times. The
-1.5- and 2-times criteria and the vector loops are not met:
-`Loop_Vectors` takes one lane type and refuses conversions and the
-measurement's integer fold, which alone costs about GCC's whole loop;
-`SR-4827` records it. The software paths' results are unchanged, and no
-firmware image changed size: the reduced fixtures' images differ only in
-a source line and the source hash.
+quieted with its sign and payload, pinned by
+`runtime/compiler-half-conversion` and `runtime/reduced-precision`.
+`numeric/reduced` selects them where the unit converts; x86-64 narrows an
+`f64` by rounding it to odd as an `f32` first, and no narrowing path calls
+out of its loop. Against GCC, arm64 widening went from 5.03 to 2.59 times
+and narrowing from 23.0 to 2.76, x86-64-v3 from 6.01 to 2.18 and 18.5 to
+4.45; `bf16` is 0.34 to 2.24 times. The 1.5- and 2-times criteria and the
+vector loops are not met: `Loop_Vectors` takes one lane type and refuses
+conversions and the measurement's integer fold, which alone costs about
+GCC's whole loop; `SR-4827` records it and Q-1536 asks whether the item
+closes so. The software paths' results are unchanged. No firmware image
+common to the base and the change changed size; the reduced fixtures'
+images differ only in a source line and the source hash.
 
 ### R16 gate
 
