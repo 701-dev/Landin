@@ -666,12 +666,37 @@ and narrowing from 23.0 to 2.76, x86-64-v3 from 6.01 to 2.18 and 18.5 to
 4.45; `bf16` is 0.10 to 2.24 times. The 1.5- and 2-times criteria and the
 vector loops are not met: `Loop_Vectors` takes one lane type and refuses
 conversions and the measurement's integer fold, which alone costs about
-GCC's whole loop; `SR-4827` records it and Q-1536 asks whether the item
-closes so. The software paths' results are unchanged, and so is their code: built
+GCC's whole loop. The maintainer closed the item so (Q-1536), and
+R16.106 takes `SR-4827`'s vector work. The software paths' results are unchanged, and so is their code: built
 from the same fixtures, the base and the change give firmware images of
 one size, differing only in a source line and the source hash.
 `runtime/reduced-precision`'s own images grew with its new checks of the
 widened NaNs, by 112 to 656 bytes on Cortex-M0, and every image fits.
+
+### R16.106 — Conversions between `f16`, `bf16` and `f32` in vector loops
+
+Status: planned
+Depends on: R16.104
+Review: required
+
+Takes `SR-4827`, planned on Q-1536 (2026-12-25). R16.104 made every
+scalar conversion of a binary16 or bfloat16 one instruction or a few
+integer operations on arm64 and at `x86-64-v3`, but no loop that converts
+vectorizes: `Landin.IR.Loop_Vectors` takes one lane type a loop and
+refuses a conversion, so a loop reading `u16` and writing `f32` stays
+scalar where GCC uses `fcvtl`/`fcvtn` on arm64 and
+`vcvtph2ps`/`vcvtps2ph` on `ymm` registers, and it refuses a carried
+wrapping integer sum, which alone costs about GCC's whole conversion
+loop. `Loop_Vectors` gains lanes that change width through a
+conversion, both vector backends select the widening and narrowing
+instructions on lanes, and a wrapping integer sum becomes a reduction.
+On x86-64 the narrowing loop no longer carries its `f32` through a
+general register and a frame slot to reach `vcvtps2ph`.
+
+Exit evidence: in `measure-library-numerics`, widening within 1.5 times
+GCC's time and narrowing within twice, scalar and in a vector loop, on
+arm64 and x86-64-v3; `SR-4827` closed; every other size and time
+baseline held.
 
 ### R16 gate
 
