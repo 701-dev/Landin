@@ -71,7 +71,7 @@ Open:
 
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
-| [Q-1516 — Does R16.103 reach its timing ratios itself, or split them off?](questions/Q-1516.md) | R16.103 carries on with option 2's work, which every option needs. It does not start the IR operations or the backend changes. | R16.103's close: its exit evidence, and whether a new item is added for the remaining ratios. |
+| [Q-1516 — Does R16.103 reach its timing ratios itself, or split them off?](questions/Q-1516.md) | option 2, as the question was posted: R16.103 did option 2's work and closes on the ratios measured after it, and R16.105 is planned for the IR operations and backend selection. R16.103 itself starts neither. | Jan's confirmation or redirection. With option 2 or 3, the close and R16.105 stand. With option 1, R16.103 reopens and takes R16.105's work, and R16.105 is withdrawn. |
 
 Answered:
 
