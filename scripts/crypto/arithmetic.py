@@ -15,7 +15,7 @@ def sources(core=CORE):
     poly = chacha[start:chacha.index("end poly_finish\n", start) + len("end poly_finish\n")]
     scalar = (core / "curve25519/scalar.ldn").read_text()
     for name, body, digest in (
-        ("Poly1305", poly, "f3aefbce65257563f0918374369e061bdb61fc7550239098e7a55c4e8435681a"),
+        ("Poly1305", poly, "0d8071899cb31a71ccef117ef03533cf2f4bf5cc1806eee325a572cefb52e806"),
         ("Ed25519", scalar, "f83a0dad8e46d0af1a5b339ae80e9570946f1acfe8dceb0d51982087cc3e1161"),
     ):
         if hashlib.sha256(body.encode()).hexdigest() != digest:

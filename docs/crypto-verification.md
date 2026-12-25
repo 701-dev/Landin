@@ -58,18 +58,18 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | Check | What it runs | When |
 |---|---|---|
 | `hash-flow` | `hash_flow.py`: ten hash and KDF kernels at `speed` on the eleven native targets | every batch |
-| `aead-flow` | `aead_flow.py`: 24 AEAD and comparison audits, four more on x86-64 and arm64, and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
+| `aead-flow` | `aead_flow.py`: 24 AEAD and comparison audits, four more on x86-64 and arm64, the nine routines `gcm.encrypt_block` reaches and the four `seal` and `open` wrappers on eleven targets by four profiles | every batch |
 | `curve-flow` | `curve_flow.py`: 36 curve and helper routines on eleven targets by four profiles | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
-| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 75 routines on x86-64 and arm64, 70 on Cortex-M and 71 elsewhere | every batch |
+| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 84 routines on x86-64 and arm64, 79 on Cortex-M and 80 elsewhere | every batch |
 | `field-proof` | `field.py`'s thirteen groups under Z3 4.16.0, the narrowed 29-bit product bound refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
 | `arithmetic-oracle` | the compiled private routines against Python integers | every batch |
 | `wycheproof` | the eight Wycheproof files under `compiler/tests/crypto/wycheproof`, the AEAD files also on a copy of the library compiled with the 32-bit kernels of Cortex-M and of RV32 and Xtensa, the RFC 7748 and RFC 8032 vectors | every batch |
 | `erasure-fixtures` | `erasure.py check`: the twelve stack-scan fixtures are what the generator writes | every batch |
-| `erasure-control` | `erasure.py control`: with the Keccak row's or any of the four BLAKE3 output blocks' clear removed, the scan finds the copy | every batch |
+| `erasure-control` | `erasure.py control`: with the Keccak row's, any of the four BLAKE3 output blocks' or one of two 32-bit AEAD wipes removed, the scan finds the copy | every batch |
 | `machine-matrix` | `machine_flow.py`: the same inventories at every CPU level of the fourteen targets by four profiles, the matrix printed | the nightly schedule, a full dispatch and `Gate: complete` |
 | `wolfssl` | SHA-256, both AEADs and Curve25519 compared with wolfSSL 5.9.1 | the nightly schedule, a full dispatch and `Gate: complete` |
 | `seeded` | Split updates, AEADs and curves against wolfSSL, unkeyed BLAKE3 against its vectors and a SHA-256 padding control | the nightly schedule, a full dispatch and `Gate: complete` |
@@ -313,8 +313,9 @@ a branch the backend makes on its own, such as Cortex-M0 and Xtensa
 turning a comparison into a truth value. `scripts/crypto/machine_flow.py`
 reads what the backend emits: the assembly file on the eleven native
 targets and the module on the three WebAssembly targets. It checks the
-hash, AEAD and curve inventories (75 routines on x86-64 and arm64,
-70 on Cortex-M, 71 elsewhere) at every CPU level
+hash, AEAD and curve inventories (84 routines on x86-64 and arm64,
+79 on Cortex-M, 80 elsewhere, the nine `gcm.encrypt_block` reaches
+among them) at every CPU level
 `refine targets` lists, by the four profiles none/off, size/off,
 size/auto and speed/auto, and prints the matrix.
 
@@ -581,7 +582,8 @@ paints the stack below a probe, calls one entry and copies the painted
 region to static storage with a loop that makes no call. Then it
 searches the copy and the state the entry returned for 16 bytes in a row
 of any secret. The secrets are the key or message, the clamped scalar,
-AES round keys in both layouts, the GHASH key and counter blocks, ChaCha20 keystream
+AES round keys in all three layouts, the GHASH key and counter blocks, the
+32-bit targets' first and last counter pairs and GHASH result, ChaCha20 keystream
 blocks and the Poly1305 key, the SHA-2 and BLAKE3 chaining words, the
 Keccak lanes and rows, and the Ed25519 expanded seed and nonce, in the
 byte order the library keeps them in. Python reference code computes
@@ -609,12 +611,12 @@ painted region, which it would otherwise leave unsearched. The region is
 16 KiB on 64-bit targets (32 KiB for GCM and the curve entries, to cover
 the unoptimized bitsliced rounds and wide products) and 3,584 or 3,712 bytes on 32-bit ones. Every
 hosted and firmware lane runs the twelve programs at the four standard
-profiles, with two exceptions at none/off. Ed25519 signing alone already
+profiles, with one exception: at none/off, Ed25519 signing alone already
 needs nearly all of an RV32 lane's 32 KiB, so `crypto-erasure-ed25519-sign`
-is recorded there as that lane's capacity limit (D698); and the
-unoptimized 32-bit AES and GHASH kernels take `crypto-erasure-gcm` 168
-bytes past the `esp32c3` lane's 32 KiB (D8001), which `sifive-e` runs.
-Both run there at the other three profiles. A firmware program reports only its status:
+is recorded there as that lane's capacity limit (D698). It runs on RV32
+at the other three profiles. A 32-bit image of `crypto-erasure-gcm`
+leaves out the patterns of the 64-bit kernels' layouts, the bitsliced
+round keys and interleaved counters, to fit. A firmware program reports only its status:
 42, or which entry left a secret and whether in the region or in the
 state. An entry records its call's outcome, a refusal or a success,
 without making a call. The program checks that outcome only after the
@@ -630,13 +632,17 @@ adjacent 32-bit ones, make. A match that short fails the report on
 Linux x86-64 and arm64. On Linux RV64 the report prints it and keeps
 the 16-byte failure threshold. `erasure.py control` removes, one at a time, each clear this scan
 exists to check, the Keccak row's and the four BLAKE3 output blocks'
-(`right`, `top`, `next` and the final `block`), from a copy of the
-library under `core/control/`, outside the compiler’s module selection,
-and requires the report to find a contiguous copy. The BLAKE3
+(`right`, `top`, `next` and the final `block`), and two of the 32-bit
+AEAD wipes, of the counter loop's last pair and of the last GHASH
+product, from a copy of the library under
+`core/control/`, outside the compiler’s module selection, and requires
+the report to find a contiguous copy. For the 32-bit wipes the copy
+decides its word-size and architecture tests as RV32 does, so the
+hosted target runs the 32-bit code. The BLAKE3
 message is three chunks long so that `join` runs. At none/off a later
 call at the same depth can overwrite the copy before the probe reads it,
-so a control need show at one profile; on Linux x86-64 they show at 18
-of the 20.
+so a control need show at one profile; on Linux x86-64 they show at 23
+of the 28.
 
 By default the report uses each Linux target’s baseline and the control
 runs on Linux x86-64. Append `--level armv8-a+crypto+sha3` to either
@@ -957,8 +963,10 @@ loop left a 16-byte copy of the hash key in that frame at `speed`.
 No [CPU level](targets.md) currently guarantees AES-NI or the Arm
 Crypto extension, so every level uses the portable code. The modules
 wipe the working blocks, Poly1305 state, temporary tag and expanded
-AES state; the 32-bit paths wipe their bit planes and ChaCha words a
-word at a time with volatile stores, since RV32, Xtensa and WebAssembly do not clear
+AES state; the 32-bit paths wipe their bit planes, GHASH operands and
+products and ChaCha words a word at a time with volatile stores, and
+Poly1305's setup keeps the clamped key only in state words it then
+overwrites, since RV32, Xtensa and WebAssembly do not clear
 a frame on return. The limits on erasing individual words and spills apply here too.
 
 The runtime fixtures include [RFC 8439 section 2.8.2](https://www.rfc-editor.org/rfc/rfc8439#section-2.8.2)
@@ -982,15 +990,19 @@ python3 scripts/crypto/aead.py --wolfssl "$WOLFSSL" --candidate "$work/aead.so" 
 
 The IR check covers 22 kernels on the 64-bit targets, four additional
 GCM helpers on x86-64 and arm64, the 32-bit targets' 22 (21 on
-Cortex-M, whose ChaCha block holds its rounds) and both uses of the shared comparison
-on eleven targets at the default level with none/off, size/off, size/auto and speed/auto. It shares the hash
+Cortex-M, whose ChaCha block holds its rounds), the nine routines
+`gcm.encrypt_block` reaches through the 32-bit targets' own adapter or
+the 64-bit cipher, compiled from `runtime/library-shared-aes-block`, and
+both uses of the shared comparison on eleven targets at the default level with none/off, size/off, size/auto and speed/auto. It shares the hash
 checker’s rules and checks the secret scalar signatures, including
 the three extra word operations on x86-64 and arm64 and the two on 32-bit targets. It treats
 word results as secret, including calls inside key expansion. A store
 through an indexed reference to caller state cannot alias a local scalar.
 The checker follows single-definition copies of that reference and
 treats indirect reads as secret. Compiled controls exercise a renamed
-operand, a field read, a module store and a branch on a tag byte.
+operand, a field read, a module store, a branch on a tag byte, and
+branches on the input block in `encrypt_block` and on the cipher's
+output in the 32-bit `gcm_encrypt`.
 The audit also checks the four `seal` and `open` wrappers: each calls
 only its kernels and checks, and `open` discloses only the bit
 `mem.equal_constant_time` returns for the whole tag. Calling conventions, implicit checks and machine

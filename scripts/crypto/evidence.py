@@ -83,12 +83,14 @@ EXPECTED_TARGETS = (
     "cortex-m0", "rv32", "xtensa",
 )
 EXPECTED_PROFILES = ("none/off", "size/off", "size/auto", "speed/auto")
-HASH_KERNELS, AEAD_KERNELS, CURVE_ROUTINES = 10, 24 + 4, 36
+#  The AEAD audit: kernels and wrappers, and the one-block primitive's
+#  nine routines (aead_flow.BLOCK_KERNELS).
+HASH_KERNELS, AEAD_KERNELS, BLOCK_ROUTINES, CURVE_ROUTINES = 10, 24 + 4, 9, 36
 #  The emitted-code check: the native targets and the three WebAssembly
 #  ones, the routines of the three inventories in each configuration,
 #  and the 13 controls on each target.
 MACHINE_TARGETS = EXPECTED_TARGETS + ("wasm32", "wasm32-wasi", "wasm32-browser")
-MACHINE_ROUTINES, MACHINE_CONTROLS = 71, 13
+MACHINE_ROUTINES, MACHINE_CONTROLS = 71 + 9, 13
 
 BATCH = ("hash-flow", "aead-flow", "curve-flow", "compiled-controls",
          "machine-controls", "machine-flow", "field-proof", "limb-proof",
@@ -163,7 +165,7 @@ def complete_aead(counts, keys, common, what):
 
 def aead_flow_check(args):
     coverage(TARGETS, PROFILES)
-    items = [(t, p, a) for t in TARGETS for p in PROFILES for a in aead_flow.KERNELS]
+    items = [(t, p, a) for t in TARGETS for p in PROFILES for a in (*aead_flow.KERNELS, "block")]
     one = per_target(args, "aead", lambda item, ir: aead_flow.check(
         str(args.refine), *item, ir))
     counts = parallel(args.jobs, one, items)
@@ -171,8 +173,9 @@ def aead_flow_check(args):
     for (target, profile, _), count in counts:
         total[target, profile] = total.get((target, profile), 0) + count
     complete_aead(total, [(t, p) for t in EXPECTED_TARGETS for p in EXPECTED_PROFILES],
-                  AEAD_KERNELS, "AEAD kernels and wrappers")
-    return (f"{AEAD_KERNELS - 4} shared (one fewer on Cortex-M) and 4 x86-64/arm64 AEAD and comparison kernels and 4 wrappers on {len(TARGETS)} targets "
+                  AEAD_KERNELS + BLOCK_ROUTINES, "AEAD kernels, block routines and wrappers")
+    return (f"{AEAD_KERNELS - 4} shared (one fewer on Cortex-M) and 4 x86-64/arm64 AEAD and comparison kernels, "
+            f"{BLOCK_ROUTINES} one-block routines and 4 wrappers on {len(TARGETS)} targets "
             f"by {len(PROFILES)} profiles, "
             f"{sum(total.values())} audits")
 
@@ -215,14 +218,19 @@ def machine_check(args, levels):
     print(machine_flow.table(rows, EXPECTED_PROFILES), flush=True)
     keys = [(t, l, p) for t, ls in levels.items() for l in ls for p in EXPECTED_PROFILES]
     counts = {key: rows.get(key, [0, 0])[0] for key in keys if key in rows}
-    # AES replaces four portable helpers with one carryless product.
-    # SHA adds a four-round helper for SHA-256, and on Zvkn for SHA-512.
+    # AES replaces four portable helpers with one carryless product, and
+    # drops gcm_mix from the one-block program too. SHA adds a four-round
+    # helper for SHA-256 on arm64, and on Zvkn for SHA-512 as well.
     x86 = [k for k in keys if k[1] == "x86-64-v3-crypto"]
     complete({k: counts.pop(k) for k in x86 if k in counts}, x86,
-             MACHINE_ROUTINES + 1, "x86 hardware crypto routines")
-    special = [k for k in keys if k[1] in ("armv8-a+crypto", "armv8-a+crypto+sha3", "rv64gcv_zvkn")]
-    complete({k: counts.pop(k) for k in special if k in counts}, special,
-             MACHINE_ROUTINES + 2, "hardware crypto routines")
+             MACHINE_ROUTINES, "x86 hardware crypto routines")
+    arm = [k for k in keys if k[1] in ("armv8-a+crypto", "armv8-a+crypto+sha3")]
+    complete({k: counts.pop(k) for k in arm if k in counts}, arm,
+             MACHINE_ROUTINES + 1, "arm64 hardware crypto routines")
+    zvkn = [k for k in keys if k[1] == "rv64gcv_zvkn"]
+    complete({k: counts.pop(k) for k in zvkn if k in counts}, zvkn,
+             MACHINE_ROUTINES + 2, "Zvkn hardware crypto routines")
+    special = arm + zvkn
     complete_aead(counts, [k for k in keys if k not in special and k not in x86],
                   MACHINE_ROUTINES, "emitted-code routines")
     if failures:
@@ -375,13 +383,10 @@ def narrow_library(args, arch):
         shutil.copytree(ROOT / name, work / name)
     for module in ("chacha/chacha.ldn", "gcm/gcm.ldn"):
         path = work / "core" / module
-        text = path.read_text()
-        text, sizes = re.subn(r"\bcompiler\.word_size\b", "32", text)
-        text, arches = re.subn(
-            r"\bcompiler\.arch (==|<>) (\w+)",
-            lambda m: "1 == 1" if (m[2] == arch) == (m[1] == "==") else "1 == 0", text)
-        if not sizes or not arches or "compiler.arch" in text or "compiler.word_size" in text:
-            raise ValueError(f"core/{module}: its 32-bit arms are no longer selected as expected")
+        try:
+            text = erasure.narrow_source(path.read_text(), arch)
+        except ValueError as error:
+            raise ValueError(f"core/{module}: {error}") from None
         path.write_text(text)
     return work
 

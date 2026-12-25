@@ -222,8 +222,8 @@ class CurveFlowTests(unittest.TestCase):
 class HashFlowTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("LANDIN_REFINE"), "set LANDIN_REFINE for compiled leaks")
     def test_compiled_aead_leaks(self):
-        from scripts.crypto.aead_flow import (KERNELS, NARROW, TARGETS, WIDE_TARGETS, audit,
-                                              audit_equality, routine)
+        from scripts.crypto.aead_flow import (BLOCK_KERNELS, HELPERS, KERNELS, NARROW, TARGETS,
+                                              WIDE_TARGETS, audit, audit_equality, routine)
 
         root = Path(__file__).resolve().parents[2]
         fixture = root / "compiler/tests/fixtures/runtime/library-shared-gcm/main.ldn"
@@ -250,6 +250,19 @@ class HashFlowTests(unittest.TestCase):
                  "            x := c[i]\n            y := s.hb[i] ^ c[usize(x & 1)]\n")):
             self.assertEqual(source.count(old), 1, old)
             source = source.replace(old, new)
+        # The one-block primitive and its 32-bit adapter, which only it
+        # calls: an exit on the cipher's output and one on the input block.
+        for old, new in (
+                ("        gcm_encrypt2(s, rounds, q)\n        for i in usize(0)..<4 do\n"
+                 "            s.block[i] = q[2 * i]\n",
+                 "        gcm_encrypt2(s, rounds, q)\n        if q[0] == 7 then return end if\n"
+                 "        for i in usize(0)..<4 do\n            s.block[i] = q[2 * i]\n"),
+                ("    gcm_encrypt(s, rounds)\n    for i in usize(0)..<16 do\n",
+                 "    return when input[0] == 7\n    gcm_encrypt(s, rounds)\n"
+                 "    for i in usize(0)..<16 do\n")):
+            self.assertEqual(source.count(old), 1, old)
+            source = source.replace(old, new)
+        block = root / "compiler/tests/fixtures/runtime/library-shared-aes-block/main.ldn"
         comparison = (root / "core/mem/equal.ldn").read_text()
         self.assertIn("        diff = diff |", comparison)
         comparison = comparison.replace("        diff = diff |",
@@ -287,6 +300,15 @@ class HashFlowTests(unittest.TestCase):
                 with self.subTest(target=target, routine="equal_constant_time"):
                     with self.assertRaisesRegex(ValueError, "EQUAL_TO"):
                         audit_equality(routine(dump, "@equal_constant_time"))
+                subprocess.run([os.environ["LANDIN_REFINE"], "compile", "--target=" + target,
+                                "--library=" + work, "--optimize=speed",
+                                "--emit=ir", block, "-o", ir], check=True)
+                dump = ir.read_text()
+                for name in ("encrypt_block",) if wide else ("gcm_encrypt", "encrypt_block"):
+                    with self.subTest(target=target, routine=name, program="block"):
+                        with self.assertRaisesRegex(ValueError, "EQUAL_TO"):
+                            audit(routine(dump, "@" + name), kernels=BLOCK_KERNELS[wide],
+                                  helpers=HELPERS["gcm"] if name == "encrypt_block" else ())
 
     def test_secret_parameters(self):
         from scripts.crypto.hash_flow import secret_parameters

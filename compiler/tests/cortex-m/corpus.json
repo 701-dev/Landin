@@ -1098,6 +1098,9 @@
       "mode": "execute",
       "reason": "Cortex-M0 32-bit layout/ABI or explicit Cortex architecture branch; exact source differences are retained in counterparts.json."
     },
+    "runtime/cbor-half-nan-payload": {
+      "mode": "execute"
+    },
     "runtime/character-literal-codepoints": {
       "mode": "execute"
     },
@@ -1260,9 +1263,6 @@
       "mode": "execute"
     },
     "runtime/codec-bmp": {
-      "mode": "execute"
-    },
-    "runtime/cbor-half-nan-payload": {
       "mode": "execute"
     },
     "runtime/codec-cbor": {
@@ -1929,13 +1929,7 @@
       }
     },
     "runtime/crypto-erasure-gcm": {
-      "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "limit",
-          "reason": "D698: at none/off RV32's image needs FLASH 32936 of this lane's 32 KiB, over by 168: the unoptimized 32-bit bitsliced AES and GHASH kernels (D8001) beside the stack scan (D7158). sifive-e's map runs the same image, and size/off, size/auto and speed/auto fit and execute here."
-        }
-      }
+      "mode": "execute"
     },
     "runtime/crypto-erasure-hkdf": {
       "mode": "execute"
@@ -3980,6 +3974,9 @@
     "runtime/library-second-reading-spill": {
       "mode": "execute"
     },
+    "runtime/library-shared-aes-block": {
+      "mode": "execute"
+    },
     "runtime/library-shared-arena": {
       "mode": "execute"
     },
@@ -4251,6 +4248,14 @@
     "runtime/library-shared-reduced": {
       "mode": "execute"
     },
+    "runtime/library-shared-regex": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "A program that compiles one pattern with regex.smallest() links strings/regex's parser, compiler and Pike VM alone (D4147): 113,424 bytes of flash at size/auto, overflowing the 32 KiB profile by 80,656, a third of it core/mem and core/vec routines instantiated once per item type, and an arena of 16 KiB beside them (D2680). Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+    },
+    "runtime/library-shared-region": {
+      "mode": "execute"
+    },
     "runtime/library-shared-scaled": {
       "mode": "execute",
       "lanes": {
@@ -4263,14 +4268,6 @@
           "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34886 of this lane's 32 KiB, over by 2118."
         }
       }
-    },
-    "runtime/library-shared-regex": {
-      "mode": "execute",
-      "profile_limit": "selected-image",
-      "reason": "A program that compiles one pattern with regex.smallest() links strings/regex's parser, compiler and Pike VM alone (D4147): 113,424 bytes of flash at size/auto, overflowing the 32 KiB profile by 80,656, a third of it core/mem and core/vec routines instantiated once per item type, and an arena of 16 KiB beside them (D2680). Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
-    },
-    "runtime/library-shared-region": {
-      "mode": "execute"
     },
     "runtime/library-shared-sha2": {
       "mode": "execute"

@@ -575,18 +575,25 @@ fixed if compiler.word_size == 64 then
 else
     --  r is the first 16 keystream bytes, little-endian words of v.
     --  Clamp it (section 2.5), split it into limbs, then put 5*r[1..]
-    --  before r. Bit 13*i starts limb i.
+    --  before r. Bit 13*i starts limb i. The clamped words wait in
+    --  factors[0..4], which the last loop overwrites, so no copy of the
+    --  key stays in this frame.
     poly_init: (inout s: poly_state, v: ptr [16]u32) -> none =
-        r: [5]u32 = [v.val[0] & 0x0fffffff, v.val[1] & 0x0ffffffc,
-                     v.val[2] & 0x0ffffffc, v.val[3] & 0x0ffffffc, 0]
+        mut clamp: u32 = 0x0fffffff
+        for i in usize(0)..<4 do
+            s.factors[i] = v.val[i] & clamp
+            clamp = 0x0ffffffc
+        end for
+        s.factors[4] = 0
         mut bit: u32 = 0
         for i in usize(0)..<poly_digits do
             unchecked begin
-                --  bit is at most 117, so both words lie in r.
+                --  bit is at most 117, so both words lie in factors[0..4].
                 word := usize(bit >> 5)
                 shift := bit & 31
                 s.factors[poly_digits - 1 + i] =
-                    ((r[word] >> shift) | ((r[word + 1] << 1) << (31 - shift))) & poly_mask
+                    ((s.factors[word] >> shift) | ((s.factors[word + 1] << 1) << (31 - shift)))
+                    & poly_mask
             end unchecked
             bit += poly_bits
         end for

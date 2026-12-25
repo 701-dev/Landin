@@ -25,12 +25,12 @@ import tempfile
 
 if __package__:
     from . import machine as M
-    from .aead_flow import KERNELS as AEAD_KERNELS, NARROW as NARROW_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM
+    from .aead_flow import KERNELS as AEAD_KERNELS, NARROW as NARROW_KERNELS, BLOCK, BLOCK_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM
     from .curve_flow import KERNELS as CURVE_KERNELS
     from .hash_flow import SCALAR_SECRETS
 else:
     import machine as M
-    from aead_flow import KERNELS as AEAD_KERNELS, NARROW as NARROW_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM
+    from aead_flow import KERNELS as AEAD_KERNELS, NARROW as NARROW_KERNELS, BLOCK, BLOCK_KERNELS, PROFILES, GCM_TARGETS, WIDE_GCM
     from curve_flow import KERNELS as CURVE_KERNELS
     from hash_flow import SCALAR_SECRETS
 
@@ -71,6 +71,9 @@ AEAD = {
     FIXTURES / "library-shared-gcm/main.ldn": tuple(
         "core.gcm." + k for k in dict.fromkeys(
             (*AEAD_KERNELS["gcm"], *WIDE_GCM, "gcm_clmul", *NARROW_KERNELS["gcm"], "seal", "open"))),
+    # The one-block primitive, which alone calls the 32-bit gcm_encrypt.
+    FIXTURES / BLOCK / "main.ldn": tuple(
+        "core.gcm." + k for k in dict.fromkeys((*BLOCK_KERNELS[True], *BLOCK_KERNELS[False]))),
 }
 # The kernels a 32-bit target has (aead_flow.NARROW), WebAssembly's
 # three included, and those only the 64-bit targets have.
@@ -771,7 +774,8 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                     selected = tuple(n for n in selected if n not in NARROW_ONLY)
                 else:
                     selected = tuple(n for n in selected if n not in WIDE_ONLY
-                                     or n == "core.chacha.chacha_rounds")
+                                     or n == "core.chacha.chacha_rounds"
+                                     or (n == "core.gcm.gcm_encrypt" and BLOCK in str(source)))
                     if config[0] == "cortex-m0":
                         selected = tuple(n for n in selected if n != "core.chacha.chacha_rounds")
                 if selected:

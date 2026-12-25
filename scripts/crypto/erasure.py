@@ -36,6 +36,7 @@ says what the scan cannot see.
 import argparse
 import hashlib
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -479,7 +480,33 @@ def paired32(first, second):
     return b"".join(a[i:i + 4] + b[i:i + 4] for i in range(0, 16, 4))
 
 
-def gcm_secrets(key, nonce, length):
+# The patterns of layouts only the 64-bit kernels make: the bitsliced
+# round keys and the four interleaved counter blocks in 64-bit words.
+WIDE_ONLY = ("bitsliced round keys", "interleaved counters")
+
+
+def gf128_multiply(x, y):
+    """SP 800-38D's product of two blocks as integers, bit 0 first."""
+    z, v = 0, x
+    for i in range(127, -1, -1):
+        if (y >> i) & 1:
+            z ^= v
+        v = (v >> 1) ^ (0xe1 << 120) if v & 1 else v >> 1
+    return z
+
+
+def ghash(h, aad, ciphertext):
+    def blocks(data):
+        padded = data + bytes(-len(data) % 16)
+        return [padded[i:i + 16] for i in range(0, len(padded), 16)]
+    lengths = (8 * len(aad)).to_bytes(8, "big") + (8 * len(ciphertext)).to_bytes(8, "big")
+    y, key = 0, int.from_bytes(h, "big")
+    for block in blocks(aad) + blocks(ciphertext) + [lengths]:
+        y = gf128_multiply(y ^ int.from_bytes(block, "big"), key)
+    return y.to_bytes(16, "big")
+
+
+def gcm_secrets(key, nonce, length, aad=None, plain=None):
     schedule, rounds = aes_expand(key)
     h = aes_encrypt(schedule, rounds, bytes(16))
     # The 32-bit GHASH keeps the hash key's words last first.
@@ -502,11 +529,21 @@ def gcm_secrets(key, nonce, length):
                   for row in (3, 2, 1, 0) for offset in (0, 8))
         found.append((f"interleaved counters {start + 1} to {start + 4}", q))
     # The 32-bit targets encrypt the hash key beside counter 1, then the
-    # counters in pairs from 2; the first pair stands for the others,
-    # which the 32 KiB firmware images have no room for.
+    # counters in pairs from 2. The last pair is what the loop leaves in
+    # its words for the wipe (its second lane unused when the count is
+    # odd); the 32 KiB firmware images have no room for the others.
     found.append(("32-bit pair 1", paired32(h, blocks[0])))
     if length:
-        found.append(("32-bit pair 2", paired32(blocks[1], blocks[2])))
+        last = 1 + 2 * (((length + 15) // 16 - 1) // 2)
+        found.append((f"32-bit pair {last + 1}", paired32(blocks[last], blocks[last + 1])))
+    if plain is not None:
+        # The last product holds GHASH's result, before the tag mask, in
+        # the 32-bit sum's word order.
+        stream = b"".join(blocks[1:])
+        sealed = bytes(a ^ b for a, b in zip(plain, stream))
+        total = ghash(h, aad, sealed)
+        found.append(("32-bit GHASH sum", words32(
+            int.from_bytes(total[i:i + 4], "big") for i in range(12, -1, -4))))
     return found
 
 
@@ -847,7 +884,7 @@ def aead_families():
                                for c in range(3)]
     chacha += list(zip(("clamped r", "s", "radix 2^13 factors", "radix 2^26 factors"),
                        poly_secrets(chacha_block(key, nonce, 0))))
-    gcm = gcm_secrets(gkey, gnonce, len(plain))
+    gcm = gcm_secrets(gkey, gnonce, len(plain), aad, plain)
     common = (literal("aad", aad), literal("plain", plain),
               "mut sealed: [100]u8 = zeroed\nmut opened: [100]u8 = zeroed\n"
               "mut tag: [16]u8 = zeroed\nmut forged: [16]u8 = zeroed\n")
@@ -1164,23 +1201,39 @@ def generate(family, report=False):
     #  where it lies, so an image carries each secret's bytes once.
     #  The control's key comes first, entry 0's one row.
     key = secret(f"{family.name} control", 32)
-    blob, offsets = bytearray(key), {key: 0}
-    rows, notes = [(0, 0, 0, 32)], ["--  0.0 control: control key\n"]
-    for e, entry in enumerate(family.entries, start=1):
-        for p, (label, data) in enumerate(entry.patterns):
-            if data not in offsets:
-                offsets[data] = len(blob)
-                blob += data
-            start = offsets[data]
-            rows.append((e, p, start, start + len(data)))
-            notes.append(f"--  {e}.{p} {entry.name}: {label}\n")
-    out.append("".join(notes) + literal("secrets", bytes(blob)))
-    #  A fixture's row is its entry and where the secret lies; the report's
-    #  names the pattern too.
-    columns = 4 if report else 3
-    cells = [row if report else (row[0],) + row[2:] for row in rows]
-    out.append(f"rows: [{len(rows)}][{columns}]usize = [\n    "
-               + ",\n    ".join("[" + ", ".join(map(str, c)) + "]" for c in cells) + "]\n")
+
+    def table(narrow):
+        blob, offsets = bytearray(key), {key: 0}
+        rows, notes = [(0, 0, 0, 32)], ["--  0.0 control: control key\n"]
+        for e, entry in enumerate(family.entries, start=1):
+            for p, (label, data) in enumerate(entry.patterns):
+                if narrow and label.startswith(WIDE_ONLY):
+                    continue
+                if data not in offsets:
+                    offsets[data] = len(blob)
+                    blob += data
+                start = offsets[data]
+                rows.append((e, p, start, start + len(data)))
+                notes.append(f"--  {e}.{p} {entry.name}: {label}\n")
+        #  A fixture's row is its entry and where the secret lies; the
+        #  report's names the pattern too.
+        columns = 4 if report else 3
+        cells = [row if report else (row[0],) + row[2:] for row in rows]
+        return ("".join(notes) + literal("secrets", bytes(blob))
+                + f"rows: [{len(rows)}][{columns}]usize = [\n    "
+                + ",\n    ".join("[" + ", ".join(map(str, c)) + "]" for c in cells) + "]\n")
+
+    wide, narrow = table(False), table(True)
+    if report or wide == narrow:
+        out.append(wide)
+    else:
+        #  A 32-bit image leaves out the layouts only the 64-bit kernels
+        #  make, which its 32 KiB has no room for.
+        def indent(text):
+            return "".join("    " + line if line.strip() else line
+                           for line in text.splitlines(keepends=True))
+        out.append("fixed if compiler.word_size == 32 then\n" + indent(narrow)
+                   + "else\n" + indent(wide) + "end if\n")
     out.append("\nrun: (entry: usize) -> none =\n    if entry == 0 then\n        leak()\n")
     for e, entry in enumerate(family.entries, start=1):
         out.append(f"    elsif entry == {e} then\n        run_{e}()\n")
@@ -1419,6 +1472,38 @@ CONTROLS = (
     ("core/blake3/blake3.ldn", "        erase(usize(addr next), sizeof output_block)\n", "blake3",
      "compression"),
 )
+#  The 32-bit AEAD wipes (D8001-D8003), each removed from a copy compiled
+#  with the 32-bit arms on this host (narrow_source), RV32's ChaCha shape:
+#  the wipe, the text that stays in its place, the family and the secret.
+NARROW_CONTROLS = (
+    ("core/gcm/gcm.ldn", """            start += count
+        end while
+        for i in usize(0)..<8 do
+            compiler.volatile_store(addr q[i], 0)
+        end for
+        compiler.compiler_barrier()
+    end gcm_crypt
+""", """            start += count
+        end while
+    end gcm_crypt
+""", "gcm", "32-bit pair 8"),
+    ("core/gcm/gcm.ldn", """        for i in usize(0)..<18 do
+            compiler.volatile_store(addr c[i], 0)
+        end for
+""", "", "gcm", "32-bit GHASH sum"),
+)
+
+
+def narrow_source(text, arch):
+    """TEXT with its word-size and architecture tests decided for the
+    32-bit target ARCH, so this host compiles the 32-bit arms."""
+    text, sizes = re.subn(r"\bcompiler\.word_size\b", "32", text)
+    text, arches = re.subn(
+        r"\bcompiler\.arch (==|<>) (\w+)",
+        lambda m: "1 == 1" if (m[2] == arch) == (m[1] == "==") else "1 == 0", text)
+    if not sizes or not arches or "compiler.arch" in text or "compiler.word_size" in text:
+        raise ValueError("the 32-bit arms are no longer selected as expected")
+    return text
 
 
 def control(args):
@@ -1434,8 +1519,10 @@ def control(args):
 
 def control_at(refine, target, level):
     found, total = [], 0
+    controls = [(path, line, "", name, label, False) for path, line, name, label in CONTROLS]
+    controls += [(*control, True) for control in NARROW_CONTROLS]
     with tempfile.TemporaryDirectory(prefix="landin-erasure-control-") as work:
-        for n, (path, line, name, label) in enumerate(CONTROLS):
+        for n, (path, line, rest, name, label, narrow) in enumerate(controls):
             library = Path(work) / f"library-{n}"
             for part in LIBRARY:
                 if (ROOT / part).is_dir():
@@ -1445,7 +1532,11 @@ def control_at(refine, target, level):
             # Both compile-time SHA-3 permutations wipe the same row.
             if text.count(line) != (2 if name == "sha3" else 1):
                 raise RuntimeError(f"{path} no longer holds the wipe {line.strip()!r}")
-            source.write_text(text.replace(line, ""))
+            text = text.replace(line, rest)
+            if narrow:
+                text = narrow_source(text, "rv32")
+            source.write_text(text)
+            shown = next(row.strip() for row in line.splitlines() if "(" in row)
             family = next(f for f in families() if f.name == name)
             # Keep the removed-wipe control independent of the compiler's
             # module policy. The final path component still names the import.
@@ -1460,19 +1551,19 @@ def control_at(refine, target, level):
                 hits = [r for r in rows if r[0] != "control" and r[1].startswith(label)
                         and r[2].startswith("copy")]
                 seen += bool(hits)
-                found.append(f"{Path(path).stem} {line.strip()} {profile}: " + (
+                found.append(f"{Path(path).stem} {shown} {profile}: " + (
                     f"{hits[0][0]}, {hits[0][1]}, {hits[0][2]}" if hits else
                     "not seen at this profile"))
             #  At none/off a later frame can overwrite the copy before the
             #  probe reads it; a control no profile shows is a blind scan.
             if not seen:
-                raise RuntimeError(f"removing {line.strip()!r} from {path} left nothing "
+                raise RuntimeError(f"removing {shown!r} from {path} left nothing "
                                    "the scan found at any profile")
             total += seen
     print(target, level or "default")
     print("\n".join(found))
-    print(f"erasure controls found: {total} of {len(CONTROLS) * len(PROFILES)} profiles, "
-          f"each of {len(CONTROLS)} at one at least")
+    print(f"erasure controls found: {total} of {len(controls) * len(PROFILES)} profiles, "
+          f"each of {len(controls)} at one at least")
     return 0
 
 
