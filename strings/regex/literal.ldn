@@ -21,22 +21,22 @@ literal_length_limit: usize = 64
 --  Cyrillic lead bytes rank highest; uppercase Cyrillic 0x90..0xAF rank low;
 --  common lowercase Cyrillic bytes like 0xBE 'о' and 0xB5 'е' rank high).
 byte_rank: [256]u8 = [
-     20,  20,  20,  20,  20,  20,  20,  20,  20, 120, 195,  20,  20, 120,  20,  20,
-     20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,  20,
-    255,  65, 110,  75,  70,  75,  80, 105, 115, 115,  85,  85, 165, 160, 175, 155,
-    145, 145, 140, 138, 136, 136, 134, 134, 134, 134, 140, 110,  95, 130,  95,  70,
-     75,  92,  88,  82,  76,  90,  72,  68, 100, 105,  55,  60,  88,  78,  80,  82,
-     74,  50,  82,  98, 110,  66,  58,  66,  52,  60,  50,  90,  75,  90,  60, 135,
-     60, 230, 165, 190, 205, 245, 178, 175, 215, 225, 120, 140, 200, 185, 224, 228,
-    170, 110, 215, 220, 235, 188, 150, 180, 115, 172, 105,  80,  80,  80,  60,  20,
-    185, 190, 195, 160,  95, 125, 105, 135, 115, 100,  90, 145, 145, 100, 110, 150,
-     65,  55,  62,  56,  55,  64,  50,  54,  62,  52,  60,  58,  58,  62,  65,  60,
-     60,  62,  62,  56,  48,  50,  48,  52,  48,  46,  44,  50,  50,  46,  48,  54,
+    20, 20, 20, 20, 20, 20, 20, 20, 20, 120, 195, 20, 20, 120, 20, 20,
+    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+    255, 65, 110, 75, 70, 75, 80, 105, 115, 115, 85, 85, 165, 160, 175, 155,
+    145, 145, 140, 138, 136, 136, 134, 134, 134, 134, 140, 110, 95, 130, 95, 70,
+    75, 92, 88, 82, 76, 90, 72, 68, 100, 105, 55, 60, 88, 78, 80, 82,
+    74, 50, 82, 98, 110, 66, 58, 66, 52, 60, 50, 90, 75, 90, 60, 135,
+    60, 230, 165, 190, 205, 245, 178, 175, 215, 225, 120, 140, 200, 185, 224, 228,
+    170, 110, 215, 220, 235, 188, 150, 180, 115, 172, 105, 80, 80, 80, 60, 20,
+    185, 190, 195, 160, 95, 125, 105, 135, 115, 100, 90, 145, 145, 100, 110, 150,
+    65, 55, 62, 56, 55, 64, 50, 54, 62, 52, 60, 58, 58, 62, 65, 60,
+    60, 62, 62, 56, 48, 50, 48, 52, 48, 46, 44, 50, 50, 46, 48, 54,
     208, 135, 185, 140, 155, 210, 115, 135, 205, 125, 165, 180, 160, 200, 215, 155,
-     25,  25, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235,
+    25, 25, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235,
     252, 248, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235, 235,
     230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230,
-    225, 225, 225, 225, 225,  15,  15,  15,  15,  15,  15,  15,  15,  15,  15,  15
+    225, 225, 225, 225, 225, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15
 ]
 
 scan_fn: type = (set: ptr literal_set, bytes: []u8, place: usize,
@@ -243,7 +243,7 @@ choose_strategy: (inout set: literal_set) -> none =
             return
         end if
         if same_first and (not regex_kernels
-          or usize(byte_rank[usize(first_byte)]) <= 180) then
+                           or usize(byte_rank[usize(first_byte)]) <= 180) then
             set.b0_v = u32(first_byte)
             set.scanner = scan_1_byte
             return
@@ -326,7 +326,7 @@ prefix_cats: (tree: ptr hir, index: u32, stop: u32) -> (packed: u32) =
             end while
             packed = 0x10000 | ne | (fb << 8) | rb
         elsif node.kind == node_literal or (node.kind == node_class
-          and node.count > 0) then
+                                            and node.count > 0) then
             ranges: []scalar_range = vec.used(tree.val.ranges)
             mut c: u32 = 0
             is_lit: bool = node.kind == node_literal
@@ -487,7 +487,7 @@ cross_class: (provider: type is mem.allocator, inout set: literal_set,
         ranges: []scalar_range = vec.used(tree.ranges)
         unchecked begin
             for r in ranges[usize(node.child)..<usize(node.child)
-                            + usize(node.count)] do
+                                                + usize(node.count)] do
                 mut sc: u32 = r.low
                 while sc <= r.high do
                     if sc < 0xd800 or sc > 0xdfff then
@@ -664,7 +664,7 @@ fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64)
         mut rest: []u8 = bytes[0..<0]
         unchecked begin
             --  `next_literal` guarantees `limit + off <= lenof bytes`.
-            rest = bytes[place + off ..< limit + off]
+            rest = bytes[place + off..<limit + off]
         end unchecked
         m0: u8 = u8(set.val.b0_m & 0xff)
         v0: u8 = u8(set.val.b0_v & 0xff)
@@ -702,8 +702,8 @@ fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64)
         unchecked begin
             --  `next_literal` guarantees `limit + off1/off2 <= lenof bytes`.
             count = limit - place
-            r1 = bytes[place + set.val.off1 ..< limit + set.val.off1]
-            r2 = bytes[place + set.val.off2 ..< limit + set.val.off2]
+            r1 = bytes[place + set.val.off1..<limit + set.val.off1]
+            r2 = bytes[place + set.val.off2..<limit + set.val.off2]
         end unchecked
         m1: u8 = u8(set.val.b0_m & 0xff)
         v1: u8 = u8(set.val.b0_v & 0xff)
@@ -728,8 +728,8 @@ fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64)
             count = limit - place
             o3: usize = set.val.off2
             r1 = bytes[place..<limit]
-            r2 = bytes[place + 1 ..< limit + 1]
-            r3 = bytes[place + o3 ..< limit + o3]
+            r2 = bytes[place + 1..<limit + 1]
+            r3 = bytes[place + o3..<limit + o3]
         end unchecked
         ma0: u8 = u8(set.val.b0_m & 0xff)
         mb0: u8 = u8((set.val.b0_m >> 8) & 0xff)
