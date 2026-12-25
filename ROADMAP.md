@@ -644,7 +644,7 @@ R34.90's x86-64 carry; a compound update inside a fixed-parameter
 routine now reaches its routine, and only `numeric/scaled` uses the wide types, so no constant-time caller
 depended on the old loop. Fifteen board images moved and were
 re-recorded; rp2040's records already differed from the base's images
-and were left alone.
+and were left alone. Candidate gate `51767947568` passed.
 
 ### R16.104 — Hardware `f16`/`bf16` conversions, scalar and in loops
 
@@ -691,6 +691,7 @@ from the same fixtures, the base and the change give firmware images of
 one size, differing only in a source line and the source hash.
 `runtime/reduced-precision`'s own images grew with its new checks of the
 widened NaNs, by 112 to 656 bytes on Cortex-M0, and every image fits.
+Candidate gate `51767947568` passed.
 
 ### R16.105 — 128-bit division and products at libgcc's speed
 
@@ -1420,6 +1421,7 @@ firmware at `size` and `speed` (Q-1526's default), and on RV32 the
 certificate example holds its 32 KiB ceiling at `speed` alone (D7945,
 Q-1527). The crypto replay map is 256 KiB. No board program uses the
 curve, so no board record moved. `SR-4736` is left to follow R16.103.
+Candidate gate `51767947568` passed.
 
 ### R22.127 — `strings/regex` literal prefilters for UTF-8 and case-folded text
 
@@ -1514,7 +1516,8 @@ SR-4838). The IR, emitted-code, leak-control, erasure and Wycheproof
 checks cover the 32-bit kernels and the one-block primitive they adapt,
 Wycheproof and the erasure controls on a host copy compiled with their
 arms. The AEAD fixtures are unchanged; the rig's per-secret cycle
-counts and the board records wait for the batch's boards.
+counts and the board records wait for the batch's boards. Candidate gate
+`51767947568` passed.
 
 ### R22.129 — `core/jpeg` transforms, Huffman and colour
 
@@ -1611,7 +1614,7 @@ as SR-4857 and put to the maintainer in Q-1551 (proceeding on Option 1).
 Added `runtime/vector-masked-edges` (including zero-width masks,
 leading/trailing partial loads and stores, and past-the-slice guard
 checks) and `runtime/view-iteration`; existing view and masked fixtures
-are unchanged.
+are unchanged. Candidate gate `51767947568` passed.
 
 ### R22 gate
 
