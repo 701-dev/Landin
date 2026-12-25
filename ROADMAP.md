@@ -667,9 +667,11 @@ and narrowing from 23.0 to 2.76, x86-64-v3 from 6.01 to 2.18 and 18.5 to
 vector loops are not met: `Loop_Vectors` takes one lane type and refuses
 conversions and the measurement's integer fold, which alone costs about
 GCC's whole loop; `SR-4827` records it and Q-1536 asks whether the item
-closes so. The software paths' results are unchanged. No firmware image
-common to the base and the change changed size; the reduced fixtures'
-images differ only in a source line and the source hash.
+closes so. The software paths' results are unchanged, and so is their code: built
+from the same fixtures, the base and the change give firmware images of
+one size, differing only in a source line and the source hash.
+`runtime/reduced-precision`'s own images grew with its new checks of the
+widened NaNs, by 112 to 656 bytes on Cortex-M0, and every image fits.
 
 ### R16 gate
 
