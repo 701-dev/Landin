@@ -172,7 +172,7 @@ fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64)
                          source: []item, at: usize, mask: [n]bool)
                         -> (result: [n]item) ! out_of_bounds =
         if n > 0 and at < lenof source and n <= lenof source - at
-          and all_active_bytes(n: n, base: usize(addr mask[0])) then
+          and all_active_bytes(n: n, base: usize(addr mask)) then
             view: ptr [n]item = ptr(usize(addr source[at]))
             result = view.val
             return
@@ -185,7 +185,7 @@ fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64)
     public store_masked: (item: type, fixed n: usize, into: []mut item, at: usize,
                           mask: [n]bool, value: [n]item) -> none ! out_of_bounds =
         if n > 0 and at < lenof into and n <= lenof into - at
-          and all_active_bytes(n: n, base: usize(addr mask[0])) then
+          and all_active_bytes(n: n, base: usize(addr mask)) then
             view: ptr mut [n]item = ptr(usize(addr into[at]))
             view.val = value
             return

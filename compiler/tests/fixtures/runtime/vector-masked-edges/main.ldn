@@ -4,9 +4,9 @@ import core/mem
 -- for lane widths 4, 5, 8, 16 and 32.
 check_edges: (fixed n: usize, total: usize) -> (ok: bool) =
     ok = false
-    mut src_buf: [64]u8 = zeroed
-    mut dst_buf: [64]u8 = zeroed
-    for i in usize(0)..<64 do
+    mut src_buf: [96]u8 = zeroed
+    mut dst_buf: [96]u8 = zeroed
+    for i in usize(0)..<96 do
         src_buf[i] = u8((i * 13 + 7) % 251)
         dst_buf[i] = u8(99)
     end for
@@ -56,6 +56,20 @@ check_edges: (fixed n: usize, total: usize) -> (ok: bool) =
             return when lo[i] <> 0 or hi[i] <> source[i]
         end if
     end for
+    -- Positive partial store at the leading edge: inactive lanes stay untouched.
+    mut lead_before: [64]u8 = zeroed
+    for i in usize(0)..<total do
+        lead_before[i] = into[i]
+    end for
+    mem.store_masked(item: u8, n: n, into: into, at: 0, mask: head_high,
+                     value: hi +% u8(4)) else begin return end
+    for i in usize(0)..<n do
+        if i < n / 2 then
+            return when into[i] <> lead_before[i]
+        else
+            return when into[i] <> source[i] +% u8(4)
+        end if
+    end for
 
     -- Partial block overhanging the trailing edge by 1 ..< n elements.
     for kept in usize(1)..<n do
@@ -79,6 +93,10 @@ check_edges: (fixed n: usize, total: usize) -> (ok: bool) =
         return when into[at - 1] <> sentinel
         for i in usize(0)..<kept do
             return when into[at + i] <> source[at + i] +% u8(3)
+        end for
+        -- Backing-array bytes past the slice end must remain untouched.
+        for i in usize(0)..<n do
+            return when dst_buf[total + i] <> u8(99)
         end for
         -- Activating one lane past the end must fail before writing.
         tail_mask[kept] = true
@@ -115,6 +133,14 @@ check_edges: (fixed n: usize, total: usize) -> (ok: bool) =
             return when short_val[i] <> 0
         end if
     end for
+    -- Positive partial store on a slice shorter than n at the leading edge.
+    short_dst_before := dst_buf[short_len]
+    mem.store_masked(item: u8, n: n, into: short_dst, at: 0, mask: short_mask,
+                     value: short_val +% u8(6)) else begin return end
+    for i in usize(0)..<short_len do
+        return when short_dst[i] <> short_src[i] +% u8(6)
+    end for
+    return when dst_buf[short_len] <> short_dst_before
     mut short_refused := false
     _ = mem.load_masked(item: u8, n: n, source: short_src, at: 0,
                         mask: all_on) else (problem)
@@ -156,16 +182,32 @@ all_zero: (fixed n: usize) -> (result: [n]u8) =
     result = zeroed
 end all_zero
 
+check_zero_width: () -> (ok: bool) =
+    ok = false
+    mut buf: [4]u8 = [10, 20, 30, 40]
+    empty_mask: [0]bool = zeroed
+    max_at: usize = usize(0) -% 1
+    z := mem.load_masked(item: u8, n: 0, source: buf[0..<0], at: max_at,
+                         mask: empty_mask) else begin return end
+    mem.store_masked(item: u8, n: 0, into: buf[0..<0], at: max_at,
+                     mask: empty_mask, value: z) else begin return end
+    mem.store_masked(item: u8, n: 0, into: buf[0..<4], at: 0,
+                     mask: empty_mask, value: z) else begin return end
+    ok = buf[0] == 10 and buf[3] == 40
+end check_zero_width
+
 public main: () -> (code: i32) =
     code = 1
-    return when not check_edges(n: 4, total: 9)
+    return when not check_zero_width()
     code = 2
-    return when not check_edges(n: 5, total: 11)
+    return when not check_edges(n: 4, total: 9)
     code = 3
-    return when not check_edges(n: 8, total: 19)
+    return when not check_edges(n: 5, total: 11)
     code = 4
-    return when not check_edges(n: 16, total: 35)
+    return when not check_edges(n: 8, total: 19)
     code = 5
+    return when not check_edges(n: 16, total: 35)
+    code = 6
     return when not check_edges(n: 32, total: 53)
     code = 42
 end main
