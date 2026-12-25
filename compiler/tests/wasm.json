@@ -333,6 +333,9 @@
     ],
     "L0700": [
       "fused-spare-keeps-wide-vector"
+    ],
+    "L0710": [
+      "compiler-half-conversion"
     ]
   }
 }
