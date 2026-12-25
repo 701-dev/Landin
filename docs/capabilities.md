@@ -897,6 +897,10 @@ put back when a rename fails, `--check`
 - **Wide integers.** `u128` and `i128` support literals, checked and
   wrapping arithmetic and explicit integer conversions. Both occupy 16
   bytes aligned like `u64` and pass by value within Landin only (D7659).
+  A program's quotients and remainders call a shared routine, one for
+  `u128` and one for `i128`, and on 32-bit targets its checked and
+  wrapped products another; x86-64, arm64
+  and RV64 form a product's high word with their high multiply (D7901).
 
 - **Forms.** Functions, aggregates and variants, block-valued control flow,
   lexical `defer` and failure-only `undo`, declared errors, failure-only

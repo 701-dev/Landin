@@ -1,0 +1,13 @@
+--  A u128 above i128's range, assigned to an existing i128
+--  inside a branch, traps.
+attempt: (word: u128) -> (m: i128) =
+    m = 0
+    if word > 0 then
+        m = i128(word)
+    end if
+end attempt
+
+public main: () -> (code: i32) =
+    _ = attempt(170141183460469231731687303715884105728)
+    code = 42
+end main

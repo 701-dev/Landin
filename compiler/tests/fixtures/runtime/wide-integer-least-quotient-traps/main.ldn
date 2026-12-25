@@ -1,0 +1,8 @@
+attempt: (n: i128, d: i128) -> (q: i128) =
+    q = n / d
+end attempt
+
+public main: () -> (code: i32) =
+    _ = attempt(-170141183460469231731687303715884105728, -1)
+    code = 42
+end main

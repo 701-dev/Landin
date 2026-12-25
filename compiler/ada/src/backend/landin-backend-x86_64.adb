@@ -9736,7 +9736,7 @@ package body Landin.Backend.X86_64 is
                      --  Only operands in general registers can be: a
                      --  constant, such as the zero upper word of a 128-bit
                      --  product of widened u64 factors, has no location to
-                     --  compare (D7881).
+                     --  compare (D7881, D7901).
                      if Low_In_Rax and then Held = Landin.Targets.Byte_8
                        and then Allocation_Plan.Value
                                   (Positive (Operand (1))).Kind

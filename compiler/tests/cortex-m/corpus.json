@@ -4427,17 +4427,7 @@
       "mode": "execute"
     },
     "runtime/library-shared-scaled": {
-      "mode": "execute",
-      "lanes": {
-        "sifive-e": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34630 of this lane's 32 KiB, over by 1862."
-        },
-        "esp32c3": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34886 of this lane's 32 KiB, over by 2118."
-        }
-      }
+      "mode": "execute"
     },
     "runtime/library-shared-sha2": {
       "mode": "execute"
@@ -6575,32 +6565,36 @@
       "mode": "execute"
     },
     "runtime/scaled-calibration": {
-      "mode": "execute",
-      "profile_limit": "selected-image",
-      "reason": "128-bit products and quotients expand in place on ARMv6-M: at none/off the image takes 37,208 bytes of flash, over the 32 KiB profile by 4,440, numeric/scaled's quotient and settle alone over 18 KB of it. size/off, size/auto and speed/auto fit, 20,336 bytes at size/auto, and execute."
+      "mode": "execute"
     },
     "runtime/scaled-finance": {
-      "mode": "execute",
-      "profile_limit": "selected-image",
-      "reason": "128-bit products and quotients expand in place on ARMv6-M: at none/off the image takes 53,036 bytes of flash, over the 32 KiB profile by 20,268, numeric/scaled's settle and quotient 19,088 of it. size/off, size/auto and speed/auto fit, 28,452 bytes at size/auto, and execute."
-    },
-    "runtime/scaled-overflow": {
-      "mode": "execute",
-      "profile_limit": "selected-image",
-      "reason": "128-bit products and quotients expand in place on ARMv6-M: at none/off the image takes 55,168 bytes of flash, over the 32 KiB profile by 22,400. size/off, size/auto and speed/auto fit, 28,464 bytes at size/auto, and execute."
-    },
-    "runtime/scaled-q15-ties": {
       "mode": "execute",
       "lanes": {
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37696 of this lane's 32 KiB, over by 4928."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 39340 of this lane's 32 KiB, over by 6572."
         },
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 38192 of this lane's 32 KiB, over by 5424."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 40140 of this lane's 32 KiB, over by 7372."
         }
       }
+    },
+    "runtime/scaled-overflow": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37552 of this lane's 32 KiB, over by 4784."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 38076 of this lane's 32 KiB, over by 5308."
+        }
+      }
+    },
+    "runtime/scaled-q15-ties": {
+      "mode": "execute"
     },
     "runtime/scaled-unsupported-equal": {
       "mode": "execute"
@@ -7508,6 +7502,24 @@
     "runtime/whole-arrays-copy-between-storage": {
       "mode": "execute"
     },
+    "runtime/wide-integer-assigned-narrowing-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-assigned-negative-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-conversion-assignment": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-fixed-updates": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-least-quotient-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-least-remainder": {
+      "mode": "execute"
+    },
     "runtime/wide-integer-narrow-traps": {
       "mode": "execute"
     },
@@ -7515,6 +7527,38 @@
       "mode": "execute"
     },
     "runtime/wide-integer-product-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-products": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 38872 of this lane's 32 KiB, over by 6104."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 39640 of this lane's 32 KiB, over by 6872."
+        }
+      }
+    },
+    "runtime/wide-integer-quotients": {
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 36568 of this lane's 32 KiB, over by 3800."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37336 of this lane's 32 KiB, over by 4568."
+        }
+      }
+    },
+    "runtime/wide-integer-signed-product-traps": {
+      "mode": "execute"
+    },
+    "runtime/wide-integer-zero-divisor-traps": {
       "mode": "execute"
     },
     "runtime/wide-integers": {

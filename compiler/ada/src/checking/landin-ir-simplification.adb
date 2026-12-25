@@ -1061,8 +1061,8 @@ package body Landin.IR.Simplification is
               and then Code_At (Left).Op = Truth
               and then Code.Result in Landin.Types.Integer_Name
             then
-               --  D7883: a known comparison as an integer, as the words of
-               --  a wide operation take one.
+               --  D7883, D7901: a known comparison as an integer, as the
+               --  words of a wide operation take their carries and masks.
                Known := True;
                Result := Boolean'Pos (Code_At (Left).Truth);
             elsif Code.Op in Shift_Left | Shift_Right
@@ -1167,6 +1167,9 @@ package body Landin.IR.Simplification is
                      then Left elsif Zero (Left) then Right else No_Value);
                when Subtract | Wrapping_Subtract | Shift_Left | Shift_Right =>
                   Same_As := (if Zero (Right) then Left else No_Value);
+               --  D7901: a zero operand is the answer of a product, a high
+               --  product or a conjunction, as a widened word's zero high
+               --  half is of the cross products made from it.
                when Multiply | Wrapping_Multiply =>
                   --  A zero factor is the product, and a checked product
                   --  by zero cannot overflow (D7882).
@@ -1174,6 +1177,9 @@ package body Landin.IR.Simplification is
                               elsif One (Left) then Right
                               elsif Zero (Right) then Right
                               elsif Zero (Left) then Left else No_Value);
+               when Multiply_High =>
+                  Same_As := (if Zero (Left) then Left
+                              elsif Zero (Right) then Right else No_Value);
                when Divide =>
                   Same_As := (if One (Right) then Left else No_Value);
                when Bitwise_And =>

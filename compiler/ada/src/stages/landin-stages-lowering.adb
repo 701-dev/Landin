@@ -4,6 +4,7 @@ with Landin.Packed;
 with Landin.Stages.Folding;
 with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Indefinite_Ordered_Sets;
+with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Ordered_Sets;
 with Ada.Containers.Vectors;
 with Ada.Finalization;
@@ -127,24 +128,89 @@ package body Landin.Stages.Lowering is
       Lo, Hi : IR.Value_Id := IR.No_Value;
    end record;
 
-   --  Narrow inputs and scalar answers use Lo alone. Division emits a
-   --  loop, so the caller resumes emission in the block it leaves open.
+   --  D7901: the routines lowering makes once per program for wide
+   --  arithmetic.  Each takes its operands' words, low first, and gives
+   --  back its answer's words, low first, and a fault word that is
+   --  nonzero where the caller's check traps.  Wide_Quotient divides
+   --  u128 and Wide_Signed_Quotient i128: each gives the quotient and the
+   --  remainder, its fault a zero divisor, and a sixth word, nonzero for
+   --  the one signed quotient out of range, whose remainder is zero.
+   --  Wide_Multiply, made only for a target without a 64-bit high
+   --  multiply, takes a fifth word, 1 for i128 and 0 for u128, and gives
+   --  the wrapped product; its fault is the checked product's overflow at
+   --  that signedness.  The scan in Run makes each before pass two for
+   --  the operations that call it.
+   type Wide_Routine is (Wide_Quotient, Wide_Signed_Quotient, Wide_Multiply);
+   subtype Wide_Quotients is Wide_Routine
+     range Wide_Quotient .. Wide_Signed_Quotient;
+   type Wide_Routine_Items is array (Wide_Routine) of IR.Item_Id;
+
+   --  Narrow inputs and scalar answers use Lo alone.
    function Operate
      (Unit : not null access IR.Unit;
       Filling : IR.Item_Id;
-      Current : in out IR.Block_Id;
-      Scope : Res.Scope_Id;
       Site : Landin.Provenance.Origin;
+      Shared : Wide_Routine_Items;
+      Facts : Landin.Targets.Target_Facts;
       Op : IR.Opcode;
       Left, Right : Wide_Value;
       Source, Target : Ty.Scalar_Name) return Wide_Value;
 
+   --  Whether Facts' target selects one instruction for IR.Multiply_High.
+   function Has_High_Product (Facts : Landin.Targets.Target_Facts)
+     return Boolean
+     is (Landin.Targets.Architecture_Of (Facts)
+           in Landin.Targets.X86_64 | Landin.Targets.Arm64
+            | Landin.Targets.RV64);
+
+   --  The signature and result of Which, its parameters and body left to
+   --  Fill_Wide_Routine.
+   function Make_Wide_Routine
+     (Unit : not null access IR.Unit;
+      Which : Wide_Routine;
+      Site : Landin.Provenance.Origin) return IR.Item_Id;
+
+   procedure Fill_Wide_Routine
+     (Unit : not null access IR.Unit;
+      Item : IR.Item_Id;
+      Which : Wide_Routine;
+      Facts : Landin.Targets.Target_Facts);
+
+   function Make_Wide_Routine
+     (Unit : not null access IR.Unit;
+      Which : Wide_Routine;
+      Site : Landin.Provenance.Origin) return IR.Item_Id
+   is
+      Words : constant IR.Element_Total :=
+        (if Which in Wide_Quotients then 6 else 3);
+      Inputs : constant Positive := (if Which in Wide_Quotients then 4 else 5);
+      Word : constant IR.Signature_Part := (Kind => Ty.U64, others => <>);
+      Made : constant IR.Item_Id := IR.Add_Item
+        (Unit.all, IR.Routine, Res.No_Declaration, Ty.Fixed_Array, Site);
+   begin
+      IR.Set_Array (Unit.all, Made, Ty.U64, Words);
+      IR.Set_Signature
+        (Unit.all, Made,
+         IR.Add_Signature
+           (Unit.all, [1 .. Inputs => Word],
+            (Element_Shape => (Element => Ty.U64, others => <>),
+             Kind => Ty.Fixed_Array, Length => Words, Element => Ty.U64,
+             others => <>)));
+      return Made;
+   end Make_Wide_Routine;
+
+   procedure Fill_Wide_Routine
+     (Unit : not null access IR.Unit;
+      Item : IR.Item_Id;
+      Which : Wide_Routine;
+      Facts : Landin.Targets.Target_Facts) is separate;
+
    function Operate
      (Unit : not null access IR.Unit;
       Filling : IR.Item_Id;
-      Current : in out IR.Block_Id;
-      Scope : Res.Scope_Id;
       Site : Landin.Provenance.Origin;
+      Shared : Wide_Routine_Items;
+      Facts : Landin.Targets.Target_Facts;
       Op : IR.Opcode;
       Left, Right : Wide_Value;
       Source, Target : Ty.Scalar_Name) return Wide_Value is separate;
@@ -695,6 +761,10 @@ package body Landin.Stages.Lowering is
       package Through_Routine_Vectors is new Ada.Containers.Vectors
         (Index_Type => Positive, Element_Type => Through_Routine);
       Through_Routines : Through_Routine_Vectors.Vector;
+
+      --  D7901's routines, made before pass two for the operations that
+      --  call them.
+      Wide_Routines : Wide_Routine_Items := [others => IR.No_Item];
 
       --  The conformances whose `any` tables a forwarding routine
       --  dispatches through, by position, chosen while the program's
@@ -5039,7 +5109,7 @@ package body Landin.Stages.Lowering is
                Left := Load_Wide (Saved, Site);
             end if;
             Answer := Operate
-              (Unit, Filling, Current, Scope, Site, Op, Left, Right,
+              (Unit, Filling, Site, Wide_Routines, Facts, Op, Left, Right,
                Source, Target);
          end if;
          if not Ty.Is_Wide (Target) then
@@ -5170,10 +5240,10 @@ package body Landin.Stages.Lowering is
             Right : constant Wide_Value :=
               (if Unary then (others => <>) else Read (2));
             Value : constant Wide_Value :=
-              Operate (Unit, Filling, Current, Scope, Site, Operation,
+              Operate (Unit, Filling, Site, Wide_Routines, Facts, Operation,
                        Left, Right, Element, Element);
          begin
-            --  A division finished in a new block.
+            --  The cursor is read again after the operation.
             Index := IR.Emit_Load (Unit.all, Filling, Cursor, Site);
             IR.Emit_Store_Slot_Element
               (Unit.all, Filling, Answer.Place.Slot, Index, Value.Lo, Site,
@@ -12874,7 +12944,7 @@ package body Landin.Stages.Lowering is
                   B : constant Wide_Value := Load_Wide (Upper_Slot, Site);
                begin
                   return Operate
-                    (Unit, Filling, Current, Scope, Site, Op, A, B,
+                    (Unit, Filling, Site, Wide_Routines, Facts, Op, A, B,
                      Range_Type, Ty.Bool).Lo;
                end;
             end if;
@@ -14340,7 +14410,7 @@ package body Landin.Stages.Lowering is
                   Zero : constant IR.Value_Id := IR.Emit_Number
                     (Unit.all, Filling, Ty.U64, 0, False, Site);
                   Next : constant Wide_Value := Operate
-                    (Unit, Filling, Current, Scope, Site, IR.Add, A,
+                    (Unit, Filling, Site, Wide_Routines, Facts, IR.Add, A,
                      (One, Zero), Range_Type, Range_Type);
                begin
                   IR.Emit_Store_Slot_Field
@@ -16986,8 +17056,12 @@ package body Landin.Stages.Lowering is
                                             Child_Steps);
                                     end if;
                                  end;
+                              --  A wide conversion is a call in the tree
+                              --  and arithmetic here, which Write_Assigned
+                              --  computes; Lower_Call has no case for it.
                               elsif Syn.Kind (Of_Tree, Value)
                                       in Syn.Call | Syn.Try_Expression
+                                and then not Computes_Wide (Of_Tree, Value)
                               then
                                  pragma Assert
                                    (Destination.Kind in IR.Frame_Slot);
@@ -20435,6 +20509,179 @@ package body Landin.Stages.Lowering is
          end loop;
       end;
 
+      --  D7901: the wide routines the program's operations call, made
+      --  before the text data so that every item is filled in item order.
+      --  The scan covers the views the text registration below covers.
+      declare
+         Wanted : array (Wide_Routine) of Boolean := [others => False];
+         First_Site : array (Wide_Routine) of Landin.Provenance.Origin;
+
+         --  A compound update in a template's body is checked only under
+         --  each instance, which overlays its target and operands but not
+         --  the assignment that carries the operation.  The scan keeps the
+         --  updates that could want a routine, by their target, and reads
+         --  each again under every instance whose view overlays it.
+         type Update_Target is record
+            Source : Landin.Source.Source_Id;
+            Target : Syn.Node_Id;
+         end record;
+         function Before (Left, Right : Update_Target) return Boolean
+           is (Left.Source < Right.Source
+               or else (Left.Source = Right.Source
+                        and then Left.Target < Right.Target));
+         package Update_Maps is new Ada.Containers.Ordered_Maps
+           (Key_Type => Update_Target, Element_Type => Syn.Node_Id,
+            "<" => Before);
+         Updates : Update_Maps.Map;
+
+         --  Node's operand type, or its array's element type.
+         function Operand_Scalar
+           (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Ty.Type_Kind
+           is (if Source_Type (Of_Tree, Node) = Ty.Fixed_Array
+               then Landin.Checking.Array_Element (Types.all, Of_Tree, Node)
+               else Operand_Type (Of_Tree, Node));
+
+         --  Whether Node's operands are wide, or an array's elements are.
+         function Wide_Operands
+           (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean
+           is (Ty.Is_Wide (Operand_Scalar (Of_Tree, Node)));
+
+         procedure Want
+           (Which : Wide_Routine; Of_Tree : Syn.Tree; Node : Syn.Node_Id);
+
+         procedure Want
+           (Which : Wide_Routine; Of_Tree : Syn.Tree; Node : Syn.Node_Id) is
+         begin
+            if not Wanted (Which) then
+               Wanted (Which) := True;
+               First_Site (Which) := Site_Of (Of_Tree, Node);
+            end if;
+         end Want;
+
+         procedure Scan (Of_Tree : Syn.Tree; Node : Syn.Node_Id);
+
+         procedure Scan (Of_Tree : Syn.Tree; Node : Syn.Node_Id) is
+            Operation : IR.Opcode := IR.Conversion;
+            Operand : Syn.Node_Id := Node;
+         begin
+            case Syn.Kind (Of_Tree, Node) is
+               when Syn.Divide | Syn.Remainder | Syn.Multiply
+                  | Syn.Wrapping_Multiply =>
+                  Operation := Opcode_For (Syn.Kind (Of_Tree, Node));
+               when Syn.Assignment =>
+                  if Syn.Assignment_Operation (Of_Tree, Node)
+                       /= Landin.Tokens.Plain_Assignment
+                  then
+                     Operation := Update_Opcode
+                       (Syn.Assignment_Operation (Of_Tree, Node));
+                     Operand := Syn.Target_Of (Of_Tree, Node);
+                  end if;
+               when others =>
+                  null;
+            end case;
+            if Operation in IR.Divide | IR.Remainder
+              and then Wide_Operands (Of_Tree, Operand)
+            then
+               Want
+                 ((if Operand_Scalar (Of_Tree, Operand) = Ty.I128
+                   then Wide_Signed_Quotient else Wide_Quotient),
+                  Of_Tree, Node);
+            elsif Operation in IR.Multiply | IR.Wrapping_Multiply
+              and then not Has_High_Product (Facts)
+              and then Wide_Operands (Of_Tree, Operand)
+            then
+               Want (Wide_Multiply, Of_Tree, Node);
+            end if;
+         end Scan;
+      begin
+         for Index in 1 .. Source_Count (Context) loop
+            declare
+               Of_Tree : constant not null access constant Syn.Tree :=
+                 Tree_For (Nth_Source (Context, Index));
+            begin
+               for Node in Syn.Node_Id'(1) .. Syn.Last_Node (Of_Tree.all) loop
+                  if Is_Live (Of_Tree.all, Node) then
+                     Scan (Of_Tree.all, Node);
+                     if Syn.Kind (Of_Tree.all, Node) = Syn.Assignment
+                       and then Syn.Assignment_Operation (Of_Tree.all, Node)
+                                  /= Landin.Tokens.Plain_Assignment
+                       and then Update_Opcode
+                                  (Syn.Assignment_Operation
+                                     (Of_Tree.all, Node))
+                                in IR.Divide | IR.Remainder | IR.Multiply
+                                 | IR.Wrapping_Multiply
+                     then
+                        Updates.Include
+                          (Update_Target'
+                             (Source => Nth_Source (Context, Index),
+                              Target => Syn.Target_Of (Of_Tree.all, Node)),
+                           Node);
+                     end if;
+                  end if;
+               end loop;
+            end;
+         end loop;
+
+         for Position in
+           1 .. Landin.Checking.Routine_Instance_Count (Types.all)
+         loop
+            declare
+               Instance : constant Landin.Checking.Routine_Instance_Id :=
+                 Landin.Checking.Routine_Identities.Nth
+                   (Types.all, Position);
+            begin
+               if Instance_Retained (Position) then
+                  declare
+                     Template : constant Res.Declaration_Id :=
+                       Landin.Checking.Routine_Template_Of
+                         (Types.all, Instance);
+                     Previous : Landin.Checking.Routine_Instance_Id;
+                  begin
+                     Landin.Checking.Activate_Routine_View
+                       (Types.all, Instance, Previous);
+                     declare
+                        Source : constant Landin.Source.Source_Id :=
+                          Res.Source_Of (Meanings.all, Template);
+                        Of_Tree : constant not null access constant Syn.Tree
+                          := Tree_For (Source);
+                     begin
+                        for Node of Landin.Checking.Overlaid_Nodes
+                          (Types.all, Instance, Of_Tree.all)
+                        loop
+                           Scan (Of_Tree.all, Node);
+                           declare
+                              Update : constant Update_Maps.Cursor :=
+                                Updates.Find
+                                  ((Source => Source, Target => Node));
+                           begin
+                              if Update_Maps.Has_Element (Update) then
+                                 Scan
+                                   (Of_Tree.all,
+                                    Update_Maps.Element (Update));
+                              end if;
+                           end;
+                        end loop;
+                     end;
+                     Landin.Checking.Restore_Routine_View
+                       (Types.all, Previous);
+                  exception
+                     when others =>
+                        Landin.Checking.Restore_Routine_View
+                          (Types.all, Previous);
+                        raise;
+                  end;
+               end if;
+            end;
+         end loop;
+
+         for Which in Wide_Routine loop
+            if Wanted (Which) then
+               Wide_Routines (Which) :=
+                 Make_Wide_Routine (Unit, Which, First_Site (Which));
+            end if;
+         end loop;
+      end;
+
       --  D161's anonymous literal data must be registered before pass two
       --  starts filling declaration items, then completed after those
       --  earlier items: every item's values occupy one contiguous IR run.
@@ -23668,9 +23915,12 @@ package body Landin.Stages.Lowering is
       --  filled in the order it was made, which is its item order, and
       --  filling a forwarding routine may make the next one along a chain
       --  of fields, or a binding routine, which comes later in that order.
+      --  D7901's wide routines were made after the routines of the first
+      --  two kinds that pass one made, and are filled in that order too.
       declare
          Through_Next : Positive := 1;
          Bound_Next : Positive := 1;
+         Wide_Filled : array (Wide_Routine) of Boolean := [others => False];
       begin
          loop
             declare
@@ -23678,9 +23928,33 @@ package body Landin.Stages.Lowering is
                  Through_Next <= Natural (Through_Routines.Length);
                Bound_Waits : constant Boolean :=
                  Bound_Next <= Bound_Provider_Count;
+               function Comes_First (Item : IR.Item_Id) return Boolean
+                 is ((not Through_Waits
+                      or else Positive (Item)
+                        < Positive (Through_Routines (Through_Next).Item))
+                     and then (not Bound_Waits
+                       or else Positive (Item)
+                         < Positive (Bound_Providers (Bound_Next).Item)));
+               Wide_Waits : Boolean := False;
+               Wide_Next : Wide_Routine := Wide_Routine'First;
             begin
-               exit when not Through_Waits and then not Bound_Waits;
-               if Through_Waits
+               for Which in Wide_Routine loop
+                  if not Wide_Filled (Which)
+                    and then Wide_Routines (Which) /= IR.No_Item
+                    and then Comes_First (Wide_Routines (Which))
+                  then
+                     Wide_Waits := True;
+                     Wide_Next := Which;
+                     exit;
+                  end if;
+               end loop;
+               exit when not Through_Waits and then not Bound_Waits
+                 and then not Wide_Waits;
+               if Wide_Waits then
+                  Fill_Wide_Routine
+                    (Unit, Wide_Routines (Wide_Next), Wide_Next, Facts);
+                  Wide_Filled (Wide_Next) := True;
+               elsif Through_Waits
                  and then (not Bound_Waits
                            or else Positive
                              (Through_Routines (Through_Next).Item)

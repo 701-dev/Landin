@@ -82,6 +82,13 @@ public main: () -> (code: i32) =
     return when held.units <> 9223372036854775807
     low := scaled.add_saturating(cents(units: -9223372036854775807), cents(units: -5))
     return when low.units <> -9223372036854775807 - 1
+    -- Subtracting the most negative value fails from zero and reaches the
+    -- top from -1.
+    bottom: cents = (units: -9223372036854775807 - 1)
+    past := scaled.subtract(cents(units: 0), bottom) else cents(units: 7)
+    return when past.units <> 7
+    edge := scaled.subtract(cents(units: -1), bottom) else cents(units: 7)
+    return when edge.units <> 9223372036854775807
     code = 3
     return when not preserves()
     code = 4

@@ -87,6 +87,12 @@ quotient: (n: i128, d: i128, mode: rounding) -> (result: i128) =
     end if
 end quotient
 
+-- Whether x +% y = total wrapped: both operands have one sign and the
+-- sum the other. Sums and differences of one scale need no i128.
+wrapped: (x: i64, y: i64, total: i64) -> (yes: bool) =
+    yes = (x ^ total) & (y ^ total) < 0
+end wrapped
+
 -- The checked conversion of an exact result.
 narrow: (value: i128) -> (units: i64) ! overflow =
     fail overflow when value > i128(9223372036854775807) or value < -i128(9223372036854775808)
@@ -131,7 +137,9 @@ end ratio
 public add: (fixed radix: u32, fixed digits: u32, left: number(radix, digits),
              right: number(radix, digits)) -> (sum: number(radix, digits)) ! overflow =
     check(radix, digits)
-    sum = (units: try narrow(i128(left.units) + i128(right.units)))
+    total := left.units +% right.units
+    fail overflow when wrapped(left.units, right.units, total)
+    sum = (units: total)
 end add
 
 --- The difference of two values of one scale.
@@ -139,24 +147,28 @@ public subtract: (fixed radix: u32, fixed digits: u32, left: number(radix, digit
                   right: number(radix, digits))
                  -> (difference: number(radix, digits)) ! overflow =
     check(radix, digits)
-    difference = (units: try narrow(i128(left.units) - i128(right.units)))
+    total := left.units -% right.units
+    -- It wraps when the operands' signs differ and the result's is not the left's.
+    fail overflow when (left.units ^ right.units) & (left.units ^ total) < 0
+    difference = (units: total)
 end subtract
 
 --- The value with its sign changed. Only the most negative value fails.
 public negate: (fixed radix: u32, fixed digits: u32, value: number(radix, digits))
                -> (result: number(radix, digits)) ! overflow =
     check(radix, digits)
-    result = (units: try narrow(-i128(value.units)))
+    fail overflow when value.units == -9223372036854775808
+    result = (units: -value.units)
 end negate
 
 --- The sum, held at the largest or smallest value instead of failing.
 public add_saturating: (fixed radix: u32, fixed digits: u32, left: number(radix, digits),
                         right: number(radix, digits)) -> (sum: number(radix, digits)) =
     check(radix, digits)
-    exact := i128(left.units) + i128(right.units)
-    held: i64 = if exact > i128(9223372036854775807) then 9223372036854775807
-                elsif exact < -i128(9223372036854775808) then -9223372036854775808
-                else i64(exact) end if
+    total := left.units +% right.units
+    held: i64 = if not wrapped(left.units, right.units, total) then total
+                elsif left.units < 0 then -9223372036854775808
+                else 9223372036854775807 end if
     sum = (units: held)
 end add_saturating
 
@@ -186,17 +198,38 @@ public rescale: (fixed radix: u32, fixed digits: u32, fixed source_digits: u32,
     into.units = try settle(radix, i128(value.units), 1, i64(source_digits) - i64(digits), mode)
 end rescale
 
+-- The bodies of multiply and divide, once for every scale: each
+-- instance of theirs is then only a call.
+multiplied: (radix: u32, digits: u32, left_digits: u32, right_digits: u32, left: i64,
+             right: i64, mode: rounding) -> (units: i64) ! overflow =
+    check(radix, digits)
+    check(radix, left_digits)
+    check(radix, right_digits)
+    product := i128(left) * i128(right)
+    shift := i64(left_digits) + i64(right_digits) - i64(digits)
+    units = try settle(radix, product, 1, shift, mode)
+end multiplied
+
+divided: (radix: u32, digits: u32, left_digits: u32, right_digits: u32, left: i64,
+          right: i64, mode: rounding) -> (units: i64) ! overflow =
+    check(radix, digits)
+    check(radix, left_digits)
+    check(radix, right_digits)
+    panic.require(right <> 0)
+    n := if right < 0 then -i128(left) else i128(left) end if
+    d := if right < 0 then -i128(right) else i128(right) end if
+    -- left / right = (n / d) at scale left_digits - right_digits.
+    shift := i64(left_digits) - i64(right_digits) - i64(digits)
+    units = try settle(radix, n, d, shift, mode)
+end divided
+
 --- Round the exact product once to the scale of `into`.
 public multiply: (fixed radix: u32, fixed digits: u32, fixed left_digits: u32,
                   fixed right_digits: u32, left: number(radix, left_digits),
                   right: number(radix, right_digits), mode: rounding,
                   inout into: number(radix, digits)) -> none ! overflow =
-    check(radix, digits)
-    check(radix, left_digits)
-    check(radix, right_digits)
-    product := i128(left.units) * i128(right.units)
-    shift := i64(left_digits) + i64(right_digits) - i64(digits)
-    into.units = try settle(radix, product, 1, shift, mode)
+    into.units = try multiplied(radix, digits, left_digits, right_digits, left.units,
+                                right.units, mode)
 end multiply
 
 --- Round the exact quotient once to the scale of `into`. A zero divisor
@@ -205,13 +238,6 @@ public divide: (fixed radix: u32, fixed digits: u32, fixed left_digits: u32,
                 fixed right_digits: u32, left: number(radix, left_digits),
                 right: number(radix, right_digits), mode: rounding,
                 inout into: number(radix, digits)) -> none ! overflow =
-    check(radix, digits)
-    check(radix, left_digits)
-    check(radix, right_digits)
-    panic.require(right.units <> 0)
-    n := if right.units < 0 then -i128(left.units) else i128(left.units) end if
-    d := if right.units < 0 then -i128(right.units) else i128(right.units) end if
-    -- left / right = (n / d) at scale left_digits - right_digits.
-    shift := i64(left_digits) - i64(right_digits) - i64(digits)
-    into.units = try settle(radix, n, d, shift, mode)
+    into.units = try divided(radix, digits, left_digits, right_digits, left.units,
+                             right.units, mode)
 end divide

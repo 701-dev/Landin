@@ -1217,6 +1217,7 @@ contract an optimization has to keep.
 | [D7882](decisions/D7882.md) | A zero factor or mask is the result, and a full mask keeps its operand |
 | [D7883](decisions/D7883.md) | A 128-bit product's low word is one multiply, and a wide shift by a constant moves words |
 | [D7981](decisions/D7981.md) | `compiler.widen_half` and `compiler.narrow_half` are the float unit's binary16 conversions |
+| [D7901](decisions/D7901.md) | A program's 128-bit quotients call a shared routine per signedness, and 32-bit targets share the product too |
 | [D7941](decisions/D7941.md) | RV32 forms a u32 pair's high product as one mulhu |
 | [D7945](decisions/D7945.md) | An RV32 lane may hold a row's optimized flash ceiling at `speed` alone |
 

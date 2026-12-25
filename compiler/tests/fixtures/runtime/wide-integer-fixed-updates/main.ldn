@@ -1,0 +1,48 @@
+--  Every wide divide, remainder and product in this program is a
+--  compound update inside a routine with a fixed parameter, whose body
+--  lowering checks only under each instance: no plain operator asks
+--  for the shared routines on their behalf.
+
+reduce: (fixed factor: u32, value: u128) -> (q: u128) =
+    q = value
+    q /= u128(factor)
+end reduce
+
+leave: (fixed factor: u32, value: u128) -> (r: u128) =
+    r = value
+    r %= u128(factor)
+end leave
+
+halve: (fixed factor: u32, value: i128) -> (q: i128) =
+    q = value
+    q /= -i128(factor)
+end halve
+
+trim: (fixed factor: u32, value: i128) -> (r: i128) =
+    r = value
+    r %= i128(factor)
+end trim
+
+grow: (fixed factor: u32, value: u128) -> (p: u128) =
+    p = value
+    p *= u128(factor)
+end grow
+
+spin: (fixed factor: u32, value: u128) -> (p: u128) =
+    p = value
+    p *%= u128(factor)
+end spin
+
+public main: () -> (code: i32) =
+    mut ok := reduce(factor: 2, value: 84) == 42
+    ok = ok and leave(factor: 10, value: 1000000000000000000000007) == 7
+    ok = ok and halve(factor: 2, value: -84) == 42
+    ok = ok and trim(factor: 10, value: -1000000000000000000000007) == -7
+    ok = ok and grow(factor: 3, value: 1 << 100) == 3 << 100
+    ok = ok and spin(factor: 4, value: (1 << 127) + 5) == 20
+    if ok then
+        code = 42
+    else
+        code = 1
+    end if
+end main

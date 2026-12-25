@@ -962,6 +962,15 @@ plus reverse-order cleanup calls on selected exits, D187's region depth around
 a marked bare block and the required flag on every text boundary slice
 address, and refusing to run on a refused program.
 
+Code that emits IR binds each emitted value to a name before passing it on.
+Ada evaluates a call's arguments and an aggregate's components in no fixed
+order, so `Plus (Times (A, B), Shr (C, N (1)))` emits its instructions in an
+order the GNAT build chooses. The debug and the release compiler then emit
+different bytes, which the build-modes comparison
+(`scripts/emit_manifest.py modes`) reports. A call may take at most one
+operand that emits. `Landin.Stages.Lowering.Operate` and
+`Fill_Wide_Routine` follow this rule.
+
 ## What the x86-64 backend emits
 
 This section records the Linux x86-64 backend and the decisions made for it.
