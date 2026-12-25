@@ -702,12 +702,23 @@ def configurations(targets, levels, profiles):
                 yield target, level, profile
 
 
-# The curve's 32-bit routines: the narrow field path's carry, fold and
-# squaring rows, and the comb's recoding and table select, exist only on the
-# targets whose word is 32 bits.
+# The curve's target-dependent routines. The 32-bit field path's carry,
+# fold and squaring rows exist on every target whose word is 32 bits, the
+# WebAssembly ones included; the comb's recoding and table select on the
+# freestanding ones, plain wasm32 included; the shared rows on RV32.
 CURVE_NARROW_TARGETS = ("cortex-m0", "rv32", "xtensa")
-CURVE_NARROW = {"core.curve25519." + k for k in (*NARROW, *FREESTANDING)}
+CURVE_FIELD32_TARGETS = CURVE_NARROW_TARGETS + ("wasm32", "wasm32-wasi", "wasm32-browser")
+CURVE_COMB_TARGETS = CURVE_NARROW_TARGETS + ("wasm32",)
+CURVE_FIELD32 = {"core.curve25519." + k for k in NARROW}
+CURVE_COMB = {"core.curve25519." + k for k in FREESTANDING}
 CURVE_RV32 = {"core.curve25519." + k for k in RV32}
+
+
+def curve_extra(target):
+    """How many target-dependent curve routines TARGET's code holds."""
+    return (len(CURVE_FIELD32) * (target in CURVE_FIELD32_TARGETS)
+            + len(CURVE_COMB) * (target in CURVE_COMB_TARGETS)
+            + len(CURVE_RV32) * (target == "rv32"))
 
 
 # Reviewed records: a routine the check cannot clear may pass only on a
@@ -779,8 +790,10 @@ def matrix(refine, targets=None, levels=None, profiles=None, inventories=None,
                 omit = ("core.chacha.chacha_quarter" if config[0] in WIDE_TARGETS
                         else "core.chacha.chacha_rounds")
                 selected = tuple(n for n in selected if n != omit)
-                if config[0] not in CURVE_NARROW_TARGETS:
-                    selected = tuple(n for n in selected if n not in CURVE_NARROW)
+                if config[0] not in CURVE_FIELD32_TARGETS:
+                    selected = tuple(n for n in selected if n not in CURVE_FIELD32)
+                if config[0] not in CURVE_COMB_TARGETS:
+                    selected = tuple(n for n in selected if n not in CURVE_COMB)
                 if config[0] != "rv32":
                     selected = tuple(n for n in selected if n not in CURVE_RV32)
                 if selected:

@@ -239,18 +239,19 @@ def machine_check(args, levels):
     special = [k for k in keys if k[1] in ("armv8-a+crypto", "armv8-a+crypto+sha3", "rv64gcv_zvkn")]
     complete({k: counts.pop(k) for k in special if k in counts}, special,
              MACHINE_ROUTINES + 2, "hardware crypto routines")
-    narrow = [k for k in keys if k[0] in machine_flow.CURVE_NARROW_TARGETS]
-    for group in ("halves", "rv32"):
-        keys_of = [k for k in narrow if curve_group(k[0]) == group]
+    # The 32-bit field, the comb and RV32's shared rows add theirs.
+    narrow = [k for k in keys if machine_flow.curve_extra(k[0])]
+    for extra in sorted({machine_flow.curve_extra(k[0]) for k in narrow}):
+        keys_of = [k for k in narrow if machine_flow.curve_extra(k[0]) == extra]
         complete({k: counts.pop(k) for k in keys_of if k in counts}, keys_of,
-                 MACHINE_ROUTINES + curve_extra(group), "32-bit emitted-code routines")
+                 MACHINE_ROUTINES + extra, "32-bit emitted-code routines")
     complete_aead(counts, [k for k in keys if k not in special and k not in x86
                            and k not in narrow],
                   MACHINE_ROUTINES, "emitted-code routines")
     if failures:
         raise ValueError(f"{failures} routine(s) failed or could not be checked")
-    return (f"{MACHINE_ROUTINES} shared, 4 x86-64/arm64, {CURVE_NARROW} 32-bit and "
-            f"{CURVE_RV32} RV32 routines "
+    return (f"{MACHINE_ROUTINES} shared, 4 x86-64/arm64, 3 32-bit field, 2 freestanding "
+            f"comb and {CURVE_RV32} RV32 routines "
             f"on {len(levels)} targets at "
             f"{sum(len(v) for v in levels.values())} levels by {len(EXPECTED_PROFILES)} profiles, "
             f"{sum(row[0] for row in rows.values())} checks")

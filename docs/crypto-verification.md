@@ -62,7 +62,7 @@ compiler and the flake supplies Z3 and wolfSSL. The checks run offline.
 | `curve-flow` | `curve_flow.py`: 39 curve and helper routines, 44 on Cortex-M0 and Xtensa and 45 on RV32, on eleven targets by four profiles | every batch |
 | `compiled-controls` | `test_crypto` and `test_crypto_curve` with `LANDIN_REFINE` set, a skip failing | every batch |
 | `machine-controls` | `machine_flow.py --controls`: 13 controls on the fourteen targets, each leaky one refused | every batch |
-| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 78 routines on x86-64 and arm64, 79 on Cortex-M0 and Xtensa, 80 on RV32 and 74 elsewhere | every batch |
+| `machine-flow` | `machine_flow.py`: the emitted code on fourteen targets at each one's first CPU level by four profiles, 78 routines on x86-64 and arm64, 79 on Cortex-M0, Xtensa and wasm32, 80 on RV32, 77 on wasm32-wasi and wasm32-browser and 74 on RV64 | every batch |
 | `field-proof` | `field.py`'s twenty groups under Z3 4.16.0, the narrowed 29-bit product bound and a strict bound on the third 32-bit limb refuted | every batch |
 | `limb-proof` | `limb_math.py` at 8, 16, 32 and 64 bits, each broken variant refuted | every batch |
 | `arithmetic-proof` | Poly1305 and Ed25519 scalar arithmetic under Z3, including four counterexamples | every batch |
@@ -313,7 +313,8 @@ turning a comparison into a truth value. `scripts/crypto/machine_flow.py`
 reads what the backend emits: the assembly file on the eleven native
 targets and the module on the three WebAssembly targets. It checks the
 hash, AEAD and curve inventories (78 routines on x86-64 and arm64,
-79 on Cortex-M0 and Xtensa, 80 on RV32, 74 elsewhere) at every CPU level
+79 on Cortex-M0, Xtensa and wasm32, 80 on RV32, 77 on wasm32-wasi and
+wasm32-browser, 74 on RV64) at every CPU level
 `refine targets` lists, by the four profiles none/off, size/off,
 size/auto and speed/auto, and prints the matrix.
 

@@ -336,6 +336,15 @@ class Records(unittest.TestCase):
         self.assertEqual(F.read_records(), {})
 
 
+class CurveSelection(unittest.TestCase):
+    def test_each_target_audits_the_curve_routines_it_compiles(self):
+        # The 32-bit field on every 32-bit word, the comb where the target
+        # is freestanding, the shared rows on RV32.
+        expected = {"linux-x86-64": 0, "linux-rv64": 0, "cortex-m0": 5, "xtensa": 5,
+                    "rv32": 6, "wasm32": 5, "wasm32-wasi": 3, "wasm32-browser": 3}
+        self.assertEqual({t: F.curve_extra(t) for t in expected}, expected)
+
+
 class WebAssembly(unittest.TestCase):
     def check(self, body, args):
         import machine_wasm as W
