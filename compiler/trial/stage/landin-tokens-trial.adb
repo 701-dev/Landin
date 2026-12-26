@@ -1,7 +1,9 @@
 --  Private stream construction stays in this experimental child. Both
 --  paths use the real host, snapshot, name table, parser and renderers.
 with Ada.Command_Line;
+with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Real_Time;
+with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Landin.Diagnostics.Lexical;
@@ -45,6 +47,11 @@ procedure Landin.Tokens.Trial is
 
    procedure Import_Stream (Data : String; Into : out Token_Stream);
    procedure Import_Stream (Data : String; Into : out Token_Stream) is
+      --  Derive the vocabulary once per import. Spelling converts the
+      --  enumeration image for each keyword, even on a failed match.
+      package Vocabulary is new Ada.Containers.Indefinite_Hashed_Maps
+        (String, Token_Kind, Ada.Strings.Hash, "=");
+      Words : Vocabulary.Map;
       Cursor : Positive := Data'First;
       function Byte return Natural;
       function Byte return Natural is
@@ -65,6 +72,9 @@ procedure Landin.Tokens.Trial is
 
       Previous : Landin.Source.Byte_Offset := 0;
    begin
+      for K in Spelled_Kind loop
+         Words.Insert (Spelling (K), K);
+      end loop;
       Into.Source := Id;
       loop
          declare
@@ -114,15 +124,13 @@ procedure Landin.Tokens.Trial is
                      declare
                         Word : constant String :=
                           Landin.Source.Slice (Sources.Get (Id), Item.Where);
+                        Found : constant Vocabulary.Cursor :=
+                          Words.Find (Word);
                      begin
-                        Item.Kind := Identifier;
-                        for K in Spelled_Kind loop
-                           if Spelling (K) = Word then
-                              Item.Kind := K;
-                              exit;
-                           end if;
-                        end loop;
-                        if Item.Kind = Identifier then
+                        if Vocabulary.Has_Element (Found) then
+                           Item.Kind := Vocabulary.Element (Found);
+                        else
+                           Item.Kind := Identifier;
                            if Tag /= 1 then
                               raise Program_Error with "unknown sign " & Word;
                            end if;
