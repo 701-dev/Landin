@@ -68,60 +68,68 @@ procedure Landin.Tokens.Trial is
             Tag : constant Natural := Byte;
             First : constant Landin.Source.Byte_Offset := Offset;
             Last : constant Landin.Source.Byte_Offset := Offset;
-            Line : constant Landin.Source.Byte_Offset := Offset;
-            Column : constant Landin.Source.Byte_Offset := Offset;
             Item : Token;
          begin
             Item.Where := (First, Last);
-            if First < Previous or else Last < First
+            if First /= Previous or else Last < First
               or else Last > Landin.Source.Length (Sources.Get (Id))
               or else (Tag = 0) /= (First = Last)
             then
                raise Program_Error with "bad trial span";
             end if;
             Previous := Last;
-            if Landin.Source.Position_Of (Sources.Get (Id), First) /=
-              (Landin.Source.Line_Number (Line),
-               Landin.Source.Column_Number (Column))
-            then
-               raise Program_Error with "location mismatch";
-            end if;
-            case Tag is
-               when 0 =>
-                  if Last /= Landin.Source.Length (Sources.Get (Id))
-                    or else Cursor <= Data'Last
+            if Tag in 128 .. 131 then
+               Into.Spaces.Append
+                 (Space'(Space_Kind'Val (Tag - 128), Item.Where));
+            else
+               declare
+                  Line : constant Landin.Source.Byte_Offset := Offset;
+                  Column : constant Landin.Source.Byte_Offset := Offset;
+               begin
+                  if Landin.Source.Position_Of (Sources.Get (Id), First) /=
+                    (Landin.Source.Line_Number (Line),
+                     Landin.Source.Column_Number (Column))
                   then
-                     raise Program_Error with "bad trial EOF";
+                     raise Program_Error with "location mismatch";
                   end if;
-               when 2 =>
-                  Item.Kind := Integer_Literal;
-                  Item.Digit_Run := Item.Where;
-               when 3 =>
-                  Item.Kind := Text_Literal;
-               when 4 =>
-                  raise Program_Error with "unsupported trial lexeme";
-               when others =>
-                  declare
-                     Word : constant String :=
-                       Landin.Source.Slice (Sources.Get (Id), Item.Where);
-                  begin
-                     Item.Kind := Identifier;
-                     for K in Spelled_Kind loop
-                        if Spelling (K) = Word then
-                           Item.Kind := K;
-                           exit;
-                        end if;
-                     end loop;
-                     if Item.Kind = Identifier then
-                        if Tag /= 1 then
-                           raise Program_Error with "unknown sign " & Word;
-                        end if;
-                        Item.Name := Names.Intern (Table, Word);
+               end;
+               case Tag is
+                  when 0 =>
+                     if Last /= Landin.Source.Length (Sources.Get (Id))
+                       or else Cursor <= Data'Last
+                     then
+                        raise Program_Error with "bad trial EOF";
                      end if;
-                  end;
-            end case;
-            Into.Items.Append (Item);
-            exit when Tag = 0;
+                  when 2 =>
+                     Item.Kind := Integer_Literal;
+                     Item.Digit_Run := Item.Where;
+                  when 3 =>
+                     Item.Kind := Text_Literal;
+                  when 4 =>
+                     raise Program_Error with "unsupported trial lexeme";
+                  when others =>
+                     declare
+                        Word : constant String :=
+                          Landin.Source.Slice (Sources.Get (Id), Item.Where);
+                     begin
+                        Item.Kind := Identifier;
+                        for K in Spelled_Kind loop
+                           if Spelling (K) = Word then
+                              Item.Kind := K;
+                              exit;
+                           end if;
+                        end loop;
+                        if Item.Kind = Identifier then
+                           if Tag /= 1 then
+                              raise Program_Error with "unknown sign " & Word;
+                           end if;
+                           Item.Name := Names.Intern (Table, Word);
+                        end if;
+                     end;
+               end case;
+               Into.Items.Append (Item);
+               exit when Tag = 0;
+            end if;
          end;
       end loop;
    end Import_Stream;
@@ -145,6 +153,10 @@ procedure Landin.Tokens.Trial is
                       elsif Item.Kind = Integer_Literal
                       then Item.Base'Image & Item.Digit_Run'Image
                       else ""));
+      end loop;
+      for Piece of Stream.Spaces loop
+         Put_Line ("S " & Piece.Kind'Image & Piece.Where.First'Image
+                   & Piece.Where.Last'Image);
       end loop;
       D.Lexical.Report (Stream, Report);
       return Landin.Syntax.Parser.Parse
