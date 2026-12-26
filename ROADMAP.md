@@ -4854,9 +4854,10 @@ driver until the decision.
 
 Done: The [scanner trial](roadmap/inputs/scanner-trial.md) matched the Ada
 path on 13 inputs. Preserving spacing fixed recovery of a missing binding
-name. Shared tables survived stream disposal and growth. No new library
-facility was needed. The trial still splits a right shift and took 340 ms
-against Ada's 189 ms after a one-byte edit. The driver is unchanged.
+name. Ada trees and diagnostics survived stream disposal and table additions.
+Indexing spellings cut import from 160 to 46 ms after a one-byte edit.
+The scanner took 14 ms and the full trial took 220 ms against Ada's 185 ms.
+The trial still splits a right shift. The driver is unchanged.
 
 ### R36.20 — Choose the production compiler path
 
