@@ -6,8 +6,8 @@ what it needs. [The README](../README.md#installing) has the short
 version, with the install script and a table of which route serves which
 host. Whichever route you take,
 [Checking the install](../README.md#checking-the-install) says what
-`refine version` prints, and [your first program](../README.md#your-first-program)
-comes next.
+`refine version` prints, and
+[your first program](../README.md#your-first-program) comes next.
 
 ## With the install script
 
@@ -308,7 +308,8 @@ are the ones of the day the release was built.
 
 A second image,
 `ghcr.io/701-dev/landin-contributor:VERSION`, is for building the
-compiler itself. See [Building and checking](../README.md#building-and-checking).
+compiler itself.
+See [Building and checking](../README.md#building-and-checking).
 
 ## With nix
 
@@ -353,8 +354,8 @@ In a clone, `nix build .#refine` builds the checkout into `result/`, and
 On Linux x86-64, Linux arm64 or a Mac with Apple Silicon, you can fetch
 the pinned GNAT and GPRbuild and build from a clone. Their makers publish
 no FreeBSD archive: on FreeBSD x86-64 and arm64 the pinned versions are
-built from source first,
-as [the toolchain's record](../compiler/ada/TOOLCHAIN.md#freebsd-built-from-source)
+built from source first, as
+[the toolchain's record](../compiler/ada/TOOLCHAIN.md#freebsd-built-from-source)
 describes.
 
 `environments/pins.sh` holds the versions, URLs and SHA-256 sums of GNAT

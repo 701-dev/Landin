@@ -187,9 +187,9 @@ the project needs no remote package
 `refine add` wrote the line `needs    ../util` to `landin.package`. It
 puts the line after the last `needs` line and lays it out like that one,
 or, as here where there is none, after the last statement before any
-profile. It keeps your comments and layout. The path is relative to the package's
-directory and is written with `/` on every host. To change a package
-other than the one in the working directory, name it with
+profile. It keeps your comments and layout. The path is relative to the
+package's directory and is written with `/` on every host. To change a
+package other than the one in the working directory, name it with
 `--project=DIR`.
 
 A module of `me/hello` can now `import me/util/greeting`. Without the

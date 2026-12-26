@@ -3304,6 +3304,12 @@ navigation paths or slop. Each pass names a scoped document surface (e.g.
 `tour.md` and `README.md`), runs the multi-provider review rubric, applies
 the rewrites, and verifies `python3 check.py` and zero lost meaning.
 
+The six-wave prose overhaul under `R32.24` to `R32.29` rewrites reader-facing
+prose only. It leaves `spec.md`, `spec-targets.md`, `docs/decisions.md`,
+`ROADMAP.md`, the five `prototype-*.md` files and the tour's WHAT WAS TRIED
+AND DROPPED section untouched: normative text, recorded decisions and
+findings stay exactly as they are.
+
 ### R32.20 — Second newcomer pass, with the first pass's open findings
 
 Status: complete
@@ -3505,6 +3511,129 @@ release archive), `SR-4438` (`hosted/blocking` refused inside the
 library on `wasm32-browser`) record what the pass met, and `SR-4246`
 now also carries the findings it left open and D681's wording, which
 names only RISC-V.
+
+### R32.24 — Wave 1 of the prose overhaul: the V2 skill and the front doors
+
+Status: complete
+Depends on: none
+
+The first of six waves that overhaul Landin's reader-facing prose under
+the V2 `landin-docs-rewrite` skill, alongside `R36.10`. The wave installs
+that skill — Selection mode for a page's intro, Fidelity mode for
+guides, and a cross-provider accuracy check on every diff — adds this
+item and `R32.25` to `R32.29`, and rewrites the front-door documents:
+`README.md` (Selection mode for the intro), `docs/starting.md`,
+`docs/install.md` and `handoff.md` (Fidelity mode). Every fact, number,
+code block, citation and warning stays; prose that is stiff,
+repetitive, AI-heavy or unclear is rewritten from its facts, and prose
+that is already clear is left alone.
+
+Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean;
+the README's opening quote, status line, status pointer, first program
+and command tables unchanged; no rule, warning, number or citation
+dropped, which the manager's cross-provider accuracy check confirms on
+the diff before the batch takes the item.
+
+Done: the V2 skill is installed at
+`.agents/skills/landin-docs-rewrite/SKILL.md`, the `.claude/skills`
+alias still a symlink to it, and `R32.24` to `R32.29` are added here
+with the untouched surfaces named in the R32 prose. `README.md`'s intro
+was rewritten in Selection mode and `docs/starting.md`,
+`docs/install.md` and `handoff.md` in Fidelity mode: AI-heavy and stiff
+passages rewritten from their facts, clear prose left alone, every
+code block, number, citation, warning, link and status pointer kept.
+Full `python3 check.py` and `./scripts/site.sh` pass clean. Completing
+the item aged `SR-2756` and `SR-3050` past ten completed items, so both
+rows carry a `Kept:` line recording what the items since each row's
+last review did and did not change — `SR-3050`'s own record already
+marks R16.104's frame-placement investigation as met. The
+cross-provider accuracy check on the diff runs with the manager before
+the batch.
+
+### R32.25 — Wave 2 of the prose overhaul: the tour
+
+Status: planned
+Depends on: none
+
+Alongside `R36.20` to `R37.10`. The surface is `tour.md`, read top to
+bottom as a teacher and entered anywhere through a `[NNNN]` link: stiff
+and AI-heavy passages rewritten in Fidelity mode, every rule, edge case,
+caveat, code block and citation kept. The `### [NNNN]` headings keep
+their numbers and the WHAT WAS TRIED AND DROPPED section stays
+untouched.
+
+Exit evidence: `python3 check.py --generate` rebuilds `citations.txt`,
+the tour's layout case passes, full `python3 check.py` and
+`./scripts/site.sh` clean, and the cross-provider accuracy re-check
+finds no meaning lost or softened.
+
+### R32.26 — Wave 3 of the prose overhaul: the C guide, the examples and the command pages
+
+Status: planned
+Depends on: none
+
+Alongside `R37.10` to `R37.20`. The surface is `docs/from-c.md`,
+`examples.md`, `docs/refine.md`, `docs/commands.md`, `docs/format.md`
+and `docs/server.md`, rewritten in Fidelity mode. Code blocks stay
+verbatim: the C guide's blocks are held byte for byte to its fixture,
+the examples run in the automated tests, and the manual and the command
+page stay held to the command reference.
+
+Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
+the fixture and example checks passing, and the cross-provider accuracy
+re-check finding no rule, default or failure mode lost.
+
+### R32.27 — Wave 4 of the prose overhaul: the target, crypto, benchmark and IR guides
+
+Status: planned
+Depends on: none
+
+Alongside `R37.20` to `R37.30`. The surface is `docs/targets.md`, the
+`docs/target-*.md` family pages, `docs/crypto-verification.md`,
+`docs/benchmarks.md` and `docs/ir.md`, rewritten in Fidelity mode.
+Every ABI table, target rule, measured figure and stated limit stays
+exact; no ranking or attribution of why a benchmark moved is invented.
+
+Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
+the benchmark oracles and target lists unchanged, and the cross-provider
+accuracy re-check finding no ABI rule, number or limit lost.
+
+### R32.28 — Wave 5 of the prose overhaul: the library, diagnostics and capabilities pages
+
+Status: planned
+Depends on: none
+
+Alongside `R37.30` to `R37.40`. The surface is `docs/library.md`,
+`docs/diagnostics.md` and `docs/capabilities.md`, rewritten in Fidelity
+mode. `docs/diagnostics.md` is the editable source of the explanations:
+`python3 check.py --catalogue` compiles it into
+`landin-diagnostics-explanations.adb`, so a prose edit needs
+`--catalogue` and a rebuild. The site's library reference pages are
+written by `docs/site/library.py` from the `.ldn` sources' public
+declarations and `---` doc comments, so those are edited at the source;
+`docs/library.md` itself is edited directly, its examples held to
+fixtures.
+
+Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
+`test_library_docs` passing, and the cross-provider accuracy re-check
+finding no module behaviour, diagnostic meaning or capability claim
+lost or overstated.
+
+### R32.29 — Wave 6 of the prose overhaul: the contributor and process documents
+
+Status: planned
+Depends on: none
+
+Alongside `R37.40`. The surface is `AGENTS.md`, `docs/process.md`,
+`docs/documents.md`, `docs/measurement.md`, `docs/environments.md` and
+`docs/harnesses.md`, rewritten in Fidelity mode for a person or agent
+working in the checkout. Every rule, command, budget and limit stays;
+`AGENTS.md` stays under its byte limit and `docs/process.md` within its
+section budgets.
+
+Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
+and the cross-provider accuracy re-check finding no rule, command or
+limit lost.
 
 ### R32 gate
 
