@@ -34,6 +34,7 @@ procedure Landin.Tokens.Trial is
       return Ada.Strings.Unbounded.To_String (Data);
    end Read;
 
+   Quiet : constant Boolean := Ada.Command_Line.Argument_Count = 3;
    Sources : aliased Landin.Source.Sets.Source_Set;
    Id : constant Landin.Source.Source_Id :=
      Sources.Add ("input.ldn", Read (Ada.Command_Line.Argument (1)));
@@ -138,35 +139,45 @@ procedure Landin.Tokens.Trial is
    function Parse return Landin.Syntax.Tree is
       Stream : Token_Stream;
    begin
-      if Ada.Command_Line.Argument_Count = 2 then
+      if Ada.Command_Line.Argument_Count >= 2
+        and then Ada.Command_Line.Argument (2) /= "-"
+      then
          Import_Stream (Read (Ada.Command_Line.Argument (2)), Stream);
       else
          Lexer.Lex (Sources.Get (Id), Table, Stream);
       end if;
-      for Item of Stream.Items loop
-         Put_Line ("T " & Item.Kind'Image & Item.Where.First'Image
-                   & Item.Where.Last'Image
-                   & Landin.Source.Position_Of
-                     (Sources.Get (Id), Item.Where.First)'Image
-                   & (if Item.Kind = Identifier
-                      then Names.Spelling (Table, Item.Name)
-                      elsif Item.Kind = Integer_Literal
-                      then Item.Base'Image & Item.Digit_Run'Image
-                      else ""));
-      end loop;
-      for Piece of Stream.Spaces loop
-         Put_Line ("S " & Piece.Kind'Image & Piece.Where.First'Image
-                   & Piece.Where.Last'Image);
-      end loop;
+      if not Quiet then
+         for Item of Stream.Items loop
+            Put_Line ("T " & Item.Kind'Image & Item.Where.First'Image
+                      & Item.Where.Last'Image
+                      & Landin.Source.Position_Of
+                        (Sources.Get (Id), Item.Where.First)'Image
+                      & (if Item.Kind = Identifier
+                         then Names.Spelling (Table, Item.Name)
+                         elsif Item.Kind = Integer_Literal
+                         then Item.Base'Image & Item.Digit_Run'Image
+                         else ""));
+         end loop;
+         for Piece of Stream.Spaces loop
+            Put_Line ("S " & Piece.Kind'Image & Piece.Where.First'Image
+                      & Piece.Where.Last'Image);
+         end loop;
+      end if;
       D.Lexical.Report (Stream, Report);
       return Landin.Syntax.Parser.Parse
         (Stream, Table, Report, Sources.Get (Id).Element);
    end Parse;
 
    Tree : constant Landin.Syntax.Tree := Parse;
-   Before : constant String := Landin.Syntax.Dump.Text (Tree, Table);
+   Before : constant String :=
+     (if Quiet then "" else Landin.Syntax.Dump.Text (Tree, Table));
    Messages : constant String := D.Text.Render (Report, Sources);
 begin
+   if Quiet then
+      Put_Line (Landin.Syntax.Node_Count (Tree)'Image);
+      Put (Messages);
+      return;
+   end if;
    --  The stream has been finalized. Force both owning tables to grow
    --  before reading the old tree, names and diagnostic excerpts again.
    for I in 1 .. 256 loop
