@@ -4831,7 +4831,7 @@ why none qualifies. A negative result rules out migration on that route.
 
 ### R36.10 — Replace one compiler stage experimentally
 
-Status: planned
+Status: complete
 Depends on: R35.20
 
 Reuse the trial frontend at a tested Ada boundary. If translation failed,
@@ -4851,6 +4851,13 @@ a measured estimate of which stage boundaries, build changes and host
 services the migration needs. Test shared table lifetimes at the boundary.
 Keep experiments independent of the shipping
 driver until the decision.
+
+Done: The [scanner trial](roadmap/inputs/scanner-trial.md) matched the Ada
+path on 13 inputs. Preserving spacing fixed recovery of a missing binding
+name. Ada trees and diagnostics survived stream disposal and table additions.
+Indexing spellings cut import from 160 to 46 ms after a one-byte edit.
+The scanner took 14 ms and the full trial took 220 ms against Ada's 185 ms.
+The trial still splits a right shift. The driver is unchanged.
 
 ### R36.20 — Choose the production compiler path
 
