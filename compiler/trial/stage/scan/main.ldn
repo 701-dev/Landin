@@ -1,0 +1,80 @@
+import core/text/locations
+
+--  Built alongside front/parser.ldn, without the structural parser's main.
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+--  Little-endian 24-bit offsets suffice for the bounded trial.
+offset_bytes: (value: usize) -> none =
+    _ = putchar(i32(value & 255))
+    _ = putchar(i32((value >> 8) & 255))
+    _ = putchar(i32(value >> 16))
+end offset_bytes
+
+--  Recovery reads line breaks. Split the spans scan skipped into the
+--  same pieces a layout consumer sees, including trailing blanks.
+spacing: (source: []u8, first: usize, limit: usize) -> none =
+    mut i: usize = first
+    while i < limit do
+        begin_at := i
+        mut tag: i32 = 128
+        if source[i] == 45 then
+            tag = 130
+            if i + 2 < limit and source[i + 2] == 45 then
+                tag = 131
+            end if
+            while i < limit and source[i] <> 13 and source[i] <> 10 do
+                inc i
+            end while
+            while source[i - 1] == 32 or source[i - 1] == 9 do
+                dec i
+            end while
+        elsif source[i] == 13 or source[i] == 10 then
+            tag = 129
+            inc i
+            if source[i - 1] == 13 and i < limit and source[i] == 10 then
+                inc i
+            end if
+        else
+            while i < limit and (source[i] == 32 or source[i] == 9) do
+                inc i
+            end while
+        end if
+        _ = putchar(tag)
+        offset_bytes(begin_at)
+        offset_bytes(i)
+    end while
+end spacing
+
+public main: () -> (code: i32) =
+    code = 2
+    mut source: [524288]u8 = zeroed
+    mut used: usize = 0
+    mut value: i32 = getchar()
+    while value >= 0 do
+        return when used == lenof source
+        source[used] = u8(value)
+        inc used
+        value = getchar()
+    end while
+    mut starts: [32768]usize = zeroed
+    count := locations.index_lines(source[0..<used], starts) else begin
+        return
+    end
+    mut start: usize = 0
+    loop do
+        item := scan(source[0..<used], start)
+        spacing(source[0..<used], start, item.first)
+        _ = putchar(i32(item.kind))
+        offset_bytes(item.first)
+        offset_bytes(item.limit)
+        place := locations.locate(source[0..<used], starts[0..<count], item.first) else begin
+            return
+        end
+        offset_bytes(place.line)
+        offset_bytes(place.column)
+        break when item.kind == 0
+        start = item.limit
+    end loop
+    code = 0
+end main

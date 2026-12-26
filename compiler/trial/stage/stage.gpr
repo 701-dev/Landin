@@ -1,0 +1,11 @@
+with "../../ada/landin_common.gpr";
+with "../../ada/landin_lib.gpr";
+
+project Stage is
+   for Main use ("landin-tokens-trial.adb");
+   for Object_Dir use external ("TRIAL_OUTPUT");
+   package Compiler renames Landin_Common.Compiler;
+   package Builder renames Landin_Common.Builder;
+   package Binder renames Landin_Common.Binder;
+   package Linker renames Landin_Common.Linker;
+end Stage;
