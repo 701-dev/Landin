@@ -13,13 +13,13 @@ TRIAL = Path('compiler/trial')
 FIXTURES = Path('compiler/tests/fixtures')
 
 
-def run(command, output, source=None, expected=0, rss=False):
+def run(command, output, source=None, expected=0, rss=False, stderr=None):
     with open(source or os.devnull, 'rb') as inp, output.open('wb') as out:
         usage = output.with_suffix('.rss')
         if rss:
             command = ['time', '-q', '-f', '%M', '-o', usage, *command]
         start = time.perf_counter()
-        job = subprocess.run(command, stdin=inp, stdout=out)
+        job = subprocess.run(command, stdin=inp, stdout=out, stderr=stderr)
         elapsed = time.perf_counter() - start
         if job.returncode != expected:
             raise RuntimeError(f'{command} returned {job.returncode}')
@@ -72,11 +72,20 @@ def compare(refine, adapter, root):
             if not experimental:
                 command.append('-')
             command.append('quiet')
-        elapsed, memory = run(command, trial if experimental else reference, rss=rss)
-        return duration + elapsed, max(peak, memory)
+        output = trial if experimental else reference
+        if not quiet:
+            run(command, output)
+            return
+        with tempfile.TemporaryFile() as timings:
+            elapsed, memory = run(command, output, rss=rss, stderr=timings)
+            timings.seek(0)
+            read, stream, parse = (float(t) * 1000 for t in timings.read().split())
+        return dict(total=duration + elapsed, peak=max(peak, memory),
+                    scanner=duration, read=read, stream=stream, parse=parse)
 
     print('case bytes tokens nodes diagnostics record-bytes dump-bytes '
-          'reference-ms trial-ms reference-KiB trial-KiB')
+          'reference-ms trial-ms reference-KiB trial-KiB '
+          'ada-lex-ms ada-parse-ms scanner-ms read-ms import-ms trial-parse-ms')
     for name, data, malformed in corpus():
         source.write_bytes(data)
         samples = {False: [], True: []}
@@ -98,10 +107,17 @@ def compare(refine, adapter, root):
         if (bool(diagnostics) != malformed
                 or records.stat().st_size != tokens * 13 + spaces * 7):
             raise SystemExit(f'{name}: unexpected diagnostic or token count')
+        # The first pair uses GNU time for RSS. Exclude it from every
+        # latency median, including the end-to-end wall clock.
+        def median(mode, field):
+            return round(statistics.median(row[field] for row in samples[mode][1:]), 2)
+
         print(name, len(data), tokens, nodes, diagnostics, records.stat().st_size,
-              len(result), *(round(statistics.median(t for t, _ in rows[1:]), 2)
-                             for rows in samples.values()),
-              *(max(m for _, m in rows) for rows in samples.values()))
+              len(result), median(False, 'total'), median(True, 'total'),
+              samples[False][0]['peak'], samples[True][0]['peak'],
+              median(False, 'stream'), median(False, 'parse'),
+              median(True, 'scanner'), median(True, 'read'),
+              median(True, 'stream'), median(True, 'parse'))
 
     # A known limit must remain visible until the scanner learns shifts.
     source.write_bytes(b'f: () -> (v: u32) =\n    v = 4 >> 1\nend f\n')
