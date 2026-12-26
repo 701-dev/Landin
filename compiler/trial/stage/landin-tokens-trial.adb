@@ -15,6 +15,7 @@ procedure Landin.Tokens.Trial is
    use type Landin.Platform.Read_Status;
    use type Landin.Source.Byte_Offset;
    use type Landin.Source.Source_Id;
+   use type Landin.Source.Position;
    use type Landin.Source.Names.Name_Id;
    use Ada.Text_IO;
    package Names renames Landin.Source.Names;
@@ -67,6 +68,8 @@ procedure Landin.Tokens.Trial is
             Tag : constant Natural := Byte;
             First : constant Landin.Source.Byte_Offset := Offset;
             Last : constant Landin.Source.Byte_Offset := Offset;
+            Line : constant Landin.Source.Byte_Offset := Offset;
+            Column : constant Landin.Source.Byte_Offset := Offset;
             Item : Token;
          begin
             Item.Where := (First, Last);
@@ -77,6 +80,12 @@ procedure Landin.Tokens.Trial is
                raise Program_Error with "bad trial span";
             end if;
             Previous := Last;
+            if Landin.Source.Position_Of (Sources.Get (Id), First) /=
+              (Landin.Source.Line_Number (Line),
+               Landin.Source.Column_Number (Column))
+            then
+               raise Program_Error with "location mismatch";
+            end if;
             case Tag is
                when 0 =>
                   if Last /= Landin.Source.Length (Sources.Get (Id))

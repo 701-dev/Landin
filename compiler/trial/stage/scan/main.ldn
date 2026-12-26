@@ -1,8 +1,10 @@
+import core/text/locations
+
 --  Built alongside front/parser.ldn, without the structural parser's main.
 extern(c) getchar: () -> (value: i32)
 extern(c) putchar: (value: i32) -> (written: i32)
 
---  Two little-endian 24-bit offsets suffice for the bounded trial.
+--  Little-endian 24-bit offsets suffice for the bounded trial.
 offset_bytes: (value: usize) -> none =
     _ = putchar(i32(value & 255))
     _ = putchar(i32((value >> 8) & 255))
@@ -20,12 +22,21 @@ public main: () -> (code: i32) =
         inc used
         value = getchar()
     end while
+    mut starts: [32768]usize = zeroed
+    count := locations.index_lines(source[0..<used], starts) else begin
+        return
+    end
     mut start: usize = 0
-    loop
+    loop do
         item := scan(source[0..<used], start)
         _ = putchar(i32(item.kind))
         offset_bytes(item.first)
         offset_bytes(item.limit)
+        place := locations.locate(source[0..<used], starts[0..<count], item.first) else begin
+            return
+        end
+        offset_bytes(place.line)
+        offset_bytes(place.column)
         break when item.kind == 0
         start = item.limit
     end loop
