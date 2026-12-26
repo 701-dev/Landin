@@ -888,12 +888,15 @@ connects these recipes for implementation and candidate preparation. Its
 source lives in `.agents/skills/landin-change`; the Claude project alias in
 `.claude/skills/landin-change` resolves to that source. The
 [landin-docs-rewrite skill](../.agents/skills/landin-docs-rewrite/SKILL.md)
-rewrites a document for its reader and keeps every piece of its meaning,
-and its two-provider pass (a newcomer audit and an accuracy audit before
-the rewrite, an accuracy re-check by the other provider after it) is how a
-documentation pass over a set of pages runs; its Claude alias is `.claude/skills/landin-docs-rewrite`, made the same
-way. Check discovery from
-the checkout where the provider will work. Skill discovery does not replace
+drafts or rewrites one scoped surface — Selection mode for a page's
+intro, Fidelity mode for guides, every fact, code block and citation
+kept — and a documentation pass then runs a cross-provider accuracy
+check on the git diff against the base commit, flagging any dropped rule
+or warning, invented claim or ranking, wrong number or altered code or
+citation, repaired and re-checked until clean, before the mechanical
+checks; its Claude alias is `.claude/skills/landin-docs-rewrite`, made
+the same way. Check discovery from the checkout where the provider will
+work. Skill discovery does not replace
 the root guide, and a changed skill may require a fresh session or catalog
 reload before it appears.
 

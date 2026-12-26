@@ -3544,9 +3544,11 @@ passages rewritten from their facts, clear prose left alone, every
 code block, number, citation, warning, link and status pointer kept.
 Full `python3 check.py` and `./scripts/site.sh` pass clean. Completing
 the item aged `SR-2756` and `SR-3050` past ten completed items, so both
-rows carry a `Kept:` line recording that no item since their last
-review met their activation. The cross-provider accuracy check on the
-diff runs with the manager before the batch.
+rows carry a `Kept:` line recording what the items since each row's
+last review did and did not change — `SR-3050`'s own record already
+marks R16.104's frame-placement investigation as met. The
+cross-provider accuracy check on the diff runs with the manager before
+the batch.
 
 ### R32.25 — Wave 2 of the prose overhaul: the tour
 
@@ -3603,9 +3605,14 @@ Depends on: none
 
 Alongside `R37.30` to `R37.40`. The surface is `docs/library.md`,
 `docs/diagnostics.md` and `docs/capabilities.md`, rewritten in Fidelity
-mode. Generated text is rewritten at its source: the library reference
-from the `---` doc comments in the `.ldn` sources, the diagnostics page
-from the catalogue `python3 check.py --catalogue` builds.
+mode. `docs/diagnostics.md` is the editable source of the explanations:
+`python3 check.py --catalogue` compiles it into
+`landin-diagnostics-explanations.adb`, so a prose edit needs
+`--catalogue` and a rebuild. The site's library reference pages are
+written by `docs/site/library.py` from the `.ldn` sources' public
+declarations and `---` doc comments, so those are edited at the source;
+`docs/library.md` itself is edited directly, its examples held to
+fixtures.
 
 Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
 `test_library_docs` passing, and the cross-provider accuracy re-check
