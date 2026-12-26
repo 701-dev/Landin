@@ -1,6 +1,7 @@
 --  Private stream construction stays in this experimental child. Both
 --  paths use the real host, snapshot, name table, parser and renderers.
 with Ada.Command_Line;
+with Ada.Real_Time;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Landin.Diagnostics.Lexical;
@@ -12,6 +13,7 @@ with Landin.Syntax.Parser;
 with Landin.Tokens.Lexer;
 
 procedure Landin.Tokens.Trial is
+   use type Ada.Real_Time.Time;
    use type Landin.Platform.Read_Status;
    use type Landin.Source.Byte_Offset;
    use type Landin.Source.Source_Id;
@@ -135,17 +137,29 @@ procedure Landin.Tokens.Trial is
       end loop;
    end Import_Stream;
 
+   --  Report monotonic seconds separately from the compared output.
+   Read_Time, Stream_Time, Parse_Time : Duration := 0.0;
+
    function Parse return Landin.Syntax.Tree;
    function Parse return Landin.Syntax.Tree is
       Stream : Token_Stream;
+      Start : Ada.Real_Time.Time := Ada.Real_Time.Clock;
    begin
       if Ada.Command_Line.Argument_Count >= 2
         and then Ada.Command_Line.Argument (2) /= "-"
       then
-         Import_Stream (Read (Ada.Command_Line.Argument (2)), Stream);
+         declare
+            Data : constant String := Read (Ada.Command_Line.Argument (2));
+         begin
+            Read_Time := Ada.Real_Time.To_Duration
+              (Ada.Real_Time.Clock - Start);
+            Start := Ada.Real_Time.Clock;
+            Import_Stream (Data, Stream);
+         end;
       else
          Lexer.Lex (Sources.Get (Id), Table, Stream);
       end if;
+      Stream_Time := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Start);
       if not Quiet then
          for Item of Stream.Items loop
             Put_Line ("T " & Item.Kind'Image & Item.Where.First'Image
@@ -164,8 +178,13 @@ procedure Landin.Tokens.Trial is
          end loop;
       end if;
       D.Lexical.Report (Stream, Report);
-      return Landin.Syntax.Parser.Parse
-        (Stream, Table, Report, Sources.Get (Id).Element);
+      Start := Ada.Real_Time.Clock;
+      return Result : constant Landin.Syntax.Tree :=
+        Landin.Syntax.Parser.Parse
+          (Stream, Table, Report, Sources.Get (Id).Element)
+      do
+         Parse_Time := Ada.Real_Time.To_Duration (Ada.Real_Time.Clock - Start);
+      end return;
    end Parse;
 
    Tree : constant Landin.Syntax.Tree := Parse;
@@ -174,11 +193,13 @@ procedure Landin.Tokens.Trial is
    Messages : constant String := D.Text.Render (Report, Sources);
 begin
    if Quiet then
+      Put_Line (Standard_Error, Read_Time'Image & " " & Stream_Time'Image
+                & " " & Parse_Time'Image);
       Put_Line (Landin.Syntax.Node_Count (Tree)'Image);
       Put (Messages);
       return;
    end if;
-   --  The stream has been finalized. Force both owning tables to grow
+   --  The stream has been finalized. Add entries to both owning tables
    --  before reading the old tree, names and diagnostic excerpts again.
    for I in 1 .. 256 loop
       declare
