@@ -2,9 +2,10 @@
 
 Everything a fresh reader, or a fresh session, needs before touching
 anything. Kept current at version **0.2.16**. How work is done and
-checked, the development loop, the multi-host gate and the physical boards
-on the rig, is in [`docs/process.md`](docs/process.md). `D211` names a
-decision recorded in `spec.md`; `refine explain D211` prints its title.
+checked — the development loop, the multi-host gate and the physical
+boards on the rig — is in [`docs/process.md`](docs/process.md). `D211`
+names a decision recorded in `spec.md`; `refine explain D211` prints its
+title.
 
 ---
 
@@ -35,9 +36,9 @@ bothers with in C because it is too awkward. An ordinary arena or counted
 arena accepts only backing the caller may retain; a frame buffer requires
 the explicitly named unchecked constructor because allocator results carry
 no backing origin. What is edited, a list or a map, is passed `inout`; a
-service, an allocator or an I/O provider, is a handle: a small copyable value
-passed `in` that refers to state its caller declares, checked once where it
-is made, so sharing one locks nothing.
+service, an allocator or an I/O provider, is a handle: a small copyable
+value passed `in` that refers to state its caller declares, checked once
+where it is made, so sharing one locks nothing.
 
 **References** answer two independent questions in two places. `mut` on
 the binding says whether the name may be re-pointed. `mut` inside the
@@ -51,13 +52,14 @@ value owns and this language does not track ownership.
 **Lifetime** has no borrow checker and no annotations. Every reference
 carries an origin — static, allocated or frame — and frame origin may
 not be returned or stored anywhere longer-lived. A reference built from
-several takes the shortest-lived of their origins. `escaping` marks a parameter the callee may keep;
-a `from` clause marks a returned reference as borrowing what it came
-from. Both are written rather than inferred, deliberately: inference
-across calls lets a distant body change a signature, and for `from`
-inference was shown to get the allocator wrong. A checked arena constructor
-rejects frame backing, because the allocations it hands out carry no origin
-and would hide that frame lifetime.
+several takes the shortest-lived of their origins. `escaping` marks a
+parameter the callee may keep. A `from` clause marks a returned
+reference as borrowing what it came from. Both are written rather than
+inferred, deliberately: inference across calls lets a distant body
+change a signature, and for `from` inference was shown to get the
+allocator wrong. A checked arena constructor rejects frame backing,
+because the allocations it hands out carry no origin and would hide
+that frame lifetime.
 
 **Errors** are atoms in a dedicated register, declared per function
 after `!`, with `fail`, `try` and an `else` clause on the call. Since
@@ -75,7 +77,8 @@ Atoms are identity without payload and serve as enumerations, error
 sets, variant tags, register encodings and panic kinds alike — there is
 no `enum`, because nothing is left for it to be. Structs may carry a
 variant part. `distinct` inherits no operations, and a value known to lie
-in a range is a distinct type its checking function makes. Overflow traps and wrapping is a separate operator.
+in a range is a distinct type its checking function makes. Overflow
+traps; wrapping is a separate operator.
 
 **Generics** take the type as an ordinary compile-time parameter.
 Concepts are named requirement bundles with explicit conformances,
@@ -86,15 +89,16 @@ compiler concept family: source conformances can neither add an entry nor
 override one. Generic code is a value plus evidence that its type
 satisfies a concept; `any C` is the same evidence with the type erased,
 which makes static generics and runtime dispatch one mechanism seen from
-two sides. The evidence table is the foundation and specialising is an
-optimisation weighed per instantiation against code size. Instantiation,
-which checks a generic body at its types, is separate from specialization,
-an optional optimization of its dispatch (D211): incoming evidence must
-still be proved, the evidence positions the checked instance body selects
-and its hidden result positions stay, and heterogeneous `any` dispatch needs
-no specialization at all. The default profile, size/auto, is the same in
-both build modes. `unchecked` establishes no optimizer facts. Fields are
-never reordered: a struct is laid out in the order written (D1660).
+two sides. The evidence table is the foundation, and specializing is an
+optimization weighed per instantiation against code size. Instantiation,
+which checks a generic body at its types, is separate from
+specialization, an optional optimization of its dispatch (D211): incoming
+evidence must still be proved, the evidence positions the checked
+instance body selects and its hidden result positions stay, and
+heterogeneous `any` dispatch needs no specialization at all. The default
+profile, size/auto, is the same in both build modes. `unchecked`
+establishes no optimizer facts. Fields are never reordered: a struct is
+laid out in the order written (D1660).
 
 **Capabilities** replace effects in interfaces. An allocator, an Io, a
 diagnostics log, a peripheral handle are values a function can receive.
@@ -108,23 +112,24 @@ bounded allocator for code that uses them. A whole-call-tree claim needs
 inspection of its calls and imports; signatures alone do not establish it.
 
 **Syntax** is `name: type = value`, with the name always left of the
-colon. Immutable by default. Keyword blocks closed by `end`, and blocks
-are expressions — a block has the value of its last expression, and
-`if`, `match`, `else` clauses and loops all follow from that one rule.
-Statements need no terminator.
+colon. Names are immutable by default. Keyword blocks close with `end`,
+and blocks are expressions — a block has the value of its last
+expression, and `if`, `match`, `else` clauses and loops all follow from
+that one rule. Statements need no terminator.
 
 **The machine** is served by Landin's own native backends. The bootstrap
 compiler is written in Ada 2022 with pinned GNAT/GPRbuild, minimal
 dependencies, no SPARK, and a custom test harness. It compiles whole
 programs, may keep private caches, and lowers through a verified,
 target-neutral internal IR that evolves from implementation evidence to
-assembly text for the platform assembler and linker. Hosted routines keep an
-ordinary frame pointer; eligible Cortex-M leaves use SP-relative homes and
-preserve r11. Linux x86-64 comes first, native macOS arm64 second, and emulator-first Cortex-M third. Not
-LLVM, which is a dependency larger than the language, and not C, which
-loses the calling convention, traps and debug information the design
-spends its precision on. Ada package boundaries are tested seams for
-a self-hosting trial. No cross-language stage protocol is frozen.
+assembly text for the platform assembler and linker. Hosted routines
+keep an ordinary frame pointer; eligible Cortex-M leaves use SP-relative
+homes and preserve r11. Linux x86-64 comes first, native macOS arm64
+second, and emulator-first Cortex-M third. It is not LLVM, which is a
+dependency larger than the language, and not C, which loses the calling
+convention, traps and debug information the design spends its precision
+on. Ada package boundaries are tested seams for a self-hosting trial. No
+cross-language stage protocol is frozen.
 
 **Deliberately absent:** classes, inheritance, methods, runtime type
 information, exceptions, unwinding, garbage collection, reference
@@ -183,8 +188,8 @@ interface files, header parsing.
    refuse it; a check nobody can fail reports success while the property
    rots.
 
-Two habits that produced most of the good outcomes, and that are worth
-keeping deliberately. **Disagreement gets argued out rather than
+Two habits produced most of the good outcomes and are worth keeping
+deliberately. **Disagreement gets argued out rather than
 smoothed over** — the best decisions here came from someone pushing
 back with a reason. And **an overstated claim gets corrected in place**:
 several findings said more than was true, several principles claimed
@@ -209,19 +214,19 @@ reopen them are in `ROADMAP.md`'s retained positions.
 
 And one thing that is *not* a held position but reads like one: `sink`
 is a use-after-consume check on one place, not ownership. A copy taken
-beforehand is not affected. Affine values, which ownership would need, are a
-separate idea, parked in the roadmap's register with a condition rather
-than refused.
+beforehand is not affected. Affine values, which ownership would need,
+are a separate idea, parked in the roadmap's register with a condition
+rather than refused.
 
 ---
 
 ## Where the work stands
 
 The specification is coherent and mechanically checked. Five prototypes
-exist. The first four's findings are all worked in; the fifth's were decided
-and the concurrency phase implemented them. Independent reviews are folded
-back into the specification, roadmap and executable evidence rather than kept
-as a second authority.
+exist. The first four's findings are all worked in; the fifth's were
+decided and the concurrency phase implemented them. Independent reviews
+are folded back into the specification, roadmap and executable evidence
+rather than kept as a second authority.
 
 The current compiler capabilities, targets, execution coverage and recorded
 limits are maintained in [what refine does today](docs/capabilities.md).
@@ -231,11 +236,12 @@ what landed and where its exit evidence is.
 
 Every inherited item and later discovery has a terminal disposition, and
 the transferred ones are owned by the successor families in the register
-under `roadmap/register/`. Feature-complete pre-v1 is a claim about coverage.
-The broader standard library remains successor work. `ROADMAP.md` is the
-sole work authority. Outstanding grammar, representation, ABI, guarantee,
-and diagnostic questions are settled by the first slice that needs them
-rather than forming one blanket front-end barrier.
+under `roadmap/register/`. Feature-complete pre-v1 is a claim about
+coverage. The broader standard library remains successor work.
+`ROADMAP.md` is the sole work authority. Outstanding grammar,
+representation, ABI, guarantee, and diagnostic questions are settled by
+the first slice that needs them rather than forming one blanket
+front-end barrier.
 
 The first major compiler milestone was a complete derived version of
 the parser prototype with useful diagnostics, evidence-table dispatch,
@@ -245,22 +251,24 @@ emulator-first Cortex-M.
 
 The first roadmap's endpoint was feature-complete pre-v1, and it closed
 there. The second roadmap took the compiler to an editor, more hosted
-targets, the RP2040, RP2350, STM32 and ESP32 families, a library split along
-the capability line into freestanding and hosted halves, concurrency and the
-start of measured optimization. Its Windows phase was never started, and its
-optimization phase continued in the third roadmap, which rebuilt the process,
-split `refine` into commands, simplified the language, divided the standard
-library by subject (`core/*`, `numeric/*`, `strings/*`), added Windows and
-expanded the library with numerical methods, Unicode, encodings, locales and
-regular expressions. The fourth added the project workflow, everyday libraries,
-cryptography and WebAssembly. The fifth roadmap expands the library and language, tests a Debian
-source bootstrap and makes self-hosting conditional on a measured trial.
-It then covers resource costs, deterministic replay, developer tools and
-adoption. Compiler and library optimization, cryptographic optimization,
-validation and hardening, and recurring documentation reviews continue
-alongside the serial phases. The register is one file a row under `roadmap/register/`,
-and roadmap identities are cited in `ROADMAP.md` and the files under
-`roadmap/` and nowhere else.
+targets, the RP2040, RP2350, STM32 and ESP32 families, a library split
+along the capability line into freestanding and hosted halves,
+concurrency and the start of measured optimization. Its Windows phase
+was never started, and its optimization phase continued in the third
+roadmap, which rebuilt the process, split `refine` into commands,
+simplified the language, divided the standard library by subject
+(`core/*`, `numeric/*`, `strings/*`), added Windows and expanded the
+library with numerical methods, Unicode, encodings, locales and regular
+expressions. The fourth added the project workflow, everyday libraries,
+cryptography and WebAssembly. The fifth roadmap expands the library and
+language, tests a Debian source bootstrap and makes self-hosting
+conditional on a measured trial. It then covers resource costs,
+deterministic replay, developer tools and adoption. Compiler and library
+optimization, cryptographic optimization, validation and hardening, and
+recurring documentation reviews continue alongside the serial phases.
+The register is one file a row under `roadmap/register/`, and roadmap
+identities are cited in `ROADMAP.md` and the files under `roadmap/` and
+nowhere else.
 
 **Next roadmap item: R36.10 — Replace one compiler stage experimentally (planned).**
 

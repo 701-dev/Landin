@@ -23,26 +23,26 @@ standard library, all designed and built from scratch. It is named after
 Peter Landin, who coined the term *syntactic sugar* and wrote *The Next 700
 Programming Languages* in 1966 — this one is the 701st.
 
-Landin has one target range and the same way of writing code across all of
-it. A Cortex-M0 with 32 KB of flash is at one end, and a hosted desktop
-application is at the other. This is what it is like to write:
+One target range covers all of it, and code is written the same way across
+the range: a Cortex-M0 with 32 KB of flash at one end, a hosted desktop
+application at the other.
 
-- **Manual memory.** Arenas are the idiom, and you pass allocators in as
-  arguments. There is no garbage collector, no reference counting and no
-  destructors.
-- **Failures in the signature.** A function declares what can go wrong as a
-  set of atoms, named values such as `not_found`. A caller handles them
-  with `else` or passes them on with `try`.
-- **Useful local checks, not a borrow checker.** Pointers and slices get
-  origin and escape checks within a function: the compiler tracks the
-  storage a reference comes from and refuses the escapes it can see, such
-  as returning a pointer to a local. The language does not claim memory safety: it is deliberately unsafe, with
-  useful local checks.
-- **Generic code through concepts,** named sets of operations a type
+Memory is manual. Arenas are the idiom and allocators are passed in as
+arguments; there is no garbage collector, no reference counting and no
+destructors. What can go wrong is declared in the signature: a function
+names its failures as a set of atoms, named values such as `not_found`,
+and a caller handles them with `else` or passes them on with `try`.
+Pointers and slices get origin and escape checks within a function — the
+compiler tracks the storage a reference comes from and refuses the escapes
+it can see, such as returning a pointer to a local — but the language does
+not claim memory safety. It is deliberately unsafe, with useful local
+checks rather than a borrow checker.
+
+- Generic code works through concepts, named sets of operations a type
   provides, dispatched statically or at run time through `any`.
-- **No macros and no compile-time execution.**
-- **Native code from its own backends,** handed to the platform's assembler
-  and linker.
+- There are no macros and no compile-time execution.
+- Native code comes from Landin's own backends, handed to the platform's
+  assembler and linker.
 
 ## Installing
 
@@ -299,7 +299,7 @@ WASI command, which runs from its `_start`, or `--target=wasm32-browser`
 for a module the JavaScript bridge runs. All three use 32-bit linear
 memory, and `refine` writes the module itself, with no linker.
 [WebAssembly](docs/target-wasm.md) says what each provides and runs a
-first program on each: WASI's providers can open files under directories
+first program on each. WASI's providers can open files under directories
 the host preopens for the program, and have no sockets, subprocesses,
 threads, events or stack switching; the browser target runs fibres and
 Workers.
@@ -317,35 +317,41 @@ run records and what CI checks for each target.
 
 ### Language, library and tooling
 
-- **The enabled language:** integers through 128 bits, functions, aggregates,
-  nested field and variant patterns, declared failures with `else` and `try`,
-  `defer` and `undo`, generics and concepts with static or `any` dispatch, local
-  origin and escape checks, directory modules, atomics, volatile access and
-  packed register images, and stackful fibres on every native target.
-- **The library,** in five namespaces: `core`, `strings`, `numeric`,
-  `hosted` and `platform`. The table under this list says what they hold.
-- **The C boundary:** each native hosted target's C application binary
-  interface (ABI), packed and flexible records, callbacks and variadic
-  calls. Cortex-M's AAPCS32, RV32's soft-float ILP32 and Xtensa's windowed
-  ILP32 support fixed-arity C signatures. `refine bindings` generates
-  bindings over Clang.
-- **Reproducible output:** on every target, the target code is
-  byte-identical whatever the build directory, environment or order, with
-  the conditions [the target contracts](docs/targets.md) list for each
-  artifact: debug information records the compilation directory, and the
-  build report the source paths as written. A linked hosted image without
-  `--debug` is too, on one host's toolchain and under one output name.
-- **Optimization:** the backends allocate registers, inline and simplify
-  for speed. Where the linker drops unreachable sections, an image keeps
-  the functions its entry, exports, C references and kept tables reach. [The Benchmarks Game, measured](docs/benchmarks.md) compares
-  all ten of the game's programs with C, Ada, Rust, Go, Node.js and
-  Python.
-- **Tooling:** source debugging with GDB or LLDB on the native hosted
-  targets, line and function debugging with GDB on Cortex-M and line
-  information under `--debug=lines` on RV32 and Xtensa, a formatter, a
-  language server, a debug adapter that an editor runs over GDB or LLDB,
-  explained diagnostics with fixes, stack-depth reports, and `refine
-  site`, which turns a panic site into its source line.
+The enabled language has integers through 128 bits, functions, aggregates,
+nested field and variant patterns, declared failures with `else` and
+`try`, `defer` and `undo`, generics and concepts with static or `any`
+dispatch, local origin and escape checks, directory modules, atomics,
+volatile access and packed register images, and stackful fibres on every
+native target.
+
+The library comes in five namespaces: `core`, `strings`, `numeric`,
+`hosted` and `platform`. The table below says what they hold.
+
+The C boundary covers each native hosted target's C application binary
+interface (ABI), packed and flexible records, callbacks and variadic
+calls. Cortex-M's AAPCS32, RV32's soft-float ILP32 and Xtensa's windowed
+ILP32 support fixed-arity C signatures, and `refine bindings` generates
+bindings over Clang.
+
+Output is reproducible on every target: the target code is byte-identical
+whatever the build directory, environment or order, with the conditions
+[the target contracts](docs/targets.md) list for each artifact: debug
+information records the compilation directory, and the build report the
+source paths as written. A linked hosted image without `--debug` is too,
+on one host's toolchain and under one output name.
+
+The backends optimize for speed: they allocate registers, inline and
+simplify. Where the linker drops unreachable sections, an image keeps the
+functions its entry, exports, C references and kept tables reach.
+[The Benchmarks Game, measured](docs/benchmarks.md) compares all ten of
+the game's programs with C, Ada, Rust, Go, Node.js and Python.
+
+Tooling covers source debugging with GDB or LLDB on the native hosted
+targets, line and function debugging with GDB on Cortex-M and line
+information under `--debug=lines` on RV32 and Xtensa, a formatter, a
+language server, a debug adapter that an editor runs over GDB or LLDB,
+explained diagnostics with fixes, stack-depth reports, and `refine site`,
+which turns a panic site into its source line.
 
 What the library's namespaces hold:
 
@@ -439,8 +445,8 @@ documentation, or the focused tests the workflow describes for code.
 ### The prototypes
 
 The five `prototype-*.md` files are not tutorials and not example programs.
-Each was written before the compiler could do what it asks, in order to
-make the specification fail. Each ends with its findings, and keeps the
+Each was written before the compiler could do what it asks, to make the
+specification fail. Each ends with its findings, and keeps the
 wording that turned out wrong beside its resolution. The prototypes are
 sketches that leave bodies out with `...`; what runs is derived from them.
 
