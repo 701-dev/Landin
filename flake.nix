@@ -110,7 +110,7 @@
           #  README first, and a tagged tree cannot hold the hashes of assets
           #  built from itself, so the two move in the commit that records
           #  the new hashes and never before.
-          releaseVersion = "0.2.15";
+          releaseVersion = "0.2.16";
 
           #  The triplet the pinned archive installs its driver under on
           #  each Linux system, which is the name refine asks for.
@@ -123,11 +123,11 @@
 
           releaseHashes = {
             x86_64-linux =
-              "61b80928465d80b226da40537cf60ad94afe20bd2227c09d54faf16f9d955457";
+              "47b8fb2d488e1a5e7419ea84e7f8f30bb347f152c260f889c7567c81693c61b3";
             aarch64-linux =
-              "b31c8ac3ce4a41bd9c87d3d8d27d19a7b563648517d42b9c18bef44c8cdfe88b";
+              "f512a00477a5ade3cd2074bbd7825bd3d2215efcf03d70d98ec309cb81c9cee5";
             aarch64-darwin =
-              "35e0b95743507d967d8c8bd25fa0ce4339bcf3fd638c26cca6b82331528fbde1";
+              "e3fa5229f83675ef1748daabcc3542e7bd54a7a006f0edf3a416fce5360cad15";
           };
 
           releases = pin "LANDIN_RELEASES";
