@@ -4831,7 +4831,7 @@ why none qualifies. A negative result rules out migration on that route.
 
 ### R36.10 — Replace one compiler stage experimentally
 
-Status: planned
+Status: active
 Depends on: R35.20
 
 Reuse the trial frontend at a tested Ada boundary. If translation failed,
