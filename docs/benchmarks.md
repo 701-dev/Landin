@@ -15,8 +15,8 @@ not re-measured here.
 
 ## All ten programs
 
-`scripts/benchmarks.py` built and ran every program below on 19 December
-2026 (`2026-12-19`), at `main` `97f8cef03`, inside the pinned
+`scripts/benchmarks.py` built and ran every program below on 26 December
+2026 (`2026-12-26`), at `main` `6882075bf`, inside the pinned
 environment:
 
 ```sh
@@ -42,94 +42,108 @@ to one thread where it reads a setting, and every run was pinned to one
 core. The game no longer carries Zig, and Zig is no longer in the pinned
 environment, so Zig is left out. Landin was built with `--optimize speed`
 at its default target level (`x86-64-v3` on x86-64, D5154), static and
-without a C library, by a release `refine` of `main` at `97f8cef03` (each
+without a C library, by a release `refine` of `main` at `6882075bf` (each
 measurement host built from a tarball of that tree in a fresh temporary git
-repository, so the archived `2026-12-19` reports show those temporary
-commits `dd41c6b7` on x86-64 and `d840bef0` on arm64). Each
+repository, so the archived `2026-12-26` reports show those temporary
+commits `bc7c36e0` on x86-64 and `79b2d36c` on arm64). Each
 figure is the median of three runs, interleaved, or one run when the
 first took over a minute; a run over 900 seconds would have been stopped.
+A language's geometric mean is taken over the programs it ran.
 
 ### x86-64
 
 A Hetzner Cloud CCX33 machine: eight dedicated vCPUs of an AMD EPYC
 (Milan), 32 GB, Debian 13 on Linux 6.12, running nothing else; every run
-on vCPU 3. Measured on `2026-12-19` at `main` `97f8cef03` (default
-`x86-64-v3` level, [report](../compiler/tests/measure/benchmarks-runs/2026-12-19-x86-64/report.md)). Its load average was 0.96 at the start and 1.98 at
-the end. Every output was byte-identical to C's.
+on vCPU 3. Measured on `2026-12-26` at `main` `6882075bf` (default
+`x86-64-v3` level, [report](../compiler/tests/measure/benchmarks-runs/2026-12-26-x86-64/report.md)). Its load average was 1.11 at the start and 1.89 at
+the end. Node.js's fasta stopped with exit status 134 and has no figure;
+every other output was byte-identical to C's.
 
-Time in seconds, with the multiple of C's in parentheses (`2026-12-19`,
-`97f8cef03`, rented Hetzner Cloud CCX33):
+Time in seconds, with the multiple of C's in parentheses (`2026-12-26`,
+`6882075bf`, rented Hetzner Cloud CCX33):
 
 | | fannkuch-redux 12 | mandelbrot 16000 | fasta 25,000,000 | reverse-complement | binary-trees 21 | n-body 50,000,000 | spectral-norm 5,500 | k-nucleotide | pidigits 10,000 | regex-redux | geometric mean |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Landin | 36.0 (0.99) | 16.0 (1.14) | 1.20 (1.27) | 0.448 (0.83) | 6.27 (0.37) | 2.78 (1.11) | 1.07 (1.45) | 12.1 (2.59) | 0.850 (2.34) | 4.09 (1.87) | 1.23 |
-| C | 36.3 | 13.9 | 0.948 | 0.541 | 17.0 | 2.49 | 0.737 | 4.67 | 0.363 | 2.19 |  |
-| Ada | 29.0 (0.80) | 13.8 (0.99) | 2.83 (2.98) | 4.82 (8.93) | 13.7 (0.81) | 2.80 (1.12) | 1.41 (1.91) | 7.93 (1.70) | 0.363 (1.00) | 9.75 (4.45) | 1.75 |
-| Rust | 26.8 (0.74) | 2.31 (0.17) | 2.06 (2.17) | 0.479 (0.89) | 1.72 (0.10) | 1.89 (0.76) | 1.07 (1.45) | 3.12 (0.67) | 0.370 (1.02) | 0.806 (0.37) | 0.60 |
-| Go | 26.7 (0.74) | 8.69 (0.62) | 3.54 (3.73) | 0.420 (0.78) | 18.7 (1.10) | 2.61 (1.05) | 1.40 (1.90) | 23.0 (4.92) | 0.461 (1.27) | 24.1 (11.0) | 1.70 |
-| Node.js | 37.1 (1.02) | 16.2 (1.16) | 16.9 (17.8) | 3.22 (5.95) | 11.7 (0.69) | 3.04 (1.22) | 1.47 (2.00) | 74.6 (16.0) | 6.38 (17.6) | 3.05 (1.40) | 3.10 |
-| Python 3 | 600 (16.6) | 510 (36.6) | 27.0 (28.5) | 0.920 (1.70) | 66.2 (3.90) | 245 (98.2) | 182 (247) | 141 (30.2) | 3.07 (8.44) | 9.09 (4.15) | 17.66 |
+| Landin | 37.0 (1.01) | 16.1 (1.14) | 1.14 (1.27) | 0.452 (0.84) | 6.43 (0.50) | 2.89 (1.09) | 1.07 (1.38) | 12.2 (2.54) | 0.890 (2.35) | 4.05 (1.77) | 1.26 |
+| C | 36.7 | 14.1 | 0.894 | 0.538 | 13.0 | 2.65 | 0.773 | 4.83 | 0.379 | 2.28 |  |
+| Ada | 29.7 (0.81) | 14.2 (1.01) | 2.84 (3.18) | 3.82 (7.09) | 10.6 (0.82) | 3.00 (1.13) | 1.48 (1.92) | 6.94 (1.44) | 0.380 (1.00) | 9.93 (4.35) | 1.70 |
+| Rust | 27.6 (0.75) | 2.37 (0.17) | 2.00 (2.24) | 0.456 (0.85) | 1.81 (0.14) | 2.02 (0.76) | 1.12 (1.44) | 3.02 (0.63) | 0.383 (1.01) | 0.833 (0.37) | 0.62 |
+| Go | 27.5 (0.75) | 8.91 (0.63) | 3.42 (3.83) | 0.386 (0.72) | 17.7 (1.36) | 2.74 (1.03) | 1.49 (1.93) | 23.1 (4.78) | 0.491 (1.30) | 24.9 (10.9) | 1.73 |
+| Node.js | 38.1 (1.04) | 16.5 (1.17) | failed | 3.28 (6.09) | 18.3 (1.41) | 3.19 (1.20) | 1.53 (1.98) | 60.8 (12.6) | 6.65 (17.5) | 3.22 (1.41) | 2.71 |
+| Python 3 | 606 (16.5) | 515 (36.6) | 27.1 (30.3) | 0.910 (1.69) | 60.6 (4.67) | 246 (92.7) | 189 (245) | 135 (28.1) | 3.20 (8.45) | 9.43 (4.13) | 17.81 |
 
 Reverse-complement and k-nucleotide read fasta 25,000,000's output, and
 regex-redux fasta 5,000,000's. On rented CCX33 instances, Landin's
 geometric mean fell from 1.99 times C's time on 28 November (`0e8f33eca`),
 to 1.87 on 5 December (`994044ea4`), to 1.45 on 8 December (`26e8f6218`),
-to 1.34 on 12 December (`18f2ee254`), to 1.23 here (`97f8cef03`). Separate
-CCX33 instances do not clock identically, so compare multiples of C's time
-rather than raw seconds across dates.
+to 1.34 on 12 December (`18f2ee254`), to 1.23 on 19 December
+(`97f8cef03`), and was 1.26 here (`6882075bf`). Against 19 December every
+Landin time is within 5 per cent; most of the change in the mean is C's
+binary-trees, which took 13.0 seconds here against 17.0, moving Landin's
+multiple from 0.37 to 0.50. Separate CCX33 instances do not clock
+identically, so compare multiples of C's time rather than raw seconds
+across dates.
 
-Peak resident memory in mebibytes (`2026-12-19`, `97f8cef03`, rented
+Peak resident memory in mebibytes (`2026-12-26`, `6882075bf`, rented
 Hetzner Cloud CCX33):
 
 | | fannkuch-redux | mandelbrot | fasta | reverse-complement | binary-trees | n-body | spectral-norm | k-nucleotide | pidigits | regex-redux |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Landin | 1.5 | 1.5 | 1.5 | 245 | 132 | 1.4 | 1.4 | 365 | 1.6 | 153 |
-| C | 2.2 | 2.2 | 2.2 | 124 | 258 | 2.2 | 2.4 | 125 | 3.2 | 153 |
-| Ada | 2.6 | 1.9 | 1.9 | 132 | 258 | 2.3 | 2.4 | 251 | 3.0 | 155 |
-| Rust | 2.4 | 33 | 2.3 | 248 | 130 | 2.3 | 2.5 | 139 | 3.1 | 151 |
-| Go | 9.2 | 36 | 3.7 | 248 | 400 | 5.7 | 7.8 | 544 | 6.2 | 369 |
-| Node.js | 61 | 68 | 70 | 506 | 1,230 | 62 | 63 | 735 | 187 | 874 |
-| Python 3 | 12 | 12 | 12 | 134 | 269 | 12 | 13 | 490 | 12 | 434 |
+| Landin | 1.5 | 1.5 | 1.6 | 245 | 132 | 1.5 | 1.5 | 365 | 1.5 | 152 |
+| C | 2.2 | 2.2 | 2.2 | 124 | 258 | 2.2 | 2.4 | 125 | 3.1 | 152 |
+| Ada | 2.5 | 1.8 | 1.9 | 132 | 258 | 2.4 | 2.5 | 251 | 3.0 | 154 |
+| Rust | 2.4 | 33 | 2.3 | 248 | 130 | 2.3 | 2.5 | 135 | 3.1 | 151 |
+| Go | 9.3 | 35 | 3.7 | 248 | 399 | 3.7 | 7.8 | 566 | 8.2 | 322 |
+| Node.js | 60 | 68 | — | 412 | 1,177 | 63 | 63 | 736 | 188 | 874 |
+| Python 3 | 12 | 12 | 12 | 134 | 268 | 13 | 13 | 490 | 12 | 433 |
+load [1.1083984375, 1.0390625, 1.09716796875] [1.88720703125, 1.8134765625, 1.7568359375] alloc main 23744 420581
 
 ### arm64
 
 One Cortex-X925 core of a 20-core NVIDIA arm64 workstation, ten
 Cortex-X925 and ten Cortex-A725 cores (a Linux container on Ubuntu,
 Linux 6.17), running on core 9 on a host otherwise idle. Measured on
-`2026-12-19` at `main` `97f8cef03` ([report](../compiler/tests/measure/benchmarks-runs/2026-12-19-arm64/report.md)). Its load average was 1.11 at the
-start and 2.43 at the end. Go's mandelbrot #1 printed an image other than
-C's here and has no figure; every other output was byte-identical to C's.
-C's regex-redux takes 12.7 seconds on this core against 2.19 on the x86-64
-machine, so every regex-redux multiple below is small. On this workstation,
-Landin's geometric mean fell from 1.83 on 28 November (`0e8f33eca`), to
-1.67 on 5 December (`994044ea4`), to 1.30 on 12 December (`18f2ee254`), to
-1.15 here (`97f8cef03`).
+`2026-12-26` at `main` `6882075bf` ([report](../compiler/tests/measure/benchmarks-runs/2026-12-26-arm64/report.md)). Its load average was 1.60 at the
+start and 1.79 at the end. Go's mandelbrot #1 printed an image other than
+C's and Node.js's fasta stopped with exit status 134, and neither has a
+figure; every other output was byte-identical to C's. C's regex-redux
+takes 11.2 seconds on this core against 2.28 on the x86-64 machine, so
+every regex-redux multiple below is small. On this workstation, Landin's
+geometric mean fell from 1.83 on 28 November (`0e8f33eca`), to 1.67 on 5
+December (`994044ea4`), to 1.30 on 12 December (`18f2ee254`), to 1.15 on
+19 December (`97f8cef03`), and was 1.21 here (`6882075bf`). Nearly all of
+that change is reverse-complement, a program of under a second that mostly
+reads and writes: Landin's took 0.701 seconds against 0.523 on 19
+December, while C's took 0.742 against 0.959. Landin's regex-redux fell
+from 3.38 to 2.90 seconds, and every other Landin time is within 4 per
+cent of 19 December's.
 
-Time in seconds, with the multiple of C's in parentheses (`2026-12-19`,
-`97f8cef03`, Cortex-X925 arm64 workstation):
+Time in seconds, with the multiple of C's in parentheses (`2026-12-26`,
+`6882075bf`, Cortex-X925 arm64 workstation):
 
 | | fannkuch-redux 12 | mandelbrot 16000 | fasta 25,000,000 | reverse-complement | binary-trees 21 | n-body 50,000,000 | spectral-norm 5,500 | k-nucleotide | pidigits 10,000 | regex-redux | geometric mean |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Landin | 18.9 (0.82) | 10.4 (1.13) | 1.23 (1.74) | 0.523 (0.55) | 6.77 (1.21) | 1.95 (1.32) | 0.773 (1.24) | 9.80 (3.13) | 0.971 (2.78) | 3.38 (0.27) | 1.15 |
-| C | 23.2 | 9.22 | 0.706 | 0.959 | 5.60 | 1.49 | 0.622 | 3.13 | 0.350 | 12.7 |  |
-| Ada | 13.9 (0.60) | 9.25 (1.00) | 1.83 (2.60) | 2.80 (2.91) | 6.29 (1.12) | 1.71 (1.15) | 0.632 (1.02) | 5.81 (1.85) | 0.350 (1.00) | 6.66 (0.53) | 1.19 |
-| Rust | 14.7 (0.63) | 1.89 (0.21) | 1.76 (2.49) | 0.832 (0.87) | 1.77 (0.32) | 1.10 (0.74) | 0.736 (1.18) | 2.44 (0.78) | 0.351 (1.00) | 0.676 (0.05) | 0.56 |
-| Go | 12.8 (0.55) | failed | 2.45 (3.48) | 0.444 (0.46) | 15.8 (2.82) | 1.44 (0.97) | 0.667 (1.07) | 18.2 (5.81) | 0.395 (1.13) | 17.6 (1.39) | 1.42 |
-| Node.js | 24.5 (1.06) | 15.1 (1.63) | 7.70 (10.9) | 2.15 (2.24) | 8.76 (1.57) | 2.17 (1.46) | 1.16 (1.86) | 52.8 (16.9) | 5.09 (14.6) | 2.16 (0.17) | 2.44 |
-| Python 3 | 367 (15.8) | 320 (34.8) | 18.2 (25.8) | 1.60 (1.67) | 40.2 (7.18) | 146 (98.3) | 126 (203) | 98.4 (31.4) | 2.30 (6.58) | 5.58 (0.44) | 14.09 |
+| Landin | 18.9 (0.82) | 10.4 (1.13) | 1.28 (1.74) | 0.701 (0.94) | 6.89 (1.23) | 1.95 (1.32) | 0.762 (1.23) | 9.76 (3.12) | 0.971 (2.79) | 2.90 (0.26) | 1.21 |
+| C | 23.2 | 9.21 | 0.732 | 0.742 | 5.60 | 1.48 | 0.622 | 3.12 | 0.349 | 11.2 |  |
+| Ada | 13.9 (0.60) | 9.25 (1.00) | 1.84 (2.52) | 2.84 (3.83) | 6.24 (1.12) | 1.71 (1.15) | 0.633 (1.02) | 5.76 (1.84) | 0.349 (1.00) | 6.67 (0.60) | 1.24 |
+| Rust | 14.6 (0.63) | 1.97 (0.21) | 1.72 (2.35) | 0.719 (0.97) | 1.77 (0.32) | 1.10 (0.74) | 0.735 (1.18) | 2.46 (0.79) | 0.350 (1.01) | 0.680 (0.06) | 0.58 |
+| Go | 12.8 (0.55) | failed | 2.44 (3.34) | 0.703 (0.95) | 15.8 (2.83) | 1.43 (0.97) | 0.665 (1.07) | 18.1 (5.81) | 0.394 (1.13) | 17.6 (1.57) | 1.55 |
+| Node.js | 24.5 (1.06) | 15.1 (1.64) | failed | 2.49 (3.36) | 8.85 (1.58) | 2.17 (1.46) | 1.16 (1.86) | 52.5 (16.8) | 5.05 (14.5) | 2.17 (0.19) | 2.19 |
+| Python 3 | 368 (15.9) | 323 (35.0) | 18.9 (25.8) | 2.06 (2.78) | 40.2 (7.18) | 146 (98.2) | 123 (197) | 98.6 (31.6) | 2.30 (6.58) | 5.65 (0.51) | 15.01 |
 
-Peak resident memory in mebibytes (`2026-12-19`, `97f8cef03`, Cortex-X925
+Peak resident memory in mebibytes (`2026-12-26`, `6882075bf`, Cortex-X925
 arm64 workstation):
 
 | | fannkuch-redux | mandelbrot | fasta | reverse-complement | binary-trees | n-body | spectral-norm | k-nucleotide | pidigits | regex-redux |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Landin | 1.1 | 1.1 | 1.1 | 243 | 128 | 1.1 | 1.2 | 362 | 1.1 | 148 |
-| C | 1.5 | 1.5 | 1.5 | 123 | 258 | 1.5 | 1.6 | 125 | 2.5 | 148 |
+| Landin | 1.1 | 1.1 | 1.2 | 243 | 128 | 1.2 | 1.1 | 362 | 1.2 | 148 |
+| C | 1.5 | 1.5 | 1.5 | 123 | 258 | 1.5 | 1.6 | 125 | 2.4 | 148 |
 | Ada | 2.1 | 1.3 | 1.5 | 130 | 257 | 1.5 | 1.6 | 251 | 2.3 | 149 |
 | Rust | 2.0 | 32 | 1.8 | 244 | 130 | 1.6 | 2.0 | 135 | 2.5 | 150 |
-| Go | 4.3 | — | 2.1 | 245 | 365 | 2.1 | 3.3 | 560 | 4.0 | 383 |
-| Node.js | 56 | 64 | 66 | 739 | 1,199 | 57 | 58 | 748 | 183 | 871 |
+| Go | 4.3 | — | 2.1 | 245 | 365 | 2.1 | 3.3 | 549 | 4.0 | 366 |
+| Node.js | 56 | 64 | — | 837 | 1,200 | 57 | 58 | 749 | 184 | 871 |
 | Python 3 | 11 | 11 | 12 | 134 | 268 | 12 | 12 | 490 | 12 | 432 |
+load [1.6025390625, 1.29638671875, 1.3740234375] [1.79248046875, 1.67236328125, 1.626953125] alloc main 18384 368177
 
 ### Programs compared
 
@@ -164,12 +178,12 @@ What separates them:
 Landin's largest multiples on both machines remain k-nucleotide, whose
 time is dominated by hash-map lookup, and pidigits, whose time is in
 `core/big`'s arbitrary-precision arithmetic (pidigits down from 3.61 and
-3.72 times C on 12 December to 2.34 and 2.78 here; spectral-norm down from
-1.95 to 1.45 on x86-64).
+3.72 times C on 12 December to 2.35 and 2.79 here; spectral-norm down from
+1.95 to 1.38 on x86-64).
 
-On `2026-12-19` at `97f8cef03`, Landin's static executables range from
-24 KB (`fasta`) to 377 KB (`regex-redux`) of allocated sections on x86-64
-and 19 KB to 320 KB on arm64, with no external C library; a Go or Rust
+On `2026-12-26` at `6882075bf`, Landin's static executables range from
+24 KB (`fasta`) to 421 KB (`regex-redux`) of allocated sections on x86-64
+and 18 KB to 368 KB on arm64, with no external C library; a Go or Rust
 image holds its runtime (about 0.4 to 2.2 MB), while C's image (3 to
 11 KB) loads its C library at run time.
 
@@ -227,6 +241,11 @@ Cortex-X925 arm64 workstation are archived under
   [re-timed](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/reverse-complement/report.md)).
 - **12 December 2026 (`18f2ee254`):** two-machine ten-program run;
   Landin geometric mean 1.34 times C on CCX33 and 1.30 on Cortex-X925.
+- **19 December 2026 (`97f8cef03`):** two-machine ten-program run;
+  Landin geometric mean 1.23 times C on CCX33
+  ([x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-19-x86-64/report.md))
+  and 1.15 on Cortex-X925
+  ([arm64](../compiler/tests/measure/benchmarks-runs/2026-12-19-arm64/report.md)).
 
 ## Compile time and memory
 
