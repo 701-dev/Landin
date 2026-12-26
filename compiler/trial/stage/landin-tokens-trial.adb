@@ -1,0 +1,175 @@
+--  Private stream construction stays in this experimental child. Both
+--  paths use the real host, snapshot, name table, parser and renderers.
+with Ada.Command_Line;
+with Ada.Strings.Unbounded;
+with Ada.Text_IO;
+with Landin.Diagnostics.Lexical;
+with Landin.Diagnostics.Text;
+with Landin.Platform.Native;
+with Landin.Source.Sets;
+with Landin.Syntax.Dump;
+with Landin.Syntax.Parser;
+with Landin.Tokens.Lexer;
+
+procedure Landin.Tokens.Trial is
+   use type Landin.Platform.Read_Status;
+   use type Landin.Source.Byte_Offset;
+   use type Landin.Source.Source_Id;
+   use type Landin.Source.Names.Name_Id;
+   use Ada.Text_IO;
+   package Names renames Landin.Source.Names;
+   package D renames Landin.Diagnostics;
+
+   function Read (Path : String) return String;
+   function Read (Path : String) return String is
+      Host : Landin.Platform.Native.Native_Filesystem;
+      Data : Ada.Strings.Unbounded.Unbounded_String;
+      Status : Landin.Platform.Read_Status;
+   begin
+      Host.Read_File (Path, Data, Status);
+      if Status /= Landin.Platform.Read_Ok then
+         raise Program_Error with Path;
+      end if;
+      return Ada.Strings.Unbounded.To_String (Data);
+   end Read;
+
+   Sources : aliased Landin.Source.Sets.Source_Set;
+   Id : constant Landin.Source.Source_Id :=
+     Sources.Add ("input.ldn", Read (Ada.Command_Line.Argument (1)));
+   Table : Names.Table;
+   Report : D.Diagnostic_List;
+
+   procedure Import_Stream (Data : String; Into : out Token_Stream);
+   procedure Import_Stream (Data : String; Into : out Token_Stream) is
+      Cursor : Positive := Data'First;
+      function Byte return Natural;
+      function Byte return Natural is
+         Value : constant Natural := Character'Pos (Data (Cursor));
+      begin
+         Cursor := Cursor + 1;
+         return Value;
+      end Byte;
+
+      function Offset return Landin.Source.Byte_Offset;
+      function Offset return Landin.Source.Byte_Offset is
+         Low : constant Natural := Byte;
+         Mid : constant Natural := Byte;
+         High : constant Natural := Byte;
+      begin
+         return Landin.Source.Byte_Offset (Low + 256 * Mid + 65536 * High);
+      end Offset;
+
+      Previous : Landin.Source.Byte_Offset := 0;
+   begin
+      Into.Source := Id;
+      loop
+         declare
+            Tag : constant Natural := Byte;
+            First : constant Landin.Source.Byte_Offset := Offset;
+            Last : constant Landin.Source.Byte_Offset := Offset;
+            Item : Token;
+         begin
+            Item.Where := (First, Last);
+            if First < Previous or else Last < First
+              or else Last > Landin.Source.Length (Sources.Get (Id))
+              or else (Tag = 0) /= (First = Last)
+            then
+               raise Program_Error with "bad trial span";
+            end if;
+            Previous := Last;
+            case Tag is
+               when 0 =>
+                  if Last /= Landin.Source.Length (Sources.Get (Id))
+                    or else Cursor <= Data'Last
+                  then
+                     raise Program_Error with "bad trial EOF";
+                  end if;
+               when 2 =>
+                  Item.Kind := Integer_Literal;
+                  Item.Digit_Run := Item.Where;
+               when 3 =>
+                  Item.Kind := Text_Literal;
+               when 4 =>
+                  raise Program_Error with "unsupported trial lexeme";
+               when others =>
+                  declare
+                     Word : constant String :=
+                       Landin.Source.Slice (Sources.Get (Id), Item.Where);
+                  begin
+                     Item.Kind := Identifier;
+                     for K in Spelled_Kind loop
+                        if Spelling (K) = Word then
+                           Item.Kind := K;
+                           exit;
+                        end if;
+                     end loop;
+                     if Item.Kind = Identifier then
+                        if Tag /= 1 then
+                           raise Program_Error with "unknown sign " & Word;
+                        end if;
+                        Item.Name := Names.Intern (Table, Word);
+                     end if;
+                  end;
+            end case;
+            Into.Items.Append (Item);
+            exit when Tag = 0;
+         end;
+      end loop;
+   end Import_Stream;
+
+   function Parse return Landin.Syntax.Tree;
+   function Parse return Landin.Syntax.Tree is
+      Stream : Token_Stream;
+   begin
+      if Ada.Command_Line.Argument_Count = 2 then
+         Import_Stream (Read (Ada.Command_Line.Argument (2)), Stream);
+      else
+         Lexer.Lex (Sources.Get (Id), Table, Stream);
+      end if;
+      for Item of Stream.Items loop
+         Put_Line ("T " & Item.Kind'Image & Item.Where.First'Image
+                   & Item.Where.Last'Image
+                   & Landin.Source.Position_Of
+                     (Sources.Get (Id), Item.Where.First)'Image
+                   & (if Item.Kind = Identifier
+                      then Names.Spelling (Table, Item.Name)
+                      elsif Item.Kind = Integer_Literal
+                      then Item.Base'Image & Item.Digit_Run'Image
+                      else ""));
+      end loop;
+      D.Lexical.Report (Stream, Report);
+      return Landin.Syntax.Parser.Parse
+        (Stream, Table, Report, Sources.Get (Id).Element);
+   end Parse;
+
+   Tree : constant Landin.Syntax.Tree := Parse;
+   Before : constant String := Landin.Syntax.Dump.Text (Tree, Table);
+   Messages : constant String := D.Text.Render (Report, Sources);
+begin
+   --  The stream has been finalized. Force both owning tables to grow
+   --  before reading the old tree, names and diagnostic excerpts again.
+   for I in 1 .. 256 loop
+      declare
+         Key : constant String := "later" & I'Image;
+         Other : constant Landin.Source.Source_Id := Sources.Add (Key, Key);
+         Name : constant Names.Name_Id := Names.Intern (Table, Key);
+      begin
+         if Other = Id or else Name = Names.No_Name then
+            raise Program_Error;
+         end if;
+      end;
+   end loop;
+   if Landin.Syntax.Source_Of (Tree) /= Id
+     or else Before /= Landin.Syntax.Dump.Text (Tree, Table)
+     or else Messages /= D.Text.Render (Report, Sources)
+   then
+      raise Program_Error with "stale table reference";
+   end if;
+   Put_Line ("nodes" & Landin.Syntax.Node_Count (Tree)'Image);
+   Put (Before);
+   Put_Line ("diagnostics" & D.Count (Report)'Image);
+   for I in 1 .. D.Count (Report) loop
+      Put_Line (D.Span_Of (D.Primary (D.Get (Report, I)))'Image);
+   end loop;
+   Put (Messages);
+end Landin.Tokens.Trial;

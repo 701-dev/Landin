@@ -1,0 +1,33 @@
+--  Built alongside front/parser.ldn, without the structural parser's main.
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+--  Two little-endian 24-bit offsets suffice for the bounded trial.
+offset_bytes: (value: usize) -> none =
+    _ = putchar(i32(value & 255))
+    _ = putchar(i32((value >> 8) & 255))
+    _ = putchar(i32(value >> 16))
+end offset_bytes
+
+public main: () -> (code: i32) =
+    code = 2
+    mut source: [524288]u8 = zeroed
+    mut used: usize = 0
+    mut value: i32 = getchar()
+    while value >= 0 do
+        return when used == lenof source
+        source[used] = u8(value)
+        inc used
+        value = getchar()
+    end while
+    mut start: usize = 0
+    loop
+        item := scan(source[0..<used], start)
+        _ = putchar(i32(item.kind))
+        offset_bytes(item.first)
+        offset_bytes(item.limit)
+        break when item.kind == 0
+        start = item.limit
+    end loop
+    code = 0
+end main
