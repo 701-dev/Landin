@@ -3547,8 +3547,8 @@ the item aged `SR-2756` and `SR-3050` past ten completed items, so both
 rows carry a `Kept:` line recording what the items since each row's
 last review did and did not change — `SR-3050`'s own record already
 marks R16.104's frame-placement investigation as met. The
-cross-provider accuracy check on the diff runs with the manager before
-the batch.
+cross-provider accuracy check on the diff passed before the batch, and
+batch 84's lean push gate passed in run `52003097272`.
 
 ### R32.25 — Wave 2 of the prose overhaul: the tour
 
@@ -4986,7 +4986,8 @@ path on 13 inputs. Preserving spacing fixed recovery of a missing binding
 name. Ada trees and diagnostics survived stream disposal and table additions.
 Indexing spellings cut import from 160 to 46 ms after a one-byte edit.
 The scanner took 14 ms and the full trial took 220 ms against Ada's 185 ms.
-The trial still splits a right shift. The driver is unchanged.
+The trial still splits a right shift. The driver is unchanged. Batch 84's
+lean push gate passed in run `52003097272`.
 
 ### R36.20 — Choose the production compiler path
 
