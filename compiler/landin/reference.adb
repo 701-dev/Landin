@@ -565,7 +565,19 @@ procedure Reference is
                Number (Natural (Map.Template_Of (Part.Nominal)));
             when T.Fixed_Array =>
                Wide (Landin.Targets.Byte_Count (Part.Length));
-               Shape (Part.Element_Shape);
+               --  The checker stores plain scalar and nominal elements
+               --  separately in signatures and reference descriptors.
+               if Part.Element_Shape.Kind not in C.Scalar_Field
+                 or else Map.Holds (Part.Element_Shape.Signature)
+                 or else Map.Holds (Part.Element_Shape.Atoms)
+               then
+                  Shape (Part.Element_Shape);
+               elsif Map.Has_Layout (Part.Nominal) then
+                  Describe ((Kind => T.Aggregate, Nominal => Part.Nominal,
+                             others => <>));
+               else
+                  Number (T.Type_Kind'Pos (Part.Element));
+               end if;
             when T.Pointer_Value | T.Slice_Value =>
                declare
                   D : constant C.Reference_Descriptor :=
@@ -575,7 +587,10 @@ procedure Reference is
                   Number (Boolean'Pos (D.Mutable));
                   Number (Natural (D.Empty_Atom));
                   Describe
-                    ((Kind => D.Referent, Nominal => D.Nominal,
+                    ((Kind => D.Referent,
+                      Nominal => (if D.Referent in T.Fixed_Array
+                                  then D.Element_Nominal else D.Nominal),
+                      Element => D.Element,
                       Reference => D.Reference, Signature => D.Signature,
                       Length => D.Length, Element_Shape => D.Element_Shape,
                       Atoms => D.Atoms, others => <>));
@@ -687,6 +702,7 @@ procedure Reference is
                Describe
                  ((Kind => Map.Type_Of (Id), Nominal => Nom,
                    Length => Map.Array_Length (Id),
+                   Element => Map.Array_Element_Shape (Id).Element,
                    Element_Shape => Map.Array_Element_Shape (Id),
                    Signature => Map.Signature_Of (Id),
                    Reference => Map.Reference_Of (Id),
