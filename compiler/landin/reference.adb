@@ -276,6 +276,43 @@ procedure Reference is
          Number (Natural (Part.Last));
       end Location;
 
+      --  Restated notes distinguish the line search from fixes
+      --  supplied directly by individual grammar productions.
+      procedure Write_Trials (List : D.Diagnostic_List);
+      procedure Write_Trials (List : D.Diagnostic_List) is
+         function Written (Text : String) return Boolean
+           is (Text'Length >= 11
+               and then Text (Text'First .. Text'First + 10) = "written as ");
+      begin
+         for I in 1 .. List.Count loop
+            declare
+               Issue : constant D.Diagnostic := List.Get (I);
+            begin
+               if D.Note_Count (Issue) > 0
+                 and then Written (D.Nth_Note (Issue, 1))
+               then
+                  Put ('F');
+                  Number (I);
+                  Number (D.Fix_Count (Issue));
+                  for J in 1 .. D.Fix_Count (Issue) loop
+                     declare
+                        Fix : constant D.Fix := D.Nth_Fix (Issue, J);
+                        Edit : constant D.Edit := D.Nth_Edit (Fix, 1);
+                     begin
+                        if D.Edit_Count (Fix) /= 1 then
+                           raise Program_Error;
+                        end if;
+                        Number (D.Applicability'Pos (D.Level (Fix)));
+                        Location (D.Span_Of (Edit));
+                        Dump (D.Replacement (Edit));
+                     end;
+                  end loop;
+                  Put (ASCII.LF);
+               end if;
+            end;
+         end loop;
+      end Write_Trials;
+
       procedure Write_Reports (List : D.Diagnostic_List; Total : Natural);
       procedure Write_Reports (List : D.Diagnostic_List; Total : Natural) is
       begin
@@ -372,6 +409,7 @@ procedure Reference is
                end if;
                Put ('D');
                Write_Reports (Found, Found.Count);
+               Write_Trials (Found);
             end;
          end if;
          if Header in 65_531 .. 65_532 then
