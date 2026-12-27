@@ -139,8 +139,9 @@ Run with `refine test MODULE` (or `refine test MODULE --filter=example`).
    explicitly before returning).
 7. **Blocks close by keyword; loops are statements:** Close with `end if`,
    `end for`, `end main`, or `end` for an `else` block; statements need no
-   semicolon. `if`, `match` and `else` blocks produce values, while loops are
-   statements.
+   semicolon. `if` and `match` may be used as expressions or statements, an
+   `else` recovery block may supply a fallback value or exit (such as `return`
+   or `continue`), and loops are statements.
 8. **Arenas and frame buffers:** Ordinary checked arenas reject frame backing
    because allocations carry no origin; use heap/retained backing or the
    explicitly named unchecked constructor when scoping an arena to a frame.
