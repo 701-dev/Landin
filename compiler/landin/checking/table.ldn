@@ -114,7 +114,7 @@ report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bo
     end if
     --  The literal check and the image fold can both find the same
     --  impossible operand. A cycle can legitimately have two reports.
-    if code == 300 or code == 306 then
+    if (code == 300 or code == 306) and (w.rows[key].visited <> 0 or w.rows[key].typed <> 0) then
         mut prior: usize = 0
         while prior < n do
             seen: modules.issue = w.issues[prior]
