@@ -137,16 +137,16 @@ parse_one: (tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []
 end parse_one
 
 compare_preludes: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
-    mut tokens: [4096]scanner.token = zeroed
-    mut spaces: [4096]scanner.space = zeroed
-    mut faults: [512]scanner.fault = zeroed
-    mut facts: [4096]parser.line_fact = zeroed
-    mut declarations: [4096]usize = zeroed
+    mut tokens: [2048]scanner.token = zeroed
+    mut spaces: [2048]scanner.space = zeroed
+    mut faults: [128]scanner.fault = zeroed
+    mut facts: [2048]parser.line_fact = zeroed
+    mut declarations: [2048]usize = zeroed
     mut records: [257]syntax.tree = zeroed
-    mut nodes: [6144]syntax.node = zeroed
-    mut edges: [12288]usize = zeroed
-    mut issues: [512]parser.report = zeroed
-    mut bytes: [524288]u8 = zeroed
+    mut nodes: [4096]syntax.node = zeroed
+    mut edges: [4096]usize = zeroed
+    mut issues: [256]parser.report = zeroed
+    mut bytes: [65536]u8 = zeroed
     try parse_batch(slots, data, lines, used, names, header, tokens, spaces, faults, facts, declarations, records, nodes, edges, issues, bytes)
 end compare_preludes
 

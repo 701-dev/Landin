@@ -100,7 +100,7 @@ read_trial: (text: []u8, line_end: usize, allowed: usize, single: bool) -> (yes:
     mut entries: [8192]scanning.entry = zeroed
     mut data: [131072]u8 = zeroed
     mut heads: [257]usize = zeroed
-    names: scanning.table = (slots: entries, data: data, index: heads)
+    names: scanning.table = (slots: entries[0..<8192], data: data[0..<131072], index: heads[0..<257])
     mut tokens: [8192]scanner.token = zeroed
     mut spaces: [8192]scanner.space = zeroed
     mut faults: [512]scanner.fault = zeroed
@@ -110,7 +110,7 @@ read_trial: (text: []u8, line_end: usize, allowed: usize, single: bool) -> (yes:
     mut records: [1]syntax.tree = zeroed
     mut nodes: [8192]syntax.node = zeroed
     mut edges: [16384]usize = zeroed
-    store: syntax.forest = (trees: records, items: nodes, edges: edges)
+    store: syntax.forest = (trees: records[0..<1], items: nodes[0..<8192], edges: edges[0..<16384])
     source: sources.snapshot = (id: 1, name: [], text: text, starts: [])
     stream: scanner.stream = try scanner.scan(source, names, tokens, spaces, faults)
     seq: []scanner.token = tokens[0..<stream.tokens]
@@ -653,7 +653,7 @@ public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, sto
                 k: usize = issue.code
                 if tried < repair_limit and issue.reason < foreign_spelling and ((k >= 100 and k <= 103) or k == 105 or k == 110) then
                     value: bool = try syntax.slot(store, t, id, 1) <> 0
-                    c: trial_context = (text: text, seq: seq, line_first: first, line_end: stop, prefix: prefix, routine_end: item.limit, allowed: 0, value: value, loops: false, broken: false, changed: changed, buffer: buffer)
+                    c: trial_context = (text: text, seq: seq, line_first: first, line_end: stop, prefix: prefix[0..<131072], routine_end: item.limit, allowed: 0, value: value, loops: false, broken: false, changed: changed[0..<131072], buffer: buffer[0..<131072])
                     answer: line_result = try try_line(c, issue, seq, body.first, resume, size, issues[0..<total])
                     inc tried
                     if answer.revised.change <> 0 then
