@@ -1,4 +1,4 @@
-"""Compare source snapshots from the repository root on Linux x86-64."""
+"""Compare source snapshots and lexical streams from the repository root on Linux x86-64."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -55,6 +55,32 @@ def batches():
              b"v = 4 >> 1", b"call(1,,]\r\n\xff", b"\n" * 32769]
     cases.extend(str(i).encode() for i in range(257 - len(cases)))
     yield [(b"same", data) for data in cases]
+    # No earlier opener can hide a byte in these separate snapshots.
+    yield [(b"byte", bytes([b]) + b' "x' + bytes([b]) + b'" --' + bytes([b]))
+           for b in range(256)]
+    # Shared identities across snapshots and a forced index replacement
+    # after the first file. Revisit every spelling in reverse order.
+    words = [f"name_{i}".encode() for i in range(1500)]
+    yield [(b"grow", data) for data in (
+        b"Repeat repeat Repeat " + b" ".join(words),
+        b" ".join(reversed(words)) + b" repeat Repeat new_name",
+        b"Repeat new_name repeat name_0 name_1499",
+    )]
+    yield [(b"lex", data) for data in (
+        b"v = 4 >> 1 << 3 >>= <<= += -= *= /= %= &= |= ^= +%= -%= *%=",
+        b"& | ^ : := , . = == > >= [ ( < <= <> - -> -% % + +% ] ) / * *% ~ _ ! ... .. ..<",
+        b"addr alignof and any atom begin break continue dec defer do else elsif end "
+        b"escaping extern fail false fixed for from if import in inc inout loop match "
+        b"mut none not or ptr public return sink sizeof struct then true try type "
+        b"unchecked undo uninit when while zeroed End __ _9",
+        b"import a/701_dev/2b 701_dev 1__2 0b102 0x 0Xff 0o7 1u64 1..2 1. 1._5",
+        b"1_.5 1.5e+ 1.5f32 0x1.fp-2 0x1.f 1e10 0x1p-20 0x.1p0 1_e2 1e+2abc",
+        br'''"\xF" "\u{D800}" "\u{41}\q" '' 'ab' '\x41' '\u{110000}' ''',
+        b"'\xc3\xa9' '\xff' \"bad\\\r\n'open",
+        b'"""\n x\n  """ """"raw\n"""\n"""" """open',
+        b"--( --( x )-- )-- --- doc  \t\r\n-- line\t\n--(\xff\xfe\xe2\x80\xae",
+        b'--\xd8\x9c\xff\r"\xe2\x81\xa6\xe2\x81\xa7\\q"\n\xff@$abc',
+    )]
 
 
 def frame(group):

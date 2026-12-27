@@ -1,8 +1,8 @@
 """One-shot source translation of the trusted trial, not a sandbox."""
 import ast
 import re
-import sys
 import symtable
+import sys
 from pathlib import Path
 
 RUNTIME = '''
@@ -82,6 +82,7 @@ RESERVED = runtime_names(symtable.symtable(RUNTIME + PROBE, '<runtime>', 'exec')
 
 def local(name):
     # Helpers emitted directly in function bodies must remain callable.
+    # Local byte views may use 'bytes'. Array copies call copy_bytes.
     if name in RESERVED - {'bytes'}:
         raise ValueError(f'reserved bootstrap local {name}')
     return name
@@ -118,7 +119,8 @@ def expression(text):
                                  ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.FloorDiv,
                                  ast.BoolOp, ast.Or, ast.And, ast.Compare, ast.Eq,
                                  ast.NotEq, ast.Lt, ast.Gt, ast.LtE, ast.GtE,
-                                 ast.UnaryOp, ast.USub, ast.Subscript, ast.Call, ast.Attribute, ast.List)):
+                                 ast.UnaryOp, ast.USub, ast.Not, ast.Mod, ast.Subscript,
+                                 ast.Call, ast.Attribute, ast.List)):
             raise ValueError('expression')
     return ast.unparse(node)
 
@@ -239,6 +241,10 @@ def translate(root, arch):
                     prefix = 'if ' + expression(condition) + ': ' if condition else ''
                     emit(prefix + ('return ' + (result or 'None') if what == 'return'
                                    else f'raise Failure({what[5:]!r})'))
+                elif s == 'break':
+                    if 'while' not in blocks:
+                        raise ValueError('break outside loop')
+                    emit('break')
                 elif s.startswith(('inc ', 'dec ')):
                     emit(s[4:] + (' += 1' if s.startswith('inc') else ' -= 1'))
                 elif s.endswith(' else begin'):

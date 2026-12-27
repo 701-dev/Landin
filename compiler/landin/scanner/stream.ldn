@@ -1,0 +1,210 @@
+--  Offsets are half open. The source id and name ids survive reuse of
+--  the stream workspaces. Keep the source and spelling tables alive.
+import compiler/landin/sources
+import core/text/scanning
+
+public token: type = struct
+    kind: usize
+    first: usize
+    limit: usize
+    name: usize
+    base: usize
+    digits: usize
+    assignment: usize
+end token
+
+public space: type = struct
+    kind: usize
+    first: usize
+    limit: usize
+end space
+
+--  Extra evidence depends on kind. The two secondary offsets delimit
+--  the opener, or coincide at the missing decimal point. Detail holds
+--  the refused kind, initial byte, name id or import-path flag.
+public fault: type = struct
+    kind: usize
+    first: usize
+    limit: usize
+    secondary: usize
+    until: usize
+    detail: usize
+end fault
+
+public stream: type = struct
+    source: usize
+    tokens: usize
+    spaces: usize
+    faults: usize
+end stream
+
+public exhausted: atom
+
+make_token: (kind: usize, first: usize, limit: usize, assignment: usize) -> (item: token) =
+    item = (kind: kind, first: first, limit: limit, name: 0, base: decimal, digits: 0, assignment: assignment)
+end make_token
+
+keep: (spaces: []mut space, n: usize, kind: usize, first: usize, limit: usize) -> (after: usize) ! exhausted =
+    fail exhausted when n >= lenof spaces
+    part: space = (kind: kind, first: first, limit: limit)
+    spaces[n] = part
+    after = n + 1
+end keep
+
+note: (faults: []mut fault, n: usize, kind: usize, first: usize, limit: usize, secondary: usize, until: usize, detail: usize) -> (after: usize) ! exhausted =
+    fail exhausted when n >= lenof faults
+    issue: fault = (kind: kind, first: first, limit: limit, secondary: secondary, until: until, detail: detail)
+    faults[n] = issue
+    after = n + 1
+end note
+
+--  A line comment excludes trailing blanks. Leaving those for the
+--  ordinary blank scanner also preserves the following line end.
+comment: (data: []u8, first: usize, spaces: []mut space, ns: usize, faults: []mut fault, nf: usize) -> (after: usize) ! exhausted =
+    mut kind: usize = line_comment
+    mut depth: usize = 0
+    mut i: usize = first + 2
+    if ahead(data, first, "--(") then
+        kind = block_comment
+        depth = 1
+        inc i
+    elsif ahead(data, first, "---") then
+        kind = doc_comment
+    end if
+    after = nf
+    while i < lenof data do
+        if depth == 0 and newline(data[i]) then
+            break
+        end if
+        if depth > 0 and data[i] == 45 and i + 2 < lenof data and data[i + 1] == 45 and data[i + 2] == 40 then
+            inc depth
+            i = i + 3
+        elsif depth > 0 and data[i] == 41 and i + 2 < lenof data and data[i + 1] == 45 and data[i + 2] == 45 then
+            dec depth
+            i = i + 3
+            if depth == 0 then
+                break
+            end if
+        else
+            step: usize = scanning.width(data, i)
+            if step == 0 then
+                if after == nf then
+                    after = try note(faults, nf, invalid_comment_encoding, i, i + 1, 0, 0, 0)
+                end if
+                inc i
+            else
+                i = i + step
+            end if
+        end if
+    end while
+    if kind <> block_comment then
+        while blank(data[i - 1]) do
+            dec i
+        end while
+    end if
+    _ = try keep(spaces, ns, kind, first, i)
+    after = try bidi(data, first, i, faults, after)
+    if depth > 0 then
+        after = try note(faults, after, unterminated_block_comment, i - 1, i, first, first + 3, 0)
+    end if
+end comment
+
+unknown_end: (data: []u8, first: usize) -> (i: usize) =
+    i = first + 1
+    while i < lenof data do
+        b: u8 = data[i]
+        return when blank(b) or newline(b) or word_byte(b) or b == 34 or b == 39
+        next: token = sign(data, i)
+        return when next.kind <> unknown_bytes
+        inc i
+    end while
+end unknown_end
+
+--  Reuse caller storage per snapshot. Only the returned prefixes are
+--  published. On exhaustion retry with larger buffers. Interned names
+--  from a partial scan remain valid, so retrying reuses their ids.
+public scan: (source: sources.snapshot, names: scanning.table, tokens: []mut token, spaces: []mut space, faults: []mut fault) -> (result: stream) ! exhausted | scanning.full =
+    data: []u8 = source.text
+    mut i: usize = 0
+    mut nt: usize = 0
+    mut ns: usize = 0
+    mut nf: usize = 0
+    mut segment: bool = false
+    mut slash_expected: bool = false
+    while i < lenof data do
+        first: usize = i
+        b: u8 = data[i]
+        if blank(b) then
+            while i < lenof data and blank(data[i]) do
+                inc i
+            end while
+            ns = try keep(spaces, ns, blanks, first, i)
+        elsif newline(b) then
+            inc i
+            if b == 13 and i < lenof data and data[i] == 10 then
+                inc i
+            end if
+            ns = try keep(spaces, ns, line_end, first, i)
+        elsif ahead(data, i, "--") then
+            nf = try comment(data, first, spaces, ns, faults, nf)
+            i = spaces[ns].limit
+            inc ns
+        else
+            fail exhausted when nt >= lenof tokens
+            mut item: token = make_token(end_of_input, first, first, plain_assignment)
+            if b == 34 or b == 39 then
+                q: quotation = quoted(data, first)
+                item = make_token(q.kind, first, q.limit, plain_assignment)
+                nf = try validate(data, first, q, faults, nf)
+            elsif digit(b) then
+                num: numeric = numeral(data, first)
+                item = (kind: num.kind, first: first, limit: num.limit, name: 0, base: num.base, digits: num.digits, assignment: plain_assignment)
+                if num.kind == malformed_integer then
+                    mut path: usize = 0
+                    if segment then
+                        path = 1
+                    end if
+                    nf = try note(faults, nf, malformed_integer_run, first, num.limit, 0, 0, path)
+                elsif num.kind == malformed_float then
+                    nf = try note(faults, nf, malformed_float_literal_run, first, num.limit, num.point, num.point, 0)
+                end if
+            elsif word_byte(b) then
+                mut capitals: bool = false
+                while i < lenof data and word_byte(data[i]) do
+                    capitals = capitals or upper(data[i])
+                    inc i
+                end while
+                word: []u8 = data[first..<i]
+                mut kind: usize = keyword(word)
+                mut id: usize = 0
+                if b == 95 and i == first + 1 then
+                    kind = underscore
+                elsif kind == identifier then
+                    id = try scanning.intern(names, word)
+                    if capitals then
+                        nf = try note(faults, nf, capitalised_identifier, first, i, 0, 0, id)
+                    end if
+                end if
+                item = (kind: kind, first: first, limit: i, name: id, base: decimal, digits: 0, assignment: plain_assignment)
+            else
+                item = sign(data, first)
+                if item.kind == unknown_bytes then
+                    i = unknown_end(data, first)
+                    item = make_token(unknown_bytes, first, i, plain_assignment)
+                    nf = try note(faults, nf, unknown_byte_run, first, i, 0, 0, usize(b))
+                end if
+            end if
+            tokens[nt] = item
+            inc nt
+            i = item.limit
+            --  Only an import or a slash following an import segment
+            --  changes the interpretation of a bad integer.
+            next_segment: bool = item.kind == kw_import or (slash_expected and item.kind == slash)
+            slash_expected = segment and (item.kind == identifier or item.kind == integer_literal or item.kind == malformed_integer)
+            segment = next_segment
+        end if
+    end while
+    fail exhausted when nt >= lenof tokens
+    tokens[nt] = make_token(end_of_input, i, i, plain_assignment)
+    result = (source: source.id, tokens: nt + 1, spaces: ns, faults: nf)
+end scan
