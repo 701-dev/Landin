@@ -10382,7 +10382,7 @@ does neither.
 Each operation writes every line's address to the System Control Block's
 by-address register between two completion barriers, then issues ISB.
 
-On an M-profile target the module declares nothing, and a call
+Elsewhere on an M-profile target the module declares nothing, and a call
 says it is a cached profile's. A program that maintains no cache does not
 import it, and its image carries none of `core/cache`.
 

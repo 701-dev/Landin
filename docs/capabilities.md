@@ -164,7 +164,7 @@ stack, retaining BSS clearing and omitting ROM packaging.
 Firmware runs on the pinned QEMU
 [emulator](../environments/cortex-m/README.md), with synthetic devices
 served through its debugger stub.
-is a firmware target, `--target=rv32`, at `rv32imc` or
+RV32 is a firmware target, `--target=rv32`, at `rv32imc` or
 `rv32imac` with the ILP32 soft-float layout (D660). Its programs check,
 configure against a device description or the library's
 `platform/riscv/reference`, QEMU `sifive_e`'s map at the Cortex-M
@@ -217,7 +217,7 @@ checksum, the echo, the indicator, both interrupts, the atomics, a ring
 overrun, a FIFO overflow under the threshold with the timer still
 running, and the counters and cells over JTAG.
 
-is a fact of a description: a Cortex-M7's
+A float unit is a fact of a description: a Cortex-M7's
 `compiler.float_unit("fpv5-d16")`, which the STM32H753's has, builds
 hard-float at `armv7e-m` (D615). f32 and f64 arithmetic, negation,
 comparison and conversion are VFP instructions with no software helper,
@@ -230,7 +230,7 @@ order (D780). The convention's C half is measured against GCC on
 QEMU's `mps2-an500`. The whole runtime corpus also runs there, on a lane
 described in Landin source (D619).
 
-follows AAPCS32, `compiler.c_aapcs32`, at every level
+C on Cortex-M follows AAPCS32, `compiler.c_aapcs32`, at every level
 (D920): `layout(c)` records, C function types, `extern(c)` imports and
 `public extern(c)` definitions, in the base PCS without a float unit
 and in the VFP variant with one. `platform/c` gives ILP32 aliases with an
@@ -255,7 +255,7 @@ ILP32 `platform/c` aliases and unsigned plain `char`, archive linking via
 (D922), executed against freestanding C peers on QEMU `sifive_e` and
 `esp32c3` (`abi/rv32-c-peer` and the shared ABI fixtures).
 
-follows windowed ILP32 on ESP32 and ESP32-S3
+C on Xtensa follows windowed ILP32 on ESP32 and ESP32-S3
 (`compiler.c_xtensa_windowed_ilp32`, D903, D6321). It supports
 `layout(c)` records, fixed C function types, imports, exports and
 callbacks, with float values in integer carriers, ILP32 `platform/c`
@@ -263,7 +263,7 @@ aliases and unsigned plain `char`. Static C archives use `linker.library`.
 A variadic routine needs a fixed-arity C wrapper. `abi/xtensa-c-peer`
 exercises both directions with the pinned GCC drivers on Espressif QEMU.
 
-is a fact of a description too: a Cortex-M7's
+A cache is a fact of a description too: a Cortex-M7's
 `compiler.cache("armv7-m-l1", 32)` makes a cached profile, whose reset
 invalidates and enables the level 1 caches once memory is written and
 whose entry's return cleans and disables them, `compiler.feature.cache`
@@ -272,7 +272,7 @@ profile is the one admitted (D974); on QEMU's `mps2-an500`, which models
 no cache, a lane run shows the order of every cache register write and
 nothing of a cache (D977).
 
-are learnt from their CMSIS-SVD files: `refine svd` reads a
+Devices are learnt from their CMSIS-SVD files: `refine svd` reads a
 vendor's SVD, fetched by its hash, and a reviewed selection policy, and
 writes the register modules and the generated half of the device's
 description, its interrupts (D555-D559). It reads peripheral derivation,
@@ -294,7 +294,7 @@ Hazard3 cores have a description of their own (D706). The two ESP
 descriptions are RAM-only images with a stage that stops the watchdogs
 before reset (D707, D708).
 
-is a checking-only target, which no backend emits.
+Synthetic-32 is a checking-only target, which no backend emits.
 
 ### CPU feature levels
 
@@ -453,7 +453,7 @@ The README has [the commands in brief](../README.md#refine-in-brief),
   `--toolchain DRIVER` overrides the target's native compiler driver, and
   `--linker NAME` selects the native linker through that driver; `run`
   takes both too.
-Publishing outputs uses one
+Publishing outputs: generated artifacts use one
 loss-preserving publication group (D907): exclusive private staging beside
 each destination, verification before installation, and prior versions kept
 through verification of the whole group, including an ESP image or Darwin
