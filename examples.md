@@ -63,8 +63,7 @@ To print one line, make one call: `io.write_format(host, io.out(host),
 its count that way.
 
 A program that prints many lines, as this one does, gathers them in a
-buffered writer, which writes them in a few large writes. Three pieces do
-the work here:
+buffered writer that writes them in a few large writes:
 
 - `io.buffered_over` makes the writer over a buffer in `main`'s frame.
 - `io.format` takes the template and an inline list of the values, each
@@ -168,8 +167,8 @@ no import. In this program:
 
 A program's own atoms are worded the same way. Begin an atom's doc
 comment with its phrase, in a paragraph of its own, and
-`compiler.summary` gives it, with no `match` and whatever the set mixes.
-An atom with no doc comment gives its name.
+`compiler.summary` gives it whatever the failure set mixes, with no
+`match` to write. An atom with no doc comment gives its name.
 
 A real tool writes these lines to standard error, `io.err(host)`, and
 returns 1, as the next program does.
@@ -531,8 +530,8 @@ The distance between two places on the Earth's surface by the haversine
 formula, from [Rosetta Code](https://rosettacode.org/wiki/Haversine_formula),
 with `core/math`'s sine, cosine, arcsine and square root. Each of the four
 takes either float width, here `f64`, and gives the same result on every
-target, except which NaN a NaN result is. `{:.1}` writes each distance to a
-tenth of a kilometre.
+target, though a NaN result can be a different NaN on another. `{:.1}`
+writes each distance to a tenth of a kilometre.
 
 Fixture source: `compiler/tests/fixtures/runtime/example-great-circle-distance/main.ldn`.
 
@@ -833,9 +832,10 @@ STRASSE and Straße say the same: true
 Text that is not UTF-8, with `strings/encoding`. Each encoding is a value
 the program names, `encoding.windows_1252` or `japanese.shift_jis`, and
 a decoder appends the bytes' text to a `text.utf8_builder` over the
-caller's buffer. An encoder writes text in an encoding, here ISO-2022-JP with its
-escape sequences, and meets a scalar the encoding cannot hold by failing
-or by writing an HTML character reference, as the program chose.
+caller's buffer. An encoder writes text in an encoding, here ISO-2022-JP
+with its escape sequences, and meets a scalar the encoding cannot hold
+by failing or by writing an HTML character reference, as the program
+chose.
 
 Fixture source: `compiler/tests/fixtures/runtime/example-text-encodings/main.ldn`.
 
@@ -1704,8 +1704,8 @@ trumps: C
 
 ## Sensors
 
-The language's main ideas working together in one program. Two kinds of
-sensor conform to one concept [1230] [1240] and share one array as
+This program puts the language's main ideas to work together. Two kinds
+of sensor conform to one concept [1230] [1240] and share one array as
 `any sensor` values [1370], so each read is dispatched at runtime.
 
 - `poll` is generic over its allocator [1290] [1360]; `main` lends it an
@@ -2410,8 +2410,8 @@ waits for them, and then `count`, which each thread runs.
 
 - `thread.group_over` makes a group of up to four threads over a backing
   the program lends, and each thread's stack is cut from it. Its last
-  argument, `failure_type: failures`, names the set the threads can fail with. The host
-  is a capability, here `system.new()` [1660].
+  argument, `failure_type: failures`, names the set the threads can fail
+  with. The host is a capability, here `system.new()` [1660].
 - `thread.admit(group, count, work)` starts a thread running `count`. The
   threads are started only as a group that the caller joins, as fibres
   are [1675].
@@ -3239,8 +3239,6 @@ The program refuses to run this demonstration if `listing-scratch` already
 exists, and leaves that directory untouched. Once it creates the directory,
 an `undo` attempts cleanup if setup or listing fails, and reports any
 cleanup failure with the directory to remove.
-
-In the code:
 
 - `DIRECTORY` is an optional positional argument, which `core/args` reads
   as [the line count](#counting-lines-in-a-named-file) reads its file's;
@@ -5462,9 +5460,9 @@ computes the digits of pi one at a time with Gibbons' unbounded spigot
 and prints them ten to a line. The numbers grow past any machine integer,
 so it computes with `core/big`'s integers rather than GMP, adding and
 taking off a product by one limb in one pass as GMP's program does. Every
-step writes into an integer the loop keeps, so the loop takes memory from the
-heap only while its numbers grow. The correctness input is 30 and the
-performance input 10,000.
+step writes into an integer the loop keeps, so the loop takes memory
+from the heap only while its numbers grow. The correctness input is 30
+and the performance input 10,000.
 
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-pidigits/main.ldn`.
 
@@ -5646,11 +5644,13 @@ breaks with the pattern `>.*\n|\n`. It counts the matches of nine variant
 patterns, each an eight-letter DNA string and its reverse complement, then
 applies five IUB-code replacements one after another. It prints each
 variant with its count, and then the lengths of the input, the cleaned
-sequence and the replaced one. The patterns are matched with `strings/regex`,
-which compiles a pattern at run time and matches in linear time.
+sequence and the replaced one. The patterns are matched with
+`strings/regex`, which compiles a pattern at run time and matches in
+linear time.
 
-The correctness input is FASTA's output for 1000, the file reverse-complement
-reads, and the performance input is FASTA's output for 5,000,000:
+The correctness input is FASTA's output for 1000, the file
+reverse-complement reads, and the performance input is FASTA's output
+for 5,000,000:
 
 ```sh
 ./fasta 5000000 | ./regex-redux
@@ -6280,14 +6280,13 @@ end main
 
 [spectral-norm](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/spectralnorm.html)
 estimates the largest singular value of an infinite matrix whose entries
-are a formula of their row and column, from its first N rows and
+are a formula of their row and column, from the first N rows and
 columns. Each of ten rounds multiplies a vector by the matrix and then
 by its transpose twice, from `u` to `v` and from `v` back to `u`: the
 power method, twenty such paired products in all. It prints the norm to
-nine places. The
-vectors are `core/vec` lists of `f64`, taken from the heap once and
-lent to each product as slices. The correctness input is 100 and the
-performance input 5,500.
+nine places. The vectors are `core/vec` lists of `f64`, taken from the
+heap once and lent to each product as slices. The correctness input is
+100 and the performance input 5,500.
 
 Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-spectral-norm/main.ldn`.
 

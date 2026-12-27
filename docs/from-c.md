@@ -8,13 +8,14 @@ The page assumes that you write C and have read
 [The tour](../tour.md) teaches the language itself.
 
 A C programmer reaches for the same few things first: `main` and `exit`,
-`printf`, `malloc`, `errno`, strings, a header and a `#define`. The lookup
-gives the Landin form of each. Every entry shows the C form, then the
-Landin form, and gives the reason where Landin differs on purpose.
+`printf`, `malloc`, `errno`, strings, a header and a `#define`. Every
+entry shows the C form, then the Landin form, and gives the reason where
+Landin differs on purpose.
 
 The lookup is ordered by how soon you are likely to need each entry:
-[what nearly every program reaches for first](#the-first-things-you-reach-for),
-then [everyday C](#everyday-c), then the habits that stand
+[what nearly every program reaches
+for first](#the-first-things-you-reach-for), then
+[everyday C](#everyday-c), then the habits that stand
 [close to the machine](#close-to-the-machine).
 
 The page says plainly where Landin has no answer yet. The entry then says
@@ -430,9 +431,10 @@ here are the nearest analogies, not exact equivalents: `{:5}` is like
 `%5u`, `{:<10}` like `%-10s`, `{:05}` like `%05d`, `{:x}` like `%x`,
 `{:#x}` like `%#x`, `{:.2}` like `%.2f` and `{:.3e}` like `%.3e`. A width
 counts Unicode scalar values. A positive exponent omits C's plus sign,
-as in `e23`; a negative one keeps the minus, as in `e-324`. A fixed number of decimals is the exact value rounded once, as
-`printf("%.2f")` writes it. A placeholder has no named or positional
-argument, and takes no width or precision from an argument:
+as in `e23`; a negative one keeps the minus, as in `e-324`. A fixed
+number of decimals is the exact value rounded once, as `printf("%.2f")`
+writes it. A placeholder has no named or positional argument, and takes
+no width or precision from an argument:
 
 ```landin
 import core/io
@@ -551,9 +553,10 @@ set: `errno` on POSIX systems, a Preview 1 errno number on WASI, and the
 Win32 or Winsock last-error code on Windows. Zero means that the last
 call reported no errno. `platform/posix` names every errno as an atom.
 
-For a person, `compiler.summary(problem)` turns a failure into a short
-phrase, the one its atom's doc comment begins with: it is Landin's
-`strerror`. It needs no import, and it words a program's own atoms too.
+`compiler.summary(problem)` turns a failure into a short phrase for a
+person reading it, the one its atom's doc comment begins with: it is
+Landin's `strerror`. It needs no import, and it words a program's own
+atoms too.
 
 ### `char *` strings
 
@@ -574,9 +577,9 @@ end spaces_in
 ```
 
 Text is a view with its length, never a pointer to a NUL. Use `utf8` for
-validated text, `[]u8` for bytes, and `cstring` only for C [0260] [0600]. A
-literal still ends in a NUL that nobody counts, so it passes to C for
-nothing.
+validated text, `[]u8` for bytes, and `cstring` only for C [0260] [0600].
+A literal still ends in a NUL that its length does not count, so passing
+one to C costs nothing.
 
 Traversing `utf8` gives each Unicode scalar value as a `u32`, which is what
 `' '` is [0250]. What a reader sees as one character may span several of
@@ -672,8 +675,8 @@ of its files see each other. A file named `*_test.ldn` joins only under
 nothing [1500]. `public` is what another module may name [1410].
 
 A plain `import core/text` binds `text`, and its members are named through
-it, `text.os_string_over`. `as` renames it [1430]; a module is always imported
-whole [1440].
+it, `text.os_string_over`. `as` renames it [1430]; a module is always
+imported whole [1440].
 
 A compilation never reads a C header. `refine bindings` asks Clang for one
 and writes Landin declarations from it [1580].
@@ -1001,8 +1004,8 @@ end copy_first_block
 
 A `defer` runs when its block is left, by falling through, returning or
 failing. Several run in reverse order, and each runs only after control
-has reached it [1100]. The ladder of labels falls out of that order: the first
-failure closes nothing and the second closes one [1200].
+has reached it [1100]. The ladder of labels falls out of that order:
+the first failure closes nothing and the second closes one [1200].
 
 `undo` runs only when the block fails [1110]. A trap is a stop and runs
 neither.
@@ -1163,9 +1166,8 @@ compiler.assert(sizeof header == 8 and offsetof header.id == 4)
 
 The condition is a closed fold over literals, the compiler's facts, the
 program's options, and the sizes, alignments and field offsets of types
-[1510]. An assertion that
-measures a declared type is checked once the type is laid out for the
-selected target; it runs no code.
+[1510]. An assertion that measures a declared type is checked once the
+type is laid out for the selected target; it runs no code.
 
 A `fixed if` condition measures scalar types only, because the arms it
 selects may declare the type.
@@ -1325,9 +1327,9 @@ end entry_at
 ```
 
 Everyday Landin indexes a slice, which carries its length and is checked
-by default [0570]. A pointer has no arithmetic. Compute the address as an integer and
-convert it back [0470]. The result borrows nothing, so no lifetime check
-follows it.
+by default [0570]. A pointer has no arithmetic. Compute the address as
+an integer and convert it back [0470]. The result borrows nothing, so no
+lifetime check follows it.
 
 A pointer offset that keeps its base's origin is not yet supported;
 [What has no answer yet](#what-has-no-answer-yet) lists it.

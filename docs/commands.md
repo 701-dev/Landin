@@ -236,17 +236,17 @@ Commit it: `refine build` and `refine test` read it and never fetch. No
 lock is written for a project that has never needed a remote package;
 one that drops its last keeps its lock with no `fetched` line.
 
-Which version is chosen (D6390): of the tags of one major version that the
-project's packages need, the highest, as Go's minimal version selection
-chooses, and a version already in the lock while it still serves every
-need. `refine fetch --update` locks instead the newest release, not a
-pre-release, of each major version needed. Two major versions of one
-package, a tag and a commit, two commits, or two locations of one
-`owner/name` are refused with L0703: a program holds one version of each
-package [1470]. An `instead` line in the project's own package settles
-such a refusal, or tries a fork, by standing a checkout or another
-location in for a remote package everywhere it is needed (D6396); a fork
-still declares the replaced package's name.
+The version chosen (D6390) is the highest of the tags of one major
+version that the project's packages need, as Go's minimal version
+selection chooses, and a version already in the lock is kept while it
+still serves every need. `refine fetch --update` locks instead the
+newest release, not a pre-release, of each major version needed. Two
+major versions of one package, a tag and a commit, two commits, or two
+locations of one `owner/name` are refused with L0703: a program holds one
+version of each package [1470]. An `instead` line in the project's own
+package settles such a refusal, or tries a fork, by standing a checkout
+or another location in for a remote package everywhere it is needed
+(D6396); a fork still declares the replaced package's name.
 
 The tree's SHA-256 is that of one line per file, `HEX  PATH`, each
 file's own SHA-256 and its path below the package, in byte order (D6392).

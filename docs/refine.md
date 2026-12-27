@@ -196,8 +196,8 @@ refine check [options] source.ldn ...
 
 Checks the program as a compilation would, through the front end, lowering
 and IR verification, and writes nothing. It prints nothing when the program
-is accepted without a warning, and exits 0. A rejected program exits 1, with every diagnostic
-on standard error.
+is accepted without a warning, and exits 0. A rejected program exits 1,
+with every diagnostic on standard error.
 
 A check reads the body of every routine the program can reach and of every
 routine of its entry module. A library module checked on its own, a
@@ -442,8 +442,9 @@ printf '.landin/\n' >> .gitignore
 | write its documentation | `refine doc` | [Document a project](#document-a-project) |
 
 [What the editor checks](#what-the-editor-checks) says where an editor's
-report differs from these commands', and [The project files](#the-project-files)
-is the reference for `landin.package`, `landin.lock` and `vendor/`.
+report differs from these commands', and
+[The project files](#the-project-files) is the reference for
+`landin.package`, `landin.lock` and `vendor/`.
 [Exit status](#exit-status) and [Environment](#environment) list what
 each command's status means and the variables `refine` reads.
 
@@ -516,7 +517,8 @@ package's own directory as `checked OWNER/NAME`. A program that failed to
 compile is not printed.
 
 `refine run` reads no manifest: it compiles the files or directory it is
-given, as under [Checking, compiling and running](#checking-compiling-and-running).
+given, as under
+[Checking, compiling and running](#checking-compiling-and-running).
 To run a project's program, build it and run it by its path, as above.
 
 | option | effect |
@@ -534,9 +536,10 @@ Every package of the project is given to the compiler as
 those, so a local checkout can stand in for a package the manifest needs.
 
 Settings come from the package's `option` lines, then the profile, then
-the command line, each replacing the one before; [The manifest](#the-manifest)
-describes options and profiles. `build` takes the compiling options listed
-under [Options for compiling](#options-for-compiling), except the report
+the command line, each replacing the one before;
+[The manifest](#the-manifest) describes options and profiles. `build`
+takes the compiling options listed under
+[Options for compiling](#options-for-compiling), except the report
 options and `-o`.
 
 `build` reads remote packages from `landin.lock` and never fetches; see
@@ -573,8 +576,9 @@ refuses it, since it supplies its own entry. Give `test` a profile without
 `entry`, or `--target` alone.
 
 The test program is built in a new directory only you can enter, under
-[`TMPDIR`](#environment) or `/tmp`, and removed afterwards. `refine test` writes nothing
-else. Its exit statuses are listed under [Exit status](#exit-status).
+[`TMPDIR`](#environment) or `/tmp`, and removed afterwards. `refine test`
+writes nothing else. Its exit statuses are listed under
+[Exit status](#exit-status).
 
 #### Writing tests
 
@@ -791,20 +795,19 @@ import of another package of the project that the importing package
 does not need is a phantom import, refused with L0704: add a `needs`
 line for it to the importing package's manifest.
 
-**Changing a version.** Run `refine add` again with the version you want:
-it changes the existing `needs` line and says so. The lock keeps a
-version it already holds while that version still serves every `needs`
-line. So asking for a lower release of the same major leaves the higher
-one locked, and `refine tree` shows it as `(locked VERSION)`. A commit
-stays as written. For a package an `instead` line replaces with another
+To change a version, run `refine add` again with the version you want: it
+changes the existing `needs` line and says so. The lock keeps a version
+it already holds while that version still serves every `needs` line. So
+asking for a lower release of the same major leaves the higher one
+locked, and `refine tree` shows it as `(locked VERSION)`. A commit stays
+as written. For a package an `instead` line replaces with another
 location, that location's version is the one compared; one a local
-checkout replaces is not locked. To lock the newest release,
-not a pre-release, of each major version needed, run `refine fetch
---update`; a pre-release asked for stays when no release of its major is
-higher.
+checkout replaces is not locked. To lock the newest release, not a
+pre-release, of each major version needed, run `refine fetch --update`; a
+pre-release asked for stays when no release of its major is higher.
 
-**Dropping a package.** There is no `refine remove`: delete the `needs`
-line and run `refine fetch`.
+Dropping a package needs no command of its own: there is no `refine
+remove`, so delete the `needs` line and run `refine fetch`.
 
 ### Fetch remote packages
 
@@ -836,9 +839,9 @@ refine fetch --check      # in CI: is the lock up to date?
 
 #### Which version is locked
 
-Of the release tags of one major version that
-the project's packages need, the highest, and a version already in the
-lock while it still serves every need. Two major versions of one package,
+The lock takes the highest of the release tags of one major version that
+the project's packages need, and keeps a version it already holds while
+that version still serves every need. Two major versions of one package,
 a tag and a commit, two commits, or two locations of one `owner/name` are
 refused with L0703, because a program holds one version of each package.
 An [`instead` line](#the-manifest) in the project's own manifest settles
@@ -1078,9 +1081,10 @@ An editor's diagnostics come from [`refine lsp`](#refine-lsp), which reads
 no `landin.package`. Given roots, it checks a saved file with the other
 files of its directory, under the roots the editor gives it, its
 workspace folders or root directory, and the library; without them, or
-for a buffer with no file, it checks the file alone with the library; [What the language server
-answers](server.md) says how it finds them. In a project, `refine build`,
-`test` and `doc` read the manifests first. So the two differ:
+for a buffer with no file, it checks the file alone with the library;
+[What the language server answers](server.md) says how it finds them. In
+a project, `refine build`, `test` and `doc` read the manifests first. So
+the two differ:
 
 | | `refine build`, `test`, `doc` | the editor |
 | --- | --- | --- |
@@ -1183,7 +1187,8 @@ A needed package's modules are documented with their own option defaults.
 A file is at most 64 KiB, a line 1,024 bytes, a word 255 bytes and a
 statement 16 words; outside comments it is ASCII. A line out of form is
 refused with L0702 at the word that is wrong. The reference form of the
-manifest is in [Writing a command for refine](commands.md#the-project-manifest).
+manifest is in
+[Writing a command for refine](commands.md#the-project-manifest).
 
 #### The lock
 
@@ -1257,8 +1262,9 @@ $ refine check --diagnostics=json nosuch.ldn
 suggested fix. `short` is one line a diagnostic. `json` is one JSON object
 a line, with a `schema` version, labels, notes and fixes; lines and byte
 columns count from 1. Read it from standard error, as `2>report.jsonl`
-does. [What each diagnostic means](diagnostics.md#migrating-diagnostic-consumers)
-describes the schema's versions.
+does. [What each diagnostic
+means](diagnostics.md#migrating-diagnostic-consumers) describes the
+schema's versions.
 
 ### Warnings
 
@@ -1316,9 +1322,9 @@ $ refine explain '[1760]'
 
 Citations are read from `citations.txt`, installed with the library.
 Quote `[NNNN]` in a shell, which may otherwise read the brackets as a
-pattern. A code
-with a prefix other than `L` is passed to the contributed command that
-claims that prefix; see [Contributed commands](#contributed-commands).
+pattern. A code with a prefix other than `L` is passed to the contributed
+command that claims that prefix; see
+[Contributed commands](#contributed-commands).
 
 ## Targets, levels and firmware
 
@@ -1352,8 +1358,9 @@ format it can give; every target also accepts `--debug=none`, the
 default. A firmware target also names its cores, each under its own
 level. `synthetic-32` is for checking only and builds nothing. `--json`
 gives the same as JSON, with each target's default level, the features
-of each level and whether the target can emit code. [Target contracts](targets.md) opens with a table of the
-targets that leads to each family's page.
+of each level and whether the target can emit code.
+[Target contracts](targets.md) opens with a table of the targets that
+leads to each family's page.
 
 | option | effect |
 | --- | --- |
@@ -1373,9 +1380,9 @@ writes one line naming the missing feature, and exits 127. Build with
 Three targets build WebAssembly. The compiler writes the module itself,
 so a build takes no assembly inputs and none of `--emit=asm`,
 `--keep-asm`, `--toolchain` or `--linker`, which the compiler refuses;
-`--debug` takes only `none`. A module exports its entry only when the designated entry module
-has [1970]'s `public main: () -> (code: i32) =`, which declares no
-failures; a `main` in an imported module does not count:
+`--debug` takes only `none`. A module exports its entry only when the
+designated entry module has [1970]'s `public main: () -> (code: i32) =`,
+which declares no failures; a `main` in an imported module does not count:
 
 | target | the module | what its host gives it | run it with |
 | --- | --- | --- | --- |
@@ -1387,7 +1394,8 @@ For a freestanding WebAssembly module, run
 `refine compile --target=wasm32 main.ldn -o program.wasm`.
 Instantiate without imports and call the exported `landin_main()` for
 the status; plain `wasmtime program.wasm` instantiates the module and
-calls no export. See [the module contract](../spec-targets.md#freestanding-webassembly).
+calls no export. See
+[the module contract](../spec-targets.md#freestanding-webassembly).
 
 For a WASI Preview 1 command, run
 `refine compile --target=wasm32-wasi main.ldn -o program.wasm`, then
@@ -1416,11 +1424,11 @@ console.log(status, new TextDecoder().decode(output))
 
 Serve the page over HTTPS or loopback with
 `Cross-Origin-Opener-Policy: same-origin` and
-`Cross-Origin-Embedder-Policy: require-corp`. The bridge uses module Workers,
-shared memory and Wasm atomics. A module that imports an operation that
-may suspend, a blocking `read`, `delay`, `start`, `join` or a fibre's
-switch, needs JavaScript Promise Integration (JSPI), even if no call
-suspends. Node can run the same bridge with worker threads.
+`Cross-Origin-Embedder-Policy: require-corp`. The bridge uses module
+Workers, shared memory and Wasm atomics. A module that imports an
+operation that may suspend, a blocking `read`, `delay`, `start`, `join`
+or a fibre's switch, needs JavaScript Promise Integration (JSPI), even if
+no call suspends. Node can run the same bridge with worker threads.
 On Node 24, pass `--experimental-wasm-jspi`.
 
 The input can be a `Uint8Array` or a promise for one, such as a pending
@@ -1428,7 +1436,8 @@ response. A read waits for the bytes, then sees EOF once they run out.
 A rejected promise reports an I/O failure. The bridge collects standard
 output and delivers standard error to the optional `onStderr` callback.
 It grants no filesystem or network access. A fatal failure rejects the
-promise and ends the Workers. See [the two stack limits](../spec-targets.md#browser-execution).
+promise and ends the Workers. See
+[the two stack limits](../spec-targets.md#browser-execution).
 
 ### Firmware
 
@@ -1462,8 +1471,9 @@ Xtensa it uses the ESP toolchain's `xtensa-esp32-elf-gcc` at
 family's page runs a first program under QEMU and says how to package it
 for a board: [Cortex-M](target-cortex-m.md),
 [RV32](target-rv32.md) and [Xtensa](target-xtensa.md).
-[Loading an image onto your own board](targets.md#loading-an-image-onto-your-own-board)
-gives the route for every chip.
+[Loading an image onto your own
+board](targets.md#loading-an-image-onto-your-own-board) gives the route
+for every chip.
 
 ## Editors and debuggers
 
@@ -1514,8 +1524,9 @@ shown from the installed library without a source mapping.
 
 Compile with `--panic-map` too, and a stop in `panic_handler` is shown as
 an exception at its source line and column, such as `panic: overflow at
-main.ldn:36:5`. [Debugging from an editor](targets.md#debugging-from-an-editor)
-covers Windows and remote debugging.
+main.ldn:36:5`.
+[Debugging from an editor](targets.md#debugging-from-an-editor) covers
+Windows and remote debugging.
 
 ### refine site
 

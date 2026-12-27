@@ -1,12 +1,13 @@
 # What `refine lsp` answers
 
 `refine lsp` is a language server: an editor starts it, talks to it over
-standard input and output, and gets back what `refine` would say about the
-program a file belongs to, as the editor's own diagnostics, navigation, hover
-text, formatting and quick fixes. The packages under `highlight/` start it,
-as [In an editor](#in-an-editor) says. It runs the compiler's own stages,
-the same loader and the same checks, so what an editor shows is what a
-build reports, except where this page says otherwise.
+standard input and output, and gets back what `refine` would say about
+the program a file belongs to, as the editor's own diagnostics,
+navigation, hover text, formatting and quick fixes. The packages under
+`highlight/` start it, as [In an editor](#in-an-editor) says. It runs the
+compiler's own stages, the same loader and the same checks, so what an
+editor shows is what a build reports, except where this page says
+otherwise.
 
 `refine lsp --stdio` is the same: an editor's language client often adds
 `--stdio`, and the server accepts it. `refine lsp --help` prints its help.
@@ -17,10 +18,10 @@ paragraph of `tour.md` or `spec.md`; `refine explain D253` prints either.
 
 ## Where a file belongs
 
-A module is a directory [1410], so a file is analysed with every other `.ldn`
-file in its own directory, as the entry module, and its imports are found
-under the server's roots [1420] in order. The roots are, in this order of
-preference:
+A module is a directory [1410], so a file is analysed with every other
+`.ldn` file in its own directory, as the entry module, and its imports
+are found under the server's roots [1420] in order. The roots are, in
+this order of preference:
 
 | given | roots |
 |---|---|
@@ -33,8 +34,9 @@ both forms name the same root.
 
 The library the server ships with, `core`, `numeric`, `hosted` and
 `platform`, follows those roots, found beside the executable as `refine`
-finds it, and imports of those four namespaces resolve from it alone. So an editor needs no root for
-the library, and a file analysed alone still reaches it. For this repository
+finds it, and imports of those four namespaces resolve from it alone. So
+an editor needs no root for the library, and a file analysed alone still
+reaches it. For this repository
 the root is the checkout, which is how the examples are checked:
 `refine check --root=. examples/derived_hosted`.
 
@@ -47,10 +49,11 @@ modules that read it, and reports about it carry the URI the editor opened.
 A buffer in a directory that is not on disk yet is the first source of a
 new module, analysed as that module and found by an import of it (D1070).
 A buffer with no file at all, such as an editor's untitled one, is
-analysed alone, as `refine check FILE` would analyse it, with only the library to
-import from, and so is every file when there are no roots. `fixture.meta` means nothing to the server: a fixture
-directory is analysed as the module its files make, which is not always what
-the test program compiles.
+analysed alone, as `refine check FILE` would analyse it, with only the
+library to import from, and so is every file when there are no roots.
+`fixture.meta` means nothing to the server: a fixture directory is
+analysed as the module its files make, which is not always what the test
+program compiles.
 
 Build settings choose what `--target=`, `--level=`, `--option=` and
 `--firmware-entry=` choose:
@@ -63,20 +66,21 @@ Build settings choose what `--target=`, `--level=`, `--option=` and
 ```
 
 `target` is any name `--target=` takes: `linux-x86-64`, `linux-arm64`,
-`darwin-arm64`, `freebsd-x86-64`, `freebsd-arm64`, `linux-rv64`, `cortex-m0`,
-`rv32`, `synthetic-32`, `xtensa`, `windows-x86-64`, `windows-arm64`, `wasm32`,
-`wasm32-wasi` or `wasm32-browser`. Both read one mapping, and both default
-to the compiler's own host (D257); `refine targets` lists the names and each
-target's CPU feature levels. A server built for a host no
-target describes checks for `synthetic-32` and says, through
-`window/showMessage`, that a target has to be named.
+`darwin-arm64`, `freebsd-x86-64`, `freebsd-arm64`, `linux-rv64`,
+`cortex-m0`, `rv32`, `synthetic-32`, `xtensa`, `windows-x86-64`,
+`windows-arm64`, `wasm32`, `wasm32-wasi` or `wasm32-browser`. Both read
+one mapping, and both default to the compiler's own host (D257);
+`refine targets` lists the names and each target's CPU feature levels. A
+server built for a host no target describes checks for `synthetic-32`
+and says, through `window/showMessage`, that a target has to be named.
 `level` is a CPU feature level of that target's family, read after it as
-`refine` reads it, and the target's default when absent. An
-option is named in lowercase letters, digits and underscores, and its value
-is a string. For example, `option enabled: bool = true` can be
-overridden with `"options": {"enabled": "false"}`. A name or value of
-another shape is reported once, through
-`window/showMessage`, and the rest are used.
+`refine` reads it, and the target's default when absent. An option is
+named in lowercase letters, digits and underscores, and its value is a
+string. For example, `option enabled: bool = true` can be overridden
+with `"options": {"enabled": "false"}`. A name or value of another shape
+is reported once, through `window/showMessage`, and the rest are used.
+When several settings are refused, each error appears on its own line in
+that one notification.
 
 The setting is the session's, and it reaches every module the editor opens
 (D1068). A module whose reached sources declare the option is checked with
@@ -88,27 +92,25 @@ says so once in a session for each option, through `window/logMessage`,
 which an editor keeps in its log: a misspelt name is found there.
 
 `firmwareEntry` is a nonempty routine name for a firmware target:
-`cortex-m0`, `rv32` or `xtensa`. When selected,
-analysis checks the same entry shape as a firmware build and publishes
-`L0502` at an invalid candidate, or at the first entry-module source if it
-is missing. With no selection, analysis makes no firmware entry claim.
+`cortex-m0`, `rv32` or `xtensa`. When selected, analysis checks the same
+entry shape as a firmware build and publishes `L0502` at an invalid
+candidate, or at the first entry-module source if it is missing. With no
+selection, analysis makes no firmware entry claim.
 A device description's profile applies on every firmware target:
 `cortex-m0`, `rv32` and `xtensa`. There a module is checked with the
-profile of the description it imports (D543), as `refine` checks it: a handler at a slot
-that description reserves is L0347 naming the device, a description's own
-refusals are published at its directives, and with no description the
-library's constrained reference applies. A description the module imports
-is published as any imported module is; the reference, which the loader
-adds and no import names, is published only when something in it is
-refused. The scripted session
+profile of the description it imports (D543), as `refine` checks it: a
+handler at a slot that description reserves is L0347 naming the device,
+a description's own refusals are published at its directives, and with
+no description the library's constrained reference applies. A
+description the module imports is published as any imported module is;
+the reference, which the loader adds and no import names, is published
+only when something in it is refused. The scripted session
 `firmware-description` holds the server to it.
-Nor does it check the link. L0500, a static Linux link's refusal of a C
-library or of a C symbol nothing defines, depends on a build's `--link`,
-which the server is not given, so `refine check` reports it and the server
-does not.
 
-When several settings are refused, each error appears on its own line
-in that one notification.
+The server does not check the link. L0500, a static Linux link's refusal
+of a C library or of a C symbol nothing defines, depends on a build's
+`--link`, which the server is not given, so `refine check` reports it
+and the server does not.
 
 ## What it answers
 
@@ -129,9 +131,9 @@ warning is a warning, and an error an error. The server reports the
 catalogue's recommended warnings. Compilation warning controls are refused
 at server startup; they do not configure an editor session. An advisory
 without a safe edit has no code action. A report with no place in any
-source, such as a source that cannot be read, goes to `window/showMessage` when
-a module's report first holds it, and is not shown again while each later
-report of that module still does. In a program
+source, such as a source that cannot be read, goes to
+`window/showMessage` when a module's report first holds it, and is not
+shown again while each later report of that module still does. In a program
 that prepares a stack and selects a panic handler, the server emits the
 program's code in memory at `none`, as `refine check` does, and reports the
 L0508 a build at that profile would (D572); a handler that fits at `none`
@@ -171,45 +173,47 @@ of a value after the `else` of a call that returns none, which the session
 A repair of a line that does not parse is likely, however few were found,
 except for removing one copy of a token written twice in a row (D261) that
 is not a bracket (D1075).
-The edits are the ones `refine`'s report carries, and one fix may change more
-than one file.
+The edits are the ones `refine`'s report carries, and one fix may change
+more than one file.
 
-Formatting ignores the editor's tab size and indentation preference: there is
-one layout, D252's. A source that does not parse is not formatted, and the
-answer is null; diagnostics report why when the server checks the changed
-module.
+Formatting ignores the editor's tab size and indentation preference:
+there is one layout, D252's. A source that does not parse is not
+formatted, and the answer is null; diagnostics report why when the server
+checks the changed module.
 
-Definitions and hover answer from the names and types the module was checked
-with. A definition is the declared name itself, wherever it is written, and a
-name with no declaration in source, such as a predeclared type, a keyword
-or a literal, has none. Hover shows a routine, type or atom as its first line is
-written, and any other name with its type as the checker's reports spell it,
-then its doc comment: the run of `---` lines directly above a declaration
-that begins its line [2000]. Over an expression, hover shows its type. A
-type is spelled as the hovered source would write it: another module's type
-by the name its import gives, `shapes.point`, and a private type by its
-public alias, the way a refusal in that source spells them. A
-field a selection names, `corner.x` or the `y` of `offsetof pair.y`, or a
-conformance's `through` names, has its definition at the field in its
-struct's body, and where the selection has no
-value of its own, as in a measurement, hover shows the field as that body
-declares it. Inside a routine body that does not parse, both answer nothing.
+Definitions and hover answer from the names and types the module was
+checked with. A definition is the declared name itself, wherever it is
+written, and a name with no declaration in source, such as a predeclared
+type, a keyword or a literal, has none. Hover shows a routine, type or
+atom as its first line is written, and any other name with its type as
+the checker's reports spell it, then its doc comment: the run of `---`
+lines directly above a declaration that begins its line [2000]. Over an
+expression, hover shows its type. A type is spelled as the hovered source
+would write it: another module's type by the name its import gives,
+`shapes.point`, and a private type by its public alias, the way a refusal
+in that source spells them. A field a selection names, `corner.x` or the
+`y` of `offsetof pair.y`, or a conformance's `through` names, has its
+definition at the field in its struct's body, and where the selection has
+no value of its own, as in a measurement, hover shows the field as that
+body declares it. Inside a routine body that does not parse, both answer
+nothing.
 
-When the only resolution errors are unresolved names, the server keeps the
-bindings of other names and checks for hover types. Definition and hover still
-answer in unaffected code. The unresolved name has no definition or type, and
-diagnostics remain the same as a build's resolution diagnostics; any type
-errors found during this extra editor check are not published until the names
-are resolved. A call whose callee is one of those names has no error set for
-the check to infer from, so a routine that recovers from such a call, one
-declared `! ...` included, keeps the build's diagnostics rather than an
-inference the check cannot finish; the session `unresolved-recovered-call`
-holds the server to this.
+When the only resolution errors are unresolved names, the server keeps
+the bindings of other names and checks for hover types. Definition and
+hover still answer in unaffected code. The unresolved name has no
+definition or type, and diagnostics remain the same as a build's
+resolution diagnostics; any type errors found during this extra editor
+check are not published until the names are resolved. A call whose callee
+is one of those names has no error set for the check to infer from, so a
+routine that recovers from such a call, one declared `! ...` included,
+keeps the build's diagnostics rather than an inference the check cannot
+finish; the session `unresolved-recovered-call` holds the server to this.
 
-Anything else is refused as the protocol says: a request the server does not
-offer with MethodNotFound, one before `initialize` with ServerNotInitialized,
-and one after `shutdown` with InvalidRequest. The server answers each request
-before reading the next message, so it ignores `$/cancelRequest` notifications;
+Anything else is refused as the protocol says: a request the server does
+not offer with MethodNotFound, one before `initialize` with
+ServerNotInitialized, and one after `shutdown` with InvalidRequest. The
+server answers each request before reading the next message, so it
+ignores `$/cancelRequest` notifications;
 a late cancellation cannot affect a later request that reuses the ID. A
 notification the server does not know is ignored. A defect of the compiler
 met while a request is answered is the request's InternalError, and one met
@@ -229,19 +233,19 @@ it.
 
 ## Past a syntax error
 
-`refine` stops after the parse when a source does not parse. The server does
-too, with one exception, D253's: when every syntax error lies inside an
-eligible module routine body, the server checks the rest of the module using
-stand-ins for those bodies. The routine's name and signature must have parsed.
-Its body is ineligible if it belongs to a generic or a routine with an
-inferred error set, is not closed by the `end` the parser matched, contains a
-line beginning in column one, or is too short to hold the stand-in. While an
-eligible body is half written, a type error in the routine below it is still
-reported, and hover and definitions work everywhere else. Nothing is reported
-inside the broken body except its own syntax errors, and no warning is given
-until it parses. Any error outside an eligible body, such as one in a
-signature, a type or a binding, leaves the module reported exactly as `refine`
-reports it.
+`refine` stops after the parse when a source does not parse. The server
+does too, with one exception, D253's: when every syntax error lies inside
+an eligible module routine body, the server checks the rest of the module
+using stand-ins for those bodies. The routine's name and signature must
+have parsed. Its body is ineligible if it belongs to a generic or a
+routine with an inferred error set, is not closed by the `end` the parser
+matched, contains a line beginning in column one, or is too short to hold
+the stand-in. While an eligible body is half written, a type error in the
+routine below it is still reported, and hover and definitions work
+everywhere else. Nothing is reported inside the broken body except its own
+syntax errors, and no warning is given until it parses. Any error outside
+an eligible body, such as one in a signature, a type or a binding, leaves
+the module reported exactly as `refine` reports it.
 
 ## Positions
 
@@ -265,14 +269,15 @@ range that ends before it starts, is ignored whole.
 After every buffer or reported disk change, but only once the editor has
 stopped sending: a burst of edits is analysed once, when no more input is
 waiting, and a request is answered from the documents as they stand when it
-arrives. Formatting answers from the held text before analysis; diagnostics
-follow when input is idle. Checked modules stay available for hover, definition
-and code actions, even when queries alternate between open modules. An open,
-change, close or watched disk change discards the checked modules; diagnostics
-then rebuild those affected, and later queries rebuild any others they need.
-Distinct file URIs naming one path retain separate buffers. A query selects its
-URI's buffer; switching to different bytes also discards checked modules,
-including those importing that path. A module with two such documents is
+arrives. Formatting answers from the held text before analysis;
+diagnostics follow when input is idle. Checked modules stay available for
+hover, definition and code actions, even when queries alternate between
+open modules. An open, change, close or watched disk change discards the
+checked modules; diagnostics then rebuild those affected, and later
+queries rebuild any others they need. Distinct file URIs naming one path
+retain separate buffers. A query selects its URI's buffer; switching to
+different bytes also discards checked modules, including those importing
+that path. A module with two such documents is
 published once through each, and what it reads is the union of the two: a
 source only one of them imports stays reported until neither does.
 The cache holds at most one compilation per open module,
@@ -292,9 +297,9 @@ records allocator-held bytes at idle, peak resident memory, repeated and
 alternating queries, twenty edits, a 256-edit burst, import open/close and
 session teardown. The burst uses ranges when advertised and equivalent full
 replacements otherwise. The JSON's historical `live_bytes` count includes
-freed blocks in glibc's per-thread cache. Both measures include slice metadata
-and allocator overhead; neither isolates a single cache or proves that application
-allocations remain live.
+freed blocks in glibc's per-thread cache. Both measures include slice
+metadata and allocator overhead; neither isolates a single cache or proves
+that application allocations remain live.
 Pass `--baseline`, `--refine` and `--output` to retain the comparison. The
 probe is a temporary host library; it does not alter either compiler.
 
@@ -319,15 +324,16 @@ checked compilations; neither cache has a fixed byte bound.
 
 A header that cannot be read, or input that ends inside a message, ends the
 server with status 1, because there is no way to find where the next message
-starts. A message that is not JSON is answered with ParseError and the server
-goes on. `exit` after `shutdown` is status 0, and any other end is 1.
+starts. A message that is not JSON is answered with ParseError and the
+server goes on. `exit` after `shutdown` is status 0, and any other end is 1.
 
 ## In an editor
 
 The packages under `highlight/` start the server, each where its editor
-makes that a matter of configuration; [`highlight/README.md`](../highlight/README.md)
-says how to install each. `refine` must be on the editor's path: install
-it as [the README](../README.md#installing) describes. `nix build .#refine`
+makes that a matter of configuration;
+[`highlight/README.md`](../highlight/README.md) says how to install each.
+`refine` must be on the editor's path: install it as
+[the README](../README.md#installing) describes. `nix build .#refine`
 alone leaves it in `result/bin`, which then has to be put on the path.
 
 | editor | how it starts `refine lsp` |
