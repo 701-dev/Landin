@@ -292,7 +292,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 234 groups runs with Linux x86-64 and RV32 target facts.
+Each of 279 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -306,65 +306,55 @@ and checks padding against the remaining space before adding it.
 | `overflow-usize` and `object64` | Only RV32 refuses 4,294,967,296 as a `usize`. Both refuse an array of 2⁶⁴ − 1 bytes followed by a byte. RV32 fails at the bound, Linux x86-64 at placement. |
 | `before-wrap` and `short-circuit` | Wrapping addition still needs operands that fit. A zero divisor on the right of a false conjunction still gets L0306. |
 
-Review exposed three differences. A distinct type with a fixed array
-base cannot pass by value across a C signature, so a field of that
-distinct type fails with L0346 even though a direct array field can
-succeed. A fixed count cannot depend on aggregate layout, even through
-a chain of module bindings. A conversion of an out-of-range literal
-gets L0300 on the literal. For a computed operand such as `u8(255 + 1)`
-the same code points at the call.
+Review found several places where the order of the checks matters.
+The following results refer to the named probes in this comparison.
 
-A second review compared declarations with several errors. The pass
-now checks independent fields before validating the layout, skips the
-outer count if the element failed, and visits both operands for
-static errors. It keeps the mathematical value of an out-of-range sum
-for the next initializer but reports a failed operation only once.
-C callback checks distinguish a rejected signature from a valid
-variadic signature used as a field. In the Ada dump, array elements
-in signatures and pointers now use the checker's separate scalar and
-nominal slots when there is no complex element descriptor. Otherwise
-a pointer to four bytes printed as a pointer to four Booleans.
-
-A callback field can refer to an unfinished record by value. Like
-Ada's `Late_C_Fault`, the pass checks that part again after placement.
-A pointer to the record is valid even when passing the whole record
-would fail. An invalid element type suppresses the outer array count.
-On RV32 an otherwise valid count beyond the address space gets L0300
-on the entire count expression.
-
-The fold checks a distinct constructor against its base type and
-keeps the declared identity. Both dumps print values only for integer
-and Boolean bindings. The `distinct-constructor` probe converts back to
-`u8` to observe the result. A conversion checks literals in its own
-operand, independently of diagnostics in a binding it uses. This keeps
-the reports for `u8(k)` the same whichever declaration comes first.
-A complement or wrapping operation checks its operands before masking.
-A shift instead uses the entire count. In `shift-multiple` a count of
-`255 + 1` shifts all the bits out of a byte. A negative computed
-count gets L0306. A divisor with invalid literals gets their range
-errors without a second complaint about division by zero.
-
-The recursive array probes require the element's storage before
-evaluating the count. A field `x: [1 / 0]s` inside `s` gets L0313
-on the recursive type. The pointer case `x: [1 / 0]ptr s` reaches
-the division. When a payload makes a variant too large, L0300 names
-the enclosing record. The first field to demand its layout can
-trigger that error. A later field that needs the failed layout gets
-L0304. For a cycle of copies of a distinct value the initial image
-has one failure site. A constructor also reads its argument, which
-can expose a separate scalar cycle at the same site.
+- In `alias-to-distinct` the walk starts at an alias and returns to
+  it through a distinct base. L0307 names the alias. In
+  `recursive-count-divide`, a field `x: [1 / 0]s` inside `s` gets
+  L0313 on the recursive type before the count is needed. The pointer
+  case `x: [1 / 0]ptr s` reaches the division. A signature can also
+  check a count using just the element identity. In the Ada dump
+  a pointer to four bytes printed as a pointer to four Booleans until
+  the probe read the separate scalar and nominal element slots.
+- In `variant-excess-cases`, two payloads overflow on RV32. L0300
+  names the enclosing record once. A field in a later record that
+  needs the failed layout gets L0304. In `variant-excess-invalid`,
+  a bad field type prevents placement altogether.
+- A distinct type with a fixed array base cannot pass by value across
+  a C signature. A field of that distinct type gets L0346 even though
+  a direct array field can succeed. A callback field can refer to an
+  unfinished record by value. Like Ada's `Late_C_Fault`, the pass
+  checks that part again after placement. `callback-self-plain` and
+  `callback-self-natural` show the effect of the record's layout policy.
+- Both dumps print folded values for integer and Boolean bindings.
+  `distinct-constructor` converts back to `u8` to observe the result.
+  In `carrier-conversion`, the inner `u16` fixes the operand width
+  before the outer conversion to `u8`. A literal outside the target
+  range in `u8(256)` gets L0300 on the literal. For the computed
+  operand in `u8(255 + 1)` the same code points at the call.
+- A complement or wrapping operation checks its operands before
+  masking. A shift uses the whole count. In `shift-multiple` a count
+  of `255 + 1` shifts all the bits out of a byte. A negative computed
+  count gets L0306. In `divisor-range` invalid literals get their
+  range errors without a second complaint about division by zero.
+- [Cycle checks](../../compiler/landin/checking/cycles.ldn) start
+  from different sites. In `image-after-second` a pair of copies has
+  no initial image. A separate scalar read enters the cycle at the
+  second binding. In `cycle-operand-right` the failed read and an
+  overflowing conversion on the other side both get a diagnostic.
 
 The comparison excludes the [out-of-range named count](../register/SR-5001.md)
 that leaves Ada without a layout. The Landin pass rejects that count
 at its use. The Ada probe cannot supply a normalized type for it.
 
-At `727bb44ed` both repeatable Python translations and both Linux
+At `80eefe434` both repeatable Python translations and both Linux
 binaries (x86-64 and arm64 under QEMU) agreed byte for byte with Ada.
-Of 468 requests, 131 succeeded and 337 produced 469 diagnostics.
+Of 558 requests, 137 succeeded and 421 produced 623 diagnostics.
 The refusal records compare ordered codes and primary and related
-source spans. Thirty-six groups changed with the target width.
+source spans. Thirty-nine groups changed with the target width.
 The SHA-256 of the Ada outputs in driver order was
-`6b250810e4d684d94de564f8d8cd7c6d2362973f6cfaf9512f6003b4f63b4ea8`.
+`09dca5dd2d9dc244e0659a7160b98839c6ffa4316474cc09bbbc63a1b6504635`.
 
 The old translator refused an assignment to a record with a wide
 field. To repeat the refusal on the new sources, run
@@ -374,10 +364,10 @@ git show 29596aad0bf2:compiler/trial/translate.py > "$out/before.py"
 python3 -I -B "$out/before.py" compiler/landin/compare x86_64 > "$out/old.py"
 ```
 
-At `727bb44ed` the refusal took 0.94 seconds and 14,976 KiB peak RSS.
+At `80eefe434` the refusal took 0.91 seconds and 15,376 KiB peak RSS.
 The translator now checks each unsigned field at its declared width.
-It translated 72 files totalling 777,691 bytes in 1.16 seconds with
-16,672 KiB peak RSS. These are single GNU time observations on a shared
+It translated 73 files totalling 785,098 bytes in 1.06 seconds with
+16,888 KiB peak RSS. These are single GNU time observations on a shared
 Linux x86-64 host. They establish no native build budget.
 
 The translated comparison worked before the native build did. Copying
