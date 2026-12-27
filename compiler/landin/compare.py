@@ -634,6 +634,7 @@ def damaged_declarations():
         b"f: () -> none =\n    g(1)\n    (2)\nend f\n",
         b"f: () -> none =\n    g(1)\n    [2]\nend f\n",
         b"f: () -> none =\n    g(1)\n    (a, b) := pair()\nend f\n",
+        b"f: () -> none =\n    match x\n        absent: _ = 0\n        ptr (v): keep(v)\n    end match\nend f\n",
     ]
     return [(f"damaged-{i}".encode(), text) for i, text in enumerate(cases)]
 

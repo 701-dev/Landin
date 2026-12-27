@@ -5,7 +5,6 @@ import core/text/scanning
 statement_start: (k: usize) -> (yes: bool) =
     yes = true
     return when k == scanner.identifier or k == scanner.left_paren or k == scanner.underscore or k == scanner.kw_public or k == scanner.kw_mut
-    return when k == scanner.left_bracket or k == scanner.kw_ptr or k == scanner.kw_any or k == scanner.kw_extern
     return when k == scanner.kw_return or k == scanner.kw_fail or k == scanner.kw_inc or k == scanner.kw_dec or k == scanner.kw_defer or k == scanner.kw_undo
     return when k == scanner.kw_loop or k == scanner.kw_for or k == scanner.kw_while or k == scanner.kw_break or k == scanner.kw_continue
     yes = k == scanner.kw_if or k == scanner.kw_match or k == scanner.kw_begin or k == scanner.kw_unchecked or k == scanner.kw_try

@@ -190,7 +190,9 @@ block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: u
             end if
             try push_id(p, candidate)
             after_return = false
-        elsif statement_start(k) then
+        --  A written type can start a statement here. It cannot
+        --  resynchronise a broken selector or displace a pointer arm.
+        elsif statement_start(k) or k == scanner.left_bracket or k == scanner.kw_ptr or k == scanner.kw_any or k == scanner.kw_extern then
             entry: usize = try statement(p)
             try push_id(p, entry)
             item: syntax.node = try syntax.element(p.store, p.tree[0], entry)
