@@ -296,8 +296,67 @@ procedure Reference is
    end Catalogue;
 
    --  Run the actual stage over in-memory sources on each target.
-   procedure Show_Issues (Issues : Landin.Diagnostics.Diagnostic_List);
-   procedure Show_Issues (Issues : Landin.Diagnostics.Diagnostic_List) is
+   procedure Show_Table (Data : Landin.Resolution.Table);
+   procedure Show_Table (Data : Landin.Resolution.Table) is
+      package R renames Landin.Resolution;
+   begin
+      for I in 1 .. Data.Scope_Count loop
+         declare
+            Id : constant R.Scope_Id := R.Scope_Id (I);
+         begin
+            Number (R.Scope_Sort'Pos (Data.Sort_Of (Id)));
+            Number (Natural (Data.Enclosing (Id)));
+            Put (ASCII.LF);
+         end;
+      end loop;
+      for I in 1 .. Data.Declaration_Count loop
+         declare
+            Id : constant R.Declaration_Id := R.Declaration_Id (I);
+         begin
+            Number (Natural (Data.Source_Of (Id)));
+            Number (Natural (Data.Node_Of (Id)));
+            Number (Natural (Data.Scope_Of (Id)));
+            Number (Boolean'Pos (Data.Is_Public (Id)));
+            Number (R.Declaration_Sort'Pos (Data.Sort_Of (Id)));
+            Number (Natural (Data.Traversal_Owner (Id)));
+            Put (ASCII.LF);
+         end;
+      end loop;
+   end Show_Table;
+
+   procedure Show_Meaning
+     (Data : Landin.Resolution.Table;
+      Tree : Landin.Syntax.Tree; Node : Landin.Syntax.Node_Id);
+   procedure Show_Meaning
+     (Data : Landin.Resolution.Table;
+      Tree : Landin.Syntax.Tree; Node : Landin.Syntax.Node_Id)
+   is
+      package R renames Landin.Resolution;
+      package X renames Landin.Syntax;
+      use type R.Verdict;
+   begin
+      Number (Natural (Data.Declaration_At (X.Source_Of (Tree), Node)));
+      Number (Natural (Data.Scope_At (Tree, Node)));
+      Number (if Data.Verdict_Of (Tree, Node) = R.Bound
+              then Natural (Data.Bound_To (Tree, Node)) else 0);
+      Number (Natural (Data.Unresolved_In (Tree, Node)));
+      case X.Kind (Tree, Node) is
+         when X.Return_Source =>
+            Number (Data.Source_Parameter_Position (Tree, Node));
+         when X.Labeled_Application =>
+            Number (R.Application_Class'Pos (Data.Class_Of (Tree, Node)));
+            Number (R.Call_Match_State'Pos (Data.Match_Of (Tree, Node)));
+         when X.Call_Argument =>
+            Number (R.Argument_Role'Pos (Data.Role_Of (Tree, Node)));
+            Number (Data.Position_Of (Tree, Node));
+         when others => null;
+      end case;
+   end Show_Meaning;
+
+   procedure Show_Issues
+     (Issues : Landin.Diagnostics.Diagnostic_List; Repairs : Boolean);
+   procedure Show_Issues
+     (Issues : Landin.Diagnostics.Diagnostic_List; Repairs : Boolean) is
       package D renames Landin.Diagnostics;
       procedure Site (Item : D.Label);
       procedure Site (Item : D.Label) is
@@ -317,6 +376,31 @@ procedure Reference is
             for J in 1 .. D.Label_Count (Issue) loop
                Site (D.Nth_Label (Issue, J));
             end loop;
+            if Repairs then
+               Number (D.Fix_Count (Issue));
+               for J in 1 .. D.Fix_Count (Issue) loop
+                  declare
+                     Fix : constant D.Fix := D.Nth_Fix (Issue, J);
+                  begin
+                     Number (D.Repair'Pos (D.Kind (Fix)));
+                     Number (D.Applicability'Pos (D.Level (Fix)));
+                     Number (D.Edit_Count (Fix));
+                     for K in 1 .. D.Edit_Count (Fix) loop
+                        declare
+                           Edit : constant D.Edit := D.Nth_Edit (Fix, K);
+                        begin
+                           Number (Natural (D.Source_Of (Edit)));
+                           Number (Natural (D.Span_Of (Edit).First));
+                           Number (Natural (D.Span_Of (Edit).Last));
+                           for Ch of D.Replacement (Edit) loop
+                              Number (Character'Pos (Ch));
+                           end loop;
+                           Number (256);
+                        end;
+                     end loop;
+                  end;
+               end loop;
+            end if;
             Put (ASCII.LF);
          end;
       end loop;
@@ -331,7 +415,6 @@ procedure Reference is
       package X renames Landin.Syntax;
       package R renames Landin.Resolution;
       package M renames Landin.Modules;
-      use type R.Verdict;
       use type X.Node_Kind;
       Work : P.Compilation := P.Create (Facts);
       Host : Landin.Testing.Fakes.Fake_Filesystem;
@@ -360,9 +443,7 @@ procedure Reference is
             end if;
          end if;
          if Stage = 2 then
-            Number (Natural (Data.Declaration_At (Id, Node)));
-            Number (if Data.Verdict_Of (Tree, Node) = R.Bound
-                    then Natural (Data.Bound_To (Tree, Node)) else 0);
+            Show_Meaning (Data, Tree, Node);
             if Kind in X.Import_Segment | X.Import_Alias_Name
               | X.Import_Selected_Name
             then
@@ -434,7 +515,13 @@ procedure Reference is
             end loop;
          end;
       end loop;
-      Show_Issues (P.Report (Work));
+      if Stage = 2 then
+         Number (Data.Scope_Count);
+         Number (Data.Declaration_Count);
+         Put (ASCII.LF);
+         Show_Table (Data);
+      end if;
+      Show_Issues (P.Report (Work), Stage = 2);
    end Project;
 
    procedure Resolve (Facts : Landin.Targets.Target_Facts);
@@ -443,7 +530,6 @@ procedure Reference is
       package R renames Landin.Resolution;
       package D renames Landin.Diagnostics;
       package X renames Landin.Syntax;
-      use type R.Verdict;
       Work : P.Compilation := P.Create (Facts);
       Parser : P.Syntax.Instance;
       Config : P.Configuration.Instance;
@@ -477,26 +563,7 @@ procedure Reference is
          Number (Data.Declaration_Count);
          Number (Issues.Count);
          Put (ASCII.LF);
-         for I in 1 .. Data.Scope_Count loop
-            declare
-               Id : constant R.Scope_Id := R.Scope_Id (I);
-            begin
-               Number (R.Scope_Sort'Pos (Data.Sort_Of (Id)));
-               Number (Natural (Data.Enclosing (Id)));
-               Put (ASCII.LF);
-            end;
-         end loop;
-         for I in 1 .. Data.Declaration_Count loop
-            declare
-               Id : constant R.Declaration_Id := R.Declaration_Id (I);
-            begin
-               Number (Natural (Data.Source_Of (Id)));
-               Number (Natural (Data.Node_Of (Id)));
-               Number (Natural (Data.Scope_Of (Id)));
-               Number (Boolean'Pos (Data.Is_Public (Id)));
-               Put (ASCII.LF);
-            end;
-         end loop;
+         Show_Table (Data);
          for I in 1 .. Sources.Count loop
             declare
                Source : constant S.Source_Id := Sources.Nth (I);
@@ -504,17 +571,12 @@ procedure Reference is
                  X.Forest.Tree_Of (P.Trees (Work).all, Source).all;
             begin
                for Node in X.Node_Id'(1) .. X.Last_Node (Tree) loop
-                  Number (Natural (Data.Declaration_At (Source, Node)));
-                  Number (Natural (Data.Scope_At (Tree, Node)));
-                  Number (if Data.Verdict_Of (Tree, Node) = R.Bound
-                          then Natural (Data.Bound_To (Tree, Node))
-                          else 0);
-                  Number (Natural (Data.Unresolved_In (Tree, Node)));
+                  Show_Meaning (Data, Tree, Node);
                   Put (ASCII.LF);
                end loop;
             end;
          end loop;
-         Show_Issues (Issues);
+         Show_Issues (Issues, True);
       end;
    end Resolve;
 
