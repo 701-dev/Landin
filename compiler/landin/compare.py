@@ -705,7 +705,96 @@ def run(command, path, data=b"", status=0):
     return path.read_bytes()
 
 
-def compare(refine, reference, output):
+def lexical_scopes():
+    # The outcome here is resolution only. A non-type used as a type,
+    # for example, is bound successfully and rejected later by checking.
+    for name in ("positive/arm-scopes-are-siblings", "positive/local-shadows-a-parameter",
+                 "positive/module-array-literal-forward-scalar-reference",
+                 "positive/name-shadows-an-outer-one", "positive/condition-declarations",
+                 "negative/r491-local-shadowed-type",
+                 "negative/bare-block-scope-does-not-leak",
+                 "negative/condition-declaration-body-shadowing",
+                 "negative/condition-declaration-out-of-scope",
+                 "negative/duplicate-in-a-body", "negative/duplicate-in-a-module",
+                 "negative/duplicate-parameter", "negative/multiple-return-name-duplicate",
+                 "negative/r491-local-self-initializer", "negative/lenof-unresolved-name"):
+        files = sorted((FIXTURES / name).glob("*.ldn"))
+        if not files:
+            raise ValueError(name)
+        yield [(p.name.encode(), p.read_bytes()) for p in files]
+
+    # Reordering files changes identities but preserves which name is seen.
+    reader = b"public read: (x: word) -> (r: word) = x + value end read\n"
+    provider = b"value: word = later\nword: type = u32\n"
+    tail = b"public later: word = 42\n"
+    for texts in [(reader, provider, tail), (tail, provider, reader),
+                  (b"a := missing\n", b"a := other\na := a\n"),
+                  (b"f: (x: y, y: u32) -> (x: u32) = x end f\n",),
+                  (b"f: () -> none =\n _ = x\n x := x\n _ = x\nend f\n",),
+                  (b"f: () -> none =\n if x := true then\n _ = x\n"
+                   b" elsif x then\n _ = x\n else\n _ = x\n end if\nend f\n",),
+                  (b"f: (x: u32) -> (r: u32) =\n x := x\n"
+                   b" r = begin\n x := x + 1\n x\n end\n r = x\nend f\n",),
+                  (b"f: (x: u32) -> (r: u32) =\n r = if true then x else x end if\nend f\n",),
+                  (b"f: (a, b: word) -> (r: word) = a + b end f\n", provider, tail),
+                  (b"first := last\nlast := first\n",),
+                  (b"f: () -> none =\n while a := false do\n _ = a\n end while\n _ = a\nend f\n",),
+                  (b"truth: type = bool\nf: () -> none =\n if truth: truth = true then\n"
+                   b" _ = truth\n end if\nend f\n",),
+                  (b"f: (x: usize) -> none =\n x: [x]u8 = zeroed\n _ = x[0]\nend f\n",)]:
+        yield [(f"part{i}.ldn".encode(), source) for i, source in enumerate(texts)]
+
+    # Vary lookup depth, which arm declares the name and which arm uses it.
+    for name in ("x", "outer", "absent"):
+        for left in ("x", "outer", "inner"):
+            for right in ("x", "outer", "inner"):
+                yield [(b"arms.ldn", f"""outer: u32 = 1
+f: (x: u32) -> (r: u32) =
+    if x == 0 then
+        {left} := {name}
+        r = {right}
+    else
+        {right} := {name}
+        r = {left}
+    end if
+    r = {name}
+end f
+""".encode())]
+
+
+def compare_resolution(reference, programs, output):
+    digest = hashlib.sha256()
+    files = accepted = rejected = declarations = reports = nodes = 0
+    for i, group in enumerate(lexical_scopes()):
+        name = f"resolution-{i}"
+        data = b"\xff\xf9" + frame(group)
+        (output / f"{name}.in").write_bytes(data)
+        pair = run([reference], output / f"{name}.ada", data)
+        expected = pair[:len(pair) // 2]
+        if not expected or pair != expected * 2:
+            raise ValueError(f"{name}: x86-64 and RV32 resolution differ")
+        lines = expected.splitlines()
+        scopes, decls, issues = map(int, lines[0].split())
+        if scopes < len(group) + 2 or len(lines) <= 1 + scopes + decls + issues:
+            raise ValueError(f"{name}: incomplete resolution")
+        for tag, command in programs.items():
+            path = output / f"{name}.{tag}"
+            if run(command, path, data) != expected:
+                raise ValueError(f"{path} differs from {name}.ada")
+        files += len(group)
+        accepted += issues == 0
+        rejected += issues != 0
+        declarations += decls
+        reports += issues
+        nodes += len(lines) - 1 - scopes - decls - issues
+        digest.update(expected)
+    if not accepted or not rejected:
+        raise ValueError("need successful and failed resolutions")
+    print("resolution", files, "files", accepted, "accepted", rejected, "rejected",
+          declarations, "declarations", nodes, "nodes", reports, "reports", digest.hexdigest())
+
+
+def compare(refine, reference, output, resolution_only=False):
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
         raise ValueError("stale scanner vocabulary, run python3 compiler/landin/vocabulary.py")
     if vocabulary.KINDS.read_text() != vocabulary.syntax_kinds():
@@ -729,6 +818,10 @@ def compare(refine, reference, output):
                         "--target=linux-" + target, HERE / "compare", "-o", binary],
                        check=True, timeout=120)
         programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", binary]
+
+    compare_resolution(reference, programs, output)
+    if resolution_only:
+        return
 
     data = b"\xff\xfa"
     expected = run([reference], output / "catalogue.ada", data)
@@ -825,5 +918,6 @@ if __name__ == "__main__":
     parser.add_argument("refine", type=Path)
     parser.add_argument("reference", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--resolution-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve())
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only)

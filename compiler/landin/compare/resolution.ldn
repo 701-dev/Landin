@@ -12,10 +12,10 @@ show_names: (store: syntax.forest, files: usize) -> none ! bad_input | syntax.in
     mut decls: [4096]resolution.declaration = zeroed
     mut facts: [4096]resolution.meaning = zeroed
     mut issues: [4096]resolution.report = zeroed
-    short: resolution.table = (scopes: scopes[0..<1], declarations: decls, nodes: facts, reports: issues)
+    short: resolution.table = (scopes: scopes[0..<1], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096])
     refused: usize = (resolve_count(store, files, short) else 0)
     fail bad_input when refused <> 0
-    data: resolution.table = (scopes: scopes, declarations: decls, nodes: facts, reports: issues)
+    data: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096])
     n := resolution.module_names(store, files, data) else begin
         fail bad_input
     end

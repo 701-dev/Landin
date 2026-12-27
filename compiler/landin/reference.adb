@@ -314,7 +314,8 @@ procedure Reference is
    begin
       for I in 1 .. Sources.Count loop
          declare
-            Item : constant S.Snapshot := Sources.Get (Sources.Nth (I));
+            Item : constant S.Snapshot_Reference :=
+              Sources.Get (Sources.Nth (I));
             Id : constant S.Source_Id :=
               P.Add_Source (Work, S.Name (Item), S.Text (Item));
          begin
