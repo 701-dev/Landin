@@ -334,11 +334,11 @@ without Rosetta's ptrace path. This explicit local transport remains
 emulated evidence; the native gate uses GDB directly and has no fallback.
 
 The route `scripts/debug.sh --target=linux-arm64` takes on an x86-64 Linux
-host attaches LLDB to QEMU's arm64 gdbstub and shows no V register, not even
-`d18`. Evidence that the debugger reads a value an arm64 routine keeps in a
-NEON register therefore needs a native Mac, with the Mac pins of
-`environments/macos-arm64/policy.json` matched to its Xcode in a throwaway
-clone.
+host drives QEMU's arm64 gdbstub with GDB, and LLDB attached to that same
+stub shows no V register, not even `d18`. Evidence that the debugger reads a
+value an arm64 routine keeps in a NEON register therefore needs a native
+Mac, with the Mac pins of `environments/macos-arm64/policy.json` matched to
+its Xcode in a throwaway clone.
 
 `environments/pins.sh` remains the one place an independently downloaded Ada
 toolchain version or checksum is written; `check.py` holds the recipe,
