@@ -3623,7 +3623,8 @@ examples, and every citation, decision number, diagnostic code, default
 and failure mode is kept, the server guide's three held target-list
 sentences keeping their openings. Full `python3 check.py` and
 `./scripts/site.sh` pass clean. The cross-provider accuracy check on the
-diff runs with the manager before the batch.
+diff runs with the manager before the batch. Batch 87's push gate passed
+in run `52082773759`.
 
 ### R32.27 — Wave 4 of the prose overhaul: the target, crypto, benchmark and IR guides
 
@@ -5109,7 +5110,8 @@ fixture sources. Test malformed input, storage lifetime and exhaustion.
 Done: The [source comparison](roadmap/inputs/frontend.md) matched Ada at
 710,724 positions in 2,290 snapshots. The translator now handles the
 borrowed snapshot result that stopped it and the full source table closure.
-R37.11 through R37.14 carry the remaining frontend comparisons.
+R37.11 through R37.14 carry the remaining frontend comparisons. Batch
+87's push gate passed in run `52082773759`.
 
 ### R37.11 — Scanning and interned spellings
 
