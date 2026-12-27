@@ -43,7 +43,8 @@ python3 compiler/trial/run.py "$out/stream" --refine "$refine"
 The [comparison](../../compiler/landin/compare.py) keeps inputs, generated
 programs and dumps in the new output directory. Each `.in` file
 can be redirected into the matching program. For the wide frames
-(`corpus-*`, `remaining-*` and `recovery-*`), use `ulimit -s 196608` in
+(`corpus-*`, `remaining-*`, `recovery-*`, `damaged-*` and `truncations-*`),
+use `ulimit -s 196608` in
 a subshell for the x86-64 binary or `qemu-aarch64 -s 201326592` for
 arm64. The script sets these limits for the corpus runs. Compare stdout
 with the corresponding `.ada` file. The Ada program calls `Landin.Source.Sets`, `Landin.Source`
@@ -590,7 +591,10 @@ source bytes. The wide workspace allows 196,608 tokens and spacing
 pieces per source and 196,608 syntax nodes per batch. Only the wide
 frames use the larger test stack. The original nesting controls at
 127, 128 and 129 still run with the normal stack. These are comparison
-limits, independent of the shipping compiler.
+limits, independent of the shipping compiler. The trial translator
+updates an incremented or decremented field of a local word record by
+replacing the record, as for assignment. This keeps copies independent
+when the parser appends its final report.
 
 For each file the driver checks line starts and indentation, the cursor
 after the prelude, the parser's reports in order, extra node properties
@@ -606,7 +610,9 @@ retained for later trials. The search considers at most 40 tokens on
 a line and 16 refused lines per routine.
 
 For a restated line, `F` records compare the ordered alternatives,
-applicability, trimmed edit spans and replacement bytes. For a movable
+applicability, trimmed edit spans and replacement bytes. Only a sole
+alternative removing a duplicate other than a bracket can be exact.
+All alternatives of a multiple choice are likely. For a movable
 late import, `M` records compare the insertion point, removed span
 and inserted bytes, including the line ending. The renderer can use
 the retained reasons, wanted tokens and edit positions. R37.14 covers
@@ -617,14 +623,33 @@ named by the diagnostic matrix, which adds 33 more. The resulting
 2,033 files have 86,165 nodes, 247 parser reports and 280 combined
 records. Repairs changed eight primary locations. The line search
 offered 35 edits on 27 reports, ten exact. Both Python translations
-and both Linux binaries compare these files and the 75 recovery probes.
+and both Linux binaries compare these files, 75 recovery probes and
+15 further cases of damaged declarations and line breaks.
 The probes include malformed bytes, adjacent shifts, incomplete
 expressions, CRLF and lone CR, imports with comments and both search
-limits. The two binaries also compare every remaining fixture source.
-Hashes cover each group's Ada output in batch order.
+limits. The two binaries also compare every remaining fixture source
+and all 1,463 nonempty proper prefixes cut after whitespace runs,
+ASCII identifiers, decimal runs or single remaining bytes in six
+positive fixtures. At `d3de9b269`, 124 of those prefixes differed.
+The parser now leaves a closer on the next line for the enclosing
+block and reports open constructs after missing delimiters. A missing
+operand at the end of the buffer stands before any trailing blanks.
+
+Other malformed inputs can still differ in their recovered trees,
+reports or repairs. A separate x86-64 check took the 75 probes and
+150 negative fixtures smaller than 600 bytes, shuffled from sorted
+paths with Python's `random.Random(1)`. One or two deletions,
+insertions, swaps, replacements or truncations per input produced
+1,500 distinct buffers. The differences fell from 112 at `d3de9b269`
+to 40 at `84b87484a`. Both parsers reported errors on all 40.
+[SR-4950](../register/SR-4950.md) gives examples for the frontend audit.
+
+Hashes cover each group's Ada output in batch order from the repository root.
 
 | Group | Files | Source bytes | Output bytes | SHA-256 |
 |---|---:|---:|---:|---|
 | Recovery | 75 | 3,842 | 40,696 | `9f3d37538fece64f934e5d22995b1db8fdfeee4470ad3abc66bed674f224b101` |
+| Damaged declarations and line breaks | 15 | 701 | 7,100 | `2187cf1ccb2fe511a8ab45bb36e263d3af8df592f8fcb3762e073465e2c10cc7` |
+| Prefixes | 1,463 | 1,125,661 | 8,445,487 | `fefb1c34736cc6c0b31b613c07da3b41689c48385fa54599231459d0a4c8ed3d` |
 | Positive, negative and diagnostic | 2,033 | 674,734 | 5,143,343 | `7052bf63e428b0cb2a4382a272dd18b87f843d192d8d6ace9f3cdb013e1d0c05` |
 | Remaining fixtures | 1,760 | 12,173,619 | 105,122,130 | `95c82ce487916ea68428cd71f54f71bf1ef6de1c927cef132fe548c2768d7599` |
