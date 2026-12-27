@@ -201,6 +201,14 @@ reported L0201 on the wildcard at byte 685 in
 That label has no spelling to look up. The correction removed the
 extra report on both targets.
 
+Review found that a namespace could suppress a concept suggestion.
+In the new probe, the module imports `shapes` and declares a concept
+`shape`. The constraint `t: type is shapes` gets a suggestion to use
+`shape`. A bare value use of `shapes` gets no suggestion. Another
+probe adds a sibling's aliased import after an existing import.
+The resolver stores applicability and replacement bytes in the
+caller's tables. The printer reads the completed edits.
+
 The [generator](../../compiler/landin/vocabulary.py) reads the removed
 member list from Ada. The probes cover renames, a successor in a
 different module, two errors with the same successor, swapping arguments,
@@ -208,7 +216,7 @@ rewriting a tree lookup, calling a compiler member and a removal that
 needs a person to choose the replacement. The trial translator now
 accepts a literal byte slice as a result.
 
-At `d18072046` both Python translations and both Linux binaries
+At `0cf9bb109` both Python translations and both Linux binaries
 (x86-64 and arm64 under QEMU) agreed byte for byte with Ada. Each
 translation repeated exactly. The stream trial rebuilt identical
 binaries on each architecture.
@@ -221,17 +229,18 @@ and checks each order against Ada after retrying with larger tables.
 The SHA-256 over one Ada answer per group in driver order was
 `cdd51a62c08489dd9857b03d649d31d06c9bd338f94bfa0e4de6a8a107b0209d`.
 
-The 121 rooted hosts supplied 242 requests. Of those, 29 stopped in
-loading, 74 in configuration and 139 reached resolution. The records
-contain 773 scopes, 412 declarations, 3,814 syntax nodes and 200
+The 128 rooted hosts supplied 256 requests. Of those, 29 stopped in
+loading, 74 in configuration and 153 reached resolution. The records
+contain 875 scopes, 456 declarations, 4,052 syntax nodes and 216
 diagnostics across all stages. The SHA-256 over the rooted answers was
-`33abae7534db393bb109ebf76223dc43faeeb8f1ac48a3b65fa9b8a057e69116`.
-The two comparisons together checked 142 individual edits.
+`591423f826e6cff5248af9c313d706068dce028f792e82493ee7429e39a9ba48`.
+The two comparisons together checked 158 individual edits.
 
 These are bounded comparisons over accepted syntax. The small frames
 allow 2,048 tokens per source and 4,096 nodes across the forest. The alignment workspace allows 1,024 bytes in
 the shorter spelling. The tree lookup rewrite has 65,536 bytes of
-scratch space. The fake host exercises reached library modules and
+scratch space. Each comparison provides 131,072 bytes for replacements.
+The fake host exercises reached library modules and
 sibling imports. It supplies no separate catalogue of unimported modules.
 
 ## Bootstrapping the comparison

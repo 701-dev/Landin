@@ -5351,8 +5351,10 @@ across file and block boundaries, ambiguous labels and repeated uses
 of refused imports. Check stable ordering after table growth.
 
 Done: The [resolution comparison](roadmap/inputs/semantics.md#application-matching-and-repairs)
-matched Ada on 95 module groups and 242 rooted requests, including
-142 edits. It caught an extra unknown-name report for a wildcard.
+matched Ada on 95 module groups and 256 rooted requests, including
+158 edits. It caught an extra unknown-name report for a wildcard.
+Review found a missing suggestion when a concept reference spelled
+an imported namespace. The resolver now supplies the full edits.
 The probes cover nested function signatures and local function values,
 shadowing, ambiguous labels, repeated refused imports and both file
 orders after table growth. Ada still runs every stage.
