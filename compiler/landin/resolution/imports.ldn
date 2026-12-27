@@ -40,6 +40,7 @@ member_of: (w: walk, t: syntax.tree, item: syntax.node, target: usize) -> (id: u
     if id == 0 then
         if not refused_option(w, target, item.name) then
             try problem(w, t, item, 201, 0)
+            try suggest(w, t, item, 0, target)
         end if
     elsif w.data.declarations[id - 1].exported == 0 then
         try problem(w, t, item, 202, id)
@@ -50,7 +51,7 @@ end member_of
 qualified: (w: walk, t: syntax.tree, id: usize, inside: usize, prefix: usize) -> (handled: bool) ! syntax.no_room | syntax.invalid_tree =
     base: syntax.node = try syntax.element(w.store, t, prefix)
     handled = false
-    return when base.kind <> syntax.k_name_reference and base.kind <> syntax.k_type_reference
+    return when base.kind <> syntax.k_name_reference and base.kind <> syntax.k_type_reference and base.kind <> syntax.k_concept_reference
     item: syntax.node = try syntax.element(w.store, t, id)
     if reserved(w, base.name) then
         try problem(w, t, item, 203, 0)

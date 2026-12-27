@@ -55,6 +55,8 @@ public issue: type = struct
     related: usize
     start: usize
     stop: usize
+    edits_at: usize
+    edits: usize
 end issue
 
 public counts: type = struct
@@ -86,7 +88,7 @@ public report: (g: graph, code: usize, source: usize, item: syntax.node, related
         g.reports[i] = last
         dec i
     end while
-    fresh: issue = (code: code, source: source, first: item.first, limit: item.limit, related: related, start: earlier.first, stop: earlier.limit)
+    fresh: issue = (code: code, source: source, first: item.first, limit: item.limit, related: related, start: earlier.first, stop: earlier.limit, edits_at: 0, edits: 0)
     g.reports[i] = fresh
     inc n.reports
     if code <> 16 then
@@ -99,7 +101,7 @@ complain: (g: graph, code: usize, source: usize, item: syntax.node) -> none ! sy
     try report(g, code, source, item, 0, item)
 end complain
 
-same: (a: []u8, b: []u8) -> (yes: bool) =
+public same: (a: []u8, b: []u8) -> (yes: bool) =
     yes = false
     return when lenof a <> lenof b
     mut i: usize = 0
@@ -110,7 +112,7 @@ same: (a: []u8, b: []u8) -> (yes: bool) =
     yes = true
 end same
 
-before: (a: []u8, b: []u8) -> (yes: bool) =
+public before: (a: []u8, b: []u8) -> (yes: bool) =
     mut i: usize = 0
     while i < lenof a and i < lenof b and a[i] == b[i] do
         inc i

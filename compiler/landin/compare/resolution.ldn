@@ -9,15 +9,16 @@ resolve_count: (store: syntax.forest, files: usize, names: scanning.table, data:
     scopes = n.scopes
 end resolve_count
 
-show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none ! bad_input | syntax.invalid_tree =
+show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none ! bad_input | syntax.invalid_tree | scanning.absent =
+    mut edits: [4096]resolution.edit = zeroed
     mut scopes: [4096]resolution.scope = zeroed
     mut decls: [4096]resolution.declaration = zeroed
     mut facts: [4096]resolution.meaning = zeroed
     mut issues: [4096]modules.issue = zeroed
-    short: resolution.table = (scopes: scopes[0..<1], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
+    short: resolution.table = (edits: edits[0..<4096], scopes: scopes[0..<1], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
     refused: usize = (resolve_count(store, files, names, short) else 0)
     fail bad_input when refused <> 0
-    data: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
+    data: resolution.table = (edits: edits[0..<4096], scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
     n := resolution.module_names(store, files, names, data) else begin
         fail bad_input
     end
@@ -25,7 +26,7 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
     --  node meanings, including references and scopes, in the same arrays.
     if n.declarations > 0 then
         stop: usize = n.declarations - 1
-        tight: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<stop], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
+        tight: resolution.table = (edits: edits[0..<4096], scopes: scopes[0..<4096], declarations: decls[0..<stop], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
         partial: usize = (resolve_count(store, files, names, tight) else 0)
         fail bad_input when partial <> 0
         retry_count: usize = (resolve_count(store, files, names, data) else 0)
@@ -35,33 +36,15 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
     number(n.declarations)
     number(n.reports)
     _ = putchar(10)
+    show_table(data, n)
     mut i: usize = 0
-    while i < n.scopes do
-        number(scopes[i].kind)
-        number(scopes[i].parent)
-        _ = putchar(10)
-        inc i
-    end while
-    i = 0
-    while i < n.declarations do
-        d: resolution.declaration = decls[i]
-        number(d.source)
-        number(d.node)
-        number(d.inside)
-        number(d.exported)
-        _ = putchar(10)
-        inc i
-    end while
     mut source: usize = 1
     while source <= files do
         t: syntax.tree = try syntax.tree_of(store, files, source)
         i = 0
         while i < t.nodes do
             fact: resolution.meaning = facts[t.start + i]
-            number(fact.declared)
-            number(fact.opened)
-            number(fact.bound)
-            number(fact.deferred)
+            show_meaning(fact, store.items[t.start + i].kind)
             _ = putchar(10)
             inc i
         end while
@@ -69,12 +52,86 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
     end while
     i = 0
     while i < n.reports do
-        show_issue(issues[i])
+        try show_issue(issues[i], data, names, true)
         inc i
     end while
 end show_names
 
-show_issue: (issue: modules.issue) -> none =
+show_table: (data: resolution.table, n: resolution.counts) -> none =
+    mut i: usize = 0
+    while i < n.scopes do
+        number(data.scopes[i].kind)
+        number(data.scopes[i].parent)
+        _ = putchar(10)
+        inc i
+    end while
+    i = 0
+    while i < n.declarations do
+        d: resolution.declaration = data.declarations[i]
+        number(d.source)
+        number(d.node)
+        number(d.inside)
+        number(d.exported)
+        number(d.sort)
+        number(d.traversal)
+        _ = putchar(10)
+        inc i
+    end while
+end show_table
+
+show_meaning: (fact: resolution.meaning, kind: usize) -> none =
+    number(fact.declared)
+    number(fact.opened)
+    number(fact.bound)
+    number(fact.deferred)
+    if kind == syntax.k_return_source then
+        number(fact.parameter)
+    elsif kind == syntax.k_labeled_application then
+        number(fact.application)
+        --  Only checking finishes structural call matches.
+        number(0)
+    elsif kind == syntax.k_call_argument then
+        number(fact.role)
+        number(fact.position)
+    end if
+end show_meaning
+
+edit_bytes: (text: []u8) -> none =
+    mut i: usize = 0
+    while i < lenof text do
+        number(usize(text[i]))
+        inc i
+    end while
+end edit_bytes
+
+show_edit: (change: resolution.edit, names: scanning.table, source: usize) -> none ! scanning.absent =
+    number(source)
+    number(change.first)
+    number(change.limit)
+    if change.kind == 25 then
+        if change.first <> 0 then
+            number(10)
+        end if
+        edit_bytes("import ")
+        edit_bytes(try scanning.spelling(names, change.prefix))
+        if change.name <> 0 then
+            edit_bytes(" as ")
+            edit_bytes(try scanning.spelling(names, change.name))
+        end if
+        if change.first == 0 then
+            number(10)
+        end if
+    elsif change.name <> 0 then
+        if change.prefix <> 0 then
+            edit_bytes(try scanning.spelling(names, change.prefix))
+            number(46)
+        end if
+        edit_bytes(try scanning.spelling(names, change.name))
+    end if
+    number(256)
+end show_edit
+
+show_issue: (issue: modules.issue, data: resolution.table, names: scanning.table, repairs: bool) -> none ! scanning.absent =
     number(issue.code)
     number(issue.source)
     number(issue.first)
@@ -83,6 +140,27 @@ show_issue: (issue: modules.issue) -> none =
         number(issue.related)
         number(issue.start)
         number(issue.stop)
+    end if
+    if repairs then
+        mut i: usize = 0
+        if issue.edits > 0 and data.edits[issue.edits_at].kind <> 0 then
+            number(1)
+            number(data.edits[issue.edits_at].kind)
+            number(0)
+            number(issue.edits)
+        else
+            number(issue.edits)
+        end if
+        while i < issue.edits do
+            change: resolution.edit = data.edits[issue.edits_at + i]
+            if change.kind == 0 then
+                number(0)
+                number(1)
+                number(1)
+            end if
+            try show_edit(change, names, issue.source)
+            inc i
+        end while
     end if
     _ = putchar(10)
 end show_issue

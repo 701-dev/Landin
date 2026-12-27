@@ -1,4 +1,4 @@
-"""Compare sources, tokens, syntax trees, diagnostics, projects and lexical resolution from the repository root on Linux x86-64."""
+"""Compare sources, tokens, syntax trees, diagnostics, projects and name resolution from the repository root on Linux x86-64."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -764,6 +764,101 @@ end f
 """.encode())]
 
 
+    # This framing reports resolution outcomes. A fixture rejected by the
+    # checker can still supply an accepted resolution table.
+    for category, fixtures in (
+        # Static binders, concept entries, conformance mappings.
+        ("positive", (
+            "generic-routine-formals", "generic-structural-deduction",
+            "concepts-and-conformances", "multiple-named-generic-nominal-results",
+            # Payload scopes and application kinds, including type actuals,
+            # fills, variant construction and compact projections.
+            "variant-match-payload-bindings", "variant-case-construction",
+            "alias-conversion", "struct-construction-contexts",
+            "r491-construction-static-arguments",
+        )),
+        ("runtime", (
+            "for-range-traversal", "generic-scalar-result-origin",
+            "r491-static-entry-labels-reversed", "r491-static-receiver-label",
+            "r720-labelled-block-transfers",
+        )),
+        ("negative", (
+            "generic-signature-names-nothing", "generic-function-type-names-nothing",
+            "parameter-hides-a-concept", "conformance-duplicate-label",
+            "conformance-label-typo", "nested-patterns-names",
+            "r440-origin-expression-multi-from", "escaping-into-target",
+            "construction-value-without-a-label", "indirect-call-static-role-label",
+            "inferred-error-unresolved-recovered-call",
+            "misspelt-name-is-offered-its-neighbour",
+            "misspelt-type-is-offered-its-neighbour",
+            "misspelt-argument-label-is-offered-its-parameter",
+        )),
+    ):
+        for name in fixtures:
+            files = sorted((FIXTURES / category / name).glob("*.ldn"))
+            if not files:
+                raise ValueError(f"missing resolution fixture {category}/{name}")
+            yield [(path.name.encode(), path.read_bytes()) for path in files]
+
+    # Repeated actual label, and one spelling occurring as both an input and
+    # an output label. A written function type supplies labels without lexical
+    # declarations. Compare matching/association even when checking refuses it.
+    yield [(b"labels.ldn", b"""
+view: type = (input: []u8) -> (output: []u8 from input)
+read: (input: []u8) -> (output: []u8 from input) = input end read
+f: (input: []u8, indirect: view) -> none =
+    _ = read(input: input, input: input)
+    _ = indirect(input: input)
+end f
+same: (item: []u8) -> (item: []u8 from item) = item end same
+""")]
+
+    # Nested function type labels, recovery binder and its block.
+    yield [(b"nested-recovery.ldn", b"""
+absent: atom
+read: (value: i32) -> (result: i32) ! absent =
+    fail absent when value == 0
+    result = value
+end read
+outer: (value: i32) -> (result: i32) =
+    inner: (arg: i32) -> (output: i32) = read
+    result = read(value) else (problem)
+        _ = problem
+        value := inner(value)
+        value
+    end
+    _ = problem
+end outer
+""")]
+
+    # Iterable binders and indices shadow the outer parameter only inside the loop.
+    yield [(b"iterable.ldn", b"""
+f: (items: []u8, item: u8) -> none =
+    for item, index in items do
+        _ = item
+        _ = index
+    end for
+    _ = item
+    _ = index
+end f
+""")]
+
+    # Many definitions, block scopes and diagnostics in discovery order.
+    # Run both source orders while keeping the forest under 4096 nodes.
+    early = b"".join(f"early_{i}: u32 = late_{i}\n".encode() for i in range(144))
+    late = b"".join(f"late_{i}: u32 = {i}\n".encode() for i in range(144))
+    bodies = b"".join(
+        (f"read_{i}: (value: u32) -> (result: u32) =\n"
+         f"    begin\n        value := value + early_{i}\n"
+         "        result = value\n    end\n"
+         f"    _ = lat_{i}\nend read_{i}\n").encode()
+        for i in range(40)
+    )
+    group = [(b"early.ldn", early), (b"bodies.ldn", bodies), (b"late.ldn", late)]
+    yield group
+    yield list(reversed(group))
+
+
 def compare_resolution(reference, programs, output):
     digest = hashlib.sha256()
     files = accepted = rejected = declarations = reports = nodes = 0
@@ -922,6 +1017,58 @@ def projects():
             yield path.parent.name, host(path.read_text())
 
 
+    # Qualified calls, types and construction, selected identities, private
+    # names, and name suggestions/fixes at qualified and sibling-file uses.
+    for name, main in (
+        ("runtime/import-alias-selected-identities", "main.ldn"),
+        ("negative/imported-private-name", "entry/main.ldn"),
+        ("negative/import-alias-original-unbound", "entry/main.ldn"),
+        ("negative/sibling-file-import-is-named", "main.ldn"),
+        ("negative/misspelt-module-member-is-offered-a-public-one", "program.ldn"),
+        ("negative/an-imported-case-is-offered-qualified", "main.ldn"),
+        ("negative/module-value-imported-field", "main.ldn"),
+    ):
+        directory = FIXTURES / name
+        files = {"entry/main.ldn": (directory / main).read_text()}
+        for path in sorted(directory.rglob("*.ldn")):
+            relative = path.relative_to(directory)
+            if relative.as_posix() != main:
+                key = "entry/" + path.name if len(relative.parts) == 1 else relative.as_posix()
+                files[key] = path.read_text()
+        yield "resolution-" + directory.name, host(files.pop("entry/main.ldn"), files)
+
+    # In one file the qualifier chooses the file's import even though the
+    # bare spelling resolves to a parameter. A sibling has a different import
+    # with the same spelling. A third file has only the module's value.
+    yield "resolution-cross-file-shadow", host("""
+import first as shared
+shared: i32 = 3
+read: (shared: i32) -> (result: i32) =
+    begin
+        shared := shared + 1
+        result = shared + shared.value
+    end
+end read
+""", {
+        "entry/sibling.ldn": "import second as shared\nanswer := shared.value\n",
+        "entry/unimported.ldn": "bare := shared\n",
+        "root/first/value.ldn": "public value: i32 = 11\n",
+        "root/second/value.ldn": "public value: i32 = 22\n",
+    })
+
+    # The module loads successfully. Private and absent selected imports
+    # reach resolution, where subsequent uses must respect the refusal.
+    yield "resolution-repeated-refused-import", host("""
+import lib(visible, hidden, absent)
+first := hidden + hidden
+second := absent + absent
+third := visible
+fourth: () -> (result: i32) = hidden + absent end fourth
+""", {
+        "root/lib/items.ldn": "public visible: i32 = 11\nhidden: i32 = 22\n",
+    })
+
+
 def compare_projects(reference, programs, output):
     digest = hashlib.sha256()
     stages = [0, 0, 0]
@@ -955,6 +1102,9 @@ def compare_projects(reference, programs, output):
                     inactive += stage > 0 and fields[1] == b"0"
                 nodes += count
                 at += count
+            if stage == 2:
+                scopes, decls = map(int, lines[at].split())
+                at += 1 + scopes + decls
             codes = [int(line.split()[0]) for line in lines[at:]]
             wanted = controls.get(name)
             if width == 64:
