@@ -1,10 +1,9 @@
 import compiler/landin/syntax
 import compiler/landin/scanner
-import compiler/landin/modules
 
 --  Only completed values are cached. A cycle reached while folding a
 --  second initializer must be diagnosed at that initializer too.
-constant_value: (w: table, key: usize) -> (v: modules.value) ! syntax.no_room | unsupported =
+constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsupported =
     mut r: row = w.rows[key]
     v = zeroed
     if r.folded == 1 then
@@ -24,15 +23,11 @@ constant_value: (w: table, key: usize) -> (v: modules.value) ! syntax.no_room | 
     w.rows[key] = r
     init: usize = child(w, key, 2)
     fail unsupported when init == 0
-    v = try fold(w, init)
     kind: usize = w.rows[id].kind
-    if v.kind == modules.integer then
+    v = try evaluate(w, init, kind)
+    if v.kind == integer then
         fail unsupported when kind < 6 or kind > 17
-        mut signed_word: []u8 = "u"
-        if (kind >= 11 and kind <= 15) or kind == 17 then
-            signed_word = "i"
-        end if
-        if not modules.fits(v, signed_word, w.rows[id].size * 8) then
+        if not fits(v, kind, w.rows[id].size * 8) then
             try report(w, 300, init, 0, false, false)
             v.kind = 0
         end if
@@ -73,14 +68,23 @@ path: (w: table, key: usize) -> (r: row) ! syntax.no_room | unsupported =
     fail unsupported
 end path
 
-fold: (w: table, key: usize) -> (v: modules.value) ! syntax.no_room | unsupported =
+fold: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsupported =
+    v = try evaluate(w, key, 0)
+end fold
+
+evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
+    mut maximum: u128 = narrow
+    if kind == 10 or kind == 15 then
+        maximum = widest
+    end if
+    bits: usize = scalar_bytes(kind, w.target.bits) * 8
     if k == syntax.k_integer_literal then
         start: usize = w.slots[w.rows[key].source - 1].text_at
         first: usize = start + item.digits
         limit: usize = start + item.digit_end
-        mut radix: usize = 10
+        mut radix: u128 = 10
         if item.base == scanner.binary then
             radix = 2
         elsif item.base == scanner.hexadecimal then
@@ -88,9 +92,9 @@ fold: (w: table, key: usize) -> (v: modules.value) ! syntax.no_room | unsupporte
         elsif item.base == scanner.octal then
             radix = 8
         end if
-        v = modules.digits(w.bytes[first..<limit], radix, false)
+        v = digits(w.bytes[first..<limit], radix, maximum)
     elsif k == syntax.k_true_literal or k == syntax.k_false_literal then
-        v = modules.boolean(k == syntax.k_true_literal)
+        v = boolean(k == syntax.k_true_literal)
     elsif k == syntax.k_name_reference then
         index: usize = w.meanings[key - 1].bound
         fail unsupported when index == 0
@@ -103,41 +107,63 @@ fold: (w: table, key: usize) -> (v: modules.value) ! syntax.no_room | unsupporte
         r: row = w.rows[id]
         v = zeroed
         return when r.progress <> 2
-        v = modules.positive(modules.integer, r.size)
+        v = positive(integer, u128(r.size))
         if k == syntax.k_align_of then
-            v.magnitude = r.alignment
+            v.magnitude = u128(r.alignment)
         end if
     elsif k == syntax.k_offset_of then
         reached: row = try path(w, child(w, key, 1))
-        v = modules.positive(modules.integer, reached.offset)
-    elsif k == syntax.k_negation or k == syntax.k_logical_not then
-        v = try fold(w, child(w, key, 1))
+        v = positive(integer, u128(reached.offset))
+    elsif k == syntax.k_call then
+        fail unsupported when item.slots <> 2
+        target: usize = scalar_kind(word(w, child(w, key, 1)))
+        fail unsupported when target < 6 or target > 17
+        v = try evaluate(w, child(w, key, 2), target)
+        if v.kind <> 0 and not fits(v, target, scalar_bytes(target, w.target.bits) * 8) then
+            try report(w, 300, key, 0, false, false)
+            v.kind = 0
+        end if
+        return
+    elsif k == syntax.k_negation or k == syntax.k_logical_not or k == syntax.k_complement then
+        v = try evaluate(w, child(w, key, 1), kind)
         return when v.kind == 0
         if k == syntax.k_logical_not then
-            v = modules.boolean(v.magnitude == 0)
+            v = boolean(v.magnitude == 0)
+        elsif k == syntax.k_complement then
+            fail unsupported when kind == 0
+            v = bit_operation(k, v, v, kind, bits)
         elsif v.magnitude <> 0 then
             v.negative = 1 - v.negative
         end if
     else
         ordinary: bool = (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract
-        fail unsupported when not ordinary and (k < syntax.k_equal_to or k > syntax.k_logical_or)
-        v = try fold(w, child(w, key, 1))
+        fail unsupported when k < syntax.k_multiply or k > syntax.k_logical_or
+        if not ordinary and k < syntax.k_equal_to and kind == 0 then
+            try report(w, 305, key, 0, false, false)
+            v = zeroed
+            return
+        end if
+        v = try evaluate(w, child(w, key, 1), kind)
         return when v.kind == 0
         return when k == syntax.k_logical_and and v.magnitude == 0
         return when k == syntax.k_logical_or and v.magnitude <> 0
-        b: modules.value = try fold(w, child(w, key, 2))
+        b: value = try evaluate(w, child(w, key, 2), kind)
         if b.kind == 0 then
             v = b
             return
         end if
         if (k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0 then
-            try report(w, 305, key, 0, false, false)
+            try report(w, 306, child(w, key, 2), 0, false, false)
             v = zeroed
             return
         end if
-        v = modules.arithmetic(k, v, b)
+        if not ordinary and k < syntax.k_equal_to then
+            v = bit_operation(k, v, b, kind, bits)
+        else
+            v = arithmetic(k, v, b, maximum)
+        end if
     end if
     if v.kind == 0 then
-        try report(w, 300, key, 0, false, false)
+        try report(w, 300, key, 0, kind == 0, false)
     end if
-end fold
+end evaluate

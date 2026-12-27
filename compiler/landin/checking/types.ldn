@@ -63,10 +63,10 @@ builtin: (w: table, key: usize) -> (r: row) ! unsupported =
         end if
     elsif w.store.items[key - 1].kind == syntax.k_type_name then
         stop: usize = lenof text
-        n: modules.value = modules.digits(text[1..<stop], 10, false)
+        n: value = digits(text[1..<stop], 10, narrow)
         fail unsupported when n.kind == 0 or n.magnitude == 0 or n.magnitude > 64
-        r.kind = carrier(n.magnitude)
-        r.bits = n.magnitude
+        r.kind = carrier(usize(n.magnitude))
+        r.bits = usize(n.magnitude)
         r.size = scalar_bytes(r.kind, w.target.bits)
         r.alignment = r.size
     else
@@ -154,14 +154,17 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     elsif k == syntax.k_array_type then
         r.kind = fixed_array
         r.element = try describe(w, child(w, key, 2))
-        n: modules.value = try fold(w, child(w, key, 1))
+        n: value = try fold(w, child(w, key, 1))
         if n.kind == 0 or r.element == 0 then
             id = 0
-        elsif n.negative <> 0 or n.magnitude > ceiling(w) then
-            try report(w, 300, child(w, key, 1), 0, false, false)
+        elsif n.kind <> integer then
+            try report(w, 338, child(w, key, 1), key, false, false)
+            id = 0
+        elsif n.negative <> 0 or n.magnitude > u128(ceiling(w)) then
+            try report(w, 300, child(w, key, 1), 0, true, false)
             id = 0
         else
-            r.length = n.magnitude
+            r.length = usize(n.magnitude)
         end if
     elsif k == syntax.k_function_type or k == syntax.k_function_declaration then
         r.kind = callable
@@ -173,6 +176,11 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     elsif k == syntax.k_atom_union_type then
         r.kind = atoms
         r.length = item.slots
+        if item.encoded <> 0 then
+            r.length = item.slots / 2
+            r.bits = item.bits
+            fail unsupported when r.bits == 0
+        end if
         mut i: usize = 1
         while i <= item.slots do
             part: usize = try describe(w, child(w, key, i))
@@ -186,8 +194,23 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
                 fail unsupported when member.kind <> atoms or member.owner == 0
                 r.empty = member.owner
             end if
+            if item.encoded <> 0 then
+                inc i
+                code: usize = child(w, key, i)
+                encoding: value = try fold(w, code)
+                fail unsupported when encoding.kind <> integer or encoding.negative <> 0 or encoding.magnitude >= (u128(1) << u128(r.bits))
+                mut entry: row = w.rows[code]
+                entry.magnitude = encoding.magnitude
+                w.rows[code] = entry
+            end if
             inc i
         end while
+        r.alignment = 1
+        r.size = 1
+        if r.bits > 0 then
+            r.size = scalar_bytes(carrier(r.bits), w.target.bits)
+            r.alignment = r.size
+        end if
     else
         fail unsupported
     end if

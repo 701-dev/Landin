@@ -5,6 +5,15 @@ import compiler/landin/syntax
 import compiler/landin/sources
 import core/text/scanning
 
+wide_number: (n: u128) -> none =
+    if n >= 10 then
+        wide_number(n / 10)
+    else
+        _ = putchar(32)
+    end if
+    _ = putchar(i32(48 + (n - n / 10 * 10)))
+end wide_number
+
 show_signature: (w: checking.table, key: usize) -> none =
     item: syntax.node = checking.node(w, key)
     number(item.c_abi)
@@ -81,15 +90,37 @@ show_type: (w: checking.table, key: usize) -> none =
         end if
     elsif r.kind == checking.callable then
         show_signature(w, key)
+    elsif r.kind == 28 then
+        number(r.element)
+        number(r.length)
+        mut i: usize = 1
+        while i <= r.length do
+            part: usize = checking.child(w, key, i)
+            fields: usize = w.store.items[part - 1].slots
+            number(fields)
+            mut j: usize = 1
+            while j <= fields do
+                field: usize = checking.child(w, part, j)
+                show_type(w, w.rows[field].identity)
+                inc j
+            end while
+            inc i
+        end while
     elsif r.kind == checking.atoms then
+        number(r.bits)
         number(r.length)
         if r.owner <> 0 then
             number(r.owner)
         else
             mut i: usize = 1
-            while i <= r.length do
+            while i <= w.store.items[key - 1].slots do
                 member: usize = checking.child(w, key, i)
                 number(w.rows[w.rows[member].identity].owner)
+                if r.bits <> 0 then
+                    inc i
+                    code: usize = checking.child(w, key, i)
+                    wide_number(w.rows[code].magnitude)
+                end if
                 inc i
             end while
         end if
@@ -161,7 +192,7 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
             r: checking.row = rows[checking.declared(w, i)]
             number(i)
             number(r.negative)
-            number(r.magnitude)
+            wide_number(r.magnitude)
             _ = putchar(10)
         end if
         inc i

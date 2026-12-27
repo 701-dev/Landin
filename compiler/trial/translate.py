@@ -42,6 +42,12 @@ def i32(value):
 def usize(value):
     return bounded(value, 0, 18446744073709551615)
 
+def u64(value):
+    return bounded(value, 0, (1 << 64) - 1)
+
+def u128(value):
+    return bounded(value, 0, (1 << 128) - 1)
+
 class RecordView:
     # memoryview cannot borrow an array of Python records. Keep writes
     # through a slice visible to its caller, including a slice of a slice.
@@ -147,7 +153,7 @@ def expression(text):
     for part in ast.walk(node):
         if not isinstance(part, (ast.Expression, ast.Load, ast.Name, ast.Constant,
                                  ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.FloorDiv,
-                                 ast.BitAnd, ast.BitOr, ast.LShift,
+                                 ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift,
                                  ast.BoolOp, ast.Or, ast.And, ast.Compare, ast.Eq,
                                  ast.NotEq, ast.Lt, ast.Gt, ast.LtE, ast.GtE,
                                  ast.UnaryOp, ast.USub, ast.Not, ast.Mod, ast.Subscript,
@@ -161,12 +167,11 @@ def translate(root, arch):
         raise SystemExit(f'unsupported architecture {arch}')
     seen = set()
     output = [RUNTIME]
-    numeric_records = set()
+    numeric_records = {}
     modules = RESERVED | {'_module'}
 
     def word_record(kind, file):
-        return kind and (kind in numeric_records or
-                         f'{file.parent.name}.{kind}' in numeric_records)
+        return numeric_records.get(kind) or numeric_records.get(f'{file.parent.name}.{kind}')
 
     def declare(symbols, name):
         if name in symbols:
@@ -190,13 +195,14 @@ def translate(root, arch):
                     continue
                 if s.endswith(': type = struct'):
                     record = s.split(':')[0]
-                    all_words = True
+                    fields = {}
                 elif record and s == f'end {record}':
-                    if all_words:
-                        numeric_records.add(f'{path.name}.{record}')
+                    if all(t in ('usize', 'u64', 'u128') for t in fields.values()):
+                        numeric_records[f'{path.name}.{record}'] = fields
                     record = None
                 elif record:
-                    all_words &= s.endswith(': usize')
+                    name, _, field_type = s.partition(': ')
+                    fields[name] = field_type
 
         exports = []
         body = []
@@ -333,11 +339,12 @@ def translate(root, arch):
                     kind = types.get(lhs)
                     if match := re.fullmatch(r'(\w+)\.(\w+)', lhs):
                         record, field = match.groups()
-                        if not word_record(types.get(record), file):
+                        fields = word_record(types.get(record), file)
+                        if not fields or field not in fields:
                             raise ValueError('field assignment requires local word record')
                         # Keep value semantics even when the previous value
                         # was read from an array or copied to another local.
-                        emit(f'{record} = {record}._replace({field}=usize({expression(rhs)}))')
+                        emit(f'{record} = {record}._replace({field}={fields[field]}({expression(rhs)}))')
                     elif rhs == 'zeroed' and word_record(kind, file):
                         emit(f'{lhs} = {kind}(*([0] * len({kind}._fields)))')
                     elif kind == 'arena.space' and rhs == 'zeroed':
@@ -348,7 +355,7 @@ def translate(root, arch):
                           and array[2] not in ('u8', 'usize')):
                         count, element = array.groups()
                         if not word_record(element, file):
-                            raise ValueError('only records of usize fields')
+                            raise ValueError('only records of unsigned integer fields')
                         # Records are immutable and assignments replace a whole slot.
                         emit(f'{lhs} = [{element}(*([0] * len({element}._fields)))] * {count}')
                     elif rhs == 'zeroed':
@@ -374,7 +381,7 @@ def translate(root, arch):
                             if not separator or '"' in fallback:
                                 value, fallback = rhs, ''
                         value = expression(value)
-                        if kind in ('u8', 'i32', 'usize'):
+                        if kind in ('u8', 'i32', 'usize', 'u64', 'u128'):
                             value = f'{kind}({value})'
                         if fallback:
                             emit(f'try: {lhs} = {value}')

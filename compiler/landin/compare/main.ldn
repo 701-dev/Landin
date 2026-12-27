@@ -47,7 +47,7 @@ number: (n: usize) -> none =
     else
         _ = putchar(32)
     end if
-    _ = putchar(i32(48 + n - n / 10 * 10))
+    _ = putchar(i32(48 + (n - n / 10 * 10)))
 end number
 
 dump: (bytes: []u8) -> none =

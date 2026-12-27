@@ -1,5 +1,4 @@
 import compiler/landin/syntax
-import compiler/landin/modules
 
 --  Compute the padding separately. Adding alignment - 1 first
 --  would overflow even at an already aligned address near the limit.
@@ -30,8 +29,8 @@ pack: (w: table, field: usize, id: usize) -> (past: usize) ! syntax.no_room | un
     part: syntax.node = node(w, field)
     past = 0
     return when part.slots < 2
-    low: modules.value = try fold(w, child(w, field, 2))
-    mut high: modules.value = low
+    low: value = try fold(w, child(w, field, 2))
+    mut high: value = low
     if part.slots == 3 then
         high = try fold(w, child(w, field, 3))
     end if
@@ -45,18 +44,22 @@ pack: (w: table, field: usize, id: usize) -> (past: usize) ! syntax.no_room | un
     end if
     return when count == 0 or count > 64
     mut width: usize = leaf.bits
-    if leaf.kind == 20 then
+    if leaf.kind == atoms and width > 0 then
+        available: usize = usize(high.magnitude - low.magnitude + 1) / count
+        return when available < width
+        width = available
+    elsif leaf.kind == 20 then
         width = 1
     elsif leaf.kind < 6 or leaf.kind > 9 then
         return
     elsif width == 0 then
         width = leaf.size * 8
     end if
-    return when width * count <> high.magnitude - low.magnitude + 1
+    return when width * count <> usize(high.magnitude - low.magnitude + 1)
     mut r: row = w.rows[field]
     r.bits = width
-    r.low = low.magnitude
-    r.extent = high.magnitude + 1
+    r.low = usize(low.magnitude)
+    r.extent = usize(high.magnitude) + 1
     w.rows[field] = r
     past = r.extent
 end pack
@@ -99,6 +102,47 @@ finish_image: (w: table, shape: row) -> (r: row) ! syntax.no_room =
     end while
 end finish_image
 
+--  Lay out each payload as an ordinary sequence. The shared area
+--  needs the greatest size and alignment, possibly from different cases.
+variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | unsupported =
+    r = w.rows[field]
+    r.identity = field
+    r.kind = 28
+    r.length = w.store.items[field - 1].slots
+    r.element = 6
+    if r.length > 256 then
+        r.element = 7
+    end if
+    tag: usize = scalar_bytes(r.element, w.target.bits)
+    r.alignment = tag
+    mut i: usize = 1
+    while i <= r.length do
+        part: usize = child(w, field, i)
+        mut payload: row = zeroed
+        payload.element = part
+        payload.owner = body
+        payload = try layout(w, payload)
+        if payload.progress == 3 then
+            r.progress = 3
+            return
+        end if
+        if payload.size > r.extent then
+            r.extent = payload.size
+        end if
+        if payload.alignment > r.alignment then
+            r.alignment = payload.alignment
+        end if
+        inc i
+    end while
+    if r.extent > ceiling(w) - r.alignment - padding(r.extent, r.alignment) then
+        try report(w, 300, body, 0, false, false)
+        r.progress = 3
+        return
+    end if
+    r.size = r.alignment + r.extent + padding(r.extent, r.alignment)
+    r.progress = 2
+end variant
+
 layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
     r = shape
     body: usize = r.element
@@ -109,16 +153,25 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
     while i <= item.slots do
         field: usize = child(w, body, i)
         mut written: usize = field
-        if item.kind == syntax.k_struct_body then
-            fail unsupported when w.store.items[field - 1].kind <> syntax.k_field
-            written = child(w, field, 1)
+        mut id: usize = field
+        mut enclosing: usize = body
+        if item.kind == syntax.k_variant_case then
+            enclosing = r.owner
         end if
-        id: usize = try describe(w, field)
+        if w.store.items[field - 1].kind == syntax.k_variant_part then
+            w.rows[field] = try variant(w, body, field)
+        else
+            if item.kind <> syntax.k_distinct_body then
+                fail unsupported when w.store.items[field - 1].kind <> syntax.k_field
+                written = child(w, field, 1)
+            end if
+            id = try describe(w, field)
+        end if
         if id == 0 then
             r.progress = 3
             return
         end if
-        try measure(w, id, written, body)
+        try measure(w, id, written, enclosing)
         t: row = w.rows[id]
         if t.progress == 3 or t.progress == 1 then
             r.progress = 3
@@ -156,7 +209,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
                 r.extent = past
             end if
         else
-            if item.kind == syntax.k_struct_body and w.store.items[field - 1].slots > 1 then
+            if w.store.items[field - 1].kind == syntax.k_field and w.store.items[field - 1].slots > 1 then
                 try report(w, 336, field, body, false, false)
                 r.progress = 3
             end if
