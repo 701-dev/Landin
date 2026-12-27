@@ -617,6 +617,11 @@ def damaged_declarations():
         b"f: () -> none =\n    code = compileros.\nend f\n",
         b"f: () -> none =\n    foo(@, 2)\n    keep()\nend++ f\nok: atom",
         b"f: () -> none =\n    total--\n    keep()\nend\"f\nok: atom",
+        b"f: () -> none =\n    a := foo(\n        1,\n        2\n    )keep\n    ()\nend f\nok: atom",
+        b"f: () -> none =\n    seen: u32@= 0\n    keep()\nend f",
+        b"f: () -> none =\n    x\xff = 1 +\n    inc a\n    keep()\nend f\nok: atom",
+        b"f: () \xff> none =@if x then return",
+        b"f: (: type, value: t) -> none = end f",
     ]
     return [(f"damaged-{i}".encode(), text) for i, text in enumerate(cases)]
 

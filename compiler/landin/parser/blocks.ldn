@@ -139,7 +139,13 @@ block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: u
             context.item_indent = line.indent
             p.c[0] = context
         end if
-        if k > scanner.dot_dot_less and not bad_binding_name(p) and peek(p, 1) <> scanner.equal then
+        if k > scanner.dot_dot_less then
+            --  In a name position the bad token stands for a whole
+            --  statement. Elsewhere it has no slot in this block.
+            if bad_binding_name(p) or peek(p, 1) == scanner.equal then
+                try push_id(p, try emit_leaf(p, syntax.k_error_statement, current(p)))
+                after_return = false
+            end if
             mark_fault(p)
             step(p)
         elsif values and not statement_head(p) and not try arena_block(p) then

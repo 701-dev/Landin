@@ -95,9 +95,19 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
     fail syntax.no_room when c.reports == lenof p.issues
     mut primary: scanner.token = at
     if at.first == at.limit and c.index > 0 then
-        primary = current(p)
-        if code == 104 or primary.kind == scanner.end_of_input or p.facts[c.index].starts <> 0 then
-            primary = p.seq[c.index - 1]
+        --  Scanner faults are never the token a missing item stands
+        --  on. An unclosed construct prefers the preceding token
+        --  unless that would cover its own opener.
+        previous: scanner.token = p.seq[c.index - 1]
+        following: scanner.token = current(p)
+        same: bool = previous.first == owner.first and previous.limit == owner.limit
+        if previous.kind <= scanner.dot_dot_less then
+            primary = previous
+        end if
+        if following.kind <> scanner.end_of_input and following.kind <= scanner.dot_dot_less and p.facts[c.index].starts == 0 then
+            if code <> 104 or same or previous.kind > scanner.dot_dot_less then
+                primary = following
+            end if
         end if
     end if
     mut issue: report = zeroed
@@ -111,10 +121,10 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
         issue.related = owner.first
         issue.until = owner.limit
         if code <> 104 and at.first == at.limit and primary.first == owner.first and primary.limit == owner.limit then
-            if c.owner <> 0 and peek(p, 0) <> scanner.end_of_input then
+            if c.owner <> 0 and peek(p, 0) <> scanner.end_of_input and peek(p, 0) <= scanner.dot_dot_less and p.facts[c.index].starts <> 0 then
                 issue.related = p.seq[c.index].first
                 issue.until = p.seq[c.index].limit
-            elsif c.owner == 0 and c.index > 1 and p.facts[c.index - 1].starts == 0 then
+            elsif c.owner == 0 and c.index > 1 and p.facts[c.index - 1].starts == 0 and p.seq[c.index - 2].kind <= scanner.dot_dot_less then
                 issue.related = p.seq[c.index - 2].first
                 issue.until = p.seq[c.index - 2].limit
             else

@@ -187,7 +187,7 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
         try push_id(p, try variant_part(p, at))
         return
     end if
-    if allow_static and item.kind == syntax.k_parameter and item.convention == 0 and item.escapes == 0 and target == 0 and take(p, scanner.kw_type) then
+    if typed and allow_static and item.kind == syntax.k_parameter and item.convention == 0 and item.escapes == 0 and target == 0 and take(p, scanner.kw_type) then
         item.kind = syntax.k_type_formal
         try push_id(p, try constraint(p))
     elsif not typed and kind == syntax.k_field and long_field then

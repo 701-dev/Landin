@@ -267,13 +267,15 @@ arm_continues: (p: header_state) -> (yes: bool) =
     yes = k <> scanner.end_of_input and p.facts[i + j].starts <> 0 and (k == scanner.kw_else or k == scanner.kw_elsif or (p.facts[i + j].indent >= indent and k <> scanner.kw_end))
 end arm_continues
 
-call_value: (p: header_state, first: usize, callee: usize, directive: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+call_value: (p: header_state, first: usize, callee: usize, directive: bool, as_value: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     mark: usize = p.top[0]
     at: scanner.token = p.seq[first]
     opener: usize = p.c[0].index
     after: usize = past_pair(p, 0)
     mut item: syntax.node = header_node(syntax.k_call, at)
-    item = continued_by(item, current(p), p.facts[opener])
+    if as_value then
+        item = continued_by(item, current(p), p.facts[opener])
+    end if
     target: syntax.node = try syntax.element(p.store, p.tree[0], callee)
     direct: bool = target.kind == syntax.k_name_reference or target.kind == syntax.k_member_selection
     mut assembly: bool = false

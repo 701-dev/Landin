@@ -144,6 +144,14 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
             else
                 p.top[0] = mark
             end if
+        elsif peek(p, 1) == scanner.left_paren then
+            --  A direct call statement never carries the continuation
+            --  marker used when a parenthesis extends an expression.
+            first: usize = p.c[0].index
+            step(p)
+            callee: usize = try emit_leaf(p, syntax.k_name_reference, start)
+            id = try call_value(p, first, callee, false, false)
+            return
         elsif tail == scanner.left_paren then
             id = try primary(p)
             return

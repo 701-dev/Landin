@@ -558,7 +558,7 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
         callee: usize = try qualified(p, syntax.k_name_reference)
         mut called: usize = callee
         if peek(p, 0) == scanner.left_paren then
-            called = try call_value(p, first, callee, true)
+            called = try call_value(p, first, callee, true, false)
         else
             try complain(p, 103, gap(p), at)
             try push_id(p, callee)
