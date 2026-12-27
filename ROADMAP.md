@@ -5052,7 +5052,7 @@ a reviewed explanation or fix and passing evidence before trying again.
 
 ### R37.10 — Frontend and diagnostics
 
-Status: planned
+Status: active
 Depends on: R36.20
 
 Build source handling, scanning, parsing, syntax and diagnostics in Landin.
