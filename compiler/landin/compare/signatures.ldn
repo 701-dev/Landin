@@ -53,10 +53,21 @@ show_headers: (store: syntax.forest, t: syntax.tree) -> none ! syntax.no_room | 
             number(item.continued)
             number(item.continued_end)
         end if
-        if k == syntax.k_binding then
+        if k == syntax.k_assignment then
+            number(item.assignment)
+        elsif k == syntax.k_for_statement then
+            number(item.fill)
+        elsif k == syntax.k_match_binding then
+            number(item.writable)
+            number(item.convention)
+        elsif k == syntax.k_binding then
             number(item.writable)
             number(try syntax.slot(store, t, id, 2))
         elsif k == syntax.k_call or k == syntax.k_labeled_application then
+            if item.else_end <> 0 then
+                number(item.left_else)
+                number(item.else_end)
+            end if
             number(item.recovery)
             number(item.slots - 1)
             mut position: usize = 2
@@ -67,6 +78,9 @@ show_headers: (store: syntax.forest, t: syntax.tree) -> none ! syntax.no_room | 
         elsif k == syntax.k_recovery_clause then
             number(item.fill)
             number(try syntax.slot(store, t, id, 1))
+            if item.keeps_recovery <> 0 then
+                number(1)
+            end if
         elsif k == syntax.k_call_argument then
             number(item.fill)
             number(try syntax.expression_projection(store, t, id))

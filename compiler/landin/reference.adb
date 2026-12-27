@@ -411,10 +411,25 @@ procedure Reference is
                      Location (X.Continued_At (Parsed, Id));
                   end if;
                   case K is
+                     when X.Assignment =>
+                        Number (T.Assignment_Operator'Pos
+                          (X.Assignment_Operation (Parsed, Id)));
+                     when X.For_Statement =>
+                        Number (Boolean'Pos
+                          (X.Traversal_Is_Inclusive (Parsed, Id)));
+                     when X.Match_Binding =>
+                        Number (Boolean'Pos (X.Is_Mutable (Parsed, Id)));
+                        Number (X.Parameter_Convention'Pos
+                          (X.Convention_Of (Parsed, Id)));
                      when X.Binding =>
                         Number (Boolean'Pos (X.Is_Mutable (Parsed, Id)));
                         Number (Natural (X.Value_Of (Parsed, Id)));
                      when X.Call | X.Labeled_Application =>
+                        if Natural (S.Length
+                          (X.Else_Left_At (Parsed, Id))) > 0
+                        then
+                           Location (X.Else_Left_At (Parsed, Id));
+                        end if;
                         Number (Natural (X.Recovery_Of (Parsed, Id)));
                         Number (X.Argument_Count (Parsed, Id));
                         for J in 1 .. X.Argument_Count (Parsed, Id) loop
@@ -423,6 +438,9 @@ procedure Reference is
                      when X.Recovery_Clause =>
                         Number (Boolean'Pos (X.Ignores_Failure (Parsed, Id)));
                         Number (Natural (X.Else_Body (Parsed, Id)));
+                        if X.Binding_Keeps_Recovery (Parsed, Id) then
+                           Number (1);
+                        end if;
                      when X.Call_Argument =>
                         Number (Boolean'Pos (X.Is_Fill_Argument (Parsed, Id)));
                         Number
