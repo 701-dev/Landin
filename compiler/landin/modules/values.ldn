@@ -3,26 +3,26 @@ import core/text/scanning
 
 --  [1530] Values in this trial have a sign and a full 64-bit magnitude
 --  on either bootstrap host, even for a 32-bit compilation target.
-truth: usize = 1
-integer: usize = 2
+public truth: usize = 1
+public integer: usize = 2
 machine: usize = 3
 system_kind: usize = 4
 order_kind: usize = 5
 mode_kind: usize = 6
 unknown_feature: usize = 7
-maximum: usize = 18446744073709551615
+public maximum: usize = 18446744073709551615
 
-value: type = struct
+public value: type = struct
     kind: usize
     magnitude: usize
     negative: usize
 end value
 
-positive: (kind: usize, n: usize) -> (v: value) =
+public positive: (kind: usize, n: usize) -> (v: value) =
     v = (kind: kind, magnitude: n, negative: 0)
 end positive
 
-boolean: (test: bool) -> (v: value) =
+public boolean: (test: bool) -> (v: value) =
     v = positive(truth, 0)
     if test then
         v.magnitude = 1
@@ -78,7 +78,7 @@ integer_width: (word: []u8, facts: target) -> (bits: usize) =
     bits = 0
 end integer_width
 
-fits: (v: value, word: []u8, bits: usize) -> (yes: bool) =
+public fits: (v: value, word: []u8, bits: usize) -> (yes: bool) =
     yes = true
     return when v.kind == truth
     if bits == 128 then
@@ -91,7 +91,7 @@ fits: (v: value, word: []u8, bits: usize) -> (yes: bool) =
     end if
 end fits
 
-digits: (text: []u8, base: usize, override: bool) -> (v: value) =
+public digits: (text: []u8, base: usize, override: bool) -> (v: value) =
     v = zeroed
     mut i: usize = 0
     if override and lenof text > 0 and text[0] == 45 then
@@ -133,7 +133,15 @@ override_value: (text: []u8, kind: usize) -> (v: value) =
 end override_value
 
 calculate: (g: graph, source: usize, item: syntax.node, a: value, b: value) -> (v: value) ! syntax.no_room =
-    k: usize = item.kind
+    v = arithmetic(item.kind, a, b)
+    if v.kind == 0 then
+        try complain(g, 300, source, item)
+    end if
+end calculate
+
+--  Signed magnitudes are shared with declaration folds. Zero kind
+--  signals overflow. Callers handle zero divisors before this step.
+public arithmetic: (k: usize, a: value, b: value) -> (v: value) =
     x: usize = a.magnitude
     y: usize = b.magnitude
     equal: bool = x == y and a.negative == b.negative
@@ -187,10 +195,7 @@ calculate: (g: graph, source: usize, item: syntax.node, a: value, b: value) -> (
         v.magnitude = x - x / y * y
         v.negative = a.negative
     end if
-    if v.kind == 0 then
-        try complain(g, 300, source, item)
-    end if
     if v.magnitude == 0 then
         v.negative = 0
     end if
-end calculate
+end arithmetic

@@ -24,11 +24,11 @@ other: type = left
 pair: type = struct\n    a: other\n    b: right\nend pair
 """)
     yield "self", group("node: type = struct\n    next: ptr mut node\n    children: []node\nend node")
-    units = ("chain: type = link\nhead: type = struct\n    back: ptr chain\n    count: u8\nend nhead",
+    units = ("chain: type = link\nhead: type = struct\n    back: ptr chain\n    count: u8\nend head",
              "link: type = struct\n    value: head\n    next: ptr link\nend link")
     yield "forward", group(*units)
     yield "reverse", group(*reversed(units))
-    yield "mutual", group("a: type = struct\n    b: b\nend a\nb: type = struct\n    a: a\nend nb")
+    yield "mutual", group("a: type = struct\n    b: b\nend a\nb: type = struct\n    a: a\nend b")
     yield "alias-self", group("a: type = a")
     yield "alias-pointer", group("a: type = ptr a")
     yield "signature", group("""

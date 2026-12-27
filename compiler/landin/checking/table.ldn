@@ -1,0 +1,151 @@
+--  One-based keys are tree.start + local node. A nominal body is its
+--  own key. An alias publishes the key of its normalized descriptor.
+import compiler/landin/syntax
+import compiler/landin/sources
+import compiler/landin/resolution
+import compiler/landin/modules
+import core/text/scanning
+
+public unsupported: atom
+
+--  Kind numbers follow Landin.Types.Type_Kind in the reference dump.
+public pointer: usize = 21
+public slice: usize = 22
+public atoms: usize = 23
+public nominal: usize = 24
+public fixed_array: usize = 25
+public callable: usize = 27
+
+public row: type = struct
+    source: usize
+    identity: usize
+    kind: usize
+    owner: usize
+    element: usize
+    length: usize
+    view: usize
+    writable: usize
+    empty: usize
+    policy: usize
+    flexible: usize
+    extent: usize
+    alignment: usize
+    size: usize
+    offset: usize
+    low: usize
+    bits: usize
+    storage: usize
+    progress: usize
+    folded: usize
+    magnitude: usize
+    negative: usize
+end row
+
+public table: type = struct
+    store: syntax.forest
+    slots: []sources.record
+    bytes: []u8
+    names: scanning.table
+    declarations: []resolution.declaration
+    meanings: []resolution.meaning
+    rows: []mut row
+    issues: []mut modules.issue
+    count: []mut usize
+    target: modules.target
+end table
+
+public node: (w: table, key: usize) -> (item: syntax.node) =
+    item = w.store.items[key - 1]
+end node
+
+public child: (w: table, key: usize, position: usize) -> (part: usize) =
+    item: syntax.node = node(w, key)
+    t: syntax.tree = w.store.trees[w.rows[key].source - 1]
+    part = w.store.edges[t.links_at + item.link + position - 1]
+    if part <> 0 then
+        part = part + t.start
+    end if
+end child
+
+public declared: (w: table, index: usize) -> (key: usize) =
+    d: resolution.declaration = w.declarations[index - 1]
+    key = w.store.trees[d.source - 1].start + d.node
+end declared
+
+word: (w: table, key: usize) -> (text: []u8 from w) =
+    text = scanning.spelling(w.names, node(w, key).name) else []
+end word
+
+report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool) -> none ! syntax.no_room =
+    n: usize = w.count[0]
+    fail syntax.no_room when n >= lenof w.issues
+    mut issue: modules.issue = zeroed
+    mut item: syntax.node = node(w, key)
+    if short then
+        item = modules.anchor(item)
+    end if
+    issue.code = code
+    issue.source = w.rows[key].source
+    issue.first = item.first
+    issue.limit = item.limit
+    if other <> 0 then
+        item = node(w, other)
+        if brief then
+            item = modules.anchor(item)
+        end if
+        issue.related = w.rows[other].source
+        issue.start = item.first
+        issue.stop = item.limit
+    end if
+    w.issues[n] = issue
+    w.count[0] = n + 1
+end report
+
+--  The two bootstrap hosts have 64-bit words. The compilation target
+--  selects the object limit and every pointer-sized field independently.
+ceiling: (w: table) -> (limit: usize) =
+    limit = modules.maximum
+    if w.target.bits == 32 then
+        limit = 4294967295
+    end if
+end ceiling
+
+public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
+    fail syntax.no_room when lenof w.count == 0 or lenof w.rows == 0
+    w.count[0] = 0
+    mut blank: row = zeroed
+    w.rows[0] = blank
+    mut source: usize = 1
+    while source <= files do
+        t: syntax.tree = w.store.trees[source - 1]
+        fail syntax.no_room when t.start + t.nodes >= lenof w.rows
+        blank.source = source
+        mut i: usize = 1
+        while i <= t.nodes do
+            w.rows[t.start + i] = blank
+            inc i
+        end while
+        inc source
+    end while
+    --  Resolve names through placeholders before demanding storage.
+    --  A reference can name an incomplete body, a value cannot.
+    mut index: usize = 1
+    while index <= lenof w.declarations do
+        d: resolution.declaration = w.declarations[index - 1]
+        if d.sort <= 4 then
+            key: usize = declared(w, index)
+            id: usize = try describe(w, key)
+            if id <> 0 then
+                try measure(w, id, key, 0)
+            end if
+        end if
+        inc index
+    end while
+    index = 1
+    while index <= lenof w.declarations do
+        if w.declarations[index - 1].sort == 4 then
+            _ = try constant_value(w, declared(w, index))
+        end if
+        inc index
+    end while
+end check

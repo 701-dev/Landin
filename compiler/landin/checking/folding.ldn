@@ -1,0 +1,143 @@
+import compiler/landin/syntax
+import compiler/landin/scanner
+import compiler/landin/modules
+
+--  Only completed values are cached. A cycle reached while folding a
+--  second initializer must be diagnosed at that initializer too.
+constant_value: (w: table, key: usize) -> (v: modules.value) ! syntax.no_room | unsupported =
+    mut r: row = w.rows[key]
+    v = zeroed
+    if r.folded == 1 then
+        try report(w, 305, key, 0, true, false)
+        return
+    elsif r.folded > 1 then
+        v.kind = r.folded - 1
+        v.magnitude = r.magnitude
+        v.negative = r.negative
+        return
+    end if
+    fail unsupported when node(w, key).kind <> syntax.k_binding
+    id: usize = try describe(w, key)
+    return when id == 0
+    r = w.rows[key]
+    r.folded = 1
+    w.rows[key] = r
+    init: usize = child(w, key, 2)
+    fail unsupported when init == 0
+    v = try fold(w, init)
+    kind: usize = w.rows[id].kind
+    if v.kind == modules.integer then
+        fail unsupported when kind < 6 or kind > 17
+        mut signed_word: []u8 = "u"
+        if (kind >= 11 and kind <= 15) or kind == 17 then
+            signed_word = "i"
+        end if
+        if not modules.fits(v, signed_word, w.rows[id].size * 8) then
+            try report(w, 300, init, 0, false, false)
+            v.kind = 0
+        end if
+    end if
+    r.folded = 0
+    if v.kind <> 0 then
+        r.folded = v.kind + 1
+        r.magnitude = v.magnitude
+        r.negative = v.negative
+    end if
+    w.rows[key] = r
+end constant_value
+
+--  Return the reached field's type and its cumulative byte offset.
+path: (w: table, key: usize) -> (r: row) ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_name_reference then
+        id: usize = try describe(w, key)
+        try measure(w, id, key, 0)
+        r = w.rows[id]
+        return
+    end if
+    fail unsupported when item.kind <> syntax.k_member_selection
+    base: row = try path(w, child(w, key, 1))
+    fail unsupported when base.kind <> nominal or base.policy == 2
+    body: syntax.node = node(w, base.element)
+    mut i: usize = 1
+    while i <= body.slots do
+        field: usize = child(w, base.element, i)
+        if node(w, field).name == item.name then
+            f: row = w.rows[field]
+            r = w.rows[f.identity]
+            r.offset = base.offset + f.offset
+            return
+        end if
+        inc i
+    end while
+    fail unsupported
+end path
+
+fold: (w: table, key: usize) -> (v: modules.value) ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    k: usize = item.kind
+    if k == syntax.k_integer_literal then
+        start: usize = w.slots[w.rows[key].source - 1].text_at
+        first: usize = start + item.digits
+        limit: usize = start + item.digit_end
+        mut radix: usize = 10
+        if item.base == scanner.binary then
+            radix = 2
+        elsif item.base == scanner.hexadecimal then
+            radix = 16
+        elsif item.base == scanner.octal then
+            radix = 8
+        end if
+        v = modules.digits(w.bytes[first..<limit], radix, false)
+    elsif k == syntax.k_true_literal or k == syntax.k_false_literal then
+        v = modules.boolean(k == syntax.k_true_literal)
+    elsif k == syntax.k_name_reference then
+        index: usize = w.meanings[key - 1].bound
+        fail unsupported when index == 0
+        v = try constant_value(w, declared(w, index))
+        return
+    elsif k == syntax.k_size_of or k == syntax.k_align_of then
+        part: usize = child(w, key, 1)
+        id: usize = try describe(w, part)
+        try measure(w, id, part, 0)
+        r: row = w.rows[id]
+        v = zeroed
+        return when r.progress <> 2
+        v = modules.positive(modules.integer, r.size)
+        if k == syntax.k_align_of then
+            v.magnitude = r.alignment
+        end if
+    elsif k == syntax.k_offset_of then
+        reached: row = try path(w, child(w, key, 1))
+        v = modules.positive(modules.integer, reached.offset)
+    elsif k == syntax.k_negation or k == syntax.k_logical_not then
+        v = try fold(w, child(w, key, 1))
+        return when v.kind == 0
+        if k == syntax.k_logical_not then
+            v = modules.boolean(v.magnitude == 0)
+        elsif v.magnitude <> 0 then
+            v.negative = 1 - v.negative
+        end if
+    else
+        ordinary: bool = (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract
+        fail unsupported when not ordinary and (k < syntax.k_equal_to or k > syntax.k_logical_or)
+        v = try fold(w, child(w, key, 1))
+        return when v.kind == 0
+        return when k == syntax.k_logical_and and v.magnitude == 0
+        return when k == syntax.k_logical_or and v.magnitude <> 0
+        b: modules.value = try fold(w, child(w, key, 2))
+        if b.kind == 0 then
+            v = b
+            return
+        end if
+        if (k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0 then
+            try report(w, 305, key, 0, false, false)
+            v = zeroed
+            return
+        end if
+        v = modules.arithmetic(k, v, b)
+    end if
+    if v.kind == 0 then
+        try report(w, 300, key, 0, false, false)
+    end if
+end fold

@@ -1,0 +1,207 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+
+scalar_kind: (text: []u8) -> (kind: usize) =
+    words: []u8 = "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize f32 f64 bool"
+    kind = 6
+    mut start: usize = 0
+    mut i: usize = 0
+    while i <= lenof words do
+        if i == lenof words or words[i] == 32 then
+            return when modules.same(words[start..<i], text)
+            inc kind
+            start = i + 1
+        end if
+        inc i
+    end while
+    kind = 0
+end scalar_kind
+
+scalar_bytes: (kind: usize, bits: usize) -> (size: usize) =
+    size = 1
+    return when kind == 6 or kind == 11 or kind == 20
+    size = 2
+    return when kind == 7 or kind == 12
+    size = 4
+    return when kind == 8 or kind == 13 or kind == 18
+    size = 8
+    return when kind == 9 or kind == 14 or kind == 19
+    size = 16
+    return when kind == 10 or kind == 15
+    size = bits / 8
+end scalar_bytes
+
+carrier: (width: usize) -> (kind: usize) =
+    kind = 6
+    return when width <= 8
+    kind = 7
+    return when width <= 16
+    kind = 8
+    return when width <= 32
+    kind = 9
+end carrier
+
+builtin: (w: table, key: usize) -> (r: row) ! unsupported =
+    text: []u8 = word(w, key)
+    r = w.rows[key]
+    r.kind = scalar_kind(text)
+    if r.kind <> 0 then
+        r.size = scalar_bytes(r.kind, w.target.bits)
+        r.alignment = r.size
+        --  Wide integers are pairs of 64-bit limbs.
+        if r.size == 16 then
+            r.alignment = 8
+        end if
+    elsif modules.among(text, "utf8 utf16 cstring") then
+        r.kind = slice
+        r.view = 1
+        if modules.same(text, "utf16") then
+            r.view = 2
+        elsif modules.same(text, "cstring") then
+            r.kind = pointer
+            r.view = 3
+        end if
+    elsif node(w, key).kind == syntax.k_type_name then
+        stop: usize = lenof text
+        n: modules.value = modules.digits(text[1..<stop], 10, false)
+        fail unsupported when n.kind == 0 or n.magnitude == 0 or n.magnitude > 64
+        r.kind = carrier(n.magnitude)
+        r.bits = n.magnitude
+        r.size = scalar_bytes(r.kind, w.target.bits)
+        r.alignment = r.size
+    else
+        fail unsupported
+    end if
+end builtin
+
+public first_parameter: (item: syntax.node) -> (first: usize) =
+    first = 3
+    if item.kind == syntax.k_function_declaration then
+        first = 4
+    end if
+end first_parameter
+
+signature: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    mut i: usize = first_parameter(item)
+    while i <= item.slots do
+        p: usize = child(w, key, i)
+        fail unsupported when node(w, p).kind <> syntax.k_parameter
+        _ = try describe(w, p)
+        inc i
+    end while
+    results: usize = child(w, key, 1)
+    if results <> 0 then
+        i = 1
+        while i <= node(w, results).slots do
+            _ = try describe(w, child(w, results, i))
+            inc i
+        end while
+    end if
+    faults: usize = child(w, key, 2)
+    if faults <> 0 then
+        _ = try describe(w, faults)
+    end if
+end signature
+
+--  Alias chains share the destination row. Back edges through a
+--  pointer or a signature can end at a nominal row before placement.
+describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    fail unsupported when key == 0
+    mut r: row = w.rows[key]
+    id = r.identity
+    return when id <> 0 or r.progress == 3
+    item: syntax.node = node(w, key)
+    k: usize = item.kind
+    if r.progress == 1 then
+        try report(w, 307, key, 0, true, false)
+        return
+    end if
+    r.progress = 1
+    w.rows[key] = r
+    id = key
+    if k == syntax.k_type_declaration then
+        fail unsupported when item.slots <> 1
+        body: usize = child(w, key, 1)
+        shape: syntax.node = node(w, body)
+        if shape.kind == syntax.k_struct_body or shape.kind == syntax.k_distinct_body then
+            r.kind = nominal
+            r.owner = w.meanings[key - 1].declared
+            r.element = body
+            r.policy = shape.policy
+        else
+            id = try describe(w, body)
+        end if
+    elsif k == syntax.k_binding or k == syntax.k_named_return or k == syntax.k_parameter or k == syntax.k_field then
+        id = try describe(w, child(w, key, 1))
+    elsif k == syntax.k_type_reference or k == syntax.k_type_name or k == syntax.k_name_reference then
+        bound: usize = w.meanings[key - 1].bound
+        if bound == 0 then
+            r = try builtin(w, key)
+        else
+            id = try describe(w, declared(w, bound))
+        end if
+    elsif k == syntax.k_pointer_type or k == syntax.k_slice_type then
+        r.kind = pointer
+        if k == syntax.k_slice_type then
+            r.kind = slice
+        end if
+        r.writable = item.writable
+        r.element = try describe(w, child(w, key, 1))
+        if r.element == 0 then
+            id = 0
+        end if
+    elsif k == syntax.k_array_type then
+        r.kind = fixed_array
+        r.element = try describe(w, child(w, key, 2))
+        n: modules.value = try fold(w, child(w, key, 1))
+        if n.kind == 0 or r.element == 0 then
+            id = 0
+        elsif n.negative <> 0 or n.magnitude > ceiling(w) then
+            try report(w, 300, child(w, key, 1), 0, false, false)
+            id = 0
+        else
+            r.length = n.magnitude
+        end if
+    elsif k == syntax.k_function_type or k == syntax.k_function_declaration then
+        r.kind = callable
+        try signature(w, key)
+    elsif k == syntax.k_atom_declaration then
+        r.kind = atoms
+        r.owner = w.meanings[key - 1].declared
+        r.length = 1
+    elsif k == syntax.k_atom_union_type then
+        r.kind = atoms
+        r.length = item.slots
+        mut i: usize = 1
+        while i <= item.slots do
+            part: usize = try describe(w, child(w, key, i))
+            member: row = w.rows[part]
+            if member.kind == pointer then
+                fail unsupported when r.kind == pointer or item.slots <> 2
+                r.kind = pointer
+                r.writable = member.writable
+                r.element = member.element
+            else
+                fail unsupported when member.kind <> atoms or member.owner == 0
+                r.empty = member.owner
+            end if
+            inc i
+        end while
+    else
+        fail unsupported
+    end if
+    if r.kind == pointer or r.kind == slice or r.kind == callable then
+        r.alignment = w.target.bits / 8
+        r.size = r.alignment
+        if r.kind == slice then
+            r.size = r.size * 2
+        end if
+    end if
+    r.identity = id
+    r.progress = 0
+    if id == 0 then
+        r.progress = 3
+    end if
+    w.rows[key] = r
+end describe

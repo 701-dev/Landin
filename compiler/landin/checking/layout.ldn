@@ -1,0 +1,226 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+
+--  Compute the padding separately. Adding alignment - 1 first
+--  would overflow even at an already aligned address near the limit.
+padding: (at: usize, alignment: usize) -> (extra: usize) =
+    used: usize = at - at / alignment * alignment
+    extra = 0
+    if used > 0 then
+        extra = alignment - used
+    end if
+end padding
+
+c_field: (w: table, id: usize) -> (ok: bool) =
+    r: row = w.rows[id]
+    ok = false
+    if r.kind == nominal then
+        ok = (r.policy == 1 or r.policy == 3) and r.flexible == 0
+    elsif r.kind == fixed_array then
+        ok = r.length > 0 and c_field(w, r.element)
+    elsif r.kind == callable then
+        ok = node(w, id).c_abi <> 0 and node(w, id).variadic == 0
+    else
+        ok = r.kind >= 6 and r.kind <= pointer and r.kind <> 10 and r.kind <> 15
+    end if
+end c_field
+
+--  Store bit coordinates alongside the ordinary field descriptor.
+pack: (w: table, field: usize, id: usize) -> (past: usize) ! syntax.no_room | unsupported =
+    part: syntax.node = node(w, field)
+    past = 0
+    return when part.slots < 2
+    low: modules.value = try fold(w, child(w, field, 2))
+    mut high: modules.value = low
+    if part.slots == 3 then
+        high = try fold(w, child(w, field, 3))
+    end if
+    return when low.kind == 0 or high.kind == 0 or low.negative <> 0 or high.negative <> 0
+    return when high.magnitude > 63 or high.magnitude < low.magnitude
+    mut count: usize = 1
+    mut leaf: row = w.rows[id]
+    if leaf.kind == fixed_array then
+        count = leaf.length
+        leaf = w.rows[leaf.element]
+    end if
+    return when count == 0 or count > 64
+    mut width: usize = leaf.bits
+    if leaf.kind == 20 then
+        width = 1
+    elsif leaf.kind < 6 or leaf.kind > 9 then
+        return
+    elsif width == 0 then
+        width = leaf.size * 8
+    end if
+    return when width * count <> high.magnitude - low.magnitude + 1
+    mut r: row = w.rows[field]
+    r.bits = width
+    r.low = low.magnitude
+    r.extent = high.magnitude + 1
+    w.rows[field] = r
+    past = r.extent
+end pack
+
+finish_image: (w: table, shape: row) -> (r: row) ! syntax.no_room =
+    r = shape
+    body: usize = r.element
+    item: syntax.node = node(w, body)
+    mut width: usize = item.bits
+    if width == 0 then
+        width = r.extent
+    end if
+    r.size = scalar_bytes(carrier(width), w.target.bits)
+    r.extent = r.size
+    r.alignment = r.size
+    mut i: usize = 1
+    while i <= item.slots do
+        field: usize = child(w, body, i)
+        mut f: row = w.rows[field]
+        if f.extent > width then
+            try report(w, 336, field, body, false, true)
+            r.progress = 3
+            return
+        end if
+        mut j: usize = 1
+        while j < i do
+            earlier: usize = child(w, body, j)
+            e: row = w.rows[earlier]
+            if e.low < f.extent and f.low < e.extent then
+                shared: bool = node(w, field).first == node(w, earlier).first
+                try report(w, 336, field, earlier, shared, shared)
+                r.progress = 3
+                return
+            end if
+            inc j
+        end while
+        f.storage = r.size * 8
+        w.rows[field] = f
+        inc i
+    end while
+end finish_image
+
+layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
+    r = shape
+    body: usize = r.element
+    item: syntax.node = node(w, body)
+    limit: usize = ceiling(w)
+    r.alignment = 1
+    mut i: usize = 1
+    while i <= item.slots do
+        field: usize = child(w, body, i)
+        mut written: usize = field
+        if item.kind == syntax.k_struct_body then
+            fail unsupported when node(w, field).kind <> syntax.k_field
+            written = child(w, field, 1)
+        end if
+        id: usize = try describe(w, field)
+        if id == 0 then
+            r.progress = 3
+            return
+        end if
+        try measure(w, id, written, body)
+        t: row = w.rows[id]
+        if t.progress == 3 or t.progress == 1 then
+            r.progress = 3
+            return
+        end if
+        mut align: usize = t.alignment
+        if item.kind == syntax.k_distinct_body then
+            if c_field(w, id) then
+                r.policy = 1
+            end if
+        elsif r.policy == 1 or r.policy == 3 then
+            mut valid: bool = c_field(w, id)
+            if t.kind == fixed_array and t.length == 0 then
+                valid = i > 1 and i == item.slots and c_field(w, t.element)
+                align = w.rows[t.element].alignment
+                r.flexible = 1
+            elsif r.policy == 3 and (t.kind == fixed_array or t.kind == nominal) and align <> 1 then
+                valid = false
+            end if
+            if not valid then
+                try report(w, 346, field, body, false, false)
+                r.progress = 3
+                return
+            end if
+            if r.policy == 3 then
+                align = 1
+            end if
+        end if
+        if r.policy == 2 then
+            past: usize = try pack(w, field, id)
+            if past == 0 then
+                try report(w, 336, field, body, false, false)
+                r.progress = 3
+            elsif past > r.extent then
+                r.extent = past
+            end if
+        else
+            if item.kind == syntax.k_struct_body and node(w, field).slots > 1 then
+                try report(w, 336, field, body, false, false)
+                r.progress = 3
+            end if
+            fail unsupported when align == 0
+            extra: usize = padding(r.extent, align)
+            if extra > limit - r.extent or t.size > limit - r.extent - extra then
+                try report(w, 300, body, 0, false, false)
+                r.progress = 3
+                return
+            end if
+            mut f: row = w.rows[field]
+            f.offset = r.extent + extra
+            w.rows[field] = f
+            r.extent = f.offset + t.size
+            if align > r.alignment then
+                r.alignment = align
+            end if
+        end if
+        inc i
+    end while
+    return when r.progress == 3
+    if r.policy == 2 then
+        r = try finish_image(w, r)
+    else
+        extra: usize = padding(r.extent, r.alignment)
+        if extra > limit - r.extent then
+            try report(w, 300, body, 0, false, false)
+            r.progress = 3
+            return
+        end if
+        r.size = r.extent + extra
+    end if
+end layout
+
+--  Even a zero-length array needs its element's complete shape.
+measure: (w: table, id: usize, written: usize, body: usize) -> none ! syntax.no_room | unsupported =
+    mut r: row = w.rows[id]
+    return when r.progress >= 2
+    if r.progress == 1 then
+        try report(w, 313, written, body, false, false)
+        return
+    end if
+    r.progress = 1
+    w.rows[id] = r
+    if r.kind == nominal then
+        r = try layout(w, r)
+    elsif r.kind == fixed_array then
+        try measure(w, r.element, written, body)
+        e: row = w.rows[r.element]
+        if e.progress <> 2 then
+            r.progress = 3
+        elsif e.size > 0 and r.length > ceiling(w) / e.size then
+            try report(w, 300, child(w, id, 1), 0, false, false)
+            r.progress = 3
+        else
+            r.alignment = e.alignment
+            if r.length == 0 then
+                r.alignment = 1
+            end if
+            r.size = r.length * e.size
+        end if
+    end if
+    if r.progress <> 3 then
+        r.progress = 2
+    end if
+    w.rows[id] = r
+end measure
