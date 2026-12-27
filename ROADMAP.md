@@ -3705,7 +3705,7 @@ manager before the batch.
 
 ### R32.29 — Wave 6 of the prose overhaul: the contributor and process documents
 
-Status: active
+Status: complete
 Depends on: none
 
 Alongside `R37.40`. The surface is `AGENTS.md`, `docs/process.md`,
@@ -3718,6 +3718,27 @@ section budgets.
 Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
 and the cross-provider accuracy re-check finding no rule, command or
 limit lost.
+
+Done: the six pages are rewritten in Fidelity mode. `AGENTS.md` lost its
+unwrapped single-line paragraphs (up to 739 columns), now rewrapped, and
+its stiff literalisms, and stays under its 24 KiB cap at 24,546 bytes. `docs/process.md` kept every section within its byte budget and
+every checked anchor: its tier list and three inline bold leadins became
+plain text and 66 overlong prose lines were rewrapped. `docs/harnesses.md`
+lost its fifteen-entry bold-leadin bullet wall, which became ordinary
+prose paragraphs. `docs/documents.md`, `docs/measurement.md` and
+`docs/environments.md` lost their synthetic signposts, stiff literalisms
+and overlong prose lines; clear prose was left alone everywhere. Every
+rule, command, flag, path, threshold, number, code block, table, heading,
+link target and citation stays exact and verbatim in the six pages, which
+gained no roadmap, register or question identity. Full `python3 check.py`,
+`./scripts/site.sh` and `./scripts/dev-test.sh --base=a46c749eb2d8 --run`
+(FILTERED to `python3 check.py`) pass clean. Closing the item aged eight
+open register rows (`SR-2145`, `SR-4807` to `SR-4809`, `SR-4811`, `SR-4837`
+to `SR-4839`) past ten completed items; each activation was checked
+against the items counted and the nearest cross-line commits, none met
+it, and one `Kept:` line per row records why the row still waits. The
+cross-provider accuracy check on the diff runs with the manager before
+the batch.
 
 ### R32 gate
 

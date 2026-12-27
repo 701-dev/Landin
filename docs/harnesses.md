@@ -1,9 +1,10 @@
 # Getting going in each environment
 
 How to run the [process](process.md) under each agent harness and
-orchestrator: a shell, Claude Code, Codex, Antigravity (`agy`), Paseo. The process itself is the same everywhere: the scripts and
-the files on disk carry it, and an environment only decides how a session
-is started and how it learns where it stands.
+orchestrator: a shell, Claude Code, Codex, Antigravity (`agy`), Paseo.
+The process itself is the same everywhere: the scripts and the files on
+disk carry it, and an environment only decides how a session is started
+and how it learns where it stands.
 
 ## Before any of them
 
@@ -43,24 +44,24 @@ It reads `CLAUDE.md` (the symlink to `AGENTS.md`), the two skills under
 `.claude/skills/` and the hook in `.claude/settings.json`; accept the
 project's hooks when it asks on first opening the checkout.
 
-- **An item.** Run `python3 scripts/item.py start ITEM` in the main
-  checkout, open a new session in the worktree it names, and paste the
-  brief as the first message. The `change` skill orders the rest.
-- **After a restart, a resume, a clear or a compaction** in an item's
-  worktree, the hook prints `item.py resume` into the session.
-- **The manager.** Start it in the main checkout with the variable that
-  marks its session, run `python3 scripts/manager.py begin` once, and
-  select the `roadmap-manager` skill:
+For an item, run `python3 scripts/item.py start ITEM` in the main
+checkout, open a new session in the worktree it names, and paste the
+brief as the first message. The `change` skill orders the rest. After a
+restart, a resume, a clear or a compaction in an item's worktree, the
+hook prints `item.py resume` into the session.
 
-  ```sh
-  ROADMAP_MANAGER=1 claude
-  ```
+Start the manager in the main checkout with the variable that marks its
+session, run `python3 scripts/manager.py begin` once, and select the
+`roadmap-manager` skill:
 
-  To hand over, it runs `manager.py handoff FILE` and you type `/clear`:
-  the hook prints the next generation's brief. A compaction is survived
-  the same way.
-- Background commands and in-process subagents end with the session;
-  give long work to a separate session or agent.
+```sh
+ROADMAP_MANAGER=1 claude
+```
+
+To hand over, it runs `manager.py handoff FILE` and you type `/clear`:
+the hook prints the next generation's brief. A compaction is survived the
+same way. Background commands and in-process subagents end with the
+session; give long work to a separate session or agent.
 
 ## Codex
 
@@ -70,41 +71,43 @@ project's hooks only once they are trusted: open the checkout, run
 `/hooks`, and review and trust the definition; an untrusted or changed
 hook is skipped without a word in the session.
 
-- **An item.** After `python3 scripts/item.py start ITEM`, start a
-  session in the worktree with the brief as its prompt, interactively or
-  headless:
+After `python3 scripts/item.py start ITEM`, start a session in the
+worktree with the brief as its prompt, interactively or headless:
 
-  ```sh
-  codex -C ../Landin-item "$(cat "$BRIEF")"
-  codex exec -C ../Landin-item "$(cat "$BRIEF")"
-  ```
+```sh
+codex -C ../Landin-item "$(cat "$BRIEF")"
+codex exec -C ../Landin-item "$(cat "$BRIEF")"
+```
 
-- **Starting in an empty directory.** The sandbox shows protected,
-  empty `.git`, `.agents` and `.codex` entries in the working directory
-  that are not on disk, so `git clone URL .` is refused as "not an empty
-  directory" until it runs with approval, outside the sandbox.
-- **Nix.** Inside the sandbox `nix develop` cannot reach the Nix daemon
-  or write its fetcher cache, so on a host without a system Python every
-  call of the tools needs approval. Run such a host's Codex sessions
-  with full access, or give them a `python3` on `PATH`.
-- **The sandbox.** Under Codex's workspace sandbox a session in a
-  worktree cannot write the clone's Git directory, which holds the
-  worktree's own index and the item's state: `git add`, `git commit`,
-  `item.py note` and the report file all fail with "Read-only file
-  system". Give the session that directory as a further writable root,
-  `--add-dir "$(git rev-parse --path-format=absolute --git-common-dir)"`,
-  and check with a first `git commit` that it took; otherwise run the
-  item without the sandbox.
-- **After a resume, a clear or a compaction** the hook prints
-  `item.py resume` into the session as developer context.
-- **The manager.** `ROADMAP_MANAGER=1 codex` in the main checkout, then
-  `python3 scripts/manager.py begin` and the `roadmap-manager` skill. If
-  the session's first context does not show the manager's brief after a
-  clear, the hook did not see the variable: run `python3
-  scripts/manager.py brief` yourself, which the skill says to do first
-  in any case.
-- `AGENTS.md` is held under 24 KiB so that it fits Codex's default
-  instruction budget with room for a host's own instructions.
+After a resume, a clear or a compaction the hook prints `item.py resume`
+into the session as developer context.
+
+The sandbox shows protected, empty `.git`, `.agents` and `.codex` entries
+in the working directory that are not on disk, so `git clone URL .` is
+refused as "not an empty directory" until it runs with approval, outside
+the sandbox. Inside the sandbox `nix develop` cannot reach the Nix daemon
+or write its fetcher cache, so on a host without a system Python every
+call of the tools needs approval; run such a host's Codex sessions with
+full access, or give them a `python3` on `PATH`.
+
+Under Codex's workspace sandbox a session in a worktree cannot write the
+clone's Git directory, which holds the worktree's own index and the item's
+state: `git add`, `git commit`, `item.py note` and the report file all
+fail with "Read-only file system". Give the session that directory as a
+further writable root,
+`--add-dir "$(git rev-parse --path-format=absolute --git-common-dir)"`,
+and check with a first `git commit` that it took; otherwise run the item
+without the sandbox.
+
+Start the manager with `ROADMAP_MANAGER=1 codex` in the main checkout,
+then `python3 scripts/manager.py begin` and the `roadmap-manager` skill.
+If the session's first context does not show the manager's brief after a
+clear, the hook did not see the variable: run
+`python3 scripts/manager.py brief` yourself, which the skill says to do
+first in any case.
+
+`AGENTS.md` is held under 24 KiB so that it fits Codex's default
+instruction budget with room for a host's own instructions.
 
 ## Antigravity (`agy`)
 
@@ -113,56 +116,59 @@ runs the session hook from `.agents/hooks.json` (which calls
 `scripts/session_hook.py --format agy` and returns `injectSteps` JSON on
 `SessionStart`).
 
-- **An item.** After `python3 scripts/item.py start ITEM`, start a
-  session in the item's worktree with the brief as its prompt,
-  interactively (`-i`) or headless (`-p`):
+After `python3 scripts/item.py start ITEM`, start a session in the item's
+worktree with the brief as its prompt, interactively (`-i`) or headless
+(`-p`):
 
-  ```sh
-  cd ../Landin-item && agy -p --mode auto --model MODEL --effort medium \
-      "$(cat "$BRIEF")"
-  ```
+```sh
+cd ../Landin-item && agy -p --mode auto --model MODEL --effort medium \
+    "$(cat "$BRIEF")"
+```
 
-- **The manager.** `ROADMAP_MANAGER=1 agy` in the main checkout, then
-  `python3 scripts/manager.py begin` and the `roadmap-manager` skill.
-  When handing over, `paseo-hubbish`'s `reset_self` is Claude-only, so
-  an `agy` manager hands over by starting a successor (`manager.py
-  handoff FILE --launch`, or `create_agent`) or opening a new
-  conversation with the brief file.
-- **Under Paseo.** Pass `--provider antigravity/MODEL --thinking EFFORT
-  --mode auto` (or `provider: "antigravity"` to `create_agent`).
+Start the manager with `ROADMAP_MANAGER=1 agy` in the main checkout, then
+`python3 scripts/manager.py begin` and the `roadmap-manager` skill. When
+handing over, `paseo-hubbish`'s `reset_self` is Claude-only, so an `agy`
+manager hands over by starting a successor (`manager.py handoff FILE
+--launch`, or `create_agent`) or opening a new conversation with the
+brief file.
+
+Under Paseo, pass
+`--provider antigravity/MODEL --thinking EFFORT --mode auto` (or
+`provider: "antigravity"` to `create_agent`).
 
 ## Paseo
 
 Paseo's own CLI is enough; no plugin is needed.
 
-- **An item.** After `item.py start`, start one agent in the item's
-  worktree with the brief as its prompt:
+After `item.py start`, start one agent in the item's worktree with the
+brief as its prompt:
 
-  ```sh
-  env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID \
-      paseo run --no-wait --cwd ../Landin-item --title ITEM \
-      "$(cat "$BRIEF")"
-  ```
+```sh
+env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID \
+    paseo run --no-wait --cwd ../Landin-item --title ITEM \
+    "$(cat "$BRIEF")"
+```
 
-  A new agent without `--cwd` shares the caller's checkout and isolates
-  nothing. Started from inside another Paseo agent, the caller's own
-  `PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and `PASEO_AGENT_ID` win over
-  `--cwd` unless unset as above; check the new agent's directory with
-  `paseo inspect ID`. Unsetting `PASEO_AGENT_ID` detaches the agent so
-  it is not grouped as a subagent and sends no notifications. Where the
-  Paseo MCP is loaded, `create_agent` with `cwd: WORKTREE` both isolates
-  the worktree and keeps the parent link and notifications.
-- **The manager.** Start it as an agent in the main checkout with
-  `--env ROADMAP_MANAGER=1` and the prompt "Run `python3
-  scripts/manager.py begin` and follow the roadmap-manager skill." Set
-  `process.local.toml`'s `[manager] launch` to the `paseo run` line
-  given in `process.local.toml.example`; `manager.py handoff FILE
-  --launch` then starts each next generation as a new agent, and the old
-  one ends.
-- **Waiting.** The manager runs `python3 scripts/manager.py wait --forever`
-  in the background rather than relying on notifications alone: a
-  successor has a new agent id, and notifications from background-work
-  waits are progress lines rather than reports.
+A new agent without `--cwd` shares the caller's checkout and isolates
+nothing. Started from inside another Paseo agent, the caller's own
+`PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and `PASEO_AGENT_ID` win over
+`--cwd` unless unset as above; check the new agent's directory with
+`paseo inspect ID`. Unsetting `PASEO_AGENT_ID` detaches the agent so it is
+not grouped as a subagent and sends no notifications. Where the Paseo MCP
+is loaded, `create_agent` with `cwd: WORKTREE` both isolates the worktree
+and keeps the parent link and notifications.
+
+Start the manager as an agent in the main checkout with
+`--env ROADMAP_MANAGER=1` and the prompt "Run `python3 scripts/manager.py
+begin` and follow the roadmap-manager skill." Set `process.local.toml`'s
+`[manager] launch` to the `paseo run` line given in
+`process.local.toml.example`; `manager.py handoff FILE --launch` then
+starts each next generation as a new agent, and the old one ends.
+
+The manager runs `python3 scripts/manager.py wait --forever` in the
+background rather than relying on notifications alone: a successor has a
+new agent id, and notifications from background-work waits are progress
+lines rather than reports.
 
 ## Paseo with an in-place reset tool
 
@@ -175,9 +181,10 @@ that command names. The agent id stays, so the agents it started keep
 notifying it. Treat a notification as a reason to look and
 `manager.py wait` and the reports on disk as what happened. Agents on
 other hosts are created with an explicit `cwd` in that host's own clone.
-Where the `asyncquestions` MCP (`ask_async`) is loaded, agents also post
-maintainer questions to the inbox with `ref` set to the `Q-N` id while
-keeping the question file under `roadmap/questions/` as the repository record.
+Where the `asyncquestions` MCP (`ask_async`) is loaded, agents also
+post maintainer questions to the inbox with `ref` set to the `Q-N` id
+while keeping the question file under `roadmap/questions/` as the
+repository record.
 
 ## Another harness
 
@@ -229,10 +236,10 @@ the `item` role's model with the `[launch]` command you set there,
 meant for a model of another provider than the one that writes (when
 that provider cannot be reached, start the reviewer by hand on the
 standard tier with the brief `item.py review NAME` prints, and say so in
-the report), and
-`manager.py handoff FILE --launch` does the same for the manager. The
-file is ignored by Git: accounts, plans and model names stay on the host.
-[The loop](process.md#the-loop-that-runs-now) says which role does what.
+the report), and `manager.py handoff FILE --launch` does the same for
+the manager. The file is ignored by Git: accounts, plans and model names
+stay on the host. [The loop](process.md#the-loop-that-runs-now) says
+which role does what.
 
 ## Enforcing promotion on GitHub
 

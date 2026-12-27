@@ -23,24 +23,25 @@ into three `cortex-m` jobs, `cortex-m-programs`, `cortex-m-corpus` and
 evidence. Mac `--host` checks compiler behavior for Cortex-M and executes
 no embedded workload.
 
-FreeBSD x86-64 and arm64 run in [system VMs](../environments/freebsd/README.md)
-on Linux. Each has separate recurring runtime, native guest LLDB and C ABI
-verdicts. Linux x86-64 emits and inspects hashed payloads against a
-checksum-locked FreeBSD 14.4 sysroot. The same hosted job boots a fresh VM
-from the locked 14.4 image and executes them, amd64 under KVM and arm64
-under emulation; the evidence records the actual guest version and CPU
-probes.
+FreeBSD x86-64 and arm64 run in
+[system VMs](../environments/freebsd/README.md) on Linux. Each has separate
+recurring runtime, native guest LLDB and C ABI verdicts. Linux x86-64 emits
+and inspects hashed payloads against a checksum-locked FreeBSD 14.4 sysroot.
+The same hosted job boots a fresh VM from the locked 14.4 image and executes
+them, amd64 under KVM and arm64 under emulation; the evidence records the
+actual guest version and CPU probes.
 
-RV64 Linux LP64D runs in the gate's `rv64-qemu` jobs: the release
-compiler's whole test program with `linux-rv64` as its lane on
-`ubuntu-24.04`, linked by the flake's riscv64 cross driver and run under
-the flake's pinned QEMU user emulation, the emulator's own failures listed in
-`compiler/tests/cross-lanes.json`. That is evidence about the emitted code,
-none about RV64 hardware. Its physical lanes, cross-emitted for the RISE
-service's runners with the sole label `ubuntu-24.04-riscv`, with separate
-recurring runtime, native GDB, C ABI and ISA-level verdicts that retain
-hardware identity and transcripts, are suspended from the gate until they
-are dependable. See the [RV64 evidence guide](../compiler/tests/rv64/README.md).
+RV64 Linux LP64D runs in the gate's `rv64-qemu` jobs. The release compiler's
+whole test program runs there with `linux-rv64` as its lane on
+`ubuntu-24.04`, linked by the flake's riscv64 cross driver and run under the
+flake's pinned QEMU user emulation; the emulator's own failures are listed
+in `compiler/tests/cross-lanes.json`. That is evidence about the emitted
+code, none about RV64 hardware. Its physical lanes are cross-emitted for the
+RISE service's runners with the sole label `ubuntu-24.04-riscv` and carry
+separate recurring runtime, native GDB, C ABI and ISA-level verdicts that
+retain hardware identity and transcripts; they are suspended from the gate
+until they are dependable. See the
+[RV64 evidence guide](../compiler/tests/rv64/README.md).
 
 ## GitHub Actions runners
 
@@ -51,20 +52,20 @@ arm64 and `macos-26` with `DEVELOPER_DIR` set to Xcode 26.6 for Darwin,
 which `environments/macos-arm64/policy.json` records; a Mac of one's own
 needs tools that policy admits, and the
 [macOS guide](../environments/macos-arm64/README.md#reproduce) says what
-happens with a newer Xcode. The gate's Windows jobs run on
-`windows-2025` for x86-64 and `windows-11-arm` for arm64, the Windows
-images themselves emitted on Linux. The repository is
-public, so these minutes are free. The one exception is the gate's
-physical board legs, which run on the self-hosted `landin-rig` runner on
-the rig host for a push to `main`, the daily schedule and a manual
-dispatch, and never for a pull request; its job-started hook refuses
-every other job. The [boards guide](../environments/boards/README.md#the-board-gate-on-the-rig)
-and the [gate reference](process.md#physical-boards-and-promotion) describe them.
-FreeBSD runs in a VM each job boots: amd64 under KVM, which the x86-64 image
-offers, and arm64 under QEMU's system emulation, because the arm64 images
-expose none. A probe on 2026-10-16 (run 38921327105) found `/dev/kvm` on
-`ubuntu-24.04` and none on `ubuntu-24.04-arm` or `ubuntu-22.04-arm`, whose
-kernels log `kvm: HYP mode not available`.
+happens with a newer Xcode. The gate's Windows jobs run on `windows-2025`
+for x86-64 and `windows-11-arm` for arm64, the Windows images themselves
+emitted on Linux. The repository is public, so these minutes are free. The
+one exception is the gate's physical board legs, which run on the
+self-hosted `landin-rig` runner on the rig host for a push to `main`, the
+daily schedule and a manual dispatch, and never for a pull request; its
+job-started hook refuses every other job. The
+[boards guide](../environments/boards/README.md#the-board-gate-on-the-rig)
+and the [gate reference](process.md#physical-boards-and-promotion) describe
+them. FreeBSD runs in a VM each job boots: amd64 under KVM, which the x86-64
+image offers, and arm64 under QEMU's system emulation, because the arm64
+images expose none. A probe on 2026-10-16 (run 38921327105) found `/dev/kvm`
+on `ubuntu-24.04` and none on `ubuntu-24.04-arm` or `ubuntu-22.04-arm`,
+whose kernels log `kvm: HYP mode not available`.
 
 From 2026-10-07 to 2026-10-16 these jobs ran on registered runners, which
 measured slower; their setup is in this document as of 75d17422.
@@ -82,41 +83,42 @@ and eight fixture workers. The gate shares each host's checked debug and
 release builds with that host's lanes and determinism manifest; standalone
 determinism builds its own compiler.
 
-The compiler job takes the flake's Emacs for the `refine lsp` smoke, and
-the editor-grammar job the flake's Neovim and Emacs, so the integration pass
-runs their parser and tree-sitter smokes there. LLDB launches programs on the hosted macOS image, as
-it did before the switch.
+The compiler job takes the flake's Emacs for the `refine lsp` smoke, and the
+editor-grammar job the flake's Neovim and Emacs, so the integration pass
+runs their parser and tree-sitter smokes there. LLDB launches programs on
+the hosted macOS image, as it did before the switch.
 
 ### Tools from nix-packages
 
 A Linux job that needs Clang, LLD, LLDB's adapter, QEMU, the riscv64 cross
 driver, GDB, bubblewrap, Emacs, Neovim, the tree-sitter CLI, actionlint,
-shellcheck, lychee, Z3 or wolfSSL takes it through `.github/actions/nix-tools`
-with the flake's package names: `llvm-19`, `qemu-system`, `qemu-user`,
-`cross-riscv64`, `gdb-multiarch`, `bubblewrap`, `emacs-nox`, `neovim`,
-`tree-sitter`, `actionlint`, `shellcheck`, `lychee`, `z3` and `wolfssl`
-(`flake.nix`, `ciTools`). nixpkgs no longer carries wolfSSL, so
-nix-packages builds the last recipe nixpkgs had (D6817). They are the derivations
-`nix develop` holds, so a job and a contributor's shell run one tool. The
-action installs Nix with the binary cache of
-[701-dev/nix-packages](https://github.com/701-dev/nix-packages), the
-flake's input, as its only substituter and that cache's key as the only
-trusted one, both from `environments/pins.sh`. `scripts/nix_tools.py` then
-asks Nix what building the packages would take: anything but the flake's
-own `landin-*` wrappers is a path the cache lacks, and it stops and names
-it rather than compile a toolchain on the runner or fetch it from
-somewhere the gate does not record.
+shellcheck, lychee, Z3 or wolfSSL takes it through
+`.github/actions/nix-tools` with the flake's package names: `llvm-19`,
+`qemu-system`, `qemu-user`, `cross-riscv64`, `gdb-multiarch`, `bubblewrap`,
+`emacs-nox`, `neovim`, `tree-sitter`, `actionlint`, `shellcheck`, `lychee`,
+`z3` and `wolfssl` (`flake.nix`, `ciTools`). nixpkgs no longer carries
+wolfSSL, so nix-packages builds the last recipe nixpkgs had (D6817). They
+are the derivations `nix develop` holds, so a job and a contributor's shell
+run one tool. The action installs Nix with the binary cache of
+[701-dev/nix-packages](https://github.com/701-dev/nix-packages), the flake's
+input, as its only substituter and that cache's key as the only trusted one,
+both from `environments/pins.sh`. `scripts/nix_tools.py` then asks Nix what
+building the packages would take: anything but the flake's own `landin-*`
+wrappers is a path the cache lacks, and it stops and names it rather than
+compile a toolchain on the runner or fetch it from somewhere the gate does
+not record.
 
 The flake's `nixpkgs` follows nix-packages' own, so the one input revision
 fixes both, and the cache holds every path those packages need: the tools
 nix-packages builds itself, such as `qemu-system` and the headless
 `emacs-nox`, and the nixpkgs packages it serves unchanged, listed as its
-flake's `served` outputs. A change that needs a path the cache lacks, a
-new tool or an input moved to another revision, uploads it from
-nix-packages first, as [its uploading guide](https://github.com/701-dev/nix-packages/blob/main/docs/uploading.md) says, and the job's refusal
-names what is missing. Moving the input is moving every tool it fixes,
-Clang among them (`LANDIN_CLANG_NIX`), so it is a change the gate judges
-like any other.
+flake's `served` outputs. A change that needs a path the cache lacks, a new
+tool or an input moved to another revision, uploads it from nix-packages
+first, as
+[its uploading guide](https://github.com/701-dev/nix-packages/blob/main/docs/uploading.md)
+says, and the job's refusal names what is missing. Moving the input is
+moving every tool it fixes, Clang among them (`LANDIN_CLANG_NIX`), so it is
+a change the gate judges like any other.
 
 See the [FreeBSD VMs](../environments/freebsd/README.md) for the guests.
 
@@ -137,26 +139,25 @@ counterpart and the hosted build manifests are retired; the
 what they were.
 
 No build manifest is submitted, and `scripts/site.sh` renders and packages
-without publishing.
-`.github/workflows/pages.yml` is the only publisher. The former automatic Nix manifest was
-retired earlier, and the gate's `flake` job now builds the flake on every run
-that does not reuse a pass (D585).
+without publishing. `.github/workflows/pages.yml` is the only publisher. The
+former automatic Nix manifest was retired earlier, and the gate's `flake`
+job now builds the flake on every run that does not reuse a pass (D585).
 
 Native macOS arm64 began as a *development* loop and became a validated
 target of its own, with its own compiler build, platform tools and
 debugger gate; a result produced here is not Linux evidence, and a Linux
 container is never Darwin evidence.
 
-`./scripts/macos.sh --output .scratch/macos-validation-1` captures
-the native environment, assemble/link/run an arm64 smoke program, exercise
-LLDB, build and run compiler-host checks in both modes, and sample
-the inherited resource limits. The Apple tool policy, reproduction commands
-and the historical full-harness option are documented in
+`./scripts/macos.sh --output .scratch/macos-validation-1` captures the
+native environment, assembles, links and runs an arm64 smoke program,
+exercises LLDB, builds and runs compiler-host checks in both modes, and
+samples the inherited resource limits. The Apple tool policy, reproduction
+commands and the historical full-harness option are documented in
 [`environments/macos-arm64/README.md`](../environments/macos-arm64/README.md).
 This established the compiler host; Darwin lowering and source debugging
-followed. The retired acceptance selected compatible native policies with full
-release hosted coverage for routine changes and full release GDB/LLDB for
-debugger risk. Historical schema 3 remains both-mode milestone evidence.
+followed. The retired acceptance selected compatible native policies with
+full release hosted coverage for routine changes and full release GDB/LLDB
+for debugger risk. Historical schema 3 remains both-mode milestone evidence.
 
 QEMU full-system x86 is supplemental. It is not the daily loop and it is not
 the gate.
@@ -176,15 +177,15 @@ export LANDIN_GPRBUILD_HOME=...  # the pinned GPRbuild for this host
 ./scripts/test.sh
 ```
 
-On a Mac use `./scripts/dev-test.sh --host --target=linux-x86-64`, optionally with an exact
-`--suite` or `--case`. Every selected check must pass. The first native Mac
-run's unfiltered missing-Linux-driver result is a historical environment observation, not a
-current success rule.
+On a Mac use `./scripts/dev-test.sh --host --target=linux-x86-64`,
+optionally with an exact `--suite` or `--case`. Every selected check must
+pass. The first native Mac run's unfiltered missing-Linux-driver result is a
+historical environment observation, not a current success rule.
 
-Linux work during the macOS and Cortex-M work ran on the native Linux runner,
-using focused development slots or committed acceptance. The container commands below are
-retained for explicit environment troubleshooting; they are not part of the
-Mac development or delivery loop:
+Linux work during the macOS and Cortex-M work ran on the native Linux
+runner, using focused development slots or committed acceptance. The
+container commands below are retained for explicit environment
+troubleshooting; they are not part of the Mac development or delivery loop:
 
 ```sh
 ./scripts/linux-loop.sh              # build and run the suite in linux/amd64
@@ -193,14 +194,15 @@ Mac development or delivery loop:
 
 Artifact-writing checks need a guest filesystem with known name rules. The
 shared virtiofs mount cannot prove the host volume's rules for absent output
-names, so the collision guard can refuse distinct-looking output paths there.
-For runtime and quality checks, copy the sources and place the executable and
-its output directory on the container's own `/tmp` filesystem. The baseline
-code generation work's local evidence met the same requirement. Building the bootstrap
-and comparing its recorded IR can still use the shared mount.
+names, so the collision guard can refuse distinct-looking output paths
+there. For runtime and quality checks, copy the sources and place the
+executable and its output directory on the container's own `/tmp`
+filesystem. The baseline code generation work's local evidence met the same
+requirement. Building the bootstrap and comparing its recorded IR can still
+use the shared mount.
 
-For the edit/test loop, two developer wrappers retain checksum-safe staleness
-checking while avoiding a clean rebuild for every Ada edit:
+For the edit/test loop, two developer wrappers retain checksum-safe
+staleness checking while avoiding a clean rebuild for every Ada edit:
 
 ```sh
 ./scripts/dev-build.sh
@@ -215,28 +217,27 @@ The selectors are exact, and one invocation may repeat them and combine
 suites, cases and fixtures, as the
 [local feedback recipe](process.md#local-agent-feedback) shows. A filtered
 run prints `FILTERED` in its transcript; it is fast feedback, not validation
-evidence.
-`./scripts/dev-test.sh --help` prints the options and the suite names
-without building anything. The
-developer build asks the pinned GPRbuild for checksum-based Ada recompilation;
-a changed source inventory, project file or selected GPRbuild executable still
-makes it clean. The build finds its inputs from the project files, so a file
-a project names counts the moment it is named; the scripts that run the
-build are not inputs of it, and editing one recompiles only the provenance
-unit. A build with nothing to do, a job count aside, says so without running
-GPRbuild. The ordinary `build.sh` and `test.sh` remain complete native
-Linux commands; `--host`
+evidence. `./scripts/dev-test.sh --help` prints the options and the suite
+names without building anything. The developer build asks the pinned
+GPRbuild for checksum-based Ada recompilation; a changed source inventory,
+project file or selected GPRbuild executable still makes it clean. The build
+finds its inputs from the project files, so a file a project names counts
+the moment it is named; the scripts that run the build are not inputs of it,
+and editing one recompiles only the provenance unit. A build with nothing to
+do, a job count aside, says so without running GPRbuild. The ordinary
+`build.sh` and `test.sh` remain complete native Linux commands; `--host`
 selects Mac compiler checks. Nothing approves a revision now. The container
 command is retained troubleshooting, not a routine gate.
 
 `LANDIN_BUILD_MODE` accepts only `debug` or `release`, before any build path
-is used. Builds and tests hold an OS lock for their host tag and mode through
-the entire command, including the build nested in `test.sh`. Different modes
-and tags can run concurrently. Host cleanup waits for both modes; `clean.sh
---all` waits for every tag. The permanent lock files live in
-`compiler/ada/.build-locks/`, outside the directories cleanup removes. Python's
-standard-library `fcntl` supplies these locks on the supported macOS and Linux
-hosts; the kernel releases them when the last using process exits.
+is used. Builds and tests hold an OS lock for their host tag and mode
+through the entire command, including the build nested in `test.sh`.
+Different modes and tags can run concurrently. Host cleanup waits for both
+modes; `clean.sh --all` waits for every tag. The permanent lock files live
+in `compiler/ada/.build-locks/`, outside the directories cleanup removes.
+Python's standard-library `fcntl` supplies these locks on the supported
+macOS and Linux hosts; the kernel releases them when the last using process
+exits.
 
 A build links its executables into its tree's `link/` and then publishes
 them into `bin/` by a rename, so nothing ever finds `bin/refine` missing or
@@ -266,20 +267,22 @@ an executable linked from older objects. After each project builds,
 the executable with a record of the objects it was linked from, and has
 GPRbuild rebuild the library or relink when they disagree. The manifest
 records each executable that was linked, by content, and a build that finds
-nothing to do still requires `bin/` to hold exactly those executables. A clean rebuild removes everything but `bin/`. The developer build
-keeps what a failed build compiled, because the checksum mode recompiles
-whatever no longer matches its source, and after an interrupted build it
-discards only the files that build wrote, any of which may be half-written;
-the ordinary build starts those from clean.
+nothing to do still requires `bin/` to hold exactly those executables. A
+clean rebuild removes everything but `bin/`. The developer build keeps what
+a failed build compiled, because the checksum mode recompiles whatever no
+longer matches its source, and after an interrupted build it discards only
+the files that build wrote, any of which may be half-written; the ordinary
+build starts those from clean.
 
-A session profile taken while aggregates and value layout were implemented had enough timestamps to set the priority: clean
-debug and release builds and whole-fixture runs occupied almost all measured
-time, while all six measured container lifecycle phases rounded to zero
-seconds and the complete one-shot startup stayed below one second. Keeping a
-persistent container would add state without attacking the bottleneck. The
-default Linux loop instead stopped calling `build.sh` before `test.sh`, since
-`test.sh` already owns its build, and `test.sh --record-and-run` now records
-and runs after one build when both are deliberately requested.
+A session profile taken while aggregates and value layout were implemented
+settled the priority question: clean debug and release builds and
+whole-fixture runs occupied almost all measured time, while all six measured
+container lifecycle phases rounded to zero seconds and the complete one-shot
+startup stayed below one second. Keeping a persistent container would add
+state without attacking the bottleneck. The default Linux loop instead
+stopped calling `build.sh` before `test.sh`, since `test.sh` already owns
+its build, and `test.sh --record-and-run` now records and runs after one
+build when both are deliberately requested.
 
 The loop asks for 4 GiB, and `LANDIN_LINUX_MEMORY` overrides it. That is not
 a preference. A release build is `-O2` with `-gnatn`, so gprbuild's `-j0`
@@ -304,50 +307,51 @@ both archives against their checksums before unpacking either of them, for
 the platform it is built for: `scripts/linux-loop.sh` builds it for
 `linux/amd64`, and the release workflow for amd64 and arm64, publishing it
 as `ghcr.io/701-dev/landin-contributor` at each release. Its build context
-is `environments/`, so the recipe can copy `pins.sh` in. It also installs the
-versioned Debian stable `clang-19` package beside `libc6-dev` for C header
-extraction and generated-adapter tests. The frontend is deliberately separate
-from the pinned GNAT that builds `refine`: Clang supplies an external JSON AST,
-not a product backend. Its package comes from the container's existing Debian
-channel rather than a third download authority. The C boundary work refreshed
-that one base pin from Debian 12 to the official Debian 13 `trixie-20260824` image index,
-which gives the local loop Clang 19.1.7. The gate runs the flake's
-clang-19 at the exact version `environments/pins.sh` names; `refine
-bindings`' tests pass on both. GNAT and GPRbuild retain their
-existing versions and archive checksums.
+is `environments/`, so the recipe can copy `pins.sh` in. It also installs
+the versioned Debian stable `clang-19` package beside `libc6-dev` for C
+header extraction and generated-adapter tests. The frontend is deliberately
+separate from the pinned GNAT that builds `refine`: Clang supplies an
+external JSON AST, not a product backend. Its package comes from the
+container's existing Debian channel rather than a third download authority.
+The C boundary work refreshed that one base pin from Debian 12 to the
+official Debian 13 `trixie-20260824` image index, which gives the local loop
+Clang 19.1.7. The gate runs the flake's clang-19 at the exact version
+`environments/pins.sh` names; `refine bindings`' tests pass on both. GNAT
+and GPRbuild retain their existing versions and archive checksums.
 
 GDB comes from that same Debian channel for `scripts/debug.sh` in the local
 container. In the Linux nix shell `gdb` is the GDB the pinned GNAT bundles,
 which has no Python, and its locked package set's GDB, with Python and every
 architecture, is `gdb-multiarch`. The gate runs the script with the release
-compiler and the GDB the pinned GNAT bundles. It checks source debugging of emitted
-programs, which is separate from debugging the Ada compiler itself.
+compiler and the GDB the pinned GNAT bundles. It checks source debugging of
+emitted programs, which is separate from debugging the Ada compiler itself.
 
-Native GDB cannot read registers through Rosetta's `ptrace` interface:
-even `/bin/true` reports `Cannot PTRACE_GETREGS` and `Couldn't get CS register`.
+Native GDB cannot read registers through Rosetta's `ptrace` interface: even
+`/bin/true` reports `Cannot PTRACE_GETREGS` and `Couldn't get CS register`.
 The local image therefore also supplies `qemu-user`. Its `qemu-x86_64` GDB
 remote stub supports the same breakpoint, register and stack operations
-without Rosetta's ptrace path. This explicit local transport remains emulated
-evidence; the native gate uses GDB directly and has no fallback.
+without Rosetta's ptrace path. This explicit local transport remains
+emulated evidence; the native gate uses GDB directly and has no fallback.
 
-LLDB attached to QEMU's arm64 gdbstub, the route `scripts/debug.sh
---target=linux-arm64` takes on an x86-64 Linux host, shows no V register, not even `d18`. Evidence that the debugger reads a value
-an arm64 routine keeps in a NEON register therefore needs a native Mac,
-with the Mac pins of `environments/macos-arm64/policy.json` matched to
-its Xcode in a throwaway clone.
+The route `scripts/debug.sh --target=linux-arm64` takes on an x86-64 Linux
+host attaches LLDB to QEMU's arm64 gdbstub and shows no V register, not even
+`d18`. Evidence that the debugger reads a value an arm64 routine keeps in a
+NEON register therefore needs a native Mac, with the Mac pins of
+`environments/macos-arm64/policy.json` matched to its Xcode in a throwaway
+clone.
 
 `environments/pins.sh` remains the one place an independently downloaded Ada
 toolchain version or checksum is written; `check.py` holds the recipe,
-`compiler/ada/TOOLCHAIN.md` and the nix shell to those same values, and checks
-the current native Mac tool policy against `TOOLCHAIN.md`. Objects are kept
-apart per host by `LANDIN_BUILD_TAG`, which `scripts/env.sh` defaults to
-`os-arch`: one checkout is built by two hosts, and `.ali` files from both in
-one directory is a build that fails confusingly.
+`compiler/ada/TOOLCHAIN.md` and the nix shell to those same values, and
+checks the current native Mac tool policy against `TOOLCHAIN.md`. Objects
+are kept apart per host by `LANDIN_BUILD_TAG`, which `scripts/env.sh`
+defaults to `os-arch`: one checkout is built by two hosts, and `.ali` files
+from both in one directory is a build that fails confusingly.
 
-`scripts/toolchain.sh` prints the host, the build mode and the exact compiler
-and builder versions, and `build.sh` and `test.sh` print it before doing
-anything. A captured log therefore names its own toolchain, which is what
-recorded evidence requires.
+`scripts/toolchain.sh` prints the host, the build mode and the exact
+compiler and builder versions, and `build.sh` and `test.sh` print it before
+doing anything. A captured log therefore names its own toolchain, which is
+what recorded evidence requires.
 
 ## Recorded results
 
@@ -362,22 +366,22 @@ The retired hosted gate job also printed `refine --identify`, so "no
 release version is assigned" appeared in the log of every run rather than
 only inside a test; the GitHub gate does not.
 
-Case and check counts move as the suite grows, so they are not recorded here;
-the run itself is the record, and `scripts/toolchain.sh` output heads every
-one. What is recorded is that each environment built from clean and finished
-with no failures, in the modes named.
+Case and check counts move as the suite grows, so they are not recorded
+here; the run itself is the record, and `scripts/toolchain.sh` output heads
+every one. What is recorded is that each environment built from clean and
+finished with no failures, in the modes named.
 
-The two transcripts are byte-identical, which is the property worth having:
-the same cases in the same order with the same counts, on two hosts whose
-toolchains were built for different architectures.
+The two transcripts are byte-identical: the same cases in the same order
+with the same counts, on two hosts whose toolchains were built for different
+architectures.
 
 One caveat, recorded because it was seen: a single early run ended in an
 unhandled exception and a traceback, and it has not reproduced in thirty
 subsequent runs including four from a clean checkout. The exception was not
 captured, so there is nothing to diagnose from. What changed as a result is
-that `Landin.Testing.Run` now catches an exception from a case, reports it as
-that case's failure, and keeps running the rest; a defect that used to take
-the whole transcript with it now costs one line of it.
+that `Landin.Testing.Run` now catches an exception from a case, reports it
+as that case's failure, and keeps running the rest; a defect that used to
+take the whole transcript with it now costs one line of it.
 
 ## A nix shell, for convenience
 
@@ -394,23 +398,24 @@ It is defined for the three systems the pins carry checksums for,
 with its hash recorded in the flake; since 0.2.10 that is all three. Where
 it exists it is the default package, which `nix profile install` and
 `nix run` take, and `.#refine` is the source build by name; elsewhere the
-source build is the default (D1707). The
-aarch64-linux and aarch64-darwin outputs are evaluated on x86-64 by the gate's `flake` job, and only the
+source build is the default (D1707). The aarch64-linux and aarch64-darwin
+outputs are evaluated on x86-64 by the gate's `flake` job, and only the
 x86-64 ones are built there (D585); the aarch64-linux shell is not yet built
 on arm64 hardware. That job is the whole of Nix CI.
 
 Both packages install the standard library beside the compiler, as
-`lib/landin/{core,hosted,platform,numeric}` next to `bin/refine`, and `refine` finds
-it there from its own executable, so a program anywhere imports it with no
-option. `.#refine-bin` fetches 0.2.16. Archives hold the library from 0.2.8
-on; an archive from 0.2.7 or earlier holds `refine` alone.
+`lib/landin/{core,hosted,platform,numeric}` next to `bin/refine`, and
+`refine` finds it there from its own executable, so a program anywhere
+imports it with no option. `.#refine-bin` fetches 0.2.16. Archives hold the
+library from 0.2.8 on; an archive from 0.2.7 or earlier holds `refine`
+alone.
 
 Outside nix, the same archives are installed by Homebrew,
 `brew install 701-dev/tap/landin` and `brew upgrade landin`, on
 `aarch64-darwin`, `aarch64-linux` and `x86_64-linux`; the formula lives in
-the tap `701-dev/homebrew-tap`, outside this repository and its gate,
-and needs the Xcode command-line tools on macOS and the system's GCC
-driver on Linux to link, as an unpacked archive does. What the formula depends on in a
+the tap `701-dev/homebrew-tap`, outside this repository and its gate, and
+needs the Xcode command-line tools on macOS and the system's GCC driver on
+Linux to link, as an unpacked archive does. What the formula depends on in a
 release, and the step that moves it, are in
 [the installers](process.md#the-installers).
 
@@ -421,16 +426,15 @@ environments' trees. An experiment that should not disturb the shell's tree
 names a variant, which the shell does not set:
 `LANDIN_BUILD_VARIANT=inliner ./scripts/dev-build.sh` builds in
 `build/nix-x86_64-linux.inliner/`, with its own locks, and every command run
-with the same variant tests that build. The `nix build` derivation still uses `nix` in its
-isolated build directory. `python3` comes with
-it, so `check.py` and `scripts/site.sh` work in that shell too. On Linux it
-also selects `llvmPackages."19".clang` and `glibc.dev` from the package set
-fixed by `flake.lock`, matching the Debian environments' Clang major without
+with the same variant tests that build. The `nix build` derivation still
+uses `nix` in its isolated build directory. `python3` comes with it, so
+`check.py` and `scripts/site.sh` work in that shell too. On Linux it also
+selects `llvmPackages."19".clang` and `glibc.dev` from the package set fixed
+by `flake.lock`, matching the Debian environments' Clang major without
 following nixpkgs' default. Its `clang-19` is that package set's 19.1.7, the
-version `LANDIN_CLANG_NIX` pins, and the gate's `bindings` job runs the
-same one. The Darwin shell does not pretend that its SDK is a
-Linux sysroot; run binding-generator tests through `scripts/linux-loop.sh`
-there.
+version `LANDIN_CLANG_NIX` pins, and the gate's `bindings` job runs the same
+one. The Darwin shell does not pretend that its SDK is a Linux sysroot; run
+binding-generator tests through `scripts/linux-loop.sh` there.
 
 The shell also holds the editor grammar's tree-sitter CLI, nixpkgs' build
 of the version `environments/pins.sh` pins, so `highlight/test.sh
@@ -467,8 +471,8 @@ glibc and libstdc++, which the Cortex-M, RV32 and Xtensa lanes run
 themselves again inside on NixOS, whose stub loader refuses Espressif's
 Xtensa compiler, the release binary `environments/cortex-m/setup.py`
 installs; the compilers, emulators and GDB that
-`environments/cortex-m/tools.lock.json` locks need nothing of the host's, and `setup.py` installs everything from the shell
-too. See the
+`environments/cortex-m/tools.lock.json` locks need nothing of the host's,
+and `setup.py` installs everything from the shell too. See the
 [lanes' guide](../environments/cortex-m/README.md#on-nixos).
 
 On Linux the shell also holds LLDB, LLVM 19's from the same package set,
@@ -491,15 +495,15 @@ Apple's LLDB and run only on a Mac.
 Its Linux behaviour is not settled by the local container, and that is not a
 formality. The pinned gprbuild dies with a segmentation fault when argv[0]
 names something other than the executable that is running — which is exactly
-what nixpkgs' `makeWrapper` arranges — and under Rosetta the same store paths
-ran without complaint. Evidence about this shell therefore comes from nix on
-x86-64 hardware, running the same scripts as every other environment.
+what nixpkgs' `makeWrapper` arranges — and under Rosetta the same store
+paths ran without complaint. Evidence about this shell therefore comes from
+nix on x86-64 hardware, running the same scripts as every other environment.
 
-Measured since, and the reason that is not merely a preference: the local
-loop cannot build this shell at all. Rosetta's `binfmt` handler replaces a
-custom `argv[0]` with the interpreted binary's own path — a program exec'd as
-`I-AM-ARGV0` reads its own path back out of `/proc/self/cmdline` — so every
-nixpkgs wrapper built with `--inherit-argv0` loses the name it was given.
+That is measured, not a matter of preference: the local loop cannot build
+this shell at all. Rosetta's `binfmt` handler replaces a custom `argv[0]`
+with the interpreted binary's own path — a program executed as `I-AM-ARGV0`
+reads its own path back out of `/proc/self/cmdline` — so every nixpkgs
+wrapper built with `--inherit-argv0` loses the name it was given.
 `auto-patchelf` is one of them: it runs under a bare interpreter that cannot
 import `elftools`, `autoPatchelfHook` fails, and the pinned archives are
 never patched. That is the paragraph above read from the other side — the
@@ -507,30 +511,28 @@ same sensitivity, met by the translation rather than by the toolchain — and
 it is why this shell is answered for on hardware.
 
 The first native Linux path needed one more thing of it, and only running
-programs found it. nixpkgs
-wraps a compiler under the names `gcc`, `cc`, `g++` and `cpp`, and prefixes a
-driver's name with a GNU triplet only when it is cross-compiling; `refine`
-names its driver by triplet, so it reached the pinned archive's own
-`x86_64-pc-linux-gnu-gcc` rather than the wrapper, and linked with a compiler
-holding no libc — `cannot find Scrt1.o`. gprbuild was unaffected, because it
-links through the wrapper, which is why the compiler built in that shell and
-the programs it emitted did not. The flake now points every triplet-prefixed
-driver the archive ships at the wrapper.
+programs found it. nixpkgs wraps a compiler under the names `gcc`, `cc`,
+`g++` and `cpp`, and prefixes a driver's name with a GNU triplet only when
+it is cross-compiling; `refine` names its driver by triplet, so it reached
+the pinned archive's own `x86_64-pc-linux-gnu-gcc` rather than the wrapper,
+and linked with a compiler holding no libc — `cannot find Scrt1.o`. gprbuild
+was unaffected, because it links through the wrapper, which is why the
+compiler built in that shell and the programs it emitted did not. The flake
+now points every triplet-prefixed driver the archive ships at the wrapper.
 
 Both of those were found by hand. The former automatic Nix manifest checked
 the shell on a hosted build machine as a non-gate only when shell inputs
-changed.
-That automatic manifest is now retired; the gate's `flake` job builds both
-packages and runs `scripts/toolchain.sh` inside the shell on every gate run
-that does not reuse a pass (D585). Run `scripts/test.sh` explicitly inside `nix develop` on
-native Linux after shell-input changes; this remains supplemental
-environment validation.
-Its first run settles both halves. The shell built on x86-64 nix with the
-pinned GNAT 16.1.0 and GPRbuild 26.0.0, and the suite passed 133 cases with
-no failures — `runtime fixtures execute` among them, which is the case that
-reported `cannot find Scrt1.o` and the reason any of this was looked at.
-That is a result for this shell and for nothing else: the table above is
-still what the three environments say.
+changed. That automatic manifest is now retired; the gate's `flake` job
+builds both packages and runs `scripts/toolchain.sh` inside the shell on
+every gate run that does not reuse a pass (D585). Run `scripts/test.sh`
+explicitly inside `nix develop` on native Linux after shell-input changes;
+this remains supplemental environment validation. Its first run settled both
+halves: the shell built on x86-64 nix with the pinned GNAT 16.1.0 and
+GPRbuild 26.0.0, and the suite passed 133 cases with no failures —
+`runtime fixtures execute` among them, which is the case that reported
+`cannot find Scrt1.o` and the reason any of this was looked at. That is a
+result for this shell and for nothing else: the table above is still what
+the three environments say.
 
 On Linux the shell is also the cross lane, so another Linux target's corpus
 runs from it with nothing found by hand: QEMU's user emulation,
@@ -557,8 +559,8 @@ and verified the dynamic libc dependency.
 
 It is a convenience for editing on a nix machine and carries no authority of
 its own: the table above is unchanged by it, and a result produced in it is
-not evidence for any of the three environments. `flake.lock` pins the nixpkgs
-revision the shell is built from, but what it installs is decided by
+not evidence for any of the three environments. `flake.lock` pins the
+nixpkgs revision the shell is built from, but what it installs is decided by
 `environments/pins.sh` rather than by that revision.
 
 ## What each environment is authority for
@@ -572,8 +574,9 @@ transcribed. It does not execute x86-64 instructions on x86-64 hardware —
 Rosetta translates them — so its instruction-level and timing-sensitive
 results are not authority. The gate executes emitted code on its target's
 hardware for Linux x86-64 and arm64, macOS arm64, Windows x86-64 and arm64
-and FreeBSD amd64, the last under KVM, and on a board-scope event on the boards on the rig; FreeBSD arm64 and RV64 run
-emulated, and the Cortex-M, RV32 and Xtensa lanes under QEMU.
+and FreeBSD amd64, the last under KVM, and on a board-scope event on the
+boards on the rig; FreeBSD arm64 and RV64 run emulated, and the Cortex-M,
+RV32 and Xtensa lanes under QEMU.
 
 Hosting is GitHub. GitHub Actions runs the
 gate, publishes the pages and checks host-independent emission. The
@@ -582,81 +585,83 @@ underlying compiler and test commands remain ordinary repository scripts.
 Native LLDB runs through `scripts/debug.sh --target=darwin-arm64` and the
 committed Mac policy. It validates emitted Landin programs with the pinned
 Apple debugger, dsymutil and dwarfdump, retaining dSYM/UUID and source-map
-matching evidence. See [the native parity guide](../compiler/tests/darwin/README.md)
-for the complete coverage and the explicit large-image limitation.
+matching evidence. See
+[the native parity guide](../compiler/tests/darwin/README.md) for the
+complete coverage and the explicit large-image limitation.
 
 ## Embedded environment probes
 
 Native Linux x86-64 with glibc 2.38 or later is the host for the pinned QEMU
-[execution profile](../environments/cortex-m/README.md); its lock
-carries the Debian 13 runtime those tools load, and the gate runs it on
-Ubuntu 24.04. The retired native
-Linux acceptance's documents job executed and retained these small C/assembly probes
-from its exact archive. The Mac continues native compiler-host and Darwin
-workload/LLDB validation; it does not run Linux containers for embedded tests.
-QEMU owns CPU/startup evidence, and a repository-owned harness on its debugger
-stub runs the explicit synthetic peripheral lane on the same QEMU. Neither is
-physical hardware fidelity or Landin backend proof.
+[execution profile](../environments/cortex-m/README.md); its lock carries
+the Debian 13 runtime those tools load, and the gate runs it on Ubuntu
+24.04. The retired native Linux acceptance's documents job executed and
+retained these small C/assembly probes from its exact archive. The Mac
+continues native compiler-host and Darwin workload/LLDB validation; it does
+not run Linux containers for embedded tests. QEMU owns CPU/startup evidence,
+and a repository-owned harness on its debugger stub runs the explicit
+synthetic peripheral lane on the same QEMU. Neither is physical hardware
+fidelity or Landin backend proof.
 
-The gate's QEMU lane also runs with independently compiled C layouts
-and C/assembly ABI witnesses, compared with the compiler's Cortex-M planner
-and original synthetic-32 goldens. The retired acceptance export retained
-those artifacts beside the CPU and peripheral evidence. No embedded tools
-run on the Mac; the former native hosted acceptance policies covered their
-own work.
+The gate's QEMU lane also runs with independently compiled C layouts and
+C/assembly ABI witnesses, compared with the compiler's Cortex-M planner and
+original synthetic-32 goldens. The retired acceptance export kept those
+artifacts beside the CPU and peripheral evidence. No embedded tools run on
+the Mac; the former native hosted acceptance policies covered their own
+work.
 
 M0 scalar atomic, barrier and nested interrupt controls and bounded
-memory/cache models run on this same Linux path. Native hosted fixtures execute
-Landin atomics, generic evidence calls, SC fences and an escaping ordinary DMA
-slice on each real host. Cacheless emulator results never stand in for cached
-DMA maintenance. The retired dual-native archive bound all three evidence
-classes; the memory [probe guide](../environments/cortex-m/README.md) records limits.
+memory/cache models run on this same Linux path. Native hosted fixtures
+execute Landin atomics, generic evidence calls, SC fences and an escaping
+ordinary DMA slice on each real host. Cacheless emulator results never stand
+in for cached DMA maintenance. The retired dual-native archive bound all
+three evidence classes; the memory
+[probe guide](../environments/cortex-m/README.md) records limits.
 
-Compiler-generated packed image execution runs on both native hosts and
-the Linux line-transport lane, including unnamed-encoding traps at all six
+Compiler-generated packed image execution runs on both native hosts and the
+Linux line-transport lane, including unnamed-encoding traps at all six
 optimization/specialization profiles. Independent M0 C controls and literal
 access traces remain separate from native Landin execution. The retired
-acceptance documents job built the archived compiler and exported these lanes
-beside previous embedded evidence; that lane on its own was not a Cortex-M
-compiler backend.
+acceptance documents job built the archived compiler and exported these
+lanes beside previous embedded evidence; that lane on its own was not a
+Cortex-M compiler backend.
 
 The same pinned tools support compiler-generated Cortex-M0 execution of the
 inventoried shared runtime corpus and direct synthetic-device
 packed/byte/ordinary-slice DMA transactions. The external startup and linker
 test harness does not enable Landin firmware entry or vectors. The retired
-export retained objects, ELF/map/disassembly, literal ABI and device oracles,
+export kept objects, ELF/map/disassembly, literal ABI and device oracles,
 helper identities and bounded image/stack observations; complete measured
-firmware and Landin source debugging belong to the freestanding evidence lane.
-Native GDB/LLDB coverage checks each hosted backend separately.
-
+firmware and Landin source debugging belong to the freestanding evidence
+lane. Native GDB/LLDB coverage checks each hosted backend separately.
 
 The compiler-owned Cortex firmware lane runs only in the existing native
 Linux embedded environment. It uses the same pinned tool inventory and
 produces generated startup/vector/linker inputs and fresh-image comparisons.
 The retired acceptance export included them. The external backend harness,
 hosted line transport and independent C/assembly probes remain separate
-evidence. See the [firmware execution contract](../environments/cortex-m/README.md#compiler-owned-firmware).
+evidence. See the
+[firmware execution contract](../environments/cortex-m/README.md#compiler-owned-firmware).
 The Mac remains the native compiler-host/Darwin/LLDB lane; no local Linux
 container or Nix CI path is introduced.
 
 The generated-device lane also runs in the native Linux embedded entry,
-after the inherited probes. The retired export retained separate `devices`
+after the inherited probes. The retired export kept separate `devices`
 artifacts; vendor-input and regeneration checks run offline on both hosts.
 The selected vendor is provenance, not a replacement QEMU board.
 
 The complete [derived driver](../compiler/tests/driver/DERIVATION.md) runs
 in the native Linux embedded entry. Its QEMU boot, separate synthetic
 protocol model and independent layout control retain their distinct evidence
-roles. Native GDB/LLDB routine risk coverage validated the checking and linker
-repairs it needed.
+roles. Native GDB/LLDB routine risk coverage validated the checking and
+linker repairs it needed.
 
-The `evidence.py` lane adds actual Cortex line/function GDB
-sessions and complete-application resource scenarios to that Linux embedded
-entry. It preserves the fixed board map and separate CPU/peripheral/control
-identities. The retired export retained source/debug matching, ELF load
+The `evidence.py` lane adds actual Cortex line/function GDB sessions and
+complete-application resource scenarios to that Linux embedded entry. It
+preserves the fixed board map and separate CPU/peripheral/control
+identities. The retired export kept source/debug matching, ELF load
 accounting, SP/paint/frame observations and bounded results. The retired
-dual-native milestone policies retained both compiler modes and native
-GDB/LLDB; no Cortex debugger session replaces a native one. See the
+dual-native milestone policies kept both compiler modes and native GDB/LLDB;
+no Cortex debugger session replaces a native one. See the
 [evidence contract](../environments/cortex-m/README.md#freestanding-evidence).
 
 ## Historical: the exact-revision acceptance
