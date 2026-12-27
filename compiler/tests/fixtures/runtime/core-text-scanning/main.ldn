@@ -1,0 +1,39 @@
+import core/text/scanning
+
+exercise: () -> (code: i32) ! scanning.absent | scanning.full =
+    code = 1
+    s: [12]u8 = [0, 194, 128, 237, 159, 191, 244, 143, 191, 191, 240, 128]
+    return when scanning.width(s, 0) <> 1 or scanning.width(s, 1) <> 2
+    return when scanning.width(s, 3) <> 3 or scanning.width(s, 6) <> 4
+    return when scanning.width(s, 2) <> 0 or scanning.width(s, 10) <> 0
+    return when scanning.width(s, 12) <> 0 or scanning.width(s[0..<9], 6) <> 0
+    bad: [10]u8 = [237, 160, 128, 244, 144, 128, 128, 224, 159, 128]
+    return when scanning.width(bad, 0) + scanning.width(bad, 3) + scanning.width(bad, 7) <> 0
+    mut slots: [3]scanning.entry = zeroed
+    mut data: [4]u8 = zeroed
+    mut index: [2]usize = zeroed
+    names: scanning.table = (slots: slots[0..<3], data: data[0..<4], index: index[0..<2])
+    mut input: [2]u8 = [1, 2]
+    first := try scanning.intern(names, input)
+    input[1] = 3
+    second := try scanning.intern(names, input)
+    return when first <> 1 or second <> 2
+    return when (scanning.intern(names, "x") else 0) <> 0
+    mut more: [9]usize = zeroed
+    grown: scanning.table = (slots: slots[0..<3], data: data[0..<4], index: more[0..<9])
+    try scanning.reindex(grown, scanning.count(names))
+    return when (try scanning.intern(grown, input)) <> second
+    input[1] = 2
+    return when (try scanning.intern(grown, input)) <> first
+    return when (try scanning.intern(grown, "")) <> 3
+    saved := try scanning.spelling(grown, first)
+    return when lenof saved <> 2 or saved[1] <> 2
+    _ = scanning.spelling(grown, 4) else begin
+        code = 42
+        return
+    end
+end exercise
+
+public main: () -> (code: i32) =
+    code = exercise() else 2
+end main

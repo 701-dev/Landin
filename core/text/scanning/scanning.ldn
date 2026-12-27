@@ -1,0 +1,139 @@
+--- Byte length of the UTF-8 scalar starting at offset, or zero at and
+--- beyond the end, on a continuation byte or on any malformed sequence.
+public width: (source: []u8, offset: usize) -> (n: usize) =
+    n = 0
+    return when offset >= lenof source
+    lead: u8 = source[offset]
+    if lead < 128 then
+        n = 1
+        return
+    end if
+    return when lead < 194 or lead > 244 or lenof source - offset < 2
+    second: u8 = source[offset + 1]
+    return when second < 128 or second > 191
+    if lead < 224 then
+        n = 2
+        return
+    end if
+    return when lenof source - offset < 3
+    third: u8 = source[offset + 2]
+    return when third < 128 or third > 191
+    if lead < 240 then
+        return when lead == 224 and second < 160
+        return when lead == 237 and second > 159
+        n = 3
+        return
+    end if
+    return when lenof source - offset < 4
+    fourth: u8 = source[offset + 3]
+    return when fourth < 128 or fourth > 191
+    return when lead == 240 and second < 144
+    return when lead == 244 and second > 143
+    n = 4
+end width
+
+--- One slot per distinct spelling. Copy the used prefix when growing.
+public entry: type = struct
+    first: usize
+    limit: usize
+    previous: usize
+end entry
+
+--- Borrow three disjoint workspaces. Start with a zeroed index of at
+--- least two words. The first is the count, the rest are chain heads.
+--- Keep all three together and modify only through intern and reindex.
+public table: type = struct
+    slots: []mut entry
+    data: []mut u8
+    index: []mut usize
+end table
+
+--- No room for a new spelling or the index is too small.
+public full: atom
+
+--- No spelling has this identity.
+public absent: atom
+
+--- Number of identities issued, including the last valid id.
+public count: (names: table) -> (n: usize) =
+    n = 0
+    return when lenof names.index == 0
+    n = names.index[0]
+end count
+
+--- Borrow the bytes of a one-based id until its storage moves.
+public spelling: (names: table, id: usize) -> (word: []u8 from names) ! absent =
+    fail absent when id == 0 or id > count(names)
+    slot: entry = names.slots[id - 1]
+    word = names.data[slot.first..<slot.limit]
+end spelling
+
+--  Keep the polynomial below 2^32 even on a small target. Only chain
+--  lookup sees a bucket number. Ids follow insertion order.
+bucket: (word: []u8, size: usize) -> (head: usize) =
+    mut i: usize = 0
+    mut value: usize = 0
+    while i < lenof word do
+        value = (value * 257 + usize(word[i])) % 16711921
+        inc i
+    end while
+    head = 1 + value % (size - 1)
+end bucket
+
+--- Rebuild a replacement index from the first used slots and their
+--- bytes. Preserve both prefixes exactly and release old views first.
+public reindex: (names: table, used: usize) -> none ! full =
+    fail full when lenof names.index < 2 or used > lenof names.slots
+    mut i: usize = 0
+    while i < lenof names.index do
+        names.index[i] = 0
+        inc i
+    end while
+    i = 0
+    while i < used do
+        old: entry = names.slots[i]
+        word: []u8 = names.data[old.first..<old.limit]
+        head: usize = bucket(word, lenof names.index)
+        fresh: entry = (first: old.first, limit: old.limit, previous: names.index[head])
+        names.slots[i] = fresh
+        inc i
+        names.index[head] = i
+    end while
+    names.index[0] = used
+end reindex
+
+--- Return the existing id or append a copy and issue the next id.
+--- The input must not overlap unused storage. On failure nothing changes.
+public intern: (names: table, word: []u8) -> (id: usize) ! full =
+    fail full when lenof names.index < 2
+    head: usize = bucket(word, lenof names.index)
+    id = names.index[head]
+    while id > 0 do
+        slot: entry = names.slots[id - 1]
+        if slot.limit - slot.first == lenof word then
+            mut i: usize = 0
+            while i < lenof word and names.data[slot.first + i] == word[i] do
+                inc i
+            end while
+            return when i == lenof word
+        end if
+        id = slot.previous
+    end while
+    used: usize = count(names)
+    fail full when used >= lenof names.slots
+    mut first: usize = 0
+    if used > 0 then
+        first = names.slots[used - 1].limit
+    end if
+    fail full when lenof word > lenof names.data - first
+    mut j: usize = 0
+    while j < lenof word do
+        names.data[first + j] = word[j]
+        inc j
+    end while
+    fresh: entry = (first: first, limit: first + j, previous: names.index[head])
+    names.slots[used] = fresh
+    id = used + 1
+    names.index[head] = id
+    names.index[0] = id
+end intern
