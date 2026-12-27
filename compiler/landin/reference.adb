@@ -1,5 +1,8 @@
 --  Test only. Use binary stdio so every byte survives the comparison.
 with Interfaces.C;
+with Landin.Diagnostics;
+with Landin.Syntax.Dump;
+with Landin.Syntax.Forest;
 with Landin.Source.Sets;
 with Landin.Source.Names;
 with Landin.Tokens.Lexer;
@@ -187,7 +190,63 @@ procedure Reference is
    end Scan;
 
    Sources : aliased S.Sets.Source_Set;
-   Count   : constant Natural := Size;
+   --  Each local stream is gone before we inspect any tree. Copy in
+   --  reverse source order into a fresh compilation so even the name ids
+   --  are comparable without the parser's pre-interned vocabulary.
+   procedure Trees;
+   procedure Trees is
+      package X renames Landin.Syntax;
+      Originals, Copies, Moved : aliased X.Forest.Table;
+      Report : Landin.Diagnostics.Diagnostic_List;
+      Fresh  : N.Table;
+      use type N.Name_Id;
+      use type X.Node_Kind;
+   begin
+      for Index in 1 .. Sources.Count loop
+         declare
+            Stream : T.Token_Stream;
+         begin
+            T.Lexer.Lex (Sources.Get (Sources.Nth (Index)), Names, Stream);
+            Originals.Add (Stream, Names, Report);
+         end;
+      end loop;
+      for Index in reverse 1 .. Sources.Count loop
+         Copies.Copy_Add (Originals, Sources.Nth (Index), Names, Fresh);
+         Copies.Transfer_Next (Moved);
+      end loop;
+      for Index in 1 .. Moved.Count loop
+         declare
+            Tree : X.Tree renames Moved.Tree_Of (S.Source_Id (Index)).all;
+         begin
+            Number (Natural (X.Source_Of (Tree)));
+            Number (Natural (X.Root (Tree)));
+            Number (X.Import_Count (Tree));
+            Put (ASCII.LF);
+            for Id in X.Node_Id'(1) .. X.Last_Node (Tree) loop
+               Number (Natural (X.Enclosing (Tree, Id)));
+               Number (Natural (X.Beside_Slots (Tree, Id)));
+               if X.Has_Name (X.Kind (Tree, Id))
+                 and then X.Name (Tree, Id) /= N.No_Name
+               then
+                  Number (Natural (N.Hash (X.Name (Tree, Id))));
+                  Dump (Fresh.Spelling (X.Name (Tree, Id)));
+               end if;
+               if X.Kind (Tree, Id) = X.Integer_Literal then
+                  Number (T.Integer_Base'Pos (X.Base (Tree, Id)));
+                  Number (Natural (X.Digit_Span (Tree, Id).First));
+                  Number (Natural (X.Digit_Span (Tree, Id).Last));
+               end if;
+               Put (ASCII.LF);
+            end loop;
+            for Ch of X.Dump.Text (Tree, Fresh) loop
+               Put (Ch);
+            end loop;
+         end;
+      end loop;
+   end Trees;
+
+   Header : constant Natural := Size;
+   Count  : constant Natural := (if Header = 65_535 then Size else Header);
 begin
    for Index in 1 .. Count loop
       declare
@@ -199,6 +258,10 @@ begin
          end if;
       end;
    end loop;
+   if Header = 65_535 then
+      Trees;
+      return;
+   end if;
    for Index in 1 .. Sources.Count loop
       Show (Sources.Get (Sources.Nth (Index)));
       Scan (Sources.Get (Sources.Nth (Index)));

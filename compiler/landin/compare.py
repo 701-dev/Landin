@@ -86,6 +86,20 @@ def batches():
     )]
 
 
+
+def trees():
+    # Fixed construction recipes in compare/trees.ldn use token indices.
+    # Ada gets only the sources and runs its ordinary parser.
+    return [
+        (b"imports", b"import core/io as stream\r\nvalue: i32 = 0xff + value\n"),
+        (b"foreign", b"extern(c) probe: (caller site: location) -> none\n"),
+        (b"body", b"run: () -> none =\n unchecked begin\n  n := probe() else 0\n end\nend run\n"),
+        (b"bad", b"missing: i32 =\n"),
+        (b"empty", b" -- comment\n"),
+        (b"growth", b"".join(f"item_{i}: atom\n".encode() for i in range(512))),
+    ]
+
+
 def frame(group):
     def size(n):
         return n.to_bytes(2, "big")
@@ -134,6 +148,17 @@ def compare(refine, reference, output):
         total += len(group)
         length += sum(len(text) for _, text in group)
         print(i, "matched", len(group), "snapshots", len(expected), "output bytes", flush=True)
+
+    data = b"\xff\xff" + frame(trees())
+    (output / "trees.in").write_bytes(data)
+    expected = run([reference], output / "trees.ada", data)
+    if not expected:
+        raise ValueError("empty syntax reference")
+    for tag, command in programs.items():
+        path = output / f"trees.{tag}"
+        if run(command, path, data) != expected:
+            raise ValueError(f"{path} differs from trees.ada")
+    print("syntax", len(trees()), "trees", len(expected), "bytes", hashlib.sha256(expected).hexdigest())
 
     for tag, command in programs.items():
         for invalid in [b"", b"\0\1\0\0\0\2x", b"\0\0x", frame([(b"", b"")] * 258)]:
