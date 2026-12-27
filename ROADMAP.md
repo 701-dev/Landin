@@ -5338,7 +5338,7 @@ binaries now agree. Ada still runs every stage.
 
 ### R37.22 — Complete name resolution and application matching
 
-Status: planned
+Status: active
 Depends on: R37.21
 
 Complete the scope walk for generics, concepts, patterns, loops, nested
