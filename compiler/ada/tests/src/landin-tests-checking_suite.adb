@@ -6317,6 +6317,39 @@ package body Landin.Tests.Checking_Suite is
          end;
       end;
 
+      for Narrow in Boolean loop
+         declare
+            Work : Landin.Stages.Compilation := Landin.Stages.Create
+              (if Narrow then Landin.Targets.RV32
+               else Landin.Targets.Linux_X86_64);
+            Order : Landin.Stages.Pipeline;
+            Ran : Natural;
+            Src : constant Landin.Source.Source_Id :=
+              Landin.Stages.Add_Source
+                (Work, "wide-count.ldn",
+                 "k: u128 = 18446744073709551619" & LF
+                 & "q: type = struct" & LF
+                 & "    f: [k]u8" & LF
+                 & "    g: u8" & LF
+                 & "end q" & LF
+                 & "n: usize = offsetof q.g" & LF);
+         begin
+            Append_Checking (Order);
+            Ran := Landin.Stages.Run (Order, Work);
+            declare
+               Reports : constant Landin.Diagnostics.Diagnostic_List :=
+                 Landin.Stages.Report (Work);
+            begin
+               Landin.Testing.Check
+                 (Item, Src /= Landin.Source.No_Source and then Ran = 4
+                   and then Landin.Diagnostics.Count (Reports) = 1
+                   and then Landin.Diagnostics.Code
+                     (Landin.Diagnostics.Get (Reports, 1)) = "L0300",
+                  "a valid wide initializer fails only at the count use");
+            end;
+         end;
+      end loop;
+
       declare
          Work : Landin.Stages.Compilation :=
            Landin.Stages.Create (Landin.Targets.Linux_X86_64);

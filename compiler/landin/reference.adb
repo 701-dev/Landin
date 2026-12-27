@@ -658,7 +658,7 @@ procedure Reference is
                          Atoms => Map.Signature_Errors (Sig), others => <>));
                   end if;
                end;
-            when T.Scalar_Name => null;
+            when T.No_Value .. T.Bool => null;
             when others => raise Program_Error;
          end case;
       end Describe;
