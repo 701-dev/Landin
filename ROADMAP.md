@@ -5183,7 +5183,7 @@ surprises.
 
 ### R37.15 — Token cursor and import prelude
 
-Status: planned
+Status: active
 Depends on: R37.12
 
 Start the [parser comparisons](roadmap/inputs/frontend.md#parser-boundaries)
