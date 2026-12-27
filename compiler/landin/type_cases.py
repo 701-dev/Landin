@@ -507,3 +507,50 @@ end r
     for name, expr in (("divisor", "[1 / 0]s"), ("size", "[sizeof s]u8"), ("nested", "[sizeof [2]s]u8")):
         yield "measure-named-" + name, group(
             "s: type = struct\n    x: [n]u8\nend s\nn: usize = sizeof " + expr)
+    beyond = "3402823669209384634633746074317682114550"
+    carry = "18446744073709551615 + 1"
+    yield "overflow-two-literals", group(f"a: u128 = {beyond}\nc: u128 = a + {beyond}")
+    yield "overflow-bool-read", group(f"a: bool = {carry} > 0\nc: bool = a and true\ne: bool = not a")
+    yield "overflow-bool-test", group(f"a: u128 = {beyond}\nb: bool = true and (a > 0)")
+    yield "overflow-negated", group(f"a: i128 = -{beyond}\nc: i128 = a\ne: bool = a < 0")
+    yield "overflow-sum-read", group(f"a: u128 = {beyond} + 1\nc: u128 = a")
+    yield "overflow-recovered", group("a: u64 = 18446744073709551616\nc: u64 = a - 1")
+    yield "overflow-read-count", group(f"a: u64 = {carry}\nb: u64 = a\nv: [b]u8\nw: [a]u8")
+    yield "overflow-literal-count", group(f"v: [a]u8\na: u128 = {beyond}\nw: [a]u8")
+    yield "overflow-read-size", group(f"a: u64 = {carry}\nc: usize = sizeof [a]u8")
+    yield "overflow-read-field", group(f"a: u64 = {carry}\ns: type = struct\n    x: [a]u8\nend s")
+    yield "overflow-read-param", group(f"a: u64 = {carry}\nf: (p: [a]u8) -> none =\nend f")
+    for name, kind, value in (("wide", "u64", carry), ("small", "u8", "200 + 100"),
+                              ("widest", "u128", "340282366920938463463374607431768211455 + 1")):
+        yield "overflow-image-" + name, group(
+            f"d: type = distinct {kind}\na: d = d({value})\nc: d = a\ne: d = c\nv: {kind} = {kind}(e)")
+    yield "overflow-image-bool", group(f"d: type = distinct bool\na: d = d({carry} > 0)\nc: d = a")
+    yield "overflow-to-image", group(f"d: type = distinct u64\na: u64 = {carry}\nc: d = d(a)\ne: d = c")
+    yield "overflow-image-operands", group("d: type = distinct u8\na: d = d((200 + 100) +% 300)")
+    for name, alias, field in (
+        ("array", "[sizeof s]u8", "t"), ("pointer", "[sizeof s]u8", "ptr t"),
+        ("callback", "[sizeof s]u8", "(p: t) -> none"), ("nested", "[alignof s]u8", "[2]t"),
+        ("target", "ptr [sizeof s]u8", "t"), ("param", "(p: [sizeof s]u8) -> none", "t"),
+        ("divide", "[sizeof s + 1 / 0]u8", "t"), ("repeated", "[sizeof s]u8", "t\n    y: t"),
+        ("plain", "s", "t\n    y: t"), ("measured-array", "[sizeof [2]s]u8", "t"),
+        ("named", "[n]u8", "t"),
+    ):
+        a = "t: type = " + alias
+        b = "s: type = struct\n    x: " + field + "\nend s"
+        tail = "\nn: usize = sizeof s" if name == "named" else ""
+        yield "count-first-" + name, group(a + "\n" + b + tail)
+        yield "record-first-" + name, group(b + "\n" + a + tail)
+    yield "count-first-chain", group("t: type = [sizeof s]u8\nu: type = t\ns: type = struct\n    x: u\nend s")
+    yield "count-first-record", group(
+        "t: type = [sizeof s]u8\ns: type = struct\n    x: w\nend s\nw: type = struct\n    y: t\nend w")
+    for name, field in (("direct", ""), ("pointer", "ptr ")):
+        yield "measure-pair-" + name, group(
+            f"s: type = struct\n    x: {field}[sizeof s * sizeof t]u8\nend s\nt: type = struct\n    y: s\nend t")
+    large = "[4294967295]u16"
+    for name, decl in (("param", "f: (p: [1 / 0]t) -> none =\nend f"), ("binding", "v: [1 / 0]t"),
+                       ("bool", "f: (p: [true]t) -> none =\nend f"), ("pointer", "u: type = ptr [1 / 0]t"),
+                       ("field", "s: type = struct\n    x: ptr [1 / 0]t\nend s")):
+        yield "large-element-" + name, group(decl + "\nt: type = " + large)
+    yield "large-inline-param", group(f"f: (p: [1 / 0]{large}) -> none =\nend f")
+    yield "large-inline-result", group(f"f: (p: {large}) -> (r: {large}) =\n    r = p\nend f")
+    yield "large-inline-type", group(f"t: type = (p: {large}) -> none")

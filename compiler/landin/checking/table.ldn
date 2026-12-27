@@ -132,6 +132,38 @@ ceiling: (w: table) -> (limit: u64) =
     end if
 end ceiling
 
+--  An alias can request a record's layout through a count even
+--  behind a pointer. Visit those requests in declaration order. The
+--  alias stays active while the measured type is being placed. Check
+--  the count itself only after that walk has returned.
+start_measurements: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    return when key == 0
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_size_of or item.kind == syntax.k_align_of then
+        try start_layout(w, child(w, key, 1))
+        return
+    elsif item.kind == syntax.k_name_reference then
+        index: usize = w.meanings[key - 1].bound
+        return when index == 0
+        binding: usize = declared(w, index)
+        part: syntax.node = node(w, binding)
+        mut r: row = w.rows[binding]
+        return when part.kind <> syntax.k_binding or part.writable <> 0 or r.active <> 0
+        r.active = 1
+        w.rows[binding] = r
+        try start_measurements(w, child(w, binding, 2))
+        r = w.rows[binding]
+        r.active = 0
+        w.rows[binding] = r
+        return
+    end if
+    mut i: usize = 1
+    while i <= item.slots do
+        try start_measurements(w, child(w, key, i))
+        inc i
+    end while
+end start_measurements
+
 --  Begin by-value layout walks in declaration order. Keep the alias
 --  path active while settling a distinct base so a back edge names
 --  the alias that was entered first. A pointer or signature ends it.
@@ -149,8 +181,15 @@ start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         else
             mut r: row = w.rows[key]
             r.active = 1
+            if shape == syntax.k_array_type then
+                r.active = 2
+            end if
             w.rows[key] = r
             try start_layout(w, body)
+            r = w.rows[key]
+            r.active = 2
+            w.rows[key] = r
+            try start_measurements(w, body)
             r = w.rows[key]
             r.active = 0
             w.rows[key] = r

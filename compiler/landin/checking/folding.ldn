@@ -9,9 +9,6 @@ failed: usize = 4
 --  stops the fold at its first failing conversion.
 conversion_overflow: usize = 5
 bad_literal: usize = 6
---  For an overflow read from a lone literal, magnitude holds the
---  binding key. Only an integer result needs another range check.
---  Computed overflow (zero key) prevents even a comparison.
 arithmetic_overflow: usize = 7
 
 --  A distinct constructor checks its argument against the underlying
@@ -60,14 +57,17 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
     if v.kind <> bad_literal then
         invalid = try literal_errors(w, init, true)
     end if
-    if v.kind == 0 and literal(w, init) then
-        --  Even a single literal may exceed the fold's carrier.
-        --  Its own report was emitted while reading the digits.
+    if v.kind == arithmetic_overflow then
+        --  Preserve the failed computation for scalar readers, even
+        --  when a literal already has the primary diagnostic. An
+        --  image copy just carries the same failure to the next read.
         r.outside = 1
-    elsif v.kind == arithmetic_overflow then
-        if not invalid and (v.magnitude == 0 or kind <> 20) then
-            try report(w, 300, init, 0, false, false)
-            r.outside = 1
+        if not invalid and not copy_binding(w, key) then
+            mut site: usize = init
+            if w.rows[id].kind == nominal and w.store.items[init - 1].kind == syntax.k_call then
+                site = child(w, init, 2)
+            end if
+            try report(w, 300, site, 0, false, false)
         end if
         v = zeroed
     elsif v.kind == conversion_overflow then
@@ -219,6 +219,22 @@ explicit_kind: (w: table, key: usize) -> (kind: usize) ! syntax.no_room | unsupp
     end if
 end explicit_kind
 
+read_digits: (w: table, key: usize, maximum: u128) -> (v: value) =
+    item: syntax.node = node(w, key)
+    start: usize = w.slots[w.rows[key].source - 1].text_at
+    first: usize = start + item.digits
+    limit: usize = start + item.digit_end
+    mut radix: u128 = 10
+    if item.base == scanner.binary then
+        radix = 2
+    elsif item.base == scanner.hexadecimal then
+        radix = 16
+    elsif item.base == scanner.octal then
+        radix = 8
+    end if
+    v = digits(w.bytes[first..<limit], radix, maximum)
+end read_digits
+
 evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | unsupported =
     v = try evaluate_part(w, key, kind, true)
 end evaluate
@@ -262,18 +278,20 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) !
     end if
     bits: usize = usize(scalar_bytes(kind, w.target.bits)) * 8
     if k == syntax.k_integer_literal then
-        start: usize = w.slots[w.rows[key].source - 1].text_at
-        first: usize = start + item.digits
-        limit: usize = start + item.digit_end
-        mut radix: u128 = 10
-        if item.base == scanner.binary then
-            radix = 2
-        elsif item.base == scanner.hexadecimal then
-            radix = 16
-        elsif item.base == scanner.octal then
-            radix = 8
+        --  Keep a representable magnitude for subsequent reads even
+        --  when this particular binding cannot hold it. An unreadable
+        --  literal is different: every fold using it will also fail.
+        if kind == 0 then
+            v = read_digits(w, key, narrow)
+        else
+            v = read_digits(w, key, widest)
+            if v.kind == 0 then
+                mut entry: row = w.rows[key]
+                entry.outside = 1
+                w.rows[key] = entry
+                v.kind = arithmetic_overflow
+            end if
         end if
-        v = digits(w.bytes[first..<limit], radix, maximum)
     elsif k == syntax.k_true_literal or k == syntax.k_false_literal then
         v = boolean(k == syntax.k_true_literal)
     elsif k == syntax.k_name_reference then
@@ -285,9 +303,6 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) !
         v = try constant_value(w, binding)
         if w.rows[binding].outside <> 0 then
             v.kind = arithmetic_overflow
-            if literal(w, child(w, binding, 2)) then
-                v.magnitude = u128(binding)
-            end if
         end if
         return
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
@@ -322,9 +337,15 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) !
             invalid = try literal_errors(w, operand, true)
         end if
         if w.rows[id].kind == nominal then
-            if v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
-                try report(w, 300, range_site(w, operand), 0, false, false)
+            if invalid and v.kind <> conversion_overflow then
                 v = positive(bad_literal, 0)
+            elsif v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
+                if literal(w, operand) then
+                    try report(w, 300, range_site(w, operand), 0, false, false)
+                    v = positive(bad_literal, 0)
+                else
+                    v = positive(arithmetic_overflow, 0)
+                end if
             end if
         elsif invalid and v.kind <> conversion_overflow then
             if v.kind == arithmetic_overflow or (v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8)) then
@@ -351,6 +372,11 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) !
     elsif k == syntax.k_negation or k == syntax.k_logical_not or k == syntax.k_complement then
         part: usize = child(w, key, 1)
         v = try evaluate_part(w, part, kind, needed)
+        if k == syntax.k_negation and literal(w, key) and w.rows[part].outside <> 0 then
+            mut entry: row = w.rows[key]
+            entry.outside = 1
+            w.rows[key] = entry
+        end if
         return when v.kind == 0 or v.kind > integer
         if k == syntax.k_logical_not then
             v = boolean(v.magnitude == 0)

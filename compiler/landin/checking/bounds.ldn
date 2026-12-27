@@ -10,17 +10,21 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
     item: syntax.node = node(w, key)
     k: usize = item.kind
     v = zeroed
+    mut maximum: u128 = narrow
+    if via <> 0 then
+        binding: usize = declared(w, w.meanings[via - 1].bound)
+        kind: usize = w.rows[w.rows[binding].identity].kind
+        if kind == 10 or kind == 15 then
+            maximum = widest
+        end if
+    end if
     if k == syntax.k_integer_literal then
         if via == 0 then
             v = try evaluate(w, key, 0)
         else
-            --  A wide module value may be valid even when it cannot
-            --  supply a target byte count. Blame its use as a count.
-            v = try evaluate(w, key, 10)
-            if v.magnitude > narrow then
-                try report(w, 300, via, 0, false, false)
-                v = zeroed
-            end if
+            --  The initializer owns literal errors. Only a value
+            --  that fits its binding can fail anew at the use.
+            v = read_digits(w, key, maximum)
         end if
         return
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
@@ -41,7 +45,11 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
             request.recursive = 1
             w.rows[key] = request
         end if
-        return when via == 0 and (id == 0 or (w.rows[written].recursive <> 0 and t.progress <> 2))
+        --  A failed distinct base has no type for the measurement.
+        --  A second record still has an identity, even when one of
+        --  its own fields failed. Test this operand independently.
+        distinct_failed: bool = t.kind == nominal and t.progress == 3 and w.store.items[t.element - 1].kind == syntax.k_distinct_body
+        return when via == 0 and (id == 0 or t.progress == 1 or distinct_failed)
         if t.kind >= 6 and t.kind <= 20 then
             v = positive(integer, u128(t.size))
             if k == syntax.k_align_of then
@@ -76,6 +84,9 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
                 r.counting = 1
                 w.rows[binding] = r
                 v = try fixed_bound(w, child(w, binding, 2), site, written, body)
+                if v.kind == integer and v.magnitude > narrow and not fits(v, kind, usize(w.rows[id].size) * 8) then
+                    v = zeroed
+                end if
                 if via == 0 and v.kind == not_fixed then
                     try report(w, 305, key, 0, false, false)
                     v = zeroed
@@ -106,13 +117,9 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
             end if
             return
         end if
-        v = arithmetic(k, a, b, narrow)
-        if v.kind == 0 then
-            if via == 0 then
-                try report(w, 300, key, 0, true, false)
-            else
-                try report(w, 300, via, 0, false, false)
-            end if
+        v = arithmetic(k, a, b, maximum)
+        if v.kind == 0 and via == 0 then
+            try report(w, 300, key, 0, true, false)
         end if
         return
     elsif via == 0 and (k == syntax.k_true_literal or k == syntax.k_false_literal or k == syntax.k_logical_not or (k >= syntax.k_equal_to and k <= syntax.k_logical_or)) then

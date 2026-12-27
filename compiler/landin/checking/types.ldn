@@ -135,6 +135,21 @@ check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
     end while
 end check_callbacks
 
+--  A routine declaration must store its by-value arguments and
+--  results. Check the array layers even if a surrounding count failed.
+--  A function type alone does not allocate those values.
+routine_storage: (w: table, part: usize) -> none ! syntax.no_room | unsupported =
+    mut key: usize = child(w, part, 1)
+    while key <> 0 and w.store.items[key - 1].kind == syntax.k_array_type do
+        id: usize = w.rows[key].identity
+        if id <> 0 then
+            try measure(w, id, key, 0)
+            return
+        end if
+        key = child(w, key, 2)
+    end while
+end routine_storage
+
 signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: bool) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     first: usize = first_parameter(item)
@@ -146,6 +161,9 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
         if try describe_part(w, p, written, enclosing, true) == 0 then
             valid = false
         end if
+        if item.kind == syntax.k_function_declaration then
+            try routine_storage(w, p)
+        end if
         inc i
     end while
     results: usize = child(w, key, 1)
@@ -154,8 +172,12 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
         count = w.store.items[results - 1].slots
         i = 1
         while i <= count do
-            if try describe_part(w, child(w, results, i), written, enclosing, true) == 0 then
+            result: usize = child(w, results, i)
+            if try describe_part(w, result, written, enclosing, true) == 0 then
                 valid = false
+            end if
+            if item.kind == syntax.k_function_declaration then
+                try routine_storage(w, result)
             end if
             inc i
         end while
@@ -217,6 +239,12 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         try report(w, 307, key, 0, true, false)
         return
     end if
+    if r.active == 2 and enclosing <> 0 then
+        --  Each use of an alias awaiting this layout closes a field
+        --  cycle. Leave the alias to finish its own count afterwards.
+        try report(w, 313, written, enclosing, false, false)
+        return
+    end if
     r.progress = 1
     w.rows[key] = r
     id = key
@@ -231,6 +259,15 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             r.policy = shape.policy
         else
             id = try describe_part(w, body, written, enclosing, false)
+            if w.rows[id].kind == fixed_array then
+                try measure(w, id, key, 0)
+            elsif w.rows[id].progress == 1 and enclosing <> 0 and not indirect and r.active == 0 then
+                --  An alias first demanded by this field fails once.
+                --  Later fields see the failed alias, unlike direct
+                --  uses of the same unfinished record.
+                try measure(w, id, written, enclosing)
+                id = 0
+            end if
             if w.rows[id].bits > 0 and w.rows[id].kind <> atoms then
                 try report(w, 336, body, key, false, false)
                 id = 0
@@ -261,7 +298,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         r.kind = fixed_array
         r.element = try describe_part(w, child(w, key, 2), written, enclosing, indirect)
         storage: bool = enclosing <> 0 and not indirect
-        if r.element <> 0 and storage then
+        if r.element <> 0 and (storage or (not indirect and w.rows[r.element].kind == fixed_array)) then
             try measure(w, r.element, written, enclosing)
         end if
         mut n: value = zeroed
