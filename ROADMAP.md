@@ -5306,10 +5306,12 @@ the direct conditional byte reversal on RV32.
 
 Done: The [scope comparison](roadmap/inputs/semantics.md) matched Ada
 on 57 modules and 1,263 nodes. Separate translated module scopes removed
-a collision between the parser and resolver. The Ada checker now
-reaches the imported scalar provider of `u32.reverse_bytes`. Both
-conditional arms passed on RV32, settling `SR-4644`. R37.21 through
-R37.29 carry the remaining comparisons. Ada still runs every stage.
+a collision between the parser and resolver. Review found the same
+unchecked provider defect for imported structs as for scalars. The Ada
+checker now follows the concept a direct call uses. Both arms of the
+`u32.reverse_bytes` conditional and the struct call passed on RV32,
+settling `SR-4644`. R37.21 through R37.29 carry the remaining comparisons.
+Ada still runs every stage.
 
 ### R37.21 — Configuration, modules and imports
 

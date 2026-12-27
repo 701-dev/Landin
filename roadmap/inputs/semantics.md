@@ -78,21 +78,23 @@ and both the scanning library and resolver define `table`. Duplicates
 within a module still fail. The translator remains a trusted subset.
 For example, it reserves the Python built-in `list` as a local name.
 
-Each translation read 49 files totalling 578,479 bytes, including both
+At `1ea92a8c4` each translation read 49 files totalling 578,479 bytes, including both
 text library modules. Repeating each translation produced identical
 bytes. The debug reference build check and focused comparison together
 took 68.66 seconds with peak child RSS of 187.2 MiB on a shared Linux
 host. The [stream trial](../../compiler/trial/run.py) rebuilt identical
 binaries per architecture. These runs establish no native host budget.
 
-## Direct scalar entry calls
+## Direct calls through a type name
 
 With only `import core/bits` and the direct call in the conditional
 of [swap](../../compiler/tests/fixtures/runtime/type-name-entry-call/main.ldn),
 the original RV32 compiler stopped in lowering because it had skipped
 the body of `reverse_bytes_u32`. Neither the concept nor its provider
-appears as a resolved name in that call. The checker now follows the
-frozen conformance provider before deciding which bodies to check.
+appears as a resolved name in that call. A first fix for scalars still
+left the body of `box_count` unchecked in an imported module. The checker
+now matches the concrete type and entry name to find the concept.
+Its existing conformance walk then reaches the providers (D3555).
 
 The fixture checks that `0x01020304` becomes `0x04030201` on the true
 arm and stays unchanged on the false arm. It returned zero on RV32
@@ -105,3 +107,10 @@ python3 environments/cortex-m/backend_corpus.py --refine "$refine" \
     --program compiler/tests/fixtures/runtime/type-name-entry-call/main.ldn \
     --root . --level rv32imac --profile none-off --profile speed-auto --jobs 2
 ```
+
+For the [imported struct](../../compiler/tests/fixtures/runtime/an-unreached-routine-is-checked-with-its-module-only/main.ldn)
+use the same profiles with that file as the program and the fixture's
+`root` directory as the root. Both runs returned 42 at `11018ad96`.
+That requires `tally.box.count(b)` to return 3 while the checker leaves
+`tally.broken` alone. At the same commit the scalar program again
+returned zero, and the scope comparison reproduced the digest above.
