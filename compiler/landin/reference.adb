@@ -737,7 +737,9 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      Number (P.Report (Work).Count);
+      --  The refusal header counts reports only for a rejected
+      --  request. A warning on success must not hide the type table.
+      Number (if P.Failed (Work) then P.Report (Work).Count else 0);
       Put (ASCII.LF);
       if P.Failed (Work) then
          Show_Issues (P.Report (Work), False);

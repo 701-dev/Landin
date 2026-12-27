@@ -55,7 +55,7 @@ check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     init: usize = child(w, key, 2)
     return when id == 0
     if init == 0 then
-        if w.rows[id].kind == pointer then
+        if w.rows[id].kind == pointer and w.declarations[w.meanings[key - 1].declared - 1].sort == 4 then
             try report(w, 328, key, child(w, key, 1), false, false)
         end if
     elsif child(w, key, 1) <> 0 then
@@ -146,8 +146,12 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         left: usize = child(w, key, 1)
         id: usize = try place(w, left)
         if k == syntax.k_assignment then
-            _ = try expression(w, child(w, key, 2), id, left)
-        elsif w.rows[id].kind >= 20 then
+            if item.assignment <> 0 and (w.rows[id].kind >= 20 or (item.assignment >= 5 and w.rows[id].kind >= 18)) then
+                try report(w, 301, key, key, true, false)
+            else
+                _ = try expression(w, child(w, key, 2), id, left)
+            end if
+        elsif w.rows[id].kind >= 18 then
             try report(w, 301, left, key, false, false)
         end if
     elsif k == syntax.k_discard then
@@ -289,10 +293,13 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
     try declarations(w, files)
     roots(w, owners)
     mut i: usize = 1
+    --  A declaration still needs a type inside an unchecked body.
+    --  Only inference demands its initializer at this point.
     while i <= lenof w.declarations do
-        if w.declarations[i - 1].sort == 4 then
+        sort: usize = w.declarations[i - 1].sort
+        if sort == 4 or sort == 10 then
             key: usize = declared(w, i)
-            if child(w, key, 1) == 0 then
+            if w.store.items[key - 1].kind == syntax.k_binding and (sort == 4 or w.rows[key].reached == 0) then
                 _ = try binding_type(w, key)
             end if
         end if

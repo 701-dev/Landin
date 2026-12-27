@@ -48,6 +48,15 @@ def cases(host):
         ("cycle-errors", "a: u8 = u8(u16(300 + 70000) +% a)"),
         ("refused-call", "a := f()\nf: () -> (r: i32) = r = 2 end f"),
         ("array-size", "a := [1,2]\nb := lenof a"), ("repeat", "a: [3]u8 = [3 of 1]"),
+        ("zero-count", "x := [0 of 1]"), ("empty-repeat", "x: [0]i32 = [0 of 1]"),
+        ("wrong-count", "x: [1]i32 = [2 of 1]"), ("omitted-count", "x: [3]i32 = [of 1]"),
+        ("no-count", "x := [of 1]"), ("prefix", "x: [3]u8 = [1, of 2]"),
+        ("prefix-full", "x: [1]u8 = [1, of 2]"), ("prefix-unknown", "x := [1, of 2]"),
+        ("empty-fixed", "x: [0]u8 = []"), ("empty-slice", "x: []u8 = []"),
+        ("wrong-array", "x: i32 = [1,2]"), ("zero-ptr", "x: ptr i32 = zeroed"),
+        ("zero-slice", "x: []u8 = zeroed"), ("uninit", "x: u8 = uninit"),
+        ("float-complement", "x := ~1.0"), ("float-rem", "x := 1.0 % 1.0"),
+        ("float-wrap", "x := f32(1.0) +% 1.0"),
         ("array-context", "a: [2]i32 = [1,2]"), ("length", "a: [3]i32 = [1,2]"),
         ("pointer", "a: ptr [4294967296]u8"), ("missing", "a: i32"),
         ("mismatched", "a: u16 = u8(255) + 1"), ("different", "a: u8 = u8(1) + u16(2)"),
@@ -84,6 +93,9 @@ def cases(host):
         ("literal", "x := u8(256)"), ("zero", "x := 1 / 0"),
         ("index", "x := [1,2] y := x[1]"), ("bounds", "x := [1,2] y := x[2]"),
         ("index-kind", "x := [1,2] y := x[i32(1)]"), ("write", "mut x := [1,2] x[1] = 4"),
+        ("unwritten-pointer", "mut x: ptr i32"), ("compound", "mut x := true x += false"),
+        ("float-inc", "mut x := 1.0 inc x"), ("bad-index", "x := 1 y := x[1]"),
+        ("bad-len", "x := 1 y := lenof x"),
         ("condition", "if 1 then return end if"), ("while-condition", "while 2 do return end while"),
         ("if-value", "x := if true then 1 else 2 end if"),
         ("two-errors", "x := if 1 then 1 else true end if"),
@@ -128,3 +140,8 @@ def cases(host):
         yield "import-" + name, host(
             f"import lib\n{public}main: () -> (r: i32) = r = {call} end main\n",
             {"root/lib/util.ldn": lib + extra})
+    for name, binding in (("typed", "x: i32 = true"), ("inferred", "x := 1"),
+                          ("invalid", "x := true + 1"), ("bound", "x: [1/0]i32")):
+        yield "unreached-local-" + name, host(
+            "import lib\npublic main: () -> (r: i32) = r = 2 end main\n",
+            {"root/lib/util.ldn": f"public unused: () -> none = {binding} end unused\n"})

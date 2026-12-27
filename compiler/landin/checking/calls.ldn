@@ -58,24 +58,53 @@ array_value: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! 
     mut count: u64 = u64(n)
     mut first: usize = 1
     id = 0
-    if w.store.items[key - 1].kind == syntax.k_array_repetition then
-        amount: usize = child(w, key, 1)
-        repeated: value = read_digits(w, amount, narrow)
-        if repeated.kind == 0 then
-            try report(w, 300, amount, 0, false, false)
-            return
-        end if
-        count = u64(repeated.magnitude)
-        first = 2
+    k: usize = w.store.items[key - 1].kind
+    has_length: bool = w.rows[want].kind == fixed_array
+    if want <> 0 and not has_length then
+        try report(w, 304, key, 0, false, false)
+        return
     end if
     mut element: usize = 0
-    if w.rows[want].kind == fixed_array then
+    if has_length then
         element = w.rows[want].element
-        if w.rows[want].length <> count then
-            try report(w, 301, key, owner, false, false)
+    end if
+    if k == syntax.k_array_repetition then
+        amount: usize = child(w, key, 1)
+        if amount == 0 then
+            count = w.rows[want].length
+        else
+            repeated: value = read_digits(w, amount, narrow)
+            if repeated.kind == 0 then
+                try report(w, 300, amount, 0, false, false)
+                return
+            end if
+            count = u64(repeated.magnitude)
+            if has_length and w.rows[want].length <> count then
+                try report(w, 301, amount, owner, false, false)
+                return
+            elsif not has_length and count == 0 then
+                try report(w, 304, amount, 0, false, false)
+                return
+            end if
+        end if
+        if count == 0 then
+            try report(w, 304, key, 0, false, false)
             return
         end if
-    elsif n == 0 then
+        first = 2
+    elsif k == syntax.k_mixed_array_repetition then
+        count = w.rows[want].length
+        if not has_length then
+            try report(w, 304, key, 0, false, false)
+            return
+        elsif count < u64(n) then
+            try report(w, 334, key, owner, false, false)
+            return
+        end if
+        --  The repeated suffix occupies slot one, after all written
+        --  elements in evaluation and diagnostic order.
+        first = 2
+    elsif has_length and w.rows[want].length <> count then
         try report(w, 301, key, owner, false, false)
         return
     end if
@@ -87,6 +116,9 @@ array_value: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! 
         end if
         inc i
     end while
+    if k == syntax.k_mixed_array_repetition then
+        _ = try expression(w, child(w, key, 1), element, owner)
+    end if
     return when element == 0
     mut r: row = w.rows[key]
     r.kind = fixed_array

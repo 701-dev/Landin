@@ -120,6 +120,13 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
     end if
     b: usize = try expression(w, right, context, site)
     return when a == 0 or b == 0
+    if (w.rows[a].kind == 18 or w.rows[a].kind == 19) and not comparison and k <> syntax.k_multiply and k <> syntax.k_divide and k <> syntax.k_add and k <> syntax.k_subtract then
+        if site == owner then
+            site = left
+        end if
+        try report(w, 301, key, site, true, false)
+        return
+    end if
     id = a
     if comparison then
         id = scalar_type(w, key, 20)
@@ -204,7 +211,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
             context = want
         end if
         id = try expression(w, part, context, key)
-        if w.rows[id].kind >= 20 then
+        if w.rows[id].kind >= 20 or (k == syntax.k_complement and w.rows[id].kind >= 18) then
             try report(w, 301, key, key, true, false)
             id = 0
         end if
@@ -216,7 +223,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         id = try control(w, key, want, owner)
     elsif k == syntax.k_struct_literal then
         id = try construction(w, key, want, 3)
-    elsif k == syntax.k_array_literal or k == syntax.k_array_repetition then
+    elsif k == syntax.k_array_literal or k == syntax.k_array_repetition or k == syntax.k_mixed_array_repetition then
         id = try array_value(w, key, want, owner)
     elsif k == syntax.k_member_selection or k == syntax.k_element_index or k == syntax.k_len_of then
         base: usize = try expression(w, child(w, key, 1), 0, key)
@@ -229,7 +236,14 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
                 id = w.rows[field].identity
             end if
         elsif k == syntax.k_len_of then
-            id = scalar_type(w, key, 16)
+            if w.rows[base].kind <> fixed_array and w.rows[base].kind <> slice then
+                base_node: usize = child(w, key, 1)
+                index: usize = w.meanings[base_node - 1].bound
+                fail unsupported when index == 0
+                try report(w, 301, base_node, declared(w, index), false, false)
+            else
+                id = scalar_type(w, key, 16)
+            end if
         else
             index: usize = child(w, key, 2)
             checked: usize = try expression(w, index, scalar_type(w, key, 16), child(w, key, 1))
@@ -242,7 +256,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
             if w.rows[base].kind == fixed_array or w.rows[base].kind == slice then
                 id = w.rows[base].element
             else
-                try report(w, 301, key, 0, false, false)
+                try report(w, 301, child(w, key, 1), key, false, false)
             end if
         end if
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
@@ -252,14 +266,19 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
             try measure(w, measured, part, 0)
             id = scalar_type(w, key, 16)
         end if
-    elsif k == syntax.k_zeroed_literal or k == syntax.k_uninit_literal or k == syntax.k_empty_slice_literal then
-        id = want
-        if id == 0 then
-            if k == syntax.k_empty_slice_literal then
-                try report(w, 301, key, owner, false, false)
-            else
-                try report(w, 328, key, owner, false, false)
-            end if
+    elsif k == syntax.k_empty_slice_literal then
+        if kind == slice then
+            id = want
+        else
+            try report(w, 301, key, owner, false, false)
+        end if
+    elsif k == syntax.k_uninit_literal then
+        try report(w, 304, key, 0, false, false)
+    elsif k == syntax.k_zeroed_literal then
+        if want == 0 or kind == pointer or kind == slice or kind == callable then
+            try report(w, 328, key, owner, false, false)
+        else
+            id = want
         end if
     else
         fail unsupported
