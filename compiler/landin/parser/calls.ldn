@@ -12,7 +12,7 @@ argument_rhs: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid
     if argument_type(p) then
         id = try type_atom(p, current(p))
     else
-        id = try expression(p)
+        id = try delimited(p)
     end if
     c = p.c[0]
     c.argument = prior
@@ -64,7 +64,7 @@ assembly_operand: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inv
     if item.direction == 1 then
         try push_id(p, 0)
     elsif try expect(p, scanner.equal, start) then
-        try push_id(p, try expression(p))
+        try push_id(p, try delimited(p))
     else
         try push_id(p, try emit_leaf(p, syntax.k_error_expression, current(p)))
     end if
@@ -96,7 +96,7 @@ arguments: (p: header_state, start: scanner.token, direct: bool, assembly: bool)
             try push_id(p, try assembly_operand(p))
         elsif operands then
             try complain(p, 103, at, start)
-            try push_id(p, try expression(p))
+            try push_id(p, try delimited(p))
         elsif at.kind == scanner.identifier and (peek(p, 1) == scanner.colon or fill) then
             if not named then
                 try wrap_arguments(p, first)
@@ -133,7 +133,7 @@ arguments: (p: header_state, start: scanner.token, direct: bool, assembly: bool)
             if reserved or p.c[0].argument <> 0 then
                 try push_id(p, try argument_rhs(p))
             else
-                try push_id(p, try expression(p))
+                try push_id(p, try delimited(p))
             end if
             if named then
                 if not reserved and not filled then
@@ -150,50 +150,93 @@ arguments: (p: header_state, start: scanner.token, direct: bool, assembly: bool)
     end while
 end arguments
 
---  Keep the block and its recovery clause off the ordinary argument
---  stack. A named handler here has only a final expression or no value.
-call_recovery: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+--  An unbound else divides an enclosing if. An explicit error
+--  binding, else none, or a delimited expression keeps the recovery.
+call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    item = part
     mark: usize = p.top[0]
     at: scanner.token = current(p)
+    arm: usize = p.c[0].arm
+    binds: bool = peek(p, 1) == scanner.left_paren and (peek(p, 2) == scanner.identifier or peek(p, 2) == scanner.underscore) and peek(p, 3) == scanner.right_paren and peek(p, 4) <> scanner.colon_equal
+    if arm <> 0 and binds and peek(p, 2) == scanner.identifier and peek(p, 4) == scanner.kw_end and peek(p, 5) == scanner.kw_if then
+        mut grouped: scanner.token = p.seq[p.c[0].index + 1]
+        grouped.limit = p.seq[p.c[0].index + 3].limit
+        try complain(p, 110, grouped, at)
+        return
+    elsif arm <> 0 and not binds and peek(p, 1) <> scanner.kw_none then
+        if arm_continues(p) then
+            try complain(p, 110, at, at)
+        else
+            item.left_else = at.first
+            item.else_end = at.limit
+            return
+        end if
+    end if
+    set_arm(p, 0)
     step(p)
     mut clause: syntax.node = header_node(syntax.k_recovery_clause, at)
+    clause.keeps_recovery = arm
     if peek(p, 0) == scanner.left_paren and peek(p, 1) == scanner.underscore and peek(p, 2) == scanner.right_paren then
         mut discard: scanner.token = current(p)
         discard.limit = p.seq[p.c[0].index + 2].limit
         try complain(p, 100, discard, at)
         skip_pair(p)
     end if
-    mut opened: scanner.token = at
-    if peek(p, 0) == scanner.kw_none then
-        opened = current(p)
-        step(p)
+    opened: scanner.token = current(p)
+    k: usize = peek(p, 0)
+    if take(p, scanner.kw_none) then
         clause.fill = 1
         try push_id(p, 0)
-    elsif peek(p, 0) == scanner.left_paren and peek(p, 1) == scanner.identifier and peek(p, 2) == scanner.right_paren then
+        try push_id(p, try combine(p, mark, header_node(syntax.k_block, opened)))
+    elsif k == scanner.left_paren and peek(p, 1) == scanner.identifier and peek(p, 2) == scanner.right_paren then
         clause.name = p.seq[p.c[0].index + 1].name
         skip_pair(p)
-        opened = current(p)
-        opened.limit = opened.first
-        if peek(p, 0) == scanner.kw_end or peek(p, 0) == scanner.end_of_input then
-            try push_id(p, 0)
+        try push_id(p, try block_items(p, true, 0, false))
+        if peek(p, 0) == scanner.kw_end and not outer_end(p) then
+            step(p)
         else
-            try push_id(p, try expression(p))
+            try complain(p, 104, gap(p), at)
         end if
+    elsif p.facts[p.c[0].index].starts <> 0 and statement_head(p) and statement_start(k) and k <> scanner.kw_break and k <> scanner.kw_continue and not loop_head(p, 0) then
+        try complain(p, 100, at, at)
+        try push_id(p, try block_items(p, true, 0, false))
+        _ = take(p, scanner.kw_end)
+    elsif k == scanner.kw_return or k == scanner.kw_fail or k == scanner.kw_break or k == scanner.kw_continue then
+        try push_id(p, 0)
+        try push_id(p, try statement(p))
+        try complain(p, 102, opened, at)
+        try push_id(p, try finish_node(p, mark, opened, header_node(syntax.k_block, opened)))
     else
         try push_id(p, try expression(p))
+        try push_id(p, try finish_node(p, mark, at, header_node(syntax.k_block, at)))
     end if
-    block: syntax.node = header_node(syntax.k_block, opened)
-    if clause.name <> 0 and peek(p, 0) == scanner.kw_end and p.stack[mark] == 0 then
-        opened.first = after_previous(p.seq, p.c[0])
-    end if
-    try push_id(p, try finish_node(p, mark, opened, block))
-    if clause.name <> 0 and not take(p, scanner.kw_end) then
-        try complain(p, 104, gap(p), at)
-    end if
-    id = try finish_node(p, mark, at, clause)
+    item.recovery = try finish_node(p, mark, at, clause)
+    set_arm(p, arm)
 end call_recovery
 
-call_value: (p: header_state, first: usize, callee: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+--  A same-line else begin followed by another arm item is a
+--  misplaced recovery. Keep parsing it as one after the report.
+arm_continues: (p: header_state) -> (yes: bool) =
+    i: usize = p.c[0].index
+    yes = false
+    return when peek(p, 1) <> scanner.kw_begin or p.facts[i].starts <> 0 or p.facts[i + 1].starts <> 0
+    indent: usize = p.facts[i].indent
+    mut j: usize = 2
+    while peek(p, j) <> scanner.end_of_input and p.facts[i + j].starts == 0 do
+        inc j
+    end while
+    if peek(p, j - 1) <> scanner.kw_end then
+        while peek(p, j) <> scanner.end_of_input and (p.facts[i + j].starts == 0 or p.facts[i + j].indent > indent) do
+            inc j
+        end while
+        return when peek(p, j) <> scanner.kw_end or p.facts[i + j].indent <> indent
+        inc j
+    end if
+    k: usize = peek(p, j)
+    yes = k <> scanner.end_of_input and p.facts[i + j].starts <> 0 and (k == scanner.kw_else or k == scanner.kw_elsif or (p.facts[i + j].indent >= indent and k <> scanner.kw_end))
+end arm_continues
+
+call_value: (p: header_state, first: usize, callee: usize, directive: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     mark: usize = p.top[0]
     at: scanner.token = p.seq[first]
     opener: usize = p.c[0].index
@@ -238,8 +281,8 @@ call_value: (p: header_state, first: usize, callee: usize) -> (id: usize) ! synt
                 _ = take(p, scanner.right_paren)
             end if
         end if
-        if peek(p, 0) == scanner.kw_else then
-            item.recovery = try call_recovery(p)
+        if not directive and peek(p, 0) == scanner.kw_else then
+            item = try call_recovery(p, item)
         end if
         p.c[0] = ascend(p.c[0])
     else

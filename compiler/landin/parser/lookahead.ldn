@@ -72,9 +72,9 @@ fixed_actual: (p: header_state) -> (yes: bool) ! scanning.full =
     end while
 end fixed_actual
 
-conformance_ahead: (p: header_state) -> (yes: bool) ! scanning.full =
+conformance_from: (p: header_state, first: usize) -> (yes: bool) ! scanning.full =
     yes = false
-    mut i: usize = 1
+    mut i: usize = first
     while true do
         k: usize = peek(p, i)
         return when k == scanner.end_of_input or k == scanner.colon or k == scanner.colon_equal or k == scanner.equal or k == scanner.right_paren
@@ -87,7 +87,15 @@ conformance_ahead: (p: header_state) -> (yes: bool) ! scanning.full =
             inc i
         end if
     end while
-end conformance_ahead
+end conformance_from
+
+directive_name: (p: header_state, offset: usize) -> (yes: bool) ! scanning.full =
+    yes = try word_ahead(p, offset, "compiler")
+    return when yes
+    yes = try word_ahead(p, offset, "assembler")
+    return when yes
+    yes = try word_ahead(p, offset, "linker")
+end directive_name
 
 --  A conversion can have two parenthesized lists. The first is then
 --  part of the type. Leave a line-leading destructuring head alone.

@@ -20,10 +20,10 @@ array_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no
             step(p)
             if p.top[0] == mark then
                 try push_id(p, 0)
-                try push_id(p, try expression(p))
+                try push_id(p, try delimited(p))
             else
                 item.kind = syntax.k_mixed_array_repetition
-                value: usize = try expression(p)
+                value: usize = try delimited(p)
                 mut pos: usize = p.top[0]
                 try push_id(p, 0)
                 while pos > mark do
@@ -34,7 +34,7 @@ array_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no
             end if
             break
         end if
-        child: usize = try expression(p)
+        child: usize = try delimited(p)
         try push_id(p, child)
         if try word_is(p, "of") then
             count: syntax.node = try syntax.element(p.store, p.tree[0], child)
@@ -51,7 +51,7 @@ array_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no
             else
                 item = header_node(syntax.k_array_repetition, current(p))
                 step(p)
-                try push_id(p, try expression(p))
+                try push_id(p, try delimited(p))
             end if
             break
         end if
@@ -90,7 +90,7 @@ struct_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.n
             break
         end if
         base: usize = p.top[0]
-        try push_id(p, try expression(p))
+        try push_id(p, try delimited(p))
         try push_id(p, try combine(p, base, header_node(syntax.k_field_value, at)))
         if not take(p, scanner.comma) then
             break
@@ -98,7 +98,7 @@ struct_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.n
         of_word: bool = try word_is(p, "of")
         if of_word and begins_value(peek(p, 1)) then
             step(p)
-            p.stack[mark] = try expression(p)
+            p.stack[mark] = try delimited(p)
             break
         end if
     end while

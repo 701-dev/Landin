@@ -1,0 +1,159 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Never take a closer naming the routine or a different control.
+close_control: (p: header_state, opened: scanner.token, word: usize, label: usize) -> none ! syntax.no_room =
+    if peek(p, 0) == scanner.kw_end and peek(p, 1) == word then
+        if word <> scanner.identifier or p.seq[p.c[0].index + 1].name == label then
+            step(p)
+            step(p)
+            if word <> scanner.identifier and peek(p, 0) == word and p.facts[p.c[0].index].starts == 0 and (peek(p, 1) == scanner.end_of_input or p.facts[p.c[0].index + 1].starts <> 0) then
+                try complain(p, 110, current(p), opened)
+                step(p)
+            end if
+            return
+        end if
+    end if
+    if peek(p, 0) == scanner.kw_end and not outer_end(p) and peek(p, 1) <> scanner.kw_if and peek(p, 1) <> scanner.kw_match then
+        mut wrong: scanner.token = current(p)
+        step(p)
+        k: usize = peek(p, 0)
+        if p.facts[p.c[0].index].starts == 0 and (k == scanner.identifier or loop_head(p, 0) or k == scanner.kw_unchecked or (word <> scanner.identifier and peek(p, 1) == word)) then
+            step(p)
+            if peek(p, 0) == word and p.facts[p.c[0].index].starts == 0 then
+                step(p)
+            end if
+        end if
+        wrong.limit = after_previous(p.seq, p.c[0])
+        try complain(p, 103, wrong, opened)
+    elsif word == scanner.kw_if or word == scanner.kw_match or outer_end(p) then
+        try complain(p, 104, gap(p), opened)
+    else
+        try complain(p, 103, gap(p), opened)
+    end if
+end close_control
+
+if_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    try push_id(p, 0)
+    while true do
+        at: scanner.token = current(p)
+        step(p)
+        arm: usize = p.top[0]
+        try push_id(p, try condition_node(p))
+        _ = try expect(p, scanner.kw_then, opened)
+        set_arm(p, 1)
+        try push_id(p, try block_items(p, true, 0, false))
+        set_arm(p, 0)
+        try push_id(p, try finish_node(p, arm, at, header_node(syntax.k_if_arm, at)))
+        if peek(p, 0) == scanner.kw_end and (peek(p, 1) == scanner.kw_else or peek(p, 1) == scanner.kw_elsif) and p.facts[p.c[0].index + 1].starts == 0 then
+            try complain(p, 110, current(p), opened)
+            step(p)
+        end if
+        if peek(p, 0) == scanner.kw_else and peek(p, 1) == scanner.kw_elsif then
+            try complain(p, 110, current(p), opened)
+            step(p)
+        end if
+        if peek(p, 0) <> scanner.kw_elsif then
+            break
+        end if
+    end while
+    if take(p, scanner.kw_else) then
+        p.stack[mark] = try block_items(p, true, 0, false)
+    end if
+    try close_control(p, opened, scanner.kw_if, 0)
+end if_body
+
+control_form: (p: header_state, labelled: bool, valued: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    opened: scanner.token = current(p)
+    saved: cursor = p.c[0]
+    if not try enter_value(p, saved.index) then
+        mut refused: usize = syntax.k_error_statement
+        if not labelled and opened.kind == scanner.kw_begin then
+            refused = syntax.k_error_expression
+        end if
+        id = try emit_leaf(p, refused, opened)
+        return
+    end if
+    set_arm(p, 0)
+    mut label: usize = 0
+    if labelled then
+        label = opened.name
+        step(p)
+        step(p)
+    end if
+    k: usize = peek(p, 0)
+    mut context: cursor = p.c[0]
+    if k == scanner.kw_if then
+        context.ifs = context.ifs + 1
+    elsif k == scanner.kw_match then
+        context.matches = context.matches + 1
+    elsif k == scanner.kw_unchecked then
+        context.regions = context.regions + 1
+    end if
+    p.c[0] = context
+    mut item: syntax.node = header_node(syntax.k_bare_block, opened)
+    item.name = label
+    if k == scanner.kw_if then
+        item.kind = syntax.k_if_statement
+        try if_body(p, opened)
+    elsif take(p, scanner.kw_match) then
+        item.kind = syntax.k_match_statement
+        try match_body(p, opened)
+    elsif k == scanner.kw_begin or k == scanner.kw_unchecked then
+        if take(p, scanner.kw_unchecked) then
+            item.unsafe_region = 1
+        end if
+        _ = try expect(p, scanner.kw_begin, opened)
+        if labelled then
+            open_target(p, saved.index, label, true, false)
+        end if
+        try push_id(p, try block_items(p, item.unsafe_region == 0, 0, false))
+        if labelled then
+            try close_control(p, opened, scanner.identifier, label)
+        elsif k == scanner.kw_unchecked then
+            try close_control(p, opened, k, label)
+        elsif peek(p, 0) == scanner.kw_end and not outer_end(p) and not closes_enclosing(p) then
+            step(p)
+        else
+            try complain(p, 104, gap(p), opened)
+        end if
+    else
+        item = try loop_body(p, saved.index, label, valued)
+    end if
+    mut c: cursor = ascend(p.c[0])
+    c.arm = saved.arm
+    c.ifs = saved.ifs
+    c.matches = saved.matches
+    c.regions = saved.regions
+    c.targets = saved.targets
+    c.complete = saved.complete
+    p.c[0] = c
+    id = try finish_node(p, mark, opened, item)
+    if valued and control_kind(item.kind) and item.kind <= syntax.k_for_statement then
+        mut span: scanner.token = opened
+        target: loop_target = p.targets[saved.targets]
+        span.limit = p.seq[target.word].limit
+        mut related: scanner.token = p.seq[c.index - 1]
+        if target.with_at <> 0 then
+            related = p.seq[target.with_at]
+        end if
+        try complain(p, 332, span, related)
+        id = try finish_node(p, mark, opened, header_node(syntax.k_error_expression, opened))
+    end if
+end control_form
+
+--  During recovery, a same-line end word can belong to a surrounding
+--  control. In a grammatical body the bare end always wins.
+closes_enclosing: (p: header_state) -> (yes: bool) =
+    yes = false
+    return when p.c[0].fence == 0 or peek(p, 1) == scanner.end_of_input or p.facts[p.c[0].index + 1].starts <> 0
+    k: usize = peek(p, 1)
+    yes = (k == scanner.kw_if and p.c[0].ifs <> 0) or (k == scanner.kw_match and p.c[0].matches <> 0) or (k == scanner.kw_unchecked and p.c[0].regions <> 0)
+end closes_enclosing
+
+outer_end: (p: header_state) -> (yes: bool) =
+    yes = p.c[0].fence <> 0 and p.c[0].index == p.c[0].fence
+end outer_end

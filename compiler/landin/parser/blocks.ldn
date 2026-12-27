@@ -1,0 +1,243 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Block slot one is the optional final value. A value-returning
+--  routine can instead have one expression directly in its body slot.
+block_end: (p: header_state) -> (yes: bool) ! scanning.full =
+    k: usize = peek(p, 0)
+    yes = k == scanner.kw_end or k == scanner.kw_else or k == scanner.kw_elsif or k == scanner.end_of_input
+    i: usize = p.c[0].index
+    return when yes or p.c[0].complete == 0 or p.facts[i].starts == 0
+    yes = try word_is(p, "complete")
+    yes = yes and (peek(p, 1) == scanner.end_of_input or p.facts[i + 1].starts <> 0)
+end block_end
+
+after_place: (p: header_state) -> (k: usize) =
+    k = scanner.end_of_input
+    mut i: usize = 1
+    while true do
+        k = peek(p, i)
+        if k == scanner.dot and peek(p, i + 1) == scanner.identifier then
+            i = i + 2
+        elsif k == scanner.left_bracket then
+            i = past_pair(p, i)
+            return when i == 0
+        else
+            return
+        end if
+    end while
+end after_place
+
+loop_head: (p: header_state, distance: usize) -> (yes: bool) =
+    k: usize = peek(p, distance)
+    yes = k == scanner.kw_loop or k == scanner.kw_while or k == scanner.kw_for or (k == scanner.kw_try and peek(p, distance + 1) == scanner.kw_for)
+end loop_head
+
+statement_head: (p: header_state) -> (yes: bool) =
+    k: usize = peek(p, 0)
+    yes = not begins_value(k) or loop_head(p, 0)
+    if k == scanner.left_paren then
+        after: usize = past_pair(p, 0)
+        yes = peek(p, after) == scanner.colon_equal or peek(p, after) == scanner.equal
+    elsif k == scanner.identifier then
+        next: usize = peek(p, 1)
+        yes = next == scanner.colon or next == scanner.colon_equal
+        return when yes
+        if next == scanner.comma then
+            mut i: usize = 1
+            while peek(p, i) == scanner.comma and peek(p, i + 1) == scanner.identifier do
+                i = i + 2
+            end while
+            yes = peek(p, i) == scanner.colon or peek(p, i) == scanner.colon_equal
+        else
+            tail: usize = after_place(p)
+            yes = tail == scanner.equal or tail == scanner.compound_assign
+        end if
+    end if
+end statement_head
+
+control_kind: (k: usize) -> (yes: bool) =
+    yes = k >= syntax.k_loop_statement and k <= syntax.k_bare_block
+end control_kind
+
+--  A single value arm suffices. Agreement of the other arms is a
+--  semantic question. Loop statements never supply a value.
+offers_value: (p: header_state, id: usize) -> (yes: bool) ! syntax.invalid_tree =
+    item: syntax.node = try syntax.element(p.store, p.tree[0], id)
+    yes = false
+    return when item.kind < syntax.k_if_statement or item.kind > syntax.k_bare_block
+    mut i: usize = 1
+    if item.kind == syntax.k_match_statement then
+        i = 2
+    end if
+    while i <= item.slots do
+        mut body: usize = try syntax.slot(p.store, p.tree[0], id, i)
+        if i > 1 then
+            body = try syntax.slot(p.store, p.tree[0], body, 2)
+        end if
+        yes = body <> 0 and try syntax.slot(p.store, p.tree[0], body, 1) <> 0
+        return when yes
+        inc i
+    end while
+end offers_value
+
+skip_line: (p: header_state) -> none =
+    mut depth: usize = 0
+    while peek(p, 0) <> scanner.end_of_input do
+        k: usize = peek(p, 0)
+        return when depth == 0 and (p.facts[p.c[0].index].starts <> 0 or k == scanner.kw_end or k == scanner.kw_elsif or k == scanner.kw_else)
+        if k == scanner.kw_do or k == scanner.kw_match or (k == scanner.kw_then and p.facts[p.c[0].index + 1].starts <> 0) or (k == scanner.kw_begin and p.seq[p.c[0].index - 1].kind <> scanner.kw_unchecked) then
+            inc depth
+        elsif k == scanner.kw_end then
+            dec depth
+            step(p)
+            tail: usize = peek(p, 0)
+            if p.facts[p.c[0].index].starts == 0 and (tail == scanner.identifier or tail == scanner.kw_if or loop_head(p, 0) or tail == scanner.kw_match or tail == scanner.kw_unchecked) then
+                step(p)
+            end if
+            if depth == 0 then
+                return
+            end if
+        end if
+        step(p)
+    end while
+end skip_line
+
+block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    mut start: scanner.token = current(p)
+    start.limit = start.first
+    try push_id(p, 0)
+    if seed <> 0 then
+        try push_id(p, seed)
+    end if
+    mut allowed: bool = values
+    mut after_return: bool = false
+    while true do
+        if named and peek(p, 0) == scanner.kw_end and p.c[0].index < p.c[0].fence then
+            mut stray: scanner.token = current(p)
+            step(p)
+            word: usize = peek(p, 0)
+            if p.facts[p.c[0].index].starts == 0 and (word == scanner.identifier or word == scanner.kw_if or word == scanner.kw_match or word == scanner.kw_unchecked or loop_head(p, 0)) and (peek(p, 1) == scanner.end_of_input or p.facts[p.c[0].index + 1].starts <> 0) then
+                stray.limit = p.seq[p.c[0].index].limit
+                step(p)
+            end if
+            try complain(p, 110, stray, stray)
+        end if
+        if try block_end(p) then
+            break
+        end if
+        before: usize = p.c[0].index
+        k: usize = peek(p, 0)
+        if p.facts[before].starts <> 0 then
+            p.prior[0] = p.c[0].reports
+        end if
+        if values and not statement_head(p) then
+            candidate: usize = try expression(p)
+            item: syntax.node = try syntax.element(p.store, p.tree[0], candidate)
+            control: bool = control_kind(item.kind)
+            standalone: bool = control or item.kind == syntax.k_call or item.kind == syntax.k_labeled_application or item.kind == syntax.k_try_expression
+            mut span: scanner.token = zeroed
+            span.first = item.first
+            span.limit = item.limit
+            if allowed and try block_end(p) then
+                if control and not try offers_value(p, candidate) then
+                    try push_id(p, candidate)
+                else
+                    p.stack[mark] = candidate
+                end if
+                break
+            elsif not standalone and not allowed then
+                if after_return then
+                    try complain(p, 107, span, result_span(p))
+                else
+                    try complain(p, 110, span, span)
+                end if
+                p.stack[mark] = candidate
+                break
+            elsif not standalone then
+                if p.facts[p.c[0].index].starts <> 0 then
+                    try complain(p, 110, span, span)
+                else
+                    try complain(p, 110, current(p), span)
+                    skip_line(p)
+                end if
+            end if
+            try push_id(p, candidate)
+            after_return = false
+        elsif statement_start(k) then
+            entry: usize = try statement(p)
+            try push_id(p, entry)
+            item: syntax.node = try syntax.element(p.store, p.tree[0], entry)
+            after_return = item.kind == syntax.k_return_statement
+            if after_return or item.kind == syntax.k_fail_statement then
+                if try syntax.slot(p.store, p.tree[0], entry, item.slots) == 0 then
+                    allowed = false
+                end if
+            elsif item.unsafe_region <> 0 then
+                allowed = false
+            end if
+        else
+            mut stray: scanner.token = current(p)
+            step(p)
+            skip_line(p)
+            stray.limit = after_previous(p.seq, p.c[0])
+            try complain(p, 110, stray, stray)
+        end if
+        fail syntax.invalid_tree when before == p.c[0].index and p.c[0].refused == 0
+    end while
+    mut at: scanner.token = start
+    if p.top[0] == mark + 1 and p.stack[mark] == 0 and after_previous(p.seq, p.c[0]) < start.first then
+        at.first = after_previous(p.seq, p.c[0])
+    end if
+    id = try finish_node(p, mark, at, header_node(syntax.k_block, start))
+end block_items
+
+routine_body: (p: header_state, values: bool, named: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mut seed: usize = 0
+    if values and not statement_head(p) then
+        first: usize = peek(p, 0)
+        called: bool = first == scanner.identifier and after_place(p) == scanner.left_paren
+        seed = try expression(p)
+        item: syntax.node = try syntax.element(p.store, p.tree[0], seed)
+        if control_kind(item.kind) then
+            if peek(p, 0) == scanner.kw_end and try offers_value(p, seed) then
+                id = seed
+                return
+            end if
+        elsif peek(p, 0) == scanner.kw_end or (first <> scanner.kw_try and (not called or (item.kind <> syntax.k_call and item.kind <> syntax.k_labeled_application))) then
+            id = seed
+            return
+        end if
+    end if
+    id = try block_items(p, values, seed, named)
+end routine_body
+
+body_owner: (p: header_state) -> (at: scanner.token) =
+    at = zeroed
+    if p.c[0].owner <> 0 then
+        at = p.seq[p.c[0].owner - 1]
+    end if
+end body_owner
+
+result_span: (p: header_state) -> (at: scanner.token) =
+    at = zeroed
+    at.first = p.c[0].result_first
+    at.limit = p.c[0].result_limit
+end result_span
+
+--  Save only grammatical context. The consumed prefix, allocated
+--  nodes and diagnostics survive the return to the outer production.
+set_arm: (p: header_state, arm: usize) -> none =
+    mut c: cursor = p.c[0]
+    c.arm = arm
+    p.c[0] = c
+end set_arm
+
+delimited: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    arm: usize = p.c[0].arm
+    set_arm(p, 0)
+    id = try expression(p)
+    set_arm(p, arm)
+end delimited

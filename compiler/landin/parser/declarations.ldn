@@ -455,13 +455,12 @@ external_routine: (p: header_state, start: scanner.token, visibility: usize) -> 
             exported = 1
         end if
         if peek(p, 0) == scanner.identifier or peek(p, 0) == scanner.kw_mut then
-            id = try binding(p, start, exported, attributes)
+            id = try module_binding(p, start, exported, attributes)
             return
         end if
         fail syntax.invalid_tree when peek(p, 0) <> scanner.kw_extern
     end if
     machine: usize = try read_convention(p)
-    fail syntax.invalid_tree when machine <> 0
     mut symbol: scanner.token = zeroed
     link_word: bool = try word_is(p, "link")
     if link_word and peek(p, 1) == scanner.left_paren then
@@ -504,7 +503,10 @@ external_routine: (p: header_state, start: scanner.token, visibility: usize) -> 
     item.after = owner.limit
     item.name = owner.name
     item.exported = exported
-    item.c_abi = 1
+    item.machine = machine
+    if machine == 0 then
+        item.c_abi = 1
+    end if
     if symbol.limit <> 0 then
         item.symbol = symbol.first
         item.symbol_end = symbol.limit
@@ -523,12 +525,41 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
     end if
     link_word: bool = try word_is(p, "link")
     option_word: bool = try word_is(p, "option")
-    if peek(p, 0) == scanner.kw_extern or (link_word and peek(p, 1) == scanner.left_paren) then
+    if peek(p, 0) == scanner.kw_import then
+        if exported <> 0 then
+            try complain(p, 103, start, current(p))
+        end if
+        id = try late_import(p)
+    elsif peek(p, 0) == scanner.kw_fixed then
+        if exported <> 0 then
+            try complain(p, 103, start, current(p))
+        end if
+        id = try fixed_selection(p)
+    elsif peek(p, 1) == scanner.dot and try directive_name(p, 0) then
+        at: scanner.token = current(p)
+        mark: usize = p.top[0]
+        first: usize = p.c[0].index
+        callee: usize = try qualified(p, syntax.k_name_reference)
+        mut called: usize = callee
+        if peek(p, 0) == scanner.left_paren then
+            called = try call_value(p, first, callee, true)
+        else
+            try complain(p, 103, gap(p), at)
+        end if
+        call: syntax.node = try syntax.element(p.store, p.tree[0], called)
+        if call.kind == syntax.k_labeled_application then
+            try complain(p, 103, at, at)
+        elsif exported <> 0 then
+            try complain(p, 103, start, at)
+        end if
+        try push_id(p, called)
+        id = try finish_node(p, mark, at, header_node(syntax.k_tool_directive, at))
+    elsif peek(p, 0) == scanner.kw_extern or (link_word and peek(p, 1) == scanner.left_paren) then
         id = try external_routine(p, start, exported)
     elsif peek(p, 1) == scanner.identifier and option_word then
         id = try option_declaration(p, start, exported)
     elsif peek(p, 0) == scanner.identifier or peek(p, 0) == scanner.kw_mut then
-        if peek(p, 0) == scanner.identifier and try conformance_ahead(p) then
+        if peek(p, 0) == scanner.identifier and try conformance_from(p, 1) then
             id = try conformance(p, start, exported)
             return
         end if
@@ -540,7 +571,7 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
         concept_head: bool = try word_ahead(p, distance + 1, "concept")
         if peek(p, 0) == scanner.kw_mut or peek(p, distance) <> scanner.colon or (kind <> scanner.kw_type and kind <> scanner.kw_atom and not (concept_head and peek(p, distance + 2) == scanner.left_paren)) then
             attributes: syntax.node = zeroed
-            id = try binding(p, start, exported, attributes)
+            id = try module_binding(p, start, exported, attributes)
             return
         end if
         owner: scanner.token = try declared_name(p)

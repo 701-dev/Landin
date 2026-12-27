@@ -71,7 +71,7 @@ selectors: (p: header_state, root: usize) -> (id: usize) ! syntax.no_room | synt
             end if
             step(p)
             try push_id(p, id)
-            try push_id(p, try expression(p))
+            try push_id(p, try delimited(p))
             if peek(p, 0) == scanner.dot_dot or peek(p, 0) == scanner.dot_dot_less then
                 item.kind = syntax.k_inclusive_slice
                 if take(p, scanner.dot_dot_less) then
@@ -79,7 +79,7 @@ selectors: (p: header_state, root: usize) -> (id: usize) ! syntax.no_room | synt
                 else
                     step(p)
                 end if
-                try push_id(p, try expression(p))
+                try push_id(p, try delimited(p))
             elsif line.starts <> 0 and peek(p, 0) == scanner.comma then
                 try complain(p, 103, current(p), previous)
                 mut c: cursor = p.c[0]

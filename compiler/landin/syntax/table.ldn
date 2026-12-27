@@ -47,6 +47,9 @@ public node: type = struct
     encoded: usize
     site: usize
     unsafe_region: usize
+    left_else: usize
+    else_end: usize
+    keeps_recovery: usize
     recovery: usize
     fill: usize
     direction: usize

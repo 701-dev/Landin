@@ -15,6 +15,7 @@ header_state: type = struct
     top: []mut usize
     prior: []mut usize
     c: []mut cursor
+    targets: []mut loop_target
     tree: []mut syntax.tree
 end header_state
 
@@ -55,7 +56,12 @@ end gap
 
 complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token) -> none ! syntax.no_room =
     mut c: cursor = p.c[0]
-    return when c.refused <> 0 or (c.reports > p.prior[0] and code <> 104)
+    return when c.refused <> 0 or (c.reports > p.prior[0] and (code <> 104 or c.owner <> 0))
+    --  At EOF Ada gathers all still-open constructs in one report.
+    if code == 104 and peek(p, 0) == scanner.end_of_input and c.reports > 0 then
+        last: report = p.issues[c.reports - 1]
+        return when last.code == 104 and last.limit == at.limit
+    end if
     fail syntax.no_room when c.reports == lenof p.issues
     mut primary: scanner.token = at
     if at.first == at.limit and c.index > 0 then
@@ -176,6 +182,7 @@ end qualified
 
 public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table, faults: []scanner.fault, store: syntax.forest, part: parsed, declarations: []mut usize, issues: []mut report) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     fail syntax.no_room when lenof facts < lenof seq or part.built.imports > lenof declarations or part.position.reports > lenof issues
+    mut targets: [128]loop_target = zeroed
     mut top: [1]usize = zeroed
     mut prior: [1]usize = zeroed
     mut c: [1]cursor = zeroed
@@ -183,7 +190,7 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
     c[0] = part.position
     tree[0] = part.built
     top[0] = part.built.imports
-    p: header_state = (seq: seq, facts: facts, names: names, store: store, issues: issues, stack: declarations, top: top[0..<1], prior: prior[0..<1], c: c[0..<1], tree: tree[0..<1])
+    p: header_state = (targets: targets[0..<128], seq: seq, facts: facts, names: names, store: store, issues: issues, stack: declarations, top: top[0..<1], prior: prior[0..<1], c: c[0..<1], tree: tree[0..<1])
     while peek(p, 0) <> scanner.end_of_input do
         before: usize = c[0].index
         prior[0] = c[0].reports

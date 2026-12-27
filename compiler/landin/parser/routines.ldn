@@ -1,0 +1,289 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  The token after the entire signature distinguishes an anonymous
+--  body (a removed form) from a conversion to a function type.
+anonymous_ahead: (p: header_state) -> (yes: bool) =
+    yes = false
+    return when not signature_ahead(p)
+    mut i: usize = past_pair(p, 0) + 1
+    if peek(p, i) == scanner.left_paren then
+        i = past_pair(p, i)
+        return when i == 0
+    else
+        inc i
+    end if
+    if peek(p, i) == scanner.bang then
+        inc i
+        while peek(p, i) == scanner.identifier or peek(p, i) == scanner.dot or peek(p, i) == scanner.bar or peek(p, i) == scanner.dot_dot_dot do
+            inc i
+        end while
+    end if
+    yes = peek(p, i) == scanner.equal
+end anonymous_ahead
+
+--  Retain the parameter, return and body nodes even when the enclosing
+--  anonymous function is refused. No declaration owns those slots.
+anonymous_value: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    opened: scanner.token = current(p)
+    mark: usize = p.top[0]
+    if not try enter_value(p, p.c[0].index) then
+        id = try emit_leaf(p, syntax.k_error_expression, opened)
+        return
+    end if
+    saved: usize = p.c[0].arm
+    set_arm(p, 0)
+    step(p)
+    mut more: bool = peek(p, 0) <> scanner.right_paren
+    while more do
+        before: usize = p.c[0].index
+        try name_group(p, syntax.k_parameter, false, 0)
+        more = p.c[0].index > before and take(p, scanner.comma)
+    end while
+    try close_list(p, opened)
+    _ = try expect(p, scanner.minus_greater, opened)
+    mut result: scanner.token = current(p)
+    returns: usize = try return_list(p, opened)
+    result.limit = after_previous(p.seq, p.c[0])
+    _ = try error_set(p)
+    _ = try body_slot(p, opened, result, returns <> 0, true)
+    set_arm(p, saved)
+    p.c[0] = ascend(p.c[0])
+    try complain(p, 696, opened, opened)
+    p.top[0] = mark
+    id = try finish_node(p, mark, opened, header_node(syntax.k_error_expression, opened))
+end anonymous_value
+
+--  A named routine can reserve its own end even if an inner
+--  production has lost its closer. Without a name, use the first
+--  dedent to a lone end when the following line starts a new routine.
+routine_fence: (p: header_state, owner: usize) -> (fence: usize) =
+    fence = 0
+    mut i: usize = p.c[0].index
+    indent: usize = p.facts[owner].indent
+    while i + 1 < lenof p.seq do
+        if p.seq[i].kind == scanner.kw_end then
+            next: scanner.token = p.seq[i + 1]
+            if next.kind == scanner.identifier and next.name == p.seq[owner].name and p.facts[i + 1].starts == 0 then
+                fence = i
+                return
+            end if
+            if p.facts[p.c[0].index].indent > indent and p.facts[i].starts <> 0 and p.facts[i].indent <= indent and (p.facts[i + 1].starts <> 0 or next.kind == scanner.end_of_input) then
+                if next.kind == scanner.end_of_input or next.kind == scanner.kw_public or (i + 3 < lenof p.seq and next.kind == scanner.identifier and p.seq[i + 2].kind == scanner.colon and p.seq[i + 3].kind == scanner.left_paren) then
+                    fence = i
+                    return
+                end if
+            end if
+        end if
+        if i > p.c[0].index and p.facts[i].starts <> 0 and p.facts[i].indent <= indent and p.seq[i].kind == scanner.kw_public then
+            return
+        end if
+        inc i
+    end while
+end routine_fence
+
+--  The identifier after end can start the next declaration, even
+--  when no colon follows it. A separate name before a conformance
+--  still belongs to the routine.
+next_declaration: (p: header_state, offset: usize) -> (yes: bool) ! scanning.full =
+    yes = false
+    return when peek(p, offset) <> scanner.identifier
+    mut i: usize = offset + 1
+    while peek(p, i) == scanner.comma and peek(p, i + 1) == scanner.identifier do
+        i = i + 2
+    end while
+    k: usize = peek(p, i)
+    yes = k == scanner.colon or k == scanner.colon_equal
+    return when yes or i <> offset + 1
+    if k == scanner.identifier then
+        yes = try word_ahead(p, offset, "option")
+        return when yes
+        yes = try word_ahead(p, i, "is")
+    elsif k == scanner.dot or k == scanner.left_paren then
+        if k == scanner.dot then
+            yes = try directive_name(p, offset)
+        else
+            yes = try word_ahead(p, offset, "link")
+        end if
+        return when yes
+        yes = try conformance_from(p, i)
+    end if
+end next_declaration
+
+body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values: bool, anonymous: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    saved: cursor = p.c[0]
+    header_clean: bool = p.prior[0] == saved.reports
+    prior: usize = p.prior[0]
+    if try expect(p, scanner.equal, owner) then
+        mut c: cursor = p.c[0]
+        c.arm = 0
+        c.complete = 0
+        c.floor = c.targets
+        c.result_first = result.first
+        c.result_limit = result.limit
+        if not anonymous then
+            mut i: usize = c.index
+            while i > 0 and p.seq[i - 1].first > owner.first do
+                dec i
+            end while
+            c.owner = i
+            c.fence = 0
+            c.routine_prior = c.reports
+        end if
+        p.c[0] = c
+        p.prior[0] = c.reports
+        --  Trust a grammatical body first. An earlier unlabelled end
+        --  can precede another routine of the same name in a fixed arm.
+        --  Only retry a damaged named body. Rewind the unpublished
+        --  suffix, leaving the signature and enclosing slots intact.
+        initial: syntax.tree = p.tree[0]
+        mark: usize = p.top[0]
+        id = try routine_body(p, values, not anonymous)
+        mut wrong_end: bool = false
+        if not anonymous and peek(p, 0) == scanner.kw_end then
+            wrong_end = peek(p, 1) == scanner.kw_end and peek(p, 2) == scanner.identifier
+            if peek(p, 1) == scanner.identifier and p.seq[p.c[0].index + 1].name <> owner.name then
+                wrong_end = not try next_declaration(p, 1)
+            end if
+        end if
+        if not anonymous and (p.c[0].reports > c.reports or peek(p, 0) <> scanner.kw_end or wrong_end) then
+            p.c[0] = c
+            c.fence = routine_fence(p, c.owner - 1)
+            p.c[0] = c
+            p.tree[0] = initial
+            p.top[0] = mark
+            p.prior[0] = c.reports
+            id = try routine_body(p, values, not anonymous)
+        end if
+        c = p.c[0]
+        if not anonymous and c.fence > c.index then
+            if c.refused == 0 then
+                try complain(p, 110, current(p), owner)
+                c = p.c[0]
+            end if
+            c.index = c.fence
+            c.refused = 0
+        end if
+        c.arm = saved.arm
+        c.complete = saved.complete
+        c.owner = saved.owner
+        c.fence = saved.fence
+        c.routine_prior = saved.routine_prior
+        c.floor = saved.floor
+        c.result_first = saved.result_first
+        c.result_limit = saved.result_limit
+        p.c[0] = c
+        p.prior[0] = prior
+        if header_clean then
+            p.prior[0] = c.reports
+        end if
+    else
+        id = try emit_leaf(p, syntax.k_error_statement, gap(p))
+    end if
+    if peek(p, 0) == scanner.kw_end and (not anonymous or not outer_end(p)) then
+        step(p)
+        if not anonymous and peek(p, 0) == scanner.identifier then
+            at: scanner.token = current(p)
+            if at.name == owner.name then
+                step(p)
+            elsif not try next_declaration(p, 0) then
+                try complain(p, 109, at, owner)
+                step(p)
+            end if
+        end if
+    else
+        try complain(p, 104, gap(p), owner)
+    end if
+end body_slot
+
+module_binding: (p: header_state, start: scanner.token, exported: usize, attributes: syntax.node) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    if peek(p, 0) == scanner.identifier then
+        mut i: usize = 1
+        while peek(p, i) == scanner.comma and peek(p, i + 1) == scanner.identifier do
+            i = i + 2
+        end while
+        if peek(p, i) == scanner.colon and peek(p, i + 1) == scanner.left_paren and (i > 1 or not function_binding(p)) then
+            owner: scanner.token = current(p)
+            step(p)
+            if i > 1 then
+                try complain(p, 10, owner, owner)
+                while take(p, scanner.comma) do
+                    step(p)
+                end while
+            end if
+            step(p)
+            mut item: syntax.node = attributes
+            item.kind = syntax.k_function_declaration
+            item.name = owner.name
+            item.anchor = owner.first
+            item.after = owner.limit
+            item.exported = exported
+            id = try signature(p, item, start, owner)
+            return
+        end if
+    end if
+    id = try binding(p, start, exported, attributes)
+end module_binding
+
+fixed_selection: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    start: scanner.token = current(p)
+    mark: usize = p.top[0]
+    if not try enter_value(p, p.c[0].index) then
+        --  Resynchronize at the first possible declaration head.
+        mut refused: cursor = p.c[0]
+        while refused.index + 1 < lenof p.seq and not declaration_anchor(p.seq[refused.index + 1].kind) do
+            refused.index = refused.index + 1
+        end while
+        if refused.index + 1 < lenof p.seq then
+            refused.index = refused.index + 1
+        end if
+        p.c[0] = refused
+        id = try finish_node(p, mark, start, header_node(syntax.k_error_declaration, start))
+        return
+    end if
+    step(p)
+    mut at: scanner.token = current(p)
+    _ = try expect(p, scanner.kw_if, start)
+    while true do
+        arm: usize = p.top[0]
+        if at.kind == scanner.kw_else then
+            try push_id(p, 0)
+        else
+            try push_id(p, try expression(p))
+            _ = try expect(p, scanner.kw_then, start)
+        end if
+        while not try block_end(p) do
+            before: usize = p.c[0].index
+            if declaration_anchor(peek(p, 0)) then
+                try push_id(p, try declaration_header(p))
+            else
+                try complain(p, 110, current(p), start)
+                step(p)
+            end if
+            fail syntax.invalid_tree when before == p.c[0].index and p.c[0].refused == 0
+        end while
+        try push_id(p, try finish_node(p, arm, at, header_node(syntax.k_fixed_arm, at)))
+        if at.kind == scanner.kw_else or (peek(p, 0) <> scanner.kw_elsif and peek(p, 0) <> scanner.kw_else) then
+            break
+        end if
+        at = current(p)
+        step(p)
+    end while
+    p.c[0] = ascend(p.c[0])
+    try close_control(p, start, scanner.kw_if, 0)
+    id = try finish_node(p, mark, start, header_node(syntax.k_fixed_conditional, start))
+end fixed_selection
+
+late_import: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    try complain(p, 103, current(p), p.seq[0])
+    mut taken: [57]u8 = zeroed
+    alias: usize = try scanning.intern(p.names, "as")
+    fn_id: usize = try scanning.intern(p.names, "fn")
+    mark: usize = p.top[0]
+    capacity: usize = lenof p.stack
+    part: parsed = try parse_import(p.seq, p.facts, p.issues, taken, p.store, p.tree[0], p.c[0], alias, fn_id, p.stack[mark..<capacity], p.names, true)
+    p.c[0] = part.position
+    p.tree[0] = part.built
+    id = part.built.nodes
+end late_import

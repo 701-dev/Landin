@@ -281,7 +281,7 @@ def translate(root, arch):
                     blocks.pop()
                     emit('else:')
                     blocks.append('if')
-                elif s.startswith(('return', 'fail ')):
+                elif s == 'return' or s.startswith(('return when ', 'fail ')):
                     what, _, condition = s.partition(' when ')
                     prefix = 'if ' + expression(condition) + ': ' if condition else ''
                     emit(prefix + ('return ' + (result or 'None') if what == 'return'

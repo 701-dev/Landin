@@ -41,7 +41,7 @@ conversion: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_room
         id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
         return
     end if
-    try push_id(p, try expression(p))
+    try push_id(p, try delimited(p))
     try close_list(p, at)
     try call_boundary(p)
     if peek(p, 0) == scanner.left_paren then
@@ -96,7 +96,7 @@ named_value: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_roo
         if p.facts[p.c[0].index].starts <> 0 and peek(p, past_pair(p, 0)) == scanner.colon_equal then
             return
         end if
-        id = try call_value(p, first, id)
+        id = try call_value(p, first, id, false)
     end if
 end named_value
 
@@ -114,10 +114,16 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
             try complain(p, 103, current(p), at)
             step(p)
             try push_id(p, id)
-            try push_id(p, try expression(p))
+            try push_id(p, try delimited(p))
             _ = take(p, scanner.right_bracket)
             id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
         end if
+    elsif k == scanner.kw_if or k == scanner.kw_match or k == scanner.kw_begin or loop_head(p, 0) then
+        id = try control_form(p, false, true)
+    elsif k == scanner.identifier and peek(p, 1) == scanner.colon and loop_head(p, 2) then
+        id = try control_form(p, true, true)
+    elsif anonymous_ahead(p) then
+        id = try anonymous_value(p)
     elsif try conversion_ahead(p) then
         try enter_conversion(p)
         id = try conversion(p, at)
@@ -160,7 +166,7 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
                 _ = take(p, scanner.right_paren)
                 id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
             else
-                id = try expression(p)
+                id = try delimited(p)
                 try close_list(p, at)
                 try refuse_index(p)
             end if
@@ -170,7 +176,7 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
         try enter_conversion(p)
         step(p)
         step(p)
-        try push_id(p, try expression(p))
+        try push_id(p, try delimited(p))
         mut form: usize = syntax.k_pointer_conversion
         if k == scanner.kw_any then
             form = syntax.k_any_construction

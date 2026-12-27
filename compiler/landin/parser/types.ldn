@@ -136,7 +136,7 @@ type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usiz
     elsif take(p, scanner.left_bracket) then
         item.kind = syntax.k_array_type
         if begins_value(peek(p, 0)) then
-            try push_id(p, try expression(p))
+            try push_id(p, try delimited(p))
         else
             try push_id(p, try missing_value(p, at))
             if peek(p, 0) == scanner.malformed_integer or peek(p, 0) == scanner.malformed_float then
@@ -166,7 +166,7 @@ type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usiz
         while more do
             k: usize = peek(p, 0)
             if try fixed_actual(p) then
-                try push_id(p, try expression(p))
+                try push_id(p, try delimited(p))
             elsif k == scanner.integer_literal then
                 try push_id(p, try emit_leaf(p, syntax.k_integer_literal, current(p)))
                 step(p)
