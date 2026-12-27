@@ -2,6 +2,16 @@ import core/text/scanning
 
 exercise: () -> (code: i32) ! scanning.absent | scanning.full =
     code = 1
+    mut rows: [21]usize = zeroed
+    return when (try scanning.alignment_distance("import", "import", rows)) <> 0
+    return when (try scanning.alignment_distance("improt", "import", rows)) <> 1
+    return when (try scanning.alignment_distance("impor", "import", rows)) <> 1
+    return when (try scanning.alignment_distance("added", "", rows)) <> 5
+    return when (try scanning.alignment_distance("", "abc", rows)) <> 3
+    return when (try scanning.alignment_distance("abcd", "badc", rows)) <> 2
+    return when (try scanning.alignment_distance("ca", "abc", rows)) <> 3
+    return when (try scanning.alignment_distance("aa", "ab", rows)) <> 1
+    return when (scanning.alignment_distance("a", "import", rows[0..<20]) else 99) <> 99
     s: [12]u8 = [0, 194, 128, 237, 159, 191, 244, 143, 191, 191, 240, 128]
     return when scanning.width(s, 0) <> 1 or scanning.width(s, 1) <> 2
     return when scanning.width(s, 3) <> 3 or scanning.width(s, 6) <> 4

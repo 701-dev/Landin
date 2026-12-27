@@ -1,0 +1,161 @@
+import compiler/landin/parser
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+import core/text/locations
+
+--  Imports do not recurse. Exercise the descent boundary independently
+--  of the grammar, using different outer and failing tokens.
+cursor_controls: (seq: []scanner.token) -> none ! syntax.no_room | bad_input =
+    mut issues: [1]parser.report = zeroed
+    mut c: parser.cursor = zeroed
+    fail bad_input when parser.after_previous(seq, c) <> seq[0].first
+    fail bad_input when parser.lookahead(seq, c, lenof seq) <> scanner.end_of_input
+    while c.depth < parser.nesting_limit do
+        c = try parser.descend(seq, issues, c, c.index)
+        fail bad_input when c.refused <> 0 or c.reports <> 0
+        if c.depth == 1 then
+            c = parser.advance(seq, c)
+        end if
+    end while
+    c = parser.ascend(c)
+    c = try parser.descend(seq, issues, c, c.index)
+    fail bad_input when c.refused <> 0
+    c = try parser.descend(seq, issues, c, c.index)
+    c = try parser.descend(seq, issues, c, c.index)
+    fail bad_input when c.refused == 0 or c.reports <> 1 or issues[0].code <> 111
+    fail bad_input when issues[0].first <> seq[1].first or issues[0].limit <> seq[1].limit
+    fail bad_input when issues[0].related <> seq[0].first or issues[0].until <> seq[0].limit
+    fail bad_input when parser.lookahead(seq, c, 0) <> scanner.end_of_input or parser.lookahead(seq, c, 1) <> scanner.end_of_input
+    c = parser.advance(seq, c)
+    fail bad_input when c.index <> 1
+    while c.depth > 0 do
+        c = parser.ascend(c)
+    end while
+    fail bad_input when parser.lookahead(seq, c, 0) <> scanner.end_of_input
+end cursor_controls
+
+--  A short workspace must leave the published prefix intact. Retry
+--  from the same descriptor and spelling table.
+attempt_prelude: (seq: []scanner.token, facts: []parser.line_fact, names: scanning.table, store: syntax.forest, t: syntax.tree, declarations: []mut usize, issues: []mut parser.report) -> (ok: usize) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+    _ = try parser.prelude(seq, facts, names, store, t, declarations, issues)
+    ok = 1
+end attempt_prelude
+
+parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, issues: []mut parser.report, prefix_only: bool) -> (reports: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
+    mut tokens: [2048]scanner.token = zeroed
+    mut spaces: [2048]scanner.space = zeroed
+    mut faults: [128]scanner.fault = zeroed
+    mut facts: [2048]parser.line_fact = zeroed
+    mut declarations: [2048]usize = zeroed
+    stream: scanner.stream = try scanner.scan(snapshot_at, names, tokens, spaces, faults)
+    seq: []scanner.token = tokens[0..<stream.tokens]
+    try parser.layout(seq, spaces[0..<stream.spaces], facts)
+    if stream.tokens > 2 then
+        try cursor_controls(seq)
+    end if
+    mut i: usize = 0
+    while i < stream.tokens do
+        number(facts[i].starts)
+        number(facts[i].indent)
+        inc i
+    end while
+    _ = putchar(10)
+    t: syntax.tree = try syntax.start_tree(store, count, stream.source, lenof snapshot_at.text)
+    if seq[0].kind == scanner.kw_import then
+        short: usize = (attempt_prelude(seq, facts, names, store, t, declarations[0..<0], issues) else 0)
+        fail bad_input when short <> 0 or store.trees[count].source <> 0
+        if seq[1].kind == scanner.end_of_input then
+            silent: usize = (attempt_prelude(seq, facts, names, store, t, declarations, issues[0..<0]) else 0)
+            fail bad_input when silent <> 0 or store.trees[count].source <> 0
+        elsif seq[1].kind == scanner.identifier and seq[2].kind == scanner.slash and seq[3].kind == scanner.identifier then
+            path: usize = (attempt_prelude(seq, facts, names, store, t, declarations[0..<1], issues) else 0)
+            fail bad_input when path <> 0 or store.trees[count].source <> 0
+        end if
+    end if
+    part: parser.parsed = try parser.prelude(seq, facts, names, store, t, declarations, issues)
+    mut built: syntax.tree = part.built
+    mut c: parser.cursor = part.position
+    here: scanner.token = seq[c.index]
+    number(built.imports)
+    number(c.index + 1)
+    number(parser.lookahead(seq, c, 0))
+    number(here.first)
+    number(here.limit)
+    --  Test-only suffix recipe. The prelude must leave all three
+    --  tokens of a following atom declaration for its caller.
+    mut n: usize = built.imports
+    if not prefix_only and here.kind <> scanner.end_of_input then
+        fail bad_input when here.kind <> scanner.identifier or parser.lookahead(seq, c, 1) <> scanner.colon or parser.lookahead(seq, c, 2) <> scanner.kw_atom
+        mut atom_item: syntax.node = anchored(syntax.k_atom_declaration, here)
+        atom_item.first = here.first
+        atom_item.limit = seq[c.index + 2].limit
+        built = try syntax.append_node(store, built, atom_item, [])
+        declarations[n] = built.nodes
+        inc n
+        c = parser.advance(seq, c)
+        c = parser.advance(seq, c)
+        c = parser.advance(seq, c)
+    end if
+    mut deferred: usize = stream.faults
+    if prefix_only then
+        fail bad_input when built.imports <> 1 or c.reports <> 1
+        deferred = 0
+    else
+        fail bad_input when c.index + 1 <> stream.tokens
+        c = parser.advance(seq, c)
+        fail bad_input when c.index + 1 <> stream.tokens
+    end if
+    program: parser.parsed = try parser.finish_program(seq, faults[0..<deferred], store, built, declarations[0..<n], issues, c)
+    _ = try syntax.publish(store, count, program.built)
+    reports = program.position.reports
+end parse_one
+
+compare_preludes: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, prefix_only: bool) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
+    mut records: [257]syntax.tree = zeroed
+    mut nodes: [4096]syntax.node = zeroed
+    mut edges: [4096]usize = zeroed
+    mut issues: [256]parser.report = zeroed
+    mut bytes: [65536]u8 = zeroed
+    store: syntax.forest = storage(records, nodes, edges)
+    number(parser.nesting_limit)
+    _ = putchar(10)
+    mut count: usize = 0
+    while count < used do
+        item: sources.snapshot = try sources.get(slots, data, lines, used, count + 1)
+        reports: usize = try parse_one(item, names, store, count, issues, prefix_only)
+        --  All stream and scratch buffers are gone.
+        number(reports)
+        _ = putchar(10)
+        mut i: usize = 0
+        while i < reports do
+            issue: parser.report = issues[i]
+            number(issue.code)
+            number(issue.first)
+            number(issue.limit)
+            if issue.until > issue.related then
+                number(1)
+                number(issue.related)
+                number(issue.until)
+            else
+                number(0)
+            end if
+            _ = putchar(10)
+            inc i
+        end while
+        inc count
+        mut tree_at: syntax.tree = try syntax.tree_of(store, count, count)
+        if prefix_only then
+            --  Exclude the program root from this dump. Its remaining
+            --  children belong to the declaration parser.
+            tree_at.nodes = tree_at.nodes - 1
+        end if
+        n: usize = try syntax.canonical(store, tree_at, names, bytes)
+        i = 0
+        while i < n do
+            _ = putchar(i32(bytes[i]))
+            inc i
+        end while
+    end while
+end compare_preludes

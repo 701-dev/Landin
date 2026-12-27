@@ -326,7 +326,13 @@ def translate(root, arch):
                                   for key, value in [field.split(': ', 1)]]
                         emit(f"{lhs} = {kind}({', '.join(fields)})")
                     else:
-                        value, _, fallback = rhs.partition(' else ')
+                        # An if arm requires parentheses around a call
+                        # recovered with a value. Strip only that form.
+                        recovered = re.fullmatch(r'\(([\w.]+\(.*\)) else (\d+)\)', rhs)
+                        if recovered:
+                            value, fallback = recovered.groups()
+                        else:
+                            value, _, fallback = rhs.partition(' else ')
                         value = expression(value)
                         if kind in ('u8', 'i32', 'usize'):
                             value = f'{kind}({value})'

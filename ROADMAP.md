@@ -5204,7 +5204,7 @@ surprises.
 
 ### R37.15 — Token cursor and import prelude
 
-Status: planned
+Status: complete
 Depends on: R37.12
 
 Start the [parser comparisons](roadmap/inputs/frontend.md#parser-boundaries)
@@ -5214,6 +5214,14 @@ prelude and the program root. Keep the token stream disposable.
 Exit evidence: compare empty and import-only trees, path names, aliases,
 selections, stopping tokens and malformed prelude reports against Ada.
 Include comments, CRLF and a following declaration.
+
+Done: The [import comparison](roadmap/inputs/frontend.md#token-cursor-and-import-prelude)
+matched Ada on 43 files through the program root, including the stop
+token and 34 ordered reports. Review exposed missed labels on foreign
+spellings after an import. Another 33 fragments check those and keyword
+suggestions using alignment distance in `core/text/scanning`. Short-buffer
+retries exercise the translator's new support for parenthesized call
+recovery. Ada still runs every stage.
 
 ### R37.16 — Types and signatures
 

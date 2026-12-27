@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.15 — Token cursor and import prelude (planned).**
+**Next roadmap item: R37.16 — Types and signatures (planned).**
 
 ## Questions, bugs and ideas
 

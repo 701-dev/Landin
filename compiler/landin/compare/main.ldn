@@ -1,6 +1,7 @@
 --  Private differential test. Input is a batch count then pairs of
 --  length-prefixed byte strings. All lengths are big-endian u16.
---  Prefix the batch with 65535 for the syntax construction cases.
+--  Prefix the batch with 65535 for constructions or 65534 for preludes.
+--  Use 65533 for one damaged import followed by an arbitrary suffix.
 import compiler/landin/syntax
 import compiler/landin/sources
 import compiler/landin/scanner
@@ -83,7 +84,7 @@ batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted
     mut text: [65535]u8 = zeroed
     header: usize = try size()
     mut count: usize = header
-    if header == 65535 then
+    if header >= 65533 then
         count = try size()
     end if
     mut used: usize = 0
@@ -98,6 +99,11 @@ batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted
     mut spellings: [131072]u8 = zeroed
     mut heads: [16385]usize = zeroed
     mut names: scanning.table = name_table(entries, spellings, heads[0..<257])
+    if header == 65533 or header == 65534 then
+        try compare_preludes(slots, data, lines, used, names, header == 65533)
+        result = 0
+        return
+    end if
     if header == 65535 then
         try compare_trees(slots, data, lines, used, names)
         result = 0

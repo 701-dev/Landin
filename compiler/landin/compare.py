@@ -99,6 +99,55 @@ def trees():
     ]
 
 
+def preludes():
+    # The only declaration recipe here is a single atom after the stop.
+    cases = [
+        b"", b"  -- no tokens\r\n\t", b"first: atom",
+        b"import a", b"import core/io as stream",
+        b"import core/map (get, put, remove)\r\nvalue: atom",
+        b"import a import b/c as d import e (one) tail: atom",
+        b"import a\nas: atom", b"import a as\nname",
+        b"--- docs\r\n  import -- line\r\n\tcore/--(x\ny)--text\n"
+        b"   (read,\r\n    write) -- tail\r\n  next: atom",
+        b"import a --(\n)--  as b\rimport c\r\n",
+        b"import a/\n --( gap )--  b (as, other)",
+        b"import", b"import  \r\n", b"import path/ -- missing\n",
+        b'import "core/io"\nimport ok', b'import """\nraw\n"""',
+        b"import 0", b"import core/701_dev/bad\nimport good",
+        b"import a//", b"import a/*", b"import a/ /", b"import a///b",
+        b"import //", b"import a/--(comment)--/", b"import a (-- note\r\nif, if)",
+        b"import a-b/c as d\r\nimport good (a,b)",
+        b"import a.b\nnext: atom", b"import a/.b",
+        b"import a (", b"import a ()", b"import a (one,)",
+        b"import a (one, two -- missing\r\n",
+        b"import a (one\r\nnext: atom", b"import a (one next: atom",
+        b"import a (one\nimport b (two\nimport c",
+        b"import _\nimport if\nimport if\nimport end\nimport end",
+        b"import a (if, _, else)\nimport b (if)",
+        b"import @\nimport a (x @)\nimport b (x @",
+        b"import Bad/Name\nimport c.d\nimport good as Alias",
+        b"import " + b"/".join([b"part"] * 256),
+        b"import m (" + b", ".join([b"field"] * 256) + b")",
+        b"import a/b as c\n" * 128 + b"last: atom",
+    ]
+    return [(f"prelude-{i}".encode(), data) for i, data in enumerate(cases)]
+
+
+def fragments():
+    # One damaged import per file. The suffix may itself report, so
+    # compare just the first report and the nodes through the prefix.
+    cases = [b"import !=", b"import a/!=", b"import a (!=)", b"import a (b, !=",
+             b"import a (b, c++\n", b"import a (\nb++\n", b"import a (b\nfn c (d)",
+             b"import a (b ++ c", b"import a (b ! =", b"import a (b\n/ /",
+             b"import a (\nfn c (d)", b"import a (\nimpor x", b"import a (\nexter x",
+             b"import a (\npbulic x", b"import a (\nmutx x", b"import a (\nfixde x",
+             b"import a (\nimpor : atom", b"import a (\nimpor && x", b"import a (b\nfn c", b"import a (//)", b"import a (b\n++"]
+    for gap in (b" ", b"\r\n"):
+        for suffix in (b"!= c)", b"&& c)", b"|| c)", b"//", b"/*", b"++"):
+            cases.append(b"import a (b" + gap + suffix)
+    return [(f"fragment-{i}".encode(), data) for i, data in enumerate(cases)]
+
+
 def frame(group):
     def size(n):
         return n.to_bytes(2, "big")
@@ -150,16 +199,19 @@ def compare(refine, reference, output):
         length += sum(len(text) for _, text in group)
         print(i, "matched", len(group), "snapshots", len(expected), "output bytes", flush=True)
 
-    data = b"\xff\xff" + frame(trees())
-    (output / "trees.in").write_bytes(data)
-    expected = run([reference], output / "trees.ada", data)
-    if not expected:
-        raise ValueError("empty syntax reference")
-    for tag, command in programs.items():
-        path = output / f"trees.{tag}"
-        if run(command, path, data) != expected:
-            raise ValueError(f"{path} differs from trees.ada")
-    print("syntax", len(trees()), "trees", len(expected), "bytes", hashlib.sha256(expected).hexdigest())
+    for name, prefix, group in [("fragments", b"\xff\xfd", fragments()),
+                                ("preludes", b"\xff\xfe", preludes()),
+                                ("trees", b"\xff\xff", trees())]:
+        data = prefix + frame(group)
+        (output / f"{name}.in").write_bytes(data)
+        expected = run([reference], output / f"{name}.ada", data)
+        if not expected:
+            raise ValueError(f"empty {name} reference")
+        for tag, command in programs.items():
+            path = output / f"{name}.{tag}"
+            if run(command, path, data) != expected:
+                raise ValueError(f"{path} differs from {name}.ada")
+        print(name, len(group), "files", len(expected), "bytes", hashlib.sha256(expected).hexdigest())
 
     for tag, command in programs.items():
         for invalid in [b"", b"\0\1\0\0\0\2x", b"\0\0x", frame([(b"", b"")] * 258)]:
