@@ -5361,7 +5361,7 @@ orders after table growth. Ada still runs every stage.
 
 ### R37.23 — Types, layout and constant evaluation
 
-Status: active
+Status: complete
 Depends on: R37.22
 
 Build type identities and signatures, aliases, recursive types, aggregate
@@ -5371,6 +5371,15 @@ of the host. Measure and subdivide the checker before large ports.
 Exit evidence: compare normalized types, sizes, offsets, folded values
 and diagnostics on 32-bit and 64-bit targets. Audit recursive aliases,
 overflow, packed fields and C layout against Ada.
+
+Done: The [declaration comparison](roadmap/inputs/semantics.md#types-layout-and-constant-evaluation)
+matched Ada on 86 groups at both widths, including 111 diagnostics.
+The probes caught incorrect atom storage and missing operand checks
+before wrapping. The translator now preserves wide record fields.
+Compiling the comparison exposed a scalar load of a two-limb field in
+Ada lowering. Struct copies now preserve both limbs even in nested
+fields. Both translations and both Linux binaries agree. Ada still
+runs every stage.
 
 ### R37.24 — Expression and routine checking
 

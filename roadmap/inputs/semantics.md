@@ -1,8 +1,8 @@
 # Comparing semantic stages
 
 Ada still compiles every program. The separate Landin path selects
-modules, evaluates fixed conditions, resolves names and matches
-applications over the published syntax trees. Both selection and lookup use
+modules, evaluates fixed conditions, resolves names, matches
+applications and checks declarations over the published syntax trees. Both selection and lookup use
 the scanner's shared spelling table.
 
 ## Comparison boundaries
@@ -155,7 +155,7 @@ assertions or the native filesystem.
 ## Application matching and repairs
 
 Build the Ada reference as in the [frontend recipe](frontend.md#repeat-from-the-repository-root).
-Run both semantic comparisons with one pair of builds.
+Run all the semantic comparisons with one pair of builds.
 
 ```sh
 python3 compiler/landin/compare.py --semantics-only "$refine" "$out/ada/reference" "$out/semantics"
@@ -242,6 +242,89 @@ the shorter spelling. The tree lookup rewrite has 65,536 bytes of
 scratch space. Each comparison provides 131,072 bytes for replacements.
 The fake host exercises reached library modules and
 sibling imports. It supplies no separate catalogue of unimported modules.
+
+## Types, layout and constant evaluation
+
+At `29596aad0bf2` the checker and table globs above held 70,044
+lines. The main checker body accounted for 47,620 of them.
+`stages/landin-stages-folding.*` added 1,271 lines. The boundaries
+below follow the dependencies between operations in that body.
+
+- `Type_At`, `Signature_At` and `Settled_Type` need declaration
+  identities before they can ask for field storage. The
+  [type pass](../../compiler/landin/checking/types.ldn) gives a nominal
+  declaration its own key. An alias follows its destination. A signature
+  keeps the resolved parameter and result types at their syntax nodes.
+- [Layout](../../compiler/landin/checking/layout.ldn) follows
+  `Measure_Shape` and nominal placement in `landin-checking.adb`.
+  Only a value needs its complete layout. Even a zero-length array
+  requires its element's layout. A pointer back to a named struct needs
+  only the identity. A cycle of aliases has no such identity.
+- [Module folding](../../compiler/landin/checking/folding.ldn) and
+  array bounds use the same evaluator. A sign and a `u128` magnitude
+  preserve both endpoints of the wide integer range. The Ada probe
+  runs the checker, then uses its
+  [folding package](../../compiler/landin/landin-stages-show_constants.adb)
+  to read back integer and Boolean values.
+
+This comparison starts after name resolution in one module, with
+explicit types. It covers declaration signatures, including return
+sources and concrete errors. It leaves expression inference and routine
+bodies, generic instances, evidence and flow to separate comparisons.
+It covers float storage but does not evaluate floating-point constants.
+The small frames above supply one row per syntax node plus a sentinel.
+Neither the rows nor the numeric dump form a compiler interface.
+
+Build the Ada probe as in the
+[frontend recipe](frontend.md#repeat-from-the-repository-root).
+Run just the [declaration cases](../../compiler/landin/type_cases.py)
+with the following command. `--semantics-only` includes them too.
+
+```sh
+python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
+```
+
+Each of 86 groups runs with Linux x86-64 and RV32 target facts.
+The host addresses the tables. Target byte counts, array lengths and
+alignment use `u64`. Placement checks a product before multiplying
+and checks padding against the remaining space before adding it.
+
+| Probe | Ada and Landin result |
+|---|---|
+| `padding`, a byte, a `usize` and another byte | RV32 offsets 0, 4, 8 and size 12. Linux x86-64 offsets 0, 8, 16 and size 24. The folded size, alignment and middle offset agree with the layout. |
+| `c` and `c-packed`, a byte followed by `u16` and `u32` | Natural offsets 0, 2, 4 and size 8. Byte-packed offsets 0, 1, 3 and size 7. A flexible `u32` tail after a byte starts at 4 or 1 respectively. |
+| `bits-holes` and `encoded` | The first image holds bits 1 through 3 and bit 8 in 16 bits. The second holds a four-bit atom code, four two-bit elements and bit 31. In `atom-fields` even a three-bit atom set takes four bytes outside a packed image. |
+| `alias-signature` and `mutual` | L0307 on the recursive alias name. L0313 on the recursive value field with the containing body as a related site. |
+| `overflow-usize` and `object64` | Only RV32 refuses 4,294,967,296 as a `usize`. Both refuse an array of 2⁶⁴ − 1 bytes followed by a byte. RV32 fails at the bound, Linux x86-64 at placement. |
+| `before-wrap` and `short-circuit` | Wrapping addition still needs operands that fit. A zero divisor on the right of a false conjunction still gets L0306. |
+
+At `4b4ae2f48` both repeatable Python translations and both Linux
+binaries (x86-64 and arm64 under QEMU) agreed byte for byte with Ada.
+Of 172 requests, 77 succeeded and 95 produced 111 diagnostics.
+The refusal records compare ordered codes and primary and related
+source spans. Seventeen groups changed with the target width.
+The SHA-256 of the Ada outputs in driver order was
+`f7c8cc6095aa8475203887c6583ead28639d37d72e735d73f00c90792f7380ac`.
+
+The old translator refused an assignment to a record with a wide
+field. To repeat the refusal on the new sources, run
+
+```sh
+git show 29596aad0bf2:compiler/trial/translate.py > "$out/before.py"
+python3 -I -B "$out/before.py" compiler/landin/compare x86_64 > "$out/old.py"
+```
+
+At `4b4ae2f48` the refusal took 0.91 seconds and 15,124 KiB peak RSS.
+The translator now checks each unsigned field at its declared width.
+It translated 71 files totalling 758,688 bytes in 1.01 seconds with
+16,908 KiB peak RSS. These are single GNU time observations on a shared
+Linux x86-64 host. They establish no native build budget.
+
+The translated comparison worked before the native build did. Copying
+a folded value made Ada lowering load both limbs of a wide field as one
+scalar. Lowering now copies the complete pair along the source and
+destination paths. The [runtime case](../../compiler/tests/fixtures/runtime/wide-field-copy/main.ldn)
+copies nested signed and unsigned fields and returns 42.
 
 ## Bootstrapping the comparison
 
