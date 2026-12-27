@@ -280,6 +280,8 @@ A folded value alone cannot establish that the initializer has the
 required type. For example, the pass can compute a value for
 `a: u16 = u8(255) + 1` where Ada rejects the operand types. The pass
 covers float storage but does not evaluate floating-point constants.
+It does not check whether a binding can omit its initializer or a
+routine assigns its result.
 The small frames above supply one row per syntax node plus a sentinel.
 Neither the rows nor the numeric dump form a compiler interface.
 
@@ -292,7 +294,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 331 groups runs with Linux x86-64 and RV32 target facts.
+Each of 382 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -320,11 +322,19 @@ The following results refer to the named probes in this comparison.
   needs only the identity of `s` to check the counts. In
   `signature-element-array` the inner array has its own declaration.
   That declaration needs the layout of `s`. A failure there prevents
-  checking the outer count.
+  checking the outer count. In `large-inline-result` the routine
+  needs space for the argument and result. Both exceed the RV32
+  address range. The function type in `large-inline-type` needs
+  space only for a pointer.
 - A measurement in a count can require the layout of the very record
   being placed. In `measure-sizeof-callback` the cycle still names the
   field that contains the callback. In `measure-sizeof-left` the
   division by zero in the other operand gets its own L0306.
+  In `count-first-array` the alias `t: type = [sizeof s]u8` needs
+  the layout of `s`. Its field of type `t` gets L0313 and the
+  measurement gets L0305. In `record-first-array` the field starts
+  the walk. The recursive request for the active layout gets L0313
+  alone.
 - In `variant-excess-cases`, two payloads overflow on RV32. L0300
   names the enclosing record once. A field in a later record that
   needs the failed layout gets L0304. In `variant-excess-invalid`,
@@ -352,20 +362,25 @@ The following results refer to the named probes in this comparison.
   second binding. In `cycle-operand-right` the failed read and an
   overflowing conversion on the other side both get a diagnostic.
   In `short-self` the initializer `false and a` never reads `a`, so
-  the binding has a value. In `overflow-chain` each initializer that
-  needs the overflowing value gets its own L0300.
+  the binding has a value.
+- In `overflow-chain` each scalar read of the failed sum gets its own
+  L0300. In `overflow-image-wide` the constructor argument overflows.
+  Two copies of the distinct value add no reports. Converting the
+  last copy back to `u64` requires a scalar read and gets L0300.
+  In `overflow-read-count` the failed module initializers already
+  account for both errors. Neither array use adds another.
 
 The comparison excludes the [out-of-range named count](../register/SR-5001.md)
 that leaves Ada without a layout. The Landin pass rejects that count
 at its use. The Ada probe cannot supply a normalized type for it.
 
-At `5ca5e1f25` both repeatable Python translations and both Linux
+At `0f292996f` both repeatable Python translations and both Linux
 binaries (x86-64 and arm64 under QEMU) agreed byte for byte with Ada.
-Of 662 requests, 147 succeeded and 515 produced 771 diagnostics.
+Of 764 requests, 150 succeeded and 614 produced 938 diagnostics.
 The refusal records compare ordered codes and primary and related
-source spans. Thirty-nine groups changed with the target width.
+source spans. Forty-six groups changed with the target width.
 The SHA-256 of the Ada outputs in driver order was
-`e21645d74a48010d49adc0b38465ba277c57cda11f5a34d136307cdda9a7bf95`.
+`be86ea340dd54ff8fbede8a781e7ae1baed3b8eef1e836da1fcb97e4edbc5c5d`.
 
 The old translator refused an assignment to a record with a wide
 field. To repeat the refusal on the new sources, run
@@ -375,10 +390,10 @@ git show 29596aad0bf2:compiler/trial/translate.py > "$out/before.py"
 python3 -I -B "$out/before.py" compiler/landin/compare x86_64 > "$out/old.py"
 ```
 
-At `5ca5e1f25` the refusal took 0.92 seconds and 15,264 KiB peak RSS.
+At `0f292996f` the refusal took 0.92 seconds and 15,308 KiB peak RSS.
 The translator now checks each unsigned field at its declared width.
-It translated 73 files totalling 789,237 bytes in 1.05 seconds with
-17,032 KiB peak RSS. These are single GNU time observations on a shared
+It translated 73 files totalling 793,888 bytes in 1.06 seconds with
+16,700 KiB peak RSS. These are single GNU time observations on a shared
 Linux x86-64 host. They establish no native build budget.
 
 The translated comparison worked before the native build did. Copying
