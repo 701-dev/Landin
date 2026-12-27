@@ -5248,7 +5248,7 @@ every stage.
 
 ### R37.18 — Routine bodies and module composition
 
-Status: active
+Status: complete
 Depends on: R37.17
 
 Connect statements, patterns, control expressions, nested routines and
@@ -5258,6 +5258,14 @@ conditionals, function values and call recovery.
 Exit evidence: compare Ada dumps and ordered reports for whole modules,
 including shared bindings, match arms, missing closers, misplaced
 imports, nested recovery and a valid declaration after a damaged body.
+
+Done: The [module comparison](roadmap/inputs/frontend.md#routine-bodies-and-modules)
+matched Ada on 120 inputs, 11,046 nodes and 61 ordered reports. Blocks
+now accept statements in named handlers. Reading grammatical bodies
+first keeps a following control, recursive call or fixed arm separate
+from a closer. An unnamed end leaves the next conformance or directive
+intact. The translator now distinguishes `returns` from `return`.
+Ada still runs every stage. R37.13 takes full recovery and repairs.
 
 ### R37.20 — Semantic analysis and verified IR
 

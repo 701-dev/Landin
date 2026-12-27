@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.18 — Routine bodies and module composition.**
+**Next roadmap item: R37.13 — Parsing and recovery (planned).**
 
 ## Questions, bugs and ideas
 

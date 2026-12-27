@@ -1,8 +1,8 @@
 # Comparing frontend stages
 
 The [Landin source table](../../compiler/landin/sources/sources.ldn),
-scanner, syntax table, imports, declaration headers, expressions and
-bindings have direct comparisons with Ada.
+scanner, syntax table, imports, declaration headers, expressions,
+bindings and routine bodies have direct comparisons with Ada.
 Ada still handles every file passed to `refine`.
 
 ## Where to compare
@@ -443,7 +443,7 @@ type is named `concept`. A following `(` instead starts recovery for a
 concept declaration missing `type =`. At module scope a signature after
 `name:` can be a binding when the initializer is a name ending its line,
 possibly qualified, and the next line does not start with `end`.
-Other routine heads await R37.18.
+Other routine heads enter the [body parser](#routine-bodies-and-modules).
 
 The [expression parser](../../compiler/landin/parser/expressions.ldn)
 climbs the binary precedence levels. An encoded union starts above
@@ -458,10 +458,10 @@ arguments to acquire wrappers too. Each wrapper points to one right-hand
 side. The [two projections](../../compiler/landin/syntax/arguments.ldn)
 say which of the expression and type readings remain possible. A
 recovery clause has a separate link on both forms of call. Its block
-holds the fallback value or an empty slot for `else none`. Named
-handlers here can be empty or contain a final expression. R37.18 adds
-statements, control expressions, function values and the choice between
-a handler and an enclosing arm.
+holds the fallback value or an empty slot for `else none`. The expression
+batch includes empty named handlers and handlers with a final expression.
+The module batch adds statements and the choice between a handler and
+an enclosing arm.
 
 The comparison uses the same 65,532 header as the declarations. It
 compares public and mutable flags, shared types, binding values, link
@@ -505,5 +505,68 @@ translate the closure.
 
 Both translations, native Linux x86-64 and Linux arm64 under QEMU
 matched Ada. The stream trial rebuilt identical binaries per target.
-Neither native machine's budget is established. Rerun the comparison
-before extending the closure to routine bodies.
+Neither native machine's budget is established. Before the extension
+to routine bodies, the comparison at `c88e46aeb0c3` reproduced the
+digests above.
+
+## Routine bodies and modules
+
+A [routine](../../compiler/landin/parser/routines.ldn) with a result
+can hold a single expression directly in its body slot. In a
+[block](../../compiler/landin/parser/blocks.ldn) the first slot is
+the optional final value. Statements follow it in source order. The
+parser looks for a value in any arm of an `if` or `match` when deciding
+which slot gets a final control expression. The checker decides whether
+the other arms agree. A match arm takes one item, which can itself be
+a block. The [pattern parser](../../compiler/landin/parser/patterns.ldn)
+shares the field list between destructuring and match payloads.
+
+Inside an `if` arm, the `else` in `then f() else g()` divides the arms.
+Parentheses around the call and its recovery, a named handler, or
+`else none` can keep the clause with the call. The comparison checks
+the span left on a call that gave up its `else` and the flag on a
+recovery written in that context. It also checks assignment operators,
+inclusive traversal bounds and the convention and mutability of match
+bindings. These properties supplement the dump and ordered reports.
+
+A bare `end` can precede a call to the enclosing routine. The same
+routine name can also occur in another arm of a module-level `fixed if`.
+Searching for `end name` before reading the body mistook both for
+closers. A damaged named body can now rewind its unpublished slots,
+nodes and reports and try again with a closing position. The depth
+tests include a following declaration that must survive a refusal.
+
+The five new batches use the 65,532 header. The files in `body-files`
+are complete positive, negative and runtime fixture sources. The other
+batches supply small modules and repeat eight shapes at each depth.
+
+| Batch | Files | Nodes | Reports | Bytes | SHA-256 of the Ada output |
+|---|---:|---:|---:|---:|---|
+| `modules` | 70 | 774 | 32 | 41,570 | `17dd47e24cfb08e34566a4fb8bc640f4d432c900998c43604812216e1dc556fb` |
+| `body-files` | 26 | 2,128 | 17 | 128,195 | `1a3693fe324291d87f69f34c8222169e7f640bbed1415a9686d3674d447f9328` |
+| `body-127` | 8 | 2,703 | 1 | 147,599 | `4e53cb1494ced1a2b6f4175309513ff2189435fed85d48fb43e25cbac3395bab` |
+| `body-128` | 8 | 2,721 | 3 | 150,612 | `f9c97462090123329d567b087c9548686b0b16a2a9678c22cbf2dc4a203c95f7` |
+| `body-129` | 8 | 2,720 | 8 | 162,818 | `5163a6e93f97c2f4662faf519e9fea7d06a85e1dc7fe978e5be6ef097fb54414` |
+
+### Bootstrapping module comparisons
+
+At `37c85bf3f` the translator reads 36 files totalling 303,705 bytes.
+The translator from `c88e46aeb0c3` generates Python successfully on
+these sources but treats the local `returns` in `anonymous_value` as a
+control statement. Its program exits 2 on `modules.in`. The updated
+translator recognizes a whole keyword. To reproduce the difference
+after the recipe above, run these commands from the repository root.
+
+```sh
+git show c88e46aeb0c3:compiler/trial/translate.py > "$out/before.py"
+python3 -I -B "$out/before.py" compiler/landin/compare x86_64 > "$out/old.py"
+python3 -I -B "$out/old.py" < "$out/pairs/modules.in"
+```
+
+Both Python translations, Linux x86-64 and Linux arm64 under QEMU
+matched Ada. The stream trial rebuilt identical binaries per target.
+The comparison still has fixed workspaces, including 2,048 tokens
+per file. General recovery, including damaged match subjects, keyword
+repairs and foreign spellings, can still differ from Ada. R37.13
+compares recovery across the corpus. No native machine budget has
+been established.
