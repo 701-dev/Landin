@@ -175,6 +175,24 @@ def translate(root, arch):
         files = sorted(path.glob('*.ldn'))
         if not files:
             raise ValueError(f'no source in {path}')
+        # A routine can update a word record declared later in the
+        # module. Collect shapes before lowering any of its bodies.
+        for file in files:
+            record = None
+            for line in file.read_text().splitlines():
+                s = line.strip().removeprefix('public ')
+                if not s or s.startswith('--'):
+                    continue
+                if s.endswith(': type = struct'):
+                    record = s.split(':')[0]
+                    all_words = True
+                elif record and s == f'end {record}':
+                    if all_words:
+                        numeric_records.add(f'{path.name}.{record}')
+                    record = None
+                elif record:
+                    all_words &= s.endswith(': usize')
+
         exports = []
         for file in files:
             print(arch, file, file.stat().st_size, file=sys.stderr)
@@ -199,7 +217,6 @@ def translate(root, arch):
     def lower(file, exports):
         blocks = []
         structs = {}
-        all_words = True
         result = None
         types = {}
         def emit(s):
@@ -223,8 +240,6 @@ def translate(root, arch):
                         raise ValueError('mismatched end')
                     if s[4:] in structs:
                         name = s[4:]
-                        if all_words:
-                            numeric_records.add(f'{file.parent.name}.{name}')
                         emit(f'{name} = namedtuple({name!r}, {structs[name]!r})')
                     if not blocks and result:
                         emit('    return ' + result)
@@ -233,10 +248,8 @@ def translate(root, arch):
                     name = s.split(':')[0]
                     declare(name)
                     structs[name] = []
-                    all_words = True
                     blocks.append(name)
                 elif blocks and blocks[-1] in structs:
-                    all_words &= s.endswith(': usize')
                     structs[blocks[-1]].append(s.split(':')[0])
                 elif s.endswith(': atom'):
                     continue

@@ -53,6 +53,7 @@ binding: (p: header_state, start: scanner.token, exported: usize, attributes: sy
         later.limit = p.seq[last].limit
         try complain(p, 696, later, owner)
     end if
+    id = 0
     mut i: usize = first
     while true do
         mark: usize = p.top[0]
