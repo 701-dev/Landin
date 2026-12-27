@@ -4991,7 +4991,7 @@ lean push gate passed in run `52003097272`.
 
 ### R36.20 — Choose the production compiler path
 
-Status: active
+Status: complete
 Depends on: R33, R34, R35, R36.10
 Promotion: maintainer
 Review: required
@@ -5007,6 +5007,14 @@ owner for each stage, rollback criteria and parity tests. If migration is
 declined, retire the unused R37 items in this change, amend the R37 gate
 and rewire downstream dependencies to the chosen path before tooling starts.
 
+Done: In [Q-1552](roadmap/questions/Q-1552.md) the maintainer chose to
+build a complete Landin compiler directly. Ada keeps every production
+stage until a separate whole-toolchain switch decision. The
+[comparison](roadmap/inputs/production-compiler.md) covers all 14 targets
+and the cost of maintaining two compilers. Keep R40.30 in place. The
+trial measured a full reparse with 46 ms of token import after an edit,
+leaving the benefit of build reuse unknown.
+
 ### R36 gate
 
 The choice has evidence and an executable dependency order. A prototype
@@ -5014,22 +5022,46 @@ alone cannot authorize replacing the compiler.
 
 ## R37 — Self-host the production compiler
 
-Every port must exercise its actual transitive sources, including library
+Build one complete Landin compiler alongside Ada. R37.10 through R37.30
+are milestones in that separate build. No Landin stage enters the Ada
+driver. Until the maintainer approves R37.40, Ada owns source handling,
+scanning, parsing, syntax and diagnostics, resolution, typing, origins,
+evidence, lowering, IR verification, optimization, every emitter, linking,
+host adapters, the driver and all project, editor and split commands.
+Keep Ada current for CI and distribution. At the switch Landin takes all
+these responsibilities together. Keep the matching Ada build and commands
+available for rollback.
+
+Start with R35.30's Python translator. Extend it against the real frontend
+closure first, retaining a reproducer for each unsupported construct.
+Run the stream trial on both native Q-1437 hosts before relying on its
+budget. A stream pass alone cannot qualify the compiler. If a library
+facility is missing, add and test it in the standard library and use it
+immediately. Every port must exercise its actual transitive sources, including library
 imports and target branches, through the chosen bootstrap route. Record
 unsupported constructs, peak memory and time before extending the port.
 Resolve failures or return to the migration decision before proceeding.
+
+Stop on a bootstrap failure, a missed resource budget, differing fixed
+point builds, a failed lane or an unexplained parity difference. Preserve
+the input, logs and toolchain identities. Keep Ada as default or, after a
+switch, restore the matching Ada compiler and commands together, rebuild
+from clean sources and rerun the failing comparison and full gate. Require
+a reviewed explanation or fix and passing evidence before trying again.
 
 ### R37.10 — Frontend and diagnostics
 
 Status: planned
 Depends on: R36.20
 
-Move source handling, scanning, parsing, syntax and diagnostics to Landin.
+Build source handling, scanning, parsing, syntax and diagnostics in Landin.
 Keep the reference path available for comparison. Add independently
 reviewable items at the measured stage boundaries before each large port.
 
-Exit evidence: byte and location comparisons for the positive, negative
-and diagnostic corpora, including malformed input and deterministic output.
+Exit evidence: compare token kinds, spans, coordinates, spacing, interned
+spellings, syntax dumps and rendered diagnostics byte for byte against Ada
+on the positive, negative and diagnostic corpora. Include malformed input,
+lexical faults, shifts, recovery, table lifetimes and deterministic output.
 
 ### R37.20 — Semantic analysis and verified IR
 
@@ -5072,11 +5104,16 @@ archive by the selected route. Remove temporary translator outputs. Have the fir
 native compiler rebuild the same sources twice in succession under the
 same settings. Compare the second and third native outputs byte for byte.
 Run the resulting compiler through the normal gates and rehearse a clean
-distribution build. Keep the existing default until parity is established.
+distribution build. Compare the complete tools against Ada using the
+R37.10 to R37.30 checks and the [host and target matrix](roadmap/inputs/production-compiler.md#what-all-three-paths-must-preserve).
+Require a separate maintainer decision on that evidence before switching.
+If declined, keep Ada and revisit the downstream dependencies.
 
-Exit evidence: clean Debian logs on both hosts, dependency and resource
-measurements, fixed-point comparison, independent fixture results and a
-tested fallback. Exercise the clean bootstrap continuously. Switching the
+Exit evidence: record the switch decision and clean Debian logs on the
+Ryzen 5 5600 and Raspberry Pi 5. On each, show dependencies and compliance
+with Q-1437 (60 minutes and 8 GiB from generation through rebuild and
+fixture checks), fixed-point comparison, independent fixture results and
+a tested fallback. Exercise the clean bootstrap continuously. Switching the
 default does not authorize publishing a release.
 
 ### R37 gate

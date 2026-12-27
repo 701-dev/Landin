@@ -239,3 +239,4 @@ Answered:
 - [Q-1536 — Does R16.104 close with its timing criteria unmet?](questions/Q-1536.md)
 - [Q-1541 — Does R22.128 close with its instruction targets met and its flash targets missed?](questions/Q-1541.md)
 - [Q-1551 — Accept R22.130's library-only exit evidence while `masked-gain-f32` waits on `reduce_each` devirtualization?](questions/Q-1551.md)
+- [Q-1552 — Which production compiler path should Landin take?](questions/Q-1552.md)

@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R36.20 — Choose the production compiler path.**
+**Next roadmap item: R37.10 — Frontend and diagnostics (planned).**
 
 ## Questions, bugs and ideas
 

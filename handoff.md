@@ -270,7 +270,7 @@ The register is one file a row under `roadmap/register/`, and roadmap
 identities are cited in `ROADMAP.md` and the files under `roadmap/` and
 nowhere else.
 
-**Current roadmap work: R36.20 — Choose the production compiler path.**
+**Next roadmap item: R37.10 — Frontend and diagnostics (planned).**
 
 ## Versions
 
