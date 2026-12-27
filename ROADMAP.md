@@ -122,6 +122,10 @@ Open optimization rows activating at this roadmap's planning (`SR-2543`,
 `SR-2756`, `SR-3070`, `SR-3302`, `SR-3452`, `SR-3453`, `SR-3773`, and
 `SR-3783`'s compiler half for promoting named results across loops) are
 triaged into continuous `R16`/`R22` items as their measured gains warrant.
+After `R37.40` switches to the Landin compiler, hint-only profile-guided
+optimization (`--profile FILE` steering inlining, spill priority and block
+layout without affecting IR semantics or verification) can also be triaged
+here as measured workloads warrant.
 
 ### R16.87 — A named local's stores at `speed`
 
@@ -5096,6 +5100,7 @@ Depends on: R36.20
 Start the separate frontend with source snapshots and their line maps.
 Keep the reference path available for comparison. Add independently
 reviewable items at the measured stage boundaries before each large port.
+Avoid hash-table iteration order in emitted diagnostics or symbol tables.
 
 Exit evidence: compare identities, source bytes, coordinates through EOF
 and line spans against Ada across the positive, negative and diagnostic
@@ -5154,7 +5159,9 @@ Exercise the whole frontend together against the Ada reference.
 Exit evidence: compare token kinds, spans, coordinates, spacing, interned
 spellings, syntax dumps and rendered diagnostics byte for byte against Ada
 on the positive, negative and diagnostic corpora. Include malformed input,
-lexical faults, shifts, recovery, table lifetimes and deterministic output.
+lexical faults, shifts, recovery, table lifetimes, deterministic output and
+a targeted adversarial audit for silent frontend misparses or lookup
+surprises.
 
 ### R37.20 — Semantic analysis and verified IR
 
@@ -5163,10 +5170,14 @@ Depends on: R37.14
 
 Port resolution, typing, origins, evidence, lowering and verification.
 Take SR-4644, the direct unsigned byte reversal that fails in lowering.
-Keep target layout separate from host layout and preserve fake host tests.
+Keep target layout separate from host layout, preserve fake host tests and
+sort emitted IR items and symbols by stable definition identity rather than
+hash order.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
 verified IR behaviour across target widths. Rejected IR stays rejected.
+Include a targeted adversarial audit of resolution, typing, origin/escape
+checks and lowering edge cases against the Ada reference.
 
 ### R37.30 — Native backends, tools and test infrastructure
 
@@ -5180,6 +5191,11 @@ mode that the SRAM helper runs instead of refusing. Make the independent fixture
 against either compiler. Account for Ada-only internal tests, fake host
 cases and IR oracles before retiring any tests. Compare process cancellation,
 file publication and child environments. Carry the performance baselines.
+Build opt-in pass-decision and bailout reporting (`--notes` or build-report
+entries naming the routine, site, decision, reason and metric/limit by
+symbol name, together with `SR-3050`'s per-slot/value locations, live
+intervals and placement rules) and keep emitted code independent of
+hash-table order.
 
 Exit evidence: full matrix, boards, ABI, determinism, debugger and tooling
 comparisons against the reference, with every difference explained and
@@ -5195,9 +5211,10 @@ Review: required
 Build the actual compiler and split commands offline from a clean source
 archive by the selected route. Remove temporary translator outputs. Have the first
 native compiler rebuild the same sources twice in succession under the
-same settings. Compare the second and third native outputs byte for byte.
-Run the resulting compiler through the normal gates and rehearse a clean
-distribution build. Compare the complete tools against Ada using the
+same settings. Compare the second and third native outputs byte for byte, checking
+reproducibility for that build and removing any hash-order dependence found
+in optimized output. Run the resulting compiler through the normal gates and rehearse a
+clean distribution build. Compare the complete tools against Ada using the
 R37.10 to R37.30 checks and the [host and target matrix](roadmap/inputs/production-compiler.md#what-all-three-paths-must-preserve).
 Require a separate maintainer decision on that evidence before switching.
 If declined, keep Ada and revisit the downstream dependencies.
@@ -5236,12 +5253,16 @@ Depends on: R38.10
 
 Make `refine cost why` trace changes through reachability, generic
 instances, inlining, frame slots, spills and alignment using compiler
-provenance. Show the call path behind a closed stack estimate and the edges
-that leave one open. Distinguish fibre reservations, interrupt allowance and
+provenance. Walk specialized instances rather than uninstantiated generics,
+show the call path behind a closed stack estimate and the edges that leave
+one open, and support a whole-cycle recursion manifest (listing every
+routine in each cycle with its bound and rationale) that fails if cycle
+membership changes. Distinguish fibre reservations, interrupt allowance and
 observed high-water marks.
 
 Exit evidence: Fixtures explain independently induced increases, indirect
-calls and an open recursive or foreign edge. A firmware report matches the
+calls, an open recursive or foreign edge and a whole-cycle manifest that
+fails when another routine joins the cycle. A firmware report matches the
 map and board measurement where each applies.
 
 ### R38.30 — Follow allocations through an arena's lifetime
@@ -5289,12 +5310,16 @@ Depends on: R39.10
 
 Record scheduler decisions and completion order for the stackful fibre
 provider. Show creation, wait, wake, switch and join on a source-linked
-timeline. Establish the replay boundary for threads and foreign code, and
-characterize what firmware capture can observe within its memory budget.
+timeline with critical-path attribution (the longest chain across waits and
+joins, wall share versus alone time, and spawned work charged to its group)
+and optional Trace Event JSON export. Establish the replay boundary for
+threads and foreign code, and characterize what firmware capture can observe
+within its memory budget.
 
 Exit evidence: The two-request server replays its recorded interleaving
 under changed host timing. An alternate schedule and an unsupported effect
-have fixtures. The timeline agrees with the event oracle.
+have fixtures. The timeline and its critical-path chain agree with the
+event oracle.
 
 ### R39 gate
 
@@ -5340,13 +5365,20 @@ Depends on: R40.10
 Measure clean and edited builds at several project sizes. Reuse verified
 work at the existing compiler boundaries where it pays, with invalidation
 for source, dependency, option, target and native tool changes. Evaluate
+mixed-tier shared-ABI builds (precompiled `speed` standard-library objects
+linked with fast-tier or fuel-bounded user code under the same
+evidence-table ABI; `SR-4808` remains separate for `--optimize=none`
+frame-slot reuse) and
 separate compilation against remaining costs, cross-module optimization and
 interface compatibility. Proceed with interfaces only if measured benefit
 clears agreed thresholds.
 
 Exit evidence: Cold and warm measurements cover representative edit
-patterns. Clean and incremental builds agree, including after interrupted
-writes, and the separate-compilation decision records its evidence.
+patterns. Clean and incremental builds agree across negative invalidation
+fixtures covering interrupted writes, moved files, renamed modules, changed
+import order, changed target/profile/CPU-level flags, changed compiler
+identity and stale cache directories. The separate-compilation and
+mixed-tier decisions record their evidence.
 
 ### R40.40 — Debug a recorded failure from an editor
 
@@ -5406,7 +5438,8 @@ existing `refine bindings` and Make or CMake dependency tracking.
 
 Exit evidence: Independent C and Landin builds call across the boundary in
 both directions. Fixtures cover callbacks, aggregate layout and rebuilds
-after a header edit.
+after a header edit, backed by a targeted adversarial audit of the C ABI
+boundary.
 
 ### R41.20 — Interoperate with Python, Rust and JavaScript
 
@@ -5420,7 +5453,8 @@ native integration and demonstrate ownership, error translation and artifact
 discovery.
 
 Exit evidence: Clean fixtures build with each ecosystem's ordinary tools and
-verify a successful call, a failed call and buffer lifetime.
+verify a successful call, a failed call and buffer lifetime, backed by a
+targeted adversarial audit of foreign-boundary lifetime and error handling.
 
 ### R41.30 — Discover packages and decide publishing authority
 
@@ -5443,8 +5477,9 @@ Status: planned
 Depends on: R41.30
 
 Extend `refine init` with templates for a hosted tool, firmware and a
-library consumed by another language. Observe newcomers completing install,
-build, dependency discovery, test and integration from the public guides.
+library consumed by another language. Observe newcomers and agents
+completing install, build, dependency discovery, test and integration from
+the public guides and `skills/landin/SKILL.md`.
 
 Exit evidence: Clean templates run under the gate, and trial records give
 completed tasks, blocking findings and the corresponding fixes or register
