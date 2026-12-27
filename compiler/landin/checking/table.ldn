@@ -73,7 +73,7 @@ public declared: (w: table, index: usize) -> (key: usize) =
 end declared
 
 word: (w: table, key: usize) -> (text: []u8 from w) =
-    text = scanning.spelling(w.names, node(w, key).name) else []
+    text = scanning.spelling(w.names, w.store.items[key - 1].name) else []
 end word
 
 report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool) -> none ! syntax.no_room =

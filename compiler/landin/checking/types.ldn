@@ -61,7 +61,7 @@ builtin: (w: table, key: usize) -> (r: row) ! unsupported =
             r.kind = pointer
             r.view = 3
         end if
-    elsif node(w, key).kind == syntax.k_type_name then
+    elsif w.store.items[key - 1].kind == syntax.k_type_name then
         stop: usize = lenof text
         n: modules.value = modules.digits(text[1..<stop], 10, false)
         fail unsupported when n.kind == 0 or n.magnitude == 0 or n.magnitude > 64
@@ -86,14 +86,14 @@ signature: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     mut i: usize = first_parameter(item)
     while i <= item.slots do
         p: usize = child(w, key, i)
-        fail unsupported when node(w, p).kind <> syntax.k_parameter
+        fail unsupported when w.store.items[p - 1].kind <> syntax.k_parameter
         _ = try describe(w, p)
         inc i
     end while
     results: usize = child(w, key, 1)
     if results <> 0 then
         i = 1
-        while i <= node(w, results).slots do
+        while i <= w.store.items[results - 1].slots do
             _ = try describe(w, child(w, results, i))
             inc i
         end while

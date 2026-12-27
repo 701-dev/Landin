@@ -16,7 +16,7 @@ constant_value: (w: table, key: usize) -> (v: modules.value) ! syntax.no_room | 
         v.negative = r.negative
         return
     end if
-    fail unsupported when node(w, key).kind <> syntax.k_binding
+    fail unsupported when w.store.items[key - 1].kind <> syntax.k_binding
     id: usize = try describe(w, key)
     return when id == 0
     r = w.rows[key]
@@ -62,7 +62,7 @@ path: (w: table, key: usize) -> (r: row) ! syntax.no_room | unsupported =
     mut i: usize = 1
     while i <= body.slots do
         field: usize = child(w, base.element, i)
-        if node(w, field).name == item.name then
+        if w.store.items[field - 1].name == item.name then
             f: row = w.rows[field]
             r = w.rows[f.identity]
             r.offset = base.offset + f.offset

@@ -19,7 +19,7 @@ c_field: (w: table, id: usize) -> (ok: bool) =
     elsif r.kind == fixed_array then
         ok = r.length > 0 and c_field(w, r.element)
     elsif r.kind == callable then
-        ok = node(w, id).c_abi <> 0 and node(w, id).variadic == 0
+        ok = w.store.items[id - 1].c_abi <> 0 and w.store.items[id - 1].variadic == 0
     else
         ok = r.kind >= 6 and r.kind <= pointer and r.kind <> 10 and r.kind <> 15
     end if
@@ -86,7 +86,7 @@ finish_image: (w: table, shape: row) -> (r: row) ! syntax.no_room =
             earlier: usize = child(w, body, j)
             e: row = w.rows[earlier]
             if e.low < f.extent and f.low < e.extent then
-                shared: bool = node(w, field).first == node(w, earlier).first
+                shared: bool = w.store.items[field - 1].first == w.store.items[earlier - 1].first
                 try report(w, 336, field, earlier, shared, shared)
                 r.progress = 3
                 return
@@ -110,7 +110,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
         field: usize = child(w, body, i)
         mut written: usize = field
         if item.kind == syntax.k_struct_body then
-            fail unsupported when node(w, field).kind <> syntax.k_field
+            fail unsupported when w.store.items[field - 1].kind <> syntax.k_field
             written = child(w, field, 1)
         end if
         id: usize = try describe(w, field)
@@ -156,7 +156,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
                 r.extent = past
             end if
         else
-            if item.kind == syntax.k_struct_body and node(w, field).slots > 1 then
+            if item.kind == syntax.k_struct_body and w.store.items[field - 1].slots > 1 then
                 try report(w, 336, field, body, false, false)
                 r.progress = 3
             end if

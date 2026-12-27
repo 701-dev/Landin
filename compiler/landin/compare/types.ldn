@@ -12,7 +12,7 @@ show_signature: (w: checking.table, key: usize) -> none =
     results: usize = checking.child(w, key, 1)
     mut count: usize = 0
     if results <> 0 then
-        count = checking.node(w, results).slots
+        count = w.store.items[results - 1].slots
     end if
     if results <> 0 and count == 0 then
         number(1)
@@ -40,13 +40,13 @@ show_signature: (w: checking.table, key: usize) -> none =
     while i <= count do
         ret: usize = checking.child(w, results, i)
         show_type(w, w.rows[ret].identity)
-        slots: usize = checking.node(w, ret).slots
+        slots: usize = w.store.items[ret - 1].slots
         number(slots - 1)
         mut j: usize = 2
         while j <= slots do
             source: usize = checking.child(w, ret, j)
             number(w.meanings[source - 1].parameter)
-            number(checking.node(w, source).held)
+            number(w.store.items[source - 1].held)
             inc j
         end while
         inc i
@@ -101,7 +101,7 @@ show_layout: (w: checking.table, r: checking.row) -> none =
     number(r.extent)
     number(r.alignment)
     number(r.size)
-    count: usize = checking.node(w, r.element).slots
+    count: usize = w.store.items[r.element - 1].slots
     number(count)
     mut i: usize = 1
     while i <= count do
