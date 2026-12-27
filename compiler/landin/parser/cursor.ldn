@@ -1,0 +1,128 @@
+--  Use only the scanner's populated prefixes, including the final EOF.
+--  Positions are zero based. A cursor and its reports own offsets only.
+import compiler/landin/scanner
+import compiler/landin/syntax
+
+public line_fact: type = struct
+    starts: usize
+    indent: usize
+end line_fact
+
+--  Only a line-end piece begins a line. In particular a newline inside
+--  a block comment is invisible here. Count the last run of blanks.
+public layout: (seq: []scanner.token, spaces: []scanner.space, facts: []mut line_fact) -> none ! syntax.no_room =
+    fail syntax.no_room when lenof facts < lenof seq
+    mut i: usize = 0
+    mut j: usize = 0
+    mut line: line_fact = zeroed
+    line.starts = 1
+    while i < lenof seq do
+        mut blanks: usize = 0
+        while j < lenof spaces and spaces[j].limit <= seq[i].first do
+            part: scanner.space = spaces[j]
+            blanks = 0
+            if part.kind == scanner.line_end then
+                line.starts = 1
+            elsif part.kind == scanner.blanks then
+                blanks = part.limit - part.first
+            end if
+            inc j
+        end while
+        if line.starts <> 0 then
+            line.indent = blanks
+        end if
+        facts[i] = line
+        line.starts = 0
+        inc i
+    end while
+end layout
+
+public cursor: type = struct
+    index: usize
+    reports: usize
+    depth: usize
+    outer: usize
+    refused: usize
+end cursor
+
+public lookahead: (seq: []scanner.token, c: cursor, distance: usize) -> (kind: usize) =
+    kind = scanner.end_of_input
+    return when c.refused <> 0 or distance >= lenof seq - c.index
+    kind = seq[c.index + distance].kind
+end lookahead
+
+public advance: (seq: []scanner.token, c: cursor) -> (next: cursor) =
+    next = c
+    if lookahead(seq, c, 0) <> scanner.end_of_input then
+        next.index = c.index + 1
+    end if
+end advance
+
+public after_previous: (seq: []scanner.token, c: cursor) -> (point: usize) =
+    point = seq[0].first
+    if c.index > 0 then
+        point = seq[c.index - 1].limit
+    end if
+end after_previous
+
+--  Keep the reason alongside the catalogue number so that later
+--  rendering can distinguish refusals sharing a code.
+public missing_name: usize = 1
+public keyword_name: usize = 2
+public discard_name: usize = 3
+public quoted_path: usize = 4
+public digit_segment: usize = 5
+public joined_segment: usize = 6
+public open_selection: usize = 7
+public deep_nest: usize = 8
+public capital_word: usize = 9
+
+public report: type = struct
+    code: usize
+    reason: usize
+    first: usize
+    limit: usize
+    related: usize
+    until: usize
+end report
+
+record_issue: (issues: []mut report, c: cursor, reason: usize, first: usize, limit: usize, related: usize, until: usize) -> (next: cursor) ! syntax.no_room =
+    fail syntax.no_room when c.reports >= lenof issues
+    mut code: usize = 100
+    if reason == open_selection then
+        code = 103
+    elsif reason == deep_nest then
+        code = 111
+    elsif reason == capital_word then
+        code = 12
+    end if
+    issue: report = (code: code, reason: reason, first: first, limit: limit, related: related, until: until)
+    issues[c.reports] = issue
+    next = c
+    next.reports = c.reports + 1
+end record_issue
+
+public nesting_limit: usize = 128
+
+--  Refuse once at the first descent beyond the limit. The enclosing
+--  productions can unwind but see only EOF from then on.
+public descend: (seq: []scanner.token, issues: []mut report, c: cursor, opener: usize) -> (next: cursor) ! syntax.no_room =
+    next = c
+    return when c.refused <> 0
+    if c.depth == nesting_limit then
+        here: scanner.token = seq[c.index]
+        outer: scanner.token = seq[c.outer]
+        next = try record_issue(issues, c, deep_nest, here.first, here.limit, outer.first, outer.limit)
+        next.refused = 1
+        return
+    end if
+    if c.depth == 0 then
+        next.outer = opener
+    end if
+    next.depth = c.depth + 1
+end descend
+
+public ascend: (c: cursor) -> (next: cursor) =
+    next = c
+    next.depth = c.depth - 1
+end ascend
