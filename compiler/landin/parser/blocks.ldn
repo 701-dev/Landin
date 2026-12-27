@@ -14,6 +14,7 @@ block_end: (p: header_state) -> (yes: bool) ! scanning.full =
 end block_end
 
 after_place: (p: header_state) -> (k: usize) =
+    k = scanner.end_of_input
     mut i: usize = 1
     while true do
         k = peek(p, i)
@@ -82,7 +83,23 @@ offers_value: (p: header_state, id: usize) -> (yes: bool) ! syntax.invalid_tree 
 end offers_value
 
 skip_line: (p: header_state) -> none =
-    while peek(p, 0) <> scanner.end_of_input and p.facts[p.c[0].index].starts == 0 do
+    mut depth: usize = 0
+    while peek(p, 0) <> scanner.end_of_input do
+        k: usize = peek(p, 0)
+        return when depth == 0 and (p.facts[p.c[0].index].starts <> 0 or k == scanner.kw_end or k == scanner.kw_elsif or k == scanner.kw_else)
+        if k == scanner.kw_do or k == scanner.kw_match or (k == scanner.kw_then and p.facts[p.c[0].index + 1].starts <> 0) or (k == scanner.kw_begin and p.seq[p.c[0].index - 1].kind <> scanner.kw_unchecked) then
+            inc depth
+        elsif k == scanner.kw_end then
+            dec depth
+            step(p)
+            tail: usize = peek(p, 0)
+            if p.facts[p.c[0].index].starts == 0 and (tail == scanner.identifier or tail == scanner.kw_if or loop_head(p, 0) or tail == scanner.kw_match or tail == scanner.kw_unchecked) then
+                step(p)
+            end if
+            if depth == 0 then
+                return
+            end if
+        end if
         step(p)
     end while
 end skip_line
