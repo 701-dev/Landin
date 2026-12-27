@@ -5101,8 +5101,9 @@ cases and IR oracles before retiring any tests. Compare process cancellation,
 file publication and child environments. Carry the performance baselines.
 Build opt-in pass-decision and bailout reporting (`--notes` or build-report
 entries naming the routine, site, decision, reason and metric/limit by
-symbol name, addressing `SR-3050`'s compiler half) and keep emitted code
-independent of hash-table order.
+symbol name, together with `SR-3050`'s per-slot/value locations, live
+intervals and placement rules) and keep emitted code independent of
+hash-table order.
 
 Exit evidence: full matrix, boards, ABI, determinism, debugger and tooling
 comparisons against the reference, with every difference explained and
@@ -5118,9 +5119,9 @@ Review: required
 Build the actual compiler and split commands offline from a clean source
 archive by the selected route. Remove temporary translator outputs. Have the first
 native compiler rebuild the same sources twice in succession under the
-same settings. Compare the second and third native outputs byte for byte,
-confirming no hash-collision or map-order non-determinism in optimized
-builds. Run the resulting compiler through the normal gates and rehearse a
+same settings. Compare the second and third native outputs byte for byte, checking
+reproducibility for that build and removing any hash-order dependence found
+in optimized output. Run the resulting compiler through the normal gates and rehearse a
 clean distribution build. Compare the complete tools against Ada using the
 R37.10 to R37.30 checks and the [host and target matrix](roadmap/inputs/production-compiler.md#what-all-three-paths-must-preserve).
 Require a separate maintainer decision on that evidence before switching.
@@ -5274,7 +5275,8 @@ work at the existing compiler boundaries where it pays, with invalidation
 for source, dependency, option, target and native tool changes. Evaluate
 mixed-tier shared-ABI builds (precompiled `speed` standard-library objects
 linked with fast-tier or fuel-bounded user code under the same
-evidence-table ABI, also checking `SR-4808`'s unoptimized-library size) and
+evidence-table ABI; `SR-4808` remains separate for `--optimize=none`
+frame-slot reuse) and
 separate compilation against remaining costs, cross-module optimization and
 interface compatibility. Proceed with interfaces only if measured benefit
 clears agreed thresholds.

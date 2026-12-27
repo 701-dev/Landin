@@ -175,7 +175,6 @@ its own way and cannot resume; [the tour](tour.md) explains both in
 | [Starting a project](docs/starting.md) | a package of your own: `refine init`, `build`, `test`, `add`, `fetch`, `tree` and `doc` |
 | [The refine manual](docs/refine.md) | every `refine` command: what it is for, how to use it, its options, the files it reads and writes and its exit statuses |
 | [The library reference](docs/library.md) | every public module of `core`, `strings`, `numeric`, `hosted` and `platform`, with examples |
-| [Writing Landin (agent skill)](skills/landin/SKILL.md) | a concise, pitfall-first guide for people and AI coding agents writing Landin programs |
 | [Editor support](highlight/README.md) | highlighting for many editors, JetBrains IDEs among them, and packages that start the language server in Neovim, Helix, Emacs, Zed, VS Code, Vim, Sublime Text and Kate |
 
 All of them are also published as reading copies at
@@ -440,6 +439,7 @@ documentation, or the focused tests the workflow describes for code.
 | `examples/` | the programs derived from prototypes 2, 3, 4 and 5: [`config_parser/`](examples/config_parser/), [`derived_containers/`](examples/derived_containers/), [`derived_hosted/`](examples/derived_hosted/) and [`derived_server/`](examples/derived_server/). |
 | [`bindings/`](bindings/README.md) | `refine bindings`' policy, its tests and its documentation. The C binding generator asks an external Clang for a header's AST (abstract syntax tree), so the compiler never parses C. |
 | [`highlight/`](highlight/README.md) | highlighting and editor packages, from VS Code and JetBrains IDEs through Vim, Emacs and Notepad++. |
+| [`skills/landin/SKILL.md`](skills/landin/SKILL.md) | a concise, pitfall-first skill for people and AI coding agents writing Landin programs. |
 | `environments/` | `pins.sh`, the one place a toolchain version or checksum is written, and the environments that produce evidence. |
 | `scripts/`, `check.py`, `flake.nix` | build, test and check commands, and `nix develop`. |
 
