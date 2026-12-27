@@ -169,7 +169,7 @@ end wide_modules
 parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize, tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []mut scanner.fault, facts: []mut parser.line_fact, declarations: []mut usize, records: []mut syntax.tree, nodes: []mut syntax.node, edges: []mut usize, issues: []mut parser.report, bytes: []mut u8) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     store: syntax.forest = storage(records, nodes, edges)
     work: modules.workspace = (tokens: tokens, spaces: spaces, faults: faults, layout: facts, declarations: declarations, issues: issues, path: bytes)
-    if header == 65528 or header == 65527 then
+    if header == 65528 or header == 65527 or header == 65524 or header == 65523 then
         try project(slots, data, lines, used, names, header, store, work)
         return
     end if

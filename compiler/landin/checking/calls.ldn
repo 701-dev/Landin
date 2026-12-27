@@ -1,0 +1,223 @@
+import compiler/landin/syntax
+
+field_named: (w: table, id: usize, name: usize) -> (field: usize) =
+    field = 0
+    return when w.rows[id].kind <> nominal
+    body: usize = w.rows[id].element
+    return when w.store.items[body - 1].kind <> syntax.k_struct_body
+    mut i: usize = 1
+    while i <= w.store.items[body - 1].slots do
+        part: usize = child(w, body, i)
+        if w.store.items[part - 1].name == name then
+            field = part
+            return
+        end if
+        inc i
+    end while
+end field_named
+
+construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = 0
+    if w.rows[target].kind <> nominal then
+        try report(w, 304, key, 0, false, false)
+        return
+    end if
+    body: usize = w.rows[target].element
+    mut i: usize = first
+    mut valid: bool = true
+    while i <= w.store.items[key - 1].slots do
+        arg: usize = child(w, key, i)
+        name: usize = w.store.items[arg - 1].name
+        field: usize = field_named(w, target, name)
+        if field == 0 then
+            try report(w, 308, arg, 0, true, false)
+            valid = false
+        else
+            mut j: usize = first
+            while j < i do
+                prior: usize = child(w, key, j)
+                if w.store.items[prior - 1].name == name then
+                    try report(w, 309, arg, prior, true, false)
+                    valid = false
+                    break
+                end if
+                inc j
+            end while
+            _ = try expression(w, child(w, arg, 1), w.rows[field].identity, arg)
+        end if
+        inc i
+    end while
+    if valid and i - first <> w.store.items[body - 1].slots then
+        try report(w, 310, key, 0, false, false)
+    end if
+    id = target
+end construction
+
+array_value: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    n: usize = w.store.items[key - 1].slots
+    mut count: u64 = u64(n)
+    mut first: usize = 1
+    id = 0
+    if w.store.items[key - 1].kind == syntax.k_array_repetition then
+        amount: usize = child(w, key, 1)
+        repeated: value = read_digits(w, amount, narrow)
+        if repeated.kind == 0 then
+            try report(w, 300, amount, 0, false, false)
+            return
+        end if
+        count = u64(repeated.magnitude)
+        first = 2
+    end if
+    mut element: usize = 0
+    if w.rows[want].kind == fixed_array then
+        element = w.rows[want].element
+        if w.rows[want].length <> count then
+            try report(w, 301, key, owner, false, false)
+            return
+        end if
+    elsif n == 0 then
+        try report(w, 301, key, owner, false, false)
+        return
+    end if
+    mut i: usize = first
+    while i <= n do
+        actual: usize = try expression(w, child(w, key, i), element, owner)
+        if i == first and element == 0 then
+            element = actual
+        end if
+        inc i
+    end while
+    return when element == 0
+    mut r: row = w.rows[key]
+    r.kind = fixed_array
+    r.element = element
+    r.length = count
+    w.rows[key] = r
+    id = key
+end array_value
+
+arguments: (w: table, key: usize, routine: usize) -> none ! syntax.no_room | unsupported =
+    signature_node: syntax.node = node(w, routine)
+    first: usize = first_parameter(signature_node)
+    item: syntax.node = node(w, key)
+    labeled: bool = item.kind == syntax.k_labeled_application
+    if not labeled and item.slots - 1 <> signature_node.slots + 1 - first then
+        try report(w, 327, key, routine, false, false)
+        return
+    end if
+    mut unknown: bool = false
+    mut i: usize = 2
+    while i <= item.slots do
+        arg: usize = child(w, key, i)
+        mut part: usize = arg
+        mut position: usize = i - 1
+        if labeled then
+            position = w.meanings[arg - 1].position
+            part = child(w, arg, 1)
+        end if
+        if position == 0 or first + position - 1 > signature_node.slots then
+            try report(w, 327, arg, routine, true, false)
+            unknown = true
+        else
+            param: usize = child(w, routine, first + position - 1)
+            _ = try expression(w, part, w.rows[param].identity, param)
+        end if
+        inc i
+    end while
+    return when not labeled or unknown
+    i = first
+    while i <= signature_node.slots do
+        mut seen: usize = 0
+        mut j: usize = 2
+        while j <= item.slots do
+            arg: usize = child(w, key, j)
+            if w.meanings[arg - 1].position == i + 1 - first then
+                if seen <> 0 then
+                    try report(w, 327, arg, seen, true, false)
+                else
+                    seen = arg
+                end if
+            end if
+            inc j
+        end while
+        if seen == 0 then
+            try report(w, 327, key, child(w, routine, i), false, false)
+        end if
+        inc i
+    end while
+end arguments
+
+application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    callee: usize = child(w, key, 1)
+    index: usize = w.meanings[callee - 1].bound
+    mut r: row = w.rows[key]
+    r.destination = index
+    w.rows[key] = r
+    id = 0
+    mut target: usize = 0
+    if index == 0 then
+        target = try describe(w, callee)
+    else
+        target = try binding_type(w, declared(w, index))
+    end if
+    return when target == 0
+    kind: usize = w.rows[target].kind
+    if kind <> callable and index <> 0 and w.declarations[index - 1].sort <> 2 then
+        try report(w, 301, callee, key, false, false)
+        return
+    end if
+    if kind == callable then
+        try arguments(w, key, target)
+        results: usize = child(w, target, 1)
+        if results == 0 then
+            id = scalar_type(w, key, 3)
+        else
+            fail unsupported when w.store.items[results - 1].slots <> 1
+            id = w.rows[child(w, results, 1)].identity
+        end if
+        return
+    end if
+    if kind == nominal and w.store.items[w.rows[target].element - 1].kind == syntax.k_struct_body then
+        if w.store.items[key - 1].kind == syntax.k_call and w.store.items[key - 1].slots > 1 then
+            try report(w, 301, callee, key, false, false)
+            return
+        end if
+        id = try construction(w, key, target, 2)
+        return
+    end if
+    if w.store.items[key - 1].slots <> 2 then
+        try report(w, 327, key, callee, false, false)
+        return
+    end if
+    arg: usize = child(w, key, 2)
+    before: usize = w.count[0]
+    mut context: usize = 0
+    if kind == nominal then
+        context = w.rows[child(w, w.rows[target].element, 1)].identity
+    elsif try hint(w, arg) == 0 then
+        mut leaf: usize = arg
+        while w.store.items[leaf - 1].kind == syntax.k_negation or (w.store.items[leaf - 1].kind >= syntax.k_multiply and w.store.items[leaf - 1].kind < syntax.k_equal_to) do
+            leaf = child(w, leaf, 1)
+        end while
+        floating: bool = w.store.items[leaf - 1].kind == syntax.k_float_literal
+        if (kind >= 6 and kind <= 17 and not floating) or ((kind == 18 or kind == 19) and floating) then
+            context = target
+        end if
+    end if
+    actual: usize = try expression(w, arg, context, callee)
+    return when actual == 0 or (w.count[0] > before and (literal(w, arg) or w.store.items[arg - 1].kind == syntax.k_float_literal))
+    if kind <> nominal and w.rows[actual].kind == nominal then
+        body: usize = w.rows[actual].element
+        if w.store.items[body - 1].kind <> syntax.k_distinct_body or not agrees(w, target, w.rows[child(w, body, 1)].identity) then
+            try report(w, 301, arg, callee, false, false)
+            return
+        end if
+    elsif kind == 20 and w.rows[actual].kind == 20 then
+        try report(w, 301, arg, callee, false, false)
+        return
+    end if
+    if kind >= 6 and kind <= 20 then
+        try convert_literal(w, key, arg, kind)
+    end if
+    id = target
+end application

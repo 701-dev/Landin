@@ -147,22 +147,26 @@ show_layout: (w: checking.table, r: checking.row) -> none =
     end while
 end show_layout
 
-checked: (w: checking.table, files: usize) -> (ok: usize) ! syntax.no_room | checking.unsupported =
-    try checking.check(w, files)
+checked: (w: checking.table, files: usize, owners: []modules.file) -> (ok: usize) ! syntax.no_room | checking.unsupported =
+    if lenof owners > 0 then
+        try checking.program(w, files, owners)
+    else
+        try checking.check(w, files)
+    end if
     ok = 1
 end checked
 
-show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes: []u8, names: scanning.table, header: usize, data: resolution.table, n: resolution.counts) -> none ! bad_input | scanning.full =
+show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes: []u8, names: scanning.table, header: usize, data: resolution.table, n: resolution.counts, owners: []modules.file) -> none ! bad_input | scanning.full =
     fail bad_input when n.reports <> 0
     mut target: modules.target = try modules.linux_x86_64(names)
-    if header == 65525 then
+    if header == 65525 or header == 65523 then
         target = try modules.rv32(names)
     end if
     mut rows: [4097]checking.row = zeroed
     mut count: [1]usize = zeroed
     stop: usize = n.declarations
     w: checking.table = (store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, rows: rows[0..<4097], issues: data.reports, count: count[0..<1], target: target)
-    ok: usize = checked(w, files) else 0
+    ok: usize = checked(w, files, owners) else 0
     fail bad_input when ok == 0
     number(count[0])
     _ = putchar(10)
@@ -172,6 +176,10 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
         inc i
     end while
     return when count[0] <> 0
+    if lenof owners <> 0 then
+        show_expressions(w, files)
+        return
+    end if
     i = 1
     while i <= stop do
         if w.declarations[i - 1].sort <= 4 then
@@ -201,3 +209,50 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
         inc i
     end while
 end show_types
+
+show_expressions: (w: checking.table, files: usize) -> none =
+    mut i: usize = 1
+    mut bindings: usize = 0
+    while i <= lenof w.declarations do
+        sort: usize = w.declarations[i - 1].sort
+        if sort == 4 or sort == 10 then
+            inc bindings
+        end if
+        inc i
+    end while
+    number(bindings)
+    _ = putchar(10)
+    i = 1
+    while i <= lenof w.declarations do
+        sort: usize = w.declarations[i - 1].sort
+        if sort == 4 or sort == 10 then
+            key: usize = checking.declared(w, i)
+            number(i)
+            show_type(w, w.rows[key].identity)
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+    mut source: usize = 1
+    while source <= files do
+        t: syntax.tree = w.store.trees[source - 1]
+        i = 1
+        while i <= t.nodes do
+            key: usize = t.start + i
+            r: checking.row = w.rows[key]
+            if r.typed <> 0 then
+                number(source)
+                number(i)
+                k: usize = w.store.items[key - 1].kind
+                number(k)
+                show_type(w, r.typed)
+                if k == syntax.k_call or k == syntax.k_labeled_application then
+                    number(r.destination)
+                end if
+                _ = putchar(10)
+            end if
+            inc i
+        end while
+        inc source
+    end while
+end show_expressions

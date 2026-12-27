@@ -1,0 +1,350 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+
+--  A rooted project checks every entry routine and follows resolved
+--  uses across files. With no public main the request checks a module
+--  and every body is a root. Mark before walking recursive calls.
+reach: (w: table, key: usize) -> none =
+    return when key == 0 or w.rows[key].reached <> 0
+    mut r: row = w.rows[key]
+    r.reached = 1
+    w.rows[key] = r
+    index: usize = w.meanings[key - 1].bound
+    if index <> 0 and w.declarations[index - 1].sort <= 4 then
+        target: usize = declared(w, index)
+        reach(w, target)
+    end if
+    mut i: usize = 1
+    while i <= w.store.items[key - 1].slots do
+        reach(w, child(w, key, i))
+        inc i
+    end while
+end reach
+
+roots: (w: table, owners: []modules.file) -> none =
+    mut rooted: bool = false
+    mut i: usize = 1
+    while i <= lenof w.declarations do
+        if w.declarations[i - 1].sort == 0 then
+            key: usize = declared(w, i)
+            entry: bool = owners[w.rows[key].source - 1].owner == 1
+            name: []u8 = word(w, key)
+            main_name: bool = modules.same(name, "main")
+            if entry and w.store.items[key - 1].exported <> 0 and main_name then
+                rooted = true
+            end if
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= lenof w.declarations do
+        sort: usize = w.declarations[i - 1].sort
+        if sort <= 4 then
+            key: usize = declared(w, i)
+            item: syntax.node = node(w, key)
+            if not rooted or sort == 2 or (sort == 0 and (owners[w.rows[key].source - 1].owner == 1 or item.c_abi <> 0 or item.machine <> 0)) or item.symbol <> 0 or item.section <> 0 then
+                reach(w, key)
+            end if
+        end if
+        inc i
+    end while
+end roots
+
+check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    id: usize = try binding_type(w, key)
+    init: usize = child(w, key, 2)
+    return when id == 0
+    if init == 0 then
+        if w.rows[id].kind == pointer then
+            try report(w, 328, key, child(w, key, 1), false, false)
+        end if
+    elsif child(w, key, 1) <> 0 then
+        if try expression(w, init, id, key) == 0 then
+            mut r: row = w.rows[key]
+            r.invalid = 1
+            w.rows[key] = r
+        end if
+    end if
+end check_binding
+
+place: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = try expression(w, key, 0, 0)
+    mut root: usize = key
+    while w.meanings[root - 1].bound == 0 do
+        fail unsupported when w.store.items[root - 1].slots == 0
+        root = child(w, root, 1)
+    end while
+    index: usize = w.meanings[root - 1].bound
+    binding: usize = declared(w, index)
+    item: syntax.node = node(w, binding)
+    if item.kind <> syntax.k_named_return and item.writable == 0 and item.convention == 0 then
+        try report(w, 303, root, binding, false, true)
+        id = 0
+    end if
+end place
+
+condition: (w: table, key: usize, owner: usize) -> none ! syntax.no_room | unsupported =
+    return when key == 0
+    if w.store.items[key - 1].kind == syntax.k_binding then
+        try check_binding(w, key)
+    else
+        id: usize = try expression(w, key, 0, owner)
+        if id <> 0 and w.rows[id].kind <> 20 then
+            try report(w, 301, key, owner, false, false)
+        end if
+    end if
+end condition
+
+statements: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 2
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        try statement(w, part)
+        inc i
+    end while
+end statements
+
+--  Slot one is the else block. Each arm can have its own declarations.
+--  A value context flows into each final expression. In its absence
+--  the first arm supplies the requirement for subsequent arms.
+control: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = want
+    mut i: usize = 2
+    while i <= w.store.items[key - 1].slots + 1 do
+        mut body: usize = 0
+        if i <= w.store.items[key - 1].slots then
+            arm: usize = child(w, key, i)
+            try condition(w, child(w, arm, 1), arm)
+            body = child(w, arm, 2)
+        else
+            body = child(w, key, 1)
+        end if
+        if body <> 0 then
+            try statements(w, body)
+            tail: usize = child(w, body, 1)
+            if tail <> 0 then
+                if owner == 0 then
+                    try statement(w, tail)
+                else
+                    actual: usize = try expression(w, tail, id, owner)
+                    if id == 0 then
+                        id = actual
+                    end if
+                end if
+            end if
+        end if
+        inc i
+    end while
+end control
+
+statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    k: usize = item.kind
+    if k == syntax.k_binding then
+        try check_binding(w, key)
+    elsif k == syntax.k_assignment or k == syntax.k_increment or k == syntax.k_decrement then
+        left: usize = child(w, key, 1)
+        id: usize = try place(w, left)
+        if k == syntax.k_assignment then
+            _ = try expression(w, child(w, key, 2), id, left)
+        elsif w.rows[id].kind >= 20 then
+            try report(w, 301, left, key, false, false)
+        end if
+    elsif k == syntax.k_discard then
+        _ = try expression(w, child(w, key, 1), 0, key)
+    elsif k == syntax.k_call or k == syntax.k_labeled_application then
+        id: usize = try expression(w, key, 0, 0)
+        if id <> 0 and w.rows[id].kind <> 3 then
+            try report(w, 331, child(w, key, 1), key, false, false)
+        end if
+    elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
+        _ = try control(w, key, 0, 0)
+    elsif k == syntax.k_for_statement then
+        low: usize = child(w, key, 1)
+        high: usize = child(w, key, 2)
+        fail unsupported when high == 0 or child(w, key, 4) <> 0
+        mut context: usize = try hint(w, low)
+        if context == 0 then
+            context = try hint(w, high)
+        end if
+        id: usize = try expression(w, low, context, key)
+        _ = try expression(w, high, id, low)
+        if w.rows[id].kind > 17 then
+            try report(w, 348, low, key, false, false)
+        end if
+        binder: usize = child(w, key, 3)
+        mut r: row = w.rows[binder]
+        r.identity = id
+        r.inferring = 2
+        w.rows[binder] = r
+        try statements(w, child(w, key, 5))
+    elsif k == syntax.k_loop_statement or k == syntax.k_while_statement then
+        if k == syntax.k_while_statement then
+            try condition(w, child(w, key, 1), key)
+        end if
+        try statements(w, child(w, key, item.slots))
+    elsif k == syntax.k_return_statement or k == syntax.k_break_statement or k == syntax.k_continue_statement then
+        try condition(w, child(w, key, item.slots), key)
+    else
+        fail unsupported
+    end if
+end statement
+
+--  For each named result track the paths that still owe a write.
+--  An unconditional return closes its path. A loop with a condition
+--  may execute zero times.
+owes: (w: table, key: usize, result: usize) -> (pending: bool) ! syntax.no_room =
+    pending = true
+    return when key == 0
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_block then
+        mut i: usize = 2
+        while i <= item.slots and pending do
+            pending = try owes(w, child(w, key, i), result)
+            inc i
+        end while
+        if pending then
+            pending = try owes(w, child(w, key, 1), result)
+        end if
+    elsif item.kind == syntax.k_assignment then
+        pending = w.meanings[child(w, key, 1) - 1].bound <> w.meanings[result - 1].declared
+    elsif item.kind == syntax.k_return_statement then
+        try report(w, 302, key, result, true, true)
+        pending = child(w, key, 1) <> 0
+    elsif item.kind == syntax.k_if_statement then
+        pending = try owes(w, child(w, key, 1), result)
+        mut i: usize = 2
+        while i <= item.slots do
+            arm: usize = child(w, key, i)
+            if try owes(w, child(w, arm, 2), result) then
+                pending = true
+            end if
+            inc i
+        end while
+    elsif item.kind == syntax.k_while_statement or item.kind == syntax.k_loop_statement or item.kind == syntax.k_for_statement then
+        _ = try owes(w, child(w, key, item.slots), result)
+    end if
+end owes
+
+routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    body: usize = child(w, key, 3)
+    return when body == 0
+    fail unsupported when w.store.items[body - 1].kind <> syntax.k_block
+    try statements(w, body)
+    tail: usize = child(w, body, 1)
+    if tail <> 0 then
+        try statement(w, tail)
+    end if
+    results: usize = child(w, key, 1)
+    return when results == 0
+    mut i: usize = 1
+    while i <= w.store.items[results - 1].slots do
+        result: usize = child(w, results, i)
+        if try owes(w, body, result) then
+            try report(w, 302, key, result, true, true)
+        end if
+        inc i
+    end while
+end routine_body
+
+--  [1940] Ordinary calls belong in a routine. Keep this check
+--  independent of type synthesis, which can settle a call's result
+--  without running the callee. Only integer and Boolean expressions
+--  go to the scalar fold.
+scalar_image: (w: table, key: usize) -> (ok: bool) ! syntax.no_room =
+    ok = false
+    return when key == 0
+    k: usize = w.store.items[key - 1].kind
+    if k == syntax.k_call or k == syntax.k_labeled_application then
+        index: usize = w.rows[key].destination
+        if index <> 0 and w.declarations[index - 1].sort <> 2 then
+            try report(w, 305, key, 0, false, false)
+            return
+        end if
+    elsif k == syntax.k_element_index or k == syntax.k_if_statement or k == syntax.k_bare_block then
+        try report(w, 305, key, 0, false, false)
+        return
+    end if
+    kind: usize = base_kind(w, w.rows[key].typed)
+    return when kind < 6 or (kind > 17 and kind <> 20)
+    ok = true
+    return when k == syntax.k_size_of or k == syntax.k_align_of or k == syntax.k_name_reference
+    if k == syntax.k_member_selection or k == syntax.k_len_of or k == syntax.k_zeroed_literal then
+        ok = false
+        return
+    end if
+    mut i: usize = 1
+    if k == syntax.k_call then
+        i = 2
+    end if
+    while i <= w.store.items[key - 1].slots do
+        if not try scalar_image(w, child(w, key, i)) then
+            ok = false
+        end if
+        inc i
+    end while
+end scalar_image
+
+public program: (w: table, files: usize, owners: []modules.file) -> none ! syntax.no_room | unsupported =
+    try declarations(w, files)
+    roots(w, owners)
+    mut i: usize = 1
+    while i <= lenof w.declarations do
+        if w.declarations[i - 1].sort == 4 then
+            key: usize = declared(w, i)
+            if child(w, key, 1) == 0 then
+                _ = try binding_type(w, key)
+            end if
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= lenof w.declarations do
+        key: usize = declared(w, i)
+        if w.rows[key].reached <> 0 then
+            sort: usize = w.declarations[i - 1].sort
+            if sort == 0 then
+                try routine_body(w, key)
+            elsif sort == 4 then
+                try check_binding(w, key)
+            end if
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= lenof w.declarations do
+        if w.declarations[i - 1].sort == 4 then
+            key: usize = declared(w, i)
+            mut r: row = w.rows[key]
+            if r.reached == 0 or r.identity == 0 or r.invalid <> 0 or not try scalar_image(w, child(w, key, 2)) then
+                r.folded = skipped
+                --  A rejected binary can still contain a scalar read.
+                --  Its operand failure and a dependency cycle have
+                --  independent sites.
+                init: usize = child(w, key, 2)
+                if r.invalid <> 0 and init <> 0 then
+                    mut part: usize = init
+                    while w.store.items[part - 1].kind == syntax.k_call and w.store.items[part - 1].slots == 2 do
+                        part = child(w, part, 2)
+                    end while
+                    if w.store.items[part - 1].kind >= syntax.k_multiply and w.store.items[part - 1].kind <= syntax.k_logical_or and w.rows[child(w, part, 1)].typed <> 0 then
+                        r.folded = failed
+                    end if
+                end if
+                w.rows[key] = r
+            end if
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= lenof w.declarations do
+        if w.declarations[i - 1].sort == 4 then
+            binding: usize = declared(w, i)
+            if w.rows[binding].folded == 0 then
+                _ = try constant_value(w, binding)
+            end if
+        end if
+        inc i
+    end while
+    try check_cycles(w)
+end program

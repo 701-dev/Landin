@@ -1,0 +1,130 @@
+"""Small rooted programs for expression, binding and routine comparisons."""
+
+
+def cases(host):
+    for name, kind, low, high in (
+        ("byte", "u8", 0, 255), ("signed", "i8", -128, 127),
+        ("default", "i32", -(2**31), 2**31 - 1),
+        ("word", "usize", 0, 2**32 - 1), ("long", "u64", 0, 2**64 - 1),
+        ("wide", "u128", 0, 2**128 - 1), ("signed-wide", "i128", -(2**127), 2**127 - 1),
+    ):
+        for edge, n in (("low", low), ("high", high), ("below", low - 1), ("above", high + 1)):
+            yield f"{name}-{edge}", host(f"a: {kind} = {n}\n")
+            yield f"{name}-call-{edge}", host(
+                f"take: (n: {kind}) -> none = end take\nf: () -> none = take({n}) end f\n")
+
+    for name, expr in (
+        ("infer", "1 + 2 * 3"), ("minimum", "-2147483648"), ("below", "-2147483649"),
+        ("too-big", "2147483648"), ("hex", "0xff"), ("binary", "0b1010"),
+        ("left", "u8(1) + 2"), ("right", "1 + u8(2)"), ("nested", "(2 * 3) + i64(1)"),
+        ("mix", "u8(1) + u16(1)"), ("compare", "u8(1) == u16(1)"),
+        ("inverse", "not (1 < 3)"), ("both", "true and false or true"),
+        ("wrong-not", "not 1"), ("wrong-and", "true and 1"),
+        ("wrong-sum", "true + 1"), ("wrong-sum-right", "u8(1) + true"),
+        ("cross", "1.0 + 1"), ("wrap", "u8(255) +% 1"), ("shift", "1 << 2"),
+        ("complement", "~1"), ("fold", "u8(255) + 1"), ("zero", "1 / 0"),
+        ("narrow", "u8(255 + 1)"), ("intermediate", "u8(u16(256))"),
+        ("negative", "u8(-1)"), ("wrong-arity", "u8()"), ("too-many", "u8(1,2)"),
+        ("bit", "bool(1)"), ("bad-bit", "bool(2)"), ("bool", "bool(true)"),
+        ("from-bool", "u8(true)"), ("size", "sizeof i32"), ("align", "alignof usize"),
+        ("decimal", "1.5 + 2.5"), ("float", "f64(1.0 + 2.0)"),
+        ("single-over", "1.0e39"), ("double-max", "f64(1.0e308)"),
+        ("double-over", "f64(1.0e309)"), ("binary-max", "0x1.fffffep127"),
+        ("binary-over", "0x1.0p128"), ("tie-zero", "bool(0x1.0p-150)"),
+        ("tie-even", "bool(1.00000001)"), ("fraction", "bool(2.5)"),
+        ("truncate", "i8(-128.99)"), ("lost-bit", "u32(16777217.0)"),
+        ("round-up", "u8(255.9999999)"), ("range", "u32(4294967296.0)"),
+        ("array", "[1,2]"), ("first", "[u8(1),2]"), ("second", "[1,u8(2)]"),
+        ("repeat", "[3 of 1]"), ("empty", "[]"), ("zeroed", "zeroed"),
+        ("anonymous", "(x: 2)"), ("control", "if true then 1 else 2 end if"),
+    ):
+        yield "value-" + name, host(f"x := {expr}\n")
+
+    for name, source in (
+        ("forward", "a := b + 1\nb := u16(2)"),
+        ("cycle", "a := b\nb := a"), ("cycle-self", "a := a + 1"),
+        ("declared-cycle", "a: i32 = b\nb: i32 = a"),
+        ("mixed-cycle", "a: i32 = b\nb := a"), ("short", "a: bool = false and a"),
+        ("cycle-errors", "a: u8 = u8(u16(300 + 70000) +% a)"),
+        ("refused-call", "a := f()\nf: () -> (r: i32) = r = 2 end f"),
+        ("array-size", "a := [1,2]\nb := lenof a"), ("repeat", "a: [3]u8 = [3 of 1]"),
+        ("array-context", "a: [2]i32 = [1,2]"), ("length", "a: [3]i32 = [1,2]"),
+        ("pointer", "a: ptr [4294967296]u8"), ("missing", "a: i32"),
+        ("mismatched", "a: u16 = u8(255) + 1"), ("different", "a: u8 = u8(1) + u16(2)"),
+        ("negated", "a: i8 = -i16(1)"), ("conversion", "a: u8 = u16(65535 + 1)"),
+        ("boolean", "a: bool = u8(1)"), ("bad-bound", "n: usize = 1 + true\nt: type = [n]u8"),
+        ("bool-cycle", "a: bool = bool(not a)\nb: bool = not b"),
+        ("float-operands", "a: usize = 1 / 0\nb: f32 = 2 / 0"),
+        ("bool-operands", "a: bool = 1 / 0"), ("number", "a: bool = 1"),
+        ("truth", "a: u8 = true"), ("width", "x: usize = 4294967296"),
+        ("distinct", "d: type = distinct i32\nx := d(1)\ny := i32(x)"),
+        ("distinct-type", "d: type = distinct u8\ne: type = distinct u8\na: d = e(3)"),
+        ("distinct-operand", "d: type = distinct u8\na: d = d(255) + d(1)"),
+        ("distinct-mix", "d: type = distinct u8\na: d = d(1) + 300"),
+        ("distinct-convert", "d: type = distinct u8\na: u16 = u16(d(3))"),
+        ("distinct-plain", "d: type = distinct u8\na: d = u8(3)"),
+        ("distinct-base", "d: type = distinct u8\ne: type = distinct d\na: e = e(300)"),
+        ("distinct-nested", "d: type = distinct u8\ne: type = distinct d\na: e = e(d(3))\nb: u8 = u8(a)"),
+        ("named", "a := s(x: 1)"), ("context", "a: s = (x: 1)"),
+        ("unknown", "a := s(y: 1)"), ("duplicate", "a := s(x: 1,x: 2)"),
+        ("wrong-field", "a := s(x: true)"), ("position", "a := s(1)"),
+        ("missing-field", "a := s(x: 1)"), ("member", "f: (x: s) -> (r: u8) = r = x.x end f"),
+    ):
+        if name in ("named", "context", "unknown", "duplicate", "wrong-field", "position",
+                    "missing-field", "member"):
+            fields = "x: u8 y: u8" if name == "missing-field" else "x: u8"
+            source = f"s: type = struct {fields} end s\n" + source
+        yield "module-" + name, host(source + "\n")
+
+    for name, body in (
+        ("shadow", "x := 1 y := x + 2"), ("mut", "mut x := 1 x = 2 inc x dec x"),
+        ("immutable", "x := 1 x = 2"), ("immutable-inc", "x := 1 inc x"),
+        ("bad-inc", "mut x := true inc x"), ("wrong", "mut x: u8 = 0 x = true"),
+        ("overflow", "x := u8(255) + 1"), ("computed", "x := u8(255+1)"),
+        ("literal", "x := u8(256)"), ("zero", "x := 1 / 0"),
+        ("index", "x := [1,2] y := x[1]"), ("bounds", "x := [1,2] y := x[2]"),
+        ("index-kind", "x := [1,2] y := x[i32(1)]"), ("write", "mut x := [1,2] x[1] = 4"),
+        ("condition", "if 1 then return end if"), ("while-condition", "while 2 do return end while"),
+        ("if-value", "x := if true then 1 else 2 end if"),
+        ("two-errors", "x := if 1 then 1 else true end if"),
+        ("while", "mut x: u8 = 0 while x < 3 do inc x end while"),
+        ("loop", "mut x := 1 loop do inc x break when x > 2 end loop"),
+        ("for", "mut x := 1 for i in 1..<4 do x += i end for"),
+        ("for-upper", "for i in 0..<usize(3) do _ = i end for"),
+        ("for-kind", "for i in u8(0)..<u16(3) do _ = i end for"),
+        ("for-bool", "for i in false..<true do _ = i end for"),
+        ("for-write", "for i in 0..<4 do i = 3 end for"),
+        ("noncall", "x := 1 y := x(2)"), ("none", "x := f()"), ("recursive", "f()"),
+    ):
+        yield "local-" + name, host(f"f: () -> none = {body} end f\n")
+
+    for name, source in (
+        ("missing", "f: () -> (r: i32) = end f"),
+        ("one-arm", "f: (x: bool) -> (r: i32) = if x then r = 1 end if end f"),
+        ("both", "f: (x: bool) -> (r: i32) = if x then r = 1 else r = 2 end if end f"),
+        ("early", "f: (x: bool) -> (r: i32) = return when x r = 3 end f"),
+        ("recursive", "f: (x: i32) -> (r: i32) = r = if x == 0 then 1 else f(x-1) end if end f"),
+        ("parameter", "f: (x: u8) -> (r: i32) = x = 1 end f"),
+        ("inout", "f: (inout x: u8) -> none = x = 1 end f"),
+        ("discard", "f: (x: u8) -> (r: u8) = r = x end f\ng: () -> none = _ = f(3) end g"),
+        ("unused", "f: () -> (r: i32) = f() r = 2 end f"),
+        ("arity", "f: (x: i32) -> none = f() end f"),
+        ("extra", "f: (x: i32) -> none = f(1,2) end f"),
+        ("argument", "f: (x: i32) -> none = f(true) end f"),
+        ("label", "f: (x: i32) -> none = f(y: 1) end f"),
+        ("reorder", "f: (x: u8,y:i32) -> none = f(y:1,x:2) end f"),
+        ("twice", "f: (x: i32,y:i32) -> none = f(x:1,x:2) end f"),
+    ):
+        yield "routine-" + name, host(source + "\n")
+
+    lib = ("public good: () -> (r: i32) = r = 1 end good\n"
+           "public bad: () -> (r: i32) = r = true end bad\n"
+           "public next: () -> (r: i32) = r = bad() end next\n")
+    for name, call, public, extra in (
+        ("unused", "2", "public ", ""), ("reached", "lib.good()", "public ", ""),
+        ("error", "lib.bad()", "public ", ""), ("transitive", "lib.next()", "public ", ""),
+        ("unrooted", "2", "", ""), ("signature", "2", "public ", "broken: (p: [1/0]u8) -> none = end broken\n"),
+    ):
+        yield "import-" + name, host(
+            f"import lib\n{public}main: () -> (r: i32) = r = {call} end main\n",
+            {"root/lib/util.ldn": lib + extra})

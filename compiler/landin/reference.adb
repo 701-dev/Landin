@@ -743,6 +743,21 @@ procedure Reference is
          Show_Issues (P.Report (Work), False);
          return;
       end if;
+      if Bodies then
+         declare
+            Count : Natural := 0;
+         begin
+            for I in 1 .. Data.Declaration_Count loop
+               if Data.Sort_Of (R.Declaration_Id (I)) in
+                 R.Module_Binding | R.Local_Binding
+               then
+                  Count := Count + 1;
+               end if;
+            end loop;
+            Number (Count);
+            Put (ASCII.LF);
+         end;
+      end if;
       for I in 1 .. Data.Declaration_Count loop
          declare
             Id : constant R.Declaration_Id := R.Declaration_Id (I);

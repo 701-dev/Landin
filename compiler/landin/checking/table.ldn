@@ -18,6 +18,10 @@ public callable: usize = 27
 
 public row: type = struct
     source: usize
+    typed: usize
+    reached: usize
+    inferring: usize
+    destination: usize
     identity: usize
     kind: usize
     owner: usize
@@ -107,6 +111,16 @@ report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bo
         issue.related = w.rows[other].source
         issue.start = item.first
         issue.stop = item.limit
+    end if
+    --  The literal check and the image fold can both find the same
+    --  impossible operand. A cycle can legitimately have two reports.
+    if code == 300 or code == 306 then
+        mut prior: usize = 0
+        while prior < n do
+            seen: modules.issue = w.issues[prior]
+            return when seen.code == code and seen.source == issue.source and seen.first == issue.first and seen.limit == issue.limit
+            inc prior
+        end while
     end if
     --  A forward use may have forced a later declaration first.
     --  Keep equal sites stable while restoring source order.
@@ -227,7 +241,7 @@ start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     end if
 end start_layout
 
-public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
+declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     fail syntax.no_room when lenof w.count == 0 or lenof w.rows == 0
     w.count[0] = 0
     mut blank: row = zeroed
@@ -260,15 +274,21 @@ public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
         d: resolution.declaration = w.declarations[index - 1]
         if d.sort <= 4 then
             key: usize = declared(w, index)
-            id: usize = try describe(w, key)
-            if id <> 0 then
-                try measure(w, id, key, 0)
+            if d.sort <> 4 or child(w, key, 1) <> 0 then
+                id: usize = try describe(w, key)
+                if id <> 0 then
+                    try measure(w, id, key, 0)
+                end if
             end if
         end if
         inc index
     end while
     try check_callbacks(w, files)
-    index = 1
+end declarations
+
+public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
+    try declarations(w, files)
+    mut index: usize = 1
     while index <= lenof w.declarations do
         if w.declarations[index - 1].sort == 4 then
             binding: usize = declared(w, index)

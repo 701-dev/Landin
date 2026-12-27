@@ -1,0 +1,258 @@
+--  [0210] Decode just enough of a literal to test its contextual
+--  range and an immediate conversion. Keep the point and the binary
+--  exponent biased so that host address arithmetic stays unsigned.
+import compiler/landin/syntax
+
+float_bias: usize = 4096
+
+rounded: type = struct
+    fraction: u64
+    power: usize
+    precision: usize
+    overflow: usize
+end rounded
+
+--  Extract leading binary digits from a radix fraction by doubling.
+--  A binary64 halfway value has at most 1075 fractional decimal
+--  places. Beyond that a nonzero tail can only break a tie.
+decode_float: (w: table, key: usize, kind: usize) -> (result: rounded) =
+    result = zeroed
+    mut bits: usize = 24
+    mut high: usize = float_bias + 127
+    mut low: usize = float_bias - 126
+    if kind == 19 then
+        bits = 53
+        high = float_bias + 1023
+        low = float_bias - 1022
+    end if
+    result.precision = bits
+    item: syntax.node = node(w, key)
+    start: usize = w.slots[w.rows[key].source - 1].text_at
+    mut i: usize = start + item.anchor
+    limit: usize = start + item.after
+    mut radix: usize = 10
+    if i + 1 < limit and (w.bytes[i + 1] == 120 or w.bytes[i + 1] == 88) then
+        radix = 16
+        i = i + 2
+    end if
+    mut places: [2400]u8 = zeroed
+    mut n: usize = 0
+    mut point: usize = 0
+    mut leading: usize = 0
+    mut past: bool = false
+    mut sticky: bool = false
+    while i < limit do
+        c: usize = usize(w.bytes[i])
+        inc i
+        if c == 112 or c == 80 or (radix == 10 and (c == 101 or c == 69)) then
+            break
+        elsif c == 46 then
+            past = true
+        elsif c <> 95 then
+            if not past then
+                inc point
+            end if
+            mut digit: usize = c - 48
+            if c >= 97 then
+                digit = c - 87
+            elsif c >= 65 then
+                digit = c - 55
+            end if
+            if digit == 0 and n == 0 then
+                inc leading
+            elsif n < lenof places then
+                places[n] = u8(digit)
+                inc n
+            elsif digit <> 0 then
+                sticky = true
+            end if
+        end if
+    end while
+    return when n == 0
+    mut minus: bool = false
+    mut exponent: usize = 0
+    while i < limit do
+        c: usize = usize(w.bytes[i])
+        if c == 45 then
+            minus = true
+        elsif c >= 48 and c <= 57 and exponent < limit * 4 + float_bias then
+            exponent = exponent * 10 + c - 48
+        end if
+        inc i
+    end while
+    if radix == 16 then
+        point = point * 4
+        leading = leading * 4
+    end if
+    if minus then
+        leading = leading + exponent
+    else
+        point = point + exponent
+    end if
+    if point > leading + 1024 then
+        result.overflow = 1
+        return
+    end if
+    return when leading > point + 1075
+    if radix == 10 and point > leading + 309 then
+        result.overflow = 1
+        return
+    end if
+    return when radix == 10 and leading > point + 324
+    mut power: usize = float_bias + point - leading
+    --  For decimal input build the normalized significand in place.
+    --  Its first digit is just to the right of the radix point.
+    mut first: usize = 0
+    if radix == 10 then
+        power = float_bias
+        while point > leading do
+            mut carry: usize = 0
+            i = first
+            while i < n do
+                d: usize = carry * 10 + usize(places[i])
+                places[i] = u8(d / 2)
+                carry = d - d / 2 * 2
+                inc i
+            end while
+            if carry <> 0 then
+                if n < lenof places then
+                    places[n] = 5
+                    inc n
+                else
+                    sticky = true
+                end if
+            end if
+            inc power
+            if places[first] == 0 then
+                inc first
+                dec point
+            end if
+        end while
+    end if
+    --  Hexadecimal exponents can already start below the minimum
+    --  normal. Supply the leading zero bits of the subnormal.
+    mut kept: usize = 0
+    if power <= low then
+        kept = low + 1 - power
+        return when kept > bits
+        power = low
+    end if
+    while kept <= bits do
+        mut carry: usize = 0
+        i = n
+        while i > first do
+            dec i
+            d: usize = usize(places[i]) * 2 + carry
+            carry = d / radix
+            places[i] = u8(d - carry * radix)
+        end while
+        if radix == 10 and leading > point then
+            if carry <> 0 then
+                dec leading
+                if first == 0 then
+                    if n < lenof places then
+                        inc n
+                    elsif places[n - 1] <> 0 then
+                        sticky = true
+                    end if
+                    i = n - 1
+                    while i > 0 do
+                        places[i] = places[i - 1]
+                        dec i
+                    end while
+                else
+                    dec first
+                end if
+                places[first] = 1
+                carry = 0
+            end if
+        end if
+        if kept == 0 then
+            dec power
+        end if
+        if kept <> 0 or carry <> 0 or power <= low then
+            if kept == bits then
+                if carry <> 0 then
+                    i = first
+                    while i < n do
+                        if places[i] <> 0 then
+                            sticky = true
+                        end if
+                        inc i
+                    end while
+                    if sticky or (result.fraction & 1) <> 0 then
+                        result.fraction = result.fraction + 1
+                        if result.fraction == (u64(1) << u64(bits)) then
+                            result.fraction = result.fraction / 2
+                            inc power
+                        end if
+                    end if
+                end if
+            else
+                result.fraction = result.fraction * 2 + u64(carry)
+            end if
+            inc kept
+        end if
+    end while
+    result.power = power
+    if power > high then
+        result.overflow = 1
+    end if
+end decode_float
+
+truncated: (f: rounded, negative: bool) -> (v: value) =
+    v = positive(integer, 0)
+    return when f.fraction == 0 or f.power < float_bias
+    if f.power >= float_bias + 64 then
+        v.kind = 0
+        return
+    end if
+    v.magnitude = u128(f.fraction)
+    point: usize = float_bias + f.precision - 1
+    if f.power < point then
+        v.magnitude = v.magnitude >> u128(point - f.power)
+    else
+        v.magnitude = v.magnitude << u128(f.power - point)
+    end if
+    if negative then
+        v.negative = 1
+    end if
+end truncated
+
+--  An integer conversion of an untyped float starts at f32. If f64
+--  would have produced a different representable integer, diagnose
+--  the precision loss at the operand before reporting a range error.
+convert_literal: (w: table, call: usize, arg: usize, target: usize) -> none ! syntax.no_room =
+    mut key: usize = arg
+    mut negative: bool = false
+    while w.store.items[key - 1].kind == syntax.k_negation do
+        negative = not negative
+        key = child(w, key, 1)
+    end while
+    if literal(w, arg) and target == 20 then
+        n: value = read_digits(w, key, widest)
+        if n.magnitude > 1 or (negative and n.magnitude <> 0) then
+            try report(w, 300, call, 0, false, false)
+        end if
+    end if
+    return when w.store.items[key - 1].kind <> syntax.k_float_literal or target == 18 or target == 19
+    f: rounded = decode_float(w, key, 18)
+    return when f.overflow <> 0
+    if target == 20 then
+        if f.fraction <> 0 and (negative or f.power <> float_bias or f.fraction <> 8388608) then
+            try report(w, 300, call, 0, false, false)
+        end if
+        return
+    elsif target == 10 or target == 15 then
+        try report(w, 301, call, arg, false, false)
+        return
+    end if
+    a: value = truncated(f, negative)
+    b: value = truncated(decode_float(w, key, 19), negative)
+    bits: usize = usize(scalar_bytes(target, w.target.bits)) * 8
+    if b.kind == integer and fits(b, target, bits) and (a.kind == 0 or a.magnitude <> b.magnitude) then
+        try report(w, 350, arg, 0, false, false)
+    elsif a.kind == 0 or not fits(a, target, bits) then
+        try report(w, 300, call, 0, false, false)
+    end if
+end convert_literal

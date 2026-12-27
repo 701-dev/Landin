@@ -5,6 +5,7 @@ import compiler/landin/scanner
 --  each binding. A carrier overflow also prevents each reader from
 --  computing its own initializer, even if the failure is cached.
 failed: usize = 4
+skipped: usize = 9
 --  Literal checks visit both operands. An overflow during evaluation
 --  stops the fold at its first failing conversion.
 conversion_overflow: usize = 5
@@ -36,7 +37,7 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
     v = zeroed
     --  A back edge supplies no value. Diagnose the dependency graph
     --  separately, even if a different operand made this fold fail.
-    return when r.folded == failed or r.folded == 1
+    return when r.folded == failed or r.folded == 1 or r.folded == skipped
     if r.folded > 1 then
         v.kind = r.folded - 1
         v.magnitude = r.magnitude
@@ -335,6 +336,15 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
         mut invalid: bool = false
         if v.kind <> bad_literal then
             invalid = try literal_errors(w, operand, true)
+        end if
+        if target == 20 and v.kind == integer then
+            if v.negative <> 0 or v.magnitude > 1 then
+                v = positive(conversion_overflow, u128(key))
+            else
+                v = boolean(v.magnitude <> 0)
+            end if
+        elsif target <> 20 and v.kind == truth then
+            v.kind = integer
         end if
         if w.rows[id].kind == nominal then
             if invalid and v.kind == arithmetic_overflow and w.store.items[operand - 1].kind <> syntax.k_integer_literal then

@@ -235,7 +235,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
     return when id <> 0 or r.progress == 3
     item: syntax.node = node(w, key)
     k: usize = item.kind
-    if r.progress == 1 and enclosing <> 0 and k == syntax.k_type_declaration and w.store.items[enclosing - 1].kind == syntax.k_struct_body then
+    if r.progress == 1 and enclosing <> 0 and k == syntax.k_type_declaration and w.store.items[child(w, key, 1) - 1].kind == syntax.k_array_type and w.store.items[enclosing - 1].kind == syntax.k_struct_body then
         try report(w, 313, written, enclosing, false, false)
         return
     end if
