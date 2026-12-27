@@ -376,7 +376,9 @@ procedure Reference is
                         Number (Natural (X.Nth_Parameter (Parsed, Id, J)));
                      end loop;
                   end if;
-                  if K in X.Parameter | X.Named_Return | X.Field | X.Binding then
+                  if K in X.Parameter | X.Named_Return | X.Field
+                    | X.Binding
+                  then
                      Number
                        (Boolean'Pos (X.Shares_Declared_Type (Parsed, Id)));
                      Number (Natural (X.Declared_Type (Parsed, Id)));
@@ -423,7 +425,8 @@ procedure Reference is
                         Number (Natural (X.Else_Body (Parsed, Id)));
                      when X.Call_Argument =>
                         Number (Boolean'Pos (X.Is_Fill_Argument (Parsed, Id)));
-                        Number (Natural (X.Expression_Projection (Parsed, Id)));
+                        Number
+                          (Natural (X.Expression_Projection (Parsed, Id)));
                         Number (Natural (X.Type_Projection (Parsed, Id)));
                      when X.Assembly_Operand =>
                         Number (X.Operand_Direction'Pos
