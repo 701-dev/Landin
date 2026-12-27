@@ -1,0 +1,209 @@
+--  IDs are local to one tree. Zero denotes an omitted slot. Only the
+--  builder writes nodes, in postorder. The last node is the program.
+import core/text/scanning
+
+public invalid_tree: atom
+public no_room: atom
+
+--  Offsets refer to the snapshot. No field borrows a token or a name.
+--  Start with zeroed and set the kind, anchor, any additional extent
+--  and production-specific evidence. append_node fills the last three.
+public node: type = struct
+    kind: usize
+    first: usize
+    limit: usize
+    anchor: usize
+    after: usize
+    name: usize
+    base: usize
+    digits: usize
+    digit_end: usize
+    assignment: usize
+    external: usize
+    site: usize
+    unsafe_region: usize
+    recovery: usize
+    unsound: usize
+    link: usize
+    slots: usize
+end node
+
+public tree: type = struct
+    source: usize
+    length: usize
+    start: usize
+    links_at: usize
+    nodes: usize
+    links: usize
+    imports: usize
+end tree
+
+--  Grow by moving the three populated prefixes together between calls.
+--  Tree descriptors contain indices only. Keep the corresponding sources
+--  and name table alive. Never modify a published prefix.
+public forest: type = struct
+    trees: []mut tree
+    items: []mut node
+    edges: []mut usize
+end forest
+
+--  Only the returned count from a successful publish advances count.
+--  Until then the builder may abandon the entire unpublished suffix.
+public start_tree: (store: forest, count: usize, source: usize, length: usize) -> (t: tree) ! no_room | invalid_tree =
+    fail no_room when count >= lenof store.trees
+    fail invalid_tree when source <> count + 1
+    t = zeroed
+    t.source = source
+    t.length = length
+    if count > 0 then
+        last: tree = store.trees[count - 1]
+        fail invalid_tree when last.source <> count
+        t.start = last.start + last.nodes
+        t.links_at = last.links_at + last.links
+    end if
+end start_tree
+
+public tree_of: (store: forest, count: usize, source: usize) -> (t: tree) ! invalid_tree =
+    fail invalid_tree when count > lenof store.trees or source == 0 or source > count
+    t = store.trees[source - 1]
+    fail invalid_tree when t.source <> source
+end tree_of
+
+public element: (store: forest, t: tree, id: usize) -> (item: node) ! invalid_tree =
+    fail invalid_tree when id == 0 or id > t.nodes
+    item = store.items[t.start + id - 1]
+end element
+
+public slot: (store: forest, t: tree, id: usize, position: usize) -> (child: usize) ! invalid_tree =
+    item: node = try element(store, t, id)
+    fail invalid_tree when position == 0 or position > item.slots
+    child = store.edges[t.links_at + item.link + position - 1]
+end slot
+
+--  A zero-width span at zero also represents an absent extent in Ada.
+include_span: (item: node, first: usize, limit: usize) -> (merged: node) =
+    merged = item
+    return when limit == 0
+    if item.limit == 0 or first < item.first then
+        merged.first = first
+    end if
+    if limit > item.limit then
+        merged.limit = limit
+    end if
+end include_span
+
+--  Use only the latest descriptor. Children must be disjoint from the
+--  free tail. Failure leaves the previous descriptor and prefixes usable.
+public append_node: (store: forest, t: tree, item: node, children: []usize) -> (next: tree) ! no_room | invalid_tree =
+    fail no_room when t.start + t.nodes >= lenof store.items
+    offset: usize = t.links_at + t.links
+    fail no_room when offset > lenof store.edges or lenof children > lenof store.edges - offset
+    fail invalid_tree when item.kind >= kind_count or item.first > item.limit or item.limit > t.length
+    fail invalid_tree when item.anchor > item.after or item.after > t.length
+    fail invalid_tree when item.name <> 0 and not has_name(item.kind)
+    mut built: node = include_span(item, item.anchor, item.after)
+    built.link = t.links
+    built.slots = lenof children
+    built.unsound = 0
+    if item.kind == k_error_expression or item.kind == k_error_declaration or item.kind == k_error_statement or item.kind == k_error_type then
+        built.unsound = 1
+    end if
+    if item.recovery <> 0 then
+        fail invalid_tree when item.kind <> k_call and item.kind <> k_labeled_application
+        clause: node = try element(store, t, item.recovery)
+        fail invalid_tree when clause.kind <> k_recovery_clause
+        built.unsound = clause.unsound
+    end if
+    mut i: usize = 0
+    while i < lenof children do
+        id: usize = children[i]
+        if id <> 0 then
+            child: node = try element(store, t, id)
+            built = include_span(built, child.first, child.limit)
+            if child.unsound <> 0 then
+                built.unsound = 1
+            end if
+        end if
+        store.edges[offset + i] = id
+        inc i
+    end while
+    store.items[t.start + t.nodes] = built
+    next = t
+    next.nodes = t.nodes + 1
+    next.links = t.links + built.slots
+end append_node
+
+public publish: (store: forest, count: usize, t: tree) -> (total: usize) ! invalid_tree | no_room =
+    initial: tree = try start_tree(store, count, t.source, t.length)
+    fail invalid_tree when initial.start <> t.start or initial.links_at <> t.links_at
+    root: node = try element(store, t, t.nodes)
+    fail invalid_tree when root.kind <> k_program or t.imports > root.slots
+    store.trees[count] = t
+    total = t.source
+end publish
+
+--  Follow the earliest containing child in postorder. Shared children
+--  and identical extents make the nearest different span significant.
+public enclosing: (store: forest, t: tree, id: usize) -> (found: usize) ! invalid_tree =
+    target: node = try element(store, t, id)
+    mut here: usize = t.nodes
+    found = 0
+    while here <> id do
+        parent: node = try element(store, t, here)
+        if parent.first <> target.first or parent.limit <> target.limit then
+            found = here
+        end if
+        mut next: usize = 0
+        mut p: usize = 1
+        while p <= parent.slots do
+            child: usize = try slot(store, t, here, p)
+            if child >= id and (next == 0 or child < next) then
+                part: node = try element(store, t, child)
+                if part.first <= target.first and part.limit >= target.limit then
+                    next = child
+                end if
+            end if
+            inc p
+        end while
+        return when next == 0
+        here = next
+    end while
+end enclosing
+
+--  Independent stores and spelling tables. On failure only interned
+--  names may survive. Internal links are local to the copied tree.
+public copy_tree: (old: forest, original: tree, names: scanning.table, store: forest, count: usize, fresh: scanning.table) -> (total: usize) ! no_room | invalid_tree | scanning.absent | scanning.full =
+    mut t: tree = try start_tree(store, count, count + 1, original.length)
+    fail no_room when original.nodes > lenof store.items - t.start or original.links > lenof store.edges - t.links_at
+    mut i: usize = 0
+    while i < original.nodes do
+        mut item: node = old.items[original.start + i]
+        if item.name <> 0 then
+            word: []u8 = try scanning.spelling(names, item.name)
+            item.name = try scanning.intern(fresh, word)
+        end if
+        store.items[t.start + i] = item
+        inc i
+    end while
+    i = 0
+    while i < original.links do
+        store.edges[t.links_at + i] = old.edges[original.links_at + i]
+        inc i
+    end while
+    t.nodes = original.nodes
+    t.links = original.links
+    t.imports = original.imports
+    total = try publish(store, count, t)
+end copy_tree
+
+--  Transfer a prefix between two descriptor tables sharing the same
+--  backing arrays, sources and names. The old table is drained in order
+--  and retired, never appended to again. Its moved slots are unreadable.
+public transfer_next: (old: []mut tree, used: usize, moved: []mut tree, count: usize) -> (total: usize) ! invalid_tree | no_room =
+    fail invalid_tree when count >= used or used > lenof old or old[count].source <> count + 1
+    fail no_room when count >= lenof moved
+    moved[count] = old[count]
+    empty: tree = zeroed
+    old[count] = empty
+    total = count + 1
+end transfer_next

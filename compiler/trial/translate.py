@@ -38,9 +38,33 @@ def i32(value):
 def usize(value):
     return bounded(value, 0, 18446744073709551615)
 
+class RecordView:
+    # memoryview cannot borrow an array of Python records. Keep writes
+    # through a slice visible to its caller, including a slice of a slice.
+    def __init__(self, data, first, limit):
+        self.data = data
+        self.first = first
+        self.size = limit - first
+
+    def __len__(self):
+        return self.size
+
+    def index(self, i):
+        if not 0 <= i < self.size:
+            raise IndexError()
+        return self.first + i
+
+    def __getitem__(self, i):
+        return self.data[self.index(i)]
+
+    def __setitem__(self, i, value):
+        self.data[self.index(i)] = value
+
 def view(data, first, limit):
     if not 0 <= first <= limit <= len(data):
         raise IndexError()
+    if isinstance(data, (list, RecordView)):
+        return RecordView(data, first, limit)
     return memoryview(data)[first:limit]
 '''
 
@@ -132,6 +156,10 @@ def translate(root, arch):
     output = [RUNTIME]
     numeric_records = set()
     symbols = RESERVED.copy()
+
+    def word_record(kind, file):
+        return kind and (kind in numeric_records or
+                         f'{file.parent.name}.{kind}' in numeric_records)
 
     # Each module publishes qualified names, but routine bodies still
     # share one Python global scope. Refuse collisions in this subset.
@@ -267,7 +295,16 @@ def translate(root, arch):
                     if kind:
                         types[lhs] = kind
                     kind = types.get(lhs)
-                    if kind == 'arena.space' and rhs == 'zeroed':
+                    if match := re.fullmatch(r'(\w+)\.(\w+)', lhs):
+                        record, field = match.groups()
+                        if not word_record(types.get(record), file):
+                            raise ValueError('field assignment requires local word record')
+                        # Keep value semantics even when the previous value
+                        # was read from an array or copied to another local.
+                        emit(f'{record} = {record}._replace({field}=usize({expression(rhs)}))')
+                    elif rhs == 'zeroed' and word_record(kind, file):
+                        emit(f'{lhs} = {kind}(*([0] * len({kind}._fields)))')
+                    elif kind == 'arena.space' and rhs == 'zeroed':
                         emit(f'{lhs} = None')
                     elif kind == 'ptr u8' and (pointer := re.fullmatch(r'ptr\(usize\(addr (\w+)\)\)', rhs)):
                         emit(f"{lhs} = memoryview(array('Q', [{pointer[1]}])).cast('B')")

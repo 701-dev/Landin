@@ -1,0 +1,86 @@
+--  The canonical syntax format is byte-oriented. A caller supplies the
+--  destination, discards partial output on failure and may retry.
+import core/text/scanning
+
+fragment: (data: []mut u8, at: usize, word: []u8) -> (pos: usize) ! no_room =
+    fail no_room when lenof word > lenof data - at
+    mut i: usize = 0
+    while i < lenof word do
+        data[at + i] = word[i]
+        inc i
+    end while
+    pos = at + i
+end fragment
+
+offset_image: (data: []mut u8, at: usize, value: usize) -> (pos: usize) ! no_room =
+    pos = at
+    if value >= 10 then
+        pos = try offset_image(data, at, value / 10)
+    end if
+    fail no_room when pos == lenof data
+    data[pos] = u8(48 + value % 10)
+    inc pos
+end offset_image
+
+span_image: (data: []mut u8, at: usize, first: usize, limit: usize) -> (pos: usize) ! no_room =
+    pos = try fragment(data, at, "[")
+    pos = try offset_image(data, pos, first)
+    pos = try fragment(data, pos, ",")
+    pos = try offset_image(data, pos, limit)
+    pos = try fragment(data, pos, ")")
+end span_image
+
+public canonical: (store: forest, t: tree, names: scanning.table, data: []mut u8) -> (pos: usize) ! no_room | invalid_tree | scanning.absent =
+    pos = 0
+    mut id: usize = 1
+    while id <= t.nodes do
+        item: node = try element(store, t, id)
+        pos = try offset_image(data, pos, id)
+        pos = try fragment(data, pos, " ")
+        pos = try kind_image(data, pos, item.kind)
+        pos = try fragment(data, pos, " ")
+        pos = try span_image(data, pos, item.first, item.limit)
+        pos = try fragment(data, pos, " @")
+        pos = try span_image(data, pos, item.anchor, item.after)
+        if has_name(item.kind) and item.name <> 0 then
+            pos = try fragment(data, pos, " ")
+            word: []u8 = try scanning.spelling(names, item.name)
+            pos = try fragment(data, pos, word)
+        end if
+        if item.unsound <> 0 then
+            pos = try fragment(data, pos, " unsound")
+        end if
+        if item.kind == k_function_declaration and item.external <> 0 then
+            pos = try fragment(data, pos, " extern(c)")
+        end if
+        if item.kind == k_parameter and item.site <> 0 then
+            pos = try fragment(data, pos, " caller")
+        end if
+        if item.kind == k_bare_block and item.unsafe_region <> 0 then
+            pos = try fragment(data, pos, " unchecked")
+        end if
+        mut p: usize = 1
+        while p <= item.slots do
+            if p == 1 then
+                pos = try fragment(data, pos, " <- ")
+            else
+                pos = try fragment(data, pos, " ")
+            end if
+            child: usize = try slot(store, t, id, p)
+            if child == 0 then
+                pos = try fragment(data, pos, "-")
+            else
+                pos = try offset_image(data, pos, child)
+            end if
+            inc p
+        end while
+        if item.kind == k_call and item.recovery <> 0 then
+            pos = try fragment(data, pos, " recovery ")
+            pos = try offset_image(data, pos, item.recovery)
+        end if
+        fail no_room when pos == lenof data
+        data[pos] = 10
+        inc pos
+        inc id
+    end while
+end canonical
