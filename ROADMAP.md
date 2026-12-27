@@ -5315,7 +5315,7 @@ before trailing blanks. The 2,033 required files agree on 86,165 nodes,
 missing `is` no longer abort the comparison. Written conversions keep
 both argument lists across line breaks. Separate mutation and deletion
 samples still differ on 491 of 18,000 comparisons (`SR-4950`). Ada still
-runs every stage.
+runs every stage. Batch 90's push gate passed in run `52149227502`.
 
 ### R37.14 — Diagnostics and frontend parity
 
@@ -5341,7 +5341,8 @@ leaves the next declaration intact. Calls leave stray suffixes for
 recovery. Damaged link annotations preserve following atoms and routines.
 The translator keeps quoted `else` in messages. SR-4960 tracks differences
 on damaged input and SR-4961 an Ada failure on a misplaced import.
-Ada still runs every stage.
+Ada still runs every stage. Batch 90's push gate passed in run
+`52149227502`.
 
 ### R37.15 — Token cursor and import prelude
 
@@ -5408,7 +5409,7 @@ keeps routine heads out of linked and ordinary bindings, and preserves call clos
 depth refusal and labels on touching operators. The translator now
 recognizes word records declared in later files and gives nested
 labelled calls enough frames to reach the parser limit. Ada still runs
-every stage.
+every stage. Batch 90's push gate passed in run `52149227502`.
 
 ### R37.18 — Routine bodies and module composition
 
@@ -5430,6 +5431,7 @@ first keeps a following control, recursive call or fixed arm separate
 from a closer. An unnamed end leaves the next conformance or directive
 intact. The translator now distinguishes `returns` from `return`.
 Ada still runs every stage. R37.13 takes full recovery and repairs.
+Batch 90's push gate passed in run `52149227502`.
 
 ### R37.20 — Semantic analysis and verified IR
 
