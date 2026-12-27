@@ -1,0 +1,181 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  One entry per active loop or labelled block, bounded by the
+--  grammar nesting check before entry. A nested function hides them.
+loop_target: type = struct
+    start: usize
+    word: usize
+    label: usize
+    block: usize
+    valued: usize
+    with_at: usize
+end loop_target
+
+open_target: (p: header_state, start: usize, label: usize, block: bool, valued: bool) -> none =
+    mut c: cursor = p.c[0]
+    mut target: loop_target = zeroed
+    target.start = start
+    target.word = start
+    target.label = label
+    if label <> 0 then
+        target.word = start + 2
+    end if
+    if block then
+        target.block = 1
+    end if
+    if valued then
+        target.valued = 1
+    end if
+    p.targets[c.targets] = target
+    c.targets = c.targets + 1
+    p.c[0] = c
+end open_target
+
+traversal: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+    mark: usize = p.top[0]
+    at: scanner.token = current(p)
+    if not take(p, scanner.identifier) then
+        try complain(p, 103, at, opened)
+        _ = take(p, scanner.underscore)
+    end if
+    try push_id(p, 0)
+    try push_id(p, 0)
+    id = try combine(p, mark, header_node(syntax.k_binding, at))
+end traversal
+
+loop_body: (p: header_state, start: usize, label: usize, valued: bool) -> (item: syntax.node) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    opened: scanner.token = p.seq[start]
+    mark: usize = p.top[0]
+    mut prefix: scanner.token = current(p)
+    tried: bool = take(p, scanner.kw_try)
+    k: usize = peek(p, 0)
+    prefix.limit = p.seq[p.c[0].index].limit
+    step(p)
+    item = header_node(syntax.k_loop_statement, opened)
+    item.name = label
+    if k == scanner.kw_while then
+        item.kind = syntax.k_while_statement
+        try push_id(p, try condition_node(p))
+    elsif k == scanner.kw_for then
+        item.kind = syntax.k_for_statement
+        try push_id(p, 0)
+        try push_id(p, 0)
+        try push_id(p, try traversal(p, opened))
+        mut index: usize = 0
+        if take(p, scanner.comma) then
+            index = try traversal(p, opened)
+        end if
+        try push_id(p, index)
+        if try expect(p, scanner.kw_in, opened) then
+            p.stack[mark] = try expression(p)
+            if peek(p, 0) == scanner.dot_dot or peek(p, 0) == scanner.dot_dot_less then
+                if peek(p, 0) == scanner.dot_dot then
+                    item.fill = 1
+                end if
+                step(p)
+                p.stack[mark + 1] = try expression(p)
+            end if
+        end if
+    end if
+    _ = try expect(p, scanner.kw_do, opened)
+    open_target(p, start, label, false, valued)
+    mut c: cursor = p.c[0]
+    saved: usize = c.complete
+    c.complete = 1
+    p.c[0] = c
+    try push_id(p, try block_items(p, false, 0))
+    c = p.c[0]
+    c.complete = saved
+    p.c[0] = c
+    complete_at: scanner.token = current(p)
+    completes: bool = try word_is(p, "complete")
+    if completes then
+        step(p)
+        _ = try block_items(p, false, 0)
+    end if
+    mut word: usize = k
+    if label <> 0 then
+        word = scanner.identifier
+    end if
+    try close_control(p, opened, word, label)
+    if tried then
+        try complain(p, 696, prefix, opened)
+    elsif completes and not valued then
+        try complain(p, 696, complete_at, opened)
+    end if
+    if (tried or completes) and not valued then
+        p.top[0] = mark
+        item = header_node(syntax.k_error_statement, opened)
+    end if
+end loop_body
+
+find_target: (p: header_state, label: usize) -> (index: usize) =
+    index = p.c[0].targets
+    while index > p.c[0].floor do
+        t: loop_target = p.targets[index - 1]
+        return when (label == 0 and t.block == 0) or (label <> 0 and label == t.label)
+        dec index
+    end while
+    index = 0
+end find_target
+
+with_value: (p: header_state) -> (yes: bool) ! scanning.full =
+    yes = try word_is(p, "with")
+    yes = yes and begins_value(peek(p, 1)) and p.facts[p.c[0].index + 1].starts == 0
+end with_value
+
+transfer: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    start: scanner.token = current(p)
+    mark: usize = p.top[0]
+    leaving: bool = take(p, scanner.kw_break)
+    mut kind: usize = syntax.k_break_statement
+    if not leaving then
+        step(p)
+        kind = syntax.k_continue_statement
+    end if
+    mut label: usize = 0
+    if peek(p, 0) == scanner.identifier and not try with_value(p) then
+        name: scanner.token = current(p)
+        if p.facts[p.c[0].index].starts == 0 or find_target(p, name.name) <> 0 then
+            label = name.name
+            step(p)
+        end if
+    end if
+    selected: usize = find_target(p, label)
+    at: usize = p.c[0].index
+    mut value: scanner.token = current(p)
+    given: bool = try with_value(p)
+    if given then
+        if not leaving then
+            try complain(p, 110, value, start)
+        end if
+        step(p)
+        _ = try expression(p)
+        value.limit = after_previous(p.seq, p.c[0])
+    end if
+    mut guard: usize = 0
+    if take(p, scanner.kw_when) then
+        guard = try expression(p)
+    end if
+    if selected == 0 or (not leaving and p.targets[selected - 1].block <> 0) then
+        try complain(p, 110, start, start)
+        kind = syntax.k_error_statement
+    elsif given and leaving then
+        mut target: loop_target = p.targets[selected - 1]
+        if target.valued == 0 then
+            try complain(p, 332, value, p.seq[target.start])
+            kind = syntax.k_error_statement
+        elsif target.with_at == 0 then
+            target.with_at = at
+            p.targets[selected - 1] = target
+        end if
+    end if
+    mut item: syntax.node = header_node(kind, start)
+    if kind <> syntax.k_error_statement then
+        item.name = label
+        try push_id(p, guard)
+    end if
+    id = try finish_node(p, mark, start, item)
+end transfer

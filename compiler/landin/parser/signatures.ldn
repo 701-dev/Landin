@@ -329,17 +329,20 @@ signature: (p: header_state, part: syntax.node, start: scanner.token, owner: sca
         end while
         try close_list(p, owner)
     end if
+    mut result: scanner.token = zeroed
     if try expect(p, scanner.minus_greater, owner) then
+        result = current(p)
         p.stack[mark] = try return_list(p, owner)
     end if
+    result.limit = after_previous(p.seq, p.c[0])
     p.stack[mark + 1] = try error_set(p)
-    if routine then
-        --  Only bodyless external declarations enter this comparison.
-        fail syntax.invalid_tree when peek(p, 0) == scanner.equal
+    if routine and item.c_abi <> 0 and peek(p, 0) <> scanner.equal then
         item.external = 1
         absent_body: [1]usize = zeroed
         p.tree[0] = try syntax.append_node(p.store, p.tree[0], header_node(syntax.k_block, owner), absent_body)
         p.stack[mark + 2] = p.tree[0].nodes
+    elsif routine then
+        p.stack[mark + 2] = try body_slot(p, owner, result, p.stack[mark] <> 0, false)
     end if
     id = try finish_node(p, mark, start, item)
 end signature

@@ -142,7 +142,7 @@ end parse_name
 --  Parse one header. Child ids go in the unused tail of the program's
 --  slot buffer. On a broken path retain already-built nodes in the
 --  postorder table, but attach no children to the error declaration.
-parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, taken: []mut u8, store: syntax.forest, t: syntax.tree, start: cursor, alias: usize, fn_id: usize, children: []mut usize, names: scanning.table) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, taken: []mut u8, store: syntax.forest, t: syntax.tree, start: cursor, alias: usize, fn_id: usize, children: []mut usize, names: scanning.table, late: bool) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
     mut item: syntax.node = zeroed
     item.kind = syntax.k_import_declaration
     item.anchor = seq[start.index].first
@@ -223,6 +223,10 @@ parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, t
             end if
         end if
     end if
+    if late then
+        item.kind = syntax.k_error_declaration
+        count = 0
+    end if
     item.limit = after_previous(seq, c)
     built = try syntax.append_node(store, built, item, children[0..<count])
     result = (position: c, built: built)
@@ -242,7 +246,7 @@ public prelude: (seq: []scanner.token, facts: []line_fact, names: scanning.table
     while lookahead(seq, c, 0) == scanner.kw_import do
         i: usize = built.imports
         fail syntax.no_room when i >= capacity
-        part: parsed = try parse_import(seq, facts, issues, taken, store, built, c, alias, fn_id, declarations[i..<capacity], names)
+        part: parsed = try parse_import(seq, facts, issues, taken, store, built, c, alias, fn_id, declarations[i..<capacity], names, false)
         c = part.position
         built = part.built
         declarations[i] = built.nodes

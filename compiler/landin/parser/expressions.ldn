@@ -79,6 +79,7 @@ begins_value: (k: usize) -> (yes: bool) =
     return when k == scanner.kw_true or k == scanner.kw_false or k == scanner.kw_zeroed or k == scanner.kw_uninit
     return when k == scanner.left_paren or k == scanner.left_bracket or k == scanner.kw_addr or k == scanner.kw_any or k == scanner.kw_ptr or k == scanner.kw_extern
     return when k == scanner.kw_if or k == scanner.kw_begin or k == scanner.kw_match or k == scanner.kw_try or k == scanner.kw_sizeof or k == scanner.kw_alignof
+    return when k == scanner.kw_loop or k == scanner.kw_for or k == scanner.kw_while
     yes = k == scanner.minus or k == scanner.tilde or k == scanner.kw_not
 end begins_value
 

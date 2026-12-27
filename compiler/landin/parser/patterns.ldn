@@ -1,0 +1,197 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Destructuring has the same field shape in a binding and in a
+--  match payload. Only the outer declaration takes an initializer.
+destructure: (p: header_state, head: bool, matching: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    opened: scanner.token = current(p)
+    mark: usize = p.top[0]
+    id = 0
+    if not try enter_value(p, p.c[0].index) then
+        if head then
+            id = try emit_leaf(p, syntax.k_error_statement, opened)
+        end if
+        return
+    end if
+    step(p)
+    try push_id(p, 0)
+    while true do
+        at: scanner.token = current(p)
+        if take(p, scanner.underscore) then
+            try push_id(p, try emit_leaf(p, syntax.k_result_wildcard, at))
+        elsif take(p, scanner.identifier) then
+            field: usize = p.top[0]
+            mut local_id: usize = 0
+            if not take(p, scanner.colon) then
+                mut kind: usize = syntax.k_destructured_name
+                if matching then
+                    kind = syntax.k_match_binding
+                end if
+                local_id = try emit_leaf(p, kind, at)
+            elsif not take(p, scanner.underscore) then
+                if matching then
+                    local_id = try payload(p)
+                elsif peek(p, 0) == scanner.left_paren then
+                    local_id = try destructure(p, false, false)
+                elsif peek(p, 0) == scanner.identifier and (peek(p, 1) == scanner.left_paren or peek(p, 1) == scanner.dot) then
+                    try complain(p, 100, current(p), at)
+                    step(p)
+                    while take(p, scanner.dot) and peek(p, 0) == scanner.identifier do
+                        step(p)
+                    end while
+                    if peek(p, 0) == scanner.left_paren then
+                        skip_pair(p)
+                    end if
+                elsif peek(p, 0) == scanner.identifier then
+                    local_id = try emit_leaf(p, syntax.k_destructured_name, try declared_name(p))
+                else
+                    try complain(p, 100, current(p), at)
+                    resync_list(p)
+                end if
+            end if
+            try push_id(p, local_id)
+            try push_id(p, try finish_node(p, field, at, header_node(syntax.k_destructured_field, at)))
+        else
+            try complain(p, 100, at, at)
+            resync_list(p)
+            break
+        end if
+        if not take(p, scanner.comma) then
+            break
+        end if
+    end while
+    _ = try expect(p, scanner.right_paren, opened)
+    p.c[0] = ascend(p.c[0])
+    if head and try expect(p, scanner.colon_equal, opened) then
+        p.stack[mark] = try expression(p)
+    end if
+    id = try finish_node(p, mark, opened, header_node(syntax.k_destructuring_binding, opened))
+end destructure
+
+payload: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    at: scanner.token = current(p)
+    mark: usize = p.top[0]
+    if peek(p, 0) == scanner.left_paren then
+        id = try destructure(p, false, true)
+    elsif peek(p, 0) == scanner.identifier and (peek(p, 1) == scanner.left_paren or peek(p, 1) == scanner.dot) then
+        try push_id(p, try qualified(p, syntax.k_name_reference))
+        try push_id(p, 0)
+        if peek(p, 0) == scanner.left_paren then
+            try payload_list(p, at, true)
+        else
+            try complain(p, 103, gap(p), at)
+        end if
+        id = try finish_node(p, mark, at, header_node(syntax.k_match_arm, at))
+    else
+        mut mode: usize = 0
+        if peek(p, 0) == scanner.kw_inout or peek(p, 0) == scanner.kw_sink then
+            mode = try parameter_mode(p)
+        end if
+        if peek(p, 0) <> scanner.identifier then
+            try complain(p, 100, current(p), at)
+            resync_list(p)
+            id = 0
+            return
+        end if
+        leaf: scanner.token = current(p)
+        mut item: syntax.node = header_node(syntax.k_match_binding, leaf)
+        item.convention = mode
+        if mode == 1 then
+            item.writable = 1
+        end if
+        step(p)
+        id = try finish_node(p, mark, leaf, item)
+    end if
+end payload
+
+payload_list: (p: header_state, at: scanner.token, nested: bool) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    return when not try enter_value(p, p.c[0].index)
+    step(p)
+    mut more: bool = not nested or peek(p, 0) <> scanner.right_paren
+    while more do
+        child: usize = try payload(p)
+        if child == 0 then
+            break
+        end if
+        try push_id(p, child)
+        more = take(p, scanner.comma)
+    end while
+    _ = try expect(p, scanner.right_paren, at)
+    p.c[0] = ascend(p.c[0])
+end payload_list
+
+match_label: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+    at: scanner.token = current(p)
+    if take(p, scanner.kw_ptr) then
+        id = try emit_leaf(p, syntax.k_pointer_case, at)
+    elsif take(p, scanner.underscore) then
+        id = try emit_leaf(p, syntax.k_name_reference, at)
+    else
+        id = try qualified(p, syntax.k_name_reference)
+    end if
+end match_label
+
+--  A match arm has exactly one item. Keep the block before the
+--  additional labels or payload in slot order, after them in postorder.
+match_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    try push_id(p, try expression(p))
+    first: usize = p.top[0]
+    while peek(p, 0) <> scanner.kw_end and peek(p, 0) <> scanner.end_of_input do
+        at: scanner.token = current(p)
+        if at.kind <> scanner.identifier and at.kind <> scanner.underscore and at.kind <> scanner.kw_ptr then
+            try complain(p, 100, at, opened)
+            step(p)
+            skip_line(p)
+            break
+        end if
+        arm: usize = p.top[0]
+        try push_id(p, try match_label(p))
+        try push_id(p, 0)
+        while take(p, scanner.comma) do
+            k: usize = peek(p, 0)
+            if k <> scanner.identifier and k <> scanner.underscore and k <> scanner.kw_ptr then
+                try complain(p, 100, current(p), at)
+                break
+            end if
+            if k == scanner.underscore then
+                try complain(p, 100, current(p), at)
+            elsif at.kind == scanner.underscore then
+                try complain(p, 100, at, at)
+            end if
+            try push_id(p, try match_label(p))
+        end while
+        if peek(p, 0) == scanner.left_paren then
+            if p.top[0] > arm + 2 then
+                try complain(p, 103, current(p), at)
+                skip_pair(p)
+            else
+                try payload_list(p, at, false)
+            end if
+        end if
+        _ = try expect(p, scanner.colon, at)
+        body: usize = p.top[0]
+        try push_id(p, 0)
+        if statement_head(p) then
+            try push_id(p, try statement(p))
+        else
+            value: usize = try expression(p)
+            item: syntax.node = try syntax.element(p.store, p.tree[0], value)
+            if control_kind(item.kind) and not try offers_value(p, value) then
+                try push_id(p, value)
+            else
+                p.stack[body] = value
+            end if
+        end if
+        p.stack[arm + 1] = try finish_node(p, body, at, header_node(syntax.k_block, at))
+        try push_id(p, try finish_node(p, arm, at, header_node(syntax.k_match_arm, at)))
+    end while
+    try close_control(p, opened, scanner.kw_match, 0)
+    if p.top[0] == first then
+        try complain(p, 100, opened, opened)
+        try push_id(p, try emit_leaf(p, syntax.k_error_expression, opened))
+        try push_id(p, 0)
+        try push_id(p, try combine(p, first + 1, header_node(syntax.k_block, opened)))
+        try push_id(p, try combine(p, first, header_node(syntax.k_match_arm, opened)))
+    end if
+end match_body
