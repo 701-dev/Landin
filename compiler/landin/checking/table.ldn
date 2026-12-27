@@ -100,7 +100,18 @@ report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bo
         issue.start = item.first
         issue.stop = item.limit
     end if
-    w.issues[n] = issue
+    --  A forward use may have forced a later declaration first.
+    --  Keep equal sites stable while restoring source order.
+    mut i: usize = n
+    while i > 0 do
+        earlier: modules.issue = w.issues[i - 1]
+        if earlier.source < issue.source or (earlier.source == issue.source and (earlier.first < issue.first or (earlier.first == issue.first and earlier.limit <= issue.limit))) then
+            break
+        end if
+        w.issues[i] = earlier
+        dec i
+    end while
+    w.issues[i] = issue
     w.count[0] = n + 1
 end report
 
@@ -147,7 +158,11 @@ public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     index = 1
     while index <= lenof w.declarations do
         if w.declarations[index - 1].sort == 4 then
-            _ = try constant_value(w, declared(w, index))
+            binding: usize = declared(w, index)
+            kind: usize = w.rows[w.rows[binding].identity].kind
+            if (kind >= 6 and kind <= 17) or kind == 20 then
+                _ = try constant_value(w, binding)
+            end if
         end if
         inc index
     end while

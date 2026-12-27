@@ -157,7 +157,6 @@ variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | un
         payload = try layout(w, payload)
         if payload.progress == 3 then
             r.progress = 3
-            return
         end if
         if payload.size > r.extent then
             r.extent = payload.size
@@ -167,6 +166,7 @@ variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | un
         end if
         inc i
     end while
+    return when r.progress == 3
     if r.extent > ceiling(w) - r.alignment - padding(r.extent, r.alignment) then
         try report(w, 300, body, 0, false, false)
         r.progress = 3
@@ -202,19 +202,26 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
         end if
         if id == 0 then
             r.progress = 3
-            return
+        else
+            try measure(w, id, written, enclosing)
+            checked: row = w.rows[id]
+            if checked.progress <> 2 then
+                r.progress = 3
+            elsif r.policy <> 2 and checked.bits > 0 and checked.kind <> atoms then
+                try report(w, 336, written, field, false, false)
+                r.progress = 3
+            end if
         end if
-        try measure(w, id, written, enclosing)
+        inc i
+    end while
+    --  Check every field type before checking the representation.
+    --  A malformed body has no layout to validate against the C ABI.
+    return when r.progress == 3
+    i = 1
+    while i <= item.slots do
+        field: usize = child(w, body, i)
+        id: usize = w.rows[field].identity
         t: row = w.rows[id]
-        if t.progress == 3 or t.progress == 1 then
-            r.progress = 3
-            return
-        end if
-        if r.policy <> 2 and t.bits > 0 and t.kind <> atoms then
-            try report(w, 336, written, field, false, false)
-            r.progress = 3
-            return
-        end if
         mut align: u64 = t.alignment
         if item.kind == syntax.k_distinct_body then
             if t.kind <> fixed_array and c_field(w, id) and by_value(w, id) then

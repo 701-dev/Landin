@@ -81,26 +81,80 @@ public first_parameter: (item: syntax.node) -> (first: usize) =
     end if
 end first_parameter
 
-signature: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+--  A callback can refer by value to its enclosing record while the
+--  record is being laid out. The callback itself occupies one pointer.
+c_part: (w: table, key: usize) -> (ok: bool) ! syntax.no_room | unsupported =
+    id: usize = w.rows[key].identity
+    r: row = w.rows[id]
+    ok = false
+    return when r.kind == fixed_array or w.store.items[key - 1].convention <> 0
+    if r.kind == nominal then
+        if r.progress == 1 then
+            ok = true
+            return
+        end if
+        try measure(w, id, key, 0)
+    end if
+    ok = c_field(w, id) and by_value(w, id)
+end c_part
+
+signature: (w: table, key: usize) -> (valid: bool) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
-    mut i: usize = first_parameter(item)
+    first: usize = first_parameter(item)
+    mut i: usize = first
+    valid = true
     while i <= item.slots do
         p: usize = child(w, key, i)
         fail unsupported when w.store.items[p - 1].kind <> syntax.k_parameter
-        _ = try describe(w, p)
+        if try describe(w, p) == 0 then
+            valid = false
+        end if
         inc i
     end while
     results: usize = child(w, key, 1)
+    mut count: usize = 0
     if results <> 0 then
+        count = w.store.items[results - 1].slots
         i = 1
-        while i <= w.store.items[results - 1].slots do
-            _ = try describe(w, child(w, results, i))
+        while i <= count do
+            if try describe(w, child(w, results, i)) == 0 then
+                valid = false
+            end if
             inc i
         end while
     end if
     faults: usize = child(w, key, 2)
     if faults <> 0 then
-        _ = try describe(w, faults)
+        if try describe(w, faults) == 0 then
+            valid = false
+        end if
+    end if
+    return when not valid or item.c_abi == 0
+    --  The primary span is the whole signature. Pick the first
+    --  incompatible part in the same order as Validate_C_Signature.
+    mut blame: usize = faults
+    i = first
+    while i <= item.slots and blame == 0 do
+        part: usize = child(w, key, i)
+        if not try c_part(w, part) then
+            blame = part
+        end if
+        inc i
+    end while
+    if count > 1 and blame == 0 then
+        blame = child(w, results, 2)
+    elsif count == 1 and blame == 0 then
+        part: usize = child(w, results, 1)
+        if not try c_part(w, part) then
+            blame = part
+        end if
+    end if
+    if blame <> 0 then
+        try report(w, 346, key, blame, false, false)
+        valid = false
+    elsif item.variadic <> 0 and (w.target.riscv <> 0 or first > item.slots) then
+        try report(w, 346, key, key, false, true)
+        valid = false
     end if
 end signature
 
@@ -158,8 +212,11 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     elsif k == syntax.k_array_type then
         r.kind = fixed_array
         r.element = try describe(w, child(w, key, 2))
-        n: value = try fixed_bound(w, child(w, key, 1), 0)
-        if n.kind == 0 or r.element == 0 then
+        mut n: value = zeroed
+        if r.element <> 0 then
+            n = try fixed_bound(w, child(w, key, 1), 0)
+        end if
+        if n.kind == 0 then
             id = 0
         elsif n.kind <> integer then
             try report(w, 338, child(w, key, 1), key, false, false)
@@ -172,7 +229,9 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
         end if
     elsif k == syntax.k_function_type or k == syntax.k_function_declaration then
         r.kind = callable
-        try signature(w, key)
+        if not try signature(w, key) then
+            id = 0
+        end if
     elsif k == syntax.k_atom_declaration then
         r.kind = atoms
         r.owner = w.meanings[key - 1].declared

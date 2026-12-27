@@ -1,13 +1,21 @@
 import compiler/landin/syntax
 import compiler/landin/scanner
 
---  Only completed values are cached. A cycle reached while folding a
---  second initializer must be diagnosed at that initializer too.
+--  Cache the mathematical value independently of the range check at
+--  each binding. A failed operation has no value and is reported once.
+--  A back edge carries the active binding key back through the cycle.
+cycle: usize = 3
+failed: usize = 4
+--  Literal checks visit both operands. An overflow during evaluation
+--  stops the fold at its first failing conversion.
+conversion_overflow: usize = 5
+bad_literal: usize = 6
 constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsupported =
     mut r: row = w.rows[key]
     v = zeroed
+    return when r.folded == failed
     if r.folded == 1 then
-        try report(w, 305, key, 0, true, false)
+        v = positive(cycle, u128(key))
         return
     elsif r.folded > 1 then
         v.kind = r.folded - 1
@@ -25,15 +33,27 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
     fail unsupported when init == 0
     kind: usize = w.rows[id].kind
     v = try evaluate(w, init, kind)
-    if v.kind == integer then
+    if v.kind == conversion_overflow then
+        try report(w, 300, usize(v.magnitude), 0, false, false)
+        v = zeroed
+    elsif v.kind == bad_literal then
+        v = zeroed
+    elsif v.kind == integer then
         fail unsupported when kind < 6 or kind > 17
-        if not fits(v, kind, usize(w.rows[id].size) * 8) then
-            try report(w, 300, init, 0, false, false)
-            v.kind = 0
+        if w.store.items[init - 1].kind == syntax.k_call and scalar_kind(word(w, child(w, init, 1))) <> kind then
+            try report(w, 301, init, key, false, false)
+            v = zeroed
+        elsif not fits(v, kind, usize(w.rows[id].size) * 8) then
+            try report(w, 300, range_site(w, init), 0, false, false)
         end if
     end if
-    r.folded = 0
-    if v.kind <> 0 then
+    r.folded = failed
+    if v.kind == cycle then
+        try report(w, 305, key, 0, true, false)
+        if v.magnitude == u128(key) then
+            v = zeroed
+        end if
+    elsif v.kind <> 0 then
         r.folded = v.kind + 1
         r.magnitude = v.magnitude
         r.negative = v.negative
@@ -81,6 +101,19 @@ literal: (w: table, key: usize) -> (yes: bool) =
         yes = w.store.items[part - 1].kind == syntax.k_integer_literal
     end if
 end literal
+
+--  An adjacent minus belongs to the literal span. With a space or
+--  parentheses the number has its own diagnostic site.
+range_site: (w: table, key: usize) -> (site: usize) =
+    site = key
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_negation and literal(w, key) then
+        part: usize = child(w, key, 1)
+        if w.store.items[part - 1].first <> item.first + 1 then
+            site = part
+        end if
+    end if
+end range_site
 
 evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
@@ -130,21 +163,24 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         target: usize = scalar_kind(word(w, child(w, key, 1)))
         fail unsupported when target < 6 or target > 17
         operand: usize = child(w, key, 2)
+        before: usize = w.count[0]
         v = try evaluate(w, operand, target)
-        if v.kind <> 0 and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
+        if v.kind == integer and w.count[0] > before then
+            v = positive(bad_literal, 0)
+        elsif v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
             --  A literal is checked in the conversion's context. A
             --  computed value can instead fail at the conversion itself.
-            mut site: usize = key
             if literal(w, operand) then
-                site = operand
+                try report(w, 300, range_site(w, operand), 0, false, false)
+                v = positive(bad_literal, 0)
+            else
+                v = positive(conversion_overflow, u128(key))
             end if
-            try report(w, 300, site, 0, false, false)
-            v.kind = 0
         end if
         return
     elsif k == syntax.k_negation or k == syntax.k_logical_not or k == syntax.k_complement then
         v = try evaluate(w, child(w, key, 1), kind)
-        return when v.kind == 0
+        return when v.kind == 0 or v.kind >= cycle
         if k == syntax.k_logical_not then
             v = boolean(v.magnitude == 0)
         elsif k == syntax.k_complement then
@@ -162,11 +198,16 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
             return
         end if
         v = try evaluate(w, child(w, key, 1), kind)
-        return when v.kind == 0
         --  Static errors on the right are visible even when the
         --  left would settle a logical expression at run time.
         b: value = try evaluate(w, child(w, key, 2), kind)
-        if b.kind == 0 then
+        return when v.kind == cycle or v.kind == bad_literal
+        if b.kind == cycle or b.kind == bad_literal then
+            v = b
+            return
+        end if
+        return when v.kind == conversion_overflow
+        if b.kind == conversion_overflow then
             v = b
             return
         end if
@@ -175,15 +216,23 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
             --  must already fit. Ordinary intermediate sums may be wider.
             left: usize = child(w, key, 1)
             right: usize = child(w, key, 2)
-            if (not ordinary or literal(w, left)) and not fits(v, kind, bits) then
-                try report(w, 300, left, 0, false, false)
-                v = zeroed
-                return
-            elsif (not ordinary or literal(w, right)) and not fits(b, kind, bits) then
-                try report(w, 300, right, 0, false, false)
+            mut invalid: bool = false
+            if v.kind == integer and (not ordinary or literal(w, left)) and not fits(v, kind, bits) then
+                try report(w, 300, range_site(w, left), 0, false, false)
+                invalid = true
+            end if
+            if b.kind == integer and (not ordinary or literal(w, right)) and not fits(b, kind, bits) then
+                try report(w, 300, range_site(w, right), 0, false, false)
+                invalid = true
+            end if
+            if invalid and not ordinary then
                 v = zeroed
                 return
             end if
+        end if
+        if v.kind == 0 or b.kind == 0 then
+            v = zeroed
+            return
         end if
         if (k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0 then
             try report(w, 306, child(w, key, 2), 0, false, false)

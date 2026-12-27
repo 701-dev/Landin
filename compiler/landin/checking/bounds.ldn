@@ -9,7 +9,17 @@ fixed_bound: (w: table, key: usize, via: usize) -> (v: value) ! syntax.no_room |
     k: usize = item.kind
     v = zeroed
     if k == syntax.k_integer_literal then
-        v = try evaluate(w, key, 0)
+        if via == 0 then
+            v = try evaluate(w, key, 0)
+        else
+            --  A wide module value may be valid even when it cannot
+            --  supply a target byte count. Blame its use as a count.
+            v = try evaluate(w, key, 10)
+            if v.magnitude > narrow then
+                try report(w, 300, via, 0, false, false)
+                v = zeroed
+            end if
+        end if
         return
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
         id: usize = try describe(w, child(w, key, 1))
@@ -65,8 +75,12 @@ fixed_bound: (w: table, key: usize, via: usize) -> (v: value) ! syntax.no_room |
             return
         end if
         v = arithmetic(k, a, b, narrow)
-        if v.kind == 0 and via == 0 then
-            try report(w, 300, key, 0, true, false)
+        if v.kind == 0 then
+            if via == 0 then
+                try report(w, 300, key, 0, true, false)
+            else
+                try report(w, 300, via, 0, false, false)
+            end if
         end if
         return
     elsif via == 0 and (k == syntax.k_true_literal or k == syntax.k_false_literal or k == syntax.k_logical_not or (k >= syntax.k_equal_to and k <= syntax.k_logical_or)) then

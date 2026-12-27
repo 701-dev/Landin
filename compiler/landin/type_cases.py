@@ -229,3 +229,67 @@ end p
                                 ("nested", "u8", "u16(256)")):
         yield "cast-" + name, group(f"a: {kind} = {kind}({operand})")
     yield "cast-add", group("a: u16 = u16(70000) + 1")
+    for name, first, second in (
+        ("bool", "[true]u8", "[false]u8"),
+        ("div", "[1 / 0]u8", "[2 / 0]u8"),
+        ("recursive", "q", "q"),
+        ("mixed", "q", "[true]u8"),
+    ):
+        yield "fields-" + name, group(f"q: type = struct\n    a: {first}\n    b: {second}\nend q")
+    yield "fields-direct", group(prefix + "q: type = struct\n    a: [sizeof s]u8\n    b: [alignof s]u8\nend q")
+    yield "fields-count", group(prefix + "k: usize = sizeof s\nq: type = struct\n    a: [k]u8\n    b: [k]u8\nend q")
+    yield "fields-c", record("q", "c", "a: []u8, b: [true]u8")
+    yield "fields-variant", group("""
+q: type = struct
+    kind: variant
+        idle |
+        big: (a: [true]u8, b: [false]u8)
+    end kind
+end q
+""")
+    yield "inner-count", group("t: type = [1 / 0][2 / 0]u8")
+    yield "inner-name", group(prefix + "k: usize = sizeof s\nt: type = [k][k]u8")
+    yield "reuse-failure", group("k: u8 = 1 / 0\nm: u8 = k\nn: u8 = k + 1")
+    yield "reuse-range", group("k: u8 = 300\nm: u8 = k")
+    yield "reuse-forward", group("m: u8 = k\nk: u8 = 300")
+    yield "reuse-sum", group("k: u8 = 200 + 100\nm: u8 = k + 1\nn: u8 = k + 2\np: u8 = k - 100")
+    yield "reuse-cycle", group("a: usize = b + 1\nb: usize = a + 1\nc: usize = a")
+    for name, expr in (("divide", "1 / 0 + 2 / 0"), ("cast", "u8(256) + u8(257)"),
+                       ("wrap", "300 +% 301"), ("add", "300 + 301")):
+        yield "operands-" + name, group("a: u8 = " + expr)
+    yield "operands-bool", group("a: bool = (1 / 0 == 0) and (2 / 0 == 0)")
+    yield "separate-minus", group("a: u8 = -(1)\nb: i8 = i8(-(129))")
+    for name, part in (("slice", "[]u8"), ("wide", "u128"), ("array", "[4]u8"),
+                       ("variadic", "u32, ..."), ("pointer", "ptr u8")):
+        yield "callback-" + name, group(f"cb: type = extern(c) (v: {part}) -> (r: i32)")
+    yield "callback-plain", group(prefix + "cb: type = extern(c) (v: s) -> (r: i32)")
+    yield "callback-distinct", group("m: type = distinct [4]u8\ncb: type = extern(c) (v: m) -> (r: i32)")
+    yield "callback-errors", group("bad: atom\ncb: type = extern(c) (v: u32) -> (r: i32) ! bad")
+    yield "callback-field", group("""
+bad: atom
+s: type = layout(c) struct
+    b: extern(c) (v: u32) -> (r: i32) ! bad
+end s
+""")
+    yield "callback-tail", group("""
+cb: type = extern(c) (v: u32, ...) -> (r: i32)
+s: type = layout(c) struct
+    b: cb
+end s
+""")
+    yield "callback-result", group("cb: type = extern(c) () -> (r: []u8)")
+    yield "callback-results", group("cb: type = extern(c) () -> (a: u8, b: i32)")
+    yield "callback-convention", group("cb: type = extern(c) (inout v: u32) -> none")
+    yield "callback-record", group("""
+s: type = layout(c) struct
+    x: u32
+end s
+cb: type = extern(c) (v: s) -> (r: s)
+""")
+    yield "array-referent", group("d: type = distinct ptr [4]u8")
+    yield "array-signature", group(prefix + "cb: type = (x: [4]u16, y: ptr [2]s) -> (r: [3]s)")
+    yield "fold-conversions", group("a: u8 = u8(255 + 1) + u8(255 + 2)")
+    yield "literal-before-fold", group("a: u8 = u8(255 + 1) + u8(256)")
+    yield "conversion-binding", group("a: u8 = u16(255)")
+    yield "distinct-bound", group("d: type = distinct usize\nk: d = d(3)\nt: type = [k]u8")
+    yield "wide-bound", group("k: u128 = 4\nt: type = [k]u8\nn: usize = sizeof t")
