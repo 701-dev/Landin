@@ -5155,7 +5155,7 @@ whole phase, settling `SR-4491`.
 
 ### R37.13 — Parsing and recovery
 
-Status: planned
+Status: active
 Depends on: R37.18
 
 Complete the parser with the full recovery and repair rules. Keep
