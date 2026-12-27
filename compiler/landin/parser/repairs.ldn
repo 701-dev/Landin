@@ -466,19 +466,6 @@ above_stop: (text: []u8, first: usize) -> (stop: usize) =
     end if
 end above_stop
 
-token_from: (seq: []scanner.token, first: usize) -> (i: usize) =
-    i = 0
-    mut high: usize = lenof seq - 1
-    while i < high do
-        mid: usize = i + (high - i) / 2
-        if seq[mid].first < first then
-            i = mid + 1
-        else
-            high = mid
-        end if
-    end while
-end token_from
-
 unfinished: (text: []u8, seq: []scanner.token, first: usize, body: usize) -> (yes: bool) =
     yes = false
     mut i: usize = first

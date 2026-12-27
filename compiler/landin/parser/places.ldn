@@ -71,7 +71,22 @@ selectors: (p: header_state, root: usize) -> (id: usize) ! syntax.no_room | synt
             end if
             step(p)
             try push_id(p, id)
+            before: usize = p.c[0].reports
             try push_id(p, try delimited(p))
+            --  Unclosed constructs are reported after the surrounding
+            --  production has diagnosed a missing delimiter.
+            if peek(p, 0) == scanner.end_of_input and p.c[0].reports == before + 1 and p.issues[before].code == 104 then
+                pending: report = p.issues[before]
+                mut c: cursor = p.c[0]
+                c.reports = before
+                p.c[0] = c
+                try complain(p, 103, gap(p), at)
+                fail syntax.no_room when p.c[0].reports >= lenof p.issues
+                c = p.c[0]
+                p.issues[c.reports] = pending
+                c.reports = c.reports + 1
+                p.c[0] = c
+            end if
             if peek(p, 0) == scanner.dot_dot or peek(p, 0) == scanner.dot_dot_less then
                 item.kind = syntax.k_inclusive_slice
                 if take(p, scanner.dot_dot_less) then

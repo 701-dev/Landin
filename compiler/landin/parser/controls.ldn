@@ -20,6 +20,24 @@ close_control: (p: header_state, opened: scanner.token, word: usize, label: usiz
             return
         end if
     end if
+    if peek(p, 0) == scanner.kw_end and peek(p, 1) == scanner.end_of_input and (word == scanner.kw_if or word == scanner.kw_match) then
+        if word == scanner.kw_match then
+            try complain(p, 100, current(p), opened)
+            return
+        end if
+        --  A bare end can be a misspelt closer only on the line
+        --  that opened the branch or at its indentation or less.
+        index: usize = p.c[0].index
+        mut i: usize = index
+        while i > 0 and p.facts[i].starts == 0 do
+            dec i
+        end while
+        at: usize = token_from(p.seq, opened.first)
+        if opened.kind == scanner.kw_fixed or (i == index and p.facts[index].indent > p.facts[at].indent) or (i <> index and at < i) then
+            try complain(p, 104, gap(p), opened)
+            return
+        end if
+    end if
     if peek(p, 0) == scanner.kw_end and not outer_end(p) and peek(p, 1) <> scanner.kw_if and peek(p, 1) <> scanner.kw_match then
         mut wrong: scanner.token = current(p)
         step(p)

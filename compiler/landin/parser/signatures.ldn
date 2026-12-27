@@ -190,7 +190,7 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
     if allow_static and item.kind == syntax.k_parameter and item.convention == 0 and item.escapes == 0 and target == 0 and take(p, scanner.kw_type) then
         item.kind = syntax.k_type_formal
         try push_id(p, try constraint(p))
-    elsif not typed and kind == syntax.k_field then
+    elsif not typed and kind == syntax.k_field and long_field then
         try push_id(p, 0)
     else
         if kind == syntax.k_parameter and (peek(p, 0) == scanner.kw_inout or peek(p, 0) == scanner.kw_sink) then

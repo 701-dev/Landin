@@ -220,6 +220,10 @@ match_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | 
         p.stack[arm + 1] = try finish_node(p, body, at, header_node(syntax.k_block, at))
         try push_id(p, try finish_node(p, arm, at, header_node(syntax.k_match_arm, at)))
     end while
+    if p.top[0] == first and peek(p, 0) == scanner.end_of_input and p.c[0].reports == p.prior[0] then
+        try complain(p, 100, opened, opened)
+        p.prior[0] = p.c[0].reports
+    end if
     try close_control(p, opened, scanner.kw_match, 0)
     if p.top[0] == first then
         try complain(p, 100, opened, opened)

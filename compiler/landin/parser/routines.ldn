@@ -274,7 +274,11 @@ fixed_selection: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inva
             end if
             fail syntax.invalid_tree when before == p.c[0].index and p.c[0].refused == 0
         end while
-        try push_id(p, try finish_node(p, arm, at, header_node(syntax.k_fixed_arm, at)))
+        mut begin_at: scanner.token = at
+        if at.kind == scanner.end_of_input then
+            begin_at.first = after_previous(p.seq, p.c[0])
+        end if
+        try push_id(p, try finish_node(p, arm, begin_at, header_node(syntax.k_fixed_arm, at)))
         if at.kind == scanner.kw_else or (peek(p, 0) <> scanner.kw_elsif and peek(p, 0) <> scanner.kw_else) then
             break
         end if

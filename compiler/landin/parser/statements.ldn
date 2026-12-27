@@ -22,7 +22,11 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
     start: scanner.token = current(p)
     k: usize = peek(p, 0)
     mut item: syntax.node = header_node(syntax.k_error_statement, start)
-    if k == scanner.kw_if or k == scanner.kw_match or k == scanner.kw_begin or k == scanner.kw_unchecked or loop_head(p, 0) then
+    if k == scanner.end_of_input then
+        try complain(p, 102, gap(p), body_owner(p))
+        id = try emit_leaf(p, syntax.k_error_statement, start)
+        return
+    elsif k == scanner.kw_if or k == scanner.kw_match or k == scanner.kw_begin or k == scanner.kw_unchecked or loop_head(p, 0) then
         id = try control_form(p, false, false)
         return
     elsif k == scanner.kw_break or k == scanner.kw_continue then
@@ -112,8 +116,21 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
         return
     elsif try arena_block(p) then
         try complain(p, 10, start, start)
-        step(p)
-        skip_line(p)
+        label: usize = p.seq[p.c[0].index + 1].name
+        mut i: usize = p.c[0].index + 3
+        while i + 1 < lenof p.seq and (p.c[0].fence == 0 or i < p.c[0].fence) do
+            if p.seq[i].kind == scanner.kw_end and p.seq[i + 1].kind == scanner.identifier and p.seq[i + 1].name == label then
+                break
+            end if
+            inc i
+        end while
+        if i + 1 < lenof p.seq and (p.c[0].fence == 0 or i < p.c[0].fence) then
+            while p.c[0].index < i + 2 do
+                step(p)
+            end while
+        else
+            try resync_statement(p)
+        end if
     elsif k == scanner.identifier then
         tail: usize = after_place(p)
         if tail == scanner.equal or tail == scanner.compound_assign then

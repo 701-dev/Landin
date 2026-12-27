@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+import re
 import resource
 import subprocess
 import sys
@@ -588,6 +589,35 @@ def recovery():
     return [(f"repair-{i}".encode(), text) for i, text in enumerate(cases)]
 
 
+def truncations():
+    # Keep whitespace runs as cuts in their own right. In particular
+    # a missing operand before trailing blanks stands at the operator.
+    pieces = re.compile(rb"\s+|[A-Za-z_][A-Za-z_0-9]*|\d+|.", re.S)
+    for name in ("r440-origin-forwarding-positions/program.ldn",
+                 "variant-whole-copy/program.ldn",
+                 "struct-array-field-local-storage/program.ldn",
+                 "r430-inactive-tools/main.ldn",
+                 "fixed-conditional-selects-declarations/main.ldn",
+                 "token-separation/program.ldn"):
+        text = (FIXTURES / "positive" / name).read_bytes()
+        for match in pieces.finditer(text):
+            if match.end() < len(text):
+                yield f"{name}@{match.end()}".encode(), text[:match.end()]
+
+
+def damaged_declarations():
+    cases = [
+        b"f: () -> none =\n    x = ",
+        b"f: () -> none =\n    x = \n",
+        b"extern(c) :FOO () -> none\nok: atom",
+        b"extern(c) FOO () -> none\nok: atom",
+        b"f: () -> none =\n    mut words [2]u32\nend f\n",
+        b"f: () -> none =\n    arena a do\n        x = 1\n    ] a\n    keep()\nend f\nok: atom",
+        b"f: () -> none =\n    if x then return\n    end",
+    ]
+    return [(f"damaged-{i}".encode(), text) for i, text in enumerate(cases)]
+
+
 def modules_in_batches(files):
     group = []
     used = 0
@@ -696,7 +726,9 @@ def compare(refine, reference, output):
     covered = {name for name, _ in required}
     extra = [(str(path).encode(), path.read_bytes())
              for path in sorted(FIXTURES.rglob("*.ldn")) if str(path).encode() not in covered]
-    for label, files in [("recovery", recovery()), ("corpus", required), ("remaining", extra)]:
+    for label, files in [("recovery", recovery()), ("damaged", damaged_declarations()),
+                         ("truncations", list(truncations())), ("corpus", required),
+                         ("remaining", extra)]:
         digest_tree = hashlib.sha256()
         length_tree = 0
         for i, group in enumerate(modules_in_batches(files)):
@@ -707,7 +739,7 @@ def compare(refine, reference, output):
             if expected.count(b" PROGRAM [") != len(group) or expected.count(b"\nD ") != len(group):
                 raise ValueError(f"incomplete {name} reference")
             for tag, command in programs.items():
-                if label == "remaining" and tag.endswith("-python"):
+                if label in ("remaining", "truncations") and tag.endswith("-python"):
                     continue
                 path = output / f"{name}.{tag}"
                 if run(command, path, data) != expected:

@@ -107,8 +107,10 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
                 issue.related = p.seq[c.index - 2].first
                 issue.until = p.seq[c.index - 2].limit
             else
-                issue.first = at.first
-                issue.limit = at.limit
+                --  A missing operand at EOF belongs immediately
+                --  after the operator, before any trailing trivia.
+                issue.first = after_previous(p.seq, c)
+                issue.limit = issue.first
             end if
         end if
     end if
