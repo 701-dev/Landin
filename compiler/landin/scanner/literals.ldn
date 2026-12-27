@@ -1,0 +1,216 @@
+import core/text/scanning
+
+blank: (b: u8) -> (yes: bool) =
+    yes = b == 32 or b == 9
+end blank
+
+newline: (b: u8) -> (yes: bool) =
+    yes = b == 10 or b == 13
+end newline
+
+--  One observation per comment or literal, even if it is ill formed.
+bidi: (data: []u8, first: usize, limit: usize, faults: []mut fault, n: usize) -> (after: usize) ! exhausted =
+    after = n
+    mut i: usize = first
+    while i + 1 < limit do
+        if data[i] == 216 and data[i + 1] == 156 then
+            after = try note(faults, n, bidirectional_control, i, i + 2, 0, 0, 0)
+            return
+        elsif data[i] == 226 and i + 2 < limit then
+            b: u8 = data[i + 1]
+            c: u8 = data[i + 2]
+            if (b == 128 and ((c >= 142 and c <= 143) or (c >= 170 and c <= 174))) or (b == 129 and c >= 166 and c <= 169) then
+                after = try note(faults, n, bidirectional_control, i, i + 3, 0, 0, 0)
+                return
+            end if
+        end if
+        inc i
+    end while
+end bidi
+
+quote_end: (data: []u8, first: usize) -> (limit: usize) =
+    limit = first
+    while limit < lenof data and data[limit] == 34 do
+        inc limit
+    end while
+end quote_end
+
+quotation: type = struct
+    kind: usize
+    limit: usize
+    width: usize
+    closed: bool
+end quotation
+
+--  Skip complete quote runs in raw content. A longer closing run
+--  leaves the surplus for the following token.
+quoted: (data: []u8, first: usize) -> (item: quotation) =
+    mut kind: usize = character_literal
+    mut width: usize = 1
+    if data[first] == 34 then
+        kind = text_literal
+        run: usize = quote_end(data, first) - first
+        if run >= 3 then
+            kind = raw_literal
+            width = run
+        end if
+    end if
+    mut i: usize = first + width
+    while i < lenof data do
+        if data[i] == data[first] then
+            if kind <> raw_literal then
+                item = (kind: kind, limit: i + 1, width: width, closed: true)
+                return
+            end if
+            stop: usize = quote_end(data, i)
+            if stop - i >= width then
+                item = (kind: kind, limit: i + width, width: width, closed: true)
+                return
+            end if
+            i = stop
+        elsif kind == raw_literal then
+            inc i
+        elsif newline(data[i]) then
+            break
+        else
+            if data[i] == 92 and i + 1 < lenof data and not newline(data[i + 1]) then
+                inc i
+            end if
+            inc i
+        end if
+    end while
+    item = (kind: kind, limit: i, width: width, closed: false)
+end quoted
+
+--  Validation only. Preserve the exact offending range for the renderer.
+unit: type = struct
+    limit: usize
+    valid: bool
+end unit
+
+read_unit: (data: []u8, i: usize, character: bool) -> (result: unit) =
+    end_at: usize = lenof data
+    if data[i] <> 92 then
+        n: usize = scanning.width(data, i)
+        if n == 0 then
+            result = (limit: i + 1, valid: false)
+        else
+            result = (limit: i + n, valid: true)
+        end if
+        return
+    end if
+    if i + 1 == end_at then
+        result = (limit: end_at, valid: false)
+        return
+    end if
+    b: u8 = data[i + 1]
+    if b == 120 then
+        if end_at - i < 4 then
+            result = (limit: end_at, valid: false)
+        else
+            ok: bool = not character and hex_value(data[i + 2]) < 16 and hex_value(data[i + 3]) < 16
+            result = (limit: i + 4, valid: ok)
+        end if
+    elsif b == 117 then
+        mut p: usize = i + 2
+        if p == end_at then
+            result = (limit: end_at, valid: false)
+            return
+        elsif data[p] <> 123 then
+            result = (limit: p + 1, valid: false)
+            return
+        end if
+        inc p
+        mut value: usize = 0
+        while p < end_at and data[p] <> 125 do
+            d: usize = hex_value(data[p])
+            if d == 16 or value > (1114111 - d) / 16 then
+                result = (limit: p + 1, valid: false)
+                return
+            end if
+            value = value * 16 + d
+            inc p
+        end while
+        if p == end_at then
+            result = (limit: p, valid: false)
+        else
+            scalar: bool = p > i + 3 and (value < 55296 or value > 57343)
+            result = (limit: p + 1, valid: scalar)
+        end if
+    else
+        simple: bool = b == 110 or b == 114 or b == 116 or b == 101 or b == 92 or b == 34 or b == 39
+        result = (limit: i + 2, valid: simple)
+    end if
+end read_unit
+
+raw_fault: (data: []u8, first: usize, faults: []mut fault, n: usize) -> (after: usize) ! exhausted =
+    limit: usize = lenof data
+    mut line: usize = limit
+    while line > first and not newline(data[line - 1]) do
+        dec line
+    end while
+    mut indent: usize = limit - line
+    mut j: usize = line
+    while j < limit do
+        if not blank(data[j]) then
+            indent = 0
+        end if
+        inc j
+    end while
+    mut i: usize = first
+    after = n
+    while i < limit do
+        if indent > 0 and i > first and newline(data[i - 1]) then
+            mut p: usize = i
+            while p < limit and blank(data[p]) do
+                inc p
+            end while
+            if p < limit and not newline(data[p]) and not ahead(data, i, data[line..<limit]) then
+                after = try note(faults, n, malformed_raw_literal_run, i, i + indent, 0, 0, 0)
+                return
+            end if
+            i = p
+            return when i == limit
+        end if
+        step: usize = scanning.width(data, i)
+        if step == 0 then
+            after = try note(faults, n, malformed_raw_literal_run, i, i + 1, 0, 0, 0)
+            return
+        end if
+        i = i + step
+    end while
+end raw_fault
+
+validate: (data: []u8, first: usize, q: quotation, faults: []mut fault, n: usize) -> (after: usize) ! exhausted =
+    after = try bidi(data, first, q.limit, faults, n)
+    if not q.closed then
+        after = try note(faults, after, unterminated_literal, first, q.limit, first, first + 1, q.kind)
+        return
+    end if
+    limit: usize = q.limit - q.width
+    mut i: usize = first + q.width
+    character: bool = q.kind == character_literal
+    mut bad: usize = malformed_text_literal_run
+    if q.kind == raw_literal then
+        after = try raw_fault(data[0..<limit], i, faults, after)
+        return
+    elsif character then
+        bad = malformed_character_literal_run
+        if i == limit then
+            after = try note(faults, after, bad, first, q.limit, 0, 0, 0)
+            return
+        end if
+    end if
+    while i < limit do
+        part: unit = read_unit(data[0..<limit], i, character)
+        if not part.valid then
+            after = try note(faults, after, bad, i, part.limit, 0, 0, 0)
+            return
+        end if
+        i = part.limit
+        if character and i < limit then
+            after = try note(faults, after, bad, i, limit, 0, 0, 0)
+            return
+        end if
+    end while
+end validate

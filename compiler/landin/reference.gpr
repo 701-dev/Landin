@@ -1,7 +1,8 @@
 with "../ada/landin_common.gpr";
 
 project Reference is
-   for Source_Dirs use (".", "../ada/src/base", "../ada/src/source");
+   for Source_Dirs use (".", "../ada/src/base", "../ada/src/source",
+                        "../ada/src/syntax");
    for Main use ("reference.adb");
    for Object_Dir use external ("REFERENCE_OUTPUT");
    package Compiler renames Landin_Common.Compiler;

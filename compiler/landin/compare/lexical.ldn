@@ -1,0 +1,126 @@
+import compiler/landin/sources
+import compiler/landin/scanner
+import core/text/scanning
+import core/text/locations
+
+coordinates: (item: sources.snapshot, first: usize, limit: usize) -> none ! locations.outside =
+    a: locations.location = try sources.position(item, first)
+    b: locations.location = try sources.position(item, limit)
+    number(first)
+    number(limit)
+    number(a.line)
+    number(a.column)
+    number(b.line)
+    number(b.column)
+end coordinates
+
+show_name: (names: scanning.table, id: usize) -> none ! scanning.absent =
+    number(id)
+    word: []u8 = try scanning.spelling(names, id)
+    dump(word)
+end show_name
+
+lexical: (item: sources.snapshot, names: scanning.table) -> none ! scanning.absent | scanning.full | scanner.exhausted | locations.outside =
+    mut tokens: [16384]scanner.token = zeroed
+    mut spaces: [32769]scanner.space = zeroed
+    mut faults: [16384]scanner.fault = zeroed
+    stream: scanner.stream = try scanner.scan(item, names, tokens, spaces, faults)
+    number(stream.source)
+    number(stream.tokens)
+    number(stream.spaces)
+    number(stream.faults)
+    number(scanning.count(names))
+    _ = putchar(10)
+    mut i: usize = 0
+    while i < stream.tokens do
+        t: scanner.token = tokens[i]
+        _ = putchar(84)
+        number(t.kind)
+        try coordinates(item, t.first, t.limit)
+        if t.kind == scanner.identifier then
+            try show_name(names, t.name)
+        elsif t.kind == scanner.integer_literal then
+            number(t.base)
+            try coordinates(item, t.digits, t.limit)
+        elsif t.kind == scanner.compound_assign or t.kind == scanner.equal then
+            number(t.assignment)
+        end if
+        _ = putchar(10)
+        inc i
+    end while
+    i = 0
+    while i < stream.spaces do
+        s: scanner.space = spaces[i]
+        _ = putchar(83)
+        number(s.kind)
+        try coordinates(item, s.first, s.limit)
+        _ = putchar(10)
+        inc i
+    end while
+    i = 0
+    while i < stream.faults do
+        f: scanner.fault = faults[i]
+        _ = putchar(70)
+        number(f.kind)
+        try coordinates(item, f.first, f.limit)
+        if f.kind == scanner.capitalised_identifier then
+            try show_name(names, f.detail)
+        elsif f.kind == scanner.malformed_integer_run or f.kind == scanner.unknown_byte_run then
+            number(f.detail)
+        elsif f.kind == scanner.malformed_float_literal_run then
+            if f.secondary > 0 then
+                number(1)
+                try coordinates(item, f.secondary, f.until)
+            else
+                number(0)
+            end if
+        elsif f.kind == scanner.unterminated_literal or f.kind == scanner.unterminated_block_comment then
+            try coordinates(item, f.secondary, f.until)
+            if f.kind == scanner.unterminated_literal then
+                number(f.detail)
+            end if
+        end if
+        _ = putchar(10)
+        inc i
+    end while
+end lexical
+
+name_table: (slots: []mut scanning.entry, data: []mut u8, index: []mut usize) -> (names: scanning.table from slots, data, index) =
+    names = (slots: slots, data: data, index: index)
+end name_table
+
+attempt: (item: sources.snapshot, names: scanning.table, tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []mut scanner.fault) -> (n: usize) ! scanning.full | scanner.exhausted =
+    stream: scanner.stream = try scanner.scan(item, names, tokens, spaces, faults)
+    n = stream.tokens
+end attempt
+
+--  Exhaust each output independently. The spelling interned before
+--  failure must still be the only one after a successful retry.
+retry: () -> (ok: i32) ! locations.exhausted | locations.outside | scanning.full | scanner.exhausted =
+    ok = 0
+    mut records: [1]sources.record = zeroed
+    mut bytes: [6]u8 = zeroed
+    mut lines: [1]usize = zeroed
+    id: usize = try sources.add(records, bytes, lines, 0, "x", "A A A")
+    item: sources.snapshot = try sources.get(records, bytes, lines, id, id)
+    mut entries: [1]scanning.entry = zeroed
+    mut data: [1]u8 = zeroed
+    mut heads: [2]usize = zeroed
+    names: scanning.table = name_table(entries, data, heads)
+    mut tokens: [4]scanner.token = zeroed
+    mut spaces: [2]scanner.space = zeroed
+    mut faults: [3]scanner.fault = zeroed
+    mut short_tokens: [3]scanner.token = zeroed
+    mut short_spaces: [1]scanner.space = zeroed
+    mut short_faults: [2]scanner.fault = zeroed
+    a: usize = attempt(item, names, short_tokens, spaces, faults) else 0
+    return when a <> 0 or scanning.count(names) <> 1
+    b: usize = attempt(item, names, tokens, short_spaces, faults) else 0
+    c: usize = attempt(item, names, tokens, spaces, short_faults) else 0
+    return when b <> 0 or c <> 0
+    total: usize = try attempt(item, names, tokens, spaces, faults)
+    return when total <> 4 or tokens[3].kind <> scanner.end_of_input or tokens[3].first <> 5
+    return when scanning.count(names) <> 1 or tokens[2].name <> 1 or faults[2].detail <> 1
+    return when spaces[1].first <> 3 or spaces[1].limit <> 4
+    ok = 1
+end retry

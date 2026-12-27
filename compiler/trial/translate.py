@@ -1,6 +1,7 @@
 """One-shot source translation of the trusted trial, not a sandbox."""
 import ast
 import re
+import symtable
 import sys
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from collections import namedtuple
 from types import SimpleNamespace
 from array import array
 import sys
+
+copy_bytes = bytes
 
 class Failure(Exception):
     pass
@@ -65,6 +68,26 @@ class Arena:
 """
 
 
+# Global definitions may shadow imports, callees or builtins used inside
+# runtime functions. Include global references in nested scopes as well.
+def runtime_names(scope):
+    names = {s.get_name() for s in scope.get_symbols() if s.is_global()}
+    for child in scope.get_children():
+        names.update(runtime_names(child))
+    return names
+
+
+RESERVED = runtime_names(symtable.symtable(RUNTIME + PROBE, '<runtime>', 'exec'))
+
+
+def local(name):
+    # Helpers emitted directly in function bodies must remain callable.
+    # Local byte views may use 'bytes'. Array copies call copy_bytes.
+    if name in RESERVED - {'bytes'}:
+        raise ValueError(f'reserved bootstrap local {name}')
+    return name
+
+
 def expression(text):
     # All divisions here have nonnegative operands. Slice endpoints are
     # checked explicitly because Python would silently truncate a slice.
@@ -96,7 +119,8 @@ def expression(text):
                                  ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.FloorDiv,
                                  ast.BoolOp, ast.Or, ast.And, ast.Compare, ast.Eq,
                                  ast.NotEq, ast.Lt, ast.Gt, ast.LtE, ast.GtE,
-                                 ast.UnaryOp, ast.USub, ast.Subscript, ast.Call, ast.Attribute, ast.List)):
+                                 ast.UnaryOp, ast.USub, ast.Not, ast.Mod, ast.Subscript,
+                                 ast.Call, ast.Attribute, ast.List)):
             raise ValueError('expression')
     return ast.unparse(node)
 
@@ -107,7 +131,7 @@ def translate(root, arch):
     seen = set()
     output = [RUNTIME]
     numeric_records = set()
-    symbols = set()
+    symbols = RESERVED.copy()
 
     # Each module publishes qualified names, but routine bodies still
     # share one Python global scope. Refuse collisions in this subset.
@@ -195,8 +219,10 @@ def translate(root, arch):
                         r'\((\w+): ((?:\[\])?[\w.]+)(?: from \w+(?:, \w+)*)?\))(?: ! [\w. |]+)? =', s):
                     name, args, result, kind = m.groups()
                     declare(name)
+                    if result:
+                        local(result)
                     types = {result: kind}
-                    params = [x.split(':')[0] for x in args.split(', ') if x]
+                    params = [local(x.split(':')[0]) for x in args.split(', ') if x]
                     emit(f"def {name}({', '.join(params)}):")
                     blocks.append(name)
                 elif s.startswith(('if ', 'elsif ', 'while ')):
@@ -215,19 +241,29 @@ def translate(root, arch):
                     prefix = 'if ' + expression(condition) + ': ' if condition else ''
                     emit(prefix + ('return ' + (result or 'None') if what == 'return'
                                    else f'raise Failure({what[5:]!r})'))
+                elif s == 'break':
+                    if 'while' not in blocks:
+                        raise ValueError('break outside loop')
+                    emit('break')
                 elif s.startswith(('inc ', 'dec ')):
                     emit(s[4:] + (' += 1' if s.startswith('inc') else ' -= 1'))
                 elif s.endswith(' else begin'):
                     lhs, rhs = s[:-11].split(' := ')
+                    local(lhs)
                     emit(f'try: {lhs} = {expression(rhs)}')
                     emit('except Failure:')
                     blocks.append('handler')
                 elif m := re.fullmatch(r'(\w+) := arena\.over_unchecked\(\w+, addr (\w+)\[0\], (\d+)\)', s):
                     lhs, data, size = m.groups()
+                    local(lhs)
                     emit(f'{lhs} = Arena({data}, {size})')
                 elif ' = ' in s:
                     lhs, rhs = s.removeprefix('mut ').split(' = ', 1)
                     lhs, _, kind = lhs.partition(': ')
+                    if not blocks:
+                        declare(lhs)
+                    elif kind:
+                        local(lhs)
                     if kind:
                         types[lhs] = kind
                     kind = types.get(lhs)
@@ -246,7 +282,7 @@ def translate(root, arch):
                         tag = 'B' if element == 'u8' else 'Q'
                         emit(f"{lhs} = memoryview(array('{tag}', [0]) * {count})")
                     elif kind and re.fullmatch(r'\[\d+\]u8', kind):
-                        emit(f'{lhs} = bytes({expression(rhs)})')
+                        emit(f'{lhs} = copy_bytes({expression(rhs)})')
                     elif rhs.startswith('(') and ': ' in rhs:
                         fields = [f'{key}={expression(value)}'
                                   for field in rhs[1:-1].split(', ')

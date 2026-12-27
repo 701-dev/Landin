@@ -1,6 +1,8 @@
 --  Private differential test. Input is a batch count then pairs of
 --  length-prefixed byte strings. All lengths are big-endian u16.
 import compiler/landin/sources
+import compiler/landin/scanner
+import core/text/scanning
 import core/text/locations
 
 extern(c) getchar: () -> (value: i32)
@@ -71,7 +73,7 @@ show: (item: sources.snapshot) -> none ! locations.outside =
     _ = putchar(10)
 end show
 
-batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted =
+batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted | scanner.exhausted | scanning.absent | scanning.full =
     mut slots: [257]sources.record = zeroed
     mut data: [131072]u8 = zeroed
     mut lines: [131072]usize = zeroed
@@ -86,10 +88,20 @@ batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted
     end while
     fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
+    mut entries: [32768]scanning.entry = zeroed
+    mut spellings: [131072]u8 = zeroed
+    mut heads: [16385]usize = zeroed
+    mut names: scanning.table = name_table(entries, spellings, heads[0..<257])
     mut id: usize = 1
     while id <= used do
         item: sources.snapshot = try sources.get(slots, data, lines, used, id)
         try show(item)
+        if id == 2 then
+            earlier: usize = scanning.count(names)
+            names = name_table(entries, spellings, heads)
+            try scanning.reindex(names, earlier)
+        end if
+        try lexical(item, names)
         inc id
     end while
     result = 0
@@ -99,5 +111,7 @@ public main: () -> (code: i32) =
     code = 3
     ok: i32 = controls() else 0
     return when ok <> 1
+    scanned: i32 = retry() else 0
+    return when scanned <> 1
     code = batch() else 2
 end main

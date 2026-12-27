@@ -1558,6 +1558,30 @@ The example checks every byte offset through EOF in three inputs,
 including invalid UTF-8 and consecutive line endings. It also tests
 what happens when the workspace is too small.
 
+## core/text/scanning
+
+Use `scanning.width(source, offset)` on untrusted bytes. A zero result
+means the offset is out of range or no UTF-8 scalar starts there. A
+scanner can report the byte, advance one and keep looking for delimiters.
+
+To give equal byte strings the same id, lend `scanning.table` a slice of
+`scanning.entry` slots, byte storage and a zeroed index of at least two
+words. Each new spelling consumes one slot and its own length in bytes.
+The index needs one count word and one word per bucket. Use roughly as
+many buckets as distinct spellings to keep chains short.
+
+`scanning.intern` copies each new spelling and numbers it from one in
+arrival order. If it reports `scanning.full`, earlier ids still work.
+Release borrowed spellings before moving storage. Copy the populated
+slots and bytes to larger buffers and call `scanning.reindex` with the
+old count to rebuild the index. Read ids from one through
+`scanning.count` with `scanning.spelling` to reproduce insertion order.
+
+[Executable example](../compiler/tests/fixtures/runtime/core-text-scanning/main.ldn)
+
+The example forces two spellings into one bucket, fills the byte
+storage and recovers both ids after rebuilding a larger index.
+
 ## core/args
 
 A program's command line read against a table the program declares, as

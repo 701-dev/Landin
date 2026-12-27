@@ -1,0 +1,147 @@
+digit: (b: u8) -> (yes: bool) =
+    yes = b >= 48 and b <= 57
+end digit
+
+upper: (b: u8) -> (yes: bool) =
+    yes = b >= 65 and b <= 90
+end upper
+
+word_byte: (b: u8) -> (yes: bool) =
+    yes = digit(b) or upper(b) or b == 95 or (b >= 97 and b <= 122)
+end word_byte
+
+word_end: (data: []u8, first: usize) -> (limit: usize) =
+    limit = first
+    while limit < lenof data and word_byte(data[limit]) do
+        inc limit
+    end while
+end word_end
+
+--  Sixteen is the non-digit sentinel, also used in escapes.
+hex_value: (b: u8) -> (value: usize) =
+    if digit(b) then
+        value = usize(b) - 48
+    elsif b >= 65 and b <= 70 then
+        value = usize(b) - 55
+    elsif b >= 97 and b <= 102 then
+        value = usize(b) - 87
+    else
+        value = 16
+    end if
+end hex_value
+
+run_end: (data: []u8, first: usize, base: usize) -> (limit: usize) =
+    limit = first
+    while limit < lenof data do
+        b: u8 = data[limit]
+        return when b <> 95 and not digit(b) and (base <> hexadecimal or hex_value(b) == 16)
+        inc limit
+    end while
+end run_end
+
+--  Adjacent interior separators are legal. Neither endpoint may be one.
+good_run: (data: []u8, first: usize, limit: usize, base: usize) -> (yes: bool) =
+    yes = false
+    return when first == limit or data[first] == 95 or data[limit - 1] == 95
+    mut radix: usize = 10
+    if base == hexadecimal then
+        radix = 16
+    elsif base == binary then
+        radix = 2
+    elsif base == octal then
+        radix = 8
+    end if
+    mut i: usize = first
+    while i < limit do
+        return when data[i] <> 95 and hex_value(data[i]) >= radix
+        inc i
+    end while
+    yes = true
+end good_run
+
+exponent: (data: []u8, i: usize, base: usize) -> (yes: bool) =
+    yes = false
+    return when i >= lenof data
+    if base == hexadecimal then
+        yes = data[i] == 112 or data[i] == 80
+    else
+        yes = data[i] == 101 or data[i] == 69
+    end if
+end exponent
+
+after_sign: (data: []u8, marker: usize) -> (first: usize) =
+    first = marker + 1
+    if first < lenof data and (data[first] == 43 or data[first] == 45) then
+        inc first
+    end if
+end after_sign
+
+--  The point is always after a nonempty prefix. Zero means no fix.
+numeric: type = struct
+    kind: usize
+    limit: usize
+    base: usize
+    digits: usize
+    point: usize
+end numeric
+
+numeral: (data: []u8, first: usize) -> (result: numeric) =
+    mut base: usize = decimal
+    if data[first] == 48 and first + 1 < lenof data then
+        prefix: u8 = data[first + 1]
+        if prefix == 120 then
+            base = hexadecimal
+        elsif prefix == 98 then
+            base = binary
+        elsif prefix == 111 then
+            base = octal
+        end if
+    end if
+    mut start: usize = first
+    if base <> decimal then
+        start = first + 2
+    end if
+    whole: usize = run_end(data, start, base)
+    valid: bool = good_run(data, start, whole, base)
+    if base == decimal or base == hexadecimal then
+        if whole + 1 < lenof data and data[whole] == 46 and (digit(data[whole + 1]) or (base == hexadecimal and hex_value(data[whole + 1]) < 16)) then
+            fraction: usize = whole + 1
+            mut i: usize = run_end(data, fraction, base)
+            mut good: bool = valid and good_run(data, fraction, i, base)
+            if exponent(data, i, base) then
+                power: usize = after_sign(data, i)
+                i = run_end(data, power, decimal)
+                good = good and good_run(data, power, i, decimal)
+            elsif base == hexadecimal then
+                good = false
+            end if
+            end_at: usize = word_end(data, i)
+            mut kind: usize = malformed_float
+            if good and end_at == i then
+                kind = float_literal
+                if base == hexadecimal then
+                    kind = hex_float_literal
+                end if
+            end if
+            result = (kind: kind, limit: end_at, base: decimal, digits: 0, point: 0)
+            return
+        elsif whole > start and exponent(data, whole, base) then
+            power: usize = after_sign(data, whole)
+            if power < lenof data and digit(data[power]) then
+                mut point: usize = 0
+                if valid then
+                    point = whole
+                end if
+                stop: usize = word_end(data, power)
+                result = (kind: malformed_float, limit: stop, base: decimal, digits: 0, point: point)
+                return
+            end if
+        end if
+    end if
+    limit: usize = word_end(data, whole)
+    if valid and limit == whole then
+        result = (kind: integer_literal, limit: limit, base: base, digits: start, point: 0)
+    else
+        result = (kind: malformed_integer, limit: limit, base: decimal, digits: 0, point: 0)
+    end if
+end numeral
