@@ -1,0 +1,196 @@
+import compiler/landin/modules
+import compiler/landin/parser
+import compiler/landin/resolution
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/locations
+import core/text/scanning
+
+show_project: (r: modules.request, data: resolution.table, used: resolution.counts) -> none ! syntax.invalid_tree | scanning.absent =
+    g: modules.graph = r.g
+    n: modules.counts = g.used[0]
+    number(n.stage)
+    number(n.units)
+    number(n.files)
+    number(n.reports)
+    _ = putchar(10)
+    mut i: usize = 0
+    while i < n.units do
+        unit: modules.unit = g.units[i]
+        if unit.logical == 0 then
+            dump("")
+        else
+            dump(try scanning.spelling(r.names, unit.logical))
+        end if
+        dump(try scanning.spelling(r.names, unit.path))
+        _ = putchar(10)
+        inc i
+    end while
+    mut source: usize = 1
+    while source <= n.files do
+        f: modules.file = g.files[source - 1]
+        number(f.owner)
+        dump(try scanning.spelling(r.names, f.path))
+        t: syntax.tree = try syntax.tree_of(r.store, n.files, source)
+        number(t.nodes)
+        _ = putchar(10)
+        i = 0
+        while i < t.nodes do
+            at: usize = t.start + i
+            s: modules.state = g.nodes[at]
+            number(s.target)
+            if n.stage > 0 then
+                number(1 - s.inactive)
+                number(s.fact)
+                if s.fact == 1 or s.fact == 2 then
+                    number(s.value)
+                end if
+            end if
+            if n.stage == 2 then
+                fact: resolution.meaning = data.nodes[at]
+                number(fact.declared)
+                number(fact.bound)
+                item: syntax.node = r.store.items[at]
+                if item.kind >= syntax.k_import_segment and item.kind <= syntax.k_import_selected_name then
+                    b: resolution.binding = resolution.imported(data, used, source, item.name)
+                    number(b.target)
+                    number(b.refused)
+                    number(resolution.visible(data, used, source, n.units + 1 + source, item.name))
+                end if
+            end if
+            _ = putchar(10)
+            inc i
+        end while
+        inc source
+    end while
+    i = 0
+    while i < n.reports do
+        show_issue(g.reports[i])
+        inc i
+    end while
+end show_project
+
+resolve_project: (r: modules.request) -> none ! syntax.invalid_tree | scanning.absent | bad_input =
+    mut scopes: [4096]resolution.scope = zeroed
+    mut decls: [4096]resolution.declaration = zeroed
+    mut facts: [4096]resolution.meaning = zeroed
+    mut imports: [4096]resolution.binding = zeroed
+    data: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: r.g.reports, imports: imports[0..<4096])
+    mut used: resolution.counts = zeroed
+    if r.g.used[0].errors == 0 then
+        done := resolution.project_names(r.store, r.names, data, r.g, r.options) else begin
+            fail bad_input
+        end
+        used = done
+    end if
+    try show_project(r, data, used)
+end resolve_project
+
+--  Entry directory and library first, then roots, overrides and host
+--  entries. The metadata belongs to the test frame, never to the loader.
+project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize, store: syntax.forest, tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []mut scanner.fault, facts: []mut parser.line_fact, declarations: []mut usize, issues: []mut parser.report, space: []mut u8) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
+    mut entries: [257]modules.entry = zeroed
+    mut roots: [257]usize = zeroed
+    mut overrides: [257]modules.setting = zeroed
+    mut units: [257]modules.unit = zeroed
+    mut files: [257]modules.file = zeroed
+    mut nodes: [4096]modules.state = zeroed
+    mut reports: [4096]modules.issue = zeroed
+    mut progress: [1]modules.counts = zeroed
+    mut options: [4096]modules.option_row = zeroed
+    fail bad_input when used > 257
+    first: sources.snapshot = try sources.get(slots, data, lines, used, 1)
+    entry_id: usize = try scanning.intern(names, first.name)
+    mut library: usize = 0
+    if lenof first.text > 0 then
+        library = try scanning.intern(names, first.text)
+    end if
+    mut count: usize = 0
+    mut paths: usize = 0
+    mut settings: usize = 0
+    mut i: usize = 2
+    while i <= used do
+        item: sources.snapshot = try sources.get(slots, data, lines, used, i)
+        end_at: usize = lenof item.name
+        fail bad_input when end_at == 0
+        tag: u8 = item.name[0]
+        if tag == 64 then
+            roots[paths] = try scanning.intern(names, item.text)
+            inc paths
+        elsif tag == 61 then
+            mut change: modules.setting = zeroed
+            change.name = try scanning.intern(names, item.name[1..<end_at])
+            change.text = try scanning.intern(names, item.text)
+            overrides[settings] = change
+            inc settings
+        elsif tag == 126 then
+            left: usize = try scanning.intern(names, item.name[1..<end_at])
+            right: usize = try scanning.intern(names, item.text)
+            mut j: usize = 0
+            while j < count do
+                mut prior: modules.entry = entries[j]
+                if prior.path == right then
+                    prior.identity = left
+                    entries[j] = prior
+                end if
+                inc j
+            end while
+        else
+            mut e: modules.entry = zeroed
+            if tag == 43 or tag == 63 or tag == 33 then
+                e.path = try scanning.intern(names, item.text)
+                e.kind = modules.directory
+                if tag == 63 then
+                    e.kind = modules.denied
+                elsif tag == 33 then
+                    e.kind = modules.unreadable
+                end if
+            else
+                e.kind = modules.regular
+                e.path = try scanning.intern(names, item.name)
+                e.snapshot = i
+            end if
+            e.identity = e.path
+            entries[count] = e
+            inc count
+        end if
+        inc i
+    end while
+    fs: modules.host = (entries: entries[0..<count], roots: roots[0..<paths], library: library, main: entry_id)
+    g: modules.graph = (units: units[0..<257], files: files[0..<257], nodes: nodes[0..<4096], reports: reports[0..<4096], used: progress[0..<1])
+    mut target: modules.target = try modules.linux_x86_64(names)
+    if header == 65527 then
+        target = try modules.rv32(names)
+    end if
+    r: modules.request = (g: g, store: store, names: names, facts: target, bytes: data, overrides: overrides[0..<settings], options: options[0..<4096])
+    try modules.start(fs, g)
+    mut owner: usize = 1
+    while owner <= progress[0].units do
+        start: usize = progress[0].files
+        try modules.list_sources(fs, names, g, owner)
+        i = start
+        while i < progress[0].files do
+            mut f: modules.file = files[i]
+            original: sources.snapshot = try sources.get(slots, data, lines, used, f.snapshot)
+            record_at: sources.record = slots[f.snapshot - 1]
+            f.first = record_at.text_at
+            f.limit = record_at.text_end
+            files[i] = f
+            snap: sources.snapshot = (id: i + 1, name: original.name, text: original.text, starts: original.starts)
+            _ = try parse_one(tokens, spaces, faults, facts, declarations, snap, names, store, i, issues, 65529)
+            inc i
+        end while
+        if progress[0].errors <> 0 then
+            break
+        end if
+        i = start
+        while i < progress[0].files do
+            try modules.discover(fs, names, target, g, store, store.trees[i], space)
+            inc i
+        end while
+        inc owner
+    end while
+    try modules.configure(r)
+    try resolve_project(r)
+end project

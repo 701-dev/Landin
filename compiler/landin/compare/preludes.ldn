@@ -177,6 +177,10 @@ end wide_modules
 
 parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize, tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []mut scanner.fault, facts: []mut parser.line_fact, declarations: []mut usize, records: []mut syntax.tree, nodes: []mut syntax.node, edges: []mut usize, issues: []mut parser.report, bytes: []mut u8) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     store: syntax.forest = storage(records, nodes, edges)
+    if header == 65528 or header == 65527 then
+        try project(slots, data, lines, used, names, header, store, tokens, spaces, faults, facts, declarations, issues, bytes)
+        return
+    end if
     if header == 65529 then
         mut files: usize = 0
         while files < used do
