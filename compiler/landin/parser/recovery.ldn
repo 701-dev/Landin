@@ -72,3 +72,185 @@ arena_block: (p: header_state) -> (yes: bool) ! scanning.full =
     return when peek(p, 1) <> scanner.identifier or peek(p, 2) <> scanner.kw_do
     yes = try word_is(p, "arena")
 end arena_block
+
+--  Only the previous eight lines can continue a refused statement.
+inside_bracket: (p: header_state, index: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = index
+    mut lines: usize = 0
+    mut closed: usize = 0
+    while i > 0 and lines < 8 do
+        dec i
+        k: usize = p.seq[i].kind
+        if k == scanner.left_paren or k == scanner.left_bracket then
+            if closed == 0 then
+                yes = true
+                return
+            end if
+            dec closed
+        elsif k == scanner.right_paren or k == scanner.right_bracket then
+            inc closed
+        end if
+        if p.facts[i].starts <> 0 then
+            inc lines
+        end if
+    end while
+end inside_bracket
+
+near_leader: (written: []u8, body: bool) -> (yes: bool) ! scanning.full =
+    yes = try near_keyword(written, "mut")
+    return when yes
+    if body then
+        yes = try near_keyword(written, "for")
+        return when yes
+        yes = try near_keyword(written, "while")
+        return when yes
+        yes = try near_keyword(written, "if")
+        return when yes
+        yes = try near_keyword(written, "match")
+        return when yes
+        yes = try near_keyword(written, "return")
+        return when yes
+        yes = try near_keyword(written, "fail")
+        return when yes
+        yes = try near_keyword(written, "break")
+        return when yes
+        yes = try near_keyword(written, "continue")
+        return when yes
+        yes = try near_keyword(written, "inc")
+        return when yes
+        yes = try near_keyword(written, "dec")
+        return when yes
+        yes = try near_keyword(written, "defer")
+        return when yes
+        yes = try near_keyword(written, "undo")
+        return when yes
+        yes = try near_keyword(written, "loop")
+        return when yes
+        yes = try near_keyword(written, "begin")
+        return when yes
+        yes = try near_keyword(written, "unchecked")
+        return when yes
+        yes = try near_keyword(written, "try")
+    else
+        yes = try near_keyword(written, "import")
+        return when yes
+        yes = try near_keyword(written, "public")
+        return when yes
+        yes = try near_keyword(written, "extern")
+        return when yes
+        yes = try near_keyword(written, "fixed")
+    end if
+end near_leader
+
+ends_operand: (k: usize) -> (yes: bool) =
+    yes = k == scanner.identifier or k == scanner.integer_literal or k == scanner.float_literal or k == scanner.right_paren or k == scanner.right_bracket
+end ends_operand
+
+--  A refusal can be issued after synchronizing past the next line.
+--  Search from its original location, independent of the live cursor.
+public foreign_spelling: usize = 201
+public leading_typo: usize = 202
+
+repair: (p: header_state, issue: report) -> (result: report) ! scanning.full | scanning.absent =
+    result = issue
+    return when issue.code == 10 or issue.code == 696 or issue.code == 111 or issue.reason == keyword_name
+    mut low: usize = 0
+    last: usize = lenof p.seq - 1
+    mut high: usize = last
+    while low < high do
+        mid: usize = low + (high - low) / 2
+        if p.seq[mid].limit <= issue.original then
+            low = mid + 1
+        else
+            high = mid
+        end if
+    end while
+    body: bool = issue.inside <> 0
+    mut i: usize = low
+    if i > 0 then
+        dec i
+    end if
+    while i <= low and i < last do
+        here: scanner.token = p.seq[i]
+        next: scanner.token = p.seq[i + 1]
+        k: usize = here.kind
+        line: line_fact = p.facts[i]
+        mut stop: usize = i
+        mut start: usize = i
+        mut hit: bool = false
+        if here.limit == next.first then
+            hit = (k == scanner.bang and next.kind == scanner.equal) or (k == scanner.slash and (next.kind == scanner.slash or next.kind == scanner.star))
+            if i > 0 and k == next.kind and ends_operand(p.seq[i - 1].kind) then
+                if k == scanner.plus and (i + 2 == last or p.facts[i + 2].starts <> 0) then
+                    hit = true
+                    if p.seq[i - 1].kind == scanner.identifier and p.facts[i - 1].starts <> 0 then
+                        dec start
+                    end if
+                elsif k == scanner.ampersand or k == scanner.bar then
+                    hit = true
+                end if
+            end if
+            if issue.code == 102 and i < low and k == scanner.dot_dot and next.kind == scanner.equal then
+                hit = true
+            end if
+            if hit then
+                inc stop
+            end if
+        end if
+        if k == scanner.identifier then
+            if body and i == low and line.starts <> 0 and line.decrement <> 0 then
+                result.reason = foreign_spelling
+                result.first = here.first
+                result.limit = here.limit + 2
+                return
+            end if
+            if line.starts <> 0 and body and p.facts[i + 1].starts == 0 then
+                elif_id: usize = try scanning.intern(p.names, "elif")
+                elseif_id: usize = try scanning.intern(p.names, "elseif")
+                hit = here.name == elif_id or here.name == elseif_id
+            elsif line.starts <> 0 and not body and next.kind == scanner.identifier and p.seq[i + 2].kind == scanner.left_paren then
+                fn_id: usize = try scanning.intern(p.names, "fn")
+                hit = here.name == fn_id
+            elsif line.starts == 0 and body and i > 0 and ends_operand(p.seq[i - 1].kind) and (next.kind == scanner.identifier or next.kind == scanner.kw_ptr or next.kind == scanner.left_bracket) then
+                as_id: usize = try scanning.intern(p.names, "as")
+                hit = here.name == as_id
+            end if
+        end if
+        if hit then
+            result.reason = foreign_spelling
+            result.first = p.seq[start].first
+            result.limit = p.seq[stop].limit
+            if result.until > result.related and result.related >= result.first and result.related < result.limit then
+                mut neighbor: scanner.token = zeroed
+                if start > 0 and p.facts[start].starts == 0 then
+                    neighbor = p.seq[start - 1]
+                elsif stop + 1 < last and p.facts[stop + 1].starts == 0 then
+                    neighbor = p.seq[stop + 1]
+                end if
+                result.related = neighbor.first
+                result.until = neighbor.limit
+            end if
+            return
+        end if
+        inc i
+    end while
+    return when issue.code <> 103 and issue.code <> 110
+    while low > 0 and p.facts[low].starts == 0 do
+        dec low
+    end while
+    lead: scanner.token = p.seq[low]
+    return when lead.kind <> scanner.identifier or low + 1 >= last or p.facts[low + 1].starts <> 0
+    k: usize = p.seq[low + 1].kind
+    return when k == scanner.colon or k == scanner.colon_equal or k == scanner.equal or k == scanner.compound_assign or k == scanner.left_paren or k == scanner.dot or k == scanner.left_bracket
+    written: []u8 = try scanning.spelling(p.names, lead.name)
+    if try near_leader(written, body) then
+        result.reason = leading_typo
+        result.first = lead.first
+        result.limit = lead.limit
+        if issue.code == 103 then
+            result.related = issue.first
+            result.until = issue.limit
+        end if
+    end if
+end repair

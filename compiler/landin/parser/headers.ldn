@@ -95,6 +95,8 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
     mut issue: report = zeroed
     issue.code = code
     issue.reason = code
+    issue.original = at.first
+    issue.inside = c.owner
     issue.first = primary.first
     issue.limit = primary.limit
     if code <> 100 and code <> 696 and code <> 110 and code <> 10 and code <> 105 and code <> 112 then
@@ -122,7 +124,13 @@ expect: (p: header_state, k: usize, owner: scanner.token) -> (ok: bool) ! syntax
     end while
     ok = take(p, k)
     if not ok and not skipped then
+        before: usize = p.c[0].reports
         try complain(p, 103, gap(p), owner)
+        if p.c[0].reports > before then
+            mut issue: report = p.issues[before]
+            issue.wanted = k
+            p.issues[before] = issue
+        end if
     end if
 end expect
 
@@ -224,6 +232,13 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
         if c[0].reports > prior[0] then
             skip_header_tail(p, facts[before].indent)
         end if
+    end while
+    --  Only committed diagnostics need spelling lookups. A speculative
+    --  parse may have rewound the cursor and reused its report slots.
+    mut i: usize = part.position.reports
+    while i < c[0].reports do
+        issues[i] = try repair(p, issues[i])
+        inc i
     end while
     count: usize = top[0]
     result = try finish_program(seq, faults, store, tree[0], declarations[0..<count], issues, c[0])

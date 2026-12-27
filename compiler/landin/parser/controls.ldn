@@ -4,6 +4,11 @@ import core/text/scanning
 
 --  Never take a closer naming the routine or a different control.
 close_control: (p: header_state, opened: scanner.token, word: usize, label: usize) -> none ! syntax.no_room =
+    --  A stray bare end just before the expected closer belongs
+    --  to the damaged arm. Consume both before closing the control.
+    if peek(p, 0) == scanner.kw_end and peek(p, 1) == scanner.kw_end and peek(p, 2) == word and p.c[0].reports > p.prior[0] and not outer_end(p) then
+        step(p)
+    end if
     if peek(p, 0) == scanner.kw_end and peek(p, 1) == word then
         if word <> scanner.identifier or p.seq[p.c[0].index + 1].name == label then
             step(p)

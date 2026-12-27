@@ -55,8 +55,7 @@ report_span: (seq: []scanner.token, facts: []line_fact, c: cursor, reason: usize
     end if
 end report_span
 
---  Match the declaration keywords considered by Ada for a missing
---  closer. The longest candidate is six bytes, so three rows fit here.
+--  Three rows including the zero column for up to nine letters.
 near_keyword: (written: []u8, candidate: []u8) -> (yes: bool) ! scanning.full =
     yes = false
     mut bound: usize = lenof written / 3
@@ -64,7 +63,7 @@ near_keyword: (written: []u8, candidate: []u8) -> (yes: bool) ! scanning.full =
         bound = 1
     end if
     return when lenof written > lenof candidate + bound or lenof candidate > lenof written + bound
-    mut rows: [21]usize = zeroed
+    mut rows: [30]usize = zeroed
     distance: usize = try scanning.alignment_distance(written, candidate, rows)
     yes = distance > 0 and distance <= bound and distance < lenof written and distance < lenof candidate
 end near_keyword
@@ -91,12 +90,7 @@ selection_issue: (seq: []scanner.token, facts: []line_fact, names: scanning.tabl
         following: usize = seq[leading + 1].kind
         if following <> scanner.colon and following <> scanner.colon_equal and following <> scanner.equal and following <> scanner.compound_assign and following <> scanner.left_paren and following <> scanner.dot and following <> scanner.left_bracket then
             written: []u8 = try scanning.spelling(names, word.name)
-            near_import: bool = try near_keyword(written, "import")
-            near_public: bool = try near_keyword(written, "public")
-            near_mut: bool = try near_keyword(written, "mut")
-            near_extern: bool = try near_keyword(written, "extern")
-            near_fixed: bool = try near_keyword(written, "fixed")
-            if near_import or near_public or near_mut or near_extern or near_fixed then
+            if try near_leader(written, false) then
                 next = try record_issue(issues, c, open_selection, word.first, word.limit, standing.first, standing.limit)
                 return
             end if

@@ -6,7 +6,6 @@ import compiler/landin/syntax
 public line_fact: type = struct
     starts: usize
     decrement: usize
-    brackets: usize
     indent: usize
 end line_fact
 
@@ -39,18 +38,13 @@ public layout: (seq: []scanner.token, spaces: []scanner.space, facts: []mut line
             line.indent = blanks
         end if
         facts[i] = line
-        k: usize = seq[i].kind
-        if k == scanner.left_paren or k == scanner.left_bracket then
-            line.brackets = line.brackets + 1
-        elsif line.brackets > 0 and (k == scanner.right_paren or k == scanner.right_bracket) then
-            line.brackets = line.brackets - 1
-        end if
         line.starts = 0
         inc i
     end while
 end layout
 
 public cursor: type = struct
+    item_indent: usize
     low_words: usize
     high_words: usize
     index: usize
@@ -110,6 +104,9 @@ public capital_word: usize = 9
 public report: type = struct
     code: usize
     reason: usize
+    original: usize
+    inside: usize
+    wanted: usize
     first: usize
     limit: usize
     related: usize
@@ -126,7 +123,7 @@ record_issue: (issues: []mut report, c: cursor, reason: usize, first: usize, lim
     elsif reason == capital_word then
         code = 12
     end if
-    issue: report = (code: code, reason: reason, first: first, limit: limit, related: related, until: until)
+    issue: report = (original: first, inside: c.owner, wanted: 0, code: code, reason: reason, first: first, limit: limit, related: related, until: until)
     issues[c.reports] = issue
     next = c
     next.reports = c.reports + 1
