@@ -3628,7 +3628,7 @@ in run `52082773759`.
 
 ### R32.27 — Wave 4 of the prose overhaul: the target, crypto, benchmark and IR guides
 
-Status: planned
+Status: active
 Depends on: none
 
 Alongside `R37.20` to `R37.30`. The surface is `docs/targets.md`, the
