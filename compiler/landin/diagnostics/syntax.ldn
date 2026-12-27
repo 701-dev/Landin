@@ -40,7 +40,7 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
         n = try describe(d, "assignment is a statement, never an expression", "", "[0390]: `==` compares; an assignment stands on its own", "", "compare with `==`", 1)
         return
     end if
-    if site == parser.at_top_level and k == scanner.kw_end then
+    if site == parser.at_cut_short then
         n = try describe(d, "this `end` closes the declaration before the rest of its line", "", "[1740]: a file is declarations, each a binding or a function", "", "", 0)
         return
     end if
@@ -568,6 +568,10 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
         n = try describe(d, "a link annotation must not be empty", "this annotation", "[1640]: a link annotation takes `section`, `symbol` and `region` with text, `align` and `vector` with an integer, and `keep`, `thread` and `boot_stage` alone, each once", "", "", 0)
         return
     end if
+    if site == parser.at_attribute_label then
+        n = try describe(d, "a link attribute requires its label", "this annotation", "[1640]: a link annotation takes `section`, `symbol` and `region` with text, `align` and `vector` with an integer, and `keep`, `thread` and `boot_stage` alone, each once", "", "", 0)
+        return
+    end if
     if site == parser.at_link_colon then
         n = try describe(d, "a link label requires `:`", "this annotation", "[1640]: each attribute of a link annotation but `keep`, `thread` and `boot_stage` is a label, `:` and its value", "", "", 0)
         return
@@ -968,6 +972,14 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
         n = try describe(d, "an array literal is closed with `]`", "opened here", "[0520]: an array literal is its elements between `[` and `]`, separated by commas", "", "", 0)
         return
     end if
+    if site == parser.at_repeated_end then
+        n = try describe(d, "array repetition is closed with `]`", "opened here", "[0560]: repetition stays between its brackets", "", "", 0)
+        return
+    end if
+    if site == parser.at_concept_arrow then
+        n = try describe(d, "a concept entry says what it returns after `->`", "the entry named here", "[1230]: a requirement retains a complete routine signature", "", "", 0)
+        return
+    end if
     if site == parser.at_struct_name then
         n = try describe(d, "a struct literal field name belongs here", "", "[1810]: each field of a struct value is its name, `:` and its value", "", "", 0)
         return
@@ -980,8 +992,20 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
         n = try describe(d, "a struct literal is closed with `)`", "opened here", "[1810]: a struct value's fields are written between its parentheses", "", "", 0)
         return
     end if
+    if site == parser.at_loop_binding and k <> scanner.underscore then
+        n = try describe(d, "a for loop names its element binding", "this traversal", "[1150]: a for loop names the element, and optionally its position, before `in`: `for item, idx in source do`", "", "", 0)
+        return
+    end if
     if site == parser.at_loop_binding then
         n = try describe(d, "a for loop names its element binding, and `_` names nothing", "this traversal", "[1150]: a for loop binds each item it walks; a loop that only repeats is `loop` [1130] or `while` [1140] with a counter of its own, as `while left > 0 do` with `dec left` in its body", "", "", 0)
+        return
+    end if
+    if site == parser.at_loop_index and k <> scanner.underscore then
+        n = try describe(d, "a for loop names its index binding", "this traversal", "[1150]: a for loop names the element, and optionally its position, before `in`: `for item, idx in source do`", "", "", 0)
+        return
+    end if
+    if site == parser.at_loop_index then
+        n = try describe(d, "a for loop names its index binding, and `_` names nothing", "this traversal", "[1150]: a for loop binds each item it walks; a loop that only repeats is `loop` [1130] or `while` [1140] with a counter of its own, as `while left > 0 do` with `dec left` in its body", "", "", 0)
         return
     end if
     if site == parser.at_for_in then

@@ -40,7 +40,7 @@ foreign_report: (d: detail) -> (n: usize) ! syntax.no_room =
         return
     end if
     if k == scanner.plus then
-        n = try describe(d, "Landin writes `inc name` to add one, not `name++`", "", "[0400]: `inc` and `dec` are statements of their own, and there is no `++` or `--`", "", "write `inc %p`", 1)
+        n = try describe(d, "Landin writes `inc name` to add one, not `name++`", "written after this", "[0400]: `inc` and `dec` are statements of their own, and there is no `++` or `--`", "", "", 0)
         return
     end if
     if is_word(d, "as") then

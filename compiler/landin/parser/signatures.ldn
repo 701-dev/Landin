@@ -357,7 +357,11 @@ signature: (p: header_state, part: syntax.node, start: scanner.token, owner: sca
         try close_list(p, at_parameters_close, owner)
     end if
     mut result: scanner.token = zeroed
-    if try expect(p, at_arrow, scanner.minus_greater, owner) then
+    mut arrow: usize = at_arrow
+    if part.kind == syntax.k_concept_entry then
+        arrow = at_concept_arrow
+    end if
+    if try expect(p, arrow, scanner.minus_greater, owner) then
         result = current(p)
         p.stack[mark] = try return_list(p, owner)
     end if

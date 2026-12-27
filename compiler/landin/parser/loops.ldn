@@ -33,11 +33,11 @@ open_target: (p: header_state, start: usize, label: usize, block: bool, valued: 
     p.c[0] = c
 end open_target
 
-traversal: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+traversal: (p: header_state, opened: scanner.token, site: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
     mark: usize = p.top[0]
     at: scanner.token = current(p)
     if not take(p, scanner.identifier) then
-        try complain(p, at_loop_binding, 103, at, opened)
+        try complain(p, site, 103, at, opened)
         _ = take(p, scanner.underscore)
     end if
     try push_id(p, 0)
@@ -62,10 +62,10 @@ loop_body: (p: header_state, start: usize, label: usize, valued: bool) -> (item:
         item.kind = syntax.k_for_statement
         try push_id(p, 0)
         try push_id(p, 0)
-        try push_id(p, try traversal(p, opened))
+        try push_id(p, try traversal(p, opened, at_loop_binding))
         mut index: usize = 0
         if take(p, scanner.comma) then
-            index = try traversal(p, opened)
+            index = try traversal(p, opened, at_loop_index)
         end if
         try push_id(p, index)
         if try expect(p, at_for_in, scanner.kw_in, opened) then

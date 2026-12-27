@@ -399,10 +399,13 @@ link_attributes: (p: header_state) -> (item: syntax.node) ! syntax.no_room | sca
     item = zeroed
     step(p)
     step(p)
-    if peek(p, 0) == scanner.right_paren then
-        try complain(p, at_empty_link, 103, current(p), opened)
-    end if
-    while peek(p, 0) == scanner.identifier do
+    mut seen: bool = false
+    while peek(p, 0) <> scanner.right_paren and peek(p, 0) <> scanner.end_of_input do
+        if peek(p, 0) <> scanner.identifier then
+            try complain(p, at_attribute_label, 103, current(p), opened)
+            break
+        end if
+        seen = true
         keep: bool = try word_is(p, "keep")
         thread: bool = try word_is(p, "thread")
         boot: bool = try word_is(p, "boot_stage")
@@ -462,7 +465,12 @@ link_attributes: (p: header_state) -> (item: syntax.node) ! syntax.no_room | sca
             break
         end if
     end while
-    try close_list(p, at_annotation_close, opened)
+    if not seen then
+        try complain(p, at_empty_link, 103, current(p), opened)
+    end if
+    if not try expect(p, at_annotation_close, scanner.right_paren, opened) then
+        recover_annotation(p)
+    end if
 end link_attributes
 
 external_routine: (p: header_state, start: scanner.token, visibility: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =

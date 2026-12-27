@@ -63,20 +63,7 @@ read_convention: (p: header_state) -> (machine: usize) ! syntax.no_room | scanni
         end if
         _ = take(p, scanner.identifier)
         if not try expect(p, at_convention_close, scanner.right_paren, at) then
-            --  Discard the rest of the damaged annotation, keeping
-            --  the next declaration, signature or body in hand.
-            while peek(p, 0) <> scanner.end_of_input do
-                k: usize = peek(p, 0)
-                if k == scanner.right_paren or k == scanner.left_paren or k == scanner.kw_struct or k == scanner.kw_end or k == scanner.kw_public or k == scanner.kw_extern or k == scanner.kw_mut or k == scanner.kw_fixed or k == scanner.minus_greater or k == scanner.equal then
-                    break
-                end if
-                next: usize = peek(p, 1)
-                if k == scanner.identifier and (next == scanner.colon or next == scanner.colon_equal or next == scanner.left_paren) then
-                    break
-                end if
-                step(p)
-            end while
-            _ = take(p, scanner.right_paren)
+            recover_annotation(p)
         end if
     end if
 end read_convention
@@ -291,3 +278,20 @@ refuse_union: (p: header_state, site: usize, owner: scanner.token) -> none ! syn
     run.limit = after_previous(p.seq, p.c[0])
     try complain(p, site, 101, run, owner)
 end refuse_union
+
+recover_annotation: (p: header_state) -> none =
+    --  Discard the rest of the damaged annotation, keeping
+    --  the next declaration, signature or body in hand.
+    while peek(p, 0) <> scanner.end_of_input do
+        k: usize = peek(p, 0)
+        if k == scanner.right_paren or k == scanner.left_paren or k == scanner.kw_struct or k == scanner.kw_end or k == scanner.kw_public or k == scanner.kw_extern or k == scanner.kw_mut or k == scanner.kw_fixed or k == scanner.minus_greater or k == scanner.equal then
+            break
+        end if
+        next: usize = peek(p, 1)
+        if k == scanner.identifier and (next == scanner.colon or next == scanner.colon_equal or next == scanner.left_paren) then
+            break
+        end if
+        step(p)
+    end while
+    _ = take(p, scanner.right_paren)
+end recover_annotation

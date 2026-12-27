@@ -1,4 +1,4 @@
-"""Compare sources, tokens and syntax trees from the repository root on Linux x86-64."""
+"""Compare sources, tokens, syntax trees and diagnostics from the repository root on Linux x86-64."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -642,6 +642,10 @@ def damaged_declarations():
 def audit():
     # Keep statement boundaries and the next declaration in the dump.
     cases = [
+        b"end", b"link(", b"link(=)", b"link(symbol: \"z\"=)",
+        b"f: () -> none =\n    for", b"f: () -> none =\n    for x,",
+        b"module := [0 of 1", b"under: i8 = -129++\n",
+        b"c: concept =\n    g: () > none\nend c",
         b'f: () -> none =\n    mut words: [2]u32\n    words[0] = 1\n    _ = words[1:=]\nend f\n',
         b'f: () -> none =\n    ++foo(1,,2)\n    keep',
         b'f: () -> none =\n    g(1)[2]\nend f\n',

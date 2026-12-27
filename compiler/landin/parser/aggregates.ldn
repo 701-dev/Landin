@@ -59,7 +59,11 @@ array_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no
             break
         end if
     end while
-    if not try expect(p, at_array_end, scanner.right_bracket, opened) then
+    mut closing: usize = at_array_end
+    if item.kind == syntax.k_array_repetition then
+        closing = at_repeated_end
+    end if
+    if not try expect(p, closing, scanner.right_bracket, opened) then
         resync_list(p)
         _ = take(p, scanner.right_bracket)
     end if

@@ -276,8 +276,10 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
             stray.limit = after_previous(seq, c[0])
             if before > 0 and seq[before - 1].kind == scanner.kw_end and facts[before].starts == 0 then
                 stray = seq[before - 1]
+                try complain(p, at_cut_short, 110, stray, stray)
+            else
+                try complain(p, at_top_level, 110, stray, stray)
             end if
-            try complain(p, at_top_level, 110, stray, stray)
         else
             try push_id(p, try declaration_header(p))
         end if
