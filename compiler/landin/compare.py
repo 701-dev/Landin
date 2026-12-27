@@ -1169,7 +1169,7 @@ def compare_projects(reference, programs, output):
           "nodes", nodes, "inactive", inactive, "reports", issues, digest.hexdigest())
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False):
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1201,7 +1201,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     if projects_only:
         return
     compare_resolution(reference, programs, output)
-    if resolution_only:
+    if resolution_only or semantics_only:
         return
 
     data = b"\xff\xfa"
@@ -1302,5 +1302,6 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resolution-only", action="store_true")
     mode.add_argument("--projects-only", action="store_true")
+    mode.add_argument("--semantics-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only)

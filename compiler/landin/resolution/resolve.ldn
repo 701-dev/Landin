@@ -137,6 +137,8 @@ resolve: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no
         return
     end if
     if k == syntax.k_name_reference or k == syntax.k_type_reference or k == syntax.k_concept_reference then
+        --  A wildcard label is a name reference without a spelling.
+        return when item.name == 0
         mut fact: meaning = zeroed
         fact.bound = visible(w.data, w.used[0], t.source, inside, item.name)
         if fact.bound == 0 then

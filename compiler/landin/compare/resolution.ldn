@@ -37,7 +37,7 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
     number(n.declarations)
     number(n.reports)
     _ = putchar(10)
-    show_table(data, n)
+    try show_table(data, n, names)
     mut i: usize = 0
     mut source: usize = 1
     while source <= files do
@@ -45,7 +45,7 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
         i = 0
         while i < t.nodes do
             fact: resolution.meaning = facts[t.start + i]
-            show_meaning(fact, store.items[t.start + i].kind)
+            show_meaning(fact, store.items[t.start + i], data, n, store, t, 2 + source)
             _ = putchar(10)
             inc i
         end while
@@ -58,7 +58,7 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
     end while
 end show_names
 
-show_table: (data: resolution.table, n: resolution.counts) -> none =
+show_table: (data: resolution.table, n: resolution.counts, names: scanning.table) -> none ! scanning.absent =
     mut i: usize = 0
     while i < n.scopes do
         number(data.scopes[i].kind)
@@ -75,17 +75,32 @@ show_table: (data: resolution.table, n: resolution.counts) -> none =
         number(d.exported)
         number(d.sort)
         number(d.traversal)
+        dump(try scanning.spelling(names, d.name))
         _ = putchar(10)
         inc i
     end while
 end show_table
 
-show_meaning: (fact: resolution.meaning, kind: usize) -> none =
+show_meaning: (fact: resolution.meaning, item: syntax.node, data: resolution.table, used: resolution.counts, store: syntax.forest, t: syntax.tree, local: usize) -> none =
+    kind: usize = item.kind
     number(fact.declared)
     number(fact.opened)
     number(fact.bound)
     number(fact.deferred)
-    if kind == syntax.k_return_source then
+    if kind >= syntax.k_import_segment and kind <= syntax.k_import_selected_name then
+        b: resolution.binding = resolution.imported(data, used, t.source, item.name)
+        number(b.target)
+        number(b.refused)
+        number(resolution.visible(data, used, t.source, local, item.name))
+        if b.node == 0 then
+            number(0)
+        else
+            number(1)
+            site: syntax.node = store.items[t.start + b.node - 1]
+            number(site.first)
+            number(site.limit)
+        end if
+    elsif kind == syntax.k_return_source then
         number(fact.parameter)
     elsif kind == syntax.k_labeled_application then
         number(fact.application)

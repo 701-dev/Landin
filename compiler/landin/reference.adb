@@ -296,8 +296,10 @@ procedure Reference is
    end Catalogue;
 
    --  Run the actual stage over in-memory sources on each target.
-   procedure Show_Table (Data : Landin.Resolution.Table);
-   procedure Show_Table (Data : Landin.Resolution.Table) is
+   procedure Show_Table
+     (Data : Landin.Resolution.Table; Words : S.Names.Table);
+   procedure Show_Table
+     (Data : Landin.Resolution.Table; Words : S.Names.Table) is
       package R renames Landin.Resolution;
    begin
       for I in 1 .. Data.Scope_Count loop
@@ -319,6 +321,7 @@ procedure Reference is
             Number (Boolean'Pos (Data.Is_Public (Id)));
             Number (R.Declaration_Sort'Pos (Data.Sort_Of (Id)));
             Number (Natural (Data.Traversal_Owner (Id)));
+            Dump (Words.Spelling (Data.Name_Of (Id)));
             Put (ASCII.LF);
          end;
       end loop;
@@ -341,6 +344,23 @@ procedure Reference is
               then Natural (Data.Bound_To (Tree, Node)) else 0);
       Number (Natural (Data.Unresolved_In (Tree, Node)));
       case X.Kind (Tree, Node) is
+         when X.Import_Segment | X.Import_Alias_Name | X.Import_Selected_Name =>
+            declare
+               Source : constant S.Source_Id := X.Source_Of (Tree);
+               Name : constant S.Names.Name_Id := X.Name (Tree, Node);
+            begin
+               Number (Natural (Data.Imported_Module_Of (Source, Name)));
+               Number (Boolean'Pos (Data.Import_Refused (Source, Name)));
+               Number (Natural (Data.Visible
+                 (Data.File_Scope_Of (Source), Name)));
+               Number (Boolean'Pos (Data.Has_Import (Source, Name)));
+               if Data.Has_Import (Source, Name) then
+                  Number (Natural
+                    (Data.Import_Origin (Source, Name).Where.First));
+                  Number (Natural
+                    (Data.Import_Origin (Source, Name).Where.Last));
+               end if;
+            end;
          when X.Return_Source =>
             Number (Data.Source_Parameter_Position (Tree, Node));
          when X.Labeled_Application =>
@@ -415,7 +435,6 @@ procedure Reference is
       package X renames Landin.Syntax;
       package R renames Landin.Resolution;
       package M renames Landin.Modules;
-      use type X.Node_Kind;
       Work : P.Compilation := P.Create (Facts);
       Host : Landin.Testing.Fakes.Fake_Filesystem;
       Roots : Landin.Platform.Path_List;
@@ -431,7 +450,6 @@ procedure Reference is
       procedure Show_Node (Tree : X.Tree; Node : X.Node_Id);
       procedure Show_Node (Tree : X.Tree; Node : X.Node_Id) is
          Id : constant S.Source_Id := X.Source_Of (Tree);
-         Kind : constant X.Node_Kind := X.Kind (Tree, Node);
       begin
          Number (Natural (Graph.Imported_Module (Id, Node)));
          if Stage > 0 then
@@ -444,18 +462,6 @@ procedure Reference is
          end if;
          if Stage = 2 then
             Show_Meaning (Data, Tree, Node);
-            if Kind in X.Import_Segment | X.Import_Alias_Name
-              | X.Import_Selected_Name
-            then
-               declare
-                  Name : constant S.Names.Name_Id := X.Name (Tree, Node);
-               begin
-                  Number (Natural (Data.Imported_Module_Of (Id, Name)));
-                  Number (Boolean'Pos (Data.Import_Refused (Id, Name)));
-                  Number (Natural (Data.Visible (Data.File_Scope_Of (Id),
-                                                 Name)));
-               end;
-            end if;
          end if;
          Put (ASCII.LF);
       end Show_Node;
@@ -519,7 +525,7 @@ procedure Reference is
          Number (Data.Scope_Count);
          Number (Data.Declaration_Count);
          Put (ASCII.LF);
-         Show_Table (Data);
+         Show_Table (Data, P.Identities (Work).all);
       end if;
       Show_Issues (P.Report (Work), Stage = 2);
    end Project;
@@ -563,7 +569,7 @@ procedure Reference is
          Number (Data.Declaration_Count);
          Number (Issues.Count);
          Put (ASCII.LF);
-         Show_Table (Data);
+         Show_Table (Data, P.Identities (Work).all);
          for I in 1 .. Sources.Count loop
             declare
                Source : constant S.Source_Id := Sources.Nth (I);
