@@ -2,6 +2,7 @@
 with Interfaces.C;
 with Landin.Diagnostics;
 with Landin.Layouts;
+with Landin.Machine;
 with Landin.Syntax.Dump;
 with Landin.Syntax.Forest;
 with Landin.Syntax.Parser;
@@ -364,6 +365,8 @@ procedure Reference is
                   if K in X.Function_Declaration | X.Function_Type
                     | X.Concept_Entry
                   then
+                     Number (Landin.Machine.Convention'Pos
+                       (X.Machine_Convention (Parsed, Id)));
                      Number (Boolean'Pos (X.Uses_C_ABI (Parsed, Id)));
                      Number (Boolean'Pos (X.Is_Variadic (Parsed, Id)));
                      Number (Natural (X.Returns_Of (Parsed, Id)));
@@ -373,6 +376,18 @@ procedure Reference is
                         Number (Natural (X.Nth_Parameter (Parsed, Id, J)));
                      end loop;
                      if K = X.Function_Declaration then
+                        declare
+                           A : constant X.Machine_Attributes :=
+                             X.Attributes (Parsed, Id);
+                        begin
+                           Location (A.Section);
+                           Location (A.Alignment);
+                           Location (A.Vector);
+                           Location (A.Region);
+                           Number (Boolean'Pos (A.Keep));
+                           Number (Boolean'Pos (A.Thread));
+                           Number (Boolean'Pos (A.Boot_Stage));
+                        end;
                         Location (X.Link_Symbol_Span (Parsed, Id));
                         Number (X.Generic_Formal_Count (Parsed, Id));
                         for J in 1 .. X.Generic_Formal_Count (Parsed, Id) loop

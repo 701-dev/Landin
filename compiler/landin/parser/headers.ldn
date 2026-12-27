@@ -69,7 +69,7 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
     issue.reason = code
     issue.first = primary.first
     issue.limit = primary.limit
-    if code <> 100 and code <> 696 and code <> 110 then
+    if code <> 100 and code <> 696 and code <> 110 and code <> 10 then
         issue.related = owner.first
         issue.until = owner.limit
         if at.first == at.limit and primary.first == owner.first and primary.limit == owner.limit then
@@ -153,10 +153,14 @@ qualified: (p: header_state, k: usize) -> (id: usize) ! syntax.no_room | syntax.
 end qualified
 
 --  The next comparison expands this boundary to full expressions.
-simple_value: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+simple_value: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
     at: scanner.token = current(p)
     if peek(p, 0) == scanner.identifier then
-        id = try qualified(p, syntax.k_name_reference)
+        if try scalar_root(p) then
+            id = try qualified(p, syntax.k_type_name)
+        else
+            id = try qualified(p, syntax.k_name_reference)
+        end if
         return
     end if
     mut k: usize = syntax.k_error_expression
@@ -199,21 +203,97 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
     while peek(p, 0) <> scanner.end_of_input do
         before: usize = c[0].index
         prior[0] = c[0].reports
-        if peek(p, 0) == scanner.colon then
+        if not declaration_anchor(peek(p, 0)) then
             --  A preceding name can have been consumed as an error
             --  member. Keep the stray suffix outside the program slots.
             mut stray: scanner.token = current(p)
-            step(p)
-            while peek(p, 0) <> scanner.end_of_input and p.facts[c[0].index].starts == 0 do
-                step(p)
-            end while
+            resync_header(p)
             stray.limit = after_previous(seq, c[0])
             try complain(p, 110, stray, stray)
         else
             try push_id(p, try declaration_header(p))
         end if
         fail syntax.invalid_tree when c[0].index == before
+        if c[0].reports > prior[0] then
+            skip_header_tail(p, facts[before].indent)
+        end if
     end while
     count: usize = top[0]
     result = try finish_program(seq, faults, store, tree[0], declarations[0..<count], issues, c[0])
 end headers
+
+close_list: (p: header_state, owner: scanner.token) -> none ! syntax.no_room =
+    return when try expect(p, scanner.right_paren, owner)
+    while peek(p, 0) <> scanner.end_of_input do
+        k: usize = peek(p, 0)
+        return when k == scanner.comma or k == scanner.kw_end or k == scanner.kw_public or k == scanner.kw_mut
+        step(p)
+        return when k == scanner.right_paren
+    end while
+end close_list
+
+declaration_anchor: (k: usize) -> (yes: bool) =
+    yes = k == scanner.identifier or k == scanner.kw_public or k == scanner.kw_extern or k == scanner.kw_import or k == scanner.kw_mut or k == scanner.kw_fixed or k == scanner.left_paren or k == scanner.left_bracket or k == scanner.kw_ptr or k == scanner.kw_any
+end declaration_anchor
+
+resync_header: (p: header_state) -> none =
+    mut depth: usize = 0
+    while peek(p, 0) <> scanner.end_of_input do
+        k: usize = peek(p, 0)
+        if k == scanner.left_paren or k == scanner.left_bracket then
+            inc depth
+        elsif depth > 0 and (k == scanner.right_paren or k == scanner.right_bracket) then
+            dec depth
+        end if
+        step(p)
+        if depth == 0 and declaration_anchor(peek(p, 0)) then
+            return when peek(p, 0) <> scanner.identifier or peek(p, 1) == scanner.colon or peek(p, 1) == scanner.colon_equal
+        end if
+    end while
+end resync_header
+
+skip_header_tail: (p: header_state, indent: usize) -> none =
+    while peek(p, 0) <> scanner.end_of_input do
+        i: usize = p.c[0].index
+        if p.facts[i].starts <> 0 then
+            return when p.facts[i].indent <= indent and peek(p, 0) <> scanner.kw_end
+        elsif peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon and (peek(p, 2) == scanner.kw_type or peek(p, 2) == scanner.left_paren) then
+            return
+        end if
+        step(p)
+    end while
+end skip_header_tail
+
+scalar_root: (p: header_state) -> (yes: bool) ! scanning.full =
+    yes = false
+    return when peek(p, 1) <> scanner.dot
+    yes = try word_is(p, "u8")
+    return when yes
+    yes = try word_is(p, "u16")
+    return when yes
+    yes = try word_is(p, "u32")
+    return when yes
+    yes = try word_is(p, "u64")
+    return when yes
+    yes = try word_is(p, "u128")
+    return when yes
+    yes = try word_is(p, "i8")
+    return when yes
+    yes = try word_is(p, "i16")
+    return when yes
+    yes = try word_is(p, "i32")
+    return when yes
+    yes = try word_is(p, "i64")
+    return when yes
+    yes = try word_is(p, "i128")
+    return when yes
+    yes = try word_is(p, "usize")
+    return when yes
+    yes = try word_is(p, "isize")
+    return when yes
+    yes = try word_is(p, "f32")
+    return when yes
+    yes = try word_is(p, "f64")
+    return when yes
+    yes = try word_is(p, "bool")
+end scalar_root

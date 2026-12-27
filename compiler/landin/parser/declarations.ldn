@@ -4,12 +4,12 @@ import core/text/scanning
 
 --  "variant" is also a type name. A payload must close before a
 --  case separator or the end of this part, not just a function arrow.
-variant_ahead: (p: header_state, part: scanner.token) -> (yes: bool) ! scanning.full =
+variant_ahead: (p: header_state, part: scanner.token, record_name: usize) -> (yes: bool) ! scanning.full =
     yes = try word_is(p, "variant")
     return when not yes
     yes = false
     if peek(p, 1) == scanner.kw_end and peek(p, 2) == scanner.identifier then
-        yes = p.seq[p.c[0].index + 2].name == part.name
+        yes = p.seq[p.c[0].index + 2].name == part.name and part.name <> record_name
         return
     end if
     return when peek(p, 1) <> scanner.identifier
@@ -52,7 +52,7 @@ variant_part: (p: header_state, part: scanner.token) -> (id: usize) ! syntax.no_
                     try complain(p, 101, current(p), at)
                 end if
                 while peek(p, 0) == scanner.identifier do
-                    try name_group(p, syntax.k_field, false, false)
+                    try name_group(p, syntax.k_field, false, 0)
                     if not take(p, scanner.comma) then
                         break
                     end if
@@ -85,12 +85,16 @@ record_body: (p: header_state, owner: scanner.token, policy: usize, bits: usize)
     mark: usize = p.top[0]
     opened: scanner.token = current(p)
     compact: bool = opened.kind == scanner.left_paren
+    mut record_name: usize = owner.name
+    if compact then
+        record_name = 0
+    end if
     mut item: syntax.node = header_node(syntax.k_struct_body, opened)
     item.policy = policy
     item.bits = bits
     step(p)
     while peek(p, 0) == scanner.identifier or (peek(p, 0) >= scanner.kw_addr and peek(p, 0) <= scanner.kw_zeroed and peek(p, 0) <> scanner.kw_end and peek(p, 1) == scanner.colon) do
-        try name_group(p, syntax.k_field, false, not compact)
+        try name_group(p, syntax.k_field, false, record_name)
         if compact then
             if not take(p, scanner.comma) then
                 break
@@ -265,6 +269,8 @@ type_declaration: (p: header_state, start: scanner.token, owner: scanner.token, 
             body = try declared_type(p, owner, true)
         end if
         p.stack[mark] = body
+    else
+        resync_header(p)
     end if
     id = try finish_node(p, mark, start, item)
 end type_declaration
@@ -314,7 +320,12 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
             base: usize = p.top[0]
             colon_at: scanner.token = current(p)
             if try expect(p, scanner.colon, at) then
-                try push_id(p, try simple_value(p, colon_at))
+                value_at: scanner.token = current(p)
+                if value_at.kind == scanner.kw_ptr or value_at.kind == scanner.kw_any or value_at.kind == scanner.kw_extern or value_at.kind == scanner.left_bracket or signature_ahead(p) then
+                    try push_id(p, try type_atom(p, value_at))
+                else
+                    try push_id(p, try simple_value(p, colon_at))
+                end if
             else
                 try push_id(p, try emit_leaf(p, syntax.k_error_expression, gap(p)))
             end if
@@ -323,7 +334,9 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
                 break
             end if
         end while
-        _ = try expect(p, scanner.right_paren, start)
+        if not try expect(p, scanner.right_paren, start) then
+            resync_header(p)
+        end if
     end if
     if try through_ahead(p) then
         through_at: scanner.token = current(p)
@@ -338,8 +351,83 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
     id = try finish_node(p, mark, start, header_node(syntax.k_conformance_declaration, start))
 end conformance
 
-external_routine: (p: header_state, start: scanner.token, exported: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
-    try c_convention(p)
+--  A prefix link annotation belongs to the declaration. Its spans
+--  include the literal delimiters. Keep the symbolic link name apart
+--  from placement and thread attributes.
+link_attributes: (p: header_state) -> (item: syntax.node) ! syntax.no_room | scanning.full =
+    opened: scanner.token = current(p)
+    item = zeroed
+    step(p)
+    step(p)
+    if peek(p, 0) == scanner.right_paren then
+        try complain(p, 103, current(p), opened)
+    end if
+    while peek(p, 0) == scanner.identifier do
+        keep: bool = try word_is(p, "keep")
+        thread: bool = try word_is(p, "thread")
+        boot: bool = try word_is(p, "boot_stage")
+        section: bool = try word_is(p, "section")
+        region: bool = try word_is(p, "region")
+        symbol: bool = try word_is(p, "symbol")
+        align: bool = try word_is(p, "align")
+        vector: bool = try word_is(p, "vector")
+        step(p)
+        mut duplicate: bool = false
+        if keep then
+            duplicate = item.keep <> 0
+            item.keep = 1
+        elsif thread then
+            duplicate = item.thread <> 0
+            item.thread = 1
+        elsif boot then
+            duplicate = item.boot <> 0
+            item.boot = 1
+        else
+            if not try expect(p, scanner.colon, opened) then
+                break
+            end if
+            value: scanner.token = current(p)
+            if ((section or region or symbol) and value.kind == scanner.text_literal) or ((align or vector) and value.kind == scanner.integer_literal) then
+                step(p)
+            else
+                try complain(p, 103, value, opened)
+                break
+            end if
+            if section then
+                duplicate = item.section_end <> 0
+                item.section = value.first
+                item.section_end = value.limit
+            elsif region then
+                duplicate = item.region_end <> 0
+                item.region = value.first
+                item.region_end = value.limit
+            elsif symbol then
+                duplicate = item.symbol_end <> 0
+                item.symbol = value.first
+                item.symbol_end = value.limit
+            elsif align then
+                duplicate = item.align_end <> 0
+                item.alignment = value.first
+                item.align_end = value.limit
+            else
+                duplicate = item.vector_end <> 0
+                item.vector = value.first
+                item.vector_end = value.limit
+            end if
+        end if
+        if duplicate then
+            try complain(p, 103, current(p), opened)
+        end if
+        if not take(p, scanner.comma) then
+            break
+        end if
+    end while
+    try close_list(p, opened)
+end link_attributes
+
+external_routine: (p: header_state, start: scanner.token, exported: usize, attributes: syntax.node) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    machine: usize = try read_convention(p)
+    fail syntax.invalid_tree when machine <> 0
     mut symbol: scanner.token = zeroed
     link_word: bool = try word_is(p, "link")
     if link_word and peek(p, 1) == scanner.left_paren then
@@ -366,11 +454,17 @@ external_routine: (p: header_state, start: scanner.token, exported: usize) -> (i
         id = try finish_node(p, p.top[0], start, header_node(syntax.k_error_declaration, owner))
         return
     end if
-    mut item: syntax.node = header_node(syntax.k_function_declaration, owner)
+    mut item: syntax.node = attributes
+    item.kind = syntax.k_function_declaration
+    item.anchor = owner.first
+    item.after = owner.limit
+    item.name = owner.name
     item.exported = exported
     item.c_abi = 1
-    item.symbol = symbol.first
-    item.symbol_end = symbol.limit
+    if symbol.limit <> 0 then
+        item.symbol = symbol.first
+        item.symbol_end = symbol.limit
+    end if
     id = try signature(p, item, start, owner)
 end external_routine
 
@@ -380,13 +474,29 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
     if take(p, scanner.kw_public) then
         exported = 1
     end if
+    mut attributes: syntax.node = zeroed
+    link_word: bool = try word_is(p, "link")
+    if link_word and peek(p, 1) == scanner.left_paren then
+        attributes = try link_attributes(p)
+        if take(p, scanner.kw_public) then
+            exported = 1
+        end if
+        fail syntax.invalid_tree when peek(p, 0) <> scanner.kw_extern
+    end if
     if peek(p, 0) == scanner.kw_extern then
-        id = try external_routine(p, start, exported)
+        id = try external_routine(p, start, exported, attributes)
     elsif peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon then
         owner: scanner.token = try declared_name(p)
         step(p)
         if take(p, scanner.kw_type) then
             id = try type_declaration(p, start, owner, exported)
+        elsif try word_is(p, "concept") then
+            try complain(p, 101, current(p), owner)
+            mark: usize = p.top[0]
+            try push_id(p, try concept_body(p, owner))
+            mut concept_item: syntax.node = header_node(syntax.k_concept_declaration, owner)
+            concept_item.exported = exported
+            id = try finish_node(p, mark, start, concept_item)
         elsif take(p, scanner.kw_atom) then
             mut item: syntax.node = header_node(syntax.k_atom_declaration, owner)
             item.exported = exported

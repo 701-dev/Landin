@@ -42,8 +42,11 @@ type_formals: (p: header_state, owner: scanner.token) -> (closed: bool) ! syntax
                 try complain(p, 101, current(p), at)
                 _ = try emit_leaf(p, syntax.k_error_type, gap(p))
             end if
-        elsif static_value then
+        else
             child = try emit_leaf(p, syntax.k_error_type, gap(p))
+            if not static_value then
+                child = 0
+            end if
         end if
         try push_id(p, child)
         try push_id(p, try finish_node(p, mark, start, item))
@@ -52,6 +55,9 @@ type_formals: (p: header_state, owner: scanner.token) -> (closed: bool) ! syntax
         end if
     end while
     closed = try expect(p, scanner.right_paren, opened)
+    if not closed and not declaration_anchor(peek(p, 0)) then
+        resync_header(p)
+    end if
 end type_formals
 
 --  In "from a, b, x, y: t" the comma before x starts a new
@@ -129,7 +135,7 @@ end parameter_mode
 
 --  Parameter, result and field groups share the same name run.
 --  A fixed formal anchors on "fixed", other parameters on the name.
-name_group: (p: header_state, kind: usize, allow_static: bool, long_field: bool) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usize) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     start: scanner.token = current(p)
     mark: usize = p.top[0]
     mut item: syntax.node = header_node(kind, start)
@@ -169,7 +175,12 @@ name_group: (p: header_state, kind: usize, allow_static: bool, long_field: bool)
         step(p)
     end while
     typed: bool = try expect(p, scanner.colon, at)
-    if long_field and typed and try variant_ahead(p, at) then
+    if last > first and (item.kind == syntax.k_fixed_formal or (allow_static and peek(p, 0) == scanner.kw_type)) then
+        try complain(p, 10, at, at)
+        last = first
+    end if
+    long_field: bool = record_name <> 0
+    if long_field and typed and try variant_ahead(p, at, record_name) then
         try push_id(p, try variant_part(p, at))
         return
     end if
@@ -242,11 +253,11 @@ return_list: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_
     else
         mut more: bool = true
         while more do
-            try name_group(p, syntax.k_named_return, false, false)
+            try name_group(p, syntax.k_named_return, false, 0)
             more = take(p, scanner.comma)
         end while
         if enclosed then
-            _ = try expect(p, scanner.right_paren, at)
+            try close_list(p, at)
         end if
     end if
     id = try finish_node(p, mark, at, header_node(syntax.k_return_list, at))
@@ -301,17 +312,17 @@ signature: (p: header_state, part: syntax.node, start: scanner.token, owner: sca
                     try complain(p, 103, current(p), opened)
                     while take(p, scanner.comma) do
                         saved: usize = p.top[0]
-                        try name_group(p, syntax.k_parameter, routine, false)
+                        try name_group(p, syntax.k_parameter, routine, 0)
                         p.top[0] = saved
                     end while
                 end if
                 break
             end if
             before: usize = p.c[0].index
-            try name_group(p, syntax.k_parameter, routine, false)
+            try name_group(p, syntax.k_parameter, routine, 0)
             more = p.c[0].index > before and take(p, scanner.comma)
         end while
-        _ = try expect(p, scanner.right_paren, owner)
+        try close_list(p, owner)
     end if
     if try expect(p, scanner.minus_greater, owner) then
         p.stack[mark] = try return_list(p, owner)

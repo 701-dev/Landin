@@ -48,18 +48,23 @@ signature_ahead: (p: header_state) -> (yes: bool) =
     yes = peek(p, i) == scanner.minus_greater
 end signature_ahead
 
-c_convention: (p: header_state) -> none ! syntax.no_room | scanning.full =
+read_convention: (p: header_state) -> (machine: usize) ! syntax.no_room | scanning.full =
     at: scanner.token = current(p)
+    machine = 0
     step(p)
     if try expect(p, scanner.left_paren, at) then
         c_word: bool = try word_is(p, "c")
-        if not c_word then
+        if try word_is(p, "interrupt") then
+            machine = 1
+        elsif try word_is(p, "naked") then
+            machine = 2
+        elsif not c_word then
             try complain(p, 103, current(p), at)
         end if
         _ = take(p, scanner.identifier)
         _ = try expect(p, scanner.right_paren, at)
     end if
-end c_convention
+end read_convention
 
 type_atom: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     at: scanner.token = current(p)
@@ -79,8 +84,10 @@ type_inner: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_r
     if at.kind == scanner.kw_extern or at.kind == scanner.left_paren then
         item.kind = syntax.k_function_type
         if at.kind == scanner.kw_extern then
-            try c_convention(p)
-            item.c_abi = 1
+            item.machine = try read_convention(p)
+            if item.machine == 0 then
+                item.c_abi = 1
+            end if
         end if
         if signature_ahead(p) then
             id = try signature(p, item, at, owner)
@@ -134,7 +141,8 @@ type_inner: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_r
         mut more: bool = true
         while more do
             k: usize = peek(p, 0)
-            if k == scanner.integer_literal then
+            compiler_word: bool = try word_is(p, "compiler")
+            if k == scanner.integer_literal or (compiler_word and peek(p, 1) == scanner.dot) then
                 try push_id(p, try simple_value(p, at))
             elsif k == scanner.identifier or k == scanner.kw_ptr or k == scanner.kw_any or k == scanner.left_bracket or k == scanner.left_paren or k == scanner.kw_extern then
                 try push_id(p, try type_atom(p, at))
@@ -145,7 +153,7 @@ type_inner: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_r
             end if
             more = take(p, scanner.comma)
         end while
-        _ = try expect(p, scanner.right_paren, at)
+        try close_list(p, at)
     else
         k: usize = peek(p, 0)
         if k == scanner.end_of_input or k == scanner.equal or k == scanner.colon_equal or k == scanner.comma or k == scanner.right_paren or k == scanner.minus_greater or k == scanner.kw_end or k == scanner.kw_public or k == scanner.kw_mut or k == scanner.underscore then
@@ -170,6 +178,7 @@ declared_type: (p: header_state, owner: scanner.token, alias: bool) -> (id: usiz
     at.first = first.first
     at.limit = first.limit
     mut item: syntax.node = header_node(syntax.k_atom_union_type, at)
+    mut valid: bool = union_member(first.kind)
     try push_id(p, id)
     while take(p, scanner.bar) do
         if peek(p, 0) <> scanner.identifier and peek(p, 0) <> scanner.kw_ptr then
@@ -180,7 +189,21 @@ declared_type: (p: header_state, owner: scanner.token, alias: bool) -> (id: usiz
             end if
             break
         end if
-        try push_id(p, try type_atom(p, owner))
+        member: usize = try type_atom(p, owner)
+        part: syntax.node = try syntax.element(p.store, p.tree[0], member)
+        valid = valid and union_member(part.kind)
+        try push_id(p, member)
     end while
+    if not valid and not alias then
+        mut extent: scanner.token = at
+        extent.limit = after_previous(p.seq, p.c[0])
+        try complain(p, 101, extent, owner)
+        p.top[0] = mark
+        item.kind = syntax.k_error_type
+    end if
     id = try finish_node(p, mark, at, item)
 end declared_type
+
+union_member: (k: usize) -> (yes: bool) =
+    yes = k == syntax.k_type_reference or k == syntax.k_member_selection or k == syntax.k_type_name or k == syntax.k_type_application or k == syntax.k_pointer_type
+end union_member

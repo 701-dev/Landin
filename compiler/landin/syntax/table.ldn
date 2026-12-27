@@ -23,6 +23,18 @@ public node: type = struct
     exported: usize
     c_abi: usize
     variadic: usize
+    machine: usize
+    section: usize
+    section_end: usize
+    alignment: usize
+    align_end: usize
+    vector: usize
+    vector_end: usize
+    region: usize
+    region_end: usize
+    keep: usize
+    thread: usize
+    boot: usize
     symbol: usize
     symbol_end: usize
     shares: usize
