@@ -5196,9 +5196,11 @@ Include comments, CRLF and a following declaration.
 
 Done: The [import comparison](roadmap/inputs/frontend.md#token-cursor-and-import-prelude)
 matched Ada on 43 files through the program root, including the stop
-token and 34 ordered reports. It caught the label positions for gaps
-and touching slash pairs. Short-buffer retries exercise the translator's
-new support for parenthesized call recovery. Ada still runs every stage.
+token and 34 ordered reports. Review exposed missed labels on foreign
+spellings after an import. Another 33 fragments check those and keyword
+suggestions using alignment distance in `core/text/scanning`. Short-buffer
+retries exercise the translator's new support for parenthesized call
+recovery. Ada still runs every stage.
 
 ### R37.16 — Types and signatures
 

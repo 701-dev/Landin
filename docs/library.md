@@ -1577,6 +1577,15 @@ slots and bytes to larger buffers and call `scanning.reindex` with the
 old count to rebuild the index. Read ids from one through
 `scanning.count` with `scanning.spelling` to reproduce insertion order.
 
+Use `scanning.alignment_distance(left, right, rows)` to compare two
+spellings by byte. Inserting, deleting or replacing one byte costs one
+edit, as does swapping adjacent bytes. Optimal string alignment allows
+each substring to be edited only once. For example, changing `ca` to
+`abc` costs three edits because you cannot swap the two letters and
+then insert a letter between them. Supply three rows in a single
+`[]mut usize` slice, each one word longer than `right` in bytes.
+Short storage reports `scanning.full`.
+
 [Executable example](../compiler/tests/fixtures/runtime/core-text-scanning/main.ldn)
 
 The example forces two spellings into one bucket, fills the byte

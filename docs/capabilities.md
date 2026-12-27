@@ -1168,7 +1168,8 @@ module, and no `core` module is in an import cycle or reaches half of
   text, `core/text/locations` indexes line starts in caller storage and
   resolves offsets through EOF to byte columns and line extents.
   `core/text/scanning` checks one UTF-8 scalar at an arbitrary byte
-  offset and interns byte strings in caller storage with stable ids.
+  offset, interns byte strings in caller storage with stable ids and
+  computes optimal string alignment distance between byte strings.
   A scalar encodes into
   a caller's buffer whole or not at all (D947). A builder over a caller's
   buffer, or one an allocator grows, takes bytes, scalars, text, host
