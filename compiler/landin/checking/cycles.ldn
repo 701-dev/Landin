@@ -76,6 +76,7 @@ follow_expression: (w: table, key: usize, root: usize) -> none ! syntax.no_room 
         if part <> 0 then
             try follow_expression(w, part, root)
         end if
+        return when w.rows[key].skip_right <> 0
         inc i
     end while
 end follow_expression

@@ -207,7 +207,7 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
                 fail unsupported when w.store.items[field - 1].kind <> syntax.k_field
                 written = child(w, field, 1)
             end if
-            id = try describe_part(w, field, written, enclosing)
+            id = try describe_part(w, field, written, enclosing, false)
         end if
         if id == 0 then
             r.progress = 3
@@ -327,6 +327,11 @@ measure: (w: table, id: usize, written: usize, body: usize) -> none ! syntax.no_
     mut r: row = w.rows[id]
     return when r.progress >= 2
     if r.progress == 1 then
+        --  More than one measurement can close the same field cycle.
+        mut site: row = w.rows[written]
+        return when site.recursive <> 0
+        site.recursive = 1
+        w.rows[written] = site
         if body <> 0 and w.store.items[body - 1].kind == syntax.k_distinct_body then
             try report(w, 307, id, 0, true, false)
         else

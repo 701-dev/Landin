@@ -462,3 +462,48 @@ end r
     yield "carrier-conversion", group("a: u8 = u8(u16(200) + 300 - 300)")
     yield "carrier-name", group("k: u16 = 300\na: u8 = u8(k - 300 + 300 - 100)")
     yield "carrier-overflow", group("a: u8 = u8(u16(5) + 300)")
+    for name, element, alias in (
+        ("array", "[1 / 0]t", "[2]s"), ("pointer", "ptr [1 / 0]t", "[2]s"),
+        ("alias-count", "[1 / 0]t", "[1 / 0]s"), ("boolean", "[true]t", "[2]s"),
+        ("direct", "[1 / 0][2]s", "s"), ("referent", "[1 / 0]t", "[2]ptr s"),
+        ("plain", "[1 / 0]t", "s"),
+    ):
+        yield "signature-element-" + name, group(
+            f"f: (p: {element}) -> none =\nend f\nt: type = {alias}\n" + recursive)
+    yield "signature-element-result", group(
+        "f: () -> (r: [1 / 0]t) =\nend f\nt: type = [2]s\n" + recursive)
+    for op in ("sizeof", "alignof"):
+        for name, field, tail in (
+            ("distinct", "[{0} t]u8", "t: type = distinct s"),
+            ("array", "[{0} [2]s]u8", ""), ("alias", "[{0} t]u8", "t: type = [2]s"),
+            ("pointer", "ptr [{0} s]u8", ""), ("callback", "(p: [{0} s]u8) -> none", ""),
+            ("left", "[{0} s + 1 / 0]u8", ""), ("right", "[1 / 0 + {0} s]u8", ""),
+            ("repeated", "[{0} s + {0} s]u8", ""), ("mixed", "[{0} s + {0} ptr s]u8", ""),
+            ("named", "[n]u8", "n: usize = {0} s"),
+        ):
+            yield f"measure-{op}-{name}", group(
+                f"s: type = struct\n    x: {field}\nend s\n{tail}".format(op))
+    yield "measure-before", group("n: usize = sizeof s\ns: type = struct\n    x: [n]u8\nend s")
+    yield "measure-alias-cycle", group("a: usize = sizeof t\nt: type = [a]u8")
+    yield "measure-alias-chain", group("a: usize = sizeof t\nt: type = [b]u8\nb: usize = a")
+    yield "measure-inline-cycle", group("a: usize = sizeof [a]u8")
+    yield "measure-inline-use", group("t: type = [a]u8\na: usize = sizeof [a]u8")
+    yield "short-self", group("a: bool = false and a")
+    yield "short-self-or", group("a: bool = true or a")
+    yield "short-forward", group("a: bool = false and b\nb: bool = a")
+    yield "short-back", group("a: bool = b\nb: bool = false and a")
+    yield "short-nested", group("a: bool = false and (a and true)")
+    yield "short-required", group("a: bool = true and a")
+    yield "short-independent", group("a: bool = true or b\nb: bool = b")
+    yield "overflow-copy", group("a: u64 = 18446744073709551615 + 1\nc: u64 = a")
+    yield "overflow-chain", group("b: u64 = 18446744073709551615\na: u64 = b * 2\nc: u64 = a + 1\ne: u64 = c")
+    yield "overflow-test", group("a: bool = (18446744073709551615 + 1) > 0")
+    yield "short-before-fault", group("a: bool = (false and a) or (1 / 0 == 0)")
+    yield "short-before-cycle", group("a: bool = (false and a) or b\nb: bool = b")
+    yield "short-failed-left", group("a: bool = true and b\nb: bool = b or a")
+    yield "overflow-copy-literal", group("a: u64 = 18446744073709551616\nb: bool = a > 0\nc: u64 = a")
+    yield "overflow-copy-computed", group("a: u64 = 18446744073709551615 + 1\nb: bool = a > 0\nc: u64 = a")
+    yield "measure-divisor", group("a: usize = sizeof [1 / 0]u8")
+    for name, expr in (("divisor", "[1 / 0]s"), ("size", "[sizeof s]u8"), ("nested", "[sizeof [2]s]u8")):
+        yield "measure-named-" + name, group(
+            "s: type = struct\n    x: [n]u8\nend s\nn: usize = sizeof " + expr)

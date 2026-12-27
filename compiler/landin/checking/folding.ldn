@@ -2,12 +2,16 @@ import compiler/landin/syntax
 import compiler/landin/scanner
 
 --  Cache the mathematical value independently of the range check at
---  each binding. A failed operation has no value and is reported once.
+--  each binding. A carrier overflow also prevents each reader from
+--  computing its own initializer, even if the failure is cached.
 failed: usize = 4
 --  Literal checks visit both operands. An overflow during evaluation
 --  stops the fold at its first failing conversion.
 conversion_overflow: usize = 5
 bad_literal: usize = 6
+--  For an overflow read from a lone literal, magnitude holds the
+--  binding key. Only an integer result needs another range check.
+--  Computed overflow (zero key) prevents even a comparison.
 arithmetic_overflow: usize = 7
 
 --  A distinct constructor checks its argument against the underlying
@@ -56,9 +60,14 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
     if v.kind <> bad_literal then
         invalid = try literal_errors(w, init, true)
     end if
-    if v.kind == arithmetic_overflow then
-        if not invalid then
+    if v.kind == 0 and literal(w, init) then
+        --  Even a single literal may exceed the fold's carrier.
+        --  Its own report was emitted while reading the digits.
+        r.outside = 1
+    elsif v.kind == arithmetic_overflow then
+        if not invalid and (v.magnitude == 0 or kind <> 20) then
             try report(w, 300, init, 0, false, false)
+            r.outside = 1
         end if
         v = zeroed
     elsif v.kind == conversion_overflow then
@@ -211,6 +220,40 @@ explicit_kind: (w: table, key: usize) -> (kind: usize) ! syntax.no_room | unsupp
 end explicit_kind
 
 evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | unsupported =
+    v = try evaluate_part(w, key, kind, true)
+end evaluate
+
+--  Like Check_Operands, visit the syntax under an initializer's
+--  measurement even if its array element prevented checking the
+--  bound. This is separate from demanding a fixed count for layout.
+measured_operands: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_divide or item.kind == syntax.k_remainder then
+        right: usize = child(w, key, 2)
+        divisor: value = try evaluate(w, right, 16)
+        if divisor.kind == integer and divisor.magnitude == 0 then
+            try report(w, 306, right, 0, false, false)
+        end if
+        try measured_operands(w, child(w, key, 1))
+        return
+    elsif (item.kind == syntax.k_size_of or item.kind == syntax.k_align_of) and w.rows[key].recursive <> 0 then
+        --  A nominal operand active during layout has since failed.
+        try report(w, 305, key, 0, false, false)
+    end if
+    mut i: usize = 1
+    while i <= item.slots do
+        part: usize = child(w, key, i)
+        if part <> 0 then
+            try measured_operands(w, part)
+        end if
+        inc i
+    end while
+end measured_operands
+
+--  A skipped Boolean operand still has static checks, including
+--  division by zero. Reading another Boolean there would create a
+--  dependency that the short-circuit fold never enters.
+evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
     mut maximum: u128 = narrow
@@ -236,11 +279,21 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
     elsif k == syntax.k_name_reference then
         index: usize = w.meanings[key - 1].bound
         fail unsupported when index == 0
-        v = try constant_value(w, declared(w, index))
+        binding: usize = declared(w, index)
+        v = zeroed
+        return when not needed and base_kind(w, w.rows[binding].identity) == 20
+        v = try constant_value(w, binding)
+        if w.rows[binding].outside <> 0 then
+            v.kind = arithmetic_overflow
+            if literal(w, child(w, binding, 2)) then
+                v.magnitude = u128(binding)
+            end if
+        end if
         return
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
         part: usize = child(w, key, 1)
         id: usize = try describe(w, part)
+        try measured_operands(w, part)
         v = zeroed
         return when id == 0
         try measure(w, id, part, 0)
@@ -263,7 +316,7 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         if carrier_kind == 0 then
             carrier_kind = target
         end if
-        v = try evaluate(w, operand, carrier_kind)
+        v = try evaluate_part(w, operand, carrier_kind, needed)
         mut invalid: bool = false
         if v.kind <> bad_literal then
             invalid = try literal_errors(w, operand, true)
@@ -297,7 +350,7 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         return
     elsif k == syntax.k_negation or k == syntax.k_logical_not or k == syntax.k_complement then
         part: usize = child(w, key, 1)
-        v = try evaluate(w, part, kind)
+        v = try evaluate_part(w, part, kind, needed)
         return when v.kind == 0 or v.kind > integer
         if k == syntax.k_logical_not then
             v = boolean(v.magnitude == 0)
@@ -325,14 +378,31 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         end if
         left: usize = child(w, key, 1)
         right: usize = child(w, key, 2)
-        v = try evaluate(w, left, kind)
-        --  Visit both operands for static errors. A failed fold on the
-        --  left cannot hide a literal, a cycle or a zero divisor.
-        mut b: value = try evaluate(w, right, kind)
+        mut context: usize = kind
+        if k >= syntax.k_equal_to and k < syntax.k_logical_and then
+            context = try explicit_kind(w, left)
+            if context == 0 then
+                context = try explicit_kind(w, right)
+            end if
+            if context == 0 then
+                context = 13
+            end if
+        end if
+        v = try evaluate_part(w, left, context, needed)
+        logical: bool = k == syntax.k_logical_and or k == syntax.k_logical_or
+        skip: bool = logical and (v.kind <> truth or (v.magnitude == 0) == (k == syntax.k_logical_and))
+        if skip then
+            mut op: row = w.rows[key]
+            op.skip_right = 1
+            w.rows[key] = op
+        end if
+        mut b: value = try evaluate_part(w, right, context, needed and not skip)
+        return when skip
         shift: bool = k == syntax.k_shift_left or k == syntax.k_shift_right
         if v.kind <> bad_literal and b.kind <> bad_literal then
-            check_literal(w, left, v, kind, bits)
-            check_literal(w, right, b, kind, bits)
+            width: usize = usize(scalar_bytes(context, w.target.bits)) * 8
+            check_literal(w, left, v, context, width)
+            check_literal(w, right, b, context, width)
         end if
         --  [1950] An ill-typed divisor or count has no value to
         --  diagnose a second time. A shift amount is a count even
@@ -377,4 +447,4 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
     if v.kind == 0 then
         try report(w, 300, key, 0, kind == 0, false)
     end if
-end evaluate
+end evaluate_part

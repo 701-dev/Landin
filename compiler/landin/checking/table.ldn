@@ -40,6 +40,8 @@ public row: type = struct
     progress: usize
     outside: usize
     oversized: usize
+    skip_right: usize
+    recursive: usize
     counting: usize
     active: usize
     visited: usize

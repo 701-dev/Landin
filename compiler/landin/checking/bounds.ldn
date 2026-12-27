@@ -1,10 +1,12 @@
 import compiler/landin/syntax
 
+not_fixed: usize = 8
+
 --  A fixed count can be needed before any struct has a layout. Its
 --  permitted operations are narrower than a module initializer's, even
 --  when the latter has already been folded. Keep its walk independent.
 --  A disallowed initializer makes the name at the use site non-fixed.
-fixed_bound: (w: table, key: usize, via: usize) -> (v: value) ! syntax.no_room | unsupported =
+fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> (v: value) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
     v = zeroed
@@ -22,9 +24,24 @@ fixed_bound: (w: table, key: usize, via: usize) -> (v: value) ! syntax.no_room |
         end if
         return
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
-        id: usize = try describe(w, child(w, key, 1))
-        return when id == 0
+        --  Measuring a type requests storage even if the field is a
+        --  pointer. An ill-typed operand has its own diagnostic. A
+        --  named count still needs a refusal at the use of the name.
+        part: usize = child(w, key, 1)
+        mut id: usize = 0
+        if w.rows[part].progress <> 1 then
+            id = try describe_part(w, part, written, body, false)
+            if body <> 0 and id <> 0 then
+                try measure(w, id, written, body)
+            end if
+        end if
         t: row = w.rows[id]
+        if t.progress == 1 and t.kind == nominal then
+            mut request: row = w.rows[key]
+            request.recursive = 1
+            w.rows[key] = request
+        end if
+        return when via == 0 and (id == 0 or (w.rows[written].recursive <> 0 and t.progress <> 2))
         if t.kind >= 6 and t.kind <= 20 then
             v = positive(integer, u128(t.size))
             if k == syntax.k_align_of then
@@ -38,7 +55,15 @@ fixed_bound: (w: table, key: usize, via: usize) -> (v: value) ! syntax.no_room |
         binding: usize = declared(w, index)
         part: syntax.node = node(w, binding)
         if part.kind == syntax.k_binding and part.writable == 0 then
-            return when w.rows[binding].counting <> 0
+            if w.rows[binding].counting <> 0 then
+                --  A fresh type in the initializer can itself need
+                --  this same count. Ordinary name cycles are checked
+                --  later by the fold.
+                if via == 0 then
+                    try report(w, 305, key, 0, false, false)
+                end if
+                return
+            end if
             id: usize = try describe(w, binding)
             return when id == 0
             kind: usize = w.rows[id].kind
@@ -50,23 +75,30 @@ fixed_bound: (w: table, key: usize, via: usize) -> (v: value) ! syntax.no_room |
                 mut r: row = w.rows[binding]
                 r.counting = 1
                 w.rows[binding] = r
-                v = try fixed_bound(w, child(w, binding, 2), site)
+                v = try fixed_bound(w, child(w, binding, 2), site, written, body)
+                if via == 0 and v.kind == not_fixed then
+                    try report(w, 305, key, 0, false, false)
+                    v = zeroed
+                end if
                 r.counting = 0
                 w.rows[binding] = r
                 return
             end if
         end if
     elsif k == syntax.k_negation then
-        v = try fixed_bound(w, child(w, key, 1), via)
+        v = try fixed_bound(w, child(w, key, 1), via, written, body)
         if v.magnitude <> 0 then
             v.negative = 1 - v.negative
         end if
         return
     elsif (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract then
         right: usize = child(w, key, 2)
-        a: value = try fixed_bound(w, child(w, key, 1), via)
-        return when via <> 0 and a.kind == 0
-        b: value = try fixed_bound(w, right, via)
+        a: value = try fixed_bound(w, child(w, key, 1), via, written, body)
+        b: value = try fixed_bound(w, right, via, written, body)
+        if a.kind == not_fixed or b.kind == not_fixed then
+            v.kind = not_fixed
+            return
+        end if
         return when a.kind == 0 or b.kind == 0
         if (k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0 then
             if via == 0 then
@@ -90,31 +122,6 @@ fixed_bound: (w: table, key: usize, via: usize) -> (v: value) ! syntax.no_room |
     if via == 0 then
         try report(w, 305, key, 0, false, false)
     else
-        try report(w, 305, via, 0, false, false)
+        v.kind = not_fixed
     end if
 end fixed_bound
-
---  Resolve type measurements before deciding whether the expression
---  is a fixed count. A request for the active layout closes the same
---  by-value cycle as a direct use of the containing record.
-count_ready: (w: table, key: usize, written: usize, body: usize) -> (ok: bool) ! syntax.no_room | unsupported =
-    item: syntax.node = node(w, key)
-    ok = true
-    if item.kind == syntax.k_size_of or item.kind == syntax.k_align_of then
-        id: usize = try describe(w, child(w, key, 1))
-        if w.rows[id].kind == nominal then
-            ok = w.rows[id].progress <> 1
-            try measure(w, id, written, body)
-        end if
-        return
-    end if
-    mut i: usize = 1
-    while i <= item.slots do
-        part: usize = child(w, key, i)
-        if part <> 0 then
-            ok = try count_ready(w, part, written, body)
-            return when not ok
-        end if
-        inc i
-    end while
-end count_ready

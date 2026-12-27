@@ -135,7 +135,7 @@ check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
     end while
 end check_callbacks
 
-signature: (w: table, key: usize) -> (valid: bool) ! syntax.no_room | unsupported =
+signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: bool) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     first: usize = first_parameter(item)
     mut i: usize = first
@@ -143,7 +143,7 @@ signature: (w: table, key: usize) -> (valid: bool) ! syntax.no_room | unsupporte
     while i <= item.slots do
         p: usize = child(w, key, i)
         fail unsupported when w.store.items[p - 1].kind <> syntax.k_parameter
-        if try describe(w, p) == 0 then
+        if try describe_part(w, p, written, enclosing, true) == 0 then
             valid = false
         end if
         inc i
@@ -154,7 +154,7 @@ signature: (w: table, key: usize) -> (valid: bool) ! syntax.no_room | unsupporte
         count = w.store.items[results - 1].slots
         i = 1
         while i <= count do
-            if try describe(w, child(w, results, i)) == 0 then
+            if try describe_part(w, child(w, results, i), written, enclosing, true) == 0 then
                 valid = false
             end if
             inc i
@@ -200,19 +200,20 @@ end signature
 --  Alias chains share the destination row. Back edges through a
 --  pointer or a signature can end at a nominal row before placement.
 describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
-    id = try describe_part(w, key, 0, 0)
+    id = try describe_part(w, key, 0, 0, false)
 end describe
 
---  Only a value field carries an enclosing body. Follow that demand
---  through aliases and array elements, stopping at an indirection.
-describe_part: (w: table, key: usize, written: usize, enclosing: usize) -> (id: usize) ! syntax.no_room | unsupported =
+--  An indirection needs only an identity. Keep the enclosing field
+--  for any layout requests in a count, even inside a callback or
+--  pointer. A named alias must establish its own type at declaration.
+describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect: bool) -> (id: usize) ! syntax.no_room | unsupported =
     fail unsupported when key == 0
     mut r: row = w.rows[key]
     id = r.identity
     return when id <> 0 or r.progress == 3
     item: syntax.node = node(w, key)
     k: usize = item.kind
-    if r.progress == 1 or (r.active <> 0 and enclosing <> 0 and w.store.items[enclosing - 1].kind == syntax.k_distinct_body) then
+    if r.progress == 1 or (r.active <> 0 and not indirect and enclosing <> 0 and w.store.items[enclosing - 1].kind == syntax.k_distinct_body) then
         try report(w, 307, key, 0, true, false)
         return
     end if
@@ -229,22 +230,22 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize) -> (id: 
             r.element = body
             r.policy = shape.policy
         else
-            id = try describe_part(w, body, written, enclosing)
+            id = try describe_part(w, body, written, enclosing, false)
             if w.rows[id].bits > 0 and w.rows[id].kind <> atoms then
                 try report(w, 336, body, key, false, false)
                 id = 0
             end if
         end if
     elsif k == syntax.k_named_return or k == syntax.k_parameter then
-        id = try describe_part(w, child(w, key, 1), key, 0)
+        id = try describe_part(w, child(w, key, 1), written, enclosing, true)
     elsif k == syntax.k_binding or k == syntax.k_field then
-        id = try describe_part(w, child(w, key, 1), written, enclosing)
+        id = try describe_part(w, child(w, key, 1), written, enclosing, indirect)
     elsif k == syntax.k_type_reference or k == syntax.k_type_name or k == syntax.k_name_reference then
         bound: usize = w.meanings[key - 1].bound
         if bound == 0 then
             r = try builtin(w, key)
         else
-            id = try describe_part(w, declared(w, bound), written, enclosing)
+            id = try describe_part(w, declared(w, bound), written, enclosing, indirect)
         end if
     elsif k == syntax.k_pointer_type or k == syntax.k_slice_type then
         r.kind = pointer
@@ -252,25 +253,24 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize) -> (id: 
             r.kind = slice
         end if
         r.writable = item.writable
-        r.element = try describe_part(w, child(w, key, 1), key, 0)
+        r.element = try describe_part(w, child(w, key, 1), written, enclosing, true)
         if r.element == 0 then
             id = 0
         end if
     elsif k == syntax.k_array_type then
         r.kind = fixed_array
-        r.element = try describe_part(w, child(w, key, 2), written, enclosing)
-        if r.element <> 0 and enclosing <> 0 then
+        r.element = try describe_part(w, child(w, key, 2), written, enclosing, indirect)
+        storage: bool = enclosing <> 0 and not indirect
+        if r.element <> 0 and storage then
             try measure(w, r.element, written, enclosing)
         end if
         mut n: value = zeroed
         --  A signature or referent needs an identity, even when the
         --  named record itself could not be placed.
-        identity_only: bool = written <> 0 and enclosing == 0
-        if r.element <> 0 and (identity_only or w.rows[r.element].progress <> 3) and (enclosing == 0 or w.rows[r.element].progress == 2) then
-            count: usize = child(w, key, 1)
-            if enclosing == 0 or try count_ready(w, count, written, enclosing) then
-                n = try fixed_bound(w, count, 0)
-            end if
+        element: row = w.rows[r.element]
+        identity_only: bool = indirect and element.kind == nominal
+        if r.element <> 0 and (identity_only or element.progress <> 3) and (not storage or element.progress == 2) then
+            n = try fixed_bound(w, child(w, key, 1), 0, written, enclosing)
         end if
         if n.kind == 0 then
             id = 0
@@ -285,7 +285,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize) -> (id: 
         end if
     elsif k == syntax.k_function_type or k == syntax.k_function_declaration then
         r.kind = callable
-        if not try signature(w, key) then
+        if not try signature(w, key, written, enclosing) then
             id = 0
         end if
     elsif k == syntax.k_atom_declaration then
