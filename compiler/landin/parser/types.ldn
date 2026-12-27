@@ -96,7 +96,7 @@ type_inner: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_r
             id = try signature(p, item, at, owner)
             return
         end if
-        if at.kind == scanner.kw_extern then
+        if peek(p, 0) <> scanner.left_paren then
             try complain(p, 101, at, owner)
         else
             try refuse_type(p, at)
@@ -192,6 +192,13 @@ declared_type: (p: header_state, owner: scanner.token, alias: bool) -> (id: usiz
     at.limit = first.limit
     mut item: syntax.node = header_node(syntax.k_atom_union_type, at)
     mut valid: bool = union_member(first.kind)
+    --  A declaration keeps the original type on a bad first member.
+    --  In a field the whole run becomes an error type instead.
+    if alias and not valid then
+        try complain(p, 101, at, owner)
+        mark_refused(p)
+        return
+    end if
     try push_id(p, id)
     while take(p, scanner.bar) do
         if peek(p, 0) <> scanner.identifier and peek(p, 0) <> scanner.kw_ptr then
@@ -223,10 +230,14 @@ end union_member
 
 refuse_type: (p: header_state, at: scanner.token) -> none ! syntax.no_room =
     try complain(p, 10, at, at)
+    mark_refused(p)
+end refuse_type
+
+mark_refused: (p: header_state) -> none =
     mut c: cursor = p.c[0]
     c.refused_type = 1
     p.c[0] = c
-end refuse_type
+end mark_refused
 
 refuse_union: (p: header_state, owner: scanner.token) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     return when peek(p, 0) <> scanner.bar

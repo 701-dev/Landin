@@ -81,6 +81,10 @@ variant_part: (p: header_state, part: scanner.token) -> (id: usize) ! syntax.no_
     id = try finish_node(p, mark, part, header_node(syntax.k_variant_part, part))
 end variant_part
 
+field_ahead: (p: header_state) -> (yes: bool) =
+    yes = peek(p, 0) == scanner.identifier or (peek(p, 0) >= scanner.kw_addr and peek(p, 0) <= scanner.kw_zeroed and peek(p, 0) <> scanner.kw_end and peek(p, 1) == scanner.colon)
+end field_ahead
+
 record_body: (p: header_state, owner: scanner.token, policy: usize, bits: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     mark: usize = p.top[0]
     opened: scanner.token = current(p)
@@ -93,7 +97,7 @@ record_body: (p: header_state, owner: scanner.token, policy: usize, bits: usize)
     item.policy = policy
     item.bits = bits
     step(p)
-    while peek(p, 0) == scanner.identifier or (peek(p, 0) >= scanner.kw_addr and peek(p, 0) <= scanner.kw_zeroed and peek(p, 0) <> scanner.kw_end and peek(p, 1) == scanner.colon) do
+    while field_ahead(p) do
         count: usize = p.top[0]
         try name_group(p, syntax.k_field, false, record_name)
         if p.top[0] == count then
@@ -105,7 +109,7 @@ record_body: (p: header_state, owner: scanner.token, policy: usize, bits: usize)
             if not take(p, scanner.comma) then
                 break
             end if
-            if peek(p, 0) == scanner.right_paren then
+            if not field_ahead(p) then
                 try complain(p, 100, current(p), opened)
             end if
         end if
@@ -114,7 +118,7 @@ record_body: (p: header_state, owner: scanner.token, policy: usize, bits: usize)
         try complain(p, 101, current(p), owner)
     end if
     if compact then
-        _ = try expect(p, scanner.right_paren, opened)
+        try close_list(p, opened)
         try complain(p, 696, opened, owner)
     elsif try expect(p, scanner.kw_end, opened) then
         if peek(p, 0) == scanner.identifier and (p.seq[p.c[0].index].name == owner.name or peek(p, 1) <> scanner.colon) then
@@ -227,13 +231,20 @@ encoded_union: (p: header_state, owner: scanner.token, bits: usize) -> (id: usiz
     mut more: bool = true
     while more do
         try push_id(p, try type_atom(p, owner))
+        equal_at: scanner.token = current(p)
         if not try expect(p, scanner.equal, opened) then
             break
         end if
-        try push_id(p, try simple_value(p, opened))
+        before: usize = p.c[0].index
+        try push_id(p, try simple_value(p, equal_at))
+        if before == p.c[0].index then
+            break
+        end if
         more = take(p, scanner.bar)
     end while
-    _ = try expect(p, scanner.right_paren, opened)
+    if not try expect(p, scanner.right_paren, opened) then
+        resync_list(p)
+    end if
     id = try finish_node(p, mark, opened, item)
 end encoded_union
 
@@ -322,6 +333,9 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
             p.stack[mark + 1] = try emit_leaf(p, syntax.k_concept_reference, gap(p))
         end if
     else
+        --  A bare name without "is" may start a binding. Leave that
+        --  decision to the binding parser.
+        fail syntax.invalid_tree when start.kind == scanner.identifier
         try complain(p, 103, gap(p), start)
         p.stack[mark + 1] = try emit_leaf(p, syntax.k_concept_reference, gap(p))
     end if
@@ -436,7 +450,19 @@ link_attributes: (p: header_state) -> (item: syntax.node) ! syntax.no_room | sca
     try close_list(p, opened)
 end link_attributes
 
-external_routine: (p: header_state, start: scanner.token, exported: usize, attributes: syntax.node) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+external_routine: (p: header_state, start: scanner.token, visibility: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    prefix: scanner.token = current(p)
+    mut inner: scanner.token = prefix
+    mut exported: usize = visibility
+    mut attributes: syntax.node = zeroed
+    if prefix.kind <> scanner.kw_extern then
+        attributes = try link_attributes(p)
+        inner = current(p)
+        if take(p, scanner.kw_public) then
+            exported = 1
+        end if
+        fail syntax.invalid_tree when peek(p, 0) <> scanner.kw_extern
+    end if
     machine: usize = try read_convention(p)
     fail syntax.invalid_tree when machine <> 0
     mut symbol: scanner.token = zeroed
@@ -465,7 +491,17 @@ external_routine: (p: header_state, start: scanner.token, exported: usize, attri
         id = try finish_node(p, p.top[0], start, header_node(syntax.k_error_declaration, owner))
         return
     end if
+    --  An inner link name takes precedence over a rejected prefix.
+    --  Only an outer public can then extend the inner declaration.
+    duplicate: bool = prefix.kind <> scanner.kw_extern and symbol.limit <> 0
+    mut begin_at: scanner.token = start
     mut item: syntax.node = attributes
+    if duplicate then
+        item = zeroed
+        if visibility == 0 then
+            begin_at = inner
+        end if
+    end if
     item.kind = syntax.k_function_declaration
     item.anchor = owner.first
     item.after = owner.limit
@@ -476,7 +512,10 @@ external_routine: (p: header_state, start: scanner.token, exported: usize, attri
         item.symbol = symbol.first
         item.symbol_end = symbol.limit
     end if
-    id = try signature(p, item, start, owner)
+    id = try signature(p, item, begin_at, owner)
+    if duplicate then
+        try complain(p, 103, current(p), prefix)
+    end if
 end external_routine
 
 declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
@@ -485,17 +524,9 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
     if take(p, scanner.kw_public) then
         exported = 1
     end if
-    mut attributes: syntax.node = zeroed
     link_word: bool = try word_is(p, "link")
-    if link_word and peek(p, 1) == scanner.left_paren then
-        attributes = try link_attributes(p)
-        if take(p, scanner.kw_public) then
-            exported = 1
-        end if
-        fail syntax.invalid_tree when peek(p, 0) <> scanner.kw_extern
-    end if
-    if peek(p, 0) == scanner.kw_extern then
-        id = try external_routine(p, start, exported, attributes)
+    if peek(p, 0) == scanner.kw_extern or (link_word and peek(p, 1) == scanner.left_paren) then
+        id = try external_routine(p, start, exported)
     elsif peek(p, 0) == scanner.identifier and names_then_colon(p, 1) then
         owner: scanner.token = try declared_name(p)
         if peek(p, 0) == scanner.comma then

@@ -72,8 +72,8 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
     if code <> 100 and code <> 696 and code <> 110 and code <> 10 then
         issue.related = owner.first
         issue.until = owner.limit
-        if at.first == at.limit and primary.first == owner.first and primary.limit == owner.limit then
-            if c.index > 1 and p.facts[c.index - 1].starts == 0 and code <> 104 then
+        if code <> 104 and at.first == at.limit and primary.first == owner.first and primary.limit == owner.limit then
+            if c.index > 1 and p.facts[c.index - 1].starts == 0 then
                 issue.related = p.seq[c.index - 2].first
                 issue.until = p.seq[c.index - 2].limit
             else
@@ -155,6 +155,13 @@ end qualified
 --  The next comparison expands this boundary to full expressions.
 simple_value: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
     at: scanner.token = current(p)
+    if p.facts[p.c[0].index].starts <> 0 and at.kind == scanner.identifier and peek(p, 1) == scanner.colon then
+        try complain(p, 102, gap(p), owner)
+        mut missing: scanner.token = at
+        missing.limit = at.first
+        id = try emit_leaf(p, syntax.k_error_expression, missing)
+        return
+    end if
     if peek(p, 0) == scanner.identifier then
         if try scalar_root(p) then
             id = try qualified(p, syntax.k_type_name)
@@ -183,8 +190,20 @@ simple_value: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no
     elsif at.kind == scanner.kw_uninit then
         k = syntax.k_uninit_literal
     else
-        try complain(p, 102, at, owner)
-        id = try emit_leaf(p, k, at)
+        --  A bound must begin an expression even if the scanner has
+        --  diagnosed the literal. Other value slots take the error node.
+        malformed: bool = at.kind == scanner.malformed_integer or at.kind == scanner.malformed_float
+        if not malformed or owner.kind == scanner.left_bracket then
+            try complain(p, 102, at, owner)
+        end if
+        mut bad: scanner.token = at
+        if owner.kind == scanner.left_bracket then
+            bad.limit = at.first
+        end if
+        if malformed then
+            step(p)
+        end if
+        id = try emit_leaf(p, k, bad)
         return
     end if
     step(p)
@@ -225,13 +244,17 @@ end headers
 
 close_list: (p: header_state, owner: scanner.token) -> none ! syntax.no_room =
     return when try expect(p, scanner.right_paren, owner)
+    resync_list(p)
+    _ = take(p, scanner.right_paren)
+end close_list
+
+resync_list: (p: header_state) -> none =
     while peek(p, 0) <> scanner.end_of_input do
         k: usize = peek(p, 0)
-        return when k == scanner.comma or k == scanner.kw_end or k == scanner.kw_public or k == scanner.kw_mut
+        return when k == scanner.right_paren or k == scanner.comma or k == scanner.kw_end or k == scanner.kw_public or k == scanner.kw_mut
         step(p)
-        return when k == scanner.right_paren
     end while
-end close_list
+end resync_list
 
 declaration_anchor: (k: usize) -> (yes: bool) =
     yes = k == scanner.identifier or k == scanner.kw_public or k == scanner.kw_extern or k == scanner.kw_import or k == scanner.kw_mut or k == scanner.kw_fixed or k == scanner.left_paren or k == scanner.left_bracket or k == scanner.kw_ptr or k == scanner.kw_any
