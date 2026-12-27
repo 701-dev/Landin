@@ -72,6 +72,15 @@ with tempfile.TemporaryDirectory() as directory:
     if refusal.returncode != 1 or f'{example}:2:5: unsupported for' not in refusal.stderr:
         raise SystemExit('missing translation diagnostic')
 
+    for declaration in ('view: type = struct', 'len: usize = 0',
+                        'sys: () -> none =', 'array: () -> none =',
+                        'main: (usize: i32) -> none ='):
+        example.write_text(declaration + '\n')
+        refusal = subprocess.run(python + [trial / 'translate.py', directory, 'x86_64'],
+                                 capture_output=True, text=True)
+        if refusal.returncode != 1 or 'bootstrap' not in refusal.stderr or refusal.stdout:
+            raise SystemExit(f'missing runtime name guard for {declaration}')
+
 for arch in ('x86_64', 'arm64'):
     for front in build('front', arch):
         for file in sorted(trial.glob('*/*.ldn')) + [
