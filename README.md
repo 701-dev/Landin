@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.10 — Frontend and diagnostics (planned).**
+**Next roadmap item: R37.11 — Scanning and interned spellings (planned).**
 
 ## Questions, bugs and ideas
 

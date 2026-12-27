@@ -1,0 +1,76 @@
+import compiler/landin/sources
+import core/text/locations
+
+--  Turn successful lookups into a nonzero sentinel, including empty slices.
+identified: (slots: []sources.record, data: []u8, lines: []usize, id: usize) -> (n: usize) ! locations.outside =
+    item: sources.snapshot = try sources.get(slots, data, lines, 1, id)
+    n = item.id + 1
+end identified
+
+located: (item: sources.snapshot, offset: usize) -> (n: usize) ! locations.outside =
+    place: locations.location = try sources.position(item, offset)
+    n = place.line
+end located
+
+extent: (item: sources.snapshot, line: usize) -> (n: usize) ! locations.outside =
+    part: sources.span = try sources.line_span(item, line)
+    n = part.limit + 1
+end extent
+
+length: (item: sources.snapshot, first: usize, limit: usize) -> (n: usize) ! locations.outside =
+    part: sources.span = (first: first, limit: limit)
+    bytes: []u8 = try sources.slice(item, part)
+    n = lenof bytes + 1
+end length
+
+controls: () -> (ok: i32) ! locations.outside | locations.exhausted =
+    ok = 0
+    mut slots: [2]sources.record = zeroed
+    mut data: [4]u8 = zeroed
+    mut lines: [2]usize = zeroed
+    mut input: [1]u8 = zeroed
+    input[0] = 65
+    first: usize = try sources.add(slots, data, lines, 0, input, input)
+    input[0] = 10
+    --  One free line slot cannot hold a newline and its empty last line.
+    short: usize = sources.add(slots, data, lines, first, input, input) else 0
+    return when short <> 0
+    full: usize = sources.add(slots, data, lines, first, input, data[0..<2]) else 0
+    return when full <> 0
+    zero: usize = identified(slots, data, lines, 0) else 0
+    absent: usize = identified(slots, data, lines, 2) else 0
+    return when zero <> 0 or absent <> 0
+    input[0] = 66
+    second: usize = try sources.add(slots, data, lines, first, input, input)
+    return when second <> 2
+    mut more_data: [8]u8 = zeroed
+    mut more_lines: [4]usize = zeroed
+    --  Relocate all three prefixes, then keep reading through an append.
+    mut more_slots: [3]sources.record = zeroed
+    mut i: usize = 0
+    while i < 4 do
+        more_data[i] = data[i]
+        inc i
+    end while
+    i = 0
+    while i < second do
+        more_lines[i] = lines[i]
+        more_slots[i] = slots[i]
+        inc i
+    end while
+    overflow: usize = sources.add(slots, more_data, more_lines, second, input, input) else 0
+    return when overflow <> 0
+    item: sources.snapshot = try sources.get(more_slots, more_data, more_lines, second, first)
+    third: usize = try sources.add(more_slots, more_data, more_lines, second, input, input)
+    return when third <> 3
+    return when item.name[0] <> 65 or item.text[0] <> 65
+    past: usize = located(item, 2) else 0
+    before: usize = extent(item, 0) else 0
+    after: usize = extent(item, 2) else 0
+    return when past <> 0 or before <> 0 or after <> 0
+    reversed: usize = length(item, 1, 0) else 0
+    beyond: usize = length(item, 0, 2) else 0
+    empty: usize = try length(item, 1, 1)
+    return when reversed <> 0 or beyond <> 0 or empty <> 1
+    ok = 1
+end controls

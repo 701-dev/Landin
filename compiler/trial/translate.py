@@ -6,6 +6,7 @@ from pathlib import Path
 
 RUNTIME = '''
 from collections import namedtuple
+from types import SimpleNamespace
 from array import array
 import sys
 
@@ -70,7 +71,7 @@ def expression(text):
     if '"' in text:
         # Only direct string arguments in this slice. Keep their contents
         # out of the operator and identifier rewrites below.
-        text = text.removeprefix('try ').removeprefix('locations.')
+        text = text.removeprefix('try ')
         node = ast.parse(text, mode='eval')
         if not isinstance(node.body, ast.Call):
             raise ValueError('string outside call')
@@ -83,10 +84,11 @@ def expression(text):
     text = re.sub(r'arena\.release\((\w+)\)', r'\1.release()', text)
     text = re.sub(r'mem\.allocate\((\w+), ', r'\1.allocate(', text)
     text = re.sub(r'\btry ', '', text)
-    text = re.sub(r'\blenof (\w+)', r'len(\1)', text)
-    text = re.sub(r'(\w+)\[(\w+)\.\.<(\w+)\]', r'view(\1, \2, \3)', text)
+    field = r'(\w+(?:\.\w+)*)'
+    text = re.sub(r'\blenof ' + field, r'len(\1)', text)
+    text = re.sub(field + r'\[' + field + r'\.\.<' + field + r'\]',
+                  r'view(\1, \2, \3)', text)
     text = text.replace('<>', '!=').replace(' / ', ' // ')
-    text = text.replace('locations.', '')
     text = {"true": "True", "false": "False"}.get(text, text)
     node = ast.parse(text, mode='eval')
     for part in ast.walk(node):
@@ -104,6 +106,15 @@ def translate(root, arch):
         raise SystemExit(f'unsupported architecture {arch}')
     seen = set()
     output = [RUNTIME]
+    numeric_records = set()
+    symbols = set()
+
+    # Each module publishes qualified names, but routine bodies still
+    # share one Python global scope. Refuse collisions in this subset.
+    def declare(name):
+        if name in symbols:
+            raise ValueError(f'duplicate bootstrap symbol {name}')
+        symbols.add(name)
 
     def module(path):
         if path in seen:
@@ -112,6 +123,7 @@ def translate(root, arch):
         files = sorted(path.glob('*.ldn'))
         if not files:
             raise ValueError(f'no source in {path}')
+        exports = []
         for file in files:
             print(arch, file, file.stat().st_size, file=sys.stderr)
             for number, line in enumerate(file.read_text().splitlines(), 1):
@@ -126,11 +138,16 @@ def translate(root, arch):
                 if PROBE not in output:
                     output.append(PROBE)
             else:
-                lower(file)
+                lower(file, exports)
+        if path != root and exports:
+            declare(path.name)
+            names = ', '.join(f'{name}={name}' for name in exports)
+            output.append(f'{path.name} = SimpleNamespace({names})')
 
-    def lower(file):
+    def lower(file, exports):
         blocks = []
         structs = {}
+        all_words = True
         result = None
         types = {}
         def emit(s):
@@ -141,6 +158,8 @@ def translate(root, arch):
             if not s or s.startswith(('--', 'import ')):
                 continue
             try:
+                if not blocks and line.startswith('public ') and not s.endswith(': atom'):
+                    exports.append(s.split(':')[0])
                 if s == 'fixed if compiler.arch == arm64 then':
                     print(file, number, s, arch == 'arm64', file=sys.stderr)
                     emit(f"if {arch == 'arm64'}:")
@@ -152,22 +171,30 @@ def translate(root, arch):
                         raise ValueError('mismatched end')
                     if s[4:] in structs:
                         name = s[4:]
+                        if all_words:
+                            numeric_records.add(f'{file.parent.name}.{name}')
                         emit(f'{name} = namedtuple({name!r}, {structs[name]!r})')
                     if not blocks and result:
                         emit('    return ' + result)
                         result = None
                 elif s.endswith(': type = struct'):
                     name = s.split(':')[0]
+                    declare(name)
                     structs[name] = []
+                    all_words = True
                     blocks.append(name)
                 elif blocks and blocks[-1] in structs:
+                    all_words &= s.endswith(': usize')
                     structs[blocks[-1]].append(s.split(':')[0])
                 elif s.endswith(': atom'):
                     continue
                 elif s.startswith(('extern(c) getchar:', 'extern(c) putchar:')):
                     continue
-                elif m := re.fullmatch(r'(\w+): \((.*?)\) -> (?:none|\((\w+): (\w+)\))(?: ! [\w. |]+)? =', s):
+                elif m := re.fullmatch(
+                        r'(\w+): \((.*?)\) -> (?:none|'
+                        r'\((\w+): ((?:\[\])?[\w.]+)(?: from \w+(?:, \w+)*)?\))(?: ! [\w. |]+)? =', s):
                     name, args, result, kind = m.groups()
+                    declare(name)
                     types = {result: kind}
                     params = [x.split(':')[0] for x in args.split(', ') if x]
                     emit(f"def {name}({', '.join(params)}):")
@@ -208,6 +235,12 @@ def translate(root, arch):
                         emit(f'{lhs} = None')
                     elif kind == 'ptr u8' and (pointer := re.fullmatch(r'ptr\(usize\(addr (\w+)\)\)', rhs)):
                         emit(f"{lhs} = memoryview(array('Q', [{pointer[1]}])).cast('B')")
+                    elif rhs == 'zeroed' and (array := re.fullmatch(r'\[(\d+)\](\w+\.\w+)', kind)):
+                        count, element = array.groups()
+                        if element not in numeric_records:
+                            raise ValueError('only records of usize fields')
+                        # Records are immutable and assignments replace a whole slot.
+                        emit(f'{lhs} = [{element}(*([0] * len({element}._fields)))] * {count}')
                     elif rhs == 'zeroed':
                         count, element = re.fullmatch(r'\[(\d+)\](u8|usize)', kind).groups()
                         tag = 'B' if element == 'u8' else 'Q'
@@ -215,7 +248,9 @@ def translate(root, arch):
                     elif kind and re.fullmatch(r'\[\d+\]u8', kind):
                         emit(f'{lhs} = bytes({expression(rhs)})')
                     elif rhs.startswith('(') and ': ' in rhs:
-                        fields = [expression(x.split(': ')[1]) for x in rhs[1:-1].split(', ')]
+                        fields = [f'{key}={expression(value)}'
+                                  for field in rhs[1:-1].split(', ')
+                                  for key, value in [field.split(': ', 1)]]
                         emit(f"{lhs} = {kind}({', '.join(fields)})")
                     else:
                         value, _, fallback = rhs.partition(' else ')
@@ -227,7 +262,7 @@ def translate(root, arch):
                             emit(f'except Failure: {lhs} = {expression(fallback)}')
                         else:
                             emit(f'{lhs} = {value}')
-                elif re.fullmatch(r'[\w.]+\(.*\)', s):
+                elif re.fullmatch(r'(?:try )?[\w.]+\(.*\)', s):
                     emit(expression(s))
                 else:
                     raise ValueError('statement')

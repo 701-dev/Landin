@@ -5074,14 +5074,68 @@ switch, restore the matching Ada compiler and commands together, rebuild
 from clean sources and rerun the failing comparison and full gate. Require
 a reviewed explanation or fix and passing evidence before trying again.
 
-### R37.10 — Frontend and diagnostics
+### R37.10 — Frontend and diagnostics, source snapshots
 
-Status: planned
+Status: complete
 Depends on: R36.20
 
-Build source handling, scanning, parsing, syntax and diagnostics in Landin.
+Start the separate frontend with source snapshots and their line maps.
 Keep the reference path available for comparison. Add independently
 reviewable items at the measured stage boundaries before each large port.
+
+Exit evidence: compare identities, source bytes, coordinates through EOF
+and line spans against Ada across the positive, negative and diagnostic
+fixture sources. Test malformed input, storage lifetime and exhaustion.
+
+Done: The [source comparison](roadmap/inputs/frontend.md) matched Ada at
+710,724 positions in 2,290 snapshots. The translator now handles the
+borrowed snapshot result that stopped it and the full source table closure.
+R37.11 through R37.14 carry the remaining frontend comparisons.
+
+### R37.11 — Scanning and interned spellings
+
+Status: planned
+Depends on: R37.10
+
+Build the token and spacing streams, name table and lexical faults over
+the Landin source table. Preserve evidence for the parser and renderer.
+
+Exit evidence: compare token kinds, spans, coordinates, spacing, interned
+spellings and faults byte for byte against Ada across the positive,
+negative and diagnostic corpora. Include shifts, malformed literals,
+comments, repeated names and deterministic output after table growth.
+
+### R37.12 — Syntax table and dump
+
+Status: planned
+Depends on: R37.11
+
+Build the syntax table, forest and canonical dump. Measure the parser
+subdivisions before porting them and insert smaller comparisons where
+they can be reviewed independently.
+
+Exit evidence: construct matching trees on both paths and compare dumps,
+spans, links and names after token disposal and table growth.
+
+### R37.13 — Parsing and recovery
+
+Status: planned
+Depends on: R37.12
+
+Parse the Landin token stream into the syntax table. Keep diagnostic
+records for the renderer and preserve recovery across line breaks.
+
+Exit evidence: compare syntax dumps and ordered diagnostic records byte
+for byte against Ada on the positive, negative and diagnostic corpora,
+including malformed input, lexical faults, shifts and recovery.
+
+### R37.14 — Diagnostics and frontend parity
+
+Status: planned
+Depends on: R37.13
+
+Build the diagnostic catalogue, reporting and rendering in Landin.
+Exercise the whole frontend together against the Ada reference.
 
 Exit evidence: compare token kinds, spans, coordinates, spacing, interned
 spellings, syntax dumps and rendered diagnostics byte for byte against Ada
@@ -5091,7 +5145,7 @@ lexical faults, shifts, recovery, table lifetimes and deterministic output.
 ### R37.20 — Semantic analysis and verified IR
 
 Status: planned
-Depends on: R37.10
+Depends on: R37.14
 
 Port resolution, typing, origins, evidence, lowering and verification.
 Take SR-4644, the direct unsigned byte reversal that fails in lowering.
