@@ -14,19 +14,19 @@ same program formatted.
 paragraph of `tour.md` or `spec.md`; `refine explain D252` prints either.
 
 A layout is a decision about space. The formatter never adds, removes or
-changes a token, never changes a comment's bytes, never breaks a long line and
-never joins two lines. It decides where each line starts, the space between
-two things on one line, which blank lines survive and how line ends outside
-raw literals and block comments are normalized.
+changes a token, never changes a comment's bytes, never breaks a long
+line and never joins two lines. It decides where each line starts, the
+space between two things on one line, which blank lines survive and how
+line ends outside raw literals and block comments are normalized.
 There is no option that changes any of that.
 
 A file that does not scan or parse is refused with the report a compilation
-would give it, and nothing is written. Formatting reads nothing later than the
-parse, so a file whose names or types are wrong is formatted all the same.
-The layout is scanned and parsed again before it is given: one that changed a
-token or a comment, or that no longer parses, is a compiler defect and
-nothing is written. Where a line begins decides nothing in a program that
-parses (D1074), so the second cannot happen while that holds.
+would give it, and nothing is written. Formatting reads nothing later
+than the parse, so a file whose names or types are wrong is formatted all
+the same. The layout is scanned and parsed again before it is given: one
+that changed a token or a comment, or that no longer parses, is a compiler
+defect and nothing is written. Where a line begins decides nothing in a
+program that parses (D1074), so the second cannot happen while that holds.
 
 What `refine fmt` does to bytes no example can show:
 
@@ -39,46 +39,52 @@ What `refine fmt` does to bytes no example can show:
 | blank lines before the first line or after the last | removed |
 | a file of nothing but space | an empty file |
 
-The bytes inside a raw literal [0280] and inside a block comment [1780] are
-the literal's and the comment's, their line ends included, and never change.
-Formatted source can therefore retain CR LF or lone CR line ends inside them.
+The bytes inside a raw literal [0280] and inside a block comment [1780]
+are the literal's and the comment's, their line ends included, and never
+change. Formatted source can therefore retain CR LF or lone CR line ends
+inside them.
 
-`refine fmt` writes the layout through the descriptor it read the original
-bytes from, into the same file, so everything the file carries stays with
-it: its owner and group, its extended attributes and ACLs, even those the
-caller cannot list, and every other name a hard link gives it, which sees
-the formatted bytes too (D358). It needs no privilege, and it follows a
-symlink to its target. It needs a writable ordinary file and write
-permission in that file's directory, because before the first byte
-changes it copies the original bytes into a file beside it, named
-`.fmt-original-` and a suffix unique to the run, and syncs that copy and
-the directory. When the new bytes are synced the copy is
-removed. A write that fails puts the original bytes back and removes the
-copy; one that cannot even do that keeps the copy and says where it is, as a
+`refine fmt` writes the layout through the descriptor it read the
+original bytes from, into the same file, so everything the file carries
+stays with it: its owner and group, its extended attributes and ACLs,
+even those the caller cannot list, and every other name a hard link
+gives it, which sees the formatted bytes too (D358). It needs no
+privilege, and it follows a symlink to its target. It needs a writable
+ordinary file and write permission in that file's directory, because
+before the first byte changes it copies the original bytes into a file
+beside it, named `.fmt-original-` and a suffix unique to the run, and
+syncs that copy and the directory. When the new bytes are synced the
+copy is removed.
+
+A write that fails puts the original bytes back and removes the copy;
+one that cannot even do that keeps the copy and says where it is, as a
 crash during the write leaves it. Writing clears a set-user-ID or
-set-group-ID bit, so the formatter sets it again and reads the mode back; a
-file whose bit the caller could not set again, because it is not the owner
-or for set-group-ID not in the file's group, is refused before it is
-written, as is a Linux file with capabilities, which a write removes. A
-read-only file is refused. These checks refuse before writing and leave
-the original bytes as they were. A later failure says whether the original
-bytes were restored or where their recovery copy remains. The modification time changes, as
-for any write. The copy and the parent directory are pinned while used.
+set-group-ID bit, so the formatter sets it again and reads the mode
+back; a file whose bit the caller could not set again, because it is not
+the owner or for set-group-ID not in the file's group, is refused before
+it is written, as is a Linux file with capabilities, which a write
+removes. A read-only file is refused. These checks refuse before writing
+and leave the original bytes as they were. A later failure says whether
+the original bytes were restored or where their recovery copy remains.
+The modification time changes, as for any write. The copy and the parent
+directory are pinned while used.
+
 A save renamed over the source is never overwritten. If the name changes
 after the last check, the formatter can have updated the old inode, which
 hard links still name, but reports that it did not install the layout at
 the new name and retains its recovery copy. It never restores over the
 editor's save. Concurrent writes through another descriptor to the same
 inode remain unsupported: identity checks do not exclude that writer.
-`--check` and `--stdout` need no writable descriptor. D907 records the shared
-publication and recovery rule.
+`--check` and `--stdout` need no writable descriptor. D907 records the
+shared publication and recovery rule.
 
 ## Rules
 
 ### Blocks
 
-A block is indented four spaces from the line its construct begins on, and
-the `end` that closes it, and any `else` or `elsif` that divides it, stands on that line's indentation. A construct that opens and closes on
+A block is indented four spaces from the line its construct begins on,
+and the `end` that closes it, and any `else` or `elsif` that divides it,
+stands on that line's indentation. A construct that opens and closes on
 one line stays on it, which is how a guarded trap is written (D436).
 
 ```landin
@@ -144,8 +150,9 @@ second: u32 = 2
 
 ### Space between two tokens
 
-Two tokens on one line are separated by one space, except where the table
-below says none. A comma or a colon takes one space after it and none before.
+Two tokens on one line are separated by one space, except where the
+table below says none. A comma or a colon takes one space after it and
+none before.
 
 | no space | example |
 |---|---|
@@ -291,10 +298,11 @@ end f
 
 ### Parentheses
 
-Inside parentheses an operation continues under its first operand, one column
-past the `(`, because that is where its left operand begins. Outside them a
-parenthesized left operand begins at its `(`, so a line that continues the
-operation stands under the `(`, or in a condition two spaces in as any other.
+Inside parentheses an operation continues under its first operand, one
+column past the `(`, because that is where its left operand begins.
+Outside them a parenthesized left operand begins at its `(`, so a line
+that continues the operation stands under the `(`, or in a condition two
+spaces in as any other.
 
 ```landin
 f: () -> none =

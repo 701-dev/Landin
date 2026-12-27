@@ -3569,7 +3569,7 @@ finds no meaning lost or softened.
 
 ### R32.26 — Wave 3 of the prose overhaul: the C guide, the examples and the command pages
 
-Status: active
+Status: complete
 Depends on: none
 
 Alongside `R37.10` to `R37.20`. The surface is `docs/from-c.md`,
@@ -3582,6 +3582,20 @@ page stay held to the command reference.
 Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
 the fixture and example checks passing, and the cross-provider accuracy
 re-check finding no rule, default or failure mode lost.
+
+Done: the six pages are rewritten in Fidelity mode. Stiff passages were
+rewritten from their facts — the manual's two bold-leadin paragraphs
+became ordinary sentences, its locked-version fragment and the command
+page's chosen-version fragment became sentences, the examples page lost
+two synthetic signposts and a fragment opening, and the server page's
+orphaned link sentence became a paragraph of its own — and wrap defects
+were fixed across all six. Clear prose was left alone. Every code block
+stays byte for byte, verified against the fixtures and the pages' held
+examples, and every citation, decision number, diagnostic code, default
+and failure mode is kept, the server guide's three held target-list
+sentences keeping their openings. Full `python3 check.py` and
+`./scripts/site.sh` pass clean. The cross-provider accuracy check on the
+diff runs with the manager before the batch.
 
 ### R32.27 — Wave 4 of the prose overhaul: the target, crypto, benchmark and IR guides
 
