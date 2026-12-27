@@ -3588,7 +3588,8 @@ clean. The first cross-provider accuracy check found three defects (an
 invented one-name-per-line lead-in in [0100], `else none` called a
 block in [1030], and the citation count in this paragraph); all three
 are fixed in the follow-up commit, and the re-check runs with the
-manager before the batch.
+manager before the batch. Batch 86's push gate passed in run
+`52073058327`.
 
 ### R32.26 — Wave 3 of the prose overhaul: the C guide, the examples and the command pages
 
