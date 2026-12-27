@@ -3742,7 +3742,8 @@ publication guarantee, a dropped "Elsewhere" that broadened an
 empty-module claim, a dropped "refused" on three L0696 forms, and
 incorrect counts in this paragraph — all repaired in a follow-up commit
 on this branch. The cross-provider accuracy re-check runs with the
-manager before the batch.
+manager before the batch. Batch 89's push gate passed in run
+`52127157609`.
 
 ### R32.29 — Wave 6 of the prose overhaul: the contributor and process documents
 
@@ -3787,6 +3788,7 @@ corrected in the follow-up commit after the cross-provider check found
 misstated facts; the three rows whose activations were met may need the
 maintainer's scheduling or retirement decision. The cross-provider
 accuracy re-check on the diff runs with the manager before the batch.
+Batch 89's push gate passed in run `52127157609`.
 
 ### R32 gate
 
@@ -5288,7 +5290,8 @@ matched Ada on 544 nodes after relocation, copying and transfer. The
 translator now handles zeroed word records, field updates and record
 slices. The measured parser comparisons R37.15 through R37.18 precede
 R37.13. The checker now explains how to order the dependencies of a
-whole phase, settling `SR-4491`.
+whole phase, settling `SR-4491`. Batch 89's push gate passed in run
+`52127157609`.
 
 ### R37.13 — Parsing and recovery
 
@@ -5337,7 +5340,8 @@ token and 34 ordered reports. Review exposed missed labels on foreign
 spellings after an import. Another 33 fragments check those and keyword
 suggestions using alignment distance in `core/text/scanning`. Short-buffer
 retries exercise the translator's new support for parenthesized call
-recovery. Ada still runs every stage.
+recovery. Ada still runs every stage. Batch 89's push gate passed in
+run `52127157609`.
 
 ### R37.16 — Types and signatures
 
@@ -5360,6 +5364,7 @@ to a supposed variant part, and a missing concept pointing both labels
 at `any`. Review caught two silent acceptances, an invalid first union
 member and a second link annotation. The translator now handles arrays
 of local word records and Boolean arguments. Ada still runs every stage.
+Batch 89's push gate passed in run `52127157609`.
 
 ### R37.17 — Expressions and bindings
 
