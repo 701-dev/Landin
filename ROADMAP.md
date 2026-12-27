@@ -5226,7 +5226,7 @@ of local word records and Boolean arguments. Ada still runs every stage.
 
 ### R37.17 — Expressions and bindings
 
-Status: planned
+Status: active
 Depends on: R37.16
 
 Read expressions, places, calls and bindings. Connect expression bounds
