@@ -581,9 +581,14 @@ procedure Reference is
                       Atoms => D.Atoms, others => <>));
                end;
             when T.Atom_Value =>
+               Number (Map.Encoding_Width (Part.Atoms));
                Number (Map.Atom_Count (Part.Atoms));
                for I in 1 .. Map.Atom_Count (Part.Atoms) loop
                   Number (Natural (Map.Nth_Atom (Part.Atoms, I)));
+                  if Map.Encoding_Width (Part.Atoms) > 0 then
+                     Wide (Landin.Targets.Byte_Count
+                             (Map.Nth_Encoding (Part.Atoms, I)));
+                  end if;
                end loop;
             when T.Function_Value =>
                declare
@@ -703,7 +708,25 @@ procedure Reference is
                         Number (F.Packing.First);
                         Number (F.Packing.Bits);
                         Number (F.Packing.Storage);
-                        Shape (F);
+                        if F.Kind in C.Variant_Field then
+                           Number (28);
+                           Number (T.Type_Kind'Pos (F.Element));
+                           Number (F.Cases);
+                           for K in 1 .. F.Cases loop
+                              declare
+                                 Count : constant Natural :=
+                                   Map.Variant_Case_Field_Count (Nom, J, K);
+                              begin
+                                 Number (Count);
+                                 for L in 1 .. Count loop
+                                    Shape (Map.Nth_Variant_Case_Field
+                                             (Nom, J, K, L));
+                                 end loop;
+                              end;
+                           end loop;
+                        else
+                           Shape (F);
+                        end if;
                      end;
                   end loop;
                end if;

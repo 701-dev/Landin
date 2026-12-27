@@ -4,7 +4,9 @@ from pathlib import Path
 
 NEGATIVE = ("type-alias-cycle", "nominal-struct-recursive-layout",
             "nominal-struct-recursive-zero-array", "nominal-struct-recursive-alias-field",
-            "nominal-struct-recursive-alias-zero-array", "r440-c-layout-zero-array")
+            "nominal-struct-recursive-alias-zero-array", "r440-c-layout-zero-array",
+            "nominal-struct-recursive-payload", "nominal-struct-recursive-alias-payload",
+            "module-scalar-fold-overflow", "fixed-array-bound-invalid", "c-packed-aligned-part")
 
 
 def cases():
@@ -97,3 +99,34 @@ ok: bool = n > m
     for kind, expression in (("u8", "255 + 1"), ("i8", "-129"), ("u16", "65536"),
                              ("usize", "4294967296"), ("u64", "18446744073709551615 + 1")):
         yield "overflow-" + kind, group(f"n: {kind} = {expression}")
+
+    yield "variant", group("""
+event: type = struct
+    prefix: u8
+    kind: variant
+        idle |
+        small: (flag: bool, value: u16) |
+        large: (value: usize, tail: u8)
+    end kind
+    trailer: u16
+end event
+""")
+    yield "encoded", group("""
+a: atom
+b: atom
+c: atom
+mode: type = u4 (a = 0 | b = 1 | c = 4)
+image: type = layout(packed, u32) struct
+    mode: mode at 1..4
+    pins: [4]u2 at 8..15
+    flag: bool at 31
+end image
+""")
+    yield "wide", group("a: u128 = 18446744073709551616\nb: u128 = a + 1")
+    yield "divzero", group("a: i32 = 8 / 0")
+    yield "negative", group("a: type = [1 - 2]u16")
+    yield "multiply", group("a: u64 = 4294967296 * 4294967296")
+    yield "cast", group("a: u32 = u32(4) + 2")
+    yield "shift", group("a: u32 = 2 << 3")
+    yield "bitwise", group("a: u32 = (15 & 7) | 16")
+    yield "reordered", group("a: atom\nb: atom\nchoice: type = b | a")
