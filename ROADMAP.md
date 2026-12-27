@@ -3705,7 +3705,7 @@ manager before the batch.
 
 ### R32.29 — Wave 6 of the prose overhaul: the contributor and process documents
 
-Status: planned
+Status: active
 Depends on: none
 
 Alongside `R37.40`. The surface is `AGENTS.md`, `docs/process.md`,
