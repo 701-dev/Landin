@@ -2,9 +2,9 @@
 
 Where `refine` runs, what each of those hosts builds for, and what runs on
 every target: the language's constructs and the library's modules, counted
-from the programs the gate runs. Derived; never an authority. [What refine does today](capabilities.md#targets) describes
-each target in words, and its table says how the gate runs it and which
-debugger reads it.
+from the programs the gate runs. Derived; never an authority.
+[What refine does today](capabilities.md#targets) describes each target in
+words, and its table says how the gate runs it and which debugger reads it.
 
 The tables exist only on the rendered page, which makes them when it is
 built, so no count is written here to go stale. `python3
@@ -16,30 +16,27 @@ docs/site/matrix.py` prints the library's table as text.
 every target, the columns: each target `refine targets` lists but
 `synthetic-32`, which only checks. It emits the same assembly or
 WebAssembly module whatever host it runs on, and the gate compares three
-hosts' output byte for byte. A build that names no target is for the host itself, in bold,
-and `--target=NAME` names another.
+hosts' output byte for byte. A build that names no target is for the host
+itself, in bold, and `--target=NAME` names another.
 
 What a host needs for another target is that target's linker, and the one
 target a host cannot link is `darwin-arm64` anywhere but on a Mac, since
 Apple's linker runs only there. Checking a program, formatting it and
 `--emit=ir` need no linker and work for every target on every host, and
 so does `--emit=asm` for every target but the three WebAssembly ones,
-which write their module directly and refuse it. There is no `refine` for Windows itself: a Windows program is
-built on another host, or under WSL.
+which write their module directly and refuse it. There is no `refine` for
+Windows itself: a Windows program is built on another host, or under WSL.
 
 A cell is the strongest evidence the gate has for that host building that
 target, and hovering over it names the gate's lanes:
 
-- `run`: linked on the host, and the image run: natively, under an
-  emulator, in a virtual machine, or on a runner of the target's own.
-- `linked`: linked on the host and measured, never run.
-- `emitted`: its assembly, or for a WebAssembly target its module,
-  emitted on the host and held to the other hosts' byte for byte. For a
-  target that links, with its linker installed a link is expected to
-  work, and the gate does not try it.
-- `run, outside the gate`: linked and run on the host in a named run that
-  is no lane of the gate.
-- a dash: nothing checks it.
+| cell | meaning |
+|---|---|
+| `run` | linked on the host, and the image run: natively, under an emulator, in a virtual machine, or on a runner of the target's own |
+| `linked` | linked on the host and measured, never run |
+| `emitted` | its assembly, or for a WebAssembly target its module, emitted on the host and held to the other hosts' byte for byte; for a target that links, with its linker installed a link is expected to work, and the gate does not try it |
+| `run, outside the gate` | linked and run on the host in a named run that is no lane of the gate |
+| a dash | nothing checks it |
 
 The table is the record `compiler/tests/hosts.json`, which `check.py`
 holds to the compiler's hosts and targets, the release archives and the
@@ -61,16 +58,14 @@ there, and holds to their recorded output or status. Its shade is its
 share of the largest count in its row, so an evenly shaded row is a
 construct or a module covered alike everywhere, whatever its size.
 
-A count is a claim the fixtures make, and no measure of a target:
-
-- A zero says that no program there names the construct or imports the
-  module. It does not say the target lacks it. A construct no fixture
-  names is zero in every column, and its row is set faint.
-- A dash says the module is not available on the target at all, as
-  `hosted` modules are not on firmware.
-- A program counts for a construct its metadata names in `constructs:`,
-  and for a module one of its own source files imports. A module reached
-  only through another module is not counted.
+A count is a claim the fixtures make, and no measure of a target. A zero
+says that no program there names the construct or imports the module; it
+does not say the target lacks it. A construct no fixture names is zero in
+every column, and its row is set faint. A dash says the module is not
+available on the target at all, as `hosted` modules are not on firmware.
+A program counts for a construct its metadata names in `constructs:`, and
+for a module one of its own source files imports; a module reached only
+through another module is not counted.
 
 The hosted columns are targets as `refine --target=` spells them, each
 counting the fixtures whose `targets:` name it. The WebAssembly targets
