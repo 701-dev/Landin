@@ -104,7 +104,7 @@ skip_line: (p: header_state) -> none =
     end while
 end skip_line
 
-block_items: (p: header_state, values: bool, seed: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     mark: usize = p.top[0]
     mut start: scanner.token = current(p)
     start.limit = start.first
@@ -114,7 +114,20 @@ block_items: (p: header_state, values: bool, seed: usize) -> (id: usize) ! synta
     end if
     mut allowed: bool = values
     mut after_return: bool = false
-    while not try block_end(p) do
+    while true do
+        if named and peek(p, 0) == scanner.kw_end and p.c[0].index < p.c[0].fence then
+            mut stray: scanner.token = current(p)
+            step(p)
+            word: usize = peek(p, 0)
+            if p.facts[p.c[0].index].starts == 0 and (word == scanner.identifier or word == scanner.kw_if or word == scanner.kw_match or word == scanner.kw_unchecked or loop_head(p, 0)) and (peek(p, 1) == scanner.end_of_input or p.facts[p.c[0].index + 1].starts <> 0) then
+                stray.limit = p.seq[p.c[0].index].limit
+                step(p)
+            end if
+            try complain(p, 110, stray, stray)
+        end if
+        if try block_end(p) then
+            break
+        end if
         before: usize = p.c[0].index
         k: usize = peek(p, 0)
         if p.facts[before].starts <> 0 then
@@ -172,10 +185,6 @@ block_items: (p: header_state, values: bool, seed: usize) -> (id: usize) ! synta
             stray.limit = after_previous(p.seq, p.c[0])
             try complain(p, 110, stray, stray)
         end if
-        if peek(p, 0) == scanner.kw_end and p.c[0].fence > p.c[0].index and p.c[0].reports > p.prior[0] and peek(p, 1) == scanner.identifier and p.facts[p.c[0].index + 1].starts == 0 then
-            step(p)
-            step(p)
-        end if
         fail syntax.invalid_tree when before == p.c[0].index and p.c[0].refused == 0
     end while
     mut at: scanner.token = start
@@ -185,7 +194,7 @@ block_items: (p: header_state, values: bool, seed: usize) -> (id: usize) ! synta
     id = try finish_node(p, mark, at, header_node(syntax.k_block, start))
 end block_items
 
-routine_body: (p: header_state, values: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+routine_body: (p: header_state, values: bool, named: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     mut seed: usize = 0
     if values and not statement_head(p) then
         first: usize = peek(p, 0)
@@ -202,7 +211,7 @@ routine_body: (p: header_state, values: bool) -> (id: usize) ! syntax.no_room | 
             return
         end if
     end if
-    id = try block_items(p, values, seed)
+    id = try block_items(p, values, seed, named)
 end routine_body
 
 body_owner: (p: header_state) -> (at: scanner.token) =

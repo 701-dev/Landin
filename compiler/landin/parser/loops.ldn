@@ -85,7 +85,7 @@ loop_body: (p: header_state, start: usize, label: usize, valued: bool) -> (item:
     saved: usize = c.complete
     c.complete = 1
     p.c[0] = c
-    try push_id(p, try block_items(p, false, 0))
+    try push_id(p, try block_items(p, false, 0, false))
     c = p.c[0]
     c.complete = saved
     p.c[0] = c
@@ -93,7 +93,7 @@ loop_body: (p: header_state, start: usize, label: usize, valued: bool) -> (item:
     completes: bool = try word_is(p, "complete")
     if completes then
         step(p)
-        _ = try block_items(p, false, 0)
+        _ = try block_items(p, false, 0, false)
     end if
     mut word: usize = k
     if label <> 0 then

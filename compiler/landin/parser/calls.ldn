@@ -191,7 +191,7 @@ call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syn
     elsif k == scanner.left_paren and peek(p, 1) == scanner.identifier and peek(p, 2) == scanner.right_paren then
         clause.name = p.seq[p.c[0].index + 1].name
         skip_pair(p)
-        try push_id(p, try block_items(p, true, 0))
+        try push_id(p, try block_items(p, true, 0, false))
         if peek(p, 0) == scanner.kw_end and not outer_end(p) then
             step(p)
         else
@@ -199,7 +199,7 @@ call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syn
         end if
     elsif p.facts[p.c[0].index].starts <> 0 and statement_head(p) and statement_start(k) and k <> scanner.kw_break and k <> scanner.kw_continue and not loop_head(p, 0) then
         try complain(p, 100, at, at)
-        try push_id(p, try block_items(p, true, 0))
+        try push_id(p, try block_items(p, true, 0, false))
         _ = take(p, scanner.kw_end)
     elsif k == scanner.kw_return or k == scanner.kw_fail or k == scanner.kw_break or k == scanner.kw_continue then
         try push_id(p, 0)

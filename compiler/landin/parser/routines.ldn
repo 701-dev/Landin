@@ -69,7 +69,7 @@ routine_fence: (p: header_state, owner: usize) -> (fence: usize) =
                 fence = i
                 return
             end if
-            if p.facts[i].starts <> 0 and p.facts[i].indent <= indent and (p.facts[i + 1].starts <> 0 or next.kind == scanner.end_of_input) then
+            if p.facts[p.c[0].index].indent > indent and p.facts[i].starts <> 0 and p.facts[i].indent <= indent and (p.facts[i + 1].starts <> 0 or next.kind == scanner.end_of_input) then
                 if next.kind == scanner.end_of_input or next.kind == scanner.kw_public or (i + 3 < lenof p.seq and next.kind == scanner.identifier and p.seq[i + 2].kind == scanner.colon and p.seq[i + 3].kind == scanner.left_paren) then
                     fence = i
                     return
@@ -100,12 +100,28 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
                 dec i
             end while
             c.owner = i
-            c.fence = routine_fence(p, i - 1)
+            c.fence = 0
             c.routine_prior = c.reports
         end if
         p.c[0] = c
         p.prior[0] = c.reports
-        id = try routine_body(p, values)
+        --  Trust a grammatical body first. An earlier unlabelled end
+        --  can precede another routine of the same name in a fixed arm.
+        --  Only retry a damaged named body. Rewind the unpublished
+        --  suffix, leaving the signature and enclosing slots intact.
+        initial: syntax.tree = p.tree[0]
+        mark: usize = p.top[0]
+        id = try routine_body(p, values, not anonymous)
+        wrong_end: bool = peek(p, 0) == scanner.kw_end and (peek(p, 1) == scanner.kw_end or (peek(p, 1) == scanner.identifier and p.seq[p.c[0].index + 1].name <> owner.name and peek(p, 2) <> scanner.colon and peek(p, 2) <> scanner.colon_equal and peek(p, 2) <> scanner.comma))
+        if not anonymous and (p.c[0].reports > c.reports or peek(p, 0) <> scanner.kw_end or wrong_end) then
+            p.c[0] = c
+            c.fence = routine_fence(p, c.owner - 1)
+            p.c[0] = c
+            p.tree[0] = initial
+            p.top[0] = mark
+            p.prior[0] = c.reports
+            id = try routine_body(p, values, not anonymous)
+        end if
         c = p.c[0]
         if not anonymous and c.fence > c.index then
             if c.refused == 0 then

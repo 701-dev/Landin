@@ -468,6 +468,13 @@ def modules():
         b"x: atom\nimport a/b (c, d)\nrun: () -> none = end run",
         b"fixed if yes then f: () -> none = end f elsif no then x: atom else y := 1 end if",
         b"fixed if yes then x: atom",
+        b"fixed if b then f: () -> none = end else f: () -> none = end f end if",
+        b"f: () -> none = begin x() end f() end f",
+        b"f: () -> none = if a then begin x() end if\nend f",
+        b"f: () -> none = if x then\n    a() else begin return end\n    b()\nend if end f",
+        b"f: () -> none = if x then\n    a(y,\n      3) else begin return end\n    b()\nend if end f",
+        b"x := if a then f() else (v) := g() end if",
+        b"f: () -> none = x := a() else (e) _ = e\nend\nif a then b() end if end f",
         b"compiler.assert(true)\nlinker.section(1)\nrun: () -> none = end run",
     ]
     return [(f"module-{i}".encode(), data) for i, data in enumerate(cases)]
@@ -496,6 +503,9 @@ def body_files():
         "negative/unchecked-region-end-name-mismatch/program.ldn",
         "negative/else-before-an-elsif-divides-nothing/program.ldn",
         "negative/names-assigned-as-a-list-are-refused-there/program.ldn",
+        "negative/stray-end-in-a-statement-is-removed/program.ldn",
+        "negative/stray-end-before-the-first-statement/program.ldn",
+        "runtime/r491-function-final-values/main.ldn",
         "runtime/closers-are-read-by-the-grammar/main.ldn",
         "runtime/target-hosted-system-facts/main.ldn",
     ]
