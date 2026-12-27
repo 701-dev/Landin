@@ -344,7 +344,8 @@ procedure Reference is
               then Natural (Data.Bound_To (Tree, Node)) else 0);
       Number (Natural (Data.Unresolved_In (Tree, Node)));
       case X.Kind (Tree, Node) is
-         when X.Import_Segment | X.Import_Alias_Name | X.Import_Selected_Name =>
+         when X.Import_Segment | X.Import_Alias_Name
+           | X.Import_Selected_Name =>
             declare
                Source : constant S.Source_Id := X.Source_Of (Tree);
                Name : constant S.Names.Name_Id := X.Name (Tree, Node);
