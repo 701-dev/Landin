@@ -333,6 +333,7 @@ def expressions():
         b"extern(c) f: (a: [alignof u32 + 1]t) -> (b: [n - 1]t)",
         b"x: type(t: type, fixed n: usize) = [n + 4]t",
         b"x: (a: u8) -> (b: u8) = m.read", b"x: () -> none = f\ny := x()",
+        b'link(section: "s") x: () -> none = m.f',
         b"mut x: () -> none", b"public x: () -> none ! e = m.f",
         b"x: a | b = a", b"x: any c = any(addr obj)",
         b"x: u8 = 1\ny := x + 1\nz := y",
