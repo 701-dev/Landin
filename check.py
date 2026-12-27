@@ -2313,7 +2313,10 @@ def check_roadmap(path):
                     if item in positions \
                             and positions[item] >= positions[work_id]:
                         out.append((works[work_id][0], "%s precedes"
-                                    " dependency %s in execution order"
+                                    " dependency %s in execution order."
+                                    " Put dependencies first on the Execution"
+                                    " order line. To reorder a phase, list its"
+                                    " items individually there."
                                     % (work_id, item)))
 
     #  References in prose and matrices should be well formed and resolve

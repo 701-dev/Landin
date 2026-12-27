@@ -3085,7 +3085,9 @@ class RoadmapStructure(unittest.TestCase):
         selectors = line.removeprefix("Execution order: ").split(", ")
         said = roadmap_faults(once(
             line, "Execution order: " + ", ".join(reversed(selectors))))
-        self.assertTrue(any("precedes dependency" in why for why in said))
+        self.assertTrue(any("precedes dependency" in why
+                            and "list its items individually" in why
+                            for why in said))
 
     def test_the_continuous_lane_is_read(self):
         line = re.search(r"^Continuous: .+$", real_roadmap(), re.M).group(0)

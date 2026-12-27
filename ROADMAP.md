@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.30, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -5149,10 +5149,11 @@ spans, links and names after token disposal and table growth.
 ### R37.13 — Parsing and recovery
 
 Status: planned
-Depends on: R37.12
+Depends on: R37.18
 
-Parse the Landin token stream into the syntax table. Keep diagnostic
-records for the renderer and preserve recovery across line breaks.
+Complete the parser with the full recovery and repair rules. Keep
+diagnostic records for the renderer and preserve recovery across line
+breaks. Exercise the combined parser on the whole fixture corpus.
 
 Exit evidence: compare syntax dumps and ordered diagnostic records byte
 for byte against Ada on the positive, negative and diagnostic corpora,
@@ -5172,6 +5173,58 @@ on the positive, negative and diagnostic corpora. Include malformed input,
 lexical faults, shifts, recovery, table lifetimes, deterministic output and
 a targeted adversarial audit for silent frontend misparses or lookup
 surprises.
+
+### R37.15 — Token cursor and import prelude
+
+Status: planned
+Depends on: R37.12
+
+Start the [parser comparisons](roadmap/inputs/frontend.md#parser-boundaries)
+with lookahead, line and indentation facts, nesting limits, the import
+prelude and the program root. Keep the token stream disposable.
+
+Exit evidence: compare empty and import-only trees, path names, aliases,
+selections, stopping tokens and malformed prelude reports against Ada.
+Include comments, CRLF and a following declaration.
+
+### R37.16 — Types and signatures
+
+Status: planned
+Depends on: R37.15
+
+Build type and declaration headers, formals, fields, parameters and
+returns. Start with complete declarations whose bounds and initializers
+need only names or literals. Keep mixed signatures in source order.
+
+Exit evidence: compare dumps, signature and shared-type links, spans
+and ordered reports against Ada for type declarations, concepts,
+conformances and external routines, including malformed headers.
+
+### R37.17 — Expressions and bindings
+
+Status: planned
+Depends on: R37.16
+
+Read expressions, places, calls and bindings. Connect expression bounds
+and initializers to the type and declaration parser. Retain recovery
+clauses beside the ordinary slots and the evidence for line decisions.
+
+Exit evidence: compare trees, links and reports against Ada on complete
+bindings with precedence, shifts, selectors, slices, literals, labelled
+arguments, expression recovery and line continuations.
+
+### R37.18 — Routine bodies and module composition
+
+Status: planned
+Depends on: R37.17
+
+Connect statements, patterns, control expressions, nested routines and
+declaration dispatch. Close the recursive paths through blocks, fixed
+conditionals, function values and call recovery.
+
+Exit evidence: compare Ada dumps and ordered reports for whole modules,
+including shared bindings, match arms, missing closers, misplaced
+imports, nested recovery and a valid declaration after a damaged body.
 
 ### R37.20 — Semantic analysis and verified IR
 
