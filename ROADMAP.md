@@ -5115,7 +5115,7 @@ R37.11 through R37.14 carry the remaining frontend comparisons. Batch
 
 ### R37.11 — Scanning and interned spellings
 
-Status: active
+Status: complete
 Depends on: R37.10
 
 Build the token and spacing streams, name table and lexical faults over
@@ -5125,6 +5125,12 @@ Exit evidence: compare token kinds, spans, coordinates, spacing, interned
 spellings and faults byte for byte against Ada across the positive,
 negative and diagnostic corpora. Include shifts, malformed literals,
 comments, repeated names and deterministic output after table growth.
+
+Done: The [scanner comparison](roadmap/inputs/frontend.md#scanning-and-interning)
+matched Ada across 2,559 snapshots, including all 95 token kinds and
+eleven fault kinds. The translator guards runtime names and handles
+remainder, negation and loop exit. The scanning library supplies UTF-8
+recovery and stable spelling ids across index growth.
 
 ### R37.12 — Syntax table and dump
 
