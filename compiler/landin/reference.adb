@@ -6,6 +6,10 @@ with Landin.Modules;
 with Landin.Platform;
 with Landin.Testing.Fakes;
 with Landin.Resolution;
+with Landin.Checking;
+with Landin.Types;
+with Landin.Stages.Checking;
+with Landin.Stages.Show_Constants;
 with Landin.Stages.Syntax;
 with Landin.Stages.Configuration;
 with Landin.Stages.Resolution;
@@ -531,8 +535,189 @@ procedure Reference is
       Show_Issues (P.Report (Work), Stage = 2);
    end Project;
 
-   procedure Resolve (Facts : Landin.Targets.Target_Facts);
-   procedure Resolve (Facts : Landin.Targets.Target_Facts) is
+   procedure Show_Types (Work : aliased in out Landin.Stages.Compilation);
+   procedure Show_Types (Work : aliased in out Landin.Stages.Compilation) is
+      package P renames Landin.Stages;
+      package C renames Landin.Checking;
+      package T renames Landin.Types;
+      package R renames Landin.Resolution;
+      package X renames Landin.Syntax;
+      Data : R.Table renames P.Meanings (Work).all;
+      Map : C.Table renames P.Types (Work).all;
+      Checker : P.Checking.Instance;
+      Outcome : P.Stage_Outcome;
+
+      procedure Wide (N : Landin.Targets.Byte_Count);
+      procedure Wide (N : Landin.Targets.Byte_Count) is
+      begin
+         for Ch of Landin.Targets.Byte_Count'Image (N) loop
+            Put (Ch);
+         end loop;
+      end Wide;
+
+      procedure Shape (Field : C.Field_Shape);
+      procedure Describe (Part : C.Signature_Part);
+      procedure Describe (Part : C.Signature_Part) is
+      begin
+         Number (T.Type_Kind'Pos (Part.Kind));
+         case Part.Kind is
+            when T.Aggregate =>
+               Number (Natural (Map.Template_Of (Part.Nominal)));
+            when T.Fixed_Array =>
+               Wide (Landin.Targets.Byte_Count (Part.Length));
+               Shape (Part.Element_Shape);
+            when T.Pointer_Value | T.Slice_Value =>
+               declare
+                  D : constant C.Reference_Descriptor :=
+                    Map.Descriptor_Of (Part.Reference);
+               begin
+                  Number (T.Reference_View'Pos (D.View));
+                  Number (Boolean'Pos (D.Mutable));
+                  Number (Natural (D.Empty_Atom));
+                  Describe
+                    ((Kind => D.Referent, Nominal => D.Nominal,
+                      Reference => D.Reference, Signature => D.Signature,
+                      Length => D.Length, Element_Shape => D.Element_Shape,
+                      Atoms => D.Atoms, others => <>));
+               end;
+            when T.Atom_Value =>
+               Number (Map.Atom_Count (Part.Atoms));
+               for I in 1 .. Map.Atom_Count (Part.Atoms) loop
+                  Number (Natural (Map.Nth_Atom (Part.Atoms, I)));
+               end loop;
+            when T.Function_Value =>
+               declare
+                  Sig : constant C.Signature_Id := Part.Signature;
+               begin
+                  Number (Boolean'Pos (Map.Signature_Uses_C_ABI (Sig)));
+                  Number (Boolean'Pos (Map.Signature_Is_Variadic (Sig)));
+                  Number (Boolean'Pos (Map.Signature_Never_Returns (Sig)));
+                  Number (Map.Signature_Parameter_Count (Sig));
+                  for I in 1 .. Map.Signature_Parameter_Count (Sig) loop
+                     declare
+                        Param : constant C.Signature_Part :=
+                          Map.Nth_Signature_Parameter (Sig, I);
+                     begin
+                        Number (X.Parameter_Convention'Pos
+                                  (Param.Convention));
+                        Number (Boolean'Pos (Param.Escaping));
+                        Number (Param.Escaping_Into);
+                        Describe (Param);
+                     end;
+                  end loop;
+                  Number (Map.Signature_Result_Count (Sig));
+                  for I in 1 .. Map.Signature_Result_Count (Sig) loop
+                     Describe (Map.Nth_Signature_Result (Sig, I));
+                     Number (Map.Signature_Return_Source_Count (Sig, I));
+                     for J in 1 .. Map.Signature_Return_Source_Count
+                       (Sig, I)
+                     loop
+                        Number
+                          (Map.Nth_Signature_Return_Source (Sig, I, J));
+                        Number (Boolean'Pos
+                          (Map.Nth_Signature_Return_Source_Held
+                             (Sig, I, J)));
+                     end loop;
+                  end loop;
+                  Number (C.Error_Set_Form'Pos
+                            (Map.Signature_Error_Form (Sig)));
+                  if Map.Signature_Error_Form (Sig) in C.Concrete then
+                     Describe
+                       ((Kind => T.Atom_Value,
+                         Atoms => Map.Signature_Errors (Sig), others => <>));
+                  end if;
+               end;
+            when T.Scalar_Name => null;
+            when others => raise Program_Error;
+         end case;
+      end Describe;
+
+      procedure Shape (Field : C.Field_Shape) is
+      begin
+         case Field.Kind is
+            when C.Scalar_Field =>
+               if Map.Holds (Field.Signature) then
+                  Describe ((Kind => T.Function_Value,
+                             Signature => Field.Signature, others => <>));
+               elsif Map.Holds (Field.Atoms) then
+                  Describe ((Kind => T.Atom_Value,
+                             Atoms => Field.Atoms, others => <>));
+               else
+                  Number (T.Type_Kind'Pos (Field.Element));
+               end if;
+            when C.Reference_Field =>
+               Describe
+                 ((Kind => Map.Descriptor_Of (Field.Reference).Kind,
+                   Reference => Field.Reference, others => <>));
+            when C.Aggregate_Field =>
+               Describe ((Kind => T.Aggregate, Nominal => Field.Nominal,
+                          others => <>));
+            when C.Fixed_Array_Field =>
+               Number (T.Type_Kind'Pos (T.Fixed_Array));
+               Wide (Landin.Targets.Byte_Count (Field.Length));
+               Shape (Map.Array_Field_Element (Field));
+            when C.Variant_Field => raise Program_Error;
+         end case;
+      end Shape;
+   begin
+      if P.Failed (Work) then
+         raise Program_Error with P.Rendered_Report (Work);
+      end if;
+      Checker.Run (Work, Outcome);
+      Number (P.Report (Work).Count);
+      Put (ASCII.LF);
+      if P.Failed (Work) then
+         Show_Issues (P.Report (Work), False);
+         return;
+      end if;
+      for I in 1 .. Data.Declaration_Count loop
+         declare
+            Id : constant R.Declaration_Id := R.Declaration_Id (I);
+            Nom : constant C.Nominal_Type_Id := Map.Nominal_Of (Id);
+         begin
+            if Data.Sort_Of (Id) in R.Module_Function | R.Module_Type
+              | R.Module_Binding | R.Module_Atom
+            then
+               Number (I);
+               Describe
+                 ((Kind => Map.Type_Of (Id), Nominal => Nom,
+                   Length => Map.Array_Length (Id),
+                   Element_Shape => Map.Array_Element_Shape (Id),
+                   Signature => Map.Signature_Of (Id),
+                   Reference => Map.Reference_Of (Id),
+                   Atoms => Map.Atom_Set_Of (Id), others => <>));
+               if Map.Has_Layout (Nom)
+                 and then Natural (Map.Template_Of (Nom)) = I
+               then
+                  Number (Landin.Layouts.Policy'Pos (Map.Layout_Of (Nom)));
+                  Wide (Map.Layout_Extent (Nom));
+                  Number (Natural (Map.Layout_Alignment (Nom)));
+                  Wide (Map.Layout_Size (Nom));
+                  Number (Map.Layout_Field_Count (Nom));
+                  for J in 1 .. Map.Layout_Field_Count (Nom) loop
+                     declare
+                        F : constant C.Field_Shape :=
+                          Map.Field_Shape_Of (Nom, J);
+                     begin
+                        Wide (Map.Field_Offset (Nom, J));
+                        Number (F.Packing.First);
+                        Number (F.Packing.Bits);
+                        Number (F.Packing.Storage);
+                        Shape (F);
+                     end;
+                  end loop;
+               end if;
+               Put (ASCII.LF);
+            end if;
+         end;
+      end loop;
+      P.Show_Constants (Work, Put'Access);
+   end Show_Types;
+
+   procedure Resolve
+     (Facts : Landin.Targets.Target_Facts; Check : Boolean := False);
+   procedure Resolve
+     (Facts : Landin.Targets.Target_Facts; Check : Boolean := False) is
       package P renames Landin.Stages;
       package R renames Landin.Resolution;
       package D renames Landin.Diagnostics;
@@ -562,6 +747,10 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Resolver.Run (Work, Outcome);
+      if Check then
+         Show_Types (Work);
+         return;
+      end if;
       declare
          Data : R.Table renames P.Meanings (Work).all;
          Issues : constant D.Diagnostic_List := P.Report (Work);
@@ -589,7 +778,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_527 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_525 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    --  Use Leading independently of the parser's linear spacing pass.
@@ -928,6 +1117,10 @@ begin
       return;
    elsif Header = 65_527 then
       Project (Landin.Targets.RV32);
+      return;
+   elsif Header in 65_525 .. 65_526 then
+      Resolve ((if Header = 65_526 then Landin.Targets.Linux_X86_64
+                else Landin.Targets.RV32), True);
       return;
    elsif Header = 65_529 then
       Resolve (Landin.Targets.Linux_X86_64);
