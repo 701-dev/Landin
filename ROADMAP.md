@@ -122,6 +122,9 @@ Open optimization rows activating at this roadmap's planning (`SR-2543`,
 `SR-2756`, `SR-3070`, `SR-3302`, `SR-3452`, `SR-3453`, `SR-3773`, and
 `SR-3783`'s compiler half for promoting named results across loops) are
 triaged into continuous `R16`/`R22` items as their measured gains warrant.
+While `R37` is in flight, open and new compiler-touching `R16` items wait
+for `R37` to switch the production compiler so compiler work is not
+implemented twice across Ada and Landin.
 After `R37.40` switches to the Landin compiler, hint-only profile-guided
 optimization (`--profile FILE` steering inlining, spill priority and block
 layout without affecting IR semantics or verification) can also be triaged
@@ -164,7 +167,7 @@ Board records and cycles passed in batch-50 (gate `50018152986`, boards
 ### R16.91 — A routine weighed on its body after simplification (held for R16.92)
 
 Status: planned
-Depends on: none
+Depends on: R37
 
 Carried from the third roadmap (`Q-1243` option 3, 2026-12-12): `R16.91`
 (D6240, local branch `r16-91` at `dd7db5ce9`) is held unmerged and lands
@@ -176,7 +179,7 @@ net improvement against baselines with no regressions.
 ### R16.92 — Indexed-element and inlined-loop lowering
 
 Status: planned
-Depends on: none
+Depends on: R37
 
 Takes SR-3301's indexed-element and inlined-loop lowering and lands together
 with `R16.91` (`Q-1243` option 3), judged by one combined measurement.
@@ -700,7 +703,7 @@ Candidate gate `51767947568` passed.
 ### R16.105 — 128-bit division and products at libgcc's speed
 
 Status: planned
-Depends on: R16.103
+Depends on: R16.103, R37
 Review: required
 
 R16.103's shared routines leave a divide at about 200 cycles on arm64
@@ -726,7 +729,7 @@ limits and every size and time baseline that moves recorded.
 ### R16.106 — Conversions between `f16`, `bf16` and `f32` in vector loops
 
 Status: planned
-Depends on: R16.104
+Depends on: R16.104, R37
 Review: required
 
 Takes `SR-4827`, planned on Q-1536 (2026-12-25). R16.104 made every
@@ -747,6 +750,43 @@ Exit evidence: in `measure-library-numerics`, widening within 1.5 times
 GCC's time and narrowing within twice, scalar and in a vector loop, on
 arm64 and x86-64-v3; `SR-4827` closed; every other size and time
 baseline held.
+
+### R16.107 — Self-hosted compiler throughput and editor latency at parity with Ada
+
+Status: planned
+Depends on: R37
+Review: required
+
+Close the post-switch gap between the `R37` switch tolerances and strict
+parity (`<= 1.00x` Ada) for compiler execution speed. Profile the
+self-hosted `refine` on itself, the compile-time benchmark programs and
+large editor files, and optimize the measured compiler-workload hotspots
+(including hash-table lookup, spelling interning and IR pass loops).
+
+Exit evidence: paired comparisons against the last Ada release compiler
+show median `refine compile` wall time (at `none`, `size` and `speed`),
+clean Stage-2 self-rebuild time and median `refine check`/`fmt`/`lsp`
+edit latency all `<= 1.00x` Ada, with scaling preserved and all size and
+time baselines held.
+
+### R16.108 — Self-hosted compiler peak memory and emitted-code parity with Ada
+
+Status: planned
+Depends on: R37
+Review: required
+
+Close any remaining post-switch gap from `R37`'s relaxed tolerances to
+`<= 1.00x` Ada for compiler memory footprint, executable size and emitted
+code quality. Profile arena and table peak RSS during large compiles and
+self-rebuilds, tighten compiler allocation lifetimes and eliminate any
+residual emitted size, instruction, cycle, stack or hosted wall-time
+regressions left within `R37`'s switch band.
+
+Exit evidence: paired measurements against the last Ada release compiler
+show peak compile and self-rebuild RSS `<= 1.00x` Ada, stripped compiler
+and split-command executable sizes `<= 1.00x` Ada, and emitted code size,
+deterministic instruction/cycle counts, firmware stack and hosted wall
+geometric mean all `<= 1.00x` Ada, with updated baselines recorded.
 
 ### R16 gate
 
@@ -5163,6 +5203,32 @@ switch, restore the matching Ada compiler and commands together, rebuild
 from clean sources and rerun the failing comparison and full gate. Require
 a reviewed explanation or fix and passing evidence before trying again.
 
+**Switch goalposts and tolerances.** `R37.40` and the `R37` gate judge the
+self-hosted compiler against the Ada reference by priority tier. **P0**
+items are hard switch blockers; **P1** items are parity goalposts (any
+miss requires a written explanation and explicit maintainer sign-off);
+**P2** items are tracked guardrails. Relaxed self-hosted compiler runtime
+tolerances reflect current Landin-vs-GNAT codegen (`docs/benchmarks.md`);
+`R16.107` and `R16.108` close those gaps to `<= 1.00x` Ada after the
+switch.
+
+| Priority | Metric | What / how it is measured | Switch tolerance vs Ada (or ceiling) | Post-switch target | Enforced at |
+| --- | --- | --- | --- | --- | --- |
+| P0 | Correctness and corpus parity | Positive, negative, runtime, ABI, debugger (GDB/LLDB/PDB), Wasm/browser and board suites across all 14 targets; frontend and diagnostic byte-for-byte parity | 0 unexplained diffs (100% pass; exact diagnostic, span and dump parity) | Same | R37.10-R37.40 |
+| P0 | Internal contract coverage | Fake-FS driver/stage tests, 32-bit target-width isolation, invalid-IR rejection, cancellation, child env, atomic publication | 100% of Ada internal contract cases accounted for | Same | R37.20, R37.30 |
+| P0 | Determinism and fixed point | Stage-2 vs Stage-3 native rebuild of `refine` and split commands (`bindings`, `dap`, `site`, `svd`); cross-host determinism; debug vs release emission equality | 0 bytes diff (exact SHA-256 match); no hash-order dependence | Same | R37.30, R37.40 |
+| P0 | Firmware hard ceilings | `library-shared-x509` flash on Cortex-M (size and speed) and RV32 (speed); `counterpart` on Cortex-M0 (size and speed) | <= 32 KiB flash (0 regression past existing ceilings) | Same | R37.30, R37.40 |
+| P0 | Clean offline bootstrap budget | Full clean source bootstrap (Python translate, native rebuild, fixture checks) on Ryzen 5 5600 and Raspberry Pi 5 (Q-1437) | <= 60 min wall, <= 8 GiB cgroup peak RSS on each host | Same | R37.40 |
+| P1 | Emitted code size (all targets) | `scripts/measure.py size` across all hosted and firmware workloads, CPU levels and 9 opt/spec profiles | <= 1.01x aggregate, <= +1% any workload (every diff declared and explained) | <= 1.00x (`R16.108`) | R37.30, R37.40 |
+| P1 | Emitted code speed (deterministic) | QEMU instruction counts (RV64, Cortex-M) and physical board cycles (all 8 rig boards) | <= 1.01x instructions; board cycles <= +1% (or port noise floor) | <= 1.00x (`R16.108`) | R37.30, R37.40 |
+| P1 | Emitted code speed (hosted wall) | Paired interleaved `measure.py` wall runs on Linux x86-64/arm64 and macOS arm64 | <= 1.03x geomean, no workload past runner noise tolerance | <= 1.00x (`R16.108`) | R37.30, R37.40 |
+| P1 | Firmware stack usage | Build-report static stack estimates and board stack-paint peaks (`library-shared-x509`, `tls-client`, firmware corpus) | <= 1.02x (and no stack budget overflow) | <= 1.00x (`R16.108`) | R37.30, R37.40 |
+| P1 | Compiler compile time (throughput) | Paired `refine compile` wall time across small, medium, large and self-build workloads at `none`, `size`, `speed`; `scaling` lane | <= 1.50x Ada wall time; scaling exponent preserved | <= 1.00x (`R16.107`) | R37.30, R37.40 |
+| P1 | Compiler peak memory (RSS) | Peak cgroup/RSS of `refine compile` on large workloads and self-rebuild | <= 1.50x Ada peak RSS | <= 1.00x (`R16.108`) | R37.30, R37.40 |
+| P1 | Interactive and LSP latency | `refine check`, `refine fmt` and `refine lsp` edit-to-diagnostic latency on large files | <= 1.50x Ada median latency | <= 1.00x (`R16.107`) | R37.30, R37.40 |
+| P2 | Compiler executable size | Stripped release binary size of `refine` and split commands (`bindings`, `dap`, `site`, `svd`) across Linux/macOS/FreeBSD | <= 1.50x Ada binary size | <= 1.00x (`R16.108`) | R37.40 |
+| P2 | Stage-2 self-rebuild time | Native Landin `refine` rebuilding itself from clean sources | <= 1.50x Ada `gprbuild`, within CI lane timeouts | <= 1.00x (`R16.107`) | R37.40 |
+
 ### R37.10 — Frontend and diagnostics, source snapshots
 
 Status: complete
@@ -5377,7 +5443,8 @@ R37.10 to R37.30 checks and the [host and target matrix](roadmap/inputs/producti
 Require a separate maintainer decision on that evidence before switching.
 If declined, keep Ada and revisit the downstream dependencies.
 
-Exit evidence: record the switch decision and clean Debian logs on the
+Exit evidence: record the switch decision, the completed switch-goalpost
+table above against Ada and clean Debian logs on the
 Ryzen 5 5600 and Raspberry Pi 5. On each, show dependencies and compliance
 with Q-1437 (60 minutes and 8 GiB from generation through rebuild and
 fixture checks), fixed-point comparison, independent fixture results and
@@ -5386,8 +5453,11 @@ default does not authorize publishing a release.
 
 ### R37 gate
 
-A fresh host builds the production compiler from the current sources and
-the rebuilt compiler passes every supported lane within existing budgets.
+A fresh host builds the production compiler from the current sources, the
+rebuilt compiler passes every supported lane within existing budgets,
+every P0 goalpost in the switch table above is met, every P1 goalpost is
+within its tolerance (or explicitly signed off by the maintainer) and
+every P2 guardrail is measured and recorded against Ada.
 
 ## R38 — Resource costs a programmer can trace to source
 
