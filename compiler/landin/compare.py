@@ -1,4 +1,4 @@
-"""Compare sources, tokens, syntax trees, diagnostics and lexical resolution from the repository root on Linux x86-64."""
+"""Compare sources, tokens, syntax trees, diagnostics, projects and lexical resolution from the repository root on Linux x86-64."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -882,7 +882,39 @@ def projects():
     yield "wrong", host("fixed if 1 then\nv := 2\nend if\n")
     yield "unknown", host("fixed if bad then\nv := 2\nend if\n")
     yield "directive", host("compiler.missing(true)\n")
-    yield "fixed", host((FIXTURES / "positive/r430-fixed-options/main.ldn").read_text())
+    yield "calls", host("import lib as l\nf: () -> (r: i32) = r = l.read() end f\n", {
+        "root/lib/f.ldn": "public read: () -> (r: i32) = r = value end read\n", **lib})
+    yield "cross-option", host(use + "option token: i32 = 7\n", {
+        "root/lib/defs.ldn": "token := 0\nfixed if token == 9 then\n" + value +
+        "else\nx := bad\nend if\n"}, options=[("token", "9")])
+    yield "option-uses", host("import lib as token\noption token: i32 = 7\n"
+                              "v := token.value + token.value\n", lib)
+    yield "qualified-type", host("import lib\nv: lib.number = 1\n",
+                                 {"root/lib/types.ldn": "public number: type = i32\n"})
+    yield "aliases", host("import lib as a\nimport lib as b\nx := a.value + b.value\n", lib)
+    yield "private-type", host("import lib\nv: lib.number = 1\n",
+                               {"root/lib/types.ldn": "number: type = i32\n"})
+    yield "later-guard", host("fixed if true then\nx := 1\nelsif unknown then\ny := 2\nend if\n")
+    yield "inactive-member", host(use, {"root/lib/n.ldn":
+        "fixed if compiler.word_size == 32 then\n" + value + "end if\n"})
+    yield "features", host("compiler.assert(compiler.feature.m == (compiler.arch == rv32))\n"
+                           "simd := compiler.feature.avx2\ncache := compiler.feature.cache\n")
+    yield "unknown-feature", host("fixed if compiler.feature.missing then\nx := 1\nend if\n")
+    yield "array-length", host("word: type = [compiler.word_size]u8\n")
+    yield "scalar", host("compiler.assert(alignof u128 == 8 and sizeof i128 == 16)\n"
+                         "compiler.assert(compiler.c_riscv_ilp32 == (compiler.arch == rv32))\n")
+    yield "signed", host("option a: i8 = -128\noption b: u32 = 0xff_ff\n"
+                         "compiler.assert(a < 0 and a / 2 == -64 and b == 65535)\n")
+    yield "min", host("option low: i64 = 0\ncompiler.assert(low < 0)\n",
+                      options=[("low", "-9223372036854775808")])
+    yield "overflow", host("option n: u64 = 18446744073709551615 + 1\n")
+    yield "divide", host("option n: u32 = 1 / 0\n")
+    yield "invalid-default", host("option n: u8 = 256\n", options=[("n", "1")])
+    yield "link", host('linker.library("m")\nlinker.directory("lib")\nlinker.library("m")\n')
+    yield "bad-link", host(r'linker.library("\x2dflag")' + "\n" + r'linker.directory("\x00")' + "\n")
+    for group in ("positive", "negative"):
+        for path in sorted((FIXTURES / group).glob("r430-*/main.ldn")):
+            yield path.parent.name, host(path.read_text())
 
 
 def compare_projects(reference, programs, output):
