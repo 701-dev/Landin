@@ -263,7 +263,7 @@ Exact rules: spec [1975].
 ### [0100] Several names in one declaration
 
 A declaration introduces one name. A binding, a struct field and an atom
-each take a line of their own:
+declaration name one thing each:
 
 ```landin
 public red: u8
@@ -294,7 +294,7 @@ order. Each name gets what is written before the list, so
 Where it is refused, and what only looks like it:
 
 - `a, b: u32 = 10` is refused in a binding, a struct field and an atom
-  declaration: write a line for each name.
+  declaration: give each name its own declaration.
 - `low, high := bounds()` is not a shared declaration. It takes apart a
   multiple result ([0990]).
 - These take one name each as well: type declarations, functions, type and
