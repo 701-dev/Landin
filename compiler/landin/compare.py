@@ -1,4 +1,4 @@
-"""Compare source snapshots and lexical streams from the repository root on Linux x86-64."""
+"""Compare sources, tokens and syntax trees from the repository root on Linux x86-64."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -86,14 +86,13 @@ def batches():
     )]
 
 
-
 def trees():
     # Fixed construction recipes in compare/trees.ldn use token indices.
     # Ada gets only the sources and runs its ordinary parser.
     return [
         (b"imports", b"import core/io as stream\r\nvalue: i32 = 0xff + value\n"),
         (b"foreign", b"extern(c) probe: (caller site: location) -> none\n"),
-        (b"body", b"run: () -> none =\n unchecked begin\n  n := probe() else 0\n end\nend run\n"),
+        (b"body", b"run: () -> none =\n unchecked begin\n  n := probe() else 0\n end unchecked\nend run\n"),
         (b"bad", b"missing: i32 =\n"),
         (b"empty", b" -- comment\n"),
         (b"growth", b"".join(f"item_{i}: atom\n".encode() for i in range(512))),
@@ -117,6 +116,8 @@ def run(command, path, data=b"", status=0):
 def compare(refine, reference, output):
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
         raise ValueError("stale scanner vocabulary, run python3 compiler/landin/vocabulary.py")
+    if vocabulary.KINDS.read_text() != vocabulary.syntax_kinds():
+        raise ValueError("stale syntax kinds, run python3 compiler/landin/vocabulary.py")
     output.mkdir()
     programs = {}
     for arch, target in [("x86_64", "x86-64"), ("arm64", "arm64")]:

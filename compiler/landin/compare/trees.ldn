@@ -1,0 +1,255 @@
+--  Construction recipes for compare.py's six sources, independent of
+--  the Ada parser. Indices below refer to tokens, never byte offsets.
+import compiler/landin/syntax
+import compiler/landin/sources
+import compiler/landin/scanner
+import core/text/scanning
+import core/text/locations
+
+anchored: (kind: usize, token_at: scanner.token) -> (item: syntax.node) =
+    item = zeroed
+    item.kind = kind
+    item.anchor = token_at.first
+    item.after = token_at.limit
+    if syntax.has_name(kind) then
+        item.name = token_at.name
+    end if
+    if kind == syntax.k_integer_literal then
+        item.base = token_at.base
+        item.digits = token_at.digits
+        item.digit_end = token_at.limit
+    end if
+end anchored
+
+--  As in the parser, give only the extra extent that the children
+--  and anchor do not supply. Links are local one-based node ids.
+construct: (store: syntax.forest, t: syntax.tree, seq: []scanner.token) -> (built: syntax.tree) ! syntax.invalid_tree | syntax.no_room | bad_input =
+    built = t
+    mut item: syntax.node = zeroed
+    root: syntax.node = anchored(syntax.k_program, seq[0])
+    if t.source == 1 then
+        fail bad_input when lenof seq <> 14
+        built = try syntax.append_node(store, built, anchored(syntax.k_import_segment, seq[1]), [])
+        built = try syntax.append_node(store, built, anchored(syntax.k_import_segment, seq[3]), [])
+        built = try syntax.append_node(store, built, anchored(syntax.k_import_alias_name, seq[5]), [])
+        path: [3]usize = [1, 2, 3]
+        built = try syntax.append_node(store, built, anchored(syntax.k_import_declaration, seq[0]), path)
+        built.imports = 1
+        built = try syntax.append_node(store, built, anchored(syntax.k_type_reference, seq[8]), [])
+        built = try syntax.append_node(store, built, anchored(syntax.k_integer_literal, seq[10]), [])
+        built = try syntax.append_node(store, built, anchored(syntax.k_name_reference, seq[12]), [])
+        terms: [2]usize = [6, 7]
+        built = try syntax.append_node(store, built, anchored(syntax.k_add, seq[11]), terms)
+        binding: [2]usize = [5, 8]
+        built = try syntax.append_node(store, built, anchored(syntax.k_binding, seq[6]), binding)
+        declarations: [2]usize = [4, 9]
+        built = try syntax.append_node(store, built, root, declarations)
+    elsif t.source == 2 then
+        fail bad_input when lenof seq <> 15
+        built = try syntax.append_node(store, built, anchored(syntax.k_type_reference, seq[10]), [])
+        item = anchored(syntax.k_parameter, seq[8])
+        item.first = seq[7].first
+        item.limit = seq[8].limit
+        item.site = 1
+        declared: [1]usize = [1]
+        built = try syntax.append_node(store, built, item, declared)
+        omitted: [1]usize = [0]
+        built = try syntax.append_node(store, built, anchored(syntax.k_block, seq[4]), omitted)
+        item = anchored(syntax.k_function_declaration, seq[4])
+        item.first = seq[0].first
+        item.limit = seq[13].limit
+        item.external = 1
+        signature: [4]usize = [0, 0, 3, 2]
+        built = try syntax.append_node(store, built, item, signature)
+        foreign: [1]usize = [4]
+        built = try syntax.append_node(store, built, root, foreign)
+    elsif t.source == 3 then
+        fail bad_input when lenof seq <> 21
+        built = try syntax.append_node(store, built, anchored(syntax.k_name_reference, seq[11]), [])
+        built = try syntax.append_node(store, built, anchored(syntax.k_integer_literal, seq[15]), [])
+        fallback: [1]usize = [2]
+        built = try syntax.append_node(store, built, anchored(syntax.k_block, seq[14]), fallback)
+        arm: [1]usize = [3]
+        built = try syntax.append_node(store, built, anchored(syntax.k_recovery_clause, seq[14]), arm)
+        item = anchored(syntax.k_call, seq[11])
+        item.first = item.anchor
+        item.limit = seq[15].limit
+        item.recovery = 4
+        callee: [1]usize = [1]
+        built = try syntax.append_node(store, built, item, callee)
+        value: [2]usize = [0, 5]
+        built = try syntax.append_node(store, built, anchored(syntax.k_binding, seq[9]), value)
+        item = anchored(syntax.k_block, seq[9])
+        item.after = item.anchor
+        inner: [2]usize = [0, 6]
+        built = try syntax.append_node(store, built, item, inner)
+        item = anchored(syntax.k_bare_block, seq[7])
+        item.first = item.anchor
+        item.limit = seq[17].limit
+        item.unsafe_region = 1
+        region: [1]usize = [7]
+        built = try syntax.append_node(store, built, item, region)
+        item = anchored(syntax.k_block, seq[7])
+        item.after = item.anchor
+        outer: [2]usize = [0, 8]
+        built = try syntax.append_node(store, built, item, outer)
+        item = anchored(syntax.k_function_declaration, seq[0])
+        item.first = item.anchor
+        item.limit = seq[19].limit
+        routine: [3]usize = [0, 0, 9]
+        built = try syntax.append_node(store, built, item, routine)
+        body: [1]usize = [10]
+        built = try syntax.append_node(store, built, root, body)
+    elsif t.source == 4 then
+        fail bad_input when lenof seq <> 5
+        built = try syntax.append_node(store, built, anchored(syntax.k_type_reference, seq[2]), [])
+        built = try syntax.append_node(store, built, anchored(syntax.k_error_expression, seq[4]), [])
+        broken: [2]usize = [1, 2]
+        built = try syntax.append_node(store, built, anchored(syntax.k_binding, seq[0]), broken)
+        bad: [1]usize = [3]
+        built = try syntax.append_node(store, built, root, bad)
+    elsif t.source == 5 then
+        fail bad_input when lenof seq <> 1
+        built = try syntax.append_node(store, built, root, [])
+    else
+        fail bad_input when lenof seq <> 1537
+        mut atoms: [512]usize = zeroed
+        mut i: usize = 0
+        while i < lenof atoms do
+            item = anchored(syntax.k_atom_declaration, seq[i * 3])
+            item.first = item.anchor
+            item.limit = seq[i * 3 + 2].limit
+            built = try syntax.append_node(store, built, item, [])
+            atoms[i] = built.nodes
+            inc i
+        end while
+        built = try syntax.append_node(store, built, root, atoms)
+    end if
+end construct
+
+build_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize) -> (total: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | bad_input =
+    mut tokens: [1537]scanner.token = zeroed
+    mut spaces: [1537]scanner.space = zeroed
+    mut faults: [16]scanner.fault = zeroed
+    stream: scanner.stream = try scanner.scan(snapshot_at, names, tokens, spaces, faults)
+    t: syntax.tree = try syntax.start_tree(store, count, stream.source, lenof snapshot_at.text)
+    built: syntax.tree = try construct(store, t, tokens[0..<stream.tokens])
+    total = try syntax.publish(store, count, built)
+end build_one
+
+inspect_tree: (store: syntax.forest, t: syntax.tree, names: scanning.table) -> none ! syntax.no_room | syntax.invalid_tree | scanning.absent | bad_input =
+    number(t.source)
+    number(t.nodes)
+    number(t.imports)
+    _ = putchar(10)
+    mut id: usize = 1
+    while id <= t.nodes do
+        item: syntax.node = try syntax.element(store, t, id)
+        parent: usize = try syntax.enclosing(store, t, id)
+        number(parent)
+        number(item.recovery)
+        if item.name <> 0 then
+            try show_name(names, item.name)
+        end if
+        if item.kind == syntax.k_integer_literal then
+            number(item.base)
+            number(item.digits)
+            number(item.digit_end)
+        end if
+        _ = putchar(10)
+        inc id
+    end while
+    mut data: [65536]u8 = zeroed
+    short: usize = syntax.canonical(store, t, names, data[0..<7]) else 0
+    fail bad_input when short <> 0
+    n: usize = try syntax.canonical(store, t, names, data)
+    mut i: usize = 0
+    while i < n do
+        _ = putchar(i32(data[i]))
+        inc i
+    end while
+end inspect_tree
+
+present: (store: syntax.forest, count: usize, source: usize) -> (id: usize) ! syntax.invalid_tree =
+    t: syntax.tree = try syntax.tree_of(store, count, source)
+    id = t.source
+end present
+
+storage: (trees: []mut syntax.tree, items: []mut syntax.node, edges: []mut usize) -> (store: syntax.forest from trees, items, edges) =
+    store = (trees: trees, items: items, edges: edges)
+end storage
+
+compare_trees: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
+    fail bad_input when used <> 6
+    mut initial: [1]syntax.tree = zeroed
+    mut small: [10]syntax.node = zeroed
+    mut links: [9]usize = zeroed
+    first: syntax.forest = storage(initial, small, links)
+    source: sources.snapshot = try sources.get(slots, data, lines, used, 1)
+    --  Exhaust nodes, links and descriptors independently. Slice writes
+    --  must reach the original arrays even on the Python route.
+    short_nodes: syntax.forest = storage(initial, small[0..<9], links)
+    n: usize = build_one(source, names, short_nodes, 0) else 0
+    fail bad_input when n <> 0 or initial[0].source <> 0
+    short_links: syntax.forest = storage(initial, small, links[0..<8])
+    e: usize = build_one(source, names, short_links, 0) else 0
+    fail bad_input when e <> 0 or initial[0].source <> 0
+    exact: syntax.forest = storage(initial[0..<1], small[0..<10], links)
+    mut count: usize = try build_one(source, names, exact, 0)
+    fail bad_input when initial[0].nodes <> 10 or initial[0].links <> 9
+    second: sources.snapshot = try sources.get(slots, data, lines, used, 2)
+    full: usize = build_one(second, names, first, count) else 0
+    fail bad_input when full <> 0
+    --  The first tree fills all three prefixes. Move every one, then
+    --  scan the five other sources in the same stack workspaces.
+    mut records: [6]syntax.tree = zeroed
+    mut nodes: [544]syntax.node = zeroed
+    mut edges: [560]usize = zeroed
+    records[0] = initial[0]
+    mut i: usize = 0
+    while i < initial[0].nodes do
+        nodes[i] = small[i]
+        inc i
+    end while
+    i = 0
+    while i < initial[0].links do
+        edges[i] = links[i]
+        inc i
+    end while
+    old: syntax.forest = storage(records, nodes, edges)
+    --  Replace the spelling index before the later scans.
+    mut index: [2049]usize = zeroed
+    expanded: scanning.table = name_table(names.slots, names.data, index)
+    try scanning.reindex(expanded, scanning.count(names))
+    while count < used do
+        snapshot_at: sources.snapshot = try sources.get(slots, data, lines, used, count + 1)
+        count = try build_one(snapshot_at, expanded, old, count)
+    end while
+    mut entries: [600]scanning.entry = zeroed
+    mut words: [8192]u8 = zeroed
+    mut heads: [1025]usize = zeroed
+    fresh: scanning.table = name_table(entries, words, heads)
+    mut copies: [6]syntax.tree = zeroed
+    mut moved: [6]syntax.tree = zeroed
+    mut items: [544]syntax.node = zeroed
+    mut children: [560]usize = zeroed
+    store: syntax.forest = storage(copies, items, children)
+    mut copied: usize = 0
+    while copied < used do
+        original: syntax.tree = try syntax.tree_of(old, count, used - copied)
+        copied = try syntax.copy_tree(old, original, expanded, store, copied, fresh)
+    end while
+    mut total: usize = 0
+    while total < copied do
+        total = try syntax.transfer_next(copies, copied, moved, total)
+        gone: usize = present(store, copied, total) else 0
+        fail bad_input when gone <> 0
+    end while
+    final: syntax.forest = storage(moved, items, children)
+    i = 1
+    while i <= total do
+        t: syntax.tree = try syntax.tree_of(final, total, i)
+        try inspect_tree(final, t, fresh)
+        inc i
+    end while
+end compare_trees
