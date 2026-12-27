@@ -85,9 +85,10 @@ That closure included both comparison files, the source table and the
 actual [line index](../../core/text/locations/index.ldn), 11,398 bytes
 in all. It has no target conditional. The separate stream trial exercises
 both architecture branches and still rebuilds identical binaries per
-target. Its arena model is confined to the old probe. The translator
-trusts checked sources, erases origin annotations and uses one global
-scope for routine bodies. It refuses duplicate routine and record names.
+target. Its arena model is confined to the old probe. At this point the translator
+trusted checked sources, erased origin annotations and used one global
+scope for routine bodies. It refused duplicate routine and record names
+across modules until the [scope comparison](semantics.md).
 It cannot check lifetimes or bootstrap the full compiler. Neither native
 reference machine has a budget result.
 

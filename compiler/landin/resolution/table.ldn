@@ -1,0 +1,137 @@
+--  [1840] Ids are one-based. The declaration run is in definition
+--  order even when lookup visits a scope's newest declaration first.
+import compiler/landin/syntax
+
+public unsupported: atom
+
+public scope: type = struct
+    kind: usize
+    parent: usize
+    head: usize
+end scope
+
+public declaration: type = struct
+    source: usize
+    node: usize
+    name: usize
+    inside: usize
+    previous: usize
+    exported: usize
+end declaration
+
+public meaning: type = struct
+    declared: usize
+    opened: usize
+    bound: usize
+    deferred: usize
+end meaning
+
+public report: type = struct
+    code: usize
+    source: usize
+    first: usize
+    limit: usize
+    earlier: usize
+end report
+
+public counts: type = struct
+    scopes: usize
+    declarations: usize
+    reports: usize
+end counts
+
+public table: type = struct
+    scopes: []mut scope
+    declarations: []mut declaration
+    nodes: []mut meaning
+    reports: []mut report
+end table
+
+walk: type = struct
+    store: syntax.forest
+    data: table
+    used: []mut counts
+    compiler_id: usize
+    assembler_id: usize
+    linker_id: usize
+end walk
+
+program: usize = 0
+module_scope: usize = 1
+file_imports: usize = 2
+signature: usize = 3
+block: usize = 7
+
+open_scope: (w: walk, parent: usize, kind: usize) -> (id: usize) ! syntax.no_room =
+    mut n: counts = w.used[0]
+    fail syntax.no_room when n.scopes >= lenof w.data.scopes
+    fresh: scope = (kind: kind, parent: parent, head: 0)
+    w.data.scopes[n.scopes] = fresh
+    inc n.scopes
+    w.used[0] = n
+    id = n.scopes
+end open_scope
+
+here: (data: table, inside: usize, name: usize) -> (id: usize) =
+    id = data.scopes[inside - 1].head
+    while id <> 0 do
+        item: declaration = data.declarations[id - 1]
+        return when item.name == name
+        id = item.previous
+    end while
+end here
+
+visible: (data: table, inside: usize, name: usize) -> (id: usize) =
+    mut at: usize = inside
+    id = 0
+    while at <> 0 do
+        id = here(data, at, name)
+        return when id <> 0
+        at = data.scopes[at - 1].parent
+    end while
+end visible
+
+--  Collection and lookup can report in different passes. Restore source
+--  order, breaking ties by code, then arrival order.
+problem: (w: walk, t: syntax.tree, item: syntax.node, code: usize, earlier: usize) -> none ! syntax.no_room =
+    mut n: counts = w.used[0]
+    fail syntax.no_room when n.reports >= lenof w.data.reports
+    mut i: usize = n.reports
+    while i > 0 do
+        last: report = w.data.reports[i - 1]
+        if last.source < t.source or (last.source == t.source and (last.first < item.anchor or (last.first == item.anchor and last.code <= code))) then
+            break
+        end if
+        w.data.reports[i] = last
+        dec i
+    end while
+    issue: report = (code: code, source: t.source, first: item.anchor, limit: item.after, earlier: earlier)
+    w.data.reports[i] = issue
+    inc n.reports
+    w.used[0] = n
+end problem
+
+declare_one: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.invalid_tree | syntax.no_room =
+    item: syntax.node = try syntax.element(w.store, t, id)
+    return when item.name == 0
+    if item.name == w.compiler_id or item.name == w.assembler_id or item.name == w.linker_id then
+        try problem(w, t, item, 203, 0)
+    end if
+    old: usize = here(w.data, inside, item.name)
+    if old <> 0 then
+        try problem(w, t, item, 200, old)
+        return
+    end if
+    mut n: counts = w.used[0]
+    fail syntax.no_room when n.declarations >= lenof w.data.declarations
+    mut owner: scope = w.data.scopes[inside - 1]
+    fresh: declaration = (source: t.source, node: id, name: item.name, inside: inside, previous: owner.head, exported: item.exported)
+    w.data.declarations[n.declarations] = fresh
+    inc n.declarations
+    owner.head = n.declarations
+    w.data.scopes[inside - 1] = owner
+    mut fact: meaning = w.data.nodes[t.start + id - 1]
+    fact.declared = n.declarations
+    w.data.nodes[t.start + id - 1] = fact
+    w.used[0] = n
+end declare_one

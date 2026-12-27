@@ -1,0 +1,87 @@
+import compiler/landin/resolution
+import compiler/landin/syntax
+import core/text/scanning
+
+--  A refusal publishes no counts. Reuse the same storage afterwards.
+resolve_count: (store: syntax.forest, files: usize, names: scanning.table, data: resolution.table) -> (scopes: usize) ! syntax.no_room | syntax.invalid_tree | resolution.unsupported | scanning.full =
+    n: resolution.counts = try resolution.module_names(store, files, names, data)
+    scopes = n.scopes
+end resolve_count
+
+show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none ! bad_input | syntax.invalid_tree =
+    mut scopes: [4096]resolution.scope = zeroed
+    mut decls: [4096]resolution.declaration = zeroed
+    mut facts: [4096]resolution.meaning = zeroed
+    mut issues: [4096]resolution.report = zeroed
+    short: resolution.table = (scopes: scopes[0..<1], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096])
+    refused: usize = (resolve_count(store, files, names, short) else 0)
+    fail bad_input when refused <> 0
+    data: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096])
+    n := resolution.module_names(store, files, names, data) else begin
+        fail bad_input
+    end
+    --  Fail with the last declaration still to be written. Rebuild all
+    --  node meanings, including references and scopes, in the same arrays.
+    if n.declarations > 0 then
+        stop: usize = n.declarations - 1
+        tight: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<stop], nodes: facts[0..<4096], reports: issues[0..<4096])
+        partial: usize = (resolve_count(store, files, names, tight) else 0)
+        fail bad_input when partial <> 0
+        retry_count: usize = (resolve_count(store, files, names, data) else 0)
+        fail bad_input when retry_count <> n.scopes
+    end if
+    number(n.scopes)
+    number(n.declarations)
+    number(n.reports)
+    _ = putchar(10)
+    mut i: usize = 0
+    while i < n.scopes do
+        number(scopes[i].kind)
+        number(scopes[i].parent)
+        _ = putchar(10)
+        inc i
+    end while
+    i = 0
+    while i < n.declarations do
+        d: resolution.declaration = decls[i]
+        number(d.source)
+        number(d.node)
+        number(d.inside)
+        number(d.exported)
+        _ = putchar(10)
+        inc i
+    end while
+    mut source: usize = 1
+    while source <= files do
+        t: syntax.tree = try syntax.tree_of(store, files, source)
+        i = 0
+        while i < t.nodes do
+            fact: resolution.meaning = facts[t.start + i]
+            number(fact.declared)
+            number(fact.opened)
+            number(fact.bound)
+            number(fact.deferred)
+            _ = putchar(10)
+            inc i
+        end while
+        inc source
+    end while
+    i = 0
+    while i < n.reports do
+        issue: resolution.report = issues[i]
+        number(issue.code)
+        number(issue.source)
+        number(issue.first)
+        number(issue.limit)
+        if issue.earlier <> 0 then
+            first: resolution.declaration = decls[issue.earlier - 1]
+            tree_at: syntax.tree = try syntax.tree_of(store, files, first.source)
+            node: syntax.node = try syntax.element(store, tree_at, first.node)
+            number(first.source)
+            number(node.anchor)
+            number(node.after)
+        end if
+        _ = putchar(10)
+        inc i
+    end while
+end show_names

@@ -1,7 +1,8 @@
 class: runtime
 profiles: specialization
-summary: an entry called through a concrete type's name runs the provider its one conformance names, a field's or a family's
+summary: an entry called through a concrete type's name runs the provider its one conformance names, an imported scalar's, a field's or a family's
 program: main.ldn
+root: ../../../../..
 status: 0
 constructs: 1240, 1250, 1280, 1290
 targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

@@ -3,7 +3,7 @@
 --  Prefix the batch with 65535 for constructions or 65534 for preludes.
 --  Use 65533 for one damaged import followed by an arbitrary suffix.
 --  Use 65532 for modules, or 65531 for modules with u32 text lengths.
---  Tag 65530 compares every diagnostic catalogue row.
+--  Tag 65530 compares the catalogue. Tag 65529 resolves one module.
 import compiler/landin/diagnostics
 import compiler/landin/syntax
 import compiler/landin/sources
@@ -89,7 +89,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     mut slots: [257]sources.record = zeroed
     mut name: [65535]u8 = zeroed
     mut count: usize = header
-    if header >= 65531 then
+    if header >= 65531 or header == 65529 then
         count = try size()
     end if
     mut used: usize = 0
@@ -100,7 +100,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     end while
     fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
-    if header >= 65532 and header <= 65534 then
+    if (header >= 65532 and header <= 65534) or header == 65529 then
         --  These frames have at most 4,096 nodes and 2,048 tokens
         --  per source. Leave room for deeply nested production calls.
         mut small: [8192]scanning.entry = zeroed

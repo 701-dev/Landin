@@ -3089,6 +3089,57 @@ package body Landin.Stages.Checking is
 
       Checked_Bodies : Checked_Extent_Vectors.Vector;
 
+      function Normalized_Type
+        (Of_Tree    : Syn.Tree;
+         Written    : Syn.Node_Id;
+         Actuals    : Formal_Actual_Array;
+         Application : Landin.Provenance.Origin :=
+           Landin.Provenance.No_Origin;
+         Requirement : Type_Requirement := Value_Layout;
+         Packed_Field : Boolean := False)
+         return Type_Descriptor;
+
+      function Actual_For
+        (Descriptor : Type_Descriptor) return Landin.Checking.Actual_Key;
+
+      --  The entry of the concept named as the selection is.
+      function Entry_In
+        (Concept : Landin.Checking.Concept_Id;
+         Named : Landin.Source.Names.Name_Id)
+        return Natural;
+
+      function Entry_In
+        (Concept : Landin.Checking.Concept_Id;
+         Named : Landin.Source.Names.Name_Id)
+        return Natural
+      is
+      begin
+         if Landin.Checking.Is_Compiler_Concept (Types.all, Concept) then
+            return 0;
+         end if;
+         declare
+            Declaration : constant Res.Declaration_Id :=
+              Landin.Checking.Concept_Declaration (Types.all, Concept);
+            Concept_Tree : constant not null access constant Syn.Tree :=
+              Tree_For (Res.Source_Of (Meanings.all, Declaration));
+            Concept_Node : constant Syn.Node_Id :=
+              Res.Node_Of (Meanings.all, Declaration);
+         begin
+            for Position in 1 .. Syn.Concept_Entry_Count
+              (Concept_Tree.all, Concept_Node)
+            loop
+               if Syn.Name
+                 (Concept_Tree.all,
+                  Syn.Nth_Concept_Entry
+                    (Concept_Tree.all, Concept_Node, Position)) = Named
+               then
+                  return Position;
+               end if;
+            end loop;
+         end;
+         return 0;
+      end Entry_In;
+
       --  D3555: which module routines' bodies this compilation checks.  A
       --  program, an entry module with an active public `main` or a
       --  firmware image built from its entry, checks the body of every
@@ -3099,7 +3150,7 @@ package body Landin.Stages.Checking is
       --  every compilation, and a compilation that is no program checks
       --  every body.
       --
-      --  What is reached is found from the resolver's bindings alone,
+      --  Reachability uses bindings and selected conformance entries,
       --  before any body is checked, and is never less than what D296
       --  lowers: every routine of the entry module is a root, and so is
       --  any routine D296 may root by an attribute, a link symbol, a C
@@ -3111,9 +3162,9 @@ package body Landin.Stages.Checking is
       --  reference in its declaration names, and uses the types and
       --  concepts it names; a used type or concept walks its own
       --  declaration so.  A conformance reaches its providers once its
-      --  concept and every type it names are used, since a selection that
-      --  reads its table needs a value of the type and the concept named
-      --  by reached code, and a used concept's first conformance at once,
+      --  concept and every type it names are used. A call through a
+      --  concrete type uses the concept implicitly (D1364). Reach a
+      --  used concept's first conformance at once,
       --  D1358's witness for an erased call; an alias is used with the type
       --  it names, and core/iter's concepts by every `for`.
       --  An instance's body is its template's nodes, so what it calls is
@@ -3281,6 +3332,90 @@ package body Landin.Stages.Checking is
             end case;
          end Reach;
 
+         --  D1364: a call through a concrete type names no concept
+         --  in the resolution table. Mark the matching concept used so
+         --  the ordinary conformance walk reaches its providers, including
+         --  entries delegated through fields. Leave ambiguity and missing
+         --  entries to Type_Name_Entry_Signature.
+         procedure Reach_Entry (Of_Tree : Syn.Tree; Callee : Syn.Node_Id);
+
+         procedure Reach_Entry (Of_Tree : Syn.Tree; Callee : Syn.Node_Id) is
+            From : constant Syn.Node_Id := Syn.Target_Of (Of_Tree, Callee);
+            Named : constant Landin.Source.Names.Name_Id :=
+              Syn.Name (Of_Tree, Callee);
+            Held : Type_Descriptor;
+
+            procedure Use_Concept (Id : Landin.Checking.Concept_Id);
+
+            procedure Use_Concept (Id : Landin.Checking.Concept_Id) is
+            begin
+               if Id /= Landin.Checking.No_Concept
+                 and then Entry_In (Id, Named) /= 0
+               then
+                  Reach
+                    (Landin.Checking.Concept_Declaration (Types.all, Id),
+                     Whole);
+               end if;
+            end Use_Concept;
+         begin
+            if Syn.Kind (Of_Tree, From) = Syn.Type_Name then
+               if Landin.Checking.Named (Types.all, Syn.Name (Of_Tree, From))
+                 not in Ty.Scalar_Name
+               then
+                  return;
+               end if;
+            elsif Res.Verdict_Of (Meanings.all, Of_Tree, From) = Res.Bound
+            then
+               declare
+                  Id : constant Res.Declaration_Id :=
+                    Res.Bound_To (Meanings.all, Of_Tree, From);
+               begin
+                  if Res.Sort_Of (Meanings.all, Id) /= Res.Module_Type
+                    or else Syn.Type_Formal_Count
+                      (Tree_For (Res.Source_Of (Meanings.all, Id)).all,
+                       Res.Node_Of (Meanings.all, Id)) /= 0
+                  then
+                     return;
+                  end if;
+               end;
+            else
+               return;
+            end if;
+
+            Held := Normalized_Type
+              (Of_Tree, From, Formal_Actual_Array'(1 .. 0 => (others => <>)),
+               Requirement => Identity_Only);
+            if Held.Kind = Ty.Ill_Typed then
+               return;
+            end if;
+            for Position in 1 .. Landin.Checking.Conformance_Count (Types.all)
+            loop
+               declare
+                  Row : constant Landin.Checking.Conformance_Id :=
+                    Landin.Checking.Conformance_Identities.Nth
+                      (Types.all, Position);
+               begin
+                  if Landin.Checking.Conformance_Origin_Of (Types.all, Row)
+                       = Landin.Checking.Declared_Conformance
+                    and then Landin.Checking."="
+                      (Landin.Checking.Conformance_Target (Types.all, Row),
+                       Actual_For (Held))
+                  then
+                     Use_Concept
+                       (Landin.Checking.Conformance_Concept (Types.all, Row));
+                  end if;
+               end;
+            end loop;
+            --  Family rows are materialized only at the later lookup.
+            if Held.Kind = Ty.Aggregate then
+               for Probe of Conformance_Probes loop
+                  if Probe.Template = Template_Declaration (Held.Nominal) then
+                     Use_Concept (Probe.Concept);
+                  end if;
+               end loop;
+            end if;
+         end Reach_Entry;
+
          --  Every resolved reference under Node, an application's [1030]
          --  recovery clause among them.
          procedure Visit
@@ -3291,6 +3426,14 @@ package body Landin.Stages.Checking is
          begin
             if Res.Verdict_Of (Meanings.all, Of_Tree, Node) = Res.Bound then
                Reach (Res.Bound_To (Meanings.all, Of_Tree, Node), Mode);
+            end if;
+            if Mode = Whole
+              and then Syn.Kind (Of_Tree, Node)
+                in Syn.Call | Syn.Labeled_Application
+              and then Syn.Kind (Of_Tree, Syn.Callee_Of (Of_Tree, Node))
+                = Syn.Member_Selection
+            then
+               Reach_Entry (Of_Tree, Syn.Callee_Of (Of_Tree, Node));
             end if;
             for Index in 1 .. Syn.Slot_Count (Of_Tree, Node) loop
                declare
@@ -4333,16 +4476,6 @@ package body Landin.Stages.Checking is
          return False;
       end Is_Text_Position;
 
-      function Normalized_Type
-        (Of_Tree    : Syn.Tree;
-         Written    : Syn.Node_Id;
-         Actuals    : Formal_Actual_Array;
-         Application : Landin.Provenance.Origin :=
-           Landin.Provenance.No_Origin;
-         Requirement : Type_Requirement := Value_Layout;
-         Packed_Field : Boolean := False)
-         return Type_Descriptor;
-
       function Has_Element_Metadata
         (Shape : Landin.Checking.Field_Shape) return Boolean
         is (Shape.Kind /= Landin.Checking.Scalar_Field
@@ -4676,9 +4809,6 @@ package body Landin.Stages.Checking is
 
       function Type_Descriptors_Agree
         (Left, Right : Type_Descriptor) return Boolean;
-
-      function Actual_For
-        (Descriptor : Type_Descriptor) return Landin.Checking.Actual_Key;
 
       function Descriptor_For
         (Actual : Landin.Checking.Actual_Key) return Type_Descriptor;
@@ -20319,42 +20449,6 @@ package body Landin.Stages.Checking is
          Concepts : Ada.Strings.Unbounded.Unbounded_String;
          Concept_Count : Natural := 0;
 
-         --  The entry of Row's own concept named as the selection is.
-         function Entry_In (Row : Landin.Checking.Conformance_Id)
-           return Natural;
-
-         function Entry_In (Row : Landin.Checking.Conformance_Id)
-           return Natural
-         is
-            Concept : constant Landin.Checking.Concept_Id :=
-              Landin.Checking.Conformance_Concept (Types.all, Row);
-         begin
-            if Landin.Checking.Is_Compiler_Concept (Types.all, Concept) then
-               return 0;
-            end if;
-            declare
-               Declaration : constant Res.Declaration_Id :=
-                 Landin.Checking.Concept_Declaration (Types.all, Concept);
-               Concept_Tree : constant not null access constant Syn.Tree :=
-                 Tree_For (Res.Source_Of (Meanings.all, Declaration));
-               Concept_Node : constant Syn.Node_Id :=
-                 Res.Node_Of (Meanings.all, Declaration);
-            begin
-               for Position in 1 .. Syn.Concept_Entry_Count
-                 (Concept_Tree.all, Concept_Node)
-               loop
-                  if Syn.Name
-                    (Concept_Tree.all,
-                     Syn.Nth_Concept_Entry
-                       (Concept_Tree.all, Concept_Node, Position)) = Named
-                  then
-                     return Position;
-                  end if;
-               end loop;
-            end;
-            return 0;
-         end Entry_In;
-
          procedure Search;
 
          procedure Search is
@@ -20386,14 +20480,21 @@ package body Landin.Stages.Checking is
                             (Landin.Checking.Conformance_Concept
                                (Types.all, Row), Reader)
                         & "`");
-                     if Entry_In (Row) /= 0 then
-                        if Found_Row = Landin.Checking.No_Conformance then
-                           Found_Row := Row;
-                           Found_Entry := Entry_In (Row);
-                        elsif Other_Row = Landin.Checking.No_Conformance then
-                           Other_Row := Row;
+                     declare
+                        Which : constant Natural := Entry_In
+                          (Landin.Checking.Conformance_Concept
+                             (Types.all, Row), Named);
+                     begin
+                        if Which /= 0 then
+                           if Found_Row = Landin.Checking.No_Conformance then
+                              Found_Row := Row;
+                              Found_Entry := Which;
+                           elsif Other_Row = Landin.Checking.No_Conformance
+                           then
+                              Other_Row := Row;
+                           end if;
                         end if;
-                     end if;
+                     end;
                   end if;
                end;
             end loop;
