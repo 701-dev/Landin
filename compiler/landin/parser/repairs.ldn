@@ -613,7 +613,6 @@ try_line: (c: trial_context, issue: report, seq: []scanner.token, body: usize, r
         result.until = issue.limit
     end if
     written: usize = try apply_edit(work, best)
-    written: usize = try apply_edit(work, best)
     kept: usize = try write_piece(c.prefix, saved, c.changed[0..<written])
     answer = (revised: result, stop: stop, size: kept)
 end try_line
