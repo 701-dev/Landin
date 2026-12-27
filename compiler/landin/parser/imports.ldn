@@ -7,10 +7,56 @@ public parsed: type = struct
     built: syntax.tree
 end parsed
 
+--  A foreign spelling changes where the diagnostic stands, even if
+--  the cursor is already on the next line. It never consumes tokens.
+--  In an import, a name follows import, slash, ( or comma, and a
+--  missing closer follows a selected name. Only the latter can have
+--  an operand on its left.
+report_span: (seq: []scanner.token, facts: []line_fact, c: cursor, reason: usize, fn_id: usize) -> (where: scanner.token) =
+    i: usize = c.index
+    here: scanner.token = seq[i]
+    previous: scanner.token = seq[i - 1]
+    where = here
+    if here.kind == scanner.end_of_input or (reason == open_selection and facts[i].starts <> 0) then
+        where = previous
+    end if
+    return when here.kind == scanner.end_of_input
+    next: scanner.token = seq[i + 1]
+    if previous.kind == scanner.slash and previous.limit == here.first and (here.kind == scanner.slash or here.kind == scanner.star) then
+        where.first = previous.first
+        where.limit = here.limit
+        return
+    end if
+    if here.limit == next.first then
+        if (here.kind == scanner.bang and next.kind == scanner.equal) or (here.kind == scanner.slash and (next.kind == scanner.slash or next.kind == scanner.star)) then
+            where.first = here.first
+            where.limit = next.limit
+            return
+        end if
+        if reason == open_selection and previous.kind == scanner.identifier and here.kind == next.kind then
+            if here.kind == scanner.ampersand or here.kind == scanner.bar then
+                where.first = here.first
+                where.limit = next.limit
+                return
+            elsif here.kind == scanner.plus and (seq[i + 2].kind == scanner.end_of_input or facts[i + 2].starts <> 0) then
+                where.first = here.first
+                where.limit = next.limit
+                if facts[i - 1].starts <> 0 then
+                    where.first = previous.first
+                end if
+                return
+            end if
+        end if
+    end if
+    if reason == open_selection and facts[i].starts <> 0 and here.name == fn_id and next.kind == scanner.identifier and seq[i + 2].kind == scanner.left_paren then
+        where = here
+    end if
+end report_span
+
 --  A missing name still produces a slot, anchored at the offending
 --  token (even EOF). Its diagnostic at EOF stands on the last
 --  token read. A scanner refusal consumes a slot without a second report.
-parse_name: (seq: []scanner.token, issues: []mut report, taken: []mut u8, store: syntax.forest, t: syntax.tree, start: cursor, prior: usize, kind: usize) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree =
+parse_name: (seq: []scanner.token, facts: []line_fact, issues: []mut report, taken: []mut u8, store: syntax.forest, t: syntax.tree, start: cursor, prior: usize, kind: usize) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree =
     here: scanner.token = seq[start.index]
     mut c: cursor = start
     mut item: syntax.node = zeroed
@@ -21,8 +67,6 @@ parse_name: (seq: []scanner.token, issues: []mut report, taken: []mut u8, store:
         item.name = here.name
     elsif here.kind <= scanner.dot_dot_less then
         mut reason: usize = missing_name
-        mut first: usize = here.first
-        mut limit: usize = here.limit
         if here.kind >= scanner.kw_addr and here.kind <= scanner.kw_zeroed then
             reason = keyword_name
             if taken[here.kind] <> 0 then
@@ -30,22 +74,12 @@ parse_name: (seq: []scanner.token, issues: []mut report, taken: []mut u8, store:
             elsif here.kind <> scanner.kw_end and here.kind <> scanner.kw_else and here.kind <> scanner.kw_elsif then
                 taken[here.kind] = 1
             end if
-        elsif (here.kind == scanner.slash or here.kind == scanner.star) and seq[c.index - 1].kind == scanner.slash and seq[c.index - 1].limit == first then
-            --  A touching comment opener moves the report over both
-            --  signs. The malformed name itself still owns one token.
-            first = seq[c.index - 1].first
-            reason = foreign_comment
-        elsif here.kind == scanner.slash and here.limit == seq[c.index + 1].first and (seq[c.index + 1].kind == scanner.slash or seq[c.index + 1].kind == scanner.star) then
-            limit = seq[c.index + 1].limit
-            reason = foreign_comment
         elsif here.kind == scanner.underscore then
             reason = discard_name
-        elsif here.kind == scanner.end_of_input then
-            first = seq[c.index - 1].first
-            limit = seq[c.index - 1].limit
         end if
         if c.reports == prior and reason <> 0 then
-            c = try record_issue(issues, c, reason, first, limit, 0, 0)
+            standing: scanner.token = report_span(seq, facts, c, reason, 0)
+            c = try record_issue(issues, c, reason, standing.first, standing.limit, 0, 0)
         end if
     end if
     built: syntax.tree = try syntax.append_node(store, t, item, [])
@@ -56,7 +90,7 @@ end parse_name
 --  Parse one header. Child ids go in the unused tail of the program's
 --  slot buffer. On a broken path retain already-built nodes in the
 --  postorder table, but attach no children to the error declaration.
-parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, taken: []mut u8, store: syntax.forest, t: syntax.tree, start: cursor, alias: usize, children: []mut usize) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree =
+parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, taken: []mut u8, store: syntax.forest, t: syntax.tree, start: cursor, alias: usize, fn_id: usize, children: []mut usize) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree =
     mut item: syntax.node = zeroed
     item.kind = syntax.k_import_declaration
     item.anchor = seq[start.index].first
@@ -90,7 +124,7 @@ parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, t
                 break
             end if
             fail syntax.no_room when count >= lenof children
-            segment: parsed = try parse_name(seq, issues, taken, store, built, c, start.reports, syntax.k_import_segment)
+            segment: parsed = try parse_name(seq, facts, issues, taken, store, built, c, start.reports, syntax.k_import_segment)
             c = segment.position
             built = segment.built
             children[count] = built.nodes
@@ -109,7 +143,7 @@ parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, t
         if here.kind == scanner.identifier and here.name == alias and lookahead(seq, c, 1) == scanner.identifier then
             c = advance(seq, c)
             fail syntax.no_room when count >= lenof children
-            suffix: parsed = try parse_name(seq, issues, taken, store, built, c, start.reports, syntax.k_import_alias_name)
+            suffix: parsed = try parse_name(seq, facts, issues, taken, store, built, c, start.reports, syntax.k_import_alias_name)
             c = suffix.position
             built = suffix.built
             children[count] = built.nodes
@@ -119,7 +153,7 @@ parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, t
             while more do
                 c = advance(seq, c)
                 fail syntax.no_room when count >= lenof children
-                selected: parsed = try parse_name(seq, issues, taken, store, built, c, start.reports, syntax.k_import_selected_name)
+                selected: parsed = try parse_name(seq, facts, issues, taken, store, built, c, start.reports, syntax.k_import_selected_name)
                 c = selected.position
                 built = selected.built
                 children[count] = built.nodes
@@ -133,10 +167,7 @@ parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, t
             if lookahead(seq, c, 0) == scanner.right_paren then
                 c = advance(seq, c)
             elsif c.index == before and c.reports == start.reports then
-                mut standing: scanner.token = seq[c.index]
-                if standing.kind == scanner.end_of_input or facts[c.index].starts <> 0 then
-                    standing = seq[c.index - 1]
-                end if
+                standing: scanner.token = report_span(seq, facts, c, open_selection, fn_id)
                 c = try record_issue(issues, c, open_selection, standing.first, standing.limit, here.first, here.limit)
             end if
         end if
@@ -153,13 +184,14 @@ public prelude: (seq: []scanner.token, facts: []line_fact, names: scanning.table
     --  Indexed by the reserved-word range through kw_zeroed.
     mut taken: [57]u8 = zeroed
     alias: usize = try scanning.intern(names, "as")
+    fn_id: usize = try scanning.intern(names, "fn")
     mut c: cursor = zeroed
     mut built: syntax.tree = t
     capacity: usize = lenof declarations
     while lookahead(seq, c, 0) == scanner.kw_import do
         i: usize = built.imports
         fail syntax.no_room when i >= capacity
-        part: parsed = try parse_import(seq, facts, issues, taken, store, built, c, alias, declarations[i..<capacity])
+        part: parsed = try parse_import(seq, facts, issues, taken, store, built, c, alias, fn_id, declarations[i..<capacity])
         c = part.position
         built = part.built
         declarations[i] = built.nodes

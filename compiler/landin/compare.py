@@ -133,6 +133,19 @@ def preludes():
     return [(f"prelude-{i}".encode(), data) for i, data in enumerate(cases)]
 
 
+def fragments():
+    # One damaged import per file. The suffix may itself report, so
+    # compare just the first report and the nodes through the prefix.
+    cases = [b"import !=", b"import a/!=", b"import a (!=)", b"import a (b, !=",
+             b"import a (b, c++\n", b"import a (\nb++\n", b"import a (b\nfn c (d)",
+             b"import a (b ++ c", b"import a (b ! =", b"import a (b\n/ /",
+             b"import a (b\nfn c", b"import a (//)", b"import a (b\n++"]
+    for gap in (b" ", b"\r\n"):
+        for suffix in (b"!= c)", b"&& c)", b"|| c)", b"//", b"/*", b"++"):
+            cases.append(b"import a (b" + gap + suffix)
+    return [(f"fragment-{i}".encode(), data) for i, data in enumerate(cases)]
+
+
 def frame(group):
     def size(n):
         return n.to_bytes(2, "big")
@@ -184,7 +197,8 @@ def compare(refine, reference, output):
         length += sum(len(text) for _, text in group)
         print(i, "matched", len(group), "snapshots", len(expected), "output bytes", flush=True)
 
-    for name, prefix, group in [("preludes", b"\xff\xfe", preludes()),
+    for name, prefix, group in [("fragments", b"\xff\xfd", fragments()),
+                                ("preludes", b"\xff\xfe", preludes()),
                                 ("trees", b"\xff\xff", trees())]:
         data = prefix + frame(group)
         (output / f"{name}.in").write_bytes(data)
@@ -195,7 +209,7 @@ def compare(refine, reference, output):
             path = output / f"{name}.{tag}"
             if run(command, path, data) != expected:
                 raise ValueError(f"{path} differs from {name}.ada")
-        print(name, len(group), "trees", len(expected), "bytes", hashlib.sha256(expected).hexdigest())
+        print(name, len(group), "files", len(expected), "bytes", hashlib.sha256(expected).hexdigest())
 
     for tag, command in programs.items():
         for invalid in [b"", b"\0\1\0\0\0\2x", b"\0\0x", frame([(b"", b"")] * 258)]:

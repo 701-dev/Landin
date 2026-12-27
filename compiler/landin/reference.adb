@@ -246,6 +246,10 @@ procedure Reference is
       end loop;
    end Trees;
 
+   Header : constant Natural := Size;
+   Count  : constant Natural := (if Header >= 65_533 then Size else Header);
+   Prefix_Only : constant Boolean := Header = 65_533;
+
    --  Use Leading independently of the parser's linear spacing pass.
    procedure Prelude (Item : S.Snapshot);
    procedure Prelude (Item : S.Snapshot) is
@@ -294,6 +298,8 @@ procedure Reference is
       declare
          Parsed : constant X.Tree := X.Parser.Parse (Stream, Names, Report);
          Imports : constant Natural := X.Import_Count (Parsed);
+         Reports : Natural := Report.Count;
+         Nodes : Natural := Natural (X.Root (Parsed));
       begin
          --  The last prefix slot can be an error declaration. Its extent
          --  still ends at the last consumed token (or EOF for a hole).
@@ -303,6 +309,17 @@ procedure Reference is
                  X.Slot (Parsed, X.Root (Parsed), Imports);
                Limit : constant S.Byte_Offset := X.Where (Parsed, Last).Last;
             begin
+               if Prefix_Only then
+                  --  Every fragment has one malformed import. Its one
+                  --  report precedes any from the arbitrary suffix.
+                  if Imports /= 1 or else Reports = 0
+                    or else D.Code (Report.Get (1)) not in "L0100" | "L0103"
+                  then
+                     raise Program_Error;
+                  end if;
+                  Reports := 1;
+                  Nodes := Natural (Last);
+               end if;
                while Stop < T.Count (Stream)
                  and then T.Where (Stream, Stop).First < Limit
                loop
@@ -314,9 +331,9 @@ procedure Reference is
          Number (Natural (Stop));
          Number (T.Token_Kind'Pos (T.Kind (Stream, Stop)));
          Location (T.Where (Stream, Stop));
-         Number (Report.Count);
+         Number (Reports);
          Put (ASCII.LF);
-         for I in 1 .. Report.Count loop
+         for I in 1 .. Reports loop
             declare
                Issue : constant D.Diagnostic := Report.Get (I);
                Code  : constant String := D.Code (Issue);
@@ -332,12 +349,14 @@ procedure Reference is
          end loop;
          for Ch of X.Dump.Text (Parsed, Names) loop
             Put (Ch);
+            if Ch = ASCII.LF then
+               Nodes := Nodes - 1;
+               exit when Nodes = 0;
+            end if;
          end loop;
       end;
    end Prelude;
 
-   Header : constant Natural := Size;
-   Count  : constant Natural := (if Header >= 65_534 then Size else Header);
 begin
    for Index in 1 .. Count loop
       declare
@@ -352,7 +371,7 @@ begin
    if Header = 65_535 then
       Trees;
       return;
-   elsif Header = 65_534 then
+   elsif Header in 65_533 .. 65_534 then
       Number (Landin.Syntax.Parser.Nesting_Limit);
       Put (ASCII.LF);
       for Index in 1 .. Sources.Count loop
