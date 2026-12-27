@@ -335,8 +335,10 @@ emulated evidence; the native gate uses GDB directly and has no fallback.
 
 The route `scripts/debug.sh --target=linux-arm64` takes on an x86-64 Linux
 host drives QEMU's arm64 gdbstub with GDB, and LLDB attached to that same
-stub shows no V register, not even `d18`. Evidence that the debugger reads a
-value an arm64 routine keeps in a NEON register therefore needs a native
+stub shows no V register, not even `d18`. GDB evidence that the debugger
+reads a value an arm64 routine keeps in a NEON register needs no Mac: the
+native Linux arm64 gate's `lanes-ready` case checks a `[2]f64` held in a V
+register and reads both lanes. LLDB evidence of the same needs a native
 Mac, with the Mac pins of `environments/macos-arm64/policy.json` matched to
 its Xcode in a throwaway clone.
 
