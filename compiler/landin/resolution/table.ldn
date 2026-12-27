@@ -49,6 +49,7 @@ public counts: type = struct
     reports: usize
     imports: usize
     edits: usize
+    replacement_bytes: usize
 end counts
 
 public table: type = struct
@@ -58,6 +59,7 @@ public table: type = struct
     reports: []mut modules.issue
     imports: []mut binding
     edits: []mut edit
+    replacements: []mut u8
 end table
 
 walk: type = struct

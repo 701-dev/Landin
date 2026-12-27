@@ -64,18 +64,19 @@ show_project: (r: modules.request, data: resolution.table, used: resolution.coun
     end if
     i = 0
     while i < n.reports do
-        try show_issue(g.reports[i], data, r.names, n.stage == 2)
+        show_issue(g.reports[i], data, n.stage == 2)
         inc i
     end while
 end show_project
 
 resolve_project: (r: modules.request) -> none ! syntax.invalid_tree | scanning.absent | bad_input =
+    mut replacements: [131072]u8 = zeroed
     mut edits: [4096]resolution.edit = zeroed
     mut scopes: [4096]resolution.scope = zeroed
     mut decls: [4096]resolution.declaration = zeroed
     mut facts: [4096]resolution.meaning = zeroed
     mut imports: [4096]resolution.binding = zeroed
-    data: resolution.table = (edits: edits[0..<4096], scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: r.g.reports, imports: imports[0..<4096])
+    data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: r.g.reports, imports: imports[0..<4096])
     used: resolution.counts = zeroed
     if r.g.used[0].errors <> 0 then
         try show_project(r, data, used)

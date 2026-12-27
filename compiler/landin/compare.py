@@ -1079,7 +1079,6 @@ fourth: () -> (result: i32) = hidden + absent end fourth
         "root/lib/items.ldn": "public visible: i32 = 11\nhidden: i32 = 22\n",
     })
 
-
     yield "resolution-already-whole", host("import lib\nimport lib(value) -- redundant\nx := value\n", lib)
     yield "resolution-unavailable", host("import lib\nx := lib.value\n", {
         "root/lib/m.ldn": "fixed if false then\npublic value := 1\nend if\npublic values := 2\n"})
@@ -1099,12 +1098,40 @@ fourth: () -> (result: i32) = hidden + absent end fourth
         yield "resolution-retired-" + tag, host(f"import core/{path}\n{body}\n",
                                               {f"std/core/{path}/lib.ldn": value}, library="std")
 
+    # A bare namespace needs a selection in a value position. The same
+    # spelling in a constraint still admits a nearby concept.
+    yield "resolution-concept-namespace", host("""
+import shapes
+shape: type = concept (t: type)
+end shape
+f: (t: type is shapes) -> none =
+    _ = shapes
+end f
+""", {"root/shapes/a.ldn": value})
+    yield "resolution-after-import", host("import lib\nx := other.value\n", {
+        **lib, "entry/b.ldn": "import tools as other\n", "root/tools/a.ldn": value})
+
+    # Successor already in scope, aliased or unavailable under its short
+    # name. A labelled call retains argument order. The first member of
+    # an error union may already have its replacement later in the union.
+    for tag, main in (
+        ("present", "import core/map\nimport core/mem\nx := map.missing"),
+        ("alias", "import core/map\nimport core/mem as m\nx := map.missing"),
+        ("taken", "import core/map\nimport lib as mem\nx := map.missing"),
+        ("labelled", "import core/mem\nx := mem.transfer_prefix(a: 11, b: 22)"),
+        ("first", "import core/io\nimport core/mem\nf: () -> none ! io.no_argument | mem.not_found = end f"),
+    ):
+        yield "resolution-successor-" + tag, host(main + "\n", {
+            **lib, "std/core/map/lib.ldn": value, "std/core/io/lib.ldn": value,
+            "std/core/mem/lib.ldn": "public not_found: atom\n"}, library="std")
+
 
 def compare_projects(reference, programs, output):
     digest = hashlib.sha256()
     stages = [0, 0, 0]
     modules = files = issues = nodes = inactive = edges = 0
     controls = {
+        "resolution-concept-namespace": [201, 201], "resolution-after-import": [201],
         "resolution-repeated-refused-import": [696, 202, 201],
         "resolution-cross-file-shadow": [], "resolution-qualified": [],
         "resolution-unavailable": [201], "resolution-already-whole": [696],
@@ -1143,7 +1170,7 @@ def compare_projects(reference, programs, output):
             wanted = controls.get(name)
             if name.startswith("resolution-") and stage != 2:
                 raise ValueError(f"{key}: did not reach resolution")
-            if name.startswith("resolution-retired-") and 696 not in codes:
+            if name.startswith(("resolution-retired-", "resolution-successor-")) and 696 not in codes:
                 raise ValueError(f"{key}: did not diagnose a removed member")
             if width == 64:
                 wanted = {"hosted-io": [], "range": [], "platform-riscv-timer": [15]}.get(name, wanted)

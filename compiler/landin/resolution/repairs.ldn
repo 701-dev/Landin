@@ -1,21 +1,23 @@
-import core/text/scanning
 import compiler/landin/syntax
 import compiler/landin/modules
 
 --  Each issue refers to a run of edits. Respellings are alternatives,
 --  while a selected import and all its uses change together. Keep the
---  replacement as spelling identities until the consumer needs bytes.
+--  replacement bytes separate from interned names. An edit can contain
+--  arbitrary source, including comments and whitespace.
 public edit: type = struct
     kind: usize
     first: usize
     limit: usize
-    prefix: usize
-    name: usize
+    applicability: usize
+    start: usize
+    stop: usize
 end edit
 
 append_edit: (w: walk, source: usize, where: usize, code: usize, change: edit) -> none ! syntax.no_room | syntax.invalid_tree =
     mut n: counts = w.used[0]
     fail syntax.no_room when n.edits >= lenof w.data.edits
+    n.replacement_bytes = change.stop
     mut i: usize = w.g.used[0].reports
     while i > 0 do
         dec i
@@ -41,8 +43,20 @@ append_edit: (w: walk, source: usize, where: usize, code: usize, change: edit) -
     fail syntax.invalid_tree
 end append_edit
 
+name_edit: (w: walk, kind: usize, first: usize, limit: usize, prefix: usize, name: usize) -> (change: edit) ! syntax.no_room =
+    start: usize = w.used[0].replacement_bytes
+    mut stop: usize = start
+    if prefix <> 0 then
+        stop = try copy_part(w.data.replacements, stop, spelled(w, prefix))
+        stop = try copy_part(w.data.replacements, stop, ".")
+    end if
+    stop = try copy_part(w.data.replacements, stop, spelled(w, name))
+    change = (kind: kind, first: first, limit: limit, applicability: 0, start: start, stop: stop)
+end name_edit
+
 offer: (w: walk, t: syntax.tree, item: syntax.node, prefix: usize, name: usize) -> none ! syntax.no_room | syntax.invalid_tree =
-    change: edit = (kind: 0, first: item.anchor, limit: item.after, prefix: prefix, name: name)
+    mut change: edit = try name_edit(w, 0, item.anchor, item.after, prefix, name)
+    change.applicability = 1
     try append_edit(w, t.source, item.anchor, 201, change)
 end offer
 
@@ -122,11 +136,22 @@ wanted_import: (w: walk, t: syntax.tree, item: syntax.node) -> (found: bool) ! s
         last: syntax.node = try syntax.element(w.store, t, try child(w, t, t.nodes, t.imports))
         at = last.limit
     end if
-    mut alias: usize = 0
-    if not last_segment(spelled(w, path), spelled(w, item.name)) then
-        alias = item.name
+    start: usize = w.used[0].replacement_bytes
+    buf: []mut u8 = w.data.replacements
+    mut stop: usize = start
+    if at <> 0 then
+        stop = try copy_part(buf, stop, "\n")
     end if
-    change: edit = (kind: 25, first: at, limit: at, prefix: path, name: alias)
+    stop = try copy_part(buf, stop, "import ")
+    stop = try copy_part(buf, stop, spelled(w, path))
+    if not last_segment(spelled(w, path), spelled(w, item.name)) then
+        stop = try copy_part(buf, stop, " as ")
+        stop = try copy_part(buf, stop, spelled(w, item.name))
+    end if
+    if at == 0 then
+        stop = try copy_part(buf, stop, "\n")
+    end if
+    change: edit = (kind: 25, first: at, limit: at, applicability: 0, start: start, stop: stop)
     try append_edit(w, t.source, item.anchor, 201, change)
 end wanted_import
 
@@ -178,7 +203,8 @@ selected_fix: (w: walk, t: syntax.tree, id: usize, pos: usize) -> none ! syntax.
         inc i
     end while
     first: syntax.node = try syntax.element(w.store, t, try child(w, t, id, pos + 1))
-    mut removal: edit = (kind: 22, first: base.limit, limit: item.limit, prefix: 0, name: 0)
+    empty: usize = w.used[0].replacement_bytes
+    mut removal: edit = (kind: 22, first: base.limit, limit: item.limit, applicability: 0, start: empty, stop: empty)
     if whole then
         offset: usize = w.g.files[t.source - 1].first
         removal.first = item.first
@@ -204,7 +230,7 @@ selected_fix: (w: walk, t: syntax.tree, id: usize, pos: usize) -> none ! syntax.
             while j <= item.slots do
                 selected: syntax.node = try syntax.element(w.store, t, try child(w, t, id, j))
                 if selected.name == use_site.name and here(w.data, target + 1, selected.name) == bound and w.data.declarations[bound - 1].exported <> 0 then
-                    change: edit = (kind: 22, first: use_site.anchor, limit: use_site.after, prefix: base.name, name: selected.name)
+                    change: edit = try name_edit(w, 22, use_site.anchor, use_site.after, base.name, selected.name)
                     try append_edit(w, t.source, first.anchor, 696, change)
                 end if
                 inc j
@@ -239,9 +265,8 @@ copy_part: (buf: []mut u8, at: usize, text: []u8) -> (stop: usize) ! syntax.no_r
 end copy_part
 
 library_edit: (w: walk, t: syntax.tree, site: syntax.node, first: usize, limit: usize, text: []u8) -> none ! syntax.no_room | syntax.invalid_tree =
-    name := scanning.intern(w.names, text) else begin
-        fail syntax.no_room
-    end
-    change: edit = (kind: 24, first: first, limit: limit, prefix: 0, name: name)
+    start: usize = w.used[0].replacement_bytes
+    stop: usize = try copy_part(w.data.replacements, start, text)
+    change: edit = (kind: 24, first: first, limit: limit, applicability: 0, start: start, stop: stop)
     try append_edit(w, t.source, site.anchor, 696, change)
 end library_edit

@@ -151,7 +151,9 @@ resolve: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no
                 fact.deferred = inside
             else
                 try problem(w, t, item, 201, 0)
-                if option == 0 and b.target == 0 and not scalar(word) then
+                --  Only a bare value is explained by an imported namespace.
+                namespace: bool = k == syntax.k_name_reference and b.target <> 0
+                if option == 0 and not namespace and not scalar(word) then
                     try suggest(w, t, item, inside, 0)
                 end if
             end if
