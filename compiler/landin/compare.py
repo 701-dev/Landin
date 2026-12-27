@@ -332,7 +332,8 @@ def expressions():
         b"x is c (a: f(1) + 2, b: any(p), c: [1, 2], d: []mut t)",
         b"extern(c) f: (a: [alignof u32 + 1]t) -> (b: [n - 1]t)",
         b"x: type(t: type, fixed n: usize) = [n + 4]t",
-        b"x: (a: u8) -> (b: u8) = m.read",
+        b"x: (a: u8) -> (b: u8) = m.read", b"x: () -> none = f\ny := x()",
+        b"mut x: () -> none", b"public x: () -> none ! e = m.f",
         b"x: a | b = a", b"x: any c = any(addr obj)",
         b"x: u8 = 1\ny := x + 1\nz := y",
     ]
@@ -370,6 +371,8 @@ def expressions():
         b"f\n(1)", b"m.f\n (x: 1) else 0", b"a\n [i]", b"a\n [1..2]",
         b"a\n [0].f\n (b\n - c)", b"f(\n a,\n b: c\n)", b"a -- line\n- 2",
         # Refusals and their recovered children.
+        b"a != b", b"f(a != b)", b"a && b", b"a || b", b"a++", b"a ++ b",
+        b"a & & b", b"a\n&& b", b"a//foo", b"a/*x*/b", b"a[0..=1]", b"[1..2]",
         b"a < b <= c", b"a == b <> c", b"a < < b", b"a > > b", b"a >>",
         b"a +", b"f(1 + )", b"a = b = c", b"a += b", b"a\n= b", b"f(x := 3)",
         b"a[0", b"a[1..]", b"a[1..<3", b"a[]", b"a\n[]", b"a\n[1, 2]",

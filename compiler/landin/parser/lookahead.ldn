@@ -153,3 +153,33 @@ conversion_ahead: (p: header_state) -> (yes: bool) ! scanning.full =
         yes = true
     end if
 end conversion_ahead
+
+--  At module scope a signature opens a routine except when the
+--  initializer is a name (possibly qualified) ending its line. A
+--  following end still belongs to the routine.
+function_binding: (p: header_state) -> (yes: bool) =
+    yes = false
+    mut i: usize = past_pair(p, 2)
+    return when i == 0
+    mut depth: usize = 0
+    while peek(p, i) <> scanner.end_of_input do
+        return when p.facts[p.c[0].index + i].starts <> 0
+        k: usize = peek(p, i)
+        if k == scanner.left_paren or k == scanner.left_bracket then
+            inc depth
+        elsif k == scanner.right_paren or k == scanner.right_bracket then
+            return when depth == 0
+            dec depth
+        elsif depth == 0 and k == scanner.equal then
+            inc i
+            return when peek(p, i) <> scanner.identifier or p.facts[p.c[0].index + i].starts <> 0
+            inc i
+            while peek(p, i) == scanner.dot and p.facts[p.c[0].index + i].starts == 0 and peek(p, i + 1) == scanner.identifier do
+                i = i + 2
+            end while
+            yes = peek(p, i) == scanner.end_of_input or (p.facts[p.c[0].index + i].starts <> 0 and peek(p, i) <> scanner.kw_end)
+            return
+        end if
+        inc i
+    end while
+end function_binding

@@ -537,6 +537,10 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
             distance = distance + 2
         end while
         kind: usize = peek(p, distance + 1)
+        --  Leave routine bodies to the module parser.
+        if peek(p, 0) == scanner.identifier and peek(p, distance) == scanner.colon and kind == scanner.left_paren then
+            fail syntax.invalid_tree when distance > 1 or not function_binding(p)
+        end if
         concept_head: bool = try word_ahead(p, distance + 1, "concept")
         if peek(p, 0) == scanner.kw_mut or peek(p, distance) <> scanner.colon or (kind <> scanner.kw_type and kind <> scanner.kw_atom and not (concept_head and peek(p, distance + 2) == scanner.left_paren)) then
             attributes: syntax.node = zeroed

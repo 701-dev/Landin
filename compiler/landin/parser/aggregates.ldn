@@ -59,7 +59,10 @@ array_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no
             break
         end if
     end while
-    _ = try expect(p, scanner.right_bracket, opened)
+    if not try expect(p, scanner.right_bracket, opened) then
+        resync_list(p)
+        _ = take(p, scanner.right_bracket)
+    end if
     id = try finish_node(p, mark, opened, item)
 end array_value
 

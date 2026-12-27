@@ -97,6 +97,13 @@ parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.
             partial: usize = (attempt_headers(seq, facts, names, store, part, declarations[0..<short_stop], issues) else 0)
             fail bad_input when partial <> 0 or store.trees[count].source <> 0
         end if
+        --  A call needs the callee and at least one argument slot.
+        --  A failed append must leave the prelude reusable.
+        if here.kind == scanner.identifier and parser.lookahead(seq, c, 1) == scanner.colon_equal and parser.lookahead(seq, c, 2) == scanner.identifier and parser.lookahead(seq, c, 3) == scanner.left_paren and parser.lookahead(seq, c, 4) == scanner.integer_literal then
+            stop: usize = n + 1
+            limited: usize = (attempt_headers(seq, facts, names, store, part, declarations[0..<stop], issues) else 0)
+            fail bad_input when limited <> 0 or store.trees[count].source <> 0
+        end if
         program_at: parser.parsed = try parser.headers(seq, facts, names, faults[0..<stream.faults], store, part, declarations, issues)
         _ = try syntax.publish(store, count, program_at.built)
         reports = program_at.position.reports
