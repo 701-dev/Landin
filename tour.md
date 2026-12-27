@@ -291,7 +291,7 @@ The shared form means the same as one entry per name, written in the same
 order. Each name gets what is written before the list, so
 `inout low, high: i32` makes both parameters `inout`.
 
-Beyond those three lists, one name takes one line:
+Where it is refused, and what only looks like it:
 
 - `a, b: u32 = 10` is refused in a binding, a struct field and an atom
   declaration: write a line for each name.
@@ -457,7 +457,7 @@ sci_value := 1.5e10
 neg_exp := 1.0e-6
 ```
 
-The spelling rules are exact:
+The spelling rules:
 
 - A digit run starts and ends with a digit of its base. Underscores go only
   between digits, and may repeat, as in `1__000`.
@@ -1034,7 +1034,7 @@ unusable afterwards, and `escaping` lets the callee keep a reference. The
 two can go together. On a type parameter, `escaping` asks nothing when the
 type holds no references ([0840]).
 
-The conventions have limits:
+About the conventions:
 
 - An `inout` argument need not be a binding: a pointer target such as
   `c.inner.val` is fine.
@@ -1902,8 +1902,9 @@ nothing:
 flush(out) else none
 ```
 
-`else none` is an `else` block that binds no name and supplies no value:
-what the call did before it failed stays done, and the next statement runs.
+`else none` ignores the failure: it binds no name and supplies no value,
+so what the call did before it failed stays done, and the next statement
+runs.
 
 On a call that returns a value, `else none` is allowed only when the whole
 call is discarded with `_ =`. Anywhere else, a failure would leave a result
@@ -2577,7 +2578,7 @@ refill: (seed: u32) -> (row: [4]u32) =
 end refill
 ```
 
-The forms have limits:
+About the forms:
 
 - The mixed form needs one of three destinations: an explicitly typed local
   or module binding, an assignment to a mutable fixed array, or a
