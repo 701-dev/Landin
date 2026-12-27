@@ -84,12 +84,13 @@ local measurements. No gate runs them.
 In the development shell, run the gate's checks against its debug
 build with `python3 scripts/crypto/evidence.py batch`. On Linux, `batch
 schedule` runs all of them; the shell on macOS has no wolfSSL, so there
-the three wolfSSL checks fail as unable to run. Name one check to run it alone. `--refine`
-names another compiler.
+the three wolfSSL checks fail as unable to run. Name one check to run it
+alone. `--refine` names another compiler.
 
 ### Vector coverage and replay
 
-The eight files come from [Wycheproof at the pinned revision](https://github.com/C2SP/wycheproof/tree/cb2308fa39a7451e03405ef4796d62dc9924d82d/testvectors_v1).
+The eight files come from
+[Wycheproof at the pinned revision](https://github.com/C2SP/wycheproof/tree/cb2308fa39a7451e03405ef4796d62dc9924d82d/testvectors_v1).
 On a refresh compare each case by file and `tcId`, including its group,
 inputs, output, flags and disposition. Review additions and removals too
 before changing the pins, policy exceptions and counts together.
@@ -111,7 +112,8 @@ widths, both HMACs and both HKDFs has 114 cases. SHAKE128 and SHAKE256
 have 108 each. The runner compares random partitions, including empty
 updates, with wolfSSL on the whole input. Lengths straddle block,
 padding and sponge rate boundaries. SHAKE also squeezes across a rate
-boundary. For BLAKE3 the 35 unkeyed [reference messages](https://github.com/BLAKE3-team/BLAKE3/blob/1.5.5/test_vectors/test_vectors.json)
+boundary. For BLAKE3 the 35 unkeyed
+[reference messages](https://github.com/BLAKE3-team/BLAKE3/blob/1.5.5/test_vectors/test_vectors.json)
 include both sides of the 1,024-byte chunk boundary. Each runs with 32
 and 131 output bytes, for 70 comparisons. Each AEAD key width and
 ChaCha20-Poly1305 have 112 cases, as do X25519 and Ed25519. A changed
@@ -583,8 +585,9 @@ VariableOut. The firmware fixtures use the selections above.
 
 The `crypto-erasure-*` runtime fixtures measure what each public entry
 that handles a secret, in the hashes, MACs, key derivation, both AEADs,
-X25519 and Ed25519, leaves behind. `scripts/crypto/erasure.py` generates them. Each program
-keeps its keys, messages, states and outputs in static storage. It
+X25519 and Ed25519, leaves behind. `scripts/crypto/erasure.py` generates
+them. Each program keeps its keys, messages, states and outputs in static
+storage. It
 paints the stack below a probe, calls one entry and copies the painted
 region to static storage with a loop that makes no call. Then it
 searches the copy and the state the entry returned for 16 bytes in a row
@@ -594,8 +597,9 @@ AES round keys in all three layouts, the GHASH key and counter blocks, the
 blocks and the Poly1305 key, the SHA-2 and BLAKE3 chaining words, the
 Keccak lanes and rows, and the Ed25519 expanded seed and nonce, in the
 byte order the library keeps them in. Python reference code computes
-them, not the library. The HMAC patterns include the message and the inner chaining words after
-each of its blocks, and HKDF's include every chaining state of its
+them, not the library. The HMAC patterns include the message and the
+inner chaining words after each of its blocks, and HKDF's include every
+chaining state of its
 extract. The entries run after a success, a refused
 `open`, a refused tag, a zero exchange, and an HKDF `too_long` followed
 by a retry and by a wipe. Each streaming hash, MAC and key derivation
@@ -616,15 +620,17 @@ unless the scan finds that copy in the region. A
 program also fails if an entry reaches the bottom 64 bytes of the
 painted region, which it would otherwise leave unsearched. The region is
 16 KiB on 64-bit targets (32 KiB for GCM and the curve entries, to cover
-the unoptimized bitsliced rounds and wide products) and 3,584 or 3,712 bytes on 32-bit ones. Every
-hosted and firmware lane runs the twelve programs at the four standard
+the unoptimized bitsliced rounds and wide products) and 3,584 or 3,712
+bytes on 32-bit ones. Every hosted and firmware lane runs the twelve
+programs at the four standard
 profiles, with one exception: at none/off, Ed25519 signing alone already
 needs nearly all of an RV32 lane's 32 KiB, so `crypto-erasure-ed25519-sign`
 is recorded there as that lane's capacity limit (D698). It runs on RV32
 at the other three profiles. A 32-bit image of `crypto-erasure-gcm`
 leaves out the patterns of the 64-bit kernels' layouts, the bitsliced
-round keys and interleaved counters, to fit. A firmware program reports only its status:
-42, or which entry left a secret and whether in the region or in the
+round keys and interleaved counters, to fit. A firmware program reports
+only its status: 42, or which entry left a secret and whether in the
+region or in the
 state. An entry records its call's outcome, a refusal or a success,
 without making a call. The program checks that outcome only after the
 snapshot, so no check's frame overwrites what the entry left.
@@ -637,12 +643,13 @@ Windows and FreeBSD return paths have no such measurement.
 The report also prints the 8-byte matches that a single spilled 64-bit word, or two
 adjacent 32-bit ones, make. A match that short fails the report on
 Linux x86-64 and arm64. On Linux RV64 the report prints it and keeps
-the 16-byte failure threshold. `erasure.py control` removes, one at a time, each clear this scan
-exists to check, the Keccak row's and the four BLAKE3 output blocks'
+the 16-byte failure threshold. `erasure.py control` removes, one at a
+time, each clear this scan exists to check, the Keccak row's and the four
+BLAKE3 output blocks'
 (`right`, `top`, `next` and the final `block`), and two of the 32-bit
 AEAD wipes, of the counter loop's last pair and of the last GHASH
 product, from a copy of the library under
-`core/control/`, outside the compiler’s module selection, and requires
+`core/control/`, outside the compiler's module selection, and requires
 the report to find a contiguous copy. For the 32-bit wipes the copy
 decides its word-size and architecture tests as RV32 does, so the
 hosted target runs the 32-bit code. The BLAKE3
@@ -651,13 +658,13 @@ call at the same depth can overwrite the copy before the probe reads it,
 so a control need show at one profile; on Linux x86-64 they show at 23
 of the 28.
 
-By default the report uses each Linux target’s baseline and the control
+By default the report uses each Linux target's baseline and the control
 runs on Linux x86-64. Append `--level armv8-a+crypto+sha3` to either
 command to exercise the Arm SHA-3 permutation. Run both
 `erasure.py report --accelerated` and `erasure.py control --accelerated`
 to check all five opt-in Linux crypto levels across the four profiles.
 Use an x86-64 host supporting the selected level and the development
-shell’s QEMU user emulators for arm64 and RV64. Add `--target` with a
+shell's QEMU user emulators for arm64 and RV64. Add `--target` with a
 Linux target name to restrict the run to that architecture.
 
 The report cannot see a secret held in a register, fewer than eight
@@ -672,15 +679,17 @@ interrupt handler's own frame is outside the region.
 ### What a return clears
 
 [The module list](decisions/D7297.md) includes SHA-512's two byte
-writers. The compiler clears each part of the frame after its last use. An ordinary failure uses the same
-teardown. On x86-64 the error travels in r10, on arm64 in x8 and on
-Cortex-M in r12. Integer scratch registers are cleared, along with
+writers. The compiler clears each part of the frame after its last use.
+An ordinary failure uses the same teardown. On x86-64 the error travels
+in r10, on arm64 in x8 and on Cortex-M in r12. Integer scratch registers
+are cleared, along with
 xmm0–15 on x86-64 and v0–7 and v16–31 on arm64. The Cortex-M routines
 use integer registers. The selected routines clear outgoing stack
 arguments when a Landin call returns. This does not cover the stack
-area for a call through the C ABI. The frame pointer and return address survive. Clearing a frame does not erase
-data in other routines, in an inlined copy in an unprotected caller,
-or in a processor's internal buffers.
+area for a call through the C ABI. The frame pointer and return address
+survive. Clearing a frame does not erase data in other routines, in an
+inlined copy in an unprotected caller, or in a processor's internal
+buffers.
 
 For example, compile `runtime/library-shared-gcm` at size/auto at the
 first CPU level. In `open`, the Boolean result survives the call to
@@ -867,16 +876,14 @@ checksum differs fails, so every count is of a correct answer. `remote` runs
 each image three times on the rig through the SRAM helper's timing plan.
 
 `judge` sorts each operation's counts on each port into one of three
-kinds, and any other result fails:
-
-- **exact:** one count for every secret and load;
-- **positional:** one count at each trial position for every secret and
-  load, which differs only between positions, as a core's warm state
-  does after the trials before it;
-- **noise:** the same secret's count varies from load to load, and a
-  permutation test finds no difference between secrets. It exchanges
-  counts among the secrets at one trial position, and 2,000 seeded
-  permutations must give p of at least 0.01.
+kinds, and any other result fails. An exact result has one count for
+every secret and load. A positional result has one count at each trial
+position for every secret and load, which differs only between positions,
+as a core's warm state does after the trials before it. A noisy result
+has the same secret's count vary from load to load, and a permutation
+test finds no difference between secrets; it exchanges counts among the
+secrets at one trial position, and 2,000 seeded permutations must give p
+of at least 0.01.
 
 The control runs a ChaCha20-Poly1305 seal behind one branch on a key
 bit. Its two sets of secrets have the bit set at opposite trial
@@ -1000,9 +1007,11 @@ GCM helpers on x86-64 and arm64, the 32-bit targets' 22 (21 on
 Cortex-M, whose ChaCha block holds its rounds), the nine routines
 `gcm.encrypt_block` reaches through the 32-bit targets' own adapter or
 the 64-bit cipher, compiled from `runtime/library-shared-aes-block`, and
-both uses of the shared comparison on eleven targets at the default level with none/off, size/off, size/auto and speed/auto. It shares the hash
-checker’s rules and checks the secret scalar signatures, including
-the three extra word operations on x86-64 and arm64 and the two on 32-bit targets. It treats
+both uses of the shared comparison on eleven targets at the default
+level with none/off, size/off, size/auto and speed/auto. It shares the
+hash checker's rules and checks the secret scalar signatures, including
+the three extra word operations on x86-64 and arm64 and the two on
+32-bit targets. It treats
 word results as secret, including calls inside key expansion. A store
 through an indexed reference to caller state cannot alias a local scalar.
 The checker follows single-definition copies of that reference and
@@ -1012,8 +1021,9 @@ branches on the input block in `encrypt_block` and on the cipher's
 output in the 32-bit `gcm_encrypt`.
 The audit also checks the four `seal` and `open` wrappers: each calls
 only its kernels and checks, and `open` discloses only the bit
-`mem.equal_constant_time` returns for the whole tag. Calling conventions, implicit checks and machine
-instructions are the [emitted-code check](#check-the-emitted-code)'s.
+`mem.equal_constant_time` returns for the whole tag. Calling conventions,
+implicit checks and machine instructions are the
+[emitted-code check](#check-the-emitted-code)'s.
 Check multiplication timing on the intended processor.
 
 On Linux x86-64 (AMD EPYC 7302), the speed build passed 513 Wycheproof
@@ -1040,7 +1050,7 @@ The [curve module](library.md#corecurve25519) implements
 [pure Ed25519](https://www.rfc-editor.org/rfc/rfc8032#section-5.1).
 Treat scalar and seed bytes, intermediate coordinates and signing
 nonces as secret. Addresses and lengths are public. X25519 masks the
-peer’s top bit, reduces the coordinate and reveals whether the complete
+peer's top bit, reduces the coordinate and reveals whether the complete
 result was zero. Its ladder takes 255 steps. Ed25519 uses complete
 extended-coordinate addition, a fixed-base comb read under masks and
 fixed-length scalar reduction. Signing derives the public key from the
@@ -1074,8 +1084,9 @@ row's high word from 16-bit halves, which the compiler turns into one
 `mulhu`, and propagates the low word's carry with an unsigned
 comparison. Multiplication and squaring call one routine, `fe_rows`,
 for their full rows, ten and five, which saves about 400 bytes of each
-image for 3% to 4% more instructions. The secret-flow audits allow that comparison only in
-`fe_rows` and `fe_sq_rows`, converted to a word at once and used once,
+image for 3% to 4% more instructions. The secret-flow audits allow that
+comparison only in `fe_rows` and `fe_sq_rows`, converted to a word at once
+and used once,
 and they assume, as the machine audit's list of multiplies does, that
 RV32's `mulhu` and `sltu` take the same time whatever their operands.
 Before folding, it splits each column at its radix and passes the
@@ -1127,9 +1138,9 @@ It then proves these integer identities and bounds:
 
 It also checks byte packing and both inversion exponents. Two bounds
 must produce counterexamples: a deliberately narrowed 29-bit product
-bound, and the third 32-bit limb kept strictly below its radix. These checks assume the language
-operations behave as specified and callers respect the stated digit bounds.
-They do not prove the group formulas,
+bound, and the third 32-bit limb kept strictly below its radix. These
+checks assume the language operations behave as specified and callers
+respect the stated digit bounds. They do not prove the group formulas,
 signature algorithm or generated machine code.
 
 Run in the development shell with the same `REFINE` and `WOLFSSL` as
@@ -1171,7 +1182,7 @@ used a 64-byte message. These are sample costs on that machine.
 | Ed25519 verification | 9761.07 | 62.10 |
 
 [Timing checks](#timing-checks) gives the classes and runs for the
-curve. Check in particular that the target’s 32-bit multiply has
+curve. Check in particular that the target's 32-bit multiply has
 operand-independent timing.
 
 Separate exchange, signing and verification examples target the 32 KiB
@@ -1182,12 +1193,14 @@ space for your own callers and interrupts.
 
 The IR audit checks the curve routines, the overlap check, the shared byte
 comparison and the equality mask used in verification at four profiles
-on eleven targets. Lowered parameter positions identify secret scalar arguments. Slice addresses and lengths
-are public, and the audit follows secret data through field loads and
+on eleven targets. Lowered parameter positions identify secret scalar
+arguments. Slice addresses and lengths are public, and the audit follows
+secret data through field loads and
 stores. It rejects unresolved secret writes. The inputs to `ed_valid_key` and `ed_verify` are
 public. The batch also checks `ed_valid_key` on five RFC 8032 keys,
-a short key, two small-order points and a noncanonical encoding. The checker separates the routines that branch on them from
-the signing and exchange paths. X25519 releases a single status bit
+a short key, two small-order points and a noncanonical encoding. The
+checker separates the routines that branch on them from the signing and
+exchange paths. X25519 releases a single status bit
 after combining every byte. The module explicitly erases the clamped
 scalar, expanded seed, private scalar buffers, working points and
 field scratch. The limits on registers and compiler spills still apply.
@@ -1195,7 +1208,8 @@ field scratch. The limits on registers and compiler spills still apply.
 ## Portable record throughput
 
 These are median microseconds per operation at `speed` on an AMD EPYC
-7302 and an Arm Cortex-X925. The [crypto driver](../compiler/tests/fixtures/runtime/measure-library-crypto/main.ldn)
+7302 and an Arm Cortex-X925. The
+[crypto driver](../compiler/tests/fixtures/runtime/measure-library-crypto/main.ldn)
 seals or opens 64 KiB with 64 bytes of associated data. The reference
 is BearSSL 0.6 with portable ChaCha20 and Poly1305 or AES `ct64` and
 `ghash_ctmul64` ([D6917](decisions/D6917.md)).

@@ -3628,7 +3628,7 @@ in run `52082773759`.
 
 ### R32.27 — Wave 4 of the prose overhaul: the target, crypto, benchmark and IR guides
 
-Status: active
+Status: complete
 Depends on: none
 
 Alongside `R37.20` to `R37.30`. The surface is `docs/targets.md`, the
@@ -3640,6 +3640,22 @@ exact; no ranking or attribution of why a benchmark moved is invented.
 Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
 the benchmark oracles and target lists unchanged, and the cross-provider
 accuracy re-check finding no ABI rule, number or limit lost.
+
+Done: the nine pages are rewritten in Fidelity mode. The three firmware
+target pages lost their "What works" bold-leadin bullet walls, which
+became ordinary prose paragraphs; the matrix page's cell-type list became
+a table and its count-reading bullets became prose; the benchmarks page's
+"What separates them" bullets, its eight-entry "Earlier runs"
+bold-leadin wall and its "Earlier measurements" bullets all became prose
+paragraphs; the crypto page's judge-sorts bold-leadin bullets became
+prose and its five curly apostrophes became straight; wrap defects were
+fixed across all nine pages and an orphaned fragment on the crypto page
+was rejoined to its paragraph. Clear prose was left alone. Every ABI
+table, target rule, measured figure, benchmark oracle, target list,
+stated limit, code block, identifier and `[NNNN]` citation stays exact
+and verbatim. Full `python3 check.py` and `./scripts/site.sh` pass clean.
+The cross-provider accuracy check on the diff runs with the manager
+before the batch.
 
 ### R32.28 — Wave 5 of the prose overhaul: the library, diagnostics and capabilities pages
 
