@@ -390,6 +390,8 @@ procedure Reference is
                when '@' => Roots.Append (Value);
                when '=' => C.Add_Override
                  (Activity, Key (Key'First + 1 .. Key'Last), Value);
+               when '~' => Host.Add_Alias
+                 (Key (Key'First + 1 .. Key'Last), Value);
                when '+' => Host.Add_Directory (Value);
                when '!' => Host.Add_Unreadable (Value);
                when '?' => Host.Add_Unlistable_Directory (Value);
