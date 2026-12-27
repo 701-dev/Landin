@@ -5291,7 +5291,7 @@ Ada still runs every stage. R37.13 takes full recovery and repairs.
 
 ### R37.20 — Semantic analysis and verified IR
 
-Status: planned
+Status: active
 Depends on: R37.14
 
 Port resolution, typing, origins, evidence, lowering and verification.
