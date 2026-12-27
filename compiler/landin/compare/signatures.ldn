@@ -1,0 +1,78 @@
+import compiler/landin/syntax
+
+show_run: (store: syntax.forest, t: syntax.tree, id: usize, runtime: bool) -> none ! syntax.no_room | syntax.invalid_tree =
+    mut ids: [2048]usize = zeroed
+    count: usize = try syntax.signature_run(store, t, id, runtime, ids)
+    number(count)
+    mut i: usize = 0
+    while i < count do
+        number(ids[i])
+        inc i
+    end while
+end show_run
+
+show_headers: (store: syntax.forest, t: syntax.tree) -> none ! syntax.no_room | syntax.invalid_tree =
+    mut id: usize = 1
+    while id <= t.nodes do
+        item: syntax.node = try syntax.element(store, t, id)
+        k: usize = item.kind
+        if k == syntax.k_function_declaration or k == syntax.k_type_declaration or k == syntax.k_concept_declaration or k == syntax.k_conformance_declaration or k == syntax.k_atom_declaration then
+            number(item.exported)
+        end if
+        if k == syntax.k_function_declaration or k == syntax.k_function_type or k == syntax.k_concept_entry then
+            number(item.machine)
+            number(item.c_abi)
+            number(item.variadic)
+            number(try syntax.slot(store, t, id, 1))
+            number(try syntax.slot(store, t, id, 2))
+            try show_run(store, t, id, true)
+            if k == syntax.k_function_declaration then
+                number(item.section)
+                number(item.section_end)
+                number(item.alignment)
+                number(item.align_end)
+                number(item.vector)
+                number(item.vector_end)
+                number(item.region)
+                number(item.region_end)
+                number(item.keep)
+                number(item.thread)
+                number(item.boot)
+                number(item.symbol)
+                number(item.symbol_end)
+                try show_run(store, t, id, false)
+            end if
+        end if
+        if k == syntax.k_parameter or k == syntax.k_named_return or k == syntax.k_field then
+            number(item.shares)
+            number(try syntax.slot(store, t, id, 1))
+        end if
+        if k == syntax.k_parameter then
+            number(item.convention)
+            number(item.escapes)
+            if item.slots == 2 then
+                number(try syntax.slot(store, t, id, 2))
+            else
+                number(0)
+            end if
+        elsif k == syntax.k_return_source then
+            number(item.held)
+        elsif k == syntax.k_pointer_type or k == syntax.k_slice_type then
+            number(item.writable)
+        elsif k == syntax.k_type_declaration or k == syntax.k_struct_body then
+            number(item.policy)
+            if k == syntax.k_struct_body then
+                number(item.bits)
+            end if
+        elsif k == syntax.k_atom_union_type then
+            number(item.encoded)
+            number(item.bits)
+        elsif k == syntax.k_integer_literal then
+            number(item.base)
+            number(item.digits)
+            number(item.digit_end)
+        end if
+        _ = putchar(10)
+        inc id
+    end while
+end show_headers

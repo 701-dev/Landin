@@ -136,7 +136,7 @@ def expression(text):
     text = re.sub(field + r'\[' + field + r'\.\.<' + field + r'\]',
                   r'view(\1, \2, \3)', text)
     text = text.replace('<>', '!=').replace(' / ', ' // ')
-    text = {"true": "True", "false": "False"}.get(text, text)
+    text = re.sub(r'\b(true|false)\b', lambda match: match[0].title(), text)
     node = ast.parse(text, mode='eval')
     for part in ast.walk(node):
         if not isinstance(part, (ast.Expression, ast.Load, ast.Name, ast.Constant,
@@ -308,9 +308,10 @@ def translate(root, arch):
                         emit(f'{lhs} = None')
                     elif kind == 'ptr u8' and (pointer := re.fullmatch(r'ptr\(usize\(addr (\w+)\)\)', rhs)):
                         emit(f"{lhs} = memoryview(array('Q', [{pointer[1]}])).cast('B')")
-                    elif rhs == 'zeroed' and (array := re.fullmatch(r'\[(\d+)\](\w+\.\w+)', kind)):
+                    elif (rhs == 'zeroed' and (array := re.fullmatch(r'\[(\d+)\]([\w.]+)', kind))
+                          and array[2] not in ('u8', 'usize')):
                         count, element = array.groups()
-                        if element not in numeric_records:
+                        if not word_record(element, file):
                             raise ValueError('only records of usize fields')
                         # Records are immutable and assignments replace a whole slot.
                         emit(f'{lhs} = [{element}(*([0] * len({element}._fields)))] * {count}')

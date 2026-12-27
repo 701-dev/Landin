@@ -1,0 +1,345 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+constraint: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
+    id = 0
+    is_word: bool = try word_is(p, "is")
+    return when not is_word
+    step(p)
+    if peek(p, 0) == scanner.identifier then
+        id = try qualified(p, syntax.k_concept_reference)
+    else
+        try complain(p, 100, current(p), current(p))
+        id = try emit_leaf(p, syntax.k_error_type, gap(p))
+    end if
+end constraint
+
+type_formals: (p: header_state, owner: scanner.token) -> (closed: bool) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    opened: scanner.token = current(p)
+    closed = try expect(p, scanner.left_paren, owner)
+    return when not closed
+    if peek(p, 0) == scanner.right_paren then
+        try complain(p, 101, gap(p), opened)
+    end if
+    while peek(p, 0) <> scanner.right_paren and peek(p, 0) <> scanner.end_of_input do
+        start: scanner.token = current(p)
+        mark: usize = p.top[0]
+        static_value: bool = take(p, scanner.kw_fixed)
+        at: scanner.token = try declared_name(p)
+        mut item: syntax.node = header_node(syntax.k_type_formal, start)
+        item.name = at.name
+        if static_value then
+            item.kind = syntax.k_fixed_formal
+        end if
+        mut child: usize = 0
+        if try expect(p, scanner.colon, owner) then
+            if static_value then
+                child = try type_atom(p, at)
+            elsif take(p, scanner.kw_type) then
+                child = try constraint(p)
+            else
+                try complain(p, 101, current(p), at)
+                _ = try emit_leaf(p, syntax.k_error_type, gap(p))
+            end if
+        else
+            child = try emit_leaf(p, syntax.k_error_type, gap(p))
+            if not static_value then
+                child = 0
+            end if
+        end if
+        try push_id(p, child)
+        try push_id(p, try finish_node(p, mark, start, item))
+        if not take(p, scanner.comma) then
+            break
+        end if
+    end while
+    closed = try expect(p, scanner.right_paren, opened)
+    if not closed and not declaration_anchor(peek(p, 0)) then
+        resync_header(p)
+    end if
+end type_formals
+
+--  In "from a, b, x, y: t" the comma before x starts a new
+--  declaration. Look through the entire name run before deciding.
+names_then_colon: (p: header_state, distance: usize) -> (yes: bool) =
+    mut i: usize = distance
+    while peek(p, i) == scanner.comma and peek(p, i + 1) == scanner.identifier do
+        i = i + 2
+    end while
+    yes = peek(p, i) == scanner.colon
+end names_then_colon
+
+return_sources: (p: header_state) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full =
+    return when not take(p, scanner.kw_from)
+    while peek(p, 0) == scanner.identifier do
+        start: scanner.token = current(p)
+        held_word: bool = try word_is(p, "held")
+        holds: bool = held_word and peek(p, 1) == scanner.identifier
+        if holds then
+            step(p)
+        end if
+        mut item: syntax.node = header_node(syntax.k_return_source, current(p))
+        if holds then
+            item.held = 1
+        end if
+        step(p)
+        try push_id(p, try finish_node(p, p.top[0], start, item))
+        return when peek(p, 0) <> scanner.comma or names_then_colon(p, 0)
+        step(p)
+    end while
+    try complain(p, 100, current(p), current(p))
+end return_sources
+
+--  Keep the shared suffix on the stack while emitting one node per
+--  name. Only then replace the suffix by those consecutive node ids.
+shared_names: (p: header_state, mark: usize, first: usize, last: usize, start: scanner.token, part: syntax.node) -> none ! syntax.no_room | syntax.invalid_tree =
+    stop: usize = p.top[0]
+    mut i: usize = first
+    mut item: syntax.node = part
+    item.first = start.first
+    item.limit = after_previous(p.seq, p.c[0])
+    if item.limit < item.first then
+        item.limit = item.first
+    end if
+    before: usize = p.tree[0].nodes
+    while i <= last do
+        if i > first then
+            item.anchor = p.seq[i].first
+            item.after = p.seq[i].limit
+            item.name = p.seq[i].name
+            item.shares = 1
+        end if
+        p.tree[0] = try syntax.append_node(p.store, p.tree[0], item, p.stack[mark..<stop])
+        i = i + 2
+    end while
+    p.top[0] = mark
+    i = before + 1
+    while i <= p.tree[0].nodes do
+        try push_id(p, i)
+        inc i
+    end while
+end shared_names
+
+parameter_mode: (p: header_state) -> (mode: usize) ! syntax.no_room =
+    mode = 0
+    if take(p, scanner.kw_inout) then
+        mode = 1
+    elsif take(p, scanner.kw_sink) then
+        mode = 2
+    elsif peek(p, 0) == scanner.kw_in then
+        try complain(p, 696, current(p), current(p))
+        step(p)
+    end if
+end parameter_mode
+
+--  Parameter, result and field groups share the same name run.
+--  A fixed formal anchors on "fixed", other parameters on the name.
+name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usize) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    start: scanner.token = current(p)
+    mark: usize = p.top[0]
+    mut item: syntax.node = header_node(kind, start)
+    mut target: usize = 0
+    if kind == syntax.k_parameter then
+        caller_word: bool = try word_is(p, "caller")
+        if take(p, scanner.kw_fixed) then
+            item.kind = syntax.k_fixed_formal
+            if not allow_static then
+                try complain(p, 10, start, start)
+            end if
+        elsif caller_word and peek(p, 1) == scanner.identifier then
+            step(p)
+            item.site = 1
+        else
+            if take(p, scanner.kw_escaping) then
+                into_word: bool = try word_is(p, "into")
+                if into_word and peek(p, 1) == scanner.identifier then
+                    step(p)
+                    target = try emit_leaf(p, syntax.k_return_source, current(p))
+                    step(p)
+                else
+                    item.escapes = 1
+                end if
+            end if
+            item.convention = try parameter_mode(p)
+        end if
+    end if
+    first: usize = p.c[0].index
+    at: scanner.token = try declared_name(p)
+    item.name = at.name
+    if item.kind <> syntax.k_fixed_formal then
+        item.anchor = at.first
+        item.after = at.limit
+    end if
+    mut last: usize = first
+    while peek(p, 0) == scanner.comma and peek(p, 1) == scanner.identifier do
+        step(p)
+        last = p.c[0].index
+        step(p)
+    end while
+    typed: bool = try expect(p, scanner.colon, at)
+    if last > first and (item.kind == syntax.k_fixed_formal or (allow_static and peek(p, 0) == scanner.kw_type)) then
+        try complain(p, 10, at, at)
+        last = first
+    end if
+    long_field: bool = record_name <> 0
+    if long_field and typed and try variant_ahead(p, at, record_name) then
+        try push_id(p, try variant_part(p, at))
+        return
+    end if
+    if allow_static and item.kind == syntax.k_parameter and item.convention == 0 and item.escapes == 0 and target == 0 and take(p, scanner.kw_type) then
+        item.kind = syntax.k_type_formal
+        try push_id(p, try constraint(p))
+    elsif not typed and kind == syntax.k_field then
+        try push_id(p, 0)
+    else
+        if kind == syntax.k_parameter and (peek(p, 0) == scanner.kw_inout or peek(p, 0) == scanner.kw_sink) then
+            try complain(p, 101, current(p), at)
+            item.convention = try parameter_mode(p)
+        elsif kind == syntax.k_parameter and peek(p, 0) == scanner.kw_in then
+            _ = try parameter_mode(p)
+        end if
+        child: usize = try declared_type(p, at, false)
+        return when long_field and p.c[0].refused_type <> 0
+        try push_id(p, child)
+    end if
+    if target <> 0 then
+        try push_id(p, target)
+    elsif kind == syntax.k_named_return then
+        try return_sources(p)
+    elsif kind == syntax.k_field then
+        at_word: bool = try word_is(p, "at")
+        if at_word and peek(p, 1) <> scanner.colon and (not long_field or peek(p, 1) <> scanner.comma) then
+            step(p)
+            try push_id(p, try simple_value(p, at))
+            if take(p, scanner.dot_dot) then
+                try push_id(p, try simple_value(p, at))
+            end if
+        end if
+        if long_field and last > first then
+            mut later: scanner.token = p.seq[first + 2]
+            later.limit = p.seq[last].limit
+            try complain(p, 696, later, at)
+        end if
+    end if
+    try shared_names(p, mark, first, last, start, item)
+end name_group
+
+return_list: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    id = 0
+    return when take(p, scanner.kw_none)
+    mut at: scanner.token = current(p)
+    never: bool = try word_is(p, "noreturn")
+    if never then
+        step(p)
+        id = try emit_leaf(p, syntax.k_return_list, at)
+        return
+    end if
+    mark: usize = p.top[0]
+    enclosed: bool = take(p, scanner.left_paren)
+    if enclosed and peek(p, 0) == scanner.right_paren then
+        at.limit = p.seq[p.c[0].index].limit
+        try complain(p, 100, at, at)
+        step(p)
+        return
+    end if
+    if not enclosed then
+        if at.kind <> scanner.identifier and at.kind <> scanner.kw_ptr and at.kind <> scanner.left_bracket then
+            try complain(p, 103, gap(p), owner)
+            return
+        end if
+        try complain(p, 103, at, owner)
+    end if
+    if not enclosed and not names_then_colon(p, 1) then
+        try push_id(p, try declared_type(p, owner, false))
+        mut unnamed: syntax.node = header_node(syntax.k_named_return, at)
+        unnamed.name = 0
+        try push_id(p, try finish_node(p, mark, at, unnamed))
+    else
+        mut more: bool = true
+        while more do
+            try name_group(p, syntax.k_named_return, false, 0)
+            more = take(p, scanner.comma)
+        end while
+        if enclosed then
+            try close_list(p, at)
+        end if
+    end if
+    id = try finish_node(p, mark, at, header_node(syntax.k_return_list, at))
+end return_list
+
+error_set: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+    at: scanner.token = current(p)
+    id = 0
+    return when not take(p, scanner.bang)
+    mark: usize = p.top[0]
+    if peek(p, 0) == scanner.dot_dot_dot then
+        inferred: syntax.node = header_node(syntax.k_inferred_error_set, current(p))
+        step(p)
+        id = try finish_node(p, mark, at, inferred)
+        return
+    end if
+    mut more: bool = true
+    while more do
+        if peek(p, 0) <> scanner.identifier then
+            try complain(p, 100, current(p), at)
+            p.top[0] = mark
+            id = try finish_node(p, mark, at, header_node(syntax.k_error_type, at))
+            return
+        end if
+        try push_id(p, try qualified(p, syntax.k_type_reference))
+        more = take(p, scanner.bar)
+    end while
+    id = try finish_node(p, mark, at, header_node(syntax.k_atom_union_type, at))
+end error_set
+
+signature: (p: header_state, part: syntax.node, start: scanner.token, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    mut item: syntax.node = part
+    routine: bool = part.kind == syntax.k_function_declaration
+    try push_id(p, 0)
+    try push_id(p, 0)
+    if routine then
+        try push_id(p, 0)
+    end if
+    params: usize = p.top[0]
+    opened: scanner.token = current(p)
+    if try expect(p, scanner.left_paren, owner) then
+        mut more: bool = peek(p, 0) <> scanner.right_paren
+        while more do
+            if part.kind <> syntax.k_concept_entry and peek(p, 0) == scanner.dot_dot_dot then
+                item.variadic = 1
+                if item.c_abi == 0 or p.top[0] == params then
+                    try complain(p, 103, current(p), opened)
+                end if
+                step(p)
+                if peek(p, 0) <> scanner.right_paren then
+                    try complain(p, 103, current(p), opened)
+                    while take(p, scanner.comma) do
+                        saved: usize = p.top[0]
+                        try name_group(p, syntax.k_parameter, routine, 0)
+                        p.top[0] = saved
+                    end while
+                end if
+                break
+            end if
+            before: usize = p.c[0].index
+            try name_group(p, syntax.k_parameter, routine, 0)
+            more = p.c[0].index > before and take(p, scanner.comma)
+        end while
+        try close_list(p, owner)
+    end if
+    if try expect(p, scanner.minus_greater, owner) then
+        p.stack[mark] = try return_list(p, owner)
+    end if
+    p.stack[mark + 1] = try error_set(p)
+    if routine then
+        --  Only bodyless external declarations enter this comparison.
+        fail syntax.invalid_tree when peek(p, 0) == scanner.equal
+        item.external = 1
+        absent_body: [1]usize = zeroed
+        p.tree[0] = try syntax.append_node(p.store, p.tree[0], header_node(syntax.k_block, owner), absent_body)
+        p.stack[mark + 2] = p.tree[0].nodes
+    end if
+    id = try finish_node(p, mark, start, item)
+end signature

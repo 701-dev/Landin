@@ -1,6 +1,8 @@
 --  Test only. Use binary stdio so every byte survives the comparison.
 with Interfaces.C;
 with Landin.Diagnostics;
+with Landin.Layouts;
+with Landin.Machine;
 with Landin.Syntax.Dump;
 with Landin.Syntax.Forest;
 with Landin.Syntax.Parser;
@@ -247,7 +249,7 @@ procedure Reference is
    end Trees;
 
    Header : constant Natural := Size;
-   Count  : constant Natural := (if Header >= 65_533 then Size else Header);
+   Count  : constant Natural := (if Header >= 65_532 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    --  Use Leading independently of the parser's linear spacing pass.
@@ -347,6 +349,88 @@ procedure Reference is
                Put (ASCII.LF);
             end;
          end loop;
+         if Header = 65_532 then
+            --  These properties and filtered runs are absent from Dump.
+            for Id in X.Node_Id'(1) .. X.Last_Node (Parsed) loop
+               declare
+                  K : constant X.Node_Kind := X.Kind (Parsed, Id);
+                  use type X.Node_Kind;
+               begin
+                  if K in X.Function_Declaration | X.Type_Declaration
+                    | X.Concept_Declaration | X.Conformance_Declaration
+                    | X.Atom_Declaration
+                  then
+                     Number (Boolean'Pos (X.Is_Public (Parsed, Id)));
+                  end if;
+                  if K in X.Function_Declaration | X.Function_Type
+                    | X.Concept_Entry
+                  then
+                     Number (Landin.Machine.Convention'Pos
+                       (X.Machine_Convention (Parsed, Id)));
+                     Number (Boolean'Pos (X.Uses_C_ABI (Parsed, Id)));
+                     Number (Boolean'Pos (X.Is_Variadic (Parsed, Id)));
+                     Number (Natural (X.Returns_Of (Parsed, Id)));
+                     Number (Natural (X.Error_Set_Of (Parsed, Id)));
+                     Number (X.Parameter_Count (Parsed, Id));
+                     for J in 1 .. X.Parameter_Count (Parsed, Id) loop
+                        Number (Natural (X.Nth_Parameter (Parsed, Id, J)));
+                     end loop;
+                     if K = X.Function_Declaration then
+                        declare
+                           A : constant X.Machine_Attributes :=
+                             X.Attributes (Parsed, Id);
+                        begin
+                           Location (A.Section);
+                           Location (A.Alignment);
+                           Location (A.Vector);
+                           Location (A.Region);
+                           Number (Boolean'Pos (A.Keep));
+                           Number (Boolean'Pos (A.Thread));
+                           Number (Boolean'Pos (A.Boot_Stage));
+                        end;
+                        Location (X.Link_Symbol_Span (Parsed, Id));
+                        Number (X.Generic_Formal_Count (Parsed, Id));
+                        for J in 1 .. X.Generic_Formal_Count (Parsed, Id) loop
+                           Number
+                             (Natural (X.Nth_Generic_Formal (Parsed, Id, J)));
+                        end loop;
+                     end if;
+                  end if;
+                  if K in X.Parameter | X.Named_Return | X.Field then
+                     Number
+                       (Boolean'Pos (X.Shares_Declared_Type (Parsed, Id)));
+                     Number (Natural (X.Declared_Type (Parsed, Id)));
+                  end if;
+                  case K is
+                     when X.Parameter =>
+                        Number (X.Parameter_Convention'Pos
+                          (X.Convention_Of (Parsed, Id)));
+                        Number (Boolean'Pos (X.Is_Escaping (Parsed, Id)));
+                        Number (Natural (X.Escaping_Target (Parsed, Id)));
+                     when X.Return_Source =>
+                        Number (Boolean'Pos (X.Is_Held (Parsed, Id)));
+                     when X.Slice_Type | X.Pointer_Type =>
+                        Number
+                          (Boolean'Pos (X.Is_Referent_Mutable (Parsed, Id)));
+                     when X.Type_Declaration | X.Struct_Body =>
+                        Number (Landin.Layouts.Policy'Pos
+                          (X.Layout_Of (Parsed, Id)));
+                        if K = X.Struct_Body then
+                           Number (X.Representation_Width (Parsed, Id));
+                        end if;
+                     when X.Atom_Union_Type =>
+                        Number (Boolean'Pos (X.Has_Encodings (Parsed, Id)));
+                        Number (X.Representation_Width (Parsed, Id));
+                     when X.Integer_Literal =>
+                        Number (T.Integer_Base'Pos (X.Base (Parsed, Id)));
+                        Location (X.Digit_Span (Parsed, Id));
+                     when others =>
+                        null;
+                  end case;
+                  Put (ASCII.LF);
+               end;
+            end loop;
+         end if;
          for Ch of X.Dump.Text (Parsed, Names) loop
             Put (Ch);
             if Ch = ASCII.LF then
@@ -371,7 +455,7 @@ begin
    if Header = 65_535 then
       Trees;
       return;
-   elsif Header in 65_533 .. 65_534 then
+   elsif Header in 65_532 .. 65_534 then
       Number (Landin.Syntax.Parser.Nesting_Limit);
       Put (ASCII.LF);
       for Index in 1 .. Sources.Count loop

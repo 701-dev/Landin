@@ -1,7 +1,8 @@
 # Comparing frontend stages
 
 The [Landin source table](../../compiler/landin/sources/sources.ldn),
-scanner, syntax table and import parser have direct comparisons with Ada.
+scanner, syntax table, imports and declaration headers have direct
+comparisons with Ada.
 Ada still handles every file passed to `refine`.
 
 ## Where to compare
@@ -44,7 +45,7 @@ programs and dumps in the new output directory. Each `.in` file
 can be redirected into any program. Compare stdout with the corresponding
 `.ada` file. The Ada program calls `Landin.Source.Sets`, `Landin.Source`
 and `Landin.Tokens.Lexer` directly, plus the syntax forest and dump for
-the tree inputs and the parser for the import inputs. The four comparison
+the tree inputs and the parser for the import and declaration inputs. The four comparison
 runs translate the same Landin closure to Python for each architecture
 or compile it with the Ada-built compiler for Linux x86-64 and arm64.
 QEMU runs the arm64 binary. These checks are manual and separate from
@@ -358,3 +359,80 @@ The earlier scanner and syntax digests matched before and after the
 port. The stream trial rebuilt identical binaries per target. Neither
 native machine's budget is established. Rerun the comparison before
 extending the closure to types and signatures.
+
+## Types and signatures
+
+After [the prelude](../../compiler/landin/parser/imports.ldn), pass its
+result and the same workspaces to
+[`headers`](../../compiler/landin/parser/headers.ldn). Each production
+keeps its children on the unused tail of the declaration slots while it
+builds the tree in postorder. The header parser adds the program root.
+Publish the returned tree only on success. A short workspace can be
+replaced and the parse retried from the prelude. The comparison exhausts
+the routine's fixed slots this way, including after an import.
+
+A [signature](../../compiler/landin/parser/signatures.ldn) reserves the
+return and error slots, then the body slot for a routine declaration.
+The remaining slots preserve the written order of parameters and
+formals. Use [`signature_run`](../../compiler/landin/syntax/table.ldn)
+with caller storage to collect either the runtime parameters or the
+type and fixed formals in one pass. Each shared name has its own anchor,
+the group's extent and the same child ids, including any `from` sources,
+`escaping into` target or field bit positions.
+
+The [declarations](../../compiler/landin/parser/declarations.ldn) cover
+atoms, aliases, distinct types, encoded and ordinary unions, structs,
+variants, concepts, conformances and bodyless C routines. The
+[type parser](../../compiler/landin/parser/types.ldn) also reads function
+types, including machine conventions. Bounds and values here use names
+or literals. General expressions, bindings, bodies, module composition
+and full recovery still have their own comparisons.
+
+A header of 65,532 selects `headers.in`. After the prelude facts and
+ordered reports, each node contributes one line before the canonical
+dump. The [Ada reference](../../compiler/landin/reference.adb) queries
+both signature runs, declared types, shared flags, conventions, link
+attributes, layout, parameter modes, origins and integer evidence.
+[Landin](../../compiler/landin/compare/signatures.ldn) reads its tree
+after releasing the token and scratch buffers. The dump also checks
+each original slot, omitted children, spelling, anchor and extent.
+Reports compare codes and primary and secondary spans in emission order.
+
+The 173 files include 1,879 nodes and 115 reports. The longest mixed
+signature interleaves 60 runtime parameters with 120 formals. Other
+inputs distinguish a field of type `variant` from a variant part, check
+which names after `from` begin another return, and nest pointers just
+below, at and beyond the limit. The 108,777 bytes of `headers.ada` had
+SHA-256 `133694508fd7e306ee8b132ab16e90ef0710601a788ec59f9d732ee5413f44d2`.
+
+The agreement on damaged headers covers the inputs in
+[`headers()`](../../compiler/landin/compare.py). They include invalid
+first union members, duplicate link annotations, missing values, shared
+formals, misplaced modes, mismatched closers and a declaration after an
+unfinished bound. Other token deletions and substitutions can still
+change the first report or the recovered tree. R37.13 compares full
+recovery. When adding bindings in R37.17, revisit bare names without
+`is`, which the header parser refuses, and extend bounds to expressions
+such as `[sizeof usize]u8`, `[alignof usize]u8` and `[4 - 4]u16`.
+
+### Bootstrapping the headers
+
+Before extending the closure, the comparison reproduced the scanner,
+tree, prelude and fragment digests above. The new closure at `d02d5527b`
+has 22 files and 194,644 bytes, including the scanning and line-index
+libraries. It has no target conditional. To reproduce the first refusal
+in the recipe above, use
+`git show 0d9635362a17:compiler/trial/translate.py > "$out/before.py"`
+and run that translator on the extended sources. The zeroed array of
+local cursor records in `headers` needs the same value semantics as an
+array of imported records. The translator also recognizes Boolean
+literals inside calls, exercised by `show_run` with both selectors.
+Single GNU time observations with Python 3.14.7 on Linux x86-64 gave
+0.19 s and 13,920 KiB peak RSS to the refusal, then 0.27 s and
+14,204 KiB for the successful translation.
+
+Both Python translations, native Linux x86-64 and Linux arm64 under
+QEMU matched Ada on the headers and all earlier comparisons. The stream
+trial rebuilt identical binaries per target. Neither native machine's
+budget is established. Rerun the comparison before adding expressions
+and bindings. Build Ada before the reference project in a new checkout.

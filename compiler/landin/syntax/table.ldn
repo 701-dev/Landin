@@ -20,6 +20,31 @@ public node: type = struct
     digit_end: usize
     assignment: usize
     external: usize
+    exported: usize
+    c_abi: usize
+    variadic: usize
+    machine: usize
+    section: usize
+    section_end: usize
+    alignment: usize
+    align_end: usize
+    vector: usize
+    vector_end: usize
+    region: usize
+    region_end: usize
+    keep: usize
+    thread: usize
+    boot: usize
+    symbol: usize
+    symbol_end: usize
+    shares: usize
+    writable: usize
+    convention: usize
+    escapes: usize
+    held: usize
+    policy: usize
+    bits: usize
+    encoded: usize
     site: usize
     unsafe_region: usize
     recovery: usize
@@ -207,3 +232,28 @@ public transfer_next: (old: []mut tree, used: usize, moved: []mut tree, count: u
     old[count] = empty
     total = count + 1
 end transfer_next
+
+--  Keep written order in the slots. Build either filtered index in
+--  caller storage, in one pass, without changing the published tree.
+public signature_run: (store: forest, t: tree, id: usize, runtime: bool, ids: []mut usize) -> (count: usize) ! invalid_tree | no_room =
+    item: node = try element(store, t, id)
+    mut i: usize = 3
+    if item.kind == k_function_declaration then
+        i = 4
+    else
+        fail invalid_tree when item.kind <> k_function_type and item.kind <> k_concept_entry
+    end if
+    fail invalid_tree when item.slots + 1 < i
+    count = 0
+    while i <= item.slots do
+        child: usize = try slot(store, t, id, i)
+        part: node = try element(store, t, child)
+        fail invalid_tree when part.kind <> k_parameter and part.kind <> k_type_formal and part.kind <> k_fixed_formal
+        if (part.kind == k_parameter) == runtime then
+            fail no_room when count >= lenof ids
+            ids[count] = child
+            inc count
+        end if
+        inc i
+    end while
+end signature_run
